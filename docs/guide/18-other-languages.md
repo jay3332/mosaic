@@ -18,7 +18,7 @@ export component App {
 
   Column(pad: space.xl, gap: space.lg) {
     TextArea(label: "Markdown", value: bind text, rows: 5)
-    Code(parse(text), block: true)
+    Code(parse(text), block: true, language: "html")
   }
 }
 ```

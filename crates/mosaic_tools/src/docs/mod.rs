@@ -10,7 +10,7 @@ mod words;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{FileId, SourceMap};
-use mosaic_check::Project;
+use mosaic_check::{Project, Reach};
 
 use crate::answer::Failure;
 use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
@@ -122,6 +122,15 @@ impl<'a> Library<'a> {
             if package.is_none() && path.starts_with("std/icons/") {
                 continue;
             }
+            let name_in_std = match package {
+                None => path.trim_start_matches("std/").trim_end_matches(".mos"),
+                Some(_) => "",
+            };
+            let name_in_std = name_in_std.replace('/', ".");
+            let reach = mosaic_check::reach(&name_in_std);
+            if reach == Reach::Inside {
+                continue;
+            }
             let is_open = package.as_ref().is_some_and(|(is_open, _)| *is_open);
             let module = &project.parsed(file).module;
             let all = declarations(project.sources(), file, module);
@@ -153,8 +162,14 @@ impl<'a> Library<'a> {
                     {
                         found.docs = docs.trim_end().to_owned();
                     }
-                    if path == "std/core/json.mos" && found.kind == Kind::Func {
-                        let name = format!("json.{}", found.name);
+                    let module = match reach {
+                        Reach::Import(name) => Some(name),
+                        _ => (path == "std/core/json.mos").then_some("json"),
+                    };
+                    if let Some(module) = module
+                        && found.kind == Kind::Func
+                    {
+                        let name = format!("{module}.{}", found.name);
                         found.head = found.head.replacen(&found.name, &name, 1);
                         found.name = name;
                     }
