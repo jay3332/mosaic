@@ -89,7 +89,12 @@ fn only_what_runs_there() {
 
 #[test]
 fn a_system_of_ones_own_can_say_something_else() {
-    let own = "\ncomponent Pretend: system { func platform() -> string = \"ios\"  func language() -> string = \"en\" }\n";
+    let own = r#"
+service Pretend for system {
+  func platform() -> string = "ios"
+  func language() -> string = "en"
+}
+"#;
     let program = format!("{PROGRAM}{own}");
     let all = "Web Phone Desk Other on_web on_phone elsewhere";
     assert_eq!(has(&made_for(&program, Some("web"))), all);
