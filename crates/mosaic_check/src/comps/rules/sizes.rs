@@ -1,5 +1,7 @@
 //! `self.width` and `self.height`, which can only be used where the size doesn't depend on what the component shows.
 
+use std::cell::OnceCell;
+
 use mosaic_abi::PropId;
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
@@ -10,6 +12,7 @@ use mosaic_ir::{
 use super::labels::roots;
 use super::walk::{blocks_of, parts};
 use crate::checker::Checker;
+use crate::hash::{Map, Set};
 
 /// The direction of a size.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -351,30 +354,100 @@ pub(super) fn leads_to(program: &Program, from: CompId, to: CompId, depth: usize
             )
 }
 
+/// The calls that say something about the size of a component.
+struct Sized<'p> {
+    /// By the component that they show, in the order in which they are written.
+    calls: Map<CompId, Vec<(usize, &'p Component, &'p CompUse)>>,
+    /// The components that can show each one as their root.
+    around: Map<CompId, Vec<CompId>>,
+}
+
+impl<'p> Sized<'p> {
+    fn new(program: &'p Program, axis: Axis) -> Self {
+        let (mut calls, mut around) = (Map::default(), Map::default());
+        let mut count = 0;
+        for (id, comp) in program.comps.iter_enumerated() {
+            let blocks: Vec<BlockId> = comp.blocks.indices().collect();
+            for usage in parts(comp, &blocks).comps {
+                let rules = usage.outer_rules.iter().flat_map(|r| &r.attrs);
+                let mut said = usage.outer.iter().chain(rules);
+                if said.any(|a| a.prop == axis.props()[0]) {
+                    let calls: &mut Vec<_> = calls.entry(usage.comp).or_default();
+                    calls.push((count, comp, usage));
+                    count += 1;
+                }
+            }
+            for view in roots(comp) {
+                if let View::Comp(usage) = view {
+                    let around: &mut Vec<_> = around.entry(usage.comp).or_default();
+                    around.push(id);
+                }
+            }
+        }
+        Self { calls, around }
+    }
+
+    /// Those of which this component can be the root, in the order in which they are written.
+    fn of(&self, comp: CompId) -> Vec<(&'p Component, &'p CompUse)> {
+        let mut seen: Set<CompId> = [comp].into_iter().collect();
+        let mut next = vec![comp];
+        let mut found = Vec::new();
+        while let Some(comp) = next.pop() {
+            found.extend(self.calls.get(&comp).into_iter().flatten().copied());
+            let around = self.around.get(&comp).into_iter().flatten().copied();
+            next.extend(around.filter(|comp| seen.insert(*comp)));
+        }
+        found.sort_unstable_by_key(|(at, ..)| *at);
+        let calls = found.into_iter();
+        calls.map(|(_, comp, usage)| (comp, usage)).collect()
+    }
+}
+
+/// What is wrong with the size of a component that uses it.
+enum Wrong {
+    /// The component itself doesn't have one that it can know.
+    Own(Why),
+    /// It decides here which root view is shown, and they have different ones.
+    Choice(Span),
+    /// Calls give it one that it can't know.
+    Calls(Vec<Why>),
+}
+
 impl Checker<'_> {
     pub(super) fn sizes(&mut self) {
+        let sized = [OnceCell::new(), OnceCell::new()];
+        let mut found = Vec::new();
         for of in (0..self.comps.len()).map(|i| CompId(i as u32)) {
             // A drawing or layout has no views that could decide its size.
             let has_views = !self.program.comps[of].blocks.is_empty();
             if self.comps[of].is_broken || self.comps[of].sizes.is_empty() || !has_views {
                 continue;
             }
-            for axis in [Axis::X, Axis::Y] {
-                self.size_of(of, axis);
+            for (axis, sized) in [Axis::X, Axis::Y].into_iter().zip(&sized) {
+                if let Some((at, wrong)) = self.size_of(of, axis, sized) {
+                    found.push((of, axis, at, wrong));
+                }
             }
+        }
+        for (of, axis, at, wrong) in found {
+            self.report_size(of, axis, at, wrong);
         }
     }
 
-    fn size_of(&mut self, of: CompId, axis: Axis) {
+    /// Where a component uses its size, and what is wrong with that.
+    fn size_of<'p>(
+        &'p self,
+        of: CompId,
+        axis: Axis,
+        sized: &OnceCell<Sized<'p>>,
+    ) -> Option<(Span, Wrong)> {
         let used = |axis: Axis| {
             let mut sizes = self.comps[of].sizes.iter();
             sizes
                 .find(|(name, _)| name.as_str().ends_with(axis.word()))
                 .map(|(_, span)| *span)
         };
-        let Some(at) = used(axis) else {
-            return;
-        };
+        let at = used(axis)?;
         let program = &self.program;
         let sizes = Sizes {
             program,
@@ -382,61 +455,59 @@ impl Checker<'_> {
             of,
             both: used(axis.other()).is_some(),
         };
-        let why = sizes.roots(of, &mut Vec::new(), 0);
-        if let Some(why) = &why
-            && let Some(first) = self.comps[of].copy_of
-            && self.is_reported(first, axis, why)
-        {
-            return;
+        if let Some(why) = sizes.roots(of, &mut Vec::new(), 0) {
+            return Some((at, Wrong::Own(why)));
         }
-        if why.is_none()
-            && let Some(choice) = sizes.same_everywhere()
-        {
-            let word = axis.word();
-            let name = self.comps[of].name;
-            let span = Span::new(choice.file, choice.start, choice.start + 2);
-            self.report(
-                Diagnostic::error(
-                    "layout.cyclic",
-                    at,
-                    format!("this decides which view `{name}` shows, and they don't all have the same {word}"),
-                )
-                .label(span, "the choice is made here")
-                .note(format!("give all of them the same `{word}`, or put the `if` into a `Column`")),
-            );
-            return;
-        }
-        if let Some(why) = why {
-            let diagnostic = self.cyclic(of, axis, at, &why);
-            self.report(diagnostic);
-            return;
+        if let Some(choice) = sizes.same_everywhere() {
+            return Some((at, Wrong::Choice(choice)));
         }
         // Calls can give it another size.
-        let mut wrong = Vec::new();
-        for (_, comp) in program.comps.iter_enumerated() {
-            let blocks: Vec<BlockId> = comp.blocks.indices().collect();
-            for usage in parts(comp, &blocks).comps {
-                let rules = usage.outer_rules.iter().flat_map(|r| &r.attrs);
-                let mut said = usage.outer.iter().chain(rules);
-                if !said.any(|a| a.prop == axis.props()[0]) || !leads_to(program, usage.comp, of, 0)
+        let calls = sized.get_or_init(|| Sized::new(program, axis)).of(of);
+        let wrong = calls.into_iter().filter_map(|(comp, usage)| {
+            let mut outer = vec![call_layer(comp, usage)];
+            sizes.roots(usage.comp, &mut outer, 0)
+        });
+        let wrong: Vec<Why> = wrong.collect();
+        (!wrong.is_empty()).then_some((at, Wrong::Calls(wrong)))
+    }
+
+    fn report_size(&mut self, of: CompId, axis: Axis, at: Span, wrong: Wrong) {
+        let word = axis.word();
+        let name = self.comps[of].name;
+        match wrong {
+            Wrong::Own(why) => {
+                if let Some(first) = self.comps[of].copy_of
+                    && self.is_reported(first, axis, &why)
                 {
-                    continue;
+                    return;
                 }
-                let mut outer = vec![call_layer(comp, usage)];
-                wrong.extend(sizes.roots(usage.comp, &mut outer, 0));
+                let diagnostic = self.cyclic(of, axis, at, &why);
+                self.report(diagnostic);
             }
-        }
-        for why in wrong {
-            let word = axis.word();
-            let name = self.comps[of].name;
-            let diagnostic = Diagnostic::error(
-                "layout.cyclic",
-                why.at,
-                format!("the {word} of `{name}` can't depend on what it shows"),
-            )
-            .label(at, format!("it uses `self.{word}` here"));
-            let diagnostic = self.with_size(diagnostic, axis, &why);
-            self.report(diagnostic);
+            Wrong::Choice(choice) => {
+                let span = Span::new(choice.file, choice.start, choice.start + 2);
+                self.report(
+                    Diagnostic::error(
+                        "layout.cyclic",
+                        at,
+                        format!("this decides which view `{name}` shows, and they don't all have the same {word}"),
+                    )
+                    .label(span, "the choice is made here")
+                    .note(format!("give all of them the same `{word}`, or put the `if` into a `Column`")),
+                );
+            }
+            Wrong::Calls(all) => {
+                for why in all {
+                    let diagnostic = Diagnostic::error(
+                        "layout.cyclic",
+                        why.at,
+                        format!("the {word} of `{name}` can't depend on what it shows"),
+                    )
+                    .label(at, format!("it uses `self.{word}` here"));
+                    let diagnostic = self.with_size(diagnostic, axis, &why);
+                    self.report(diagnostic);
+                }
+            }
         }
     }
 
