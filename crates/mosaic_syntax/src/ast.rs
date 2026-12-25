@@ -287,8 +287,19 @@ pub struct Case {
     pub docs: Option<String>,
     /// Its name.
     pub name: Ident,
-    /// Payload parts, each with an optional name.
-    pub payload: Vec<(Option<Ident>, Type)>,
+    /// Payload parts.
+    pub payload: Vec<CasePart>,
+}
+
+/// A part of the payload of a case.
+#[derive(Clone, Debug)]
+pub struct CasePart {
+    /// Its name, if it has one.
+    pub name: Option<Ident>,
+    /// Its type.
+    pub ty: Type,
+    /// Used when a value is made without it.
+    pub default: Option<Expr>,
 }
 
 /// `type A<T> = B where self > 0`

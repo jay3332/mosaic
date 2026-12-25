@@ -723,6 +723,7 @@ impl<'a> Body<'_, 'a> {
         let what = match self.default_of {
             _ if name.name == "self" => "`self`".to_string(),
             Some(DefaultOf::Field(..)) => format!("the field `{}`", name.name),
+            Some(DefaultOf::Part(..)) => format!("the part `{}`", name.name),
             _ => format!("the parameter `{}`", name.name),
         };
         self.report(
@@ -753,6 +754,10 @@ impl<'a> Body<'_, 'a> {
             Some(DefaultOf::Field(id, _)) => {
                 let fields = &self.c.program.structs[id].fields;
                 fields.iter().any(|f| f.name == name)
+            }
+            Some(DefaultOf::Part(id, case, _)) => {
+                let parts = &self.c.program.enums[id].cases[case as usize].payload;
+                parts.iter().any(|(part, _)| *part == Some(name))
             }
             None => match self.comp().map(|comp| self.c.comps[comp].sort) {
                 Some(Sort::Template(id)) if self.role == Some(CodeRole::Default) => {

@@ -187,7 +187,7 @@ Field       = Private? name TypeNote Default?
 Enum        = "enum" <same-line> name Generics? "{" (";" | Case | TypeMember)* "}"
 Case        = "case" <same-line> name
                 (<same-line> "(" (Payload ("," Payload)* ","?)? ")")?
-Payload     = (name ":")? Type
+Payload     = (name ":")? Type Default?
 TypeMember  = Private? (Const | TypeComputed | Func)
 TypeComputed = "intrinsic" <same-line> "computed" <same-line> name TypeNote
             | "computed" <same-line> name TypeNote "=" Expr

@@ -179,6 +179,26 @@ test "null can be written, and any value read" {
   }
 }
 
+enum Piece {
+  case heading(words: string, number: string = "", at: List<int> = [1, 2])
+  case line(string, int = 3)
+  case more(next: Piece = .line("last"), far: int? = 4)
+}
+/// Parts that aren't there have their defaults.
+func pieces_back(s: string, n: int) -> string {
+  let word = json.encode(s)
+  let text = "[{\"heading\":{\"words\":$word}},{\"heading\":{\"words\":$word,\"at\":[$n]}},{\"line\":{\"0\":$word}},{\"more\":{}},{\"more\":{\"next\":{\"more\":{\"far\":$n}},\"far\":null}}]"
+  return match json.decode<List<Piece>>(text) { case ok(pieces) => "${pieces == [.heading(s), .heading(s, at: [n]), .line(s), .more(), .more(next: .more(far: n), far: none)]} ${json.encode(pieces)}"  case error(e) => "wrong ${e.path}" }
+}
+
+test "parts of cases have defaults" {
+  expect pieces_back("a", 7).starts_with("true ")
+  let made = Piece.heading("One")
+  expect made is .heading("One", "", _) && made == .heading("One", number: "", at: [1, 2]) && made != .heading("One", "1")
+  expect Piece.more() == .more(next: .line("last", 3), far: 4)
+  expect json.decode<Piece>("{\"line\":{}}").error?.path == "line.0"
+}
+
 // These are compared for many arguments, by the tests of the generators.
 func any_json(all: List<json.Json>) -> string = json.encode(all)
 func any_back(all: List<json.Json>) -> string = match json.decode<json.Json>(json.encode(all)) { case ok(x) => json.encode(x)  case error(e) => "${e.message} ${e.path}" }

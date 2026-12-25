@@ -327,9 +327,14 @@ impl From<&Case> for Tree {
         Tree::new("case")
             .with(&case.name)
             .docs(case.docs.as_ref())
-            .all(case.payload.iter().map(|(name, ty)| match name {
-                Some(name) => Tree::new("param").with(name).with(ty),
-                None => ty.into(),
+            .all(case.payload.iter().map(|part| {
+                if part.name.is_none() && part.default.is_none() {
+                    return (&part.ty).into();
+                }
+                Tree::new("param")
+                    .all(&part.name)
+                    .with(&part.ty)
+                    .group("=", &part.default)
             }))
     }
 }

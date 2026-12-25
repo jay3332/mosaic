@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_base::Span;
-use mosaic_ir::{Func, FuncId, Program, StructId, Ty, TyId};
+use mosaic_ir::{EnumId, Func, FuncId, Program, StructId, Ty, TyId};
 use mosaic_locale::Languages;
 use mosaic_paint::Backdrop;
 use mosaic_scene::{ArrangeCx, Canvas, Host, Scene, Size, Str};
@@ -135,6 +135,14 @@ impl Cx<'_> {
     /// When the field has no default.
     pub fn field_default(&mut self, id: StructId, field: usize) -> Result<Value, Trap> {
         self.runtime.field_default(id, field)
+    }
+
+    /// The same for a part of a case that has a default.
+    ///
+    /// # Panics
+    /// When the part has none.
+    pub fn part_default(&mut self, id: EnumId, case: u32, part: usize) -> Result<Value, Trap> {
+        self.runtime.part_default(id, case, part)
     }
 
     /// `focus.to` and, without an id, `focus.clear`: acts when the turn is over. The last call in a turn wins.

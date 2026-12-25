@@ -818,6 +818,7 @@ RIGHT = [
     "func f() { if a { } else { }\n  .b }",
     "func f() { expect (a || b) && c\n  expect(a)\n  expect .a == b\n  expect = 1\n  expect.a() }",
     "struct A { b: int, c: int }",
+    "enum A { case b(c: int = 1, d: int? = none)  case e(int = 2,)  case f }",
     "func f() { g() let b = 2; g() return }",
     "func f() { g() go b }",
     "component A { B(c: raw if d { 1px } else { 2px }, raw d ?? e) }",

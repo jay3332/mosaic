@@ -91,6 +91,8 @@ pub enum Item {
     MapList(TyId, MapPart, TyId),
     /// The value that a field gets when a JSON object doesn't have it.
     Default(StructId, u32),
+    /// The same for a part of a case, with the numbers of both.
+    PartDefault(EnumId, u32, u32),
     /// Constants for the cases of an enum.
     Cases(EnumId),
     /// A string that is written in the program.

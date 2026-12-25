@@ -1370,3 +1370,7 @@ service s {
     (state b (: int) private)
     (async-computed c (call d ()) private)
     (func private e)))
+
+=== defaults of what a case holds
+enum Block { case heading(words: string, number: string = "", int = 2,)  case line }
+---

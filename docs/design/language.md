@@ -142,7 +142,7 @@ A struct with a private field that has no default is made only in its module, wh
 `computed` members are read without parentheses. Only a `mutating func` may assign to `self` and its fields, and it can only be called on a `var` or `state`
 (or a path into one, also through `?.`); it means "compute the new value and store it back", so other copies are unaffected. Arguments are evaluated first, then the current value is taken. `Type.name` reaches constants and static functions, and `.name` does where the type is expected.
 
-**Enums** have cases with optional payloads: `case failed(E)`, or labeled `case moved(from: Point, to: Point)`.
+**Enums** have cases with optional payloads: `case failed(E)`, or labeled `case moved(from: Point, to: Point)`. A part can have a default, `case heading(words: string, number: string = "")`, which `json.decode` uses as well.
 Write `.failed(e)` where the type is known, `Load.failed(e)` elsewhere. Enums whose cases have no payload also have
 `Step.cases`, the list of them, and `step.name`.
 

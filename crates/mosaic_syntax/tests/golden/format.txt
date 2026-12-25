@@ -1022,3 +1022,8 @@ service s {
   /// Doc.
   private func e()
 }
+
+=== defaults of what a case holds
+enum Block { case heading(words:string,number:string="",int=2)
+  case line(int  =  3,) }
+---

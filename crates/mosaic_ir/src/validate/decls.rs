@@ -64,8 +64,21 @@ impl<'a> Validator<'a> {
             if let Some(name) = repeated(e.cases.iter().map(|c| c.name)) {
                 self.error(format!("has two cases `{name}`"));
             }
-            for (_, ty) in e.cases.iter().flat_map(|c| &c.payload) {
-                self.value_type(*ty);
+            for case in &e.cases {
+                for (i, (_, ty)) in case.payload.iter().enumerate() {
+                    self.value_type(*ty);
+                    if let Some(default) = case.default_of(i) {
+                        let at = At {
+                            generics: e.generics.len(),
+                            ..At::NOWHERE
+                        };
+                        self.code(at, default, *ty);
+                    }
+                }
+                self.ensure(
+                    case.defaults.is_empty() || case.defaults.len() == case.payload.len(),
+                    || format!("has another number of defaults than parts in `{}`", case.name),
+                );
             }
         }
         for (id, r) in program.refined.iter_enumerated() {

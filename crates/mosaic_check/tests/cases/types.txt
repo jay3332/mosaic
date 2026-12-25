@@ -429,3 +429,27 @@ func f(text: string) -> int {
 ## never fits everywhere
 func f(x: int?) -> int = x ?? panic("no")
 func g(x: int) -> string = if x > 0 { "a" } else { panic("no") }
+
+## defaults of what a case holds
+const dots = 3
+func made() -> string = "made"
+enum Block<T> {
+  case heading(words: string, number: string = made(), dots: int = dots)
+  case list(List<T> = [], more: Block<T>? = none, wait: Duration = 1s)
+  case plain(string = "")
+  func short() -> Block<T> = .heading("a", dots: 1)
+}
+enum Load { case ready(Result<void, string> = .ok)  case text(a: string? = none, b: int) }
+func f(b: Block<int>) -> int = match b { case heading(_, _, n) => n  case list(xs, _, _) => xs.count  case plain => 0 }
+func g() -> List<Block<int>> = [.heading("a"), .heading("a", "1"), .heading(words: "a", dots: 2), .list(), .list([1], wait: 2s), .list(more: .plain()), .plain()]
+func h() -> List<Load> = [.ready(), .ready(.error("x")), .text(b: 3), .text(a: "x", b: 3)]
+
+## defaults of what a case holds, in the wrong way
+enum Block {
+  case heading(words: string, number: string = 1)
+  case line(a: int, b: int = a)
+  case word(text: string = missing)
+  case both(int = 1, int)
+}
+func f() -> List<Block> = [.heading(), .heading("a", "b", "c"), .line(b: 2), .plain, .word, .both(1)]
+func g(b: Block) -> bool = b is .heading("a")

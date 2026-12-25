@@ -181,7 +181,7 @@ struct Track {
 
 ## enum
 
-One of several cases, which may hold values. Write `.done` where the type is known and `Step.done` elsewhere, and take it apart with `match`. Without values, `Size.cases` lists all of them.
+One of several cases, which may hold values. Write `.done` where the type is known and `Step.done` elsewhere, and take it apart with `match`. A value can have a default, as in `case failed(code: int = 0)`. Without values, `Size.cases` lists all of them.
 
 ```mosaic
 enum Step {

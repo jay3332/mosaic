@@ -644,7 +644,7 @@ impl<'a> Checker<'a> {
                     let parts: Vec<TyId> = payload.iter().map(|(_, ty)| *ty).collect();
                     let parts = self.subst_all(&parts, &args, None);
                     let written = ast.map_or(&[][..], |ast| &ast.cases[i].payload);
-                    let spans = (0..parts.len()).map(|i| written.get(i).map(|(_, ty)| ty.span));
+                    let spans = (0..parts.len()).map(|i| written.get(i).map(|part| part.ty.span));
                     cases.push(parts.into_iter().zip(spans).collect());
                 }
                 if cases.is_empty() {

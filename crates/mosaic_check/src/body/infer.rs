@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
+use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::flexible::{is_flexible, is_float_literal};
@@ -37,6 +37,8 @@ pub(super) enum Defaults {
     Struct(StructId),
     /// The number counts only the fields that others than its module know.
     Known(StructId),
+    /// The number of a case, and a bit for each part that has the type `void` and so isn't a parameter.
+    Case(EnumId, u32, u64),
 }
 
 /// The arguments of a call.
@@ -132,7 +134,7 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn call_with(&mut self, callee: &Callee, given: Given<'a>, want: Want) -> Called {
         let sig = callee.sig.clone();
         let declared = match callee.defaults {
-            Defaults::None => None,
+            Defaults::None | Defaults::Case(..) => None,
             Defaults::Func(func, _) => Some(self.c.program.funcs[func].span),
             Defaults::Struct(id) | Defaults::Known(id) => {
                 Some(self.c.index.definitions[self.c.structs[id].def].span)
@@ -716,6 +718,11 @@ impl<'a> Body<'_, 'a> {
                 let mut known = fields.filter(|(_, field)| !field.is_private);
                 let (field, _) = known.nth(param as usize).expect("a field for each one");
                 DefaultOf::Field(id, field as u32)
+            }
+            Defaults::Case(id, case, void) => {
+                let is_void = |part: &u32| void.checked_shr(*part).is_some_and(|v| v & 1 == 1);
+                let mut parts = (0..).filter(|part| !is_void(part));
+                DefaultOf::Part(id, case, parts.nth(param as usize).unwrap_or(param))
             }
         };
         self.use_default(of, type_args, ty, span)
