@@ -1,6 +1,6 @@
 # Agents see and use a program that is running
 Status: working
-Updated: 2026-12-25 10:43 UTC
+Updated: 2026-12-25 11:09 UTC
 Paths: `crates/mosaic_live` (new), and for what connects to it `crates/mosaic_tools/src/stage`, `crates/mosaic_preview`, `crates/mosaic_cli`. `crates/mosaic_rt`, `mosaic_c` and `mosaic_js` only after asking
 
 The task has three parts. **The first**, which is being built now: the crate, one interface for the stage and for a program that is running, `tree`, `try` and `render` through it, `apps`, `state`, and `mosaic run` in a window. The others: log, `wait`, secrets, title, edits, terminals; then `mosaic mcp`, native programs, pages, `record`, the attack and the comparison with Slint.
@@ -17,11 +17,12 @@ The task has three parts. **The first**, which is being built now: the crate, on
 - Tried by hand with `examples/todo.mos` in a real window on a private display (Xvfb, painted in software): `apps`, `tree`, `try` with typing and clicks, `state`, `resize`, `render`.
 
 ## Being built
-Written, and waiting for a place among the builds. The last commit that was compiled and tested is `214a7940`, so begin with `cargo check -p mosaic_scene -p mosaic_interp -p mosaic_tools -p mosaic_preview -p mosaic_cli -p mosaic_mcp --all-targets` if you go on from here.
+Written, and compiled at `646cb6a6` (`cargo check` of `mosaic_live`, `mosaic_scene`, `mosaic_interp`, `mosaic_tools`, `mosaic_preview`, `mosaic_cli` and `mosaic_mcp` with `--all-targets`), but the tests ran at `a4e0a5a1` for the last time. They are running now.
 
 - What moves is told and painted where it comes to rest. Trying by hand showed that a dialog that has just been closed was still listed, with all its views, while it faded away, and that a button that fades in had the opacity of that moment. The scene could look at itself at rest already (`Scene::at_rest`).
 - `try` asks a running program for all its views once for each action, and not twice.
 - `mosaic apps` named the folder of a single file twice (`examples/examples/todo.mos`).
+- In a terminal, `mosaic tree 1` called every control too small, because it compared a line of 16 px with the 24 px that a mouse needs in a window, and it said that focus rings were cut off, which a terminal doesn't draw.
 - The shared branch of today and `local/seeing` (`0640370e`) are taken in. Conflicts: `mosaic_preview/src/{preview,source}.rs` and `mosaic_tools/src/stage/{mod,play}.rs` keep both sides, `mosaic_tui/tests/terminal/session.rs` is theirs, and what `seeing` says about typing into something that takes no text is in `stage/trying/refusal.rs` for running programs, too.
 
 ## Not begun
@@ -63,7 +64,7 @@ Of this part, at `a4e0a5a1`, each with `RUST_TEST_THREADS=4` (with a thread for 
 | `cargo test -p mosaic_preview` | 19 passed, 1 failed: a wrong size in a new test, corrected since |
 | `cargo test -p mosaic_cli --test program` | 73 passed, 3 failed: `find::documentation_with_and_without_a_package` above, and two of `live`, corrected since |
 
-`tree` and `try` have to print the same as before for a component. Before anything was changed, their answers for 41 programs of `examples` were written down (text and JSON, light and dark, two sizes, from right to left, `--source`, and four lists of actions for each program): 486 answers. All are the same with `214a7940`.
+`tree` and `try` have to print the same as before for a component. Before anything was changed, their answers for 41 programs of `examples` were written down (text and JSON, light and dark, two sizes, from right to left, `--source`, and four lists of actions for each program): 486 answers. All were the same with `a4e0a5a1`.
 
 Two things are different for a component on purpose, and no recorded answer has them: `type "Name" "Ana"` finds a field by its placeholder also when it isn't empty anymore, and "there is no number N" counts the views as the program counts them.
 
