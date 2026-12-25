@@ -38,10 +38,16 @@ func pairs(xs: List<int>) -> int {
 
 func numbered(xs: List<int>) -> int {
   var sum = 0
-  for (i, x) in xs.enumerated() {
-    sum += natural(i) * x + positive(xs.count - i)
-  }
+  for (i, x) in xs.enumerated() { sum += natural(i) * x + positive(xs.count - i) }
   return sum
+}
+
+func in_a_short_one(xs: List<int>, wanted: int) -> int {
+  if xs.count > 10 { return -1 }
+  for (i, x) in xs.enumerated() {
+    if x == wanted { return digit(i) }
+  }
+  return -1
 }
 
 func from_the_back(xs: List<int>) -> int {
@@ -69,6 +75,7 @@ test "positions" {
   for i in -3..8 { let _ = at(xs, i) + or_last(xs, i) + halves(xs, i) }
   let _ = pairs(xs) + pairs([]) + numbered(xs) + numbered([])
   expect from_the_back(xs) == 3
+  expect in_a_short_one(xs, wanted: 7) == 3
   expect halves(xs, 6) == 3
 }
 
@@ -144,7 +151,9 @@ test "structs" {
   expect !hall.take(Seat(-2, 3))
   for _ in 0..3 { hall.grow() }
   expect hall.rows == 9
-  for row in -5..15 { let _ = seat_row(Seat(row, 1)) + moved(Seat(row, 1)) + label(hall, row) }
+  for row in -5..15 {
+    let _ = seat_row(Seat(row, 1)) + moved(Seat(row, 1)) + label(hall, row)
+  }
 }
 
 // Values of a refinement type as parts of others.

@@ -59,7 +59,9 @@ test "arithmetic" {
   for n in -300..300 {
     let _ = bounded(n) + by_hand(n) + last_digit(n) + distance(n, 7) + doubled(n) + time(n, n)
   }
-  for p in 0..100 { let _ = rest(p) + middle(p, 100 - p) + larger(p, 50) + quarter(p) }
+  for p in 0..100 {
+    let _ = rest(p) + middle(p, 100 - p) + larger(p, 50) + quarter(p)
+  }
   for n in 1..20 { let _ = wider(narrower(n)) }
   for now in 0..1439 { let _ = next_minute(now) + before(now) }
   expect time(24, 60) == 1439
@@ -98,6 +100,12 @@ func by_name(n: int, is_wanted: bool) -> int {
   return digit(n)
 }
 
+func by_other_name(n: int) -> int {
+  let same = n
+  if n < 0 || n > 9 { return 0 }
+  return digit(same)
+}
+
 func with_more(n: int, m: int) -> int {
   if n < 0 || m < 0 { return 0 }
   if n + m < 10 { return digit(n) + digit(m) + digit(n + m) }
@@ -132,6 +140,7 @@ func letters(c: char) -> int {
 test "conditions" {
   for n in -20..200 {
     let _ = both(n) + leaves(n) + in_range(n) + not_in_range(n) + by_name(n, n % 2 == 0) + found(n) + tried(n)
+    expect by_other_name(n) == both(n) || n < 0 || n > 9
     let _ = "${by_pattern(n)} ${to_the_right(n)}"
     for m in -3..3 { let _ = with_more(n, m) + same_product(n, m) }
   }
@@ -255,7 +264,9 @@ func at_the_end(n: int) -> int {
 }
 
 test "variables" {
-  for n in -5..20 { let _ = again(n) + after_another(n, [1]) + kept(n) + at_the_end(n) }
+  for n in -5..20 {
+    let _ = again(n) + after_another(n, [1]) + kept(n) + at_the_end(n)
+  }
 }
 
 // Lambdas.
