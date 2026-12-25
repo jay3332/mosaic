@@ -1,7 +1,10 @@
 //! Expressions.
 
 use mosaic_base::Span;
-use mosaic_ir::{BinaryOp, Const, Conversion, Expr, ExprKind, IntTy, Program, Ty, TyId, UnaryOp};
+use mosaic_ir::{
+    BinaryOp, Const, Conversion, Expr, ExprKind, FuncBody, IntTy, Program, Ty, TyId, UnaryOp,
+    intrinsics,
+};
 
 use super::What;
 use super::body::{Body, Known, Val};
@@ -10,18 +13,19 @@ use crate::Source;
 use crate::shape::Shape;
 
 /// A `float` as a constant.
-pub(super) fn float(value: f32) -> Val {
-    let text = if value.is_nan() {
+pub(super) fn float(value: f64) -> Val {
+    let short = value as f32;
+    let text = if short.is_nan() {
         "mo_float(2143289344u)".into()
-    } else if value.is_infinite()
-        || value.is_subnormal()
-        || (value == 0.0 && value.is_sign_negative())
+    } else if short.is_infinite()
+        || short.is_subnormal()
+        || (short == 0.0 && short.is_sign_negative())
     {
-        format!("mo_float({}u)", value.to_bits())
-    } else if value < 0.0 {
-        format!("({value:?})")
+        format!("mo_float({}u)", short.to_bits())
+    } else if short < 0.0 {
+        format!("({short:?})")
     } else {
-        format!("{value:?}")
+        format!("{short:?}")
     };
     Val {
         known: Some(Known::Float(value)),
@@ -29,9 +33,9 @@ pub(super) fn float(value: f32) -> Val {
     }
 }
 
-/// The same with all digits of 64 bits, for a function that has a use for them in CUDA.
+/// The same with all digits of 64 bits, for a helper of CUDA that has a use for them.
 pub(super) fn with_all_digits(value: f64) -> Val {
-    let short = float(value as f32);
+    let short = float(value);
     if !(value as f32).is_normal() || f64::from(value as f32) == value {
         return short;
     }
@@ -45,23 +49,45 @@ pub(super) fn with_all_digits(value: f64) -> Val {
     }
 }
 
-/// What a `float` made of constants is on the processor.
+/// What a number made of constants is on the processor. [`Body::expr`] finds the same.
 pub(crate) fn known_float(program: &Program, e: &Expr) -> Option<f64> {
     let known = |e: &Expr| known_float(program, e);
-    Some(match &e.kind {
+    let value = match &e.kind {
         ExprKind::Const(Const::Float(value)) => *value,
         ExprKind::Global(id) => known(&program.globals[*id].value.expr)?,
         ExprKind::Unary(UnaryOp::Neg, a) => -known(a)?,
-        ExprKind::Binary(op, a, b) => {
-            let (a, b) = (known(a)?, known(b)?);
-            match op {
-                BinaryOp::Add => a + b,
-                BinaryOp::Sub => a - b,
-                BinaryOp::Mul => a * b,
-                BinaryOp::Div => a / b,
-                _ => return None,
+        ExprKind::Binary(op, a, b) => arithmetic(*op, known(a)?, known(b)?)?,
+        ExprKind::Convert(Conversion::FloatToFloat, a) => known(a)?,
+        ExprKind::Call(func, _, args) => match &program.funcs[*func].body {
+            FuncBody::Intrinsic(name)
+                if intrinsics::normalized(name.as_str()) == "float.to_float32" =>
+            {
+                known(&args[0])?
             }
-        }
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(rounded_to(program, e.ty, value))
+}
+
+/// What a value of this type keeps of a number. For `float32`, rounding after each step with 64 bits gives what steps with 32 bits give.
+fn rounded_to(program: &Program, ty: TyId, value: f64) -> f64 {
+    match program.types.get(ty) {
+        Ty::Float32 => f64::from(value as f32),
+        Ty::Refined(id) => rounded_to(program, program.refined[*id].base, value),
+        _ => value,
+    }
+}
+
+/// `a op b`, if that is a number.
+fn arithmetic(op: BinaryOp, a: f64, b: f64) -> Option<f64> {
+    Some(match op {
+        BinaryOp::Add => a + b,
+        BinaryOp::Sub => a - b,
+        BinaryOp::Mul => a * b,
+        BinaryOp::Div => a / b,
+        BinaryOp::Rem => a % b,
         _ => return None,
     })
 }
@@ -80,6 +106,7 @@ pub(super) fn int(value: i64, ty: IntTy) -> Val {
     };
     Val {
         known: Some(Known::Int(value)),
+        is_data: true,
         ..Val::new(text, Shape::Int(ty))
     }
 }
@@ -91,6 +118,9 @@ impl<'a> Body<'a, '_> {
             self.span = e.span;
         }
         let mut value = self.kind(e);
+        if let Some(Known::Float(known)) = &mut value.known {
+            *known = rounded_to(self.cx.program, e.ty, *known);
+        }
         if self.dead {
             // Nothing after this happens, whatever it is.
             value = Val {
@@ -124,6 +154,7 @@ impl<'a> Body<'a, '_> {
             ExprKind::Local(id) => match self.shapes[*id] {
                 Some(shape) => Val {
                     varies: self.locals[*id].mutable,
+                    is_data: self.data[*id] && !self.locals[*id].mutable,
                     ..Val::new(self.name(*id), shape)
                 },
                 // It would have had its value from something that was reported.
@@ -153,9 +184,10 @@ impl<'a> Body<'a, '_> {
             ExprKind::Field(value, index) => {
                 let value = self.expr(value);
                 match self.cx.shapes.field(value.shape, *index) {
-                    Some((name, shape)) => {
-                        Val::of(format!("{}.{name}", value.text), shape, &[&value])
-                    }
+                    Some((name, shape)) => Val {
+                        is_data: value.is_data,
+                        ..Val::of(format!("{}.{name}", value.text), shape, &[&value])
+                    },
                     None => value_without(value),
                 }
             }
@@ -204,6 +236,9 @@ impl<'a> Body<'a, '_> {
             ExprKind::Reload(_) => self.unsupported("`reload`", NO_WAIT),
             ExprKind::Await(_) => self.unsupported("`await`", NO_WAIT),
             ExprKind::Spawn(_) => self.unsupported("`spawn`", NO_WAIT),
+            ExprKind::Background(..) | ExprKind::Known(_) => {
+                self.unsupported("`in_background`", NO_WAIT)
+            }
             ExprKind::ViewBlock(_) | ExprKind::MakeView(_) => self.unsupported("a `View`", NO_VIEW),
             ExprKind::Render(_) => self.unsupported("`render`", NO_TESTS),
             ExprKind::Quantifier(_) => self.unsupported("`forall` and `exists`", NO_TESTS),
@@ -226,7 +261,7 @@ impl<'a> Body<'a, '_> {
             (Const::Void, _) => Val::void(),
             (Const::Bool(value), _) => Val::new(if *value { "true" } else { "false" }, shape),
             (Const::Int(value), Shape::Int(int_ty)) => int(*value as i64, int_ty),
-            (Const::Float(value), _) => float(*value as f32),
+            (Const::Float(value), _) => float(*value),
             (Const::Color(value), _) => Val::new(format!("{value}u"), shape),
             _ => Val::error(),
         }
@@ -247,6 +282,9 @@ impl<'a> Body<'a, '_> {
         if let ExprKind::Const(value) = &global.value.expr.kind {
             return self.constant(value, global.ty);
         }
+        if let Some(value) = known_float(self.cx.program, &global.value.expr) {
+            return self.constant(&Const::Float(value), global.ty);
+        }
         let span = self.span;
         let Some(made) = self.cx.instance(What::Global(id), Vec::new(), span) else {
             return Val::error();
@@ -261,6 +299,8 @@ impl<'a> Body<'a, '_> {
         let name = self.temp();
         let ty = self.cx.shapes.name(made.ret).to_owned();
         self.top += &format!("{ty} {name} = {}();\n", made.name);
+        self.loops.most = self.loops.most.saturating_add(made.loops.most);
+        self.for_constants = self.for_constants.saturating_add(made.loops.always);
         self.constants.push((made.name.clone(), name.clone()));
         Val::new(name, made.ret)
     }
@@ -319,9 +359,12 @@ impl<'a> Body<'a, '_> {
             }
             _ => self.cx.shapes.tuple(shapes.collect()),
         };
-        let texts: Vec<_> = values.iter().map(|v| v.text.as_str()).collect();
+        let texts: Vec<_> = values.iter().map(|v| self.given(v)).collect();
         let text = format!("make_{}({})", self.cx.shapes.name(shape), texts.join(", "));
-        Val::of(text, shape, &values.iter().collect::<Vec<_>>())
+        Val {
+            is_data: values.iter().all(|v| v.is_data),
+            ..Val::of(text, shape, &values.iter().collect::<Vec<_>>())
+        }
     }
 
     fn list(&mut self, items: &'a [Expr], ty: TyId) -> Val {
@@ -350,12 +393,13 @@ impl<'a> Body<'a, '_> {
         let ty = self.cx.shapes.name(shape).to_owned();
         if values.is_empty() {
             let zero = self.cx.shapes.zero(shape);
-            self.declare(&name, shape, &zero);
+            self.declare(&name, &Val::new(zero, shape));
         } else {
             self.emit(&format!("{ty} {name};"));
         }
         for (i, value) in values.iter().enumerate() {
-            self.emit(&format!("{name}.at[{i}] = {};", value.text));
+            let text = self.copied(value, value.varies);
+            self.emit(&format!("{name}.at[{i}] = {text};"));
         }
         Val::new(name, shape)
     }
@@ -395,6 +439,21 @@ impl<'a> Body<'a, '_> {
         if let Some(bad) = [&a, &b].into_iter().find(|v| !v.is_there()) {
             return bad.clone();
         }
+        if let (Some(Known::Float(x)), Some(Known::Float(y))) = (a.known, b.known) {
+            // The processor computes with 64 bits. WGSL also refuses constants such as `1.0 / 0.0`.
+            if let Some(value) = arithmetic(op, x, y) {
+                return float(value);
+            }
+            let is = match op {
+                BinaryOp::Eq => x == y,
+                BinaryOp::Ne => x != y,
+                BinaryOp::Lt => x < y,
+                BinaryOp::Le => x <= y,
+                BinaryOp::Gt => x > y,
+                _ => x >= y,
+            };
+            return Val::new(if is { "true" } else { "false" }, Shape::Bool);
+        }
         let symbol = match op {
             BinaryOp::Eq | BinaryOp::Ne => {
                 let equal = self.equal(&a, &b);
@@ -421,16 +480,6 @@ impl<'a> Body<'a, '_> {
         };
         match a.shape {
             Shape::Float => {
-                if let (Some(Known::Float(x)), Some(Known::Float(y))) = (a.known, b.known) {
-                    // WGSL refuses constants such as `1.0 / 0.0`.
-                    return float(match op {
-                        BinaryOp::Add => x + y,
-                        BinaryOp::Sub => x - y,
-                        BinaryOp::Mul => x * y,
-                        BinaryOp::Div => x / y,
-                        _ => x % y,
-                    });
-                }
                 let text = match op {
                     BinaryOp::Rem => format!("mo_rem_float({}, {})", a.text, b.text),
                     _ => format!("({} {symbol} {})", a.text, b.text),
@@ -456,13 +505,23 @@ impl<'a> Body<'a, '_> {
                             );
                         }
                         let text = format!("({} {symbol} {})", a.text, b.text);
-                        return Val::of(text, a.shape, &[&a, &b]);
+                        return Val {
+                            is_data: op == BinaryOp::BitAnd && a.is_data && b.is_data,
+                            ..Val::of(text, a.shape, &[&a, &b])
+                        };
                     }
                 };
                 let kind = if ty == IntTy::U32 { "uint" } else { "int" };
+                let [a, b] = match op {
+                    BinaryOp::Mul => self.factors(&a, &b),
+                    _ => [a, b],
+                };
                 let site = self.site(None);
                 let text = format!("mo_{name}_{kind}(RUN, {}, {}, {site})", a.text, b.text);
-                let result = self.pin(Val::new(text, a.shape));
+                let result = self.pin(Val {
+                    is_data: op == BinaryOp::Mul && a.is_data && b.is_data,
+                    ..Val::new(text, a.shape)
+                });
                 if ty.bits() == 32 {
                     return result;
                 }
@@ -496,15 +555,24 @@ impl<'a> Body<'a, '_> {
                 self.pin(Val::new(text, Shape::Int(IntTy::U32))).text
             }
         };
+        let of = |text: String| Val {
+            is_data: a.is_data,
+            ..Val::of(text, a.shape, &[&a])
+        };
         if op == BinaryOp::Shr {
-            return Val::of(format!("({} >> {by})", a.text), a.shape, &[&a]);
+            // In HLSL, a number would take the type of the amount, and lose its sign.
+            let text = match a.known {
+                Some(_) if ty != IntTy::U32 => format!("(int({}) >> {by})", a.text),
+                _ => format!("({} >> {by})", a.text),
+            };
+            return of(text);
         }
         let text = if ty == IntTy::U32 {
             format!("({} << {by})", a.text)
         } else {
             format!("int(uint({}) << {by})", a.text)
         };
-        self.wrapped(Val::of(text, a.shape, &[&a]), ty)
+        self.wrapped(of(text), ty)
     }
 
     fn convert(&mut self, conversion: Conversion, a: &'a Expr, ty: TyId) -> Val {
@@ -519,14 +587,17 @@ impl<'a> Body<'a, '_> {
             (Conversion::IntToInt, Shape::Int(from), Shape::Int(to)) => match value.known {
                 Some(Known::Int(known)) => int(known, to),
                 _ if (from == IntTy::U32) == (to == IntTy::U32) => Val { shape, ..value },
-                _ => Val::of(
-                    format!("{}({})", self.cx.shapes.name(shape), value.text),
-                    shape,
-                    &[&value],
-                ),
+                _ => Val {
+                    is_data: value.is_data,
+                    ..Val::of(
+                        format!("{}({})", self.cx.shapes.name(shape), value.text),
+                        shape,
+                        &[&value],
+                    )
+                },
             },
             (Conversion::IntToFloat, Shape::Int(_), _) => match value.known {
-                Some(Known::Int(known)) => float(known as f32),
+                Some(Known::Int(known)) => float(known as f64),
                 _ => Val::of(format!("float({})", value.text), shape, &[&value]),
             },
             (Conversion::FloatToFloat | Conversion::Retag, ..) => value,
@@ -588,7 +659,8 @@ impl<'a> Body<'a, '_> {
         if let Some(result) = result
             && !ends
         {
-            self.emit(&format!("{} = {};", result.text, value.text));
+            let text = self.copied(value, value.varies);
+            self.emit(&format!("{} = {text};", result.text));
         }
     }
 
@@ -609,8 +681,13 @@ impl<'a> Body<'a, '_> {
 
     /// Writes a call of a translated function.
     pub fn call_made(&mut self, made: &super::Instance, args: Vec<Val>) -> Val {
-        self.loops.rounds += made.loops.rounds;
         self.loops.vary |= made.loops.vary;
+        if made.loops.most > 0 {
+            self.last_loop = Some(self.span);
+            self.loops.most = self.loops.most.saturating_add(made.loops.most);
+            self.go_on(made.loops.unseen);
+            self.count(made.loops.always);
+        }
         let run = made.uses_run.then_some("RUN");
         let texts: Vec<_> = run
             .into_iter()

@@ -188,6 +188,9 @@ func alpha(a: int) -> int = ‹a¦self›
 struct Alpha { a: int; ‹¦static ›func b() -> int = «self».a }
 === const.type
 const seventeen: ‹int¦() -> void› = ‹1¦() => {}›
+=== const.too_much warning
+const func alpha(a: int) -> int { var b = 0; while b < a { b += 1 }; return b }
+func bravo() -> int = ‹alpha(100)¦«alpha(3000000)»›
 === naming.case
 struct ‹Alpha¦alpha› { a: int }
 === naming.case
@@ -209,3 +212,8 @@ match 5 {
   case 1 => print("a")
   case ‹_¦alpha› => print("b")
 }
+=== json.same_name package
+--- main.mos
+import json
+struct Alpha { line2: string, ‹line3¦line_2›: string }
+func alpha(a: Alpha) -> string = json.encode(a, names: «.camel»)

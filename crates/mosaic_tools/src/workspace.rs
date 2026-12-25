@@ -4,13 +4,13 @@
 mod tests;
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::{env, fs};
 
 use mosaic_base::source::{is_code, is_code_at};
-use mosaic_base::{Diagnostic, FileId, SourceMap};
+use mosaic_base::{Diagnostic, FileId, SourceMap, Span};
 use mosaic_check::package::{LANGUAGES, Loaded, LoadedPackage, Loader, Publish, Version};
 use mosaic_check::{Checked, Project};
 
@@ -50,11 +50,30 @@ pub struct Workspace {
     found: Found,
 }
 
+/// What has to be known about a package that is only in memory, besides its files: see [`Workspace::in_memory_with`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemoryPackage {
+    /// Its name.
+    pub name: String,
+    /// What the paths of its files begin with, with a `/` at the end. Nothing for the package that is opened.
+    pub folder: String,
+    /// Its version, which its app has unless it says something else.
+    pub version: Option<String>,
+    /// The language that its texts are written in, if that isn't English.
+    pub language: Option<String>,
+    /// The packages that its imports find: their names there, and their folders.
+    pub uses: Vec<(String, String)>,
+    /// The pictures in it, such as `images/logo.png`. Of others, `asset` says that they aren't there.
+    pub assets: Vec<String>,
+}
+
 /// What was found out since the last change.
 #[derive(Debug, Default)]
 struct Found {
     checked: OnceCell<Checked>,
-    /// What is wrong, where nobody has asked for more than that.
+    /// The same without what the program doesn't use, where nobody has asked for more than what is wrong.
+    used: OnceCell<Arc<Checked>>,
+    /// What is wrong, where a stage has found it.
     problems: OnceCell<Vec<Diagnostic>>,
     /// The program for a stage.
     scripts: RefCell<Vec<Arc<Script>>>,
@@ -93,20 +112,57 @@ impl Workspace {
     /// assert!(workspace.report(View::default()).is_ok());
     /// ```
     pub fn in_memory(name: &str) -> Self {
-        let mut loaded = Loaded::default();
-        let id = loaded.project.add_package(name, "");
-        loaded.packages.push(LoadedPackage {
-            id,
+        Self::in_memory_with(&[MemoryPackage {
             name: name.into(),
-            version: Some(Version::default()),
-            // Everything is below the empty path.
-            folder: PathBuf::new(),
-            source: PathBuf::new(),
-            manifest: None,
-            git: None,
-            links: Vec::new(),
-            publish: Publish::default(),
-        });
+            ..MemoryPackage::default()
+        }])
+    }
+
+    /// The same with other packages that it needs. The first one is the one that is opened.
+    ///
+    /// ```
+    /// # use mosaic_tools::workspace::{MemoryPackage, Workspace};
+    /// # use mosaic_tools::View;
+    /// let app = MemoryPackage { name: "app".into(), uses: vec![("widgets".into(), "widgets:/".into())], ..Default::default() };
+    /// let widgets = MemoryPackage { name: "widgets".into(), folder: "widgets:/".into(), ..Default::default() };
+    /// let mut workspace = Workspace::in_memory_with(&[app, widgets]);
+    /// workspace.set_modules(&[("main.mos", "import widgets.sizes.{small}\nexport const twice = small * 2\n"), ("widgets:/sizes.mos", "export const small = 1\n")]);
+    /// assert!(workspace.report(View::default()).is_ok());
+    /// ```
+    pub fn in_memory_with(packages: &[MemoryPackage]) -> Self {
+        let mut loaded = Loaded::default();
+        for package in packages {
+            let id = loaded.project.add_package(&package.name, &*package.folder);
+            if let Some(version) = &package.version {
+                loaded.project.set_version(id, version);
+            }
+            if let Some(language) = &package.language {
+                loaded.project.set_language(id, language, Span::default());
+            }
+            for asset in &package.assets {
+                loaded.project.add_asset(id, asset);
+            }
+            loaded.packages.push(LoadedPackage {
+                id,
+                name: package.name.clone(),
+                version: Some(Version::default()),
+                folder: PathBuf::from(&package.folder),
+                source: PathBuf::from(&package.folder),
+                manifest: None,
+                git: None,
+                links: Vec::new(),
+                publish: Publish::default(),
+                renderer: None,
+            });
+        }
+        for (i, package) in packages.iter().enumerate() {
+            for (name, folder) in &package.uses {
+                if let Some(on) = packages.iter().position(|other| other.folder == *folder) {
+                    let ids = (loaded.packages[i].id, loaded.packages[on].id);
+                    loaded.project.add_dependency(ids.0, name, ids.1);
+                }
+            }
+        }
         Self {
             path: PathBuf::new(),
             loader: Loader {
@@ -121,40 +177,65 @@ impl Workspace {
         }
     }
 
-    /// Makes these all the modules of a package in memory: their paths, such as `cards/track_row.mos`, and their texts.
-    /// What was there and isn't among them goes.
-    pub fn set_modules(&mut self, modules: &[(&str, &str)]) {
-        let before: Vec<FileId> = self.files().collect();
+    /// Makes these all the files of a package in memory: their paths, such as `cards/track_row.mos` or `languages/de.toml`, and their
+    /// texts. What was there and isn't among them goes. Gives whether anything is different now.
+    pub fn set_modules(&mut self, modules: &[(&str, &str)]) -> bool {
+        let known: BTreeSet<&Path> = modules.iter().map(|(path, _)| Path::new(path)).collect();
+        let places = self.unsaved.keys();
+        let gone = places.filter(|place| !known.contains(place.as_path()));
+        let gone: Vec<PathBuf> = gone.cloned().collect();
+        self.change_modules(modules, &gone)
+    }
+
+    /// Changes some of the files of a package in memory, takes others out, and leaves the rest as it is. Gives whether anything is
+    /// different now.
+    pub fn change_modules(&mut self, changed: &[(&str, &str)], gone: &[PathBuf]) -> bool {
         let mut has_changed = false;
-        let mut now = Vec::new();
-        for (path, text) in modules {
+        let project = &self.loaded.project;
+        let mut there: BTreeSet<FileId> = project.files().chain(project.translations()).collect();
+        for (path, text) in changed {
             let place = Path::new(path);
-            let file = match self.unsaved.get(place).copied() {
-                Some(file) => {
-                    has_changed |=
-                        !before.contains(&file) || *self.sources().file(file).text != **text;
+            if let Some(file) = self.unsaved.get(place).copied() {
+                if !there.contains(&file) || *self.sources().file(file).text != **text {
                     self.loaded.project.set_file(file, *text);
-                    file
-                }
-                None => {
                     has_changed = true;
-                    let package = self.package().id;
-                    let file = self.loaded.project.add_file(package, path, *text);
-                    self.unsaved.insert(place.to_owned(), file);
-                    file
                 }
-            };
-            now.push(file);
-        }
-        for file in before {
-            if !now.contains(&file) {
-                has_changed = true;
-                self.loaded.project.remove_file(file);
+                continue;
             }
+            has_changed = true;
+            let around = self.package_around(place).unwrap_or(self.package());
+            let (package, folder) = (around.id, around.folder.to_string_lossy().into_owned());
+            let inside = path.strip_prefix(&*folder).unwrap_or(path);
+            let project = &mut self.loaded.project;
+            let file = match inside.strip_suffix(".toml") {
+                Some(language) => {
+                    let tag = language.rsplit('/').next().unwrap_or(language);
+                    project.add_translations(package, tag, path, *text)
+                }
+                None => project.add_file(package, inside, *text),
+            };
+            self.unsaved.insert(place.to_owned(), file);
+        }
+        for place in gone {
+            let Some(file) = self.unsaved.get(place).copied() else {
+                continue;
+            };
+            has_changed |= there.remove(&file);
+            if self.project().translations().any(|other| other == file) {
+                self.loaded.project.remove_translations(file);
+                self.unsaved.remove(place);
+            }
+            self.loaded.project.remove_file(file);
         }
         if has_changed {
             self.found = Found::default();
         }
+        has_changed
+    }
+
+    /// The absolute path that was opened: a package, or something in one.
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
     }
 
     /// The packages, as they were loaded.
@@ -183,6 +264,12 @@ impl Workspace {
         checked.get_or_init(|| mosaic_check::check(&self.loaded.project))
     }
 
+    /// What was found out while looking for [`Self::diagnostics`], if somebody has done that since the last change. In the library, only
+    /// what the program uses was looked at: see [`mosaic_check::diagnose`].
+    pub fn known(&self) -> Option<&Arc<Checked>> {
+        self.found.used.get()
+    }
+
     /// What stages have made of the program since the last change.
     pub(crate) fn scripts(&self) -> &RefCell<Vec<Arc<Script>>> {
         &self.found.scripts
@@ -191,16 +278,31 @@ impl Workspace {
     /// Everything that is wrong: with the packages, and in their modules. Finding it takes less than [`Self::checked`], so who
     /// needs both asks for that first. Advice about the library isn't in it, because who uses the library can't follow it.
     pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
-        let problems = match self.found.checked.get() {
-            Some(checked) => &checked.diagnostics,
-            None => {
-                let problems = &self.found.problems;
-                problems.get_or_init(|| mosaic_check::diagnose(&self.loaded.project).diagnostics)
-            }
+        let Found { checked, used, .. } = &self.found;
+        let problems = if let Some(checked) = checked.get() {
+            &checked.diagnostics
+        } else if used.get().is_none()
+            && let Some(problems) = self.found_by_stage()
+        {
+            problems
+        } else {
+            let used = used.get_or_init(|| mosaic_check::diagnose(self.project()).into());
+            &used.diagnostics
         };
         let is_std = |d: &Diagnostic| self.loaded.project.is_std(d.span.file);
         let problems = problems.iter().filter(move |d| d.is_error() || !is_std(d));
         self.loaded.diagnostics.iter().chain(problems)
+    }
+
+    /// What is wrong, if a stage has looked at everything.
+    fn found_by_stage(&self) -> Option<&Vec<Diagnostic>> {
+        let problems = &self.found.problems;
+        if problems.get().is_none() {
+            let scripts = self.found.scripts.borrow();
+            let known = scripts.iter().find_map(|script| script.of_everything());
+            let _ = problems.set(known?.to_vec());
+        }
+        problems.get()
     }
 
     /// Whether the package can't be read, or these files of it can't be understood. What they mean isn't looked at.
@@ -460,6 +562,7 @@ impl Workspace {
             places.push(package.folder.join("mosaic.toml"));
             places.push(package.source.clone());
             places.push(package.folder.join(LANGUAGES));
+            places.push(package.folder.join("fonts"));
         }
         places
     }

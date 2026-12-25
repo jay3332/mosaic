@@ -117,7 +117,7 @@ impl Open {
         let screen = &mut self.screen;
         screen.now += 1000.0 / 60.0;
         screen.shown.pass(screen.now);
-        if let Some(size) = screen.shown.wanted_size() {
+        if let Some((_, size)) = screen.shown.wanted_size() {
             screen.resize(size.width as u32, size.height as u32);
         }
         if screen.shown.next().is_some_and(|next| next <= screen.now) {

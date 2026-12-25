@@ -1,0 +1,30 @@
+/// A lambda that names the width decides which parts there are. So none is made until the first layout has found the width, and the wrong ones are never
+/// made. It would be the same with a function in place of the lambda.
+component App {
+  Box(width: 300px) { Table() }
+}
+
+component Table {
+  Row(width: 100%) {
+    for start in [0, 200, 600].filter(start => 1px * start < self.width) key start {
+      Part(start: start)
+    }
+  }
+}
+
+component Part {
+  property start: int
+  async computed content = load()
+  Text("from $start")
+  async func load() -> int {
+    print("load the part from $start")
+    return start
+  }
+}
+
+test "a lambda that names the width" { let view = render App() }
+
+/* log
+load the part from 0
+load the part from 200
+*/

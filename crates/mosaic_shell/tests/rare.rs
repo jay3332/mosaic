@@ -85,6 +85,16 @@ fn a_window_may_have_less_space_than_its_title_bar() {
     assert_eq!(words, [0, -36i32 as u32, 300, 37]);
 }
 
+/// Nobody said a size here, and this server says how much room there is.
+#[test]
+fn a_window_without_a_size_fits_on_the_screen() {
+    let _alone = alone();
+    let mut server = Server::start("rare-usual");
+    let _probe = server.probe(&[("PROBE_SIZE", "usual")]);
+    let words = server.wait_for("xdg_surface", GEOMETRY).words;
+    assert_eq!(words, [0, -36i32 as u32, 1024, 738]);
+}
+
 /// Some servers name a new seat before they take the old one away, as when a person logs in at another place.
 #[test]
 fn another_seat_takes_the_place_of_the_first() {

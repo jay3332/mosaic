@@ -6,6 +6,7 @@ use mosaic_base::Symbol;
 use mosaic_ir::{BlockId, CellId, CompId, Expr};
 use mosaic_scene::{Host, Input, NodeId, Scene, Size, StyleId};
 
+use super::page::Titled;
 use super::{Props, Runtime, open};
 use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
 use crate::platform::{Answer, OperationId};
@@ -16,8 +17,9 @@ use crate::{Code, Trap, Value};
 /// A window with what it shows.
 pub(super) struct Window {
     pub scene: Scene,
-    /// Nothing after it was closed.
+    /// Nothing after it was closed, and when the program has stopped before.
     pub top: Option<Rc<Scope>>,
+    pub is_closed: bool,
     /// The rendered component of a test, which is kept for its events.
     pub heard: Option<Rc<Scope>>,
     /// Which view each node belongs to, by the place of the node in the scene.
@@ -28,6 +30,8 @@ pub(super) struct Window {
     pub around: Around,
     /// Which window of the app it is.
     pub of_app: Option<usize>,
+    /// The title that a component has given it, and which one and when that was.
+    pub title: Option<Titled>,
     /// The time that a `TestClock` has to come to for the next frame.
     pub next: Option<f64>,
     /// Something has happened since the last frame.
@@ -76,6 +80,18 @@ impl Default for Look {
     }
 }
 
+/// What a window of the app keeps when a changed program goes on.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Seat {
+    name: Symbol,
+    size: Size,
+    is_closed: bool,
+    /// A component gives it its title.
+    is_titled: bool,
+    /// The view that has the focus in this window.
+    pub focus: Option<String>,
+}
+
 /// Facts about a window of the app, for whoever makes the real one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WindowInfo {
@@ -85,9 +101,15 @@ pub struct WindowInfo {
     pub args: Vec<(Symbol, Value)>,
 }
 
+impl Window {
+    fn size(&self) -> Size {
+        Size::new(self.around.width as f32, self.around.height as f32)
+    }
+}
+
 impl Runtime {
     /// Starts the program: provides the services of the app and opens its windows, or one with a component if there is no `app`. A stop is in
-    /// [`stopped`](Self::stopped).
+    /// [`stopped`](Self::stopped). In a terminal, there is only the first window.
     ///
     /// Windows have no size until the first [`Input::Resize`]; send that before the first frame.
     pub fn start(&mut self, comp: Option<CompId>, now: f64) {
@@ -109,9 +131,21 @@ impl Runtime {
             self.root.entries.borrow_mut().push(entry);
         }
         self.on_stop = app.on_stop;
-        for (at, window) in app.windows.iter().enumerate() {
-            if let Some(number) = self.open(window.comp, Vec::new()) {
-                self.windows[number as usize].of_app = Some(at);
+        let most = if self.is_terminal { 1 } else { usize::MAX };
+        for (at, window) in app.windows.iter().enumerate().take(most) {
+            let seat = self.seat_of(at);
+            let size = seat.map_or(self.usual.size, |seat| seat.size);
+            let is_closed = seat.is_some_and(|seat| seat.is_closed);
+            let was_titled = seat.is_some_and(|seat| seat.is_titled);
+            // Also when the program has stopped: each window has its number then.
+            let number = self.new_window(size, self.look, None);
+            let state = &mut self.windows[number as usize];
+            (state.of_app, state.is_closed) = (Some(at), is_closed);
+            if !is_closed {
+                self.show_in(number, window.comp, &[]);
+                if was_titled {
+                    self.give_title_back(number);
+                }
             }
         }
         if app.windows.is_empty()
@@ -127,15 +161,54 @@ impl Runtime {
         if self.stopped.is_some() {
             return None;
         }
+        let window = self.new_window(self.usual.size, self.look, None);
+        self.show_in(window, comp, &props);
+        self.stopped.is_none().then_some(window)
+    }
+
+    /// Makes what a new window shows, in a turn.
+    fn show_in(&mut self, window: u32, comp: CompId, props: &[(CellId, Value)]) {
         let level = self.root.clone();
-        let look = self.look;
-        let window = self.new_window(self.usual.size, look, None);
         self.turn("the start", |rt| {
             let given: Vec<CellId> = props.iter().map(|(cell, _)| *cell).collect();
             rt.needs_nothing_but(comp, &given)?;
-            rt.fill_window(window, comp, &props, level, false)
+            rt.fill_window(window, comp, props, level, false)
         });
-        self.stopped.is_none().then_some(window)
+    }
+
+    /// What the windows of the app are now, for [`take_seats`](Self::take_seats).
+    pub(crate) fn seats(&self) -> Vec<Seat> {
+        let app = self.program.app.as_ref();
+        let of_app = |window: &Window| {
+            Some(Seat {
+                name: app?.windows.get(window.of_app?)?.name,
+                size: window.size(),
+                is_closed: window.is_closed,
+                is_titled: window.title.is_some(),
+                focus: self.focus_in(window),
+            })
+        };
+        self.windows.iter().filter_map(of_app).collect()
+    }
+
+    /// Has the windows of the program start as those with the same names were before it was changed: with their size, and closed if somebody has
+    /// closed them. Say so before the start.
+    pub(crate) fn take_seats(&mut self, seats: Vec<Seat>) {
+        self.seats = seats;
+    }
+
+    /// What a window of the app was before the program was changed. The first window stays the first, whatever it is called.
+    pub(super) fn seat_of(&self, at: usize) -> Option<&Seat> {
+        if at == 0 {
+            return self.seats.first();
+        }
+        let name = self.program.app.as_ref()?.windows.get(at)?.name;
+        self.seats.iter().skip(1).find(|seat| seat.name == name)
+    }
+
+    /// How large a window is, as far as the program knows.
+    pub(crate) fn window_size(&self, window: u32) -> Size {
+        self.windows[window as usize].size()
     }
 
     /// Makes an empty window.
@@ -159,12 +232,14 @@ impl Runtime {
         self.windows.push(Window {
             scene,
             top: None,
+            is_closed: false,
             heard: None,
             nodes: Vec::new(),
             styles: Vec::new(),
             text_style: None,
             around,
             of_app: None,
+            title: None,
             next: None,
             is_stale: true,
             is_moving: false,
@@ -208,8 +283,17 @@ impl Runtime {
         self.windows
             .iter()
             .enumerate()
-            .filter(|(_, window)| window.top.is_some())
+            .filter(|(_, window)| !window.is_closed)
             .map(|(at, _)| at as u32)
+    }
+
+    /// Whether something has happened since the last [`frame`](Self::frame) of a window, in it or in the program, so that it may show something
+    /// else now.
+    ///
+    /// # Panics
+    /// When there was never a window with this number.
+    pub fn is_stale(&self, window: u32) -> bool {
+        self.windows[window as usize].is_stale
     }
 
     /// What the app says about a window.
@@ -290,6 +374,8 @@ impl Runtime {
         self.look = look;
         self.turn("a change in the settings of the system", |rt| {
             for window in 0..rt.windows.len() as u32 {
+                let look = rt.look_in(window, look);
+                let rtl = rt.is_right_to_left(look);
                 let around = &mut rt.windows[window as usize].around;
                 let was_dark = std::mem::replace(&mut around.dark, look.dark);
                 (around.reduced_motion, around.rtl) = (look.reduced_motion, rtl);
@@ -312,6 +398,11 @@ impl Runtime {
         });
     }
 
+    /// Whether a window has dark colors.
+    pub(crate) fn is_dark_in(&self, window: u32) -> bool {
+        self.windows[window as usize].around.dark
+    }
+
     /// Notes everything that depends on facts about a window.
     fn environment_is_new(&mut self, window: u32) {
         let stamp = self.now.next();
@@ -328,11 +419,14 @@ impl Runtime {
             return false;
         }
         self.close_window(window);
+        // Also after a stop, when nothing runs any more.
+        self.windows[window as usize].is_closed = true;
         true
     }
 
     pub(super) fn close_window(&mut self, window: u32) {
         self.turn("the end of a window", |rt| {
+            rt.windows[window as usize].is_closed = true;
             let Some(top) = rt.windows[window as usize].top.clone() else {
                 return Ok(());
             };
@@ -344,7 +438,7 @@ impl Runtime {
     }
 
     /// Ends the program: windows from the last to the first, each in a turn, then all services from the last to the first in
-    /// one.
+    /// one. After a stop, all stay as they were.
     pub fn end(&mut self) {
         let open: Vec<u32> = self.windows().collect();
         open.into_iter()
@@ -372,7 +466,7 @@ impl Runtime {
 
     /// When something is due without anything happening: call [`frame`](Self::frame) or [`wake`](Self::wake) then.
     pub fn wake_at(&self) -> Option<f64> {
-        let waiting = !self.frame_waiters.is_empty() || !self.known.is_empty();
+        let waiting = !self.frame_waiters.is_empty() || !self.known.is_empty() || self.has_work();
         let timer = self.timers.first(None);
         if waiting {
             Some(timer.map_or(self.time, |timer| timer.min(self.time)))
@@ -386,6 +480,7 @@ impl Runtime {
         self.pass_time(now);
         self.fire_timers(None);
         self.go_on_with_known();
+        self.slice_works();
     }
 
     /// What was known at once goes on now.

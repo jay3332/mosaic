@@ -1,4 +1,4 @@
-//! `async`, `load`, `service` and `gesture`.
+//! `async`, `background`, `load`, `service` and `gesture`.
 
 use super::{Entry, error, warning};
 
@@ -21,6 +21,33 @@ async func pause() needs { clock } { await clock.sleep(1s) }
 async func twice() needs { clock } {
   await pause()
   await pause()
+}
+"#,
+    ),
+    warning(
+        "async.no_pause",
+        "Nothing waits here",
+        "`clock.sleep(2s)` makes only that code wait that has `await` in front of it. Without it, the next line runs at once. The same goes for a `while true` that starts tasks: if nothing in it waits, no time passes, and it starts more and more of them until the memory is full.",
+        r#"
+component Copy {
+  consume clock
+  state copied = false
+  Button(on click {
+    copied = true
+    clock.sleep(2s)
+    copied = false
+  }) { if copied { "Copied" } else { "Copy" } }
+}
+"#,
+        r#"
+component Copy {
+  consume clock
+  state copied = false
+  Button(on click {
+    copied = true
+    await clock.sleep(2s)
+    copied = false
+  }) { if copied { "Copied" } else { "Copy" } }
 }
 "#,
     ),
@@ -112,6 +139,65 @@ async func roll() -> int needs { clock, random } {
 async func score() -> int needs { clock, random } {
   let first = await roll()
   return first + await roll()
+}
+"#,
+    ),
+    error(
+        "background.effect",
+        "This can't run in the background",
+        "What `in_background` gets runs beside the window, with the values of the moment of the call. So it can only compute, and call functions of C, Rust and wasm. Services, events, states and `await` belong to the code around it: get what the work needs before, and use what it gives after.",
+        r#"
+component Notes {
+  consume files
+  state words = 0
+  async func count() {
+    await in_background(() => { words = "one two".split(" ").count })
+  }
+  Button("$words", on click => count())
+}
+"#,
+        r#"
+component Notes {
+  state words = 0
+  async func count() {
+    words = await in_background(() => "one two".split(" ").count)
+  }
+  Button("$words", on click => count())
+}
+"#,
+    ),
+    error(
+        "background.lambda",
+        "It isn't known what this reads",
+        "Everything that a work reads goes to the background at the moment of the call, so it has to be known there. Write the lambda in the call, or the name of a function. A function value can come from anywhere.",
+        r#"
+async func later(work: () -> int) -> int needs { } {
+  return await in_background(work)
+}
+"#,
+        r#"
+async func later(numbers: List<int>) -> int needs { } {
+  return await in_background(() => numbers.sum())
+}
+"#,
+    ),
+    error(
+        "background.type",
+        "This value stays with the window",
+        "Values go to the background and come back, but not functions, views, tasks, a `Canvas`, services, or values of JavaScript, Swift and Kotlin: they can read or change what the window shows. This also holds for parts of a value. Take out what the work needs, and give it that.",
+        r#"
+struct Column { title: string, text: (int) -> string }
+
+async func widths(columns: List<Column>) -> List<int> needs { } {
+  return await in_background(() => columns.map(column => column.title.count))
+}
+"#,
+        r#"
+struct Column { title: string, text: (int) -> string }
+
+async func widths(columns: List<Column>) -> List<int> needs { } {
+  let titles = columns.map(column => column.title)
+  return await in_background(() => titles.map(title => title.count))
 }
 "#,
     ),

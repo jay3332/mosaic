@@ -1,20 +1,17 @@
-//! The program that the first page explains. Its text is `site/programs/invite.mos`.
-
-export struct Person { name: string }
+//! The program that the first page explains, word for word `site/programs/invite.mos`.
 
 export component InviteRow {
-  property person: Person
+  property name: string
   event invite()
 
   Row(pad: space.lg, gap: space.md) {
-    Avatar(name: person.name, diameter: 40px)
-    Text(person.name, fill: true, min_width: 48px, overflow: .ellipsis)
+    Avatar(name: name)
+    Text(name, fill: true, overflow: .ellipsis)
     Button(use Primary, on click => invite()) { "Invite" }
   }
 
   spec {
     given self.width in 320px..7680px
-    assert forall v in self.children { v.right <= self.right - 16px }
-    assert forall t in self.texts { t.width >= t.natural_width || t.overflow is .ellipsis }
+    assert forall v in self.children { v.right <= self.right }
   }
 }

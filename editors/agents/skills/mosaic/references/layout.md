@@ -45,7 +45,7 @@ component Header {
 
 - A bar, and what scrolls below it: `Column(width: .fill, height: 100%) { Bar(title: …) { … }  Scroll(fill: true) { … } }`. The same in each column of a `Row(width: .fill, height: 100%)`.
 - Such a screen below something else in a column stands in a `Box(fill: true, min_height: 0px) { … }`.
-- A page that scrolls: `Scroll(width: .fill, height: 100%) { Page(title: …) { … } }`. In a `SidebarLayout`, `Page` alone, which scrolls by itself.
+- A page that scrolls: `Scroll(width: .fill, height: 100%) { Page(title: …) { … } }`. In a `SidebarLayout`, `Page` alone.
 - Something small in the middle, such as signing in: `Scroll(width: .fill, height: 100%) { Box(fill: true, pad: space.lg, align: .center) { Column(width: .fill, max_width: 360px) { … } } }`.
 - Parts as wide as the window: for each, a `Column(width: .fill, align: .center)` with the ground, and in it a `Column(width: .fill, max_width: 1080px, pad_x: space.lg)`.
 - Messages that come in at the bottom, as in a chat: `Scroll(fill: true, stick_to_end: true)`.
@@ -99,7 +99,7 @@ What is in one place on a phone and in another on a desktop is decided once, in 
 
 ## When it looks wrong
 
-`mosaic tree` lists what is cut off, with a cure. What it doesn't say:
+`mosaic tree` lists what is cut off, with a cure, and `mosaic why src/main.mos:12 width` says how a view came to its size. What they don't say:
 
 | Symptom | Usual cause |
 |---|---|

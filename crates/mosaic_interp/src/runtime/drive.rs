@@ -23,6 +23,9 @@ const PICTURE: f64 = 1000.0 / 60.0;
 /// How often things may go on at one time.
 const MOMENTS: u32 = 10_000;
 
+/// The same for a program that somebody uses, which then goes on between the pictures.
+const LIVE_MOMENTS: u32 = 10;
+
 /// What there is where neither the program nor a window says anything else.
 #[derive(Default)]
 pub(crate) struct Usual {
@@ -47,11 +50,17 @@ impl Runtime {
         self.stand_ins.push((service, comp));
     }
 
-    /// Lets the program go on until there is nothing more to do at this time.
+    /// Lets the program go on until there is nothing more to do at this time. If somebody uses it, some of that may be left.
     pub(crate) fn settle_now(&mut self) -> Result<(), Trap> {
         self.enter();
-        for _ in 0..MOMENTS {
+        if self.has_test() {
+            // Its windows go by the clock of the test.
+            return self.run_until_idle();
+        }
+        let most = if self.is_live { LIVE_MOMENTS } else { MOMENTS };
+        for _ in 0..most {
             let mut went_on = self.go_on_with_known();
+            went_on |= self.go_on_with_work(None);
             while let Some((id, answer)) = self.platform.finished() {
                 self.finished(id, answer);
                 went_on = true;
@@ -78,6 +87,9 @@ impl Runtime {
                 return Ok(());
             }
         }
+        if self.is_live {
+            return Ok(());
+        }
         let trap = self.endless("the program goes on and on without any time passing");
         self.stop(trap.clone());
         Err(trap)
@@ -85,8 +97,7 @@ impl Runtime {
 
     fn picture_of(&mut self, window: u32) {
         let next = self.frame(window, self.time).next;
-        let window = &mut self.windows[window as usize];
-        (window.next, window.is_stale) = (next, false);
+        self.windows[window as usize].next = next;
     }
 
     /// When something happens without a cause from outside. Nothing if the program waits for one.
@@ -110,7 +121,12 @@ impl Runtime {
     pub(crate) fn pass(&mut self, by: f64) -> Result<(), Trap> {
         let target = self.time + if by.is_nan() { 0.0 } else { by.max(0.0) };
         self.settle_now()?;
-        while let Some(next) = self.next_moment_at().filter(|next| *next <= target) {
+        // What is left of this time comes after it.
+        let is_due = |now: f64, next: f64| now < next && next <= target;
+        while let Some(next) = self
+            .next_moment_at()
+            .filter(|next| is_due(self.time, *next))
+        {
             self.go_to(next)?;
         }
         if self.time < target {
@@ -264,6 +280,14 @@ impl Runtime {
         props.find(|cell| comp.cells[*cell].name.as_str() == name)
     }
 
+    /// The value of a property of the component that a window shows, unless it is a default that nobody has needed yet.
+    pub(crate) fn property_value(&self, window: u32, prop: CellId) -> Option<Value> {
+        let top = self.windows.get(window as usize)?.top.as_ref()?;
+        let cell = top.cells.get(self.place_of(top, prop))?;
+        let value = cell.value.borrow().clone();
+        (!matches!(value, Value::Void)).then_some(value)
+    }
+
     /// Says which properties a component has instead of one that it doesn't have.
     pub(crate) fn no_property(&self, comp: CompId, name: &str) -> String {
         let comp = &self.program.comps[comp];
@@ -360,6 +384,38 @@ impl Runtime {
         let calls = calls.filter_map(|root| Some(root.usage.as_ref()?.span));
         let itself = view.plan.as_ref().map(|plan| plan.span);
         itself.into_iter().chain(calls).collect()
+    }
+
+    /// The calls whose outermost view a node is, the innermost first, and the view itself: what is called, and where.
+    pub fn calls_of(
+        &self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+    ) -> (Vec<(CompId, mosaic_base::Span)>, Option<mosaic_base::Span>) {
+        let Some(view) = self.view_of(window, node) else {
+            return Default::default();
+        };
+        let calls = view.root.iter().flat_map(|root| root.chain());
+        let calls = calls.filter_map(|root| root.usage.as_ref());
+        let calls = calls.map(|usage| (usage.comp, usage.span)).collect();
+        (calls, view.plan.as_ref().map(|plan| plan.span))
+    }
+
+    /// The value of a cell of the component in which a view, or a call whose outermost view it is, is written.
+    pub fn cell_for(
+        &mut self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+        comp: CompId,
+        cell: mosaic_ir::CellId,
+    ) -> Option<Value> {
+        let view = self.view_of(window, node)?;
+        let calls = view.root.iter().flat_map(|root| root.chain());
+        let mut scopes = calls.filter_map(|root| root.site.as_ref());
+        let is_it = |scope: &&std::rc::Rc<crate::instance::Scope>| scope.plan.comp == comp;
+        let scope = Some(&view.scope).filter(is_it);
+        self.read_cell(scope.or_else(|| scopes.find(is_it))?, cell)
+            .ok()
     }
 
     /// The value of code that belongs to nothing in the program, such as the lists of an `explore` block.

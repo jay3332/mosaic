@@ -32,6 +32,9 @@
     "components"
   ],
   "main": "./dist/extension.js",
+  "activationEvents": [
+    "onWebviewPanel:mosaic.preview"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
@@ -102,6 +105,11 @@
         "icon": "$(open-preview)"
       },
       {
+        "command": "mosaic.openAnotherPreview",
+        "title": "Open Another Preview for This Component",
+        "category": "Mosaic"
+      },
+      {
         "command": "mosaic.restartServer",
         "title": "Restart Language Server",
         "category": "Mosaic"
@@ -123,6 +131,10 @@
       "commandPalette": [
         {
           "command": "mosaic.openPreview",
+          "when": "editorLangId == mosaic"
+        },
+        {
+          "command": "mosaic.openAnotherPreview",
           "when": "editorLangId == mosaic"
         }
       ]
@@ -327,7 +339,7 @@
   },
   "scripts": {
     "build": "node esbuild.mjs",
-    "check": "tsc",
+    "check": "tsc && tsc -p panel",
     "package": "vsce package --no-dependencies",
     "test": "npm run check && npm run build && node --test test/*.test.mjs",
     "vscode:prepublish": "npm run check && node esbuild.mjs --production",

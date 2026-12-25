@@ -5,6 +5,7 @@ use std::rc::Rc;
 use mosaic_base::Span;
 
 use super::Runtime;
+use super::time::Wakes;
 use crate::task::{Body, Pending, Task};
 
 /// Something that a program waits for, and goes on by itself when it comes.
@@ -36,6 +37,8 @@ pub enum Awaits {
     Frame(f64),
     /// An answer to what was asked for with this number.
     Answer(u64),
+    /// The end of code that runs in the background.
+    Work(u64),
     /// A change of something outside, which may never come. It was asked for with this number.
     Change(u64),
 }
@@ -53,13 +56,17 @@ const DEEPEST: usize = 64;
 impl Runtime {
     /// Everything that code waits for. What a `TestClock` has to bring isn't here.
     pub(crate) fn open(&self) -> Vec<Open> {
-        let timers = self.timers.of_platform().map(|timer| {
+        let timers = self.timers.of_platform().filter_map(|timer| {
+            let Wakes::Task(task, _) = &timer.wakes else {
+                // Works are below, and nobody waits for a run that was out of date for too long.
+                return None;
+            };
             let what = Awaits::Time {
                 due: timer.due,
                 since: timer.since,
                 number: timer.number,
             };
-            (what, &timer.task)
+            Some((what, task))
         });
         // They go on at once.
         let known = self.known.iter().map(|(number, task, _)| {
@@ -84,7 +91,10 @@ impl Runtime {
             };
             (what, &operation.task)
         });
+        let works = self.works.iter();
+        let works = works.map(|(number, work)| (Awaits::Work(*number), work.task()));
         let all = known.chain(frames).chain(timers).chain(operations);
+        let all = all.chain(works);
         all.map(|(what, task)| Open::of(what, task)).collect()
     }
 }

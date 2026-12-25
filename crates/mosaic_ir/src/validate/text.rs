@@ -48,20 +48,25 @@ impl Validator<'_> {
             self.ensure(sorted, || {
                 format!("the inputs of `{name}` aren't in the order of the cells")
             });
-            let now = text::named(program, id, &call.expr);
             let inputs = text.inputs.iter().map(|cell| cell.index()).collect();
             let mut both = text.written.clone();
-            both.union_with(&now.written);
+            both.union_with(&text::writes(program, &call.expr));
             self.ensure(!both.intersects(&inputs), || {
                 let inputs = cell_names(program, Some(id), &inputs);
                 format!("one of the inputs {inputs} of `{name}` is written by its call")
             });
+            let now = text::named(program, id, &call.expr, &both);
             let mut known = inputs;
             known.union_with(&text.written);
-            self.ensure(now.read.iter().all(|cell| known.contains(cell)), || {
-                let now = cell_names(program, Some(id), &now.read);
+            // Where the call has the code of a computed value in it by now, it names what that is made from.
+            let known = text::with_sources(program, id, &known);
+            self.ensure(now.cells.iter().all(|cell| known.contains(cell)), || {
+                let now = cell_names(program, Some(id), &now.cells);
                 let known = cell_names(program, Some(id), &known);
                 format!("the call of `{name}` names {now} but only {known} are recorded")
+            });
+            self.ensure(now.others.is_empty(), || {
+                format!("the call of `{name}` reads a value of a service that has no cell")
             });
         }
     }

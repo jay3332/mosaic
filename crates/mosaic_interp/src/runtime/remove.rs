@@ -7,7 +7,7 @@ use mosaic_scene::NodeId;
 
 use super::Runtime;
 use super::theme::InForce;
-use crate::instance::{Level, Scope};
+use crate::instance::{Level, Outdated, Scope};
 use crate::plan::{LayerPlan, SlotValue};
 use crate::task::{Body, Task};
 use crate::views::{Item, NodeView, Root, Shown, add_scopes_in, nodes_of};
@@ -166,7 +166,11 @@ impl Runtime {
             }
             // What ran for these belongs to the instance, which would keep itself.
             inst.watches.take();
-            inst.loads.take();
+            for load in inst.loads.take() {
+                if let Outdated::Since(number) = load.outdated {
+                    self.timers.remove(number);
+                }
+            }
         } else {
             scope.leave();
         }
@@ -208,7 +212,7 @@ impl Runtime {
 }
 
 /// The nodes directly in an instance or block, in tree order, but not those in scopes inside of it.
-fn own_nodes(item: &Item, found: &mut Vec<Rc<NodeView>>) {
+pub(super) fn own_nodes(item: &Item, found: &mut Vec<Rc<NodeView>>) {
     if let Item::Node(node) | Item::StandIn(node) | Item::Slot(Shown::Text(node)) = item {
         found.push(node.clone());
         node.children

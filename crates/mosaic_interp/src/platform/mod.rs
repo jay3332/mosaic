@@ -14,7 +14,10 @@ use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
 
 pub use memory::{Files, Memory};
-pub use pictures::{compare_picture, decode_picture, picture_from, picture_of_values};
+pub(crate) use pictures::enlarged;
+pub use pictures::{
+    compare_picture, decode_picture, has_same_picture, picture_from, picture_of_values,
+};
 
 use crate::foreign::Name;
 use crate::value::Image;

@@ -187,7 +187,7 @@ async func f() -> int? needs { } {
 
 ## errors that nobody looks at
 service store {
-  func check(id: int) -> Result<int, string>
+  func check(id: int) -> Result<int, string> needs { }
   async func save(text: string) -> Result<void, string>
   async func load() -> int
 }
@@ -406,7 +406,7 @@ export service store { func load(id: int) -> string }
 >>   note: `needs` tells callers and tests what a function depends on
 >>   fix (certain): add `store` to `needs`: 3:19 `` -> ` needs { store }`
 >> type.mismatch 3:33 `"1"`: this is a `string`, and an `int` is expected
->>   note: `int.parse("1")` reads a number, and gives `none` for other texts
+>>   fix (likely): write it without quotes: 3:33 `"1"` -> `1`
 
 ## waiting for something with needs in a function that does not wait
 async func load() -> int needs { clock } {
@@ -517,3 +517,88 @@ func start() { let a = load() }
 >>   fix (likely): wait for its result, an `int`: 8:16 `` -> `await `
 >> async.task_value 12:24 `load()`: a task can only be named, awaited or left alone, not used as a value
 >>   note: its result, an `int`, is there after `await`, which `async` functions and handlers can do
+
+## a pause that nothing waits for
+func pause() needs { clock } { clock.sleep(1s) }
+component Main {
+  consume clock
+  state n = 0
+  mount { clock.sleep(1s); n = 1 }
+  Column {
+    Button(on click => clock.frame()) { "a" }
+    Button(on click { clock.until(clock.now()); let _ = clock.sleep(1s); n = 2 }) { "b" }
+    Button(on click { n += 1; defer clock.sleep(1s) }) { "c" }
+    Button(on click { let wait = () => clock.sleep(time: 1s); wait() }) { "d" }
+    Button(on click => change(m => clock.sleep(1s))) { "$n" }
+  }
+  func change(by: (int) -> void) { by(1) }
+}
+
+## a loop that starts tasks and never waits
+component Main {
+  consume clock
+  state n = 0
+  mount { while true { n += 1; clock.sleep(1s) } }
+  watch n { while true { tick() } }
+  Column {
+    Button(on click { while true { while true { tick() } } }) { "a" }
+    Button(on click => all()) { "b" }
+    Button(on click => busy()) { "$n" }
+  }
+  async func all() {
+    await tick()
+    while true { let _ = spawn tick() }
+  }
+  func busy() { while true { tick() } }
+  async func tick() { await clock.sleep(1s) }
+}
+
+## loops that end, wait or start nothing
+component Main {
+  consume clock
+  state n = 0
+  property next: () -> int? = () => none
+  mount { while true { tick(); if n > 3 { break } } }
+  watch n { while true { if n > 3 { return }; tick() } }
+  Column {
+    Button(on click { while n < 3 { tick() } }) { "a" }
+    Button(on click { while true { n += 1 } }) { "b" }
+    Button(on click => all()) { "c" }
+    Button(on click => count()) { "$n" }
+  }
+  async func all() { while true { let t = spawn tick(); await clock.sleep(1s); await t } }
+  func count() -> int? { while true { n += next()?; tick() } }
+  async func tick() { await clock.sleep(1s) }
+}
+
+## spawn before something else than a call
+component Main {
+  consume clock
+  Column {
+    Button(on click { spawn (async () => { await tick(1); print("x") }); await tick(1) }) { "a" }
+    Button(on click { spawn async () => { await tick(1); print("x") }; await tick(1) }) { "b" }
+    Button(on click { spawn (() => { print("x") }); await tick(1) }) { "c" }
+    Button(on click { spawn (3); await tick(1) }) { "d" }
+    Button(on click { let n = 1; spawn (tick(n), tick(2)); await tick(1) }) { "e" }
+    Button(on click { spawn (async (n) => { await tick(n) }); await tick(1) }) { "f" }
+  }
+  async func tick(n: int) { await clock.sleep(n * 1s) }
+}
+
+## spawn before a block
+component Main {
+  consume clock
+  Button(on click { spawn { await clock.sleep(1s); print("x") }; await clock.sleep(1s) }) { "a" }
+}
+
+## a task has no function to cancel it
+struct Work {
+  name: string
+  func cancel() -> string = name
+}
+component Main {
+  consume clock
+  Button(on click { let t = spawn clock.sleep(1s); await clock.sleep(10ms); t.cancel() }) { "a" }
+  Button(on click { let t = spawn work(); await clock.sleep(10ms); print(t.cancel()) }) { "b" }
+  async func work() -> Work { await clock.sleep(1s); return Work(name: "x") }
+}

@@ -167,6 +167,7 @@ fn tell(open: &Open, seen: &Seen) -> String {
             }
         }
         "frames" => "something for each frame".to_owned(),
+        "work" => "code that runs in the background".to_owned(),
         "request" if open.what.is_empty() => "a request without an answer".to_owned(),
         "request" => format!("`{}`", open.what),
         "picture" => format!("the picture `{}`", open.what),

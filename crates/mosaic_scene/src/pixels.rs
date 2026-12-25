@@ -48,6 +48,8 @@ pub struct ShaderTexts {
     pub glsl: [Cow<'static, str>; 2],
     /// With `vertex_main` and `fragment_main`.
     pub metal: Cow<'static, str>,
+    /// The words that `mosaic_spirv` makes of `glsl`, or nothing.
+    pub spirv: [Cow<'static, [u32]>; 2],
     /// What runs it: `mosaic_gpu::SHADERS`.
     pub runner: &'static (dyn Any + Send + Sync),
 }
@@ -63,6 +65,7 @@ impl Pixels {
             key: self.key,
             glsl: [&texts.glsl[0], &texts.glsl[1]],
             metal: &texts.metal,
+            spirv: [&texts.spirv[0], &texts.spirv[1]],
             runner: texts.runner,
         });
         computed.values = &self.values;

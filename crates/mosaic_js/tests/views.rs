@@ -20,21 +20,24 @@ fn is_all() -> bool {
     std::env::var_os("MOSAIC_ALL").is_some_and(|value| value == "1")
 }
 
+/// Its rules ask for the width of a container, and in Node no such query is ever true.
+const ASKS_CONTAINER: &str = "a_rule_in_a_view_that_is_given.mos";
+
 /// The programs that check the model of the specification print what the model says, in both kinds of builds.
 #[test]
 fn scenarios() {
     if common::has_browser() {
-        check_scenarios(run_tests);
+        check_scenarios(run_tests, &[]);
     }
 }
 
 /// The same without a browser.
 #[test]
 fn scenarios_in_node() {
-    check_scenarios(run_tests_in_node);
+    check_scenarios(run_tests_in_node, &[ASKS_CONTAINER]);
 }
 
-fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
+fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>, without: &[&str]) {
     let folder = "spec/model/scenarios";
     let mut names: Vec<String> = std::fs::read_dir(repository().join(folder))
         .expect("the scenarios")
@@ -44,7 +47,7 @@ fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
                 .into_string()
                 .expect("a name")
         })
-        .filter(|name| name.ends_with(".mos"))
+        .filter(|name| name.ends_with(".mos") && !without.contains(&name.as_str()))
         .collect();
     names.sort();
     assert!(!names.is_empty());
@@ -63,7 +66,7 @@ fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
             if tests[0].error.is_some() {
                 found += &format!("\nstops: {}", tests[0].code());
             }
-            if found.trim() != wanted.trim() && !is_known(name, &found, wanted) {
+            if found.trim() != wanted.trim() {
                 wrong.push(format!("{name}:\nfound\n{found}\nwanted\n{wanted}\n"));
             }
         }
@@ -71,21 +74,11 @@ fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
     }
 }
 
-/// A view that only waits for a size can be made to find it out. The model leaves that open, and the interpreter does the same.
-fn is_known(name: &str, found: &str, wanted: &str) -> bool {
-    let without = |text: &str| {
-        let lines = text
-            .trim()
-            .lines()
-            .filter(|line| !line.contains("make cell 30"));
-        lines.map(str::to_owned).collect::<Vec<_>>()
-    };
-    name == "things_that_wait_for_a_size.mos" && without(found) == without(wanted)
-}
-
 /// Examples and modules of the standard library whose `test` blocks are run.
 const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
+    "crates/mosaic_interp/tests/library/direction.mos",
+    "crates/mosaic_js/tests/programs/defaults.mos",
     "examples/counter.mos",
     "examples/todo.mos",
     "examples/apps/notes",
@@ -93,6 +86,8 @@ const TESTED: &[&str] = &[
     "examples/ports/seven_guis",
     "std/ui/pickers.mos",
 ];
+/// These ask where something is, which needs a browser.
+const PLACED: &[&str] = &["crates/mosaic_js/tests/programs/sizes.mos"];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
     "examples/kernels.mos",
@@ -116,8 +111,11 @@ const TESTED_TOO: &[&str] = &[
     "examples/ports/ray_weekend",
     "examples/ports/sonner",
     "examples/ports/syncups",
-    "std/core/dates.mos",
-    "std/ui/dates.mos",
+    "examples/ports/drawing_board",
+    "examples/ports/fluid",
+    "examples/ports/piano_roll",
+    "examples/ports/uptime",
+    "std",
 ];
 
 /// `test` blocks end the same way and print the same as in the interpreter, whether they are right or not, in both kinds of builds.
@@ -128,13 +126,35 @@ fn test_blocks() {
     }
     let more = if is_all() { TESTED_TOO } else { &[] };
     let mut wrong = Vec::new();
-    for path in TESTED.iter().chain(more) {
+    for path in TESTED.iter().chain(PLACED).chain(more) {
         for is_dev in [true, false] {
             wrong.extend(differences(path, is_dev, run_tests));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// Any other programs, to look into something: `FILE=…,…`.
+#[test]
+#[ignore = "needs a file"]
+fn test_blocks_of_a_file() {
+    let files = std::env::var("FILE").expect("FILE has the paths of programs");
+    let mut wrong = Vec::new();
+    for path in files.split(',') {
+        for is_dev in [true, false] {
+            wrong.extend(differences(path, is_dev, run_tests));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Tests that ask for exact places, or for places in something that is rotated. Only a browser knows those.
+const EXACT: &[&str] = &[
+    "the pointer in a view is where it is without what turns it, and arrows are steps",
+    "a view with a direction lays out what is in it",
+    "the pointer, keys, scrolling and places go by the direction of the view",
+    "layers go beside a view by its direction, and have it inside",
+];
 
 /// The same without a browser, where nothing has an exact place.
 #[test]
@@ -143,6 +163,11 @@ fn test_blocks_in_node() {
     for path in TESTED {
         wrong.extend(differences(path, true, run_tests_in_node));
     }
+    wrong.retain(|wrong| {
+        !EXACT
+            .iter()
+            .any(|name| wrong.contains(&format!("{name:?}")))
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
@@ -164,8 +189,10 @@ fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -
         if found.code() != wanted && !is_rounded(&end) || found.printed != memory.printed.join("\n")
         {
             let error = found.error.as_deref().unwrap_or("it is right");
+            let printed = found.printed.lines().chain(std::iter::repeat("nothing"));
+            let other = (printed.zip(&memory.printed)).find(|(found, wanted)| found != wanted);
             wrong.push(format!(
-                "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\n",
+                "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\nprinted and wanted: {other:?}\n",
                 found.name
             ));
         }
@@ -345,12 +372,24 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
         [900, 700],
         r#"type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; click radio "Done"; click radio "All""#,
     ),
+    // Its messages stick to the end.
+    ("examples/chat.mos", [900, 700], ""),
     ("examples/files.mos", [900, 700], ""),
     ("examples/dashboard.mos", [900, 700], ""),
+    (
+        "crates/mosaic_js/tests/programs/values.mos",
+        [900, 700],
+        r#"click button "Next""#,
+    ),
     (
         "crates/mosaic_js/tests/from_the_right",
         [900, 700],
         r#"focus slider "Guests"; press left; press up; press right; focus tree_item "Home"; press left; press left; press right; focus tab "Tuesday"; press left; click button "Next page""#,
+    ),
+    (
+        "crates/mosaic_js/tests/programs/both_ways.mos",
+        [900, 900],
+        r#"focus slider "Guests"; press left; press right; press right; focus slider "Volume"; press right; focus tab "Tuesday"; press left; click button "Next page"; click button "Back"; click combo_box "Size"; press escape; click button "From the left"; focus slider "Guests"; press left; click button "As around it"; click button "From the right""#,
     ),
     (
         "examples/settings.mos",
@@ -499,8 +538,15 @@ fn examples_start() {
             .into_iter()
             .flat_map(files_in),
     );
-    // The first needs a library in C, the second a picture from the web.
-    paths.retain(|path| !path.ends_with("sqlime") && !path.ends_with("album.mos"));
+    // The first needs a library in C, the second a picture from the web. The others show nothing alone.
+    let left_out = [
+        "sqlime",
+        "album.mos",
+        "checkout.mos",
+        "invite_row.mos",
+        "kernels.mos",
+    ];
+    paths.retain(|path| !left_out.iter().any(|name| path.ends_with(name)));
     paths.sort();
     if !is_all() {
         paths.truncate(6);

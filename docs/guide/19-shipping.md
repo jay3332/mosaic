@@ -2,7 +2,7 @@
 
 `mosaic run` is for you. `mosaic build` makes something for others.
 
-`mosaic build` makes pages for the web, apps for the system that you are on, for phones and, with the right tools, for other systems, and programs for terminals. All of it is being tested. `mosaic bench`, `why` and `diff` are being written.
+`mosaic build` makes pages for the web, apps for the system that you are on, for phones and, with the right tools, for other systems, and programs for terminals. All of it is being tested. `mosaic bench` is being written.
 
 ## Describe the program
 
@@ -38,6 +38,8 @@ component Home {
 | `mosaic build --target android` | An `.apk` to try and an `.aab` for Google Play. Needs the NDK of Android Studio |
 | `mosaic build --target terminal` | One file that runs in a terminal, with nothing else needed |
 | `mosaic build` | All targets of the `app` that can be built on this computer |
+
+An installed `mosaic` makes pages, and programs for the system that it runs on, for which it needs a C compiler. For other systems and phones, Rust builds a part of it first: install it with `cargo install --git https://github.com/jay3332/mosaic mosaic_cli`.
 
 If something is missing on your computer for a system, you read what it is and how to get it. `mosaic doctor` says it for all of them at once.
 

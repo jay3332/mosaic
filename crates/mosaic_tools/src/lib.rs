@@ -17,11 +17,17 @@ pub mod bind;
 pub mod build;
 pub mod declarations;
 pub mod dependencies;
+// It needs `git`, and a folder for what that gives.
+#[cfg(not(target_family = "wasm"))]
+pub mod diff;
 pub mod docs;
+// It looks for programs that are installed, and a browser has none.
+#[cfg(not(target_family = "wasm"))]
 pub mod doctor;
 pub mod explain;
 pub mod files;
 pub mod fix;
+pub mod fonts;
 pub mod format;
 pub mod icons;
 pub mod languages;
@@ -36,11 +42,13 @@ pub mod report;
 pub mod run;
 mod search;
 pub mod stage;
+pub mod states;
 pub mod style;
 pub mod test;
 #[cfg(test)]
 mod testing;
 pub mod watch;
+pub mod why;
 pub mod workspace;
 
 pub use answer::{Answer, Exit, Failure};

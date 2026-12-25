@@ -9,6 +9,7 @@ A seed gives the same program on every machine and in every build.
 | Kind | What it is | What is known about it |
 |---|---|---|
 | `pure` | Types, statements, expressions and the library, in one function that the component `App` calls | Every line that it prints and how it ends, from an evaluator that was written from the specification (`src/eval`) |
+| `nested` | The same, and each has an optional of an optional, such as what `get` gives for a `Map<string, int?>`. No other kind has them, because mistakes with them would hide the rest | The same |
 | `ui` | Components, services, contexts, tasks and a script of clicks, text, time and sizes in a `test` | The same, from a model of turns after `spec/model/turns.py` (`src/machine`). About a third has layout, themes, layers, focus, gestures or lazy lists that the model doesn't cover: these are only compared between backends |
 | `mistakes` | A right program with one change that breaks one rule | The code of the diagnostic and the place where it must be reported, and that nothing else is reported |
 | `changed` | Two forms of a program: other names, another order of declarations, a value with a name, `if` as `match`, a view in a component of its own, code that never runs, expressions that read nothing as constants | That both do the same |
@@ -53,15 +54,19 @@ These need the features `js` and `c` of the crate, and run only when they are na
 | Part | What it does |
 |---|---|
 | `js`, `js-dev` | JavaScript of a release and for development, in Node |
+| `page`, `page-dev` | The same for programs with an interface: a page of a release and for development, whose test clicks and types in a small stand-in for a browser |
 | `c` | C of a release, built by clang with checks of memory and of what C leaves undefined; blocks that nobody frees are found too |
 | `c-gcc`, `c-dev` | C of a release by GCC, and C for development by clang |
 
 The program for `c` is the core of the runtime with the stand-ins of its own tests for a screen, and with one for texts in English (`compare/english.c`): the part of the runtime that is written in Rust isn't needed.
 
-They run programs without an interface: the generators can say so for more, and what they can't run yet is left out and not a finding.
+All but `page` run programs without an interface. The generators can say what they can't make yet: such a program is left out and not a finding.
+
+`page` compares what a program does: what it prints, the texts in it, what a screen reader is told, and how it stops. The stand-in is `crates/mosaic_js/runtime/dom`. It doesn't lay out, so the programs of such a run never print where something is and how large, and are others than without `page`. How a page looks is a question for the tests in a real browser.
 
 ```sh
 cargo run --release -p mosaic_fuzz --features js,c -- run pure --count 10000 --parts interp,js,c
+cargo run --release -p mosaic_fuzz --features js -- run ui --count 1000 --parts interp,page
 ```
 
 ## Adding a backend
@@ -75,7 +80,7 @@ pub trait Backend {
 }
 ```
 
-A backend that needs the checked program, or starts a compiler that is better started once for many, returns `true` from `wants_checked` and has `run_checked`, which gets up to 32 programs that were checked together: `Accepted::program` is the IR of all of them, `Accepted::levels` has it optimized, and `Accepted::file` says which functions are whose. It gives `None` for a program that it can't run yet. `compare/js.rs` and `compare/c.rs` do this with `compare/batch.rs`, which builds one program of all functions, looks for the one that breaks a build, and goes on after one that ends the process.
+A backend that needs the checked program, or starts a compiler that is better started once for many, returns `true` from `wants_checked` and has `run_checked`, which gets up to 32 programs that were checked together: `Accepted::program` is the IR of all of them, `Accepted::levels` has it optimized, and `Accepted::file` says which functions are whose. It gives `None` for a program that it can't run yet. `compare/js.rs`, `compare/page.rs` and `compare/c.rs` do this with `compare/batch.rs`, which builds one program of all functions, looks for the one that breaks a build, and goes on after one that ends the process.
 
 - `Job::source` is the only file of the program. Its last item is a `test` that shows the component `Job::app`, does the steps and prints what matters. `Job::script` has the same steps as data, for a backend that can't run tests. `Job::main` is the function that does everything in a `pure` program, for a backend that can't show components.
 - `Outcome::lines` are the texts given to `print`, in order.

@@ -4,12 +4,14 @@
 //! generated, `out` has the statements up to the current point: an expression that needs statements puts them there and gives an expression for
 //! its value. Who asks for several values uses [`Gen::values`], which keeps their order when a later one has statements.
 
+mod again;
 mod call;
 mod calls;
 mod constants;
 mod equal;
 mod expr;
 mod externs;
+pub(crate) mod given;
 mod intrinsics;
 mod json;
 mod locale;
@@ -22,6 +24,7 @@ mod shaders;
 mod stmt;
 mod tasks;
 mod testing;
+mod turned;
 mod types;
 pub(crate) mod view;
 
@@ -352,6 +355,9 @@ impl<'p> Gen<'p> {
         self.script.items.splice(0..0, self.views.take_themes());
         if self.options.is_dev {
             self.runtime.parts.add(runtime::Part::DEV);
+        }
+        if turned::has_turned(self.program) {
+            self.runtime.parts.add(runtime::Part::TURNED);
         }
         self.runtime.link(&mut self.script);
         Ok(self.script)

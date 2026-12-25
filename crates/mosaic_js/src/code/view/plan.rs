@@ -5,24 +5,25 @@
 
 mod elements;
 mod items;
+mod loose;
 mod search;
 mod sizes;
 
 use std::collections::HashMap;
 
 use mosaic_abi::{EventId, NodeKind, PropId};
-use mosaic_base::{Idx, IndexVec, define_index};
+use mosaic_base::{Idx, IndexVec, Span, define_index};
 use mosaic_ir::style::{Layer, Style, Styles};
-use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    BlockId, CellId, CompId, CompKind, CompUse, Expr, ExprKind, Node, Pattern, PatternVar, Program,
-    ThemeId, View,
+    CellId, CompId, CompKind, CompUse, Expr, ExprKind, Node, Pattern, PatternVar, Program, ThemeId,
+    View,
 };
 
 use super::element::{Element, case, constant};
 use crate::Options;
 use crate::css::{self, Count, Css, Meaning, ViewCss, ViewId};
 use items::Item;
+use loose::Loose;
 pub(in crate::code) use search::{is_view, outermost};
 use search::{reachable, readable, values_of_calls};
 
@@ -94,13 +95,15 @@ pub(in crate::code) struct Plan<'p> {
     /// Values for properties that are views.
     given: HashMap<(CompId, CellId), Vec<(CompId, &'p Expr)>>,
     /// Views that go through something else than properties, so that they can be anywhere.
-    loose: Vec<What>,
+    loose: Loose,
     /// What names stand for that an `if let` or `match` gives to a view that is there.
     bound: HashMap<(CompId, CellId), &'p Expr>,
     /// The view of a text.
     pub text: Option<ViewId>,
     pub views: IndexVec<ViewId, ViewCss>,
     pub sheet: String,
+    /// Views whose style has more conditions at once than a sheet can say.
+    pub too_much: Vec<Span>,
     /// Components that ask for their own size, and what they use of it.
     pub sized: HashMap<CompId, Sides>,
     /// The boxes that stand for the roots of components until their size is known.
@@ -141,16 +144,17 @@ impl<'p> Plan<'p> {
             comps,
             roots: HashMap::new(),
             given: HashMap::new(),
-            loose: Vec::new(),
+            loose: Loose::new(),
             bound: HashMap::new(),
             text: None,
             views: IndexVec::new(),
             sheet: String::new(),
+            too_much: Vec::new(),
             sized: HashMap::new(),
             stand_ins: HashMap::new(),
             starts,
         };
-        let mut styles = Styles::new(program);
+        let mut styles = Styles::for_queries(program);
         plan.collect(&mut styles);
         for comp in program
             .comps
@@ -363,7 +367,7 @@ impl<'p> Plan<'p> {
 
     /// Finds out what can be directly in what.
     fn connect(&mut self) {
-        self.loose = self.find_loose();
+        self.loose = loose::find(self);
         for comp in self.comps.clone() {
             if let Some(block) = self.program.comps[comp].blocks.raw.first() {
                 let items = self.items(comp, &block.views, Count::One);
@@ -382,67 +386,6 @@ impl<'p> Plan<'p> {
                 self.nodes[node].calls.push(id);
             }
         }
-    }
-
-    /// Views that are values in places where nobody follows them: in a list, a state, the result of a function.
-    fn find_loose(&self) -> Vec<What> {
-        struct Search<'a, 'p> {
-            plan: &'a Plan<'p>,
-            comp: Option<CompId>,
-            found: Vec<(Option<CompId>, ViewSource)>,
-        }
-        impl Visitor for Search<'_, '_> {
-            fn expr(&mut self, e: &Expr) {
-                match &e.kind {
-                    ExprKind::ViewBlock(id) => {
-                        self.found.push((self.comp, ViewSource::Block(*id)));
-                    }
-                    ExprKind::MakeView(usage) => {
-                        if let Some(id) = self.plan.uses_at.get(&address(&**usage)) {
-                            self.found.push((None, ViewSource::Use(*id)));
-                        }
-                    }
-                    _ => {}
-                }
-                walk::walk_expr(self, e);
-            }
-        }
-        let mut search = Search {
-            plan: self,
-            comp: None,
-            found: Vec::new(),
-        };
-        for func in &self.program.funcs {
-            search.comp = func.owner.map(|(comp, _)| comp);
-            if search
-                .comp
-                .is_none_or(|comp| self.comps.contains(&comp) || !self.is_shown(comp))
-            {
-                walk::walk_func(&mut search, func);
-            }
-        }
-        for comp in &self.comps {
-            search.comp = Some(*comp);
-            for cell in &self.program.comps[*comp].cells {
-                search.cell_decl(cell);
-            }
-        }
-        let mut out = Vec::new();
-        for (comp, source) in search.found {
-            match (comp, source) {
-                (_, ViewSource::Use(id)) => out.push(What::Use(id)),
-                (Some(comp), ViewSource::Block(id)) => {
-                    let views = &self.program.comps[comp].blocks[id].views;
-                    out.extend(
-                        self.items(comp, views, Count::Many)
-                            .iter()
-                            .map(|item| item.what),
-                    );
-                }
-                (None, ViewSource::Block(_)) => {}
-            }
-        }
-        out
     }
 
     fn is_shown(&self, comp: CompId) -> bool {
@@ -570,8 +513,22 @@ impl<'p> Plan<'p> {
             sheet.element(name);
         }
         let sheet = sheet.finish();
+        self.too_much = (sheet.too_much.iter())
+            .map(|view| self.place_of(*view).unwrap_or_default())
+            .collect();
         self.views = sheet.views;
         self.sheet = sheet.text;
+    }
+
+    /// Where a view is written.
+    fn place_of(&self, view: ViewId) -> Option<Span> {
+        let node = self.nodes.iter().find(|of| of.view == view);
+        let usage = || {
+            let is_it = |of: &&UsePlan<'_>| of.views.iter().any(|(_, own)| *own == view);
+            self.uses.iter().find(is_it)
+        };
+        node.map(|of| of.node.span)
+            .or_else(|| usage().map(|of| of.usage.span))
     }
 
     /// Makes the views of a call, after those of the calls that its component is made of.
@@ -660,9 +617,4 @@ impl<'p> Plan<'p> {
         }
         false
     }
-}
-
-enum ViewSource {
-    Block(BlockId),
-    Use(UseIx),
 }

@@ -34,6 +34,12 @@ The program is the package that is built, its dependencies, their dependencies, 
 
 *Order.* Declarations in a module may have any order, and use each other freely. Nothing runs when a module is imported.
 
+*Pictures.* `asset("photos/cat.png")` is a picture in the package of the module where this is written. It comes with the program, on every target.
+The path starts at the folder of the package, has `/` between its parts, and is written like the file, also in upper and lower case. Its ending says what the file is: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`, in upper or lower case.
+
+#error-rule("asset.missing")[The package has no file with the path in `asset(path)`. Or the path is empty, is an address, has a `\`, starts with `/` or `./`, or leads out of the package.]
+#error-rule("asset.kind")[The file in `asset(path)` doesn't have one of the endings of pictures.]
+
 === Dependencies and versions <declarations-dependencies>
 
 A dependency is a table with one of these two forms:
@@ -103,7 +109,7 @@ The hash is the SHA-256 of a list with one line for each of the files, sorted by
 `import a.b.{X, y as z}` makes the items `X` and `y` of the module `a.b` known, `y` under the name `z`. The module itself isn't known by this.
 
 #algorithm("Find an imported module", takes: [a path $a_1 … a_n$], gives: [a module or an error])[
-  + If the package has a module or a folder named $a_1$ in its source root, the module is $a_1 … a_n$ in this package.
+  + If the package has a module or a folder named $a_1$ in its source root, the module is $a_1 … a_n$ in this package, unless that is the module with the import.
   + Otherwise, if $a_1$ is the name of a dependency, it is $a_2 … a_n$ in that package. For $n = 1$ it is the module there that has the name of the dependency.
   + Otherwise, if the path is the name of a standard module, it is this one (#sec("declarations-prelude")).
   + Otherwise there is no such module.
@@ -112,7 +118,7 @@ The hash is the SHA-256 of a list with one line for each of the files, sorted by
 So a new version of a dependency or of the library never changes which module an existing import means.
 
 - Modules may import each other in a circle.
-- A module can't import itself.
+- A module can't import itself. So `import markdown` in a file `markdown.mos` means the one of the library, and in all other files of the package it means this file.
 - An import isn't passed on: other modules don't see it.
 
 #error-rule("import.unknown_module")[There is no module with the path of an import.]
@@ -122,8 +128,12 @@ So a new version of a dependency or of the library never changes which module an
 
 === The prelude <declarations-prelude>
 
-The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except the functions `encode` and `decode` of `core/json.mos`. Those are items of the standard module `json`, whose name belongs to the prelude too, so `json.encode(x)` works everywhere.
-In 0.1 `json` is the only standard module with a name; `import json` is allowed and changes nothing. The icons are constants of `IconData`, so `.star` works where one is expected.
+The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except for those of the standard modules with a name:
+- `json` is `core/json.mos`. Its functions are `json.encode` and `json.decode`. Its name belongs to the prelude, so they work everywhere; `import json` is allowed and changes nothing. Its other items are in the prelude.
+- `code` is `ui/code.mos`. All of its items have to be imported, with `import code` or `import code.{parts}`.
+- `markdown` is `ui/markdown.mos`. All of its items have to be imported, with `import markdown` or `import markdown.{Markdown}`. The modules beside it whose names begin with `markdown_` are parts of it: nothing outside of the standard library can import them.
+
+The icons are constants of `IconData`, so `.star` works where one is expected.
 
 == Exports <declarations-exports>
 

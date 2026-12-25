@@ -14,7 +14,7 @@ use super::names::Names;
 use super::print::{self, Writer, sides_at_once};
 use super::rules::{self, Classes, Decl, Used};
 use super::selector::{GroupMeaning, Selectors};
-use super::setting::{queries, settings, usual_motion};
+use super::setting::{queries, settings, turns, usual_motion};
 use super::sheet::{Entries, SetBy, marked, symbol_of, with_unit};
 use super::slot::{Format, Part, Reading};
 use super::state::{Reader, Val};
@@ -22,7 +22,8 @@ use super::symbol::{Owner, Symbol, Symbols};
 use super::theme::{Place, named_token};
 use super::value::{bare, token_in};
 use super::view::{Blocks, ViewId};
-use super::web::{AsksItself, Web};
+use super::web::{AsksItself, Child, Count, Web};
+use super::when::make_room;
 use super::{Css, Leaf, Played, Sheet, Target, Toggle, Value, ViewCss};
 
 const RESET: &str = include_str!("../../runtime/reset.css");
@@ -35,7 +36,13 @@ const SPANS: &str = "p *,span *{unicode-bidi:normal}";
 const FLIPPED: &str = "path{scale:var(--flip,1) 1;transform-origin:50%}";
 /// The picture fills its place, and what is too much of it is cut.
 const IMAGE: &str = "img{object-fit:cover}";
+/// A text without letters is as high as one line.
 const EMPTY: &str = ".e:empty::before{content:\"\\200b\"}";
+/// The same for one with other elements in it, which are empty too. If it is the element of a gradient, there can be letters beside it, and no line may end
+/// between them and this character.
+const EMPTY_PARTS: &str = ".es:not(:has(>:not(:empty)))::before{content:\"\\2060\"}";
+/// A part without letters doesn't make a line higher, whatever its font is.
+const EMPTY_PART: &str = ".ep:empty{line-height:0!important}";
 /// The element for a gradient that goes outward, which can be asked for its size.
 const GRADIENT: &str = ".g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}\
 .g::before{content:\"\";position:absolute;inset:0;background:var(--paint)}";
@@ -44,6 +51,7 @@ const EDGES: &str = ".g{inset-block:var(--edge-y);inset-inline:var(--edge-x)}";
 
 /// Everything about the views, before names are known.
 pub(super) fn finish(css: &Css<'_>) -> Sheet {
+    make_room(css.options.is_readable);
     let none = |_: CompId| None;
     let mut web = web(css, &none);
     // Without queries nobody asks for the own width.
@@ -179,7 +187,52 @@ impl Page<'_, '_, '_> {
             .collect();
         let asked: BTreeSet<&str> = views.iter().flat_map(asked).collect();
         let text = self.text(&used, &defaults, &names, &asked);
-        Sheet { text, views }
+        let mut too_much = self.web.too_much.borrow().clone();
+        let lost = self.web.lost.borrow();
+        let text = if lost.is_empty() || !self.css.options.is_readable {
+            too_much.extend(&*lost);
+            text
+        } else {
+            let names: BTreeSet<&str> = lost.iter().map(|id| &*self.css.views[*id].name).collect();
+            let names = names.into_iter().collect::<Vec<_>>().join(", ");
+            format!(
+                "/* Some rules are missing, because there are so many ways to fill these views: {names}. A build for release has them all, or says that it can't. */\n{text}"
+            )
+        };
+        let too_much = too_much.into_iter().collect();
+        Sheet {
+            text,
+            views,
+            too_much,
+        }
+    }
+
+    /// The class of a text that can be without letters, or of such a part of one, for the element that holds them. Most texts are never empty, and need none.
+    fn empty(&self, id: ViewId) -> Option<&'static str> {
+        let view = &self.css.views[id];
+        if view.kind == NodeKind::Span {
+            let mut values = self.web.blocks[id.index()].iter().flat_map(|b| &b.values);
+            let is_higher = self.settings[&id].is_lower != Some(true)
+                && values.any(|(prop, _)| *prop == PropId::Font);
+            return (is_higher && !view.own.has_letters).then_some("ep");
+        }
+        if view.kind != NodeKind::Text || view.base.is_some() || view.own.has_letters {
+            return None;
+        }
+        let parts = self.web.children_of(id);
+        let has_letters = |part: &Child| self.css.views[part.view].own.has_letters;
+        if parts
+            .iter()
+            .any(|part| part.count == Count::One && has_letters(part))
+        {
+            return None;
+        }
+        let has_gradient = self.settings[&id].has_helper && self.web.form(id).content() == 0;
+        Some(if has_gradient || !parts.iter().all(has_letters) {
+            "es"
+        } else {
+            "e"
+        })
     }
 
     fn marked(&self, text: &str) -> String {
@@ -335,6 +388,9 @@ impl Page<'_, '_, '_> {
             if i == 0 {
                 names_of.extend(names.entries.get(&entry_id).cloned());
                 names_of.extend(names.views.get(&id).cloned());
+            }
+            if i == self.web.form(id).content() {
+                names_of.extend(self.empty(id).map(str::to_string));
             }
             classes.push(names_of.join(" "));
         }
@@ -503,7 +559,15 @@ impl Page<'_, '_, '_> {
         more(ICON, has_kind(NodeKind::Icon));
         more(FLIPPED, flips);
         more(IMAGE, has_kind(NodeKind::Image));
-        more(EMPTY, has("e"));
+        let is_there = |class| {
+            self.css
+                .views
+                .indices()
+                .any(|id| self.empty(id) == Some(class))
+        };
+        more(EMPTY, is_there("e"));
+        more(EMPTY_PARTS, is_there("es"));
+        more(EMPTY_PART, is_there("ep"));
         more(
             GRADIENT,
             self.settings.values().any(|setting| setting.has_helper),
@@ -547,8 +611,8 @@ impl Page<'_, '_, '_> {
                     if !selector.media.is_empty() {
                         queries.push(format!("@media{}", spaced(&selector.media)));
                     }
-                    if !selector.container.is_empty() {
-                        let text = names.text(&selector.container, self.symbols, id);
+                    for query in &selector.containers {
+                        let text = names.text(query, self.symbols, id);
                         queries.push(format!("@container{}", spaced(&text)));
                     }
                     let text = names.text(&selector.text(entry.weak[i]), self.symbols, id);
@@ -670,8 +734,14 @@ impl Page<'_, '_, '_> {
         }
         out.rule("body", &named(&defaults.body));
         if self.css.options.can_mirror {
+            // A token can be a side too, for what is another one in the dark.
+            let is_token = |side: &str| {
+                let mut all = (0..themes.modes.len()).flat_map(&tokens);
+                all.any(|(_, text)| text.contains(side))
+            };
             let used = SIDED.iter().filter(|(name, ..)| {
-                let is_known = has(&format!("var({name},")) || *name == "--dir" && has("--flip");
+                let side = format!("var({name},");
+                let is_known = has(&side) || is_token(&side) || *name == "--dir" && has("--flip");
                 // The body has the side that lines begin on.
                 is_known || *name == "--start"
             });
@@ -683,6 +753,23 @@ impl Page<'_, '_, '_> {
             if !used.is_empty() {
                 out.rule("[dir=rtl]", &decls(&|side| side.2.into()));
                 out.rule("[dir=rtl] [dir=ltr]", &decls(&|side| side.1.into()));
+            }
+            if turns(self.css) {
+                // What is inherited is a side already, so it has to be found out again.
+                let is_given = has("--al:");
+                for (way, side, align, last) in [
+                    ("ltr", "left", "--al", "--ll"),
+                    ("rtl", "right", "--ar", "--lr"),
+                ] {
+                    let mut decls = vec![match is_given {
+                        true => ("text-align".into(), format!("var({align},{side})")),
+                        false => ("text-align".into(), side.into()),
+                    }];
+                    if has("--ll:") {
+                        decls.push(("text-align-last".into(), format!("var({last},auto)")));
+                    }
+                    out.rule(&format!("[dir={way}]"), &decls);
+                }
             }
         }
         let animates = self.css.views.iter().any(|view| {

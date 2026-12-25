@@ -23,7 +23,7 @@ pub(super) fn appearance() -> Appearance {
         // In percent, and not there until somebody changes it.
         text_scale: number(r"Software\Microsoft\Accessibility", "TextScaleFactor")
             .map_or(1.0, |percent| text_scale(percent as f32 / 100.0)),
-        can_hover: true,
+        ..Appearance::default()
     }
 }
 

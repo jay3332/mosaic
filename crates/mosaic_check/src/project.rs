@@ -7,6 +7,8 @@ use mosaic_base::source::without_ending;
 use mosaic_base::{FileId, IndexVec, SourceMap, Span, define_index};
 use mosaic_syntax::Parsed;
 
+use crate::library::{Reach, reach};
+
 include!(concat!(env!("OUT_DIR"), "/std.rs"));
 
 define_index! {
@@ -14,16 +16,8 @@ define_index! {
     PackageId;
 }
 
-/// Files of the standard library, parsed once for the whole process. They have the first ids in every project.
-static PARSED_STD: LazyLock<Vec<Arc<Parsed>>> = LazyLock::new(|| {
-    let files = STD.iter().enumerate();
-    files
-        .map(|(i, (_, text))| Arc::new(mosaic_syntax::parse(FileId(i as u32), text)))
-        .collect()
-});
-
 /// A package: a folder with modules.
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Package {
     /// The name in its `mosaic.toml`.
     pub name: String,
@@ -49,8 +43,9 @@ pub(crate) struct File {
     pub package: PackageId,
     /// Below the source root: `cards/track_row.mos`.
     pub path: String,
-    /// Made at the first use, and again after a change.
-    parsed: OnceLock<Arc<Parsed>>,
+    /// Made at the first use, and again after a change. Copies of a project share it, so the library is parsed once for the
+    /// whole process.
+    parsed: Arc<OnceLock<Arc<Parsed>>>,
     /// Taken out again. Ids stay as they are.
     removed: bool,
 }
@@ -93,7 +88,7 @@ impl Default for Project {
 }
 
 impl Project {
-    /// A project with nothing but the standard library.
+    /// A project with nothing but the standard library, whose files have the first ids in every project.
     pub fn new() -> Self {
         static ONLY_STD: LazyLock<Project> = LazyLock::new(Project::with_std);
         ONLY_STD.clone()
@@ -192,12 +187,9 @@ impl Project {
         let file = File {
             package,
             path: path.into(),
-            parsed: OnceLock::new(),
+            parsed: Arc::default(),
             removed: false,
         };
-        if package == STD_PACKAGE {
-            let _ = file.parsed.set(PARSED_STD[id.0 as usize].clone());
-        }
         let ix = self.files.push(file);
         debug_assert_eq!(ix.0, id.0);
         id
@@ -220,6 +212,13 @@ impl Project {
         let file = self.add_other_file(package, path, text);
         self.packages[package].languages.push((tag.into(), file));
         file
+    }
+
+    /// Forgets the translations in a file of [`Self::add_translations`].
+    pub fn remove_translations(&mut self, file: FileId) {
+        for package in self.packages.iter_mut() {
+            package.languages.retain(|(_, other)| *other != file);
+        }
     }
 
     /// The files with translations of all packages.
@@ -250,9 +249,27 @@ impl Project {
         let entry = &mut self.files[FileIx(file.0)];
         entry.removed &= !is_module;
         if *self.sources.file(file).text != *text {
-            entry.parsed = OnceLock::new();
+            entry.parsed = Arc::default();
             self.sources.update(file, text);
         }
+    }
+
+    /// Whether another project is the same, but for the text of one file.
+    pub fn is_same_but_for(&self, file: FileId, other: &Self) -> bool {
+        let is_same_text = |id: FileId| {
+            let (a, b) = (self.sources.file(id), other.sources.file(id));
+            Arc::ptr_eq(&a.text, &b.text) || a.text == b.text
+        };
+        let mut files = self.files.iter_enumerated();
+        self.files.len() == other.files.len()
+            && self.packages == other.packages
+            && files.all(|(ix, a)| {
+                let (id, b) = (FileId(ix.0), &other.files[ix]);
+                a.removed == b.removed
+                    && a.package == b.package
+                    && a.path == b.path
+                    && (id == file || is_same_text(id))
+            })
     }
 
     /// Takes a file out. Its id isn't used again, except by [`Self::set_file`], which puts it back.
@@ -275,19 +292,63 @@ impl Project {
         (self.packages.len() > 1).then_some(PackageId(1))
     }
 
+    /// All packages, first the standard library and then the one that is built.
+    pub fn packages(&self) -> impl Iterator<Item = PackageId> + '_ {
+        self.packages.iter_enumerated().map(|(id, _)| id)
+    }
+
+    /// The package that a file belongs to, whether it is a module or something else.
+    pub fn package_of(&self, file: FileId) -> PackageId {
+        self.files[FileIx(file.0)].package
+    }
+
+    /// The path of a file in its package, as it was added: `cards/track_row.mos`.
+    pub fn path_in_package(&self, file: FileId) -> &str {
+        &self.files[FileIx(file.0)].path
+    }
+
+    /// The packages that imports in this one find, with the names that they have there.
+    pub fn dependencies(&self, of: PackageId) -> impl Iterator<Item = (&str, PackageId)> + '_ {
+        let all = self.packages[of].dependencies.iter();
+        all.map(|(name, on)| (&**name, *on))
+    }
+
+    /// The language that the texts of a package are written in, if its `mosaic.toml` says it.
+    pub fn language(&self, package: PackageId) -> Option<&str> {
+        let (tag, _) = self.packages[package].language.as_ref()?;
+        Some(tag)
+    }
+
+    /// The translations of a package: the language and the file of each.
+    pub fn languages(&self, package: PackageId) -> impl Iterator<Item = (&str, FileId)> + '_ {
+        let all = self.packages[package].languages.iter();
+        all.map(|(tag, file)| (&**tag, *file))
+    }
+
+    /// The version of a package.
+    pub fn version(&self, package: PackageId) -> &str {
+        &self.packages[package].version
+    }
+
     /// The name of a package.
     pub fn package_name(&self, package: PackageId) -> &str {
         &self.packages[package].name
     }
 
     /// How a file is written in the imports of another one: `cards.track_row`, or `charts.axis` in a package that is found
-    /// under the name `charts`. `None` if it can't be imported there, and for the standard library, which needs no import.
+    /// under the name `charts`. `None` if it can't be imported there, and for what needs no import, as most of the standard library.
     pub fn import_path(&self, file: FileId, from: FileId) -> Option<String> {
         let (to, from) = (&self.files[FileIx(file.0)], &self.files[FileIx(from.0)]);
         let path = without_ending(&to.path).unwrap_or(&to.path);
         let path = path.replace('/', ".");
         if to.package == from.package {
             return Some(path);
+        }
+        if to.package == STD_PACKAGE {
+            return match reach(&path) {
+                Reach::Import(name) => Some(name.to_owned()),
+                Reach::Everywhere | Reach::Inside => None,
+            };
         }
         let mut dependencies = self.packages[from.package].dependencies.iter();
         let (name, _) = dependencies.find(|(_, on)| *on == to.package)?;
@@ -301,6 +362,11 @@ impl Project {
     /// Whether a file belongs to the standard library.
     pub fn is_std(&self, file: FileId) -> bool {
         self.files[FileIx(file.0)].package == STD_PACKAGE
+    }
+
+    /// Whether a file has the icons of the library. They are half of its text.
+    pub(crate) fn has_icons(&self, file: FileId) -> bool {
+        self.is_std(file) && self.files[FileIx(file.0)].path.starts_with("icons/")
     }
 
     /// Tokens, comments and syntax tree of a file.
@@ -322,8 +388,18 @@ impl Project {
 
     /// Parses every file that hasn't been, on several threads when that pays off.
     pub fn parse_all(&self) {
-        let mut todo: Vec<(usize, FileId)> = self
-            .files()
+        self.parse(self.files());
+    }
+
+    /// The same for some of the files. Those of the library come first, one after the other, so that names are met in the same
+    /// order each time: their numbers say which comes first where a program is written.
+    pub(crate) fn parse(&self, files: impl Iterator<Item = FileId>) {
+        let (library, own): (Vec<_>, Vec<_>) = files.partition(|file| self.is_std(*file));
+        for file in library {
+            self.parsed(file);
+        }
+        let mut todo: Vec<(usize, FileId)> = own
+            .into_iter()
             .filter(|f| self.files[FileIx(f.0)].parsed.get().is_none())
             .map(|f| (self.sources.file(f).text.len(), f))
             .collect();

@@ -1,5 +1,6 @@
 //! What time, other programs and other people do to the cache.
 
+use crate::left_out::left_out;
 use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 use std::time::{Duration, Instant, SystemTime};
@@ -157,7 +158,7 @@ fn packages_on_another_disk() {
     let folder = Folder::new("disk");
     let other = PathBuf::from(format!("/dev/shm/mosaic-store-{}", std::process::id()));
     if fs::create_dir(&other).is_err() {
-        return;
+        return left_out("there is no other disk in memory");
     }
     let disk = |place: &Path| fs::metadata(place).unwrap().dev();
     fs::create_dir(folder.at("cache")).unwrap();

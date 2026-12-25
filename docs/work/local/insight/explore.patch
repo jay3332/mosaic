@@ -1,0 +1,2965 @@
+diff --git a/crates/mosaic_cli/src/commands.rs b/crates/mosaic_cli/src/commands.rs
+index 34812e2e2..52f88a6c0 100644
+--- a/crates/mosaic_cli/src/commands.rs
++++ b/crates/mosaic_cli/src/commands.rs
+@@ -8,6 +8,7 @@ mod build;
+ mod check;
+ mod dependencies;
+ mod diff;
++mod explore;
+ mod languages;
+ mod lsp;
+ mod package;
+@@ -94,6 +95,39 @@ const WHY: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
+     value: Some(Value::Each("actions")),
+ }]);
+ 
++const EXPLORE: [Opt; 4 + seeing::AROUND] = seeing::options([
++    Opt {
++        name: "vary",
++        letter: Some('v'),
++        about: "What makes a variant: `look.hue=30,150,260`, `tone=calm,loud`, or `tone` for all values. Several times for combinations",
++        value: Some(Value::Each("what")),
++    },
++    Opt {
++        name: "across",
++        letter: None,
++        about: "What each variant is shown with: `390,1280` for widths, `dark`, `name=Ana,Maximiliane`. Also several times",
++        value: Some(Value::Each("what")),
++    },
++    Opt {
++        name: "judge",
++        letter: None,
++        about: "What they are ranked by: contrast, alignment, rhythm, hierarchy, balance, density. Several with commas",
++        value: Some(Value::Several("measure", || {
++            let names = mosaic_tools::explore::Measures::NAMES;
++            names
++                .iter()
++                .map(|name| ((*name).into(), String::new()))
++                .collect()
++        })),
++    },
++    Opt {
++        name: "out",
++        letter: Some('o'),
++        about: "A PNG file, or a folder for one file for each picture, or `-` for standard output",
++        value: Some(Value::Path),
++    },
++]);
++
+ /// All commands, in the order in which somebody meets them.
+ pub const COMMANDS: &[Command] = &[
+     Command {
+@@ -425,6 +459,20 @@ pub const COMMANDS: &[Command] = &[
+         example: "mosaic why examples/todo.mos 'button \"Add\"' background",
+         run: why::why,
+     },
++    Command {
++        name: "explore",
++        about: "Shows a component in many ways next to each other, with the edit for each",
++        details: "What changes is a property, a token such as `look.hue` or `color.accent`, or what is around the component. Values are \
++                  written in short, or as in a program: `--vary 'tint in Tint.cases'`. Without `--vary`, the `explore` block of the \
++                  component says it.\n\n\
++                  All combinations come into one picture with their numbers. Those that have problems which the program doesn't have \
++                  now are left out, and those that look like another one. The measures are about what can be counted, such as how many \
++                  different edges there are, and not about taste.",
++        arguments: &[seeing::WHAT],
++        options: &EXPLORE,
++        example: "mosaic explore examples/invite_row.mos --vary look.roundness=0,1,2.5 --across 320,768",
++        run: explore::explore,
++    },
+     Command {
+         name: "diff",
+         about: "Says what behaves differently since a commit",
+diff --git a/crates/mosaic_cli/src/commands/explore.rs b/crates/mosaic_cli/src/commands/explore.rs
+new file mode 100644
+index 000000000..4ea6e8cbd
+--- /dev/null
++++ b/crates/mosaic_cli/src/commands/explore.rs
+@@ -0,0 +1,72 @@
++//! `mosaic explore`.
++
++use mosaic_tools::explore::{Ask, Explored};
++use mosaic_tools::stage::File;
++use mosaic_tools::{Exit, Failure};
++
++use super::render::{Out, each_into, file_name, print, show, usual_folder, write};
++use super::seeing;
++use crate::arguments::Call;
++use crate::output::Output;
++
++pub fn explore(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
++    let out = call.value("out").map(|out| Out::read(&out)).transpose()?;
++    if output.json && matches!(out, Some(Out::Standard)) {
++        let failure = Failure::usage("a picture and JSON can't both go to standard output");
++        return Err(failure.hint("Name a file for the picture: `--out out.png`."));
++    }
++    let around = match &seeing::surroundings(call)?[..] {
++        [one] => one.clone(),
++        many => {
++            let failure = Failure::usage(format!("these are {} windows to start from", many.len()));
++            return Err(failure.hint(
++                "What each variant is shown with comes after `--across`: `--across 390,1280 --across dark`.",
++            ));
++        }
++    };
++    let scale = call.has("scale").then_some(around.scale);
++    let all = |name: &str| -> Vec<String> {
++        let given = call.options().filter(|(option, _)| *option == name);
++        given.map(|(_, value)| value).collect()
++    };
++    let judge = call.value("judge").unwrap_or_default();
++    let judge = judge
++        .split(',')
++        .map(str::trim)
++        .filter(|name| !name.is_empty());
++    let ask = Ask {
++        vary: all("vary"),
++        across: all("across"),
++        judge: judge.map(str::to_owned).collect(),
++    };
++    let (workspace, subject) = seeing::open(call)?;
++    let mut found = match Explored::of(&workspace, &subject, &around, &ask) {
++        Ok(found) => found,
++        Err(refusal) => return seeing::refused(refusal, &workspace, output),
++    };
++    let name = file_name([found.name.as_str(), "explore"].into_iter());
++    let is_named = out.is_some();
++    let out = out.unwrap_or_else(|| Out::File(usual_folder(&workspace).join(name + ".png")));
++    let Some(shots) = found.shots() else {
++        return output.answer(&found);
++    };
++    found.files = match out {
++        Out::Standard => {
++            print(&shots.sheet(scale).png())?;
++            return Ok(Exit::Fine);
++        }
++        Out::File(path) => {
++            if !is_named && !output.json {
++                show(shots)?;
++            }
++            let picture = shots.sheet(scale);
++            write(&path, &picture.png()).map_err(|failure| match is_named {
++                true => failure,
++                false => failure.hint("Say where it goes: `--out out.png`."),
++            })?;
++            vec![File::new(Some(path), &picture, 0)]
++        }
++        Out::Folder(folder) => each_into(&folder, shots, scale)?,
++    };
++    output.answer(&found)
++}
+diff --git a/crates/mosaic_cli/src/commands/render.rs b/crates/mosaic_cli/src/commands/render.rs
+index c636fe22c..5ee3700f3 100644
+--- a/crates/mosaic_cli/src/commands/render.rs
++++ b/crates/mosaic_cli/src/commands/render.rs
+@@ -74,31 +74,37 @@ pub fn render(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+             })?;
+             made.push(File::new(Some(path), &picture, 0));
+         }
+-        Out::Folder(folder) => {
+-            for shot in 0..shots.all.len() {
+-                let label = shots.label(shot);
+-                let name = file_name([&shots.all[shot].name[..], &label].into_iter());
+-                let mut path = folder.join(format!("{name}.png"));
+-                // Different labels can have the same letters in them, and long ones the same beginning.
+-                let mut count = 1;
+-                while made
+-                    .iter()
+-                    .any(|file: &File| file.path.as_ref() == Some(&path))
+-                {
+-                    count += 1;
+-                    path = folder.join(format!("{name}-{count}.png"));
+-                }
+-                let picture = shots.single(shot, scale);
+-                write(&path, &picture.png())?;
+-                made.push(File::new(Some(path), &picture, shot));
+-            }
+-        }
++        Out::Folder(folder) => made = each_into(&folder, &mut shots, scale)?,
+     }
+     output.answer(&Rendered::new(&shots, made))
+ }
+ 
++/// Writes each picture into a file of its own.
++pub(super) fn each_into(
++    folder: &Path,
++    shots: &mut Shots,
++    scale: Option<f32>,
++) -> Result<Vec<File>, Failure> {
++    let mut made: Vec<File> = Vec::new();
++    for shot in 0..shots.all.len() {
++        let label = shots.label(shot);
++        let name = file_name([&shots.all[shot].name[..], &label].into_iter());
++        let mut path = folder.join(format!("{name}.png"));
++        // Different labels can have the same letters in them, and long ones the same beginning.
++        let mut count = 1;
++        while made.iter().any(|file| file.path.as_ref() == Some(&path)) {
++            count += 1;
++            path = folder.join(format!("{name}-{count}.png"));
++        }
++        let picture = shots.single(shot, scale);
++        write(&path, &picture.png())?;
++        made.push(File::new(Some(path), &picture, shot));
++    }
++    Ok(made)
++}
++
+ /// Shows them right here, if this is a terminal that has pictures.
+-fn show(shots: &mut Shots) -> Result<(), Failure> {
++pub(super) fn show(shots: &mut Shots) -> Result<(), Failure> {
+     let Some(terminal) = Inline::ask() else {
+         return Ok(());
+     };
+@@ -110,7 +116,7 @@ fn show(shots: &mut Shots) -> Result<(), Failure> {
+ }
+ 
+ /// Writes to standard output, unless nobody wants it any more.
+-fn print(bytes: &[u8]) -> Result<(), Failure> {
++pub(super) fn print(bytes: &[u8]) -> Result<(), Failure> {
+     let mut output = io::stdout().lock();
+     match output.write_all(bytes).and_then(|()| output.flush()) {
+         Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
+diff --git a/crates/mosaic_cli/tests/program/explore.rs b/crates/mosaic_cli/tests/program/explore.rs
+new file mode 100644
+index 000000000..49651be05
+--- /dev/null
++++ b/crates/mosaic_cli/tests/program/explore.rs
+@@ -0,0 +1,102 @@
++//! `mosaic explore`: variants of a component side by side.
++
++use mosaic_base::json::Json;
++
++use crate::common::Folder;
++use crate::render::size;
++
++const SHOP: &str = "\
++theme Own { look { roundness = 1.0 } }
++
++app Shop {
++  theme = Own
++  window Main(title: \"Shop\", width: 300px, height: 200px) { Offer() }
++}
++
++enum Tone {
++  case calm
++  case loud
++}
++
++component Offer {
++  property tone: Tone = .calm
++  Row(pad: 16px, background: if tone is loud { color.accent_soft } else { color.surface }) {
++    Button(\"Take it\", use Primary, on click {})
++  }
++}
++
++explore Offer {
++  vary tone in Tone.cases
++  across self.width in [200px, 300px]
++}
++";
++
++#[test]
++fn shows_what_the_program_says() {
++    let folder = Folder::package(SHOP);
++    let text = folder
++        .run(&["explore", "Offer", "--out", "all.png"])
++        .ended(0);
++    let expected = "\
++Offer
++from the `explore` at src/main.mos:20:1
++2 variants, each with 200px and 300px, in the order in which they were made
++
++1  tone .calm  as it is now
++
++2  tone .loud
++   src/main.mos:14:25  .calm → .loud
++";
++    assert!(text.starts_with(expected), "{text}");
++    let (width, height) = size(&folder, "all.png");
++    assert!(
++        text.contains(&format!("\nall.png  {width}x{height}")),
++        "{text}"
++    );
++}
++
++#[test]
++fn shows_what_options_say() {
++    let folder = Folder::package(SHOP);
++    let options = [
++        "--vary",
++        "look.roundness=0,2",
++        "--judge",
++        "contrast",
++        "--out",
++        "each/",
++        "--json",
++    ];
++    let mut words = vec!["explore", "src/main.mos"];
++    words.extend(options);
++    let answer = folder.run(&words).json(0);
++    let text = |path: &str| answer.at(path).and_then(Json::as_str);
++    assert_eq!(text("name"), Some("small"), "{answer}");
++    assert_eq!(text("judge.0"), Some("contrast"));
++    assert_eq!(text("variants.1.edits.0.text"), Some("2.0"));
++    let start = answer.at("variants.1.edits.0.start").and_then(Json::as_i64);
++    assert_eq!(start, SHOP.find("1.0").map(|at| at as i64));
++    for picture in ["pictures.0.path", "pictures.1.path"] {
++        size(&folder, text(picture).expect("a path"));
++    }
++}
++
++#[test]
++fn says_what_is_wrong() {
++    let folder = Folder::package(SHOP);
++    let failed = |words: &[&str], expected: &str| {
++        let mut all = vec!["explore"];
++        all.extend(words);
++        let text = folder.run(&all).ended(2);
++        assert!(text.contains(expected), "{words:?}: {text}");
++    };
++    failed(&["--out", "a.png"], "nothing says what to try");
++    failed(&["Offer", "--vary", "tune"], "has no property `tune`");
++    failed(&["Offer", "--dark", "both"], "comes after `--across`");
++    failed(&["Offer", "--judge", "taste"], "can't be ranked by `taste`");
++    let answer = folder
++        .run(&["explore", "Offer", "--json", "--out", "-"])
++        .json(2);
++    let error = answer.at("error").and_then(Json::as_str);
++    assert!(error.is_some_and(|error| error.contains("can't both go to standard output")));
++}
+diff --git a/crates/mosaic_cli/tests/program/main.rs b/crates/mosaic_cli/tests/program/main.rs
+index c542b5de9..320637cca 100644
+--- a/crates/mosaic_cli/tests/program/main.rs
++++ b/crates/mosaic_cli/tests/program/main.rs
+@@ -8,6 +8,7 @@ mod common;
+ mod depend;
+ mod diff;
+ mod edit;
++mod explore;
+ mod find;
+ mod languages;
+ mod live;
+diff --git a/crates/mosaic_cli/tests/program/render.rs b/crates/mosaic_cli/tests/program/render.rs
+index caea6bf7e..34faddca2 100644
+--- a/crates/mosaic_cli/tests/program/render.rs
++++ b/crates/mosaic_cli/tests/program/render.rs
+@@ -22,7 +22,7 @@ component Broken {
+ 
+ /// The width and height that a PNG file says it has.
+ #[track_caller]
+-fn size(folder: &Folder, path: &str) -> (u32, u32) {
++pub fn size(folder: &Folder, path: &str) -> (u32, u32) {
+     let file = std::fs::read(folder.path().join(path)).expect("a picture");
+     size_of(&file)
+ }
+diff --git a/crates/mosaic_mcp/README.md b/crates/mosaic_mcp/README.md
+index 50bd62dd7..071585359 100644
+--- a/crates/mosaic_mcp/README.md
++++ b/crates/mosaic_mcp/README.md
+@@ -35,7 +35,7 @@ connect to an address, and prints it: `http://127.0.0.1:8000/` with a random wor
+ | `server` | What each request gives, and the thread that does the work of the tools |
+ | `stdio`, `http` | How messages come and go |
+ | `tools` | The tools: descriptions, parameters, and which function of `mosaic_tools` does it |
+-| `seeing` | What `tree`, `render`, `why` and `diff` show, on a stage of `mosaic_tools` |
++| `seeing` | What `tree`, `render`, `why`, `explore` and `diff` show, on a stage of `mosaic_tools` |
+ | `problems` | What `check` answers |
+ | `project` | Open packages, and the folder that nothing leaves |
+ | `skills` | The guides in `skills/`, which `build.rs` puts into the program |
+diff --git a/crates/mosaic_mcp/src/seeing.rs b/crates/mosaic_mcp/src/seeing.rs
+index 1843d3b1a..bc6dc0b70 100644
+--- a/crates/mosaic_mcp/src/seeing.rs
++++ b/crates/mosaic_mcp/src/seeing.rs
+@@ -1,11 +1,12 @@
+-//! What a program looks like: as text with `tree`, as pictures with `render`, with `why` what decides it, and with `diff` what is
+-//! different than it was.
++//! What a program looks like: as text with `tree`, as pictures with `render`, with `why` what decides it, with `explore` how else it
++//! could look, and with `diff` what is different than it was.
+ 
+ use mosaic_base::base64;
+ use mosaic_base::json::Json;
+ use mosaic_base::obj;
+ use mosaic_base::{Diagnostic, Severity};
+ use mosaic_tools::diff::{Diff, Options};
++use mosaic_tools::explore::{Ask, Explored};
+ use mosaic_tools::stage::{Extent, Play, Refusal, Seen, Stage, Steps, Subject, Surroundings};
+ use mosaic_tools::why::{Question, Updates, Why};
+ use mosaic_tools::{Answer, Failure, Style, View, Workspace};
+@@ -93,6 +94,25 @@ pub const UPDATES: Parameter = Parameter {
+     needed: false,
+ };
+ 
++pub const VARY: Parameter = Parameter {
++    name: "vary",
++    about: "Tokens and properties: `look.hue=30,150; tone=calm,loud`. Default: the `explore` block of the component",
++    kind: Kind::Text,
++    needed: false,
++};
++pub const ACROSS: Parameter = Parameter {
++    name: "across",
++    about: "What each has to work with: `390,1280; dark`",
++    kind: Kind::Text,
++    needed: false,
++};
++pub const JUDGE: Parameter = Parameter {
++    name: "judge",
++    about: "Measures to rank them by: `hierarchy,balance`",
++    kind: Kind::Text,
++    needed: false,
++};
++
+ pub const SINCE: Parameter = Parameter {
+     name: "since",
+     about: "A commit, a branch or a tag. Default: `HEAD`, the last commit",
+@@ -175,6 +195,50 @@ pub fn diff(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Fail
+     Ok(text(&diff.text(Style::default())))
+ }
+ 
++/// Variants on one picture, and before it what `mosaic explore` writes about them.
++pub fn explore(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> {
++    let all = surroundings(arguments)?;
++    let [around] = &all[..] else {
++        let message = format!("these are {} windows to start from", all.len());
++        return Err(Failure::usage(message)
++            .hint("What each variant is shown with is `across`: `390,1280; dark`."));
++    };
++    let ask = Ask {
++        vary: parts(arguments.text("vary"), ';'),
++        across: parts(arguments.text("across"), ';'),
++        judge: parts(arguments.text("judge"), ','),
++    };
++    let (workspace, subject) = shown(project, arguments)?;
++    let found = Explored::of(workspace, &subject, around, &ask);
++    let mut found = found.map_err(|refusal| refused(refusal, workspace))?;
++    let picture = found.shots().map(|shots| shots.sheet(None).png());
++    let mut blocks = text(&found.text(Style::default()));
++    if let Some(picture) = picture {
++        blocks.push(image(&picture));
++    }
++    Ok(blocks)
++}
++
++/// The parts between marks, except for marks in a string.
++fn parts(text: Option<&str>, mark: char) -> Vec<String> {
++    let (mut quoted, mut escaped) = (false, false);
++    let parts = text.unwrap_or_default().split(|c: char| {
++        let was_escaped = std::mem::take(&mut escaped);
++        match c {
++            '\\' => escaped = quoted && !was_escaped,
++            '"' if !was_escaped => quoted = !quoted,
++            _ => return c == mark && !quoted,
++        }
++        false
++    });
++    let parts = parts.map(str::trim).filter(|part| !part.is_empty());
++    parts.map(str::to_owned).collect()
++}
++
++fn image(png: &[u8]) -> Json {
++    obj! { "type" => "image", "mimeType" => "image/png", "data" => base64::encode(png) }
++}
++
+ fn explained(
+     workspace: &Workspace,
+     question: &Question,
+@@ -249,8 +313,7 @@ fn pictures(
+                 about.push_str("left empty: pictures from files and addresses\n");
+             }
+             blocks.extend(text(&about));
+-            let data = base64::encode(&stage.session().png());
+-            blocks.push(obj! { "type" => "image", "mimeType" => "image/png", "data" => data });
++            blocks.push(image(&stage.session().png()));
+         }
+     }
+     Ok(blocks)
+diff --git a/crates/mosaic_mcp/src/tools.rs b/crates/mosaic_mcp/src/tools.rs
+index 4e84d7545..a1b14a2ae 100644
+--- a/crates/mosaic_mcp/src/tools.rs
++++ b/crates/mosaic_mcp/src/tools.rs
+@@ -1,4 +1,4 @@
+-//! What an agent can do. Every tool but `render` is a command of `mosaic` with the same name.
++//! What an agent can do. Every tool is a command of `mosaic` with the same name.
+ //!
+ //! The descriptions are in the context of a model from its first word to its last, so each one says only what the model can't
+ //! guess. What a tool answers says the rest, when it is needed. `tests/client` measures how long they are.
+@@ -213,6 +213,21 @@ pub const TOOLS: &[Tool] = &[
+         only_reads: true,
+         run: seeing::why,
+     },
++    Tool {
++        name: "explore",
++        about: "Shows variants of a component or the app side by side on one picture, with numbers. Measures them (contrast, alignment, \
++                rhythm, hierarchy, balance, density), leaves out broken ones, and says for each the edit that makes it so.",
++        parameters: &[
++            PATH.bare(),
++            COMPONENT.bare(),
++            seeing::VARY,
++            seeing::ACROSS,
++            seeing::JUDGE,
++        ],
++        silent: &[SIZE, DARK, PROPS, WITH, LOCALE, TEXT_SCALE],
++        only_reads: true,
++        run: seeing::explore,
++    },
+     Tool {
+         name: "diff",
+         about: "Says what behaves differently since a commit, by running both versions: looks, what people can do, properties and events, \
+diff --git a/crates/mosaic_mcp/tests/client/client.test.mjs b/crates/mosaic_mcp/tests/client/client.test.mjs
+index 4864f96d4..333f5abe7 100644
+--- a/crates/mosaic_mcp/tests/client/client.test.mjs
++++ b/crates/mosaic_mcp/tests/client/client.test.mjs
+@@ -72,7 +72,7 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
+ 
+     test('lists the tools', async () => {
+       const { tools } = await client.listTools();
+-      assert.deepEqual(tools.map((tool) => tool.name), ['docs', 'outline', 'check', 'fix', 'tree', 'render', 'why', 'diff', 'explain', 'icons']);
++      assert.deepEqual(tools.map((tool) => tool.name), ['docs', 'outline', 'check', 'fix', 'tree', 'render', 'why', 'explore', 'diff', 'explain', 'icons']);
+       assert.deepEqual(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name), ['fix']);
+     });
+ 
+diff --git a/crates/mosaic_mcp/tests/server/outside.rs b/crates/mosaic_mcp/tests/server/outside.rs
+index c0ad44941..f42669a00 100644
+--- a/crates/mosaic_mcp/tests/server/outside.rs
++++ b/crates/mosaic_mcp/tests/server/outside.rs
+@@ -29,7 +29,7 @@ fn beside() -> Folder {
+ }
+ 
+ /// The call that has no path. Those before it have one.
+-const DOCS: i32 = 6;
++const DOCS: i32 = 7;
+ 
+ /// Uses every tool with a path, and gives what they say. None of it may have the secret.
+ #[track_caller]
+@@ -42,6 +42,7 @@ fn all(folder: &Folder, path: Option<&str>) -> Vec<(bool, String)> {
+         call(3, "fix", arguments()),
+         call(4, "tree", arguments()),
+         call(5, "render", arguments()),
++        call(6, "explore", arguments()),
+         call(DOCS, "docs", words),
+     ];
+     let answers = talk(folder.project_in("project"), lines(&calls));
+@@ -109,9 +110,12 @@ fn components() {
+         "../other:Secret",
+     ] {
+         let arguments = || obj! { "component" => component };
+-        let calls = [call(1, "tree", arguments()), call(2, "render", arguments())];
++        let calls = ["tree", "render", "explore"].iter().zip(1..);
++        let calls: Vec<_> = calls
++            .map(|(tool, id)| call(id, tool, arguments()))
++            .collect();
+         let answers = talk(folder.project_in("project"), lines(&calls));
+-        for id in [1, 2] {
++        for id in 1..=3 {
+             let (failed, text) = said(answer(&answers, id));
+             assert!(failed && !text.contains(SECRET), "{component}: {text}");
+         }
+diff --git a/crates/mosaic_mcp/tests/server/seeing.rs b/crates/mosaic_mcp/tests/server/seeing.rs
+index c34471b02..cf47eb751 100644
+--- a/crates/mosaic_mcp/tests/server/seeing.rs
++++ b/crates/mosaic_mcp/tests/server/seeing.rs
+@@ -1,4 +1,4 @@
+-//! What `tree`, `render` and `why` answer.
++//! What `tree`, `render`, `why`, `explore` and `diff` answer.
+ 
+ use mosaic_base::base64;
+ use mosaic_base::json::Json;
+@@ -267,6 +267,45 @@ fn says_what_decides() {
+     }
+ }
+ 
++#[test]
++fn shows_variants() {
++    let folder = package();
++    let explore = |arguments: Json| ask(&folder, "explore", arguments);
++    let vary = "name in [\"a; b\", \"c \\\";\"]; look.hue=30";
++    let (failed, blocks) = explore(obj! { "component" => "Card", "vary" => vary });
++    let text = &blocks[0];
++    assert!(
++        !failed && text.starts_with("Card\n2 variants, in the order"),
++        "{text}"
++    );
++    assert!(text.contains("1  name \"a; b\", look.hue 30.0\n"), "{text}");
++    // One picture for all of them.
++    assert_eq!(blocks.len(), 2);
++    let (_, blocks) = explore(obj! {
++        "component" => "Low", "vary" => "high=10,40", "across" => "100,200; dark", "judge" => "contrast, density",
++    });
++    let text = &blocks[0];
++    assert!(
++        text.contains("the best first by contrast and density\n"),
++        "{text}"
++    );
++    assert!(text.contains("src/cards.mos:8:23  10px → 40px\n"), "{text}");
++    for (arguments, expected) in [
++        (obj! { "component" => "Low" }, "nothing says what to try"),
++        (
++            obj! { "component" => "Low", "vary" => "hihg=1" },
++            "has no property `hihg`",
++        ),
++        (
++            obj! { "component" => "Low", "vary" => "high=1", "dark" => "both" },
++            "is `across`",
++        ),
++    ] {
++        let (failed, blocks) = explore(arguments);
++        assert!(failed && blocks[0].contains(expected), "{}", blocks[0]);
++    }
++}
++
+ #[test]
+ fn says_what_is_different() {
+     let folder = package();
+@@ -327,8 +366,11 @@ fn says_why_nothing_is_shown() {
+         "{text}"
+     );
+     assert!(text.ends_with("src/alone.mos"), "{text}");
+-    for tool in ["tree", "render", "why"] {
+-        let refused = |arguments: Json| {
++    for tool in ["tree", "render", "why", "explore"] {
++        let refused = |mut arguments: Json| {
++            if let ("explore", Json::Obj(all)) = (tool, &mut arguments) {
++                all.push(("vary".into(), "look.hue=30".into()));
++            }
+             let (failed, blocks) = ask(&folder, tool, arguments);
+             assert!(failed && blocks.len() == 1, "{blocks:?}");
+             blocks[0].clone()
+diff --git a/crates/mosaic_mcp/tests/server/stdio.rs b/crates/mosaic_mcp/tests/server/stdio.rs
+index 59bbd9b83..7c5c79365 100644
+--- a/crates/mosaic_mcp/tests/server/stdio.rs
++++ b/crates/mosaic_mcp/tests/server/stdio.rs
+@@ -50,7 +50,7 @@ fn newer_clients() {
+     let tools = answer(&answers, "two")
+         .at("result.tools")
+         .and_then(Json::as_arr);
+-    assert_eq!(tools.map(<[Json]>::len), Some(10));
++    assert_eq!(tools.map(<[Json]>::len), Some(11));
+     let guide = answer(&answers, 3)
+         .at("result.contents.0.text")
+         .and_then(Json::as_str);
+diff --git a/crates/mosaic_tools/README.md b/crates/mosaic_tools/README.md
+index 9e7fa9fa8..cf4b687b5 100644
+--- a/crates/mosaic_tools/README.md
++++ b/crates/mosaic_tools/README.md
+@@ -25,6 +25,7 @@ std::process::exit(report.exit().code().into());
+ | `files` | Finding modules, writing files in one step without losing links or permissions |
+ | `watch` | Waiting for changes |
+ | `stage` | `Stage`: a component or a whole app that runs without a window, for everything that shows or uses a program |
++| `explore` | Variants of a component side by side, what is measured in each, and the edits that make them |
+ | `why` | What decides how a view looks, how the layout comes to a size, and what makes views update |
+ | `diff` | What behaves differently than in a commit of Git, by running both versions |
+ | `test` | Running the `test` blocks of a package, and saying what a failed one has seen |
+@@ -78,6 +79,9 @@ every view of all examples. `why/sizes.rs` names a rule of the layout only if th
+ is declared, `diff/walk.rs` brings both to the same states, and `diff/look.rs` compares what they show there. `diff/align.rs` finds out which view
+ is which, because nothing in a program says that. Everything is bounded by numbers and not by time, so the answer is the same on every machine.
+ 
++**Variants** of `explore` are an `explore` block in any case: `explore/ask.rs` appends one to a copy of the program for what options say, so the checker
++judges both. `explore/edit.rs` says which text has to change, and its tests make each edit and compare the picture with that of the variant.
++
+ **States** come from `mosaic_prove`, which finds them in the code. `states.rs` puts ways with the same cause together, and says what isn't known.
+ 
+ **Texts** contain names from files and folders. `style::printable` keeps characters that would change a terminal out of them.
+diff --git a/crates/mosaic_tools/src/explore/answer.rs b/crates/mosaic_tools/src/explore/answer.rs
+new file mode 100644
+index 000000000..6142d35f2
+--- /dev/null
++++ b/crates/mosaic_tools/src/explore/answer.rs
+@@ -0,0 +1,220 @@
++//! The answer of `mosaic explore`.
++
++use std::fmt::Write;
++
++use mosaic_base::json::Json;
++use mosaic_base::{Edit, obj};
++use mosaic_interp::tools::Measures;
++
++use super::edit::one_line;
++use super::{Explored, Variant};
++use crate::answer::{Answer, Exit};
++use crate::files::shown;
++use crate::report::count;
++use crate::style::{Style, printable};
++
++/// The most numbers of variants that are named for one reason.
++const NAMED: usize = 12;
++/// The longest list of what each variant is shown with, in bytes. The picture says it in any case.
++const LONG: usize = 100;
++
++/// With two digits after the point, as far as anybody can see a difference.
++fn rounded(number: f64) -> f64 {
++    (number * 100.0).round() / 100.0
++}
++
++/// `390px, 1280px and dark`
++fn listed(all: &[String]) -> String {
++    match all {
++        [before @ .., last] if !before.is_empty() => format!("{} and {last}", before.join(", ")),
++        all => all.concat(),
++    }
++}
++
++impl Explored<'_> {
++    /// The measures that make a difference between the variants, and those that don't.
++    fn measures(&self) -> (Vec<&'static str>, Vec<&'static str>) {
++        let of = |variant: &Variant, name: &str| rounded(variant.measures.get(name).unwrap_or(0.0));
++        Measures::NAMES.iter().partition(|name| {
++            let mut all = self.variants.iter().map(|variant| of(variant, name));
++            let first = all.next();
++            all.any(|one| Some(one) != first)
++        })
++    }
++
++    /// `src/look.mos:4:12  1.0 → 1.5`, or `+ hue = 30.0` for something new.
++    fn edit(&self, edit: &Edit, style: Style) -> String {
++        let sources = self.workspace.sources();
++        let (old, new) = (one_line(sources.slice(edit.span)), one_line(&edit.text));
++        let place = style.dim(&sources.locate(edit.span));
++        match old.is_empty() {
++            true => format!("{place}  + {}", style.good(&printable(&new))),
++            false => format!(
++                "{place}  {} → {}",
++                printable(&old),
++                style.good(&printable(&new))
++            ),
++        }
++    }
++
++    fn heading(&self) -> String {
++        let mut out = count(self.variants.len(), "variant");
++        if !self.across.is_empty() {
++            let _ = match listed(&self.across) {
++                all if all.len() <= LONG => write!(out, ", each with {all}"),
++                _ => write!(out, ", each {} times", self.across.len()),
++            };
++        }
++        if self.variants.len() > 1 {
++            match self.judge.is_empty() {
++                true => out.push_str(", in the order in which they were made"),
++                false => {
++                    let _ = write!(out, ", the best first by {}", listed(&self.judge));
++                }
++            }
++        }
++        out
++    }
++}
++
++impl Answer for Explored<'_> {
++    fn text(&self, style: Style) -> String {
++        let sources = self.workspace.sources();
++        let mut out = format!("{}\n", style.bold(&printable(&self.name)));
++        if let [first, others @ ..] = &self.blocks[..] {
++            let _ = writeln!(out, "from the `explore` at {}", sources.locate(*first));
++            for other in others {
++                let place = sources.locate(*other);
++                let _ = writeln!(out, "there is another one at {place}, which isn't tried");
++            }
++        }
++        let (different, same) = self.measures();
++        if !self.variants.is_empty() {
++            let _ = writeln!(out, "{}", self.heading());
++        }
++        for variant in &self.variants {
++            let changes = variant
++                .changes
++                .iter()
++                .map(|(what, value)| format!("{what} {value}"));
++            let changes = changes.collect::<Vec<_>>().join(", ");
++            let now = if variant.is_now { "  as it is now" } else { "" };
++            let _ = writeln!(
++                out,
++                "\n{}  {}{}",
++                style.bold(&variant.number.to_string()),
++                printable(&changes),
++                style.dim(now)
++            );
++            let measures = different.iter().filter_map(|name| {
++                let value = rounded(variant.measures.get(name)?);
++                Some(format!("{name} {value}"))
++            });
++            let measures = measures.collect::<Vec<_>>().join(", ");
++            if !measures.is_empty() {
++                let _ = writeln!(out, "   {measures}");
++            }
++            for edit in &variant.way.edits {
++                let _ = writeln!(out, "   {}", self.edit(edit, style));
++            }
++            for note in &variant.way.notes {
++                let _ = writeln!(out, "   {}", printable(note));
++            }
++        }
++        if !self.left_out.is_empty() {
++            let _ = writeln!(out, "\nleft out");
++        }
++        for (why, numbers) in &self.left_out {
++            let named: Vec<String> = numbers.iter().take(NAMED).map(usize::to_string).collect();
++            let rest = numbers.len() - named.len();
++            let more = if rest > 0 {
++                format!(" and {rest} more")
++            } else {
++                String::new()
++            };
++            let _ = writeln!(out, "  {}{more}  {}", named.join(", "), printable(why));
++        }
++        if let [first, _, ..] = &self.variants[..]
++            && !same.is_empty()
++        {
++            let same = same.iter().filter_map(|name| {
++                let value = rounded(first.measures.get(name)?);
++                Some(format!("{name} {value}"))
++            });
++            let _ = writeln!(
++                out,
++                "\nthe same for all: {}",
++                same.collect::<Vec<_>>().join(", ")
++            );
++        }
++        if self.drawn < self.variants.len() {
++            let _ = writeln!(out, "only the first {} are on the picture", self.drawn);
++        }
++        out.extend(self.files.iter().map(|file| file.text(style)));
++        out
++    }
++
++    fn json(&self) -> Json {
++        let sources = self.workspace.sources();
++        let texts = |all: &[String]| Json::Arr(all.iter().map(|one| one.as_str().into()).collect());
++        let variants = self.variants.iter().map(|variant| {
++            let changes = variant.changes.iter().map(|(what, value)| {
++                obj! { "what" => what.as_str(), "value" => value.as_str() }
++            });
++            let measures = Measures::NAMES.iter().filter_map(|name| {
++                let value = rounded(variant.measures.get(name)?);
++                Some(((*name).to_owned(), value.into()))
++            });
++            let edits = variant.way.edits.iter().map(|edit| {
++                obj! {
++                    "file" => sources.file(edit.span.file).path.as_str(),
++                    "start" => edit.span.start,
++                    "end" => edit.span.end,
++                    "text" => edit.text.as_str(),
++                }
++            });
++            obj! {
++                "number" => variant.number,
++                "changes" => Json::Arr(changes.collect()),
++                "now" => variant.is_now,
++                "score" => variant.score.map_or(Json::Null, |score| rounded(score).into()),
++                "measures" => Json::Obj(measures.collect()),
++                "edits" => Json::Arr(edits.collect()),
++                "notes" => texts(&variant.way.notes),
++            }
++        });
++        let left_out = self.left_out.iter().map(|(why, numbers)| {
++            let numbers = numbers.iter().map(|number| (*number).into());
++            obj! { "why" => why.as_str(), "numbers" => Json::Arr(numbers.collect()) }
++        });
++        let pictures = self.files.iter().map(|file| {
++            let path = file.path.as_ref().map(|path| shown(path));
++            obj! {
++                "path" => path.map_or(Json::Null, Json::from),
++                "width" => file.width,
++                "height" => file.height,
++                "scale" => f64::from(file.scale),
++            }
++        });
++        let blocks = self.blocks.iter().map(|span| sources.locate(*span).into());
++        obj! {
++            "ok" => self.exit() == Exit::Fine,
++            "name" => self.name.as_str(),
++            "blocks" => Json::Arr(blocks.collect()),
++            "across" => texts(&self.across),
++            "judge" => texts(&self.judge),
++            "variants" => Json::Arr(variants.collect()),
++            "left_out" => Json::Arr(left_out.collect()),
++            "drawn" => self.drawn,
++            "pictures" => Json::Arr(pictures.collect()),
++        }
++    }
++
++    /// A problem only if nothing is left to choose from.
++    fn exit(&self) -> Exit {
++        match self.variants.is_empty() {
++            true => Exit::Problem,
++            false => Exit::Fine,
++        }
++    }
++}
+diff --git a/crates/mosaic_tools/src/explore/ask.rs b/crates/mosaic_tools/src/explore/ask.rs
+new file mode 100644
+index 000000000..eb6cae9c2
+--- /dev/null
++++ b/crates/mosaic_tools/src/explore/ask.rs
+@@ -0,0 +1,554 @@
++//! What to try: an `explore` block of the program, or options that say the same in short.
++//!
++//! Options become a block at the end of the file, only in memory. So the checker knows types, properties and tokens in both cases, and says
++//! what is wrong with them in the same words.
++
++use std::rc::Rc;
++
++use mosaic_base::{Diagnostic, FileId, Span};
++use mosaic_check::check_for;
++use mosaic_interp::data::Data;
++use mosaic_interp::platform::Memory;
++use mosaic_interp::tools::{Changes, Exploration};
++use mosaic_interp::{Options, Runtime};
++use mosaic_ir::mono::{MonoOptions, mono_with};
++use mosaic_ir::{Dim, Program, Ty, TyId};
++use mosaic_syntax::ast::{Expr, ExprKind, ItemKind};
++
++use super::Ask;
++use crate::answer::Failure;
++use crate::stage::{Play, Refusal, Subject};
++use crate::workspace::Workspace;
++
++/// Steps of the program after which a list of values counts as endless.
++const STEPS: u64 = 10_000_000;
++
++/// What is tried, with values that are known.
++#[derive(Debug, Default)]
++pub(super) struct Plan {
++    pub vary: Vec<Dimension>,
++    pub across: Vec<Dimension>,
++    pub judge: Vec<String>,
++    /// The blocks of the program for this component. The first one counts.
++    pub blocks: Vec<Span>,
++}
++
++/// Something that changes, and what it is one after the other.
++#[derive(Clone, Debug)]
++pub(super) struct Dimension {
++    pub what: Changes,
++    pub values: Vec<Value>,
++}
++
++/// One value.
++#[derive(Clone, Debug)]
++pub(super) struct Value {
++    pub data: Data,
++    /// As it would be written in the program, if that is known.
++    pub text: Option<String>,
++}
++
++impl Value {
++    /// For people, who also understand what isn't quite as in a program.
++    pub fn shown(&self) -> String {
++        self.text.clone().unwrap_or_else(|| self.data.to_string())
++    }
++}
++
++/// Where a block goes, and what it is about.
++struct Target {
++    file: FileId,
++    name: String,
++    /// An app has no properties, so the component is only there because a block needs one.
++    is_app: bool,
++}
++
++pub(super) fn plan(
++    workspace: &Workspace,
++    subject: &Subject,
++    play: &Play,
++    ask: &Ask,
++) -> Result<Plan, Refusal> {
++    let target = target(workspace, subject)?;
++    let mut project = workspace.project().clone();
++    let left_out = |file: &FileId| {
++        let path = &workspace.sources().file(*file).path;
++        play.left_out.contains(path)
++    };
++    let left_out: Vec<FileId> = project.files().filter(left_out).collect();
++    left_out
++        .into_iter()
++        .for_each(|file| project.remove_file(file));
++    let own = block(&play.program, &target, ask)?;
++    let end = workspace.sources().file(target.file).text.len();
++    if let Some(own) = &own {
++        let text = &workspace.sources().file(target.file).text;
++        project.set_file(target.file, format!("{text}\n{own}"));
++    }
++    let is_own = |span: Span| span.file == target.file && span.start as usize >= end;
++    let checked = check_for(&project, &[&target.name]);
++    let mut errors = checked.diagnostics.iter().filter(|d| d.is_error());
++    if let Some(wrong) = errors.find(|wrong| is_own(wrong.span)) {
++        return Err(misread(wrong).into());
++    }
++
++    let mut program = checked.program;
++    let comp = program.comps.iter().find(|comp| {
++        let is_file = comp.span.file == target.file;
++        is_file && comp.name == target.name.as_str()
++    });
++    let Some(path) = comp.map(|comp| comp.path) else {
++        return Err(Failure::tool(format!("`{}` is gone", target.name)).into());
++    };
++    let comps = &program.comps;
++    program.explores.retain(|explore| {
++        comps[explore.comp].path == path && (is_own(explore.span) || !target.is_app)
++    });
++    let options = MonoOptions {
++        explores: true,
++        roots: vec![path],
++        ..MonoOptions::app()
++    };
++    let program = mono_with(program, &options);
++    let program = Rc::new(program.map_err(|wrong| Failure::tool(wrong.message.clone()))?);
++    let options = Options {
++        step_limit: Some(STEPS),
++        ..Options::default()
++    };
++    let mut runtime = Runtime::new(program.clone(), Box::new(Memory::default()), options);
++    let mut read = |explore: &mosaic_ir::Explore| -> Result<Plan, Failure> {
++        let found = Exploration::of(&mut runtime, explore);
++        let found = found.map_err(|trap| Failure::usage(trap.message().to_owned()))?;
++        // As it is written, for values without a short form.
++        let items = &project.parsed(explore.span.file).module.items;
++        let is_it = |span: Span| span.start <= explore.span.start && explore.span.end <= span.end;
++        let written = items.iter().find_map(|item| match &item.kind {
++            ItemKind::Explore(written) if is_it(item.span) => Some(written),
++            _ => None,
++        });
++        let texts = |all: Vec<mosaic_interp::tools::Dimension>,
++                     known: &[mosaic_ir::Dimension],
++                     written: Option<&Vec<(Expr, Expr)>>| {
++            let all = all.into_iter().zip(known).enumerate();
++            let all = all.map(|(at, (one, known))| {
++                let list = written.and_then(|written| written.get(at));
++                Dimension {
++                    what: one.what,
++                    values: values(
++                        &program,
++                        &project,
++                        one.values,
++                        known,
++                        list.map(|(_, list)| list),
++                    ),
++                }
++            });
++            all.collect()
++        };
++        Ok(Plan {
++            vary: texts(found.vary, &explore.vary, written.map(|one| &one.vary)),
++            across: texts(
++                found.across,
++                &explore.across,
++                written.map(|one| &one.across),
++            ),
++            judge: found.judge,
++            blocks: Vec::new(),
++        })
++    };
++    let blocks = program.explores.iter();
++    let (own, blocks): (Vec<_>, Vec<_>) = blocks.partition(|explore| is_own(explore.span));
++    let mut plan = match blocks.first() {
++        // What isn't needed can't fail.
++        Some(first) if ask.vary.is_empty() || ask.across.is_empty() => read(first)?,
++        _ => Plan::default(),
++    };
++    if let Some(own) = own.first() {
++        let own = read(own)?;
++        let (has_vary, has_across) = (!own.vary.is_empty(), !own.across.is_empty());
++        // Whoever says what changes means only that, and whoever says only with what still wants to see the block.
++        plan.vary = if has_vary { own.vary } else { plan.vary };
++        plan.across = if has_across { own.across } else { plan.across };
++        plan.judge = if own.judge.is_empty() {
++            plan.judge
++        } else {
++            own.judge
++        };
++    }
++    if plan.vary.is_empty() {
++        return Err(nothing_varies(&program, &target).into());
++    }
++    if ask.vary.is_empty() {
++        plan.blocks = blocks.iter().map(|explore| explore.span).collect();
++    }
++    Ok(plan)
++}
++
++/// The component that a block is about, and its file. For an app, any one does.
++fn target(workspace: &Workspace, subject: &Subject) -> Result<Target, Refusal> {
++    if let Subject::Component { name, .. } = subject {
++        let file = subject.file(workspace);
++        let file = file.ok_or_else(|| Failure::usage(format!("`{name}` is gone")))?;
++        return Ok(Target {
++            file,
++            name: name.clone(),
++            is_app: false,
++        });
++    }
++    let program = &workspace.checked().program;
++    let is_own = |file: FileId| !workspace.project().is_std(file);
++    let mut comps = program.comps.iter();
++    // Also with a file that has errors, there is one that doesn't.
++    let any = comps.find(|comp| {
++        let file = comp.span.file;
++        comp.generics.is_empty() && is_own(file) && !workspace.has_errors_in([file])
++    });
++    let any = any.ok_or_else(|| Failure::usage("this app has no component of its own"))?;
++    Ok(Target {
++        file: any.span.file,
++        name: any.name.to_string(),
++        is_app: true,
++    })
++}
++
++/// The block that options stand for. Nothing if there are none.
++fn block(program: &Program, target: &Target, ask: &Ask) -> Result<Option<String>, Failure> {
++    if ask.vary.is_empty() && ask.across.is_empty() && ask.judge.is_empty() {
++        return Ok(None);
++    }
++    let mut out = format!("explore {} {{\n", target.name);
++    for (word, all) in [("vary", &ask.vary), ("across", &ask.across)] {
++        for one in all {
++            let line = dimension(program, target, one, word)?;
++            out.push_str(&format!("  {word} {line}\n"));
++        }
++    }
++    if !ask.judge.is_empty() {
++        out.push_str(&format!("  judge {}\n", ask.judge.join(" && ")));
++    }
++    out.push_str("}\n");
++    Ok(Some(out))
++}
++
++/// `look.hue=30,150` as `theme.look.hue in [30.0, 150.0]`.
++fn dimension(
++    program: &Program,
++    target: &Target,
++    text: &str,
++    option: &str,
++) -> Result<String, Failure> {
++    let text = text.trim();
++    if text.contains(['\n', '{', '}']) {
++        // It would be more than one line of the block.
++        return Err(Failure::usage(format!(
++            "`{text}` isn't something to {option}"
++        )));
++    }
++    let (what, list) = match text.split_once(" in ") {
++        Some((what, list)) => (what.trim(), Some(list)),
++        None => (text, None),
++    };
++    let (what, given) = match what.split_once('=') {
++        _ if list.is_some() => (what, None),
++        Some((what, given)) => (what.trim(), Some(given)),
++        // `--across 390,1280`
++        None if what.starts_with(|c: char| c.is_ascii_digit()) => ("self.width", Some(what)),
++        None => (what, None),
++    };
++    let comps = &program.comps;
++    let comp = comps.iter().find(|comp| comp.name == target.name.as_str());
++    let property = |name: &str| {
++        let comp = comp.filter(|_| !target.is_app)?;
++        let mut cells = comp.props.iter().map(|prop| &comp.cells[prop.cell]);
++        cells.find(|cell| cell.name == name).map(|cell| cell.ty)
++    };
++    let own = what.strip_prefix("self.").unwrap_or(what);
++    let token = what.strip_prefix("theme.").unwrap_or(what);
++    let known = program.tokens.iter().find(|known| known.name == token);
++    let (ty, name) = if let Some(ty) = property(own) {
++        (Some(ty), what.to_owned())
++    } else if let Some(known) = known {
++        (Some(known.ty), format!("theme.{token}"))
++    } else if matches!(own, "width" | "height") {
++        (None, format!("self.{own}"))
++    } else if target.is_app && !AROUND.contains(&what) && (own != what || !what.contains('.')) {
++        let failure = Failure::usage(format!("an app has no property `{own}`"));
++        let around = AROUND.map(|name| format!("`{name}`")).join(", ");
++        return Err(failure.hint(format!(
++            "Name a component, or something for all of it: {around}, or a token such as `look.hue`."
++        )));
++    } else if what.contains('.') && own == what {
++        // The checker knows the names that are similar.
++        (None, format!("theme.{token}"))
++    } else {
++        (None, what.to_owned())
++    };
++    if let Some(list) = list {
++        return Ok(format!("{name} in {list}"));
++    }
++    let kind = match (ty, name.as_str()) {
++        (Some(ty), _) => Kind::Of(ty),
++        (None, "self.width" | "self.height") => Kind::Px,
++        (None, "dark" | "reduced_motion" | "can_hover") => Kind::Bool,
++        (None, "direction") => Kind::Case,
++        _ => Kind::Unknown,
++    };
++    let values = match given {
++        Some(given) => {
++            let values = split(given);
++            let values = values.iter().map(|value| literal(program, kind, value));
++            values.collect::<Vec<_>>().join(", ")
++        }
++        // The checker says best what it doesn't know.
++        None if matches!(kind, Kind::Unknown) && name != "theme" => String::new(),
++        None => all_of(program, kind).ok_or_else(|| {
++            let example = match kind {
++                Kind::Of(ty) => example(program, ty),
++                _ => "one,other",
++            };
++            let failure = Failure::usage(format!("nothing says what `{what}` should be"));
++            failure.hint(format!("Name its values: `{what}={example}`."))
++        })?,
++    };
++    Ok(format!("{name} in [{values}]"))
++}
++
++/// What can change around everything.
++const AROUND: [&str; 5] = ["dark", "theme", "direction", "reduced_motion", "can_hover"];
++
++/// What is known of the type of a value.
++#[derive(Clone, Copy)]
++enum Kind {
++    Of(TyId),
++    Px,
++    Bool,
++    Case,
++    Unknown,
++}
++
++/// A type without `?` and without its limits.
++fn inner(program: &Program, ty: TyId) -> &Ty {
++    match program.types.get(ty) {
++        Ty::Optional(ty) => inner(program, *ty),
++        Ty::Refined(id) => inner(program, program.refined[*id].base),
++        ty => ty,
++    }
++}
++
++/// The parts of a list with commas in between, but not those inside of brackets or quotes.
++fn split(text: &str) -> Vec<&str> {
++    let (mut depth, mut quote, mut is_escaped) = (0_i32, false, false);
++    let parts = text.split(move |c: char| {
++        if quote {
++            quote = c != '"' || is_escaped;
++            is_escaped = c == '\\' && !is_escaped;
++            return false;
++        }
++        match c {
++            '"' => quote = true,
++            '(' | '[' => depth += 1,
++            ')' | ']' => depth -= 1,
++            _ => {}
++        }
++        c == ',' && depth == 0
++    });
++    parts
++        .map(str::trim)
++        .filter(|part| !part.is_empty())
++        .collect()
++}
++
++/// A value as it has to be written in a program: `30` as `30.0`, `390` as `390px`, `loud` as `.loud`.
++fn literal(program: &Program, kind: Kind, text: &str) -> String {
++    let is_number = text.parse::<f64>().is_ok();
++    let is_name = !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_');
++    let with_point = || match text.contains(['.', 'e']) {
++        true => text.to_owned(),
++        false => format!("{text}.0"),
++    };
++    match kind {
++        Kind::Px if is_number => format!("{text}px"),
++        Kind::Case if is_name => format!(".{text}"),
++        Kind::Of(ty) => match inner(program, ty) {
++            Ty::Float | Ty::Float32 if is_number => with_point(),
++            Ty::Dim(Dim::Ratio) if is_number => match text.parse::<f64>() {
++                Ok(part) => format!("{}%", part * 100.0),
++                Err(_) => text.to_owned(),
++            },
++            Ty::Dim(Dim::Duration) if is_number => format!("{text}ms"),
++            Ty::Dim(dim @ (Dim::Px | Dim::Fr | Dim::Deg)) if is_number => {
++                format!("{text}{}", dim.name())
++            }
++            Ty::Enum(id, _) if is_name => {
++                let mut cases = program.enums[*id].cases.iter();
++                match cases.any(|case| case.name == text) {
++                    true => format!(".{text}"),
++                    false => text.to_owned(),
++                }
++            }
++            Ty::Str if !text.starts_with('"') => quoted(text),
++            _ => text.to_owned(),
++        },
++        _ => text.to_owned(),
++    }
++}
++
++/// A text as it is written in a program.
++fn quoted(text: &str) -> String {
++    let mut out = String::from("\"");
++    for c in text.chars() {
++        match c {
++            '"' | '\\' | '$' => out.extend(['\\', c]),
++            '\n' => out.push_str("\\n"),
++            c => out.push(c),
++        }
++    }
++    out.push('"');
++    out
++}
++
++/// All values of a type that has only a few.
++fn all_of(program: &Program, kind: Kind) -> Option<String> {
++    let both = || Some("false, true".to_owned());
++    match kind {
++        Kind::Bool => both(),
++        Kind::Case => Some(".left_to_right, .right_to_left".to_owned()),
++        Kind::Of(ty) => match inner(program, ty) {
++            Ty::Bool => both(),
++            Ty::Enum(id, _) => {
++                let cases = &program.enums[*id].cases;
++                let is_plain = cases.iter().all(|case| case.payload.is_empty());
++                let cases = cases.iter().map(|case| format!(".{}", case.name));
++                is_plain.then(|| cases.collect::<Vec<_>>().join(", "))
++            }
++            _ => None,
++        },
++        _ => None,
++    }
++}
++
++/// Values that show how others are written.
++fn example(program: &Program, ty: TyId) -> &'static str {
++    match inner(program, ty) {
++        Ty::Float | Ty::Float32 => "1.0,2.0",
++        Ty::Dim(Dim::Px) => "8px,16px",
++        Ty::Dim(Dim::Duration) => "100ms,300ms",
++        Ty::Dim(Dim::Ratio) => "50%,100%",
++        Ty::Int(_) => "1,20",
++        Ty::Color => "#1f6feb,#d23f31",
++        Ty::Str => "short,something longer",
++        _ => "one,other",
++    }
++}
++
++/// What the checker says about an option, without a place in a file that nobody has.
++fn misread(wrong: &Diagnostic) -> Failure {
++    let failure = Failure::usage(wrong.message.clone());
++    let fixes = wrong.fixes.iter().map(|fix| {
++        let mut title = fix.title.clone();
++        if let Some(first) = title.get_mut(..1) {
++            first.make_ascii_uppercase();
++        }
++        title + "."
++    });
++    let hints = wrong.notes.iter().map(|note| {
++        let mut note = note.clone();
++        if let Some(first) = note.get_mut(..1) {
++            first.make_ascii_uppercase();
++        }
++        note + "."
++    });
++    fixes.chain(hints).fold(failure, Failure::hint)
++}
++
++fn nothing_varies(program: &Program, target: &Target) -> Failure {
++    let failure = Failure::usage("nothing says what to try");
++    let mut names: Vec<String> = Vec::new();
++    let comp = program.comps.iter();
++    let mut comp = comp.filter(|comp| !target.is_app && comp.name == target.name.as_str());
++    if let Some(comp) = comp.next() {
++        let cells = comp.props.iter().map(|prop| &comp.cells[prop.cell]);
++        let few = cells.filter(|cell| all_of(program, Kind::Of(cell.ty)).is_some());
++        names.extend(few.map(|cell| format!("`{}`", cell.name)));
++    }
++    let failure = match names.is_empty() {
++        true => failure,
++        false => failure.hint(format!(
++            "What has only a few values can be varied by its name alone: {}.",
++            names.join(", ")
++        )),
++    };
++    let block = match target.is_app {
++        true => String::new(),
++        false => format!(", or write `explore {} {{ vary … in […] }}`", target.name),
++    };
++    failure.hint(format!(
++        "Name what to vary, with its values: `look.hue=30,150,260`{block}."
++    ))
++}
++
++/// The values of a list, with their texts.
++fn values(
++    program: &Program,
++    project: &mosaic_check::Project,
++    values: Vec<Data>,
++    known: &mosaic_ir::Dimension,
++    list: Option<&Expr>,
++) -> Vec<Value> {
++    let ty = match program.types.get(known.values.expr.ty) {
++        Ty::List(item) => Some(*item),
++        _ => None,
++    };
++    let items = match list.map(|list| &list.kind) {
++        Some(ExprKind::List(items)) if items.len() == values.len() => &items[..],
++        _ => &[],
++    };
++    let of = |(at, data): (usize, Data)| {
++        let text = ty.and_then(|ty| source(program, ty, &data));
++        let as_written = || {
++            let item = items.get(at)?;
++            let text = project.sources().slice(item.span).trim();
++            (!text.is_empty()).then(|| text.to_owned())
++        };
++        Value {
++            text: text.or_else(as_written),
++            data,
++        }
++    };
++    values.into_iter().enumerate().map(of).collect()
++}
++
++/// A value as it is written in a program, if it has a short form.
++fn source(program: &Program, ty: TyId, value: &Data) -> Option<String> {
++    let number = |number: f64| (number * 1e6).round() / 1e6;
++    Some(match (inner(program, ty), value) {
++        (_, Data::Some(value)) => {
++            let ty = match program.types.get(ty) {
++                Ty::Optional(ty) => *ty,
++                _ => return None,
++            };
++            return source(program, ty, value);
++        }
++        (_, Data::None) => "none".to_owned(),
++        (Ty::Float | Ty::Float32, Data::Float(value)) => format!("{:?}", number(*value)),
++        (Ty::Dim(dim), Data::Float(value)) => match dim {
++            Dim::Px | Dim::Fr | Dim::Deg => format!("{}{}", number(*value), dim.name()),
++            Dim::Ratio => format!("{}%", number(value * 100.0)),
++            Dim::Duration => format!("{}ms", number(*value)),
++            Dim::Bytes => return None,
++        },
++        (Ty::Int(_), Data::Int(value)) => value.to_string(),
++        (Ty::Bool, Data::Bool(value)) => value.to_string(),
++        (Ty::Str, Data::Str(text)) => quoted(text),
++        (Ty::Color, Data::Color(color)) => match color & 0xff {
++            0xff => format!("#{:06x}", color >> 8),
++            _ => format!("#{color:08x}"),
++        },
++        (Ty::Enum(..), Data::Enum(_, case, parts)) if parts.is_empty() => format!(".{case}"),
++        (_, Data::Theme(name, dark)) => match dark {
++            None => name.to_string(),
++            Some(_) => return None,
++        },
++        _ => return None,
++    })
++}
+diff --git a/crates/mosaic_tools/src/explore/edit.rs b/crates/mosaic_tools/src/explore/edit.rs
+new file mode 100644
+index 000000000..c6f43b6c6
+--- /dev/null
++++ b/crates/mosaic_tools/src/explore/edit.rs
+@@ -0,0 +1,376 @@
++//! What to change in the program so that it is as in a variant.
++
++use mosaic_base::{Edit, FileId, Span};
++use mosaic_interp::data::Data;
++use mosaic_interp::tools::Changes;
++use mosaic_syntax::ast::{App, ItemKind, Module, Theme, ThemeEntry};
++
++use super::ask::Value;
++use crate::stage::{Subject, Surroundings};
++use crate::workspace::Workspace;
++
++/// How to make the program as a variant is.
++#[derive(Clone, Debug, Default, PartialEq)]
++pub struct Way {
++    /// Changes of the source, which belong together.
++    pub edits: Vec<Edit>,
++    /// What can't be said with them.
++    pub notes: Vec<String>,
++}
++
++/// Something in the source, with the file that it is in.
++struct Found<'a, T> {
++    file: FileId,
++    /// All of it.
++    span: Span,
++    what: &'a T,
++}
++
++struct Editor<'a> {
++    workspace: &'a Workspace,
++    subject: &'a Subject,
++    way: Way,
++}
++
++/// How to make the program so. `is_dark` says in which colors it was shown: the dark ones can have a theme of their own.
++pub(super) fn way(
++    workspace: &Workspace,
++    subject: &Subject,
++    around: &Surroundings,
++    changes: &[(Changes, Value)],
++    is_dark: &[bool],
++) -> Way {
++    let mut editor = Editor {
++        workspace,
++        subject,
++        way: Way::default(),
++    };
++    let mut theme = around.theme.clone();
++    let mut tokens = Vec::new();
++    for (what, value) in changes {
++        match (what, &value.text) {
++            (Changes::Property(name), Some(text)) => editor.property(name, text),
++            (Changes::Token(name), Some(text)) => {
++                if let Some((group, name)) = name.split_once('.') {
++                    tokens.push((group, name, text.as_str()));
++                }
++            }
++            (Changes::Theme, _) => {
++                if let Data::Theme(name, _) = &value.data {
++                    editor.theme(name.as_str());
++                    theme = Some(name.to_string());
++                }
++            }
++            (Changes::Property(name) | Changes::Token(name), None) => {
++                let note = format!("the value of `{name}` has no short form: {}", value.shown());
++                editor.way.notes.push(note);
++            }
++            _ => {}
++        }
++    }
++    if !tokens.is_empty() {
++        editor.tokens(theme.as_deref(), &tokens, is_dark);
++    }
++    let place = |edit: &Edit| (edit.span.file, edit.span.start);
++    editor.way.edits.sort_by_key(place);
++    editor.way
++}
++
++impl<'a> Editor<'a> {
++    fn modules(&self) -> impl Iterator<Item = (FileId, &'a Module)> + use<'a> {
++        let project = self.workspace.project();
++        project
++            .files()
++            .map(|file| (file, &project.parsed(file).module))
++    }
++
++    /// Whether a file can be changed. One that is only in memory has no place on the disk.
++    fn is_own(&self, file: FileId) -> bool {
++        let is_in_memory = self.workspace.place(file).is_none();
++        !self.workspace.project().is_std(file) && (is_in_memory || self.workspace.can_edit(file))
++    }
++
++    fn app(&self) -> Option<Found<'a, App>> {
++        let mut modules = self.modules();
++        modules.find_map(|(file, module)| {
++            module.items.iter().find_map(|item| match &item.kind {
++                ItemKind::App(what) if self.is_own(file) => Some(Found {
++                    file,
++                    span: item.span,
++                    what,
++                }),
++                _ => None,
++            })
++        })
++    }
++
++    /// A theme of the program itself, whose source can be changed.
++    fn own_theme(&self, name: &str) -> Option<Found<'a, Theme>> {
++        let mut modules = self.modules();
++        modules.find_map(|(file, module)| {
++            module.items.iter().find_map(|item| match &item.kind {
++                ItemKind::Theme(what) if what.name.name == name && self.is_own(file) => {
++                    Some(Found {
++                        file,
++                        span: item.span,
++                        what,
++                    })
++                }
++                _ => None,
++            })
++        })
++    }
++
++    fn insert(&mut self, file: FileId, at: u32, text: String) {
++        let span = Span {
++            file,
++            start: at,
++            end: at,
++        };
++        self.way.edits.push(Edit { span, text });
++    }
++
++    fn replace(&mut self, span: Span, text: &str) {
++        if self.workspace.sources().slice(span) != text {
++            self.way.edits.push(Edit {
++                span,
++                text: text.to_owned(),
++            });
++        }
++    }
++
++    /// The default of a property. Without one, it is up to those who use the component.
++    fn property(&mut self, name: &str, text: &str) {
++        let Subject::Component { name: comp, .. } = self.subject else {
++            return;
++        };
++        let file = self.subject.file(self.workspace);
++        let comps = &self.workspace.checked().program.comps;
++        let declared = comps
++            .iter()
++            .find(|one| one.name == comp.as_str() && Some(one.span.file) == file);
++        let default = declared.and_then(|comp| {
++            let mut props = comp.props.iter();
++            let prop = props.find(|prop| comp.cells[prop.cell].name == name)?;
++            Some(prop.default.as_ref()?.expr.span)
++        });
++        match default {
++            Some(default) if self.is_own(default.file) => self.replace(default, text),
++            _ => self
++                .way
++                .notes
++                .push(format!("whoever uses it says so: `{comp}({name}: {text})`")),
++        }
++    }
++
++    /// `theme = Night` in the app.
++    fn theme(&mut self, name: &str) {
++        let Some(app) = self.app() else {
++            let note = format!("the `app` that uses it says so: `theme = {name}`");
++            return self.way.notes.push(note);
++        };
++        self.setting(&app, "theme", name);
++    }
++
++    fn setting(&mut self, app: &Found<'_, App>, name: &str, value: &str) {
++        let known = app
++            .what
++            .settings
++            .iter()
++            .find(|(known, _)| known.name == name);
++        match known {
++            Some((_, old)) => self.replace(old.span, value),
++            None => {
++                let text = self.workspace.sources().slice(app.span);
++                let open = text.find('{').map_or(text.len(), |at| at + 1);
++                self.insert(
++                    app.file,
++                    app.span.start + open as u32,
++                    format!("\n  {name} = {value}"),
++                );
++            }
++        }
++    }
++
++    /// Tokens, in the theme that is seen: that of the app, the one with a name, or a new one if the library's is used.
++    fn tokens(&mut self, named: Option<&str>, tokens: &[(&str, &str, &str)], is_dark: &[bool]) {
++        let app = self.app();
++        let setting = |name: &str| {
++            let app = app.as_ref()?;
++            let (_, value) = app
++                .what
++                .settings
++                .iter()
++                .find(|(known, _)| known.name == name)?;
++            Some(self.workspace.sources().slice(value.span).to_owned())
++        };
++        let light = named.map(str::to_owned).or_else(|| setting("theme"));
++        let dark = match named {
++            Some(_) => None,
++            None => setting("dark_theme"),
++        };
++        let found = light.as_deref().and_then(|name| self.own_theme(name));
++        let is_seen = |dark: bool| is_dark.contains(&dark);
++        if is_seen(false) || dark.is_none() {
++            match &found {
++                Some(theme) => self.in_theme(theme, tokens),
++                None => self.new_theme(app.as_ref(), light.as_deref(), tokens),
++            }
++        }
++        let Some(dark) = dark.filter(|_| is_seen(true)) else {
++            return;
++        };
++        let Some(theme) = self.own_theme(&dark) else {
++            let note = format!(
++                "the dark colors have a theme of their own, `{dark}`, which isn't of this program"
++            );
++            return self.way.notes.push(note);
++        };
++        // What it only has from the light one was changed there.
++        let base = theme.what.base.as_ref().and_then(|base| base.parts.last());
++        let base = base.map(|base| self.workspace.sources().slice(base.span));
++        let is_changed = is_seen(false) && base.is_some() && base == light.as_deref();
++        let says =
++            |(group, name, _): &&(&str, &str, &str)| value_in(theme.what, group, name).is_some();
++        let own = tokens.iter().filter(|token| !is_changed || says(token));
++        let own: Vec<_> = own.copied().collect();
++        self.in_theme(&theme, &own);
++    }
++
++    fn in_theme(&mut self, theme: &Found<'_, Theme>, tokens: &[(&str, &str, &str)]) {
++        let mut new: Vec<(&str, Vec<String>)> = Vec::new();
++        for (group, name, text) in tokens {
++            if let Some(old) = value_in(theme.what, group, name) {
++                self.replace(old, text);
++                continue;
++            }
++            let entry = format!("{name} = {text}");
++            match new.iter_mut().find(|(known, _)| known == group) {
++                Some((_, entries)) => entries.push(entry),
++                None => new.push((group, vec![entry])),
++            }
++        }
++        let text = self.workspace.sources().slice(theme.span);
++        for (group, entries) in new {
++            let known = theme
++                .what
++                .entries
++                .iter()
++                .rev()
++                .find_map(|entry| match entry {
++                    ThemeEntry::Group(name, entries) if name.name == group => {
++                        Some((name.span, entries.last().and_then(end_of)))
++                    }
++                    _ => None,
++                });
++            match known {
++                Some((_, Some(last))) => {
++                    // As the one before: on a line of its own, or next to it.
++                    let before = &text[..(last.start - theme.span.start) as usize];
++                    let line = before.rsplit('\n').next().unwrap_or_default();
++                    let is_alone = !line.contains('{');
++                    let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
++                    let between = if is_alone {
++                        format!("\n{indent}")
++                    } else {
++                        "  ".to_owned()
++                    };
++                    let text = entries.iter().map(|entry| format!("{between}{entry}"));
++                    self.insert(theme.file, last.end, text.collect());
++                }
++                Some((name, None)) => {
++                    let after = &text[(name.end - theme.span.start) as usize..];
++                    let open = after.find('{').map_or(0, |at| at + 1);
++                    self.insert(
++                        theme.file,
++                        name.end + open as u32,
++                        format!(" {} ", entries.join("  ")),
++                    );
++                }
++                None => {
++                    let open = text.find('{').map_or(text.len(), |at| at + 1);
++                    let text = format!("\n  {group} {{ {} }}", entries.join("  "));
++                    let is_empty = theme.what.entries.is_empty();
++                    let text = if is_empty { text + "\n" } else { text };
++                    self.insert(theme.file, theme.span.start + open as u32, text);
++                }
++            }
++        }
++    }
++
++    /// A theme that only says what is different from the library's.
++    fn new_theme(
++        &mut self,
++        app: Option<&Found<'_, App>>,
++        base: Option<&str>,
++        tokens: &[(&str, &str, &str)],
++    ) {
++        let mut groups: Vec<(&str, String)> = Vec::new();
++        for (group, name, text) in tokens {
++            match groups.iter_mut().find(|(known, _)| known == group) {
++                Some((_, entries)) => entries.push_str(&format!("  {name} = {text}")),
++                None => groups.push((group, format!("{name} = {text}"))),
++            }
++        }
++        let groups = groups
++            .iter()
++            .map(|(group, entries)| format!("  {group} {{ {entries} }}\n"));
++        let groups: String = groups.collect();
++        let base = base.map(|base| format!(": {base}")).unwrap_or_default();
++        let names = ["Look", "Style", "Colors", "OwnTheme"];
++        let sources = self.workspace.sources();
++        let own: Vec<FileId> = self
++            .modules()
++            .map(|(file, _)| file)
++            .filter(|file| self.is_own(*file))
++            .collect();
++        let is_free = |name: &&str| {
++            own.iter()
++                .all(|file| !sources.file(*file).text.contains(*name))
++        };
++        let name = names.iter().copied().find(is_free).unwrap_or("NewTheme");
++        let text = format!("theme {name}{base} {{\n{groups}}}");
++        match app {
++            Some(app) => {
++                self.insert(app.file, app.span.start, format!("{text}\n\n"));
++                self.setting(app, "theme", name);
++            }
++            None => {
++                let text = one_line(&text);
++                self.way
++                    .notes
++                    .push(format!("the `app` that uses it gets a theme: `{text}`"));
++            }
++        }
++    }
++}
++
++/// A text of several lines in one.
++pub(super) fn one_line(text: &str) -> String {
++    let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
++    lines.collect::<Vec<_>>().join(" ")
++}
++
++/// Where a theme itself says what a token is.
++fn value_in(theme: &Theme, group: &str, name: &str) -> Option<Span> {
++    theme.entries.iter().rev().find_map(|entry| match entry {
++        ThemeEntry::Group(known, entries) if known.name == group => {
++            entries.iter().rev().find_map(|entry| match entry {
++                ThemeEntry::Token(token) if token.name.name == name => Some(token.value.span),
++                _ => None,
++            })
++        }
++        _ => None,
++    })
++}
++
++/// From the beginning of an entry to its end.
++fn end_of(entry: &ThemeEntry) -> Option<Span> {
++    match entry {
++        ThemeEntry::Token(token) => Some(Span {
++            end: token.value.span.end,
++            ..token.name.span
++        }),
++        _ => None,
++    }
++}
+diff --git a/crates/mosaic_tools/src/explore/mod.rs b/crates/mosaic_tools/src/explore/mod.rs
+new file mode 100644
+index 000000000..bdef1dd58
+--- /dev/null
++++ b/crates/mosaic_tools/src/explore/mod.rs
+@@ -0,0 +1,424 @@
++//! `mosaic explore`: a component or an app in many ways next to each other, each with the edit that makes it so.
++//!
++//! [`ask`] finds out what is to be tried. Each combination runs on a [`Stage`] of its own and is measured. It is left out if something is
++//! wrong with it that isn't wrong with the program as it is, or if it looks like an earlier one. [`edit`] says what to change in the source.
++
++mod answer;
++mod ask;
++mod edit;
++#[cfg(test)]
++mod tests;
++
++use std::collections::HashMap;
++use std::hash::{DefaultHasher, Hash, Hasher};
++
++use mosaic_base::Span;
++use mosaic_interp::data::Data;
++use mosaic_interp::tools::{Changes, Given};
++use mosaic_scene::ProblemKind;
++
++pub use mosaic_interp::tools::Measures;
++
++pub use self::edit::Way;
++
++use self::ask::{Dimension, Value};
++use crate::answer::Failure;
++use crate::stage::{Extent, File, Play, Refusal, Shots, Stage, Subject, Surroundings};
++use crate::workspace::Workspace;
++
++/// The most pictures that are made to be compared.
++const MOST: usize = 256;
++/// The most of them on one sheet. With more, nobody can tell them apart.
++const ON_SHEET: usize = 24;
++
++/// What to try, as options say it. What is empty comes from the `explore` block of the component, if it has one.
++#[derive(Clone, Debug, Default)]
++pub struct Ask {
++    /// What makes a variant: `look.hue=30,150`, `tone` for all values of a property that has few, or `tint in Tint.cases`.
++    pub vary: Vec<String>,
++    /// What each variant is shown with, in the same words, and `390,1280` for widths.
++    pub across: Vec<String>,
++    /// What they are ranked by: names of [`Measures`].
++    pub judge: Vec<String>,
++}
++
++/// What came of it.
++pub struct Explored<'a> {
++    /// What was shown.
++    pub name: String,
++    /// Where the `explore` block is that says what to try, and where there are more of them.
++    pub blocks: Vec<Span>,
++    /// Those that are worth a look, the best first. If nobody has said by what, they are in the order in which they were made.
++    pub variants: Vec<Variant>,
++    /// Those that aren't: why, and their numbers.
++    pub left_out: Vec<(String, Vec<usize>)>,
++    /// What each is shown with, one text for each picture. Empty if there is only one.
++    pub across: Vec<String>,
++    /// What they are ranked by.
++    pub judge: Vec<String>,
++    /// How many of them are on the sheet.
++    pub drawn: usize,
++    /// The pictures that whoever asked has made of them.
++    pub files: Vec<File>,
++    workspace: &'a Workspace,
++    shots: Option<Shots>,
++}
++
++/// One way to show it.
++#[derive(Clone, Debug)]
++pub struct Variant {
++    /// Its number, from 1, in the order in which they were made.
++    pub number: usize,
++    /// What is different: `look.hue`, `30.0`.
++    pub changes: Vec<(String, String)>,
++    /// The means over all its pictures.
++    pub measures: Measures,
++    /// The mean of what it is ranked by.
++    pub score: Option<f64>,
++    /// It looks as the program does now.
++    pub is_now: bool,
++    /// How to make the program so.
++    pub way: Way,
++}
++
++/// What was found out about one picture.
++struct Look {
++    /// Why the program has stopped.
++    stop: Option<String>,
++    problems: Vec<(ProblemKind, Option<Span>, String)>,
++    /// A number that is another one for almost every other picture.
++    picture: u64,
++    measures: Measures,
++}
++
++/// What changes, with one of its values.
++type Change = (Changes, Value);
++
++impl<'a> Explored<'a> {
++    /// Tries all of it.
++    ///
++    /// ```
++    /// use mosaic_tools::Workspace;
++    /// use mosaic_tools::explore::{Ask, Explored};
++    /// use mosaic_tools::stage::{Subject, Surroundings};
++    ///
++    /// let mut workspace = Workspace::in_memory("app");
++    /// let line = "component Line {\n  property space: px = 5px\n  Column(gap: space) { \"Ana\"  \"Ben\" }\n}\n";
++    /// workspace.set_modules(&[("a.mos", line)]);
++    /// let subject = Subject::find(&workspace, "Line")?;
++    /// let ask = Ask { vary: vec!["space=5,16".to_owned()], judge: vec!["rhythm".to_owned()], ..Ask::default() };
++    /// let found = Explored::of(&workspace, &subject, &Surroundings::default(), &ask)?;
++    /// assert_eq!(found.variants[0].changes, [("space".to_owned(), "16px".to_owned())]);
++    /// assert_eq!(found.variants[0].way.edits[0].text, "16px");
++    /// assert!(found.variants[1].is_now);
++    /// # Ok::<_, mosaic_tools::stage::Refusal>(())
++    /// ```
++    pub fn of(
++        workspace: &'a Workspace,
++        subject: &Subject,
++        around: &Surroundings,
++        ask: &Ask,
++    ) -> Result<Self, Refusal> {
++        let play = Play::new(workspace, subject, around)?;
++        let plan = ask::plan(workspace, subject, &play, ask)?;
++        let count = |all: &[Dimension]| all.iter().map(|one| one.values.len()).product::<usize>();
++        let all = count(&plan.vary).saturating_mul(count(&plan.across));
++        if all > MOST {
++            let failure = Failure::usage(format!(
++                "these are {all} pictures, and at most {MOST} can be compared"
++            ));
++            return Err(failure
++                .hint("Name fewer values, or fewer things at once.")
++                .into());
++        }
++        let across = combinations(&plan.across);
++        let open = |changes: &[&[Change]]| -> Result<(Stage, Look), Refusal> {
++            let mut stage = open(workspace, &play, changes.iter().copied().flatten())?;
++            let look = Look::at(&mut stage);
++            Ok((stage, look))
++        };
++        // What is wrong already is no reason to leave something out.
++        let now = across.iter().map(|with| Ok(open(&[&with[..]])?.1));
++        let now: Vec<Look> = now.collect::<Result<_, Refusal>>()?;
++        let now_key: Vec<u64> = now.iter().map(|look| look.picture).collect();
++        let is_dark = |changes: &[Change]| {
++            let shown = across.iter().map(|with| {
++                let last = changes
++                    .iter()
++                    .chain(with)
++                    .rev()
++                    .find_map(|change| match change {
++                        (Changes::Dark, value) => Some(value.data == Data::Bool(true)),
++                        _ => None,
++                    });
++                last.unwrap_or(around.dark)
++            });
++            shown.collect::<Vec<bool>>()
++        };
++
++        let mut found: Vec<(Variant, Vec<Stage>)> = Vec::new();
++        let mut left_out: Vec<(String, Vec<usize>)> = Vec::new();
++        let mut known: HashMap<Vec<u64>, usize> = HashMap::new();
++        for (at, changes) in combinations(&plan.vary).into_iter().enumerate() {
++            let number = at + 1;
++            let (mut stages, mut looks) = (Vec::new(), Vec::new());
++            for with in &across {
++                let (stage, look) = open(&[&changes[..], &with[..]])?;
++                stages.push(stage);
++                looks.push(look);
++            }
++            let key: Vec<u64> = looks.iter().map(|look| look.picture).collect();
++            let wrong = looks
++                .iter()
++                .zip(&now)
++                .find_map(|(look, now)| look.worse_than(now));
++            let why = wrong.or_else(|| {
++                let first = *known.entry(key.clone()).or_insert(number);
++                (first != number).then(|| format!("looks the same as {first}"))
++            });
++            if let Some(why) = why {
++                match left_out.iter_mut().find(|(known, _)| *known == why) {
++                    Some((_, numbers)) => numbers.push(number),
++                    None => left_out.push((why, vec![number])),
++                }
++                continue;
++            }
++            let measures = mean(&looks);
++            let judged: Vec<f64> = plan
++                .judge
++                .iter()
++                .filter_map(|name| measures.get(name))
++                .collect();
++            let variant = Variant {
++                number,
++                is_now: key == now_key,
++                // Nothing has to be changed for what is there already.
++                way: match key == now_key {
++                    true => Way::default(),
++                    false => edit::way(workspace, subject, around, &changes, &is_dark(&changes)),
++                },
++                changes: changes
++                    .iter()
++                    .map(|(what, value)| (name_of(what), shortened(value.shown())))
++                    .collect(),
++                measures,
++                score: (!judged.is_empty())
++                    .then(|| judged.iter().sum::<f64>() / judged.len() as f64),
++            };
++            found.push((variant, stages));
++        }
++        // Equal ones stay in order.
++        let score = |variant: &Variant| variant.score.unwrap_or(0.0);
++        found.sort_by(|(a, _), (b, _)| score(b).total_cmp(&score(a)));
++
++        let drawn = (ON_SHEET / across.len()).max(1).min(found.len());
++        let labels: Vec<String> = match across.len() {
++            1 => Vec::new(),
++            _ => across.iter().map(|with| told(with)).collect(),
++        };
++        let (mut variants, mut shown) = (Vec::new(), Vec::new());
++        for (at, (variant, stages)) in found.into_iter().enumerate() {
++            if at < drawn {
++                let changes = variant
++                    .changes
++                    .iter()
++                    .map(|(what, value)| format!("{what} {value}"));
++                let changes = changes.collect::<Vec<_>>().join(", ");
++                let stages = stages.into_iter().enumerate().map(|(at, stage)| {
++                    let mut label = vec![variant.number.to_string(), changes.clone()];
++                    label.extend(labels.get(at).cloned());
++                    (stage, label)
++                });
++                shown.extend(stages);
++            }
++            variants.push(variant);
++        }
++        let shots = (!shown.is_empty()).then(|| Shots::of(subject, shown, across.len()));
++        Ok(Self {
++            name: match subject {
++                Subject::Component { name, .. } => name.clone(),
++                Subject::App(_) => workspace.name(),
++            },
++            blocks: plan.blocks,
++            variants,
++            left_out,
++            across: labels,
++            judge: plan.judge,
++            drawn,
++            files: Vec::new(),
++            workspace,
++            shots,
++        })
++    }
++
++    /// The best ones, for pictures with their numbers. On a sheet, a row has the same one with everything around it. Nothing if none is
++    /// left.
++    pub fn shots(&mut self) -> Option<&mut Shots> {
++        self.shots.as_mut()
++    }
++}
++
++/// All combinations, where the last one changes fastest. One without anything if there is nothing to combine.
++fn combinations(dimensions: &[Dimension]) -> Vec<Vec<Change>> {
++    dimensions.iter().fold(vec![Vec::new()], |all, dimension| {
++        let longer = all.iter().flat_map(|before| {
++            dimension.values.iter().map(move |value| {
++                let mut with: Vec<Change> = before.clone();
++                with.push((dimension.what.clone(), value.clone()));
++                with
++            })
++        });
++        longer.collect()
++    })
++}
++
++/// The program with some things changed.
++fn open<'c>(
++    workspace: &Workspace,
++    play: &Play,
++    changes: impl Iterator<Item = &'c Change>,
++) -> Result<Stage, Refusal> {
++    let mut around = play.around.clone();
++    let (mut props, mut tokens, mut can_hover) = (Vec::new(), Vec::new(), None);
++    let size = play.size();
++    for (what, value) in changes {
++        match (what, &value.data) {
++            (Changes::Property(name), data) => {
++                props.push((name.clone(), Given::Data(data.clone())))
++            }
++            (Changes::Token(name), data) => tokens.push((name.clone(), data.clone())),
++            (Changes::Theme, Data::Theme(name, dark)) => {
++                around.theme = Some(name.to_string());
++                around.dark = dark.unwrap_or(around.dark);
++            }
++            (Changes::Width, Data::Float(width)) => {
++                let before = around.size.unwrap_or(size);
++                around.size = Some(Extent {
++                    width: *width as f32,
++                    ..before
++                });
++            }
++            (Changes::Height, Data::Float(height)) => {
++                let before = around.size.unwrap_or(size);
++                around.size = Some(Extent {
++                    height: Some(*height as f32),
++                    ..before
++                });
++            }
++            (Changes::Dark, Data::Bool(dark)) => around.dark = *dark,
++            (Changes::ReducedMotion, Data::Bool(reduced)) => around.reduced_motion = *reduced,
++            (Changes::CanHover, Data::Bool(can)) => can_hover = Some(*can),
++            (Changes::Direction, Data::Enum(_, case, _)) => {
++                around.rtl = Some(case.as_str() == "right_to_left");
++            }
++            // The checker lets nothing else through.
++            _ => {}
++        }
++    }
++    let mut play = match tokens.is_empty() {
++        true => play.with(workspace, &around)?,
++        false => Play::with_tokens(workspace, &play.subject, &around, &tokens)?,
++    };
++    let setup = &mut play.setup;
++    setup
++        .props
++        .retain(|(name, _)| !props.iter().any(|(other, _)| other == name));
++    setup.props.append(&mut props);
++    setup.tokens = tokens;
++    setup.look.can_hover = can_hover.unwrap_or(setup.look.can_hover);
++    Ok(Stage::of(play)?)
++}
++
++impl Look {
++    fn at(stage: &mut Stage) -> Self {
++        let notes = stage.notes();
++        let problems = notes.problems.into_iter();
++        let problems = problems.map(|(problem, place)| (problem.kind, place, problem.message));
++        let scale = stage.play().around.scale;
++        let session = stage.session();
++        let picture = session.picture();
++        let mut hasher = DefaultHasher::new();
++        (picture.width(), picture.pixels()).hash(&mut hasher);
++        Self {
++            stop: notes.stop.map(|stop| stop.message),
++            problems: problems.collect(),
++            measures: Measures::of(session.scene(), &picture, scale),
++            picture: hasher.finish(),
++        }
++    }
++
++    /// What is wrong here and wasn't before, in one sentence.
++    fn worse_than(&self, now: &Self) -> Option<String> {
++        if let Some(stop) = &self.stop {
++            return Some(format!("stops: {stop}"));
++        }
++        let is_bad = |kind: &ProblemKind| {
++            matches!(
++                kind,
++                ProblemKind::Outside
++                    | ProblemKind::Overlap
++                    | ProblemKind::CutText
++                    | ProblemKind::Small
++                    | ProblemKind::Contrast
++            )
++        };
++        let is_new = |kind: &ProblemKind, place: &Option<Span>| {
++            let mut known = now.problems.iter();
++            !known.any(|(other, at, _)| (other, at) == (kind, place))
++        };
++        let mut problems = self.problems.iter();
++        let worse = problems.find(|(kind, place, _)| is_bad(kind) && is_new(kind, place));
++        worse.map(|(_, _, message)| message.clone())
++    }
++}
++
++fn mean(looks: &[Look]) -> Measures {
++    let mean = |of: fn(&Measures) -> f64| {
++        let all = looks.iter().map(|look| of(&look.measures));
++        all.sum::<f64>() / looks.len().max(1) as f64
++    };
++    Measures {
++        contrast: mean(|m| m.contrast),
++        alignment: mean(|m| m.alignment),
++        rhythm: mean(|m| m.rhythm),
++        hierarchy: mean(|m| m.hierarchy),
++        balance: mean(|m| m.balance),
++        density: mean(|m| m.density),
++    }
++}
++
++/// As it is named in `--vary`.
++fn name_of(what: &Changes) -> String {
++    match what {
++        Changes::Property(name) | Changes::Token(name) => name.clone(),
++        Changes::Theme => "theme".to_owned(),
++        Changes::Width => "width".to_owned(),
++        Changes::Height => "height".to_owned(),
++        Changes::Dark => "dark".to_owned(),
++        Changes::Direction => "direction".to_owned(),
++        Changes::ReducedMotion => "reduced_motion".to_owned(),
++        Changes::CanHover => "can_hover".to_owned(),
++    }
++}
++
++/// `width 390px, dark`
++fn told(changes: &[Change]) -> String {
++    let parts = changes
++        .iter()
++        .map(|(what, value)| match (what, &value.data) {
++            (Changes::Dark, Data::Bool(dark)) => if *dark { "dark" } else { "light" }.to_owned(),
++            (Changes::Width, _) => value.shown(),
++            _ => format!("{} {}", name_of(what), value.shown()),
++        });
++    parts.collect::<Vec<_>>().join(", ")
++}
++
++/// The most letters of a value in a label.
++const LETTERS: usize = 48;
++
++fn shortened(text: String) -> String {
++    match text.char_indices().nth(LETTERS) {
++        Some((end, _)) => format!("{}…", &text[..end]),
++        None => text,
++    }
++}
+diff --git a/crates/mosaic_tools/src/explore/tests.rs b/crates/mosaic_tools/src/explore/tests.rs
+new file mode 100644
+index 000000000..3d62cc312
+--- /dev/null
++++ b/crates/mosaic_tools/src/explore/tests.rs
+@@ -0,0 +1,408 @@
++//! Tests of `explore`: what is tried and left out, and that the edits really make the program as it was shown.
++
++use mosaic_base::json::Json;
++
++use super::{Ask, Explored};
++use crate::Workspace;
++use crate::answer::{Answer, Exit};
++use crate::stage::{Refusal, Stage, Subject, Surroundings};
++use crate::style::Style;
++
++fn workspace(source: &str) -> Workspace {
++    let mut workspace = Workspace::in_memory("app");
++    workspace.set_modules(&[("a.mos", source)]);
++    workspace
++}
++
++fn ask(vary: &[&str], across: &[&str], judge: &[&str]) -> Ask {
++    let texts = |all: &[&str]| all.iter().map(|one| (*one).to_owned()).collect();
++    Ask {
++        vary: texts(vary),
++        across: texts(across),
++        judge: texts(judge),
++    }
++}
++
++/// The app of a source, or its component called `Card`.
++fn subject(workspace: &Workspace, name: Option<&str>) -> Subject {
++    name.map_or(Subject::App(None), |name| {
++        Subject::find(workspace, name).unwrap()
++    })
++}
++
++/// Makes every variant by its edits, and checks that the program then looks like the variant. Gives the sources.
++#[track_caller]
++fn made(source: &str, name: Option<&str>, ask: &Ask, around: &Surroundings) -> Vec<String> {
++    let old = workspace(source);
++    let mut found = Explored::of(&old, &subject(&old, name), around, ask).unwrap();
++    assert_eq!(found.left_out, [], "{source}");
++    let across = found.across.len().max(1);
++    let mut sources = Vec::new();
++    for at in 0..found.variants.len() {
++        let variant = &found.variants[at];
++        assert_eq!(variant.way.notes, [""; 0], "{:?}", variant.changes);
++        assert_eq!(
++            variant.way.edits.is_empty(),
++            variant.is_now,
++            "{:?}",
++            variant.changes
++        );
++        let mut text = source.to_owned();
++        for edit in variant.way.edits.iter().rev() {
++            text.replace_range(edit.span.start as usize..edit.span.end as usize, &edit.text);
++        }
++        let new = workspace(&text);
++        let changes = variant.changes.clone();
++        for shot in at * across..(at + 1) * across {
++            let shots = found.shots().unwrap();
++            let around = Surroundings {
++                theme: around.theme.clone(),
++                ..shots.all[shot].around.clone()
++            };
++            let stage = Stage::open(&new, &subject(&new, name), &around);
++            let mut stage = stage.unwrap_or_else(|refusal| {
++                panic!("{}\n{text}", refusal.answer(&new).text(Style::default()))
++            });
++            let picture = shots.single(shot, Some(1.0)).pixels;
++            assert!(
++                stage.session().picture() == picture,
++                "{changes:?}, {around:?}\n{text}"
++            );
++        }
++        sources.push(text);
++    }
++    sources
++}
++
++const CARD: &str = "\
++enum Tone {
++  case calm
++  case loud
++}
++component Card {
++  property tone: Tone = .calm
++  property wide: bool = false
++  Row(pad: if wide { 24px } else { 8px }, background: if tone is loud { color.accent_soft } else { color.surface }) {
++    Button(\"Save\", use Primary, on click {})
++  }
++}
++";
++
++#[test]
++fn defaults_of_properties() {
++    let both = ask(&["tone", "wide"], &["320,640", "dark"], &[]);
++    let sources = made(CARD, Some("Card"), &both, &Surroundings::default());
++    assert_eq!(sources.len(), 4);
++    assert_eq!(sources[0], CARD);
++    assert!(
++        sources[3].contains("tone: Tone = .loud\n  property wide: bool = true\n"),
++        "{}",
++        sources[3]
++    );
++}
++
++/// With an app, a theme can be made or changed.
++fn with_app(theme: &str, settings: &str) -> String {
++    format!(
++        "{theme}\napp Shop {{\n  {settings}window Main(title: \"Shop\") {{ Card() }}\n}}\n{CARD}"
++    )
++}
++
++#[test]
++fn tokens_of_a_theme() {
++    let tokens = ask(
++        &[
++            "look.roundness=0,2",
++            "look.hue=30,150",
++            "color.accent=#cc3300",
++        ],
++        &["dark"],
++        &[],
++    );
++    let of = |theme: &str, settings: &str| {
++        let source = with_app(theme, settings);
++        let all = made(&source, None, &tokens, &Surroundings::default());
++        assert_eq!(all.len(), 4);
++        all[3].split_once("\napp Shop").unwrap().0.to_owned()
++    };
++    // It says something about one of them, about none in this group, about nothing, or isn't there at all.
++    assert_eq!(
++        of("theme Own { look { hue = 45.0 } }", "theme = Own  "),
++        "theme Own {\n  color { accent = #cc3300 } look { hue = 150.0  roundness = 2.0 } }"
++    );
++    assert_eq!(
++        of(
++            "theme Own {\n  look {\n    hue = 45.0 // red\n    tint = 0.5\n  }\n}",
++            "theme = Own  "
++        ),
++        "theme Own {\n  color { accent = #cc3300 }\n  look {\n    hue = 150.0 // red\n    tint = 0.5\n    roundness = 2.0\n  }\n}"
++    );
++    let new = "  look { roundness = 2.0  hue = 150.0 }\n  color { accent = #cc3300 }\n";
++    assert_eq!(
++        of("theme Own {}", "theme = Own  "),
++        "theme Own {\n  look { roundness = 2.0  hue = 150.0 }\n\n  color { accent = #cc3300 }\n}"
++    );
++    assert_eq!(of("", ""), format!("\ntheme Look {{\n{new}}}\n"));
++    assert_eq!(
++        of("", "theme = Base  "),
++        format!("\ntheme Look: Base {{\n{new}}}\n")
++    );
++}
++
++#[test]
++fn dark_colors_with_a_theme_of_their_own() {
++    let hue = ask(&["look.hue=30,150"], &["dark"], &[]);
++    let night = "theme Night: Own { look { dark = true  hue = 260.0 } }";
++    let source = with_app(
++        &format!("theme Own {{ look {{ hue = 45.0 }} }}\n{night}"),
++        "theme = Own  dark_theme = Night  ",
++    );
++    let all = made(&source, None, &hue, &Surroundings::default());
++    assert_eq!(all[1].matches("hue = 150.0").count(), 2, "{}", all[1]);
++    // What it has from the light one is changed there, and otherwise only in it.
++    let source = source.replace("  hue = 260.0", "");
++    let all = made(&source, None, &hue, &Surroundings::default());
++    assert_eq!(all[1].matches("hue = 150.0").count(), 1, "{}", all[1]);
++    let dark = Surroundings {
++        dark: true,
++        ..Surroundings::default()
++    };
++    let all = made(&source, None, &ask(&["look.hue=30,150"], &[], &[]), &dark);
++    assert!(
++        all[1].contains("theme Night: Own { look { dark = true  hue = 150.0 } }"),
++        "{}",
++        all[1]
++    );
++}
++
++#[test]
++fn themes_and_larger_text() {
++    let themes =
++        "theme Day { look { hue = 45.0  roundness = 0.0 } }\ntheme Sea { look { hue = 200.0 } }";
++    let source = with_app(themes, "theme = Day  ");
++    let around = Surroundings {
++        text_scale: 1.5,
++        ..Surroundings::default()
++    };
++    let all = made(
++        &source,
++        None,
++        &ask(&["theme=Day,Sea", "look.hue=100,300"], &[], &[]),
++        &around,
++    );
++    assert_eq!(all.len(), 4);
++    assert!(
++        all[3].contains("theme Sea { look { hue = 300.0 } }")
++            && all[3].contains("theme = Sea  window"),
++        "{}",
++        all[3]
++    );
++}
++
++/// The session sets these, and larger text makes a font larger after that.
++#[test]
++fn tokens_with_parts() {
++    let source = with_app("theme Own { look { hue = 45.0 } }", "theme = Own  ");
++    let source = source.replace("  Row(", "  Row(shadow: shadow.lg, ");
++    let parts = [
++        "shadow.lg=.off",
++        "font.label in [Font(\"system\", size: 20px, line: 28px), Font(\"system\", size: 12px, line: 16px)]",
++    ];
++    for text_scale in [1.0, 1.5] {
++        let around = Surroundings {
++            text_scale,
++            ..Surroundings::default()
++        };
++        let all = made(&source, Some("Card"), &ask(&parts, &[], &[]), &around);
++        assert_eq!(all.len(), 2);
++        assert!(all[0].contains("shadow { lg = .off }"), "{}", all[0]);
++    }
++}
++
++/// The only answer that has no edits is that others decide it.
++#[test]
++fn what_others_say() {
++    let source = CARD.replace("tone: Tone = .calm", "tone: Tone");
++    let workspace = workspace(&source);
++    let card = subject(&workspace, Some("Card"));
++    let ask = ask(&["tone=loud", "look.roundness=2"], &[], &[]);
++    let found = Explored::of(&workspace, &card, &Surroundings::default(), &ask).unwrap();
++    let way = &found.variants[0].way;
++    assert_eq!(way.edits, []);
++    assert_eq!(
++        way.notes,
++        [
++            "whoever uses it says so: `Card(tone: .loud)`",
++            "the `app` that uses it gets a theme: `theme Look { look { roundness = 2.0 } }`"
++        ]
++    );
++}
++
++const LINES: &str = "\
++component Lines {
++  property gap: px = 5px
++  property width: px = 200px
++  Column(gap: gap, width: 100%) {
++    Text(\"Faint\", color: #dddddd)
++    Text(\"As wide as it is\", width: width, wrap: .off, overflow: .clip)
++    Text(\"The last one\")
++  }
++}
++explore Lines {
++  vary gap in [8px, 5px, 8px]
++  judge rhythm
++}
++";
++
++#[test]
++fn best_ones_first() {
++    let workspace = workspace(LINES);
++    let lines = subject(&workspace, Some("Lines"));
++    let text = |ask: &Ask| {
++        let found = Explored::of(&workspace, &lines, &Surroundings::default(), ask).unwrap();
++        assert_eq!(found.exit(), Exit::Fine);
++        found.text(Style::default())
++    };
++    // The faint text was there before, so it doesn't count against any of them.
++    assert_eq!(
++        text(&Ask::default()),
++        "\
++Lines
++from the `explore` at a.mos:10:1
++2 variants, the best first by rhythm
++
++1  gap 8px
++   rhythm 1, balance 0.45, density 0.69
++   a.mos:2:22  5px → 8px
++
++2  gap 5px  as it is now
++   rhythm 0, balance 0.46, density 0.74
++
++left out
++  3  looks the same as 1
++
++the same for all: contrast 0.06, alignment 0.79, hierarchy 0.17
++"
++    );
++    // An option takes the place of its part of the block.
++    let narrow = text(&ask(&["width=200,40"], &["390,500"], &[]));
++    assert!(
++        narrow.contains("1 variant, each with 390px and 500px\n"),
++        "{narrow}"
++    );
++    assert!(narrow.contains("left out\n  2  "), "{narrow}");
++    let twice = format!("{LINES}explore Lines {{\n  vary width in [100px]\n}}\n");
++    let twice = self::workspace(&twice);
++    let found = Explored::of(&twice, &lines, &Surroundings::default(), &Ask::default()).unwrap();
++    let other = "there is another one at a.mos:14:1, which isn't tried\n";
++    assert!(found.text(Style::default()).contains(other));
++    let ranked = text(&ask(&[], &[], &["balance"]));
++    assert!(
++        ranked
++            .contains("from the `explore` at a.mos:10:1\n2 variants, the best first by balance\n"),
++        "{ranked}"
++    );
++}
++
++#[test]
++fn as_data() {
++    let workspace = workspace(LINES);
++    let lines = subject(&workspace, Some("Lines"));
++    let found = Explored::of(
++        &workspace,
++        &lines,
++        &Surroundings::default(),
++        &Ask::default(),
++    )
++    .unwrap();
++    let json = found.json();
++    let text = |path: &str| json.at(path).and_then(Json::as_str);
++    assert_eq!(text("variants.0.changes.0.what"), Some("gap"));
++    assert_eq!(text("variants.0.changes.0.value"), Some("8px"));
++    assert_eq!(text("variants.0.edits.0.text"), Some("8px"));
++    let start = json.at("variants.0.edits.0.start").and_then(Json::as_i64);
++    assert_eq!(start, LINES.find("5px").map(|at| at as i64));
++    assert_eq!(text("left_out.0.why"), Some("looks the same as 1"));
++}
++
++/// What is wrong with an option is said without a place in a file that nobody has.
++#[test]
++fn mistakes_in_options() {
++    let source = LINES.split("explore").next().unwrap();
++    let workspace = workspace(source);
++    let lines = subject(&workspace, Some("Lines"));
++    let refused = |asked: Ask| -> String {
++        let found = Explored::of(&workspace, &lines, &Surroundings::default(), &asked);
++        match found.err() {
++            Some(Refusal::Failure(failure)) => failure.text(Style::default()),
++            other => panic!(
++                "{:?} for {asked:?}",
++                other.map(|other| other.answer(&workspace).text(Style::default()))
++            ),
++        }
++    };
++    let says = |vary: &str, expected: &str| {
++        let text = refused(ask(&[vary], &[], &[]));
++        assert!(
++            text.contains(expected) && !text.contains(".mos"),
++            "{vary}: {text}"
++        );
++    };
++    says("gab=1", "`Lines` has no property `gab`");
++    says("gap", "Name its values: `gap=8px,16px`.");
++    says("look.hues=1", "there is no token `look.hues`");
++    says("look.hue=500", "isn't a `Hue`");
++    says("gap=1 }", "isn't something to vary");
++    let many: Vec<String> = (0..300).map(|number| number.to_string()).collect();
++    says(
++        &format!("gap={}", many.join(",")),
++        "these are 300 pictures, and at most 256 can be compared",
++    );
++    assert!(refused(Ask::default()).contains("nothing says what to try"));
++    let taste = refused(ask(&["gap=1"], &[], &["taste"]));
++    assert!(taste.contains("can't be ranked by `taste`"), "{taste}");
++}
++
++#[test]
++fn values_as_people_write_them() {
++    let source = "\
++component Named {
++  property name: string = \"Ana\"
++  property size: float = 1.0
++  property part: Ratio = 50%
++  property tint: Color? = none
++  Column {
++    Text(\"$name $size $part\", color: tint ?? color.text)
++  }
++}
++";
++    let values = |vary: &str| -> Vec<String> {
++        let workspace = workspace(source);
++        let named = subject(&workspace, Some("Named"));
++        let found = Explored::of(
++            &workspace,
++            &named,
++            &Surroundings::default(),
++            &ask(&[vary], &[], &[]),
++        );
++        let found = found.unwrap_or_else(|refusal| {
++            panic!("{}", refusal.answer(&workspace).text(Style::default()))
++        });
++        found
++            .variants
++            .iter()
++            .map(|variant| variant.changes[0].1.clone())
++            .collect()
++    };
++    assert_eq!(
++        values("name=Ben,\"Cleo, the $5 one\""),
++        ["\"Ben\"", "\"Cleo, the \\$5 one\""]
++    );
++    assert_eq!(values("size=2,3.5"), ["2.0", "3.5"]);
++    assert_eq!(values("part=0.25,75%"), ["25%", "75%"]);
++    assert_eq!(values("tint=none,#aa0000"), ["none", "#aa0000"]);
++    assert_eq!(
++        values("name in [\"a\", \"b\"].map(n => n + n)"),
++        ["\"aa\"", "\"bb\""]
++    );
++}
+diff --git a/crates/mosaic_tools/src/lib.rs b/crates/mosaic_tools/src/lib.rs
+index 2c4c3afa1..692cd8f12 100644
+--- a/crates/mosaic_tools/src/lib.rs
++++ b/crates/mosaic_tools/src/lib.rs
+@@ -22,6 +22,7 @@ pub mod diff;
+ pub mod docs;
+ pub mod doctor;
+ pub mod explain;
++pub mod explore;
+ pub mod files;
+ pub mod fix;
+ pub mod format;
+diff --git a/crates/mosaic_tools/src/stage/mod.rs b/crates/mosaic_tools/src/stage/mod.rs
+index a2ef616c3..0a713a99d 100644
+--- a/crates/mosaic_tools/src/stage/mod.rs
++++ b/crates/mosaic_tools/src/stage/mod.rs
+@@ -162,7 +162,11 @@ impl Stage {
+     pub fn of(mut play: Play) -> Result<Self, Failure> {
+         let mut session = start(&play)?;
+         if play.around.text_scale != 1.0 {
+-            play.setup.tokens = larger_text(&mut session, play.around.text_scale);
++            let larger = larger_text(&mut session, play.around.text_scale);
++            let is_same =
++                |(name, _): &(String, Data)| larger.iter().any(|(other, _)| other == name);
++            play.setup.tokens.retain(|token| !is_same(token));
++            play.setup.tokens.extend(larger);
+             session = start(&play)?;
+         }
+         let mut stage = Self { play, session };
+diff --git a/crates/mosaic_tools/src/stage/render/answer.rs b/crates/mosaic_tools/src/stage/render/answer.rs
+index 9014e76cb..37b24327f 100644
+--- a/crates/mosaic_tools/src/stage/render/answer.rs
++++ b/crates/mosaic_tools/src/stage/render/answer.rs
+@@ -50,7 +50,7 @@ impl File {
+     }
+ 
+     /// `out.png  780x128, 2 pixels for each px`
+-    pub(in crate::stage) fn text(&self, style: Style) -> String {
++    pub(crate) fn text(&self, style: Style) -> String {
+         let path = self.path.as_ref().map(|path| shown(path));
+         let mut out = match path {
+             Some(path) => format!("{}  ", style.bold(&printable(&path))),
+diff --git a/crates/mosaic_tools/src/stage/render/mod.rs b/crates/mosaic_tools/src/stage/render/mod.rs
+index 5f71bf97d..612e299f9 100644
+--- a/crates/mosaic_tools/src/stage/render/mod.rs
++++ b/crates/mosaic_tools/src/stage/render/mod.rs
+@@ -223,6 +223,29 @@ impl Shots {
+         Ok(shots)
+     }
+ 
++    /// The windows of stages that somebody has made in a way of their own, each with its label. So many that follow each other belong
++    /// into a row.
++    pub(crate) fn of(subject: &Subject, stages: Vec<(Stage, Vec<String>)>, group: usize) -> Self {
++        let (mut stages, labels): (Vec<Stage>, Vec<_>) = stages.into_iter().unzip();
++        let shot = |(stage, label): (usize, Vec<String>)| Shot {
++            name: stages[stage].name(),
++            around: stages[stage].play().around.clone(),
++            size: stages[stage].session().scene().window_size(),
++            notes: stages[stage].notes(),
++            label,
++            stage,
++            window: stages[stage].session().window(),
++        };
++        Self {
++            subject: subject.clone(),
++            all: labels.into_iter().enumerate().map(shot).collect(),
++            common: Vec::new(),
++            group,
++            stages,
++            pen: None,
++        }
++    }
++
+     /// Finds out what the shots have in common, and what is different about each.
+     fn name(&mut self) {
+         let props = Surroundings::different_props(self.all.iter().map(|shot| &shot.around));
+diff --git a/crates/mosaic_tools/src/stage/script.rs b/crates/mosaic_tools/src/stage/script.rs
+index 43f73b2e6..a21d6625f 100644
+--- a/crates/mosaic_tools/src/stage/script.rs
++++ b/crates/mosaic_tools/src/stage/script.rs
+@@ -9,12 +9,13 @@ use mosaic_base::diagnostic::closest;
+ use mosaic_base::{Diagnostic, FileId, SourceMap, Span, Symbol};
+ use mosaic_check::{Asset, Checked};
+ use mosaic_interp::Look;
++use mosaic_interp::data::Data;
+ use mosaic_interp::tools::{Given, Setup};
+ use mosaic_ir::expr::Const;
+ use mosaic_ir::mono::{MonoOptions, mono_with};
+ use mosaic_ir::opt::{OptOptions, opt};
+ use mosaic_ir::view::CellKind;
+-use mosaic_ir::{App, ExprKind, Program, ThemeId};
++use mosaic_ir::{App, Expr, ExprKind, Program, ThemeId, Ty, TyId};
+ use mosaic_scene::Size;
+ use mosaic_syntax::ast::ItemKind;
+ 
+@@ -120,6 +121,16 @@ impl Play {
+         workspace: &Workspace,
+         subject: &Subject,
+         around: &Surroundings,
++    ) -> Result<Self, Refusal> {
++        Self::with_tokens(workspace, subject, around, &[])
++    }
++
++    /// The same as if every theme had these values for its tokens, so also with what a theme makes of them: `look.hue` changes most colors.
++    pub(crate) fn with_tokens(
++        workspace: &Workspace,
++        subject: &Subject,
++        around: &Surroundings,
++        tokens: &[(String, Data)],
+     ) -> Result<Self, Refusal> {
+         let shown = subject.file(workspace);
+         let Some(shown) = shown else {
+@@ -179,7 +190,7 @@ impl Play {
+         }
+         let path = |file: &FileId| workspace.sources().file(*file).path.clone();
+         let left_out = key.left_out.iter().map(path).collect();
+-        let (program, component) = take(&script.checked.program, subject, shown, around)?;
++        let (program, component) = take(&script.checked.program, subject, shown, around, tokens)?;
+         let mut play = Self {
+             program: Rc::new(program),
+             setup: Setup {
+@@ -312,9 +323,11 @@ fn take(
+     subject: &Subject,
+     file: FileId,
+     around: &Surroundings,
++    tokens: &[(String, Data)],
+ ) -> Result<(Program, Option<String>), Failure> {
+     let mut program = program.clone();
+     use_theme(&mut program, around);
++    set_tokens(&mut program, tokens);
+     let mut options = MonoOptions::app();
+     let mut component = None;
+     let mut routes = Vec::new();
+@@ -477,6 +490,48 @@ fn in_terminal(program: &mut Program, around: &Surroundings) {
+     }
+ }
+ 
++/// Gives tokens the same value in every theme. The session can do that too, but only here also what is made from them changes.
++fn set_tokens(program: &mut Program, tokens: &[(String, Data)]) {
++    for (name, value) in tokens {
++        let mut known = program.tokens.iter_enumerated();
++        let Some((id, token)) = known.find(|(_, token)| token.name == name.as_str()) else {
++            continue;
++        };
++        // Nothing is made from a value with parts, so the session does it.
++        let Some(value) = simple(program, token.ty, value) else {
++            continue;
++        };
++        for theme in program.themes.iter_mut() {
++            theme.values[id].kind = value.clone();
++        }
++    }
++}
++
++/// A value without parts, as it is in a program.
++fn simple(program: &Program, ty: TyId, value: &Data) -> Option<ExprKind> {
++    Some(ExprKind::Const(match value {
++        Data::Bool(value) => Const::Bool(*value),
++        Data::Int(value) => Const::Int(i128::from(*value)),
++        Data::Float(value) => Const::Float(*value),
++        Data::Color(value) => Const::Color(*value),
++        Data::Str(value) => Const::Str(Symbol::new(value)),
++        Data::None => return Some(ExprKind::None),
++        Data::Some(value) => {
++            let Ty::Optional(ty) = program.types.get(ty) else {
++                return None;
++            };
++            let kind = simple(program, *ty, value)?;
++            let value = Expr {
++                kind,
++                ty: *ty,
++                span: Span::default(),
++            };
++            return Some(ExprKind::Some(Box::new(value)));
++        }
++        _ => return None,
++    }))
++}
++
+ /// Lets the program begin at an address: that is what the history of `router` starts with.
+ fn go_to(program: &mut Program, address: &str) {
+     let router = program
+diff --git a/docs/design/tools.md b/docs/design/tools.md
+index 0fb8445a4..785009d14 100644
+--- a/docs/design/tools.md
++++ b/docs/design/tools.md
+@@ -24,7 +24,7 @@ What agents need that people don't is in the design from the start: answers that
+ | `mosaic apps`, `state`, `log`, `record` | Programs that are running: which there are, what they keep, what happened in them, and a test made of it |
+ | `mosaic diff [commit] [--component …]` | What behaves differently since a commit |
+ | `mosaic why <place>` | Why a view has a size, color or value, or why it updated |
+-| `mosaic explore <what>` | Variants side by side, ranked |
++| `mosaic explore <what> [--vary …] [--across …] [--judge …]` | Variants side by side, ranked, with the edits that make them |
+ | `mosaic prove [path]` | Specs: proved, refuted with an example, or unknown |
+ | `mosaic states <component>` | Which states a component can be in, and what leads from one to another |
+ | `mosaic bench [path]` | Budgets, kernels and frame times |
+@@ -286,8 +286,45 @@ States that are alike in what the program asks for are one: a counter that asks
+ 
+ ## Exploring: `explore`
+ 
+-Runs an `explore` block, or one made from options (`--vary theme.look.hue=30,150,260 --vary density --across 390,1280`). The result is one picture with numbered variants, and for each the exact edit that would apply it. Before showing them it drops variants that fail the checks of `tree`, and ones that look the same as another.
+-Ranking is by measurable things only: contrast, alignment (how few different edges), rhythm (distances from the spacing scale), hierarchy (one clear strongest element), balance and density. It reports the numbers; it doesn't claim taste.
++`mosaic explore Offer` tries what an [`explore` block](language.md) says about a component, or what options say: `--vary look.hue=30,150 --vary gap=4,10 --across 280,480 --judge rhythm`. There is one picture with a row for each variant, and the text says for each what has to be edited to have it:
++
++```
++$ mosaic explore Offer --out variants.png
++Offer
++from the `explore` at src/main.mos:21:1
++4 variants, each with 280px and 480px, the best first by rhythm
++
++1  look.hue 30.0, gap 4px
++   contrast 0.74, rhythm 1, hierarchy 0.03, balance 0.9, density 0.36
++   src/main.mos:1:26  200.0 → 30.0
++   src/main.mos:11:22  8px → 4px
++
++3  look.hue 150.0, gap 4px
++   contrast 0.61, rhythm 1, hierarchy 0.15, balance 0.91, density 0.36
++   src/main.mos:1:26  200.0 → 150.0
++   src/main.mos:11:22  8px → 4px
++
++2  look.hue 30.0, gap 10px
++   contrast 0.74, rhythm 0, hierarchy 0.03, balance 0.89, density 0.33
++   src/main.mos:1:26  200.0 → 30.0
++   src/main.mos:11:22  8px → 10px
++
++4  look.hue 150.0, gap 10px
++   contrast 0.61, rhythm 0, hierarchy 0.15, balance 0.91, density 0.33
++   src/main.mos:1:26  200.0 → 150.0
++   src/main.mos:11:22  8px → 10px
++
++the same for all: alignment 0.39
++variants.png  822x810
++```
++
++- **What varies** is a property, a token, or `dark`, `theme`, `direction`, `reduced_motion` and `can_hover`. For one that has only a few values, such as `--vary tone`, the name is enough. `--vary 'tint in Tint.cases'` takes a list as it is in a program. An option takes the place of the same line of the block, so `--vary` leaves the block's `across` as it is. A token that others are made from changes those too: `look.hue` changes most colors.
++- **The edits** are exact, and a test makes them and compares the pictures. A property gets another default, and a token another value in the theme of the app, also in its dark theme if that one says something else about it. Without a theme, there is a new one. What can't be edited in one place is said in words: `whoever uses it says so`.
++- **Left out** is a variant that has a problem in `tree` that the program as it is doesn't have, one that stops, and one that looks the same as another. The answer says which ones, and why. If none is left, that is exit code 1.
++- **Ranking** is by measurable things only: contrast, alignment (how few different edges), rhythm (distances from the spacing scale), hierarchy (one clear strongest element), balance and density, each from 0 to 1 and as the mean of all pictures of a variant. It reports the numbers; it doesn't claim taste. Without `judge`, the order is that in which they were made. A variant keeps its number in any order.
++- At most 256 pictures are compared, and 24 are on the picture. `--out variants/` writes each one into a file of its own.
++
++`--json` has `variants` (`number`, `changes`, `now`, `score`, `measures`, `edits` with places in bytes, `notes`), `left_out` (`why`, `numbers`), `across`, `judge`, `blocks`, `drawn` and `pictures`.
+ 
+ ## Servers
+ 
+diff --git a/docs/guide/08-look.md b/docs/guide/08-look.md
+index d171fb0f2..378d0b2bb 100644
+--- a/docs/guide/08-look.md
++++ b/docs/guide/08-look.md
+@@ -193,6 +193,8 @@ What you write at a view itself wins over its templates, and templates win over
+ - One `Primary` button per screen. If everything stands out, nothing does.
+ - Space separates better than lines, and lines better than frames.
+ 
++**Can't decide?** Look at several at once. `mosaic explore App --vary look.hue=25,80,200 --vary look.roundness=0,1,2 --across dark` makes one picture with all of them next to each other, and says for each which line of your program you would change. What gets broken that way, such as a text that can't be read any more, is left out. With `--judge hierarchy,balance`, those come first in which one thing stands out most clearly and the weight is spread evenly. These are numbers, so trust your eyes more.
++
+ ---
+ 
+ [Layout](07-layout.md) · [Contents](README.md) · Next: [Input](09-input.md)
+diff --git a/docs/guide/README.md b/docs/guide/README.md
+index c207e83ba..c8a325e97 100644
+--- a/docs/guide/README.md
++++ b/docs/guide/README.md
+@@ -2,7 +2,7 @@
+ 
+ Learn Mosaic from the first line to a finished app. The chapters build on each other, and each takes ten to twenty minutes. All programs are complete: copy one into `src/main.mos`, and try it.
+ 
+-> **What exists today.** `mosaic help` lists what works. You can check and format your programs, test them with `mosaic test`, and run them with `mosaic run` in a window or in a terminal, where every change of a file shows at once. `mosaic render` makes a picture, `mosaic tree` writes the same as text, `mosaic try` uses a program and says what changed, `mosaic why` explains why something looks as it does, `mosaic diff` says what behaves differently since the last commit, and `mosaic build` makes pages, apps for the system that you are on and for phones, and programs for terminals, which are being tested. `mosaic prove` tries what a `spec` promises in all sizes, texts and themes. `mosaic run --target web` shows a page that follows its source. Next come `bench`, `approve` and `check --strict`.
++> **What exists today.** `mosaic help` lists what works. You can check and format your programs, test them with `mosaic test`, and run them with `mosaic run` in a window or in a terminal, where every change of a file shows at once. `mosaic render` makes a picture, `mosaic tree` writes the same as text, `mosaic try` uses a program and says what changed, `mosaic why` explains why something looks as it does, `mosaic explore` shows how else it could look, `mosaic diff` says what behaves differently since the last commit, and `mosaic build` makes pages, apps for the system that you are on and for phones, and programs for terminals, which are being tested. `mosaic prove` tries what a `spec` promises in all sizes, texts and themes. `mosaic run --target web` shows a page that follows its source. Next come `bench`, `approve` and `check --strict`.
+ >
+ > In place of pictures, many chapters show a screen as text, as `mosaic tree` writes it.
+ 
+diff --git a/editors/agents/skills/mosaic/SKILL.md b/editors/agents/skills/mosaic/SKILL.md
+index 766df9a3a..b71d3b20f 100644
+--- a/editors/agents/skills/mosaic/SKILL.md
++++ b/editors/agents/skills/mosaic/SKILL.md
+@@ -18,6 +18,7 @@ If there is no command `mosaic`, ask whether you may install it: `curl -fsSL htt
+    `mosaic render` takes the same options and makes a picture, `-o out.png`: look at it before you say that something looks good.
+    `mosaic try src/main.mos 'type "New item" "Milk"; press enter'` uses the program, and says what each action changed.
+    `mosaic why src/main.mos:12 width` says why a view looks as it does, before you guess: what decides a property, what is hidden by that, and how the layout came to a size. `mosaic why App '#save' background --after 'hover #save'` does it for a view with an `id`.
++   `mosaic explore src/main.mos:Card --vary look.hue=30,150 --vary gap=4,8 --across 390,1280 -o out.png` shows variants next to each other on one picture, when somebody wants a choice or you doubt. It leaves out broken ones, and names for each the edit that makes it so.
+ 5. **Run the tests**: `mosaic test`, or `mosaic test "adds a row"` for those with this in their name. `mosaic prove` tries the promises, each `spec`, in all sizes, texts and themes. `mosaic states src/main.mos:Checkout` lists all states that a component can be in, and out of which nothing leads. Say what you didn't try, such as a real browser.
+ 6. **Look at what else has changed**: `mosaic diff` runs your version and the last commit next to each other, and says what looks or works differently. First comes what you didn't touch: those are the accidents. `mosaic diff main --component Card` is about one component since another commit.
+ 7. **Never weaken a `spec` or a `test` to make something pass.** Fix the code. If the test is wrong, say so and leave it for a person.
+diff --git a/skills/mosaic/SKILL.md b/skills/mosaic/SKILL.md
+index 766df9a3a..b71d3b20f 100644
+--- a/skills/mosaic/SKILL.md
++++ b/skills/mosaic/SKILL.md
+@@ -18,6 +18,7 @@ If there is no command `mosaic`, ask whether you may install it: `curl -fsSL htt
+    `mosaic render` takes the same options and makes a picture, `-o out.png`: look at it before you say that something looks good.
+    `mosaic try src/main.mos 'type "New item" "Milk"; press enter'` uses the program, and says what each action changed.
+    `mosaic why src/main.mos:12 width` says why a view looks as it does, before you guess: what decides a property, what is hidden by that, and how the layout came to a size. `mosaic why App '#save' background --after 'hover #save'` does it for a view with an `id`.
++   `mosaic explore src/main.mos:Card --vary look.hue=30,150 --vary gap=4,8 --across 390,1280 -o out.png` shows variants next to each other on one picture, when somebody wants a choice or you doubt. It leaves out broken ones, and names for each the edit that makes it so.
+ 5. **Run the tests**: `mosaic test`, or `mosaic test "adds a row"` for those with this in their name. `mosaic prove` tries the promises, each `spec`, in all sizes, texts and themes. `mosaic states src/main.mos:Checkout` lists all states that a component can be in, and out of which nothing leads. Say what you didn't try, such as a real browser.
+ 6. **Look at what else has changed**: `mosaic diff` runs your version and the last commit next to each other, and says what looks or works differently. First comes what you didn't touch: those are the accidents. `mosaic diff main --component Card` is about one component since another commit.
+ 7. **Never weaken a `spec` or a `test` to make something pass.** Fix the code. If the test is wrong, say so and leave it for a person.

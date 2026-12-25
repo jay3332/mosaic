@@ -12,6 +12,7 @@ use mosaic_ir::{BlockId, CellId, CellKind, CompKind, FuncId};
 use mosaic_scene::Point;
 
 use super::Runtime;
+use super::windows::Window;
 use crate::context::Outside;
 use crate::data::Data;
 use crate::instance::Scope;
@@ -36,7 +37,7 @@ pub struct InstanceState {
     pub path: String,
     /// Its component.
     pub component: Symbol,
-    /// Its cells in the order of the source, except for computed ones that nobody has read.
+    /// Its cells in the order of the source, except for computed ones that nobody has read or whose code would stop the program.
     pub cells: Vec<CellState>,
 }
 
@@ -121,10 +122,8 @@ impl Runtime {
         let (mut focus, mut scrolled) = (None, Vec::new());
         for window in self.windows().collect::<Vec<_>>() {
             let state = &self.windows[window as usize];
+            focus = self.focus_in(state).or(focus);
             for view in state.nodes.iter().flatten() {
-                if state.scene.focused() == Some(view.id) {
-                    focus = self.node_path(view);
-                }
                 if let Some((at, ..)) = state.scene.scroll_state(view.id)
                     && at != Point::default()
                     && let Some(path) = self.node_path(view)
@@ -170,6 +169,9 @@ impl Runtime {
         }
         let cell = &self.program.comps[scope.plan.comp].cells[id];
         let slot = scope.cells.get(place.index as usize)?;
+        if slot.has_no_value() {
+            return None;
+        }
         let kind = match &cell.kind {
             CellKind::Prop => CellRole::Property,
             CellKind::State(_) => CellRole::State,
@@ -201,7 +203,9 @@ impl Runtime {
         let loads = scope.inst().loads.borrow();
         let inputs = loads.get(at)?.inputs.as_ref()?;
         let cells = &self.program.comps[scope.plan.comp].cells;
-        let of = |(cell, value): (&CellId, &Value)| Data::of(&self.program, cells[*cell].ty, value);
+        let of = |(cell, value): (&CellId, &Option<Value>)| {
+            Data::of(&self.program, cells[*cell].ty, value.as_ref()?)
+        };
         scope.plan.loads[at]
             .inputs
             .iter()
@@ -345,8 +349,9 @@ impl Runtime {
         };
         let mut inputs = Vec::with_capacity(load.inputs.len());
         for (at, cell) in load.inputs.iter().enumerate() {
-            let value = self.read_cell(scope, *cell)?;
-            if Data::of(&program, cells[*cell].ty, &value).as_ref() != old_inputs.get(at) {
+            let value = self.input_of_load(scope, *cell)?;
+            let data = (value.as_ref()).and_then(|v| Data::of(&program, cells[*cell].ty, v));
+            if data.is_none() || data.as_ref() != old_inputs.get(at) {
                 return Ok(false);
             }
             inputs.push(value);
@@ -386,12 +391,23 @@ impl Runtime {
         data.to_value(&mut cx, ty)
     }
 
+    /// The path of the view that has the focus in a window.
+    pub(super) fn focus_in(&self, window: &Window) -> Option<String> {
+        let focused = window.scene.focused()?;
+        let mut views = window.nodes.iter().flatten();
+        self.node_path(views.find(|view| view.id == focused)?)
+    }
+
     /// Gives views the focus and the scroll offsets that they had. They must have been laid out.
     pub(crate) fn keep_places(&mut self, snapshot: &Snapshot) {
         if snapshot.focus.is_none() && snapshot.scrolled.is_empty() {
             return;
         }
         for window in self.windows().collect::<Vec<_>>() {
+            // Each window has a focus of its own, which a snapshot doesn't tell apart.
+            let of_app = self.windows[window as usize].of_app;
+            let seat = of_app.and_then(|at| self.seat_of(at));
+            let focus = seat.map_or(&snapshot.focus, |seat| &seat.focus).clone();
             let views: Vec<_> = self.windows[window as usize]
                 .nodes
                 .iter()
@@ -406,7 +422,7 @@ impl Runtime {
                 if let Some((_, at)) = snapshot.scrolled.iter().find(|(p, _)| *p == path) {
                     scene.scroll_to(view.id, *at);
                 }
-                if snapshot.focus.as_ref() == Some(&path) {
+                if focus.as_ref() == Some(&path) {
                     scene.focus(Some(view.id), false);
                 }
             }

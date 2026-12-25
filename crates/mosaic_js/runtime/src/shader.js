@@ -12,7 +12,13 @@ export const cardOf = () => {
     [card._gl, card._programs, card._textures, card._behind] = [undefined, new Map, new WeakMap];
     document.querySelectorAll('canvas').forEach(el => el._again?.());
   });
-  return card._gl = canvas.getContext('webgl2', { antialias: false, depth: false, failIfMajorPerformanceCaveat: true });
+  const gl = canvas.getContext('webgl2', { antialias: false, depth: false, failIfMajorPerformanceCaveat: true });
+  return card._gl = gl && isSoftware(gl) ? null : gl;
+};
+/** Chromium gives a context without a graphics card since version 161, whatever it was asked for. Only it hides the name behind an extension. */
+export const isSoftware = gl => {
+  const name = gl.getParameter(gl.RENDERER), hidden = name === 'WebKit WebGL' && gl.getExtension('WEBGL_debug_renderer_info');
+  return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(hidden ? gl.getParameter(hidden.UNMASKED_RENDERER_WEBGL) : name);
 };
 
 /** What `mosaic_gpu` puts in front of its shaders, and the one for the corners. */

@@ -27,11 +27,12 @@ fn code(e: Expr) -> StyleCond {
 
 const HOVERED: StyleCond = StyleCond::Interaction(Interaction::Hovered);
 
-/// The styles of a program that didn't go through `mono`.
+/// The styles of a program that didn't go through `mono`. The nodes here aren't in the program, so nothing is known about what is around them.
+/// `passed.rs` is about that.
 fn styles_of(program: &Program) -> Styles {
     let mut program = program.clone();
     text::record(&mut program);
-    Styles::new(&program)
+    Styles::for_queries(&program)
 }
 
 /// A program with a component `Card`, its cells, and a component `Page` that uses it.
@@ -133,6 +134,30 @@ when hovered { pad_top: 9.0px }
 when !$1 && (dark || hovered) && window.width in 600..<inf { opacity: 0.5  clip: $1 }
 $0 as F32 = @size
 $1 as Bool = @open";
+    shows(&f, &node, same, same);
+}
+
+/// `enter` and `exit` have different motions when the transition says none, so the same code has a slot for each.
+#[test]
+fn coming_and_leaving_are_different() {
+    let f = fixture();
+    let node = bare(
+        vec![
+            attr(PropId::Enter, f.size.clone()),
+            attr(PropId::Exit, f.size.clone()),
+            attr(PropId::PadTop, f.size.clone()),
+            attr(PropId::PadEnd, f.size.clone()),
+        ],
+        vec![],
+    );
+    let same = "\
+pad_top: $2
+pad_end: $2
+enter: $0
+exit: $1
+$0 as Transition = @size
+$1 as Transition = @size
+$2 as F32 = @size";
     shows(&f, &node, same, same);
 }
 

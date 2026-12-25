@@ -326,6 +326,7 @@ component Page {
 >>   fix (certain): return it: 19:65 `` -> `return `, 19:94 `` -> `return `
 >> function.missing_return 20:12 `key`: this never says whether it has used the key, so the key also goes to the views around
 >>   note: write `return true` where the key is used, and `return false` where it isn't
+>>   fix (likely): say that the key is used where something is done: 20:47 `` -> `; return true`
 >> function.missing_return 21:12 `key`: this never says whether it has used the key, so the key also goes to the views around
 >>   note: write `return true` where the key is used, and `return false` where it isn't
 
@@ -837,3 +838,94 @@ component Page {
 >>   fix (likely): change the state `id`: 9:25 `` -> `self.`
 >> assign.mutating 11:51 `names`: `names` is a copy of the item, so changing it would be lost
 >>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = names`
+
+## keys as other languages ask for them
+component Page {
+  state n = 0
+  Column {
+    Box(width: 1px, height: 1px, on key(e) { if e.key == "Enter" { return true } })
+    Box(width: 1px, height: 1px, on key(e) { if e.key != "s" || e.key == "Unidentified" { return true } })
+    Box(width: 1px, height: 1px, on key(e) { if e.code == "KeyS" && e.ctrlKey { return true } })
+    Box(width: 1px, height: 1px, on key(e) { if e.keyCode == 13 || e.meta { return true } })
+    Box(width: 1px, height: 1px, on key(e) { if e.shiftKey || e.alt { return true } })
+    Box(width: 1px, height: 1px, on key(k) { if k == .enter { return true } })
+    Box(width: 1px, height: 1px, on key(k) { if n == 0 && k != .arrow_up { return true } })
+    Box(width: 1px, height: 1px, on key(k) { if k == "a" || k == "Escape" { return true } })
+    Box(width: 1px, height: 1px, on key(k) { if k is .f5 || k.is(.arrow_up) { return true } })
+    Box(width: 1px, height: 1px, on key(k) { if k.shortcut(Shortcut("s")) { return true } })
+  }
+}
+>> type.unknown_member 4:51 `key`: `Key` has no member `key`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): write `e.is(.enter)`: 4:49 `e.key == "Enter"` -> `e.is(.enter)`
+>> type.unknown_member 5:51 `key`: `Key` has no member `key`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): write `e.text != "s"`: 5:49 `e.key != "s"` -> `e.text != "s"`
+>> type.unknown_member 5:67 `key`: `Key` has no member `key`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>> type.unknown_member 6:51 `code`: `Key` has no member `code`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): write `e.base == "s"`: 6:49 `e.code == "KeyS"` -> `e.base == "s"`
+>> type.unknown_member 6:71 `ctrlKey`: `Key` has no member `ctrlKey`
+>>   note: `k.command` is the shortcut key, Command on Apple's systems and Control elsewhere; `k.shortcut("s")` asks for both keys, and `k.modifiers` has each one
+>>   fix (likely): use `command`: 6:71 `ctrlKey` -> `command`
+>> type.unknown_member 7:51 `keyCode`: `Key` has no member `keyCode`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>> type.unknown_member 7:70 `meta`: `Key` has no member `meta`
+>>   note: `k.command` is the shortcut key, Command on Apple's systems and Control elsewhere; `k.shortcut("s")` asks for both keys, and `k.modifiers` has each one
+>>   fix (likely): use `command`: 7:70 `meta` -> `command`
+>> type.unknown_member 8:51 `shiftKey`: `Key` has no member `shiftKey`
+>>   fix (certain): use `modifiers.shift`: 8:51 `shiftKey` -> `modifiers.shift`
+>> type.unknown_member 8:65 `alt`: `Key` has no member `alt`
+>>   fix (certain): use `modifiers.alt`: 8:65 `alt` -> `modifiers.alt`
+>> type.unknown_implied 9:55 `enter`: `Key` has nothing named `.enter`
+>>   note: `.enter` is the name of a key, and a `Key` also has what is held with it
+>>   fix (likely): write `k.is(.enter)`: 9:49 `k == .enter` -> `k.is(.enter)`
+>> type.unknown_implied 10:65 `arrow_up`: `Key` has nothing named `.arrow_up`
+>>   note: `.enter` is the name of a key, and a `Key` also has what is held with it
+>>   fix (likely): write `!k.is(.up)`: 10:59 `k != .arrow_up` -> `!k.is(.up)`
+>> type.operator 11:49 `k == "a"`: `==` can't compare a `Key` with a `string`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): use `.text`: 11:50 `` -> `.text`
+>> type.operator 11:61 `k == "Escape"`: `==` can't compare a `Key` with a `string`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): write `k.is(.escape)`: 11:61 `k == "Escape"` -> `k.is(.escape)`
+>> match.pattern_type 12:54 `.f5`: `f5` is a case of an enum, and the value is a `Key`
+>>   note: `k.is(.f5)` asks for this key alone, and `match k.named { case .f5 => … }` whatever is held with it
+>> type.unknown_implied 12:67 `arrow_up`: `NamedKey` has nothing named `.arrow_up`
+>>   fix (certain): use `.up`: 12:67 `arrow_up` -> `up`
+>> type.mismatch 13:60 `Shortcut("s")`: this is a `Shortcut`, and a `string` is expected
+>>   note: a `Shortcut` is asked itself: `s.fits(k)`
+
+## a key that is used, and nobody hears of it
+component Page {
+  state n = 0
+  Column {
+    Box(width: 1px, height: 1px, on key(k) { if k.is(.up) { n += 1 } })
+    Box(width: 1px, height: 1px, on key(k) {
+      if k.is(.up) {
+        n += 1
+      } else if k.is(.down) {
+        n -= 1 // one less
+      }
+    })
+    Box(width: 1px, height: 1px, on key(k) { print(k.text) })
+    Box(width: 1px, height: 1px, on key(k) {
+      match k.named {
+        case .up => { n += 1 }
+        case _ => {}
+      }
+    })
+  }
+}
+>> function.missing_return 4:37 `key`: this never says whether it has used the key, so the key also goes to the views around
+>>   note: write `return true` where the key is used, and `return false` where it isn't
+>>   fix (likely): say that the key is used where something is done: 4:67 `` -> `; return true`
+>> function.missing_return 5:37 `key`: this never says whether it has used the key, so the key also goes to the views around
+>>   note: write `return true` where the key is used, and `return false` where it isn't
+>>   fix (likely): say that the key is used where something is done: 7:15 `` -> `\n        return true`, 9:15 `` -> `\n        return true`
+>> function.missing_return 12:37 `key`: this never says whether it has used the key, so the key also goes to the views around
+>>   note: write `return true` where the key is used, and `return false` where it isn't
+>>   fix (likely): say that the key is used where something is done: 12:59 `` -> `; return true`
+>> function.missing_return 13:37 `key`: this never says whether it has used the key, so the key also goes to the views around
+>>   note: write `return true` where the key is used, and `return false` where it isn't

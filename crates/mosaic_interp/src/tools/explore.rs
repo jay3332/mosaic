@@ -124,7 +124,7 @@ pub fn explore(
     };
     let mut known: HashMap<String, usize> = HashMap::new();
     let mut start = run(&[])?;
-    known.insert(key(&mut start), 0);
+    known.insert(state_key(&mut start), 0);
     found
         .states
         .push(reached(&mut start, Vec::new(), 0, limits));
@@ -136,7 +136,7 @@ pub fn explore(
             continue;
         }
         let mut session = run(&way)?;
-        let moves = offered(&mut session, limits);
+        let moves = moves(&mut session, limits);
         if depth >= limits.depth {
             found.is_complete &= moves.is_empty();
             continue;
@@ -159,7 +159,7 @@ pub fn explore(
                 continue;
             }
             let turns = session.take_turns();
-            let key = key(&mut session);
+            let key = state_key(&mut session);
             let to = match known.get(&key) {
                 Some(to) => *to,
                 None if found.states.len() >= limits.states => {
@@ -207,8 +207,8 @@ fn reached(session: &mut Session, way: Vec<Action>, depth: usize, limits: &Limit
     }
 }
 
-/// Text that is the same for states that count as one.
-fn key(session: &mut Session) -> String {
+/// Text that is the same for states that count as one: see [`explore`].
+pub fn state_key(session: &mut Session) -> String {
     if let Some(trap) = session.stopped() {
         return format!("stopped {trap:?}");
     }
@@ -236,8 +236,9 @@ fn key(session: &mut Session) -> String {
     key
 }
 
-/// Everything that a person could do now, in the order of the screen.
-fn offered(session: &mut Session, limits: &Limits) -> Vec<Vec<Action>> {
+/// Everything that a person could do now, in the order of the screen. Each move is one action or a few that belong together. Of the
+/// limits, only those for one state count.
+pub fn moves(session: &mut Session, limits: &Limits) -> Vec<Vec<Action>> {
     let items = session.items();
     let mut moves = Vec::new();
     let mut alike: HashMap<Option<Span>, usize> = HashMap::new();

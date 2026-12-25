@@ -494,7 +494,7 @@ pub struct Waited {
 /// Something that goes on by itself in a program, or will.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Open {
-    /// `request`, `picture`, `timer`, `frames`, `motion`, `pointer` for a hint or a long press that comes soon, or `change` for something that
+    /// `request`, `picture`, `timer`, `frames`, `work` for code in the background, `motion`, `pointer` for a hint or a long press that comes soon, or `change` for something that
     /// isn't on the window yet.
     pub kind: String,
     /// What it is, if there is more to say than where it is: `GET https://example.com/people`.

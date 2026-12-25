@@ -99,12 +99,26 @@ impl<'a> Body<'_, 'a> {
             diagnostic.fixes.push(fix);
         } else if let Some(id) = self.vector(x).or_else(|| self.vector(y)) {
             diagnostic = self.about_vectors(diagnostic, op, id, [(x, a), (y, b)]);
+        } else if let Some(side) = self.value_beside([(x, a.span, y), (y, b.span, x)]) {
+            let new = format!("{}.value", self.as_object(side));
+            // `count = count + 1` has the same mistake on its left side.
+            let own = if side == a.span { x } else { y };
+            diagnostic = match self.implied == Some(own) {
+                true => diagnostic.note(format!("what is in it is its `value`, as in `{new}`")),
+                false => diagnostic.fix(FixStatus::Likely, "use its `value`", side, new),
+            };
         } else {
             match (&kx, &ky) {
                 (Ty::List(_), Ty::List(_)) if op == Op::Add => {
-                    let (l, r) = (self.c.text(a.span), self.c.text(b.span));
-                    let new = format!("{l}.concat({r})");
-                    diagnostic = diagnostic.fix(FixStatus::Likely, "use `concat`", span, new);
+                    // The items of a list that is written out become what the other one has.
+                    let is_written = matches!(a.kind, ast::ExprKind::List(_));
+                    let result = if is_written { y } else { x };
+                    diagnostic = self.with_concat(diagnostic, result, [(x, a), (y, b)], span);
+                }
+                (Ty::List(item), _) if op == Op::Add && self.fits(y, *item) => {
+                    let new = format!("{}.concat([{}])", self.object_of(a), self.c.text(b.span));
+                    let title = "use `concat` with a list of one";
+                    diagnostic = diagnostic.fix(FixStatus::Likely, title, span, new);
                 }
                 (Ty::Int(int), Ty::Float | Ty::Float32 | Ty::Dim(_))
                     if *int == IntTy::I32 || int.bits() < 32 =>
@@ -227,16 +241,9 @@ impl<'a> Body<'_, 'a> {
                     _ => format!("\"${{{value}}}\""),
                 },
             ),
-            (Ty::List(_), Ty::List(_)) if op == Op::Add && x == y => match &b.kind {
-                ast::ExprKind::List(items) if let [one] = &items[..] => {
-                    let new = format!("{place}.push({})", self.c.text(one.span));
-                    diagnostic.fix(FixStatus::Certain, "use `push`", span, new)
-                }
-                _ => {
-                    let new = format!("{place}.append({value})");
-                    diagnostic.fix(FixStatus::Certain, "use `append`", span, new)
-                }
-            },
+            (Ty::List(_), Ty::List(_)) if op == Op::Add && x == y => {
+                self.with_append(diagnostic, x, a, b)
+            }
             (Ty::List(item), _) if op == Op::Add && self.fits(y, item) => diagnostic.fix(
                 FixStatus::Likely,
                 "use `push`",

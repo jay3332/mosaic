@@ -510,6 +510,8 @@ Generic code means what the same code means with the type arguments in place of 
 
 #limit("Nesting of type arguments", "40")[A program is an error if it needs a generic declaration with type arguments that are nested more than 40 levels deep.]
 #error-rule("generic.infinite")[A generic function or type needs itself with ever larger type arguments, so that the limit is passed.]
+#limit("Parts of a type", "2000")[A type has itself as a part, and the parts of its type arguments, of the parts of a tuple, and of the parameters and result of a function. What a struct or enum holds doesn't count.]
+#error-rule("type.too_large")[An expression or a written type has more parts than the limit.]
 #error-rule("generic.bound")[A type argument doesn't have a trait that the type parameter asks for.]
 
 === Finding type arguments <types-inference>
@@ -665,7 +667,9 @@ A `_` of a name counts if the character before it is there and is no `_`, and th
 - `.pascal`: the same, and the first character of the name is in upper case too if it is a letter from `a` to `z`: `TagList`.
 - `.kebab`: a `_` that counts is written as `-`: `tag-list`.
 
-Two fields of a struct, two cases of an enum or two parts of a case can have the same name afterwards, as `line_2` and `line2` have with `.camel`. A call of `encode` or `decode` with such a type in its value is an error (`json.same_name`), and if `names` isn't written as one of the four, with any of them.
+Two fields of a struct, two cases of an enum or two parts of a case can have the same name afterwards, as `line_2` and `line2` have with `.camel`. Then nobody could tell them apart when the text is read.
+
+#error-rule("json.same_name")[The value of a call of `encode` or `decode` has a type in it of which two fields, two cases or two parts of a case get the same name in JSON from `names`. If `names` isn't written as one of its four values, any of these counts.]
 
 #choice[In a generic function, where the type isn't known, `encode` writes both, and which of them `decode` gives to which field is open.]
 

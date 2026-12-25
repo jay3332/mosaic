@@ -35,7 +35,7 @@ export function landing({ root, command, repository, highlight, href, picture })
 
   const themed = readFileSync(join(root, 'site/previews/src/base.mos'), 'utf8');
   const themes = /^\/\/! themes (.*)$/m.exec(themed)[1].split(' ');
-  const orchard = /^theme Orchard \{\n[^]*?^\}$/m.exec(themed)[0].split('\n');
+  const orchard = /^(?:export )?theme Orchard \{\n[^]*?^\}$/m.exec(themed)[0].replace('export ', '').split('\n');
   const count = readFileSync(join(root, 'examples/dashboard.mos'), 'utf8').trimEnd().split('\n').length;
 
   const corner = `<svg class="corner" viewBox="0 .24 2 2.76" preserveAspectRatio="xMidYMax slice" aria-hidden=true><path class=green d="M-1-1l2 2v1l-2-2z"/><path class=cyan d="M3-1L1 1v1l2-2zM-1 0l2 2v1l-2-2z"/><path class=indigo d="M3 0L1 2v1l2-2z"/><path class=joint d="M-1-1l2 2 2-2M-1 0l2 2 2-2M-1 1l2 2 2-2M1 1v2"/></svg>`;
@@ -89,10 +89,10 @@ ${POSTER.map(text => `  ${text}`).join('\n')}
 <div class=four>${looks(join(root, 'site/files'), 'base', themes, 'The same program', href)}</div>
 </section>
 <section class="ink today" id=today>
-<div class=says><h2>It runs today, in a terminal.</h2>
-<p>Change the program while it runs, and it goes on where it was. The first ones run in browsers, and windows come next. You need <a href="${repository}">the repository</a> and Rust 1.90 or newer.</p>
+<div class=says><h2>It runs today.</h2>
+<p>Change the program while it runs, and it goes on where it was: in a window, in a browser or in a terminal. You need <a href="${repository}">the repository</a> and Rust 1.90 or newer.</p>
 <p class=acts>${go('status', 'What works and what doesn’t', ' quiet')}</p></div>
-<pre>${['cargo install --path crates/mosaic_cli', 'mosaic new garden --template app', 'mosaic run garden --target terminal'].map(text => line(text, 2)).join('')}</pre>
+<pre>${['cargo install --path crates/mosaic_cli', 'mosaic new garden --template app', 'mosaic run garden'].map(text => line(text, 2)).join('')}</pre>
 </section>
 <section class="t doors" aria-label="How to go on">
 ${go('guide/', 'Read the guide')}${go('examples/', 'See real programs', ' quiet')}${go('agents/', 'Teach your coding agent', ' quiet')}

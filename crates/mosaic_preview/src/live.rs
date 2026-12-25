@@ -5,11 +5,11 @@
 //! each thing that happens: whether there is one.
 
 use mosaic_interp::tools::{Lookout, Waited};
-use mosaic_live::{Act, Asked, Door, Hello, Lost, Places, Question, Refused};
+use mosaic_live::{Act, Asked, Door, Hello, Lost, Places, Refused};
 use mosaic_scene::Size;
 use mosaic_tools::live::{Journal, Trace, lookout};
 
-use crate::preview::Preview;
+use crate::preview::{Preview, asked_about};
 use crate::source::{Bell, ring};
 use crate::tell;
 use crate::trouble::Trouble;
@@ -32,7 +32,8 @@ pub struct Live {
     waiting: Vec<Waiting>,
     /// Only the person can say how large the window is.
     has_fixed_size: bool,
-    wanted_size: Option<Size>,
+    /// The number of a window, and the size that a tool wants for it.
+    wanted_size: Option<(u32, Size)>,
 }
 
 /// A question that was begun with, and has its answer later.
@@ -93,8 +94,8 @@ impl Live {
         self.is_used
     }
 
-    /// The size that a tool wants for the window, once.
-    pub fn wanted_size(&mut self) -> Option<Size> {
+    /// The size that a tool wants for the window with this number, once.
+    pub fn wanted_size(&mut self) -> Option<(u32, Size)> {
         self.wanted_size.take()
     }
 
@@ -148,8 +149,11 @@ impl Live {
     }
 
     /// Does what a question wants done.
-    fn begin(&mut self, asked: Asked, program: Option<&mut Preview>, now: f64) -> Waiting {
+    fn begin(&mut self, asked: Asked, mut program: Option<&mut Preview>, now: f64) -> Waiting {
         let question = asked.question();
+        let window = asked_about(question);
+        let is_open = program.as_deref_mut();
+        let is_open = is_open.is_some_and(|program| program.use_window(window));
         let refused = |why: &str| {
             Some(Refused {
                 why: why.to_owned(),
@@ -168,16 +172,13 @@ impl Live {
         };
         waiting.refused = match (&waiting.asked.question().act, program) {
             (None, _) | (_, None) => None,
-            // The others are open for the program, but nobody sees them.
-            (Some(_), _) if question_is_elsewhere(waiting.asked.question()) => {
-                refused("this window isn't open")
-            }
+            (Some(_), _) if !is_open => refused("this window isn't open"),
             (Some(Act::Resize(_)), _) if self.has_fixed_size => {
                 refused("only the person can change the size of a terminal")
             }
             (Some(Act::Resize([width, height])), _) => {
                 let size = Size::new(*width, *height);
-                self.wanted_size = Some(size);
+                self.wanted_size = Some((window, size));
                 waiting.size = Some(size);
                 waiting.end = waiting.end.max(now + RESIZING);
                 None
@@ -233,6 +234,9 @@ impl Live {
 impl Waiting {
     /// Whether there is still something to wait for.
     fn is_open(&mut self, program: &mut Preview, now: f64) -> bool {
+        if !program.use_window(asked_about(self.asked.question())) {
+            return false;
+        }
         if let Some(size) = self.size {
             return self.end > now && program.session.scene().window_size() != size;
         }
@@ -243,9 +247,4 @@ impl Waiting {
         self.look_at = lookout.next().min(now + LOOKS);
         self.waited.is_none()
     }
-}
-
-/// Whether a question is about a window that isn't shown here.
-fn question_is_elsewhere(question: &Question) -> bool {
-    question.window.is_some_and(|window| window != 0)
 }

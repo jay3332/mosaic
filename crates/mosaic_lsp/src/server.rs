@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, Write};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -14,14 +15,13 @@ use mosaic_check::LOOK_STACK;
 use mosaic_check::package::Loader;
 
 use crate::analysis::{Background, Done, Job};
-use crate::completion::Offered;
+use crate::answers::{Answers, answer};
 use crate::diagnostics::Published;
 use crate::documents::{self, Document, Place};
 use crate::library::Library;
-use crate::packages::{Package, Packages};
-use crate::protocol::{Client, Problem, uri as uri_of};
-use crate::tokens::Colored;
-use crate::{capabilities, requests, transport, uri};
+use crate::packages::Package;
+use crate::protocol::{Client, Problem, Reply, uri as uri_of};
+use crate::{capabilities, transport, uri};
 
 /// How long nothing has to change before a package is checked.
 const PAUSE: Duration = Duration::from_millis(25);
@@ -30,7 +30,7 @@ const PAUSE: Duration = Duration::from_millis(25);
 const OLD: Duration = Duration::from_millis(1500);
 
 /// Something that the server has to do.
-pub(crate) enum Event {
+enum Event {
     Message(Json),
     /// A message that isn't JSON.
     Broken(String),
@@ -98,17 +98,33 @@ fn start(input: impl BufRead + Send + 'static, output: impl Write) -> io::Result
         events,
         waiting,
         background,
-        client: Client::default(),
-        documents: HashMap::new(),
-        packages: Packages::new(Library::Asked),
+        answers: Answers::for_client(Client::default(), Loader::default().cache),
+        checks: HashMap::new(),
         published: Published::default(),
-        offered: Offered::default(),
-        colored: Colored::default(),
         sent: 0,
         state: State::New,
         fetching: HashSet::new(),
     };
     server.run(&incoming)
+}
+
+/// What to do next. A panel that follows every key needs nothing that is checked, so it doesn't wait behind requests that do. Everything
+/// else stays in its order.
+fn next_of(queue: &mut VecDeque<Event>) -> Option<Event> {
+    let is = |event: &Event, method: &str| match event {
+        Event::Message(message) => message.get("method").and_then(Json::as_str) == Some(method),
+        _ => false,
+    };
+    let can_wait = |event: &&Event| match event {
+        Event::Message(message) => message.get("id").is_some(),
+        Event::Checked(_) => true,
+        _ => false,
+    };
+    let mut waiting = queue.iter().take_while(can_wait);
+    match waiting.position(|event| is(event, "mosaic/preview")) {
+        Some(at) => queue.remove(at),
+        None => queue.pop_front(),
+    }
 }
 
 /// Reads messages until there are no more.
@@ -156,20 +172,28 @@ enum State {
     Ending,
 }
 
+/// When a package is checked as a whole.
+struct Check {
+    /// The number of changes in the package that this is about.
+    changes: u64,
+    /// When there was the last of them, if it hasn't been checked since then.
+    due: Option<Instant>,
+    /// The check that is running, and what ends it.
+    running: Option<(u64, Arc<AtomicBool>)>,
+    /// When the last one was finished, or the package was opened.
+    fresh: Instant,
+}
+
 /// What the server knows.
-pub(crate) struct Server<W> {
+struct Server<W> {
     output: W,
     events: Sender<Event>,
     waiting: Arc<Waiting>,
     background: Background,
-    pub client: Client,
-    /// Open documents by their addresses.
-    pub documents: HashMap<String, Document>,
-    pub packages: Packages,
+    answers: Answers,
+    /// By the numbers of the packages.
+    checks: HashMap<u64, Check>,
     published: Published,
-    /// What completion has offered last.
-    pub offered: Offered,
-    pub colored: Colored,
     /// How many requests were sent to the client.
     sent: u64,
     state: State,
@@ -182,11 +206,11 @@ impl<W: Write> Server<W> {
         let mut queue: VecDeque<Event> = VecDeque::new();
         loop {
             queue.extend(incoming.try_iter());
-            let event = match queue.pop_front() {
+            let event = match next_of(&mut queue) {
                 Some(event) => event,
                 None => {
                     self.start_checks();
-                    self.packages.iter_mut().for_each(Package::clean);
+                    self.answers.packages.iter_mut().for_each(Package::clean);
                     match self.next_check() {
                         None => match incoming.recv() {
                             Ok(event) => event,
@@ -214,9 +238,11 @@ impl<W: Write> Server<W> {
                 }
                 Event::Checked(done) => self.checked(done)?,
                 Event::Fetched(number) => {
-                    if let Some(package) = self.packages.numbered(number) {
+                    let before = self.answers.packages.changes();
+                    if let Some(package) = self.answers.packages.numbered(number) {
                         package.refresh();
                     }
+                    self.tell_previews(before)?;
                 }
                 Event::Message(message) => {
                     let method = message.get("method").and_then(Json::as_str);
@@ -229,7 +255,15 @@ impl<W: Write> Server<W> {
                         (Some(method), None) => {
                             let params = message.get("params").unwrap_or(&Json::Null);
                             if self.state == State::Running {
+                                let before = self.answers.packages.changes();
                                 self.notice(method, params)?;
+                                // Whoever changes a document knows it.
+                                if !matches!(
+                                    method,
+                                    "textDocument/didChange" | "textDocument/didOpen"
+                                ) {
+                                    self.tell_previews(before)?;
+                                }
                             }
                         }
                         // Answers to what the server has asked say nothing that it needs.
@@ -243,11 +277,12 @@ impl<W: Write> Server<W> {
                             };
                             let id = id.cloned().unwrap_or(Json::Null);
                             let problem = Problem::Misplaced(problem.into());
-                            self.answer(&id, "error", problem.json())?;
+                            self.answer(&id, Err(problem))?;
                         }
                     }
                 }
             }
+            self.note_changes();
         }
     }
 
@@ -257,7 +292,7 @@ impl<W: Write> Server<W> {
     }
 
     /// Tells the client something.
-    pub fn notify(&mut self, method: &str, params: Json) -> io::Result<()> {
+    fn notify(&mut self, method: &str, params: Json) -> io::Result<()> {
         self.send(obj! { "jsonrpc" => "2.0", "method" => method, "params" => params })
     }
 
@@ -275,7 +310,11 @@ impl<W: Write> Server<W> {
         let Some(uri) = request.at("params.textDocument.uri") else {
             return false;
         };
-        self.client.retried.iter().any(|retried| retried == method)
+        self.answers
+            .client
+            .retried
+            .iter()
+            .any(|retried| retried == method)
             && queue.iter().any(|event| match event {
                 Event::Message(message) => {
                     message.get("method").and_then(Json::as_str) == Some("textDocument/didChange")
@@ -305,32 +344,27 @@ impl<W: Write> Server<W> {
                     self.state = State::Ending;
                     Ok(Json::Null)
                 }
-                (_, State::New) => {
-                    let error = obj! { "code" => -32002, "message" => "`initialize` comes first" };
-                    return self.answer(id, "error", error);
-                }
+                (_, State::New) => Err(Problem::TooEarly),
                 (_, State::Ending) => Err(Problem::Misplaced("the server is ending".into())),
                 ("initialize", _) => Err(Problem::Misplaced("the server is running".into())),
-                _ => requests::reply(self, method, params, &stop),
+                _ => self.answers.reply(method, params, &stop),
             }
         };
-        match reply {
-            Ok(result) => self.answer(id, "result", result),
-            Err(problem) => self.answer(id, "error", problem.json()),
-        }
+        self.answer(id, reply)
     }
 
-    fn answer(&mut self, id: &Json, key: &str, value: Json) -> io::Result<()> {
+    fn answer(&mut self, id: &Json, reply: Reply) -> io::Result<()> {
         self.waiting.answered(id);
-        self.send(obj! { "jsonrpc" => "2.0", "id" => id.clone(), key => value })
+        self.send(answer(id, reply))
     }
 
     fn initialize(&mut self, params: &Json) -> Json {
-        self.client = Client::new(params.get("capabilities").unwrap_or(&Json::Null));
+        self.answers.client = Client::new(params.get("capabilities").unwrap_or(&Json::Null));
         self.state = State::Running;
-        if !self.client.documents_of_server {
+        if !self.answers.client.documents_of_server {
             let cache = Loader::default().cache;
-            self.packages.library_files = Library::in_cache(&cache, env!("CARGO_PKG_VERSION"));
+            self.answers.packages.library_files =
+                Library::in_cache(&cache, env!("CARGO_PKG_VERSION"));
         }
         let folders = params.get("workspaceFolders").and_then(Json::as_arr);
         let folders = folders.unwrap_or_default().iter();
@@ -342,10 +376,10 @@ impl<W: Write> Server<W> {
         }
         for folder in folders {
             if let Some(folder) = uri::to_path(folder) {
-                self.packages.open_folder(&folder);
+                self.answers.packages.open_folder(&folder);
             }
         }
-        capabilities::server(&self.client)
+        capabilities::server(&self.answers.client)
     }
 
     // What the client tells
@@ -367,14 +401,14 @@ impl<W: Write> Server<W> {
                     text: text.into(),
                     place: self.place(uri),
                 };
-                self.packages.open(&document);
-                self.documents.insert(uri.to_owned(), document);
+                self.answers.packages.open(&document);
+                self.answers.documents.insert(uri.to_owned(), document);
             }
             "textDocument/didChange" => {
                 let Ok(uri) = uri_of(params) else {
                     return Ok(());
                 };
-                let Some(document) = self.documents.get_mut(uri) else {
+                let Some(document) = self.answers.documents.get_mut(uri) else {
                     return Ok(());
                 };
                 let changes = params.get("contentChanges").and_then(Json::as_arr);
@@ -387,17 +421,17 @@ impl<W: Write> Server<W> {
                 }
                 let version = params.at("textDocument.version").and_then(Json::as_i64);
                 document.version = version.unwrap_or(document.version + 1);
-                self.packages.change(document);
+                self.answers.packages.change(document);
             }
             "textDocument/didClose" => {
                 if let Some(document) = uri_of(params)
                     .ok()
-                    .and_then(|uri| self.documents.remove(uri))
+                    .and_then(|uri| self.answers.documents.remove(uri))
                 {
                     self.published.close(&document.uri);
-                    self.colored.forget(&document.uri);
-                    let others: Vec<&Document> = self.documents.values().collect();
-                    let gone = self.packages.close(&document, &others);
+                    self.answers.colored.forget(&document.uri);
+                    let others: Vec<&Document> = self.answers.documents.values().collect();
+                    let gone = self.answers.packages.close(&document, &others);
                     self.forget(gone)?;
                 }
             }
@@ -417,11 +451,11 @@ impl<W: Write> Server<W> {
                         .collect()
                 };
                 for folder in folders("event.added") {
-                    self.packages.open_folder(&folder);
+                    self.answers.packages.open_folder(&folder);
                 }
                 for folder in folders("event.removed") {
-                    let open: Vec<&Document> = self.documents.values().collect();
-                    let gone = self.packages.close_folder(&folder, &open);
+                    let open: Vec<&Document> = self.answers.documents.values().collect();
+                    let gone = self.answers.packages.close_folder(&folder, &open);
                     self.forget(gone)?;
                 }
             }
@@ -433,7 +467,8 @@ impl<W: Write> Server<W> {
     /// Ends what is going on for packages that are closed, and takes their problems off the screen.
     fn forget(&mut self, gone: Vec<Package>) -> io::Result<()> {
         for package in gone {
-            if let Some((_, stop)) = &package.running {
+            let check = self.checks.remove(&package.number);
+            if let Some((_, stop)) = check.and_then(|check| check.running) {
                 stop.store(true, Ordering::Relaxed);
             }
             let messages = self.published.forget(package.number);
@@ -443,7 +478,7 @@ impl<W: Write> Server<W> {
     }
 
     fn place(&self, uri: &str) -> Place {
-        if let Some(shown) = self.packages.library_files.shown(uri) {
+        if let Some(shown) = self.answers.packages.library_files.shown(uri) {
             let library = mosaic_check::Project::new();
             if let Some(file) = library.find(&shown) {
                 return Place::Library(file);
@@ -455,7 +490,7 @@ impl<W: Write> Server<W> {
     /// Reads packages again after something has changed on the disk. What editors have open counts more than that.
     fn files_changed(&mut self, uris: &[&str]) {
         let is_new = |uri: &&&str| {
-            let document = self.documents.get(**uri);
+            let document = self.answers.documents.get(**uri);
             // An editor that writes what it has changes nothing.
             document.is_none_or(|document| match &document.place {
                 Place::Disk(path) => {
@@ -468,11 +503,12 @@ impl<W: Write> Server<W> {
             .iter()
             .filter(is_new)
             .filter_map(|u| uri::to_path(u))
+            .filter(|path| matters(path))
             .collect();
         if changed.is_empty() {
             return;
         }
-        for package in self.packages.iter_mut() {
+        for package in self.answers.packages.iter_mut() {
             let folders = package.workspace().map(|w| w.loaded().packages.iter());
             let is_inside = folders.is_some_and(|mut folders| {
                 folders.any(|p| p.git.is_none() && changed.iter().any(|c| c.starts_with(&p.folder)))
@@ -486,12 +522,15 @@ impl<W: Write> Server<W> {
 
     /// Asks the client to watch the files that matter, if it can't know that by itself.
     fn watch(&mut self) -> io::Result<()> {
-        if !self.client.watches_files {
+        if !self.answers.client.watches_files {
             return Ok(());
         }
         let files = "**/{*.mos,*.mosaic,mosaic.toml,mosaic.lock,languages/*.toml}";
+        // When a folder comes, goes, or has another name, editors don't name the files in it.
+        let (created, deleted) = (1, 4);
+        let folders = obj! { "globPattern" => "**/*", "kind" => created + deleted };
         let watchers = obj! {
-            "watchers" => vec![obj! { "globPattern" => files }],
+            "watchers" => vec![obj! { "globPattern" => files }, folders],
         };
         let registration = obj! {
             "id" => "mosaic-files",
@@ -504,6 +543,14 @@ impl<W: Write> Server<W> {
         )
     }
 
+    /// Tells panels that files are different, if they are since this number of changes.
+    fn tell_previews(&mut self, before: u64) -> io::Result<()> {
+        if self.answers.previews.is_empty() || self.answers.packages.changes() == before {
+            return Ok(());
+        }
+        self.notify("mosaic/previewChanged", obj! {})
+    }
+
     fn log(&mut self, message: &str) -> io::Result<()> {
         self.notify(
             "window/logMessage",
@@ -513,32 +560,52 @@ impl<W: Write> Server<W> {
 
     // Checking
 
+    /// Looks which packages have changed, and so have to be checked.
+    fn note_changes(&mut self) {
+        for package in self.answers.packages.iter() {
+            let new = || Check {
+                changes: package.changes,
+                due: Some(Instant::now()),
+                running: None,
+                fresh: Instant::now(),
+            };
+            let check = self.checks.entry(package.number).or_insert_with(new);
+            if check.changes != package.changes {
+                check.changes = package.changes;
+                check.due = Some(Instant::now());
+            }
+        }
+    }
+
     /// When the next check is due.
     fn next_check(&self) -> Option<Instant> {
-        let packages = self.packages.iter();
+        let checks = self.checks.values();
         // One that waits for the end of another check is started when that is done.
-        let packages = packages.filter(|p| p.running.is_none() || p.fresh.elapsed() <= OLD);
-        packages.filter_map(|p| Some(p.due? + PAUSE)).min()
+        let checks = checks.filter(|c| c.running.is_none() || c.fresh.elapsed() <= OLD);
+        checks.filter_map(|c| Some(c.due? + PAUSE)).min()
     }
 
     /// Starts the checks that are due.
     fn start_checks(&mut self) {
         let now = Instant::now();
         let mut missing = Vec::new();
-        for package in self.packages.iter_mut() {
-            if package.due.is_none_or(|due| due + PAUSE > now) {
+        for package in self.answers.packages.iter_mut() {
+            let Some(check) = self.checks.get_mut(&package.number) else {
+                continue;
+            };
+            if check.due.is_none_or(|due| due + PAUSE > now) {
                 continue;
             }
-            if let Some((_, stop)) = &package.running {
-                if package.fresh.elapsed() > OLD {
+            if let Some((_, stop)) = &check.running {
+                if check.fresh.elapsed() > OLD {
                     // It goes on. The next one starts when it is done.
                     continue;
                 }
                 stop.store(true, Ordering::Relaxed);
             }
-            package.due = None;
+            check.due = None;
             let stop = Arc::new(AtomicBool::new(false));
-            package.running = Some((package.changes, stop.clone()));
+            check.running = Some((package.changes, stop.clone()));
             self.background.check(Job {
                 package: package.number,
                 changes: package.changes,
@@ -561,15 +628,17 @@ impl<W: Write> Server<W> {
 
     /// Takes in the result of a check.
     fn checked(&mut self, done: Done) -> io::Result<()> {
-        let Some(package) = self.packages.numbered(done.package) else {
+        let Some(package) = self.answers.packages.numbered(done.package) else {
             return Ok(());
         };
-        if package
-            .running
-            .as_ref()
-            .is_some_and(|(c, _)| *c == done.changes)
-        {
-            package.running = None;
+        let check = self.checks.get_mut(&done.package);
+        if let Some(check) = check {
+            check
+                .running
+                .take_if(|(changes, _)| *changes == done.changes);
+            if done.analysis.is_some() {
+                check.fresh = Instant::now();
+            }
         }
         let Some(analysis) = done.analysis else {
             return Ok(());
@@ -580,19 +649,22 @@ impl<W: Write> Server<W> {
         let is_current = package.full().is_some();
         // An editor asks about a document again when that has changed, but not when another one has.
         let is_other = is_current && std::mem::take(&mut package.is_other);
-        let messages =
-            self.published
-                .update(&self.packages, done.package, &self.documents, &self.client);
+        let messages = self.published.update(
+            &self.answers.packages,
+            done.package,
+            &self.answers.documents,
+            &self.answers.client,
+        );
         self.publish(messages)?;
-        let documents = self.documents.values();
-        let own = documents.filter(|d| self.packages.number_of(d) == Some(done.package));
+        let documents = self.answers.documents.values();
+        let own = documents.filter(|d| self.answers.packages.number_of(d) == Some(done.package));
         if !is_current || !is_other && own.count() < 2 {
             return Ok(());
         }
-        if self.client.refresh_tokens {
+        if self.answers.client.refresh_tokens {
             self.ask("workspace/semanticTokens/refresh", Json::Null)?;
         }
-        if self.client.refresh_hints {
+        if self.answers.client.refresh_hints {
             self.ask("workspace/inlayHint/refresh", Json::Null)?;
         }
         Ok(())
@@ -603,5 +675,40 @@ impl<W: Write> Server<W> {
             self.notify("textDocument/publishDiagnostics", message)?;
         }
         Ok(())
+    }
+}
+
+/// Whether something that is different on the disk can be a file of a package, or a folder with such files. One that is gone can have been
+/// a folder.
+fn matters(path: &Path) -> bool {
+    match path.extension().and_then(|ending| ending.to_str()) {
+        Some("mos" | "mosaic" | "toml" | "lock") => true,
+        Some(_) => path.is_dir(),
+        None => !path.is_file(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_preview_passes_by_what_can_wait() {
+        let request = |method: &str, id: i32| obj! { "method" => method, "id" => id };
+        let change = || Event::Message(obj! { "method" => "textDocument/didChange" });
+        let mut queue: VecDeque<Event> = VecDeque::new();
+        queue.push_back(Event::Message(request("textDocument/hover", 1)));
+        queue.push_back(Event::Message(request("mosaic/preview", 2)));
+        queue.push_back(change());
+        queue.push_back(Event::Message(request("mosaic/preview", 3)));
+        let mut ids = Vec::new();
+        while let Some(event) = next_of(&mut queue) {
+            let Event::Message(message) = event else {
+                continue;
+            };
+            ids.push(message.get("id").and_then(Json::as_i64));
+        }
+        // Not by a change that came first: it would show the text from before.
+        assert_eq!(ids, [Some(2), Some(1), None, Some(3)]);
     }
 }

@@ -5,11 +5,13 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Expr, ExprKind, FuncId, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
+use super::assigned::Assigned;
 use super::infer::Given;
 use super::{Body, Ret, Want};
 use crate::comps::Sort;
 use crate::decl::{MemberKind, Needed, Owner};
 use crate::effects::EffectKind;
+use crate::hash::Set;
 use crate::members::Candidate;
 use crate::text::is_inside;
 
@@ -30,6 +32,65 @@ impl<'a> Body<'_, 'a> {
         }
         self.effect(EffectKind::Start, span);
         call
+    }
+
+    /// Whether the call of an async function only lets time pass, as all those of `clock` do.
+    pub(super) fn only_waits(&self, call: &Expr) -> bool {
+        let mut call = call;
+        while let ExprKind::Block(_, Some(value)) = &call.kind {
+            call = value;
+        }
+        let ExprKind::CallService(service, ..) = call.kind else {
+            return false;
+        };
+        let service = &self.c.program.services[service];
+        service.name == "clock" && self.c.project.is_std(service.span.file)
+    }
+
+    /// Warns if a `while true` that nothing leaves starts tasks and never waits. No time passes in it, so none of them can go on, and there
+    /// are more and more of them.
+    pub(super) fn starts_without_end(&mut self, whole: Span, body: &ast::Block) {
+        let effects = self.frames.last().into_iter().flat_map(|f| &f.effects);
+        let mut start = None;
+        for effect in effects.filter(|effect| is_inside(effect.span, whole)) {
+            match effect.kind {
+                EffectKind::Wait | EffectKind::Refused => return,
+                EffectKind::Start => start = start.or(Some(effect.span)),
+                _ => {}
+            }
+        }
+        let Some(start) = start else {
+            return;
+        };
+        let mut found = Assigned::default();
+        found.in_block(body, &Set::default());
+        let said = |d: &Diagnostic| d.code == "async.no_pause" && is_inside(d.span, whole);
+        if !found.leaves && !self.c.diagnostics.iter().any(said) {
+            let message = "this loop never waits, so it starts tasks until the memory is full, and none of them can go on";
+            self.report(self.no_pause(start, message));
+        }
+    }
+
+    /// Something that starts a task has no use without waiting for it. `start` is the call, or the `spawn` in front of it.
+    pub(super) fn no_pause(&self, start: Span, message: &str) -> Diagnostic {
+        let diagnostic = Diagnostic::warning("async.no_pause", start, message);
+        let (span, text) = match self.c.text(start) {
+            "spawn" => (start, "await"),
+            _ => (start.at_start(), "await "),
+        };
+        let mut edits = vec![Edit {
+            span,
+            text: text.into(),
+        }];
+        if !self.could_wait() {
+            let in_defer = self.frames.last().is_some_and(|f| f.in_defer);
+            let more = self.make_async(start).filter(|_| !in_defer);
+            let Some(more) = more else {
+                return diagnostic.note("only an `async` function or lambda can wait here");
+            };
+            edits.extend(more);
+        }
+        diagnostic.fix_edits(FixStatus::Likely, "wait for it", edits)
     }
 
     /// Reports the call of an async function that nothing waits for. Something may get its result, which has the type given. If it is
@@ -174,7 +235,11 @@ impl<'a> Body<'_, 'a> {
                 } else {
                     format!("this is a `{shown}`, not a task")
                 };
-                self.report(self.not_awaitable(e, &what));
+                let mut diagnostic = self.not_awaitable(e, &what);
+                if self.only_computes(&value) {
+                    diagnostic = self.with_background(diagnostic, e.span);
+                }
+                self.report(diagnostic);
                 None
             }
         }
@@ -193,7 +258,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// A word right before a place, with the space after it.
-    fn word_before(&self, span: Span, word: &str) -> Option<Span> {
+    pub(super) fn word_before(&self, span: Span, word: &str) -> Option<Span> {
         let text = &self.c.project.sources.file(span.file).text;
         let before = &text[..span.start as usize];
         let start = before.trim_end().strip_suffix(word)?.len() as u32;
@@ -226,6 +291,16 @@ impl<'a> Body<'_, 'a> {
             let end = member.find(|c: char| !c.is_alphanumeric() && c != '_');
             &member[..end.unwrap_or(member.len())]
         });
+        if name == Some("cancel")
+            && self
+                .c
+                .value_members(result, Symbol::new("cancel"), &self.env)
+                .is_empty()
+        {
+            return diagnostic.note(
+                "nothing cancels a task from outside: it ends with the instance that it belongs to, or with the `watch` that started it",
+            );
+        }
         let gives_task = name.is_some_and(|name| self.is_async_member(result, name));
         let mut edits = vec![Edit {
             span: span.at_start(),
@@ -317,6 +392,22 @@ impl<'a> Body<'_, 'a> {
             operand = inner;
         }
         let outer = std::mem::replace(&mut self.task_ok, true);
+        if let ast::ExprKind::Tuple(parts) = &operand.kind {
+            for part in parts {
+                self.expr(part, None);
+            }
+            self.task_ok = outer;
+            self.refuse(refusal, span);
+            let diagnostic = Diagnostic::error(
+                "async.operand",
+                operand.span,
+                "`spawn` starts one task, and these are several values",
+            );
+            self.report(diagnostic.note(
+                "each call has its own, as in `let a = spawn f()`, and `await (a, b)` waits for all of them",
+            ));
+            return self.error(span);
+        }
         let value = self.expr(operand, None);
         self.task_ok = outer;
         self.refuse(refusal, span);
@@ -335,8 +426,13 @@ impl<'a> Body<'_, 'a> {
                     operand.span,
                     "`spawn` starts a task by calling an `async` function, and this isn't such a call",
                 );
-                let before = Span::new(span.file, span.start, operand.span.start);
-                self.report(diagnostic.fix(FixStatus::Certain, "remove `spawn`", before, ""));
+                self.report(match &operand.kind {
+                    ast::ExprKind::Lambda(lambda) => call_lambda(diagnostic, e, operand, lambda),
+                    _ => {
+                        let before = Span::new(span.file, span.start, e.span.start);
+                        diagnostic.fix(FixStatus::Certain, "remove `spawn`", before, "")
+                    }
+                });
                 return self.error(span);
             }
         }
@@ -428,6 +524,9 @@ impl<'a> Body<'_, 'a> {
     /// Why code can't wait here, if it can't.
     fn refusal(&mut self, word: Span, operand: &ast::Expr, name: &str) -> Option<Refusal> {
         let is_statement = self.statement.take() == Some(word.start);
+        if self.frame().is_work {
+            return self.no_wait_in_work(word, operand).map(Refusal::Final);
+        }
         if name == "await" && self.in_phase() {
             return Some(Refusal::Final(self.no_wait_in_phase(word)));
         }
@@ -550,6 +649,42 @@ impl<'a> Body<'_, 'a> {
         }
         Some(edits)
     }
+}
+
+/// Offers for `spawn (async () => { … })` what it is meant for: the call of this lambda. `e` has the parentheses, if there are any.
+fn call_lambda(
+    diagnostic: Diagnostic,
+    e: &ast::Expr,
+    operand: &ast::Expr,
+    lambda: &ast::Lambda,
+) -> Diagnostic {
+    if !lambda.params.is_empty() {
+        return diagnostic;
+    }
+    let edit = |span: Span, text: &str| Edit {
+        span,
+        text: text.into(),
+    };
+    let word = if lambda.is_async { "" } else { "async " };
+    let edits = if matches!(e.kind, ast::ExprKind::Paren(_)) {
+        let calls = edit(e.span.at_end(), "()");
+        match word {
+            "" => vec![calls],
+            _ => vec![edit(operand.span.at_start(), word), calls],
+        }
+    } else {
+        let before = format!("({word}");
+        vec![
+            edit(e.span.at_start(), &before),
+            edit(e.span.at_end(), ")()"),
+        ]
+    };
+    let status = if lambda.is_async {
+        FixStatus::Certain
+    } else {
+        FixStatus::Likely
+    };
+    diagnostic.fix_edits(status, "call the lambda, which starts it", edits)
 }
 
 /// Gives a call another type, also if other values are named before it.

@@ -4,8 +4,10 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { looked_for } from './layout.mjs';
 import { inlines } from './markdown.mjs';
 import { picture } from './pictures.mjs';
+import { goes_on } from './render.mjs';
 import { is, parse, walk } from '../spec/tree.mjs';
 
 /** The classes of `highlight.mjs`. */
@@ -27,13 +29,12 @@ const NOTES = ['example', 'choice', 'open', 'algorithm', 'error', 'warning', 'st
 export function writeData(site, { write, target, highlight, command, root }) {
   write('data/catalog.json', JSON.stringify(catalog(site)));
   write('data/first.json', JSON.stringify(first({ root, command, highlight })));
-  const numbers = new Map(site.sections.flatMap(s => s.groups.flatMap(g => g.pages).map((p, i) => [p, i + 1])));
   const all = [...site.pages.values()];
   for (const page of all) {
     if (page.kind === 'landing') continue;
     const context = writer(page, { site, target, highlight, root });
     const groups = lists_of(page);
-    const blocks = [...page.blocks.flatMap(context.block), ...lists(groups, context, numbers)];
+    const blocks = [...page.blocks.flatMap(context.block), ...lists(groups, page, context, highlight)];
     write(`data/${file(page.path)}.json`, JSON.stringify(short({
       path: address(page),
       title: page.title,
@@ -82,15 +83,19 @@ function lists_of(page) {
 const is_gallery = group => group.pages.some(p => p.shot);
 
 /** Pages with a few words about each. */
-function lists(groups, { line }, numbers) {
-  return groups.map(g => ({
+function lists(groups, page, { line }, highlight) {
+  const is_folded = groups.length > 6;
+  const link = p => short({ title: p.title, to: `/${p.path}`, is_code: !!p.code });
+  const first = is_folded ? looked_for(page.path, groups) : [];
+  return [...(first.length ? [{ chips: { title: 'Looked for most', cards: first.map(link) } }] : []), ...groups.map(g => ({
     cards: {
       title: g.title,
       id: g.title.toLowerCase().replace(/[^a-z]+/g, '-'),
       is_gallery: is_gallery(g),
-      cards: g.pages.map(p => short({ title: p.title, to: `/${p.path}`, is_code: !!p.code, about: line(inlines(p.summary ?? p.description)), picture: p.shot, piece: numbers.get(p) })),
+      is_folded,
+      cards: g.pages.map(p => short({ ...link(p), about: line(inlines(p.summary ?? p.description)), picture: p.shot, peek: is_gallery(g) && !p.shot && p.peek ? colored(highlight(p.peek, 'mosaic')) : undefined })),
     },
-  }));
+  }))];
 }
 
 /** What turns the blocks of `markdown.mjs` into those of `content.mos`. */
@@ -123,7 +128,7 @@ function writer(page, { site, target, highlight, root }) {
     switch (b.type) {
       case 'heading': return { heading: { level: b.level, id: b.id, words: line(b.inline) } };
       case 'paragraph': return b.inline.every(i => i.type === 'image') ? [] : { text: { words: line(b.inline), is_lead: !!b.lead } };
-      case 'code': return { program: { name: b.info ?? '', code: program(b.text, b.language) } };
+      case 'code': return { program: { name: b.info ?? '', code: program(b.text, b.language), goes_on: goes_on(b) } };
       case 'rule': return 'line';
       case 'image': return [];
       case 'quote': return { note: { kind: 'plain', blocks: b.blocks.flatMap(block) } };
@@ -234,7 +239,7 @@ function blocksOf(nodes, link) {
     if (n.tag === 'p' || n.tag === 'figcaption') return [{ text: { words: line(n.children), is_lead: false } }];
     if (n.tag === 'hr') return ['line'];
     if (n.tag === 'ul' || n.tag === 'ol') return [list(n)];
-    if (n.tag === 'pre') return [{ program: { name: '', code: line(n.children.map(keep)).map(({ style, ...word }) => word) } }];
+    if (n.tag === 'pre') return [{ program: { name: '', code: line(n.children.map(keep)).map(({ style, ...word }) => word), goes_on: false } }];
     if (n.tag === 'table') return [table(n)];
     if (n.tag === 'figure' && names.includes('code')) return n.children.filter(c => c.tag).flatMap(block);
     if (names.includes('inferences')) return [{ rules: n.children.filter(c => c.tag).map(inference) }];
@@ -370,11 +375,11 @@ const plain_text = n => (typeof n === 'string' ? n : n.children.map(plain_text).
 
 // --- The first page
 
-/** Its programs and what the command says about one of them, as `landing.mjs` shows them, and how far the pieces are. */
+/** Its programs and what the command says about one of them, as `landing.mjs` shows them. */
 function first({ root, command, highlight }) {
   const folder = join(root, 'site/programs');
   const invite = readFileSync(join(folder, 'invite.mos'), 'utf8').trimEnd().split('\n');
-  const [from, to] = ['Row(', 'spec {'].map(start => invite.findIndex(line => line.trim().startsWith(start)));
+  const promised = invite.findIndex(line => line.trim() === 'spec {');
   /** Each line alone, because it goes on under its own beginning where the window is too narrow. */
   const color = lines => lines.map(line => short({ indent: /^ */.exec(line)[0], words: colored(highlight(line.trimStart(), 'mosaic')) }));
   const answer = spawnSync(command, ['check', 'save.mos'], { cwd: folder, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } }).stdout.trimEnd();
@@ -387,13 +392,11 @@ function first({ root, command, highlight }) {
   };
   const themed = readFileSync(join(root, 'site/previews/src/base.mos'), 'utf8');
   return {
-    head: color(invite.slice(0, from - 1)),
-    body: color(invite.slice(from, to - 1)),
-    promise: color(invite.slice(to)),
-    answer: answer.split('\n').flatMap(line => [...message(line), { text: '\n' }]).slice(0, -1),
+    program: color([...invite.slice(0, promised - 1), invite.at(-1)]),
+    promise: color(invite.slice(promised, -1).map(line => line.replace(/^ {2}/, ''))),
+    answer: answer.split('\n\n')[0].split('\n').flatMap(line => [...message(line), { text: '\n' }]).slice(0, -1),
     dashboard: readFileSync(join(root, 'examples/dashboard.mos'), 'utf8').trimEnd().split('\n').length,
-    orchard: color(/^theme Orchard \{\n[^]*?^\}$/m.exec(themed)[0].split('\n')),
+    orchard: color(/^(?:export )?theme Orchard \{\n[^]*?^\}$/m.exec(themed)[0].replace('export ', '').split('\n')),
     looks: looks(join(root, 'site/files'), { name: 'base', looks: /^\/\/! themes (.*)$/m.exec(themed)[1].split(' ') }),
-    pieces: JSON.parse(readFileSync(join(root, 'site/pages/pieces.json'), 'utf8')).map(p => short({ name: p.name, says: p.says, is_done: !!p.done })),
   };
 }

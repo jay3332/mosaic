@@ -30,7 +30,8 @@ use crate::{
     App, Code, CompId, CompKind, Component, ContextId, Dimension, Enum, EnumId, Explore, ExprKind,
     Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global, GlobalId, JsonOp,
     Kernel, KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId, Service, ServiceId,
-    Struct, StructId, Test, Token, TyId, effects, locale, text, visit::write,
+    Struct, StructId, Test, Token, TyId, background, direction, effects, locale, text,
+    visit::write,
 };
 use rewrite::Rewrite;
 
@@ -47,6 +48,9 @@ pub struct MonoOptions {
     pub explores: bool,
     /// Keep the specs of components.
     pub specs: bool,
+    /// Keep the defaults of fields and of parts of cases, for whoever makes values out of others: a changed program that goes on with the
+    /// state of the one before. Without it they are there only if the program itself decodes text.
+    pub defaults: bool,
     /// Paths of more components to keep.
     pub roots: Vec<Symbol>,
     /// The only target that the result is for, such as `web`. Then `system.platform()` is a constant, and what only runs on
@@ -63,6 +67,7 @@ impl Default for MonoOptions {
             tests: true,
             explores: true,
             specs: true,
+            defaults: false,
             roots: Vec::new(),
             target: None,
         }
@@ -87,7 +92,7 @@ pub fn mono(program: Program) -> Result<Program, Box<Diagnostic>> {
     mono_with(program, &MonoOptions::default())
 }
 
-/// Specializes a program.
+/// Specializes a program. What runs in the background gets everything that it reads handed over: see [`crate::background`].
 ///
 /// Components in the result are [`Component::exported`] when they are there for someone outside of the program: exported ones when
 /// `options.exported` is set, and `options.roots`. A program without an `app` keeps its component called `App` too.
@@ -108,7 +113,9 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
     }
     let mut new = m.finish();
     locale::resolve(&mut new, options.keep_all);
+    direction::resolve(&mut new);
     text::record(&mut new);
+    background::lift(&mut new);
     effects::compute(&mut new);
     Ok(new)
 }
@@ -625,7 +632,7 @@ impl<'a> Mono<'a> {
         while self.error.is_none() {
             if let Some(work) = self.todo.pop() {
                 self.copy(work);
-            } else if (self.decodes || self.options.keep_all)
+            } else if (self.decodes || self.options.keep_all || self.options.defaults)
                 && !(self.defaults.is_empty() && self.part_defaults.is_empty())
             {
                 for (old, new, args) in std::mem::take(&mut self.defaults) {
@@ -788,6 +795,7 @@ impl<'a> Mono<'a> {
             funcs: Vec::new(),
             watches: source.watches.clone(),
             mounts: source.mounts.clone(),
+            page: source.page.clone(),
             blocks,
             implements: source.implements.clone(),
             specs: if self.options.specs || self.options.keep_all {
@@ -877,6 +885,7 @@ pub(crate) fn empty_component(of: &Component) -> Component {
         funcs: Vec::new(),
         watches: Vec::new(),
         mounts: Vec::new(),
+        page: Vec::new(),
         blocks: IndexVec::new(),
         implements: None,
         specs: Vec::new(),

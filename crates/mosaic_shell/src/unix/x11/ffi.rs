@@ -389,6 +389,8 @@ library! {
         fn XSync(*mut Display, Bool) -> c_int;
         fn XFree(*mut c_void) -> c_int;
         fn XDefaultScreen(*mut Display) -> c_int;
+        fn XDisplayWidth(*mut Display, c_int) -> c_int;
+        fn XDisplayHeight(*mut Display, c_int) -> c_int;
         fn XRootWindow(*mut Display, c_int) -> Window;
         fn XMaxRequestSize(*mut Display) -> c_long;
         fn XSetErrorHandler(Option<XErrorHandler>) -> Option<XErrorHandler>;

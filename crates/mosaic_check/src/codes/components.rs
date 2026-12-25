@@ -381,6 +381,23 @@ component Name {
 "#,
     ),
     error(
+        "component.page",
+        "`page` has something that doesn't belong there",
+        "A component says once with `page(…)` what is true of the page that it is shown on: `title`, `description`, `picture`, `listed`, `about` and `also`. `title` is the title of the window too, on every target. What the page looks like is said by its views.",
+        r#"
+component Menu {
+  page(titel: "Menu", background: color.surface)
+  Text("Soup")
+}
+"#,
+        r#"
+component Menu {
+  page(title: "Menu")
+  Text("Soup", background: color.surface)
+}
+"#,
+    ),
+    error(
         "component.semantics",
         "`semantics` has something that doesn't belong there",
         "A component describes itself once with `semantics(…)`: with `role`, `label`, `hint`, `checked` and the other arguments about meaning. Looks and sizes go to the root view.",
@@ -634,7 +651,7 @@ component Tools {
     warning(
         "layout.overflow",
         "The children can stick out",
-        "For some texts and sizes of the window, the children need more space than there is. The message shows an example. Let one of them shrink with `overflow: .ellipsis` and `fill: true`, wrap them with `Flow`, or put them into a `Scroll`.",
+        "For some texts and sizes of the window, the children need more space than there is. The message shows an example. Let one of them shrink with `overflow: .ellipsis` and `fill: true`, wrap them with `Flow`, or put them into a `Scroll`. A list that gets longer in a window needs a `Scroll` around it too, because what doesn't fit is cut off.",
         r#"
 component Person {
   property name: string

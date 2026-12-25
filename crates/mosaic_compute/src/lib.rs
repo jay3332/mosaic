@@ -21,9 +21,10 @@
 //!   first one that does. If one stops there, the processor computes this item again and says why. Kernels with floating-point numbers run on a card
 //!   only after [`Kernel::nearly`], because there `float` has 32 bits. If one of these stops only there, the processor computes everything, and this
 //!   kernel from then on.
-//! - **Where.** The first items of a new kernel show what it costs on the processor. If it could be worth it, the rest goes to the card, which
-//!   shows the cost there, and from then on the faster one is taken. That depends on the number of items, and on where the lists are.
-//!   [`Compute::memory`] is for remembering it until the program runs again.
+//! - **Where.** The first items of a new kernel show what it costs on the processor. The card gets it when it could have saved as much as preparing it and
+//!   a try there cost, and shows the cost there. From then on the faster place is taken, which depends on the number of items and on where the lists are,
+//!   and the other one gets a try now and then. No single measurement counts, because a computer may be busy with something else at that moment. So a
+//!   program never loses more with a card than the card could have saved. [`Compute::memory`] is for remembering it until the program runs again.
 //! - **Long items.** While a card computes one item, it does nothing else, and the screen stands still. So its loops have a limit for each item. If one needs
 //!   more, the processor computes all of them, and this kernel from then on.
 //! - **Data** goes to the card once, and results stay there until somebody reads them.
@@ -45,6 +46,8 @@ mod pace;
 mod processor;
 #[cfg(test)]
 mod tests;
+#[cfg(all(feature = "vulkan", not(target_arch = "wasm32")))]
+mod vulkan;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -55,21 +58,25 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use card::{Buffer, Card, Program, Trouble};
-use costs::Costs;
+use costs::{Costs, PREPARING};
 use data::{Node, State, Trash, Waste};
 use pace::Pace;
 
 pub use data::Data;
 pub use job::Job;
+#[cfg(all(feature = "vulkan", not(target_arch = "wasm32")))]
+pub use mosaic_vulkan;
 pub use processor::{Column, Reference};
 
-/// A kernel for graphics cards: what `mosaic_shader::Kernel` has. Only the text for the system on which the program runs is needed.
+/// A kernel for graphics cards: what `mosaic_shader::Kernel` has. Only what is for the system on which the program runs is needed.
 #[derive(Clone, Debug, Default)]
 pub struct Shader {
     /// For macOS and iOS.
     pub metal: Cow<'static, str>,
     /// For OpenGL with compute shaders.
     pub compute: Cow<'static, str>,
+    /// For Vulkan: what `mosaic_spirv::kernel` makes of the text for WebGPU. Drivers don't look whether it is right.
+    pub spirv: Cow<'static, [u32]>,
     /// For WebGPU.
     pub wgsl: Cow<'static, str>,
     /// For WebGL 2.
@@ -88,6 +95,7 @@ impl Shader {
         Self {
             metal: Cow::Borrowed(""),
             compute: Cow::Borrowed(""),
+            spirv: Cow::Borrowed(&[]),
             wgsl: Cow::Borrowed(""),
             pixels: Cow::Borrowed(""),
             result,
@@ -96,11 +104,12 @@ impl Shader {
         }
     }
 
-    /// Whether there is a text for a system.
+    /// Whether there is something for a system.
     fn is_for(&self, system: System) -> bool {
         match system {
             System::Metal => !self.metal.is_empty(),
             System::OpenGl => !self.compute.is_empty(),
+            System::Vulkan => !self.spirv.is_empty(),
             System::Web => !self.wgsl.is_empty() || !self.pixels.is_empty(),
         }
     }
@@ -112,6 +121,7 @@ impl Shader {
 enum System {
     Metal,
     OpenGl,
+    Vulkan,
     Web,
 }
 
@@ -161,7 +171,8 @@ impl Kernel {
     }
 
     fn make(shader: Shader, reference: Box<Reference>, nearly: bool) -> Self {
-        let key = costs::key(&[&shader.metal, &shader.compute, &shader.wgsl, &shader.pixels]);
+        let texts = [&shader.metal, &shader.compute, &shader.wgsl, &shader.pixels];
+        let key = costs::key(&texts.map(|text| &**text), &shader.spirv);
         Self {
             shader,
             reference,
@@ -246,6 +257,8 @@ pub struct Compute {
     generation: u64,
     /// Kernels on the card and how fast it is with them, and those that it doesn't take.
     programs: Vec<(u64, Result<Program, Trouble>, Pace)>,
+    /// How long it probably takes to prepare one, in nanoseconds: as long as the last one took. For the first one, what finding the card takes is in it.
+    preparing: f64,
     costs: Costs,
     /// Costs that were remembered, and for which card.
     remembered: Option<(String, Costs)>,
@@ -265,10 +278,16 @@ impl Default for Compute {
 const MOST_LOSSES: u32 = 3;
 
 impl Compute {
-    /// Uses the graphics card of this computer, if there is one. It is only looked for when a kernel could need it.
+    /// Uses the graphics card of this computer, if there is one. It is only looked for when a kernel could need it. A driver that computes on
+    /// the processor, such as llvmpipe, is only used if [`only`](Self::only) asks for a card.
     ///
-    /// For OpenGL there is [`Compute::with_opengl`], since that needs a context.
+    /// On Linux, Windows and Android this needs the feature `vulkan`, and takes the first card that isn't only imitated by the processor. Without the
+    /// feature there is [`Compute::with_opengl`] for a context that the program has.
     pub fn new() -> Self {
+        #[cfg(all(feature = "vulkan", not(target_arch = "wasm32")))]
+        if !cfg!(target_vendor = "apple") {
+            return Self::with_vulkan(|card| !card.is_software);
+        }
         Self::with(
             System::HERE,
             Box::new(|| {
@@ -280,6 +299,20 @@ impl Compute {
                 Err("there is no way to a graphics card".into())
             }),
         )
+    }
+
+    /// Computes with Vulkan from 1.1 on, and the first card for which this is true. Another thread opens it, which takes more than a tenth of a second,
+    /// and until then kernels run on the processor.
+    #[cfg(all(feature = "vulkan", not(target_arch = "wasm32")))]
+    pub fn with_vulkan(
+        may_use: impl Fn(&mosaic_vulkan::Card) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        let mut connect = vulkan::connect(std::sync::Arc::new(may_use));
+        let connect = move || Ok(connect()?.map(|card| Box::new(card) as Box<dyn Card>));
+        Self {
+            preparing: vulkan::PRICE,
+            ..Self::with(System::Vulkan, Box::new(connect))
+        }
     }
 
     /// Computes with OpenGL from 4.3 on, or OpenGL ES from 3.1 on. `enter` makes a context current, and returns `false` if it is gone. `find` finds
@@ -320,6 +353,7 @@ impl Compute {
             tries: MOST_LOSSES,
             generation: 0,
             programs: Vec::new(),
+            preparing: PREPARING,
             costs: Costs::default(),
             remembered: None,
             threads: processor::threads(),
@@ -329,7 +363,8 @@ impl Compute {
         }
     }
 
-    /// Computes everything in one place, whatever is faster. What can't run on a card still runs on the processor. For tests.
+    /// Computes everything in one place, whatever is faster, also on a card that is only software. What can't run on a card still runs on the processor.
+    /// For tests.
     pub fn only(&mut self, place: Option<Place>) {
         self.only = place;
     }
@@ -545,7 +580,11 @@ impl Compute {
         if let Some((_, known, _)) = programs.find(|(key, ..)| *key == kernel.key) {
             return known.clone();
         }
+        let before = clock();
         let made = self.card()?.program(&kernel.shader);
+        if made.is_ok() {
+            self.preparing = (clock() - before).min(PREPARING);
+        }
         if !matches!(made, Err(Trouble::Lost(_))) {
             let pace = Pace::default();
             self.programs.push((kernel.key, made.clone(), pace));

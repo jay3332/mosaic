@@ -16,17 +16,28 @@
 <link rel="modulepreload" href="page/main.js">
 <link rel="modulepreload" href="page/address.js">
 <link rel="modulepreload" href="page/colors.js">
+<link rel="modulepreload" href="page/complete.js">
 <link rel="modulepreload" href="page/dom.js">
+<link rel="modulepreload" href="page/drawings.js">
 <link rel="modulepreload" href="page/editor.js">
 <link rel="modulepreload" href="page/fixes.js">
 <link rel="modulepreload" href="page/history.js">
+<link rel="modulepreload" href="page/hover.js">
 <link rel="modulepreload" href="page/keep.js">
+<link rel="modulepreload" href="page/library.js">
+<link rel="modulepreload" href="page/links.js">
+<link rel="modulepreload" href="page/match.js">
+<link rel="modulepreload" href="page/near.js">
+<link rel="modulepreload" href="page/places.js">
 <link rel="modulepreload" href="page/preview.js">
 <link rel="modulepreload" href="page/problems.js">
 <link rel="modulepreload" href="page/programs.js">
 <link rel="modulepreload" href="page/result.js">
+<link rel="modulepreload" href="page/signature.js">
+<link rel="modulepreload" href="page/snippet.js">
 <link rel="modulepreload" href="page/split.js">
 <link rel="modulepreload" href="page/text.js">
+<link rel="modulepreload" href="page/words.js">
 <link rel="modulepreload" href="compiler/index.js">
 <link rel="modulepreload" href="compiler/stage.js">
 <link rel="modulepreload" href="made/about.js">
@@ -66,7 +77,18 @@
       <div id="editor" class="editor">
         <textarea id="text" aria-label="Program" aria-describedby="keys-short" placeholder="Write or choose a program." spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" translate="no" wrap="off"></textarea>
       </div>
-      <div id="tip" class="tip" role="tooltip" hidden></div>
+      <section id="library" class="library" aria-label="File of the library" hidden>
+        <div class="head">
+          <button id="back" class="quiet small" type="button"><svg data-icon="arrow_left"></svg><span></span></button>
+          <p class="file"></p>
+          <p class="note">For reading only</p>
+        </div>
+        <div class="editor"><textarea aria-readonly="true" inputmode="none" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" translate="no" wrap="off"></textarea></div>
+      </section>
+      <div id="tip" class="card tip" role="dialog" tabindex="-1" hidden></div>
+      <div id="signature" class="card signature" hidden></div>
+      <div id="suggestions" class="card suggestions" role="listbox" aria-label="Suggestions" hidden></div>
+      <div id="suggestion" class="card tip" hidden></div>
     </div>
     <div id="split-problems" class="split across" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the problems"></div>
     <section id="problems" class="problems" aria-labelledby="problems-title">
@@ -82,6 +104,7 @@
       </div>
       <div class="scroll" id="problems-list"><ol></ol><p class="more" hidden></p></div>
     </section>
+    <div id="suggestion-row" class="suggestion-row" role="listbox" aria-label="Suggestions" aria-orientation="horizontal" hidden></div>
   </section>
 
   <div id="split-result" class="split along" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the program"></div>
@@ -103,6 +126,10 @@
   <p>Everything is computed on your device. Programs are never sent anywhere: what you write stays in this browser, and a link that you copy has the whole program in it.</p>
   <h3>Keys</h3>
   <dl class="keys">
+    <div><dt><kbd>Ctrl Space</kbd></dt><dd>What can stand here. <kbd>Tab</kbd> takes the first, and <kbd>Enter</kbd> what was chosen with the arrows</dd></div>
+    <div><dt><kbd>F12</kbd></dt><dd>To where something is declared, as a click with <kbd>Ctrl</kbd></dd></div>
+    <div><dt><kbd>Ctrl K</kbd> <kbd>Ctrl I</kbd></dt><dd>What this is. The same again goes into the card</dd></div>
+    <div><dt><kbd>Ctrl Shift Space</kbd></dt><dd>The arguments of this call</dd></div>
     <div><dt><kbd>F8</kbd> <kbd>Shift F8</kbd></dt><dd>Next and previous problem</dd></div>
     <div><dt><kbd>Ctrl .</kbd></dt><dd>To the fixes of the problem at the caret</dd></div>
     <div><dt><kbd>Ctrl S</kbd></dt><dd>Format</dd></div>

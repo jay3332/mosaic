@@ -20,6 +20,8 @@ const CASES: &[&str] = &[
     "[0 || 'x', '' ?? 'x', null ?? 'x', 1 && 2, 0 && 2, !!'', typeof null, typeof (() => 1), typeof 1n, void 0]",
     "[Math.round(-0.5), Math.round(2.5), Math.round(-2.5), Math.max(), Math.min(1, '0'), Math.hypot(3, 4), Math.sign(-3), Math.trunc(-1.5), Math.clz32(1)]",
     "[parseInt('12px'), parseInt('x'), parseInt('-7.9'), parseFloat('1.5em'), parseFloat('.5'), parseFloat('-1e2x'), parseFloat('e'), Number.isInteger(5.0)]",
+    "[parseInt('ff0080ff', 16), parseInt('-0x1F'), parseInt('0x'), parseInt('102', 2), parseInt('zz', 36), parseInt('12', 1), parseInt('9', 0), parseInt('0x1f', 10)]",
+    "(() => { try { throw Error('a') } catch (e) { return [e.message, e instanceof Error, TypeError('b') instanceof TypeError] } })()",
     "[12345678901234567890n * 3n, -7n / 2n, -7n % 2n, 1n << 70n, BigInt.asIntN(64, 1n << 63n), BigInt.asUintN(64, -1n), BigInt(12) === 12n, 2n > 1, Number(5n), 10n ** 20n + '']",
     "'a,b,,c'.split(',').concat('héllo wörld'.split(' '), ''.split(''), 'x'.split(''))",
     "['abcabc'.indexOf('c'), 'abcabc'.indexOf('c', 3), 'abc'.indexOf('x'), 'abcabc'.lastIndexOf('b'), 'a'.padStart(3, '-+'), 'ab'.repeat(2), ' x\\n'.trim(), 'ß'.toUpperCase()]",

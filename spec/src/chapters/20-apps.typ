@@ -42,7 +42,7 @@ Settings have the form `name = e`, with a constant expression:
 
 #error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have. A value of another type is a `type.mismatch`.]
 #error-rule("app.duplicate")[The package that is built has more than one `app`. Those of dependencies don't count.]
-#error-rule("app.provide")[`provide` in an `app` names something that isn't a service.]
+#error-rule("app.provide")[`provide` in an `app` names something that isn't a service, or a service that was given before.]
 
 *Without an `app`,* the program consists of one component $C$, with the defaults of all settings, and one window that shows `C()`:
 
@@ -56,7 +56,9 @@ Settings have the form `name = e`, with a constant expression:
 A #term[route] is a pattern for places in the app, and the view that is shown there.
 
 The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`, `replace` and `back` change it.
+A text for them that doesn't begin with `/` is relative to the current place, as the address of a link is on a page of a browser (RFC 3986). At this place, `?sort=name` means `/notes/17?sort=name`, `#top` means `/notes/17?sort=date#top`, `18` means `/notes/18`, and `../` means `/`. So the current place always begins with `/`.
 `push(p)` does nothing if `p` is the current place. `back()` goes to the place before, if there is one. `back(to: p)` goes to the last time that `p` was shown and forgets what came after it, and if `p` isn't in the history, it is the only place in it afterwards.
+These three are wishes: a watch of the service carries them out, in the order of the calls. So it happens in the turn of the call and after the code that called them, and this code still reads the old place.
 A link whose `href` begins with `/` (#sec("input-controls")) and an address of this kind that the platform hands to the program go to `router.push`, on every target. So `href: "/notes"` is all that a link needs.
 A pattern starts with `/`. Between its `/`s, each part is either a fixed text or `:` and a name. The last part can also be `*` and a name.
 
@@ -92,12 +94,12 @@ route "/*rest" => NotFound()
 
 == Windows <apps-windows>
 
-`window Name(args) { … }` declares a window with its content. The content is a view block, like the body of a component without properties.
+`window Name(args) { … }` declares a window with its content. The content is a block that shows one thing, like the root block of a component (#sec("components-instances")). `state`, `consume` and other members belong in a component.
 
 #table(
   columns: (auto, auto, auto, 1fr),
   table.header[Argument][Type][Without it][Meaning],
-  [`title`], [`string`], [the title of the app], [Shown where the platform shows titles. `window.set_title` changes it],
+  [`title`], [`string`], [the title of the app], [Shown where the platform shows titles. A component can say another one with `page` (#sec("components-page")), and `window.set_title` changes it],
   [`width` `height`], [`px`], [1280 and 800], [Size of the content when it is opened for the first time. If the screen is smaller, as large as it allows],
   [`min_width` `min_height`], [`px`], [0], [People can't make it smaller than this],
 )

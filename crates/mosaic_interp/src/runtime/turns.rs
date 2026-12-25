@@ -29,6 +29,14 @@ const LEFT: Flags = Flags::WATCHES
 /// What to do with an instance whose flag is set. True if it started something.
 type Look = fn(&mut Runtime, &Rc<Scope>) -> Result<bool, Trap>;
 
+/// Something that a turn has put off: see [`Runtime::put_off`].
+pub(super) enum PutOff {
+    /// A `watch`, and why its value can't be worked out.
+    Watch(Trap),
+    /// One of the `async computed` of an instance.
+    Load(Rc<Scope>, usize),
+}
+
 /// Something that the program begins by itself, or because of what it has done itself.
 #[derive(Clone, Copy)]
 pub(super) struct Begun {
@@ -135,6 +143,7 @@ impl Runtime {
         self.ready_outside.clear();
         self.timers.clear();
         self.known.clear();
+        self.drop_works();
         self.frame_waiters.clear();
     }
 
@@ -165,11 +174,27 @@ impl Runtime {
         Ok(())
     }
 
+    /// Leaves out a `watch` or `async computed` in this round, because code whose value it needs would stop the program. The views may be about to
+    /// remove its instance. If they don't, it is looked at again, and when a round has had nothing else to do, the next one begins with it.
+    pub(super) fn put_off(&mut self, scope: &Rc<Scope>, flag: Flags, what: PutOff) {
+        scope.flag(flag);
+        self.is_put_off.get_or_insert(what);
+    }
+
     /// Runs tasks, watches, `async computed` and views until nothing is out of date.
     fn settle(&mut self) -> Result<(), Trap> {
         self.rounds_left = ROUNDS;
+        self.is_put_off = None;
         for _ in 0..IDLE_ROUNDS {
-            self.has_worked = false;
+            let is_left = !std::mem::take(&mut self.has_worked);
+            match self.is_put_off.take() {
+                Some(PutOff::Watch(trap)) if is_left => {
+                    self.work()?;
+                    return Err(trap);
+                }
+                Some(PutOff::Load(scope, at)) if is_left => self.begin_load(&scope, at)?,
+                _ => {}
+            }
             self.round()?;
             if self.has_worked {
                 self.rounds_left -= 1;
@@ -177,7 +202,7 @@ impl Runtime {
             if !self.is_unsettled() {
                 // What is made outside of a turn may take any number of steps.
                 self.rounds_left = ROUNDS;
-                return Ok(());
+                return self.say_titles();
             }
         }
         Err(Trap::new(

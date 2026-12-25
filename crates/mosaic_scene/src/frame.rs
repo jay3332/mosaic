@@ -43,6 +43,7 @@ impl Scene {
         motion::after_layout(self);
         self.arrange(host);
         self.draw_canvases(host);
+        self.want_larger(host);
         edit::finish(self);
         input::update_bars(self);
         let (moves, damage) = self.present();
@@ -286,7 +287,6 @@ impl Scene {
             nodes: &self.nodes,
             fonts: &self.fonts,
             pictures: &self.pictures,
-            rtl: self.rtl,
             host: Some(RefCell::new(host)),
             ran: Some(&ran),
         };
@@ -497,8 +497,8 @@ impl Scene {
     /// Size of the content box of a node.
     fn drawing_size(&self, ix: u32) -> Size {
         let node = &self.nodes[ix];
-        let [top, right, bottom, left] = self.geometry().insets(&node.layout);
-        let rect = node.full_rect(self.rtl);
+        let [top, right, bottom, left] = self.geometry().insets(node);
+        let rect = node.full_rect();
         Size {
             width: (rect.width - left - right).max(0.0),
             height: (rect.height - top - bottom).max(0.0),
@@ -518,7 +518,8 @@ impl Scene {
             }
             let size = self.drawing_size(ix);
             let fonts = self.fonts.get_mut();
-            let mut canvas = Canvas::new(size, fonts, &mut self.pictures, self.rtl);
+            let rtl = self.nodes[ix].is_rtl();
+            let mut canvas = Canvas::new(size, fonts, &mut self.pictures, rtl);
             host.draw(self.nodes.id(ix), &mut canvas, size);
             let drawing = canvas.finish();
             let node = &mut self.nodes[ix];

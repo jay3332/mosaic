@@ -367,7 +367,7 @@ pub(super) fn faint(sight: &Sight<'_>, pictures: &Pictures) -> Option<Vec<Found>
 fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found>) -> Option<()> {
     let node = sight.node(n);
     let nodes = &sight.scene.nodes;
-    let [top, _, _, left] = sight.geometry().insets(&node.layout);
+    let [top, _, _, left] = sight.geometry().insets(node);
     let (block, x, y) = match &node.content {
         Content::Text(text) => (&text.block, left, top),
         Content::Input(field) => {
@@ -377,7 +377,7 @@ fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found
                 return Some(());
             }
             let r = node.rect();
-            let [t, right, bottom, l] = sight.geometry().insets(&node.layout);
+            let [t, right, bottom, l] = sight.geometry().insets(node);
             let offset = field.offset(
                 (r.width - l - right).max(0.0),
                 (r.height - t - bottom).max(0.0),
@@ -509,10 +509,10 @@ fn edge(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<Sample> {
     let geometry = sight.geometry();
     let r = sight.whole_box(n, &sight.own_box(n));
     let s = pictures.scale;
-    let widths = geometry.borders(&node.layout);
+    let widths = geometry.borders(node);
     let has_border = sight.has_border(n);
     let away = (1.5 * s).round().max(1.0) as i32;
-    let shape = geometry.shape(&node.look, r);
+    let shape = geometry.shape(&node.look, node.is_rtl(), r);
     let round = shape.radii.iter().map(|radius| radius.x.max(radius.y));
     let round = i64::from(round.fold(0.0, f32::max) as i32) + 1;
     let mut samples: Vec<Sample> = Vec::new();

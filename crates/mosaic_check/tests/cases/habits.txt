@@ -183,7 +183,7 @@ component Page {
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >>   fix (likely): write `color.line`: 3:17 `1px` -> `color.line`
 >> type.mismatch 6:17 `"1px solid red"`: this is a `string`, and a `Border` is expected
->>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>>   fix (likely): write `color.line`: 6:17 `"1px solid red"` -> `color.line`
 >> call.arguments 7:24 `raw #ff0000`: `raw` is for the arguments of components, and this isn't one
 >>   note: it stands in front of the whole value of an argument: `border: raw Border(#ff0000)`
 >>   fix (likely): leave it out: 7:24 `raw ` -> ``
@@ -278,6 +278,7 @@ component Page { Mark(tint: color.accent) }
 >> type.unknown_member 5:12 `fillStyle`: `Canvas` has no member `fillStyle`
 >>   note: what draws is given its color, and nothing is remembered for the next call: `canvas.fill_rect(rect, color.accent)` and `canvas.line(a, b, Stroke(2px, color.line))`.
 >> type.unknown_member 6:12 `fill`: `Canvas` has no member `fill`
+>>   note: a `Canvas` has `fill_circle`, `fill_path` and `fill_rect`
 >> type.unknown_member 7:12 `fillRect`: `Canvas` has no member `fillRect`
 >>   note: `canvas.fill_rect(Rect(0px, 0px, 10px, 10px), paint)` fills one.
 >> type.unknown_member 8:12 `strokeCircle`: `Canvas` has no member `strokeCircle`
@@ -339,6 +340,7 @@ theme A { font { body = "Inter"; code = 12px } }
 >> type.mismatch 1:114 `"bold"`: this is a `string`, and a `Font` is expected
 >>   fix (likely): use `font.body.bold`: 1:114 `"bold"` -> `font.body.bold`
 >> type.mismatch 1:139 `"14px Inter"`: this is a `string`, and a `Font` is expected
+>>   fix (likely): write `font.body.with(size: 14px, family: "Inter")`: 1:139 `"14px Inter"` -> `font.body.with(size: 14px, family: "Inter")`
 >> type.mismatch 2:25 `"Inter"`: this is a `string`, and a `Font` is expected
 >>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
 >>   fix (likely): write `Font(family: "Inter")`: 2:25 `"Inter"` -> `Font(family: "Inter")`
@@ -665,7 +667,7 @@ component Page { Column(gap: "md", pad: "lg", radius: "lg", shadow: "md", backgr
 >> type.mismatch 1:154 `"spring"`: this is a `string`, and a `Motion` is expected
 >>   fix (likely): use `motion.settle`: 1:154 `"spring"` -> `motion.settle`
 >> type.mismatch 1:172 `"1px solid red"`: this is a `string`, and a `Border` is expected
->>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>>   fix (likely): write `color.line`: 1:172 `"1px solid red"` -> `color.line`
 
 ## tokens without their group
 component Page { Column(gap: md, pad: lg, radius: full, background: accent) { Text("a", font: title, color: muted) } }

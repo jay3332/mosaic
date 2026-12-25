@@ -1,10 +1,11 @@
 //! Questions about what is on the screen, for tests and tools.
 
-use mosaic_abi::EventId;
+use mosaic_abi::{EventId, PropId};
 
 use crate::geometry::When;
 use crate::node::Flags;
-use crate::{NodeId, Point, Scene, Size};
+use crate::sheet::Group;
+use crate::{NodeId, Point, Scene, Size, Value};
 
 impl Scene {
     /// Whether the program listens to an event of a node.
@@ -54,8 +55,40 @@ impl Scene {
         Some(self.nodes.id(self.hit(point)?))
     }
 
-    /// Whether the window goes from right to left.
+    /// Whether the window runs from right to left.
     pub fn is_rtl(&self) -> bool {
         self.rtl
+    }
+
+    /// Everything that the styles of a node say about a property, the strongest first: whether it applies now, and its value.
+    pub fn said(&self, node: NodeId, prop: PropId) -> Vec<(bool, Value)> {
+        let Some(ix) = self.nodes.find(node) else {
+            return Vec::new();
+        };
+        let node = &self.nodes[ix];
+        let stack = self.sheets.stack(node.stack);
+        let holding = self.holding(node, ix, stack);
+        let tokens = &self.themes[usize::from(node.theme)].tokens;
+        let entries = stack.entries(Group::of(prop)).iter().rev();
+        let entries = entries.filter(|entry| entry.prop == prop);
+        entries
+            .map(|entry| {
+                let value = entry.source.read(node.slots(), tokens);
+                (entry.applies(&holding), value.clone())
+            })
+            .collect()
+    }
+
+    /// How large a node is by what is in it, with its padding and border and before anything says how large it is: its size, and the least
+    /// width that it has room in. As of the last frame.
+    pub fn natural_size(&self, node: NodeId) -> Option<(Size, f32)> {
+        let cache = &self.nodes[self.nodes.find(node)?].cache;
+        let size = Size::new(cache.natural_width(), cache.natural_height());
+        Some((size, cache.least_width()))
+    }
+
+    /// Whether what is in a view runs from right to left. A view can have a direction of its own.
+    pub fn is_rtl_in(&self, node: NodeId) -> bool {
+        (self.nodes.find(node)).map_or(self.rtl, |ix| self.nodes[ix].is_rtl())
     }
 }

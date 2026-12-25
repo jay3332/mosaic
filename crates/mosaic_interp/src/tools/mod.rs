@@ -19,7 +19,7 @@ mod tree;
 mod variants;
 
 pub use action::{Action, Keys, Target};
-pub use explore::{Edge, Explored, Limits, Reached, explore};
+pub use explore::{Edge, Explored, Limits, Reached, explore, moves, state_key};
 pub use lookout::{Awaited, Beside, Goes, Going, Lookout, Waited};
 pub use measure::Measures;
 pub use recording::{Recording, Step};

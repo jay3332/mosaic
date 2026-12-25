@@ -94,6 +94,8 @@ pub enum Goes {
     Frames,
     /// The answer to what the program has asked for with this number.
     Answer(u64),
+    /// Code that runs in the background.
+    Work,
     /// A view in this window.
     Motion(u32, NodeId),
     /// A hint appears, or a press has been a long one, if the pointer stays where it is.
@@ -291,6 +293,7 @@ impl Lookout {
                 Awaits::Time { .. } => Goes::Timer,
                 Awaits::Frame(_) => Goes::Frames,
                 Awaits::Answer(number) => Goes::Answer(number),
+                Awaits::Work(_) => Goes::Work,
                 Awaits::Change(_) => {
                     listens = true;
                     continue;
@@ -345,7 +348,7 @@ impl Lookout {
             Awaits::Time { number, .. } => number,
             // Later ones have more bits.
             Awaits::Frame(since) => since.max(0.0).to_bits(),
-            Awaits::Answer(_) | Awaits::Change(_) => return 0,
+            Awaits::Answer(_) | Awaits::Work(_) | Awaits::Change(_) => return 0,
         };
         let place = (open.instance, open.places.clone());
         let known = self.known.entry(place).or_insert(Rounds {

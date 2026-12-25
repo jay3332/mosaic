@@ -2,15 +2,18 @@
 
 use std::rc::Rc;
 
+use mosaic_abi::EventId;
 use mosaic_ir::{CompId, FuncId, ServiceId};
 use mosaic_scene::{Scene, Size};
 
+use super::remove::own_nodes;
 use super::time::{TEST_FRAME, TestTime};
 use super::windows::Look;
 use super::{Runtime, turns::ROUNDS};
 use crate::code::Render;
 use crate::instance::{ContextCell, Entry, How, Level, Provided, Scope, service_in};
 use crate::value::{Handle, Theme};
+use crate::views::scopes_in;
 use crate::{Code, Trap, Value};
 
 /// How many frames in a row a test may need, and how often things may go on at one time of its clock.
@@ -33,6 +36,13 @@ impl Runtime {
     /// # Errors
     /// With the reason why the test failed.
     pub fn run_test(&mut self, test: usize) -> Result<(), Trap> {
+        self.run_test_until_end(test);
+        self.end();
+        self.stopped.clone().map_or(Ok(()), Err)
+    }
+
+    /// The same without the end: what the test has rendered stays, as its last line has left it.
+    pub(crate) fn run_test_until_end(&mut self, test: usize) {
         self.enter();
         let program = self.program.clone();
         for (service, stand_in) in STAND_INS {
@@ -63,8 +73,63 @@ impl Runtime {
         if let Err(trap) = done {
             self.stop(trap);
         }
-        self.end();
-        self.stopped.clone().map_or(Ok(()), Err)
+    }
+
+    /// Whether this runtime runs a test.
+    pub(crate) fn has_test(&self) -> bool {
+        self.is_test
+    }
+
+    /// Whether something of the program runs when a test ends, which can fail then too: what `defer` has kept, tasks that are under way,
+    /// and views that listen to `disappear`.
+    pub(crate) fn has_last_words(&self) -> bool {
+        let mut work = self.tops();
+        while let Some(scope) = work.pop() {
+            let is_busy = scope.inst.as_ref().is_some_and(|inst| {
+                !inst.tasks.borrow().is_empty() || !inst.mounted.borrow().is_empty()
+            });
+            let mut nodes = Vec::new();
+            let items = scope.contents.borrow();
+            items.iter().for_each(|item| own_nodes(item, &mut nodes));
+            if is_busy || nodes.iter().any(|node| node.listens(EventId::Disappear)) {
+                return true;
+            }
+            work.extend(scopes_in(&scope));
+        }
+        !self.loose.is_empty()
+    }
+
+    /// Ends the test with a failure that came after its last line.
+    pub(crate) fn fail_test(&mut self, trap: Trap) {
+        self.stop(trap);
+    }
+
+    /// What the person prefers, but for what the test has said itself about a window: `with { dark: true }`.
+    pub(super) fn look_in(&self, window: u32, look: Look) -> Look {
+        let top = self.windows[window as usize].top.as_ref();
+        let Some(top) = top.filter(|_| self.is_test) else {
+            return look;
+        };
+        let given = |name: &str| {
+            let mut contexts = self.program.contexts.iter_enumerated();
+            let (context, _) = contexts.find(|(_, context)| context.name.as_str() == name)?;
+            let cell = top.level.context(context)?;
+            let value = cell.value.borrow().clone();
+            Some(value)
+        };
+        let is_on = |name, usual| match given(name) {
+            Some(Value::Bool(is_on)) => is_on,
+            _ => usual,
+        };
+        Look {
+            dark: is_on("dark", look.dark),
+            reduced_motion: is_on("reduced_motion", look.reduced_motion),
+            can_hover: is_on("can_hover", look.can_hover),
+            rtl: match given("direction") {
+                Some(Value::Enum(direction, _)) => Some(direction == 1),
+                _ => look.rtl,
+            },
+        }
     }
 
     /// Evaluates what a test has after `with`. It is around everything that the test does.
@@ -167,13 +232,15 @@ impl Runtime {
         let (mut frames, mut answers) = (0, 0);
         loop {
             self.leave_test()?;
-            let answered = self.go_on_with_known() || {
-                let finished = self.platform.finished();
-                finished.is_some_and(|(id, answer)| {
-                    self.finished(id, answer);
-                    true
-                })
-            };
+            let answered = self.go_on_with_known()
+                || {
+                    let finished = self.platform.finished();
+                    finished.is_some_and(|(id, answer)| {
+                        self.finished(id, answer);
+                        true
+                    })
+                }
+                || self.go_on_with_work(None);
             if answered {
                 answers += 1;
                 frames = 0;

@@ -338,20 +338,23 @@ fn nothing_gets_out() {
 /// A problem is where the view is written, also if it is the outermost one of its component. One of the library is where it is used.
 #[test]
 fn problems_are_told_where_they_are_written() {
+    // With numbers in these places, the checker says it already.
     let source = "\
 app Small {
   window Main { Shown() }
 }
 component Shown {
+  property height: px = 8px
   Column(width: .fill, height: .fill) {
     Around()
-    Button(on click => {}, height: 8px, min_height: 8px, pad: 0px) { \"Go\" }
+    Button(on click => {}, height: self.height, min_height: 8px, pad: 0px) { \"Go\" }
   }
 }
 component Around {
+  property size: px = 9px
   Box(
-    width: 9px,
-    height: 9px,
+    width: size,
+    height: size,
     label: \"Mark\",
     role: .button,
     on click => {},
@@ -364,8 +367,8 @@ component Around {
         let said = stage.notes().problems_text(Style::default());
         let small: Vec<&str> = said.lines().filter(|line| line.contains("small")).collect();
         assert_eq!(small.len(), 2, "{said}");
-        assert!(small[0].ends_with("main.mos:11:3"), "{said}");
-        assert!(small[1].ends_with("main.mos:7:5"), "{said}");
+        assert!(small[0].ends_with("main.mos:13:3"), "{said}");
+        assert!(small[1].ends_with("main.mos:8:5"), "{said}");
     }
 }
 
@@ -560,6 +563,10 @@ fn components_of_the_library_are_whole() {
             if component.is_intrinsic || !component.generics.is_empty() || !item.exported {
                 continue;
             }
+            // The parts of a `Markdown` get a look with functions, which can't be made up.
+            if path.starts_with("std/ui/markdown_") {
+                continue;
+            }
             let subject = Subject::Component {
                 file: path.clone(),
                 name: component.name.name.to_string(),
@@ -577,4 +584,22 @@ fn components_of_the_library_are_whole() {
     }
     assert!(count > 40, "{count}");
     assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
+fn a_thousand_values_that_need_each_other() {
+    let mut source = "component App {\n  state v0 = 1\n  Text(\"$v1000\")\n".to_owned();
+    for i in 1..=1000 {
+        source += &format!("  computed v{i} = v{} + 1\n", i - 1);
+    }
+    source += "}\n";
+    let look = move || {
+        let mut stage = open_one(&workspace(&[("main.mos", &source)]), "App", &[]);
+        assert_eq!(stage.stop().map(|stop| stop.message), None);
+        let shown = words(&mut stage);
+        assert!(shown.contains("1001"), "{shown}");
+    };
+    // As the command does it.
+    let roomy = std::thread::Builder::new().stack_size(128 << 20);
+    roomy.spawn(look).unwrap().join().unwrap();
 }

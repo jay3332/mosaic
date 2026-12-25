@@ -4,6 +4,7 @@ use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, Symbol};
 use mosaic_ir::{FuncId, Optimize, Program};
 
+use crate::code::given::follow_defaults;
 use crate::code::view::start::Page;
 use crate::code::{Facts, Gen, Missing};
 use crate::first;
@@ -37,6 +38,8 @@ pub enum Fidelity {
 pub struct Options {
     /// Readable code, and help for whoever writes the program.
     pub is_dev: bool,
+    /// The page can give its state to a changed one, for `mosaic run`.
+    pub keeps_state: bool,
     /// What matters more: the size of the output or its speed.
     pub optimize: Optimize,
     /// How exact the picture is. Only [`Fidelity::Normal`] can be generated so far: exact pictures need the canvas of native programs.
@@ -54,6 +57,7 @@ impl Options {
     pub fn dev(entry: Entry) -> Self {
         Self {
             is_dev: true,
+            keeps_state: false,
             optimize: Optimize::Balanced,
             fidelity: Fidelity::Normal,
             prerender: false,
@@ -187,7 +191,8 @@ fn script(
     sources: Option<&SourceMap>,
     options: &Options,
 ) -> Result<(Script, Option<Page>), Vec<Missing>> {
-    let facts = Facts::of(program, options);
+    let program = follow_defaults(program);
+    let facts = Facts::of(&program, options);
     let mut g = Gen::new(&facts, options);
     g.sources = sources;
     match &options.entry {

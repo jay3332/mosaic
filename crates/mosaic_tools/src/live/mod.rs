@@ -24,7 +24,7 @@ pub use journal::Journal;
 pub use notation::read_value;
 pub(crate) use outside::request_of;
 pub use outside::{Trace, Watched};
-pub use running::{App, Meant, Running, failure, open};
+pub use running::{App, Meant, Running, failure, is_number, open};
 use views::Views;
 pub use wait::{lookout, waited};
 
@@ -46,7 +46,7 @@ pub struct Origin<'a> {
 
 impl Origin<'_> {
     /// Whether something isn't the library's.
-    fn is_own(&self, span: Span) -> bool {
+    pub(crate) fn is_own(&self, span: Span) -> bool {
         let path = &self.sources.file(span.file).path;
         !path.starts_with("std/") || Some(path.as_str()) == self.looked_at
     }

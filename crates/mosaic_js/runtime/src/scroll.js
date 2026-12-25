@@ -15,9 +15,18 @@ export const onScroll = (el, f) => el.addEventListener('scroll', () => turn(f, s
 /** `stick_to_end`. `el` is the element that scrolls. Gives a function that says whether it does so, for a value that changes. */
 export const stickToEnd = (el, sticks = true) => {
   let end = true;
+  // How far it can go, along the axes that it has.
+  const far = () => [el.classList.contains('Sy') ? 0 : el.scrollWidth - el.clientWidth, el.classList.contains('Sx') ? 0 : el.scrollHeight - el.clientHeight];
   // Tests don't wait for the browser to tell about sizes.
-  const follow = el._follow = () => { if (end && sticks) el.scrollTop = el.scrollHeight };
-  el.addEventListener('scroll', () => { end = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 }, { passive: true });
+  const follow = el._follow = () => {
+    if (!end || !sticks) return;
+    const [x, y] = far();
+    el.scrollTo(isMirrored(el) ? -x : x, y);
+  };
+  el.addEventListener('scroll', () => {
+    const [x, y] = far();
+    end = Math.abs(el.scrollLeft) >= x - 1 && el.scrollTop >= y - 1;
+  }, { passive: true });
   const sizes = new ResizeObserver(follow), each = (nodes, how) => nodes.forEach(n => { if (n.nodeType === 1) sizes[how](n) });
   each([el, ...el.children], 'observe');
   // Where the content scrolls itself, any of its children can grow, and there can be new ones.
@@ -38,7 +47,7 @@ export const stepOf = (el, key, shift) => {
     page = Math.max(view - 40, view / 2);
   let by = arrow < 0 ? { PageUp: -page, PageDown: page, ' ': shift ? -page : page, Home: -1e9, End: 1e9 }[key] : arrow % 2 ? 40 : -40;
   const x = arrow < 0 ? sideways : arrow > 1;
-  if (arrow < 0 && x && isMirrored()) by = -by;
+  if (arrow < 0 && x && isMirrored(el)) by = -by;
   if (by && /\bS[xy]\b/.test(el.className) && canScroll(el, x ? by : 0, x ? 0 : by)) return x ? { left: by } : { top: by };
 };
 /**

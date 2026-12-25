@@ -982,12 +982,23 @@ static void K_test(void) {
 
 // things_that_wait_for_a_size -----------------------------------------------------------------------------------------
 
-typedef struct Cell { mos_inst inst; int32_t number; } Cell;
-static const mos_kind Cell_kind = {.size = sizeof(Cell)};
+typedef struct Cell { mos_inst inst; int32_t number, content_for; } Cell;
+static void Cell_start(Cell *self) {
+  self->content_for = self->number;
+  say("make cell %d", (int)self->number);
+}
+static bool Cell_fetch(mos_inst *i) {
+  Cell *self = (Cell *)i;
+  if (self->number == self->content_for) return false;
+  mos_due_load(0);
+  Cell_start(self);
+  return true;
+}
+static const mos_kind Cell_kind = {.size = sizeof(Cell), .fetch = Cell_fetch};
 static Cell *Cell_new(mos_frame *up, uint32_t pos, mos_node parent, mos_node before, int32_t number) {
   Cell *self = mos_frame_new(&Cell_kind, MOS_FRAME_INST, up, pos, parent);
   self->number = number;
-  say("make cell %d", (int)number);
+  Cell_start(self);
   self->inst.frame.root = box_new(parent, before);
   return self;
 }
@@ -1070,8 +1081,13 @@ static void Sizes_update(mos_frame *f, uint32_t dirty) {
   mos_walk(f, 1);
   mos_each_update(&self->each, &Sizes_1_each, self, (uint32_t)self->columns, f, 1);
   mos_walk(f, 3);
-  if (!self->many) self->many = Cell_new(f, 3, f->root, mos_node_after(f, 3), mos_mul_i32(self->columns, 10, 0));
-  else self->many->number = mos_mul_i32(self->columns, 10, 0);
+  int32_t number = mos_mul_i32(self->columns, 10, 0);
+  if (!self->many) {
+    self->many = Cell_new(f, 3, f->root, mos_node_after(f, 3), number);
+    return;
+  }
+  if (number != self->many->number) self->many->number = number, mos_props_changed(&self->many->inst, 0, 0);
+  mos_frame_update(&self->many->inst.frame);
 }
 static void Sizes_remove(mos_frame *f) {
   Sizes *self = (Sizes *)f;

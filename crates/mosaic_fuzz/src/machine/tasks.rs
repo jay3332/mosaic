@@ -13,6 +13,8 @@ pub struct Tasks<'p> {
     pub(super) ready: Vec<TaskId>,
     /// Timers that aren't over, with the time at which they are due.
     pub(super) timers: Vec<Timer>,
+    /// Work in the background that hasn't arrived, in the order in which it was started, with what comes out.
+    works: Vec<(TaskId, Outcome)>,
     numbers: u64,
     /// The task whose code runs, and how much of its journal it has read.
     pub(super) current: Option<(TaskId, usize)>,
@@ -253,6 +255,7 @@ impl<'p> Eval<'p> {
             self.cancel(call)?;
         }
         self.tasks.timers.retain(|t| t.task != id);
+        self.tasks.works.retain(|(task, _)| *task != id);
         self.tasks.ready.retain(|t| *t != id);
         self.tasks.all[id].is_closing = true;
         match self.run_task(id) {
@@ -294,6 +297,21 @@ impl<'p> Eval<'p> {
         }
     }
 
+    /// Everything that was started in the background arrives, each work in a turn of its own.
+    pub(super) fn arrive(&mut self) -> Result<(), Exit> {
+        let mut turns = 0;
+        while !self.tasks.works.is_empty() {
+            turns += 1;
+            if turns > 10_000 {
+                return Self::endless();
+            }
+            let (task, result) = self.tasks.works.remove(0);
+            let value = result?;
+            self.turn(|this| this.resume(task, Some(value)))?;
+        }
+        Ok(())
+    }
+
     /// A new timer for the task that runs.
     fn sleep(&mut self, task: TaskId, time: f64) {
         self.tasks.numbers += 1;
@@ -312,6 +330,19 @@ impl<'p> Eval<'p> {
             let (task, _) = self.tasks.current.expect("only tasks wait");
             return self.outside(|this| {
                 this.sleep(task, time);
+                Err(Exit::Wait)
+            });
+        }
+        if let Kind::Background(work) = &e.kind {
+            let (task, _) = self.tasks.current.expect("only tasks wait");
+            return self.outside(|this| {
+                // It has the values of now, so it can be done now. If it stops, that is on arrival.
+                let work = this.eval(f, work)?;
+                let result = match this.apply(&work, Vec::new()) {
+                    Err(Exit::Fuel) => return Err(Exit::Fuel),
+                    result => result,
+                };
+                this.tasks.works.push((task, result));
                 Err(Exit::Wait)
             });
         }
@@ -381,6 +412,16 @@ impl<'p> Eval<'p> {
         match self.start_async(f, e, false, Some(told))? {
             Value::Task(task) => Ok(task),
             other => panic!("a call gave {other:?}"),
+        }
+    }
+
+    /// Evaluates the arguments of a call of an async function, and nothing else.
+    pub(super) fn try_arguments(&mut self, f: &mut Frame, e: &Expr) -> Result<(), Exit> {
+        match &e.kind {
+            Kind::Call { func, args, .. } | Kind::Method { func, args, .. } => {
+                self.arguments(f, args, *func).map(drop)
+            }
+            other => panic!("{other:?} isn't a call of an async function"),
         }
     }
 

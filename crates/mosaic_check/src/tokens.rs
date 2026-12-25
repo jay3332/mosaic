@@ -3,7 +3,7 @@
 //! This is all that components need to know of themes. The first theme that has a token, starting from `Base`, declares it
 //! and gives it its type. What themes say about the values is in [`crate::themes`].
 
-use mosaic_base::{Diagnostic, FixStatus, IndexVec, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::{ThemeId, Token, TokenId, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, ItemKind, ThemeEntry};
 
@@ -18,8 +18,8 @@ use crate::types::TypeScope;
 pub(crate) struct Tokens<'a> {
     /// The tokens of each group.
     pub groups: Map<Symbol, Map<Symbol, TokenId>>,
-    /// A module of each package that has a theme with the group.
-    origins: Map<Symbol, Vec<ModuleId>>,
+    /// A module of each package that has a theme with the group, and where that stands.
+    origins: Map<Symbol, Vec<(ModuleId, Span)>>,
     pub infos: IndexVec<TokenId, TokenInfo<'a>>,
     /// The one whose value is being checked. It can't be made from itself, so nothing suggests it there.
     pub made: Option<TokenId>,
@@ -58,8 +58,9 @@ impl<'a> Checker<'a> {
                 self.tokens.groups.entry(group.name).or_default();
                 let package = self.modules[module].package;
                 let origins = self.tokens.origins.entry(group.name).or_default();
-                if origins.iter().all(|m| self.modules[*m].package != package) {
-                    origins.push(module);
+                let mut packages = origins.iter().map(|(m, _)| self.modules[*m].package);
+                if packages.all(|of| of != package) {
+                    origins.push((module, group.span));
                 }
                 for token in tokens {
                     if let ThemeEntry::Token(token) = token {
@@ -75,13 +76,18 @@ impl<'a> Checker<'a> {
     /// Whether a name means a group of tokens in a module. Packages don't know those of packages that use them, whose
     /// names could be the ones of their own members.
     pub fn knows_group(&self, module: ModuleId, name: Symbol) -> bool {
-        let Some(origins) = self.tokens.origins.get(&name) else {
-            return false;
-        };
+        self.origin_of_group(module, name).is_some()
+    }
+
+    /// Where the group of tokens is declared that a name means in a module.
+    pub fn origin_of_group(&self, module: ModuleId, name: Symbol) -> Option<Span> {
         let package = self.modules[module].package;
-        origins.iter().map(|m| &self.modules[*m]).any(|of| {
+        let mut origins = self.tokens.origins.get(&name)?.iter();
+        let found = origins.find(|(of, _)| {
+            let of = &self.modules[*of];
             of.is_std || of.package == package || self.project.depends_on(package, of.package)
-        })
+        });
+        found.map(|(_, span)| *span)
     }
 
     /// The groups that a module knows, in no order.
@@ -200,24 +206,34 @@ impl<'a> Checker<'a> {
         ty
     }
 
-    /// A name after a group that has no such token.
-    pub fn unknown_token(&mut self, group: Symbol, name: Ident) {
+    /// The names in a group. The ones that are used most are declared first.
+    fn names_in(&self, group: Symbol) -> Vec<&'static str> {
         let tokens = self.tokens.groups[&group].iter();
         let mut tokens: Vec<_> = (tokens.map(|(name, id)| (*id, name.as_str())))
             .filter(|(id, _)| Some(*id) != self.tokens.made)
             .collect();
         // The ones that are used most are declared first.
         tokens.sort_unstable();
-        let names: Vec<&str> = tokens.into_iter().map(|(_, name)| name).collect();
+        tokens.into_iter().map(|(_, name)| name).collect()
+    }
+
+    /// The token that is meant by a name that no token of the group has.
+    pub fn token_like(&self, group: Symbol, word: &str) -> Option<String> {
+        let names = self.names_in(group);
+        crate::suggest::look_token(word, |meant| names.contains(&meant))
+            .or_else(|| crate::text::similar(word, names.iter().copied()))
+            .map(|name| name.to_string())
+    }
+
+    /// A name after a group that has no such token.
+    pub fn unknown_token(&mut self, group: Symbol, name: Ident) {
+        let names = self.names_in(group);
         let mut diagnostic = Diagnostic::error(
             "token.unknown",
             name.span,
             format!("there is no token `{}` in the group `{group}`", name.name),
         );
-        let word = name.name.as_str();
-        let better = crate::suggest::look_token(word, |meant| names.contains(&meant))
-            .or_else(|| crate::text::similar(word, names.iter().copied()));
-        if let Some(better) = better {
+        if let Some(better) = self.token_like(group, name.name.as_str()) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("use `{better}`"),

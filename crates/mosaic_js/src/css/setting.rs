@@ -98,6 +98,11 @@ pub(super) fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32> 
     out
 }
 
+/// Whether some view has a `direction` of its own, in a program that isn't always from left to right.
+pub(crate) fn turns(css: &Css<'_>) -> bool {
+    css.options.can_mirror && !given(css, PropId::Direction).is_empty()
+}
+
 /// Whether this is an icon that is mirrored in some state, on a page that may run from right to left.
 fn flips(css: &Css<'_>, web: &Web<'_, '_>, group: &[ViewId]) -> bool {
     let values = |prop: PropId| {
@@ -193,7 +198,7 @@ fn covering(css: &Css<'_>, web: &Web<'_, '_>) -> HashSet<ViewId> {
         let mut values = blocks.flat_map(|view| web.blocks[view.index()].iter().map(|b| &b.values));
         match web.kind(view) {
             // It is in front of everything.
-            NodeKind::Layer => return false,
+            NodeKind::Layer => false,
             NodeKind::Custom | NodeKind::Platform => true,
             // The one with the picture is placed in the other.
             _ if web.form(view) == Form::Over => true,
@@ -244,6 +249,7 @@ pub(super) fn settings(
         case.is_none_or(|(case, _)| case == TextAlign::Justify as u32)
     };
     let has_justified = given(css, PropId::TextAlign).iter().any(is_justified);
+    let turns = turns(css);
     let mut out = HashMap::new();
     for (&node, group) in &web.group {
         let has = |view: ViewId, prop: PropId| {
@@ -281,6 +287,7 @@ pub(super) fn settings(
             .any(|view| css.views[*view].meaning.has_leaving);
         let setting = Setting {
             can_mirror: css.options.can_mirror,
+            turns,
             has_tracking,
             has_figures,
             has_apart,

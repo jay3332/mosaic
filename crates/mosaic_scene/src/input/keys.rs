@@ -38,7 +38,7 @@ impl Scene {
 
     /// True if a handler or something in the scene has used it.
     pub(super) fn key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
-        self.input.by_key = true;
+        self.input.by_press = false;
         if self.offer_key(key, host) {
             return true;
         }
@@ -124,11 +124,12 @@ impl Scene {
             return true;
         }
         // More is where the line goes on.
+        let rtl = focused.is_some_and(|ix| self.nodes[ix].is_rtl());
         let step = match key.named {
             NamedKey::Up => Some(EventId::Increment),
             NamedKey::Down => Some(EventId::Decrement),
-            NamedKey::Right if !self.rtl => Some(EventId::Increment),
-            NamedKey::Left if self.rtl => Some(EventId::Increment),
+            NamedKey::Right if !rtl => Some(EventId::Increment),
+            NamedKey::Left if rtl => Some(EventId::Increment),
             NamedKey::Right | NamedKey::Left => Some(EventId::Decrement),
             _ => None,
         };

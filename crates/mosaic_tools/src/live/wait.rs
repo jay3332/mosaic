@@ -66,6 +66,7 @@ fn tell(
     let kind = match going.what {
         Goes::Timer => "timer",
         Goes::Frames => "frames",
+        Goes::Work => "work",
         Goes::Answer(number) => {
             what = asked(number).unwrap_or_default();
             "request"

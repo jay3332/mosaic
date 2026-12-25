@@ -4,7 +4,7 @@ use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Idx, IndexVec, Span};
 use mosaic_ir::{
     Attr, BlockId, CellKind, Code, CompId, CompKind, CompUse, Component, FuncId, Handler,
-    HandlerEvent, Local, LocalId, Node, Rule, StyleCond, View,
+    HandlerEvent, Local, LocalId, Node, PageFact, Rule, StyleCond, View,
 };
 
 use super::flow::{Flow, Role, SHOWN, To, Value};
@@ -20,7 +20,7 @@ const ROUNDS: usize = 3;
 impl<'c, 'a> Flow<'c, 'a> {
     /// Looks at everything in a program that somebody can see. Tests, specs and explorations have nothing for people.
     pub fn of(c: &'c Checker<'a>, no_locals: &'c IndexVec<LocalId, Local>) -> Self {
-        let reached = Reached::new(&c.program, &c.notes);
+        let reached = Reached::new(c);
         let mut flow = Flow::over(c, no_locals, &reached, Map::default());
         // `let title = card.title` says nothing about its type. What it is was perhaps found only after it was used.
         for _ in 0..ROUNDS {
@@ -144,6 +144,13 @@ impl<'c, 'a> Flow<'c, 'a> {
         }
         for func in &comp.mounts {
             self.made(*func, &[], To::default());
+        }
+        for (fact, code) in &comp.page {
+            let to = match fact {
+                PageFact::Title | PageFact::Description => To::words(Role::Title(fact.name())),
+                _ => To::default(),
+            };
+            self.code(code, &to);
         }
         if let CompKind::Gesture { phases, .. } = &comp.kind {
             for handler in phases.iter().flatten() {

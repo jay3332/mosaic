@@ -8,15 +8,17 @@
 //! - A declaration is a type, a name and maybe a value: `int x = 5;`. Every variable has a declaration of its own.
 //! - Functions, `if`, `for`, `break`, `continue`, `return`, assignments and the operators of C on operands of the same type. The amount of a
 //!   shift is a `uint`. Operators of different kinds are always in parentheses, because WGSL asks for them.
-//! - A number with `d` at its end has the digits for 64 bits. Only CUDA has a use for them, in what `cuda.txt` defines. Elsewhere it is a
-//!   `float` like others.
+//! - A number with `d` at its end has the digits for 64 bits. Only CUDA gets such numbers, for what `cuda.txt` defines.
 //! - `int(x)`, `uint(x)` and `float(x)` convert, and `native_…` are functions that every language has under some name.
 //! - `RUN` as the first parameter and argument passes on `run`, the structure with everything that belongs to one run, such as whether it
 //!   stopped. Metal and CUDA have no variables that each run has for itself, so they pass a reference. The others have one, and `RUN` is
 //!   nothing.
 //!
-//! There is no `?:`, and `&&` and `||` have nothing on their right that does more than compute: in older HLSL both sides always run. Where NaN can
-//! be, `mo_less`, `mo_most` and `mo_same` compare numbers with a point: see `mo_compared` in `library.txt`.
+//! There is no `?:`, and `&&` and `||` have nothing on their right that does more than compute: in older HLSL both sides always run. For the same
+//! reason, two loops of one function have variables with different names. Where NaN can be, `mo_less`, `mo_most` and `mo_same` compare numbers with
+//! a point: see `mo_compared` in `library.txt`.
+
+use std::collections::BTreeSet;
 
 /// A language that graphics cards are programmed in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -27,8 +29,8 @@ pub enum Language {
     Wgsl,
     /// Metal's language, version 2.0 and later, after `#include <metal_stdlib>` and `using namespace metal;`.
     Metal,
-    /// The language of Direct3D, shader model 5.0 and later. Compile it with `/Gis`, because otherwise the compiler may change what
-    /// floating-point arithmetic gives.
+    /// The language of Direct3D, shader model 5.0 and later, for `fxc` and `dxc`. Compile it with `/Gis`, because otherwise the compiler may
+    /// change what floating-point arithmetic gives.
     Hlsl,
     /// C++ for cards from NVIDIA. Compile it with [`CUDA_OPTIONS`].
     Cuda,
@@ -75,6 +77,46 @@ fn tokens<'t>(mut text: &'t str) -> Vec<Token<'t>> {
     all
 }
 
+/// The variables of a function in which an item changes at a computed position. The function begins with its `{`, and others may follow.
+fn changed_at_positions<'t>(function: &[Token<'t>]) -> BTreeSet<&'t str> {
+    let mut depth = 0;
+    let end = function.iter().position(|token| {
+        match token {
+            Token::Sign("{") => depth += 1,
+            Token::Sign("}") => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    });
+    let statements = function[..end.unwrap_or(function.len())]
+        .split(|token| matches!(token, Token::Sign("{" | "}" | ";")));
+    let (mut declared, mut changed) = (BTreeSet::new(), BTreeSet::new());
+    for mut statement in statements {
+        while let [Token::Space(_), rest @ ..] = statement {
+            statement = rest;
+        }
+        match statement {
+            [Token::Word(_), Token::Space(_), Token::Word(name), ..] => {
+                declared.insert(*name);
+            }
+            // Only an assignment begins like this.
+            [Token::Word(name), path @ ..] if matches!(path[..], [Token::Sign("." | "["), ..]) => {
+                let mut path = path.split(|token| *token == Token::Sign("="));
+                let path = path.next().unwrap_or_default();
+                let is_computed = path
+                    .windows(2)
+                    .any(|two| two[0] == Token::Sign("[") && !matches!(two[1], Token::Number(_)));
+                // Lists in the memory of the card are no variables.
+                if is_computed && declared.contains(name) {
+                    changed.insert(*name);
+                }
+            }
+            _ => {}
+        }
+    }
+    changed
+}
+
 impl Language {
     /// Every language.
     pub const ALL: [Self; 5] = [Self::Glsl, Self::Wgsl, Self::Metal, Self::Hlsl, Self::Cuda];
@@ -104,6 +146,12 @@ impl Language {
     /// its fast arithmetic off.
     pub(crate) const fn keeps_nan(self) -> bool {
         matches!(self, Self::Metal | Self::Hlsl | Self::Cuda)
+    }
+
+    /// Whether a compiler reads it that mixes up values in short branches: see `branches.rs`. NVIDIA's compiler for Vulkan gets WGSL from
+    /// browsers. GLSL is for OpenGL and WebGL, where it computes the same functions right.
+    pub(crate) const fn can_mix_up(self) -> bool {
+        matches!(self, Self::Wgsl)
     }
 
     /// What has to be in front of everything else.
@@ -164,13 +212,8 @@ impl Language {
     }
 
     fn number(self, number: &str) -> String {
-        if let Some(digits) = number.strip_suffix('d')
-            && let Ok(value) = digits.parse::<f64>()
-        {
-            return match self {
-                Self::Cuda => digits.into(),
-                _ => self.number(&format!("{:?}", value as f32)),
-            };
+        if let Some(digits) = number.strip_suffix('d') {
+            return digits.into();
         }
         let is_float = !number.ends_with('u') && number.contains(['.', 'e']);
         if is_float && matches!(self, Self::Metal | Self::Cuda) {
@@ -184,6 +227,9 @@ impl Language {
     }
 
     /// Writes text of the [dialect](self) in this language. For entry points that are the same everywhere but for the words.
+    ///
+    /// In HLSL, a variable is an array of one if a function changes something in it at a computed position. Microsoft's older compiler keeps
+    /// structures in registers, and those have no such positions: it refuses the text. An array is in memory that has them.
     pub fn spell(self, text: &str) -> String {
         let tokens = tokens(text);
         // The token after `i` that isn't space, and where it is.
@@ -199,6 +245,8 @@ impl Language {
         let (mut depth, mut in_struct, mut in_header) = (0u32, false, false);
         // In WGSL, the type of the result comes after the parameters.
         let mut result = None;
+        // The variables of a function in HLSL that are arrays of one.
+        let mut arrays = BTreeSet::new();
         let mut i = 0;
         while i < tokens.len() {
             match tokens[i] {
@@ -251,6 +299,13 @@ impl Language {
                                 out.push_str(&format!("var {name}: {ty}"));
                             }
                         }
+                        Some((at, name)) if arrays.contains(name) => {
+                            out.push_str(&format!("{word} {name}[1]"));
+                            if let Some((_, Token::Sign("="))) = next(at) {
+                                out.push_str(&format!("; {name}[0]"));
+                            }
+                            i = at;
+                        }
                         _ => {
                             if is_function {
                                 out.push_str(match self {
@@ -260,6 +315,9 @@ impl Language {
                                 });
                             }
                             out.push_str(&self.word(word));
+                            if arrays.contains(word) {
+                                out.push_str("[0]");
+                            }
                         }
                     }
                 }
@@ -271,11 +329,17 @@ impl Language {
                         "{" => {
                             if in_header {
                                 in_header = false;
+                                if self == Self::Hlsl {
+                                    arrays = changed_at_positions(&tokens[i..]);
+                                }
                             }
                             depth += 1;
                         }
                         "}" => {
                             depth -= 1;
+                            if depth == 0 {
+                                arrays.clear();
+                            }
                             if in_struct {
                                 in_struct = false;
                                 // The semicolon after it.
@@ -412,14 +476,58 @@ static void h(thread mo_Run& run) { run.stop = as_type<uint>(2.0f); }
     }
 
     #[test]
+    fn items_that_change_in_hlsl() {
+        let text = "L0 make_L0(int item) {
+L0 r;
+for (int i = 0; i < 3; i++) { r.at[i] = item; }
+return r;
+}
+int f(L0 a, int i) {
+L0 x = a;
+L0 y = a;
+S1 z;
+y.at[2] = x.at[i];
+z.b.at[0].at[i] = y.at[i];
+if (same(z.b.at[i], a) == false) { z = g(y, z); }
+x = z.b.at[1];
+return z.b.at[0].at[2];
+}
+int h(L0 z) { return z.at[1]; }
+";
+        assert_eq!(
+            Language::Hlsl.spell(text),
+            "L0 make_L0(int item) {
+L0 r[1];
+for (int i = 0; i < 3; i++) { r[0].at[i] = item; }
+return r[0];
+}
+int f(L0 a, int i) {
+L0 x = a;
+L0 y = a;
+S1 z[1];
+y.at[2] = x.at[i];
+z[0].b.at[0].at[i] = y.at[i];
+if (same(z[0].b.at[i], a) == false) { z[0] = g(y, z[0]); }
+x = z[0].b.at[1];
+return z[0].b.at[0].at[2];
+}
+int h(L0 z) { return z.at[1]; }
+"
+        );
+        assert_eq!(
+            Language::Hlsl.spell("void f(int i) { L0 x = y; x.at[i] = 1; mo_o[i] = x; }"),
+            "void f(int i) { L0 x[1]; x[0] = y; x[0].at[i] = 1; mo_o[i] = x[0]; }"
+        );
+        assert_eq!(Language::Glsl.spell(text), text);
+    }
+
+    #[test]
     fn digits_for_64_bits() {
         let text = "f(x, 0.4166666666666667d, (-1e-7d))";
         assert_eq!(
             Language::Cuda.spell(text),
             "f(x, 0.4166666666666667, (-1e-7))"
         );
-        assert_eq!(Language::Metal.spell(text), "f(x, 0.41666666f, (-1e-7f))");
-        assert_eq!(Language::Wgsl.spell(text), "f(x, 0.41666666, (-1e-7))");
     }
 
     #[test]
