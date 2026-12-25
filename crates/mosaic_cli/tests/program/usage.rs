@@ -18,6 +18,7 @@ fn help_and_version() {
         "add",
         "remove",
         "update",
+        "bind",
         "languages",
         "outline",
         "docs",

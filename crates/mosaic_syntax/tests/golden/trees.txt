@@ -1399,3 +1399,18 @@ service s {
     (state b (: int) private)
     (async-computed c (call d ()) private)
     (func private e)))
+
+=== a try at the end of a key
+func f() {
+  let a = [b?: 1, c.d()?: 2]
+  let e = [
+    g ?? h?: 3,
+  ]
+}
+---
+(module
+  (func
+    f
+    (block
+      (let a (map [:] (: (try b) 1) (: (try (call (. c d) ())) 2)))
+      (let e (map [:] (: (?? g (try h)) 3))))))

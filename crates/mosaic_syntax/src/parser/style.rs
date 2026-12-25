@@ -52,6 +52,10 @@ impl Parser<'_> {
         let next = self.nth_token(1);
         let named = !next.newline_before && next.kind.is_name();
         Some(match self.tok.kind {
+            T::Use if self.at_use_with_choice() => {
+                let (cond, rules) = self.use_with_choice("; ");
+                StyleKind::When { cond, rules }
+            }
             T::Use if named => {
                 self.bump();
                 StyleKind::Use(self.use_rest())

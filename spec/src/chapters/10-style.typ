@@ -132,7 +132,7 @@ A #term[template] is a named list of settings for one component. `template Prima
 - A required property counts as given only if it is an argument of the call. A template can't replace that.
 
 #error-rule("template.unknown")[`use` names no template for the component or for `View`, and no gesture.]
-#error-rule("template.property")[`set` names neither a property of the component nor a universal argument, or it names `theme`, or its value doesn't fit.]
+#error-rule("template.property")[`set` names neither a property of the component nor a universal argument, or it names `theme`. A value that doesn't fit is a `type.mismatch`.]
 #error-rule("template.cycle")[A template uses itself, directly or through others.]
 #error-rule("template.duplicate")[A module declares two templates with the same name for the same component.]
 

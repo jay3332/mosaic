@@ -39,7 +39,7 @@ Settings have the form `name = e`, with a constant expression:
 
 `provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")).
 
-#error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have.]
+#error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have. A value of another type is a `type.mismatch`.]
 #error-rule("app.duplicate")[The package that is built has more than one `app`. Those of dependencies don't count.]
 #error-rule("app.provide")[`provide` in an `app` names something that isn't a service.]
 

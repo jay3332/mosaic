@@ -3,6 +3,8 @@
 
 mod about;
 mod agents;
+mod bind;
+mod build;
 mod check;
 mod dependencies;
 mod languages;
@@ -78,6 +80,49 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic run examples/files.mos --target terminal",
         run: run::run,
+    },
+    Command {
+        name: "build",
+        about: "Makes something to ship",
+        details: "Builds for each target of the `app` that can be built so far, which is the web, and puts the result into `dist` in the \
+                  package, with a folder for each. A single file gets a folder with its name in there. What was built before is \
+                  replaced at the end, and only if everything worked. Files that somebody else has put there stay.",
+        arguments: &[Argument {
+            name: "path",
+            about: "A package or a file. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: false,
+        }],
+        options: &[
+            Opt {
+                name: "target",
+                letter: Some('t'),
+                about: "What to build for. Without it, all targets of the app that can be built",
+                value: Some(Value::Choice(mosaic_tools::build::TARGETS)),
+            },
+            Opt {
+                name: "optimize",
+                letter: None,
+                about: "What matters most. Without it, what the app says",
+                value: Some(Value::Choice(mosaic_tools::build::LEVELS)),
+            },
+            Opt {
+                name: "out",
+                letter: Some('o'),
+                about: "The folder for the result, which has to be new, empty or from an earlier build. Without `--target`, each \
+                        target gets a folder in it",
+                value: Some(Value::Folder),
+            },
+            Opt {
+                name: "develop",
+                letter: None,
+                about: "For looking for mistakes: readable, with a map to the source",
+                value: None,
+            },
+        ],
+        example: "mosaic build examples/mail --target web",
+        run: build::build,
     },
     Command {
         name: "check",
@@ -257,6 +302,25 @@ pub const COMMANDS: &[Command] = &[
         ],
         example: "mosaic update charts --newest",
         run: dependencies::update,
+    },
+    Command {
+        name: "bind",
+        about: "Writes the declarations for a C library or a package from npm",
+        details: "A library is a header, such as `sqlite3.h`, or a package that is in `node_modules`, such as `marked`. What isn't certain \
+                  gets a comment that begins with `Check:` and says what to look at. Without `--out`, the declarations go to standard \
+                  output. A file that is there already stays as it is.\n\n\
+                  In names, `*` stands for any characters. Headers are read with the C compiler of the system. Nothing is downloaded, and \
+                  nothing of the library is run.",
+        arguments: &[Argument {
+            name: "library",
+            about: "`sqlite3.h`, a header of your own such as `native/tiny.h`, or `marked`",
+            value: Value::PathOr("library", Vec::new),
+            needed: true,
+            many: false,
+        }],
+        options: &bind::OPTIONS,
+        example: "mosaic bind zlib.h --link z --only 'crc32,gz*' --out src/zlib.mos",
+        run: bind::bind,
     },
     Command {
         name: "languages",
