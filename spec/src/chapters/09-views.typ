@@ -100,8 +100,11 @@ Without `key`, a `for` is an error if its block can hold something that would th
 
 - a component with a `state`, `async computed`, `watch` or `mount`,
 - a `TextInput`, a `Scroll` or a `Layer`,
-- a view with `enter`, `exit` or `shared`,
-- a slot of the component around it.
+- a view with `exit` or `shared`, or with an `enter` that doesn't repeat `.forever` in every case,
+- a gesture with a `state`, or a `provide` that makes a service with one,
+- a slot of the component around it, or another value of the type `View` that comes from outside of the component.
+
+Views that are arguments count too, also in a list or as the result of a function: `Holder(content: Counter())` is like `Holder { Counter() }`.
 
 #error-rule("view.key")[A `for` whose block can hold something has no `key`.]
 

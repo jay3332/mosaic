@@ -2,13 +2,13 @@
 
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Diagnostic, FixStatus, Symbol};
-use mosaic_ir::visit::each_expr;
 use mosaic_ir::{
-    Attr, BlockId, CellKind, CompId, CompUse, Component, Expr, ExprKind, FuncId, Node, Program,
-    Rule, Ty,
+    Attr, BlockId, CellKind, CompId, CompKind, CompUse, Component, Expr, ExprKind, FuncId, Node,
+    Program, Rule, Ty,
 };
 
 use super::walk::{Look, inside, parts};
+use crate::Project;
 use crate::checker::Checker;
 use crate::comps::Loop;
 use crate::decl::Structural;
@@ -21,26 +21,42 @@ type Memory = Option<String>;
 /// Which components remember something.
 struct Memories<'p> {
     program: &'p Program,
+    /// For loops of the library, which nobody can give a key because of what a theme adds to their views: only what the library writes counts.
+    only_in: Option<&'p Project>,
     comps: Map<CompId, Memory>,
+    /// Those that are looked at now, from the outside in.
+    open: Vec<CompId>,
+    /// Those that remember nothing, unless one that was open at that time does.
+    unsure: Vec<CompId>,
     /// The functions whose views were looked at for this loop or component. They can show each other.
     followed: Set<FuncId>,
 }
 
-/// Whether a value is a `Transition` that starts over again and again, as that of a spinner. It looks the same for every
-/// item.
+/// Whether a value is a `Transition` that starts over again and again whatever happens, as that of a spinner. It looks the same for
+/// every item.
 fn repeats_forever(program: &Program, value: &Expr) -> bool {
-    let mut found = false;
-    each_expr(value, &mut |e| {
-        if let (ExprKind::Variant(case, _), Ty::Enum(id, _)) = (&e.kind, program.types.get(e.ty)) {
-            let of = &program.enums[*id];
-            found |= of.name == "Repeat" && of.cases[*case as usize].name == "forever";
+    let forever = |e: &Expr| repeats_forever(program, e);
+    match &value.kind {
+        ExprKind::Variant(case, _) => match program.types.get(value.ty) {
+            Ty::Enum(id, _) => {
+                let of = &program.enums[*id];
+                of.name == "Repeat" && of.cases[*case as usize].name == "forever"
+            }
+            _ => false,
+        },
+        ExprKind::Struct(fields) => fields.iter().any(forever),
+        ExprKind::Some(value) | ExprKind::Convert(_, value) | ExprKind::Block(_, Some(value)) => {
+            forever(value)
         }
-    });
-    found
+        ExprKind::If(_, then, Some(or_else)) => forever(then) && forever(or_else),
+        ExprKind::Match(_, arms) => arms.iter().all(|arm| forever(&arm.body)),
+        _ => false,
+    }
 }
 
-fn moves(program: &Program, attrs: &[Attr], rules: &[Rule]) -> Memory {
-    let mut all = attrs.iter().chain(rules.iter().flat_map(|r| &r.attrs));
+fn moves(program: &Program, only_in: Option<&Project>, attrs: &[Attr], rules: &[Rule]) -> Memory {
+    let all = attrs.iter().chain(rules.iter().flat_map(|r| &r.attrs));
+    let mut all = all.filter(|a| only_in.is_none_or(|p| p.is_std(a.value.expr.span.file)));
     let found = all.find(|a| match a.prop {
         PropId::Enter => !repeats_forever(program, &a.value.expr),
         PropId::Exit | PropId::Shared => true,
@@ -70,22 +86,38 @@ fn without_middle(what: String) -> String {
 const HOLDS: &str = ", which holds ";
 const AND_SO_ON: &str = ", and so on to ";
 
+/// What a `let` stands for.
+fn behind<'c>(comp: &'c Component, mut value: &'c Expr) -> &'c Expr {
+    while let ExprKind::Cell(cell) = value.kind
+        && let CellKind::Let(code) = &comp.cells[cell].kind
+    {
+        value = &code.expr;
+    }
+    value
+}
+
 impl Memories<'_> {
     fn node(&mut self, node: &Node) -> Memory {
         match node.kind {
             NodeKind::TextInput => Some("a `TextInput`, which has a cursor".into()),
             NodeKind::Scroll => Some("a `Scroll`, which has a position".into()),
             NodeKind::Layer => Some("a `Layer`, which can be open".into()),
-            _ => moves(self.program, &node.attrs, &node.rules),
+            _ => moves(self.program, self.only_in, &node.attrs, &node.rules)
+                .or_else(|| node.gestures.iter().find_map(|of| self.named(of))),
         }
     }
 
     fn comp_use(&mut self, usage: &CompUse) -> Memory {
+        self.named(usage)
+            .or_else(|| moves(self.program, self.only_in, &usage.outer, &usage.outer_rules))
+            .or_else(|| usage.outer_gestures.iter().find_map(|of| self.named(of)))
+    }
+
+    /// What a component, gesture or service remembers, with its name.
+    fn named(&mut self, usage: &CompUse) -> Memory {
         let name = self.program.comps[usage.comp].name;
-        let of = self
-            .comp(usage.comp)
-            .map(|why| format!("`{name}`, which {why}"));
-        of.or_else(|| moves(self.program, &usage.outer, &usage.outer_rules))
+        self.comp(usage.comp)
+            .map(|why| format!("`{name}`, which {why}"))
     }
 
     /// What a component remembers: `has the state x`.
@@ -95,9 +127,16 @@ impl Memories<'_> {
         }
         // One that shows itself remembers something if anything else in it does.
         self.comps.insert(id, None);
+        self.open.push(id);
         let followed = std::mem::take(&mut self.followed);
         let comp = &self.program.comps[id];
-        let own = comp.cells.iter().find_map(|cell| match cell.kind {
+        let phase = match comp.kind {
+            CompKind::Gesture { phase, .. } => Some(phase),
+            _ => None,
+        };
+        let cells = comp.cells.iter_enumerated();
+        let mut cells = cells.filter(|(cell, _)| Some(*cell) != phase);
+        let own = cells.find_map(|(_, cell)| match cell.kind {
             CellKind::State(_) => Some(format!("has the state `{}`", cell.name)),
             CellKind::Async { .. } => Some(format!("loads `{}`", cell.name)),
             _ => None,
@@ -110,7 +149,19 @@ impl Memories<'_> {
                 .map(|what| format!("holds {}", without_middle(what)))
         });
         self.followed = followed;
+        self.open.pop();
         self.comps.insert(id, found.clone());
+        if found.is_none() && !self.open.is_empty() {
+            self.unsure.push(id);
+        }
+        if self.open.is_empty() {
+            // With the answer for the outermost one, theirs can be another one.
+            for other in std::mem::take(&mut self.unsure) {
+                if found.is_some() {
+                    self.comps.remove(&other);
+                }
+            }
+        }
         found
     }
 
@@ -127,8 +178,22 @@ impl Memories<'_> {
                 return Some(memory);
             }
         }
-        for slot in &found.slots {
-            let look = Look::onward(self.program, &slot.expr, &mut self.followed);
+        for service in &found.services {
+            let name = self.program.comps[service.comp].name;
+            if let Some(why) = self.comp(service.comp) {
+                return Some(format!("the service `{name}`, which {why}"));
+            }
+        }
+        let slots = found.slots.iter().map(|slot| (&slot.expr, false));
+        let given = found.comps.iter().flat_map(|usage| &usage.props);
+        let given = given.map(|(_, code)| (&code.expr, true));
+        for (value, is_argument) in slots.chain(given) {
+            let value = behind(comp, value);
+            let look = if is_argument {
+                Look::argument(self.program, value, &mut self.followed)
+            } else {
+                Look::onward(self.program, value, &mut self.followed)
+            };
             if is_here && look.passed {
                 return Some("a view that can be anything, also one with a state".into());
             }
@@ -156,15 +221,25 @@ impl Memories<'_> {
 impl Checker<'_> {
     pub(super) fn keys(&mut self) {
         let mut found: Vec<(Loop, String)> = Vec::new();
-        let mut memories = Memories {
+        let memories = |only_in| Memories {
             program: &self.program,
+            only_in,
             comps: Map::default(),
+            open: Vec::new(),
+            unsure: Vec::new(),
             followed: Set::default(),
         };
+        let mut own = memories(None);
+        let mut library = memories(Some(self.project));
         for (id, info) in self.comps.iter_enumerated() {
             let comp = &self.program.comps[id];
             for of in &info.loops {
                 let blocks = inside(comp, of.body);
+                let memories = if self.project.is_std(of.head.file) {
+                    &mut library
+                } else {
+                    &mut own
+                };
                 memories.followed.clear();
                 if let Some(memory) = memories.in_blocks(comp, &blocks, true) {
                     found.push((of.clone(), memory));

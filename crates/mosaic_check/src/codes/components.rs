@@ -768,7 +768,7 @@ component Names {
     error(
         "view.key",
         "The items need a key",
-        "Something in the loop has a memory: a state, a text field, or a transition. When the list changes, a key tells which item is which. Write one that stays the same: `for item in items key item.id { … }`.",
+        "Something in the loop has a memory: a state, a text field, a transition, or a gesture or service with a state. When the list changes, a key tells which item is which. Write one that stays the same: `for item in items key item.id { … }`.",
         r#"
 component Names {
   property names: List<string>

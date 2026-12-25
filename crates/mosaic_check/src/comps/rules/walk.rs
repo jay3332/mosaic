@@ -5,8 +5,8 @@ use std::cell::Cell;
 use mosaic_abi::PropId;
 use mosaic_ir::visit::each_expr;
 use mosaic_ir::{
-    Attr, BlockId, Code, CompUse, Component, Expr, ExprKind, FuncBody, FuncId, Node, Program, Rule,
-    View,
+    Attr, BlockId, Code, CompUse, Component, Expr, ExprKind, FuncBody, FuncId, Node, Program,
+    Provided, Rule, Ty, TyId, View,
 };
 
 use crate::hash::Set;
@@ -65,6 +65,29 @@ pub(super) fn attr<'c>(attrs: &'c [Attr], rules: &'c [Rule], prop: PropId) -> Op
     all.find(|a| a.prop == prop).map(|a| &a.value)
 }
 
+/// Whether values of a type are, hold or give a view.
+fn shows(program: &Program, ty: TyId) -> bool {
+    fn any(program: &Program, ty: TyId, seen: &mut Vec<TyId>) -> bool {
+        if seen.contains(&ty) {
+            return false;
+        }
+        seen.push(ty);
+        match program.types.get(ty) {
+            Ty::View => true,
+            Ty::Optional(of) | Ty::List(of) | Ty::Map(_, of) => any(program, *of, seen),
+            Ty::Func { ret, .. } => any(program, *ret, seen),
+            Ty::Tuple(parts) => parts.iter().any(|of| any(program, *of, seen)),
+            Ty::Struct(id, args) => {
+                let fields = program.structs[*id].fields.iter().map(|field| field.ty);
+                let mut parts = fields.chain(args.iter().copied());
+                parts.any(|of| any(program, of, seen))
+            }
+            _ => false,
+        }
+    }
+    any(program, ty, &mut Vec::new())
+}
+
 /// Views that a value holds or a function gives.
 pub(crate) struct Look<'c> {
     program: &'c Program,
@@ -95,6 +118,29 @@ impl<'c> Look<'c> {
         look.view(e);
         std::mem::swap(&mut look.seen, followed);
         look
+    }
+
+    /// The same for an argument, which can also hold views or give one. Any other shows nothing.
+    pub fn argument(program: &'c Program, e: &Expr, followed: &mut Set<FuncId>) -> Self {
+        let mut look = Self::new(program);
+        std::mem::swap(&mut look.seen, followed);
+        look.given(e);
+        std::mem::swap(&mut look.seen, followed);
+        look
+    }
+
+    /// Follows a value that has views somewhere in it.
+    fn given(&mut self, e: &Expr) {
+        if !shows(self.program, e.ty) {
+            return;
+        }
+        match &e.kind {
+            ExprKind::List(parts) | ExprKind::Tuple(parts) | ExprKind::Struct(parts) => {
+                parts.iter().for_each(|part| self.given(part));
+            }
+            ExprKind::Some(value) | ExprKind::Convert(_, value) => self.given(value),
+            _ => self.view(e),
+        }
     }
 
     /// Follows an expression of the type `View`.
@@ -152,6 +198,8 @@ pub(super) struct Parts<'c> {
     pub nodes: Vec<&'c Node>,
     pub comps: Vec<&'c CompUse>,
     pub slots: Vec<&'c Code>,
+    /// Services that are made here.
+    pub services: Vec<&'c Provided>,
 }
 
 /// What is among the views of some blocks: directly, as children of nodes, and in calls.
@@ -175,6 +223,7 @@ impl<'c> Parts<'c> {
             }
             View::Comp(usage) => self.comps.push(usage),
             View::Slot { value, .. } => self.slots.push(value),
+            View::ProvideService { value, .. } => self.services.push(value),
             _ => {}
         }
     }
