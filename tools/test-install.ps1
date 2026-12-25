@@ -47,3 +47,5 @@ Remove-Item Env:MOSAIC_BIN
 Set-Location $PSScriptRoot
 Remove-Item $work -Recurse -Force
 Write-Host 'install.ps1 works'
+# The last command had to fail.
+exit 0

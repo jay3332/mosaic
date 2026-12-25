@@ -26,7 +26,8 @@ const PATCHED: [&str; 3] = ["*** Update File: ", "*** Add File: ", "*** Move to:
 /// another one.
 pub fn edited(event: &str, folder: &Path) -> Result<String, Failure> {
     let event = Json::parse(event.trim()).map_err(|_| {
-        Failure::usage("standard input isn't an event in JSON").hint(
+        // Not the number for a wrong use, which is 2: in some programs that stops the agent.
+        Failure::tool("standard input isn't an event in JSON").hint(
             "Programs for agents run `mosaic check --edited` by themselves. For a person there is `mosaic check`.",
         )
     })?;

@@ -162,6 +162,6 @@ fn answers_hooks() {
     assert!(told.contains("a.mos:2:12 error"), "{told}");
     let event = event.replace("a.mos", "b.txt");
     assert_eq!(folder.run_with(&["check", "--edited"], event).ended(0), "");
-    let failure = folder.run_with(&["check", "--edited"], "a.mos").ended(2);
+    let failure = folder.run_with(&["check", "--edited"], "a.mos").ended(3);
     assert!(failure.contains("isn't an event"), "{failure}");
 }
