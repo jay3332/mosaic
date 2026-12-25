@@ -8,8 +8,8 @@ use super::facts::Facts;
 use super::shape::{as_bool, binds, binds_cells, boolean};
 use super::value::from_expr;
 use crate::{
-    Attr, Block, BlockId, Code, CompId, CompUse, Component, Expr, ExprKind, Handler, HandlerEvent,
-    Node, Pattern, Program, Rule, StyleCond, Ty, View, mono,
+    Attr, Block, BlockId, CellId, Code, CompId, CompUse, Component, Expr, ExprKind, Handler,
+    HandlerEvent, Node, Pattern, PatternVar, Program, Rule, StyleCond, Ty, View, mono,
 };
 
 /// Picks branches of views and drops rules that never apply. Blocks that this leaves unused are taken out by
@@ -68,6 +68,11 @@ fn component(program: &Program, facts: &Facts, id: CompId, comp: &mut Component)
             *block = moved[block.index()];
         }
     }
+    for (id, block) in comp.blocks.iter_enumerated() {
+        for cell in &block.params {
+            comp.cells[*cell].block = Some(id);
+        }
+    }
     comp.watches
         .retain(|w| !super::value::is_constant(&w.value.expr));
     moved
@@ -124,16 +129,24 @@ impl Views<'_> {
         *views = out;
     }
 
-    /// Gives a view an empty block instead of one whose names the condition can't set anymore, because it never holds, although it may
+    /// Gives a view an empty block instead of one with names that the condition can't set anymore, because it never holds, although it may
     /// still stop. The functions of the old one, which may use its names, go away with it.
     fn never_shown(&mut self, cond: &Code, then: &mut BlockId) {
         let block = &self.blocks[then.index()];
-        if block.params.is_empty() || sets_cells(&cond.expr) {
+        if block.params.is_empty() {
             return;
         }
+        let params = set_cells(&cond.expr);
+        if block.params.iter().all(|cell| params.contains(cell)) {
+            return;
+        }
+        let parent = block.parent;
+        self.blocks[then.index()]
+            .params
+            .retain(|cell| !params.contains(cell));
         let empty = Block {
-            parent: block.parent,
-            params: Vec::new(),
+            parent,
+            params,
             lets: Vec::new(),
             views: Vec::new(),
         };
@@ -203,17 +216,32 @@ impl Views<'_> {
     }
 }
 
-fn sets_cells(e: &Expr) -> bool {
-    struct Sets(bool);
+/// The cells that the patterns in a condition set.
+fn set_cells(e: &Expr) -> Vec<CellId> {
+    struct Sets(Vec<CellId>);
     impl crate::visit::Visitor for Sets {
         fn expr(&mut self, e: &Expr) {
-            self.0 |= matches!(&e.kind, ExprKind::Is(_, p) if binds_cells(p));
+            if let ExprKind::Is(_, p) = &e.kind {
+                cells_of(p, &mut self.0);
+            }
             crate::visit::read::walk_expr(self, e);
         }
     }
-    let mut sets = Sets(false);
+    let mut sets = Sets(Vec::new());
     crate::visit::Visitor::expr(&mut sets, e);
     sets.0
+}
+
+fn cells_of(p: &Pattern, out: &mut Vec<CellId>) {
+    match p {
+        // Every side of an `Or` has the same names.
+        Pattern::Bind(PatternVar::Cell(cell)) if !out.contains(cell) => out.push(*cell),
+        Pattern::Some(p) => cells_of(p, out),
+        Pattern::Variant(_, ps) | Pattern::Tuple(ps) | Pattern::Or(ps) => {
+            ps.iter().for_each(|p| cells_of(p, out));
+        }
+        _ => {}
+    }
 }
 
 /// Whether a node of this block hears when it disappears. The nodes of a block hear that after everything in the blocks inside of it, so
