@@ -7,7 +7,7 @@
 //! A card does many items at the same time, so some of them take as long as one. A larger piece never takes longer for each item than a smaller one did,
 //! if the items are alike, but it may take a thousand times less.
 
-use crate::costs::learn;
+use crate::costs::Time;
 
 /// How long one piece of the work should take, in nanoseconds. A card can't be interrupted, and also paints the screen, and the
 /// processor has other things to do between two pieces.
@@ -27,7 +27,7 @@ pub(crate) struct Pace {
     /// How long the smallest piece took that there can be. A piece takes as long as its longest item, so others don't take much less.
     floor: f64,
     /// The same for deciding where a list goes, where a busy moment of the card must change little.
-    pub start: f64,
+    pub start: Time,
     /// The numbers that all items of the last list got.
     same: Vec<u32>,
 }
@@ -39,7 +39,7 @@ impl Default for Pace {
             least: 0.0,
             most: f64::INFINITY,
             floor: 0.0,
-            start: 0.0,
+            start: Time::default(),
             same: Vec::new(),
         }
     }
@@ -65,8 +65,8 @@ impl Pace {
     pub fn learn(&mut self, items: usize, is_smallest: bool, least: f64, most: f64) {
         let floor = if is_smallest { least } else { 0.0 };
         self.floor = self.floor.min(most).max(floor);
-        learn(&mut self.start, floor);
-        self.start = self.start.min(most);
+        self.start.learn(floor);
+        self.start.at_most(most);
         let [first, last] = [least, most].map(|time| time / items as f64);
         // What was known before still holds if it fits. But a larger piece may have taken less for each item, and something else may have kept the card
         // busy, so the least time has to be seen again and again.
@@ -187,13 +187,13 @@ mod tests {
         let mut pace = Pace::default();
         pace.learn(64, true, 4e3, 4e3);
         pace.learn(64, true, 2e6, 2e6);
-        assert_eq!((pace.start, pace.floor), (4.5e3, 2e6));
+        assert_eq!((pace.start.known, pace.floor), (4e3, 2e6));
         pace.learn(1000, false, 4e3, 4e3);
-        assert_eq!((pace.start, pace.floor), (4e3, 4e3));
+        assert_eq!((pace.start.known, pace.floor), (4e3, 4e3));
         // Nobody knows more than that it was no longer.
         pace = Pace::default();
         pace.learn(64, true, 0.0, 16e6);
-        assert_eq!(pace.start, 0.0);
+        assert_eq!(pace.start, Time::default());
     }
 
     /// Two pieces that are done at the same look: neither took nearly no time.

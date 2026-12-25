@@ -55,7 +55,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use card::{Buffer, Card, Program, Trouble};
-use costs::Costs;
+use costs::{Costs, PREPARING};
 use data::{Node, State, Trash, Waste};
 use pace::Pace;
 
@@ -246,6 +246,8 @@ pub struct Compute {
     generation: u64,
     /// Kernels on the card and how fast it is with them, and those that it doesn't take.
     programs: Vec<(u64, Result<Program, Trouble>, Pace)>,
+    /// How long it probably takes to prepare one, in nanoseconds: as long as the last one took.
+    preparing: f64,
     costs: Costs,
     /// Costs that were remembered, and for which card.
     remembered: Option<(String, Costs)>,
@@ -320,6 +322,7 @@ impl Compute {
             tries: MOST_LOSSES,
             generation: 0,
             programs: Vec::new(),
+            preparing: PREPARING,
             costs: Costs::default(),
             remembered: None,
             threads: processor::threads(),
@@ -545,7 +548,9 @@ impl Compute {
         if let Some((_, known, _)) = programs.find(|(key, ..)| *key == kernel.key) {
             return known.clone();
         }
+        let before = clock();
         let made = self.card()?.program(&kernel.shader);
+        self.preparing = (clock() - before).min(PREPARING);
         if !matches!(made, Err(Trouble::Lost(_))) {
             let pace = Pace::default();
             self.programs.push((kernel.key, made.clone(), pace));
