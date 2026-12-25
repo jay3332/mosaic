@@ -49,6 +49,8 @@ UNSET = {
 }  # fmt: skip
 # In views.mos and the design, but not in the ABI so far. As soon as it is there, this script asks to take it out here.
 AHEAD = {}
+# In the ABI, which has the numbers of a design at once, but not in views.mos so far. As soon as a view takes it, this script asks to take it out here.
+BEHIND = {"loop", "stagger", "shared_at"}
 INHERITED = ["color", "font", "text_align", "focus_ring"]
 # What the sources don't describe because the name says it, for a reader who has only the table.
 MEANING = {
@@ -105,6 +107,17 @@ def abi_properties():
     if len(found) != len(re.findall(r"^\s+\w+ = \"", body, re.M)):
         fail("a line of props! isn't understood")
     return found
+
+
+def abi_parts():
+    """The parts of a view that properties move with, by name."""
+    text = ABI.read_text(encoding="utf-8")
+    names = dict(re.findall(r'^\s*(\w+) = "(\w+)":', text, re.M))
+    body = braces(text, text.index("pub const fn part(self)"))
+    arms = re.findall(r"((?:\|?\s*Self::\w+\s*)+)=> Part::(\w+)", body)
+    if len(arms) != 4:
+        fail("the parts of a view aren't understood")
+    return {names[variant]: part.lower() for arm, part in arms for variant in re.findall(r"Self::(\w+)", arm)}
 
 
 def abi_events():
@@ -175,6 +188,7 @@ def generate():
     if known := sorted(set(abi) & set(AHEAD)):
         fail(f"mosaic_abi has it now, so it isn't ahead any more: {', '.join(known)}")
     abi |= AHEAD
+    part_of = abi_parts()
     universal = all_components["View"][0]
     rows, reached = {}, set()
 
@@ -202,7 +216,7 @@ def generate():
             row[key] = {
                 "owners": [owner],
                 "affects": affects,
-                "moves": any("animatable" in i["flags"] for i in infos),
+                "moves": sorted({part_of[t] for t in targets if "animatable" in abi[t]["flags"]}, reverse=True),
                 "inherited": any("inherited" in i["flags"] for i in infos),
                 "docs": docs,
             }
@@ -212,7 +226,9 @@ def generate():
             if name == "children":
                 continue
             add("every view" if owner == "View" else owner, name, kind, default, docs)
-    if missing := sorted(set(abi) - reached):
+    if known := sorted(BEHIND & reached):
+        fail(f"a view has it now, so it isn't behind any more: {', '.join(known)}")
+    if missing := sorted(set(abi) - reached - BEHIND):
         fail(f"in mosaic_abi, but no view takes it: {', '.join(missing)}")
     names = {name for name, *_ in universal}
     for name in [*UNSET, *INHERITED, *MEANING]:
@@ -245,7 +261,7 @@ def generate():
             else:
                 shown = f"[{raw(default)}]"
             owners = "every view" if row["owners"] == ["every view"] else ", ".join(f"`{o}`" for o in row["owners"])
-            affects = row["affects"] + (", moves" if row["moves"] else "") + (", inherited" if row["inherited"] else "")
+            affects = row["affects"] + (f", moves ({' and '.join(row['moves'])})" if row["moves"] else "") + (", inherited" if row["inherited"] else "")
             out.append(
                 f"    [{raw(name)}], [{raw(kind)}], {shown}, [{owners}], [{affects}], [{prose(row['docs'])}],"
             )
