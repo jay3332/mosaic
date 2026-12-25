@@ -3,10 +3,7 @@
 use mosaic_base::Idx;
 
 use super::{Validator, cell_names};
-use crate::{
-    CellKind, Code, CompId, Sides, print, text,
-    visit::{Visitor, read},
-};
+use crate::{CellKind, Code, CompId, Sides, print, text, visit::Visitor};
 
 impl Validator<'_> {
     pub(super) fn text(&mut self, id: CompId) {
@@ -90,6 +87,6 @@ impl Visitor for Codes<'_, '_> {
                 "`{text}` needs the size but is recorded as not needing it"
             ));
         }
-        read::walk_code(self, code);
+        // Code in a call of a component that is a value belongs to the code that makes the value.
     }
 }

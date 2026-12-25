@@ -133,6 +133,42 @@ fn inputs_stay_when_nothing_reads_them_anymore() {
     assert_eq!(load(&after), before);
 }
 
+/// `let card = Card(is_wide: self.width > 100px)` as a value: the code around the call waits, and not the one in it.
+#[test]
+fn a_component_that_is_a_value_waits_as_a_whole() {
+    let mut b = Builder::new();
+    let card = b.component("Card");
+    let is_wide = b.prop(card, "is_wide", T::BOOL, None);
+    let shown = b.code(|_| convert(Conversion::ToString, cell(is_wide, T::BOOL), T::STR));
+    b.view(card, ROOT, View::Node(Box::new(text_node(shown))));
+    let page = b.component("Page");
+    let width = b.cell(page, "self.width", T::PX, CellKind::SelfWidth);
+    let usage = instance(card, vec![(is_wide, lt(px(100.0), cell(width, T::PX)))]);
+    let value = make(ExprKind::MakeView(Box::new(usage)), T::VIEW);
+    let slot = View::Slot {
+        value: Code::constant(value),
+        span: Span::default(),
+    };
+    b.view(page, ROOT, slot);
+    let program = mono(b.finish()).expect("nothing is generic");
+    for level in [OptLevel::None, OptLevel::Dev, OptLevel::Release] {
+        let options = OptOptions {
+            level,
+            ..OptOptions::default()
+        };
+        let after = opt(program.clone(), &options);
+        assert_valid(&after, Stage::Mono);
+        let View::Slot { value, .. } = &comp(&after, "Page").blocks[ROOT].views[0] else {
+            panic!("no slot on {level:?}")
+        };
+        assert!(value.needs_size, "{level:?}");
+        let ExprKind::MakeView(usage) = &value.expr.kind else {
+            panic!("no component on {level:?}")
+        };
+        assert!(!usage.waits(), "{level:?}");
+    }
+}
+
 /// Damages the sample after `mono` and expects a message.
 #[track_caller]
 fn broken(message: &str, damage: impl FnOnce(&mut Component)) {

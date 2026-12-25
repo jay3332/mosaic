@@ -42,7 +42,8 @@ pub struct Code {
     pub deps: BitSet,
     /// Its text names the size of the instance, directly or through computed values, defaults and functions. Views, watches and
     /// `async computed` with such a code wait until the size is known. Set by [`crate::mono`], and [`crate::opt`] leaves it as it is,
-    /// also when nothing is left that reads the size. See [`crate::text`].
+    /// also when nothing is left that reads the size. Code inside of an expression, as in [`ExprKind::MakeView`], leaves this to the code around it.
+    /// See [`crate::text`].
     pub needs_size: bool,
 }
 
