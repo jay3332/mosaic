@@ -323,6 +323,7 @@ const repository = {
           ]),
         ],
       },
+      // The library has some with a small letter: `float3`.
       declaration('struct', NAME, 'entity.name.type.struct'),
       declaration('enum', UPPER, 'entity.name.type.enum'),
 
