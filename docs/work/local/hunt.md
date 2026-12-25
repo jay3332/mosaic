@@ -41,6 +41,11 @@ The tables of mistakes hold 481 rules for the checker. It finds all of them as t
   - `intrinsic` in a program is `syntax.reserved`, for functions, types, views, constants and computed properties.
 - **`-x` for a `uint8`** stays an error. T-Neg in chapter 5 says so now. The random programs don't have it any more, and it is among the mistakes.
 
+### New since `b34ff55`
+
+- **The test that runs all examples in a terminal** called `compass`, `conduit` and `syncups` broken, every time. Its random keys have Ctrl+Z. Then the program is suspended for 250 ms, and the Ctrl+C at the end of the test came in this time. The system itself takes it then, and ends the program without its own way out. The test waits now until the program is back. In `mosaic_cli/tests/terminal/everything.rs`.
+- **`ports/fluid` worked on one frame for more than ten seconds** in a window of 140 × 1 cells, because its grid is as much longer as the window. Then the program was stopped with `program.interrupted`, or it noticed Ctrl+C only after half a minute. A window that is more than four times as long as high has fewer cells now, and they are still square.
+
 ### New
 
 - **Programs with a `PhotoViewer` stopped in `mosaic run` and `mosaic test`.** For running, only as much of the library is checked as the program uses, and a gesture that a view of the library uses didn't count. So the states of the gesture `Hand` had no values: "the checker has reported this as wrong". In `mosaic_check` (`body/view/gesture.rs`). The test `components_of_the_library_are_whole` of `mosaic_tools` had found it.
@@ -111,7 +116,7 @@ Each has a test that fails without the correction, or a program in `crates/mosai
 | Painter | With `MOSAIC_RANDOM=20000`, 8 of the 14 tests in `exact` find a pixel that is off by more than they allow: a dashed border by 94 (one pixel), dashes along curves by 15 (237 pixels above 5), a conic gradient at its center by 20, strokes of curves by 13, paths by 5.2, turned shadows by 4.2, shadows by 3.1, rectangles by 2.6 | `MOSAIC_RANDOM=20000 cargo test --release -p mosaic_paint --test exact` |
 | Optimizer | After four starts, the `Scale` of a `Column` is -1.0 instead of 0.0, with every level of `release` | `SEEDS=1 FIRST_SEED=1012762 cargo test --release -p mosaic_ir --test opt_random` |
 
-What is in `crates/mosaic_fuzz/corpus/open/`: `load_default_input` loads twice, because the default of a property counts as an input although the call gives a value. `or_else_double` is a right program that is refused. `or_else_maybe` was one too, until the checker tried both types for the right side of `??`. In `constant_from_json`, a constant stops and nobody says so before the program runs. `bind_type` is `refine.unproved`, and chapter 8 calls it `bind.type`.
+What is in `crates/mosaic_fuzz/corpus/open/`: `load_default_input` loads twice, because the default of a property counts as an input although the call gives a value. `or_else_double` and `infer_in_wider` are right programs that are refused. In `reserved_name_after`, a name that is taken makes a second mistake further down. `upper_case_function` is a function that the parser takes for a component.
 
 `local/corrections` has already corrected what rounds 1 to 4 found in these: invalid programs for a `for` over a range of another integer type (`ui` 1000048 and 1300357, `changed` 1000117), the panic at `opt/eval.rs:425` (`pure` 1108122 and 1213833), a block whose names nothing sets (`ui` 1304191 and 1202508), and programs that differ from the model because of sizes that are counted for each direction.
 
