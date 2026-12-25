@@ -19,7 +19,7 @@ use crate::runtime::Part as Of;
 /// The pages of a program: what is the same in all of them.
 #[derive(Clone, Debug)]
 pub struct Page {
-    /// The HTML before the script.
+    /// The HTML before the styles and the script.
     pub head: String,
     /// The start of the body, behind the script.
     pub body: String,
@@ -210,7 +210,6 @@ impl<'p> Gen<'p> {
             super::html::attribute(&mut html, "href", &crate::output::asset_address(icon));
             html.push('>');
         }
-        html.push_str("<link rel=stylesheet href=app.css>");
         Page {
             head: html,
             body: format!("\n<body class={}>", crate::css::WINDOW_CLASS),

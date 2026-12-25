@@ -1,5 +1,5 @@
 # From right to left, and how lines break
-Status: ready
+Status: joined
 Updated: 2026-12-25 12:16 UTC
 Paths: this report; `crates/mosaic_text`, `crates/mosaic_layout`, `crates/mosaic_scene` where it lays out texts, `std/icons`, `tools/icons.py`; the CSS of texts and icons in `crates/mosaic_js`; the texts in `crates/mosaic_prove`; chapters 11, 12 and one sentence of 13 of the specification, and `docs/design/css-mapping.md`
 

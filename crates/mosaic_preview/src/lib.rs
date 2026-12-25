@@ -179,11 +179,12 @@ impl Show {
         said.unwrap_or(system).to_owned()
     }
 
-    /// What the person prefers: what was asked for, or what the system says. The direction is that of the language that the program is shown in.
+    /// What the person prefers: what was asked for, or what the system says.
     fn look(&self, dark: bool, reduced_motion: bool) -> Look {
         Look {
             dark: self.run.dark.unwrap_or(dark),
             reduced_motion: reduced_motion || self.run.around.reduced_motion,
+            // The language of the program that is shown decides.
             rtl: self.run.around.rtl,
         }
     }

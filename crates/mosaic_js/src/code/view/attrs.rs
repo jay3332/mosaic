@@ -350,9 +350,12 @@ impl<'p> Gen<'p> {
             let test = js::Expr::cond(known.into(), test, js::Expr::Bool(false));
             return (Vec::new(), test, bits);
         };
-        let bits = self.bits_of(code);
+        let ends = ends(expr);
+        // The names of tokens stay the same whatever the theme is.
+        let is_fixed = |e: &Expr| matches!(ends.get(&address(e)), Some(End::Fixed(_)));
+        let bits = self.bits_besides(code, &is_fixed);
         let comp = self.body.cells.comp();
-        let outer = std::mem::replace(&mut self.views.ends, ends(expr));
+        let outer = std::mem::replace(&mut self.views.ends, ends);
         let (stmts, value) = self.apart(|g| g.with_code(comp, code, |g| g.value(expr, Want::Read)));
         self.views.ends = outer;
         (stmts, value, bits)
