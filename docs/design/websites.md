@@ -687,8 +687,8 @@ export struct File<T> {
 
 - **`at` says once where the pages are**: `at: name => "/blog/$name"`. The route, the links on other pages and the feed take `post.address`. A link in a text to another file of the folder, `[beans](beans.md#cooking)`, is what editors and GitHub understand, and it becomes that address: `/blog/beans#cooking`.
 - The head is a small part of YAML, as GitHub and all editors know it: `name: value` in each line, texts with or without quotes, numbers, `true` and `false`, dates, lists as `[a, b]` or with a `-` in front of each item, and one more level by two spaces. The type decides what a value is, so `title: 2026` is a text, and the country `no` never becomes `false`. Everything else of YAML is `asset.content`.
-- A file without a head is read with an empty one. So all fields of `T` need defaults, or it is `asset.content` for the first field that has none.
-- Pictures in the text, `![A pot](rice.jpg)`, are found from the file and packed. In `text` stands their address in the program then, `/assets/rice.3f2a.jpg`.
+- A file without a head is read with an empty one. So all fields of `T` need defaults or a `?`, or it is one `asset.content` at the first line that names all fields without one.
+- Pictures in the text, `![A pot](rice.jpg)`, are found from the file and packed. In `text` stands what `image.url` shows on the target: `assets/posts/rice.jpg` in a browser, and the name of the picture elsewhere. One that isn't there is a warning.
 - `README.md` and `index.md` have no special meaning.
 
 **Which paths.** Additions 15 asks for a path without computed parts. That was too strict: a list of files is good for nothing if nobody may open them. The rule is now: *the path has to be known while the program is built.* It is made of constants, and of what a `for` around it gives that goes through a constant. So both work:
@@ -1147,7 +1147,7 @@ A `picture` from a file of the package knows its size, so nothing jumps.
 - **Entities** are the 252 names of HTML 4 and all numbers. HTML 5 has 2,000 more that nobody types, and they would be in the script of each page.
 - **Limits.** Blocks are in each other up to 32 levels, where a list counts as two, and what is deeper is text. A row of a table with fewer cells than columns gets empty ones, up to 50,000 in a text. So the time grows with the length alone, and no text stops the program.
 - **Parts** begin at the headings of the text itself, and not at those in a quote or a list.
-- **The head of a file** isn't read by `parse`. `ui.markdown_head` splits it off and reads it, for `markdown.files`. A comment in it is a mistake with its line, as is all of YAML that isn't in [section 3](#3-contents).
+- **The head of a file** isn't read by `parse`. The checker splits it off and reads it, for `markdown.files`. A comment in it is a mistake with its line, as is all of YAML that isn't in [section 3](#3-contents).
 
 **How it looks** follows from the theme and from `font`: more room in front of a heading than behind it, close lists close, points and numbers in a margin of their own, and small texts in tables and notes. Links are underlined, because color alone doesn't tell them from the words around them. The columns of a table are as wide as a guess from their longest text says, since rows can't share widths yet, and a small table isn't pulled apart in a wide window. A word that is longer than its column breaks. A table or code that is too wide scrolls by itself. With `color`, boxes and lines have that color, too, only weaker. In a column a `Markdown` fills the width, and in a bubble of a chat it is only as wide as its words. All text can be selected.
 
@@ -1453,3 +1453,17 @@ Each is decided as written above.
 12. **A build runs no commands and asks no network** ([3](#3-contents)). *Recommended.* Shops with their articles behind an address need a line before the build.
 13. **Formulas** ([19](#19-what-takes-the-place-of-todays-generator)). The goal "no other generator" isn't reached for 21 pages. *Recommended*: a design for formulas as the next one after this, and Typst for these pages until then.
 14. **At most 16 kB of script** for Mosaic's own site ([8](#8-what-needs-a-script)). *Recommended* as the aim. If the count by hand says that it can't be held, code that is loaded when somebody needs it comes before step 13.
+
+## 23 What is built, and what is different
+
+**Folders of texts**, `markdown.files` of [section 3](#3-contents). What a head can have, and what becomes of links and pictures, stands in [the language](language.md). Decided on the way:
+
+- **The checker reads the heads**, as it reads a file for `asset.value`: with the same rules for types, defaults and names, and with each mistake at its place. It makes a constant with the path, the name, the head and the text of each file. A function in `markdown.mos` makes titles, addresses and links out of that, so they are the same on every target.
+- **Pictures** have the address that `image.url` shows on the target, without a part of a hash: `asset` has none yet either. A picture that isn't there is a warning and no error, because the text can be read without it.
+- **What a folder has to have**: one without a file that ends with `.md` is an empty list and a warning, for a blog that has no post yet.
+- **A name without a value**, `tags:`, is as good as no name, so the default counts. YAML would say `null`.
+- **`title` can always be there**, also if `T` has no such field. If `T` has one, both get it.
+- **`asset.value` with a computed path** works, too. What is in one file can say which other one is read.
+- The empty lines at the start of `text` are left out.
+
+Of the [five programs](#five-programs) at the top, the lists of files work as they are written there. What waits: `for` around `route`, `site`, `page(…)`, `feed`, `facts` and `url`.

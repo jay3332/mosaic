@@ -43,9 +43,11 @@ Conditions don't count: a path in an `if`, an arm of a `match` or a loop is read
 
 What the parameters of a lambda are depends on what is done with it. There the compiler evaluates the innermost expression around the lambda whose value holds no function, and takes the paths that come up. It does the same around a `var` that changes, and with the call of a function that calls itself. What is done there with the contents of files can need any amount of work, as long as no path and no condition or loop around one depends on it.
 
-`asset.value<T>(path)` is the value that `json.decode<T>` gives for the data in a JSON or TOML file, where an `image` is the path of a picture seen from that file. Its path is a string without computed parts, and `T` holds no type parameter.
+`asset.value<T>(path)` is the value that `json.decode<T>` gives for the data in a JSON or TOML file, where an `image` is the path of a picture seen from that file. `T` holds no type parameter. If the path is computed, it can depend on the values of other files.
 
-#error-rule("asset.constant")[The path of a file isn't known while compiling, or an evaluation that it needs is one that an implementation may give up on. The path of `asset.value` isn't written out.]
+`markdown.files<T>(folder, at: f)` is a list with the files of a folder and of those below it that end with `.md`, sorted like `asset.names`. `T` is what stands in the head of each, between two lines `---` at its top, and holds no type parameter. A value without quotes there is what `T` wants: a number, a boolean or a text.
+
+#error-rule("asset.constant")[The path of a file isn't known while compiling, or an evaluation that it needs is one that an implementation may give up on.]
 
 ```mosaic-part
 const names = asset.names("photos")

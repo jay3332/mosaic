@@ -443,6 +443,19 @@ fn contents() {
     check_in(&project, "main.mos", source, "");
 }
 
+/// Folders of texts. Each file stands behind a line with its path.
+#[test]
+fn texts() {
+    let source = include_str!("library/texts/main.mos");
+    let mut project = Project::single("main.mos", source);
+    let package = project.root().expect("the program");
+    for file in include_str!("library/texts/files.txt").split("// file: ").skip(1) {
+        let (path, text) = file.split_once('\n').expect("a path");
+        project.add_asset(package, path, text);
+    }
+    check_in(&project, "main.mos", source, "");
+}
+
 #[test]
 fn markdown() {
     check_functions("markdown.mos", include_str!("library/markdown.mos"), "");

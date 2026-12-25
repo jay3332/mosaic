@@ -74,6 +74,7 @@ fn questions_find_what_they_mean() {
         ("parse json", "json.decode"),
         ("embed a file", "asset.text"),
         ("list the files of a folder", "asset.names"),
+        ("blog posts with frontmatter", "markdown.files"),
         ("random number", "random"),
         ("upload", "DropZone"),
         ("drawer", "Sheet"),
