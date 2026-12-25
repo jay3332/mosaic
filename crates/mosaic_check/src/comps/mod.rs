@@ -305,6 +305,7 @@ impl<'a> Checker<'a> {
             blocks: IndexVec::new(),
             implements: None,
             specs: Vec::new(),
+            uses_size: None,
             span: name.span,
         });
         let same = self.comps.push(CompInfo {

@@ -198,6 +198,7 @@ impl World {
             .collect(),
             implements: Some(implements),
             specs: Vec::new(),
+            uses_size: None,
             span: Span::default(),
         });
         self.program.services[id].default = Some(comp);

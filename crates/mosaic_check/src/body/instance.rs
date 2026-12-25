@@ -242,6 +242,7 @@ impl<'a> Body<'_, 'a> {
             locals: frame.locals,
             expr,
             deps: Default::default(),
+            needs_size: false,
         }
     }
 

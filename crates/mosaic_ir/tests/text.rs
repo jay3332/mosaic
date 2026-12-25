@@ -1,0 +1,184 @@
+//! What the text of a program decides is written down by `mono`, and stays when the optimizer takes the text away.
+
+mod common;
+
+use common::{ROOT, sample, text_node};
+use mosaic_base::{Idx, Span};
+use mosaic_ir::{
+    builder::*,
+    mono::mono,
+    opt::{OptLevel, OptOptions, opt},
+    validate::{Stage, assert_valid, validate},
+    *,
+};
+
+type T = TypeTable;
+
+const WIDTH: Sides = Sides {
+    width: true,
+    height: false,
+};
+const BOTH: Sides = Sides {
+    width: true,
+    height: true,
+};
+
+/// `if debug { self.width } else { 0px } > 100px`, where `debug` is always false.
+fn never_wide(debug: CellId, width: CellId) -> Expr {
+    let wide = if_else(cell(debug, T::BOOL), cell(width, T::PX), px(0.0));
+    lt(px(100.0), wide)
+}
+
+/// A page that names its size only in branches that never run: its width in a condition, in what it gives to `Card` and in a computed value, and
+/// its height in a function that nothing calls while a view is updated.
+fn page() -> Program {
+    let mut b = Builder::new();
+    let card = b.component("Card");
+    b.program.comps[card].exported = false;
+    let unused = b.prop(card, "unused", T::BOOL, None);
+    b.view(card, ROOT, text("card"));
+
+    let page = b.component("Page");
+    let debug = b.state(page, "debug", boolean(false));
+    let count = b.state(page, "count", int(0));
+    let width = b.cell(page, "self.width", T::PX, CellKind::SelfWidth);
+    let height = b.cell(page, "self.height", T::PX, CellKind::SelfHeight);
+    let is_wide = b.code(|_| never_wide(debug, width));
+    let is_wide = b.cell(page, "is_wide", T::BOOL, CellKind::Computed(is_wide));
+    let grow = b.method(page, ROOT, "grow", &[], T::VOID, |_| {
+        let high = lt(px(5.0), cell(height, T::PX));
+        let more = steps(vec![assign_cell(count, int(1))]);
+        let is_high = make(
+            ExprKind::And(Box::new(cell(debug, T::BOOL)), Box::new(high)),
+            T::BOOL,
+        );
+        steps(vec![
+            discard(if_only(is_high, more)),
+            assign_cell(count, int(4)),
+        ])
+    });
+    b.program.funcs[grow].is_async = true;
+    b.program.comps[page].mounts.push(grow);
+    for cond in [
+        never_wide(debug, width),
+        cell(is_wide, T::BOOL),
+        lt(int(3), cell(count, T::INT)),
+    ] {
+        let then = b.block(page, ROOT);
+        b.view(page, then, text("wide"));
+        let view = View::If {
+            cond: Code::constant(cond),
+            then,
+            or_else: None,
+            span: Span::default(),
+        };
+        b.view(page, ROOT, view);
+    }
+    for value in [never_wide(debug, width), boolean(true)] {
+        let usage = instance(card, vec![(unused, value)]);
+        b.view(page, ROOT, View::Comp(Box::new(usage)));
+    }
+    mono(b.finish()).expect("nothing is generic")
+}
+
+fn text(words: &str) -> View {
+    View::Node(Box::new(text_node(Code::constant(string(words)))))
+}
+
+fn comp<'p>(program: &'p Program, name: &str) -> &'p Component {
+    let mut comps = program.comps.iter();
+    comps.find(|c| c.name.as_str() == name).expect(name)
+}
+
+#[test]
+fn what_waits_for_a_size_is_the_same_on_every_level() {
+    let program = page();
+    for level in [OptLevel::None, OptLevel::Dev, OptLevel::Release] {
+        let options = OptOptions {
+            level,
+            ..OptOptions::default()
+        };
+        let after = opt(program.clone(), &options);
+        assert_valid(&after, Stage::Mono);
+        let page = comp(&after, "Page");
+        let waits: Vec<bool> = page.blocks[ROOT].views.iter().map(View::waits).collect();
+        assert_eq!(waits, [true, true, false, true, false], "{level:?}");
+        assert_eq!(page.uses_size, Some(BOTH), "{level:?}");
+        assert_eq!(comp(&after, "Card").uses_size, Some(Sides::default()));
+        if level == OptLevel::Release {
+            // Nothing is left that names it.
+            let mut kinds = page.cells.iter().map(|cell| &cell.kind);
+            assert!(!kinds.any(|kind| matches!(kind, CellKind::SelfWidth | CellKind::SelfHeight)));
+        }
+    }
+}
+
+#[test]
+fn inputs_stay_when_nothing_reads_them_anymore() {
+    let program = mono(sample().program).expect("the sample is right");
+    let load = |program: &Program| {
+        let cells = &comp(program, "Page").cells;
+        let mut kinds = cells.iter().map(|cell| &cell.kind);
+        let found = kinds.find_map(|kind| match kind {
+            CellKind::Async { text, .. } => text.clone(),
+            _ => None,
+        });
+        let text = found.expect("it is written down");
+        let names = text.inputs.iter().map(|id| cells[*id].name);
+        names.collect::<Vec<_>>()
+    };
+    let before = load(&program);
+    assert!(!before.is_empty());
+    let after = opt(program, &OptOptions::release(Optimize::Balanced));
+    assert_eq!(load(&after), before);
+}
+
+/// Damages the sample after `mono` and expects a message.
+#[track_caller]
+fn broken(message: &str, damage: impl FnOnce(&mut Component)) {
+    let mut program = mono(sample().program).expect("the sample is right");
+    assert_valid(&program, Stage::Mono);
+    let mut comps = program.comps.iter_mut();
+    damage(comps.find(|c| c.name.as_str() == "Page").expect("a page"));
+    let errors = validate(&program, Stage::Mono);
+    assert!(
+        errors.iter().any(|e| e.contains(message)),
+        "expected {message:?} in {errors:#?}"
+    );
+}
+
+fn text_of(comp: &mut Component) -> &mut LoadText {
+    let mut cells = comp.cells.iter_mut();
+    let found = cells.find_map(|cell| match &mut cell.kind {
+        CellKind::Async { text, .. } => text.as_deref_mut(),
+        _ => None,
+    });
+    found.expect("it is written down")
+}
+
+#[test]
+fn the_validator_misses_what_is_not_written_down() {
+    broken("isn't written down", |c| c.uses_size = None);
+    broken("names `self.width` but is recorded as not using it", |c| {
+        c.uses_size = Some(Sides::default());
+    });
+    broken("recorded as needing the size", |c| {
+        c.uses_size = Some(Sides::default());
+        c.watches[0].value.needs_size = true;
+    });
+    broken("needs the size but is recorded as not needing it", |c| {
+        let is_width = |id: &CellId| matches!(c.cells[*id].kind, CellKind::SelfWidth);
+        let width = c.cells.indices().find(is_width);
+        c.uses_size = Some(WIDTH);
+        c.watches[0].value = Code::constant(cell(width.expect("a width"), T::PX));
+    });
+    broken("are recorded", |c| text_of(c).inputs.clear());
+    broken("is written by its call", |c| {
+        let text = text_of(c);
+        text.written = text.inputs.iter().map(|cell| cell.index()).collect();
+    });
+    broken("aren't in the order of the cells", |c| {
+        let text = text_of(c);
+        text.inputs.push(CellId(0));
+    });
+}

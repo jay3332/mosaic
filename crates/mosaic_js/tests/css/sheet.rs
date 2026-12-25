@@ -345,6 +345,7 @@ fn values_that_are_missing_are_those_of_mosaic() {
     let code = Code {
         locals: Default::default(),
         deps: Default::default(),
+        needs_size: false,
         expr: make(
             ExprKind::If(
                 Box::new(boolean(true)),

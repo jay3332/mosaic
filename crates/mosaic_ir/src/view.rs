@@ -41,8 +41,27 @@ pub struct Component {
     pub implements: Option<Implements>,
     /// Specs.
     pub specs: Vec<Spec>,
+    /// The sides of its size that its text names. An instance is told its size after the first layout if there is one, and later when one
+    /// of these has changed. There after `mono`; `None` says that nothing in the component is written down yet (see [`crate::text`]).
+    pub uses_size: Option<Sides>,
     /// Where it is declared.
     pub span: Span,
+}
+
+/// Sides of a size.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Sides {
+    /// `self.width`
+    pub width: bool,
+    /// `self.height`
+    pub height: bool,
+}
+
+impl Sides {
+    /// Whether it is one of them or both.
+    pub const fn any(self) -> bool {
+        self.width || self.height
+    }
 }
 
 /// Kinds of [`Component`].
@@ -122,14 +141,14 @@ pub enum CellKind {
     Environment(Symbol),
 }
 
-/// What decides when an `async computed` runs. It comes from the text of the program (see [`crate::text`]), so it can't be found out again once
-/// the call has been optimized.
+/// What decides when an `async computed` runs, besides [`Code::needs_size`] of its call. It comes from the text of the program (see
+/// [`crate::text`]), so it can't be found out again once the call has been optimized.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct LoadText {
     /// Its inputs, in the order of the cells: it runs again when the value of one differs from the one that it had when the last run started.
     pub inputs: Vec<CellId>,
-    /// It isn't started before the size of the instance is known.
-    pub waits: bool,
+    /// Cells that its text names, but that aren't inputs because it can write them.
+    pub written: BitSet,
 }
 
 /// A property.
@@ -387,6 +406,36 @@ impl Component {
             .iter_enumerated()
             .find(|(_, c)| c.block.is_none() && c.name == name)
             .map(|(id, _)| id)
+    }
+}
+
+impl View {
+    /// Whether it shows nothing until the size of the instance that it belongs to is known.
+    pub fn waits(&self) -> bool {
+        match self {
+            Self::If { cond: code, .. }
+            | Self::Slot { value: code, .. }
+            | Self::ProvideContext { value: code, .. } => code.needs_size,
+            Self::Match { value, arms, .. } => {
+                let mut guards = arms.iter().flat_map(|arm| &arm.guard);
+                value.needs_size || guards.any(|guard| guard.needs_size)
+            }
+            Self::For { iter, key, .. } => {
+                iter.needs_size || key.as_ref().is_some_and(|key| key.needs_size)
+            }
+            Self::Node(node) => node.comp.as_ref().is_some_and(|inner| inner.waits()),
+            Self::Comp(usage) => usage.waits(),
+            Self::ProvideService { value, .. } => {
+                value.props.iter().any(|(_, code)| code.needs_size)
+            }
+        }
+    }
+}
+
+impl CompUse {
+    /// Whether a property is given something that needs the size of the instance that the call belongs to.
+    pub fn waits(&self) -> bool {
+        self.props.iter().any(|(_, code)| code.needs_size)
     }
 }
 

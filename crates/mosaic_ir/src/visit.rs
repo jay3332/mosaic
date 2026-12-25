@@ -471,6 +471,7 @@ macro_rules! visitor {
                         v.code(call);
                         if let Some(text) = text {
                             for cell in &$($m)? text.inputs { v.cell(cell) }
+                            v.cells(&$($m)? text.written);
                         }
                     }
                     CellKind::LastValue(cell) => v.cell(cell),

@@ -2,10 +2,7 @@
 
 use mosaic_base::{BitSet, Idx};
 
-use crate::{
-    BlockId, CellKind, CompId, Component, Program, StyleCond, View,
-    visit::{Visitor, read},
-};
+use crate::{BlockId, CompId, Component, Program, Sides, View};
 
 /// Facts about all components of a program, by [`CompId`].
 #[derive(Debug)]
@@ -25,7 +22,7 @@ impl Facts {
         let mut callers: Vec<Vec<CompId>> = vec![Vec::new(); program.comps.len()];
         let mut work = Vec::new();
         for (id, comp) in program.comps.iter_enumerated() {
-            let own = uses_size(comp);
+            let own = comp.uses_size.is_some_and(Sides::any);
             if own {
                 facts.own.insert(id.index());
             }
@@ -55,22 +52,6 @@ impl Facts {
 
     pub fn root_uses_size(&self, comp: CompId) -> bool {
         self.root.contains(comp.index())
-    }
-}
-
-fn uses_size(comp: &Component) -> bool {
-    struct Find(bool);
-    impl Visitor for Find {
-        fn style_cond(&mut self, cond: &StyleCond) {
-            self.0 |= matches!(cond, StyleCond::SelfWidth(..));
-            read::walk_style_cond(self, cond);
-        }
-    }
-    let cell = |kind: &CellKind| matches!(kind, CellKind::SelfWidth | CellKind::SelfHeight);
-    comp.cells.iter().any(|c| cell(&c.kind)) || {
-        let mut find = Find(false);
-        find.component(comp);
-        find.0
     }
 }
 

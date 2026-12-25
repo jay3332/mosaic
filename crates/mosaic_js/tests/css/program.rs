@@ -365,7 +365,7 @@ impl Made {
             ..
         } = maker;
         Self {
-            program: b.finish(),
+            program: written_down(b),
             main,
             cells,
             nights,
@@ -721,4 +721,11 @@ fn attr(prop: PropId, value: Expr) -> Attr {
         prop,
         value: Code::constant(value),
     }
+}
+
+/// A program that doesn't go through `mono`, with what its text says about sizes.
+fn written_down(b: Builder) -> Program {
+    let mut program = b.finish();
+    mosaic_ir::text::record(&mut program);
+    program
 }

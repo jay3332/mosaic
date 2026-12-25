@@ -53,6 +53,7 @@ impl Gen {
             locals: scope.locals,
             expr,
             deps: BitSet::new(),
+            needs_size: false,
         }
     }
 
