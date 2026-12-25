@@ -113,6 +113,29 @@ export component App {
 
 ![A white field with a drawing of a book in a few lines, and a button "Clear"](sketch.png)
 
+## How large a text will be
+
+A drawing with words in it often needs to know how much room they take. Every font can say it, also outside of a drawing:
+
+```mosaic
+/// Words with a bubble that fits around them.
+draw Bubble(words: string, look: Font, tint: Color, ink: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let room = look.measure(words)
+    canvas.fill_rect(Rect(0px, 0px, room.width + 24px, room.height + 16px), tint, radius: 12px)
+    canvas.text(words, at: Point(12px, room.height), look, ink)
+  }
+}
+
+export component App {
+  Column(pad: space.lg) {
+    Bubble(words: "See you at eight", look: font.body, tint: color.accent, ink: color.on_accent, height: 48px)
+  }
+}
+```
+
+`look.measure(words, width: 200px)` answers for a text that is broken into lines, with `width`, `height` and `lines`. It is the same as what a `Text` with this font and width takes, to the pixel. Don't guess from the number of letters, and don't measure at one size and multiply: letters have different widths, and they don't grow evenly.
+
 ## An arrangement of your own
 
 `layout` is for places that rows, columns and grids can't describe. This one fills columns of cards like a wall of books: the next card always goes where there is most room.

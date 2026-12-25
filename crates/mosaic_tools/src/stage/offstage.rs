@@ -2,7 +2,9 @@
 
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
-use mosaic_interp::platform::{Answer, Files, Memory, OperationId, Platform, Request};
+use mosaic_interp::platform::{
+    Answer, Files, Memory, OperationId, Platform, Request, StorageProblem,
+};
 use mosaic_interp::{Code, Trap, Value};
 use mosaic_paint::Pixmap;
 use mosaic_scene::Str;
@@ -98,8 +100,12 @@ impl Platform for Offstage {
         self.memory.store(key, value);
     }
 
-    fn copy_text(&mut self, text: &str) {
-        self.memory.copy_text(text);
+    fn storage_problem(&self) -> Option<StorageProblem> {
+        self.memory.storage_problem()
+    }
+
+    fn copy_text(&mut self, text: &str) -> bool {
+        self.memory.copy_text(text)
     }
 
     fn set_title(&mut self, window: u32, title: &str) {

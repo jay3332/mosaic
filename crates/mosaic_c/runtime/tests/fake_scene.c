@@ -571,6 +571,16 @@ void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_str
 void mos_canvas_text(mos_canvas *c, mos_str text, mos_point p, const mos_font *font, mos_color color, uint32_t align) {
   draws(c, "text", &p.x, 2), printf(" "), out_text(text), filled = 0, put_font(font), printf(" %s ", buffer), out_color(color), printf(" %s\n", text_align_names[align]);
 }
+// Letters are half as wide as they are high, and lines break anywhere.
+void mos_text_measure(mos_str text, const mos_font *font, mos_opt_f64 width, int32_t max_lines, mos_text_size *size) {
+  double letter = font->size / 2, whole = text->chars * letter;
+  int32_t in_line = width.has && width.value < whole ? (int32_t)(width.value / letter) : (int32_t)text->chars;
+  if (in_line < 1) in_line = 1;
+  int32_t lines = ((int32_t)text->chars + in_line - 1) / in_line;
+  if (lines < 1) lines = 1;
+  if (max_lines > 0 && lines > max_lines) lines = max_lines;
+  *size = (mos_text_size){lines > 1 ? in_line * letter : whole, lines * font->line, lines};
+}
 double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font) { return MOS_UNUSED(c), text->chars * font->size / 2; }
 void mos_canvas_image(mos_canvas *c, mos_image image, const mos_rect *r) { MOS_UNUSED(image), draws(c, "image", &r->x, 4), printf("\n"); }
 void mos_canvas_save(mos_canvas *c) { draws(c, "save\n", NULL, 0), c->depth++; }
@@ -719,10 +729,10 @@ void mos_storage_remove(mos_str key) {
   if (dict(&storage) && mos_dict_remove(&storage, key, &old)) mos_str_drop(old);
 }
 void mos_clipboard_read_text(mos_op *op) { later(op, CLIPBOARD, NULL, NULL); }
-void mos_clipboard_write_text(mos_str text) {
+void mos_clipboard_write_text(mos_op *op, mos_str text) {
   mos_str_drop_some(clipboard);
   clipboard = mos_str_keep(text);
-  printf("  clipboard: %.*s\n", FAKE_TEXT(text));
+  printf("  clipboard: %.*s\n", FAKE_TEXT(text)), later(op, YES, NULL, NULL);
 }
 void mos_window_set_title(mos_str title) { printf("  title: %.*s\n", FAKE_TEXT(title)); }
 void mos_window_close(void) { printf("  the window closes\n"); }
@@ -771,6 +781,7 @@ void mos_files_remove(mos_op *op, mos_str path) { later(op, FILE_REMOVE, path, N
 void mos_files_list(mos_op *op, mos_str folder) { later(op, FILE_LIST, folder, NULL); }
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }
+void mos_notifications_ask(mos_op *op) { printf("  may it show notifications?\n"), later(op, YES, NULL, NULL); }
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text) { printf("  notification: %.*s: %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text)), later(op, YES, NULL, NULL); }
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, YES, NULL, NULL); }
 

@@ -280,7 +280,7 @@ fn json() {
     check_functions("json.mos", include_str!("library/json.mos"), JSON);
 }
 
-const SERVICES: &str = "noted\nnothing\nvalue\nnothing\ncopied\n1500ms\nat /next";
+const SERVICES: &str = "noted\nnothing\nvalue\nnothing\ncopied\ncopied too\n1500ms\nat /next";
 
 #[test]
 fn services() {
@@ -289,6 +289,62 @@ fn services() {
         include_str!("library/services.mos"),
         SERVICES,
     );
+}
+
+/// What a service says when the program is over, whether it is opened again or not.
+const TESTS: &str = "over after 2\nover after 1\nover after 1";
+
+#[test]
+fn stand_ins_and_restarts() {
+    check("tests.mos", include_str!("library/tests.mos"), TESTS);
+}
+
+/// The result of the only test of a program.
+fn result_of_test(source: &str) -> Result<(), Trap> {
+    let project = Project::single("app.mos", source);
+    let options = MonoOptions {
+        tests: true,
+        ..MonoOptions::app()
+    };
+    let program = Rc::new(compile(&project, &options));
+    let test = program.tests.iter().position(|test| test.name == "it");
+    let platform = Box::new(Memory::default());
+    let mut runtime = Runtime::new(program, platform, Options::default());
+    runtime.run_test(test.expect("a test with this name"))
+}
+
+/// Something that was found before a restart is gone, also when something else has its place now.
+#[test]
+fn what_was_found_before_a_restart_is_gone() {
+    let source = r#"
+export component App { Button("Write", on click {}) }
+test "it" {
+  let view = render App()
+  let button = view.find(.button)
+  button.click()
+  view.restart()
+  view.find(.button).click()
+  button.click()
+}
+"#;
+    let trap = result_of_test(source).unwrap_err();
+    assert_eq!(trap.code(), mosaic_interp::Code::TestGone, "{trap}");
+}
+
+/// Code that a turn runs can't close the program under itself.
+#[test]
+fn only_a_test_restarts() {
+    let source = r#"
+export component App { Text("a") }
+component Other { event asked  Button("Again", on click => asked()) }
+test "it" {
+  let view = render App()
+  view.restart()
+  view.restart()
+  expect view.text == "a"
+}
+"#;
+    assert_eq!(result_of_test(source), Ok(()));
 }
 
 const ANSWERS: &str = "files\nhttp\nnot found\none\n3 bytes\ngone\n200 hello";

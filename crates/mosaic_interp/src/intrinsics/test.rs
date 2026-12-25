@@ -90,6 +90,7 @@ pub(super) const TABLE: &Table = &[
     ("testview.matches_picture", Now(matches_picture)),
     ("testview.press", Now(press)),
     ("testview.resize", Now(resize)),
+    ("testview.restart", Now(restart)),
     (
         "testview.shortcut",
         Now(|cx, a| keys(cx, a, |hands, a| hands.shortcut(a[1].as_str()))),
@@ -117,7 +118,7 @@ pub(super) const TABLE: &Table = &[
 /// The number of the window of a `TestView`.
 fn window(view: &Value) -> u32 {
     match view.as_handle() {
-        Handle::TestView(window) => *window,
+        Handle::TestView(window) => window.get(),
         other => unreachable!("{other:?} instead of a TestView"),
     }
 }
@@ -277,6 +278,14 @@ fn press(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
 fn resize(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let [width, height] = [1, 2].map(|i| args[i].as_float() as f32);
     cx.resize(window(&args[0]), Size::new(width, height))?;
+    Ok(Value::Void)
+}
+
+fn restart(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let Handle::TestView(window) = args[0].as_handle() else {
+        unreachable!("{:?} instead of a TestView", args[0]);
+    };
+    cx.runtime.restart(window)?;
     Ok(Value::Void)
 }
 

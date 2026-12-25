@@ -65,6 +65,8 @@ pub(crate) enum Arrival {
     Called(Ticket, crate::foreign::Block),
     /// A picture was decoded, or can't be.
     Picture(u32, Option<mosaic_paint::Pixmap>),
+    /// Values can't be stored any more, or can be again.
+    StorageProblem,
     /// Files, or a text, that were dropped here.
     #[cfg(any(feature = "desktop", target_family = "wasm"))]
     Drop(mosaic_scene::Point, Vec<(String, Vec<u8>)>, Option<String>),

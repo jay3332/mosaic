@@ -313,6 +313,14 @@ impl<'p> Gen<'p> {
                 let value = self.locale_cell(id, cell.ty, name);
                 cells.bind(id, value);
             }
+            CellKind::Environment(fact) if *fact == "fonts" => {
+                let value = self.fonts_cell(id, name);
+                cells.bind(id, value);
+            }
+            CellKind::Environment(fact) if *fact == "storage_problem" => {
+                let value = self.storage_cell(id, name);
+                cells.bind(id, value);
+            }
             CellKind::Prop
             | CellKind::Item
             | CellKind::Bound
@@ -651,7 +659,7 @@ impl<'p> Gen<'p> {
         args: &'p [Expr],
     ) -> js::Expr {
         let service = &self.program.services[id];
-        if self.tasks.is_direct(id) {
+        if self.tasks.is_direct(id, method) {
             let default = self.defaults[id].expect("those have one");
             let of = self.program.comps[default].implements.as_ref();
             let func = of.expect("it implements the service").methods[method as usize];

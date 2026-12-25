@@ -18,6 +18,7 @@ mod motion;
 mod pictures;
 mod problems;
 mod random;
+mod ruler;
 mod scrolling;
 mod seams;
 mod styles;
