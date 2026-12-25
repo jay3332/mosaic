@@ -87,16 +87,18 @@ A call $f(...)$ of an async function can stand in four places:
 
 + after `await`, also as a part of a tuple there;
 + after `spawn`, or as the body of a lambda that is short for an async one (#sec("expressions-lambdas"));
-+ in `let _ = f()`, which starts the task and says that nobody waits for it, and that it doesn't matter whether it fails;
-+ alone as a statement, or as the body of a lambda whose result is `void`. The task is started and its result dropped. This is allowed only in code that doesn't wait: outside of `async` functions and lambdas, and outside of handlers, `watch`, `mount` and tests in which an `await` stands.
++ in `let _ = f()`, in code that doesn't wait. This starts the task and says that nobody waits for it, and that it doesn't matter whether it fails. In code that waits, it is written `let _ = spawn f()`;
++ alone as a statement, or as the body of a lambda whose result is `void`, in code that doesn't wait. The task is started and its result dropped.
+
+Code that waits is that of `async` functions and lambdas, of tests, and of handlers, `watch` and `mount` in which an `await` stands outside of lambdas. Code after `defer` doesn't wait, whatever is around it.
 
 A name with the type of a task, as in `let t = spawn f()`, can be awaited, any number of times, and can be used in lambdas. It can't be used for anything else.
 
-`await` can stand in `async` functions and lambdas, in tests, and in the blocks of `watch`, `mount` and handlers. In a `key` handler that gives a value it can't, because the value is needed at once (#sec("input-keys")).
+`await` can stand in `async` functions and lambdas, in tests, and in the blocks of `watch`, `mount` and handlers. In a `key` handler that gives a value it can't, because the value is needed at once (#sec("input-keys")), and neither can it after `defer`.
 
 *Waiting for many.* `items.map_async(change, at_once: n)` is an async function of lists. It gives the list of the results of `change(item)`, in the order of the items. It works like this: $min(max(n, 1), code("items.count"))$ tasks are started one after the other. Each of them takes the next item that none has taken, awaits `change(item)`, and does the same again until there is no item left. The call ends when all of these tasks have ended. They belong to it, so they are cancelled with it.
 
-#error-rule("async.no_wait")[`await` or `spawn` stands where code can't wait: in a function or lambda that isn't `async`, in a `key` handler that gives a value, or where code must be pure.]
+#error-rule("async.no_wait")[`await` or `spawn` stands where code can't wait: in a function or lambda that isn't `async`, in a `key` handler that gives a value, after `defer`, or where code must be pure.]
 #error-rule("async.forgotten")[In code that waits, an async function is called without `await` and `spawn`. The compiler offers both as fixes.]
 #error-rule("async.operand")[`await` stands before something that isn't a task or a tuple of tasks, or `spawn` before something else than a call of an async function.]
 #error-rule("async.task_value")[A task is used as an argument, a result, a part of a value, or for an operator.]
@@ -188,7 +190,7 @@ The next frame is the first one with a later time than the last frame before the
 A task is #term[cancelled] in three cases: its owner is removed, the `watch` or `async computed` that started it starts again, or a task that awaits its call is cancelled. A program has no other way to do it.
 
 #algorithm("Cancel a task", takes: [a task $k$ that has not ended])[
-  + Set the state of $k$ to _cancelled_, and take it out of the ready queue.
+  + Set the state of $k$ to _cancelled_, and take it out of the ready queue, and out of $op("for")(t)$ for every task $t$ that it waits for.
   + If $k$ waits for calls that belong to it, cancel those that haven't ended, the last one started first.
   + If $k$ waits for an operation, drop the operation.
   + Run the `defer`s of the blocks that $k$ is in, from the innermost block to the outermost, and in each block the last one first.

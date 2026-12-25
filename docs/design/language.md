@@ -684,7 +684,7 @@ and forgetting both is an error (`async.forgotten`); a handler, `watch` or `moun
 
 ## 13 Turns: execution model
 
-The program runs in **turns** on one logical thread. A turn is caused by one event, timer, finished operation, or resumed task.
+The program runs in **turns** on one logical thread. A turn is caused by one event, timer or finished operation. A task that waited for another task goes on in the same turn, before any `watch`.
 
 1. The handler or task runs until it finishes or awaits. State writes are visible immediately to code that runs next.
 2. `computed` values that depend on changed state are recomputed when read, at most once per change.

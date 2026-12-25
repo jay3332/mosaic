@@ -219,10 +219,10 @@ All of this happens within the step of the turn that caused it. For the program,
 
 No task is ready while something is removed, because views are updated only when the ready queue is empty. A window that is closed is removed in a turn of its own.
 
-*What is left.* Function values can refer to an instance that is removed, and tasks of services can call them. The cells of a removed instance keep their last values. Code that belongs to it reads and writes them as before, and computed values follow. But nothing reacts: no watch and no `async computed` of it starts, and none of its views are updated.
+*What is left.* Function values can refer to an instance that is removed, and tasks of services can call them. The cells of a removed instance keep their last values. Code that belongs to it reads and writes them as before, and computed values follow. A context isn't among these cells: such code gets what its `provide` gave last, also if this was after the instance was removed. But nothing reacts: no watch and no `async computed` of it starts, and none of its views are updated.
 A task that such code starts is cancelled at its first wait (#rule("T-Late")).
 
-*The end of the program.* When the last window is closed, or the platform asks the program to end, the windows are removed from the last to the first, and then the services, from the last to the first in the tree, all in one turn. Each window is a turn. If the platform ends the program without asking, as when a page is closed or a process is killed, nothing runs.
+*The end of the program.* When the last window or the first one is closed, or the platform asks the program to end, the windows are removed from the last to the first, each in a turn of its own. Then the services are removed, from the last to the first in the tree, all in one turn. If the platform ends the program without asking, as when a page is closed or a process is killed, nothing runs.
 
 == Updating views <execution-updates>
 
