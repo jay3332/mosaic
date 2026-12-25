@@ -337,7 +337,7 @@ export component TileList<T> {
   state choosing = Choosing()
   state width = 0px
   state touched = false
-  /// The tile that Shift and an arrow key have just left.
+  /// The tile that Shift and an arrow key have just left, until something else happens.
   state left: int? = none
   state by_one = false
   computed pressable = selectable || chosen != none
@@ -360,6 +360,7 @@ export component TileList<T> {
   func go(at: int, down: bool, shift: bool) {
     let next = tile_beside(at, down: down, columns: columns, count: items.count)
     if shift && next != at { walk(at, next: next) }
+    left = none
     focus.to("tile-${key(items[next])}")
   }
 
@@ -376,7 +377,7 @@ export component TileList<T> {
     }
   }
 
-  Column(on pointer_down(p) => touched = p.kind is .touch) {
+  Column {
     if items.is_empty { Nothing(shown: empty) }
     Grid(
       role: if pressable { .list_box } else { .list },
@@ -398,11 +399,15 @@ export component TileList<T> {
             on open => select(item),
             on turn(shift) => turn(i, shift: shift),
             on go(down, shift) => go(i, down: down, shift: shift),
-            on leave(to_side) {
-              left = i
+            on leave(to_side, shift) {
+              left = if shift { i } else { none }
               by_one = to_side
             },
             on arrive => arrive(i),
+            on touch(with_finger) {
+              touched = with_finger
+              left = none
+            },
             on all => chosen_change(with_all(keys(), chosen: chosen ?? [])),
             on clear => chosen_change([]),
           ) { tile(item) }
@@ -438,11 +443,13 @@ component Tile {
   event turn(shift: bool)
   /// Up or Down.
   event go(down: bool, shift: bool)
-  /// Shift and another arrow key are about to take the keyboard to another tile. Only the engine knows which way the language goes, so the
-  /// next `arrive` says where to. Home and End go further than to the one beside it.
-  event leave(to_side: bool)
+  /// Another arrow key is about to take the keyboard to another tile. Only the engine knows which way the language goes, so the next `arrive`
+  /// says where to. Home and End go further than to the one beside it.
+  event leave(to_side: bool, shift: bool)
   /// The keyboard has come to it.
   event arrive()
+  /// It is pressed, with a finger or with something else.
+  event touch(with_finger: bool)
   event all()
   event clear()
   state over = false
@@ -463,8 +470,8 @@ component Tile {
       return true
     }
     if chosen == none { return false }
-    if k.modifiers.shift && k.named is .left | .right | .home | .end {
-      leave(k.named is .left | .right)
+    if k.named is .left | .right | .home | .end {
+      leave(k.named is .left | .right, shift: k.modifiers.shift)
       return false
     }
     if k.named is .space && !k.command {
@@ -495,6 +502,7 @@ component Tile {
     on blur => focused_in = false,
     on key(k) => press(k),
     on pointer_down(p) {
+      touch(p.kind is .touch)
       shift = p.modifiers.shift
       unseen = !seen
       at_box = seen && p.position.x < 44px && p.position.y < 44px
@@ -512,27 +520,32 @@ component Tile {
       }
     }
     if let on = chosen {
-      Box(align_self: .top_start, pad: space.sm, hidden: !opens) {
-        Box(opacity: if seen { 100% } else { 0% }, animate: motion.quick, align: .center) {
-          // An edge, which it needs on a dark picture and on one of its own color. In a terminal it would fill cells.
-          Box(
-            size: if look.ruled { choice_box + 4px } else { 0px },
-            radius: min(radius.xs, 5px) + 2px,
-            background: color.surface_raised,
-            shadow: shadow.sm,
-          )
-          Checkbox(
-            label: "Choose $name",
-            hide_label: true,
-            value: on,
-            tab_index: -1,
-            on change(_) {
-              if unseen && opens { open() } else { turn(shift) }
-              shift = false
-              unseen = false
-            },
-          )
-        }
+      Box(
+        align_self: .top_start,
+        align: .center,
+        pad: space.sm,
+        hidden: !opens,
+        opacity: if seen { 100% } else { 0% },
+        animate: motion.quick,
+      ) {
+        // An edge, which it needs on a dark picture and on one of its own color. In a terminal it would fill cells.
+        Box(
+          size: if look.ruled { choice_box + 4px } else { 0px },
+          radius: min(radius.xs, 5px) + 2px,
+          background: color.surface_raised,
+          shadow: shadow.sm,
+        )
+        Checkbox(
+          label: "Choose $name",
+          hide_label: true,
+          value: on,
+          tab_index: -1,
+          on change(_) {
+            if unseen && opens { open() } else { turn(shift) }
+            shift = false
+            unseen = false
+          },
+        )
       }
     }
   }
@@ -1685,4 +1698,18 @@ test "Shift and the arrow keys choose tiles" {
   expect view.text.contains("chosen: \n")
   view.press(.enter)
   expect view.events == [.open("a")]
+}
+
+test "Shift and Home at the first tile don't count for what comes next" {
+  let view = render Album() at (340px, 600px)
+  view.find(.option, "a").focus()
+  view.press(.home, Modifiers(shift: true))
+  view.press(.right)
+  view.press(.down)
+  expect view.find(.option, "e").focused
+  expect view.text.contains("chosen: \n")
+  view.press(.end, Modifiers(shift: true))
+  view.press(.end, Modifiers(shift: true))
+  view.find(.checkbox, "Choose a").click()
+  expect view.text.contains("chosen: a e f g h\n")
 }
