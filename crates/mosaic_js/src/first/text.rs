@@ -234,7 +234,7 @@ impl<'a> Browser<'a> {
                         let mut args = self.items(&self.found(&text, &found)?)?;
                         args.push(V::int(text[..start].iter().map(|c| c.len_utf16()).sum()));
                         args.push(V::str(own));
-                        out.push_str(&*self.text(&self.call(&new, args)?)?);
+                        out.push_str(&self.text(&self.call(&new, args)?)?);
                         continue;
                     }
                     let new = self.text(&new)?;
