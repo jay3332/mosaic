@@ -572,6 +572,7 @@ dependencies = [
 name = "mosaic_mcp"
 version = "0.1.0"
 dependencies = [
+ "getrandom",
  "mosaic_base",
  "mosaic_package",
  "mosaic_tools",

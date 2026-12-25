@@ -5,18 +5,18 @@ description: Write, change, test and debug user interfaces in Mosaic (.mos files
 
 # Mosaic
 
-One source runs as HTML and CSS, as a native program, and in a terminal. Everything about a view is written where the view is: there are no style sheets and no class names. The compiler finds most mistakes, and gives exact fixes.
+A language for user interfaces, with one source for the web, native windows and terminals. Everything about a view is written where the view is: there are no style sheets and no class names.
 
 ## How to work
 
-1. **Start from a screen that works.** For a whole screen, open the one below that is nearest to it, and change it. For parts, `mosaic outline` lists a package's components with their properties and events. `mosaic docs <words>` finds what the library has: fields, dialogs, menus, tables, charts, navigation and more. Don't guess: `mosaic docs Button` shows an API, and `mosaic docs draw` a word of the language.
-2. **Write, then check.** `mosaic check --json` after every edit. `mosaic fix` applies its fixes, and `mosaic explain <code>` says more about a message.
-3. **See it.** `mosaic tree App --size 390x844` prints every view with its box and lists problems (overflow, contrast, missing labels). Use it often. `mosaic render App --size 390x844,1280x800 --dark both -o /tmp/app.png` gives a picture: look at it before saying that something looks good.
-4. **Try it.** `mosaic try App 'type "New item" "Milk"; press enter; click checkbox "Milk"'` shows what each action changed.
-5. **Check for accidents.** `mosaic diff` lists what behaves differently since the last commit, first what you probably didn't mean to change.
-6. **Never weaken a `spec`, a `test` or a `budget` to make it pass.** Fix the code. If the spec itself is wrong, say so and leave it for a person.
+1. **Start from what works.** `mosaic new garden --template app` makes a package (or `site`, `terminal`, `library`). For a whole screen, open the one below that is nearest to it, and change it. `mosaic outline` lists the components of a package with their properties and events.
+2. **Look it up.** `mosaic docs Button` shows an API, `mosaic docs draw` a word of the language with an example, `mosaic docs pick a date` searches, and `mosaic icons delete` finds icons by meaning.
+3. **Check after each edit**: `mosaic check`. `mosaic fix` makes the fixes that are certain, `mosaic explain <code>` says more about a message, and `mosaic fmt` formats.
+4. **See it**: `mosaic tree src/main.mos --size 390x844,1280x800 --dark both` prints each view with its words, place and size, and lists problems: what is cut off, can't be read, has no name or can't be reached with the keyboard. It shows how a component begins. To see what comes later, such as an open dialog, show its component alone, `src/main.mos:Ask --props '{"name": "Ana"}'`, or give the state a property to begin with.
+5. **Say what you didn't try.** No command runs tests. `mosaic check` finds mistakes in them, but not whether they pass.
+6. **Never weaken a `spec` or a `test` to make something pass.** Fix the code. If the test is wrong, say so and leave it for a person.
 
-`mosaic mcp` offers the same as tools.
+The server `mosaic mcp` has most of this as tools. If `render` is among them, look at its picture before you say that something looks good.
 
 ## The language in one example
 
@@ -28,11 +28,11 @@ struct Item {
 }
 
 export component Todo {
-  property title: string = "To do"          // input; required when it has no default
-  event finish?(count: int)                 // output; `?` means it may be ignored
-  state items: List<Item> = []              // owned here, changed by assigning
+  property title: string = "To do" // input; required when it has no default
+  event finish?(count: int) // output; `?` means it may be ignored
+  state items: List<Item> = [] // owned here, changed by assigning
   state draft = ""
-  computed left = items.count_where(i => !i.done)   // always up to date, never assigned
+  computed left = items.count_where(i => !i.done) // always up to date, never assigned
 
   func add() {
     if draft.trim() == "" { return }
@@ -46,13 +46,21 @@ export component Todo {
       TextField(label: "New item", hide_label: true, value: bind draft, on submit => add(), fill: true)
       Button(use Primary, on click => add()) { "Add" }
     }
-    for item in items key item.id {
-      Checkbox(label: item.text, value: item.done, on change(v) {
-        items = items.map(i => if i.id == item.id { i.with(done: v) } else { i })
-        if left == 0 { finish(items.count) }
-      })
+    for (i, item) in items.enumerated() key item.id {
+      Checkbox(
+        label: item.text,
+        value: item.done,
+        on change(v) {
+          items[i].done = v
+          if left == 0 { finish(items.count) }
+        },
+      )
     }
-    if items.is_empty { EmptyState(title: "Nothing to do", icon: .check) } else { Text("$left left", color: color.text_muted) }
+    if items.is_empty {
+      EmptyState(title: "Nothing to do", icon: .check)
+    } else {
+      Text("$left left", color: color.text_muted)
+    }
   }
 }
 
@@ -68,56 +76,50 @@ test "adds an item" {
 
 | Instead of | Write |
 |---|---|
-| `onClick={…}`, `on_click: …` | `on click => save()` or `on click { … }`, inside the parentheses |
-| `width: 320`, `1.5rem` | `width: 320px`. Dimensions have units |
-| `className`, `style` | arguments, the same for every view: `pad: space.md, background: color.surface_raised` |
-| `margin` | `gap` on the container, or `pad` |
-| `cond && <A/>`, `cond ? a : b` | `if cond { A() } else { B() }`, also as a value |
+| `onClick={…}`, `on_click: …` | `on click => save()` or `on click { … }`, inside the parentheses. Children go into the braces |
+| `className`, `style`, `margin` | arguments, the same for every view: `pad: space.md, background: color.surface_raised`, and `gap` on the container |
+| `320`, `16px` for a gap, `#3b82f6` | `320px`, `space.lg`, `color.accent`. `raw #3b82f6` is a deliberate exception |
+| `cond ? a : b`, `cond && <A/>` | `if cond { a } else { b }`, `if cond { A() }` |
 | `items.map(i => <Row/>)` | `for i in items key i.id { Row() }` |
-| `useState`, `@State` | `state count = 0`, then `count += 1` updates the screen |
-| `useEffect` to derive a value | `computed total = …` |
-| `useEffect` to load | `async computed user = load_user(id)`, then `match user`. It reloads when `id` changes |
-| `useEffect` on change | `watch query { … }` |
-| `null`, `undefined`, `nil` | `none`, and `T?`: `x ?? y`, `if let v = x { … }` |
-| `'text'` | `"text"`. Single quotes are one character |
+| `[...xs, x]`, `a + b` for lists | `xs.push(x)` changes the list, `a.concat(b)` makes one of both |
+| `useEffect` to derive, to load, on change | `computed total = …`, `async computed user = load_user(id)` with `match user`, `watch query { … }` |
+| `null`, `undefined` | `none`, and `T?`: `x ?? y`, `if let v = x { … }` |
 | `t("cart.title")`, `NSLocalizedString`, files of keys | `"Your cart"`. The text is the key, and `languages/de.toml` has the translation |
 | `"€$price"`, `toLocaleString`, date formatters | `price.money("EUR")`, `n.text()`, `day.text(.long)`, `names.listed()`, which know the person's language |
-| `#3b82f6`, `16px` for a gap | `color.accent`, `space.lg`. `raw #3b82f6` is a deliberate exception |
 | `setTimeout` | `await clock.sleep(300ms)` with `consume clock`, so that tests control time |
+| `text-align: center` | `text_align: .center` on the `Text`. `align` is for the children of a container |
 
-- A block needs `return` to give a value; `= expression` doesn't.
-- Arguments, `on` handlers, `when` rules and `use` templates go inside the parentheses, children in the braces. So conditions can't end in a component: `if Card() { … }`.
-- Only the first property of a component may be positional: `Text("Hi", color: color.text_muted)`.
-- Without a dot, a word in a pattern is a case only at the top of an arm: `case failed(e)`. Elsewhere it is a new name, and a case has its dot: `if let .failed(e) = load`.
+- A component has one root view. A `Dialog` behind an `if` and `Toasts()` stand in it, as the last ones of a `Column`.
+- A block needs `return` to give a value, `= expression` doesn't.
 - A state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. Call it `chosen` or `is_open`.
 
 ## Whole screens
 
-Each file in `screens/` is a program with a test. They have no look of their own beyond the library: that comes from the theme.
+Programs with a test each, in `screens/`. Their look comes from the theme.
 
 | File | Shows |
 |---|---|
 | [landing.mos](screens/landing.mos) | A theme and an `app`, a bar, parts as wide as the window, prices, questions |
 | [signup.mos](screens/signup.mos) | A few fields in the middle, mistakes said at the right moment, an answer of the server |
-| [form.mos](screens/form.mos) | A long form: a date, a choice without an answer yet, what is missing, the focus goes to the first mistake |
+| [form.mos](screens/form.mos) | A long form: a date, a choice without an answer yet, what is missing |
 | [dashboard.mos](screens/dashboard.mos) | A sidebar, the one number that matters with its chart, a table that is a list on phones |
 | [workspace.mos](screens/workspace.mos) | A tool: a sidebar, a list to choose from, details beside it, a field that sends with Enter |
 | [settings.mos](screens/settings.mos) | Groups of rows with switches and choices, a question before something is deleted |
-| [article.mos](screens/article.mos) | A page to read: a theme with a serif, lines of the right length, a picture, contents that lead to the parts |
+| [article.mos](screens/article.mos) | A page to read: a theme with a serif, a picture, contents that lead to the parts |
 | [checkout.mos](screens/checkout.mos) | A form with the order beside it, which stays in sight, and above it on phones |
 
 ## Read when needed
 
 | File | For |
 |---|---|
-| [language.md](references/language.md) | Types, functions, matching, collections, modules |
-| [layout.md](references/layout.md) | Sizes, rows, grids, scrolling, responsive design, overlays. Read before any screen with more than one column |
-| [state.md](references/state.md) | State, events, `bind`, services, async, navigation |
+| [language.md](references/language.md) | Types, texts for people, functions, matching, collections, modules |
+| [layout.md](references/layout.md) | Sizes, scrolling, different screens, overlays. Read it before any screen with more than one column |
+| [state.md](references/state.md) | State, events, `bind`, services, loading, addresses |
 | [style.md](references/style.md) | Themes, tokens, templates, hover, motion, drawing |
 | [components.md](references/components.md) | What the library has, and when to use which |
-| [input.md](references/input.md) | Keyboard, focus, drag, gestures, accessibility |
-| [testing.md](references/testing.md) | Tests, fakes, specs, budgets |
+| [input.md](references/input.md) | Keyboard, focus, drag, accessibility |
+| [testing.md](references/testing.md) | Tests and fakes |
 | [translating.md](references/translating.md) | More than one language: `languages/de.toml`, `Words`, forms for numbers. Read before translating |
-| [targets.md](references/targets.md) | Web, native, terminal, size and speed, calling C, Rust and JavaScript |
+| [targets.md](references/targets.md) | Terminal, speed, calling C, Rust and JavaScript |
 
 To make something look good, use the skill `mosaic-design`. To turn React, SwiftUI, Tailwind or HTML into Mosaic, use `mosaic-port`.

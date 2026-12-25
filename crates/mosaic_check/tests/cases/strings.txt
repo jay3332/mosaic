@@ -19,6 +19,7 @@ func i(p: (int, int)) -> string = "${p}"
 >> type.not_describable 3:32 `x`: an `int?` can be `none`, which has no text
 >>   note: `??` gives a value for that case: `${x ?? …}`
 >> type.not_describable 4:38 `xs`: a `List<int>` has no text
+>>   fix (likely): put its items in a row: 4:40 `` -> `.map(item => "$item").join(", ")`
 >> type.not_describable 5:41 `xs`: a `List<string>` has no text
 >>   fix (likely): put its items in a row: 5:43 `` -> `.join(", ")`
 >> type.not_describable 6:33 `s`: a `Shape` has no text
@@ -128,3 +129,8 @@ func main() {
   print("${names}")
   print("$points")
 }
+>> type.not_describable 6:11 `numbers`: a `List<int>` has no text
+>>   fix (likely): put its items in a row: 6:11 `numbers` -> `{numbers.map(item => "$item").join(", ")}`
+>> type.not_describable 7:12 `names`: a `List<string>` has no text
+>>   fix (likely): put its items in a row: 7:17 `` -> `.join(", ")`
+>> type.not_describable 8:11 `points`: a `List<Point>` has no text
