@@ -124,10 +124,29 @@ fn what_cannot_be_shown() {
     let none = show(&mut play, "func main() { print(\"a\") }\n", "");
     assert!(none.get("reason").is_some(), "{none}");
     let other = show(&mut play, COUNTER, r#", "component": "Clock""#);
-    assert!(
-        other.to_string().contains("no component `Clock`"),
-        "{other}"
-    );
+    let reason = other.get("reason").and_then(Json::as_str).unwrap();
+    assert!(reason.contains("no component `Clock`"), "{other}");
+}
+
+#[test]
+fn a_program_is_light_or_dark() {
+    let app = "app A { window Main(width: 200px, height: 100px) { B() } }\n";
+    for program in [
+        "export component B { Text(\"a\") }\n".into(),
+        format!("{app}component B {{ Text(\"a\") }}\n"),
+    ] {
+        for (more, is_dark) in [
+            ("", false),
+            (r#", "dark": true"#, true),
+            (r#", "dark": false"#, false),
+        ] {
+            let mut play = Play::new();
+            show(&mut play, &program, more);
+            frame(&mut play, 0);
+            let corner = play.picture()[(200 * 100 - 1) * 4];
+            assert_eq!(corner < 60, is_dark, "{corner} with {more} in {program}");
+        }
+    }
 }
 
 #[test]

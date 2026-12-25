@@ -215,14 +215,6 @@ impl When {
         }
     }
 
-    /// Whether it can only hold while the other one does. `false` if that can't be seen.
-    pub fn is_within(&self, other: &Self) -> bool {
-        let covers = |all: &All, more: &All| more.iter().all(|term| says(all, term));
-        self.0
-            .iter()
-            .all(|all| other.0.iter().any(|more| covers(all, more)))
-    }
-
     /// Conditions that all hold exactly when this one doesn't.
     fn denials(&self) -> Vec<Self> {
         let deny = |all: &All| Self(all.iter().map(|term| vec![term.not()]).collect());
@@ -756,6 +748,14 @@ mod tests {
         assert_eq!(hovered.clone().and(&pressed).not().0.len(), 2);
     }
 
+    /// Whether it can only hold while the other one does. `false` if that can't be seen.
+    fn is_within(when: &When, other: &When) -> bool {
+        let covers = |all: &All, more: &All| more.iter().all(|term| says(all, term));
+        when.0
+            .iter()
+            .all(|all| other.0.iter().any(|more| covers(all, more)))
+    }
+
     /// The same as `sets`, with every way written down. This is how it was done before.
     fn together(
         whens: &[When],
@@ -776,9 +776,9 @@ mod tests {
                 }
                 let mut next = on.clone();
                 next.push(i);
-                while let Some(more) = (0..whens.len())
-                    .find(|j| !next.contains(j) && is_next(&next, *j) && both.is_within(&whens[*j]))
-                {
+                while let Some(more) = (0..whens.len()).find(|j| {
+                    !next.contains(j) && is_next(&next, *j) && is_within(&both, &whens[*j])
+                }) {
                     next.push(more);
                 }
                 next.sort_unstable();
@@ -864,24 +864,6 @@ mod tests {
         assert_eq!(small.clone().or(large.clone()).not(), window(600.0, 1200.0));
         assert!(small.clone().or(small.not()).0.len() == 2);
         assert!(window(5.0, 5.0).is_never());
-    }
-
-    #[test]
-    fn one_is_within_another() {
-        let state = |state| When::fact(Fact::State(state));
-        let (hovered, pressed) = (state(Interaction::Hovered), state(Interaction::Pressed));
-        let window = |from, below| When::fact(Fact::Window(Widths { from, below }));
-        let both = hovered.clone().and(&pressed);
-        assert!(both.is_within(&hovered) && !hovered.is_within(&both));
-        assert!(both.is_within(&hovered.clone().or(window(0.0, 5.0))));
-        assert!(window(2.0, 3.0).is_within(&window(1.0, 3.0)));
-        assert!(!window(2.0, 3.0).is_within(&window(2.0, 2.5)));
-        assert!(!hovered.not().is_within(&hovered));
-        // Of the view around.
-        let inside = |when: &When| when.seen_inside(1, false);
-        assert!(inside(&both).is_within(&inside(&hovered)));
-        assert!(!inside(&hovered).is_within(&hovered));
-        assert!(When::never().is_within(&pressed) && !When::always().is_within(&pressed));
     }
 
     #[test]

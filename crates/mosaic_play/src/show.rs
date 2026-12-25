@@ -13,9 +13,9 @@ use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, SourceMap, Symbol, obj};
 use mosaic_interp::tools::{Lost, Session, Setup};
 use mosaic_interp::{Look, Options, Trap};
-use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_ir::{App, Program};
 use mosaic_paint::{IRect, Pixmap, Renderer};
 use mosaic_scene::{Ask, Input, Size};
 use mosaic_text::{FontData, FontDb, Generic, assets};
@@ -116,11 +116,16 @@ impl Play {
             .and_then(|shown| shown.component.as_deref());
         let find = |name: &str| called(&all, name);
         let component = match wanted.component {
-            Some(name) => {
-                Some(find(name).ok_or_else(|| {
-                    Failure::usage(format!("the program has no component `{name}`"))
-                })?)
-            }
+            Some(name) => match find(name) {
+                Some(component) => Some(component),
+                // Somebody has given it another name, which is no mistake of the page.
+                None => {
+                    let reason = format!("the program has no component `{name}`");
+                    return Ok(
+                        obj! { "ok" => false, "reason" => reason, "missing" => Json::Arr(Vec::new()) },
+                    );
+                }
+            },
             None if self.workspace.checked().program.app.is_some() => None,
             None => match before.and_then(find).or(all.last()) {
                 Some(component) => Some(component),
@@ -196,7 +201,10 @@ impl Play {
         &self,
         component: Option<&str>,
     ) -> std::result::Result<Rc<Program>, Box<Diagnostic>> {
-        let program = self.workspace.checked().program.clone();
+        let mut program = self.workspace.checked().program.clone();
+        if program.app.is_none() {
+            program.app = themes_of_an_app(&program);
+        }
         let keep = MonoOptions {
             roots: component.map(Symbol::new).into_iter().collect(),
             ..MonoOptions::app()
@@ -206,6 +214,36 @@ impl Play {
             &OptOptions::default(),
         )))
     }
+}
+
+/// An app that has nothing but the usual themes, for a component that is shown alone. Without an app, `opt` writes the values of the light theme into the
+/// program, and it is never dark.
+fn themes_of_an_app(program: &Program) -> Option<App> {
+    let called = |name: &str| {
+        let mut themes = program.themes.iter_enumerated();
+        themes.find(|(_, t)| t.name == name).map(|(id, _)| id)
+    };
+    let theme = called("Base")?;
+    let terminal_theme = called("TerminalTheme").unwrap_or(theme);
+    Some(App {
+        name: Symbol::new(""),
+        id: String::new(),
+        title: String::new(),
+        titles: Vec::new(),
+        version: String::new(),
+        icon: None,
+        targets: Vec::new(),
+        theme,
+        dark_theme: called("BaseDark").unwrap_or(theme),
+        terminal_theme,
+        terminal_dark_theme: called("TerminalThemeDark").unwrap_or(terminal_theme),
+        fidelity: Default::default(),
+        optimize: Default::default(),
+        provides: Vec::new(),
+        windows: Vec::new(),
+        routes: Vec::new(),
+        span: Default::default(),
+    })
 }
 
 fn nothing_shown() -> Failure {

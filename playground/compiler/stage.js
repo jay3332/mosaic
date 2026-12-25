@@ -111,6 +111,13 @@ export class Stage {
     }
   }
 
+  /** Ends the program. What is loaded stays, and the next `show` begins anew. */
+  stop() {
+    this.#isShown = false;
+    // Until then nothing runs, and what is loading would begin again.
+    if (this.#player.module) this.#player.interrupt();
+  }
+
   /** Takes the program away. */
   close() {
     clearInterval(this.#clock);
