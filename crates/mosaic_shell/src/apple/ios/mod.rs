@@ -409,6 +409,8 @@ impl State {
                 reduced_motion: UIAccessibilityIsReduceMotionEnabled().as_bool(),
                 high_contrast: UIAccessibilityDarkerSystemColorsEnabled().as_bool(),
                 language: language(),
+                // TODO: `text_scale`, from `preferredContentSizeCategory`.
+                ..Appearance::default()
             }
         }
     }

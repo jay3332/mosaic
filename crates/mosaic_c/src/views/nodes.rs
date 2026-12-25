@@ -68,7 +68,7 @@ pub(super) fn event_name(event: EventId) -> String {
 }
 
 /// The setter for a kind of value that is given by a pointer, and its type.
-fn by_pointer(kind: ValueKind) -> Option<(&'static str, &'static str)> {
+pub(super) fn by_pointer(kind: ValueKind) -> Option<(&'static str, &'static str)> {
     Some(match kind {
         ValueKind::Font => ("font", "mos_font"),
         ValueKind::Paint => ("paint", "mos_paint"),

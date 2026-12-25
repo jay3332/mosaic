@@ -151,7 +151,6 @@
   ("syntax.unwrap", false, [There is no #raw("!") after a value; #raw("if let"), #raw("??") and #raw("?") deal with #raw("none").]),
   ("syntax.watch", false, [Several values are watched together as #raw("watch (a, b) { … }").]),
   ("test.js", false, [Only in the design, in #raw("motion.md"), for something that this text doesn't cover.]),
-  ("test.motion", false, [Only in the design, in #raw("motion.md"), for something that this text doesn't cover.]),
   ("test.picture", false, []),
   ("test.slow", false, []),
   ("text.cells", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
