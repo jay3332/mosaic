@@ -61,8 +61,8 @@ kernel xor_solved(a: uint32, b: uint32) -> uint32 {
 }
 
 kernel too_many(a: int, b: int) -> int {
-  reference = wrapping_mul(a, b)
-  impl portable = wrapping_mul(b, a) ^ 0  // too_many_inputs
+  reference = a.wrapping_mul(b)
+  impl portable = b.wrapping_mul(a) ^ 0  // too_many_inputs
   verify exhaustive
 }
 
@@ -140,7 +140,7 @@ kernel absolute(x: int) -> int {
   reference = if x == int.least { x } else { x.abs() }
   impl portable {
     let sign = x >> 31
-    return wrapping_sub(x ^ sign, sign)
+    return (x ^ sign).wrapping_sub(sign)
   }  // proved
   impl other = x ^ (x >> 31)  // refuted x = -1: 1, 0
   verify solver
@@ -161,9 +161,9 @@ kernel choose(a: uint8, b: uint8, c: bool) -> uint8 {
 }
 
 kernel sum_of_products(a: int, b: int, c: int) -> int {
-  reference = wrapping_mul(a, wrapping_add(b, c))
-  impl portable = wrapping_add(wrapping_mul(c, a), wrapping_mul(a, b))  // proved
-  impl other = wrapping_sub(wrapping_mul(c, a), wrapping_mul(a, b))  // refuted a = 1, b = 1, c = 0: 1, -1
+  reference = a.wrapping_mul(b.wrapping_add(c))
+  impl portable = c.wrapping_mul(a).wrapping_add(a.wrapping_mul(b))  // proved
+  impl other = c.wrapping_mul(a).wrapping_sub(a.wrapping_mul(b))  // refuted a = 1, b = 1, c = 0: 1, -1
   verify solver
 }
 

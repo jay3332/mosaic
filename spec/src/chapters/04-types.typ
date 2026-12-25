@@ -148,10 +148,8 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`n.to_int()` `n.to_float()`], [`int?` `float`], [for an `int64`: $n$ if it is in the range of `int`, and the nearest `float`],
   [`n.to_int64()`], [`int64?`], [for a `uint64`: $n$ if it is in the range of `int64`],
   [`uint8.clamped(n)`], [`uint8`], [for an `int`: 0 below 0, 255 above 255, otherwise $n$],
-  [`wrapping_add(a, b)` `_sub` `_mul`], [`int`], [the `int` that differs from the exact result by a multiple of $2^32$],
-  [`saturating_add(a, b)` `_sub`], [`int`], [the exact result, or the nearest end of `int`],
-  [`a.wrapping_add(b)` `_sub` `_mul`], [`I`], [for every other integer type `I`: the number of `I` that differs from the exact result by a multiple of $2^n$, for a type with $n$ bits],
-  [`a.saturating_add(b)` `_sub`], [`I`], [for every other integer type `I`: the exact result, or the nearest end of `I`],
+  [`a.wrapping_add(b)` `_sub` `_mul`], [`I`], [for every integer type `I`: the number of `I` that differs from the exact result by a multiple of $2^n$, for a type with $n$ bits],
+  [`a.saturating_add(b)` `_sub`], [`I`], [for every integer type `I`: the exact result, or the nearest end of `I`],
   [`int.parse(s)` `int64.parse(s)`], [optional], [the number if $s$ is an optional `+` or `-` and then only digits `0` to `9`, at least one, and in range],
   [`int.parse(s, base: b)`], [`int?`], [the same with digits of the base $b$ from 2 to 36, whose letters may be upper or lower case],
   [`n.text(base: b)`], [`string`], [for an `int`: the shortest text that `parse` reads as $n$ with this base, with lower case letters and without `+`],
@@ -271,6 +269,18 @@ A text can't be indexed, because `s[i]` would suggest that it is as fast as for 
 For a `char` $c$, `c.code` is its number, `char.from_code(n)` is the character with a number or `none`, `c.is_letter()` tells whether it has the Unicode property Alphabetic, and `c.is_space()` whether it has White_Space.
 
 #choice[The Unicode version for these functions is the one used for names (#sec("lexical")).]
+
+=== Texts for people <types-words>
+
+`Words` is another name for `string`, and the same type everywhere. As the type that is expected of an expression (#sec("types-generics")), it also says that a literal is read by people. A #term[text for people] is a literal of which `Words` is expected, directly or in a part of a type such as `List<Words>`, and in which at least one letter stands outside of its holes.
+
+A `Text` that has several children is one text for people. In it, each `Span` or `Link` is a #term[mark] with a number, counted from 1.
+
+`raw "…"` (#nt("RawText")) is never a text for people.
+
+`s.by(c)` is `s`. If `s` is a text for people, its translations can choose by $c$, whose type is `bool` or an enum without payloads.
+
+#error-rule("language.by")[`by` stands after something else than a string in quotes, or its argument has another type.]
 
 === Colors <types-colors>
 
@@ -652,7 +662,11 @@ A `_` of a name counts if the character before it is there and is no `_`, and th
 - `.pascal`: the same, and the first character of the name is in upper case too if it is a letter from `a` to `z`: `TagList`.
 - `.kebab`: a `_` that counts is written as `-`: `tag-list`.
 
-#choice[If two fields of a struct have the same name afterwards, as `line_2` and `line2` have with `.camel`, `encode` writes both, and which of them `decode` gives to which field.]
+Two fields of a struct, two cases of an enum or two parts of a case can have the same name afterwards, as `line_2` and `line2` have with `.camel`. A call of `encode` or `decode` with such a type in its value is an error (`json.same_name`), and if `names` isn't written as one of the four, with any of them.
+
+#choice[In a generic function, where the type isn't known, `encode` writes both, and which of them `decode` gives to which field is open.]
+
+A type of one's own has no other text in JSON than this. Where one is needed, a function turns the value into a `Json`, and another one reads it from there.
 
 *Moments in JSON.* `Instant.parse` takes a day, then `T`, `t` or a space, a time of day, and the distance to UTC. All have the digits that are shown here, with nothing before, between or after them, and a value that no calendar or clock has is `none`:
 

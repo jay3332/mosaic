@@ -119,6 +119,11 @@ fn languages_of(program: &Program) -> Vec<&str> {
     }
 }
 
+/// The places of all languages of a program.
+pub(crate) fn all_languages(program: &Program) -> std::ops::Range<usize> {
+    0..languages_of(program).len()
+}
+
 impl Machine<'_> {
     /// Calls one of these functions. `None` for others, and where only the type says what comes out.
     pub(super) fn on_locale(&mut self, name: &str, args: &[Value], ret: TyId) -> Option<Value> {
@@ -162,30 +167,31 @@ impl Machine<'_> {
         known.any(|(name, known)| *known == id && *name == "Locale")
     }
 
-    /// A `Locale` from outside. Whoever makes one asks for the nearest language of the program, so it is one of these, with any region.
+    /// A `Locale` from outside. Whoever makes one asks for the nearest language of the program, so it is one of those that are looked at, with
+    /// any region.
     pub(super) fn any_locale(&mut self, path: &str, exists: &Formula) -> Value {
         let path: Rc<str> = format!("{path}.tag").into();
         let speech = self.speech();
         let tag = match self.leaf(&path, None, Ask::Text) {
             Some(Some(Leaf::Text(tag))) => Text::constant(&tag),
-            Some(_) => Text::constant(&speech.tags[0]),
+            Some(_) => Text::constant(&self.usual_tag()),
             None => {
-                let which = self.one_of(&path, speech.tags.len(), None);
+                let which = self.one_of(&path, self.spoken.len(), None);
                 let has_region = self.g.cx.boolean(&format!("{path} has a region"));
                 // Examples do without it, if they can.
                 self.g.cx.usual.push(!&has_region);
                 let region = self
                     .texts
                     .outside(&mut self.g.cx, &format!("region of {path}"));
-                let mut all = speech.tags.iter().enumerate().map(|(index, tag)| {
-                    let plain = Text::constant(tag);
+                let mut all = self.spoken.clone().map(|index| {
+                    let plain = Text::constant(&speech.tags[index]);
                     let Some(base) = speech.base(index) else {
                         return plain;
                     };
                     let start = Text::constant(&format!("{}-", base.base));
                     Text::either(&has_region, Text::joined([start, region.clone()]), plain)
                 });
-                let own = all.next().expect("the program's own language");
+                let own = all.next().expect("at least one language");
                 let others: Vec<_> = all.zip(&which[1..]).collect();
                 let others = others.into_iter().rev();
                 others.fold(own, |rest, (tag, when)| Text::either(when, tag, rest))
@@ -204,6 +210,16 @@ impl Machine<'_> {
     /// The tag of the program's own language.
     pub(crate) fn own_tag(&self) -> String {
         self.speech().tags[0].clone()
+    }
+
+    /// The simplest tag among those that somebody may have here.
+    pub(crate) fn usual_tag(&self) -> String {
+        self.speech().tags[self.spoken.start].clone()
+    }
+
+    /// Whether anything that was looked at depends on the language.
+    pub(crate) fn speaks(&self) -> bool {
+        !self.tags.is_empty()
     }
 
     /// The tag of another language than an example has, to see whether that matters.

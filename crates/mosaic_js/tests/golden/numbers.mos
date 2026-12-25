@@ -19,7 +19,7 @@ func main_squares(n: int) -> int {
 
 func main_hash(text: string) -> int {
   var hash = 7
-  for c in text.chars() { hash = wrapping_add(wrapping_mul(hash, 31), c.code) }
+  for c in text.chars() { hash = hash.wrapping_mul(31).wrapping_add(c.code) }
   return hash
 }
 

@@ -79,12 +79,6 @@ impl Writer<'_> {
 
     /// Something with parts.
     fn nested(&mut self, ty: TyId, value: &Value) -> Done {
-        if self.depth == DEEPEST {
-            return Err(Trap::new(
-                Code::TooDeep,
-                format!("a value nested more than {DEEPEST} deep can't be written as JSON"),
-            ));
-        }
         let program = self.program;
         match (program.types.get(ty), value) {
             (Ty::Tuple(types), Value::Struct(parts)) => {
@@ -176,6 +170,12 @@ impl Writer<'_> {
         items: impl Iterator<Item = T>,
         mut write: impl FnMut(&mut Self, T) -> Done,
     ) -> Done {
+        if self.depth == DEEPEST {
+            return Err(Trap::new(
+                Code::TooDeep,
+                format!("a value nested more than {DEEPEST} deep can't be written as JSON"),
+            ));
+        }
         self.out.push(open);
         self.depth += 1;
         let mut empty = true;

@@ -28,6 +28,7 @@ mod hidden;
 mod infer;
 mod instance;
 mod items;
+mod json;
 mod kernel;
 mod lambda;
 mod looks;

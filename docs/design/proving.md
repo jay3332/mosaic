@@ -49,7 +49,7 @@ An expression of the program is evaluated symbolically.
 | `bool` | Formula |
 | enum, optional | Tag (one boolean per case, exactly one holds) and the payloads of each case, made when first needed |
 | struct, tuple | Its parts |
-| `Locale` | A tag that is one of the languages of the program, or one of them with an unknown region. Texts of the program are known for each. What a function such as `date.text()` gives is any text, a different one for each language. An example says "the language is `de`" |
+| `Locale` | A tag that is one of the languages of the program, or one of them with an unknown region. Texts of the program are known for each. A program with many languages is looked at in four of them at a time, because the solver gives up on all at once. What a function such as `date.text()` gives is any text, a different one for each language. An example says "the language is `de`" |
 | `string` | Unknown text with `count` ≥ 0, its natural and least width per font (`string` constants included, since fonts differ), and equality with constants |
 | list, map, set | Count ≥ 0, and items made when first needed: item *i* for a symbolic *i* satisfies the item type |
 | `Color` | Constant, or unknown |

@@ -39,7 +39,7 @@ The report `docs/work/local/machine-8.md` on the branch `local/machine-8`: the c
 
 ## The tasks
 
-In this order. The first is for everybody at once, then `cuda`, `vulkan`, `space` and `attack` go on side by side.
+In this order. The first is for everybody at once, then the others go on side by side. `live` and `race` don't need the card: they are here because tokens don't have to be saved on this computer. If there are too few agents, `vulkan` waits.
 
 ### nvidia
 
@@ -53,6 +53,35 @@ In this order. The first is for everybody at once, then `cuda`, `vulkan`, `space
 6. The software painter once on a processor with AVX-512: `mosaic_paint`'s tests.
 
 [`real-gpu`](board.md#real-gpu) on the board has more of this. Push after step 3, `ready`. This is worth more than all that follows.
+
+### live
+
+**Agents see and use a program that is running**, on every target. Jay asked for this on 25 December: Slint has a server for agents in its programs, and ours has to do more. The design is [in `tools.md`](../design/tools.md#a-program-that-is-running), and holds. Improve it where you find something better while building.
+
+- A new crate, `mosaic_live`: the words between a program and a tool, how both find each other, who may. `mosaic_tools::stage` is what `tree`, `try` and `render` use for components today: make one interface of it that a program at the other end of a connection fulfills too, so that each command exists once.
+- First `mosaic-preview` and what `mosaic run` starts with the interpreter: `apps`, `tree`, `try`, `render`, `state`, `log`. Then programs in a terminal. Then native programs with `--inspect`, through `mosaic_rt`, and pages. For the last two the generators have to be free, so ask on the board.
+- `record`, which makes a test of what somebody did, last.
+- `mosaic_mcp` belongs to the seventh machine (`agents-2`) and the cloud at the moment, so give the tools to it at the end, in a commit of its own.
+- Tried by somebody who hasn't built it: an agent that gets only `mosaic mcp` and a program with five mistakes, and has to find and correct them. How many calls and tokens does it take? The same with Slint's server and the same program written for Slint. Read what both get, and make ours shorter.
+- An attack on it: another user of the computer, a page in a browser that sends requests to it, texts in the program that look like orders, a program that ends in the middle, 100,000 views.
+
+### race
+
+**Faster and smaller than Slint, in each number.** Jay wants that, by name. [`bench/native`](../../bench/native) builds and measures the counter, the to-do list and the 10,000 rows with ten toolkits already, and has a place for ours.
+
+1. **Large projects**, which nobody measures: a program writes the same interface for Mosaic and for Slint, with 100, 1,000 and 5,000 components in as many files, each used by others, with lists, text, conditions and state. Measure:
+
+   | | |
+   | --- | --- |
+   | Preview | From starting it to the first picture. From saving to the new picture, for a component at the end and for one that all others use. Its memory |
+   | Editor | Problems after a key, completion, renaming, in both language servers. Their memory |
+   | Building | From nothing, after one changed line, and for release. With Slint this includes `rustc`, because its users wait for that, and its interpreter counts by itself |
+
+2. **Small programs**, as they are in `bench/native`: time to the first picture, memory without anything to do and with 10,000 rows, time of a frame while scrolling (middle and the slowest percent), what it does when nothing happens, size of the file. Slint with each of its renderers, and the best one counts.
+3. Both run on the same threads, in turns, ten times each, the middle and the spread. The newest version of Slint, written as its makers recommend. Somebody else looks for whatever is unfair to Slint, and that is corrected first.
+4. **Where we are slower, find out why and change it.** One branch for each cause, with the number before and after. Look at the board who works in the crate. The first results decide what is worth it, so push them within three hours: nobody has seen Mosaic's side of this table yet.
+
+Numbers go into `bench/native/RESULTS.md`, also those that we lose.
 
 ### cuda
 

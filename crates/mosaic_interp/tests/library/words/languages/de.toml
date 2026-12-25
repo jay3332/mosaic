@@ -17,3 +17,4 @@
 "Step" = "Schritt"
 "Steps" = "Schritte"
 "All of them" = "Alle"
+"$n of $n files" = { one = "$n von $n Datei", 0 = "keine", other = "$n von $n Dateien" }

@@ -218,3 +218,104 @@ fn answers_count_until_there_is_another_language() {
     assert_ne!(before[0], other[0]);
     assert_eq!(before[1], other[1]);
 }
+
+/// The solver gives up on so many languages at once, so they are looked at a few at a time.
+#[test]
+fn the_last_of_many_languages_counts() {
+    let texts = r#"if self.width > 500px { "Discard" } else { "Drop" }"#;
+    let source = beside(texts, "", "");
+    let tags = "de fr es it pt nl sv da nb fi pl cs";
+    let files = |last: &'static str| {
+        let mut files: Vec<(&str, &str)> = tags
+            .split(' ')
+            .map(|tag| (tag, "\"Discard\" = \"Weg\"\n\"Drop\" = \"Weg\""))
+            .collect();
+        files.last_mut().expect("twelve").1 = last;
+        files
+    };
+    let short = "\"Discard\" = \"Zahodit\"\n\"Drop\" = \"Pustit\"";
+    assert_eq!(said(&source, &files(short)), "");
+    let long = "\"Discard\" = \"Zahodit\"\n\"Drop\" = \"Nejneobhospodařovávatelnější\"";
+    let said = said(&source, &files(long));
+    assert!(said.contains("the language is `cs`"), "{said}");
+}
+
+/// `cargo test --release -p mosaic_prove --features check --test languages -- --ignored --nocapture`
+#[test]
+#[ignore = "measures"]
+fn many_languages() {
+    const TAGS: &str =
+        "de fr es it pt nl sv da nb fi pl cs sk hu ro bg el tr ru uk hr sl lt lv et ja ko zh vi id";
+    const SOURCE: &str = r#"
+struct Order { id: int, name: string, count: int }
+
+component OrderRow {
+  property order: Order
+  event delete()
+  state asks = false
+  spec {
+    given self.width >= 320px
+    assert forall t in self.texts { t.inside(self) }
+  }
+  Row(gap: space.md, align: .center, pad: space.md) {
+    Column(fill: true, min_width: 0px) {
+      Text(order.name, overflow: .ellipsis)
+      Text("${order.count} pieces", color: color.text_muted, overflow: .ellipsis)
+    }
+    if asks { Button(on click => delete()) { "Delete" } } else { Button(on click { asks = true }) { "Remove" } }
+  }
+}
+
+component Page {
+  property orders: List<Order>
+  state query = ""
+  computed found = orders.filter(o => o.name.contains(query))
+  spec {
+    given self.width >= 320px
+    assert forall t in self.texts { t.inside(self) }
+  }
+  Column(gap: space.lg, pad: space.lg) {
+    Heading("Your orders", level: 1)
+    TextField(label: "Search", value: bind query)
+    if found.is_empty { EmptyState(title: "Nothing found", icon: .search) }
+    for o in found key o.id { OrderRow(o, on delete { query = "" }) }
+    Text("Total: ${found.count}")
+    Row(gap: space.sm) {
+      Button(on click { query = "" }) { "Back" }
+      Button(on click { query = "" }) { "Next" }
+    }
+    Text("Settings")
+    Text("Account")
+  }
+}
+
+app Orders { title = raw "Orders"  window Main { Page([Order(1, raw "Shoes", 2)]) } }
+"#;
+    let word = |tag: &str, text: &str| format!("{}{}", text.split(' ').next().unwrap(), tag);
+    for count in [0, 1, 2, 5, 10, 30] {
+        let mut files = Vec::new();
+        for tag in TAGS.split(' ').take(count) {
+            let mut file = format!(
+                "\"${{order.count}} pieces\" = \"${{order.count}} P{tag}\"\n\"Total: ${{found.count}}\" = \"T{tag}: ${{found.count}}\"\n"
+            );
+            for text in [
+                "Delete",
+                "Remove",
+                "Your orders",
+                "Search",
+                "Nothing found",
+                "Back",
+                "Next",
+                "Settings",
+                "Account",
+            ] {
+                file += &format!("\"{text}\" = \"{}\"\n", word(tag, text));
+            }
+            files.push((tag, file));
+        }
+        let files: Vec<(&str, &str)> = files.iter().map(|(t, f)| (*t, f.as_str())).collect();
+        let time = std::time::Instant::now();
+        let found = said(SOURCE, &files);
+        println!("{count} languages: {:?}\n{found}", time.elapsed());
+    }
+}

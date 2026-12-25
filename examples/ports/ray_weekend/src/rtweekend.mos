@@ -10,7 +10,7 @@ export struct Random {
 
   /// From 0 up to but not including 1, in steps of 1/32768.
   mutating func float() -> float {
-    seed = wrapping_add(wrapping_mul(seed, 214013), 2531011)
+    seed = seed.wrapping_mul(214013).wrapping_add(2531011)
     return float((seed >> 16) & 0x7fff) / 32768.0
   }
 
