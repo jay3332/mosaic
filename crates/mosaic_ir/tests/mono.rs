@@ -417,6 +417,36 @@ fn things_in_space_become_views() {
     assert_eq!(bar.cells.raw[0].ty, T::VIEW);
 }
 
+/// A backend that can't paint a scene says where the program calls it, and not where the library has it.
+#[test]
+fn the_first_scene_is_where_it_is_called() {
+    let (mut program, bar, chart) = common::space();
+    let at = |start| Span::new(mosaic_base::FileId(1), start, start + 1);
+    // Nobody calls the component with the scene.
+    assert_eq!(first_scene(&program), None);
+    let caller = |name: &str, comp, span| {
+        let mut usage = instance(comp, Vec::new());
+        usage.span = span;
+        let shown = View::Comp(Box::new(usage));
+        let mut around = program.comps[chart].clone();
+        around.name = name.into();
+        around.blocks.raw.truncate(1);
+        around.blocks[ROOT].views = vec![View::Node(Box::new(column(vec![shown])))];
+        around
+    };
+    let callers = [
+        caller("Late", chart, at(20)),
+        caller("Early", chart, at(10)),
+        caller("Other", bar, at(5)),
+    ];
+    let [late, early, other] = callers;
+    program.comps.push(other);
+    assert_eq!(first_scene(&program), None);
+    program.comps.push(late);
+    program.comps.push(early);
+    assert_eq!(first_scene(&program), Some(at(10)));
+}
+
 /// Tests use `TestClock` in the place of the clock, also when they don't name it.
 #[test]
 fn tests_keep_what_stands_in_for_the_platform() {

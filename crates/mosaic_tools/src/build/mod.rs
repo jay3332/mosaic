@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use mosaic_base::json::Json;
-use mosaic_base::{Diagnostic, SourceMap, obj};
-use mosaic_ir::Optimize;
+use mosaic_base::{Diagnostic, SourceMap, Symbol, obj};
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::{Optimize, Program, first_scene};
 
 use crate::answer::{Answer, Exit, Failure};
 use crate::style::{Style, printable, table};
@@ -146,6 +147,9 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
             Some(out) => out.join(target),
             None => usual_folder(workspace).join(target),
         };
+        if let Some(found) = scene_in(&checked.program, target) {
+            return wrong(vec![found]);
+        }
         let said = match *target {
             "web" => web::build(workspace, &checked, options, &place)?,
             _ => native::build(workspace, &checked, options, target, &place)?
@@ -167,6 +171,32 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
         left_out,
         time: begun.elapsed(),
     }))
+}
+
+/// What is wrong with a program that shows things in space, if this target would do so.
+fn scene_in(program: &Program, target: &str) -> Option<Diagnostic> {
+    // Most programs have none anywhere, which is seen at once.
+    first_scene(program)?;
+    let only = MonoOptions {
+        target: Some(Symbol::new(target)),
+        ..MonoOptions::app()
+    };
+    // What is wrong with the rest is said when it is built.
+    let program = mono_with(program.clone(), &only).ok()?;
+    let what = match target {
+        "web" => "programs for the web",
+        "terminal" => "programs in a terminal",
+        _ => "native programs",
+    };
+    no_scene(&program, what)
+}
+
+/// That these programs can't paint what this one shows in space, if it does.
+pub(crate) fn no_scene(program: &Program, what: &str) -> Option<Diagnostic> {
+    let at = first_scene(program)?;
+    let message = format!("{what} can't show things in space yet");
+    let found = Diagnostic::error("program.unsupported", at, message);
+    Some(found.note("`mosaic tree` shows what is in them, and `mosaic test` paints them and compares the pictures"))
 }
 
 /// What is built, and what the app names and can't be built. An app that names nothing is for everything.

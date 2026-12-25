@@ -16,6 +16,7 @@ use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 
+use crate::build::no_scene;
 use crate::report;
 use crate::style::{Style, printable};
 use crate::watch::Watcher;
@@ -169,6 +170,12 @@ pub fn make(workspace: &Workspace) -> Made {
     let program = if troubles.is_empty() {
         mosaic_check::start(project, &mut checked)
             .and_then(|()| mono_with(checked.program, &MonoOptions::app()))
+            .and_then(
+                |program| match no_scene(&program, "programs in a terminal") {
+                    Some(found) => Err(Box::new(found)),
+                    None => Ok(program),
+                },
+            )
             .map(|program| opt(program, &OptOptions::default()))
             .map_err(|wrong| vec![Trouble::of(workspace.sources(), &wrong)])
     } else {
