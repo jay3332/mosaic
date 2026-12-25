@@ -566,6 +566,53 @@ fn the_faster_place_is_found_and_remembered() {
     assert_eq!(third.costs, crate::costs::Costs::default());
 }
 
+/// A kernel only for the processor. Its items take as many nanoseconds of the made-up time as they say.
+fn taking() -> Rc<Kernel> {
+    Kernel::new(Shader::none(1), |items, columns, _| {
+        let &[Column::Each(times)] = columns else {
+            panic!("other arguments");
+        };
+        items.for_each(|i| pass(f64::from(times[i])));
+        Ok(())
+    })
+}
+
+/// How long a program waits for one call of `poll` at most, in milliseconds, if so many items take so long each.
+fn longest_poll(compute: &mut Compute, kernel: &Rc<Kernel>, items: usize, each: u32) -> f64 {
+    let list = compute.list(1, vec![each; items]);
+    let mut job = compute.over(kernel, vec![Arg::Each(list)]).unwrap();
+    let mut longest = 0.0;
+    loop {
+        let before = crate::clock();
+        let is_done = compute.poll(&mut job).unwrap().is_some();
+        longest = f64::max(longest, crate::clock() - before);
+        if is_done {
+            return longest / 1e6;
+        }
+    }
+}
+
+/// The items of a list may take much longer than those of the one before, because of what is in it. Nobody waits for more than one of them if each
+/// takes longer than a piece should.
+#[test]
+fn the_processor_is_never_busy_for_long() {
+    NOW.set(Some(1e9));
+    let mut compute = compute(&Rc::new(Fate::default()));
+    compute.threads(1);
+    let longest = longest_poll(&mut compute, &taking(), 100, 50_000_000);
+    assert!(longest < 50.1, "{longest} ms, the first list of a kernel");
+    for (cheap, dear) in [(20, 200_000), (1, 1_000_000), (1000, 3000)] {
+        let kernel = taking();
+        for list in 0..4 {
+            for (items, each) in [(300_000, cheap), (3000, dear)] {
+                let longest = longest_poll(&mut compute, &kernel, items, each);
+                assert!(longest < 6.4, "{longest} ms, list {list}: {each} ns");
+            }
+        }
+    }
+    NOW.set(None);
+}
+
 /// How many items the lists have that take half a second of a made-up time on the card.
 const MANY: usize = 200_000;
 const EACH: f64 = 2400.0;

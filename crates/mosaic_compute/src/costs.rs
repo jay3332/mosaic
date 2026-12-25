@@ -52,12 +52,25 @@ impl Cost {
         if threads < 2 || one < crate::processor::WORTH_THREADS {
             return one;
         }
-        let many = if self.many == 0.0 {
+        one.min(START + items * self.on_all(threads))
+    }
+
+    /// Nanoseconds for each item on all threads. If nobody knows, the best that is possible.
+    pub fn on_all(&self, threads: usize) -> f64 {
+        if self.many == 0.0 {
             self.one / threads as f64
         } else {
             self.many
-        };
-        one.min(START + items * many)
+        }
+    }
+
+    /// How long a piece should take on so many threads. Nothing is done before one item is.
+    pub fn piece(&self, items: usize, threads: usize) -> f64 {
+        if threads > 1 {
+            self.one.max(items as f64 * self.on_all(threads))
+        } else {
+            items as f64 * self.one
+        }
     }
 
     /// Whether the card is faster. `latency` is its shortest way there and back, and `start` the time that it works however few items there are, or
