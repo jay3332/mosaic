@@ -307,8 +307,8 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
          @keyframes a{0%{opacity:.5}}@keyframes b{0%{transform:rotate(-360deg)}}"
     );
     let played = |view: &ViewCss| [&view.enter, &view.exit, &view.animate].map(Clone::clone);
-    let [first @ .., column, last] = sheet.views.raw.as_slice() else {
-        panic!("five views")
+    let [first @ .., column, _, last] = sheet.views.raw.as_slice() else {
+        panic!("six views")
     };
     for view in first.iter().chain([last]) {
         assert_eq!(played(view), [None, None, None]);
