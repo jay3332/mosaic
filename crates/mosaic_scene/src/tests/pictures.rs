@@ -124,7 +124,7 @@ fn app() -> Spec {
         .pad(12.0)
         .fill(0xf7f7_fbff)
         .f(PropId::BorderEnd, 1.0)
-        .p(PropId::BorderColor, Value::Color(LINE))
+        .lines(LINE)
         .with([
             text("Workspace").font(12.0, 24.0, 600).color(MUTED),
             entry("Home", HOUSE, true),
@@ -134,7 +134,7 @@ fn app() -> Spec {
     let top = gap(centered(row()), 8.0)
         .wide()
         .f(PropId::BorderBottom, 1.0)
-        .p(PropId::BorderColor, Value::Color(LINE))
+        .lines(LINE)
         .pad(12.0)
         .with([
             text("Projects").font(20.0, 28.0, 700).f(PropId::Fill, 1.0),
@@ -371,7 +371,7 @@ fn effects() {
             sample()
                 .f(PropId::BorderStart, 6.0)
                 .f(PropId::BorderBottom, 2.0)
-                .p(PropId::BorderColor, Value::Color(ACCENT))
+                .lines(ACCENT)
                 .radius(12.0),
             "two edges",
         ),

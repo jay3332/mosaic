@@ -19,6 +19,8 @@ export const bits = (b, n) => b >= 0 && b < n ? b : stop('int.shift', 'a shift b
 export const fit = (a, least, greatest) => a >= least && a <= greatest ? a + 0 : overflow();
 /** Keeps the low bits that fit: for `<<` and `!` of small integer types. `s` is 24 for 8 bits, 16 for 16. Unsigned types use `& 255`, `& 65535` and `>>> 0`. */
 export const wrapSigned = (a, s) => a << s >> s;
+/** `a`, or the end of the range that is nearest to it. For a BigInt, too. */
+export const saturate = (a, least, greatest) => a < least ? least : a > greatest ? greatest : a;
 export const satAdd = (a, b) => Math.max(-2147483648, Math.min(a + b, 2147483647));
 export const satSub = (a, b) => Math.max(-2147483648, Math.min(a - b, 2147483647));
 

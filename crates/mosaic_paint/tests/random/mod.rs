@@ -3,7 +3,7 @@
 use mosaic_paint::{
     Affine, Blend, Border, Cap, Color, FillRule, GlyphMask, Gradient, GradientShape, Image,
     ImagePaint, Join, Layer, LineStyle, Paint, Painter, Path, Pixmap, PlacedGlyph, Point, RRect,
-    Rect, Shadow, Stop, Stroke,
+    Rect, Shadow, Side, Stop, Stroke,
 };
 
 /// Xorshift.
@@ -193,7 +193,16 @@ pub fn draw(p: &mut dyn Painter, seed: u64, wild: bool, backdrop: bool, things: 
                 } else {
                     [widths[0]; 4]
                 };
-                p.border(&r.rrect(wild), &Border { widths, style }, &paint);
+                if r.below(4) == 0 {
+                    let sides = widths.map(|width| Side {
+                        width,
+                        style: [LineStyle::Solid, style][r.below(2)],
+                        color: r.color(),
+                    });
+                    p.border_sides(&r.rrect(wild), &sides);
+                } else {
+                    p.border(&r.rrect(wild), &Border { widths, style }, &paint);
+                }
             }
             9 | 10 => {
                 let shadow = Shadow {

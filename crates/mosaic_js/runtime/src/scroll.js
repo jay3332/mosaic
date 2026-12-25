@@ -28,19 +28,25 @@ export const sizeOf = el => {
   return [parseFloat(width) || 0, parseFloat(height) || 0];
 };
 export const observed = { _sizes: undefined, _of: new WeakMap };
+/** Tells about new sizes of elements that somebody watches. */
+export const checkSizes = els => turnInFrame(() =>
+  els.flatMap(el => observed._of.get(el)).sort((a, b) => a[0] - b[0] || inOrder(a[2], b[2])).forEach(c => c[1]()));
 /**
- * Runs `f(width, height)` for the first size of an element of `o`, which is before `mount`, and as a turn when it has changed. `rank` is 1 for `self.width`
- * and `self.height`, which are cells that `f` sets, and 2 for `resize`.
+ * Runs `f(width, height)` for the first size of an element of `o`, which is before `mount`, and when it has changed. `rank` is 1 for `self.width` and
+ * `self.height`, which are cells that `f` sets, and 2 for `resize`. `sides` are those that count: 1 the width, 2 the height. After its first size, `f` hears of
+ * at most one other in a turn, and of the rest in the next frame. If the root of a component is replaced, all of its roots share one `f`.
  */
-export const watchSize = (o, el, f, rank) => {
+export const watchSize = (o, el, f, rank, sides = 3) => {
   const of = observed._of;
-  let old = [];
   const check = [rank, () => {
-    const size = sizeOf(el);
-    if (o._path >= 0 && el.isConnected && (size[0] !== old[0] || size[1] !== old[1])) f(...old = size);
+    const size = sizeOf(el), old = f._size;
+    if (o._path < 0 || !el.isConnected || old && (f._turn === now._turn || !(sides & 1 && size[0] !== old[0] || sides & 2 && size[1] !== old[1]))) return;
+    if (old) f._turn = now._turn;
+    f(...f._size = size);
+    return true;
   }, el];
-  observed._sizes ||= new ResizeObserver(entries => turnInFrame(() =>
-    entries.flatMap(e => of.get(e.target)).sort((a, b) => a[0] - b[0] || inOrder(a[2], b[2])).forEach(c => c[1]())));
+  (o._sizes ||= []).push(check), now._sizes.add(check);
+  observed._sizes ||= new ResizeObserver(entries => checkSizes(entries.map(e => e.target)));
   if (!of.has(el)) of.set(el, []);
   of.get(el).push(check);
   observed._sizes.observe(el, { box: 'border-box' });

@@ -30,10 +30,12 @@ test "searches once after typing stops" {
 ```
 
 - `render C(…) with { service: Fake() } at (390px, 844px)`: first the services, then the size. Both can be left out.
-- `view.text`, `view.find(role, name)`, `view.has(role, name)`, `view.press(.enter)`, `view.shortcut("s")`, `view.events`, `view.spoken`. On a found view: `click() type() hover() drag() text value checked disabled focused bounds shown`.
+- `view.text`, `view.find(role, name)`, `view.has(role, name)`, `view.press(.enter)`, `view.shortcut("s")`, `view.events`, `view.spoken`. On a found view: `click() type() hover() drag() text value checked disabled focused bounds shown`, and `find(role, name)`, `find_all(role)` for what is inside: `view.find(.dialog).find(.button, "Delete")`.
 - Time stands still: `clock.advance(1s)` runs all that would happen in that second.
 - Motion is at its end at once. To look at a moment: `with { clock, motion: true }`, then `clock.advance(80ms)` and `found.shown.box`, `.opacity`, `.scale`, `.rotate`. `view.settle()` goes on until nothing moves. `drag(by: p, over: 80ms)` has a speed when it lets go.
 - What waits for `clock.frame()`, such as something that glides in, needs `clock.advance(16ms)` before it can be pressed.
+- The role is what a screen reader says. Not evident: a row of a `RowList(selectable: true)` is an `.option`, a part of `Segments` a `.radio`, a `NumberField` a `.stepper`, a `NavItem` and everything with an `href` a `.link`. A number beside a name isn't part of it.
+- A failing `expect` prints the whole tree with roles, names and places. So `expect false` shows what there is.
 - `find(role, name)` fails when two views match. Two rows with the same name are a mistake for a screen reader too.
 - `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
 - No network and no files in tests, but a fake:
@@ -78,6 +80,7 @@ Test what a component shows for each state (loading, failed, empty, many), what 
 | A fake waits forever, or asks the real `http` | It was made before the `with`, so it has the services from outside. Write it in there: `with { clock, files: FakeFiles() }` |
 | You have to make it before, to look into it later | Let it need no service. What it waits for can be a function: `property wait: async () -> void = async () => {}`, and in the test `Fake(wait: async () => await clock.sleep(1s))` |
 | `view.type("…")` changes nothing | A click has moved the focus to a button. Click the field first |
+| A click at the bottom does nothing | A message from `toasts` lies there. `clock.advance(10s)` first |
 | A shortcut does nothing | It belongs to a frame around the screens: `render Frame { Home() } with { … }` |
 | `view.text.contains("…")` is false, though the words are on the screen | They are painted by a `draw` (give it `role: .text` and a `label`), or have no-break spaces (`==` shows them) |
 | A stand-in that sleeps for `0s` never answers | That ends with `clock.advance(0s)`, too. Write `if delay > 0s { await clock.sleep(delay) }` in it |

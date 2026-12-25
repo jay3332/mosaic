@@ -653,8 +653,9 @@ impl Emulator {
     }
 
     fn mode(&mut self, mode: u32, on: bool) {
-        const KNOWN: [u32; 16] = [
-            7, 25, 69, 1000, 1002, 1003, 1004, 1006, 1016, 1049, 2004, 2026, 2027, 2031, 0, 0,
+        // 1034 only comes from the shell of macOS.
+        const KNOWN: [u32; 15] = [
+            7, 25, 69, 1000, 1002, 1003, 1004, 1006, 1016, 1034, 1049, 2004, 2026, 2027, 2031,
         ];
         assert!(KNOWN.contains(&mode), "unknown mode {mode}");
         assert!(mode != 69 || self.can.margins);

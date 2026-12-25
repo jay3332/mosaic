@@ -4,16 +4,25 @@
 //! A part that runs programs is a [`Backend`]: one function, that gets a [`Job`] and gives an
 //! [`Outcome`].
 
+#[cfg(any(feature = "js", feature = "c"))]
+mod batch;
+#[cfg(feature = "c")]
+pub mod c;
 #[cfg(feature = "check")]
 pub mod check;
 #[cfg(feature = "interp")]
 pub mod corpus;
 #[cfg(feature = "interp")]
 pub mod interp;
+#[cfg(feature = "js")]
+pub mod js;
+#[cfg(feature = "check")]
+pub mod levels;
 #[cfg(feature = "check")]
 pub mod mistakes;
 pub mod outside;
 pub mod parts;
+pub mod process;
 pub mod report;
 pub mod script;
 #[cfg(feature = "syntax")]
@@ -125,6 +134,23 @@ pub trait Backend {
     /// Runs the test of a program. Calls don't have to be independent of each other: a backend may
     /// keep what it needs again.
     fn run(&mut self, job: &Job) -> Outcome;
+
+    /// Whether it wants programs that are checked already, for [`run_checked`](Self::run_checked).
+    /// Then it isn't asked about those that the checker refuses.
+    #[cfg(feature = "check")]
+    fn wants_checked(&self) -> bool {
+        false
+    }
+
+    /// Runs programs that were checked together, which is quicker than one after the other for a
+    /// backend that starts a compiler. Gives an outcome for each, or nothing for those that it
+    /// can't run yet, such as those with an interface.
+    #[cfg(feature = "check")]
+    fn run_checked(&mut self, programs: &[(&Job, &check::Accepted)]) -> Vec<Option<Outcome>> {
+        (programs.iter())
+            .map(|(job, _)| Some(self.run(job)))
+            .collect()
+    }
 }
 
 /// The text of a tree, from its items: the depth, what a screen reader says, and the place on the

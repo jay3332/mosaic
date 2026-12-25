@@ -23,6 +23,7 @@ pub mod new;
 pub mod outline;
 pub mod position;
 pub mod report;
+pub mod run;
 mod search;
 pub mod stage;
 pub mod style;

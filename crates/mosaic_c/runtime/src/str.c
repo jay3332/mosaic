@@ -443,6 +443,13 @@ mos_strs mos_str_graphemes(mos_str s) {
   return mos_str_split(s, MOS_EMPTY);
 }
 
+int32_t mos_str_cells(mos_str s) {
+  if (!is_ascii(s)) return mos_unicode_cells(s);
+  uint32_t cells = 0;
+  for (uint32_t i = 0; i < s->bytes; i++) cells += s->text[i] >= ' ' && s->text[i] < 127;
+  return (int32_t)cells;
+}
+
 mos_chars mos_str_chars(mos_str s) {
   mos_chars out = mos_chars_new(s->chars);
   uint32_t i = 0;
@@ -468,7 +475,8 @@ mos_bytes mos_str_to_bytes(mos_str s) {
   return out;
 }
 
-static bool valid(const unsigned char *p, const unsigned char *end) {
+bool mos_utf8_valid(const char *text, size_t bytes) {
+  const unsigned char *p = (const unsigned char *)text, *end = p + bytes;
   while (p < end) {
     uint32_t c = *p++;
     if (c < 0x80) continue;
@@ -484,7 +492,7 @@ static bool valid(const unsigned char *p, const unsigned char *end) {
 }
 
 mos_str mos_str_from_bytes(mos_bytes bytes) {
-  if (!valid(bytes->at, bytes->at + bytes->head.count)) return NULL;
+  if (!mos_utf8_valid((const char *)bytes->at, bytes->head.count)) return NULL;
   return mos_str_utf8((const char *)bytes->at, bytes->head.count);
 }
 

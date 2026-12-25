@@ -35,8 +35,10 @@ const FILES: &[(&str, &str)] = files! {
     "src/json.c"
     "src/list.c"
     "src/map.c"
+    "src/moment.c"
     "src/num.c"
     "src/pools.h"
+    "src/route.c"
     "src/str.c"
     "src/task.c"
 };

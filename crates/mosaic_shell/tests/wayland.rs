@@ -634,7 +634,9 @@ fn devices_and_displays_come_and_go() {
     // Some versions of the desktop let go of it themselves, and others say nothing, which ends the press without a click.
     let end = probe.wait_for(&["kind: Mouse", "buttons: Buttons(0)"]);
     assert!(
-        ["phase: Up", "phase: Cancel"].iter().any(|w| end.contains(w)),
+        ["phase: Up", "phase: Cancel"]
+            .iter()
+            .any(|w| end.contains(w)),
         "{end}"
     );
     probe.wait_for(&["kind: Mouse", "phase: Leave"]);

@@ -28,6 +28,11 @@ impl<'a> Checker<'a> {
         if let Ty::Param(..) = self.kind(part) {
             return self.with_bound(diagnostic, part, name.as_str(), at);
         }
+        if structural == Some(Structural::Codable)
+            && let Some(diagnostic) = self.with_codable(diagnostic.clone(), part)
+        {
+            return diagnostic;
+        }
         diagnostic.note(if structural.is_some() {
             format!("a type has `{name}` when all its parts do; functions, views and handles don't")
         } else {

@@ -290,3 +290,15 @@ component App {
 >> warning async.old_value 5:22 `page?.count`: `page?.count` is read here, before the `await`, so what changes it while this waits is lost
 >>   5:37 `await load()`: this waits
 >>   fix (likely): wait first, and then read `page?.count`: 5:22 `` -> `let result = await load(); `, 5:37 `await load()` -> `result`
+
+## what `!` and `??` belong to
+
+enum Mode { case light case dark }
+func tests(mode: Mode, count: int?, text: string) -> bool {
+  let a = !mode is .dark
+  let b = !text == "a"
+  let c = count ?? 0 > 3
+  let d = count ?? 0 == 3 && a
+  let e = !(mode is .dark) && (count ?? 0) > 3 && !a == b
+  return a && b && c && d && e
+}

@@ -11,7 +11,7 @@
   "std/ui/panes.mos": "Panes",
   "std/ui/charts.mos": "Charts",
   "std/ui/theme.mos": "Themes",
-  "std/ui/specs.mos": "Promises about views",
+  "std/ui/specs.mos": "Specs of components",
   "std/core/style.mos": "Layout and style",
   "std/core/drawing.mos": "Drawing",
   "std/core/input.mos": "Input",

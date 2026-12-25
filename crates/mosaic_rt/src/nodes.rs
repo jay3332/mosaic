@@ -56,8 +56,10 @@ pub(crate) struct More {
     pub presses: Vec<Press>,
     /// The styles after the first one.
     pub layers: Vec<u32>,
-    /// The component that asks for the size.
-    pub watcher: Option<Cx>,
+    /// How many of these are gestures, which hear everything before the others.
+    pub gestures: usize,
+    /// Who asks for the size: components whose root it is, and what paints or arranges in it.
+    pub watchers: Vec<Cx>,
     pub items: Option<(ItemsFn, Cx)>,
     pub draw: Option<(DrawFn, Cx)>,
     pub arrange: Option<(ArrangeFn, Cx)>,

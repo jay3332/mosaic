@@ -6,6 +6,7 @@ use mosaic_abi::{Align, Axis, NodeKind};
 use mosaic_solver::{Formula, Term};
 
 use super::{Cases, Child, Content, Ext, Geometry, NodeId, Tracks};
+use crate::math::is_false;
 
 /// How a node treats its children, as `Model` in `mosaic_layout`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -261,7 +262,7 @@ impl Geometry {
         });
         let heights = if image { &asked_y } else { &style.height };
         let by_height = heights.is(|e| matches!(e, Ext::Px(_))) & &ratio & &own_width;
-        if !crate::math::is_false(&by_height) {
+        if !is_false(&by_height) {
             let heights = heights.clone();
             let from_height = self.pick(&heights, |g, e| match e {
                 Ext::Px(v) => {
@@ -283,7 +284,7 @@ impl Geometry {
             Formula::FALSE
         };
         let covering = covers.clone() & &own_width;
-        if !crate::math::is_false(&covering) {
+        if !is_false(&covering) {
             let otherwise = x.clone();
             x = Cases::split(
                 &covering,
@@ -374,12 +375,71 @@ impl Geometry {
                         }
                         any.push(self.node(child).when.clone() & fills);
                     }
-                    Formula::or(any)
+                    let any = Formula::or(any);
+                    match model {
+                        _ if is_false(&any) => any,
+                        // Otherwise what fills is as large as the others make the box, or as the content of a layer beside a view.
+                        Model::Box => any & !self.has_others(id, sideways),
+                        Model::Layer => any & !&self.node(id).style.beside,
+                        _ => any,
+                    }
                 }
             }
         };
         self.fills.insert((id, sideways), fills.clone());
         fills
+    }
+
+    /// Whether a `Box` has something inside that doesn't fill it. That decides how large the box is, and not what fills it.
+    fn has_others(&mut self, id: NodeId, sideways: bool) -> Formula {
+        if let Some(known) = self.others.get(&(id, sideways)) {
+            return known.clone();
+        }
+        let mut any = Vec::new();
+        for child in self.inside(id) {
+            let (nodes, is_group) = match child {
+                Child::One(child) => (vec![child], false),
+                Child::Rest(rest) => {
+                    let like = self.like(rest).into_iter();
+                    (like.map(|(child, _)| child).collect(), true)
+                }
+            };
+            for child in nodes {
+                let wants = self.wants(child);
+                let fills = if sideways {
+                    wants.fills_x()
+                } else {
+                    wants.fills_y()
+                };
+                let mut other = !&fills;
+                if is_group && !is_false(&fills) && !is_false(&other) {
+                    // The one that stands for the group may fill while another one doesn't.
+                    let why = self.cx.note("which items of a list fill");
+                    other = other | self.cx.loose_truth(why);
+                }
+                any.push(self.node(child).when.clone() & other);
+            }
+        }
+        let any = Formula::or(any);
+        self.others.insert((id, sideways), any.clone());
+        any
+    }
+
+    /// Whether a child of a `Box` fills it while something else decides how large the box is.
+    pub(crate) fn fills_beside_others(&mut self, id: NodeId, sideways: bool) -> Formula {
+        let Some(parent) = self.node(id).parent else {
+            return Formula::FALSE;
+        };
+        let wants = self.wants(id);
+        let fills = if sideways {
+            wants.fills_x()
+        } else {
+            wants.fills_y()
+        };
+        if is_false(&fills) {
+            return fills;
+        }
+        fills & self.has_others(parent, sideways)
     }
 
     /// The nodes that take part in the layout of `id`, including those that stand for others.
@@ -400,12 +460,12 @@ impl Geometry {
         all
     }
 
-    /// It is or holds a scroll, so it can take less height than its content.
-    fn shrinks(&mut self, id: NodeId) -> Formula {
-        if let Some(known) = self.shrinks.get(&id) {
+    /// It is or holds a scroll.
+    fn scrolls_inside(&mut self, id: NodeId) -> Formula {
+        if let Some(known) = self.scrolls_inside.get(&id) {
             return known.clone();
         }
-        let shrinks = if self.is_unknown(id) {
+        let scrolls = if self.is_unknown(id) {
             let why = self.cx.note("whether something unknown scrolls");
             self.cx.loose_truth(why)
         } else {
@@ -415,10 +475,51 @@ impl Geometry {
                 _ => {
                     let mut any = Vec::new();
                     for child in self.nodes_inside(id) {
-                        any.push(self.node(child).when.clone() & self.can_shrink(child));
+                        let scrolls = self.scrolls_inside(child);
+                        let scrolls = self.if_flexible(child, scrolls);
+                        any.push(self.node(child).when.clone() & scrolls);
                     }
                     Formula::or(any)
                 }
+            }
+        };
+        self.scrolls_inside.insert(id, scrolls.clone());
+        scrolls
+    }
+
+    /// It cuts or scrolls what doesn't fit, or holds something that does, so it can take less height than its content.
+    fn shrinks(&mut self, id: NodeId) -> Formula {
+        if let Some(known) = self.shrinks.get(&id) {
+            return known.clone();
+        }
+        let shrinks = if self.is_unknown(id) {
+            let why = self.cx.note("whether something unknown can shrink");
+            let scrolls = self.scrolls_inside(id);
+            self.cx.loose_truth(why) | scrolls
+        } else {
+            let inside = match (&self.node(id).content, self.model(id)) {
+                (Content::Field(_, several), _) => several.clone(),
+                (_, Model::ScrollY | Model::ScrollBoth) => Formula::TRUE,
+                (_, Model::Leaf | Model::Free | Model::Flow | Model::Grid) => Formula::FALSE,
+                (_, model) => {
+                    let mut any = Vec::new();
+                    for child in self.nodes_inside(id) {
+                        let mut gives = self.can_shrink(child);
+                        if model.main() != Main::Vertical && !is_false(&gives) {
+                            // In a row or a cell, only what is stretched becomes less high with its parent.
+                            let scrolls = self.scrolls_inside(child);
+                            let stretches = self.place_y(child).is(|p| *p == Place::Stretch);
+                            gives = gives & (scrolls | stretches);
+                        }
+                        any.push(self.node(child).when.clone() & gives);
+                    }
+                    Formula::or(any)
+                }
+            };
+            if self.is_image(id) || self.is_icon(id) {
+                inside
+            } else {
+                inside | &self.node(id).style.clip
             }
         };
         self.shrinks.insert(id, shrinks.clone());
@@ -427,14 +528,26 @@ impl Geometry {
 
     pub(crate) fn can_shrink(&mut self, id: NodeId) -> Formula {
         let shrinks = self.shrinks(id);
-        if crate::math::is_false(&shrinks) {
-            return shrinks;
+        self.if_flexible(id, shrinks)
+    }
+
+    /// Something that only matters if the height depends on the content or on what is around.
+    fn if_flexible(&mut self, id: NodeId, holds: Formula) -> Formula {
+        if is_false(&holds) {
+            return holds;
         }
         let wants = self.wants(id);
-        shrinks
-            & wants
-                .y
-                .is(|y| matches!(y, Tall::Auto | Tall::Hug | Tall::Fill(_)))
+        let flexible = |y: &Tall| matches!(y, Tall::Auto | Tall::Hug | Tall::Fill(_));
+        holds & wants.y.is(flexible)
+    }
+
+    /// How low it can be in a column if it can shrink, before its limits.
+    pub(crate) fn least_height(&mut self, id: NodeId) -> Term {
+        let Content::Field(text, several) = self.node(id).content.clone() else {
+            return Term::zero();
+        };
+        let height = &text.line + self.frame_y(id);
+        self.cx.only_if(&several, height)
     }
 
     /// `align` of a container, with the default of its kind.
@@ -479,14 +592,14 @@ impl Geometry {
         let wants = self.wants(id);
         let style = self.style(id);
         let align = self.align_in(id);
-        let shrinks = self.shrinks(id);
+        let scrolls = self.scrolls_inside(id);
         let free = style.align_self.is(Option::is_none) & !&style.max_height.set;
         wants
             .y
             .then(|y| {
                 let stretches = match y {
                     Tall::Fill(_) => return Cases::one(Place::Stretch),
-                    Tall::Auto => shrinks.clone() & &free,
+                    Tall::Auto => scrolls.clone() & &free,
                     _ => Formula::FALSE,
                 };
                 let by_align = || {

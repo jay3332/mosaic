@@ -609,7 +609,7 @@ impl Parser<'_> {
         }
     }
 
-    fn arms(&mut self) -> Vec<Arm> {
+    pub(super) fn arms(&mut self) -> Vec<Arm> {
         let open = self.pos;
         self.bump();
         let outer = std::mem::replace(&mut self.ctx, super::Ctx::BLOCK);
@@ -671,7 +671,7 @@ impl Parser<'_> {
     /// `case p if g => s` or `case p { … }`
     fn arm(&mut self, group: usize) -> Option<Arm> {
         let start = self.tok.span.start;
-        let pattern = if !self.eat(T::Case) {
+        let mut pattern = if !self.eat(T::Case) {
             self.arm_without_case(group)?
         } else if self.starts_pattern() && self.same_line() {
             self.pattern()
@@ -679,6 +679,9 @@ impl Parser<'_> {
             self.expected("a pattern after `case`");
             self.missing_pattern()
         };
+        if self.at(T::Comma) && self.same_line() {
+            pattern = self.patterns_with_commas(pattern);
+        }
         let guard = if self.at(T::If) && self.same_line() {
             self.bump();
             let ctx = super::Ctx {
@@ -816,6 +819,12 @@ impl Parser<'_> {
                         Diagnostic::error("syntax.expected", span, "a `render` has one size")
                             .label(first, "it is here");
                     self.report(error);
+                } else if !matches!(&at, Some(Expr { kind: ExprKind::Tuple(sizes), .. }) if sizes.len() == 2)
+                    && !self.quiet()
+                {
+                    let message =
+                        "the size of a view has a width and a height: `at (640px, 480px)`";
+                    self.report(Diagnostic::error("syntax.expected", span, message));
                 }
                 first[1] = first[1].or(Some(span));
             } else {

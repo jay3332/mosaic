@@ -135,7 +135,10 @@ fn look_value(look: &Look, prop: PropId) -> Value {
             };
         }
         P::Shadow => return look.shadow.clone().map_or(Value::Unset, Value::Shadow),
-        P::BorderColor => return Value::Color(look.border_color),
+        P::BorderTopColor => return Value::Color(look.border_colors[0]),
+        P::BorderEndColor => return Value::Color(look.border_colors[1]),
+        P::BorderBottomColor => return Value::Color(look.border_colors[2]),
+        P::BorderStartColor => return Value::Color(look.border_colors[3]),
         P::RadiusTopStart => look.radii[0],
         P::RadiusTopEnd => look.radii[1],
         P::RadiusBottomEnd => look.radii[2],

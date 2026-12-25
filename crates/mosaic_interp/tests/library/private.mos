@@ -1,0 +1,91 @@
+//! Members that only this module knows. `private_user.mos` uses the others.
+
+/// How often something was used, and a word that nobody else reads.
+export struct Token {
+  id: int
+  private secret: string
+  private uses: int = 0
+
+  private const most = 2
+
+  static func new(id: int) -> Token = Token(id: id, secret: "s$id")
+  func is_fine() -> bool = secret.starts_with("s") && !worn
+  mutating func use_it() -> int {
+    uses += 1
+    return uses
+  }
+  private computed worn: bool = uses > Token.most
+}
+
+export struct Page {
+  title: string
+  private seen: int = 3
+  wide: bool = false
+
+  func count() -> int = seen
+  mutating func look() { seen += 1 }
+}
+
+/// Its field comes before the one that others give.
+export struct Pair<T> {
+  private others: List<T> = []
+  first: T
+
+  func all() -> List<T> = [first].concat(others)
+  mutating func add(item: T) { others.push(item) }
+}
+
+export struct Note {
+  text: string
+  private mark: int = 1
+
+  func marked(mark: int) -> Note = with(mark: mark)
+}
+extend Note: Codable {}
+
+export enum Light {
+  case on
+  case off
+
+  private func flip() -> Light = if self == .on { .off } else { .on }
+  func other() -> Light = flip()
+}
+
+export extend int {
+  private func twice() -> int = self * 2
+  func four_times() -> int = twice().twice()
+}
+
+export service session {
+  private property prefix: string = "<"
+  private state token: string? = none
+  state count = 0
+  computed is_open = token != none
+  private func remember(name: string) { token = "$prefix$name" }
+  func open(name: string) {
+    remember(name)
+    count += token?.count ?? 0
+  }
+}
+
+test "the module itself knows everything" {
+  var token = Token(1, "sx", 1)
+  expect token.use_it() == 2 && token.uses == 2
+  token.uses += 1
+  expect token.worn && !token.is_fine()
+  expect token.with(secret: "a").secret == "a"
+  expect Page("a", 5).count() == 5
+  expect Pair([2, 3], 1).all() == [1, 2, 3]
+  expect 2.twice() == 4 && Light.off.flip() == .on
+}
+
+test "JSON shows what its module allows" {
+  let text = json.encode(Note("a", 2))
+  expect text == "{\"text\":\"a\",\"mark\":2}"
+}
+
+test "a service keeps what is private" {
+  let made = session(prefix: "[")
+  made.open("a")
+  expect made.token == "[a" && made.count == 2
+}

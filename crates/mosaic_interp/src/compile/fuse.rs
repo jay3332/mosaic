@@ -4,7 +4,7 @@
 //! has its place in the source, because only that one can stop the program. Paths know the place of each of their steps.
 
 use super::Compiler;
-use crate::code::{N, Op, Path, Register, Step, V};
+use crate::code::{Class, N, Op, Path, Register, Step, Text, V};
 
 impl Compiler<'_> {
     /// The instruction before this place, unless something jumps here.
@@ -119,6 +119,20 @@ impl Compiler<'_> {
             spans: spans.to_vec(),
         });
         self.chunk.paths.len() as u32 - 1
+    }
+
+    /// A text that was just made of an integer, only to be joined with others, stays an integer: whoever joins them writes its digits.
+    pub(super) fn leave_number(&mut self, text: V) {
+        if let Some(Op::ToText {
+            d,
+            s,
+            how: Text::Int,
+        }) = self.last()
+            && d == text
+        {
+            let class = Class::Int;
+            self.replace(Op::Box { d, s, class });
+        }
     }
 
     /// Adds or subtracts floats, one of which may be a product that was made for this. Both results are rounded, as they are without this.
