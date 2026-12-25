@@ -436,6 +436,11 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
         r#"focus slider "Guests"; press left; press right; press right; focus slider "Volume"; press right; focus tab "Tuesday"; press left; click button "Next page"; click button "Back"; click combo_box "Size"; press escape; click button "From the left"; focus slider "Guests"; press left; click button "As around it"; click button "From the right""#,
     ),
     (
+        "crates/mosaic_js/tests/programs/sometimes.mos",
+        [900, 700],
+        r#"click button "Problem"; click button "Wide"; click button "Problem"; click button "Wide""#,
+    ),
+    (
         "examples/settings.mos",
         [900, 700],
         r#"click radio "Dark"; press tab"#,
