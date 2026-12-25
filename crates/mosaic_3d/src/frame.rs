@@ -93,7 +93,8 @@ pub(crate) struct Shadow {
     pub ahead: [f32; 4],
     /// How much of the tile's half something takes that is one unit wide (and one unit away, unless rays are parallel); then
     /// `a` and `b`, so that the depth in the texture is `a + b * m`, where `m` is the distance if rays are parallel, and one
-    /// divided by it if not; and 1 if not.
+    /// divided by it if not; and how far off distances can be because numbers are rounded, which is negative if rays aren't
+    /// parallel.
     pub scale: [f32; 4],
     /// Its first column and row, its size, all in texels, and the part of it that blurring may need beyond its edge.
     pub tile: [f32; 4],
@@ -101,8 +102,8 @@ pub(crate) struct Shadow {
 
 impl Shadow {
     pub fn projection(&self) -> Projection {
-        let [k, a, b, wide] = self.scale;
-        let depth = if wide != 0.0 {
+        let [k, a, b, off] = self.scale;
+        let depth = if off < 0.0 {
             let mut row = self.ahead.map(|v| v * a);
             row[3] += b;
             row
@@ -111,7 +112,7 @@ impl Shadow {
             row[3] += a;
             row
         };
-        let w = if wide != 0.0 {
+        let w = if off < 0.0 {
             self.ahead
         } else {
             [0.0, 0.0, 0.0, 1.0]
@@ -126,9 +127,9 @@ impl Shadow {
 
     /// How many texels something in a box takes at most that is one unit wide.
     fn texels(&self, b: &Bounds) -> f32 {
-        let [k, far, near, wide] = self.scale;
+        let [k, far, near, off] = self.scale;
         let size = k * self.tile[2] * 0.5;
-        if wide == 0.0 {
+        if off >= 0.0 {
             return size;
         }
         let [x, y, z, own] = self.ahead;
@@ -726,6 +727,7 @@ impl Seen {
             }
             // What can be between them and the sun.
             let mut near = b.min.z;
+            let mut off = rounding(&there);
             let mut between = Vec::new();
             let half = b.size() * 0.5;
             let half = half.x.max(half.y).max(1e-6);
@@ -763,6 +765,7 @@ impl Seen {
                     && front < b.max.z
                 {
                     near = near.min(front);
+                    off = off.max(rounding(c));
                     between.push(*i);
                 }
             }
@@ -773,7 +776,7 @@ impl Seen {
                     right: right.with(-x),
                     up: up.with(-y),
                     ahead: ahead.with(0.0),
-                    scale: [1.0 / half, -near / depth, 1.0 / depth, 0.0],
+                    scale: [1.0 / half, -near / depth, 1.0 / depth, off],
                     tile: [0.0, 0.0, 0.0, limit],
                 },
                 between,
@@ -781,6 +784,12 @@ impl Seen {
         }
         out
     }
+}
+
+/// How far off a distance can be that is computed from places in this box. They are relative to the viewer, and rounded to 24
+/// bits several times: when a thing is put in its place, between the corners of a triangle, and along the light.
+fn rounding(b: &Bounds) -> f32 {
+    b.min.abs().max(b.max.abs()).length() * 4e-7 + 1e-30
 }
 
 /// The shadows of a light that is in one place: one for a narrow spot, and six in the order X, -X, Y, -Y, Z, -Z for others.
@@ -802,12 +811,16 @@ fn around(lamp: &Lamp, receivers: &[Bounds], casters: &[(u32, Bounds)]) -> Vec<(
             .flat_map(|d| [(d, 1.0), (-d, 1.0)])
             .collect()
     };
+    let own_place = Bounds { min: at, max: at };
+    let off = receivers
+        .iter()
+        .fold(rounding(&own_place), |off, b| off.max(rounding(b)));
     let mut out = Vec::new();
     for (ahead, wide) in faces {
         // Seen from the light, up is on the left of right as always.
         let (right, up) = (-ahead).across();
         let place = |v: Vec3| v.with(-v.dot(at));
-        let shadow = |limit: f32, near: f32, far: f32| Shadow {
+        let shadow = |limit: f32, near: f32, far: f32, off: f32| Shadow {
             right: place(right),
             up: place(up),
             ahead: place(ahead),
@@ -815,13 +828,13 @@ fn around(lamp: &Lamp, receivers: &[Bounds], casters: &[(u32, Bounds)]) -> Vec<(
                 (1.0 - limit) / wide,
                 far / (far - near),
                 -near * far / (far - near),
-                1.0,
+                -off,
             ],
             tile: [0.0, 0.0, 0.0, limit],
         };
         // What may be on a shadow that is blurred this much.
         let on = |limit: f32| {
-            let sides = planes(&shadow(limit, 1.0, 2.0).projection());
+            let sides = planes(&shadow(limit, 1.0, 2.0, off).projection());
             move |b: &Bounds| meets(&sides[..4], b) && along(b, ahead).1 > at.dot(ahead)
         };
         let is_on = on(0.0);
@@ -831,12 +844,14 @@ fn around(lamp: &Lamp, receivers: &[Bounds], casters: &[(u32, Bounds)]) -> Vec<(
             .fold(0.0_f32, |far, b| far.max(along(b, ahead).1 - at.dot(ahead)));
         let mut own: Vec<u32> = Vec::new();
         let mut near = far;
+        let mut off = off;
         if far > 0.0 {
             let is_on = on(WIDEST);
             for (i, c) in casters.iter().filter(|(_, c)| is_on(c)) {
                 let front = along(c, ahead).0 - at.dot(ahead);
                 if front < far {
                     near = near.min(front);
+                    off = off.max(rounding(c));
                     own.push(*i);
                 }
             }
@@ -850,7 +865,7 @@ fn around(lamp: &Lamp, receivers: &[Bounds], casters: &[(u32, Bounds)]) -> Vec<(
         let b = near * far / (far - near);
         // For a light of this size, everything between `near` and `far` can throw a shadow.
         let limit = margin((1.0 - WIDEST) / wide, lamp.kind[3], b) + 4.0 / 256.0;
-        out.push((shadow(limit, near, far), own));
+        out.push((shadow(limit, near, far, off), own));
     }
     out
 }
