@@ -51,6 +51,20 @@ test('double_click, context_menu', async () => {
   await click(a, { clickCount: 2 }), same(taken(), [1, 2, 'double']);
   await click(a, { button: 'right' }), same(taken(), [m.pointer({ button: 2 , pointerType: 'mouse' }, a).$button]);
 });
+test('presses that follow each other are counted, though browsers count only clicks', async () => {
+  listen();
+  let a;
+  page(`<div id=a ${size}></div>`, (o, find) => { a = find('#a'), a._down = e => log.push(['down', m.pointer(e, a).$clicks]), a._up = e => log.push(['up', m.pointer(e, a).$clicks]) });
+  const [x, y] = middle(a), press = async (x, y, options) => { await input('move', x, y), await input('down', options), await input('up', options), await frames(1) };
+  await press(x, y), await press(x + 2, y), same(taken(), [['down', 1], ['up', 1], ['down', 2], ['up', 2]]);
+  await press(x + 30, y), same(taken(), [['down', 1], ['up', 1]]);
+  await press(x + 30, y, { button: 'right' }), same(taken(), [['down', 1], ['up', 1]]);
+  await pause(600), await press(x + 30, y, { button: 'right' }), same(taken(), [['down', 1], ['up', 1]]);
+});
+test('Tab stops at those with a tab_index above 0 first', () => {
+  const stage = page('<div><button id=a></button><i id=b tabindex=2>b</i><i id=c tabindex=1>c</i><button id=d tabindex=-1></button><button id=e></button><i id=f tabindex=1>f</i></div>');
+  same(m.stopsIn([stage]).map(el => el.id), ['c', 'f', 'b', 'a', 'e']);
+});
 test('long_press, and what follows it is no click', async () => {
   listen();
   let a;
