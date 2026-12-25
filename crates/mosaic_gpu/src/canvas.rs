@@ -670,7 +670,7 @@ impl Canvas<'_> {
         shader: &PixelShader,
     ) {
         let visible = self.visible(&computed.rect);
-        let opacity = (computed.opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        let opacity = computed.visible();
         if visible.is_empty() || opacity == 0 {
             return;
         }

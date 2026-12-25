@@ -143,6 +143,15 @@ impl<'a> Computed<'a> {
         }
     }
 
+    /// The opacity as a byte. 0 if there is nothing to see, also because the rectangle has no size in numbers.
+    pub fn visible(&self) -> u8 {
+        let (width, height) = (self.rect.width(), self.rect.height());
+        if !width.is_finite() || !height.is_finite() {
+            return 0;
+        }
+        (self.opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+    }
+
     /// Paints it with the software renderer.
     pub(crate) fn paint(&self, canvas: &mut Canvas) {
         (self.code.paint)(canvas, self);
@@ -156,7 +165,8 @@ impl<'a> Computed<'a> {
     fn paint_as_image(&self, p: &mut dyn Painter) {
         let m = p.current_transform();
         let area = m.pixels(&self.rect).intersect(&p.clip_bounds());
-        let Some(back) = m.invert().filter(|_| !self.is_effect && !area.is_empty()) else {
+        let shown = !self.is_effect && !area.is_empty() && self.visible() > 0;
+        let Some(back) = m.invert().filter(|_| shown) else {
             return;
         };
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
