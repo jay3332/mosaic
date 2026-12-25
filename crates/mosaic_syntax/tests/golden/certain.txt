@@ -323,7 +323,8 @@ func f() {
     fix (Certain): write `for … in`
 3:7 error syntax.for at `(`: a loop is written `for x in xs { … }`, without parentheses
     fix (Certain): write `for … in`
-3:28 error syntax.expected at `g`: expected `{`, but found `g`
+3:28 error syntax.colon_block at `g`: a body goes between `{` and `}`
+    fix (Certain): add braces
 4:7 error syntax.for at `(`: a counting loop is written `for i in a..<b { … }`
     fix (Certain): write `for i in 0..<10`
 4:32 error syntax.expected at `g`: expected `{`, but found `g`
@@ -339,18 +340,14 @@ func f() {
 ---
 func f() {
   for s in names { }
-  for s in names g(s);
-  for i in 0..<10 g(i);
-  for i in 0..<10 g(i);
-  for x in xs g(x);
+  for s in names { g(s) }
+  for i in 0..<10 { g(i) }
+  for i in 0..<10 { g(i) }
+  for x in xs { g(x) }
   for (a, b) in xs { }
   for (a, (b, c)) xs { }
   for (a b) in xs { }
 }
-3:18 error syntax.expected at `g`: expected `{`, but found `g`
-4:19 error syntax.expected at `g`: expected `{`, but found `g`
-5:19 error syntax.expected at `g`: expected `{`, but found `g`
-6:15 error syntax.expected at `g`: expected `{`, but found `g`
 8:19 error syntax.expected at `xs`: expected `in`, but found `xs`
 9:10 error syntax.missing_comma at `b`: a comma is missing before `b`
     fix (Likely): add the comma
@@ -2499,3 +2496,109 @@ func f(n: int, s: Load) -> int {
 }
 3:9 warning syntax.parens at `(`: the value of a `match` needs no parentheses
     fix (Certain): remove them
+
+=== bodies without braces, from C
+func f(n: int, xs: List<int>) -> int {
+  if (n < 2) return n;
+  if (n < 3)
+    return n;
+  if (n < 4) { return 1 } else return 2;
+  if (n < 5) print("a"); else print("b");
+  for (const x of xs) print("$x")
+  while (n > 0)
+    g(n)
+  if n < 6 return 6
+  for x in xs { if (x > 1) break }
+  if (a)
+    if (b) g(1);
+    else g(2);
+  return 0
+}
+---
+2:14 error syntax.colon_block at `return`: a body goes between `{` and `}`
+    fix (Certain): add braces
+5:6 warning syntax.parens at `(`: a condition needs no parentheses
+    fix (Certain): remove them
+7:7 error syntax.for at `(`: a loop is written `for x in xs { … }`, without parentheses
+    fix (Certain): write `for … in`
+---
+func f(n: int, xs: List<int>) -> int {
+  if (n < 2) { return n }
+  if (n < 3) {
+    return n;
+  }
+  if n < 4 { return 1 } else { return 2 }
+  if (n < 5) { print("a") } else { print("b") }
+  for x in xs { print("$x") }
+  while (n > 0) {
+    g(n)
+  }
+  if n < 6 { return 6 }
+  for x in xs { if (x > 1) { break } }
+  if (a) {
+    if (b) { g(1) }
+    else { g(2) }
+  }
+  return 0
+}
+2:6 warning syntax.parens at `(`: a condition needs no parentheses
+    fix (Certain): remove them
+3:6 warning syntax.parens at `(`: a condition needs no parentheses
+    fix (Certain): remove them
+7:6 warning syntax.parens at `(`: a condition needs no parentheses
+    fix (Certain): remove them
+9:9 warning syntax.parens at `(`: a condition needs no parentheses
+    fix (Certain): remove them
+13:20 warning syntax.parens at `(`: a condition needs no parentheses
+    fix (Certain): remove them
+14:6 warning syntax.parens at `(`: a condition needs no parentheses
+    fix (Certain): remove them
+15:8 warning syntax.parens at `(`: a condition needs no parentheses
+    fix (Certain): remove them
+
+=== a body without braces that has more lines than it seems
+func f(n: int) {
+  while (n > 0)
+    g(n)
+    h(n)
+  if (n > 0)
+  g(n)
+}
+---
+3:5 error syntax.colon_block at `g`: a body goes between `{` and `}`
+    fix (Likely): add braces
+5:13 error syntax.expected at ``: expected `{`, but the line ends
+
+=== bodies after `then` and `do`
+func f(p: bool) -> int = if p then 1 else 2
+func g(p: bool) -> int {
+  if p then return 1
+  if p then { return 2 }
+  while p do step()
+  if p then
+    step()
+  else
+    step()
+  return 3
+}
+---
+1:31 error syntax.colon_block at `then`: a body goes between `{` and `}`
+    fix (Certain): add braces
+3:8 error syntax.colon_block at `then`: a body goes between `{` and `}`
+    fix (Certain): add braces
+4:8 error syntax.colon_block at `then`: a body between `{` and `}` has no `then` in front of it
+    fix (Certain): remove the `then`
+---
+func f(p: bool) -> int = if p { 1 } else { 2 }
+func g(p: bool) -> int {
+  if p { return 1 }
+  if p { return 2 }
+  while p { step() }
+  if p {
+    step()
+  }
+  else {
+    step()
+  }
+  return 3
+}

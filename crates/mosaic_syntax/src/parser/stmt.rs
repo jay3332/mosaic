@@ -15,11 +15,12 @@ impl Parser<'_> {
             // Not the `:=` in `for i := range xs`, nor `for i in 0:3 {`.
             let is_block = !self.second_touches(T::Eq)
                 && !(self.nth(1) == T::Number && self.nth(2) == T::LBrace);
-            if self.at(T::Colon) && self.same_line() && self.nth(1) == T::LBrace {
+            let is_sign = self.at(T::Colon) || self.at_then();
+            if is_sign && self.same_line() && self.nth(1) == T::LBrace {
                 self.colon_before_brace();
                 return self.block();
             }
-            if self.at(T::Colon) && self.same_line() && is_block {
+            if self.at(T::Colon) && self.same_line() && is_block || self.at_bare_body() {
                 return self.colon_block();
             }
             let before = self.missing();

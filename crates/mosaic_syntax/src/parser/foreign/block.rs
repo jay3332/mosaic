@@ -64,7 +64,7 @@ impl Parser<'_> {
     #[cold]
     pub(in super::super) fn stray_arg(&mut self) -> Option<Stmt> {
         if self.at(T::When) && !self.when_has_styles() {
-            // `when`, a conditional in other languages.
+            // `when`, a conditional in other languages, or a `match` with arrows, from Kotlin.
             let start = self.tok.span.start;
             let has_arms = self.when_has_arms();
             self.read_as(if has_arms { T::Match } else { T::If });
@@ -392,22 +392,50 @@ impl Parser<'_> {
                 || next.kind.is_name() && self.nth(2) == T::LParen)
     }
 
-    /// `if a: { … }`, at the `:`.
+    /// `if a: { … }` and `if a then { … }`, at the `:` or the word.
     #[cold]
     pub(in super::super) fn colon_before_brace(&mut self) {
         let span = self.tok.span;
+        let sign = self.slice(span);
+        let message = format!("a body between `{{` and `}}` has no `{sign}` in front of it");
+        let title = format!("remove the `{sign}`");
+        let edit = self.edit(self.prev.span.end, span.end, "");
         self.report(
-            Diagnostic::error(
-                "syntax.colon_block",
-                span,
-                "a body between `{` and `}` has no `:` in front of it",
-            )
-            .fix(FixStatus::Certain, "remove the `:`", span, ""),
+            Diagnostic::error("syntax.colon_block", span, message).fix_edits(
+                FixStatus::Certain,
+                title,
+                vec![edit],
+            ),
         );
         self.bump();
     }
 
-    /// `:` and indented lines, from Python, where `{ … }` belongs.
+    /// Whether a body without braces is here: one statement behind a condition in parentheses or `else`, from C, or what
+    /// follows `then`.
+    pub(in super::super) fn at_bare_body(&mut self) -> bool {
+        if is_closer(self.tok.kind) {
+            return false;
+        }
+        let after_head = matches!(self.prev.kind, T::RParen | T::Else);
+        if self.tok.newline_before {
+            if !(after_head && self.lacks_brace()) {
+                return false;
+            }
+            // Otherwise only the `{` is missing.
+            return !self.some_brace_is_missing();
+        }
+        let is_body = matches!(self.tok.kind, T::Return | T::Break | T::Continue)
+            || self.at_then()
+            || after_head && self.starts_operand() && self.nth(1) != T::LBrace;
+        is_body && !self.lacks_brace()
+    }
+
+    /// `then` and `do`, which begin a body in other languages.
+    pub(in super::super) fn at_then(&self) -> bool {
+        self.at(T::Ident) && self.word_in(&["then", "do"])
+    }
+
+    /// `:` and indented lines, from Python, or another body without braces.
     #[cold]
     pub(in super::super) fn colon_block(&mut self) -> Block {
         let start = self.tok.span.start;
@@ -419,6 +447,8 @@ impl Parser<'_> {
     }
 
     fn colon_block_stmts(&mut self) -> Vec<Stmt> {
+        let is_python = self.at(T::Colon);
+        let has_sign = is_python || self.at_then();
         let base = self.colon_opens();
         let one_line = self.same_line();
         let ctx = Ctx {
@@ -446,20 +476,47 @@ impl Parser<'_> {
                 self.bump();
                 continue;
             }
+            if one_line && !is_python {
+                // What follows belongs to whatever is around.
+                self.beside(Self::stmt);
+                break;
+            }
             self.stmt_line();
         }
         self.ctx = outer;
-        self.colon_closes(base, one_line);
-        self.take_from(start)
+        let next = self.nth_token(1);
+        let ends = next.newline_before || matches!(next.kind, T::Else | T::RBrace | T::Eof);
+        if one_line && !is_python && self.at(T::Semi) && ends {
+            let edit = self.edit(self.prev.span.end, self.tok.span.end, " }");
+            self.colon_edit(edit);
+            self.bump();
+        } else {
+            self.colon_closes(base, one_line);
+        }
+        let stmts = self.take_from(start);
+        if !has_sign && stmts.len() > 1 {
+            // In C only the first one belongs to the condition, wherever the others stand.
+            self.only_likely(self.recovery.item, "syntax.colon_block");
+        }
+        stmts
     }
 
-    /// Reports the `:` at the current token and passes it. Gives the indentation of its line.
+    /// Reports the `:` or `then` at the current token and passes it, or that a brace is missing in front of the token.
+    /// Gives the indentation of the line.
     pub(in super::super) fn colon_opens(&mut self) -> usize {
-        let colon = self.tok.span;
-        let edit = self.edit(self.prev.span.end, colon.end, " {");
+        let before = self.prev.span;
+        let has_sign = self.at(T::Colon) || self.at_then();
+        let end = if has_sign {
+            self.tok.span.end
+        } else {
+            before.end
+        };
+        let edit = self.edit(before.end, end, " {");
         self.colon_edit(edit);
-        self.bump();
-        self.indent(colon.start)
+        if has_sign {
+            self.bump();
+        }
+        self.indent(before.start)
     }
 
     /// True while what follows is indented further than `base`, or on the line of the `:`.
@@ -488,14 +545,17 @@ impl Parser<'_> {
     /// Everything about the braces of one item is a single mistake.
     fn colon_edit(&mut self, edit: mosaic_base::Edit) {
         let span = self.tok.span;
+        let message = match self.at(T::Colon) {
+            true => "a body goes between `{` and `}`; indentation has no meaning",
+            false => "a body goes between `{` and `}`",
+        };
         self.grouped(
             self.recovery.item,
-            Diagnostic::error(
-                "syntax.colon_block",
-                span,
-                "a body goes between `{` and `}`; indentation has no meaning",
-            )
-            .fix_edits(FixStatus::Certain, "add braces", vec![edit]),
+            Diagnostic::error("syntax.colon_block", span, message).fix_edits(
+                FixStatus::Certain,
+                "add braces",
+                vec![edit],
+            ),
         );
     }
 
