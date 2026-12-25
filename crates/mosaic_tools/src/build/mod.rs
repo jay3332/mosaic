@@ -2,6 +2,7 @@
 //!
 //! - [`web`] puts together what a web server gives to browsers.
 //! - [`native`] makes a program for this system.
+//! - [`native_fonts`] puts the fonts of a package beside it.
 //! - [`library`] makes one that programs in other languages use.
 //! - [`parts`] says what takes the space.
 //! - [`folder`] keeps what a build has made whole: it is all there, or what was there before.
@@ -11,6 +12,7 @@ mod folder;
 mod fonts;
 mod library;
 mod native;
+mod native_fonts;
 mod parts;
 mod web;
 

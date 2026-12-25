@@ -11,8 +11,8 @@ use mosaic_check::Checked;
 use mosaic_check::package::Loader;
 
 use super::folder::Folder;
-use super::fonts::native_files;
 use super::native::{NOTICES, Ready, links, notices, runtime, take_along, unwritable, wrong};
+use super::native_fonts::{How as Fonts, native_files};
 use super::{Content, Options, Said, level};
 use crate::answer::Failure;
 use crate::workspace::Workspace;
@@ -84,17 +84,22 @@ pub fn build(
         let size = file.metadata().map_err(|e| unwritable(place, &e))?.len();
         folder.has(&file.file_name().to_string_lossy(), size);
     }
-    let (files, notes) = native_files(workspace, checked, false, &cache)?;
+    // The program that calls it can give it any letters.
+    let how = Fonts {
+        develop: options.develop,
+        ..Fonts::default()
+    };
+    let taken = native_files(workspace, checked, how, &cache)?;
     let mut content = Content {
-        notes,
+        notes: taken.notes,
         ..Content::default()
     };
-    if !files.is_empty() {
+    if !taken.all.is_empty() {
         let note = "A program with this library looks for the files in `assets` beside itself.";
         content.notes.push(note.to_owned());
     }
-    take_along(&files, &mut folder)?;
-    folder.write(NOTICES, notices(host, false, false).as_bytes())?;
+    take_along(&taken.all, &mut folder)?;
+    folder.write(NOTICES, notices(host, false, false, &taken.notices).as_bytes())?;
     content.files = folder.finish()?;
     Ok(Ok(content))
 }
