@@ -430,6 +430,7 @@ test "tables" {
 
 test "tags" {
   expect drawn("::forecast{city=\"New York\" days=3 wide}") == "forecast{city=New York,days=3,wide=}()"
+  expect drawn("::a{b=(c) d=\"\"}") == "a{b=(c),d=}()"
   expect drawn(":::note{title='Not at noon'}\na\n\n- b\n:::\nc")
     == "note{title=Not at noon}(p(a) ul(item(p(b)))) p(c)"
   expect drawn("::::a\n:::b\nc\n:::\nd\n::::") == "a{}(b{}(p(c)) p(d))"

@@ -162,7 +162,7 @@ export func tag_at(chars: List<char>, at: int) -> (string, Map<string, string>, 
     var value = ""
     if chars.get(end) == '=' {
       let start = end + 1
-      if let after = title_end(chars, start) {
+      if chars.get(start) != '(', let after = title_end(chars, start) {
         value = unescaped(part(chars, start + 1, after - 1))
         end = after
       } else {
