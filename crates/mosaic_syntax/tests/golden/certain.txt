@@ -1721,3 +1721,45 @@ const h = f"""
 7:11 error syntax.quotes at `f`: strings have no prefix such as `f`
     note: Every string interpolates `$name` and `${expression}`.
     fix (Likely): write a Mosaic string
+
+=== lines of a style sheet in a view
+component App {
+  Column {
+    padding: 8px 16px
+    Text("a")
+  }
+  Column {
+    border: 1px solid;
+    Text("a")
+  }
+  Column {
+    gap: 8px;
+    pad: 4px, align: .center
+    Text("a")
+  }
+}
+---
+3:5 error syntax.argument at `padding`: `padding` goes in the parentheses: `Column(padding: …)`
+    note: An argument has one value, but `16px` follows it.
+7:5 error syntax.argument at `border`: `border` goes in the parentheses: `Column(border: …)`
+    note: An argument has one value, but `solid` follows it.
+11:5 error syntax.argument at `gap`: `gap` goes in the parentheses: `Column(gap: …)`
+    fix (Certain): move it into the parentheses
+---
+component App {
+  Column {
+    padding: 8px 16px
+    Text("a")
+  }
+  Column {
+    border: 1px solid;
+    Text("a")
+  }
+  Column(gap: 8px, pad: 4px, align: .center) {
+    Text("a")
+  }
+}
+3:5 error syntax.argument at `padding`: `padding` goes in the parentheses: `Column(padding: …)`
+    note: An argument has one value, but `16px` follows it.
+7:5 error syntax.argument at `border`: `border` goes in the parentheses: `Column(border: …)`
+    note: An argument has one value, but `solid` follows it.

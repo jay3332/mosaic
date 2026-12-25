@@ -17,6 +17,9 @@ pub(in super::super) struct Stray {
     name: Span,
     /// All of it, with a comma after it.
     span: Span,
+    /// What follows on the line and is no statement of its own, as in `padding: 8px 16px`. Nothing moves then, because it
+    /// would stay behind.
+    behind: Option<Span>,
     /// How it is written as an argument.
     text: String,
     arg: Arg,
@@ -105,14 +108,18 @@ impl Parser<'_> {
             let text = self.slice(arg.span).to_owned();
             (arg, text)
         };
-        if self.at(T::Comma) {
+        if matches!(self.tok.kind, T::Comma | T::Semi) {
             self.bump();
         }
+        let is_over = self.prev.kind == T::Semi || self.tok.newline_before;
+        let behind = (!is_over && !is_closer(self.tok.kind) && !self.at_stray_arg())
+            .then_some(self.tok.span);
         let span = self.span_from(start);
         self.recovery.strays.push(Stray {
             block,
             name,
             span,
+            behind,
             text,
             arg,
         });
@@ -187,6 +194,7 @@ impl Parser<'_> {
         let mut insert = self.tokens[open - 1].span.at_end();
         // Without a `)`, nobody knows where the arguments end.
         let closed = args.is_none_or(|args| self.closes(open - 1, args.start));
+        let behind = mine.iter().find_map(|s| s.behind);
         if let Some(args) = args
             && closed
         {
@@ -232,7 +240,12 @@ impl Parser<'_> {
                 self.slice(view)
             ),
         );
-        if closed {
+        if let Some(behind) = behind {
+            let behind = self.slice(behind);
+            diagnostic = diagnostic.note(format!(
+                "An argument has one value, but `{behind}` follows it."
+            ));
+        } else if closed {
             diagnostic =
                 diagnostic.fix_edits(FixStatus::Certain, "move it into the parentheses", edits);
         }
