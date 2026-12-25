@@ -150,6 +150,7 @@ component Held {
     Text("Wait for me", max_lines: 1, overflow: .ellipsis, wrap: .off)
     Text { "Wait for "  Span("the last one", wrap: .off) }
     Text { "Wait for "  Span("me", font: font.small) }
+    Text(wrap: .off) { "Wait for "  Span("me", font: font.small) }
   }
   spec {
     given self.width in 60px..1000px
@@ -158,10 +159,7 @@ component Held {
     assert self.children[1].height == 24px  // proved
     // It can break before the span, and a font with lower lines doesn't make them higher.
     assert self.children[3].height == 24px  // refuted
-  }
-  spec {
-    given self.width in 900px..1000px
-    assert self.children[3].height == 24px  // proved
+    assert self.children[4].height == 24px  // proved
   }
 }
 

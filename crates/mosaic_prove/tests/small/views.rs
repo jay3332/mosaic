@@ -592,7 +592,7 @@ impl Small {
                 PropId::Sticky => "Sticky",
                 PropId::Overflow => "Overflow",
                 PropId::TextAlign => "TextAlign",
-                PropId::Wrap => "Wrap",
+                PropId::Wrap => "TextWrap",
                 PropId::TextDirection => "TextDirection",
                 PropId::BorderTopStyle
                 | PropId::BorderEndStyle
