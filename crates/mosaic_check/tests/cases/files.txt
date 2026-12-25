@@ -158,11 +158,9 @@ struct Room {
 export func login(name: string) -> string = name
 export func logout(name: string) -> string = name
 export func area(size: int) -> int = size * size
->> warning import.unused 1:18 `login`: nothing in this module uses `login`
->>   fix (certain): remove the import: 1:1 `import requests.{login}…` -> ``
->> async.forgotten 6:20 `login(name)`: `login` is `async`, and nothing says whether to wait for it
->>   fix (likely): wait until it has ended: 6:20 `` -> `await `
->>   fix (likely): let it run on its own: 6:20 `` -> `spawn `
+>> async.task_value 6:20 `login(name)`: a task can only be named, awaited or left alone, not used as a value
+>>   note: here, `login` is the function of `session`, which hides the one from `requests`
+>>   fix (likely): call `requests.login`, with `import requests`: 1:16 `.{login}` -> ``, 6:20 `login` -> `requests.login`
 >> type.void 10:26 `leave("abc")`: `leave` doesn't give a value
 >> call.arguments 10:32 `"abc"`: `leave` takes no arguments, and is given 1
 >>   note: here, `leave` is the function of `session`, which hides the one from `requests`
