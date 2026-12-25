@@ -52,6 +52,8 @@ component CartButton {
 }
 ```
 
+A service can leave to its implementations what differs: `func logout()` without a body, and beside such a function `state token: string?` and `computed signed_in: bool` without a value. `service Local for session { … }` must have them all.
+
 Only its own functions change the state of a service. Use one for what belongs to the whole app (session, cart, settings), not to avoid passing two properties.
 A `context` is a value for a part of the tree: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`.
 

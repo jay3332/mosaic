@@ -218,6 +218,12 @@ fn optional_views() {
 }
 
 #[test]
+fn open_services() {
+    let source = include_str!("library/open_services.mos");
+    check("open_services.mos", source, "");
+}
+
+#[test]
 fn views() {
     check("views.mos", include_str!("library/views.mos"), VIEWS);
 }
