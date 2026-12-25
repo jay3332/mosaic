@@ -367,20 +367,31 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             ("=", _) => 0,
             (_, Entity::Module(_)) => 4,
             ("default", _) => 3,
-            // `export { chunk, chunk as inPieces }`
-            (name, Entity::Symbol(symbol))
-                if name != symbol.name
-                    && (exports.iter()).any(|it| {
-                        it.name == symbol.name && it.entity == Entity::Symbol(symbol)
-                    }) =>
-            {
-                2
+            // `export { chunk, chunk as inPieces }`: its own name, unless the code surely has only the other one.
+            (name, Entity::Symbol(symbol)) => {
+                let others = exports
+                    .iter()
+                    .filter(|other| other.name != it.name && other.entity == it.entity)
+                    .map(|other| &*other.name)
+                    .filter(|other| !matches!(*other, "default" | "="));
+                let mut others = others.peekable();
+                if others.peek().is_none() {
+                    return 1;
+                }
+                let is_sure = |name: &str| code::is_sure(&about.code, name);
+                if name == symbol.name {
+                    1 + u8::from(!is_sure(name) && others.any(is_sure))
+                } else {
+                    let own = others.find(|other| *other == symbol.name);
+                    1 + u8::from(own.is_some_and(|own| is_sure(own) || !is_sure(name)))
+                }
             }
             _ => 1,
         };
         let mut sorted: Vec<&Export<'a>> = exports.iter().filter(|it| !it.is_type).collect();
         sorted.sort_by_key(|it| rank(it));
         self.done.insert(Entity::Module(scope));
+        let in_default = self.default_access();
         for it in sorted {
             self.types.refuel();
             match &*it.name {
@@ -401,7 +412,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     let is_seen = found == code::Found::Itself;
                     let root = match found {
                         code::Found::Itself => root,
-                        code::Found::InDefault => "module.default",
+                        code::Found::InDefault => &in_default,
                         code::Found::Nowhere => {
                             let is_value = match it.entity {
                                 Entity::Symbol(symbol) => self.types.is_value(symbol),

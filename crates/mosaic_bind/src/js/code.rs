@@ -9,6 +9,9 @@ use super::package::{Place, inside, join, read};
 /// How many files are read for `export * from "…"`. Beyond that nothing is known.
 const MOST: usize = 2_000;
 
+/// How many files in a row can only name another one.
+const DEEPEST: usize = 8;
+
 /// The file that a page loads.
 pub(super) struct Code {
     /// Whether it has `import` and `export`.
@@ -36,7 +39,7 @@ pub(super) enum Found {
 impl Code {
     /// Reads it.
     pub fn new(place: &Place) -> Option<Code> {
-        let text = read(&place.path)?;
+        let (place, text) = &behind(place)?;
         // The field `module` is for files that have them, whatever `type` says.
         let has_export = || {
             let mut lines = text.lines().map(str::trim_start);
@@ -51,14 +54,14 @@ impl Code {
                 || text.contains("}export{")
         };
         let is_module = place.is_module() || has_export();
-        let names = is_module.then(|| all_names(place, &text)).flatten();
+        let names = is_module.then(|| all_names(place, text)).flatten();
         let exports = match is_module {
             true => Vec::new(),
-            false => places(&text),
+            false => places(text),
         };
         Some(Code {
             is_module,
-            text,
+            text: text.clone(),
             names,
             exports,
             set_names: OnceCell::new(),
@@ -115,13 +118,72 @@ pub(super) fn find(all: &[Code], name: &str, has_default: bool) -> Found {
     let is_in_default = |(code, found): (&Code, &Found)| {
         *found == Found::InDefault || !code.is_module && !code.has_old_default()
     };
-    if found.iter().all(|it| *it == Found::Nowhere) && !found.is_empty() {
+    if found.is_empty() {
+        Found::Itself
+    } else if found.iter().all(|it| *it == Found::Nowhere) {
         Found::Nowhere
-    } else if found.contains(&Found::InDefault) && all.iter().zip(&found).all(is_in_default) {
+    } else if !found.contains(&Found::Itself)
+        || found.contains(&Found::InDefault) && all.iter().zip(&found).all(is_in_default)
+    {
         Found::InDefault
     } else {
         Found::Itself
     }
+}
+
+/// Whether one of the files surely has a name itself. What only the declarations say isn't enough.
+pub(super) fn is_sure(all: &[Code], name: &str) -> bool {
+    all.iter().any(|code| match &code.names {
+        Some(names) => names.contains(name),
+        None => !code.is_module && says_export(&code.text, &code.exports, name),
+    })
+}
+
+/// The file with the code, and its text. Many packages begin with one that only says `module.exports = require("./x.js")`,
+/// or that twice, for development and for production.
+fn behind(place: &Place) -> Option<(Place, String)> {
+    let mut place = place.clone();
+    let mut text = read(&place.path)?;
+    for _ in 0..DEEPEST {
+        let next = repeated(&text).and_then(|from| {
+            let next = near(&place, from)?;
+            let text = read(&next.path)?;
+            Some((next, text))
+        });
+        match next {
+            Some(next) => (place, text) = next,
+            None => break,
+        }
+    }
+    Some((place, text))
+}
+
+/// The last file that code gives in place of itself, if it does nothing else with `exports`.
+fn repeated(text: &str) -> Option<&str> {
+    let mut last = None;
+    for at in places(text) {
+        let rest = text[at + "exports".len()..].trim_start();
+        let rest = rest.strip_prefix('=')?.trim_start();
+        let rest = rest.strip_prefix("require(")?.trim_start();
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let (from, _) = rest[1..].split_once(quote)?;
+        if !text[..at].ends_with("module.") || !from.starts_with('.') {
+            return None;
+        }
+        last = Some(from);
+    }
+    last
+}
+
+/// The file that `"./other"` means in a file.
+fn near(at: &Place, from: &str) -> Option<Place> {
+    let folder = at.path.parent()?.strip_prefix(&at.root).ok()?;
+    let path = from
+        .starts_with('.')
+        .then(|| join(folder.to_str()?, from))??;
+    ["", ".js", ".mjs", "/index.js"]
+        .iter()
+        .find_map(|end| inside(&at.root, &format!("{path}{end}")))
 }
 
 /// What a module and those that it repeats export. `None` if that can't be known.
@@ -133,13 +195,7 @@ fn all_names(place: &Place, text: &str) -> Option<HashSet<String>> {
         .map(|from| (place.clone(), from))
         .collect::<Vec<_>>();
     while let Some((at, from)) = todo.pop() {
-        let folder = at.path.parent()?.strip_prefix(&at.root).ok()?;
-        let path = from
-            .starts_with('.')
-            .then(|| join(folder.to_str()?, &from))??;
-        let next = ["", ".js", ".mjs", "/index.js"]
-            .iter()
-            .find_map(|end| inside(&at.root, &format!("{path}{end}")))?;
+        let next = near(&at, &from)?;
         if !seen.insert(next.path.clone()) {
             continue;
         }
@@ -497,5 +553,19 @@ mod tests {
         ));
         assert!(!has("iconv = module.exports; iconv.add = 1", "add"));
         assert!(!has("module.exports = {", "add"));
+    }
+
+    #[test]
+    fn code_in_another_file() {
+        assert_eq!(
+            repeated("module.exports = require('./a.js')"),
+            Some("./a.js")
+        );
+        let both = "if (is) { module.exports = require('./a') } else { module.exports = require(\"./b\") }";
+        assert_eq!(repeated(both), Some("./b"));
+        assert_eq!(repeated("module.exports = require('other')"), None);
+        let more = "module.exports = require('./a'); module.exports.b = 1";
+        assert_eq!(repeated(more), None);
+        assert_eq!(repeated("let a = require('./a')"), None);
     }
 }
