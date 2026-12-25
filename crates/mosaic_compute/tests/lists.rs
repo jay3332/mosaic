@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::orders::{cards, is_real, shaders};
+use common::orders::{cards, shaders};
 use common::{block_on, lists};
 
 macro_rules! tests {
