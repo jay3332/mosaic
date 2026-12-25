@@ -262,6 +262,10 @@ pub(super) struct Crossing<'a, 'w, 'o> {
     pub exported: HashMap<&'a str, Symbol<'a>>,
     /// Classes that are only in the declarations. For whoever gets one, it is an object with fields.
     pub absent: HashSet<Symbol<'a>>,
+    /// Enums with numbers that the package has as constants.
+    pub enums: HashSet<Symbol<'a>>,
+    /// Whether what is looked at now is a constant, whose values say something: `{ readonly Low: 1 }`.
+    pub is_constant: bool,
     /// All that the package has a name for, with what it extends. `None` if it only has names for one thing or two.
     pub public: Option<HashSet<Symbol<'a>>>,
     /// Whether what is looked at now belongs to a function of the package itself.
@@ -288,6 +292,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             json: BTreeSet::new(),
             exported: HashMap::new(),
             absent: HashSet::new(),
+            enums: HashSet::new(),
+            is_constant: false,
             public: None,
             is_direct: false,
             direct: BTreeSet::new(),
@@ -1402,9 +1408,13 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             .iter()
             .map(|(name, value)| format!("{value} for `{name}`"))
             .collect();
+        let says = if self.enums.contains(&symbol) {
+            Some(format!("`$` is one of `{}`.", symbol.name))
+        } else {
+            (shown.len() < 10).then(|| format!("`$` is {}.", either(&shown)))
+        };
         Ok(Crossed {
-            says: (at.way == Way::In && shown.len() < 10)
-                .then(|| format!("`$` is {}.", either(&shown))),
+            says: says.filter(|_| at.way == Way::In),
             ..if is_all_whole {
                 Type::Int(Int::Int32)
             } else {
@@ -1618,6 +1628,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         }
         // What always is the same says nothing: `type: "circle"`.
         if way == Way::Out
+            && !self.is_constant
             && matches!(
                 seen.head,
                 Head::IsText(_) | Head::IsBool(_) | Head::IsNumber(_)

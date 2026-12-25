@@ -107,6 +107,40 @@ fn mistakes() {
     }
 }
 
+/// Of what a package has and the declarations here say nothing about, only what its own declarations know.
+fn without_unknown(says: &str, project: &Path, name: &str) -> String {
+    let modules = project.join("node_modules");
+    let types = format!("@types/{}", name.trim_start_matches('@').replace('/', "__"));
+    let mut words = std::collections::HashSet::new();
+    let mut folders = vec![modules.join(name), modules.join(types)];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten() {
+            let path = entry.unwrap().path();
+            let is_types = |path: &str| {
+                [".d.ts", ".d.mts", ".d.cts"]
+                    .iter()
+                    .any(|it| path.ends_with(it))
+            };
+            if path.is_dir() {
+                folders.push(path);
+            } else if is_types(&path.to_string_lossy()) {
+                let text = std::fs::read_to_string(path).unwrap_or_default();
+                let parts = text.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '$');
+                words.extend(parts.map(str::to_owned));
+            }
+        }
+    }
+    let lines = says.lines().filter_map(|line| {
+        let Some(silent) = line.strip_prefix("silent: ") else {
+            return Some(line.to_owned());
+        };
+        let known = |path: &&str| words.contains(path.rsplit('.').next().unwrap_or(path));
+        let known: Vec<&str> = silent.split(' ').filter(known).collect();
+        (!known.is_empty()).then(|| format!("silent: {}", known.join(" ")))
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// The packages of a project, without those that only have types, or some of them: `MOSAIC_BIND_ONLY=leaflet,three`.
 fn names(project: &Path) -> Vec<String> {
     let inside = |folder: &Path| {
@@ -165,6 +199,7 @@ fn whole_packages() {
                     Verdict::Right(what) => what,
                     Verdict::Wrong(what) => format!("WRONG\n{what}"),
                 };
+                let says = without_unknown(&says, &project, &name);
                 eprintln!(
                     "{name}: {} declarations, {} left out, {says}",
                     bound.library.items().count(),

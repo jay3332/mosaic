@@ -15,7 +15,7 @@ const simple = {
   void: undefined, bool: true, int: 1, int64: 1n, float: 1.5, char: '1', string: '1', bytes: new Uint8Array([1]),
 };
 
-/** `library`: `{ handles: [[name, foreign]], structs: { name: [[field, type]] }, enums: { name: [case] }, consts: [[name, type]], funcs: [[name, code, [[type, isOptional]], result]] }` */
+/** `library`: `{ handles: [[name, foreign]], structs: { name: [[field, type]] }, enums: { name: [case] }, consts: [[name, type]], funcs: [[name, code, [[type, isOptional]], result]], said: [word] }` */
 export function check(module, library) {
   const wrong = new Set, unsure = new Set, real = new WeakMap;
   const uses = new Map, sources = new Map(library.handles.map(([name]) => [name, new Set]));
@@ -216,5 +216,20 @@ export function check(module, library) {
       }
     }
   }
-  return { functions: library.funcs.length, members, unsure: [...unsure], wrong: [...wrong] };
+  // What is there, and neither written nor left out with a word. The declarations may not know it either.
+  const said = new Set(library.said), silent = new Set;
+  const look = (value, path, depth) => {
+    if (Object(value) !== value || Array.isArray(value) || ArrayBuffer.isView(value)) return;
+    const inner = typeof value === 'function'
+      ? [...Object.getOwnPropertyNames(value).filter(it => !['length', 'name', 'prototype', 'arguments', 'caller'].includes(it)), ...Object.getOwnPropertyNames(value.prototype ?? {})]
+      : Object.keys(value);
+    for (const key of inner) {
+      if (/^(_|constructor$|default$|__esModule$|toString$|\d)/.test(key)) continue;
+      if (!said.has(key)) silent.add(path + key);
+      if (depth) try { look(value[key], `${path}${key}.`, depth - 1) } catch {}
+    }
+  };
+  look({ ...module }, '', 1);
+  if (!Object.keys(module).some(it => it !== 'default')) look(module.default, '', 1);
+  return { functions: library.funcs.length, members, unsure: [...unsure], wrong: [...wrong], silent: [...silent] };
 }

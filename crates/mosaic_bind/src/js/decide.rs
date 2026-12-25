@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::rc::Rc;
 
 use super::code::{self, Code};
 use super::comment::Comment;
@@ -15,7 +16,7 @@ use super::cross::{
     field_name, has_hooks, is_event, is_hook, is_js_word, number_called, put, quoted,
 };
 use super::tree::{DeclKind, Sig, Ty};
-use super::types::{Env, Form, Head, Object, Prop, Seen, T, Types, What};
+use super::types::{Env, Fields, Form, Head, Object, Prop, Seen, T, Types, What};
 use super::world::{Entity, Export, Scope, Symbol};
 use crate::docs::Docs;
 use crate::model::{
@@ -321,6 +322,12 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 if is_one && find(&it.name) == code::Found::Nowhere {
                     self.cross.absent.insert(symbol);
                 }
+                if !it.is_type
+                    && find(&it.name) != code::Found::Nowhere
+                    && self.numbers(symbol).is_some()
+                {
+                    self.cross.enums.insert(symbol);
+                }
                 if !it.is_type {
                     self.cross.exported.insert(symbol.name, symbol);
                 }
@@ -530,7 +537,15 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             .iter()
             .any(|decl| matches!(decl.kind, DeclKind::Enum(..)))
         {
-            // Its values are numbers or texts, which the program writes itself.
+            // `const enum` isn't there when a program runs, and the texts of others are an enum here too.
+            if let Some(object) = self.numbers(symbol) {
+                let seen = Seen {
+                    head: Head::Object(Fields::Made(Rc::new(object))),
+                    name: Some(symbol),
+                    of: None,
+                };
+                self.value_of(Some(symbol), it, &seen, docs);
+            }
         } else if decls
             .iter()
             .any(|decl| matches!(decl.kind, DeclKind::Func(_) | DeclKind::Value(_)))
@@ -553,6 +568,34 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     .any(|decl| matches!(decl.kind, DeclKind::Func(_))),
             });
         }
+    }
+
+    /// What an enum with numbers is when the program runs: an object with a field for each case.
+    fn numbers(&self, symbol: Symbol<'a>) -> Option<Object<'a>> {
+        let mut docs = Vec::new();
+        for decl in self.types.world.decls(symbol) {
+            match &decl.kind {
+                DeclKind::Enum(_, true) => return None,
+                DeclKind::Enum(cases, false) => docs.extend(cases.iter().map(|case| case.docs)),
+                _ => {}
+            }
+        }
+        let mut out = Object::default();
+        for (docs, (name, value)) in docs.into_iter().zip(self.types.cases(symbol)?) {
+            if matches!(value, Some(Head::IsText(_))) {
+                return None;
+            }
+            let seen: Seen<'a> = value.unwrap_or(Head::Number).into();
+            out.props.push(Prop {
+                name,
+                what: What::Value(T::Seen(Rc::new(seen))),
+                is_optional: false,
+                is_readonly: true,
+                docs,
+                owner: None,
+            });
+        }
+        (!out.props.is_empty()).then_some(out)
     }
 
     /// What is in a namespace, or in all of a module: `export * as name`.
@@ -775,7 +818,10 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             return self.leave_out(name, DEPRECATED);
         }
         self.cross.is_direct = true;
-        match self.cross.cross(seen, At::top(Way::Out, name)) {
+        self.cross.is_constant = true;
+        let crossed = self.cross.cross(seen, At::top(Way::Out, name));
+        self.cross.is_constant = false;
+        match crossed {
             Err(why) => self.leave_out(name, why),
             Ok(it) => {
                 let ty = self.given(it.ty);

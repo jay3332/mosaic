@@ -81,10 +81,34 @@ pub fn declarations(library: &Library) -> String {
             }
         }
     }
+    let words = |text: &str| {
+        let parts = text.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '$');
+        parts.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let mut said: Vec<String> = library
+        .left_out
+        .iter()
+        .flat_map(|it| words(&it.name))
+        .collect();
+    for item in library.items() {
+        match &item.kind {
+            ItemKind::Handle(it) => said.extend(words(&it.foreign)),
+            ItemKind::Struct(it) => said.extend(it.fields.iter().map(|it| it.name.clone())),
+            ItemKind::Func(it) => said.extend(words(it.foreign.as_deref().unwrap_or(&it.name))),
+            ItemKind::Const(it) => said.push(it.name.clone()),
+        }
+    }
     let enums = library.enums.iter();
+    said.extend(
+        enums
+            .clone()
+            .flat_map(|it| [vec![it.name.clone()], it.cases.clone()].concat()),
+    );
+    said.sort();
+    said.dedup();
     let enums = list(enums.map(|it| format!("{:?}:{:?}", it.name, it.cases)));
     format!(
-        "{{\nhandles:[{}],\nstructs:{{{}}},\nenums:{{{enums}}},\nconsts:[{}],\nfuncs:[\n{}\n]}}",
+        "{{\nhandles:[{}],\nstructs:{{{}}},\nenums:{{{enums}}},\nconsts:[{}],\nsaid:{said:?},\nfuncs:[\n{}\n]}}",
         handles.join(","),
         structs.join(",\n"),
         consts.join(","),
@@ -158,9 +182,9 @@ import {{ check }} from './check.mjs';
 const library = {};
 let module;
 try {{ module = await import({package:?}) }} catch (e) {{ await end(3, String(e?.message ?? e).split('\\n')[0]) }}
-const {{ functions, members, unsure, wrong }} = check(module, library);
+const {{ functions, members, unsure, wrong, silent }} = check(module, library);
 const summary = `${{functions}} functions, ${{members}} members of handles, ${{unsure.length}} of them not seen`;
-end(wrong.length ? 1 : 0, [summary, ...wrong, ...showsAll ? unsure.map(it => 'not seen: ' + it) : []].join('\\n'));
+end(wrong.length ? 1 : 0, [summary, ...wrong, ...silent.length ? ['silent: ' + silent.join(' ')] : [], ...showsAll ? unsure.map(it => 'not seen: ' + it) : []].join('\\n'));
 ",
         declarations(library)
     );
