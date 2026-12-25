@@ -1,6 +1,6 @@
 # Agents see and use a program that is running
 Status: working
-Updated: 2026-12-25 13:00 UTC
+Updated: 2026-12-25 14:20 UTC
 Paths: `crates/mosaic_live` (new), and for what connects to it `crates/mosaic_tools/src/stage`, `crates/mosaic_preview`, `crates/mosaic_cli`. `crates/mosaic_rt`, `mosaic_c` and `mosaic_js` only after asking
 
 The task has three parts, and **this branch is the first**: the crate, one interface for the stage and for a program that is running, `tree`, `try` and `render` through it, `apps`, `state`, and `mosaic run` in a window, in a terminal and hidden. It can be merged by itself. What comes next goes onto `local/live-2`: `log`, `wait` for something, passwords, the title while a tool is there, edits, terminals; then `mosaic mcp`, native programs, pages, `record`, the attack and the comparison with Slint.
@@ -19,6 +19,10 @@ What using it by hand showed, and what is corrected since, each with a test:
 - In a terminal, every control was called too small, because a line of 16 px was compared with the 24 px that a mouse needs in a window, and focus rings were called cut off, which a terminal doesn't draw.
 - `mosaic apps` named the folder of a single file twice (`examples/examples/todo.mos`).
 - `try` asked a running program for all its views twice for each action, and asks once now.
+
+What the tests on macOS and thinking about them showed, corrected with a test each:
+- A tool that a program refuses, because there are eight already or because it isn't the user's, didn't always hear why. If the program had closed its side already, the tool said that nobody is there.
+- What a tool did at the moment when a frame was being made was in the program, but that frame didn't paint it. It was on the screen one frame later, or not before something else moved.
 
 ## The design, and where it is from
 Two designs were written without knowing each other: A from the side of the program, B from the side of the agent. They agree on most: the program says what is there and the tool says what it means; actions take the number of a view; nothing is sent unasked; JSON; a socket for each program in a folder of the user, with a check of who is at the other end; at most 8 tools, 2,000 views, 1 MB in and 64 MB out.
@@ -39,19 +43,28 @@ Two designs were written without knowing each other: A from the side of the prog
 | How often `try` asks | B asks for the views before and after each action. Changed: once, after it. Before it, only the view that the action names is looked for, and all of them again only if it isn't there | The views are the longest part of an answer, and a program stands still while it collects them |
 
 ## How it was tested
-On GitHub's computers with `gh workflow run try.yml --ref local/live -f crates='…'`, after taking in the shared branch of 12:20 UTC: on Linux at `56355653`, with `cargo fmt --check` and `cargo clippy --all-targets --no-deps -- -D warnings` for the same crates, which say nothing, and on Windows at `e5e95ed2`. macOS is still running, at `7f77bac0`.
+On GitHub's computers with `gh workflow run try.yml --ref local/live -f crates='…'`, which also runs `cargo fmt --check` and `cargo clippy --all-targets --no-deps -- -D warnings` for the same crates on Linux.
+
+After taking in the shared branch of 13:45 UTC, at `be67be47`:
 
 | Passed | Linux | Windows |
 | --- | --- | --- |
-| `mosaic_live` | 26 | 23, with named pipes |
-| `mosaic_preview` | 25, and 1 left out that measures | 25, and 1 left out |
-| `mosaic_cli` | 139, and 2 left out. 32 of them in a pseudo terminal | 102, and 1 left out |
-| `mosaic_tools` | 215, and **1 failed** | 210, and the same **1 failed** |
-| `mosaic_interp`, with `check` | 319, and 1 left out | |
-| `mosaic_scene` | 505 | |
-| `mosaic_mcp`, `mosaic_lsp`, `mosaic_play`, `mosaic_base` | 56, 106, 20, 13 | |
+| `mosaic_live` | 27 | 24, with named pipes |
+| `mosaic_preview` | 26, and 1 left out that measures | 26, and 1 left out |
+| `mosaic_cli` | 144, and 2 left out. 32 of them in a pseudo terminal | 107, and 1 left out |
+| `mosaic_tools` | 220, and **2 failed** | 215, and the same **2 failed** |
+| `mosaic_interp`, with `check` | 324, and 1 left out, and **1 failed** | |
+| `mosaic_scene` | 514 | |
+| `mosaic_mcp` | 63, and **1 failed** | |
+| `mosaic_lsp`, `mosaic_play`, `mosaic_base` | 107, 20, 13 | |
 
-**The one that fails**, `docs::tests::an_example_is_of_the_thing_itself`, asks for an example of `Border.color` and gets none. The command of the shared branch (`6cefacd0`), without this branch, has none for it either, and in the last run of `local/join` the job `Tools` is green.
+- `install::tests::the_plugin_is_up_to_date` in `mosaic_mcp` was ours: the copy of `skills/mosaic/SKILL.md` for programs with plugins was old. Corrected since.
+- `json` in `mosaic_interp` had two things with the name `Settings` in one file, from two branches. The shared branch has corrected it since.
+- `docs::tests::an_example_is_of_the_thing_itself` and `prove::tests::what_is_offered_is_proved` in `mosaic_tools` test what this branch doesn't touch. The first fails without it too: the command of the shared branch has no example for `Border.color` either.
+
+After taking in the shared branch of 14:01 UTC, the same crates are being tested again on both systems.
+
+**macOS**: `mosaic_live` and `mosaic_preview` pass at `8bb6aee2`. Of `mosaic_cli`, all five tests of a running program passed at `7f77bac0`; the others are under *For others*. One test failed there once and never again, on any system: `what_moves_is_told_where_it_comes_to_rest` said that a picture wasn't what the window shows at rest. Why isn't known. It has run since with tools that ask at once, late, and while a frame is made, another test compares pictures 0 to 16 frames after a click, and both would now say which pixels are different.
 
 **`tree` and `try` print the same as before for a component.** Before anything was changed, their answers for 41 programs of `examples` were written down (text and JSON, light and dark, two sizes, from right to left, `--source`, and four lists of actions for each program): 486 answers.
 - With `a4e0a5a1`, before the shared branch was taken in again, all 486 were the same, byte for byte.
@@ -63,6 +76,23 @@ Every test of `try` runs once on the stage and once through JSON, with the same 
 **By hand**, on Linux with development builds: `apps`, `tree`, `try` with typing, keys and clicks, `state`, `resize` and `render`, for `examples/todo.mos` in a window on a private Xvfb (painted in software), in a pseudo terminal, and hidden; the same with a program whose dialogs and boxes move. The pictures were looked at.
 
 **Not tried**: windows on a real screen, on Wayland, macOS and Windows; anything with somebody who uses the program at the same moment, except in tests; another user of the same computer who asks a program (the check of who is at the other end is tested with what the system says about the own process).
+
+## Speed
+Release builds of 13:05 UTC on a Xeon w5-2465X, while others compiled on five to nine processors. The program is a column of 332 rows with a text and a button each, which makes 1,335 views, in a window of 960x640. In the middle of 200 times, and at most:
+
+| Until the whole answer is there | Middle | At most |
+| --- | --- | --- |
+| Nothing but the state of the window | 0.03 ms | 3.4 ms |
+| All views, as `try` asks for them (197 KB) | 4.1 ms | 9.9 ms |
+| **All views with problems, as `tree` asks for them** | **11.1 ms** | 33.9 ms |
+| A click | 0.08 ms | 0.4 ms |
+| A click, and all views after it | 4.2 ms | 9.4 ms |
+| A picture (2.4 MB of pixels) | 1.7 ms | 7.2 ms |
+
+- That is a script that says the words of `mosaic_live` to `mosaic run --hidden` over its socket. `cargo test --release -p mosaic_preview -- --ignored --nocapture how_long_answers_take` measures nearly the same in the repository, but with the time that the tool needs to read the answer: 0.03, 7.3, 17.2 and 9.3 ms.
+- **The task asks for `tree` of 1,000 views in under 5 ms, and that isn't reached yet**: it is about 8 ms for 1,000. More than half of it is looking for problems, which paints the window three times to measure contrasts. `try` with a click has its answer in under a frame.
+- Whole commands, with the start of the process (60 times each): `mosaic --version` 3.4 ms, `apps` 4.3 ms, `state 1` 6.9 ms, `tree 1` 40.7 ms, `try 1 'click button "Add"'` 45.3 ms. So the tool itself needs longer than the program. Nothing was done about that yet.
+- While nobody is attached, and after the last tool has gone, the thread of the door wakes 0 times in 10 s (counted in `/proc/<pid>/task/*/status`).
 
 ## Questions
 Both are about what comes after this part. Until there is an answer, the parts that need nobody else are built: `log`, `wait`, passwords, terminals, `mosaic mcp`.
