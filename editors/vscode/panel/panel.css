@@ -17,7 +17,7 @@ body {
   font: var(--vscode-font-weight, normal) var(--vscode-font-size, 13px) / 1.4 var(--vscode-font-family, system-ui);
   --line: var(--vscode-contrastBorder, var(--vscode-editorGroup-border, var(--vscode-panel-border, transparent)));
 }
-code { font-family: var(--vscode-editor-font-family, monospace); font-size: inherit; color: inherit; background: none; }
+code { font-family: var(--vscode-editor-font-family, monospace); font-size: inherit; padding: 0; color: inherit; background: none; }
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; }
 
 select, input, button { font: inherit; color: inherit; margin: 0; }
@@ -41,7 +41,7 @@ select {
 }
 /* Only as wide as what is chosen. */
 header select { field-sizing: content; max-width: 100%; border-color: var(--vscode-contrastBorder, transparent); background: transparent; color: inherit; }
-header select:enabled:hover { background: var(--vscode-toolbar-hoverBackground); }
+header select:hover { background: var(--vscode-toolbar-hoverBackground); }
 option { background: var(--vscode-dropdown-listBackground, var(--vscode-dropdown-background)); color: var(--vscode-dropdown-foreground); }
 input[type='number'] { width: 60px; }
 input[aria-invalid='true'] { border-color: var(--vscode-inputValidation-errorBorder); }
@@ -56,9 +56,10 @@ header button:is([aria-pressed='true'], [aria-expanded='true']) {
   color: var(--vscode-inputOption-activeForeground);
 }
 
-header { display: flex; flex: none; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+header { display: flex; flex: none; flex-wrap: wrap; gap: 2px 12px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
 .group { display: flex; align-items: center; gap: 2px; min-width: 0; }
-#component { font-weight: 600; opacity: 1; }
+#how { margin-inline-start: auto; }
+#component { font-weight: 600; }
 #zoom { color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #zoom:not(:empty) { padding: 0 4px; }
 

@@ -291,7 +291,7 @@ function showParts(): void {
   if (!shown) return;
   const name = (path: string) => path.replace(/^main\./, '');
   fill(component, [...hasApp ? [['', 'App'] as const] : [], ...shown.components.map(path => [path, name(path)] as const)]);
-  component.disabled = false;
+  get('which').hidden = false;
   component.value = shown.component ?? '';
   stay.ariaPressed = String(stays !== undefined);
   keep();
