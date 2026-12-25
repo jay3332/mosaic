@@ -401,11 +401,14 @@ impl Runtime {
             return false;
         }
         self.close_window(window);
+        // Also after a stop, when nothing runs any more.
+        self.windows[window as usize].is_closed = true;
         true
     }
 
     pub(super) fn close_window(&mut self, window: u32) {
         self.turn("the end of a window", |rt| {
+            rt.windows[window as usize].is_closed = true;
             let Some(top) = rt.windows[window as usize].top.clone() else {
                 return Ok(());
             };
@@ -414,12 +417,10 @@ impl Runtime {
             rt.windows[window as usize].top = None;
             done
         });
-        // Also after a stop, when nothing runs any more.
-        self.windows[window as usize].is_closed = true;
     }
 
     /// Ends the program: windows from the last to the first, each in a turn, then all services from the last to the first in
-    /// one.
+    /// one. After a stop, all stay as they were.
     pub fn end(&mut self) {
         let open: Vec<u32> = self.windows().collect();
         open.into_iter()

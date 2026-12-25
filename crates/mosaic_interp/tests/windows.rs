@@ -259,7 +259,7 @@ fn closed_windows_stay_closed_in_a_changed_program() {
     shown.change(THREE);
     assert_eq!(open(&shown), [0, 1]);
     // A stop in the first one doesn't close the others.
-    let wrong = THREE.replace("state clicks = 0", "state clicks = 1 / shared.count.min(0)");
+    let wrong = THREE.replace("state clicks = 0", "state clicks = 1 / (shared.count - shared.count)");
     shown.change(&wrong);
     assert_eq!(shown.stopped(), Some(Code::IntDivideByZero));
     assert_eq!(open(&shown), [0, 1]);
