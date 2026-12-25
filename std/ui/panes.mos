@@ -1085,6 +1085,8 @@ gesture Hand {
   state start: Point = .zero
   state places: Map<int, Point> = [:]
   state track: List<(Instant, Point)> = []
+  /// The last press that didn't become a pull.
+  state tapped: (Instant, Point)? = none
 
   /// The middle of all fingers, and how far the first two are apart.
   func measured() -> (Point, px) {
@@ -1126,7 +1128,14 @@ gesture Hand {
       }
     }
     on pointer_up(p) {
-      if p.clicks == 2 { twice(p.position) }
+      // Not `clicks`, which in a browser is 1 for each press.
+      let now = clock.now()
+      if let before = tapped, now.since(before.0) < 400ms && p.position.distance(before.1) < 24px {
+        tapped = none
+        twice(p.position)
+      } else {
+        tapped = (now, p.position)
+      }
       go idle
     }
   }
@@ -1394,6 +1403,21 @@ test "a photo alone has no strip, and can be enlarged" {
   expect !view.has(.tab_list, "Photos") && !view.has(.button, "Next photo")
   view.find(.button, "Zoom in").click()
   view.find(.button, "Zoom out").click()
+  expect view.has(.button, "Zoom in")
+}
+
+test "two presses shortly after each other enlarge a photo and make it small again" {
+  let clock = TestClock()
+  let view = render Walk(3) with { clock }
+  let photo = view.find(.tab_panel)
+  photo.click()
+  clock.advance(1s)
+  photo.click()
+  expect view.has(.button, "Zoom in")
+  clock.advance(100ms)
+  photo.click()
+  expect view.has(.button, "Zoom out")
+  photo.double_click()
   expect view.has(.button, "Zoom in")
 }
 
