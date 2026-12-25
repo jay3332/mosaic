@@ -200,6 +200,9 @@ export func chosen_range(a: float) -> int = match a {
   case _ => 3
 }
 export func chosen_outside(a: float, b: float) -> (bool, bool) = (!(a is 0.0..1.0), !(a is 0.0..<1.0 || b is 0.5))
+// The shortest decimal of this number is above the greatest `float32`.
+const greatest: float32 = 3.4028234663852886e38
+export func chosen_greatest_number(a: float32) -> (float32, bool, bool) = (if a < 0.0 { -greatest } else { greatest }, a < greatest, a <= -greatest)
 export func chosen_later(a: float32, b: float32) -> int {
   let is_less = a < b
   var n = 0

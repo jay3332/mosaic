@@ -15,6 +15,8 @@ pub(super) fn float(value: f32) -> Val {
         "mo_float(2143289344u)".into()
     } else if value.is_infinite()
         || value.is_subnormal()
+        // Its shortest decimal is above it, which is infinite for some compilers and a mistake for others.
+        || value.abs() == f32::MAX
         || (value == 0.0 && value.is_sign_negative())
     {
         format!("mo_float({}u)", value.to_bits())
