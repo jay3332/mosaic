@@ -136,6 +136,21 @@ A `TextInput` with one line is as high as one line. With `multiline` it is as hi
 
 #example[In a font in which every character is 8px wide and `line` is 20px, `"one two three"` has a natural width of 104px and a least width of 40px. At 60px it has the lines "one two " and "three". The first is 56px wide, because its space hangs. The height is 40px.]
 
+=== In code <text-measure>
+
+`f.measure(s, width: w, max_lines: n)` is the `TextSize` of a `Text(s, font: f, width: w, max_lines: n)` that sets nothing else. Nothing is shown for it. The arguments are limited as those of a `Text` are.
+
+- `lines` is the number of lines that are shown, and `height` that number times `line`. A text without characters has one line.
+- `width` is the width of the widest of these lines, without spaces at its end. So it is at most $w$, unless one grapheme cluster is wider. Without `width`, or with $w = infinity$, a line ends only where a hard line ends.
+- At its own `width`, the text has the same lines again.
+
+The answer depends on the arguments and on the fonts that are there. These are a cell of the window, like its size. When a font arrives, or the fonts of the system change, this cell gets another value, and whatever has measured a text follows, as #sec("execution-cells") says. The turn for it comes before the frame that shows the new fonts.
+So `measure` has no effects, and can be called in a `computed`, in a view and in functions that declare nothing. In a constant and in the body of a test, it uses the fonts with which the program starts.
+
+An implementation keeps the last answers, so that asking for the same again is cheap. This can't be seen in any other way than by time.
+
+#example[With the font of the example before, `f.measure("one two three")` is 104px wide and 20px high, with 1 line. `f.measure("one two three", width: 60px)` is 56px wide and 40px high, with 2 lines. With `max_lines: 1` it is 56px wide and 20px high, with 1 line.]
+
 == Overflow <text-overflow>
 
 #table(

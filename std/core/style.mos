@@ -114,7 +114,26 @@ export struct ShadowLayer {
   inset: bool = false
 }
 
+/// How much room a text takes, from [Font.measure].
+export struct TextSize {
+  /// That of the widest line. In this width, the same text has the same lines again.
+  width: px
+  /// That of all lines together.
+  height: px
+  /// How many there are.
+  lines: int
+}
+
+/// Which fonts there are at the moment, as a number that is another one as soon as others are used. What calls this is worked out again
+/// then, just as with `dark`.
+intrinsic func fonts_now() -> int
+intrinsic func text_size(text: string, font: Font, width: px?, max_lines: int, fonts: int) -> TextSize
+
 /// A font at a size.
+///
+/// Texts don't grow evenly with the size: many fonts draw small letters wider and with more space between them, so that they can be read,
+/// and a text at 32px isn't twice as wide as at 16px. Ask [Font.measure] for each size that you need, instead of measuring one and
+/// multiplying.
 export struct Font {
   /// Family name, or `system`, `system_mono`, `system_serif`, `system_rounded`.
   family: string = "system"
@@ -142,6 +161,21 @@ export struct Font {
   computed slanted: Font = self.with(italic: true)
   /// With digits of equal width.
   computed numeric: Font = self.with(tabular: true)
+
+  /// How much room a `Text` with this font takes, before anything is painted: its lines break in the same places, in every place where the
+  /// program runs. Without a `width`, only the line breaks in the text count. `max_lines` leaves out what comes after so many lines, and 0
+  /// is no limit, as for a `Text`.
+  ///
+  /// For editors, labels in drawings, and lists whose rows have to be placed by hand. This doesn't change anything, so it can stand in a
+  /// `computed`, a view and a constant, and what depends on it is worked out again when other fonts are there. Asking for the same again is
+  /// cheap, because the last few thousand answers are kept.
+  ///
+  /// ```mosaic
+  /// computed label = font.body.measure(name, width: 200px)
+  /// computed is_long = label.lines > 2
+  /// ```
+  func measure(text: string, width: px? = none, max_lines: int = 0) -> TextSize =
+    text_size(text, self, width, max_lines, fonts_now())
 }
 
 /// How a change moves.
