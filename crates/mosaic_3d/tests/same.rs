@@ -247,12 +247,15 @@ fn clear_things_in_a_row() {
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 
-/// Scenes from numbers: as many as `SCENES` says, beginning with `SEED`.
+/// Scenes from numbers: as many as `SCENES` says, beginning with `SEED`. Without these, there are two more, of very large and
+/// very small things, whose normals need `direction` in `scene.vert` and `unit` in `shade.glsl`.
 #[test]
 fn random_scenes_are_the_same() {
     let Some(gpu) = gpu() else { return };
+    let seeds = random::numbers(40);
+    let more: &[u64] = if seeds == (0..40) { &[148, 645] } else { &[] };
     let mut wrong = Vec::new();
-    for seed in random::numbers(40) {
+    for seed in seeds.chain(more.iter().copied()) {
         let (mut scene, view) = random::scene(seed);
         wrong.extend(check(
             &gpu,

@@ -55,7 +55,8 @@ product has the color that its designer gave it.
 
 `.gltf` and `.glb`, with PNG and JPEG, and WebP with the feature `webp`. Extensions: instances, lights, varnish, stronger light, index of refraction,
 specular (as a number), transmission, plain materials, small numbers, visibility, moved textures, and numbers packed with meshopt (`EXT_` and `KHR_`), as
-`gltfpack -cc` and most tools for models on the web write them. All 64 models of Khronos's `glTF-Sample-Assets` that were tried are painted.
+`gltfpack -cc` and most tools for models on the web write them. Of the 123 models of Khronos's `glTF-Sample-Assets`, 118 are painted. The other five are
+refused with the name of what they can't do without: cloth (two), shimmer, colors for shininess as older files have them, and textures in Basis Universal.
 
 What isn't there, and what happens instead:
 
