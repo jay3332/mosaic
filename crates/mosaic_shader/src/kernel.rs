@@ -33,6 +33,7 @@ const ROW: u32 = 2048;
 /// - `wgsl` has the entry point `mo_main`, with the bindings of Metal in group 0.
 /// - `cuda` is C++ with the kernel `mo_main`. It takes the numbers as a structure of so many words, and then the addresses of what Metal has
 ///   in the buffers from 1 on. It doesn't matter how many items are in a block. Compile it with [`CUDA_OPTIONS`](crate::CUDA_OPTIONS).
+///   Positions have 32 bits, so neither a list nor the result may have more than 2^32 words. Other languages have smaller limits of their own.
 /// - `pixels` is GLSL ES 3.00 for the pixels of textures with rows of 2048 items. Each takes as many textures as its words need, with
 ///   four in each, but one or two if that is all. Those of the lists are `mo_t0`, `mo_t1` and so on. Those of the result are painted in the same
 ///   order, and then comes one with a word that says why an item stopped. The first item has to begin a row.
