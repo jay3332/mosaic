@@ -1,5 +1,6 @@
 //! A program that `mosaic run` shows, and what somebody does with it.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -244,15 +245,19 @@ impl Play {
     fn finish(mut self) -> (String, Folder) {
         for keys in [b"\x03".as_slice(), b"\x03\x03"] {
             if !self.has_ended() {
-                self.session.type_in(keys);
-                self.rest(50);
+                // It may have ended since. How it did is looked at below.
+                let _ = self.session.master.write_all(keys);
+                self.rest(150);
             }
         }
         let status = self.session.end();
         let text = self.screen().text();
         assert!(status.success(), "{status:?}\n{text}");
         let after = text.strip_prefix(PROMPT);
-        let after = after.unwrap_or_else(|| panic!("what was there before is gone:\n{text}"));
+        // A smaller terminal cuts it off.
+        let is_there = after.is_some() || self.screen().is_changing;
+        assert!(is_there, "what was there before is gone:\n{text}");
+        let after = after.unwrap_or_default();
         self.session.has_system_modes();
         let screen = self.screen();
         assert!(!screen.is_on_other_page() && screen.title == "sh");

@@ -431,3 +431,20 @@ template Narrow for Panel {
 component Bar { Column { Panel(use Narrow) Panel(use Narrow, opacity: 50%) } }
 >> layout.cyclic 9:36 `Narrow`: `self.width`, which a template needs, is only known if the width of `Panel` doesn't depend on what it shows
 >>   6:41 `.hug`: this decides the width, and needs `self.width` itself
+
+## a template as a value
+template Low for Button { set height = 20px }
+func height() -> int = Low
+component Page {
+  let look = Low
+  Button("a", use look)
+}
+>> name.not_a_value 2:24 `Low`: `Low` is a template, not a value
+>>   note: `use Low(…)` in the arguments of a view gives it this look
+>> name.not_a_value 4:14 `Low`: `Low` is a template, not a value
+>>   note: `use Low(…)` in the arguments of a view gives it this look
+>> event.unhandled 5:3 `Button`: nothing here handles the event `click` of `Button`
+>>   buttons.mos `click`: declared here
+>>   fix (likely): handle it: 5:23 `` -> `, on click { }`
+>> template.unknown 5:19 `look`: there is no template `look` for `Button`
+>>   note: there are `Danger`, `Large`, `Low`, `Outline`, `Primary`, `Quiet`, `Small`

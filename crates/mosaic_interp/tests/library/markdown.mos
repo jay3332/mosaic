@@ -10,18 +10,18 @@ test "blocks" {
   let blocks = markdown.parse(text)
   expect blocks.count == 8
   expect blocks[0] == .heading(level: 1, id: "rice", text: [Piece("Rice")])
-  expect blocks[1]
-    == .paragraph([
-      Piece("Wash "),
-      Piece("it", italic: true),
-      Piece(" "),
-      Piece("here", href: "a.md"),
-      Piece(" & "),
-      Piece("cook", code: true),
-      Piece("."),
-    ])
-  expect blocks[4]
-    == .table(columns: [.start, .end], head: [[Piece("d")], [Piece("e")]], rows: [[[Piece("f")], []]])
+  let pieces = [
+    Piece("Wash "),
+    Piece("it", italic: true),
+    Piece(" "),
+    Piece("here", href: "a.md"),
+    Piece(" & "),
+    Piece("cook", code: true),
+    Piece("."),
+  ]
+  expect blocks[1] == .paragraph(pieces)
+  let head = [[Piece("d")], [Piece("e")]]
+  expect blocks[4] == .table(columns: [.start, .end], head: head, rows: [[[Piece("f")], []]])
   expect blocks[5] == .tag("tip", values: ["title": "Tip"], blocks: [.paragraph([Piece("g")])])
   expect blocks[6] == .heading(level: 2, id: "rice-1", text: [Piece("Rice")])
 }
@@ -34,8 +34,8 @@ test "what else a text gives" {
 }
 
 test "signs of other scripts" {
-  expect markdown.parse("# Größe & 数据 🎉")
-    == [.heading(level: 1, id: "größe--数据-", text: [Piece("Größe & 数据 🎉")])]
+  let title = "Größe & 数据 🎉"
+  expect markdown.parse("# $title") == [.heading(level: 1, id: "größe--数据-", text: [Piece(title)])]
   expect markdown.parse("**「a」**b &#x1F98A;") == [.paragraph([Piece("**「a」**b 🦊")])]
 }
 

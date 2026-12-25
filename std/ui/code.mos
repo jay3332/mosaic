@@ -1662,7 +1662,8 @@ test "names of languages" {
     && language_name("kt") == "Kotlin"
     && language_name("cobol") == "cobol"
     && language_name("text") == ""
-  expect in_short("let a = 1", "") == "plain:let a = 1" && in_short("let a = 1", "fortran") == "plain:let a = 1"
+  expect in_short("let a = 1", "") == "plain:let a = 1"
+    && in_short("let a = 1", "fortran") == "plain:let a = 1"
   expect in_short("if", "BASH") == "word:if" && parts("", "js").is_empty
 }
 

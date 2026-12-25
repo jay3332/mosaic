@@ -53,8 +53,8 @@ impl Drawer<'_> {
         let (first, last) = (e.left, e.right - 1);
         // Half of a small box, such as that of a `Checkbox`, whose other half a mark would take away.
         let is_half = |x: i32, letter: char| {
-            let cell = self.grid.get(x, e.top);
-            height == 1 && cell.is_some_and(|cell| cell.text == letter as u32)
+            let mut cells = (e.top..e.bottom).filter_map(|y| self.grid.get(x, y));
+            cells.any(|cell| cell.text == letter as u32)
         };
         let near = self.is_free(first, e.top, e.bottom)
             && !is_half(first, '▐')

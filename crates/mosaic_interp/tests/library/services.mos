@@ -113,6 +113,7 @@ test "the way through a program" {
   // A place that wasn't shown is the only one afterwards.
   expect after(["to /a", "back to /b"]) == "/b false"
   expect after(["back"]) == "/b false"
+  expect after(["back to /"]) == "/ false"
 }
 
 /// Goes to places in one handler, and says where it is meanwhile.
@@ -151,10 +152,14 @@ test "the wishes of a handler come true after it, in their order" {
   expect view.text.contains("/: still / false, now /d, now /")
 }
 
-test "a test sees where it has gone" {
+test "a test sees where it has gone when it looks at the screen" {
+  let view = render Places()
   router.push("/a")
   router.push("/b?page=2")
-  expect router.path == "/b?page=2" && router.history.count == 3
+  expect router.path == "/"
+  expect view.text.contains("/ /a /b?page=2 true") && router.path == "/b?page=2"
   router.back()
-  expect router.path == "/a"
+  expect view.text.contains("/ /a true") && router.path == "/a"
+  router.back()
+  expect view.text.contains("/ false")
 }

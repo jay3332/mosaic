@@ -3757,6 +3757,30 @@ struct A {
 const a = 3
 component B { state on: bool = true  computed off = !on }
 
+=== assert in a test and in a function
+test "a" { assert 1 == 1 }
+test "b" {
+  let n = 2
+  assert n > 1
+  assert(n > 1)
+}
+func half(n: int) -> int {
+  assert n > 1
+  return n / 2
+}
+component A { "a"; spec { assert no_overflow } }
+---
+1:12 error syntax.keyword at `assert`: `assert` is written `expect`
+    fix (Certain): write `expect`
+4:3 error syntax.keyword at `assert`: `assert` is written `expect`
+    fix (Certain): write `expect`
+5:3 error syntax.keyword at `assert`: `assert` is written `expect`
+    fix (Certain): write `expect`
+5:9 warning syntax.parens at `(`: the value of `expect` needs no parentheses
+    fix (Certain): remove them
+8:3 error syntax.keyword at `assert`: `assert` belongs in a `spec`, where it is proved for every size and value
+    note: `panic("…")` stops the program with a message, and in a `test`, `expect` checks a condition.
+
 === private in the wrong place
 struct A {
   static private func a() -> int = 1
@@ -3821,6 +3845,72 @@ component C {
 service s {
   consume t
   watch a { }
+}
+
+=== use with a condition
+component A {
+  state primary = true
+  Column {
+    Button("a", use if primary { Primary } else { Quiet }, on click => primary = false)
+    Button("a", use if !primary { Danger(tone: 1) })
+    Button("a", use primary && a ? Primary : ui.Quiet)
+    Button("a", use if a { Primary } else if primary { Quiet } else { Danger })
+    Button("a", use if let a = b { Primary })
+    Button("a", use primary)
+  }
+}
+template T for Button {
+  use if primary { Primary } else { Quiet }
+  set pad = 1px
+}
+---
+4:17 error syntax.expected at `use if primary { Primary } else { Quiet }`: `use` names one template, and has no condition
+    fix (Likely): write the condition around it, with `when`
+5:17 error syntax.expected at `use if !primary { Danger(tone: 1) }`: `use` names one template, and has no condition
+    fix (Likely): write the condition around it, with `when`
+6:17 error syntax.expected at `use primary && a ? Primary : ui.Quiet`: `use` names one template, and has no condition
+    fix (Likely): write the condition around it, with `when`
+7:17 error syntax.expected at `use if a { Primary } else if primary { Quiet } else { Danger }`: `use` names one template, and has no condition
+    note: `when c { use A }` uses it while `c` holds
+8:17 error syntax.expected at `use if let a = b { Primary }`: `use` names one template, and has no condition
+    note: `when c { use A }` uses it while `c` holds
+13:3 error syntax.expected at `use if primary { Primary } else { Quiet }`: `use` names one template, and has no condition
+    fix (Likely): write the condition around it, with `when`
+
+=== blocks with views as values
+component A {
+  Column {
+    Frame(side: { Text("a"); Text("b") }) { "c" }
+    Frame(side: { "a"; if open { Text("b") } }) { "c" }
+    Frame(side: { if open { Text("b") } }) { "c" }
+    Frame(side: { Text("a") }) { "c" }
+    Frame(side: { save(); Text("a") }) { "c" }
+  }
+}
+---
+3:17 error syntax.block_value at `{`: a block is not a value here
+    note: One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.
+    fix (Likely): show them with a function
+4:17 error syntax.block_value at `{`: a block is not a value here
+    note: One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.
+    fix (Likely): show them with a function
+5:17 error syntax.block_value at `{`: a block is not a value here
+    note: One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.
+    fix (Likely): show them with a function
+6:17 error syntax.block_value at `{`: a block is not a value here
+    fix (Likely): write the value without braces
+7:17 error syntax.block_value at `{`: a block is not a value here
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+---
+component A {
+  Column {
+    Frame(side: run(() => { Text("a"); Text("b") })) { "c" }
+    Frame(side: run(() => { "a"; if open { Text("b") } })) { "c" }
+    Frame(side: run(() => { if open { Text("b") } })) { "c" }
+    Frame(side: Text("a")) { "c" }
+    Frame(side: run(() => { save(); return Text("a") })) { "c" }
+  }
 }
 
 === values in a trait
