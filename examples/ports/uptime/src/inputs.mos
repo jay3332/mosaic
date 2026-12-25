@@ -1,0 +1,179 @@
+//! Fields that the library doesn't have.
+
+import checks.{is_accepted}
+import monitor_rules.{is_code}
+import tags.{tag_colors}
+import texts
+import wording.{short}
+import words
+
+/// A number that can be typed, with its unit behind it. `NumberField` has only buttons for one more and one less, and a day has 86400 seconds.
+export component NumberInput {
+  property label: string
+  property value: float
+  property unit: string = ""
+  property hint: string = ""
+  property error: string = ""
+  property least: float = 0
+  /// Larger ones become this. As a whole number it can still be multiplied, for example by the hours of a day.
+  property most: float = 1000000
+  /// Behind the point, too.
+  property is_whole: bool = true
+  event change(value: float)
+  /// The number is complete, as far as anybody can tell.
+  event leave?()
+  state text = short(value)
+
+  func read(typed: string) -> float = float.parse(typed.trim()) ?? 0.0
+  func step(by: float) {
+    let next = (value + by).clamp(least, high: most)
+    text = short(next)
+    change(next)
+  }
+
+  // Another field may change it, too. What is being typed, such as `4.`, stays as it is.
+  watch value {
+    if read(text) != value { text = short(value) }
+  }
+
+  TextField(
+    label: label,
+    value: text,
+    hint: hint,
+    error: error,
+    input: if is_whole { .number } else { .decimal },
+    on change(typed) {
+      let digits = typed.chars().filter(c => c.is_digit() || (c == '.' && !is_whole))
+      text = string.from_chars(digits)
+      if read(text) > most { text = short(most) }
+      change(read(text))
+    },
+    on blur => leave(),
+    on submit => leave(),
+    on key(k) {
+      if k.is(.up) {
+        step(1.0)
+        return true
+      }
+      if k.is(.down) {
+        step(-1.0)
+        return true
+      }
+      return false
+    },
+  ) {
+    if unit != "" {
+      Text(unit, font: font.small, color: color.text_muted, overflow: .clip)
+    }
+  }
+}
+
+/// Codes and ranges of codes, each as a chip that can be taken away.
+export component CodesField {
+  property label: string
+  property hint: string = ""
+  property codes: List<string>
+  event codes_change(codes: List<string>)
+  state typed = ""
+  state is_wrong = false
+
+  func add() {
+    let code = typed.trim()
+    if code == "" { return }
+    is_wrong = !is_code(code)
+    if is_wrong { return }
+    typed = ""
+    if !codes.contains(code) { codes_change(codes.concat([code])) }
+  }
+
+  Column(gap: space.sm) {
+    TextField(
+      label: label,
+      value: typed,
+      placeholder: "404, 300-399",
+      hint: hint,
+      error: if is_wrong { words.wrong_code } else { "" },
+      on change(text) {
+        typed = text
+        is_wrong = false
+      },
+      on submit => add(),
+      on blur => add(),
+    ) {
+      IconButton(icon: .plus, label: texts.add, use Small, disabled: typed.trim() == "", on click => add())
+    }
+    if !codes.is_empty {
+      Flow(gap: space.xs) {
+        for code in codes key code {
+          Row(
+            height: 28px,
+            pad_start: space.md,
+            pad_end: space.xxs,
+            gap: space.xxs,
+            radius: radius.full,
+            background: color.accent_soft,
+            color: color.on_accent_soft,
+            font: font.small.numeric,
+          ) {
+            code
+            Box(
+              role: .button,
+              label: "${texts.remove} $code",
+              size: 24px,
+              align: .center,
+              radius: radius.full,
+              cursor: .pointer,
+              when hovered { set background = color.hover },
+              on click => codes_change(codes.filter(c => c != code)),
+            ) { Icon(.x, size: 14px) }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// One of the usual colors, or any other by its code.
+export component ColorField {
+  property label: string
+  property value: Color?
+  event change(value: Color)
+  state typed = ""
+
+  Column(gap: space.sm) {
+    Field(label: label) {
+      Flow(gap: space.xs, role: .radio_group, label: label, focus_group: .horizontal) {
+        for (name, tint) in tag_colors key name {
+          Box(
+            role: .radio,
+            label: name,
+            checked: value == tint,
+            size: 32px,
+            radius: radius.full,
+            align: .center,
+            background: tint,
+            color: tint.readable(),
+            cursor: .pointer,
+            on click {
+              typed = ""
+              change(tint)
+            },
+          ) {
+            if value == tint { Icon(.check, size: 16px) }
+          }
+        }
+      }
+    }
+    TextField(
+      label: texts.color_code,
+      value: if typed == "" { value.map(v => v.hex()) ?? "" } else { typed },
+      placeholder: "#4b5563",
+      on change(text) {
+        typed = text
+        if let tint = Color.parse(text) { change(tint) }
+      },
+    ) {
+      if let tint = value { Box(size: 18px, radius: radius.xs, background: tint) }
+    }
+  }
+}

@@ -1,0 +1,173 @@
+//! Small parts that several screens share.
+
+import status.{Status}
+import tags.{Label, Tag}
+import texts
+import wording.{percent}
+
+export func status_color(status: Status?) -> Color = match status {
+  case up => color.up
+  case down => color.down
+  case pending => color.pending
+  case maintenance => color.maintained
+  case _ => color.nothing
+}
+
+export func on_status_color(status: Status?) -> Color = match status {
+  case up => color.on_up
+  case down => color.on_down
+  case pending => color.on_pending
+  case maintenance => color.on_maintained
+  case _ => color.on_nothing
+}
+
+/// A word on a round background: the state of a monitor.
+export component StatusPill {
+  property status: Status?
+  Row(
+    min_width: 72px,
+    height: 24px,
+    pad_x: space.md,
+    justify: .center,
+    radius: radius.full,
+    background: status_color(status),
+    color: on_status_color(status),
+    font: font.pill,
+    animate: motion.quick,
+  ) { Text(texts.status_name(status), overflow: .clip) }
+}
+
+/// Uptime of a day in the color of the state, for the rows of a list.
+export component UptimePill {
+  property share: float?
+  property status: Status?
+  /// What the color says, for those who can't see it.
+  property state_name: string = texts.status_name(status)
+  Row(
+    width: 68px,
+    height: 24px,
+    justify: .center,
+    radius: radius.full,
+    background: status_color(status),
+    color: on_status_color(status),
+    font: font.pill.numeric,
+    label: "$state_name, ${texts.uptime} ${texts.hours(24)}: ${percent(share)}",
+    role: .image,
+    animate: motion.quick,
+  ) { Text(percent(share), overflow: .clip) }
+}
+
+/// A tag, with its value if it has one.
+export component TagChip {
+  property tag: Label
+  /// Shows a cross that takes it away.
+  property is_removable: bool = false
+  event remove?()
+  Row(
+    height: if is_removable { 28px } else { 20px },
+    pad_start: space.sm,
+    pad_end: if is_removable { space.xxs } else { space.sm },
+    gap: space.xxs,
+    radius: radius.full,
+    background: tag.color,
+    color: tag.color.readable(),
+    font: font.caption,
+  ) {
+    Text(tag.text, overflow: .ellipsis, min_width: 0px)
+    if is_removable {
+      Box(
+        role: .button,
+        label: "${texts.remove} ${tag.text}",
+        size: 24px,
+        align: .center,
+        radius: radius.full,
+        cursor: .pointer,
+        when hovered { set background = tag.color.readable().faded(20%) },
+        on click => remove(),
+      ) { Icon(.x, size: 14px) }
+    }
+  }
+}
+
+/// A question that must be answered with yes before something happens.
+export component Confirm {
+  property title: string
+  property text: string = ""
+  property action: string = texts.yes
+  property danger: bool = true
+  property children: View = Box(hidden: true)
+  event answer()
+  event close()
+
+  Dialog(
+    title: title,
+    cancel: texts.cancel,
+    actions: if danger {
+      Button(use Danger, on click => done()) { action }
+    } else {
+      Button(use Primary, on click => done()) { action }
+    },
+    on close => close(),
+  ) {
+    if text != "" { Text(text) }
+    children
+  }
+
+  func done() {
+    close()
+    answer()
+  }
+}
+
+/// A dialog with fields. A plain one has muted text, and gives that to its fields as well.
+export component FormDialog {
+  property title: string
+  property actions: View
+  property children: View
+  event close()
+  Dialog(title: title, actions: actions, on close => close()) {
+    Column(gap: space.lg, color: color.text) { children }
+  }
+}
+
+/// A button that opens commands. `MenuButton` can't do without words, and its menu is as wide as the window.
+export component Commands {
+  property label: string = texts.more
+  property icon: IconData = .ellipsis
+  property shows_label: bool = false
+  property disabled: bool = false
+  property children: View
+  state is_open = false
+  Box {
+    if shows_label {
+      Button(icon: icon, disabled: disabled, expanded: is_open, on click => is_open = !is_open) { label }
+    } else {
+      IconButton(
+        icon: icon,
+        label: label,
+        disabled: disabled,
+        expanded: is_open,
+        on click => is_open = !is_open,
+      )
+    }
+    if is_open {
+      Menu(label: label, width: 220px, on close => is_open = false) { children }
+    }
+  }
+}
+
+/// Something that belongs together, on a surface of its own.
+export component Panel {
+  /// Between the things in it. Fields of a form need more than lines of text.
+  property spacing: px = space.md
+  property children: View
+  Column(
+    pad: space.lg,
+    gap: spacing,
+    background: color.surface_raised,
+    color: color.text,
+    border: color.line,
+    radius: radius.lg,
+    shadow: shadow.sm,
+  ) { children }
+}

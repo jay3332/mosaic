@@ -1,0 +1,320 @@
+//! One monitor: how it is, how it was, and what can be done with it.
+
+import addresses.{without_password}
+import beat_bar.{BeatBar}
+import config.{config}
+import events.{Event, EventTable}
+import monitor.{Monitor}
+import monitoring.{monitoring}
+import pieces.{Commands, Confirm, Panel, TagChip, on_status_color, status_color}
+import ping_chart.{PingChart}
+import places.{go, leave}
+import push_rules.{Call}
+import record.{Record}
+import tags.{labels}
+import texts
+import uptime_calculator.{Uptime}
+import wording.{milliseconds, percent}
+
+enum Asking { case pause  case delete  case clear_events  case clear_beats }
+
+export component Details {
+  property monitor: Monitor
+  consume config, monitoring, router, toasts
+  state asking: Asking? = none
+  state shows_chart = true
+
+  computed record: Record = monitoring.record(monitor.id)
+  computed children = config.tree.children(monitor.id)
+
+  func set_active(is_active: bool) {
+    config.set_active([monitor.id], is_active)
+    toasts.show(if is_active { texts.resumed_done } else { texts.paused_done }, tone: .success)
+  }
+
+  func delete(with_children: bool) {
+    let _ = config.delete_monitor(monitor.id, with_children)
+    toasts.show(texts.deleted_done, tone: .success)
+    leave(.dashboard)
+  }
+
+  Column(pad: space.xl, gap: space.lg, width: .fill, when self.width < 600px { set pad = space.lg }) {
+    Head(monitor)
+    Flow(gap: space.sm) {
+      if monitor.is_active {
+        Button(icon: .pause, on click => asking = .pause) { texts.pause }
+      } else {
+        let is_held = config.tree.is_paused_above(monitor.id)
+        Button(use Primary, icon: .play, disabled: is_held, on click => set_active(true)) {
+          texts.resume
+          if is_held { Tooltip(texts.paused_above) }
+        }
+      }
+      Button(icon: .square_pen, on click => go(.edit(monitor.id))) { texts.edit }
+      Button(icon: .copy, on click => go(.clone(monitor.id))) { texts.clone }
+      Button(icon: .trash, color: color.text_danger, on click => asking = .delete) { texts.delete }
+    }
+    NowPanel(monitor, record: record)
+    if monitor.kind is .push { PushPanel(monitor) }
+    Stats(monitor, record: record, on toggle_chart => shows_chart = !shows_chart)
+    if shows_chart && !(monitor.kind is .group) {
+      Panel { PingChart(monitor) }
+    }
+    Column(gap: space.md) {
+      Row(min_height: control.height) {
+        Heading(texts.events, fill: true)
+        Commands(label: texts.clear_data, shows_label: true, icon: .eraser) {
+          MenuItem(text: texts.events, icon: .bell_off, on click => asking = .clear_events)
+          MenuItem(text: texts.heartbeats, icon: .heart_off, danger: true, on click => asking = .clear_beats)
+        }
+      }
+      EventTable(record.events.map(b => Event(monitor.id, name: monitor.name, beat: b)), shows_names: false)
+    }
+    match asking {
+      case pause => Confirm(
+        title: texts.pause,
+        text: texts.ask_pause,
+        danger: false,
+        on answer => set_active(false),
+        on close => asking = none,
+      )
+      case delete => DeleteQuestion(
+        monitor,
+        children: children.count,
+        on answer(with_children) => delete(with_children),
+        on close => asking = none,
+      )
+      case clear_events => Confirm(
+        title: texts.clear_data,
+        text: texts.ask_clear_monitor_events,
+        on answer => monitoring.clear_events([monitor.id]),
+        on close => asking = none,
+      )
+      case clear_beats => Confirm(
+        title: texts.clear_data,
+        text: texts.ask_clear_beats,
+        on answer => monitoring.clear_beats([monitor.id]),
+        on close => asking = none,
+      )
+      case none {}
+    }
+  }
+}
+
+/// What it is and what it looks at.
+component Head {
+  property monitor: Monitor
+  consume config, router
+
+  Column(gap: space.sm) {
+    if let group = config.tree.get(monitor.parent) {
+      Link(config.tree.path_name(group.id), to: "/dashboard/${group.id}")
+    }
+    Row(gap: space.sm, align: .baseline) {
+      Heading(monitor.name, level: 1, overflow: .ellipsis)
+      Text("#${monitor.id}", font: font.small.numeric, color: color.text_muted)
+    }
+    if monitor.description != "" { Text(monitor.description, color: color.text_muted) }
+    if !monitor.tags.is_empty {
+      Flow(gap: space.xs) {
+        for tag in labels(monitor.tags, config.tags) { TagChip(tag) }
+      }
+    }
+    Column(gap: space.xxs, align: .start, font: font.small) {
+      if monitor.kind.asks {
+        Link(without_password(monitor.question.url), to: monitor.question.url)
+      }
+      match monitor.kind {
+        case keyword => Fact(
+          texts.keyword,
+          value: if monitor.is_inverted {
+            "${monitor.keyword} (${texts.invert_keyword})"
+          } else {
+            monitor.keyword
+          },
+        )
+        case json_query {
+          Fact(texts.json_query, value: monitor.json_path)
+          Fact(texts.expected_value, value: "${monitor.comparison.sign} ${monitor.expected}")
+        }
+        case _ {}
+      }
+    }
+  }
+}
+
+component Fact {
+  property name: string
+  property value: string
+  Text(color: color.text_muted) {
+    "$name: "
+    Span(value, color: color.text, font: font.code)
+  }
+}
+
+component NowPanel {
+  property monitor: Monitor
+  property record: Record
+  consume config
+  // Also when it is a group above that rests
+  computed is_running = config.tree.is_running(monitor.id)
+  computed status = if is_running { record.status } else { none }
+
+  Panel(width: .fill) {
+    let bar = Column(width: .fill, gap: space.sm) {
+      BeatBar(record.beats, size_of: .big, interval: monitor.pace.interval, times: config.settings.bar_times)
+      Text(texts.check_every(monitor.pace.interval), font: font.small, color: color.text_muted)
+    }
+    let word =
+      Row(
+        height: 52px,
+        min_width: 140px,
+        pad_x: space.xl,
+        justify: .center,
+        radius: radius.full,
+        background: status_color(status),
+        color: on_status_color(status),
+        font: font.number,
+        live: .polite,
+        animate: motion.quick,
+      ) {
+        Text(if is_running { texts.status_name(status) } else { texts.paused }, overflow: .clip)
+      }
+    if self.width >= 560px {
+      Row(gap: space.xl, width: .fill) {
+        Box(fill: true) { bar }
+        word
+      }
+    } else {
+      Column(gap: space.md, width: .fill) {
+        word
+        bar
+      }
+    }
+  }
+}
+
+/// A push monitor waits for calls. Without a server nobody can call, so the address is shown and a button does what it would do.
+component PushPanel {
+  property monitor: Monitor
+  consume clipboard, config, monitoring, toasts
+  computed address = "${config.settings.base_url}/api/push/${monitor.push_token}?status=up&msg=OK&ping="
+
+  Panel {
+    Heading(texts.push_url, level: 3)
+    Row(gap: space.sm) {
+      Code("curl '$address'", fill: true, min_width: 0px)
+      IconButton(
+        icon: .copy,
+        label: texts.copy,
+        on click {
+          clipboard.write_text(address)
+          toasts.show(texts.copied)
+        },
+      )
+    }
+    Text(
+      "${texts.push_every(monitor.pace.interval)} ${texts.push_parameters}",
+      font: font.small,
+      color: color.text_muted,
+    )
+    Flow(gap: space.md, align: .center) {
+      Button(
+        use Small,
+        icon: .send,
+        disabled: !config.tree.is_running(monitor.id),
+        on click => match monitoring.push(monitor.push_token, Call(status: "up", message: "OK")) {
+          case ok(true) {}
+          case ok(false) => toasts.show(texts.push_ignored)
+          case error(message) => toasts.show(message, tone: .danger)
+        },
+      ) { texts.push_now }
+      Text(texts.push_needs_server, font: font.small, color: color.text_muted, fill: true, min_width: 240px)
+    }
+  }
+}
+
+component Stats {
+  property monitor: Monitor
+  property record: Record
+  event toggle_chart()
+  computed uptimes: List<(string, Uptime?)> = [
+    (texts.hours(24), record.stats.day),
+    (texts.days(30), record.stats.month),
+    (texts.one_year, record.stats.year),
+  ]
+  computed is_group = monitor.kind is .group
+  computed is_push = monitor.kind is .push
+
+  Grid(columns: .fit(min: 136px), gap: space.md) {
+    if !is_group {
+      Box(
+        width: .fill,
+        radius: radius.lg,
+        cursor: .pointer,
+        label: "${texts.chart_label}: ${milliseconds(record.last?.ping)}",
+        on click => toggle_chart(),
+      ) {
+        Fig(
+          if is_push { texts.ping } else { texts.response },
+          when_it_was: texts.current,
+          value: milliseconds(record.last?.ping),
+          hint: true,
+        )
+      }
+      Fig(
+        if is_push { texts.average_ping } else { texts.average_response },
+        when_it_was: "(${texts.hours(24)})",
+        value: milliseconds(record.stats.day?.average_ping),
+      )
+    }
+    for (name, uptime) in uptimes {
+      Fig(texts.uptime, when_it_was: "($name)", value: percent(uptime?.share))
+    }
+  }
+}
+
+/// A number with its name above it.
+component Fig {
+  property name: string
+  property when_it_was: string
+  property value: string
+  /// It does something when it is pressed.
+  property hint: bool = false
+  Column(
+    width: .fill,
+    pad: space.md,
+    gap: space.xxs,
+    background: color.surface_raised,
+    border: color.line,
+    radius: radius.lg,
+    shadow: shadow.sm,
+  ) {
+    Row(gap: space.xs) {
+      Text(name, font: font.label, overflow: .ellipsis)
+      if hint { Icon(.chart_line, size: 14px, color: color.text_muted) }
+    }
+    Text(when_it_was, font: font.caption, color: color.text_muted)
+    Text(value, font: font.heading.numeric, overflow: .ellipsis)
+  }
+}
+
+component DeleteQuestion {
+  property monitor: Monitor
+  property children: int
+  event answer(with_children: bool)
+  event close()
+  state with_children = false
+
+  Confirm(
+    title: if monitor.kind is .group { texts.ask_delete_group } else { texts.ask_delete },
+    action: texts.delete,
+    on answer => answer(with_children),
+    on close => close(),
+  ) {
+    Text(monitor.name, font: font.label, color: color.text)
+    if children > 0 {
+      Checkbox(label: texts.delete_children(children), value: bind with_children)
+    }
+  }
+}

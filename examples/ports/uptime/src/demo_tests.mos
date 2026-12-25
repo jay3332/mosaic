@@ -1,0 +1,43 @@
+//! The invented past must look like one that was measured.
+
+import demo_past.{past_of, past_of_group}
+import demo_setup.{demo_setup}
+import demo_world.{machines}
+import status.{Status}
+
+const now: Instant = Instant(1782811800000.0)
+
+test "every monitor that has no monitors in it has a machine" {
+  let setup = demo_setup(now, 2h)
+  for m in setup.monitors {
+    expect (m.kind is .group) != machines.any(x => x.id == m.id)
+  }
+}
+
+test "the past reaches back for months" {
+  for machine in machines {
+    let past = past_of(machine, now)
+    expect past.beats.count == 150
+    expect past.calculator.days.count > min(machine.days, 365) - 11
+    expect past.calculator.hours.count == 720
+    expect (past.stats.year?.share ?? 0) > 0.98
+  }
+}
+
+test "events and beats tell the same" {
+  let files = machines.find(m => m.id == 32) else { return }
+  let past = past_of(files, now)
+  expect past.beats.last?.status == .down
+  expect past.beats.last?.retries == 23 || past.beats.last?.retries == 24
+  expect past.events.first?.status == .down
+  expect past.events.first?.at == now.plus(-23min - 16s)
+  expect past.events.last?.status == .up
+}
+
+test "a group is down while something in it is" {
+  let files = machines.find(m => m.id == 32) else { return }
+  let past = past_of_group(30, [("Files", files)], now)
+  expect past.beats.last?.status == .down
+  expect past.beats.last?.message == "Child monitors down: Files"
+  expect past.stats.day?.average_ping == none || past.stats.day?.average_ping == 0.0
+}

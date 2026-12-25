@@ -1,0 +1,35 @@
+//! The words that the rules need: names for what has none, and what is wrong with something that was entered. They stand apart from `texts.mos`,
+//! because that needs the types of the rules.
+
+export const new_monitor: string = "New Monitor"
+export const new_group: string = "Untitled Group"
+export const first_group: string = "Services"
+export const under_maintenance: string = "Monitor under maintenance"
+
+export const please_fill: string = "Please fill out this field."
+export const all_fields: string = "Please input all fields"
+export const invalid_url: string = "Invalid URL"
+export const no_number: string = "Please enter a number."
+export const low_interval: string = "Interval cannot be less than 1 seconds"
+export const low_retry_interval: string = "Retry interval cannot be less than 1 seconds"
+export const wrong_codes: string = "Please enter codes such as 404, or ranges such as 200-299."
+export const wrong_code: string = "Please enter a code such as 404, or a range such as 200-299."
+export func body_no_json(reason: string) -> string = "The request body is not valid JSON because $reason"
+export func headers_no_json(reason: string) -> string =
+  "The request headers are not valid JSON because $reason"
+
+export const tag_exists: string = "Tag with this name already exists."
+export const tag_name_exists: string =
+  "A system tag with this name already exists. Select it from the list or use a different name."
+export const tag_staged: string = "This tag (name and value) is already staged for this batch."
+export const tag_present: string = "This tag (name and value) is already on the monitor or pending addition."
+
+export const nothing_affected: string = "Cannot create maintenance without affected monitors or status pages"
+export const no_weekday: string = "Choose at least one day"
+export const end_before_start: string = "The end must be after the start"
+
+export const slug_empty: string = "Slug cannot be empty"
+export const slug_invalid: string = "Invalid Slug"
+export const slug_taken: string = "The slug is already taken. Please choose another slug."
+export const page_is_gone: string = "The page doesn't exist any more"
+export const incident_empty: string = "Please input title and content"

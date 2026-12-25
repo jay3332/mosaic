@@ -1,0 +1,108 @@
+//! Numbers and times as people read them.
+
+/// `99.98%`, from a share of 1.
+export func percent(share: float?) -> string = if let part = share {
+  "${short(float((part * 10000.0).round()) / 100.0, digits: 2)}%"
+} else {
+  "N/A"
+}
+
+/// With at most so many digits behind the point, and none that are zero at the end.
+export func short(number: float, digits: int = 2) -> string {
+  let whole = number.fixed(digits)
+  if !whole.contains(".") { return whole }
+  var end = whole.count
+  while whole.slice(end - 1, end) == "0" { end -= 1 }
+  return whole.slice(0, end).trim_suffix(".")
+}
+
+/// `123 ms`, with two digits behind the point where they say something, as the numbers beside the chart.
+export func milliseconds(ping: float?) -> string =
+  if let took = ping { "${short(float((took * 100.0).round()) / 100.0)} ms" } else { "N/A" }
+
+/// `1 hour, 30 minutes`.
+export func long_duration(seconds: int) -> string {
+  let units = [("day", 86400), ("hour", 3600), ("minute", 60), ("second", 1)]
+  var rest = seconds
+  var parts: List<string> = []
+  for (name, length) in units {
+    let count = rest / length
+    rest = rest % length
+    if count > 0 { parts.push(plural(count, name)) }
+  }
+  return if parts.is_empty { "0 seconds" } else { parts.join(", ") }
+}
+
+export func plural(count: int, word: string) -> string =
+  if count == 1 { "1 $word" } else { "$count ${word}s" }
+
+/// How long the beats in a bar reach back: `45m` or `3h`.
+export func reach(time: Duration) -> string {
+  let minutes = (time / 1min).floor()
+  return if minutes > 60 { "${minutes / 60}h" } else { "${minutes}m" }
+}
+
+/// When the last beat was: `now` while no other was due, and else `5m ago`.
+export func since_last(time: Duration, interval: int) -> string {
+  let seconds = time / 1s
+  if seconds < float(interval) * 2.0 { return "now" }
+  if seconds < 3600 { return "${(seconds / 60.0).round()}m ago" }
+  return "${(seconds / 3600.0).round()}h ago"
+}
+
+/// `2026-03-31 09:05:07`, as the tables of the original show it.
+export func date_time(moment: Instant, offset: Duration) -> string {
+  let time = Time.at(moment, offset)
+  return "${Date.at(moment, offset).iso} ${time.text}:${time.second.padded(2)}"
+}
+
+/// `UTC+05:30`.
+export func offset_text(offset: Duration) -> string {
+  let minutes = (offset / 1min).round()
+  let sign = if minutes < 0 { "-" } else { "+" }
+  return "UTC$sign${(minutes.abs() / 60).padded(2)}:${(minutes.abs() % 60).padded(2)}"
+}
+
+test "how far the clocks are from UTC" {
+  expect offset_text(0h) == "UTC+00:00"
+  expect offset_text(5h + 30min) == "UTC+05:30"
+  expect offset_text(-3h - 30min) == "UTC-03:30"
+}
+
+test "percent has at most two digits" {
+  expect percent(1) == "100%"
+  expect percent(0.9998) == "99.98%"
+  expect percent(0.5) == "50%"
+  expect percent(0.99999) == "100%"
+  expect percent(0.123) == "12.3%"
+  expect percent(0) == "0%"
+  expect percent(none) == "N/A"
+}
+
+test "milliseconds" {
+  expect milliseconds(166.666) == "166.67 ms"
+  expect milliseconds(100) == "100 ms"
+  expect milliseconds(0) == "0 ms"
+  expect milliseconds(none) == "N/A"
+}
+
+test "seconds to human readable format" {
+  expect long_duration(60) == "1 minute"
+  expect long_duration(5400) == "1 hour, 30 minutes"
+  expect long_duration(20) == "20 seconds"
+  expect long_duration(90061) == "1 day, 1 hour, 1 minute, 1 second"
+  expect long_duration(0) == "0 seconds"
+}
+
+test "the times under a bar" {
+  expect reach(45min) == "45m"
+  expect reach(60min + 50s) == "60m"
+  expect reach(200min) == "3h"
+  expect since_last(119s, interval: 60) == "now"
+  expect since_last(5min + 20s, interval: 60) == "5m ago"
+  expect since_last(3h + 40min, interval: 60) == "4h ago"
+}
+
+test "date and time" {
+  expect date_time(Date(2026, 3, 31).start().plus(8h + 5min + 7s), 1h) == "2026-03-31 09:05:07"
+}

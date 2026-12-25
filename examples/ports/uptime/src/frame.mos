@@ -1,0 +1,282 @@
+//! What is around all screens: the bar at the top or at the bottom, the look, and the messages.
+
+import config.{config}
+import dashboard.{Dashboard}
+import demo.{DemoCallers}
+import details.{Details}
+import home.{Home}
+import maintenance.{Maintenance}
+import maintenance_form.{MaintenanceForm}
+import maintenance_list.{MaintenanceList}
+import monitor.{Monitor}
+import monitor_form.{MonitorForm, Task}
+import monitor_list.{MonitorList}
+import monitoring.{monitoring}
+import page_list.{AddPage, PageList}
+import page_screen.{PageScreen}
+import pieces.{Commands, status_color}
+import places.{Place, go, leave}
+import settings_screen.{SettingsScreen}
+import status.{Status}
+import texts
+import theme.{Harbor, HarborDark}
+
+/// From here on the list stands beside the rest, and the bar is at the top.
+const wide: px = 768px
+const bottom_bar: px = 60px
+
+export component Frame {
+  consume config
+  computed face: Theme? = match config.settings.theme {
+    case light => Harbor
+    case dark => HarborDark
+    case auto => none
+  }
+
+  Box(width: .fill, height: .fill, theme: face, background: color.surface, color: color.text) {
+    DemoCallers()
+    Screens()
+    // Above the buttons at the end of a form, and above the bar of a narrow window
+    Toasts(offset_y: -(control.large + space.xl + if self.width >= wide { 0px } else { bottom_bar }))
+  }
+}
+
+component Screens {
+  consume config, router
+  computed place = Place.of(router.path)
+  computed is_wide = self.width >= wide
+  /// Where to go from a place that has nothing to show.
+  computed instead: Place? = if place is .entry {
+    config.pages.find(p => p.id == config.settings.entry_page).map(p => Place.page(p.slug)) ?? .dashboard
+  } else if is_wide && place is .list {
+    // The list alone is for narrow windows
+    .dashboard
+  } else {
+    none
+  }
+
+  watch instead { move_on() }
+  mount { move_on() }
+  func move_on() {
+    if let better = instead { leave(better) }
+  }
+
+  Column(width: .fill, height: .fill) {
+    if let .page(slug) = place {
+      PagePlace(slug)
+    } else {
+      if is_wide { TopBar() } else { SmallBar() }
+      Box(width: .fill, fill: true, min_height: 0px) {
+        match place {
+          case dashboard | page => Dashboard(is_wide: is_wide) {
+            Scroll(width: .fill, height: .fill, role: .main) { Home() }
+          }
+          case monitor(id) => Dashboard(is_wide: is_wide) { MonitorPlace(id) }
+          case add => Dashboard(is_wide: is_wide) { MonitorForm(.add, start: Monitor()) }
+          case edit(id) => Dashboard(is_wide: is_wide) { FormPlace(.edit, id: id) }
+          case clone(id) => Dashboard(is_wide: is_wide) { FormPlace(.clone, id: id) }
+          case entry {}
+          case list => MonitorList(can_lift: false)
+          case maintenance => Scroll(width: .fill, height: .fill, role: .main) { MaintenanceList() }
+          case add_maintenance => MaintenanceForm(.add, start: Maintenance())
+          case edit_maintenance(id) => MaintenancePlace(.edit, id: id)
+          case clone_maintenance(id) => MaintenancePlace(.clone, id: id)
+          case pages => Scroll(width: .fill, height: .fill, role: .main) { PageList() }
+          case add_page => Scroll(width: .fill, height: .fill, role: .main) { AddPage() }
+          case settings(part) => SettingsScreen(part)
+          case nowhere => NotFound()
+        }
+      }
+      if !is_wide { BottomBar() }
+    }
+  }
+}
+
+component PagePlace {
+  property slug: string
+  consume config, router
+  Box(width: .fill, height: .fill) {
+    if let page = config.all.page(slug) {
+      for one in [page] key one.id { PageScreen(one) }
+    } else {
+      EmptyState(title: texts.page_missing, text: texts.not_found_causes, icon: .compass, pad: space.xxl) {
+        Button(use Primary, on click => go(.dashboard)) { texts.to_dashboard }
+      }
+    }
+  }
+}
+
+component MaintenancePlace {
+  property task: Task
+  property id: int
+  consume config
+  Box(width: .fill, height: .fill) {
+    if let known = config.maintenances.find(m => m.id == id) {
+      let copy = known.with(id: 0, title: texts.clone_of(known.title))
+      for one in ["$id ${task.name}"] key one {
+        MaintenanceForm(task, start: if task is .clone { copy } else { known })
+      }
+    } else {
+      NotFound()
+    }
+  }
+}
+
+/// Another monitor is another screen, with nothing left of the one before.
+component MonitorPlace {
+  property id: int
+  consume config
+  Scroll(width: .fill, height: .fill, role: .main) {
+    if let monitor = config.tree.get(id) {
+      for one in [monitor] key one.id { Details(one) }
+    } else {
+      NotFound()
+    }
+  }
+}
+
+component FormPlace {
+  property task: Task
+  property id: int
+  consume config
+  Box(width: .fill, height: .fill) {
+    if let monitor = config.tree.get(id) {
+      let copy = monitor.with(id: 0, name: texts.clone_of(monitor.name), push_token: "")
+      for one in ["$id ${task.name}"] key one {
+        MonitorForm(task, start: if task is .clone { copy } else { monitor })
+      }
+    } else {
+      NotFound()
+    }
+  }
+}
+
+component NotFound {
+  consume router
+  EmptyState(title: texts.page_not_found, text: texts.not_found_causes, icon: .compass, pad: space.xxl) {
+    Button(use Primary, on click => go(.dashboard)) { texts.to_dashboard }
+  }
+}
+
+/// On a wide window everything is here.
+component TopBar {
+  consume router
+  Row(
+    role: .banner,
+    width: .fill,
+    height: control.bar,
+    pad_x: space.gutter,
+    gap: space.lg,
+    background: color.surface_raised,
+    border_bottom: color.line,
+  ) {
+    HomeLink()
+    // Beside the four places there is no room for its text in a window of middle width
+    if self.width >= 960px {
+      Button(use Primary, use Small, icon: .plus, on click => go(.add)) { texts.add_monitor }
+    } else {
+      IconButton(icon: .plus, label: texts.add_monitor, on click => go(.add))
+    }
+    Spacer()
+    Row(role: .navigation, label: texts.app_name, gap: space.xs) {
+      NavItem(text: texts.dashboard, to: "/dashboard", icon: .gauge, width: .hug)
+      NavItem(text: texts.status_pages, to: "/manage-status-page", icon: .panels_top_left, width: .hug)
+      NavItem(text: texts.maintenance, to: "/maintenance", icon: .wrench, width: .hug)
+      NavItem(text: texts.settings, to: "/settings", icon: .settings, width: .hug)
+    }
+  }
+}
+
+/// On a narrow one, this holds what has no room at the bottom.
+component SmallBar {
+  consume router
+  Row(
+    role: .banner,
+    height: control.bar,
+    pad_start: space.gutter,
+    pad_end: space.sm,
+    border_bottom: color.line,
+  ) {
+    HomeLink()
+    Spacer()
+    Commands(icon: .menu) {
+      MenuItem(text: texts.status_pages, icon: .panels_top_left, on click => go(.pages))
+      MenuItem(text: texts.maintenance, icon: .wrench, on click => go(.maintenance))
+    }
+  }
+}
+
+component HomeLink {
+  consume router
+  Row(
+    role: .link,
+    label: texts.app_name,
+    href: Place.dashboard.path,
+    gap: space.sm,
+    radius: radius.sm,
+    cursor: .pointer,
+    on click => go(.dashboard),
+  ) {
+    Mark()
+    Text(texts.app_name, font: font.heading)
+  }
+}
+
+/// Three beats. The last one has the color of the worst that is going on.
+component Mark {
+  consume monitoring
+  computed worst: Status? = [Status.down, .pending].find(s => monitoring.tally.of(s) > 0) ?? .up
+  MarkBars([color.up, color.up, status_color(worst)], width: 22px, height: 24px)
+}
+
+draw MarkBars(colors: List<Color>) {
+  func paint(canvas: Canvas, size: Size) {
+    for (i, height) in [0.5, 1.0, 0.7].enumerated() {
+      let h = size.height * height
+      canvas.fill_rect(Rect(8px * i, (size.height - h) / 2, 6px, h), colors[i], radius: 3px)
+    }
+  }
+}
+
+component BottomBar {
+  Row(
+    role: .navigation,
+    label: texts.app_name,
+    height: bottom_bar,
+    background: color.surface_raised,
+    border_top: color.line,
+    align: .stretch,
+  ) {
+    BottomItem(texts.home, to: .dashboard, icon: .gauge)
+    BottomItem(texts.list, to: .list, icon: .list)
+    BottomItem(texts.add, to: .add, icon: .plus)
+    BottomItem(texts.settings, to: .settings(none), icon: .settings)
+  }
+}
+
+component BottomItem {
+  property text: string
+  property to: Place
+  property icon: IconData
+  consume router
+  // The pages of one monitor belong to the dashboard, and the parts of the settings to the settings
+  computed is_here = router.path == to.path || router.path.starts_with("${to.path}/")
+
+  Column(
+    role: .link,
+    label: text,
+    href: to.path,
+    selected: is_here,
+    fill: true,
+    align: .center,
+    justify: .center,
+    gap: space.xxs,
+    font: font.caption,
+    color: if is_here { color.text_accent } else { color.text_muted },
+    cursor: .pointer,
+    on click => go(to),
+  ) {
+    Icon(icon, size: 20px)
+    Text(text, overflow: .clip)
+  }
+}

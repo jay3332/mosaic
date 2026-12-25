@@ -1,0 +1,379 @@
+//! Adds a monitor, changes one, or makes a copy of one.
+
+import config.{config}
+import inputs.{CodesField, NumberInput}
+import monitor.{Comparison, Encoding, Kind, Monitor, Pace, SignIn, Verb}
+import monitor_rules.{
+  FormField, form_errors, longest_timeout, low_interval, tidied, with_fitting_timeout, with_interval,
+}
+import pieces.{Confirm, FormDialog, Panel}
+import places.{go, leave}
+import tag_editor.{TagsField}
+import tags.{Label, labels}
+import texts
+import wording.{short}
+
+export enum Task { case add  case edit  case clone }
+
+export component MonitorForm {
+  property task: Task
+  /// What the form begins with. A copy has no number yet.
+  property start: Monitor
+  consume config, random, router, toasts
+  state draft: Monitor = start
+  state tags: List<Label> = labels(start.tags, config.tags)
+  /// The name of a group that will be made with the monitor.
+  state new_group: string? = none
+  state is_naming = false
+  state is_asking = false
+  /// Nobody wants to read that a field is empty before having seen it.
+  state was_tried = false
+
+  computed errors: Map<FormField, string> = form_errors(draft)
+  /// Only somebody who has just chosen it is asked about it.
+  computed is_newly_fast =
+    min(draft.pace.interval, draft.pace.retry_interval) < low_interval
+    && (draft.pace.interval, draft.pace.retry_interval) != (start.pace.interval, start.pace.retry_interval)
+
+  func error(field: FormField) -> string = if was_tried { errors[field] ?? "" } else { "" }
+
+  mount {
+    if draft.push_token == "" { reset_token() }
+  }
+
+  func reset_token() {
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".chars()
+    draft.push_token = (0..<32).map(_ => "${letters[random.int(0, letters.count - 1)]}").join("")
+  }
+
+  func try_to_save() {
+    was_tried = true
+    if !errors.is_empty {
+      toasts.show(errors.values[0], tone: .danger)
+    } else if is_newly_fast {
+      is_asking = true
+    } else {
+      save()
+    }
+  }
+
+  func save() {
+    var monitor = tidied(draft)
+    if let name = new_group {
+      let group = Monitor(name: name.trim(), kind: .group, pace: Pace(interval: draft.pace.interval))
+      monitor.parent = config.save_monitor(group, labels: [])
+    }
+    let id = config.save_monitor(monitor, tags)
+    toasts.show(if task is .edit { texts.edited_done } else { texts.added_done }, tone: .success)
+    leave(.monitor(id))
+  }
+
+  Column(
+    width: .fill,
+    height: .fill,
+    on key(k) {
+      if k.shortcut("s") {
+        try_to_save()
+        return true
+      }
+      return false
+    },
+  ) {
+    Scroll(fill: true, role: .main) {
+      Column(pad: space.xl, gap: space.lg, width: .fill, when self.width < 600px { set pad = space.lg }) {
+        Heading(
+          match task {
+            case add => texts.add_new_monitor
+            case edit => texts.edit_monitor
+            case clone => texts.clone_monitor
+          },
+          level: 1,
+        )
+        if self.width >= 720px {
+          Row(gap: space.lg, align: .start) {
+            Column(fill: true, gap: space.lg, min_width: 0px) {
+              what()
+              how_often()
+            }
+            Column(fill: true, gap: space.lg, min_width: 0px) {
+              around()
+              if draft.kind.asks { request() }
+              advanced()
+            }
+          }
+        } else {
+          what()
+          how_often()
+          around()
+          if draft.kind.asks { request() }
+          advanced()
+        }
+      }
+    }
+    Row(
+      pad_x: space.xl,
+      pad_y: space.md,
+      gap: space.sm,
+      justify: .end,
+      background: color.surface_raised,
+      border_top: color.line,
+    ) {
+      Button(on click => router.back()) { texts.cancel }
+      Button(use Primary, icon: .check, on click => try_to_save()) { texts.save }
+    }
+    if is_naming {
+      NewGroup(
+        new_group ?? "",
+        on choose(name) {
+          new_group = name
+          draft.parent = none
+        },
+        on close => is_naming = false,
+      )
+    }
+    if is_asking {
+      Confirm(
+        title: texts.low_interval_title,
+        text: texts.ask_low_interval,
+        danger: false,
+        on answer => save(),
+        on close => is_asking = false,
+      )
+    }
+  }
+
+  /// What is asked, and what the answer must be.
+  func what() -> View = Panel(spacing: space.lg) {
+    Heading(texts.general)
+    Select(
+      label: texts.monitor_type,
+      options: Kind.cases,
+      name: k => texts.kind_name(k),
+      value: draft.kind,
+      hint: texts.kind_hint(draft.kind),
+      on change(kind) => draft.kind = kind,
+    )
+    TextField(label: texts.friendly_name, value: bind draft.name, placeholder: draft.usual_name)
+    if draft.kind.asks {
+      TextField(label: texts.url, value: bind draft.question.url, input: .url, error: error(.url))
+    }
+    match draft.kind {
+      case keyword {
+        TextField(
+          label: texts.keyword,
+          value: bind draft.keyword,
+          hint: texts.keyword_hint,
+          error: error(.keyword),
+        )
+        Checkbox(label: texts.invert_keyword, hint: texts.invert_hint, value: bind draft.is_inverted)
+      }
+      case json_query {
+        TextField(
+          label: texts.json_query,
+          value: bind draft.json_path,
+          hint: texts.json_hint,
+          error: error(.json_path),
+        )
+        Row(gap: space.sm, align: .start) {
+          Select(
+            label: texts.comparison,
+            options: Comparison.cases,
+            name: c => texts.comparison_name(c),
+            value: draft.comparison,
+            width: 136px,
+            on change(c) => draft.comparison = c,
+          )
+          TextField(
+            label: texts.expected_value,
+            value: bind draft.expected,
+            input: if draft.comparison.is_ordered { .decimal } else { .text },
+            error: error(.expected),
+            fill: true,
+          )
+        }
+      }
+      case push {
+        Field(
+          label: texts.push_url,
+          hint: "${texts.push_every(draft.pace.interval)} ${texts.push_parameters}",
+        ) {
+          Code("${config.settings.base_url}/api/push/${draft.push_token}?status=up&msg=OK&ping=")
+        }
+        Row {
+          Button(use Small, icon: .refresh_cw, on click => reset_token()) { texts.reset_token }
+        }
+      }
+      case http | group {}
+    }
+  }
+
+  func care(seconds: int) -> string = if seconds < low_interval { ". ${texts.low_interval_hint}" } else { "" }
+
+  func how_often() -> View = Panel(spacing: space.lg) {
+    NumberInput(
+      label: texts.interval,
+      value: float(draft.pace.interval),
+      unit: "s",
+      least: 1,
+      hint: "${texts.check_every(draft.pace.interval)}${care(draft.pace.interval)}",
+      error: error(.interval),
+      on change(seconds) => draft.pace = with_interval(draft.pace, seconds.floor()),
+      on leave => draft.pace = with_fitting_timeout(draft.pace),
+    )
+    NumberInput(
+      label: texts.retries,
+      value: float(draft.pace.max_retries),
+      hint: texts.retries_hint,
+      on change(times) => draft.pace.max_retries = times.floor(),
+    )
+    // It is checked even when nothing is tried again, and then it must be there to be corrected
+    if draft.pace.max_retries > 0 || errors.contains(.retry_interval) {
+      NumberInput(
+        label: texts.retry_interval,
+        value: float(draft.pace.retry_interval),
+        unit: "s",
+        least: 1,
+        hint: "${texts.retry_hint(draft.pace.retry_interval)}${care(draft.pace.retry_interval)}",
+        error: error(.retry_interval),
+        on change(seconds) => draft.pace.retry_interval = seconds.floor(),
+      )
+    }
+    if draft.kind.asks {
+      let longest = longest_timeout(draft.pace.interval)
+      NumberInput(
+        label: texts.timeout,
+        value: draft.pace.timeout,
+        unit: "s",
+        is_whole: false,
+        most: longest,
+        hint: texts.timeout_hint(short(if draft.pace.timeout > 0 { draft.pace.timeout } else { longest })),
+        on change(seconds) => draft.pace.timeout = seconds,
+      )
+    }
+    NumberInput(
+      label: texts.resend,
+      value: float(draft.pace.resend_every),
+      hint: texts.resend_hint(draft.pace.resend_every),
+      on change(times) => draft.pace.resend_every = times.floor(),
+    )
+  }
+
+  /// Where it belongs, and who is told.
+  func around() -> View = Panel(spacing: space.lg) {
+    let groups = config.tree.groups_for(draft.id).map(g => g.id)
+    Row(gap: space.sm, align: .end) {
+      Select(
+        label: texts.parent_group,
+        options: [0].concat(if new_group == none { [] } else { [-1] }).concat(groups),
+        name: id => match id {
+          case 0 => texts.none_chosen
+          case -1 => new_group ?? ""
+          case _ => config.tree.path_name(id)
+        },
+        value: if new_group == none { draft.parent ?? 0 } else { -1 },
+        fill: true,
+        on change(id) => if id != -1 {
+          draft.parent = if id == 0 { none } else { id }
+          new_group = none
+        },
+      )
+      IconButton(icon: .folder_plus, label: texts.new_group, on click => is_naming = true)
+    }
+    if groups.is_empty && new_group == none {
+      Text(texts.no_groups_yet, font: font.caption, color: color.text_muted)
+    }
+    TextField(label: texts.description, value: bind draft.description)
+    TagsField(labels: bind tags)
+    Switch(label: texts.notifies, value: bind draft.notifies)
+  }
+
+  func request() -> View = Panel(spacing: space.lg) {
+    Heading(texts.http_options)
+    Select(
+      label: texts.method,
+      options: Verb.cases,
+      name: v => v.name.upper(),
+      value: draft.question.verb,
+      on change(verb) => draft.question.verb = verb,
+    )
+    Select(
+      label: texts.body_encoding,
+      options: Encoding.cases,
+      name: e => texts.encoding_name(e),
+      value: draft.question.encoding,
+      on change(encoding) => draft.question.encoding = encoding,
+    )
+    TextArea(
+      label: texts.body,
+      value: bind draft.question.body,
+      rows: 4,
+      placeholder: match draft.question.encoding {
+        case json => "{\n    \"key\": \"value\"\n}"
+        case form => "key1=value1&key2=value2"
+        case xml => "<note><to>Ines</to></note>"
+      },
+      error: error(.body),
+    )
+    TextArea(
+      label: texts.headers,
+      value: bind draft.question.headers,
+      rows: 3,
+      placeholder: "{\n    \"HeaderName\": \"HeaderValue\"\n}",
+      error: error(.headers),
+    )
+    Select(
+      label: texts.authentication,
+      options: SignIn.cases,
+      name: way => texts.sign_in_name(way),
+      value: draft.question.sign_in,
+      on change(way) => draft.question.sign_in = way,
+    )
+    match draft.question.sign_in {
+      case nobody {}
+      case basic {
+        TextField(label: texts.username, value: bind draft.question.user)
+        TextField(label: texts.password, value: bind draft.question.password, input: .password)
+      }
+      case bearer {
+        TextField(label: texts.bearer_token, value: bind draft.question.token, input: .password)
+      }
+    }
+  }
+
+  func advanced() -> View = Panel(spacing: space.lg) {
+    Heading(texts.advanced)
+    Checkbox(label: texts.upside_down, hint: texts.upside_down_hint, value: bind draft.is_upside_down)
+    if draft.kind is .json_query && draft.pace.max_retries > 0 {
+      Checkbox(
+        label: texts.only_retry_requests,
+        hint: texts.only_retry_requests_hint,
+        value: bind draft.retries_only_requests,
+      )
+    }
+    if draft.kind.asks {
+      Checkbox(label: texts.cache_bust, hint: texts.cache_bust_hint, value: bind draft.question.is_fresh)
+      CodesField(label: texts.accepted_codes, hint: texts.accepted_hint, codes: bind draft.question.accepted)
+    }
+  }
+}
+
+component NewGroup {
+  property start: string
+  event choose(name: string)
+  event close()
+  state name = start
+
+  func finish() {
+    if name.trim() == "" { return }
+    choose(name)
+    close()
+  }
+
+  FormDialog(
+    title: texts.new_group,
+    actions: Button(use Primary, disabled: name.trim() == "", on click => finish()) { texts.confirm },
+    on close => close(),
+  ) {
+    TextField(label: texts.group_name, value: bind name, autofocus: true, on submit => finish())
+  }
+}

@@ -1,0 +1,133 @@
+//! The screens and their addresses. They are those of the original.
+
+export enum SettingsPart {
+  case general
+  case appearance
+  case notifications
+  case tags
+  case monitor_history
+  case about
+
+  computed slug: string = name.replace("_", with: "-")
+}
+
+export enum Place {
+  /// What the settings say: the dashboard or a page.
+  case entry
+  case dashboard
+  case monitor(id: int)
+  case add
+  case edit(id: int)
+  case clone(id: int)
+  /// The list alone, for narrow windows.
+  case list
+  case maintenance
+  case add_maintenance
+  case edit_maintenance(id: int)
+  case clone_maintenance(id: int)
+  case pages
+  case add_page
+  /// Without a name it is the page that is called `default`.
+  case page(slug: string)
+  /// None is the list of the parts, on a narrow window.
+  case settings(part: SettingsPart?)
+  case nowhere
+
+  computed path: string = match self {
+    case entry | nowhere => "/"
+    case dashboard => "/dashboard"
+    case monitor(id) => "/dashboard/$id"
+    case add => "/add"
+    case edit(id) => "/edit/$id"
+    case clone(id) => "/clone/$id"
+    case list => "/list"
+    case maintenance => "/maintenance"
+    case add_maintenance => "/add-maintenance"
+    case edit_maintenance(id) => "/maintenance/edit/$id"
+    case clone_maintenance(id) => "/maintenance/clone/$id"
+    case pages => "/manage-status-page"
+    case add_page => "/add-status-page"
+    case page(slug) => "/status/$slug"
+    case settings(part) => if let one = part { "/settings/${one.slug}" } else { "/settings" }
+  }
+
+  static func of(path: string) -> Place {
+    let words = path.split("?")[0].split("/").filter(w => w != "")
+    let word = (i: int) => words.get(i) ?? ""
+    let number = words.last.map(w => int.parse(w) ?? 0) ?? 0
+    let here: Place = match (word(0), word(1)) {
+      case ("", _) => .entry
+      case ("dashboard", "") => .dashboard
+      case ("dashboard", _) => .monitor(number)
+      case ("add", _) => .add
+      case ("edit", _) => .edit(number)
+      case ("clone", _) => .clone(number)
+      case ("list", _) => .list
+      case ("maintenance", "") => .maintenance
+      case ("maintenance", "edit") => .edit_maintenance(number)
+      case ("maintenance", "clone") => .clone_maintenance(number)
+      case ("add-maintenance", _) => .add_maintenance
+      case ("manage-status-page", _) => .pages
+      case ("add-status-page", _) => .add_page
+      case ("status", "") => .page("default")
+      case ("status", slug) => .page(slug.lower())
+      case ("settings", slug) => .settings(SettingsPart.cases.find(p => p.slug == slug))
+      case _ => .nowhere
+    }
+    // Whatever has another address than this one was no place, such as a monitor without a number
+    let given = "/${words.join("/")}".lower()
+    return if here.path == given || given == "/status" { here } else { .nowhere }
+  }
+}
+
+export func go(to: Place) needs { router } { router.push(to.path) }
+
+/// Leaves a screen that is finished, so that "back" doesn't lead to it again.
+export func leave(to: Place) needs { router } { router.replace(to.path) }
+
+/// Groups of a status page that are closed stand in its address, so that whoever gets the link sees the same.
+export func closed_groups(path: string) -> List<int> =
+  (path.split("?collapse=").get(1) ?? "").split(",").compact_map(w => int.parse(w))
+
+export func with_closed_groups(path: string, groups: List<int>) -> string {
+  let plain = path.split("?")[0]
+  return if groups.is_empty { plain } else { "$plain?collapse=${groups.map(g => "$g").join(",")}" }
+}
+
+test "closed groups stand in the address" {
+  expect closed_groups("/status/shop") == []
+  expect closed_groups("/status/shop?edit") == []
+  expect closed_groups("/status/shop?collapse=3,5,x") == [3, 5]
+  expect with_closed_groups("/status/shop?collapse=3", [3, 5]) == "/status/shop?collapse=3,5"
+  expect with_closed_groups("/status/shop?collapse=3", []) == "/status/shop"
+}
+
+test "every place has an address" {
+  let places: List<Place> = [
+    .entry,
+    .dashboard,
+    .monitor(3),
+    .add,
+    .edit(4),
+    .clone(4),
+    .list,
+    .maintenance,
+    .add_maintenance,
+    .edit_maintenance(5),
+    .clone_maintenance(5),
+    .pages,
+    .add_page,
+    .page("shop"),
+    .settings(none),
+    .settings(.monitor_history),
+  ]
+  for place in places { expect Place.of(place.path) == place }
+}
+
+test "an address that nobody knows" {
+  for path in ["/foo", "/dashboard/x", "/edit/", "/list/1", "/settings/docker", "/status/a/b"] {
+    expect Place.of(path) is .nowhere
+  }
+  expect Place.of("/status") == .page("default")
+  expect Place.of("/status/Shop?collapse=1") == .page("shop")
+}

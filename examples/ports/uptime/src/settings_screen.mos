@@ -1,0 +1,225 @@
+//! The settings. Everything here holds at once, so there is no button to save it.
+
+import archive.{archive}
+import config.{config}
+import inputs.{NumberInput}
+import monitoring.{monitoring}
+import pieces.{Confirm, Panel}
+import places.{Place, SettingsPart, go}
+import setup.{BarPlace, BarTimes, Settings, ThemeChoice}
+import tag_settings.{TagSettings}
+import texts
+
+export component SettingsScreen {
+  /// None is the list of the parts. A wide window shows the first one instead.
+  property part: SettingsPart?
+  consume router
+  computed is_wide = self.width >= 760px
+
+  Scroll(width: .fill, height: .fill, role: .main) {
+    if is_wide {
+      Row(
+        width: .fill,
+        max_width: 1020px,
+        align_self: .center,
+        pad: space.xxl,
+        gap: space.xxl,
+        align: .start,
+      ) {
+        Column(width: 200px, gap: space.sm) {
+          Heading(texts.settings, level: 1, pad_bottom: space.sm)
+          PartList(part ?? .general)
+        }
+        Box(fill: true, min_width: 0px) { SettingsContent(part ?? .general) }
+      }
+    } else if let one = part {
+      Column(width: .fill, pad: space.gutter, gap: space.lg) {
+        Row {
+          Button(use Quiet, use Small, icon: .chevron_left, on click => go(.settings(none))) {
+            texts.settings
+          }
+        }
+        SettingsContent(one)
+      }
+    } else {
+      Column(width: .fill, pad: space.gutter, gap: space.lg) {
+        Heading(texts.settings, level: 1)
+        Panel { PartList(none) }
+      }
+    }
+  }
+}
+
+func part_icon(part: SettingsPart) -> IconData = match part {
+  case general => .sliders_horizontal
+  case appearance => .palette
+  case notifications => .bell
+  case tags => .tag
+  case monitor_history => .calendar_clock
+  case about => .info
+}
+
+component PartList {
+  property here: SettingsPart?
+  consume router
+  Column(role: .navigation, label: texts.settings, gap: space.xxs) {
+    for part in SettingsPart.cases key part.name {
+      let is_here = here == part
+      Row(
+        role: .link,
+        label: texts.settings_name(part),
+        href: Place.settings(part).path,
+        selected: is_here,
+        height: control.height,
+        pad_x: space.md,
+        gap: space.md,
+        radius: radius.md,
+        font: font.label,
+        cursor: .pointer,
+        color: if is_here { color.text } else { color.text_muted },
+        background: if is_here { color.hover } else { .clear },
+        when hovered { set background = color.hover },
+        on click => go(.settings(part)),
+      ) {
+        Icon(part_icon(part), size: 18px)
+        Text(texts.settings_name(part), fill: true, overflow: .ellipsis)
+      }
+    }
+  }
+}
+
+component SettingsContent {
+  property part: SettingsPart
+  Column(width: .fill, gap: space.lg) {
+    Heading(texts.settings_name(part), level: 1)
+    match part {
+      case general => GeneralSettings()
+      case appearance => AppearanceSettings()
+      case notifications => NotificationSettings()
+      case tags => TagSettings()
+      case monitor_history => HistorySettings()
+      case about => About()
+    }
+  }
+}
+
+component GeneralSettings {
+  consume config
+  computed settings: Settings = config.settings
+  Panel(spacing: space.lg) {
+    Text(texts.general_text, font: font.small, color: color.text_muted)
+    Select(
+      label: texts.entry_page,
+      options: [0].concat(config.pages.map(p => p.id)),
+      name: id =>
+        config.pages.find(p => p.id == id).map(p => texts.entry_status_page(p.title))
+        ?? texts.entry_dashboard,
+      value: settings.entry_page ?? 0,
+      on change(id) => config.set_settings(settings.with(entry_page: if id == 0 { none } else { id })),
+    )
+    TextField(
+      label: texts.base_url,
+      value: settings.base_url,
+      input: .url,
+      hint: texts.base_url_hint,
+      on change(url) => config.set_settings(settings.with(base_url: url.trim())),
+    )
+  }
+}
+
+component AppearanceSettings {
+  consume config
+  computed settings: Settings = config.settings
+  Panel(spacing: space.xl) {
+    RadioGroup(
+      label: texts.theme,
+      options: ThemeChoice.cases,
+      name: t => texts.theme_name(t),
+      value: settings.theme,
+      on change(t) => config.set_settings(settings.with(theme: t)),
+    )
+    RadioGroup(
+      label: texts.theme_bar,
+      options: BarPlace.cases,
+      name: p => texts.bar_place_name(p),
+      value: settings.bar_place,
+      on change(p) => config.set_settings(settings.with(bar_place: p)),
+    )
+    RadioGroup(
+      label: texts.theme_bar_times,
+      options: BarTimes.cases,
+      name: t => texts.bar_times_name(t),
+      value: settings.bar_times,
+      on change(t) => config.set_settings(settings.with(bar_times: t)),
+    )
+  }
+}
+
+component NotificationSettings {
+  consume notifications, toasts
+  state is_testing = false
+
+  async func try_it() {
+    is_testing = true
+    let was_shown = await notifications.show(texts.app_name, text: texts.test_title)
+    is_testing = false
+    toasts.show(
+      if was_shown { texts.test_sent } else { texts.test_refused },
+      tone: if was_shown { .success } else { .danger },
+    )
+  }
+
+  Panel(spacing: space.lg) {
+    Heading(texts.system_notifications)
+    Text(texts.system_notifications_text, font: font.small, color: color.text_muted)
+    Row {
+      Button(icon: .bell_ring, busy: is_testing, on click => try_it()) { texts.test }
+    }
+  }
+}
+
+component HistorySettings {
+  consume config, monitoring, toasts
+  state is_clearing = false
+  /// What is typed. It counts when it is complete: whoever types 365 doesn't want to lose everything that is older than 3 days.
+  state days: int = config.settings.keep_days
+  Panel(spacing: space.lg) {
+    NumberInput(
+      label: texts.keep_history,
+      value: float(days),
+      unit: texts.days_unit,
+      hint: texts.keep_history_hint,
+      on change(typed) => days = typed.floor(),
+      on leave => config.set_settings(config.settings.with(keep_days: days)),
+    )
+    Divider()
+    Row {
+      Button(use Danger, icon: .eraser, on click => is_clearing = true) { texts.clear_statistics }
+    }
+    if is_clearing {
+      Confirm(
+        title: texts.clear_statistics,
+        text: texts.ask_clear_statistics,
+        action: texts.clear,
+        on answer {
+          monitoring.clear_beats(config.monitors.map(m => m.id))
+          toasts.show(texts.deleted_done, tone: .success)
+        },
+        on close => is_clearing = false,
+      )
+    }
+  }
+}
+
+component About {
+  consume archive
+
+  Panel(spacing: space.lg) {
+    Text(texts.about_text)
+    if archive.is_demo { Callout(text: texts.about_demo) }
+    Text(texts.about_origin, font: font.small, color: color.text_muted)
+    Row {
+      Link("github.com/louislam/uptime-kuma", to: "https://github.com/louislam/uptime-kuma")
+    }
+  }
+}

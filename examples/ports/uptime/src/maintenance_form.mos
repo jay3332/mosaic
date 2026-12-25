@@ -1,0 +1,261 @@
+//! Plans maintenance, changes it, or makes a copy of it.
+
+import config.{config}
+import maintenance.{Maintenance, Moment, Strategy, maintenance_error}
+import monitor_form.{Task}
+import pieces.{Confirm, Panel}
+import places.{leave}
+import texts
+import wall.{wall}
+import wording.{offset_text}
+
+/// In minutes.
+const usual_lengths: List<int> = [15, 30, 60, 120, 240, 480, 720, 1440]
+
+export component MaintenanceForm {
+  property task: Task
+  property start: Maintenance
+  consume config, router, toasts, wall
+  state draft: Maintenance = start
+  state is_asking = false
+  /// Nobody is told what is wrong before they want to save.
+  state has_tried = false
+
+  computed offset = wall.offset(wall.now)
+  computed error = maintenance_error(draft, offset)
+
+  mount {
+    // A new one is for the next hour
+    if draft.first == none && draft.strategy is .single && task is .add {
+      draft.first = Moment.at(wall.now, offset)
+      draft.last = Moment.at(wall.now.plus(1h), offset)
+    }
+  }
+
+  func try_to_save() {
+    has_tried = true
+    if let what = error {
+      toasts.show(what, tone: .danger)
+    } else if draft.monitors.is_empty {
+      is_asking = true
+    } else {
+      save()
+    }
+  }
+
+  func save() {
+    config.save_maintenance(draft.with(title: draft.title.trim()))
+    toasts.show(if task is .edit { texts.saved } else { texts.added_done }, tone: .success)
+    leave(.maintenance)
+  }
+
+  Column(width: .fill, height: .fill) {
+    Scroll(fill: true, role: .main) {
+      Page(
+        title: match task {
+          case add => texts.schedule_maintenance
+          case edit => texts.edit_maintenance
+          case clone => texts.clone_maintenance
+        },
+      ) {
+        Panel(spacing: space.lg) {
+          TextField(
+            label: texts.title,
+            value: bind draft.title,
+            error: if has_tried && draft.title.trim() == "" { error ?? "" } else { "" },
+          )
+          TextArea(label: texts.description, value: bind draft.description, rows: 3)
+        }
+        Panel(spacing: space.lg) {
+          Several(
+            label: texts.affected_monitors,
+            hint: texts.affected_monitors_hint,
+            options: config.tree.by_path().map(id => (id, config.tree.path_name(id))),
+            chosen: bind draft.monitors,
+          )
+        }
+        if !config.pages.is_empty {
+          Panel(spacing: space.lg) {
+            Several(
+              label: texts.affected_pages,
+              hint: texts.affected_pages_hint,
+              options: config.pages.map(p => (p.id, p.title)),
+              chosen: bind draft.pages,
+            )
+          }
+        }
+        Panel(spacing: space.lg) { times() }
+      }
+    }
+    Row(
+      pad_x: space.xl,
+      pad_y: space.md,
+      gap: space.sm,
+      justify: .end,
+      background: color.surface_raised,
+      border_top: color.line,
+    ) {
+      Button(on click => router.back()) { texts.cancel }
+      Button(use Primary, icon: .check, on click => try_to_save()) { texts.save }
+    }
+    if is_asking {
+      Confirm(
+        title: texts.schedule_maintenance,
+        text: texts.ask_no_monitors,
+        danger: false,
+        on answer => save(),
+        on close => is_asking = false,
+      )
+    }
+  }
+
+  func times() -> View = Column(gap: space.lg) {
+    Heading(texts.date_and_time)
+    Select(
+      label: texts.strategy,
+      options: Strategy.cases,
+      name: s => texts.strategy_name(s),
+      value: draft.strategy,
+      on change(strategy) => draft.strategy = strategy,
+    )
+    match draft.strategy {
+      case manual {}
+      case single {
+        MomentField(label: texts.start, value: bind draft.first)
+        MomentField(label: texts.end, value: bind draft.last)
+        Field(label: texts.quick_duration) {
+          Flow(gap: space.xs) {
+            for length in usual_lengths {
+              Button(
+                use Small,
+                disabled: draft.first == none,
+                on click =>
+                  draft.last = draft.first.map(m => Moment.at(m.instant(offset).plus(1min * length), offset)),
+              ) { texts.minutes_or_hours(length) }
+            }
+          }
+        }
+        Text(offset_text(offset), font: font.small, color: color.text_muted)
+      }
+      case weekly {
+        Field(label: texts.weekdays) {
+          Flow(gap: space.xs) {
+            for day in Weekday.cases key day.name {
+              DayChip(
+                day,
+                is_on: draft.weekdays.contains(day),
+                on toggle => draft.weekdays = if draft.weekdays.contains(day) {
+                  draft.weekdays.filter(d => d != day)
+                } else {
+                  draft.weekdays.concat([day])
+                },
+              )
+            }
+          }
+        }
+        Field(label: texts.window_of_day) {
+          Row(gap: space.md) {
+            TimeField(label: texts.from, value: draft.from, on change(time) => draft.from = time)
+            TimeField(label: texts.to, value: draft.to, on change(time) => draft.to = time)
+          }
+        }
+        Text(offset_text(offset), font: font.small, color: color.text_muted)
+        Heading(texts.effective_range, level: 3)
+        MomentField(label: texts.start, value: bind draft.first, is_optional: true)
+        MomentField(label: texts.end, value: bind draft.last, is_optional: true)
+      }
+    }
+  }
+}
+
+component DayChip {
+  property day: Weekday
+  property is_on: bool
+  event toggle()
+  Row(
+    role: .checkbox,
+    label: day.title,
+    checked: is_on,
+    height: control.height,
+    min_width: 52px,
+    pad_x: space.md,
+    justify: .center,
+    radius: radius.full,
+    border: if is_on { Border(color.accent) } else { Border(color.line_strong) },
+    background: if is_on { color.accent } else { color.surface_raised },
+    color: if is_on { color.on_accent } else { color.text },
+    font: font.label,
+    cursor: .pointer,
+    animate: motion.quick,
+    on click => toggle(),
+  ) { Text(day.title.slice(0, 3), overflow: .clip) }
+}
+
+/// A day and a time beside each other.
+component MomentField {
+  property label: string
+  property value: Moment?
+  property is_optional: bool = false
+  event change(value: Moment?)
+
+  Flow(gap: space.sm, align: .end) {
+    DateField(
+      label: label,
+      value: value?.day,
+      fill: true,
+      min_width: 210px,
+      on change(day) => change(Moment(day, time: value?.time ?? Time(0, 0))),
+    )
+    if let moment = value {
+      Row(gap: space.xs) {
+        // Its name is for people who can't see that it belongs to the day beside it
+        Row(label: "$label, ${texts.time}", role: .group) {
+          TimeField(
+            label: "",
+            value: moment.time,
+            width: 116px,
+            on change(time) => change(moment.with(time: time)),
+          )
+        }
+        if is_optional {
+          IconButton(icon: .x, label: texts.clear, on click => change(none))
+        }
+      }
+    }
+  }
+}
+
+/// Any number of things out of a list, with all and none at once.
+export component Several {
+  property label: string
+  property hint: string = ""
+  property options: List<(int, string)>
+  property chosen: List<int>
+  event chosen_change(chosen: List<int>)
+  computed has_all = options.all(o => chosen.contains(o.0))
+
+  Column(gap: space.md) {
+    Row(gap: space.md) {
+      Column(fill: true, min_width: 0px) {
+        Heading(label)
+        if hint != "" { Text(hint, font: font.small, color: color.text_muted) }
+      }
+      Button(use Small, on click => chosen_change(if has_all { [] } else { options.map(o => o.0) })) {
+        if has_all { texts.deselect_all } else { texts.select_all }
+      }
+    }
+    Scroll(max_height: 260px, role: .group, label: label, pad: space.xs) {
+      Grid(columns: .fit(min: 220px), gap: space.xs) {
+        for (id, name) in options key id {
+          Checkbox(
+            label: name,
+            min_height: 24px,
+            value: chosen.contains(id),
+            on change(is_on) =>
+              chosen_change(if is_on { chosen.concat([id]) } else { chosen.filter(c => c != id) }),
+          )
+        }
+      }
+    }
+  }
+}
