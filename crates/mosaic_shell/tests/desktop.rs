@@ -240,6 +240,23 @@ fn a_dialog_has_one_answer() {
     assert_eq!(second, None);
 }
 
+/// So long can it take to start a portal.
+#[test]
+#[ignore = "takes 25 seconds"]
+fn a_dialog_comes_from_elsewhere_when_the_portal_hangs() {
+    let _alone = alone();
+    let Some((x, mut portal, _bus)) = with_portal_as("hangs", &["silent"]) else {
+        return;
+    };
+    let path = dialog_programs(&x.folder).into_string().unwrap();
+    let mut probe = x.probe(&[("PROBE_TOLD", "1"), ("PATH", &path)]);
+    probe.tell("choose Something");
+    portal.wait_for(&["OpenFile"]);
+    let early = probe.wait(&["notice Dialog"], Duration::from_secs(20));
+    assert_eq!(early, None);
+    probe.wait_for(&["notice Dialog", "/one file"]);
+}
+
 #[test]
 fn our_own_title_bar_follows_the_theme() {
     let _alone = alone();
