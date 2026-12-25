@@ -225,6 +225,22 @@ impl<'a, 'p> State<'a, 'p> {
         self.test(PropId::ColumnSpan) == Some(Test::Many)
     }
 
+    /// Whether a view is across all columns, however many there are.
+    pub fn is_across_all(&self) -> bool {
+        let span = self.get(PropId::ColumnSpan);
+        let span = span.and_then(|val| self.read.known(val, Part::Whole));
+        span.is_some_and(|n| n >= f64::from(i32::MAX))
+    }
+
+    /// The distance between columns is a part of their text.
+    pub fn has_limited_columns(val: &Val) -> bool {
+        match val {
+            Val::Const(constant) => case(constant.expr())
+                .is_some_and(|(_, parts)| parts.get(1).and_then(value::most_columns).is_some()),
+            Val::Token(_) | Val::Slot { .. } => true,
+        }
+    }
+
     fn measure(&self, val: &Val, part: Part, format: Format) -> Length {
         match self.read.known(val, part) {
             Some(v) if format == Format::Percent => Length::Part(positive(v)),
@@ -297,14 +313,16 @@ impl<'a, 'p> State<'a, 'p> {
     /// The columns of a grid, and how many there are if that is given.
     pub fn columns(&self) -> Option<(String, Columns)> {
         let val = self.get(PropId::Columns)?;
+        if let Some(case) = self.as_many(val) {
+            return Some((
+                self.columns_that_fit(val, case == value::FILL),
+                Columns::Fit,
+            ));
+        }
         let text = self
             .read
             .text(val, Reading::new(Part::Whole, Format::Columns))?;
-        let known = |e: &Expr| match (case(e).map(|(case, _)| case), value::columns(e).1) {
-            (Some(1), _) => Columns::Fit,
-            (_, Some(n)) => Columns::Count(n),
-            _ => Columns::Unknown,
-        };
+        let known = |e: &Expr| Columns::Count(value::columns(e).1);
         let columns = match val {
             Val::Const(constant) => known(constant.expr()),
             Val::Token(id) => {
@@ -317,10 +335,53 @@ impl<'a, 'p> State<'a, 'p> {
                     Columns::Unknown
                 }
             }
-            Val::Slot { test, .. } if *test == Some(Test::Tag(1)) => Columns::Fit,
             Val::Slot { .. } => Columns::Unknown,
         };
         Some((text, columns))
+    }
+
+    /// The case of `Tracks`, if it is one with as many columns as fit, in all themes.
+    fn as_many(&self, val: &Val) -> Option<u8> {
+        let of = |e: &Expr| match test(Kinds::Tracks, e) {
+            Some(Test::Tag(case)) => Some(case),
+            _ => None,
+        };
+        match val {
+            Val::Const(constant) => of(constant.expr()),
+            Val::Token(id) => {
+                let values = self.read.themes.values(*id);
+                let mut cases = values.iter().map(of);
+                let first = cases.next()?;
+                first.filter(|_| cases.all(|case| case == first))
+            }
+            Val::Slot {
+                test: Some(Test::Tag(case)),
+                ..
+            } => Some(*case),
+            Val::Slot { .. } => None,
+        }
+    }
+
+    /// As many equal columns as fit. `fills` leaves out those in which nothing stands.
+    fn columns_that_fit(&self, val: &Val, fills: bool) -> String {
+        let least = self.measure(val, Part::Payload, Format::Px);
+        let most = match self.read.known(val, Part::Second) {
+            Some(n) if n <= 0.0 => None,
+            _ => {
+                let reading = Reading::new(Part::Second, Format::MostColumns);
+                let most = self.read.text(val, reading);
+                most.map(|n| match n.parse::<u32>() {
+                    Ok(n) => format!("{n}.5"),
+                    Err(_) => format!("({n} + .5)"),
+                })
+            }
+        };
+        value::as_many(&least, most, &self.length(PropId::Gap), fills)
+    }
+
+    /// Whether a row of a grid takes what is free.
+    pub fn rows_fill(&self) -> bool {
+        self.test(PropId::Rows) == Some(Test::Sharing)
     }
 
     /// Whether a column of a grid takes what is free.

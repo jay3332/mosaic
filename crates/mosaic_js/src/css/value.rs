@@ -2,6 +2,7 @@
 
 use mosaic_ir::{Const, Conversion, Expr, ExprKind};
 
+use super::length::Length;
 use super::text::{color, number, percent, px, quoted};
 
 /// The expression inside of optionals and conversions that change nothing.
@@ -94,58 +95,96 @@ pub(crate) fn extent(e: &Expr) -> Extent {
     }
 }
 
-/// `Tracks` as `grid-template-columns`, and the number of columns if it is given.
-pub(crate) fn columns(e: &Expr) -> (String, Option<u32>) {
-    let Some((case, parts)) = case(e) else {
-        return columns_of(int(e));
-    };
-    let Some(part) = parts.first() else {
-        return columns_of(1);
-    };
-    match case {
-        0 => columns_of(int(part)),
-        1 => {
-            let least = px(positive(float(part)));
-            let least = if least == "0" { "0px".into() } else { least };
-            (
-                format!("repeat(auto-fill,minmax(min({least},100%),1fr))"),
-                None,
-            )
-        }
-        _ => {
-            let list = self::parts(part);
-            if list.is_empty() {
-                return columns_of(1);
-            }
-            let text = |e: &Expr| match extent(e) {
-                Extent::Px(v) => px(v),
-                Extent::Weight(w) => format!("minmax(0,{}fr)", number(w)),
-                _ => "max-content".into(),
-            };
-            let texts: Vec<String> = list.iter().map(text).collect();
-            (short_list(&texts), Some(list.len() as u32))
-        }
+/// The cases of `Tracks` with as many columns as fit: `.fit`, and `.fill` without those in which nothing stands.
+pub(crate) const FIT: u8 = 1;
+pub(crate) const FILL: u8 = 3;
+
+/// The list in `Tracks`, if it is one.
+fn listed(e: &Expr) -> Option<&[Expr]> {
+    match case(e) {
+        Some((2, list)) => Some(list.first().map_or(&[][..], parts)),
+        _ => None,
     }
+}
+
+/// `Tracks` as `grid-template-columns`, and the number of columns. That is 1 for as many as fit, and the distance between them is in `--cg`.
+pub(crate) fn columns(e: &Expr) -> (String, u32) {
+    match (listed(e), case(e)) {
+        (Some([]), _) => columns_of(1),
+        (Some(list), _) => (list_of(list), list.len() as u32),
+        (_, Some((case, [least, rest @ ..]))) if case != 0 => {
+            let most = rest.first().and_then(most_columns);
+            let most = most.map(|n| format!("{n}.5"));
+            let least = Length::Px(positive(float(least)));
+            let gap = Length::Text("var(--cg,0px)".into());
+            let text = as_many(&least, most, &gap, case == u32::from(FILL));
+            (text, 1)
+        }
+        (_, Some((_, [count, ..]))) => columns_of(int(count)),
+        _ => columns_of(int(e)),
+    }
+}
+
+/// As many equal columns as fit. `most` is their greatest number and a half. `fills` leaves out those in which nothing stands.
+pub(crate) fn as_many(least: &Length, most: Option<String>, gap: &Length, fills: bool) -> String {
+    let inner = |length: &Length| match length {
+        length if length.is_zero() => "0px".into(),
+        length => length.text(),
+    };
+    let mut least = format!("min({},100%)", inner(least));
+    if let Some(most) = most {
+        // That is how wide a column is when so many fit. If none is narrower, there are never more than the whole part of it.
+        let gap = inner(gap);
+        least = format!("max({least},(100% + {gap})/{most} - {gap})");
+    }
+    let word = if fills { "auto-fit" } else { "auto-fill" };
+    format!("repeat({word},minmax({least},1fr))")
+}
+
+/// Nothing is wide enough for as many columns.
+pub(crate) const NO_LIMIT: i64 = 1_000_000;
+
+/// `most` of `Tracks`, if it is a limit.
+pub(crate) fn most_columns(e: &Expr) -> Option<i64> {
+    Some(int(e)).filter(|n| (1..NO_LIMIT).contains(n))
+}
+
+/// The rows of a grid as `grid-template-rows`. `None` if there are none.
+pub(crate) fn rows(e: &Expr) -> Option<String> {
+    let list = listed(e)?;
+    (!list.is_empty()).then(|| list_of(list))
+}
+
+/// The sizes of columns or rows.
+fn list_of(list: &[Expr]) -> String {
+    let text = |e: &Expr| match extent(e) {
+        Extent::Px(v) => px(v),
+        Extent::Weight(w) => format!("minmax(0,{}fr)", number(w)),
+        _ => "max-content".into(),
+    };
+    let texts: Vec<String> = list.iter().map(text).collect();
+    short_list(&texts)
 }
 
 /// Whether one of the columns takes what is free.
 pub(crate) fn columns_fill(e: &Expr) -> bool {
-    match case(e) {
-        Some((2, list)) => {
-            let columns = list.first().map_or(&[][..], parts);
-            columns.is_empty()
-                || columns
-                    .iter()
-                    .any(|c| matches!(extent(c), Extent::Weight(_)))
-        }
-        _ => true,
-    }
+    listed(e).is_none_or(|columns| columns.is_empty() || has_weight(columns))
 }
 
-fn columns_of(count: i64) -> (String, Option<u32>) {
+/// Whether one of the rows does.
+pub(crate) fn rows_fill(e: &Expr) -> bool {
+    listed(e).is_some_and(has_weight)
+}
+
+fn has_weight(list: &[Expr]) -> bool {
+    let mut all = list.iter();
+    all.any(|e| matches!(extent(e), Extent::Weight(_)))
+}
+
+fn columns_of(count: i64) -> (String, u32) {
     let count = count.clamp(1, 1000) as u32;
     let all = vec!["minmax(0,1fr)".to_string(); count as usize];
-    (short_list(&all), Some(count))
+    (short_list(&all), count)
 }
 
 /// Equal columns are written once if that is shorter.

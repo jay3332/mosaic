@@ -15,7 +15,7 @@ use super::form::Form;
 use super::layout::{Look, looks};
 use super::look::{self, Setting};
 use super::rules::{Classes, Decl, Place, layout};
-use super::state::Val;
+use super::state::{State, Val};
 use super::view::{Block, Change, ViewId};
 use super::web::Web;
 use super::when::{Together, When, together};
@@ -71,9 +71,9 @@ type Values = BTreeMap<String, String>;
 type Layered = Rc<BTreeMap<String, (String, bool)>>;
 
 /// Custom properties that the layout style sheet calculates with. They mean something only for the element itself.
-const HELPERS: [&str; 11] = [
+const HELPERS: [&str; 12] = [
     "--fx", "--fy", "--fl", "--ax", "--ay", "--ratio", "--icon", "--least", "--span", "--col",
-    "--in",
+    "--in", "--cg",
 ];
 
 pub(crate) struct Cascade<'w, 'a, 'p> {
@@ -536,6 +536,8 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
     match kind {
         NodeKind::Layer => size.extend([P::Anchor, P::Gap]),
         NodeKind::Image => size.push(P::Source),
+        // They say how wide the view is, and whether it can be cut short.
+        NodeKind::Grid => size.extend([P::Columns, P::Rows]),
         _ => {}
     }
     if blocks
@@ -566,6 +568,11 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
         vec![P::Font],
         vec![P::Columns, P::Align],
     ];
+    let columns = blocks.iter().flat_map(|b| &b.values);
+    let mut columns = columns.filter(|(prop, _)| *prop == P::Columns);
+    if columns.any(|(_, val)| val.as_ref().is_some_and(State::has_limited_columns)) {
+        groups.push(vec![P::Columns, P::Gap]);
+    }
     for prop in taken_back(blocks) {
         if !groups.iter().any(|group| group.contains(&prop)) {
             groups.push(vec![prop]);

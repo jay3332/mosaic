@@ -133,12 +133,26 @@ pub(crate) fn up_and_down(align: Align) -> Place {
     }
 }
 
-/// The same in a cell, where `.start` and `.end` are the middle of those sides, since the corners have names of their own.
-pub(crate) fn up_and_down_in_cell(align: Align) -> Place {
+/// The same in a `Box`, where `.start` and `.end` are the middle of those sides, since the corners have names of their own.
+pub(crate) fn up_and_down_in_box(align: Align) -> Place {
     match align {
         Align::Start | Align::End => Place::Center,
         _ => up_and_down(align),
     }
+}
+
+/// The part that places things sideways in a `Grid`, where only the names of corners and edges say something about that.
+fn sideways_in_grid(align: Align) -> Place {
+    match align {
+        Align::Start | Align::Center | Align::End | Align::Baseline => Place::Stretch,
+        _ => sideways(align),
+    }
+}
+
+/// Whether one of these columns or rows shares what is free.
+pub(crate) fn has_share(list: &[Cases<Ext>]) -> bool {
+    let is_share = |(_, e): (&Formula, &Ext)| matches!(e, Ext::Fill(_));
+    list.iter().any(|cases| cases.iter().any(is_share))
 }
 
 impl Geometry {
@@ -347,10 +361,8 @@ impl Geometry {
             match model {
                 Model::Leaf | Model::Free => Formula::FALSE,
                 Model::Grid if sideways => self.node(id).style.columns.is(|tracks| match tracks {
-                    Tracks::Count(_) | Tracks::Fit(_) => true,
-                    Tracks::List(list) => list
-                        .iter()
-                        .any(|t| t.iter().any(|(_, e)| matches!(e, Ext::Fill(_)))),
+                    Tracks::Count(_) | Tracks::Fit { .. } => true,
+                    Tracks::List(list) => has_share(list),
                 }),
                 Model::Grid | Model::ScrollBoth => Formula::FALSE,
                 Model::ScrollX if sideways => Formula::FALSE,
@@ -411,13 +423,19 @@ impl Geometry {
         } else {
             match self.model(id) {
                 Model::ScrollY | Model::ScrollBoth => Formula::TRUE,
-                Model::Leaf | Model::Free | Model::Flow | Model::Grid => Formula::FALSE,
-                _ => {
+                Model::Leaf | Model::Free | Model::Flow => Formula::FALSE,
+                model => {
+                    let gives_way = match model {
+                        Model::Grid => self.node(id).style.rows.is(|rows| has_share(rows)),
+                        _ => Formula::TRUE,
+                    };
                     let mut any = Vec::new();
-                    for child in self.nodes_inside(id) {
-                        any.push(self.node(child).when.clone() & self.can_shrink(child));
+                    if !crate::math::is_false(&gives_way) {
+                        for child in self.nodes_inside(id) {
+                            any.push(self.node(child).when.clone() & self.can_shrink(child));
+                        }
                     }
-                    Formula::or(any)
+                    gives_way & Formula::or(any)
                 }
             }
         };
@@ -472,7 +490,11 @@ impl Geometry {
     }
 
     pub(crate) fn place_x(&self, id: NodeId) -> Cases<Place> {
-        self.align_in(id).map(|align| sideways(*align)).merged()
+        let node = self.node(id);
+        let in_grid = node.kind != NodeKind::Layer
+            && (node.parent).is_some_and(|parent| self.model(parent) == Model::Grid);
+        let place = if in_grid { sideways_in_grid } else { sideways };
+        self.align_in(id).map(|align| place(*align)).merged()
     }
 
     pub(crate) fn place_y(&mut self, id: NodeId) -> Cases<Place> {

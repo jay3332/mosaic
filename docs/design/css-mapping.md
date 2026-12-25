@@ -20,7 +20,7 @@ The `<body>` has the class `C` and is as large as the window, so the outermost v
 
 The class of a container must be on the parent element of its children's elements. Nothing may stand between them, except where this document says so. Comments and empty text nodes are fine.
 
-Most views are one element. A few are two or three: text that is cut, `TextInput`, `Scroll`, a `Grid` with `.fit` and limits, and [some pictures and canvases](#pictures-of-two-elements). Then *the view* is the outermost one. It has the classes and values of the tables below, and everything that its parent looks at.
+Most views are one element. A few are two or three: text that is cut, `TextInput`, `Scroll`, a `Grid` with `.fit` or `.fill` and limits, and [some pictures and canvases](#pictures-of-two-elements). Then *the view* is the outermost one. It has the classes and values of the tables below, and everything that its parent looks at.
 
 ## Stylesheet
 
@@ -46,9 +46,9 @@ Most views are one element. A few are two or three: text that is cut, `TextInput
 .fit > .m { --col: 1 / -1; }
 .grid:not(.fit) > .m { --col: initial; }
 
-/* Views of two elements: a grid with `.fit` columns and limits, and what is cut. */
+/* Views of two elements: a grid with `.fit` or `.fill` columns and limits, and what is cut. */
 .limit { display: grid; grid-template: 100% / 100%; }
-.limit > :empty { display: none; }
+.limit:has(> :empty) { contain: layout; }
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 
 /* What is inside of `.cut`: text, and fields, which cover its padding. */
@@ -70,11 +70,14 @@ Most views are one element. A few are two or three: text that is cut, `TextInput
 .scroll.cut { display: grid; grid-template-rows: 100%; }
 .scroll > * { flex: 1 1 auto; }
 
-/* `align_self`. */
+/* `align_self`. In a grid, `ac` is only about the height. */
 .R > .as { align-self: var(--ay); }
 .C > .as { align-self: var(--ax); }
 .B > .as { align-self: var(--ay); justify-self: var(--ax); }
-.B > .am { align-self: center; }
+.box > .am { align-self: center; }
+.grid > .ac { justify-self: stretch; }
+.grid > .ac.wr { justify-self: start; }
+.grid > img.ratio.ac:not(.w, .hx, .fx) { width: auto; }
 
 /* Widths. */
 .R > .m { flex: 0 1 auto; }
@@ -136,7 +139,7 @@ img.ratio { width: fit-content; }
 .rel { position: relative; }
 canvas { display: block; contain: size; }
 .over { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; padding: inherit; }
-.B:not(.al) > canvas:not(.hy, .as) { align-self: stretch; }
+.B:not(.al, .av) > canvas:not(.hy, .as) { align-self: stretch; }
 
 /* The width of a picture with a height in px follows from that, in Safari only with `auto`. A cell has room for it only with `min-width: auto`. */
 .wr { width: auto; }
@@ -229,8 +232,9 @@ Words used in the tables:
 | `Icon` | `icon` | `--icon:` its size, or more [with `by`](#pictures-of-two-elements) |
 | `Image` without `aspect`, height is px and not more than the frame, and neither is `min_height` | | `min-height:` the frame |
 | `min_width`, `max_width`, `min_height`, `max_height` | | The CSS properties of the same names |
-| `align_self` | `as`, `am` for `.start` and `.end`, `ab` for `.baseline` | `--ax` and `--ay`: the words of the [alignment](#alignment), `--ay` as in a `Row`. With `.baseline` and a height in `%`, `--ay: start` |
+| `align_self` | `as`; `am` for `.start` and `.end`; `ab` for `.baseline`; `ac` for `.start`, `.center`, `.end` and `.baseline` | `--ax` and `--ay`: the words of the [alignment](#alignment), `--ay` as in a `Row`. With `.baseline` and a height in `%`, `--ay: start` |
 | `column_span: n` above 1 | `sp` | `--span: n` |
+| `column_span: .all` | `sp` | `--col: 1 / -1` |
 | `row_span: n` above 1 | | `grid-row: span n` |
 | `sticky` | `kt` `kb` `ks` `ke` for top, bottom, start and end | |
 | Padding | | `padding-block: top bottom; padding-inline: start end`. A [`Scroll`](#scroll) has it further inside |
@@ -240,15 +244,15 @@ Words used in the tables:
 
 ### Alignment
 
-| `align`, `align_self` | Across, `--ax` | Down in a `Row` or `Flow`, `--ay` | Down in a `Box` or `Grid` |
-|---|---|---|---|
-| `.start` | `start` | `start` | `center` |
-| `.center` | `center` | `center` | `center` |
-| `.end` | `end` | `end` | `center` |
-| `.stretch` | `stretch` | `normal` | `normal` |
-| `.baseline` | `start` | `first baseline` | `first baseline` |
-| `.top_start` `.top` `.top_end` | `start` `center` `end` | `start` | `start` |
-| `.bottom_start` `.bottom` `.bottom_end` | `start` `center` `end` | `end` | `end` |
+| `align`, `align_self` | Across, `--ax` | Across in a `Grid` | Down, `--ay` | Down in a `Box` |
+|---|---|---|---|---|
+| `.start` | `start` | `stretch` | `start` | `center` |
+| `.center` | `center` | `stretch` | `center` | `center` |
+| `.end` | `end` | `stretch` | `end` | `center` |
+| `.stretch` | `stretch` | `stretch` | `normal` | `normal` |
+| `.baseline` | `start` | `stretch` | `first baseline` | `start` |
+| `.top_start` `.top` `.top_end` | `start` `center` `end` | the same | `start` | `start` |
+| `.bottom_start` `.bottom` `.bottom_end` | `start` `center` `end` | the same | `end` | `end` |
 
 `normal` stretches like `stretch`, but not pictures. For `align_self: .stretch`, an `Image` or `Icon` needs `--ay: start`, and `--ax: start` with `wr`. An `Image` with `aspect` whose width is `.auto` and height its own needs `width: auto`. A `<canvas>` needs `--ay: stretch`.
 
@@ -259,8 +263,8 @@ Words used in the tables:
 | `Row` | `R`; `bl` with `align: .baseline`, `str` with `.stretch` | `gap`, `align-items:` down, `justify-content` |
 | `Flow` | `R flow`; `bl` and `str` as for a `Row` | `gap: 4px 8px` (`line_gap` or else `gap`, then `gap`), `align-items:` down, `justify-content` |
 | `Column` | `C`; `al` when `align` is set to something that isn't `.stretch` | `gap`, `align-items:` across, `justify-content` |
-| `Box` | `B box`; `al` as for a `Column` | `align-items:` down (`start` for `.baseline`), `justify-items:` across |
-| `Grid` | `B grid`, and `cN` for a count or list of N columns or `fit`; `al` as for a `Column`; `bl` with `align: .baseline` | `gap: 4px 8px` (`line_gap` or else `gap`, then `gap`), `align-items:` down, `justify-items:` across, `align-content: stretch` when `align` is `.stretch` or not set, `grid-template-columns` |
+| `Box` | `B box`; `al` as for a `Column` | `align-items:` down in a `Box`, `justify-items:` across |
+| `Grid` | `B grid`, and `cN` for a count or list of N columns, or `fit` for `.fit` and `.fill`; `al` with a name that has `top` or `bottom` in it, `av` with `.start`, `.center`, `.end` and `.baseline`; `bl` with `.baseline` | `gap: 4px 8px` (`line_gap` or else `gap`, then `gap`), `align-items:` down, `justify-items:` across with `al`, `align-content: stretch` when `align` is `.stretch` or not set, `grid-template-columns`, `grid-template-rows` |
 | `Scroll`, `Layer` | See [Scroll](#scroll) and [Layer](#layer) | |
 
 `justify` is `justify-content`: nothing for `.start`, `safe center`, `safe end`, `space-between`, `space-around`, `space-evenly`.
@@ -271,9 +275,13 @@ Words used in the tables:
 |---|---|
 | `3` | `repeat(3, minmax(0, 1fr))` |
 | `.fit(min: 240px)` | `repeat(auto-fill, minmax(min(240px, 100%), 1fr))` |
+| `.fit(min: 240px, most: 3)`, with a `gap` of 8px | `repeat(auto-fill, minmax(max(min(240px, 100%), (100% + 8px) / 3.5 - 8px), 1fr))` |
+| `.fill(…)` | the same as `.fit` with `auto-fit` in place of `auto-fill` |
 | `[200px, .hug, 2fr]` | `200px max-content minmax(0, 2fr)` |
 
-A `Grid` with `.fit` columns is two elements when `min_width` or `max_width` is set, or `aspect` together with `min_height` or `max_height`. The outer one is the view and has the class `limit` in place of `B grid fit`. The inner one has `B grid fit` and the values of this table, but not `m`. While it is empty it isn't shown, because its lower edge would count as the baseline instead of that of the view.
+`rows` is `grid-template-rows`, with the entries of a list of columns: `[.hug, 1fr, .hug]` is `max-content minmax(0, 1fr) max-content`.
+
+A `Grid` with `.fit` or `.fill` columns is two elements when `min_width` or `max_width` is set, or `aspect` together with `min_height` or `max_height`. The outer one is the view and has the class `limit` in place of `B grid fit`. The inner one has `B grid fit` and the values of this table, but not `m`.
 
 ### Other views
 
@@ -316,7 +324,7 @@ Browsers size replaced elements by rules of their own, and Safari by others than
 ```
 
 - An `Icon`, unless its height is in px, or is own while the width is own or px. With `fill` it always is. So the usual icons are one element.
-- An `Image` that covers or is filled, and a `Canvas`, in a `Grid`: when the height is in `%` and not filled, or when it fills or is filled and `max_height` is set.
+- An `Image` that covers or is filled, and a `Canvas`, in a `Grid`: when the height is in `%` and not filled, or when it fills or is filled and `max_height` is set. If the `Grid` has `rows`, also when it fills or is filled and has padding above or below, such a border, or a `min_height`, because then it can be higher than its row.
 
 An `Icon` with `by` has its natural width in `--icon`, without the frame, and limits of the height count for it: `H * ratio - X`, but at least 0. `H` is `(size + X) / ratio` after `max_height` and `min_height`, and at least `Y`.
 An `Icon` of two elements that fills or is filled along a `Row`, `Flow` or horizontal `Scroll` and has a `max_width` also gets `--least: var(--icon)`.
@@ -423,7 +431,7 @@ An `.auto` size may act as `.fill`, and views that hold a `Scroll` may shrink. C
 |---|---|---|---|
 | `Row` `Column` `Box` `Layer` | a child does | a child does | a child does |
 | `Flow` | a child does | no | no |
-| `Grid` | `columns` is a count, `.fit`, or a list with an `fr` | no | no |
+| `Grid` | `columns` is a count, `.fit`, `.fill`, or a list with an `fr` | no | a child does, and `rows` has an `fr` |
 | `Scroll(axis: .vertical)` | a child does | no | yes |
 | `Scroll(axis: .horizontal)` | no | a child does | a child does |
 | `Scroll(axis: .both)` | no | no | yes |
@@ -485,8 +493,10 @@ Rules in the style sheet that look odd, and what goes wrong without them.
 - **`minmax(0, 1fr)`**: a plain `1fr` can't be narrower than its content, so columns of the same weight would have different widths.
 - **`.grid { grid-auto-rows: minmax(max-content, auto) }`**: rows hug. With `auto` alone, a row with a scroll or picture in it would get lower than its content when the grid has too little height.
 - **`span min(var(--span), var(--in))`**: a span of more columns than there are would add columns.
-- **`.limit`**: how many columns fit is found from `max-width` before the width is known, although the grid may end up narrower.
-- **`.fit` and spans**: a browser doesn't tell how many columns `auto-fill` made, so a view that spans more than one covers the whole line. The rule in section 10 is the same.
+- **`.limit`**: how many columns fit is found from `max-width` before the width is known, although the grid may end up narrower. With `contain: layout` the lower edge of the view is its baseline while the grid in it is empty, and not that of the grid.
+- **`.fit` and spans**: a browser doesn't tell how many columns `auto-fill` or `auto-fit` made, so a view that spans more than one covers the whole line. The rule in section 10 is the same.
+- **`(100% + 8px) / 3.5 - 8px`** is the width of a column when three and a half fit into the line. If none is narrower than that, at most three do. With 3 in place of 3.5, a division that is rounded could make them two.
+- **`av`**: `normal` doesn't stretch a `<canvas>`, so where a `Grid` stretches, a rule does it. It must not in a `Grid` that says where its children stand.
 - **`hx` and not `align-self: start`**: a hugging view is never stretched but still follows `align`.
 - **`ratio` has `min-height: 0`**: CSS makes a box with `aspect-ratio` as high as its content anyway. Section 10 doesn't, so that the height follows from the width alone.
 - **`calc(H * ratio)`** for a width that follows from the height: with `aspect-ratio` alone, padding, limits and flex each change which side wins.
