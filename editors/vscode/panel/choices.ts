@@ -26,6 +26,12 @@ export class ChoicesForm {
     form.addEventListener('submit', event => event.preventDefault());
   }
 
+  /** The next choice can come before the program has this one. */
+  #change(what: Partial<Chosen>): void {
+    this.#chosen = { ...this.#chosen, ...what };
+    this.#choose(what);
+  }
+
   /** Whether there is something to choose. */
   show(component: string | null, choices: Choices, wrong: readonly { name: string; why: string }[], chosen: Chosen): boolean {
     this.#chosen = chosen;
@@ -61,7 +67,7 @@ export class ChoicesForm {
   }
 
   #addList(key: string, name: string, first: string, others: readonly string[], change: (value: string | undefined) => Partial<Chosen>): void {
-    const control = make('select', { onchange: () => this.#choose(change(control.value || undefined)) });
+    const control = make('select', { onchange: () => this.#change(change(control.value || undefined)) });
     fill(control, [['', first], ...others.map(other => [other, other] as const)]);
     this.#add(key, name, '', { control });
   }
@@ -78,7 +84,7 @@ export class ChoicesForm {
     const { name, kind, type, options = [] } = prop;
     const give = (value: unknown) => {
       const { props } = this.#chosen;
-      this.#choose({ props: changed(props, this.#component, changed(props?.[this.#component], name, value)) });
+      this.#change({ props: changed(props, this.#component, changed(props?.[this.#component], name, value)) });
     };
     let control: Row['control'];
     if (kind === 'case') {
