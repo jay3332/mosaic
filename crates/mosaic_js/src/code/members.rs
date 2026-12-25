@@ -7,11 +7,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use mosaic_abi::PropId;
 use mosaic_base::{BitSet, Idx, Span, Symbol};
 use mosaic_ir::outside::FromOutside;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    CellId, CellKind, Code, CompId, CompKind, Component, ContextId, Expr, ExprKind, FuncBody,
+    Attr, CellId, CellKind, Code, CompId, CompKind, Component, ContextId, Expr, ExprKind, FuncBody,
     FuncId, Program, ServiceId, Ty, TyId,
 };
 
@@ -222,6 +223,13 @@ impl Facts {
                     }
                 }
                 walk::walk_component(self, comp);
+            }
+            fn attr(&mut self, attr: &Attr) {
+                // A link calls the router by itself, also when nothing else in the program does.
+                if attr.prop == PropId::Href {
+                    self.1.called.extend(FromOutside::Push.find(self.0));
+                }
+                self.code(&attr.value);
             }
             fn expr(&mut self, e: &Expr) {
                 match &e.kind {
