@@ -50,6 +50,8 @@ jobs:
       - run: node site/check.mjs
       - name: Test in browsers
         working-directory: site
+        env:
+          BROWSERS: chromium,firefox,webkit
         run: |
           npm ci
           npx playwright install --with-deps chromium firefox webkit
