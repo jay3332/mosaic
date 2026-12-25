@@ -538,7 +538,7 @@ export component App {
   // The person decides.
   await page.click('#console button');
   await page.waitForTimeout(500);
-  assert.deepEqual(asked.filter(path => /stolen|moved/.test(path)), ['/moved?with=words']);
+  assert.deepEqual(asked.filter(path => /stolen|moved/.test(path)), ['/moved']);
   await page.done();
 });
 
