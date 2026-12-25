@@ -67,7 +67,7 @@ fn refined(cx: &mut Cx<'_>, id: RefinedId, value: &Value) -> Result<(), Trap> {
         captures: Fields::default(),
         scope: None,
     };
-    let why = match cx.call(&condition, &mut [value.clone()]) {
+    let (what, why) = match cx.call(&condition, &mut [value.clone()]) {
         Ok(holds) if holds.as_bool() => return Ok(()),
         Ok(_) => ("doesn't hold", String::new()),
         Err(trap) if matches!(trap.code(), Code::Interrupted | Code::Unsupported) => {
@@ -77,7 +77,6 @@ fn refined(cx: &mut Cx<'_>, id: RefinedId, value: &Value) -> Result<(), Trap> {
     };
     let program = cx.program();
     let (name, value) = (program.refined[id].name, show(program, base, value));
-    let (what, why) = why;
     Err(mistake(&format!(
         "the checker has proved the condition of `{name}` here, but it {what} for {value}{why}"
     )))

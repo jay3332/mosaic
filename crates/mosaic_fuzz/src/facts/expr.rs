@@ -336,17 +336,29 @@ impl Writer {
         }
     }
 
-    /// The name of a condition that was evaluated before.
+    /// The name of a condition that was evaluated before. What it says ends as soon as anything in the condition changes, also what it
+    /// says about something else.
     fn flagged(&mut self) -> Condition {
         let flag = &self.flags[self.rng.below(self.flags.len())];
-        let is_same = flag.changes == self.changes_in(&self.read_in(&flag.name));
+        let vars = self.read_in(&flag.name);
+        let is_same = flag.changes == self.changes_in(&vars);
         let [yes, no] = [&flag.yes, &flag.no].map(|said| {
             let both = said.iter().zip(&self.facts);
             let mut facts: Facts = both
                 .map(|(said, now)| match (said, now) {
                     (Known::No, _) | (_, Known::Yes { .. }) => now.clone(),
-                    (Known::Yes { .. }, Known::No) if !is_same => Known::Perhaps(Doubt::default()),
-                    (Known::Yes { .. }, _) if !is_same => now.clone(),
+                    (
+                        Known::Yes {
+                            test, expression, ..
+                        },
+                        _,
+                    ) if is_same => Known::Yes {
+                        test: *test,
+                        expression: *expression,
+                        vars: vars.clone(),
+                    },
+                    (Known::Yes { .. }, Known::No) => Known::Perhaps(Doubt::default()),
+                    (Known::Yes { .. }, _) => now.clone(),
                     _ => said.clone(),
                 })
                 .collect();
