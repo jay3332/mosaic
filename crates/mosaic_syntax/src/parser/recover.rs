@@ -14,6 +14,13 @@ use crate::token::{Token, TokenKind as T};
 /// No matching bracket.
 const NO_PAIR: u32 = u32::MAX;
 
+/// How many problems are kept for a file. Nobody reads more, and each takes hundreds of times as much memory as the
+/// text that it is about.
+pub(crate) const MAX_DIAGNOSTICS: usize = 10_000;
+
+/// The longest message or title, in bytes. Some repeat what is in the source, which can be anything.
+const MAX_MESSAGE: usize = 400;
+
 /// What error recovery remembers.
 #[derive(Default)]
 pub(super) struct State {
@@ -23,6 +30,8 @@ pub(super) struct State {
     pairs: Option<Vec<u32>>,
     /// Diagnostics that collect repeated mistakes: token identifying the group, code, index of the diagnostic.
     groups: Vec<(usize, &'static str, usize)>,
+    /// How many bytes all fixes write.
+    written: usize,
     /// The start of the item in which too deep nesting was reported.
     deep_in: Option<usize>,
     /// The first token of the current item.
@@ -94,14 +103,45 @@ impl Parser<'_> {
                     "`@` has no meaning in Mosaic",
                 );
             }
-            self.diagnostics.push(diagnostic);
+            self.report(diagnostic);
         }
         self.recovery.error_at = Some(self.pos);
     }
 
     /// Reports a mistake that was understood, so that parsing continues as if it were not there.
-    pub(super) fn report(&mut self, diagnostic: Diagnostic) {
+    ///
+    /// The diagnostic is the last one until the next is reported, also when there are more than are kept.
+    pub(super) fn report(&mut self, mut diagnostic: Diagnostic) {
+        shorten(&mut diagnostic.message);
+        // Things inside of each other can each repeat all that is in them.
+        for fix in &mut diagnostic.fixes {
+            shorten(&mut fix.title);
+            self.recovery.written += fix.edits.iter().map(|e| e.text.len()).sum::<usize>();
+        }
+        if self.recovery.written > 4 * self.text.len() + 0x1_0000 {
+            diagnostic.fixes.clear();
+        }
+        if self.diagnostics.len() > MAX_DIAGNOSTICS {
+            let is_error = self.diagnostics[MAX_DIAGNOSTICS].is_error();
+            if is_error && !diagnostic.is_error() {
+                return;
+            }
+            self.keep_diagnostics(MAX_DIAGNOSTICS);
+        }
         self.diagnostics.push(diagnostic);
+    }
+
+    /// Puts what was reported in the order of the source.
+    pub(super) fn sort_diagnostics(&mut self) {
+        let diagnostics = &mut self.diagnostics;
+        diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
+        if diagnostics.len() > MAX_DIAGNOSTICS
+            && let Some(last) = diagnostics.last_mut()
+        {
+            let note =
+                "There are more mistakes in this file, which come up when these are corrected.";
+            last.notes.push(note.to_owned());
+        }
     }
 
     /// Marks the current token so that errors at it are not reported.
@@ -306,7 +346,7 @@ impl Parser<'_> {
                 } else {
                     insert.push('\n');
                     let indent = self.indent(self.tokens[*open].span.start);
-                    insert.extend(std::iter::repeat_n(' ', indent));
+                    insert.push_str(&indentation(indent));
                     insert.push('}');
                 }
             }
@@ -332,7 +372,7 @@ impl Parser<'_> {
             }
             diagnostic = diagnostic.fix(FixStatus::Likely, format!("add `{close}`"), at, close);
         }
-        self.diagnostics.push(diagnostic);
+        self.report(diagnostic);
         self.hush();
     }
 
@@ -528,10 +568,10 @@ impl Parser<'_> {
                 }
             }
             None => {
-                self.recovery
-                    .groups
-                    .push((group, diagnostic.code, self.diagnostics.len()));
-                self.diagnostics.push(diagnostic);
+                let code = diagnostic.code;
+                self.report(diagnostic);
+                let index = self.diagnostics.len() - 1;
+                self.recovery.groups.push((group, code, index));
             }
         }
     }
@@ -578,7 +618,9 @@ impl Parser<'_> {
     #[cold]
     pub(super) fn keep_diagnostics(&mut self, count: usize) {
         self.diagnostics.truncate(count);
-        self.recovery.groups.retain(|(_, _, index)| *index < count);
+        // They are in the order of their diagnostics.
+        let groups = &mut self.recovery.groups;
+        while groups.pop_if(|(_, _, index)| *index >= count).is_some() {}
     }
 
     // Depth.
@@ -600,7 +642,7 @@ impl Parser<'_> {
             return;
         }
         self.recovery.deep_in = Some(self.recovery.item);
-        self.diagnostics.push(
+        self.report(
             Diagnostic::error(
                 "syntax.too_deep",
                 self.tok.span,
@@ -658,6 +700,24 @@ impl Parser<'_> {
             span: Span::new(self.file, start, end),
             text: text.into(),
         }
+    }
+}
+
+/// White space for a new line. Sources may have lines that begin with a million spaces, and a fix may have many lines.
+pub(super) fn indentation(columns: usize) -> String {
+    " ".repeat(columns.min(80))
+}
+
+/// Cuts a message off that is too long to be read.
+fn shorten(message: &mut String) {
+    if message.len() <= MAX_MESSAGE {
+        return;
+    }
+    let end = (0..=MAX_MESSAGE).rfind(|i| message.is_char_boundary(*i));
+    message.truncate(end.unwrap_or(0));
+    message.push('…');
+    if message.matches('`').count() % 2 == 1 {
+        message.push('`');
     }
 }
 

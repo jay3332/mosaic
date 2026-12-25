@@ -9,6 +9,7 @@ mod text;
 
 use mosaic_base::{Diagnostic, Edit, FileId, FixStatus, Span, Symbol};
 
+use crate::parser::recover::MAX_DIAGNOSTICS;
 use crate::token::{Comment, CommentKind, Token, TokenKind as T};
 
 pub use numbers::{color_value, number_value};
@@ -163,7 +164,6 @@ impl Lexer<'_> {
         match self.lone_returns {
             Some(index) => self.out.diagnostics[index].fixes[0].edits.push(edit),
             None => {
-                self.lone_returns = Some(self.out.diagnostics.len());
                 self.report(
                     Diagnostic::error(
                         "syntax.character",
@@ -176,6 +176,7 @@ impl Lexer<'_> {
                         vec![edit],
                     ),
                 );
+                self.lone_returns = Some(self.out.diagnostics.len() - 1);
             }
         }
         if !self.strings.is_empty() {
@@ -211,7 +212,12 @@ impl Lexer<'_> {
         self.push(kind, start, self.pos);
     }
 
+    /// Adds a diagnostic. Beyond the limit it takes the place of the last one, as in the parser.
     fn report(&mut self, diagnostic: Diagnostic) {
+        if self.out.diagnostics.len() > MAX_DIAGNOSTICS {
+            self.out.diagnostics.truncate(MAX_DIAGNOSTICS);
+            self.lone_returns.take_if(|index| *index == MAX_DIAGNOSTICS);
+        }
         self.out.diagnostics.push(diagnostic);
     }
 

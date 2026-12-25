@@ -4,7 +4,7 @@
 use mosaic_base::{Diagnostic, FixStatus, Span};
 
 use super::super::component::Owner;
-use super::super::recover::is_closer;
+use super::super::recover::{indentation, is_closer};
 use super::super::{Ctx, Parser};
 use crate::ast::{Arg, ArgKind, Block, Stmt, StmtKind};
 use crate::token::TokenKind as T;
@@ -413,7 +413,7 @@ impl Parser<'_> {
         let text = if one_line {
             " }".to_owned()
         } else {
-            format!("\n{}}}", " ".repeat(base))
+            format!("\n{}}}", indentation(base))
         };
         let edit = self.edit(end, end, text);
         self.colon_edit(edit);
