@@ -18,6 +18,22 @@ The branch begins with `local/playground` and `local/seeing`.
 - The content policy allows only the files of the extension, scripts with a nonce, and a thread from the page's own text.
 - The package is 5.94 MB with `show.wasm` made with `--fast` (17.2 MB unpacked), and was 4.46 MB with the smaller one.
 
+**The module** (`crates/mosaic_play`, `mosaic_tools::stage`):
+
+- `show` takes only the files that changed, with `gone`, and everything that can be chosen: size, dark, theme, language, size of text, properties, and what plays a service. State stays with all of them.
+- With `stage`, the answer says what can be chosen, who plays the services, which questions nobody answers, and which files are left out. Without it, `show` does what it has always done, for the playground.
+- `at` says where the view under a point is written, or the one with the focus.
+- Of all files but the shown one, only the code that it needs is checked (`mosaic_check::check_shown`). Without that, a letter in a package of 46 files cost 260 to 360 ms of the processor instead of 20 to 100.
+- `node playground/build.mjs --show --fast` makes the module for speed instead of size, for an extension that has it on the disk.
+
+**The language server** (`crates/mosaic_lsp`):
+
+- `mosaic/preview` sends the files of the package and of those that it needs, as they are in the editor. After the first answer only what is different.
+- The component is the one that the cursor is in. In a function, a constant or a `style`, the one from before stays. Without one, it is a component that uses what the cursor is in: in the same file, then in a file that imports it. Otherwise it is the last one of the file, or the app.
+- It works for a file without a package, too, and with files that have errors.
+- An answer doesn't wait for a check. The request goes before all others that wait, but never before a change of a file.
+- `mosaic/previewChanged` comes when a file has changed on the disk.
+
 Changed: paths of other packages begin with `widgets:/`, not `widgets:`, since a module could be called like that; `show` says `error` for a theme or a stand-in that isn't there; `frame` has `stand_ins` and `unanswered` together, whenever there is a new question.
 
 Changed by the second half: `has_app` in the answer of `show`; `at` without a place is the view with the focus; `version` lists `at`. The panel hides `BaseDark` and `TerminalTheme`, which are the library's, so a program without a theme of its own has no theme to choose.

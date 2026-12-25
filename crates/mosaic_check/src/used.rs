@@ -242,7 +242,9 @@ impl Checker<'_> {
                 found
                     .extend(services.filter_map(|service| self.program.services[*service].default));
                 if let Some(implements) = &comp.implements {
-                    funcs.extend(&self.program.services[implements.service].methods);
+                    let service = &self.program.services[implements.service];
+                    found.extend(service.default);
+                    funcs.extend(&service.methods);
                 }
             }
         }
