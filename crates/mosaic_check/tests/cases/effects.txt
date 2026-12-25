@@ -408,6 +408,38 @@ export service store { func load(id: int) -> string }
 >> type.mismatch 3:33 `"1"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("1")` reads a number, and gives `none` for other texts
 
+## waiting for something with needs in a function that does not wait
+async func load() -> int needs { clock } {
+  await clock.sleep(1s)
+  return 1
+}
+func a() -> int = await load()
+func b() -> int needs { random } = await load() + random.int(1, 2)
+async func c() { load() }
+func d() { let n = spawn load() }
+
+## waiting in a computed value
+async func load(n: int) -> int needs { clock } {
+  await clock.sleep(1s)
+  return n
+}
+component Page {
+  consume clock
+  property n: int
+  computed a = await load(n)
+  computed b = await   load(1) + 1
+  computed c = spawn load(2)
+  computed d: int = await load(3)
+  Text("a")
+}
+
+## a computed value that calls something with needs
+struct Die {
+  sides: int
+  computed roll: int = throw_it()
+  func throw_it() -> int needs { random } = random.int(1, sides)
+}
+
 ## spawn in code that can't wait
 async func tick() { }
 func pure() { spawn tick() }

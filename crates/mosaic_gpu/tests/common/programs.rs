@@ -103,8 +103,8 @@ fn larger(at: Point, _: Rect, behind: &Backdrop) -> Color {
 
 fn pictured(at: Point, rect: Rect, seen: &Backdrop) -> Color {
     let (heights, colors) = (seen.picture(0), seen.picture(1));
-    let x = at.x / rect.width() * 1.2 - 0.1;
-    let y = at.y / rect.height() * 1.2 - 0.1;
+    let x = at.x / rect.width() * 1.17 - 0.11;
+    let y = at.y / rect.height() * 1.17 - 0.11;
     let smooth = at.x < rect.width() / 2.0;
     if at.y < 20.0 {
         return heights.at(x, y * 3.0, smooth);

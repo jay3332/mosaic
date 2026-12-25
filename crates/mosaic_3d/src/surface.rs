@@ -1,4 +1,4 @@
-//! The color of a pixel. `gpu/scene.glsl` does the same, line by line.
+//! The color of a pixel. `gpu/scene.frag` does the same, line by line.
 
 use crate::environment::reflected;
 use crate::frame::{Draw, Frame};

@@ -1,8 +1,9 @@
 // `Scroll`, sizes, and lists that only make what is near the visible part.
 import { inOrder, kill, turn, turnInFrame, now } from './tree.js';
 import { eachKeyed, removeNodes } from './block.js';
-import { press } from './event.js';
-import { elementsOf, entering, seen } from './motion.js';
+import { canScroll, chain, isHere, isMirrored, nearest, press } from './event.js';
+import { frontLayer } from './layer.js';
+import { elementsOf, entering, lessMotion, seen } from './motion.js';
 
 /** The std's `ScrollPosition` */
 export const scrollPosition = el => ({
@@ -27,29 +28,80 @@ export const stickToEnd = (el, sticks = true) => {
   };
 };
 
+/** What a mouse button or a finger went down on last. */
+export const pressed = { _on: undefined };
+export const onPressed = e => { pressed._on = e.target };
+/** How far a key moves an element that scrolls, or nothing if it doesn't or can't. Something that only goes sideways does so by pages, too. */
+export const stepOf = (el, key, shift) => {
+  const sideways = el.classList.contains('Sx'), view = sideways ? el.clientWidth : el.clientHeight, arrow = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(key),
+    // A little of what was seen before stays.
+    page = Math.max(view - 40, view / 2);
+  let by = arrow < 0 ? { PageUp: -page, PageDown: page, ' ': shift ? -page : page, Home: -1e9, End: 1e9 }[key] : arrow % 2 ? 40 : -40;
+  const x = arrow < 0 ? sideways : arrow > 1;
+  if (arrow < 0 && x && isMirrored()) by = -by;
+  if (by && /\bS[xy]\b/.test(el.className) && canScroll(el, x ? by : 0, x ? 0 : by)) return x ? { left: by } : { top: by };
+};
+/**
+ * What a key scrolls that nobody has used, as `[element, step, whether browsers do it]`: the innermost around the view with the focus that can still move this
+ * way, or else the first one inside. Without a focus, the view that was pressed last takes its place, and then the layer in front or the window.
+ */
+export const scrollFor = (key, shift) => {
+  const at = document.activeElement || document.body, name = at.localName;
+  // There it moves the caret, chooses something or clicks.
+  if (name === 'textarea' || at.isContentEditable || /^(input|select)$/.test(name) && !/^Page/.test(key) || name === 'button' && key === ' ') return;
+  const layerOf = el => nearest(el, n => n._layer) || null, has = at !== document.body && !at._layer;
+  let front = document.body;
+  front = frontLayer() || front;                                                    //?LAYER
+  const on = has ? at : pressed._on?.isConnected && layerOf(pressed._on) === layerOf(front) ? pressed._on : null;
+  for (const el of chain(on)) {
+    const step = stepOf(el, key, shift);
+    if (step) return [el, step, /^Arrow/.test(key) || !!step.top];
+  }
+  const from = has ? at : front;
+  for (const el of from.querySelectorAll('.Sy,.Sx')) {
+    const step = layerOf(el) === layerOf(from) && isHere(el) && stepOf(el, key, shift);
+    if (step && el.checkVisibility({ visibilityProperty: true })) return [el, step, false];
+  }
+};
+/** `keydown`, after everything else that listens to it. Browsers only scroll what is around the focus or was pressed last, and sideways only by arrows. */
+export const onScrollKey = e => {
+  // Tests of programs scroll by themselves.
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || !e.isTrusted) return;
+  const [el, step, byBrowser] = scrollFor(e.key, e.shiftKey) || [];
+  if (!el || byBrowser) return;
+  e.preventDefault();
+  el.scrollBy({ ...step, behavior: e.repeat || lessMotion() ? 'instant' : 'smooth' });
+};
+
 /** The size of an element's box, without transforms. */
 export const sizeOf = el => {
   const { width, height } = getComputedStyle(el);
   return [parseFloat(width) || 0, parseFloat(height) || 0];
 };
 export const observed = { _sizes: undefined, _of: new WeakMap };
-/** Tells about new sizes of elements that somebody watches. */
-export const checkSizes = els => turnInFrame(() =>
-  els.flatMap(el => observed._of.get(el)).sort((a, b) => a[0] - b[0] || inOrder(a[2], b[2])).forEach(c => c[1]()));
+/** Tells about new sizes of elements that somebody watches. Without one there is no turn. */
+export const checkSizes = els => {
+  const found = els.flatMap(el => observed._of.get(el)).filter(c => c[3]());
+  if (found.length) turnInFrame(() => found.sort((a, b) => a[0] - b[0] || inOrder(a[2], b[2])).forEach(c => c[1]()));
+};
 /**
- * Runs `f(width, height)` for the first size of an element of `o`, which is before `mount`, and when it has changed. `rank` is 1 for `self.width` and
- * `self.height`, which are cells that `f` sets, and 2 for `resize`. `sides` are those that count: 1 the width, 2 the height. After its first size, `f` hears of
- * at most one other in a turn, and of the rest in the next frame. If the root of a component is replaced, all of its roots share one `f`.
+/**
+ * Runs `f(width, height)` for the first size of an element of `o`, which is before `mount`, and when it has changed. `sides` tells what counts: 1 is the width,
+ * 2 the height, 3 both, for an instance that uses `self.width` or `self.height`, which are cells that `f` sets. Without it, it is for `resize`, which comes after
+ * those and hears of both. After its first size, `f` hears of at most one other in a turn, and of the rest in the next frame. If the root of a component is
+ * replaced, all of its roots can share one `f`.
  */
-export const watchSize = (o, el, f, rank, sides = 3) => {
+export const watchSize = (o, el, f, sides) => {
   const of = observed._of;
-  const check = [rank, () => {
-    const size = sizeOf(el), old = f._size;
-    if (o._path < 0 || !el.isConnected || old && (f._turn === now._turn || !(sides & 1 && size[0] !== old[0] || sides & 2 && size[1] !== old[1]))) return;
-    if (old) f._turn = now._turn;
-    f(...f._size = size);
+  const isNew = () => {
+    const [width, height] = sizeOf(el), old = f._size;
+    return o._path >= 0 && el.isConnected && (!old || sides !== 2 && width !== old[0] || sides !== 1 && height !== old[1]);
+  }, check = [sides ? 1 : 2, () => {
+    if (!isNew() || f._size && f._turn === now._turn) return;
+    if (f._size) f._turn = now._turn;
+    f(...f._size = sizeOf(el));
     return true;
-  }, el];
+  }, el, isNew];
   (o._sizes ||= []).push(check), now._sizes.add(check);
   observed._sizes ||= new ResizeObserver(entries => checkSizes(entries.map(e => e.target)));
   if (!of.has(el)) of.set(el, []);

@@ -36,8 +36,9 @@ pub fn copies(stmts: &mut Vec<Stmt>, counts: &mut Counts) {
             continue;
         };
         stmts.remove(i);
+        // Functions that come before it can use it too, when they run later.
         let mut replace = Replace { var, value };
-        for s in &mut stmts[i..] {
+        for s in &mut *stmts {
             replace.stmt(s);
         }
     }
