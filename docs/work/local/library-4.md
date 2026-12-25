@@ -32,6 +32,8 @@ The four large parts come next, one after the other. Each is built, and brought 
 
 Not yet as a whole.
 
+Somebody who hadn't written the part for the engine read it, and found ten mistakes. Eight are corrected, with tests for the four that mattered: icons that follow the line never turned in a real page, because the rules for right to left were only written for programs with a context `direction`, which only tests have; an icon that differs from the one before only in following the line kept the old answer; a list went on saying that several can be chosen when that was over; and it counted checkboxes and the entries of inner lists. The other two are under *Findings*.
+
 ## Questions
 
 None.
@@ -40,8 +42,11 @@ None.
 
 - For the engineers of `crates/mosaic_js/src` and `crates/mosaic_c/src`: this branch changes `css/look.rs`, `css/cascade.rs`, `css/finish.rs`, `code/view/meaning.rs`, `code/view/special.rs` and `code/view/start.rs` in the first, and `runtime/include/mosaic.h` with its tests in the second.
 - For `phone`: `site/lib/icons.mjs` knows icons that have `mirrors: true`.
+- For the engineer of `mosaic_c`: `crates/mosaic_c/src/whole/library.rs` builds the library of the runtime one at a time now, in a commit of its own. The file for it had a name for each process, but tests build in several threads of one, so they took it away from each other. That is why some 14 tests of `Native` have failed in every run of `Whole`.
 - For the cloud: `whole.yml` runs the tests of `mosaic_scene` with the feature `accesskit` now, in a commit of its own. Without it, all of `crates/mosaic_scene/src/tests/kit.rs` was left out, and it could stop compiling without anybody seeing it.
 
 ## Findings
 
+- On the web, `offset_x`, gradients from `.start` and the `align` of an `Image` only change their side in programs that ask for `direction`, or have an icon that follows the line. If somebody puts another program into a page with `dir="rtl"`, its rows are mirrored and these aren't. I would write these rules whenever a program uses one of them; it costs some 60 letters. That is for the engineer of `mosaic_js` to decide.
+- On the web, an entry of a menu whose role is calculated (`role: if a { .menu_item } else { .button }`) and that can be checked stays a `menuitem`, for which ARIA has no `aria-checked`. In the scene it is right.
 - "⌘+" is written as "+⌘" from right to left. Texts that always run from left to right would need a way to say so.
