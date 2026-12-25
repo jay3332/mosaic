@@ -7,6 +7,7 @@ mod common;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use common::app::{
     App, Outcome, browser, build, compile, repository, run_tests, run_tests_in_node,
@@ -218,6 +219,8 @@ struct Item {
     states: Vec<String>,
     /// left, top, width, height
     at: [f64; 4],
+    /// The labels of what is inside, if it is called what is written in it.
+    inside: Vec<String>,
 }
 
 /// Roles whose label comes from the texts in them, which browsers and the interpreter then list or don't.
@@ -256,6 +259,20 @@ impl std::fmt::Display for Item {
 }
 
 impl Item {
+    /// `other` is what the interpreter shows.
+    fn is_same(&self, other: &Self) -> bool {
+        // Browsers also count everything inside that has a label of its own.
+        let mut label = self.label.clone();
+        for inside in self.inside.iter().filter(|inside| !inside.is_empty()) {
+            if label.matches(inside).count() > other.label.matches(inside).count() {
+                label = words(&label.replacen(inside, "", 1));
+            }
+        }
+        (&self.role, &self.value, &self.states) == (&other.role, &other.value, &other.states)
+            && label == other.label
+            && self.is_at(other)
+    }
+
     fn has_inside(&self, other: &Self) -> bool {
         let [x, y, w, h] = self.at;
         let [left, top, width, height] = other.at;
@@ -282,17 +299,23 @@ impl Item {
 
 /// Without texts that belong to something around them.
 fn clean(items: Vec<Item>) -> Vec<Item> {
-    let mut around: Vec<Item> = Vec::new();
-    let mut out = Vec::new();
+    // Their places in the list.
+    let mut around: Vec<usize> = Vec::new();
+    let mut out: Vec<Item> = Vec::new();
     for item in items {
-        around.retain(|other| other.has_inside(&item));
-        let is_named = NAMED.contains(&item.role.as_str());
+        around.retain(|other| out[*other].has_inside(&item));
+        if item.role != "text" {
+            for other in &around {
+                out[*other].inside.push(item.label.clone());
+            }
+        }
         let is_nothing = item.role == "group" && item.label.is_empty();
-        if is_nothing || item.role == "text" && (!around.is_empty() || item.label.is_empty()) {
+        let is_part = matches!(item.role.as_str(), "text" | "image") && !around.is_empty();
+        if is_nothing || is_part || item.role == "text" && item.label.is_empty() {
             continue;
         }
-        if is_named && item.role != "text" {
-            around.push(item.clone());
+        if NAMED.contains(&item.role.as_str()) && item.role != "text" {
+            around.push(out.len());
         }
         out.push(item);
     }
@@ -324,10 +347,15 @@ fn read(line: &Json) -> Vec<Item> {
         Item {
             label: text(label),
             value: text(value),
-            states: ["checked", "disabled", "expanded", "level", "selected"]
-                .into_iter()
-                .filter_map(state)
-                .collect(),
+            // A button that stays pressed is one that is checked.
+            states: [
+                "checked", "disabled", "expanded", "level", "pressed", "selected",
+            ]
+            .into_iter()
+            .filter_map(state)
+            .map(|state| state.replace("pressed", "checked"))
+            .collect(),
+            inside: Vec::new(),
             at: std::array::from_fn(|i| numbers.get(i).and_then(Json::as_f64).unwrap_or(0.0)),
             role,
         }
@@ -355,11 +383,19 @@ fn shown(session: &mut Session) -> Vec<Item> {
                 .then(|| format!("level: {}", item.level)),
         );
         states.extend(item.selected.then(|| "selected: true".to_owned()));
+        // Browsers have one place for both.
+        let is_described = item.value.is_empty() && matches!(item.role.name(), "image" | "group");
+        let value = if is_described {
+            &item.hint
+        } else {
+            &item.value
+        };
         out.push(Item {
             role: item.role.name().to_owned(),
             label: words(&item.label),
-            value: words(&item.value),
+            value: words(value),
             states,
+            inside: Vec::new(),
             at: [point.x, point.y, size.width, size.height].map(f64::from),
         });
     }
@@ -414,7 +450,7 @@ fn shows_the_same() {
     if is_all() {
         // `MOSAIC_ONLY=player` takes only the programs with that in their paths.
         let part = std::env::var("MOSAIC_ONLY").unwrap_or_default();
-        for path in all_examples().iter().filter(|path| path.contains(&part)) {
+        for path in EXAMPLES.iter().filter(|path| path.contains(&part)) {
             let app = AssertUnwindSafe(build(path, &Entry::App, true));
             for size in [[1100, 800], [390, 844]] {
                 // One that can't be shown says nothing about the others.
@@ -432,10 +468,9 @@ fn shows_the_same() {
 /// The compiler makes a page of each of them. Much of what it takes for granted about its own work is asked only here.
 #[test]
 fn every_example_is_a_page() {
-    let all = all_examples();
     let threads = std::thread::available_parallelism().map_or(2, usize::from);
     let fails = |path: &str| catch_unwind(|| compile(path, &Entry::App, true)).is_err();
-    let (all, fails) = (&all, &fails);
+    let (all, fails) = (&*EXAMPLES, &fails);
     let wrong: Vec<&String> = std::thread::scope(|scope| {
         let part = |i: usize| all.iter().skip(i).step_by(threads);
         let some = |i: usize| move || part(i).filter(|path| fails(path)).collect::<Vec<_>>();
@@ -447,7 +482,7 @@ fn every_example_is_a_page() {
 }
 
 /// Every program in `examples`, and a page with every component of the library.
-fn all_examples() -> Vec<String> {
+static EXAMPLES: LazyLock<Vec<String>> = LazyLock::new(|| {
     let mut all = Vec::new();
     for folder in ["examples", "examples/apps", "examples/ports"] {
         let entries = std::fs::read_dir(repository().join(folder)).expect("a folder");
@@ -475,7 +510,7 @@ fn all_examples() -> Vec<String> {
     std::fs::write(&file, gallery + app).expect("a file");
     all.push(file.to_str().expect("a path that is text").into());
     all
-}
+});
 
 /// Where a browser shows something else than the interpreter in a window of this size, at the start and after each action: the first item of each step.
 fn shown_differently(
@@ -510,11 +545,8 @@ fn shown_differently(
     assert_eq!(found.len(), wanted.len(), "{path}");
     let mut wrong = Vec::new();
     for (step, (found, wanted)) in found.iter().map(read).zip(wanted).enumerate() {
-        let is_same = |(a, b): (&Item, &Item)| {
-            (&a.role, &a.label, &a.value, &a.states) == (&b.role, &b.label, &b.value, &b.states)
-                && a.is_at(b)
-        };
-        let at = found.iter().zip(&wanted).position(|pair| !is_same(pair));
+        let mut pairs = found.iter().zip(&wanted);
+        let at = pairs.position(|(found, wanted)| !found.is_same(wanted));
         if at.is_some() || found.len() != wanted.len() {
             // Both lists as a whole are next to the page, for a tool that compares files.
             for (name, list) in [("found", &found), ("wanted", &wanted)] {
