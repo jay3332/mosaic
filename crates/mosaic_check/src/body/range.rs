@@ -152,15 +152,23 @@ impl<'a> Body<'_, 'a> {
             return failed;
         }
         let mut before = Vec::new();
-        let values: Vec<Expr> = values
-            .into_iter()
-            .map(|v| match v.kind {
-                // Used twice, or evaluated only sometimes.
-                ExprKind::Local(_) => v,
-                _ => self.name_value(v, &mut before),
-            })
-            .collect();
-        let [value, low, high] = &values[..] else {
+        let mut named = Vec::with_capacity(values.len());
+        let mut left = values.into_iter();
+        while let Some(value) = left.next() {
+            // Each is used twice, or evaluated only sometimes. A variable can be read later if nothing in between can change it.
+            let is_still = |v: &Expr| matches!(v.kind, ExprKind::Local(_)) || is_inert(v);
+            let stays = match value.kind {
+                ExprKind::Local(local) => {
+                    !self.frame().locals[local].mutable || left.as_slice().iter().all(is_still)
+                }
+                _ => false,
+            };
+            named.push(match stays {
+                true => value,
+                false => self.name_value(value, &mut before),
+            });
+        }
+        let [value, low, high] = &named[..] else {
             return failed;
         };
         let above = self.compare(Op::Le, low.clone(), value.clone(), span);

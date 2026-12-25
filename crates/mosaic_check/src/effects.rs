@@ -122,6 +122,23 @@ impl<'a> Checker<'a> {
         info.needs.is_some() || self.is_of_instance(func)
     }
 
+    /// Whether states can change while a function value runs that was made by the code here: a lambda, or a function by its name.
+    pub fn changes_states(&self, func: FuncId) -> bool {
+        let info = &self.funcs[func];
+        let mut effects = info.effects.iter();
+        info.needs.is_some()
+            || effects.any(|effect| match effect.kind {
+                EffectKind::Read(_)
+                | EffectKind::Token(_)
+                | EffectKind::Print
+                | EffectKind::Local
+                | EffectKind::Refused => false,
+                EffectKind::Call(func) => self.may_change_state(func),
+                EffectKind::Closure(func) => self.changes_states(func),
+                _ => true,
+            })
+    }
+
     /// Follows the calls of all functions, and reports effects where there must be none.
     pub fn effects(&mut self) {
         let does = self.follow_calls(false);

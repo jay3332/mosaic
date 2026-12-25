@@ -6,7 +6,7 @@ use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::call::after;
 use super::expr::dimension;
-use super::flexible::is_float_literal;
+use super::flexible::{has_bits, is_float_literal, is_int_arithmetic};
 use super::infer::is_inert;
 use super::{Body, VarKind, Want};
 
@@ -119,7 +119,8 @@ impl<'a> Body<'_, 'a> {
                 Expr::new(ExprKind::Unary(UnaryOp::Neg, Box::new(value)), ty, span)
             }
             ast::UnaryOp::Not => {
-                let value = self.value(operand, None);
+                let want = want.filter(|w| self.is_integer(*w) && is_int_arithmetic(operand));
+                let value = self.value(operand, want);
                 let value = self.without_refinement(value);
                 let ty = value.ty;
                 match self.c.kind(ty) {
@@ -421,7 +422,11 @@ impl<'a> Body<'_, 'a> {
                     let below = self.c.below_optionals(w);
                     self.c.underlying(below)
                 });
-                let is_number = want.is_some_and(|w| self.is_number(w));
+                let has_bits = has_bits(a.ast) || has_bits(b);
+                let is_number = want.is_some_and(|w| match has_bits {
+                    true => self.is_integer(w),
+                    false => self.is_number(w),
+                });
                 let ty = Some(want.filter(|_| is_number).unwrap_or(TypeTable::INT));
                 let left = left(self, ty);
                 (left, self.value(b, ty))
@@ -471,6 +476,12 @@ impl<'a> Body<'_, 'a> {
 
     fn is_number(&self, ty: TyId) -> bool {
         matches!(self.c.kind(ty), Ty::Int(_) | Ty::Float | Ty::Float32)
+    }
+
+    /// Whether a value of a type is an integer, if there is one.
+    fn is_integer(&self, ty: TyId) -> bool {
+        let below = self.c.underlying(self.c.below_optionals(ty));
+        matches!(self.c.kind(below), Ty::Int(_))
     }
 
     fn arithmetic(
@@ -632,11 +643,7 @@ impl<'a> Body<'_, 'a> {
             Some(found) => found,
             None => {
                 // `float(3 << x)` shifts integers all the same.
-                let is_int = |s: &Self, w: TyId| {
-                    let below = s.c.underlying(s.c.below_optionals(w));
-                    matches!(s.c.kind(below), Ty::Int(_))
-                };
-                let want = want.filter(|w| is_int(self, *w) && self.is_flexible(a.ast));
+                let want = want.filter(|w| self.is_integer(*w) && self.is_flexible(a.ast));
                 self.value(a.ast, want)
             }
         };

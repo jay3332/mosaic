@@ -10,7 +10,8 @@
 //! ```
 //!
 //! A new value or an argument can itself change the place, or wait while others do. Then the place is read once more after
-//! that, and where nothing is left, nothing changes.
+//! that, and where nothing is left, nothing changes. If the function that changes the value can change the rest while it runs, only
+//! the value itself goes back, to where it is by then.
 
 use mosaic_base::Span;
 use mosaic_ir::{
@@ -20,7 +21,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast;
 
 use super::Body;
-use super::infer::Called;
+use super::infer::{Called, closure_in};
 use super::optional::choose;
 use super::place::{Use, assigning};
 use crate::effects::EffectKind;
@@ -142,8 +143,17 @@ impl<'a> Body<'_, 'a> {
         since.iter().any(|effect| match effect.kind {
             EffectKind::Read(_) | EffectKind::Token(_) | EffectKind::Print => false,
             EffectKind::Call(func) => self.c.may_change_state(func),
+            EffectKind::Closure(func) => self.c.changes_states(func),
             _ => true,
         })
+    }
+
+    /// Whether the optionals can change while a function runs: by what it does itself, or by a function that it gets.
+    fn can_change_meanwhile(&self, behind: &Behind, func: FuncId, values: &[Expr]) -> bool {
+        // Nothing but the code around it changes a variable.
+        behind.is_in_state()
+            && (self.c.may_change_state(func)
+                || (values.iter().filter_map(closure_in)).any(|given| self.c.changes_states(given)))
     }
 
     /// `place = value` or `place += value`, where the place is in an optional.
@@ -176,10 +186,11 @@ impl<'a> Body<'_, 'a> {
         before
     }
 
-    /// A call of a mutating function on something in an optional.
+    /// A call of a mutating function on something in an optional. `read` is the expression that the place was made of.
     pub(super) fn call_behind(
         &mut self,
         mut place: Place,
+        read: Expr,
         behind: &Behind,
         func: FuncId,
         called: Called,
@@ -191,7 +202,8 @@ impl<'a> Body<'_, 'a> {
             let kind = ExprKind::CallMut(func, type_args, Box::new(place), values);
             Expr::new(kind, ret, span)
         };
-        if !self.may_have_changed(behind) {
+        let meanwhile = self.can_change_meanwhile(behind, func, &called.values);
+        if !meanwhile && !self.may_have_changed(behind) {
             let change = |place| call(place, called.values);
             let (stmts, value) = self.change_copy(place, behind, span, change);
             let mut before = called.before;
@@ -209,7 +221,11 @@ impl<'a> Body<'_, 'a> {
             Ty::Void | Ty::Never => TypeTable::VOID,
             _ => self.c.optional(ret),
         };
-        let again = self.change_again(place, behind, span, ty, |place| call(place, values));
+        let change = |place| call(place, values);
+        let again = match meanwhile {
+            true => self.change_meanwhile(place, read, behind, span, ty, change),
+            false => self.change_again(place, behind, span, ty, change),
+        };
         if ty == TypeTable::VOID {
             first.push(Stmt {
                 kind: StmtKind::Expr(again),
@@ -254,35 +270,11 @@ impl<'a> Body<'_, 'a> {
         let mut copy = self.copy_of(locals[0], span, &mut out);
         place.root = PlaceRoot::Local(copy);
         let changed = change(place);
-        let value = match (changed.ty, changed.kind) {
-            (TypeTable::VOID, ExprKind::Block(stmts, None)) => {
-                out.extend(stmts);
-                None
-            }
-            (TypeTable::VOID, kind) => {
-                out.push(Stmt {
-                    kind: StmtKind::Expr(Expr::new(kind, TypeTable::VOID, span)),
-                    span,
-                });
-                None
-            }
-            (ty, kind) => {
-                let changed = Expr::new(kind, ty, span);
-                if ty == TypeTable::NEVER {
-                    out.push(Stmt {
-                        kind: StmtKind::Expr(changed),
-                        span,
-                    });
-                    return (out, None);
-                }
-                let result = self.temporary(ty, span);
-                out.push(Stmt {
-                    kind: StmtKind::Let(result, changed),
-                    span,
-                });
-                Some(Expr::new(ExprKind::Local(result), ty, span))
-            }
-        };
+        let ends = changed.ty == TypeTable::NEVER;
+        let value = self.done(changed, span, &mut out);
+        if ends {
+            return (out, None);
+        }
         for (i, back) in behind.back.iter().enumerate() {
             let ty = self.frame().locals[copy].ty;
             let value = Expr::new(ExprKind::Local(copy), ty, span);
@@ -306,6 +298,32 @@ impl<'a> Body<'_, 'a> {
         (out, value)
     }
 
+    /// Adds a change to what is done, and gives its value, if it has one.
+    fn done(&mut self, change: Expr, span: Span, out: &mut Vec<Stmt>) -> Option<Expr> {
+        let ty = change.ty;
+        match change.kind {
+            ExprKind::Block(stmts, None) if ty == TypeTable::VOID => {
+                out.extend(stmts);
+                None
+            }
+            kind if [TypeTable::VOID, TypeTable::NEVER].contains(&ty) => {
+                out.push(Stmt {
+                    kind: StmtKind::Expr(Expr::new(kind, ty, span)),
+                    span,
+                });
+                None
+            }
+            kind => {
+                let result = self.temporary(ty, span);
+                out.push(Stmt {
+                    kind: StmtKind::Let(result, Expr::new(kind, ty, span)),
+                    span,
+                });
+                Some(Expr::new(ExprKind::Local(result), ty, span))
+            }
+        }
+    }
+
     /// Looks at each optional once more, and changes what is still there. `ty` is `void`, or an optional for the result.
     fn change_again(
         &mut self,
@@ -315,12 +333,63 @@ impl<'a> Body<'_, 'a> {
         ty: TyId,
         change: impl FnOnce(Place) -> Expr,
     ) -> Expr {
+        self.look_again(behind, span, ty, |body, locals| {
+            body.change_copies(place, behind, locals, span, change)
+        })
+    }
+
+    /// The same for a call while which the optionals can change. The function gets the value of the place, and the new one goes back
+    /// to the place alone, if it is still there. Everything around it keeps what it has got meanwhile.
+    fn change_meanwhile(
+        &mut self,
+        place: Place,
+        mut read: Expr,
+        behind: &Behind,
+        span: Span,
+        ty: TyId,
+        call: impl FnOnce(Place) -> Expr,
+    ) -> Expr {
+        self.look_again(behind, span, ty, |body, locals| {
+            read_again(&mut read, &place.path, locals[0]);
+            let mut out = Vec::new();
+            let own = body.variable(read, span, &mut out);
+            let of = place.ty;
+            let changed = call(Place {
+                root: PlaceRoot::Local(own),
+                path: Vec::new(),
+                ty: of,
+            });
+            let ends = changed.ty == TypeTable::NEVER;
+            let value = body.done(changed, span, &mut out);
+            if !ends {
+                let new = Expr::new(ExprKind::Local(own), of, span);
+                let back = body.change_again(place, behind, span, TypeTable::VOID, |place| {
+                    let kind = StmtKind::Assign(place, new);
+                    block(vec![Stmt { kind, span }], None, span)
+                });
+                out.push(Stmt {
+                    kind: StmtKind::Expr(back),
+                    span,
+                });
+            }
+            (out, value)
+        })
+    }
+
+    /// Looks at each optional once more. What `inside` gives runs if all of them have something, which is in these locals then.
+    fn look_again(
+        &mut self,
+        behind: &Behind,
+        span: Span,
+        ty: TyId,
+        inside: impl FnOnce(&mut Self, &[LocalId]) -> (Vec<Stmt>, Option<Expr>),
+    ) -> Expr {
         let mut locals = Vec::new();
         for back in &behind.back {
             let ty = self.frame().locals[back.local].ty;
             locals.push(self.temporary(ty, span));
         }
-        let (stmts, value) = self.change_copies(place, behind, &locals, span, change);
+        let (stmts, value) = inside(self, &locals);
         let value = value.map(|v| self.convert(v, ty, span));
         let mut some = block(stmts, value, span);
         for (i, back) in behind.back.iter().enumerate() {
@@ -340,13 +409,18 @@ impl<'a> Body<'_, 'a> {
     /// A variable without a name that starts with the value of a local.
     fn copy_of(&mut self, local: LocalId, span: Span, out: &mut Vec<Stmt>) -> LocalId {
         let ty = self.frame().locals[local].ty;
-        let copy = self.temporary(ty, span);
-        self.frame().locals[copy].mutable = true;
+        self.variable(Expr::new(ExprKind::Local(local), ty, span), span, out)
+    }
+
+    /// A variable without a name that starts with a value.
+    fn variable(&mut self, value: Expr, span: Span, out: &mut Vec<Stmt>) -> LocalId {
+        let variable = self.temporary(value.ty, span);
+        self.frame().locals[variable].mutable = true;
         out.push(Stmt {
-            kind: StmtKind::Let(copy, Expr::new(ExprKind::Local(local), ty, span)),
+            kind: StmtKind::Let(variable, value),
             span,
         });
-        copy
+        variable
     }
 
     /// Evaluates the positions and keys of a place now.
@@ -357,6 +431,26 @@ impl<'a> Body<'_, 'a> {
                 *at = self.name_value(value, before);
             }
         }
+    }
+}
+
+/// Makes an expression that reads a place in a local read the same place in another one, where the positions on the way have been
+/// evaluated.
+fn read_again(read: &mut Expr, path: &[PlaceStep], local: LocalId) {
+    match (&mut read.kind, path) {
+        (ExprKind::Local(old), _) => *old = local,
+        (ExprKind::Convert(_, of), _) => read_again(of, path, local),
+        (ExprKind::Field(of, _), [before @ .., _]) => read_again(of, before, local),
+        (
+            ExprKind::Call(_, _, values),
+            [before @ .., PlaceStep::Index(at) | PlaceStep::Key(at)],
+        ) => {
+            if let [of, position] = &mut values[..] {
+                position.clone_from(at);
+                read_again(of, before, local);
+            }
+        }
+        _ => {}
     }
 }
 

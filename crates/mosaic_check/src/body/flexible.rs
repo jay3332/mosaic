@@ -9,11 +9,17 @@ pub(super) fn is_flexible(e: &ast::Expr) -> bool {
         K::Number(n) => n.unit.is_none() && matches!(n.value, ast::NumberValue::Int(_)),
         K::None | K::Implied(_) => true,
         K::Paren(a) | K::Unary(ast::UnaryOp::Neg, a) => is_flexible(a),
+        K::Unary(ast::UnaryOp::Not, a) => is_int_arithmetic(a),
         K::Binary(op, a, b) => {
             use ast::BinaryOp as O;
-            matches!(op, O::Add | O::Sub | O::Mul | O::Div | O::Rem)
-                && is_int_arithmetic(a)
-                && is_int_arithmetic(b)
+            match op {
+                O::Add | O::Sub | O::Mul | O::Div | O::Rem | O::BitAnd | O::BitOr | O::BitXor => {
+                    is_int_arithmetic(a) && is_int_arithmetic(b)
+                }
+                // They have the type of their left side.
+                O::Shl | O::Shr => is_int_arithmetic(a),
+                _ => false,
+            }
         }
         K::Member { object, .. } | K::Index(object, _) => is_chain_flexible(object),
         K::Call(call) => is_chain_flexible(&call.callee),
@@ -35,10 +41,20 @@ pub(super) fn is_flexible(e: &ast::Expr) -> bool {
 pub(super) fn is_int_arithmetic(e: &ast::Expr) -> bool {
     match &e.kind {
         ast::ExprKind::Number(_) => is_flexible(e),
-        ast::ExprKind::Paren(a) | ast::ExprKind::Unary(ast::UnaryOp::Neg, a) => {
-            is_int_arithmetic(a)
-        }
+        ast::ExprKind::Paren(a) | ast::ExprKind::Unary(_, a) => is_int_arithmetic(a),
         ast::ExprKind::Binary(..) => is_flexible(e),
+        _ => false,
+    }
+}
+
+/// Whether arithmetic of whole numbers has an operator that only integers have, so that it can't become a `float`.
+pub(super) fn has_bits(e: &ast::Expr) -> bool {
+    use ast::BinaryOp as O;
+    match &e.kind {
+        ast::ExprKind::Paren(a) | ast::ExprKind::Unary(ast::UnaryOp::Neg, a) => has_bits(a),
+        ast::ExprKind::Unary(ast::UnaryOp::Not, _) => true,
+        ast::ExprKind::Binary(O::BitAnd | O::BitOr | O::BitXor | O::Shl | O::Shr, ..) => true,
+        ast::ExprKind::Binary(_, a, b) => has_bits(a) || has_bits(b),
         _ => false,
     }
 }

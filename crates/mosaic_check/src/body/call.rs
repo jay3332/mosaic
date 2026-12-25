@@ -493,6 +493,8 @@ impl<'a> Body<'_, 'a> {
             Object::Written(e) => e.span,
             Object::SelfValue => this.span,
         };
+        // Behind a `?.` it can be read once more.
+        let read = (!self.chain.is_empty()).then(|| this.clone());
         let place = self.place(this, object, how);
         let place = place.and_then(|p| Some((self.behind(&p, whole, how)?, p)));
         let called = self.call_with(&callee, given, want);
@@ -501,8 +503,8 @@ impl<'a> Body<'_, 'a> {
             return Expr::new(ExprKind::Error, called.ret, given.span);
         };
         debug_assert_eq!(place.ty, this_ty);
-        if let Some(behind) = behind {
-            return self.call_behind(place, &behind, func, called, given.span);
+        if let (Some(behind), Some(read)) = (behind, read) {
+            return self.call_behind(place, read, &behind, func, called, given.span);
         }
         self.changed(&place, given.name);
         let expr = Expr::new(
