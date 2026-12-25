@@ -1,8 +1,6 @@
 # `Scene3D`: things in space
 
-This replaces the sketch in [`gpu.md`](gpu.md#3-3d). **Everything here is designed, and nothing is built**, except for the renderer, [`mosaic_3d`](../../crates/mosaic_3d/README.md).
-
-"Tried" means: with declarations of this library whose views show boxes, today's `mosaic check` accepts the six programs, apart from the [changes](#changes-of-the-language) 1 and 4. In the interpreter five of the six tests pass, without pictures. The other one stops where the chair has to turn.
+**Everything here is designed, and nothing is built**, except for the renderer, [`mosaic_3d`](../../crates/mosaic_3d/README.md). The first part is for those who write programs, the [second one](#for-those-who-build-it) for those who build this.
 
 ## Six programs
 
@@ -11,25 +9,27 @@ In the first, `bind` lets people move the camera. In the second, the handler set
 ```mosaic
 //! A chair to turn around, in three fabrics, with notes on its parts.
 
+import scene3d.{Camera, Mesh, Model, Pin, Scene3D}
+
 struct Fabric { name: string, dye: Color }
-struct Part { name: string, at: float3, text: string }
+struct Note { name: string, at: float3, text: string }
 
 const fabrics = [Fabric("Sand", #cdb592), Fabric("Moss", #66754b), Fabric("Night", #2b3348)]
-const parts = [
-  Part("Joints", float3(0.31, 0.58, -0.22), "Glued without a screw."),
-  Part("Seat", float3(0, 0.44, 0.12), "The cover comes off for washing."),
-  Part("Feet", float3(-0.29, 0.03, 0.27), "Felt, for floors that scratch."),
+const notes = [
+  Note("Joints", float3(0.31, 0.58, -0.22), "Glued without a screw."),
+  Note("Seat", float3(0, 0.44, 0.12), "The cover comes off for washing."),
+  Note("Feet", float3(-0.29, 0.03, 0.27), "Felt, for floors that scratch."),
 ]
 
 export component ChairPage {
   event order?(fabric: string)
   state fabric = fabrics[0]
-  state shown: Part? = none
+  state shown: Note? = none
   state camera = Camera(turn: 35deg)
 
-  func show(part: Part?) {
-    shown = part
-    camera = camera.with(look_at: part?.at, zoom: if part == none { 1.0 } else { 2.2 })
+  func show(note: Note?) {
+    shown = note
+    camera = camera.with(look_at: note?.at, zoom: if note == none { 1 } else { 2.2 })
   }
 
   Page(title: "Lounge chair") {
@@ -40,16 +40,16 @@ export component ChairPage {
       height: 480px,
     ) {
       Model(asset("chair.glb"), colors: ["Fabric": fabric.dye], animate: motion.quick) {
-        for part in parts key part.name {
-          Pin(at: part.at) {
-            IconButton(icon: .plus, label: part.name, active: part == shown, on click => show(part))
+        for note in notes key note.name {
+          Pin(at: note.at) {
+            IconButton(icon: .plus, label: note.name, active: note == shown, on click => show(note))
           }
         }
       }
       Mesh(.disc(1.4), material: .shadow)
     }
-    if let part = shown {
-      Callout(title: part.name, text: part.text) {
+    if let note = shown {
+      Callout(title: note.name, text: note.text) {
         Button(use Quiet, on click => show(none)) { "Show the whole chair" }
       }
     }
@@ -71,6 +71,8 @@ test "goes near to a part, and turns" {
 
 ```mosaic
 //! Rain in three cities, as bars that can be turned.
+
+import scene3d.{Camera, Group, Material, Mesh, Pin, Scene3D}
 
 /// `rain` is in mm, for each month.
 struct City { name: string, rain: List<float> }
@@ -145,6 +147,8 @@ test "tells the number of a bar" {
 ```mosaic
 //! An island with hills. A slider lifts the sea, and a marker tells how high a place is.
 
+import scene3d.{Camera, Material, Mesh, Pin, Scene3D, Shape, Surface}
+
 struct Hill { x: float, z: float, height: float, width: float }
 struct Town { name: string, x: float, z: float }
 
@@ -191,7 +195,7 @@ export component Island {
         material: Material(color.danger),
         label: "Marker",
         // It stays on the land while somebody drags it.
-        on drag(over) => if let place = over { marked = place.scene_at },
+        on drag(d) => if let place = d.over { marked = place.at },
       ) {
         Pin(at: float3(0, 0.45, 0), origin: .bottom) { Text(in_meters(marked.y)) }
       }
@@ -211,6 +215,8 @@ test "the sea takes the low towns first" {
 
 ```mosaic
 //! Slabs slide over a tower. A press lets one go, and what sticks out is cut off.
+
+import scene3d.{Camera, Material, Mesh, Pin, Scene3D}
 
 /// Its edges, seen from above. Each is 1 high.
 struct Slab {
@@ -261,7 +267,7 @@ export component Tower {
 
   Scene3D(
     if playing { "A tower of ${tower.count - 1} slabs" } else { "Start a tower" },
-    camera: Camera(turn: 45deg, tilt: 30deg, look_at: float3(0, tower.count, 0), distance: 26),
+    camera: Camera(turn: 45deg, tilt: 30deg, look_at: float3(0, tower.count, 0), shows: 9),
     animate: motion.settle,
     background: raw gradient([#f6d6a8, #e88f7a]),
     fill: true,
@@ -292,6 +298,8 @@ test "a press at the right moment lands, and a miss ends it" {
 ```mosaic
 //! The first page of a product. Behind its words, shapes turn slowly, and lean toward the pointer.
 
+import scene3d.{Camera, Material, Mesh, Scene3D, Shape}
+
 export component Landing {
   event start()
   state lean = 0.0
@@ -299,15 +307,15 @@ export component Landing {
   Box(
     width: .fill,
     height: .fill,
-    on pointer_move(p) => lean = p.position.x / max(p.view_size.width, 1px) - 0.5,
+    on pointer_move(p) => lean = p.window_position.x / max(window.width, 1px) - 0.5,
   ) {
     Scene3D(
       .decorative,
-      camera: Camera(turn: if reduced_motion { 0deg } else { 10deg * lean }, distance: 9),
+      camera: Camera(turn: if reduced_motion { 0deg } else { 10deg * lean }, shows: 3),
       animate: motion.page,
       opacity: 60%,
     ) {
-      Turning(.ring(1.3, 0.38), at: float3(-3.6, 1.3, -1), tint: color.data_1)
+      Turning(.ring(1.3, 0.76), at: float3(-3.6, 1.3, -1), tint: color.data_1)
       Turning(.box(1.5, 1.5, 1.5, radius: 0.25), at: float3(3.8, -1.2, -2), tint: color.data_2)
       Turning(.capsule(0.5, 2.2), at: float3(3.1, 2.1, -4), tint: color.data_4)
       Mesh(.sphere(0.7), at: float3(-3.2, -1.9, 1), material: .glass(color.data_6.faded(50%)))
@@ -344,6 +352,8 @@ test "the words can be read, and the shapes say nothing" {
 ```mosaic
 //! Shows what is in a glTF file: drop it here, turn it around, and play its clips.
 
+import scene3d.{Camera, Mesh, Model, ModelData, Scene3D}
+
 export component App {
   state file: (string, Bytes)? = none
 
@@ -377,7 +387,7 @@ component Preview {
         }
         Text("${model.triangles} triangles, ${model.materials.count} materials")
         if !model.clips.is_empty {
-          Select(label: "Clip", options: model.clips.map(c => c.name), name: c => c, value: bind clip)
+          Select(label: "Clip", options: model.clips.keys, name: c => c, value: bind clip)
         }
       }
     }
@@ -393,137 +403,185 @@ test "says why a file can't be shown" {
 
 ## Views
 
-A `Scene3D` is a flat view that holds **things**, and a `Pin` is a thing that holds flat views. **A component is what its outermost view is**, so `Bar` takes `at` without declaring it. A slot for things has the type `ScenePart`, as one for parts of a text has the type `TextPart` ([additions](additions.md) 19, no. 65): one rule, to be built once.
+The names come from the standard module `scene3d`. A type that isn't named, such as that of `asset("chair.glb")`, needs no import.
+
+A `Scene3D` is a flat view that holds **things**, and a `Pin` is a thing that holds flat views. **A component is what its outermost view is**, so `Bar` takes `at` without declaring it. A slot for things has the type `ScenePart`.
 
 | View | Its own properties, the first one without its name |
 | --- | --- |
 | `Scene3D` | `label: Label`, `camera: Camera = Camera()`, `environment: Environment = .studio`, `wheel_zooms: bool = false`, `event camera_change?(camera: Camera)` |
 | `Mesh` | `shape: Shape`, `material: Material = Material()`, `picture: image?` (multiplied with the color), `surface: ((Surface) -> Material)?`, `origin: Align?` |
-| `Model` | `data: ModelData`, `colors: Map<string, Color> = [:]`, `clip: string?`, `clip_time: Duration?`, `surface`, `origin` |
+| `Model` | `data: ModelData`, `colors: Map<string, Color>`, `materials: Map<string, Material>`, `clip: string?`, `poses: Map<string, float>`, `surface`, `origin` |
+| `Part` | `name: string`. In a `Model`, it is what the file calls so, with all that is in it there |
+| `Line` | `points: List<float3>`, `color: Color`, `width: px = 2px` |
 | `Light` | `kind: LightKind = .sun`, `look_at: float3 = .zero`, `color: Color = .white`, `shadows: bool = true` |
 | `Pin` | `origin: Align = .center`, `in_front: bool = false` |
-| `Group`, and every thing | `at: float3 = .zero`, `turn tilt roll: deg = 0deg`, `scale: float = 1`, `opacity`, `cursor`, `animate`, `enter`, `exit`, `loop`, all of meaning and focus such as `label`, `role`, `inert` and `focus_group`, and [events](#events). `Light` and `Pin` have no angles, `scale` or events |
+| `Group`, and every thing | `at: float3 = .zero`, `turn tilt roll: deg = 0deg`, `scale: float = 1`, `opacity`, `cursor`, `animate`, `enter`, `exit`, `id`, all of meaning and focus such as `label`, `role`, `inert` and `focus_group`, and [events](#events). `Light`, `Line` and `Pin` have no angles, `scale` or events |
 
-- What is in a `Mesh`, `Model` or `Group` moves, turns, grows and fades with it.
-- **`origin`** is the point that lies at `at` and stays there when it turns or grows. `.bottom` stands on it. `none` is the middle, for land its ground, and for a model what the file says. `.start` is always the left side, also where one writes from right to left.
-- A `Pin` keeps its own size and faces the viewer. Behind something it is neither seen nor pressed, unless `in_front` is set or it has the focus.
-- A scene without a size counts as 320 by 240 px. Things are fitted into the content box, so `pad` is room for names.
-- Many equal things are a `for`. The renderer paints them with one call, and prepares 1,024 boxes in 0.2 ms and 10,000 in 4 (README).
+- What is in a thing moves, turns, grows and fades with it. Its places count from the `origin` of that thing.
+- **`origin`** is the point of a thing that lies at its `at`, and stays there when it turns or grows. `.bottom` stands there. `none` is the middle, for land its ground, and for a model what the file says. `.start` is the left side, also where one writes from right to left.
+- A `Pin` keeps its own size and faces the viewer. What hides its place hides it too, unless `in_front` is set or it has the focus. Glass doesn't hide it, and neither does the ball in whose middle it is. What hears nothing in it lets presses through.
+- A `Part` adds its place, angles, `scale` and `opacity` to what the file says. So a door can have a name, be pressed or hold a pin. With `opacity: 0%, inert: true` it isn't there.
+
+```mosaic
+Model(asset("car.glb"), poses: ["Open": if open { 1 } else { 0 }], animate: motion.settle) {
+  Part("Left door", label: "Left door", expanded: open, on click => open = !open)
+}
+```
+
+- A `Line` is as wide from afar as from near, and has exactly its color. A line with a body is a `Shape.rod`.
+- `Tooltip`, `Menu` and other layers may stand in a thing, and open beside its picture.
+- A scene without a size is 320 by 240 px. Things are fitted into the content box, so `pad` is room for names.
+- Many equal things are a `for`, which the renderer paints with one call.
 
 ## Places and angles
 
 - A place is a `float3`: X to the right, Y up, Z toward the viewer. **There is no unit**, because a chart counts months and a map kilometers. In files, 1 is a meter.
-- `turn: 90deg` turns the front to the right side, `tilt: 90deg` raises it until it looks up, and `roll` goes clockwise as seen from the front. `roll` comes first and `turn` last; another order is a `Group` in a `Group`. These are the angles of the camera too, and plain numbers, so 0deg to 360deg is a whole round.
-- `float3` gets `cross`, and the `turn` and `tilt` of a direction: `turn: (goal - at).turn` looks at the goal.
+- `turn: 90deg` turns the front to the right side, `tilt: 90deg` raises it until it looks up, and `roll` goes clockwise as seen from the front. `roll` comes first and `turn` last. Another order is a `Group` in a `Group`: the earth is `Group(roll: 23deg) { Mesh(.sphere(1), turn: angle) }`. Angles are plain numbers, so 0deg to 360deg is a whole round.
+- `float3` gets `cross`, and the `turn` and `tilt` of a direction: `turn: (goal - at).turn` looks at the goal. Its parts are 0 unless they are given: `float3(y: 1)`.
 
 ## The camera
 
-`Camera(turn: 0deg, tilt: 15deg, zoom: 1, look_at: none, distance: none, angle: 40deg, parallel: false)`
+`Camera(turn: 0deg, tilt: 15deg, zoom: 1, look_at: none, follow: "", shows: none, parallel: false)`
 
-- `turn` and `tilt` say how far it has gone around what it looks at: 90deg is the right side, or straight above. `zoom: 2` is half as far away. `angle` is what it sees along the shorter side, and `parallel` shows everything in the scale of the middle. `Camera.from(place, look_at: …)` makes one from two places.
-- **It is a value and not a thing**, against the sketch: there is exactly one, and it can be bound, compared and tested. So can `environment`.
-- Without `look_at` it looks at the middle of everything. Without `distance` it is **as near as shows everything** at `zoom: 1`. For an upright cylinder around everything, with the radius `r` and the height `h`, the half angles `α` across and `β` upright, and `c` and `s` each 1 or −1, it is the largest of `r·√(1/tan²α + cos²tilt) + h/2·|sin tilt|` and `|s·h/2·cos tilt − c·r·sin tilt| / tan β + c·r·cos tilt + s·h/2·sin tilt`. That is the smallest one that shows it (compared in 1,000 cases), and turning doesn't change it. Lights, pins, `.shadow` and motion on its way don't count.
+- `turn` and `tilt` say how far it has gone around what it looks at: 90deg is the right side, or straight above. `parallel` shows everything in the scale of the middle. `camera.toward` is the direction to the camera.
+- **`shows` is what the program wants to be seen**: a ball with this radius. Without it, everything can be seen, from all sides. **`zoom` is how much closer people came**: 2 is half as far away.
+- Without `look_at` it looks at the middle of everything. With `follow: "earth"` it goes along with the thing that has this `id`, without turning with it, and `look_at` counts from there.
+- **Everything** is all that things took up since one last came or went. So the camera goes back when something would get out of the picture, and stands still while things move inside. It waits while a press is held. Lights, lines, pins and `.shadow` don't count.
+- **There is exactly one camera**, so it is a value and not a thing: it can be bound, compared and tested. `environment` is one too.
 
 **Hands.** With a handler for `camera_change`, which `bind` is, the scene asks for another camera, and shows the one that it is given:
 
-- **Mouse and one finger** turn and tilt. A finger that goes up or down scrolls the page if it can. **Two fingers** go nearer, farther and around.
-- **The wheel** goes nearer and farther with Control or Command, and alone only with `wheel_zooms`, because pages have to scroll.
-- **Keys:** a stop for Tab called "Turn", with the role `.slider`. Arrows turn by 15deg, `+` and `-` go nearer and farther. It is a view of its own, because a handler around a `focus_group` would take its arrow keys.
+- **Mouse and one finger** turn and tilt. A finger that goes up or down scrolls the page if it can.
+- **Two fingers** come closer and move what is looked at, but never out of everything. The mouse with Shift moves it too.
+- **The wheel** comes closer with Control or Command, and alone only with `wheel_zooms`, because pages have to scroll.
+- **Keys:** a stop for Tab called "Turn", with the role `.slider`. Arrows turn, with Shift they move, and `+` and `-` come closer.
 
-`Scene3D` is written in Mosaic around a built-in view that isn't exported, as `TextField` is around `TextInput`, so hands are the same on every target. Its gesture claims a press one `pointer_move` after its threshold, so things with `on drag`, controls in a `Pin` and the page come first.
+By themselves, hands stop at a tilt of -89 and 89deg, and at a zoom of 0.25 and 8. Other limits are one line, as in the second program.
 
 ## Shapes, materials, light, models
 
-**`Shape`** has `.box(width, height, depth, radius: 0)`, `.sphere(radius)`, `.cylinder(radius, height)`, `.cone(radius, height)`, `.capsule(radius, height)`; lying flat `.plane(width, depth)`, `.disc(radius)` and `.ring(radius, thickness)`; standing `.panel(width, height)`; `.heights(values: image, width, depth, height)` for a picture of `image.values`; and `.triangles(points, corners)`. `Shape.land(width:, depth:, steps: 128, height:)` makes `.heights` from a function. Sizes belong to the shape, and `scale` is one number, so round edges stay round.
+**`Shape`** has `.box(width, height, depth, radius: 0)`, `.sphere(radius)`, `.cylinder(radius, height)`, `.cone(radius, height)`, `.capsule(radius, height)`, and `.rod(from:, to:, radius:)` between two places; lying flat `.plane(width, depth)`, `.disc(radius, hole: 0)` and `.ring(radius, thickness)`, a donut; standing `.panel(width, height)`; and `.triangles(points, corners)`. `Shape.land(width:, depth:, steps: 128, height:)` makes land from a function. Sizes belong to the shape, and `scale` is one number, so round edges stay round.
 
-`Material(color: .white, roughness: 0.5, metal: 0, coat: 0, glow: .black, cover: .auto, lit: true, both_sides: false)`
+`Material(color: .white, roughness: 0.5, metal: 0, coat: 0, glow: .black, lit: true, both_sides: false)`
 
-- Where `color` isn't opaque, one sees through it. `roughness` goes from 0, a mirror, to 1, chalk; `50%` fits too. `coat` is a clear layer on top. With `lit: false` it has exactly its color, for data. `cover` is `.auto`, `.glass`, where light takes the color on its way through, or `.shadow`, which shows only the shadows on it. `.glass(color)` and `.shadow` are ready to use.
+- One sees through it where `color` isn't opaque. `roughness` goes from 0, a mirror, to 1, chalk. `coat` is a clear layer on top. `Material.glass(color)` lets light through, which takes the color, and `.shadow` shows only the shadows that fall on it.
+- With `lit: false` it has exactly its color and casts no shadow: for data, and for a lamp around a light.
+- **A flat shape is there only from its front**, for the eye, the pointer and the light. So one looks into a room through its walls, and they don't darken it. `both_sides` changes that.
 - **A material is only numbers.** So it can move, be compared, be a choice in `Segments`, and be the result of a function. A picture belongs to the `Mesh`: a shader can't have one in a `Material` (tried).
 
-**`surface`** says what the material is at each place. It gets a `Surface`: `at`, `scene_at`, `normal` and `uv` as in a [`Hit`](#events), `eye` toward the camera, `time` since the thing came, and `material`, which is what `material:`, `picture:` or the file say there. `surface: s => s.material.with(color: …)` changes only the color.
+**`surface`** says what the material is at each place. It gets a `Surface`: `at`, `normal` and `eye`, toward the camera, in the thing; `scene_at`; `time` since the thing came; and `material`, which is what `material:`, `picture:` or the file say there. So `s => s.material.with(color: …)` changes only the color.
 
-- It has the limits of `pixel`. Two such functions translate today inside of one (tried).
-- `cover`, `lit`, `both_sides` and the shadow that it casts are those of `material:`, which a card has to know before. It isn't a field of `Material`, because values with a function in them can't be compared.
-- Only a function that reads `time` is painted in every frame.
+- It has the limits of `pixel`, and at first reads no pictures of its own. If it reads `time`, it is painted in every frame.
+- Whether one sees through it, `lit`, `both_sides` and its shadow are those of `material:`, which a card has to know before. A press hits the shape, whatever the function says.
 
-**Light.** `.studio`, `.sky(sun: float3)` and `.even(color)` light from all sides, and **each brings a lamp with soft shadows**. An `Environment` has `strength: 1`, `lamp: 1`, and `visible: false`, or it is seen behind everything. A `Light` is a `.sun`, a `.point(reach:)` or a `.spot(angle:, reach:)`. `reach` is the distance at which a white thing is white. The renderer's strength is 3.14 for a sun, and 3.14 times the square of `reach`.
+**Light.** `.studio`, `.sky(sun: float3)` and `.even(color)` light from all sides, and **each brings a lamp with soft shadows**. An `Environment` has `strength: 1`, `lamp: 1`, and `visible: false`, or it is seen behind everything. A `Light` is a `.sun`, a `.point(reach:)` or a `.spot(angle:, reach:)`. `reach` is the distance at which a white thing is white. `.point(reach: 9, fades: false)` is as strong everywhere, which a drawing of the planets needs.
 
-**Models.** `asset("chair.glb")` is a `ModelData`. It has `clips` (`name`, `length`), `materials` (names), `size: float3` and `triangles`. The checker reads the file, so a broken one, or a name in `clip` or `colors` that isn't in it, is an error of the build. `await ModelData.read(bytes)` is for files that people bring, and gives a `Result` whose error has a `message`. `colors` replaces the color of a material, and its pictures stay. A model that isn't loaded yet isn't there.
+**Models.** `asset("chair.glb")` is a `ModelData`. It has `clips` (each with its length), `materials` and `parts` by their names in the file, `size: float3` and `triangles`. The checker reads the file, so a broken one, or a name that isn't in it, is an error of the build. `await ModelData.read(bytes)` is for files that people bring, and gives a `Result` whose error has a `message`.
+
+- `colors` changes the color of a material and leaves its pictures. `materials` replaces it.
+- `clip` runs again and again. **`poses` holds clips at a moment**, from 0, the beginning, to 1, the end, several at once.
+- The models that a scene begins with appear together, and later ones when they are there. One that can't be loaded is missing, and the log says why. The camera knows the size of an asset before.
 
 ## Motion
 
-- Of [`Motions`](motion.md#1-a-motion-for-each-part), `place` moves `at`, angles, `scale`, `clip` and `clip_time`, and for a scene its camera; `size` the numbers of a shape, and those that a `surface` reads; `color` those of a material, `colors` and the color of a light.
-- In `enter`, `exit` and `loop`, `rotate` is `turn`. Offsets in px and `shared` are errors. Once `loop` is built, a shape of the fifth program has `loop: Loop(rotate: [0deg, 360deg], motion: linear(60s))`.
-- A `clip` runs again and again, and another one is faded in during `animate`. `clip_time` shows one moment, so this is a door: `Model(door, clip: "Open", clip_time: if open { 1.2s } else { 0s }, animate: raw linear(1.2s))`.
-- What `camera_change` stores is shown at once, without `animate`.
+- Of [`Motions`](motion.md#1-a-motion-for-each-part), `place` moves `at`, angles, `scale` and `poses`, and for a scene its camera; `size` the numbers of a shape, and those that a `surface` reads; `color` those of a material, `colors`, the color of a light, and `strength` and `lamp`. All else of an environment changes at once, and `clip` is faded.
+- The camera goes around the shorter way, to the nearest 360deg. What it becomes while `camera_change` is handled is shown at once.
+- In `enter`, `exit` and `loop`, `rotate` is `turn`. Offsets in px, `shared` and `collapse` are errors at a thing. Once `loop` is built, a shape of the fifth program has `loop: Loop(rotate: [0deg, 360deg], motion: linear(60s))`.
 - With less motion and in tests, everything is at its end at once, clips stand at their beginning, and `time` is 0s.
 
 ## Events
 
-- A `Hit` has `at` and `normal` in the thing that has the handler, `scene_at` in the scene, `uv` in a picture on it, and the `part` of a model.
-- **Events of the pointer bring the `Hit` first, and then what flat views get**: `on click(hit, p)`. In `on drag(over, d)` it is what lies under the pointer besides the thing itself, or `none`.
-- `hover`, `key`, `focus`, `blur`, `appear`, `disappear`, `increment` and `decrement` are as always. `wheel`, `resize`, `drop` and gestures are for the scene.
-- The nearest thing has an event first, then what is around it, the scene, and the views around that. A press that becomes a drag turns the scene and is no click. With Enter or a screen reader, it is the middle of what can be seen.
+**`on click(hit)`**, and likewise `double_click`, `long_press` and `context_menu`, bring a `Hit`: `at` and `normal` in the thing that has the handler, so a `Pin(at: hit.at)` in it stands there; `scene_at`; and `pointer`, which is what flat views get.
+
+**`on drag(d)`** brings a `Drag3D`. All its places keep what was taken under the pointer, and count as the `at` of the thing does, also in a `Group` that is turned:
+
+| `on drag(d) => at = …` | |
+| --- | --- |
+| `d.place` | It stays on its level: a chair on the floor |
+| `d.across(normal)` | It stays in the plane at a right angle to this: a picture on a wall, or with `camera.toward` the plane that one sees |
+| `d.along(way)` | It stays on a line: a drawer |
+| `d.over?.at ?? at` | It lies on what is behind it: a marker on hills, a cup on tables. Past the thing itself, and past what is `inert` |
+
+`d.phase` and `d.pointer`, a `Drag`, are what flat views get.
+
+- `hover`, `key`, `focus`, `blur`, `appear`, `disappear`, `increment` and `decrement` are as always. `wheel`, `resize`, `drop`, `pointer_down` and the like, and gestures are for the scene.
+- The nearest thing has an event first, then what is around it, the scene, and the views around that. A press that becomes a drag turns the scene and is no click.
+- Each thing with `on click` is a stop for Tab. A `Group` with `focus_group: .both` makes one stop of many, whose arrows go by place in the picture. The one that has the focus has a ring around the box of its picture.
 
 ## Everywhere
 
-- **Screen readers.** A scene is an image with its `label`, and a group if something in it can be used or has a name. A thing with `on click` is a button and needs a `label`. One without either is skipped, but not what is in it. The order is that of the program, also for what the camera doesn't see. Its box is around its picture.
+- **Screen readers.** A scene is an image with its `label`. If people can turn it, or something in it can be used or has a `label`, it is a group. A thing with `on click` is a button and needs a `label`. One without either is skipped, but not what is in it. The order is that of the program, also for what the camera doesn't see.
 - **Terminals** show the picture as for an `Image`, at most 10 a second, with each `Pin` in cells above it.
-- **Tests** need nothing new. `click`, `hover` and `drag` take the point nearest to the middle, of 16 by 16, where the thing is really hit. `matches_picture` paints on the processor with `MEDIUM`, which is the same everywhere.
-- **Painting.** On a card into a texture before the frame. On the processor beside the program, because 960 by 600 px take 71 to 166 ms with four threads (README): `LOW` with half the pixels while something moves, then `MEDIUM`. Without a change, or out of sight, nothing is painted.
-- **Size.** A program without a scene has nothing of it. The scene takes 77 kB, the painter for the processor 189, the one for cards 61, and models 218 (README, `opt-level = "s"`). Without a `Model` there are no models in it, and with `optimize = .size` no painter for cards.
+- **Tests** find things, parts and pins by role and label. `click`, `hover` and `drag` go to a point where the thing can really be hit. `matches_picture` paints on the processor, which gives the same everywhere.
+- **Painting.** On a card in every frame that needs it. On the processor beside the program, with fewer pixels while something moves. Without a change, or out of sight, nothing is painted.
+- **Size.** A program without a scene has nothing of all this. The scene takes 77 kB, the painter for the processor 189, the one for cards 61, and models 218 (README, `opt-level = "s"`). Without a `Model` there are no models in it, and with `optimize = .size` no painter for cards.
+
+**Not at first:** environments from a picture, particles, tubes, extruded outlines, `on drop` with a place, an outline around what is chosen, a view while a model is loaded, a function from a place to a point, relief maps, flat views on a surface, haze, physics.
+
+# For those who build it
+
+The [report](../work/local/space.md) has what the renderer lacks and the lines of the compiler that change. Beside it is [the library](../work/local/space-scene3d.mos), written out.
+
+## The library
+
+- `Scene3D` is written in Mosaic around a built-in view, as `TextField` is around `TextInput`. So hands, their numbers, "Turn" and the distance of the camera are the same on every target. The built-in view gets angles, a middle and a distance, and tells how large the picture is and what is in it: an upright cylinder around everything. The distance is the smallest one that shows it from all sides (compared in 1,000 cases), so turning doesn't change it.
+- `label`, `role`, `animate`, `background` and `on click` of a scene belong to the built-in view. "Turn" lies behind all things and is as large as the scene, so a press beside them gives it the keyboard.
+- The gesture claims a press one `pointer_move` after its threshold, so things with `on drag`, controls in a `Pin` and the page come first.
+- `mosaic_space`, a new crate, keeps the tree of things, moves them, and gives pictures, hits, pins and boxes. It needs only `mosaic_3d` and `mosaic_abi`. `mosaic_scene` keeps handlers, focus and roles, and knows it by a trait. The interpreter and `mosaic_rt` use both, and the web `mosaic_space` as WebAssembly.
+
+## A picture
+
+- **A picture belongs together with its pins, boxes and hits.** All of them change when a new picture is shown, and not before. Tests, `tree` and `render` wait for it.
+- In this order: each part gets the value of its motion, then the camera its place, from its middle and its distance, then pins their points. A distance moves by its logarithm. When `follow` changes, only the way from one thing to the other is animated, so the camera doesn't run after them. Its turn is made from its two angles, so looking straight down is no special case.
+- The picture covers the scene inside of its border, and things are fitted into the content box.
+- On the processor, `LOW` with about 300,000 pixels while something moves, then `MEDIUM`, with at most half of the threads. What never ends gets 10 pictures a second. 960 by 600 px take 71 to 166 ms with four threads (README). In tests always `MEDIUM`.
+- On a card, all scenes of a device share one canvas, which grows in steps of 256 px. One for each size would take 7.9 GB while somebody resizes a window (computed). A picture is freed a second after it went out of sight, and equal environments are kept once.
+- A mesh is kept once for each shape. Boxes without round edges, balls, cylinders and rods are one mesh with three scales, and small ones have fewer corners. 1,728 atoms of a crystal with a mesh for each length of a rod are 9,506 calls and 147 MB, and with one mesh 2 calls and 3.3 MB (tried).
+
+## Hits and pins
+
+- **Where a thing is pressed** by a key, a screen reader or a test: at the point nearest to its middle, of 16 by 16 in the box of its picture, where it is really hit. If there is none, at its `origin`. A press on a control in a `Pin` is for the things around it a hit at the place of the pin.
+- **A pin is hidden** if something opaque is nearer to the camera by more than 1 % of the distance. For a closed shape one asks from the place toward the camera, so it doesn't hide what is inside of it. `inert` doesn't matter. Hidden pins stay in the tree for screen readers and tests.
+- Pins are painted from far to near, those with `in_front` last. Each is a root of the layout with the content box as its limit, and is cut only with `clip`.
+- `over` is what is met where the thing's `at` was seen, moved as far as the pointer. Places toward the horizon stop at ten times the distance.
+- Nothing in space is mirrored where one writes from right to left: neither places nor hands nor the arrows in a scene.
 
 ## Changes of the language
 
+The sentences are [proposed](../work/local/space-spec.md) for each chapter.
+
 | | Change | Chapter |
 | --- | --- | --- |
-| 1 | `ScenePart`: a second kind of view, with its own arguments. A component is what its outermost view is, and all branches must agree | 8 Properties and slots, 9 Built-in views, Universal arguments, appendix B |
-| 2 | Events of the pointer on things bring a `Hit` first | 13 Events |
-| 3 | Hit testing asks the pins of a scene, then the thing that a ray meets first, and then the box of the scene | 13 Hit testing |
-| 4 | `asset("….glb")` is a `ModelData`, and names in `clip` and `colors` are compared with it. The table in [additions](additions.md) 15 says `Bytes` | `language.md`; `asset` isn't in the specification yet |
-| 5 | The function for `surface` is written there or has a name, and has the limits of `pixel` | 11 Custom layouts and drawing |
-| 6 | What `animate`, `enter`, `exit` and `loop` do with things | 9 Motion |
-| 7 | A scene without a size is 320 by 240 px, and in space `.start` isn't mirrored | 11 Intrinsic sizes, Extents |
-| 8 | Roles of a scene and of things | 19 The accessibility tree |
-| 9 | `style.literal` leaves out the `color` of a `Light`. Materials never had it (tried) | 10 Literals |
+| 1 | `ScenePart`: a second kind of view, with its own list of arguments. A component is what its outermost view is, and all branches must agree. This is known before any body is checked | 8, 9, appendix B |
+| 2 | Events of the pointer on things bring one value of their own, a `Hit` or a `Drag3D` | 13 |
+| 3 | Hit testing asks the pins of a scene, then the thing that a ray meets first, and then the scene | 13 |
+| 4 | `asset("….glb")` is a `ModelData`, and names in `clip`, `poses`, `colors`, `materials` and `Part` are compared with it | `language.md` |
+| 5 | The function for `surface` is written there or has a name, and has the limits of `pixel` | 11 |
+| 6 | What `animate`, `enter`, `exit` and `loop` do with things | 9 |
+| 7 | A scene without a size is 320 by 240 px. `self.width`, `self.height` and `on resize` of a thing are errors | 11, 14 |
+| 8 | Roles of a scene and of things, and where a test presses them | 19 |
+| 9 | `style.literal` leaves out the `color` of a `Light`. Materials never had it (tried) | 10 |
 
-There is no new syntax. Needed and decided already: `camera_change != none` (19, L 7), and defaults in the cases of enums (19, no. 70) for `.box`. Both are on the branch `language-3`. All else is library: 18 names in the prelude, which a program's own names hide.
+There is no new syntax. Needed and decided already: `camera_change != none` and defaults in the cases of enums ([additions](additions.md) 19, L 7 and no. 70), both on the branch `language-3`; what in a `Pin` lets presses through is `hit: .children` (20, no. 146).
 
-**Messages.** `space.outside` and `space.flat`: a thing among flat views, and the other way around, with `Pin(at: …) { … }` as the fix. `space.mixed`: one branch shows a thing, another a flat view. `space.argument`: a flat argument on a thing, with the word for it, such as `turn` for `rotate`, `at` for `offset_x`, the shape for `width` and `material` for `background`. `space.surface`: the function is a value of the program, so nobody can translate it, or it sets `cover`, `lit` or `both_sides`. `model.name`: "`chair.glb` has no material `Fabrik`. It has `Fabric` and `Oak`".
-
-## What the renderer lacks
-
-In the order of the steps:
-
-1. A public way from a place to a point and a depth in the picture, for pins, boxes and tests. `matrix` and `projection` are `pub(crate)`.
-2. The box of one object, and the distance [above](#the-camera). `Camera::showing` depends on the direction.
-3. Hits that pass over chosen objects (`inert`, what is dragged), with the place in the object.
-4. The opacity of one object with all that is in it, without its inside showing through.
-5. A material that shows only shadows.
-6. A copy of the scene that another thread can paint, and a way to stop a picture.
-7. Names of the materials of a model, and other colors for one without reading it again.
-8. A limit for files: one of less than 1 kB took 25 seconds for 160 by 120 px (README).
-9. A mesh from heights.
-10. Functions as materials, in both painters. On the processor for a row of places at once.
+**Messages.** `space.outside` and `space.flat`: a thing among flat views, and the other way around, with `Pin(at: …) { … }` as the fix, also for a string. Two things as the root of a component get `Group { … }`. `space.mixed`: one branch shows a thing, another a flat view. `space.argument`: a flat argument on a thing, or a word of another library, with ours for it: `at` for `offset_x` and `position`, `turn` for `rotate` and `rotation`, the shape for `width` and `size`, `material` for `background` and `color`, `glow` for `emissive`, `bind camera` for `OrbitControls`. `space.px`: a length in px where a place is meant. It says that `d.place` is the place, and never offers to divide by `1px`. `space.surface`: the function is a value of the program, so nobody can translate it, or it sets what the card has to know before. `model.name`: "`chair.glb` has no material `Fabrik`. It has `Fabric` and `Oak`".
 
 ## Steps
 
-After each one everything works.
+After each one everything works. `mosaic_` is left out of the names of crates.
 
-| | What | Crates, without `mosaic_` | Then these work |
+| | What | Crates | Then these work |
 | --- | --- | --- | --- |
-| 1 | The library, `ScenePart`, `asset`, messages | `std`, `abi`, `ir`, `check`, `lsp`, `prove` | All six are checked, with completion and docs. Running one says that it can't be painted yet |
-| 2 | 1 to 6 of the renderer | `3d` | Its own tests |
-| 3 | Things, camera, light and motion, painted by the processor | `space` (new), `scene`, `paint`, `interp` | The page |
-| 4 | Hits, pins, hands, focus, screen readers, tests | `std`, `scene`, `interp` | The chart and the game |
-| 5 | Models and clips | `3d`, `check`, `space`, `interp` | The product and the preview |
-| 6 | The card | `space`, `gpu`, `scene` | All of these in a window at full speed |
-| 7 | `surface` and land | `shader`, `check`, `3d`, `interp` | The map |
+| 1 | A thin way through everything: kinds of views, the module, `Scene3D` with a camera that stands still, `Group` and `Mesh`, painted on the processor | `std`, `abi`, `ir`, `check`, `space` (new), `scene`, `interp` | A chart without words, in tests |
+| 2 | What the renderer lacks for 3 and 4. It can be built beside the first | `3d` | Its own tests |
+| 3 | The rest of the library with all messages, lights and motion, painted beside the program | `std`, `check`, `lsp`, `layout`, `space`, `scene`, `paint`, `interp`, `preview`, `tools`, `prove` | The page |
+| 4 | Hits, pins, hands, focus, screen readers, tests | `std`, `space`, `scene`, `interp`, `tools`, `play` | The chart and the game |
+| 5 | Models, clips, poses and parts | `3d`, `check`, `space`, `interp` | The product and the preview |
+| 6 | The card. It can be built beside the fifth | `gpu`, `paint`, `space`, `scene` | All of these in a window at full speed |
+| 7 | Lines, then land, then `surface` | `3d`, `shader`, `check`, `interp` | The map |
 | 8 | Native programs and terminals | `rt`, `tui` | What the generators need |
 
-`mosaic_space` stands between `mosaic_scene` and `mosaic_3d`, and the interpreter and `mosaic_rt` both use it. `mosaic_scene` knows only a trait, as `Computed` in `mosaic_paint` does for shaders.
+**`mosaic_c` needs** the values above as structs, a hit and a drag for `mos_event`, a call at the start of programs with a scene, and for each `surface` a pointer to the function, its two texts and its numbers, as for `pixel`. Native programs have no `pixel` yet, so until then a `surface` is an error of the build there. **`mosaic_js` needs** the renderer as WebAssembly, loaded when the first scene comes into sight (size not measured), one WebGL context for all scenes, elements for pins, moved with `transform`, and hidden ones for things with a name.
 
-**`mosaic_c` needs** the values above as structs, `mos_hit`, a call at the start of programs with a scene, and for each `surface` a pointer to the function, its two texts and its numbers, as for `pixel`. **`mosaic_js` needs** the renderer as WebAssembly, loaded when the first scene comes into sight (size not measured), one WebGL context for all scenes, elements for pins, moved with `transform`, and hidden ones for things with a name.
-
-**Not at first:** particles, lines and tubes, relief maps, whole materials for a model, panoramas, flat views on a surface, haze, physics. **To be tried:** how strong each lamp is, "Turn" with real screen readers, and how many triangles a file may have.
+**To be tried:** how strong each lamp is, "Turn" with real screen readers, how many triangles a file may have, and how many balls turn smoothly on the web.

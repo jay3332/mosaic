@@ -1,10 +1,10 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 09:26 UTC
+Updated: 2026-12-25 09:34 UTC
 Paths: `docs/design/space.md`; then `std/ui/space.mos` and the crates in its steps, as on the board
 
 ## Done
-**The design is being corrected** after two reviews and the answers on the board. The corrected library is in [`space-scene3d.mos`](space-scene3d.mos); the design and the rest of this report follow, and still say what was handed in first.
+**The design is being corrected** after two reviews and the answers on the board. The design and the library, [`space-scene3d.mos`](space-scene3d.mos), are corrected. The sentences for the specification and the rest of this report follow. Until then the report says what was handed in first.
 
 The design, [`space.md`](../../design/space.md): one out of two that were written independently, with the six programs in it. Nothing of it is built. It is half as long as the shorter one.
 

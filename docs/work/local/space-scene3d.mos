@@ -30,7 +30,8 @@ export component Scene3D {
   func moved(by: Point) -> Camera {
     let unit = 2 * far * half_angle.tan() / camera.zoom / (seen.size.shortest / 1px)
     let way = camera.up * (by.y / 1px) - camera.right * (by.x / 1px)
-    return camera.with(look_at: seen.limited(middle + way * unit))
+    let around = if camera.follow == "" { .zero } else { seen.middle }
+    return camera.with(look_at: seen.limited(middle + way * unit + around) - around)
   }
 
   SceneView(
@@ -42,6 +43,7 @@ export component Scene3D {
     distance: far / camera.zoom,
     parallel: camera.parallel,
     environment: environment,
+    movable: camera_change != none,
     wheel_zooms: wheel_zooms,
     on measure(now) => seen = now,
     on wheel_zoom(times) => camera_change(camera.nearer(times)),
@@ -81,7 +83,7 @@ export struct Camera {
   zoom: float = 1
   /// What is in the middle. `none` is the middle of everything.
   look_at: float3? = none
-  /// The `id` of a thing that it goes along with. `look_at` counts in that thing then.
+  /// The `id` of a thing that it goes along with, without turning with it. `look_at` counts from there then.
   follow: string = ""
   /// What is seen at `zoom: 1`: a ball with this radius. `none` is everything.
   shows: float? = none
@@ -252,11 +254,13 @@ intrinsic component SceneView {
   property distance: float
   property parallel: bool
   property environment: Environment
+  /// People can move the camera: then it is a group for screen readers, and gets `wheel_zoom`.
+  property movable: bool
   property wheel_zooms: bool
   property children: ScenePart
   /// After the layout, if something in it is new.
   event measure(seen: Seen)
-  /// The wheel turned, and it is meant for the scene.
+  /// The wheel turned with Control or Command, or `wheel_zooms` is set.
   event wheel_zoom(times: float)
 }
 
@@ -304,19 +308,19 @@ export intrinsic component ScenePart {
   property id: string = ""
   // Then all of meaning and focus as in `View`, from `role` and `label` to `focus_ring`.
 
-  event click?(hit: Hit)
-  event double_click?(hit: Hit)
-  event long_press?(hit: Hit)
-  event context_menu?(hit: Hit)
-  event drag?(d: Drag3D)
-  event hover?(inside: bool)
-  event key?(k: Key)
-  event focus?()
-  event blur?()
-  event increment?()
-  event decrement?()
-  event appear?()
-  event disappear?()
+  event click(hit: Hit)
+  event double_click(hit: Hit)
+  event long_press(hit: Hit)
+  event context_menu(hit: Hit)
+  event drag(d: Drag3D)
+  event hover(inside: bool)
+  event key(k: Key)
+  event focus()
+  event blur()
+  event increment()
+  event decrement()
+  event appear()
+  event disappear()
 }
 
 /// Things that move, turn, grow and fade together.
@@ -412,7 +416,7 @@ export intrinsic component Model {
 }
 
 /// A part of the [Model] that it is in, with all that the file has in it. `at`, angles, `scale` and `opacity` are added to what the file
-/// says, and things in it go along.
+/// says, and things in it go along. With `opacity: 0%, inert: true` it isn't there.
 export intrinsic component Part {
   /// As in the file.
   property name: string
@@ -448,7 +452,7 @@ export enum ModelError {
 /// A lamp besides the one of the environment. Of what things accept it has `at`, `animate`, `enter` and `exit`.
 export intrinsic component Light {
   property kind: LightKind = .sun
-  /// Where it shines to, from `at`.
+  /// Where it shines to, from `at`. Straight down if both are the same place.
   property look_at: float3 = .zero
   /// A darker one shines less.
   property color: Color = .white
