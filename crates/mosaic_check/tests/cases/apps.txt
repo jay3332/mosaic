@@ -737,12 +737,10 @@ test "nothing is around it" { let _ = render Home() with { pay: Audit() } }
 test "the bank is around it" with { pay: Bank() } { let _ = render Home() with { pay: Audit() } }
 >> service.missing 5:5 `Demo`: `Audit` needs the service `pay`, and nothing provides it
 >>   2:33 `pay`: it is needed here
->>   1:9 `pay`: it has functions without a body, so it needs an implementation
->>   note: an implementation of `pay` that uses `pay` gets the one around it, and there is none around the app
+>>   note: an implementation of `pay` that uses `pay` gets the one that is provided around it, and there is none; its own members are known without `pay.`
 >> service.missing 6:65 `Audit()`: `Audit` needs the service `pay`, and nothing provides it
 >>   2:33 `pay`: it is needed here
->>   1:9 `pay`: it has functions without a body, so it needs an implementation
->>   note: an implementation of `pay` that uses `pay` gets the one around it, and there is none around the test
+>>   note: an implementation of `pay` that uses `pay` gets the one that is provided around it, and there is none; its own members are known without `pay.`
 
 ## pages are shown where the router is
 service store { func get() -> int }

@@ -970,11 +970,10 @@ service Louder for store { consume store; func get() -> int = store.get() + 1 }
 component App { consume store, open; Text("${store.get() + open.twice()}") }
 app Main { provide store = Louder(); provide open = Open(); window Main { App() } }
 >> service.cycle 1:25 `store`: `store` can't be made, because it needs itself
->>   note: the code of `store` uses its own members by their names, without `store.`
+>>   note: inside of `store`, its members are known without `store.`
 >> service.missing 6:5 `Main`: `Open` needs the service `open`, and nothing provides it
 >>   2:24 `open`: it is needed here
->>   2:9 `open`: it has functions without a body, so it needs an implementation
->>   note: an implementation of `open` that uses `open` gets the one around it, and there is none around the app
+>>   note: an implementation of `open` that uses `open` gets the one that is provided around it, and there is none; its own members are known without `open.`
 
 ## two members of a service with one name
 service store {
