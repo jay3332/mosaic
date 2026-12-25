@@ -444,6 +444,8 @@ pub(crate) enum Op {
         d: N,
         a: V,
         b: V,
+        /// What shares its memory is equal, for this type.
+        by_memory: bool,
     },
     /// Texts and tuples.
     Compare {
