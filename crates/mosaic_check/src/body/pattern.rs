@@ -623,7 +623,7 @@ impl<'a> Body<'_, 'a> {
     // Cases
 
     /// The case with a name, if values of the type are of an enum that has it, or can be `none`.
-    fn enum_case(&self, ty: TyId, name: Symbol) -> Option<(EnumId, u32)> {
+    pub(super) fn enum_case(&self, ty: TyId, name: Symbol) -> Option<(EnumId, u32)> {
         let below = self.c.below_optionals(self.c.underlying(ty));
         match *self.c.kind(self.c.underlying(below)) {
             Ty::Enum(id, _) => Some((id, self.case_of(id, name)?)),

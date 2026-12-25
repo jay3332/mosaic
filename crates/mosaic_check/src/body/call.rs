@@ -65,7 +65,13 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn call_target(&mut self, target: Target<'a>, given: Given<'a>, want: Want) -> Expr {
         match target {
             Target::Error => {
+                let marks = self.c.diagnostics.len();
                 self.quietly(given);
+                let goes_on = self.frames.last().and_then(|f| f.goes_on);
+                if goes_on.is_some_and(|name| is_inside(name, given.span)) {
+                    // Names of the line above aren't known in itself.
+                    self.c.diagnostics.truncate(marks);
+                }
                 self.error(given.span)
             }
             Target::Value(value) => self.call_value(value, given, want),
