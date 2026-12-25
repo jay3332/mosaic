@@ -38,6 +38,10 @@ pub fn messages(found: &Packages) -> Vec<&str> {
     diagnostics.map(|one| &*one.message).collect()
 }
 
+fn codes(found: &Packages) -> Vec<&str> {
+    found.diagnostics.iter().map(|one| one.code).collect()
+}
+
 /// Whether the files are those of the commit that the tag names now.
 fn is_moved(found: &Packages) -> bool {
     let mut packages = found.list.iter().filter(|one| one.origin.is_some());
@@ -74,7 +78,7 @@ fn a_mistake_keeps_the_lock() {
 
     folder.app(&text);
     let found = folder.check();
-    assert_eq!(found.diagnostics, []);
+    assert_eq!(codes(&found), ["package.moved"]);
     assert!(!is_moved(&found));
     // Without the dependency, its entry goes.
     folder.app("");
@@ -166,14 +170,16 @@ fn a_lock_that_somebody_changed() {
         ),
     ] {
         folder.write("app/mosaic.lock", &text);
-        let found = folder.check();
+        let mut found = folder.check();
+        // The first of two entries is still one.
+        found.diagnostics.retain(|one| one.code != "package.moved");
         assert_eq!(messages(&found), [expected], "{text}");
         assert_eq!(folder.lock(), text);
     }
     // The same entry twice is no question.
     folder.write("app/mosaic.lock", &format!("{lock}\n{entry}"));
     let found = folder.check();
-    assert_eq!(found.diagnostics, []);
+    assert_eq!(codes(&found), ["package.moved"]);
     assert!(!is_moved(&found));
 
     // The marks of a merge in `mosaic.toml`.
@@ -186,6 +192,155 @@ fn a_lock_that_somebody_changed() {
     let found = folder.check();
     let errors: Vec<_> = messages(&found);
     assert_eq!(errors[0], merge);
+}
+
+impl Folder {
+    fn commit_of(&self, repository: &str, name: &str) -> String {
+        self.git(repository, &["rev-parse", name], b"")
+    }
+
+    /// The only message, which is a warning, and the line in `mosaic.toml` that it is about.
+    #[track_caller]
+    fn warning(&self) -> (String, String) {
+        let found = self.check();
+        assert_eq!(codes(&found), ["package.moved"], "{:?}", messages(&found));
+        assert!(!is_moved(&found) && found.list.len() > 1);
+        let warning = &found.diagnostics[0];
+        assert!(!warning.is_error());
+        let text = fs::read_to_string(self.at("app/mosaic.toml")).unwrap();
+        let span = warning.span.start as usize..warning.span.end as usize;
+        (warning.message.clone(), text[span].to_owned())
+    }
+}
+
+fn moved(name: &str, from: &str, to: &str) -> (String, String) {
+    let message = format!(
+        "`mosaic.lock` has the commit {from} for `{name}` 1.0.0, but its tag names {to}: find out why, and remove the entry only if you want that one"
+    );
+    (message, "\"1.0\"".to_owned())
+}
+
+/// The build goes on with the commit in the lock, and says it each time, also to who builds next with the same cache.
+#[test]
+fn a_tag_that_names_another_commit() {
+    let folder = Folder::with_moved_tag("warned");
+    let lock = folder.lock();
+    let short = |name: &str| folder.commit_of("charts", name)[..12].to_owned();
+    let expected = moved("charts", &short("v1.0.0~"), &short("v1.0.0"));
+    assert_eq!(folder.warning(), expected);
+    assert_eq!(folder.lock(), lock);
+
+    // Nobody is asked any more, so there is no network needed.
+    fs::rename(folder.at("charts"), folder.at("away")).unwrap();
+    assert_eq!(folder.warning(), expected);
+    let mut resolver = folder.resolver();
+    resolver.store.offline = true;
+    let found = resolver.packages(&folder.at("app"), &mut texts());
+    assert_eq!(messages(&found), [&*expected.0]);
+    // With an empty cache, that is the only thing to say.
+    fs::rename(folder.at("cache"), folder.at("full")).unwrap();
+    assert_eq!(codes(&folder.check()), ["package.version"]);
+    fs::remove_dir_all(folder.at("cache")).unwrap();
+    fs::rename(folder.at("full"), folder.at("cache")).unwrap();
+    fs::rename(folder.at("away"), folder.at("charts")).unwrap();
+
+    // Its author puts it back. Who asks for new versions gets to know it.
+    let tag = |arguments: &[&str]| {
+        folder.git("charts", &[&["tag", "--force"], arguments].concat(), b"");
+    };
+    tag(&["v1.0.0", "v1.0.0~"]);
+    assert_eq!(folder.warning(), expected);
+    let found = folder.update(&[], false).unwrap().packages;
+    assert_eq!(messages(&found), [""; 0]);
+    assert_eq!(messages(&folder.check()), [""; 0]);
+    // The other way around, too.
+    tag(&["v1.0.0", "main"]);
+    assert_eq!(messages(&folder.check()), [""; 0]);
+    let found = folder.update(&[], false).unwrap().packages;
+    assert_eq!(messages(&found), [&*expected.0]);
+
+    // A tag with a message is an object of its own.
+    folder.forget();
+    tag(&["-a", "-m", "x", "v1.0.0", "main"]);
+    assert_eq!(folder.warning(), expected);
+    folder.forget();
+    tag(&["-a", "-m", "x", "v1.0.0", "main~"]);
+    assert_eq!(messages(&folder.check()), [""; 0]);
+    // One of two tags is enough.
+    folder.forget();
+    tag(&["1.0.0", "main"]);
+    assert_eq!(messages(&folder.check()), [""; 0]);
+
+    // No tag at all.
+    folder.git("charts", &["tag", "--delete", "v1.0.0", "1.0.0"], b"");
+    folder.forget();
+    let gone = format!(
+        "`mosaic.lock` has the commit {} for `charts` 1.0.0, but the repository has no tag for this version: find out why, and use another version if this one was withdrawn",
+        &expected.0["`mosaic.lock` has the commit ".len()..][..12]
+    );
+    for _ in 0..2 {
+        assert_eq!(folder.warning(), (gone.clone(), "\"1.0\"".to_owned()));
+    }
+
+    // Without the entry, the tag counts, and there is nothing to say.
+    tag(&["v1.0.0", "main"]);
+    fs::remove_file(folder.at("app/mosaic.lock")).unwrap();
+    let found = folder.check();
+    assert_eq!(messages(&found), [""; 0]);
+    assert!(is_moved(&found));
+}
+
+/// Two lines in a lock with a thousand others, in a change that says that it corrects a word. Servers give out this commit,
+/// although it isn't in any version.
+#[test]
+fn a_lock_with_a_commit_that_was_never_tagged() {
+    let folder = Folder::new("never");
+    folder.release("base", "1.0.0", "");
+    let base = folder.url("base");
+    let line = format!("base = {{ git = \"{base}\", version = \"1.0\" }}\n");
+    folder.release("charts", "1.0.0", &format!("[dependencies]\n{line}"));
+    let charts = folder.url("charts");
+    folder.app(&format!(
+        "charts = {{ git = \"{charts}\", version = \"1.0\" }}\n"
+    ));
+    assert_eq!(messages(&folder.check()), [""; 0]);
+    let right = folder.commit_of("base", "HEAD");
+    folder.write("base/src/other.mos", "");
+    folder.commit("base", &["v9.0.0"]);
+    let other = folder.get("base", "9").unwrap();
+    folder.git("base", &["tag", "--delete", "v9.0.0"], b"");
+    let lock = folder.lock();
+    let entry = &lock[lock.find("[[package]]").unwrap()..];
+    let hash = entry.split('"').nth(7).unwrap();
+    let wrong = lock
+        .replace(&right, &other.commit)
+        .replacen(hash, &other.hash, 1);
+    folder.write("app/mosaic.lock", &wrong);
+    // The cache has the version, but not this commit of it.
+    let expected = moved("base", &other.commit[..12], &right[..12]);
+    for _ in 0..2 {
+        let found = folder.check();
+        assert_eq!(messages(&found), [&*expected.0]);
+        assert_eq!(found.diagnostics[0].notes, ["`charts 1.0.0` asks for it."]);
+    }
+    // In large letters, it is the same commit, which `git` finds as well.
+    let large = lock.replace(&right, &right.to_uppercase());
+    folder.write("app/mosaic.lock", &large);
+    folder.forget();
+    assert!(!codes(&folder.check()).contains(&"package.moved"));
+
+    // Two commits that begin with the same digits can be made in an hour, and would look like one.
+    folder.write("app/mosaic.lock", &lock);
+    folder.forget();
+    assert_eq!(messages(&folder.check()), [""; 0]);
+    let place = folder.get("base", "1").unwrap().folder;
+    let name = place.file_name().unwrap().to_str().unwrap();
+    let note = place.with_file_name(format!("{name}.commit"));
+    let similar = format!("{}{}", &right[..20], "x".repeat(20));
+    let text = fs::read_to_string(&note).unwrap() + &format!("moved {similar}\n");
+    fs::write(&note, text).unwrap();
+    let expected = moved("base", &right[..21], &similar[..21]);
+    assert_eq!(messages(&folder.check()), [&*expected.0]);
 }
 
 /// Who has a newer `mosaic` shares the file with who has an older one, and that must not lose what the newer one wrote.

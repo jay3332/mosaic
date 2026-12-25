@@ -9,7 +9,7 @@ use mosaic_base::{Diagnostic, FileId, FixStatus, Severity, Span};
 
 use super::Problem;
 use super::files::{self, MOST_LOCK, MOST_MANIFEST};
-use super::git::without_password;
+use super::git::{Moved, without_password};
 use super::lock::{Lock, LockedVersion};
 use super::manifest::{
     Dependency, Link, Manifest, Source, has_password, read_manifest, stays_inside,
@@ -23,6 +23,9 @@ use super::version::Version;
 
 /// The code for versions that break a rule for packages of others.
 const REFUSED: &str = "package.refused";
+
+/// The code for a tag that doesn't name the commit in the lock.
+const MOVED: &str = "package.moved";
 
 /// How many circles are reported. A few packages that all depend on each other have thousands.
 const MOST_CIRCLES: usize = 10;
@@ -563,6 +566,10 @@ impl Finding<'_> {
                 return Vec::new();
             }
         };
+        if let (Some(locked), Some(moved)) = (locked, &files.moved) {
+            let warning = describe_move(moved, asked, wanted.1, &locked.commit);
+            self.out.diagnostics.push(warning);
+        }
         let name = format!("{} {}", asked.name, wanted.1);
         let is_far = !asked.url.starts_with("file://");
         let checkout = canonical(&files.folder).unwrap_or_else(|_| files.folder.clone());
@@ -917,6 +924,40 @@ fn describe(
         result = result.note(format!("{} asks for it.", show(by)));
     }
     result
+}
+
+/// What to do when the tag of a version isn't at the commit in the lock. The build goes on with that commit, so this is no
+/// error, but either somebody has changed a version that others use, or a line in the lock that nobody reads.
+fn describe_move(moved: &Moved, asked: &Asked, version: Version, locked: &str) -> Diagnostic {
+    let name = &brief(&asked.name);
+    let start =
+        |commit: &str| format!("`mosaic.lock` has the commit {commit} for `{name}` {version}, but");
+    let message = match moved {
+        Moved::To(commit) => {
+            // Whoever makes commits can make two that begin with the same digits.
+            let mut digits = locked.chars().zip(commit.chars());
+            let same = digits.position(|(a, b)| !a.eq_ignore_ascii_case(&b));
+            let len = same.map_or(usize::MAX, |same| (same + 1).max(12));
+            let short = |commit: &str| commit.get(..len).unwrap_or(commit).to_owned();
+            format!(
+                "{} its tag names {}: find out why, and remove the entry only if you want that one",
+                start(&short(locked)),
+                short(commit)
+            )
+        }
+        Moved::Gone => {
+            let commit = locked.get(..12).unwrap_or(locked);
+            format!(
+                "{} the repository has no tag for this version: find out why, and use another version if this one was withdrawn",
+                start(commit)
+            )
+        }
+    };
+    let mut warning = Diagnostic::warning(MOVED, asked.span, message);
+    if let Some(by) = &asked.by {
+        warning = warning.note(format!("{} asks for it.", show(by)));
+    }
+    warning
 }
 
 /// The one path to a file or folder that is there.

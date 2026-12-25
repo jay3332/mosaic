@@ -8,7 +8,7 @@ use std::{fs, thread};
 use super::stores::Folder;
 use crate::lock::LockedVersion;
 use crate::store::{Room, Work, hold, move_to};
-use crate::{Files, Problem, Store, Version};
+use crate::{Files, Moved, Problem, Store, Version};
 
 impl Folder {
     /// Puts a repository with a version there, and gets it.
@@ -265,10 +265,11 @@ fn a_tag_that_has_moved() {
     let second = folder.get("charts", "1").unwrap();
     assert_ne!(second.commit, first.commit);
     assert_eq!(folder.look_offline(), Ok(second.clone()));
-    // An entry in `mosaic.lock` says which one it is, and nobody is asked.
+    // An entry in `mosaic.lock` says which one it is, and nobody is asked. What somebody else heard is known.
     let needed = [(Version::new(1, 0, 0), Some(&locked))];
     let found = folder.store().get(&folder.url("charts"), &needed);
-    assert_eq!(found, [Ok(first)]);
+    let moved = Some(Moved::To(second.commit.clone()));
+    assert_eq!(found, [Ok(Files { moved, ..first })]);
 
     // Without a network, or without the repository, what was there last is better than nothing.
     make_old(&tag);

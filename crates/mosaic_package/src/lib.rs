@@ -40,6 +40,7 @@ mod tree;
 mod version;
 
 pub use change::{Change, Changed, NotChanged, Place};
+pub use git::Moved;
 pub use graph::{Here, Origin, Package, Packages, Resolver, Sources, canonical};
 pub use lock::{Lock, LockedVersion};
 pub use manifest::{Dependency, Link, LinkSettings, Manifest, Source, read_manifest};

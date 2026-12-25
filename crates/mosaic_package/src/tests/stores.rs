@@ -8,7 +8,7 @@ use std::{env, fs, thread};
 
 use crate::lock::LockedVersion;
 use crate::store::{Room, hash_files};
-use crate::{Files, Needed, Problem, Store, Version, canonical};
+use crate::{Files, Moved, Needed, Problem, Store, Version, canonical};
 
 /// A folder that is removed at the end.
 pub(super) struct Folder(PathBuf);
@@ -33,7 +33,7 @@ impl Folder {
     }
 
     /// Runs `git` in a repository without settings of the user, with something to read.
-    fn git(&self, repository: &str, arguments: &[&str], input: &[u8]) -> String {
+    pub fn git(&self, repository: &str, arguments: &[&str], input: &[u8]) -> String {
         let settings = self.at("no-settings");
         fs::write(&settings, "").unwrap();
         let mut child = Command::new("git")
@@ -176,7 +176,9 @@ fn several_versions_together() {
     fs::remove_dir_all(folder.at("cache")).unwrap();
     let needed = [(V1, Some(&locked[0])), (v("2"), Some(&locked[1]))];
     let again = folder.store().get(&folder.url("charts"), &needed);
-    assert_eq!(again, files[..2]);
+    let mut expected = files[..2].to_vec();
+    expected[0].as_mut().unwrap().moved = Some(Moved::Gone);
+    assert_eq!(again, expected);
     // What isn't finished is gone.
     assert_eq!(paths(&folder.at("cache/packages/work")), ["lock"]);
 }

@@ -2,7 +2,8 @@
 //!
 //! ```text
 //! packages/charts-1f0c…/2.1.0-9b1d6c3a5e7f/…       the files of a commit
-//! packages/charts-1f0c…/2.1.0-9b1d6c3a5e7f.commit  its name, the hash of the files, and where they are
+//! packages/charts-1f0c…/2.1.0-9b1d6c3a5e7f.commit  its name, the hash of the files, where they are, and what the tag of
+//!                                                  the version names if it isn't this commit
 //! packages/charts-1f0c…/2.1.0-9b1d6c3a5e7f.old     beside a folder that goes a day after this file was written
 //! packages/charts-1f0c…/2.1.0                      the commit that the tag named
 //! packages/charts-1f0c…/lock                       held by who writes there
@@ -27,7 +28,7 @@ use std::{env, fs, io, process, thread};
 
 use super::Problem;
 use super::files::{REST, age, is_older, is_own_name, own_name, patiently, replace, unfinished};
-use super::git::{Clone, HashList, Tags, is_object_name};
+use super::git::{Clone, HashList, Moved, Tags, is_object_name};
 use super::lock::LockedVersion;
 use super::sha256;
 use super::version::Version;
@@ -45,6 +46,8 @@ pub struct Files {
     pub hash: String,
     /// How many bytes they need on the disk, or a few more.
     pub size: u64,
+    /// For a version in `mosaic.lock`: what its tag names instead of the commit there, as of when somebody asked last.
+    pub moved: Option<Moved>,
 }
 
 /// What all versions of a program may take together. Otherwise a few small repositories could ask for each other's versions
@@ -117,6 +120,8 @@ struct Note {
     size: u64,
     /// What [`stamp`] gave for the folder when the hash was made.
     stamp: u64,
+    /// See [`Files::moved`]. It is kept because the files are fetched only once, and whoever builds next has to know, too.
+    moved: Option<Moved>,
 }
 
 impl Note {
@@ -133,6 +138,11 @@ impl Note {
             folder: next("folder")?,
             size: next("size")?.parse().ok()?,
             stamp: u64::from_str_radix(&next("stamp")?, 16).ok()?,
+            // Most have no such line.
+            moved: next("moved").map(|commit| match &*commit {
+                "" => Moved::Gone,
+                _ => Moved::To(commit),
+            }),
         };
         // It is the name of a folder, not a way out.
         (!note.folder.contains(['/', '\\']) && !note.folder.starts_with('.')).then_some(note)
@@ -145,9 +155,15 @@ impl Note {
             folder,
             size,
             stamp,
+            moved,
         } = self;
+        let moved = match moved {
+            None => String::new(),
+            Some(Moved::Gone) => "moved \n".to_owned(),
+            Some(Moved::To(commit)) => format!("moved {commit}\n"),
+        };
         let text = format!(
-            "commit {commit}\nhash {hash}\nfolder {folder}\nsize {size}\nstamp {stamp:016x}\n"
+            "commit {commit}\nhash {hash}\nfolder {folder}\nsize {size}\nstamp {stamp:016x}\n{moved}"
         );
         replace(place, text.as_bytes())
     }
@@ -228,7 +244,16 @@ impl Store {
         if self.offline {
             return Err(Problem::Offline);
         }
-        Ok(Tags::of(url)?.versions())
+        let tags = Tags::of(url)?;
+        // Whoever asks wants to know what is new, and that can be a tag, too. Somebody who fetches there does the same.
+        let place = self.place(url);
+        if !self.cache.as_os_str().is_empty()
+            && place.is_dir()
+            && let Ok(_alone) = hold(&place.join("lock"), Duration::ZERO)
+        {
+            compare(&place, &tags);
+        }
+        Ok(tags.versions())
     }
 
     /// Waits until no other command changes a `mosaic.toml` or `mosaic.lock`, which takes only a moment. If this doesn't
@@ -278,8 +303,11 @@ impl Store {
             (Known::Here(files), Some(locked)) if files.hash != locked.hash => {
                 Err(Problem::Changed(files.hash))
             }
-            (Known::Here(files), _) => {
+            (Known::Here(mut files), _) => {
                 room.take(files.size)?;
+                if locked.is_none() {
+                    files.moved = None;
+                }
                 Ok(Some(files))
             }
             (Known::Missing(Some(found)), Some(_)) if self.offline => Err(Problem::Changed(found)),
@@ -305,37 +333,58 @@ impl Store {
                 *result = self.look(place, *version, *locked, room).transpose();
             }
         }
-        let mut open: Vec<usize> = (0..needed.len())
+        let open: Vec<usize> = (0..needed.len())
             .filter(|at| results[*at].is_none())
             .collect();
         if open.is_empty() {
             return Ok(());
         }
+        // Also if all of them are in the lock, which anybody can have changed: servers give out commits that no tag has ever
+        // named, some of them even those that somebody else has put into a copy of the repository.
+        let all = Tags::of(url)?;
+        let fetched = self.fetch_open(url, needed, room, results, &all, open);
+        compare(place, &all);
+        for (result, (version, locked)) in results.iter_mut().zip(needed) {
+            if let Some(Ok(files)) = result {
+                files.moved = locked.and_then(|_| all.moved(*version, &files.commit));
+            }
+        }
+        sweep(place);
+        fetched
+    }
 
+    /// Does this for the results at the positions `open`, by whoever holds the folder of the repository.
+    fn fetch_open(
+        &self,
+        url: &str,
+        needed: &[Needed],
+        room: &Room,
+        results: &mut [Option<Get<Files>>],
+        all: &Tags,
+        mut open: Vec<usize>,
+    ) -> Get<()> {
+        let place = &self.place(url);
         // Versions in the lock have a commit. The others have a tag, which may be missing.
         let mut tags: Vec<(usize, String)> = Vec::new();
         let mut like = String::new();
-        if open.iter().any(|at| needed[*at].1.is_none()) {
-            let all = Tags::of(url)?;
-            for &at in &open {
-                let (version, None) = needed[at] else {
-                    continue;
-                };
-                match all.find(version) {
-                    Ok((tag, commit)) => {
-                        if let Ok(Known::Here(files)) = find(place, version, commit) {
-                            let _ = replace(&tag_note(place, version), commit.as_bytes());
-                            results[at] = Some(room.take(files.size).map(|()| files));
-                        } else {
-                            tags.push((at, tag.to_owned()));
-                            commit.clone_into(&mut like);
-                        }
+        for &at in &open {
+            let (version, None) = needed[at] else {
+                continue;
+            };
+            match all.find(version) {
+                Ok((tag, commit)) => {
+                    if let Ok(Known::Here(files)) = find(place, version, commit) {
+                        let _ = replace(&tag_note(place, version), commit.as_bytes());
+                        results[at] = Some(room.take(files.size).map(|()| files));
+                    } else {
+                        tags.push((at, tag.to_owned()));
+                        commit.clone_into(&mut like);
                     }
-                    Err(problem) => results[at] = Some(Err(problem)),
                 }
+                Err(problem) => results[at] = Some(Err(problem)),
             }
-            open.retain(|at| results[*at].is_none());
         }
+        open.retain(|at| results[*at].is_none());
         let locked: Vec<(usize, &str)> = open
             .iter()
             .filter_map(|&at| Some((at, &*needed[at].1?.commit)))
@@ -383,8 +432,26 @@ impl Store {
                 (files, _) => files,
             });
         }
-        sweep(place);
         Ok(())
+    }
+}
+
+/// Writes into the notes about commits whether the tags of their versions name them.
+fn compare(place: &Path, tags: &Tags) {
+    for entry in fs::read_dir(place).into_iter().flatten().flatten() {
+        let place = entry.path();
+        let Some(mut note) = read_note(&place) else {
+            continue;
+        };
+        let name = place.file_name().and_then(OsStr::to_str);
+        let version = name.and_then(|name| Version::parse(name.split_once('-')?.0));
+        let Some(version) = version else { continue };
+        let moved = tags.moved(version, &note.commit);
+        if moved != note.moved {
+            note.moved = moved;
+            // The next one who fetches tries again.
+            let _ = note.write(&place);
+        }
     }
 }
 
@@ -412,6 +479,7 @@ fn find(place: &Path, version: Version, commit: &str) -> Get<Known> {
         commit: note.commit,
         hash: note.hash,
         size: note.size,
+        moved: note.moved,
     }))
 }
 
@@ -437,6 +505,7 @@ fn keep(
         folder: name,
         size,
         stamp,
+        moved: None,
     };
     let note_place = place.join(note_name(version, &note.commit));
     if let Err(error) = note.write(&note_place) {
@@ -449,7 +518,14 @@ fn keep(
         commit: note.commit,
         hash: note.hash,
         size,
+        moved: None,
     })
+}
+
+/// The note in a file, if it is one by its name.
+fn read_note(place: &Path) -> Option<Note> {
+    let is_note = place.extension().is_some_and(|ending| ending == NOTE);
+    is_note.then(|| Note::read(place)).flatten()
 }
 
 /// Moves a folder to its place and gives its name there, which isn't always the one that is wanted: there can be folders
@@ -484,13 +560,7 @@ fn sweep(place: &Path) {
         .collect();
     let used: Vec<String> = entries
         .iter()
-        .filter(|entry| {
-            entry
-                .path()
-                .extension()
-                .is_some_and(|ending| ending == NOTE)
-        })
-        .filter_map(|entry| Some(Note::read(&entry.path())?.folder))
+        .filter_map(|entry| Some(read_note(&entry.path())?.folder))
         .collect();
     for entry in &entries {
         // What isn't Unicode isn't ours.

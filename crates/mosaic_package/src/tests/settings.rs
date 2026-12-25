@@ -450,7 +450,7 @@ fn a_moment_without_a_network() {
             commit: "1".repeat(40),
             hash: String::new(),
         };
-        let locked = (variable("FAILS") == "fetch").then_some(&locked);
+        let locked = (variable("FAILS") != "rev-parse").then_some(&locked);
         let files = store.get(&variable("URL"), &[(Version::new(1, 0, 0), locked)]);
         let expected = Problem::Git("Could not resolve host: x".to_owned());
         assert_eq!(files, [Err(expected)]);
@@ -471,7 +471,7 @@ fn a_moment_without_a_network() {
     new_path.push(":");
     new_path.push(&path);
     folder.write("settings", "");
-    for fails in ["fetch", "rev-parse"] {
+    for fails in ["fetch", "rev-parse", "ls-remote"] {
         let output = again(
             "a_moment_without_a_network",
             &[

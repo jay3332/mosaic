@@ -24,7 +24,7 @@ resolver.remove(folder, &["charts"], &mut sources)?;
   packages/charts-1f0c…/         a repository: the end of its address, and 32 digits of a hash of all of it
     2.1.0                        the commit that the tag named
     2.1.0-9b1d6c3a5e7f/          the files of a commit
-    2.1.0-9b1d6c3a5e7f.commit    a note: the commit, the hash, the folder, and a stamp
+    2.1.0-9b1d6c3a5e7f.commit    a note: the commit, the hash, the folder, a stamp, and where the tag is if not here
     2.1.0-9b1d6c3a5e7f.old       beside a folder that isn't needed any more, since when
     lock                         held by who writes here
   packages/work/                 what isn't finished
@@ -41,7 +41,7 @@ Whoever can write into this folder decides what is built, also when `mosaic.lock
 
 ## What a repository can't do
 
-It is a stranger's. `git` gets it with the settings of the user, so signing in just works, but nothing that belongs to a repository runs: no hooks, no filters, no submodules. It never asks for a password, not on the terminal and not in a window: which server would get the answer is up to the stranger. Private repositories need a key that the agent of SSH knows, or a credential helper of `git`. `GIT_ASKPASS`, `SSH_ASKPASS` and `core.askPass` don't count here. With a command for SSH of your own, such as in `core.sshCommand`, this needs OpenSSH 8.4 or newer: older ones, and other programs, may still ask on the terminal.
+It is a stranger's. `git` gets it with the settings of the user, so signing in just works, but nothing that belongs to a repository runs: no hooks, no filters, no submodules. It never asks for a password, not on the terminal and not in a window: which server would get the answer is up to the stranger. Private repositories need a key that the agent of SSH knows, or a credential helper of `git`. `GIT_ASKPASS`, `SSH_ASKPASS` and `core.askPass` don't count here, also not in CI. With a command for SSH of your own, such as in `core.sshCommand`, this needs OpenSSH 8.4 or newer: older ones, and other programs, may still ask on the terminal.
 
 The project that is built can be a stranger's, too: its `.git/config` could name programs. So `git` runs outside of it, and settings there don't count. The same holds for settings with `includeIf "gitdir:…"`.
 
@@ -77,6 +77,15 @@ An address with a password in it isn't added, because `mosaic.toml` and `mosaic.
 Both files are TOML 1.0. Of what 1.1 adds, tables in braces may have line breaks, comments, and a comma after the last entry. The two new escapes, `\e` and `\x41`, are mistakes here, because nobody needs them in these files. Neither are there dates.
 
 A `mosaic.toml` has at most 256 kB, a `mosaic.lock` 16 MB.
+
+## When a tag isn't where the lock says
+
+A version in `mosaic.lock` comes from the commit there, wherever its tag is. When it is fetched, the tags of the repository are asked for as well, and if none for this version names that commit, there is a warning with the code `package.moved`. Either the author has changed a version that others use already, or somebody has changed the lock: a line in a long file that few people read, and servers give out commits that no tag has ever named, some of them even commits from other people's copies of the repository. From here these look the same, so a person has to find out.
+
+- **It costs nothing when everything is there.** Then nobody is asked, and nothing needs a network. For a repository from which something is fetched, there is one more question, which takes as long as `git ls-remote`.
+- **It comes each time**, also without a network, because the note about the commit remembers it. Said only once, it would be lost in the first editor that fetches in the background. It ends when the entry is removed, so that the commit of the tag is used, with another version, or when the tag is back, which `mosaic update` and the next fetching from there find out.
+- **A list of tags that can't be had is an error**, like anything else that can't be fetched. So a server can't keep quiet about it. It can still lie and list the old commit, but then the files are the ones with the hash in the lock all the same.
+- **In CI it is a warning, too**, and doesn't change the exit code. The cache is empty there, so each build asks. Who wants to stop there looks for `package.moved` in what `mosaic check --json` writes.
 
 ## Changing `mosaic.toml`
 

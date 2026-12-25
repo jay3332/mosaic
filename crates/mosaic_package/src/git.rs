@@ -72,12 +72,26 @@ impl Tags {
         versions
     }
 
+    fn for_version(&self, version: Version) -> impl Iterator<Item = (&String, &String)> {
+        let is_for = move |tag: &str| Version::of_tag(tag) == Some(version);
+        self.0.iter().filter(move |(tag, _)| is_for(tag))
+    }
+
+    /// Where the tag for a version is now, if it isn't at this commit.
+    pub fn moved(&self, version: Version, commit: &str) -> Option<Moved> {
+        let mut found = self.for_version(version).map(|(_, commit)| commit);
+        let Some(first) = found.next() else {
+            return Some(Moved::Gone);
+        };
+        // Of two tags for a version, such as `v1.0.0` and `1.0.0`, one is enough.
+        let mut all = std::iter::once(first).chain(found);
+        let is_there = all.any(|other| other.eq_ignore_ascii_case(commit));
+        (!is_there).then(|| Moved::To(first.clone()))
+    }
+
     /// The tag for a version, and the object that it names.
     pub fn find(&self, version: Version) -> Get<(&str, &str)> {
-        let mut found = self
-            .0
-            .iter()
-            .filter(|(tag, _)| Version::of_tag(tag) == Some(version));
+        let mut found = self.for_version(version);
         let Some((tag, commit)) = found.next() else {
             return Err(Problem::NoTag(self.versions()));
         };
@@ -86,6 +100,15 @@ impl Tags {
             None => Ok((tag, commit)),
         }
     }
+}
+
+/// What has become of the tag of a version whose commit is known.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Moved {
+    /// It names this commit.
+    To(String),
+    /// There is no tag for the version.
+    Gone,
 }
 
 /// A new repository for a moment, with some commits of another one and without their history.
