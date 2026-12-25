@@ -1,11 +1,11 @@
 # The renderer for `Scene3D`
 Status: working
-Updated: 2026-12-25 13:54 UTC
+Updated: 2026-12-25 14:03 UTC
 Paths: `crates/mosaic_3d`
 
 Step 2 of [`space.md`](../../design/space.md#steps): [what the renderer lacks](space.md#what-the-renderer-lacks), points 1 to 9. Step 1 is on `local/space`, by somebody else at the same time. Begun there, and here since 10:45 UTC.
 
-**`local/nvidia` is taken in** up to `490fa1e2` (merges `9022141d`, `ae245139` and `9b49d710`): it corrects `mosaic_3d`, `mosaic_gpu`, `mosaic_paint`, `mosaic_shader` and `mosaic_compute`, and its test of random scenes is what the nine points add to. What comes later on that branch is taken in here too. Four places in `mosaic_3d` were changed on both sides: how glass is mixed (it now also fades), which things are painted once for each side, rays that meet flat things (here is one way for hits and for pins), and the helpers of `tests/same.rs` (they are in `tests/ways` now).
+**`local/nvidia` is taken in** up to `a3b1b7e6`, and the shared branch of 14:01 UTC (merge `e00aab1c`). Both had changed the table of compilers in the README of `mosaic_shader`: the rows are those of the shared branch, and the paragraph after it that of `local/nvidia`. Four places in `mosaic_3d` were changed on `local/nvidia` and here: how glass is mixed (it now also fades), which things are painted once for each side, rays that meet flat things (here is one way for hits and for pins), and the helpers of `tests/same.rs` (they are in `tests/ways` now).
 
 ## Done
 What there is now, by the numbers of the list:
@@ -23,6 +23,16 @@ What there is now, by the numbers of the list:
 | 9 | `Light.fades`, `Mesh::disc(radius, hole)`, `Place::rod(from, to, radius)` for `Mesh::cylinder(1.0, 1.0)` | `light.rs`, `shapes.rs`, `math.rs` |
 
 **What changed for those who use it already:** `Mesh::disc` has a second number, the radius of the hole (0 for none). `Camera::matrix`, `centered` and `projection` are gone; they weren't public. `Hit`s don't depend on opacity any more: what is nearly invisible is met too, as the design says.
+
+### How steps 3 and 4 use it
+- **A picture beside the program**: `let mut copy = scene.clone();`, and in a thread `Painter::paint_until(&mut copy, &view, threads, &stop)`. `stop` is asked every few milliseconds by all threads: whether a newer picture is wanted, or whether ten seconds are over. The painter stays with the thread, because it keeps the shadows. While something moves, `view` has fewer pixels, `content` as many times smaller, and `Quality::LOW`.
+- **The box of the picture** of a thing: `scene.area_in(id, &view)`. If nothing of it is seen there is none, and then it is the box of the scene.
+- **Hits**: `scene.hit_where(&view.ray(x, y), &|id| …)`, where the function says no for what is `inert`, and for a drag also for the thing that is dragged. It is asked for the thing and for everything that it is in. What has `Cover::Shadow` is never met. For the 16 by 16 points of a thing without a pointer, these are 256 calls for points in its box.
+- **`at` and `normal`** for the thing with the handler: `hit.within(&scene.matrix(id)?)`. Nothing if it is flat.
+- **Pins**: `view.point(place)` gives the point and `z`, and `scene.is_seen(place, &view)` whether the pin is shown.
+- **Shapes**: one mesh for all balls, `Mesh::sphere(1.0)`, and `scene.set_own_place(id, Place::ORIGIN.scaled(radius))`. So a radius that is animated makes no new mesh, on cards all of them are one call, and what is in the thing stays as large as it is. The same for cylinders, cones, discs without a hole, planes, panels and boxes without round edges, with three sizes. Capsules, rings and round edges need a mesh for each shape. A rod is `Mesh::cylinder(1.0, 1.0)` at `Place::rod(from, to, radius)`.
+- **Opacity**: `scene.set_opacity(id, opacity)`. Rays meet the thing all the same, as the design says.
+- **Lights**: `Light::point(strength).without_fading()`.
 
 ## How it was tested
 `cargo test --profile quick -p mosaic_3d` on the NVIDIA card, at 13:45 UTC, for commit `53850b79`: **all 110 tests pass**, and `cargo clippy -p mosaic_3d --all-targets --no-deps -- -D warnings` and `cargo fmt --check` are quiet.
