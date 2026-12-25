@@ -10,6 +10,7 @@ use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::process::Command;
 
+use common::kernels::{self, Given, Kernels};
 use common::random::{random_cases, seeds};
 use common::rounds::random_loops;
 use common::{Case, Judge, translated};
@@ -19,6 +20,7 @@ use mosaic_shader::Language;
 const BOTH: &str = "#include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 typedef unsigned int uint;
@@ -36,7 +38,17 @@ const CUDA: &str = "#define __device__
 #define __float_as_uint as_uint
 #define __uint_as_float as_float
 static int __mulhi(int a, int b) { return int((int64_t(a) * int64_t(b)) >> 32); }
-static uint __umulhi(uint a, uint b) { return uint((uint64_t(a) * uint64_t(b)) >> 32); }
+#include <math.h>
+static float __fsqrt_rn(float x) { return sqrtf(x); }
+// The library of Linux gives NaN here for a NaN that signals, and 1 for all others. A card gives 1 for each.
+static float card_powf(float x, float y) { return x == 1.0f || y == 0.0f ? 1.0f : powf(x, y); }
+#define powf card_powf
+#define __noinline__
+static long long __double_as_longlong(double x) { long long y; memcpy(&y, &x, 8); return y; }
+static double __longlong_as_double(long long x) { double y; memcpy(&y, &x, 8); return y; }
+#define __global__
+static struct { uint x; } blockIdx, blockDim, threadIdx;
+static uint atomicMin(uint* at, uint value) { uint before = *at; if (value < before) *at = value; return before; }
 ";
 
 /// Numbers such as `1.5` have 32 bits in HLSL.
@@ -67,12 +79,63 @@ fn short_numbers(text: &str) -> String {
     out
 }
 
-fn run(language: Language, folder: &Path, program: &Program, cases: &[Case]) {
+/// The compiler for C++, if there is one.
+fn compiler() -> Option<String> {
     let compiler = std::env::var("CXX").unwrap_or_else(|_| "c++".into());
-    if Command::new(&compiler).arg("--version").output().is_err() {
-        println!("there is no compiler for C++");
-        return;
+    let is_here = Command::new(&compiler).arg("--version").output().is_ok();
+    if !is_here {
+        println!("skipped: there is no compiler for C++");
     }
+    is_here.then_some(compiler)
+}
+
+/// Makes a program that ends with a message at everything that C++ leaves undefined.
+fn compile(compiler: &str, folder: &Path, text: &str) {
+    let path = |name: &str| folder.join(name);
+    std::fs::write(path("shader.cpp"), text).unwrap();
+    let compile = |more: &str| {
+        Command::new(compiler)
+            .args(["-std=c++17", "-O0", "-ffp-contract=off", "-w"])
+            .args(["-fsanitize=undefined", more, "-o"])
+            .args([path("shader"), path("shader.cpp")])
+            .output()
+            .expect("it was there")
+    };
+    let mut done = compile("-fno-sanitize-recover=undefined");
+    if String::from_utf8_lossy(&done.stderr).contains("ubsan") {
+        // GCC for Windows doesn't bring the library that says what was wrong. This ends the program without it.
+        done = compile("-fsanitize-undefined-trap-on-error");
+    }
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+}
+
+/// Runs the program that [`compile`] has made: it reads words from one file, and writes some into another one.
+fn start(folder: &Path, words: impl Iterator<Item = u32>) -> Vec<u32> {
+    let path = |name: &str| folder.join(name);
+    let bytes: Vec<_> = words.flat_map(u32::to_le_bytes).collect();
+    std::fs::write(path("arguments"), bytes).unwrap();
+    let done = Command::new(path("shader"))
+        .args([path("arguments"), path("results")])
+        .output()
+        .expect("it was made");
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    let bytes = std::fs::read(path("results")).unwrap();
+    let words = bytes.as_chunks().0.iter();
+    words.map(|word| u32::from_le_bytes(*word)).collect()
+}
+
+fn run(language: Language, folder: &Path, program: &Program, cases: &[Case]) {
+    let Some(compiler) = compiler() else {
+        return;
+    };
     let module = translated(program, cases, language);
     let mut text = String::from(BOTH);
     let mut functions = module.text.clone();
@@ -136,49 +199,10 @@ return fwrite(results.data(), 4, {gives}, file) != {gives} || fclose(file) != 0;
 "
     )
     .unwrap();
-    let path = |name: &str| folder.join(name);
-    std::fs::write(path("shader.cpp"), text).unwrap();
-    let bytes: Vec<_> = cases
-        .iter()
-        .flat_map(|case| case.inputs.concat())
-        .flat_map(u32::to_le_bytes)
-        .collect();
-    std::fs::write(path("arguments"), bytes).unwrap();
-    let compile = |more: &str| {
-        Command::new(&compiler)
-            .args(["-std=c++17", "-O0", "-ffp-contract=off", "-w"])
-            .args(["-fsanitize=undefined", more, "-o"])
-            .args([path("shader"), path("shader.cpp")])
-            .output()
-            .expect("it was there")
-    };
-    let mut done = compile("-fno-sanitize-recover=undefined");
-    if String::from_utf8_lossy(&done.stderr).contains("ubsan") {
-        // GCC for Windows doesn't bring the library that says what was wrong. This ends the program without it.
-        done = compile("-fsanitize-undefined-trap-on-error");
-    }
-    assert!(
-        done.status.success(),
-        "{}",
-        String::from_utf8_lossy(&done.stderr)
-    );
-    let done = Command::new(path("shader"))
-        .args([path("arguments"), path("results")])
-        .output()
-        .expect("it was made");
-    assert!(
-        done.status.success(),
-        "{}",
-        String::from_utf8_lossy(&done.stderr)
-    );
-    let bytes = std::fs::read(path("results")).unwrap();
-    let words: Vec<_> = bytes
-        .as_chunks()
-        .0
-        .iter()
-        .map(|word| u32::from_le_bytes(*word))
-        .collect();
+    compile(&compiler, folder, &text);
+    let words = start(folder, cases.iter().flat_map(|case| case.inputs.concat()));
     let mut judge = Judge::new(language.name(), true);
+    judge.exact = true;
     let mut rest = &words[..];
     for (i, case) in cases.iter().enumerate() {
         let (own, after) = rest.split_at(case.inputs.len() * results(i));
@@ -188,18 +212,21 @@ return fwrite(results.data(), 4, {gives}, file) != {gives} || fclose(file) != 0;
     judge.finish();
 }
 
-fn in_folder(language: Language, program: &Program, cases: &[Case]) {
-    let folder = std::env::temp_dir().join(format!(
-        "mosaic-shader-{}-{}",
-        language.name(),
-        std::process::id()
-    ));
+fn in_folder(name: &str, act: impl FnOnce(&Path)) {
+    let folder = std::env::temp_dir().join(format!("mosaic-shader-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("a folder");
-    let result =
-        std::panic::catch_unwind(AssertUnwindSafe(|| run(language, &folder, program, cases)));
+    let result = std::panic::catch_unwind(AssertUnwindSafe(|| act(&folder)));
     std::fs::remove_dir_all(&folder).expect("it is there");
     if let Err(panic) = result {
         std::panic::resume_unwind(panic);
+    }
+}
+
+fn both(program: &Program, cases: &[Case]) {
+    for language in [Language::Hlsl, Language::Cuda] {
+        in_folder(language.name(), |folder| {
+            run(language, folder, program, cases)
+        });
     }
 }
 
@@ -207,13 +234,106 @@ fn in_folder(language: Language, program: &Program, cases: &[Case]) {
 #[test]
 fn hlsl_and_cuda_compute_the_same() {
     let (program, cases) = common::cases();
-    in_folder(Language::Hlsl, &program, &cases);
-    in_folder(Language::Cuda, &program, &cases);
+    both(&program, &cases);
+    println!("edges");
+    let (program, cases) = common::cases_at_the_edges();
+    both(&program, &cases);
     for seed in seeds() {
         println!("seed {seed}");
         for (program, cases) in [random_cases(seed, 60, true), random_loops(seed, 60)] {
-            in_folder(Language::Hlsl, &program, &cases);
-            in_folder(Language::Cuda, &program, &cases);
+            both(&program, &cases);
         }
     }
+}
+
+/// Runs whole kernels for CUDA, one item after the other.
+fn one_by_one(name: &str, kernels: fn() -> Kernels) {
+    let Some(compiler) = compiler() else {
+        return;
+    };
+    let kernels = kernels();
+    let mut calls = String::new();
+    for (i, kernel) in kernels.kernels.iter().enumerate() {
+        let lists = kernel.params.iter().filter(|param| param.is_list()).count();
+        let lists: String = (0..lists)
+            .map(|k| format!(", all[{}].data()", k + 3))
+            .collect();
+        writeln!(
+            calls,
+            "case {i}: {{ k{i}::mo_Numbers numbers; memcpy(&numbers, all[0].data(), sizeof numbers); k{i}::mo_main{i}(numbers, all[1].data(), all[2].data(){lists}); break; }}"
+        )
+        .unwrap();
+    }
+    // The file has the number of the kernel, how many blocks there are and items in each, how many lists of words follow, and before each of them how
+    // many it has. All of them come back.
+    let text = format!(
+        "{BOTH}{CUDA}{}int main(int, char** files) {{
+FILE* file = fopen(files[1], \"rb\");
+auto read = [&](uint* to, size_t count) {{ if (count && fread(to, 4, count, file) != count) exit(1); }};
+uint head[4];
+read(head, 4);
+std::vector<std::vector<uint>> all(head[3]);
+for (auto& list : all) {{ uint count; read(&count, 1); list.resize(count); read(list.data(), count); }}
+fclose(file);
+blockDim.x = head[2];
+for (blockIdx.x = 0; blockIdx.x < head[1]; blockIdx.x++) for (threadIdx.x = 0; threadIdx.x < head[2]; threadIdx.x++) switch (head[0]) {{
+{calls}}}
+file = fopen(files[2], \"wb\");
+for (auto& list : all) if (!list.empty() && fwrite(list.data(), 4, list.size(), file) != list.size()) return 1;
+return fclose(file) != 0;
+}}
+",
+        kernels.text
+    );
+    in_folder(name, |folder| {
+        compile(&compiler, folder, &text);
+        kernels.check("CUDA as C++", &|i, count, given| {
+            // Fewer than on a card, and not a divisor of most counts.
+            let group = 5;
+            let mut words = vec![
+                i as u32,
+                count.div_ceil(group) as u32,
+                group as u32,
+                given.len() as u32,
+            ];
+            for given in given {
+                let list = match given {
+                    Given::Words(list) | Given::Value(list) => list.to_vec(),
+                    Given::Room(count, value) => vec![*value; *count],
+                };
+                words.push(list.len() as u32);
+                words.extend(list);
+            }
+            let found = start(folder, words.into_iter());
+            let mut rest = &found[..];
+            let mut results = Vec::new();
+            for given in given {
+                let (count, is_result) = match given {
+                    Given::Words(list) | Given::Value(list) => (list.len(), false),
+                    Given::Room(count, _) => (*count, true),
+                };
+                let (own, after) = rest.split_at(count);
+                if is_result {
+                    results.push(own.to_vec());
+                }
+                rest = after;
+            }
+            results
+        });
+    });
+}
+
+#[test]
+fn kernels_for_cuda_do_the_same() {
+    one_by_one("kernels", kernels::every);
+}
+
+#[test]
+fn kernels_for_cuda_with_whole_lists_do_the_same() {
+    one_by_one("whole", kernels::whole);
+}
+
+#[test]
+fn kernels_for_cuda_of_long_lists_do_the_same() {
+    one_by_one("lists", kernels::lists);
 }

@@ -397,6 +397,19 @@ float mo_pow(float v, float y) {
   return r;
 }
 
+// The functions of `float32`. CUDA has its own ones, which are exact: see `cuda.txt`.
+float mo_sin_float32(float x) {
+  return mo_sin(x);
+}
+
+float mo_exp_float32(float x) {
+  return mo_exp(x);
+}
+
+float mo_pow_float32(float v, float y) {
+  return mo_pow(v, y);
+}
+
 float mo_cbrt(float v) {
   float x = native_abs(v);
   if ((x == 0.0) || !mo_is_finite(x)) { return v; }
