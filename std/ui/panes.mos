@@ -767,6 +767,441 @@ component RatingStar {
   }
 }
 
+/// A picture in a `PhotoViewer`.
+export struct Photo {
+  picture: image
+  /// What it shows, for people who can't see it.
+  label: string
+  /// Words below it.
+  caption: string = ""
+  /// The same in small for the strip, where many large ones would take long to load.
+  small: image? = none
+}
+
+/// Photos over the whole window, one large and all of them small in a strip below. Show it with `if`:
+/// `if let first = opened { PhotoViewer(photos: album, first: first, on close => opened = none) }`.
+///
+/// Arrow keys, Home and End, a finger to the side and the strip lead to other photos. Two fingers, a double click, the wheel and the keys
+/// `+`, `-` and `0` enlarge one, and then it can be moved. Escape, the cross and a finger down close it.
+///
+/// It has the look of the app. In a light one, `theme: BaseDark` makes it dark.
+export component PhotoViewer {
+  property photos: List<Photo>
+  /// The one that is shown at the beginning, counted from 0.
+  property first: int = 0
+  /// Another one is shown.
+  event change?(at: int)
+  event close()
+  consume focus
+  state chosen = first
+  state zoom = Zoom()
+  /// How far the photo is pulled away, as long as it isn't enlarged, and along which axis.
+  state pulled: Point = .zero
+  state axis: Axis? = none
+  state held = false
+  state stage: Size = .zero
+  state pointer: Point = .zero
+  /// The keyboard goes from one photo to the next, and not around the ends.
+  state by_one = false
+  computed at = chosen.clamp(0, max(photos.count - 1, 0))
+  computed wide = window.width >= 600px
+  computed low = window.height < 480px
+  /// Room for the buttons beside the photo, and height of the line above it.
+  computed side = if wide { space.group + space.lg } else { 0px }
+  computed bar = control.height + space.sm * 2
+  computed enlarged = zoom.times > 1.0
+  /// 0 when it is where it belongs, and 1 when it will close.
+  computed away = if axis is .vertical { (pulled.y / 160px).clamp(0.0, 1.0) } else { 0.0 }
+
+  func go(to: int) {
+    let next = to.clamp(0, max(photos.count - 1, 0))
+    if next != at {
+      zoom = Zoom()
+      chosen = next
+      change(next)
+    }
+    focus.to("photo-$next")
+  }
+
+  func arrive(to: int) {
+    if by_one && (to - at).abs() > 1 {
+      by_one = false
+      focus.to("photo-$at")
+    } else if to != at {
+      by_one = false
+      go(to)
+    }
+  }
+
+  func enlarge(times: float, around: Point) { zoom = zoom.at(times, point: around, stage: stage) }
+
+  func on_stage(point: Point) -> Point = Point(point.x, point.y - bar)
+
+  /// Two clicks. Those on the buttons beside and above the photo aren't meant for it.
+  func again(point: Point) {
+    if point.y < 0px || point.x < side || point.x > stage.width - side { return }
+    if enlarged { zoom = Zoom() } else { enlarge(2.5, around: point) }
+  }
+
+  func move(by: Point) {
+    held = true
+    if enlarged {
+      zoom = zoom.moved(by, stage: stage)
+      return
+    }
+    if axis == none {
+      axis = if by.x.abs() >= by.y.abs() { .horizontal } else { .vertical }
+    }
+    if axis is .horizontal {
+      // Behind the first and the last there is nothing, and it follows only a little.
+      let to = pulled.x + by.x
+      let ends = (at == 0 && to > 0px) || (at == photos.count - 1 && to < 0px)
+      pulled.x += if ends { by.x * 0.3 } else { by.x }
+    } else {
+      pulled.y = max(pulled.y + by.y, 0px)
+    }
+  }
+
+  func let_go(speed: Point) {
+    let step = turn_of(pulled.x, speed: speed.x, width: stage.width)
+    let closes = axis is .vertical && (pulled.y > 160px || (speed.y > 600px && pulled.y > 24px))
+    held = false
+    pulled = .zero
+    if closes {
+      close()
+    } else if axis is .horizontal {
+      go(at + step)
+    }
+    axis = none
+  }
+
+  Layer(
+    role: .dialog,
+    label: "Photos",
+    modal: true,
+    width: 100%,
+    height: 100%,
+    enter: .fade,
+    exit: .fade,
+    on dismiss => close(),
+    on key(k) {
+      match k.text {
+        case "+" | "=" => enlarge(zoom.times * 1.5, around: stage.center)
+        case "-" => enlarge(zoom.times / 1.5, around: stage.center)
+        case "0" => zoom = Zoom()
+        case _ => return false
+      }
+      return true
+    },
+  ) {
+    Column(height: .fill, background: color.surface.faded(100% - 60% * away)) {
+      Column(
+        height: .fill,
+        use Hand(
+          // Otherwise a press would take the keyboard away from the strip, and with it the arrow keys.
+          on begin => focus.to("photo-$at"),
+          on move(by) => move(by),
+          on pinch(times, middle) {
+            held = true
+            enlarge(zoom.times * times, around: on_stage(middle))
+          },
+          on end(speed) => let_go(speed),
+          on twice(point) => again(on_stage(point)),
+        ),
+      ) {
+        Row(align: .center, gap: space.xs, height: bar, pad_x: space.md, opacity: 100% * (1.0 - away)) {
+          Text(
+            if photos.count > 1 { "${(at + 1).text()} of ${photos.count.text()}" } else { "" },
+            font: font.small.numeric,
+            color: color.text_muted,
+            pad_x: space.xs,
+            width: .fill,
+          )
+          IconButton(
+            icon: if enlarged { .zoom_out } else { .zoom_in },
+            label: if enlarged { "Zoom out" } else { "Zoom in" },
+            on click => if enlarged { zoom = Zoom() } else { enlarge(2.5, around: stage.center) },
+          )
+          IconButton(icon: .x, label: "Close", on click => close())
+        }
+        Box(
+          role: .tab_panel,
+          height: .fill,
+          clip: true,
+          cursor: if enlarged {
+            if held { .grabbing } else { .grab }
+          } else {
+            .auto
+          },
+          on resize(size) {
+            stage = size
+            zoom = Zoom()
+          },
+          on pointer_move(p) => pointer = p.position,
+          on wheel(w) {
+            if w.delta.y.abs() > w.delta.x.abs() {
+              enlarge(zoom.times * 1.0025.pow(-w.delta.y / 1px), around: pointer)
+            }
+          },
+        ) {
+          for i in max(at - 1, 0)..<min(at + 2, photos.count) key i {
+            let photo = photos[i]
+            Box(
+              hidden: i != at,
+              size: 100%,
+              pad_x: side,
+              offset_x: (stage.width + space.lg) * (i - at) + pulled.x,
+              offset_y: if i == at { pulled.y } else { 0px },
+              animate: if held { .instant } else { motion.settle },
+            ) {
+              Image(
+                photo.picture,
+                label: photo.label,
+                fit: .contain,
+                size: 100%,
+                scale: if i == at { zoom.times * (1.0 - 0.15 * away) } else { 1.0 },
+                offset_x: if i == at { zoom.offset.x } else { 0px },
+                offset_y: if i == at { zoom.offset.y } else { 0px },
+                animate: if held { .instant } else { motion.quick },
+              )
+            }
+          }
+          if wide && photos.count > 1 {
+            Row(
+              justify: .between,
+              pad_x: space.md,
+              width: .fill,
+              align_self: .center,
+              opacity: 100% * (1.0 - away),
+            ) {
+              TurnButton(
+                icon: .chevron_left,
+                label: "Previous photo",
+                disabled: at == 0,
+                on click => go(at - 1),
+              )
+              TurnButton(
+                icon: .chevron_right,
+                label: "Next photo",
+                disabled: at == photos.count - 1,
+                on click => go(at + 1),
+              )
+            }
+          }
+        }
+      }
+      if let photo = photos.get(at), photo.caption != "" {
+        Text(
+          photo.caption,
+          font: font.small,
+          text_align: .center,
+          align_self: .center,
+          max_width: 640px,
+          max_lines: if low { 1 } else { 3 },
+          overflow: .ellipsis,
+          pad_x: space.lg,
+          pad_top: space.md,
+          pad_bottom: if photos.count > 1 { 0px } else { space.lg },
+          opacity: 100% * (1.0 - away),
+        )
+      }
+      if photos.count > 1 {
+        Scroll(axis: .horizontal, align_self: .center, opacity: 100% * (1.0 - away)) {
+          Row(role: .tab_list, label: "Photos", gap: space.sm, pad: space.md, focus_group: .horizontal) {
+            for (i, photo) in photos.enumerated() key i {
+              PhotoTab(
+                id: "photo-$i",
+                photo: photo,
+                chosen: i == at,
+                edge: if low { 36px } else { 56px },
+                on click => go(i),
+                on leave => by_one = true,
+                on arrive => arrive(i),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+
+  mount { focus.to("photo-$at") }
+}
+
+/// How large a photo is seen, and how far its middle is from the middle of the stage.
+struct Zoom {
+  times: float = 1.0
+  offset: Point = .zero
+
+  /// Enlarged so many times, with the same part of the photo at `point` of the stage.
+  func at(times: float, point: Point, stage: Size) -> Zoom {
+    let next = times.clamp(1.0, 8.0)
+    let from = point.minus(stage.center)
+    let by = next / self.times
+    let to = Point(from.x - (from.x - offset.x) * by, from.y - (from.y - offset.y) * by)
+    return Zoom(next).moved(to, stage: stage)
+  }
+
+  /// It never leaves an edge of the stage free that it could cover.
+  func moved(by: Point, stage: Size) -> Zoom {
+    let (most_x, most_y) = (stage.width * (times - 1.0) / 2, stage.height * (times - 1.0) / 2)
+    return Zoom(
+      times,
+      Point((offset.x + by.x).clamp(-most_x, most_x), (offset.y + by.y).clamp(-most_y, most_y)),
+    )
+  }
+}
+
+/// Whether a photo that was pulled so far and let go at this speed, in px per second, makes room for the one before (-1), the next one (1)
+/// or none.
+func turn_of(pulled: px, speed: px, width: px) -> int {
+  let far = pulled.abs() > width / 3
+  let fast = speed.abs() > 300px && speed * (pulled / 1px) > 0px
+  if !far && !fast { return 0 }
+  return if pulled > 0px { -1 } else { 1 }
+}
+
+/// One finger or a mouse that pulls, and two that also enlarge.
+gesture Hand {
+  event begin()
+  event move(by: Point)
+  /// Two fingers are so many times as far apart as at the last report.
+  event pinch(times: float, middle: Point)
+  /// In px per second.
+  event end(speed: Point)
+  /// A double click, or two taps.
+  event twice(point: Point)
+  consume clock
+  state start: Point = .zero
+  state places: Map<int, Point> = [:]
+  state track: List<(Instant, Point)> = []
+
+  /// The middle of all fingers, and how far the first two are apart.
+  func measured() -> (Point, px) {
+    let all = places.values
+    if all.count < 2 { return (all.first ?? .zero, 0px) }
+    return (Point((all[0].x + all[1].x) / 2, (all[0].y + all[1].y) / 2), max(all[0].distance(all[1]), 1px))
+  }
+
+  func speed() -> Point {
+    let now = clock.now()
+    let recent = track.filter(it => now.since(it.0) < 100ms)
+    let first = recent.first else { return .zero }
+    let last = recent.last else { return .zero }
+    let time = now.since(first.0) / 1s
+    if time <= 0.0 { return .zero }
+    return Point((last.1.x - first.1.x) / time, (last.1.y - first.1.y) / time)
+  }
+
+  when idle {
+    on pointer_down(p) {
+      start = p.position
+      places = [p.id: p.position]
+      track = []
+      begin()
+      go pressed
+    }
+  }
+  when pressed {
+    on pointer_down(p) {
+      places[p.id] = p.position
+      claim()
+      go pulling
+    }
+    on pointer_move(p) {
+      if places[p.id] != none && p.position.distance(start) > 8px {
+        places[p.id] = p.position
+        claim()
+        go pulling
+      }
+    }
+    on pointer_up(p) {
+      if p.clicks == 2 { twice(p.position) }
+      go idle
+    }
+  }
+  when pulling {
+    on pointer_down(p) {
+      places[p.id] = p.position
+      claim()
+    }
+    on pointer_move(p) {
+      if places[p.id] == none { return }
+      let (from, before) = measured()
+      places[p.id] = p.position
+      let (to, after) = measured()
+      if before > 0px && after > 0px { pinch(after / before, to) }
+      track.push((clock.now(), to))
+      move(to.minus(from))
+    }
+    on pointer_up(p) {
+      let last = if places.count > 1 { Point.zero } else { speed() }
+      places.remove(p.id)
+      track = []
+      if places.is_empty {
+        end(last)
+        go idle
+      }
+    }
+    on pointer_cancel {
+      end(.zero)
+      go idle
+    }
+  }
+}
+
+component TurnButton {
+  property icon: IconData
+  property label: string
+  event click()
+  Box(background: color.surface_raised, radius: radius.full, shadow: shadow.sm, border: color.line) {
+    IconButton(icon: icon, label: label, radius: radius.full, on click => click())
+  }
+}
+
+component PhotoTab {
+  property photo: Photo
+  property chosen: bool
+  property edge: px
+  event click()
+  /// An arrow key is about to take the keyboard to the one beside it.
+  event leave()
+  event arrive()
+  Box(
+    role: .tab,
+    label: photo.label,
+    selected: chosen,
+    pad: 2px,
+    radius: radius.md,
+    border: Border(if chosen { color.line_strong } else { .clear }, width: 2px),
+    // Who comes with the keyboard sees it at the frame.
+    focus_ring: .clear,
+    cursor: .pointer,
+    opacity: if chosen { 100% } else { 60% },
+    animate: motion.quick,
+    when hovered { set opacity = 100% },
+    when focused { set border = Border(color.accent, width: 2px) },
+    on click => click(),
+    on focus => arrive(),
+    on key(k) {
+      if k.is(.left) || k.is(.right) { leave() }
+      return false
+    },
+  ) {
+    Image(
+      photo.small ?? photo.picture,
+      label: .decorative,
+      size: edge,
+      radius: radius.sm,
+      background: color.fill,
+    )
+    // The edge of a picture that is as bright as the window.
+    if look.ruled {
+      Box(size: edge, radius: radius.sm, border: color.line.faded(60%), hidden: true)
+    }
+  }
+}
+
 /// Takes files that are dropped on it, or chosen with its button.
 export component DropZone {
   property title: string = "Drop files here"
@@ -871,4 +1306,80 @@ test "a time in words has its two largest parts" {
   expect words_left(1h + 1min) == "1 hour 1 minute left"
   expect words_left(12s) == "12 seconds left"
   expect words_left(0s) == "0 seconds left"
+}
+
+component Walk {
+  property count: int
+  state opened: int? = 0
+  event change(at: int)
+  Column {
+    if let first = opened {
+      PhotoViewer(
+        photos: (0..<count).map(i => Photo(image.pixels([255, 0, 0, 255], width: 1), label: "Photo $i")),
+        first: first,
+        on change(at) => change(at),
+        on close => opened = none,
+      )
+    }
+  }
+}
+
+test "arrow keys lead from photo to photo, and not around the ends" {
+  let view = render Walk(3)
+  expect view.has(.dialog, "Photos") && view.has(.image, "Photo 0") && !view.has(.image, "Photo 1")
+  view.press(.right)
+  view.press(.right)
+  expect view.find(.tab, "Photo 2").selected && view.find(.tab, "Photo 2").focused
+  view.press(.right)
+  expect view.text.contains("3 of 3")
+  expect view.events == [.change(1), .change(2)]
+  view.press(.home)
+  expect view.has(.image, "Photo 0")
+  view.press(.left)
+  expect view.text.contains("1 of 3")
+  view.press(.escape)
+  expect !view.has(.dialog, "Photos")
+}
+
+test "buttons and the strip lead to other photos" {
+  let view = render Walk(3)
+  expect view.find(.button, "Previous photo").disabled
+  view.find(.button, "Next photo").click()
+  expect view.has(.image, "Photo 1")
+  view.find(.tab, "Photo 2").click()
+  expect view.has(.image, "Photo 2") && view.find(.button, "Next photo").disabled
+}
+
+test "a photo alone has no strip, and can be enlarged" {
+  let view = render Walk(1)
+  expect !view.has(.tab_list, "Photos") && !view.has(.button, "Next photo")
+  view.find(.button, "Zoom in").click()
+  view.find(.button, "Zoom out").click()
+  expect view.has(.button, "Zoom in")
+}
+
+test "a finger to the side brings the next photo, and one down closes" {
+  let view = render Walk(3)
+  view.find(.tab_panel).drag(by: Point(-600px, 0px))
+  expect view.has(.image, "Photo 1")
+  view.find(.tab_panel).drag(by: Point(0px, 300px))
+  expect !view.has(.dialog, "Photos")
+}
+
+test "what is under the pointer stays there when a photo is enlarged" {
+  let stage = Size(400px, 200px)
+  let near = Zoom().at(2.0, point: Point(300px, 100px), stage: stage)
+  expect near.times == 2.0 && near.offset == Point(-100px, 0px)
+  // It stops where its edge meets the edge of the stage.
+  expect near.moved(Point(-500px, 30px), stage: stage).offset == Point(-200px, 30px)
+  expect near.at(0.5, point: .zero, stage: stage) == Zoom()
+  expect near.at(100.0, point: .zero, stage: stage).times == 8.0
+}
+
+test "a photo that is let go goes on or comes back" {
+  expect turn_of(-20px, speed: 0px, width: 300px) == 0
+  expect turn_of(-20px, speed: -500px, width: 300px) == 1
+  // Pushed back at the end, it stays.
+  expect turn_of(-20px, speed: 500px, width: 300px) == 0
+  expect turn_of(150px, speed: 0px, width: 300px) == -1
 }

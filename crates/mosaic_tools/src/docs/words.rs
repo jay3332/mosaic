@@ -94,6 +94,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Page", "screen container content main scaffold"),
     ("Pagination", "pager pages next previous"),
     ("Path", "svg shape curve bezier"),
+    ("PhotoViewer", "lightbox gallery slideshow carousel swipe zoom pinch image"),
     ("Popover", "popup flyout bubble"),
     (
         "Progress",

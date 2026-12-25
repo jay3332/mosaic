@@ -186,6 +186,20 @@ component Gallery {
       ) { "It can't be brought back." }
     }
 
+    // PhotoViewer
+    if is_open {
+      PhotoViewer(
+        photos: [
+          Photo(
+            image.url("https://example.com/lake.jpg"),
+            label: "The lake at noon",
+            caption: "On the second day",
+          ),
+        ],
+        on close => is_open = false,
+      )
+    }
+
     // CommandPalette
     if is_searching {
       CommandPalette(
