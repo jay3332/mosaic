@@ -37,7 +37,19 @@ pub(super) fn before(action: &Action, session: &mut Session, tree: &Tree) -> Opt
         [node] => {
             let uses = !matches!(action, Action::Hover(_) | Action::Scroll(..));
             let item = items.iter().find(|item| item.node == node)?;
-            (uses && item.disabled).then(|| format!("{} is disabled", named(item)))
+            if uses && item.disabled {
+                return Some(format!("{} is disabled", named(item)));
+            }
+            let types = matches!(action, Action::Type(..));
+            (types && !takes_text(session.scene(), node)).then(|| {
+                let fields = items.iter().filter(|item| is_field(item));
+                let fields: Vec<_> = fields.take(MOST).map(named).collect();
+                let there_is = match fields.is_empty() {
+                    true => "There is none".to_owned(),
+                    false => format!("There is {}", fields.join(", ")),
+                };
+                format!("{} is no text field. {there_is}", named(item))
+            })
         }
         [] => Some(missing(target, &items, tree)),
         // A text field is found by itself among several views with the same words.
@@ -84,8 +96,17 @@ pub(super) fn covered(
 /// How many of these views take text.
 fn fields(items: &[Item], found: &[NodeId]) -> usize {
     let items = items.iter().filter(|item| found.contains(&item.node));
-    let fields = items.filter(|item| matches!(item.role, Role::TextField | Role::SearchField));
-    fields.count()
+    items.filter(|item| is_field(item)).count()
+}
+
+fn is_field(item: &Item) -> bool {
+    matches!(item.role, Role::TextField | Role::SearchField)
+}
+
+/// Whether a view is one that takes text, or has one in it.
+fn takes_text(scene: &Scene, node: NodeId) -> bool {
+    let mut children = scene.children(node).into_iter();
+    scene.kind(node) == Some(NodeKind::TextInput) || children.any(|child| takes_text(scene, child))
 }
 
 /// How an action names an item: `button "Save"`.

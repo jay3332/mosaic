@@ -136,7 +136,10 @@ fn says_why_not() {
             "button \"Under\" is covered by Box at src/main.mos:22:7",
         ),
         ("click #save", "nothing has the id `save`"),
-        ("type \"Ask\" \"x\"", "button"),
+        (
+            "type \"Ask\" \"x\"",
+            "button \"Ask\" is no text field. There is none",
+        ),
         ("back", "there is no place to go back to: "),
         ("set count 3", "`App` has no property `count`, and no other"),
     ];
@@ -198,6 +201,9 @@ fn wrong_actions() {
     folder.write("steps.txt", "click \"Ask\"\nwait long\n");
     let error = folder.run(&["try", "App", "--from", "steps.txt"]).ended(2);
     assert!(error.contains("in line 2: `wait` needs a time"), "{error}");
+    folder.write("steps.txt", &"wait 1s\n".repeat(1 << 18));
+    let error = folder.run(&["try", "App", "--from", "steps.txt"]).ended(2);
+    assert!(error.contains("steps.txt is too long"), "{error}");
     let error = folder
         .run(&["try", "App", "wait 1s", "--dark", "both"])
         .ended(2);
@@ -213,6 +219,9 @@ fn nothing_to_do() {
     let answer = folder.run(&["try", "App"]).ended(0);
     let there = "\nthere is: button \"Delete\", button \"Save\" (disabled), button \"Ask\", button \"Under\"\n";
     assert!(answer.contains(there), "{answer}");
+    let folder = Folder::package("component App { Text(\"Hello\") }\n");
+    let answer = folder.run(&["try", "App"]).ended(0);
+    assert!(answer.contains("\nthere is nothing to click, "), "{answer}");
 }
 
 #[test]
