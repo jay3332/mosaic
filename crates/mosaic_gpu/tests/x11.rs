@@ -182,6 +182,19 @@ fn right(size: (u32, u32), picture: (u32, u32), at: f32) -> Pixmap {
     out
 }
 
+/// What the context does after a reset: 0x8252 is `GL_LOSE_CONTEXT_ON_RESET`, and 0x8261 that nobody hears of it.
+fn reset_strategy(gpu: &Gpu) -> c_int {
+    assert!(gpu.make_current());
+    let get = NonNull::new(gpu.find(c"glGetIntegerv").cast_mut()).unwrap();
+    let mut strategy = 0;
+    // SAFETY: the function with this name has this type, the context is current, and there is room for a number.
+    unsafe {
+        let get: unsafe extern "system" fn(c_uint, *mut c_int) = std::mem::transmute(get);
+        get(0x8256, &raw mut strategy);
+    }
+    strategy
+}
+
 #[test]
 fn a_window_that_is_resized_early() {
     let (mut width, mut height) = (300, 200);
@@ -197,7 +210,12 @@ fn a_window_that_is_resized_early() {
         Ok(gpu) => gpu,
         Err(reason) => return eprintln!("skipped: {reason}"),
     };
-    eprintln!("painted by {}", gpu.info().driver);
+    let driver = gpu.info().driver;
+    eprintln!("painted by {driver}");
+    if driver.contains("Mesa") {
+        // It can tell when it was reset. Others may not know how.
+        assert_eq!(reset_strategy(&gpu), 0x8252);
+    }
     // SAFETY: as above, and nothing else paints there.
     let mut window = unsafe { Window::new(&gpu, handle, width, height) }.unwrap();
     let mut real = (width, height);

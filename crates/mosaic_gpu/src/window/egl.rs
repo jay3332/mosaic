@@ -56,9 +56,13 @@ const CONTEXT_MINOR_VERSION: Int = 0x30fb;
 const CONTEXT_OPENGL_PROFILE_MASK: Int = 0x30fd;
 const OPENGL_ES_API: u32 = 0x30a0;
 const OPENGL_API: u32 = 0x30a2;
+const CONTEXT_FLAGS: Int = 0x30fc;
+const ROBUST_ACCESS_BIT: Int = 4;
+const RESET_NOTIFICATION_STRATEGY: Int = 0x31bd;
 const ROBUST_ACCESS_EXT: Int = 0x30bf;
 const RESET_NOTIFICATION_STRATEGY_EXT: Int = 0x3138;
-const LOSE_CONTEXT_ON_RESET_EXT: Int = 0x31bf;
+const LOSE_CONTEXT_ON_RESET: Int = 0x31bf;
+const RESET_ON_VIDEO_MEMORY_PURGE_NV: Int = 0x334c;
 const BUFFER_AGE_EXT: Int = 0x313d;
 const PLATFORM_X11: u32 = 0x31d5;
 const PLATFORM_WAYLAND: u32 = 0x31d8;
@@ -270,24 +274,39 @@ impl Context {
                 1,
             ]
         };
-        // With a note when the driver has been reset, if possible.
+        // With a note when the driver has been reset, if possible. Each kind has its own way to ask for that.
+        let (known, access, how) = if self.kind == OPENGL_ES3_BIT {
+            (
+                self.has("EGL_EXT_create_context_robustness"),
+                [ROBUST_ACCESS_EXT, TRUE],
+                RESET_NOTIFICATION_STRATEGY_EXT,
+            )
+        } else {
+            (
+                self.has("EGL_KHR_create_context"),
+                [CONTEXT_FLAGS, ROBUST_ACCESS_BIT],
+                RESET_NOTIFICATION_STRATEGY,
+            )
+        };
         let robust = [
-            ROBUST_ACCESS_EXT,
+            access[0],
+            access[1],
+            how,
+            LOSE_CONTEXT_ON_RESET,
+            // NVIDIA's may forget what is in textures while the computer sleeps, and only says so if it is asked.
+            RESET_ON_VIDEO_MEMORY_PURGE_NV,
             TRUE,
-            RESET_NOTIFICATION_STRATEGY_EXT,
-            LOSE_CONTEXT_ON_RESET_EXT,
-            NONE,
         ];
-        let known = self.has("EGL_EXT_create_context_robustness");
-        for robust in known
-            .then_some(&robust[..])
-            .into_iter()
-            .chain([&[NONE][..]])
-        {
+        let most = match self.has("EGL_NV_robustness_video_memory_purge") {
+            _ if !known => 0,
+            true => robust.len(),
+            false => robust.len() - 2,
+        };
+        for more in [6, 4, 0].into_iter().filter(|n| *n <= most) {
             let mut attributes = [NONE; 16];
             let used = version.iter().take_while(|v| **v != NONE).count();
             attributes[..used].copy_from_slice(&version[..used]);
-            attributes[used..used + robust.len()].copy_from_slice(robust);
+            attributes[used..used + more].copy_from_slice(&robust[..more]);
             // SAFETY: the display is initialized, the configuration one of its own or null, and the list ends with NONE.
             self.name = unsafe {
                 (self.egl.eglCreateContext)(self.display, config, null_mut(), attributes.as_ptr())
