@@ -203,7 +203,7 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 |---|---|---|
 | `bool` | `'' + v` | `expect(v, path, false)` |
 | `int` and smaller; 64 bits | `'' + v` | `readInt(v, path, 0, 255)`; `readInt64(v, path, 0n, 255n)` |
-| `float`, dimensions | `writeNumber` | `readNumber`, with `Math.fround` for `float32` |
+| `float`, dimensions | `writeNumber`, `writeFloat32` | `readNumber`, with `Math.fround` for `float32` |
 | `string`, `char`, `Color` | `writeText(v)`, of `String.fromCodePoint(v)`, of `hex(v)` | `readString`, `readChar`, `parseColor(readString(v, path)) ?? bad(path, '…')` |
 | `T?` | `v === undefined ? 'null' : …` | `readOptional(read)` |
 | tuple; `List`, `Set` | `'[' + … + ']'`; `writeList(v, write)` | `readPart(v, path, 0, read)`; `readList(v, path, read)` |
