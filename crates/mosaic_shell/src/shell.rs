@@ -288,8 +288,8 @@ impl Shell {
         }
     }
 
-    /// Asks in which forms something is on the clipboard, the best first. The answer is [`Notice::ClipboardForms`](crate::Notice::ClipboardForms). This
-    /// doesn't read what is there, so phones show nothing to the user.
+    /// Asks in which forms something is on the clipboard. The answer is [`Notice::ClipboardForms`](crate::Notice::ClipboardForms). This doesn't read what
+    /// is there, so phones show nothing to the user.
     pub fn clipboard_forms(&mut self) -> RequestId {
         let request = self.request();
         platform::clipboard_forms(&mut *self.backend, request);

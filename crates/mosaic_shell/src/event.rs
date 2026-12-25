@@ -269,6 +269,7 @@ pub enum Notice {
     /// [`Shell::read_primary_selection`](crate::Shell::read_primary_selection): text, or none when there is none.
     Clipboard(RequestId, Option<String>),
     /// The answer to [`Shell::clipboard_forms`](crate::Shell::clipboard_forms): the forms that are there, none when the clipboard is empty.
+    /// Most systems keep the order of the program that has copied, which is the best first, but GNOME turns it around.
     ClipboardForms(RequestId, Vec<Form>),
     /// The answer to [`Shell::read_clipboard_as`](crate::Shell::read_clipboard_as). None when it isn't there in this form any more, or when the other
     /// program hasn't given it. It comes from another program, so it may be anything: a picture that is broken, or HTML that wants to do harm.

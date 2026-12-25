@@ -107,7 +107,7 @@ fn goes_both_ways(probe: &mut Probe, other: &Other<'_>, mut touch: impl FnMut(&m
     probe.forget();
     until("it is there", || {
         probe.tell("forms");
-        probe.wait_for(&["ClipboardForms"]).contains("[Html")
+        !probe.wait_for(&["ClipboardForms"]).contains("Png")
     });
     probe.tell("read html");
     probe.wait_for(&["ClipboardContent", r#"Some(Html("<i>é</i>"))"#]);
@@ -184,6 +184,28 @@ fn forms_go_both_ways_in_x11() {
     goes_both_ways(&mut probe, &other, |_| {});
 }
 
+/// `wl-copy` and `wl-paste` on this desktop.
+#[cfg(feature = "wayland")]
+fn wl<'a>(folder: &'a Folder, command: &'a dyn Fn(&str) -> Command) -> Other<'a> {
+    let paste = move |words: &[&str]| {
+        let mut command = command("wl-paste");
+        command.args(words);
+        command
+    };
+    Other {
+        folder,
+        is_exact: true,
+        paste: Box::new(move |kind| paste(&["-n", "-t", kind])),
+        types: Box::new(move || paste(&["-l"])),
+        copy: Box::new(move |kind, file| {
+            let mut command = command("sh");
+            command.args(["-c", "exec wl-copy -t \"$0\" < \"$1\"", kind]);
+            command.arg(file);
+            command
+        }),
+    }
+}
+
 #[test]
 #[cfg(feature = "wayland")]
 fn forms_go_both_ways_in_sway() {
@@ -193,29 +215,61 @@ fn forms_go_both_ways_in_sway() {
     else {
         return;
     };
-    let other = Other {
-        folder: &sway.folder,
-        is_exact: true,
-        paste: Box::new(|kind| {
-            let mut command = sway.command("wl-paste");
-            command.args(["-n", "-t", kind]);
-            command
-        }),
-        types: Box::new(|| {
-            let mut command = sway.command("wl-paste");
-            command.arg("-l");
-            command
-        }),
-        copy: Box::new(|kind, file| {
-            let mut command = sway.command("sh");
-            command.args(["-c", "exec wl-copy -t \"$0\" < \"$1\"", kind]);
-            command.arg(file);
-            command
-        }),
-    };
+    let command = |program: &str| sway.command(program);
     let mut probe = sway.probe(&[("PROBE_TOLD", "1")]);
     let mut user = wayland::User::new(&sway.socket(), false);
+    let other = wl(&sway.folder, &command);
     goes_both_ways(&mut probe, &other, |probe| wayland::focus(&mut user, probe));
+}
+
+/// The same on a whole desktop.
+#[cfg(feature = "wayland")]
+fn goes_both_ways_on(desk: desk::Desk, keeps_pictures: bool) {
+    const A: u32 = 30;
+    let mut probe = desk.probe(&[("PROBE_TOLD", "1")]);
+    probe.wait_for(&["Focus(true)"]);
+    let folder = Folder::new("forms-files");
+    let desk = std::cell::RefCell::new(desk);
+    let command = |program: &str| desk.borrow().command(program);
+    let other = wl(&folder, &command);
+    goes_both_ways(&mut probe, &other, |probe| {
+        // `wl-paste` has had the keyboard for a moment.
+        std::thread::sleep(Duration::from_millis(300));
+        desk.borrow_mut().tap(A);
+        probe.wait_for(&["pressed: false", "KeyA"]);
+    });
+    // What was still to be made when the program ended.
+    probe.tell("offer later:300:png=64x48");
+    probe.wait_for(&["done offer"]);
+    probe.tell("q");
+    probe.finish();
+    if keeps_pictures {
+        until("somebody has kept the picture", || {
+            is_picture(&other.paste("image/png"), 64, 48)
+        });
+    }
+}
+
+#[test]
+#[cfg(feature = "wayland")]
+fn forms_go_both_ways_in_gnome() {
+    let _alone = alone();
+    if installed(&["wl-copy", "wl-paste"])
+        && let Some(desk) = desk::Desk::gnome("gnome-forms", &[1.0])
+    {
+        goes_both_ways_on(desk, true);
+    }
+}
+
+#[test]
+#[cfg(feature = "wayland")]
+fn forms_go_both_ways_in_kde() {
+    let _alone = alone();
+    if installed(&["wl-copy", "wl-paste"])
+        && let Some(desk) = desk::Desk::kde("kde-forms", &[1.0])
+    {
+        goes_both_ways_on(desk, false);
+    }
 }
 
 /// A program of ours that does with the clipboard what others don't.
