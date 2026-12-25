@@ -95,7 +95,7 @@ impl Tests {
         });
         match (expected, found) {
             (Ok(expected), Ok(found)) => assert!(found[..] == expected, "{name}"),
-            (Err(first), Err(Error::Stopped { at, code, .. })) => {
+            (Err(first), Err(Error::Stopped { at, code })) => {
                 assert_eq!((at, code), (first, STOP), "{name}");
             }
             (expected, found) => panic!("{name}: {expected:?} {found:?}"),

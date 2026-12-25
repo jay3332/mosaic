@@ -337,6 +337,19 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// Reports `xs ?? []` for something that is loaded, whose `.value` can be `none`.
+    pub(super) fn none_while_loading(&mut self, span: Span, shown: &str) {
+        let message =
+            format!("this is a `{shown}`, which is never `none`, so `??` has nothing to replace");
+        let mut diagnostic =
+            Diagnostic::error("type.not_optional", span, message).note(self.how_to_read(span));
+        if self.has_last_value(self.c.text(span)) {
+            let title = "take what was loaded last, or `none`";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, span.at_end(), ".value");
+        }
+        self.report(diagnostic);
+    }
+
     /// Whether this is the name of an `async computed`, which has a `.value`.
     fn has_last_value(&self, name: &str) -> bool {
         let Some(comp) = self.comp() else {

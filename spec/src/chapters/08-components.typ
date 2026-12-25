@@ -277,7 +277,7 @@ In words: reading a computed value gives what its expression gives at that momen
 - `e` is evaluated only when something reads the value. A computed value that nothing reads can't stop the program.
 - Computed values, defaults of properties, and the functions they call can't need each other in a circle. Every use in the text counts, also one that is never reached.
 
-#error-rule("computed.cycle")[A computed value or a default needs its own value, directly or through others. The compiler follows every use in the text, also one that would never run.]
+#error-rule("computed.cycle")[A computed value or a default needs its own value, directly or through others. The compiler follows every use in the text, also one that would never run. In a type, only uses of `self` count: a tree can add up the sizes of its children.]
 
 #choice[An implementation may keep the value until something that it was made from changes, and may evaluate `e` again at any time. Only `print` shows the difference.]
 
