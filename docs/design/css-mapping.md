@@ -274,6 +274,8 @@ Words used in the tables:
 
 `normal` stretches like `stretch`, but not pictures. For `align_self: .stretch`, an `Image` or `Icon` needs `--ay: start`, and `--ax: start` with `wr`. An `Image` with `aspect` whose width is `.auto` and height its own needs `width: auto`. A `<canvas>` needs `--ay: stretch`.
 
+In a `Scroll`, `safe center` and `safe end` take the place of `center` and `end`, because nobody can scroll to what is before the start of the content.
+
 ### Containers
 
 | Kind | Classes | Values, when set |

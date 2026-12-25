@@ -510,8 +510,15 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
         if matches!(align, Align::Start | Align::End) {
             look.add("am");
         }
-        look.set("--ax", x);
-        look.set("--ay", y);
+        // Nobody can scroll to what is before the start of the content.
+        let in_scroll = parent == Some(NodeKind::Scroll);
+        let within = |word| match word {
+            "center" if in_scroll => "safe center",
+            "end" if in_scroll => "safe end",
+            _ => word,
+        };
+        look.set("--ax", within(x));
+        look.set("--ay", within(y));
     }
     if style.column_span > 1 {
         look.add("sp");
