@@ -147,7 +147,7 @@ pub struct Pointer {
 /// What [`Wheel::delta`] counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WheelUnit {
-    /// Notches of a mouse wheel times the lines each scrolls, usually three. Wheels with a finer resolution send fractions.
+    /// Notches of a mouse wheel times the lines each scrolls, usually three, which are 100px. Wheels with a finer resolution send fractions.
     Lines,
     /// Logical pixels, from trackpads.
     Pixels,
