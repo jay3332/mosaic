@@ -1,6 +1,6 @@
 # Frames under X11 without the Present extension, and waiting for parts of a millisecond
-Status: working
-Updated: 2026-12-25 12:05 UTC
+Status: ready
+Updated: 2026-12-25 12:58 UTC
 Paths: `crates/mosaic_shell/src/unix/x11/vsync.rs`, `wait` in `crates/mosaic_shell/src/unix/mod.rs`
 
 ## Done
@@ -10,9 +10,20 @@ Paths: `crates/mosaic_shell/src/unix/x11/vsync.rs`, `wait` in `crates/mosaic_she
 
 With the extension nothing changes: then the server says when a frame may be drawn.
 
+While the list of 10,000 rows of `bench/native` scrolls, on a virtual display of 60 Hz:
+
+| | Before | Now |
+| --- | ---: | ---: |
+| Without the extension, pictures in a second | 56.5 and 56.7 | 60.0 and 60.1 |
+| The time between two of them, in the middle | 17.7 ms | 16.7 ms |
+| With the extension, pictures in a second | 60.1 and 60.1 | 60.0 and 60.0 |
+
+The processor time for each refresh stays the same, 0.43 to 0.45 ms, and no picture is late.
+
 ## How it was tested
 - The workflow `shell.yml` ran for this branch (run 51782113585), and all of its seven jobs passed. On Linux that are 173 tests, among them those with Sway, Weston, GNOME and KDE; one is ignored, and two say that they left something out ("klipper is not installed", "KWin can't turn off a display that is a window"). A window that waits still wakes up 0 times in 10 seconds.
 - `a_timer_draws_as_many_frames_as_there_are_pictures` is new. It gives a clock without the extension frames that take 0.5, 10 and 20 ms to draw. With the line of before it fails.
+- The table is from `node run.mjs`'s own probe: the wheel turns 600 times in 10 seconds, the programs take turns, two rounds each, at the level `balanced`. A file named `libxcb-present.so.0` that is no library kept the program from loading the real one. Intel Xeon w5-2465X, 6 of its 32 threads for this alone, Xvfb 21.1.4, Rust 1.101, 2026-12-25.
 - `cargo fmt` and `cargo clippy -p mosaic_shell --all-targets -- -D warnings` find nothing.
 - With the packages of Ubuntu 22.04, three tests with Sway fail, and none of them because of this change:
   - `devices_and_displays_come_and_go`: Sway 1.7 says "Invalid output subcommand: unplug".
