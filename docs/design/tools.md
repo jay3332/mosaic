@@ -41,7 +41,25 @@ What agents need that people don't is in the design from the start: answers that
 
 `<what>` is `file.mos`, `file.mos:Component`, or `Component` when the name is unique. Where nothing is named, it is the app.
 
-**Common options.** `--json` gives one JSON value on standard output. `--props '{"count": 3}'` sets properties, `--size 390x844`, `--dark`, `--theme Name`, `--scale 2`, `--locale de`, `--rtl`, `--text-scale 1.5`, `--touch` for fingers, `--reduced-motion` for people who want less motion, `--time 2026-05-15T10:30` for what clocks show, `--with service=Fake` change the surroundings. `--color never` and non-terminal output have no color codes.
+**Common options.** `--json` gives one JSON value on standard output. `--color never` and output that isn't a terminal have no color codes. The rest says what is around a component or an app, for `tree`, `render` and `try`:
+
+| Option | Says | Several |
+|---|---|---|
+| `--props '{"count": 3}'` | Values for properties. The others get samples | a list: `'[{"count": 0}, {"count": 3}]'` |
+| `--size 390x844` | The size of the window or the component. `390` without a height is as high as what is in it, or 844 where that fills whatever height there is | `390,1280x800` |
+| `--dark` | Dark colors | `--dark both` |
+| `--theme Name` | A theme in place of that of the app | `Plain,Ocean` |
+| `--locale de` | The language of the person, and with it the direction | `en,ar` |
+| `--rtl` | From right to left in any language | |
+| `--text-scale 1.5` | Larger text | `1,1.5` |
+| `--touch` | Fingers, which need larger controls | |
+| `--reduced-motion` | People who want less motion | |
+| `--time 2026-05-15T10:30` | What the clocks show. Without it, 10:30 on 15 May 2026 in UTC | |
+| `--with service=Fake` | What takes the place of a service | `http=FakeHttp,clock=FakeClock` for different ones |
+| `--after 'hover button "Save"'` | What to do first, in the words of `try` | given again: `--after '' --after 'press tab'` |
+| `--scale 2` | Pixels for each px in pictures | |
+
+Where there are several of something, there is one picture or tree for each combination, at most 200.
 
 **Exit codes.** 0 is fine, 1 is a problem in the program, 2 is a wrong use of the tool, 3 is a failure of the tool itself. A search that finds nothing ends with 2.
 
@@ -78,7 +96,11 @@ also updated colors 1.2.0 to 1.3.0 from https://github.com/ana/colors
 
 ## Seeing: `render` and `tree`
 
-`mosaic render InviteRow --size 390x844,1280x800 --dark both -o out.png` puts every combination in one labeled picture. Missing properties get sample values made from their types and names, or from `sample` tests in the file. It uses the interpreter and the software renderer, so the result is the same on every machine.
+`mosaic render InviteRow --size 390x844,1280x800 --dark both -o out.png` puts every combination in one labeled picture. A window that would be too small to read because of its height comes in columns, and what is empty below the lowest view is left out, with a word about it in the label. Missing properties get sample values made from their types and names, or from `sample` tests in the file. It uses the interpreter and the software renderer, so the result is the same on every machine.
+
+- The picture is at most 1568 pixels wide and high, which is what coding agents see well. `--scale` says otherwise.
+- `--out` names a PNG file, a folder that gets one file for each combination, or `-` for standard output. Without it, the picture goes into the folder `.mosaic` of the package, which Git leaves alone, and is shown at once in terminals that have pictures: Kitty, Ghostty, iTerm2, WezTerm, and those with Sixel.
+- `--after` shows states, such as `--after '' --after 'hover button "Save"'` for before and after.
 
 `mosaic tree` answers most questions about layout for a hundredth of the tokens of a picture:
 
@@ -97,8 +119,17 @@ Problems it reports by itself: content outside its container or the window, over
 
 ## Trying: `try`
 
-`mosaic try App 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s'` runs the actions in order in a live instance and prints, for each, events sent, state changed, and the difference in the tree. `--render` adds a picture at the end, or after each step. Actions: `click`, `double_click`, `hover`,
-`type`, `press`, `shortcut`, `drag`, `scroll`, `wait`, `resize`, `set property value`. A view is named by role and label, by `#id`, or by text. An action that can't be done says what there is instead.
+`mosaic try App 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s'` runs the actions in order in a live instance and prints, for each, events sent, state changed, and the difference in the tree. Time stands still but for `wait`.
+
+Actions: `click`, `double_click`, `hover`, `focus`, `type`, `press`, `shortcut`, `drag`, `scroll`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
+
+| Option | Does |
+|---|---|
+| `--from actions.txt` | Reads the actions from a file, one in a line, or from standard input for `-` |
+| `--go-on` | Goes on after an action that can't be done |
+| `--tree` | Also shows everything that is on the screen at the end |
+| `--render end`, `--render each` | A picture at the end, or one of the start and one after each action |
+| `--out` | Where pictures go, as for `render` |
 
 ## A program that is running
 
