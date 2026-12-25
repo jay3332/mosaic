@@ -15,6 +15,7 @@ pub(crate) struct Before {
     unused: usize,
     stale: usize,
     passed: usize,
+    quantified: usize,
     proofs: usize,
 }
 
@@ -28,6 +29,7 @@ impl Checker<'_> {
             unused: self.pending_unused.len(),
             stale: self.pending_stale.len(),
             passed: self.passed.len(),
+            quantified: self.quantified.len(),
             proofs: self.pending_proofs.len(),
         }
     }
@@ -60,6 +62,9 @@ impl Checker<'_> {
             outside(p.diagnostic.span)
         });
         keep(&mut self.passed, before.passed, |p| outside(p.span));
+        keep(&mut self.quantified, before.quantified, |effects| {
+            effects.iter().all(|e| outside(e.span))
+        });
         keep(&mut self.pending_proofs, before.proofs, |p| {
             outside(p.value.span)
         });

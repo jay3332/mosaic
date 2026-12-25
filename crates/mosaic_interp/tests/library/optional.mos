@@ -60,3 +60,25 @@ test "a value that changes the same place" {
   counter?.n += counter?.up(by: 10) ?? 0
   expect counter?.n == 14
 }
+
+struct Pile {
+  items: List<int> = []
+  below: Pile? = none
+  mutating func put(item: int) -> int { items.insert(item, at: 0); return 0 }
+}
+
+func without(pile: Pile, by_index: bool) -> Pile? {
+  var left: Pile? = pile
+  left?.items[if by_index { left = none; 0 } else { 0 }] += if by_index { panic("this isn't reached") } else { 1 }
+  return left
+}
+
+test "an index that changes the same place" {
+  var pile: Pile? = Pile([1], below: Pile())
+  pile?.items[pile?.put(10) ?? 0] += 100
+  expect pile?.items == [110, 1]
+  pile?.below?.items[pile?.below?.put(3) ?? 0] *= 2
+  expect pile?.below?.items == [6] && pile?.items == [110, 1]
+  expect without(Pile([1]), by_index: false)?.items == [2]
+  expect without(Pile([1]), by_index: true) == none
+}

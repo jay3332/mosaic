@@ -132,6 +132,7 @@ impl<'a> Checker<'a> {
                 self.function_effects(id, &does);
             }
         }
+        self.quantified_effects(&does);
         for pending in std::mem::take(&mut self.pending_unused) {
             let does_something = pending.calls.iter().any(|f| {
                 let does = does[f.0 as usize];
@@ -323,6 +324,24 @@ impl<'a> Checker<'a> {
                 diagnostic = diagnostic.note(why);
             }
             self.report(diagnostic);
+        }
+    }
+
+    /// Reports effects in the condition and the body of a quantifier.
+    fn quantified_effects(&mut self, does: &[Does]) {
+        for effects in std::mem::take(&mut self.quantified) {
+            let Some(effect) = effects.iter().find(|e| self.is_effect(e, does)) else {
+                continue;
+            };
+            // The code around it may have to be pure too, and a quantifier can stand in another one.
+            let is_reported = |d: &Diagnostic| d.is_error() && d.span == effect.span;
+            if self.diagnostics.iter().any(is_reported) {
+                continue;
+            }
+            let diagnostic = self.not_pure(effect, does);
+            self.report(diagnostic.note(
+                "`forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens",
+            ));
         }
     }
 
