@@ -16,6 +16,8 @@ use crate::threads::{self, Entrance, Exit, Nothing, Receiver, Sender, queue};
 
 /// A short sound that would come later than this is left out.
 const TOO_LATE: Duration = Duration::from_millis(200);
+/// So long a short sound may wait for the device besides: those of displays take a quarter of a second to open.
+const DEVICE_TOO_LATE: Duration = Duration::from_millis(500);
 /// How long a device stays open when nothing sounds any more. Some headphones take a second to wake up.
 const LINGER: u32 = 5;
 /// How often the engine looks after an open device.
@@ -83,6 +85,17 @@ struct Open {
     device: Box<dyn Device>,
     is_real: IsReal,
     since: Instant,
+    /// How long it took to open.
+    opening: Duration,
+}
+
+impl Open {
+    /// Whether a sound that was asked for at this moment comes too late now.
+    fn is_too_late(&self, asked: Instant, now: Instant) -> bool {
+        let waited = self.since.saturating_duration_since(asked);
+        let device = waited.min(self.opening);
+        device > DEVICE_TOO_LATE || now.saturating_duration_since(asked) - device >= TOO_LATE
+    }
 }
 
 pub(super) struct Engine {
@@ -248,7 +261,8 @@ impl Engine {
     }
 
     fn sound(&mut self, clip: Arc<Clip>, how: Option<How>, asked: Instant) {
-        let Some(how) = how.filter(|_| asked.elapsed() < TOO_LATE) else {
+        let is_too_late = |open: &Open| open.is_too_late(asked, Instant::now());
+        let Some(how) = how.filter(|_| !self.open.as_ref().is_some_and(is_too_late)) else {
             return;
         };
         let volume = within(how.volume, 0.0, 1.0);
@@ -298,6 +312,7 @@ impl Engine {
             })
         };
         self.facts.silent.store(0, Ordering::Relaxed);
+        let begun = Instant::now();
         let (device, is_real) = self.output.open(&self.name, fill);
         let rate = device.rate();
         self.facts.rate.store(rate, Ordering::Relaxed);
@@ -305,10 +320,12 @@ impl Engine {
         for lane in &self.lanes {
             lane.orders.send(Order::Rate(rate));
         }
+        let since = Instant::now();
         self.open = Some(Open {
             device,
             is_real,
-            since: Instant::now(),
+            since,
+            opening: since - begun,
         });
     }
 
@@ -334,6 +351,71 @@ impl Engine {
         {
             self.close();
             self.open();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::output::Memory;
+    use crate::play::Sound;
+
+    /// A sound of 1000 frames that are all a half.
+    fn click() -> Source {
+        let mut bytes = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        bytes.extend([48000_u32, 96000].map(u32::to_le_bytes).concat());
+        bytes.extend(b"\x02\0\x10\0data");
+        bytes.extend(2000_u32.to_le_bytes());
+        bytes.extend([0, 0x40].repeat(1000));
+        Source::memory("click", bytes.into())
+    }
+
+    /// Whether a click is heard if the device takes this long to open, and another that was asked for shortly after it.
+    fn heard(opening: u64) -> f32 {
+        let memory = Memory::slow(48000, Duration::from_millis(opening));
+        let sound = Sound::new("Test", Output::Memory(memory.clone()));
+        sound.play(&click(), How::default());
+        sound.play(&click(), How::default());
+        // The engine is busy with the device, and does everything else afterwards.
+        std::thread::sleep(Duration::from_millis(opening));
+        memory.hear(500)[250][0]
+    }
+
+    #[test]
+    fn a_click_waits_for_a_slow_device_but_not_for_ever() {
+        assert_eq!(heard(300), 1.0);
+        assert_eq!(heard(600), 0.0);
+    }
+
+    #[test]
+    fn only_the_device_may_take_longer() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        // The device was opened from 100 to 400.
+        let open = Open {
+            device: Memory::new(48000).open(Box::new(|_, _| true)),
+            is_real: IsReal::Yes,
+            since: at(400),
+            opening: Duration::from_millis(300),
+        };
+        for (asked, now, is_too_late) in [
+            (100, 599, false),
+            (100, 600, true),
+            // It waited for something else before.
+            (0, 499, false),
+            (0, 500, true),
+            // Asked for in the middle, and long after.
+            (300, 599, false),
+            (300, 600, true),
+            (1000, 1199, false),
+            (1000, 1200, true),
+        ] {
+            assert_eq!(
+                open.is_too_late(at(asked), at(now)),
+                is_too_late,
+                "{asked}, {now}"
+            );
         }
     }
 }
