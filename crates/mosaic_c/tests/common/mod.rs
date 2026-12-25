@@ -448,15 +448,7 @@ fn run_program(way: &Way, path: &Path, count: usize, cancel_at: f64) -> Vec<Ran>
                 "detect_leaks=0:allocator_may_return_null=1:max_allocation_size_mb=256",
             )
             .env("UBSAN_OPTIONS", "print_stacktrace=1");
-        // A process that another test starts holds the files that are being written here open, until it is another program.
-        let done = loop {
-            match command.output() {
-                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                done => break done.expect("the program runs"),
-            }
-        };
+        let done = when_nobody_writes_it(|| command.output()).expect("the program runs");
         let mut text = done.stdout.as_slice();
         let start = all.len();
         while let Some(rest) = text.strip_prefix(b"=== ") {
