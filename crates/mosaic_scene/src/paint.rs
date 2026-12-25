@@ -137,6 +137,7 @@ impl Scene {
             glyphs: &mut self.glyphs,
             filler: Filler {
                 pictures: &self.pictures,
+                node: self.root,
                 scale: self.window.scale,
                 opacity: 1.0,
             },
@@ -217,6 +218,7 @@ impl Walk<'_> {
             let area = to_px(window);
             let own = nodes[ix].extra().map_or(1.0, |extra| extra.opacity);
             let before = self.filler.opacity;
+            self.filler.node = ix;
             self.filler.opacity *= own.clamp(0.0, 1.0);
             self.filler
                 .fill(self.painter, &look.scrim, &area.into(), &area);
@@ -232,6 +234,7 @@ impl Walk<'_> {
         if !geometry.is_shown(ix, When::Now) || node.kind == NodeKind::Span {
             return;
         }
+        self.filler.node = ix;
         let look: &Look = &node.look;
         let pose = geometry.pose(ix, When::Now);
         let (place, edges) = geometry.step(from, node.rect(), pose.offset);
@@ -442,7 +445,8 @@ impl Walk<'_> {
     }
 
     fn image(&mut self, node: &Node, image: ImageNode, shape: &RRect) {
-        let Some(picture) = self.filler.pictures.get(image.source) else {
+        let pictures = self.filler.pictures;
+        let Some((_, picture)) = pictures.shown(self.filler.node, image.source) else {
             return;
         };
         let [top, right, bottom, left] = self.geometry.insets(node);

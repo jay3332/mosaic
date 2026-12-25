@@ -51,6 +51,10 @@ name = "locale"
 required-features = ["check"]
 
 [[test]]
+name = "background"
+required-features = ["check"]
+
+[[test]]
 name = "languages"
 required-features = ["check"]
 

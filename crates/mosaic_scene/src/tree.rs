@@ -89,7 +89,7 @@ impl Tree for View<'_> {
 
     fn picture_size(&self, id: u32) -> LayoutSize {
         match &self.nodes[id].content {
-            Content::Image(image) => self.pictures.size(image.source).into(),
+            Content::Image(image) => self.pictures.shown_size(id, image.source).into(),
             // As high as a line of the text around it, and as wide.
             Content::Icon(_) => {
                 let line = self.nodes[id].inherited.text.line;

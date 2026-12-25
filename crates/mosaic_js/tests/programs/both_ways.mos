@@ -1,6 +1,11 @@
 //! A page from left to right in which parts have a direction of their own, one of them a part of another.
 
+theme Sided {
+  sides { words: TextAlign = .end }
+}
+
 app Ways {
+  theme = Sided
   window Main { Page() }
 }
 
@@ -22,6 +27,8 @@ component Page {
         Way()
         Text("A longer text that is broken into lines, all of which begin on the same side as the part does")
         Text("At the end", text_align: .end)
+        Text("Where the theme says", text_align: sides.words)
+        Text("There on the other side", text_align: sides.words, direction: .left_to_right)
         Slider(label: "Guests", value: bind guests, high: 100.0)
         Tabs(label: "Days", options: ["Monday", "Tuesday", "Wednesday"], name: d => d, value: bind day) {
           Text(day)

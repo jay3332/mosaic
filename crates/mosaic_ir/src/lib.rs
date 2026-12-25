@@ -24,6 +24,7 @@
 //! `deps` never changes after creation.
 #![forbid(unsafe_code)]
 
+pub mod background;
 pub mod builder;
 pub mod const_intrinsics;
 mod direction;

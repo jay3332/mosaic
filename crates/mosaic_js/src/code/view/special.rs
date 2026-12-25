@@ -15,7 +15,7 @@ use super::plan::UseIx;
 use crate::code::{Gen, Want};
 use crate::css::{Played, ViewCss, may_go_with_parent};
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
-use crate::js::{self, Name, Stmt, read, scope};
+use crate::js::{self, Name, Stmt, Var, read, scope};
 use crate::runtime::Part as Of;
 
 /// `inputmode` and `autocomplete` of the cases of `InputKind`.
@@ -32,6 +32,9 @@ pub(crate) const INPUT_KINDS: [(&str, &str); 11] = [
     ("numeric", "one-time-code"),
     ("", "name"),
 ];
+
+/// An owner, and the bits that say that the theme is another one there.
+pub(super) type Around = (Var, u32);
 
 impl<'p> Gen<'p> {
     pub(super) fn node_var(&mut self, node: &NodeRef) -> js::Expr {
@@ -406,21 +409,10 @@ impl<'p> Gen<'p> {
 
     /// The argument `theme` of a node. Everything that follows belongs to an owner that has it.
     pub(super) fn theme_of(&mut self, node: &'p Node, host: &Host, html: Option<&mut Element>) {
-        self.theme_attribute(&node.attrs, host, html);
-    }
-
-    pub(super) fn theme_attribute(
-        &mut self,
-        attrs: &'p [Attr],
-        host: &Host,
-        html: Option<&mut Element>,
-    ) {
-        let Some(attr) = attrs.iter().find(|attr| attr.prop == PropId::Theme) else {
+        let Some(attr) = theme_among(&node.attrs) else {
             return;
         };
-        let bits = self.bits_of(&attr.value);
-        let comp = self.body.cells.comp();
-        let (mut stmts, theme) = self.apart(|g| g.code(comp, &attr.value, Want::Keep));
+        let (bits, mut stmts, theme) = self.theme_value(attr);
         let fixed = constant_theme(&attr.value.expr);
         let is_known = match (fixed, html) {
             (Some(id), Some(html)) => {
@@ -437,12 +429,53 @@ impl<'p> Gen<'p> {
             let to = self.call("setTheme", vec![n, theme.clone()], Span::default());
             set.push(Stmt::expr(to));
         }
-        if host.is_made {
-            // What is inside belongs to the component already.
-            stmts.extend(set);
-            self.piece(bits, stmts);
+        self.provide_theme(bits, stmts, theme, set);
+    }
+
+    /// The argument `theme` of a call, for the styles of the element that is the root of the component. Its code counts where the call is, and not
+    /// in the theme that it gives.
+    pub(super) fn theme_of_root(&mut self, attrs: &'p [Attr], host: &Host, around: Around) {
+        let Some(attr) = theme_among(attrs) else {
             return;
+        };
+        let inside = self.go_to(around);
+        let (bits, mut stmts, theme) = self.theme_value(attr);
+        self.go_to(inside);
+        let n = self.node_var(&host.outer);
+        let set = self.call("setTheme", vec![n, theme], Span::default());
+        stmts.push(Stmt::expr(set));
+        self.piece(bits, stmts);
+    }
+
+    /// The same for the code of the component, its arguments, and everything that it shows. Gives where the call is.
+    pub(super) fn theme_of_use(&mut self, attrs: &'p [Attr]) -> Around {
+        let around = (self.frame().owner, self.frame().theme_bits);
+        if let Some(attr) = theme_among(attrs) {
+            let (bits, mut stmts, theme) = self.theme_value(attr);
+            let theme = self.stable_in(&mut stmts, "theme", theme);
+            self.provide_theme(bits, stmts, theme, Vec::new());
         }
+        around
+    }
+
+    /// Lets everything that follows belong to another owner, and count with its theme. Gives the one before.
+    pub(super) fn go_to(&mut self, to: Around) -> Around {
+        let frame = self.frame();
+        let before = (frame.owner, frame.theme_bits);
+        (frame.owner, frame.theme_bits) = to;
+        before
+    }
+
+    /// The cells that a theme depends on, and what computes it.
+    fn theme_value(&mut self, attr: &'p Attr) -> (u32, Vec<Stmt>, js::Expr) {
+        let bits = self.bits_of(&attr.value);
+        let comp = self.body.cells.comp();
+        let (stmts, theme) = self.apart(|g| g.code(comp, &attr.value, Want::Keep));
+        (bits, stmts, theme)
+    }
+
+    /// Makes an owner that has a theme. `set` is what else has to be done whenever it is another one.
+    fn provide_theme(&mut self, bits: u32, mut stmts: Vec<Stmt>, theme: js::Expr, set: Vec<Stmt>) {
         self.uses(Of::THEME);
         let _ = self.new_owner();
         let p = self.frame().owner;
@@ -698,7 +731,6 @@ impl<'p> Gen<'p> {
     }
 }
 
-/// The number of a theme that is always the same.
 /// The attribute `dir` for a direction that is written down, or `None` in it for that of what is around the view.
 fn constant_direction(e: &Expr) -> Option<Option<&'static str>> {
     match &e.kind {
@@ -711,6 +743,11 @@ fn constant_direction(e: &Expr) -> Option<Option<&'static str>> {
     }
 }
 
+fn theme_among(attrs: &[Attr]) -> Option<&Attr> {
+    attrs.iter().find(|attr| attr.prop == PropId::Theme)
+}
+
+/// The number of a theme that is always the same.
 fn constant_theme(e: &Expr) -> Option<u32> {
     match &element::bare(e).kind {
         ExprKind::Const(mosaic_ir::Const::Int(id)) => u32::try_from(*id).ok(),
