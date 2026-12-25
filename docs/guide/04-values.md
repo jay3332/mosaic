@@ -41,7 +41,7 @@ You may write the name of an argument, `per_day: 25`, and should when a number a
 | `px`, `Duration`, `Ratio`, `deg` | `16px`, `2s`, `50%`, `90deg` | Sizes, times, parts, angles |
 | `Color` | `#1f2937` | Colors, when they don't come from the theme |
 
-Two kinds never mix by accident. `count * 1.5` with an `int` is a mistake, because it isn't clear whether 3 should become 4 or 4.5: write `float(count) * 1.5`, and `.round()`, `.floor()` or `.ceil()` when it has to be a whole number again. Dividing two `int`s gives an `int`: `7 / 2` is 3, and `7 % 2` is the rest, 1.
+Two kinds never mix by accident. `count * 1.5` with an `int` is a mistake, because it isn't clear whether 3 should become 4 or 4.5: write `float(count) * 1.5`, and `.round()`, `.floor()` or `.ceil()` when it has to be a whole number again. Lengths, times and angles stay what they are, and go to the next step: `(50min).rounded(to: 15min)` is 45 minutes, and `width.floor()` a whole number of pixels. Dividing two `int`s gives an `int`: `7 / 2` is 3, and `7 % 2` is the rest, 1.
 
 If a calculation can't have a right result, such as a number that is too large for an `int`, the program stops and says where. It never goes on with a wrong one.
 
@@ -68,7 +68,7 @@ export component App {
 
 `titles[0]` is the first item, because counting begins at 0. If there is none, the program stops. `titles.first` and `titles.get(0)` are careful: they give *maybe* a title.
 
-A **map** finds things by a key, `["Emma": 474, "Dune": 612]`, and a **set** has everything only once: `let seen: Set<string> = ["Emma", "Dune"]`.
+A **map** finds things by a key, `["Emma": 474, "Dune": 612]`, and a **set** has everything only once: `let seen: Set<string> = ["Emma", "Dune"]`. Two sets can be put together with `union`, and `mine.minus(yours)` is what only the first one has.
 
 ## Maybe
 

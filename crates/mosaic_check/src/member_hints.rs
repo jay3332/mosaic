@@ -1,6 +1,6 @@
 //! What a member that a value doesn't have was most likely meant to be, although it is something else.
 
-use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{Ty, TyId, TypeTable};
 use mosaic_syntax::ast::Ident;
 
@@ -10,7 +10,7 @@ use crate::decl::{Def, MemberKind};
 use crate::members::{Candidate, Env};
 
 impl Checker<'_> {
-    /// `min(a, b)` for `a.min(b)`, and `(width / 1px).round()` for `width.round()`.
+    /// `min(a, b)` for `a.min(b)`, `width.rounded()` for `width.round()`, and `(angle / 1deg).sin()` for `angle.sin()`.
     pub fn meant_elsewhere(
         &mut self,
         diagnostic: &Diagnostic,
@@ -20,6 +20,7 @@ impl Checker<'_> {
         env: &Env,
     ) -> Option<Diagnostic> {
         self.meant_function(diagnostic, ty, name, object, env)
+            .or_else(|| self.meant_whole(diagnostic, ty, name, env))
             .or_else(|| self.meant_number(diagnostic, ty, name, object, env))
     }
 
@@ -79,6 +80,32 @@ impl Checker<'_> {
                 ))
                 .fix_edits(FixStatus::Certain, title, edits),
         )
+    }
+
+    /// A value with a unit keeps it when it is rounded, unlike a `float`.
+    fn meant_whole(
+        &mut self,
+        diagnostic: &Diagnostic,
+        ty: TyId,
+        name: Ident,
+        env: &Env,
+    ) -> Option<Diagnostic> {
+        let better = match name.name.as_str() {
+            "round" => "rounded",
+            "floored" => "floor",
+            _ => return None,
+        };
+        if !matches!(self.kind(ty), Ty::Dim(_)) {
+            return None;
+        }
+        self.value_members(ty, Symbol::new(better), env).first()?;
+        let shown = self.show(ty);
+        Some(diagnostic.clone().fix(
+            FixStatus::Likely,
+            format!("use `{better}`, which gives a `{shown}`"),
+            name.span,
+            better,
+        ))
     }
 
     /// A `float` has the member, and the value is one with a unit.

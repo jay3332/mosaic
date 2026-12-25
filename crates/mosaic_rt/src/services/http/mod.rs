@@ -31,6 +31,8 @@ pub(crate) struct Call {
     pub body: Vec<u8>,
     /// ms until the last byte.
     pub timeout: f64,
+    /// Whether an answer that leads elsewhere is followed.
+    pub redirects: bool,
 }
 
 /// What comes back, as it comes.
@@ -39,10 +41,12 @@ pub(crate) struct Reply {
     pub status: i32,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    /// The address that answered, after all redirects.
+    pub url: String,
 }
 
 /// By the number of the case of `Method`.
-const METHODS: [&str; 6] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"];
+const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
 /// Whether a text can be a part of the head of a request. Otherwise it could add others.
 fn is_one_line(text: &str) -> bool {
@@ -98,10 +102,14 @@ impl From<Reply> for Answered {
         }
         let body = String::from_utf8(reply.body)
             .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
+        // What stands behind the `#` was never sent. Only some systems leave it there.
+        let url = reply.url.split('#').next().unwrap_or_default().to_owned();
         Self {
             status: reply.status,
             headers,
             body,
+            url,
+            takes_redirects: false,
         }
     }
 }
@@ -122,6 +130,7 @@ pub unsafe extern "C" fn mos_http_send(op: *mut Op, request: *const Request) {
             headers: entries(request.headers),
             body: borrow(request.body).as_bytes().to_vec(),
             timeout: request.timeout,
+            redirects: request.redirects,
         };
         (
             call,
@@ -146,7 +155,10 @@ pub unsafe extern "C" fn mos_http_send(op: *mut Op, request: *const Request) {
     }
     #[cfg(not(target_family = "wasm"))]
     start(op, "http", move |dropped| {
-        Answer::Http(system::send(&call, dropped).map(Answered::from))
+        Answer::Http(system::send(&call, dropped).map(|reply| Answered {
+            takes_redirects: !call.redirects,
+            ..Answered::from(reply)
+        }))
     });
     #[cfg(target_family = "wasm")]
     crate::front::web::http_send(op, &call);
@@ -161,6 +173,7 @@ pub(crate) fn fetch(address: &str) -> Result<Vec<u8>, String> {
         headers: Vec::new(),
         body: Vec::new(),
         timeout: 60_000.0,
+        redirects: true,
     };
     if let Some(problem) = call.problem() {
         return Err(problem.to_owned());
@@ -185,6 +198,7 @@ mod tests {
             headers: vec![(header.0.into(), header.1.into())],
             body: Vec::new(),
             timeout: 1000.0,
+            redirects: true,
         }
     }
 
@@ -227,10 +241,12 @@ mod tests {
                 header("x-a", "2"),
             ],
             body: b"a\xffb".to_vec(),
+            url: "http://a/b?c#d".into(),
         };
         let answered = Answered::from(reply);
         let headers = [header("content-type", "text/plain"), header("x-a", "1, 2")];
         assert_eq!(answered.headers, headers);
         assert_eq!(answered.body, "a\u{fffd}b");
+        assert_eq!(answered.url, "http://a/b?c");
     }
 }

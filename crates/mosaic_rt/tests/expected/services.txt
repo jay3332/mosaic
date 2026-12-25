@@ -37,16 +37,33 @@ frame: 1
 get: 200
   header: yes, no
   body: Grüße
+  from: /hello
 post: 201
   header: text/plain
   body: POST /echo HTTP/1.1 bär by services/1.2.3 as text/plain;charset=UTF-8: boçdy
+  from: /echo
 missing: status 404: not here
 slow: timeout
 moved: 200
   header: yes, no
   body: Grüße
+  from: /hello
 nobody there: offline
 no web: failed: The address must begin with http:// or https://
+not followed: 302
+  header: /hello
+  body: 
+  from: /moved?a=1
+still missing: status 404: not here
+leads nowhere: status 302: nowhere
+options: 201
+  header: text/plain
+  body: OPTIONS /echo HTTP/1.1 bär by services/1.2.3 as : 
+  from: /echo
+head: 200
+  header: yes, no
+  body: 
+  from: /hello
 news from another thread
 foreign: 4
 foreign after it: 2

@@ -109,7 +109,8 @@ export service TestLog {
   func add(line: string) { lines.push(line) }
 }
 
-/// `random` numbers that are the same every time.
+/// The service `random` with numbers that are the same every time: `test "…" with { random: TestRandom(seed: 7) } { … }`. It has all functions
+/// of `random`, so also `int` and `id`, and gives the same numbers as `Random(seed: 7)`.
 export service TestRandom for random {
   /// Another number gives others.
   property seed: int = 1

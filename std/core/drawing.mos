@@ -284,7 +284,14 @@ func arc_curves(
 /// What a `draw` paints on. Later calls cover earlier ones.
 export intrinsic type Canvas
 export extend Canvas {
-  /// A filled rectangle, with round corners if there is a `radius`.
+  /// Fills a rectangle. An edge between two pixels covers a part of them, so it is blended with what is behind. Where tiles meet, that shows as
+  /// a thin line: put their edges on whole pixels.
+  ///
+  /// ```mosaic
+  /// let left = (tile.width * column).rounded()
+  /// let right = (tile.width * (column + 1)).rounded()
+  /// canvas.fill_rect(Rect(left, 0px, right - left, height), color)
+  /// ```
   intrinsic func fill_rect(rect: Rect, paint: Paint, radius: px = 0px)
   /// A line around a rectangle, half of it inside and half outside.
   intrinsic func stroke_rect(rect: Rect, stroke: Stroke, radius: px = 0px)
