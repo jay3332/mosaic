@@ -76,6 +76,14 @@ impl Writer {
     /// An `if` with the condition of a value, and something in its block that asks for its type.
     fn guarded(&mut self, focus: usize) -> String {
         let (test, _, is_opposite) = self.tested(focus);
+        if self.rng.chance(20) {
+            let test = if is_opposite {
+                format!("!({test})")
+            } else {
+                test
+            };
+            return self.rule(focus, &test).unwrap_or_default();
+        }
         let start = if is_opposite {
             "{ Text(\"\") } else {"
         } else {
@@ -84,6 +92,24 @@ impl Writer {
         self.asking(focus).map_or(String::new(), |block| {
             format!("    if {test} {start}\n{block}    }}\n")
         })
+    }
+
+    /// A rule of a style that asks for the type of a value, if the program may have it.
+    fn rule(&mut self, focus: usize, test: &str) -> Option<String> {
+        let ways = Ways {
+            rules: true,
+            ..Ways::NONE
+        };
+        let Focus { place, ty, .. } = self.foci[focus].clone();
+        let doubt = (!self.is_certain(focus)).then_some(ways);
+        let ask = self.marked(&place.text, place.vars, doubt);
+        if !self.ways.has(ways) {
+            return None;
+        }
+        self.declare_once(format!("func shown{ty}(it: T{ty}) -> Ratio = 50%\n"));
+        Some(format!(
+            "    Text(\"\", when {test} {{ set opacity = shown{ty}({ask}) }})\n"
+        ))
     }
 
     /// Something that asks for the type of a value in the block of its condition, if the program may have it.
@@ -150,12 +176,9 @@ impl Writer {
             return None;
         }
         self.members.push_str(&state);
-        let uses = format!(
+        self.declare_once(format!(
             "component Need{ty} {{\n  property it: T{ty}\n  Text(\"$it\")\n}}\nfunc leave{ty}(it: T{ty}) -> Transition = .fade\n"
-        );
-        if !self.declared.contains(&uses) {
-            self.declare(uses);
-        }
+        ));
         Some(format!("      {block}\n"))
     }
 

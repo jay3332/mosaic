@@ -1,7 +1,7 @@
 What the checker still gets wrong about refinement types: it accepts these programs, and each of them makes a value that isn't in its
-type. Behind the number of the finding in docs/work/findings/chapter-4.md stands the way in which random programs come upon it, as in
-`Ways` of src/facts/mod.rs. Whoever corrects one takes out its programs, and with the last program of a way the random programs of
-tests/facts.rs have that way too. A `-` stands for the number of what was found later than the findings.
+type. The numbers are those of docs/work/findings, where 4.1 stands in chapter-4.md and 9-10.2 in chapter-9-10.md. A `-` is for what was
+found later. Behind it stands the way in which random programs come upon it, as in `Ways` of src/facts/mod.rs. Whoever corrects one takes
+out its programs, and with the last program of a way the random programs of tests/facts.rs have that way too.
 
 === 4.1 same_expression
 type Small = int where self < 10
@@ -383,7 +383,61 @@ type High = char where self > '\u{D7FF}'
 func f(c: char) -> High = High.clamp(c)
 test "0" { let _ = f('a') }
 
-=== - exits
+=== 5-6.5
+type Present = int? where self != none
+func half(n: int?) -> Present {
+  let it = n?
+  return Present.from(it / 2) ?? panic("this is a number")
+}
+test "0" { let _ = half(none) }
+
+=== 5-6.5
+type Fine = Result<int, string> where self is .ok
+func read(n: int) -> Result<int, string> = if n > 0 { .ok(n) } else { .error("nothing to read") }
+func fine(n: int) -> Fine { return Fine.from(.ok(read(n)?)) ?? panic("this is a number") }
+test "0" { let _ = fine(0) }
+
+=== 5-6.6 quantifiers
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return true }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  let _ = forall x in [1, 2] { t.refill() }
+  return t.left
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 5-6.6 quantifiers
+type Small = int where self < 10
+func need(it: Small) -> bool = true
+component App {
+  state left: int = 5
+  func spoil() -> bool { left = 100; return true }
+  func work() -> bool {
+    if left >= 10 { return false }
+    let any = exists x in [1, 2] where spoil() { x > 2 }
+    return any || need(left)
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== 5-6.6 quantifiers
+type Small = int where self < 10
+func need(it: Small) -> bool = true
+func f(n: int) -> bool {
+  var left = n
+  if left >= 10 { return false }
+  return forall x in [1, 2] { if need(left) { left = 100; true } else { false } }
+}
+test "0" { let _ = f(5) }
+
+=== 9-10.2 exits
 type Small = int where self < 10
 func leaving(it: Small) -> Transition = .fade
 component App {
@@ -395,7 +449,7 @@ component App {
 }
 test "0" { (render App()).find(.button, "Refill").click() }
 
-=== - exits
+=== 9-10.2 exits
 type Some = List<int> where self.count >= 1
 func leaving(it: Some) -> Transition = Transition(offset_x: it[0] * 1px)
 component App {
@@ -407,6 +461,28 @@ component App {
   }
 }
 test "0" { (render App()).find(.button, "Clear").click() }
+
+=== 9-10.3 rules
+type Small = int where self < 10
+func shown(it: Small) -> Ratio = 50%
+component App {
+  property n: int
+  Text("", when n < 10 { set opacity = shown(n) })
+}
+test "0" { let _ = render App(100) }
+
+=== 9-10.3 rules
+type Small = int where self < 10
+func shown(it: Small) -> Ratio = 50%
+component App {
+  state all: List<int> = [5, 100]
+  Column {
+    for n in all key n {
+      Text("", when hovered && n < 10 { set opacity = shown(n) })
+    }
+  }
+}
+test "0" { let _ = render App() }
 
 === - view_names
 type Small = int where self < 10

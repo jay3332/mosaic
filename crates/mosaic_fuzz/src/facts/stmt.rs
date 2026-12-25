@@ -294,6 +294,11 @@ impl Writer {
         if is_state && self.here.route != Some(Route::Direct) && self.rng.chance(15) {
             return self.change_by_value(var);
         }
+        if self.rng.chance(6) {
+            let quantified = self.quantified(1, Some(var));
+            self.facts = quantified.yes;
+            return self.line(&format!("let _ = {}", quantified.text));
+        }
         if self.is_hiding() || self.rng.chance(30) {
             let gives = *self.rng.pick(&Gives::ALL);
             let text = self.change(gives).unwrap_or_else(|| self.number());

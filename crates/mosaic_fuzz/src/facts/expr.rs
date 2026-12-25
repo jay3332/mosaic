@@ -215,7 +215,7 @@ impl Writer {
         let flag = if self.flags.is_empty() { 0 } else { 3 };
         match self
             .rng
-            .weighted([7, 3, 2, flag, 5 * whole, 3 * whole, whole])
+            .weighted([7, 3, 2, flag, 5 * whole, 3 * whole, whole, whole])
         {
             0 => {
                 let focus = self.rng.below(self.foci.len());
@@ -249,8 +249,53 @@ impl Writer {
                     is_long: true,
                 }
             }),
-            _ => self.condition(deeper).negated(),
+            6 => self.condition(deeper).negated(),
+            _ => {
+                let may = self.changeable().filter(|_| self.rng.chance(70));
+                self.quantified(deeper, may)
+            }
         }
+    }
+
+    /// A quantifier goes through a list until the answer is known. What one round changes has changed in the next one, and behind it.
+    pub fn quantified(&mut self, depth: u32, may: Option<usize>) -> Condition {
+        let ways = Ways {
+            quantifiers: true,
+            ..Ways::NONE
+        };
+        let (before, here, ask) = (self.facts.clone(), self.here.clone(), self.asks.len());
+        self.here.may_change = Some(may);
+        if let Some(var) = may {
+            self.alone(|w| w.effect(var, ways));
+        }
+        let changes = |w: &Self| may.map(|var| w.vars[var].changes);
+        let start = changes(self);
+        let (kind, name) = (*self.rng.pick(&["forall", "exists"]), self.fresh("q"));
+        let mut head = format!("{kind} {name} in [1, 2]");
+        if self.rng.chance(30) {
+            let condition = self.deciding(|w| w.condition(depth));
+            self.facts = condition.yes;
+            head.push_str(&format!(" where {}", condition.text));
+        }
+        let body = self.part(|w| {
+            let body = w.boolean(depth);
+            if may.is_some()
+                && start == changes(w)
+                && let Some(change) = w.change(Gives::Bool)
+            {
+                format!("({body}) == {change}")
+            } else {
+                body
+            }
+        });
+        self.here = here;
+        self.facts = before;
+        if let Some(var) = may {
+            self.effect(var, ways);
+        }
+        let text = format!("({head} {{ {body} }})");
+        self.may_refuse_in(&text, ask);
+        self.neutral(text)
     }
 
     /// A condition that tests nothing.

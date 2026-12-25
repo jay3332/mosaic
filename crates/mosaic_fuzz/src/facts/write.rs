@@ -90,7 +90,7 @@ pub(super) struct Writer {
     pub kept: BTreeSet<usize>,
     pub grows: bool,
     needed: BTreeSet<usize>,
-    pub declared: String,
+    declared: String,
     pub members: String,
     pub asks: Vec<Asked>,
     names: u32,
@@ -418,6 +418,13 @@ impl Writer {
         self.declared.push_str(&text);
     }
 
+    /// The same for something that several places need.
+    pub fn declare_once(&mut self, text: String) {
+        if !self.declared.contains(&text) {
+            self.declare(text);
+        }
+    }
+
     /// The function that takes a value of this type.
     pub fn needing(&mut self, ty: usize) -> String {
         self.needed.insert(ty);
@@ -445,13 +452,18 @@ impl Writer {
     /// function value, and of any function on something with a name, for one that may change every state. It takes an assignment to a
     /// variable of the body for one to a state or field. So it may refuse what is known (`tests/facts/refused.txt`).
     pub fn may_refuse_in_loop(&mut self, line: usize, ask: usize) {
+        let text = self.lines[line..].to_string();
+        self.may_refuse_in(&text, ask);
+    }
+
+    /// The same for the text of a quantifier, which is a loop too.
+    pub fn may_refuse_in(&mut self, text: &str, ask: usize) {
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let is_known = |name: &str| {
             self.vars.iter().any(|var| var.name == name)
                 || self.foci.iter().any(|focus| focus.place.text == name)
                 || self.readers.iter().any(|(reader, _)| reader == name)
         };
-        let text = &self.lines[line..];
         let has_call = text.match_indices('(').any(|(at, _)| {
             let start_of = |text: &str| text.trim_end_matches(is_word).len();
             let called = &text[..at];
