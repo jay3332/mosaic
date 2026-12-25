@@ -823,7 +823,7 @@ export default grammar({
       $._any_name,
       $.wildcard,
       $.case_pattern,
-      $._number_pattern,
+      $._bound,
       $._constant,
       $.string,
       $.range_pattern,
@@ -842,17 +842,18 @@ export default grammar({
     )),
     pattern_arguments: $ => seq('(', commaSep($.pattern), ')'),
     tuple_pattern: $ => seq('(', commaSep1($.pattern), ')'),
-    range_pattern: $ => prec.right(PREC.pattern, choice(
-      seq(field('start', $._number_pattern), field('operator', choice('..', '..<')), field('end', $._number_pattern)),
-      seq(field('start', $.character), field('operator', choice('..', '..<')), field('end', $.character)),
+    range_pattern: $ => prec.right(PREC.pattern, seq(
+      field('start', $._bound),
+      field('operator', choice('..', '..<')),
+      field('end', $._bound),
     )),
-    _number_pattern: $ => choice($._number, $.negative_number),
+    _bound: $ => choice($._number, $.negative_number, $.character),
     negative_number: $ => seq('-', $._number),
 
     // Literals
 
-    _literal: $ => choice($._number, $._constant),
-    _constant: $ => choice($.boolean, $.none, $.character, $.color),
+    _literal: $ => choice($._number, $.character, $._constant),
+    _constant: $ => choice($.boolean, $.none, $.color),
     _number: $ => choice($.integer, $.float, $.quantity),
 
     integer: _ => token(choice(/[0-9][0-9_]*/, /0x[0-9a-fA-F][0-9a-fA-F_]*/, /0b[01][01_]*/)),

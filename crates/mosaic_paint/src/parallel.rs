@@ -3,6 +3,7 @@
 use std::sync::{Mutex, PoisonError};
 
 use crate::canvas::Renderer;
+use crate::computed::Computed;
 use crate::geom::{Affine, IRect, RRect};
 use crate::glyph::PlacedGlyph;
 use crate::kernels::Kernels;
@@ -45,8 +46,8 @@ impl ParallelRenderer {
 
     /// Paints the part of a picture inside `area` by calling `draw` for every band, which must do the same each time.
     ///
-    /// If anything uses [`Painter::backdrop_blur`], which looks at pixels painted before, a single thread paints
-    /// everything. To find that out, `draw` is called once more with a painter that does nothing.
+    /// If anything uses [`Painter::backdrop_blur`] or an effect, which look at pixels painted before, a single thread paints
+    /// everything except what functions compute. To find that out, `draw` is called once more with a painter that does nothing.
     pub fn paint(
         &mut self,
         pixmap: &mut Pixmap,
@@ -65,7 +66,9 @@ impl ParallelRenderer {
         };
         if alone {
             if let Some(first) = self.renderers.first_mut() {
+                first.threads = threads;
                 draw(&mut first.paint(pixmap, area));
+                first.threads = 1;
             }
             return;
         }
@@ -168,6 +171,10 @@ impl Painter for Probe {
 
     fn backdrop_blur(&mut self, _: &RRect, _: f32) {
         self.looks_back = true;
+    }
+
+    fn computed(&mut self, computed: &Computed) {
+        self.looks_back |= computed.is_effect;
     }
 
     fn push_layer(&mut self, _: &Layer) {

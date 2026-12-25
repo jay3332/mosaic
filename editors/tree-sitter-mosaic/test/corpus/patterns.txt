@@ -7,9 +7,9 @@ match a {
   case -1 => b
   case 1..9 => b
   case 0..<1.5 => b
-  case 'a'..'f' | '\u{300}'..<'\u{36F}' => b
   case "text" => b
   case 'c' => b
+  case 'a'..'z' | '\u{300}'..'\u{36F}' => b
   case true | false => b
   case none => b
   case #fff => b
@@ -49,6 +49,14 @@ match a {
           (float))
         (identifier))
       (match_arm
+        (string
+          (string_content))
+        (identifier))
+      (match_arm
+        (character
+          (character_content))
+        (identifier))
+      (match_arm
         (or_pattern
           (range_pattern
             (character
@@ -60,14 +68,6 @@ match a {
               (escape_sequence))
             (character
               (escape_sequence))))
-        (identifier))
-      (match_arm
-        (string
-          (string_content))
-        (identifier))
-      (match_arm
-        (character
-          (character_content))
         (identifier))
       (match_arm
         (or_pattern
