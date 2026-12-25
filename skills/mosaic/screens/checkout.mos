@@ -65,7 +65,7 @@ export component Checkout {
     paid = true
   }
 
-  Scroll(width: .fill, height: .fill) {
+  Scroll(width: .fill, height: 100%) {
     if paid {
       Page(title: "Thank you", subtitle: "We have sent the bill to $email.", max_width: 720px) {
         Row {
