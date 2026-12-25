@@ -26,7 +26,7 @@ func demo() -> string {
 | `T?` | `none`, or any `T` |
 | `List<T>`, `Set<T>`, `Map<K, V>` | `[1, 2]`, `["a": 1]`, `[:]` for an empty map |
 
-Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). The share of two `int`s is `float(done) / float(count) * 1x`.
+Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). The share of two `int`s is `float(done) / float(count) * 1x`. Operators also work on `Point` and on `float2`, `float3`, `float4` (`x`, `y`, `z`, `w`): `(a + b) * 0.5`. Your own structs have none; give them functions.
 
 ### Texts for people
 

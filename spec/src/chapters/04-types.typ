@@ -219,6 +219,28 @@ To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and 
 `a.radians()` is the number of an angle in radians, and `deg.radians(x)` the angle with this number. A `float` also has `sin`, `cos` and `tan`, which take it as a number of radians.
 Results are exact for `asin` and `acos` of 0, 0.5 and 1, for `atan` of 0 and 1, all with either sign, and for `atan2` along the axes and halfway between them.
 
+== Several numbers in one value <types-vectors>
+
+`float2`, `float3` and `float4` are structs of the library with the fields `x` and `y`, then `z`, then `w`, all of type `float`. They are for directions, for colors in numbers, and for shaders. Their names can't be given to anything else, like those of the number types.
+`Point` is a struct with the fields `x` and `y` of type `px`. #Sec("expressions-arithmetic") says how `+`, `-`, `*` and `/` work on the four.
+
+In this table $v$ and $v'$ are values of the same type out of `float2`, `float3` and `float4`.
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Written][Type][Value],
+  [`v.dot(v')`], [`float`], [the products of the fields with the same name, added from `x` on],
+  [`v.length`], [`float`], [`v.dot(v).sqrt()`],
+  [`v.normalized`], [that of $v$], [`v / v.length`, and $v$ itself if its length isn't above 0],
+  [`v.mix(v', n)`], [that of $v$], [`v + (v' - v) * n`; without $n$ it is 0.5],
+)
+
+#example[
+```mosaic
+func brightness(color: float3) -> float = color.dot(float3(0.2126, 0.7152, 0.0722))
+func toward(from: float2, to: float2) -> float2 = (to - from).normalized
+```]
+
 == Text and colors <types-text>
 
 A `char` is one Unicode scalar value, as #sec("lexical") says for "#t[character]".

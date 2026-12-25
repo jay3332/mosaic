@@ -82,6 +82,7 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
 | `int` | 32-bit signed on every target. Overflow stops the program with a source location |
 | `int8 int16 int64 uint8 uint16 uint32 uint64 float32` | explicit sizes, mostly for interop and kernels |
 | `float` | IEEE 754 binary64 |
+| `float2` `float3` `float4` | structs of the library with the parts `x`, `y`, `z` and `w`, each a `float`: colors in numbers, directions, shaders |
 | `px fr deg Duration Ratio ByteSize` | dimensions; each is its own type |
 | `Color` | sRGB with alpha, 8 bits per channel, built with `oklch(l, c, h)`, `rgb(r, g, b)`, `#rrggbb` |
 | `T?` | optional: `none` or a value |
@@ -102,6 +103,11 @@ arithmetic. Everything else (`44px + 2`) is an error.
 Angles are `deg`: `sin`, `cos` and `tan` take one, and `atan2`, `atan`, `asin` and `acos` give one, as in `dy.atan2(dx)`.
 `angle.radians()` is the number of radians, and `deg.radians(x)` the way back. On a `float`, `sin`, `cos` and `tan` take
 it as a number of radians.
+
+**Several numbers at once.** `Point`, `float2`, `float3` and `float4` have `a + b`, `a - b` and `-a`, and `*` and `/` with a `float` on the right, for
+`*` also on the left: `(a + b) * 0.5`. Each works on the parts one by one. Two `float2`, `float3` or `float4` also multiply part by part; two
+points don't, because the product of two lengths is no length. `dot`, `length`, `normalized` and `mix` are members of `float2`, `float3` and
+`float4`. No other struct has operators, and none can be declared: whoever reads `a + b` knows what it does.
 
 **Implicit conversions** (the complete list, applied only where a type is expected):
 `T → T?`; integer → wider integer; `int` and smaller integers → `float`; `Ratio → float`; a refinement type → its base;

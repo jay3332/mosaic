@@ -13,8 +13,8 @@ pub(super) const FUNC_WORDS: &[&str] = &["fn", "def", "function", "fun", "proc"]
 /// Types written without a capital letter, and what other languages call them.
 const TYPE_WORDS: &[&str] = &[
     "int", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float",
-    "float32", "float64", "string", "bool", "char", "px", "void", "deg", "fr", "double", "boolean",
-    "number",
+    "float2", "float3", "float4", "float32", "float64", "string", "bool", "char", "px", "void",
+    "deg", "fr", "double", "boolean", "number",
 ];
 
 /// True for words that name a type rather than a value.

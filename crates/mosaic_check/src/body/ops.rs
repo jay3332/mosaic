@@ -95,6 +95,9 @@ impl<'a> Body<'_, 'a> {
                     Ty::Error | Ty::Never => return value,
                     Ty::Int(int) if int.signed() => {}
                     Ty::Float | Ty::Float32 | Ty::Dim(_) => {}
+                    _ if let Some(id) = self.vector(ty) => {
+                        return self.negative_vector(id, value, span);
+                    }
                     _ => {
                         let shown = self.show(ty);
                         self.report(Diagnostic::error(
@@ -359,6 +362,7 @@ impl<'a> Body<'_, 'a> {
             Ty::Dim(_) => Some(TypeTable::FLOAT),
             Ty::Error => Some(TypeTable::ERROR),
             _ if self.is_number(base) => Some(base),
+            _ if self.vector(base).is_some() => Some(TypeTable::FLOAT),
             _ => None,
         }
     }
@@ -427,6 +431,10 @@ impl<'a> Body<'_, 'a> {
             self.check_share(&right, a_ast);
         }
         let (left, right) = match self.moments(op, left, right, span) {
+            Ok(value) => return value,
+            Err(operands) => *operands,
+        };
+        let (left, right) = match self.vectors(op, left, right, span) {
             Ok(value) => return value,
             Err(operands) => *operands,
         };

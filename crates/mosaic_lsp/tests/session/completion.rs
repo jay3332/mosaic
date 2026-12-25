@@ -213,6 +213,15 @@ fn the_first_value_fits() {
 }
 
 #[test]
+fn several_numbers_in_one_value() {
+    first_is(&[
+        ("func f(a: float3‸) {}", "float3"),
+        ("func f(a: float3) -> float = a.len‸", "length"),
+        ("func f(a: float3) -> float3 = (a * 2).norm‸", "normalized"),
+    ]);
+}
+
+#[test]
 fn words_come_where_they_fit() {
     first_is(&[
         ("exp‸", "export"),

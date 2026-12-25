@@ -179,6 +179,11 @@ fn angles() {
 }
 
 #[test]
+fn vectors() {
+    check_functions("vectors.mos", include_str!("library/vectors.mos"), "");
+}
+
+#[test]
 fn optional() {
     check_functions("optional.mos", include_str!("library/optional.mos"), "");
 }

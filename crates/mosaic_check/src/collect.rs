@@ -369,7 +369,13 @@ impl<'a> Checker<'a> {
             return;
         }
         if !self.modules[module].is_std {
-            self.check_reserved(name);
+            let reported = self.diagnostics.len();
+            if self.check_reserved(name) && matches!(def, Def::Type(_)) {
+                // It would be the name of a value.
+                for diagnostic in &mut self.diagnostics[reported..] {
+                    diagnostic.fixes.clear();
+                }
+            }
         }
         let entry = Entry {
             def,
@@ -899,7 +905,9 @@ impl<'a> Checker<'a> {
 /// Whether a name always means a built-in type.
 pub(crate) fn is_reserved(name: Symbol) -> bool {
     static NAMES: LazyLock<Set<Symbol>> = LazyLock::new(|| {
-        let others = ["image", "int8", "int16", "uint16", "uint32", "uint64"];
+        let others = [
+            "float2", "float3", "float4", "image", "int8", "int16", "uint16", "uint32", "uint64",
+        ];
         let names = RESERVED.iter().map(|(name, _)| *name).chain(others);
         let lower = names.filter(|n| n.starts_with(|c: char| c.is_ascii_lowercase()));
         lower.map(Symbol::new).collect()

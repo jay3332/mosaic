@@ -93,7 +93,9 @@ impl Parser<'_> {
     #[inline]
     pub(super) fn declare(&mut self, name: Ident, case: Case, what: &'static str) {
         let text = self.slice(name.span);
-        if !fits(text, case) && !self.naming.off {
+        // Types of the library that are written like `float`. The checker keeps their names for them.
+        let is_vector = case == Case::Upper && matches!(text, "float2" | "float3" | "float4");
+        if !fits(text, case) && !self.naming.off && !is_vector {
             self.naming.wrong.push((name, case, what));
         }
     }
