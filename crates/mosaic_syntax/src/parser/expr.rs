@@ -2,7 +2,7 @@
 
 use mosaic_base::{Diagnostic, FixStatus, Span};
 
-use super::Parser;
+use super::{MAX_DEPTH, Parser};
 use crate::ast::{BinaryOp, Expr, ExprKind, UnaryOp};
 use crate::token::TokenKind as T;
 
@@ -355,7 +355,16 @@ impl Parser<'_> {
     #[inline]
     fn right_operand(&mut self, strength: u8, operator: &str) -> Expr {
         if self.starts_operand() {
-            return self.binary(strength + 1);
+            // `a || b && c == d` goes three levels down. The node of the operator counts them on the way back, but by
+            // then the stack is used.
+            if self.depth >= MAX_DEPTH {
+                self.too_deep();
+                return self.missing_expr();
+            }
+            self.depth += 1;
+            let right = self.binary(strength + 1);
+            self.depth -= 1;
+            return right;
         }
         self.expected(&format!("an expression after `{operator}`"));
         self.missing_expr()

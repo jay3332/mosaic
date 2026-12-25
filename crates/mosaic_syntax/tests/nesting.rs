@@ -11,6 +11,10 @@ use mosaic_syntax::{MAX_DEPTH, parse_expr, parse_type};
 
 /// Pieces that put something inside something else, or could be read that way.
 const PIECES: &[&str] = &[
+    // Each operator that binds tighter goes one level down.
+    "f(a ?? b || c && d == e .. f | g ^ h & i << j + k * ",
+    "a ?? b || c && d == e + f * if a { ",
+    "{a && b <",
     "(",
     "[",
     "{",
