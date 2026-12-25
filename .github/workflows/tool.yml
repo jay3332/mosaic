@@ -36,9 +36,12 @@ jobs:
           mkdir -p /tmp/try && cp target/release/mosaic /tmp/try/ && cp examples/dashboard.mos /tmp/try/ && cd /tmp/try
           ./mosaic --version
           ./mosaic check dashboard.mos
+      - run: echo "$GITHUB_SHA $GITHUB_REF_NAME" > target/release/commit.txt
       - uses: actions/upload-artifact@v4
         with:
           name: mosaic-linux-x64
-          path: target/release/mosaic
+          path: |
+            target/release/mosaic
+            target/release/commit.txt
           if-no-files-found: error
           retention-days: 3

@@ -26,7 +26,7 @@ gh run list --workflow tool.yml --status success --limit 3
 gh run download <number> -n mosaic-linux-x64 -D ~/mosaic-work/bin && chmod +x ~/mosaic-work/bin/mosaic
 ```
 
-It is made for each push to the shared branch that changes code. For another state, merge that into the branch `local/tool` and push it, or start the workflow by hand: `gh workflow run tool.yml --ref local/<task>`.
+Beside it is `commit.txt`, which says what it was made from. It is made for each push to the shared branch that changes code. For another state, merge that into the branch `local/tool` and push it, or start the workflow by hand: `gh workflow run tool.yml --ref local/<task>`.
 
 **Tests** come from the workflow [`Try`](../../.github/workflows/try.yml), which tests, formats and lints the crates that you name:
 
