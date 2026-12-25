@@ -10,7 +10,6 @@
 .says .say{font-size:27px;line-height:1.12;letter-spacing:-.022em;font-weight:500;color:var(--ink)}
 .landing figure img{outline:0;width:100%;height:auto;vertical-align:top}
 .landing pre{padding:0;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--pre)}
-[class^=l]:is(span){display:block}.l0{padding-left:2ch;text-indent:-2ch}.l2{padding-left:4ch;text-indent:-4ch}.l4{padding-left:6ch;text-indent:-6ch}.l6{padding-left:8ch;text-indent:-8ch}
 
 .ink{--mute:#B4B8D4;--ink:#fff}
 .in{background:var(--indigo);color:#fff;--mute:#F6F6FF;--ink:#fff;--ck:#fff;--ct:#fff;--cs:#fff;--cn:#fff}.in .k{font-weight:700}

@@ -625,6 +625,7 @@ impl<'a> Body<'_, 'a> {
                 None => (None, None),
             };
             let is_right = value.is_some();
+            let is_counted = range.is_some() || value.as_ref().is_some_and(|v| b.are_indices(v));
             let value = value.unwrap_or_else(|| b.error(iter.span));
             let value = b.end_code(value);
             let (comp, outer) = b.here();
@@ -635,7 +636,7 @@ impl<'a> Body<'_, 'a> {
             if !is_right {
                 return;
             }
-            if key.is_none() && range.is_none() {
+            if key.is_none() && !is_counted {
                 let of = &b.c.program.comps[comp];
                 let names = of.blocks[body].params.iter().map(|cell| {
                     let cell = &of.cells[*cell];
@@ -659,6 +660,14 @@ impl<'a> Body<'_, 'a> {
             });
         });
         self.flow.back(before);
+    }
+
+    /// Whether a value is `items.indices` of a list: each number is its own position, as in a range.
+    fn are_indices(&self, value: &Expr) -> bool {
+        let ExprKind::Call(func, ..) = value.kind else {
+            return false;
+        };
+        self.c.program.funcs[func].name == "List.indices" && self.c.is_std_func(func)
     }
 
     /// Notes that the names in a block stand for items, which are copies.
