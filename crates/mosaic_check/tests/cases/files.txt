@@ -296,6 +296,8 @@ export const a = 1
 export const a = 1
 // file: other.mos
 export const b = 1
+>> module.name 1.mos:1:1 ``: `1.mos` can't be imported, because `1` can't be the name of a module
+>>   note: names of modules start with a lower-case letter and have only letters, digits and `_`
 
 ## `assert` in a function, and the unused value that it isn't
 func half(n: int) -> int {
@@ -306,3 +308,11 @@ test "half" {
   assert half(4) == 2
   assert(half(4) == 2)
 }
+>> syntax.keyword 2:3 `assert`: `assert` belongs in a `spec`, where it is proved for every size and value
+>>   note: `panic("…")` stops the program with a message, and in a `test`, `expect` checks a condition.
+>> syntax.keyword 6:3 `assert`: `assert` is written `expect`
+>>   fix (certain): write `expect`: 6:3 `assert` -> `expect`
+>> syntax.keyword 7:3 `assert`: `assert` is written `expect`
+>>   fix (certain): write `expect`: 7:3 `assert` -> `expect`
+>> warning syntax.parens 7:9 `(`: the value of `expect` needs no parentheses
+>>   fix (certain): remove them: 7:9 `(` -> ` `, 7:22 `)` -> ``
