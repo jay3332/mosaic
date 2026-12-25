@@ -1,6 +1,6 @@
 //! `syntax`: what is written in another way than in other languages.
 
-use super::{Entry, error};
+use super::{Entry, error, warning};
 
 pub const ENTRIES: &[Entry] = &[
     error(
