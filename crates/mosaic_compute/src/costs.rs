@@ -315,11 +315,13 @@ mod tests {
                 // A card that is known, and one that has never run the kernel.
                 for card in [card, 0.0] {
                     let cost = Cost { one, many, card };
-                    if cost.processor(items, 12) < crate::processor::WORTH_THREADS / 2.0 {
-                        // Nobody asks for so little.
-                        continue;
-                    }
+                    let is_small =
+                        cost.processor(items, 12) < crate::processor::WORTH_THREADS / 2.0;
                     for (load, on_processor, on_card) in &choices {
+                        if is_small && (load.to_processor == 0 || cost.card == 0.0) {
+                            // Nobody asks for so little if it is here, or prepares a kernel for it.
+                            continue;
+                        }
                         let is_for_card = cost.is_for_card(load, 10_500.0, 12);
                         let time = if is_for_card { on_card } else { on_processor };
                         let times = time / on_card.min(*on_processor);

@@ -734,3 +734,32 @@ fn expensive_items_make_few_long_pieces() {
         assert!(long <= 3, "{pieces:?}");
     }
 }
+
+/// A small list that is only on the card is computed there, because bringing it here takes as long. One that is here stays here.
+#[test]
+fn small_lists_stay_where_they_are() {
+    let fate = Rc::new(Fate::default());
+    let (mut compute, kernel) = (compute(&fate), kernel());
+    let run = |compute: &mut Compute, data: Data, place| {
+        compute.only(place);
+        let args = vec![Arg::Each(data), Arg::Same(Rc::new([NEVER]))];
+        let job = compute.over(&kernel, args).unwrap();
+        let runs = fate.runs.get();
+        (compute.wait(job).unwrap(), fate.runs.get() > runs)
+    };
+    let here = compute.list(1, inputs());
+    let (there, _) = run(&mut compute, here.clone(), Some(Place::Card));
+    let cost = crate::costs::Cost {
+        one: 5.0,
+        many: 0.0,
+        card: 1.0,
+    };
+    compute.costs.set(kernel.key, cost);
+    let (data, is_there) = run(&mut compute, there, None);
+    assert!(is_there && fate.read.get() == 0);
+    assert_eq!(compute.read(&data).unwrap()[..], expected(2));
+    // Now it is in both places.
+    for data in [here, data] {
+        assert!(!run(&mut compute, data, None).1);
+    }
+}

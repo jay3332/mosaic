@@ -242,15 +242,6 @@ impl Job {
             return Ok(false);
         }
         let cost = all.costs.get(self.kernel.key);
-        // Whatever the card does, it isn't worth finding out if there is one.
-        if !forced && cost.processor(left, all.threads) < WORTH_THREADS / 2.0 {
-            return Ok(false);
-        }
-        let Some(latency) = all.latency() else {
-            // It may still be found.
-            self.card = all.tries > 0;
-            return Ok(false);
-        };
         let mut load = Load {
             items: self.items,
             from_card: self.items * self.kernel.shader.result,
@@ -269,6 +260,16 @@ impl Job {
             // Probably more follows there.
             load.from_card = 0;
         }
+        // Whatever the card does, it isn't worth finding out if there is one, unless something has to come from there first.
+        let is_small = cost.processor(left, all.threads) < WORTH_THREADS / 2.0;
+        if !forced && is_small && load.to_processor == 0 {
+            return Ok(false);
+        }
+        let Some(latency) = all.latency() else {
+            // It may still be found.
+            self.card = all.tries > 0;
+            return Ok(false);
+        };
         if !forced && !cost.is_for_card(&load, latency, all.threads) {
             return Ok(false);
         }
