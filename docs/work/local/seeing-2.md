@@ -59,7 +59,7 @@ The same with tools, with `docs/work/local/seeing-2/windows.sh <mosaic> <folder>
 
 `docs/work/local/seeing-2/samples` has a name that two files have, a test that fails in the middle, one without anything on the screen, two with a clock, one that never ends, and one with two windows.
 
-`mosaic test` in `examples/apps/sheet` needs 0.11 s, as with the build from before (debug builds, best of three, load 18). From the code: the end of a test is one run of this test, or two with `disappear`, tasks or `defer`, and a failed one is shown once also with `--dark both`. `mosaic test` still goes its own way, through `run_tests`.
+`mosaic test` in `examples/apps/sheet` needs 1525 million instructions, and 1523 before (`valgrind --tool=callgrind`, debug builds of 18:53 and 17:38), and 0.11 s with both. From the code: the end of a test is one run of this test, or two with `disappear`, tasks or `defer`, and a failed one is shown once also with `--dark both`. `mosaic test` still goes its own way, through `run_tests`.
 
 ### A window without a size
 It is 1280 by 800, and smaller if the screen is, with its bars and the frame of the window: with `mosaic run`, in built programs, and in windows that a library opens. All of them have it from `WindowOptions` in `mosaic_shell`. The same counts for a size that the program says. A `min_width` still holds, and so does the size of a window that can't be resized or has a place of its own, which Mosaic never asks for. Phones and terminals give the size themselves.
