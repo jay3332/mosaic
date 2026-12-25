@@ -438,3 +438,20 @@ fn corners_are_round_only_with_two_radii() {
         check(&svg(100, &rect), &[(corner, color), ((50, 11), RED)]);
     }
 }
+
+#[test]
+fn a_switch_draws_what_fits() {
+    let shape = |color| format!("<path fill='{color}' d='M0 0h99v99H0z'/>");
+    let (red, blue) = (shape("red"), shape("blue"));
+    for content in [
+        format!("<defs><g id='r'>{red}</g></defs><switch><use href='#r'/><g>{blue}</g></switch>"),
+        format!("<switch><title/><svg>{red}</svg><g>{blue}</g></switch>"),
+        format!("<switch><a>{red}</a><g>{blue}</g></switch>"),
+        format!("<switch><g systemLanguage='de'>{blue}</g><g>{red}</g></switch>"),
+        format!("<switch><g systemLanguage=''>{blue}</g><g systemLanguage='de'>{red}</g></switch>"),
+        format!("<switch><g requiredExtensions='x'>{blue}</g><text/><g>{red}</g></switch>"),
+        format!("<switch><foreignObject requiredExtensions='x'/><g>{red}</g></switch>"),
+    ] {
+        check(&svg(100, &content), &[((50, 50), RED)]);
+    }
+}

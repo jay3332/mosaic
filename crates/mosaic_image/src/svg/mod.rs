@@ -313,6 +313,26 @@ impl<'a> Painter<'a> {
         )
     }
 
+    /// The child of a `switch` to draw, among those whose name fits. Nobody says which languages the person reads, so it
+    /// is the one for all others if there is one.
+    fn chosen(&mut self, element: usize, fits: fn(&str) -> bool) -> Result<Option<usize>, Error> {
+        let document = self.document;
+        let mut other = None;
+        for child in document.children(element) {
+            let count = document.attributes(child).len() as u64;
+            self.budget.spend(10 + 10 * count)?;
+            if !fits(self.name(child)) || document.get(child, "requiredExtensions").is_some() {
+                continue;
+            }
+            match document.get(child, "systemLanguage") {
+                None => return Ok(Some(child)),
+                Some("") => {}
+                Some(_) => other = other.or(Some(child)),
+            }
+        }
+        Ok(other)
+    }
+
     fn draw_children(
         &mut self,
         element: usize,
@@ -335,16 +355,15 @@ impl<'a> Painter<'a> {
     ) -> Result<(), Error> {
         self.budget.spend(10)?;
         let name = self.name(element);
-        let is_drawn = matches!(name, "g" | "a" | "switch" | "svg" | "use") || is_shape(name);
         // An element can contain itself through `use`.
-        if place.depth > MAX_DEPTH || !(is_drawn || NOT_DRAWN.contains(&name)) {
+        if place.depth > MAX_DEPTH || !(is_drawn(name) || NOT_DRAWN.contains(&name)) {
             return Ok(());
         }
         let style = self.style(element, parent)?;
         if !style.is_displayed || style.opacity == 0.0 {
             return Ok(());
         }
-        if !is_drawn {
+        if !is_drawn(name) {
             if style.is_visible {
                 self.leave_out(name);
             }
@@ -404,21 +423,16 @@ impl<'a> Painter<'a> {
         place: Place<'_>,
         canvas: &mut Canvas,
     ) -> Result<(), Error> {
-        let document = self.document;
         match self.name(element) {
             "g" | "a" => self.draw_children(element, style, place, canvas),
             "switch" => {
-                let known = |&child: &usize| self.name(child) == "g" || is_shape(self.name(child));
-                match document.children(element).find(known) {
-                    Some(child) => self.draw(child, style, place, canvas),
-                    None => {
-                        let mut others = document.children(element).map(|c| self.name(c));
-                        if let Some(name) = others.find(|n| NOT_DRAWN.contains(n)) {
-                            self.leave_out(name);
-                        }
-                        Ok(())
-                    }
+                if let Some(child) = self.chosen(element, is_drawn)? {
+                    return self.draw(child, style, place, canvas);
                 }
+                if let Some(child) = self.chosen(element, |name| NOT_DRAWN.contains(&name))? {
+                    self.leave_out(self.name(child));
+                }
+                Ok(())
             }
             "svg" => self.draw_viewport(element, element, style, place, canvas),
             "use" => {
@@ -771,6 +785,10 @@ impl<'a> Painter<'a> {
 
 /// Elements that other programs draw. `use` is one of them when what it refers to isn't in the file.
 const NOT_DRAWN: [&str; 4] = ["text", "image", "foreignObject", "use"];
+
+fn is_drawn(name: &str) -> bool {
+    matches!(name, "g" | "a" | "switch" | "svg" | "use") || is_shape(name)
+}
 
 fn is_shape(name: &str) -> bool {
     matches!(
