@@ -16,6 +16,8 @@ struct Open {
     screen: Screen,
     wakes: Receiver<()>,
     places: Places,
+    /// Tools ask so quickly that the window does nothing else in between.
+    is_quick: bool,
     _doors: Folder,
 }
 
@@ -37,6 +39,7 @@ impl Open {
             screen,
             wakes,
             places,
+            is_quick: false,
             _doors: doors,
         }
     }
@@ -51,8 +54,10 @@ impl Open {
             });
             while !tool.is_finished() {
                 // It doesn't matter how long this is: the clock of the window is another one.
-                let _ = self.wakes.recv_timeout(Duration::from_millis(2));
-                self.go_on();
+                let wake = self.wakes.recv_timeout(Duration::from_millis(2));
+                if wake.is_ok() || !self.is_quick {
+                    self.go_on();
+                }
             }
             // The program has to hear that the tool is gone.
             self.go_on();
@@ -120,6 +125,26 @@ fn text(answer: &dyn Answer) -> String {
     answer.text(Style::default())
 }
 
+/// As many pixels, and the same ones.
+fn assert_same(picture: &Pixmap, window: &Pixmap) {
+    assert_eq!(picture.bounds(), window.bounds());
+    let all = picture.pixels().iter().zip(window.pixels()).enumerate();
+    let others: Vec<_> = all.filter(|(_, (a, b))| a != b).collect();
+    let Some((first, last)) = others.first().zip(others.last()) else {
+        return;
+    };
+    let width = window.width() as usize;
+    let place = |at: usize| (at % width, at / width);
+    panic!(
+        "{} pixels are others, from {:?} ({:x?}) to {:?} ({:x?})",
+        others.len(),
+        place(first.0),
+        first.1,
+        place(last.0),
+        last.1,
+    );
+}
+
 const NAMES: &str = "export component App {
   state count = 0
   state name = \"\"
@@ -173,8 +198,7 @@ fn the_window_shows_what_a_tool_did() {
         let mut shots = Shots::running(&mut program, None).expect("it answers");
         shots.sheet(Some(2.0)).pixels
     });
-    // As many pixels as the window has, and the same ones.
-    assert!(picture == open.screen.pixels);
+    assert_same(&picture, &open.screen.pixels);
 }
 
 /// On a stage nothing moves, so an answer that has something of a motion in it is another one than there.
@@ -213,16 +237,22 @@ fn what_moves_is_told_where_it_comes_to_rest() {
     let mut stage = Stage::of(play).expect("it starts");
     stage.session().trace();
     let expected = tried(stage, actions);
-    let mut open = Open::new(&folder);
-    assert_eq!(open.tried(actions), expected);
-    let picture = open.with_tool(|mut program| {
-        let act = Steps::read("click button \"Open\"").expect("it is an action");
-        let mut attempt = Attempt::running(&mut program, None).expect("it answers");
-        attempt.act_all(&act, false);
-        attempt.picture(Some(2.0)).expect("it answers").pixels
-    });
-    open.screen.pass(1000.0);
-    assert!(picture == open.screen.pixels, "a picture shows it, too");
+    for is_quick in [false, true] {
+        let mut open = Open {
+            is_quick,
+            ..Open::new(&folder)
+        };
+        assert_eq!(open.tried(actions), expected);
+        // A picture shows it, too.
+        let picture = open.with_tool(|mut program| {
+            let act = Steps::read("click button \"Open\"").expect("it is an action");
+            let mut attempt = Attempt::running(&mut program, None).expect("it answers");
+            attempt.act_all(&act, false);
+            attempt.picture(Some(2.0)).expect("it answers").pixels
+        });
+        open.screen.pass(1000.0);
+        assert_same(&picture, &open.screen.pixels);
+    }
 }
 
 #[test]
