@@ -360,7 +360,7 @@ impl Workspace {
         }
     }
 
-    /// Whether an editor has a text for this file.
+    /// Whether an editor has a text for the file at a place.
     pub fn is_open_in_editor(&self, place: &Path) -> bool {
         self.texts.contains_key(&one_path(place))
     }

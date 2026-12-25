@@ -58,6 +58,23 @@ impl Analysis {
         Some(Self::new(project, looked.checked).0)
     }
 
+    /// What is wrong with the code of some files, as far as they say it by themselves. `None` if it was stopped.
+    pub fn early(
+        project: &Project,
+        files: &[FileId],
+        stop: &AtomicBool,
+    ) -> Option<Vec<Diagnostic>> {
+        let look_at = Look {
+            files: Some(files),
+            stop: Some(stop),
+            ..Look::default()
+        };
+        let begun = begin_on_this_thread(project, &look_at)?;
+        let early = begun.early().iter();
+        let own = early.filter(|d| files.contains(&d.span.file));
+        Some(own.cloned().collect())
+    }
+
     /// The same for the file of a place, and what could stand there.
     pub fn here(project: Arc<Project>, at: Span, stop: &AtomicBool) -> Option<(Self, Here)> {
         let looked = look_on_this_thread(

@@ -1,8 +1,8 @@
 //! What is kept from one check for the next ones never shows: after each change of a project, everything that is said about it is what a check
 //! from the beginning says. And what is said early, about everything or about one file, is still there in the end.
 //!
-//! `ROUNDS=100000 SEED=7 cargo test --release -p mosaic_check --test kept` makes more changes, `ONLY=sqlime` stays in one package,
-//! `ALSO=/a:/b` adds packages, and `RUN=12` repeats one run.
+//! `ROUNDS=100000 SEED=7 cargo test --release -p mosaic_check --test kept -- --nocapture` makes more changes and says at once what it finds,
+//! `ONLY=sqlime` stays in one package, `ALSO=/a:/b` adds packages, and `RUN=12` repeats one run.
 
 mod common;
 
@@ -319,10 +319,9 @@ fn compare(project: &Project, what: Look) -> Result<(), String> {
     Ok(())
 }
 
-/// Says what is different if somebody hears something early about a file that is not what everybody hears in the end: from a look at
-/// everything, or from one at this file.
-fn compare_early(project: &Project, file: Option<FileId>) -> Result<(), String> {
-    let file = file.map(|file| [file]);
+/// Says what is different if somebody hears something early that is not what everybody hears in the end: from a look at everything, or
+/// about some files from one at them.
+fn compare_early(project: &Project, files: &[FileId]) -> Result<(), String> {
     let begin = |files| {
         let what = Look {
             files,
@@ -333,17 +332,17 @@ fn compare_early(project: &Project, file: Option<FileId>) -> Result<(), String> 
     };
     let everything = begin(None);
     let early = everything.early().to_vec();
-    if let Some(file) = &file {
+    if !files.is_empty() {
         let about = |all: &[Diagnostic]| -> Vec<Diagnostic> {
-            let about = all.iter().filter(|d| file.contains(&d.span.file));
+            let about = all.iter().filter(|d| files.contains(&d.span.file));
             about.cloned().collect()
         };
-        let alone = about(begin(Some(file)).early());
-        same(
-            "early messages of a look at one file",
-            &alone,
-            &about(&early),
-        )?;
+        let alone = about(begin(Some(files)).early());
+        let what = match files.len() {
+            1 => "early messages of a look at one file",
+            _ => "early messages of a look at some files",
+        };
+        same(what, &alone, &about(&early))?;
     }
     let checked = everything.finish().expect("nothing stops it").checked;
     let mut all = checked.diagnostics;
@@ -390,8 +389,16 @@ fn compare_all(work: &Work, dice: &mut Dice) -> Result<(), String> {
     };
     compare(&work.project, one)?;
     // Of other packages only the outside matters, and nobody shows what is wrong with their code.
-    let is_own = Some(work.project.package(file)) == work.project.root();
-    compare_early(&work.project, is_own.then_some(file))
+    let is_own = |file: &FileId| Some(work.project.package(*file)) == work.project.root();
+    let own: Vec<FileId> = work.project.files().filter(is_own).collect();
+    let mut files: Vec<FileId> = own.iter().copied().filter(|own| *own == file).collect();
+    if dice.one_in(3) {
+        // Whoever sees a change in another file is looked at together with others.
+        files.extend((0..dice.below(8)).filter_map(|_| dice.pick(&own)));
+        files.sort_unstable();
+        files.dedup();
+    }
+    compare_early(&work.project, &files)
 }
 
 /// Changes a package step by step. Says what went wrong, if something did.
@@ -460,7 +467,10 @@ fn nothing_shows_what_is_kept() {
                 while let number = next.fetch_add(1, Ordering::Relaxed)
                     && number < runs.end
                 {
-                    failed.lock().unwrap().extend(run(number, seed, STEPS));
+                    if let Some(problem) = run(number, seed, STEPS) {
+                        println!("{problem}");
+                        failed.lock().unwrap().push(problem);
+                    }
                 }
             });
         }

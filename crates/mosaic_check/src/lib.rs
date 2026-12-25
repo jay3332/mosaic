@@ -70,6 +70,7 @@ pub use look::{
     Begun, Called, Choice, ChoiceKind, Here, LOOK_STACK, LibraryCode, Look, Looked, Origin,
     Parameter, begin_on_this_thread, look, look_on_this_thread,
 };
+pub use needed::{importers, is_same_outside};
 pub use package::load;
 pub use project::{PackageId, Project};
 pub use themes::list::{TokenEntry, TokenValue, token_values};
