@@ -42,20 +42,6 @@ Shaders that are written by hand meet these as well. Each has functions in `test
 | Apple for Metal, macOS 26.3 with an M1, also behind WebGL | Computes with 16 bits if it knows that both numbers have no more, and takes the wrong half | `(x >> 16) % 10` is wrong for most `x`, and `(x >> 16) / 10` can be | `mo_quotient` and `mo_left` in `library.txt` |
 | The same | Takes a constant that is almost 2^32 for 2^32 when it divides it | `4294967294 / 3` is one too large | The same |
 
-One mistake isn't worked around yet: NVIDIA's compiler for Vulkan, driver 580.159.04, can compute wrong numbers around a short `if`, without any message.
-This gives `y` as if `z` had been added twice:
-
-```swift
-if d {
-  s = s.wrapping_add(z)
-  y = s.wrapping_add(5)
-}
-return y.wrapping_mul(4) ^ s
-```
-
-It concerns WebGPU in Chrome, and SPIR-V from naga and from glslang, with whole numbers and with `float`. Of 600 random functions with one such `if`, 15 were
-wrong in WebGPU, and none in WebGL 2. With checked arithmetic (`s + z`) none of 600 was wrong through WGSL, and 1 through glslang.
-
 Dividing by 0 is undefined in most of these languages, even where the result doesn't count. Compilers may then do it before the check that guards it, and drop
 the check. So nothing is ever divided by 0 here: after a check that fails, the divisor is 1.
 
