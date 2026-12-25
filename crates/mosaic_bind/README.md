@@ -69,6 +69,8 @@ right and that somebody can decide in a minute.
 - **Functions and constants keep their foreign names**, also `addDays`. Everybody finds them in the documentation of the library, and the
   specification has no rule for names in these blocks, because others give them.
 - **What a library has no name for, gets one like Mosaic's own**: `new_map`, `map_set_zoom` for methods, `snake_case` for parameters.
+- **A parameter without a name gets the one in its comment**, as Xlib writes them: `Display* /* display */`. Without that it is called
+  after its type, or `arg2`.
 - **Types are `UpperCamelCase`**: `Sqlite3Stmt`. If the library of Mosaic has a type with this name, the name of the package goes in front:
   `MaplibreGlMap`. A struct for C keeps its name, because the C code uses it and there is no `= "…"` for structs.
 - **`= "…"` only if it has to be there**: a name that is a word of Mosaic gets `_` at its end, as `mosaic fix` does it, and one that is there
