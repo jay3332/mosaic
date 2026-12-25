@@ -132,6 +132,8 @@ pub struct Card {
     pub name: String,
     /// Whether the processor does its work.
     pub is_software: bool,
+    /// The number of its driver, for example [`vk::DRIVER_ID_NVIDIA_PROPRIETARY`]. Zero if it doesn't say.
+    pub driver: i32,
     /// The newest version of Vulkan that can be used with it, for example `(1, 3)`.
     pub version: (u32, u32),
     /// How much of everything it has.
@@ -210,14 +212,15 @@ impl Card {
             floats = Default::default();
         }
         floats.p_next = std::ptr::null_mut();
-        let driver = match (text(&driver.driver_name), text(&driver.driver_info)) {
+        let version = match (text(&driver.driver_name), text(&driver.driver_info)) {
             (name, _) if name.is_empty() => format!("driver {:#x}", about.driver_version),
             (name, version) => format!("{name} {version}"),
         };
         Ok(Self {
             handle,
-            name: format!("{}, {driver}", text(&about.device_name)),
+            name: format!("{}, {version}", text(&about.device_name)),
             is_software: about.device_type == vk::PHYSICAL_DEVICE_TYPE_CPU,
+            driver: driver.driver_id,
             version: (newest >> 22, newest >> 12 & 0x3ff),
             limits: about.limits,
             most_memory: sizes.max_memory_allocation_size,
