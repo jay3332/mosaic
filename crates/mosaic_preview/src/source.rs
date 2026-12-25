@@ -301,11 +301,13 @@ pub fn targets(workspace: &Workspace) -> Vec<String> {
     targets.flatten().collect()
 }
 
-/// What is shown, for messages: `garden`, `Card in garden`, `/articles/1 of garden`.
+/// What is shown, for messages: `garden`, `Card of garden`, `/articles/1 of garden`.
 pub fn title(workspace: &Workspace, subject: &Subject) -> String {
     let package = workspace.name();
     match subject {
         Subject::App(None) => package,
+        // The one that programs without an `app` begin with.
+        Subject::Component { name, .. } if name == "App" && !package.is_empty() => package,
         Subject::App(Some(address)) => format!("{address} of {package}"),
         Subject::Component { name, .. } if package.is_empty() => name.clone(),
         Subject::Component { name, .. } => format!("{name} of {package}"),
