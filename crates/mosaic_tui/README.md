@@ -176,6 +176,6 @@ MOSAIC_REAL=tmux cargo test -p mosaic_tui others_show_the_same            # agai
 - Inline programs have no mouse, since that would take the selection from the terminal, and no sixel or iTerm2 pictures, since those can't move with lines.
 - Windows below the main one, file dialogs and notifications of the system don't exist in a terminal.
 - In a terminal smaller than `Options::least` a message asks for more room.
-- Ctrl+Z in a text field undoes, as everywhere; it stops the program where nothing else uses it.
+- Ctrl+Z in a text field undoes, as everywhere; it stops the program where nothing else uses it, if there is a shell that can continue it.
 - GNU Screen isn't asked for the number of its colors, since it would show the question. `COLORTERM` tells it.
 - Nothing is read out: screen readers get the text of the terminal and the place of the cursor, not the accessibility tree.
