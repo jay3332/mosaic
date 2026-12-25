@@ -99,11 +99,21 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
 fn check_functions(path: &str, source: &str, printed: &str) {
     let mut count = 0;
     let mut changed = String::new();
-    for line in source.lines() {
+    let mut lines = source.lines().peekable();
+    while let Some(line) = lines.next() {
         if line.starts_with("test \"") {
             changed += &format!("func test_{count}() {{");
             count += 1;
         } else if let Some(what) = line.trim_start().strip_prefix("expect ") {
+            let mut what = what.to_owned();
+            let goes_on = |line: &&str| {
+                ["&&", "||"]
+                    .iter()
+                    .any(|op| line.trim_start().starts_with(op))
+            };
+            while let Some(more) = lines.next_if(goes_on) {
+                what = format!("{what}\n{more}");
+            }
             changed += &format!("if !({what}) {{ panic(\"not as expected\") }}");
         } else {
             changed += line;
