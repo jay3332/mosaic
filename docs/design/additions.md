@@ -913,3 +913,37 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 22. Paste of pictures and files; pinch and zoom; facts of a page for search engines; `secrets` in the system's keychain; signing in; `History<T>` for undo; pictures and PDF of a view, and printing.
 
 **Left out on purpose.** Keeping whole pages alive in `Router`: their data would be old when one comes back, and [9](#9-scrolling-to-a-place) brings back the place. `bind` into a part of a property: two of them in one handler would lose the first change. A stream type: `state`, an async function that gives the next one, and one that ends when it is over do it all. Widgets, watches, trays, shortcuts for the whole system, sensors and vibration: packages over `extern`, because no two systems have the same.
+
+## 21 What the third round of the look asked for
+
+Ten more screens and all pictures of the site, painted with the new library ([`local/look.md`](../work/local/look.md), L 28 to L 63).
+
+**Rules that change**, for all runtimes:
+
+| | Rule | Why |
+| --- | --- | --- |
+| A word that is too long (L 28) | A text is never wider than the room that it gets. A word that doesn't fit breaks where its language allows a hyphen, if `hyphens` is on, and otherwise between any two letters. The least width that a row counts with stays that of the longest word. In CSS: `overflow-wrap: break-word` and `max-width: 100%` | German compounds and addresses otherwise stick out of narrow columns, and nobody notices before a user does |
+| Limits in percent (L 30) | `min_width`, `max_width`, `min_height` and `max_height` take what `width` and `height` take: `max_width: 50%` | It was refused for no reason |
+| `max_lines: 0` (L 29) | Means "as many as needed", also with `overflow: .ellipsis` | It says so |
+| Where a layer stands (L 30) | `Layer(gap: -8px)` lays it 8px over its view, in all runtimes. The `gap` of what lays out children can't be negative | The web did it, the scene took it as 0 |
+| Arrow keys in a grid (L 32) | `focus_group: .both` goes to what is next in the direction of the arrow, by where things are on the screen, and not by their order | A calendar, a plan of seats, a grid of tiles |
+| Who has the last word about the focus (L 54) | A layer that closes gives the focus back, unless the program has moved it since the layer began to close: then `focus.to` counts | It worked only from a `watch` |
+| `href: "#part"` (L 45) | Goes to the view with `id: "part"` in the same page and scrolls to it, as on the web. `scroll.to("part")` does it from code (L 41). A name that no view has is an error where the checker sees all of them, as for routes | Lists of contents are in every long page |
+
+**Added:**
+
+- `child.least_width` in a `layout`: how narrow a child can be without cutting anything off (L 31). `Bar` stops guessing.
+- In tests (L 47, 48, 51): `view.address` and `view.go("/a/b")`, as somebody does it with the address bar; the clipboard's shortcuts, with a clipboard that belongs to the test; `alt:` for keys; `find(.button, "Remove", at: 1)`; a stand-in for `log`. The tree of a failed test writes spaces that aren't ordinary as `\u{2009}`, and a search that fails only because of them says so (L 49).
+- `expect` in a function outside of a `test` (L 38). Only tests and functions of the same kind can call it. A function that only calls `panic` isn't unused code.
+- `mosaic test` compares each `kernel` that has an `impl` with its `reference`, for a hundred random inputs, and `mosaic explore` for as many as there is time (L 63).
+- `data.size: ByteSize`, which can be compared with `10mb`, and `b` as a unit (L 58).
+
+**Corrections:** a button that is busy keeps its name and says that it is busy apart from it; `spoken` leaves out empty groups and doesn't say a `label` twice (L 50); the runner prints mistakes as `mosaic check` does (L 52); `mosaic explain turn.endless`, and the message names the step and the view (L 43); `Scene::problems` knows that what is behind an open dialog can't be reached, and that `clip` cuts off (L 60); what does nothing is a warning: `label` on something inside of a button, `value_text` on a field for text, `theme:` on a view (L 45). A `Badge` never cuts off its text.
+
+**Letters that Inter changes** (L 62): "5x5" becomes "5×5" and "->" an arrow. The library's copy of Inter comes without these replacements. Whoever wants them loads the font as it is.
+
+**Messages:** L 33 to L 37, 44, 46, 55, 58 and 61, as they are described there. A type of one's own that hides a component of the library stays allowed, and each message about it says so (L 37).
+
+**For the library:** choosing several rows or tiles, with Shift, a mark for each and a bar for what can be done with them; amounts of money; a countdown; days with rooms as columns; a viewer for photos; steps with numbers. One and many ("1 answer", "2 answers") belongs to `Words` ([`languages.md`](languages.md)), and reading a number in the user's form too (L 57).
+
+**Not changed:** `mosaic fmt` still writes one argument on each line when a call doesn't fit into 110 columns (L 39). Four short arguments on six lines are easier to compare than a line that breaks in the middle, and one rule for all is worth more than the lines.
