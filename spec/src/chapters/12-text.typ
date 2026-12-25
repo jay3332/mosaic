@@ -155,6 +155,8 @@ A `TextInput` with one line is as high as one line. If its content box is higher
 - `width` is the width of the widest of these lines, without spaces at its end. So it is at most $w$, unless one grapheme cluster is wider. Without `width`, or with $w = infinity$, a line ends only where a hard line ends.
 - At its own `width`, the text has the same lines again, unless a word was too wide for its line and had to be broken.
 
+`f.longest_word(s)` is a width at which no word of `s` is broken: the largest `width` of `f.measure` for its parts. A part ends at a space; behind a hyphen, a dash, a slash, a soft hyphen and U+200B that a letter follows; and behind every character from U+2E80 on.
+
 The answer depends on the arguments and on the fonts that are there. These are a cell of the window, like its size. When a font arrives, or the fonts of the system change, this cell gets another value, and whatever has measured a text follows, as #sec("execution-cells") says. The turn for it comes before the frame that shows the new fonts.
 So `measure` has no effects, and can be called in a `computed`, in a view and in functions that declare nothing. In a constant and in the body of a test, it uses the fonts with which the program starts.
 

@@ -174,7 +174,10 @@ component App {
     folder.write("notes/more/b.md", "");
     play.wait_for("more/b.md");
     play.sees("More 1");
-    assert_eq!(play.quit(), "");
+    // Both changes are told where the terminal was before.
+    let told = play.quit();
+    let kept = "Changed, with the 1 value that it had.";
+    assert_eq!(told.matches(kept).count(), 2, "{told}");
 }
 
 /// A program can be wrong from the start.

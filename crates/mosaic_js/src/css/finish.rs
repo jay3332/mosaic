@@ -670,8 +670,12 @@ impl Page<'_, '_, '_> {
         }
         out.rule("body", &named(&defaults.body));
         if self.css.options.can_mirror {
+            // What a theme gives can ask for a side too.
+            let themed: Vec<_> = (0..themes.modes.len()).flat_map(tokens).collect();
             let used = SIDED.iter().filter(|(name, ..)| {
-                let is_known = has(&format!("var({name},")) || *name == "--dir" && has("--flip");
+                let var = format!("var({name},");
+                let is_themed = themed.iter().any(|(_, text)| text.contains(&var));
+                let is_known = has(&var) || is_themed || *name == "--dir" && has("--flip");
                 // The body has the side that lines begin on.
                 is_known || *name == "--start"
             });

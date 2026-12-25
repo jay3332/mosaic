@@ -326,9 +326,11 @@ export component MenuItem {
     if let shown = keys {
       Text(
         shown.label(),
+        // As many as an entry is high.
+        max_lines: max((control.entry / font.caption.line).floor(), 1),
         overflow: .ellipsis,
-        // Long words get shorter before a shortcut does.
-        min_width: min(space.sm + font.caption.measure(shown.label()).width, 160px),
+        // Only a shortcut that is longer than this gets shorter than its longest word.
+        min_width: min(space.sm + font.caption.longest_word(shown.label()), 160px),
         pad_start: space.sm,
         font: font.caption,
         color: color.text_muted,
@@ -414,7 +416,6 @@ export component MenuButton {
   state width = 0px
   /// Neither lower than a line of its words nor too large for a narrow window.
   computed high = height.clamp(control.small, 64px)
-  computed longest_word = label.split(" ").map(word => font.label.measure(word).width).max()
 
   func open_by_key(k: Key) -> bool {
     if open || !k.is(.down) { return false }
@@ -454,9 +455,9 @@ export component MenuButton {
     ) {
       if let view = shows {
         view
-      } else if longest_word > 160px {
+      } else if font.label.longest_word(label) > 200px {
         // The button would be wider than a phone if this didn't break.
-        Text(label, min_width: 160px, overflow: .ellipsis, max_lines: 3)
+        Text(label, min_width: 200px, overflow: .ellipsis, max_lines: 0)
       } else {
         label
       }
@@ -822,11 +823,13 @@ component ToastCard {
       if toast.action != "" {
         Button(
           use Small,
+          // Only a word that is longer than the line breaks.
+          min_width: 0px,
           on click {
             toasts.close(toast.id)
             toast.run()
           },
-        ) { Text(toast.action, overflow: .ellipsis) }
+        ) { Text(toast.action, min_width: 0px) }
       }
     }
     if toast.stays {
@@ -861,4 +864,14 @@ test "a message with the same key takes the place of the one before" {
   expect view.text.contains("2 in the cart")
   clock.advance(3s)
   expect !view.text.contains("in the cart")
+}
+
+test "a long action of a message goes to a second line" {
+  let view = render ToastCard(toast: Toast(
+    id: 1,
+    text: "Couldn't reach the server",
+    action: "Open the settings of the network",
+  ))
+  view.resize(width: 240px, height: 200px)
+  expect view.find(.button, "Open the settings of the network").bounds.height > control.small
 }

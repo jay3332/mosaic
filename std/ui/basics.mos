@@ -572,7 +572,7 @@ export component Stat {
   /// What the number is compared with, or what it is for, such as "$5,279 the week before".
   property note: Words = ""
   /// A number is hard to read in two lines, so only a word that is too long for a phone breaks.
-  computed longest = value.split(" ").map(word => font.title.numeric.measure(word).width).max()
+  computed longest = font.title.numeric.longest_word(value)
   Column(gap: space.xxs, align: .start) {
     Text(label, font: font.small, color: color.text_muted)
     Flow(align_self: .stretch, gap: space.sm, line_gap: 0px, align: .baseline) {
@@ -580,7 +580,7 @@ export component Stat {
       if change != "" {
         Text(
           change,
-          min_width: 0px,
+          min_width: min(font.label.numeric.longest_word(change), 120px),
           font: font.label.numeric,
           color: match tone {
             case neutral => color.text_muted
