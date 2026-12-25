@@ -548,7 +548,7 @@ export component Donut {
           Text(
             part.0,
             fill: true,
-            min_width: min(font.small.measure(part.0).width, 96px),
+            min_width: min(part.0.split(" ").map(word => font.small.measure(word).width).max(), 96px),
             color: color.text_muted,
           )
           Text(
