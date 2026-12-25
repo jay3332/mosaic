@@ -530,8 +530,8 @@ impl<'a> Checker<'a> {
             def,
             is_private,
         });
-        self.by_name.entry((head, name.name)).or_default().push(id);
-        self.by_head.entry(head).or_default().push(id);
+        self.by_name.or_default((head, name.name)).push(id);
+        self.by_head.or_default(head).push(id);
     }
 
     fn block_members(

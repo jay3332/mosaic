@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use mosaic_base::{FileId, IndexVec, Span, Symbol, define_index};
+use mosaic_base::{FileId, Span, Symbol, Table, define_index};
 use mosaic_ir::{FuncBody, FuncId, GenericParam, Program, Ty, TyId, print};
 
 use crate::decl::ParamSig;
-use crate::hash::{Map, Set};
+use crate::hash::{Set, SharedMap};
 
 define_index! {
     /// Something with a name that can be referred to.
@@ -92,7 +92,7 @@ pub enum Meaning {
 #[derive(Clone, Debug, Default)]
 pub struct SemanticIndex {
     /// All definitions.
-    pub definitions: IndexVec<DefinitionId, Definition>,
+    pub definitions: Table<DefinitionId, Definition>,
     /// Names that refer to a definition, sorted by position. The name in the declaration itself is one too.
     pub references: Vec<(Span, DefinitionId)>,
     /// Expressions with their types, sorted by position, outer ones first.
@@ -108,7 +108,7 @@ pub struct SemanticIndex {
 struct Open {
     given: Vec<Given>,
     /// The first definition with its name at each place.
-    first: Map<Span, DefinitionId>,
+    first: SharedMap<Span, DefinitionId>,
     /// What stands for each definition: see [`SemanticIndex::merge`].
     merged: Vec<DefinitionId>,
     /// How many references, types and arguments are in order.
@@ -186,8 +186,10 @@ impl SemanticIndex {
     /// Turns the new arguments of calls into references.
     fn arguments(&mut self) {
         for id in self.definitions.indices_from(self.open.merged.len()) {
-            let first = self.open.first.entry(self.definitions[id].span);
-            first.or_insert(id);
+            let span = self.definitions[id].span;
+            if !self.open.first.contains_key(&span) {
+                self.open.first.insert(span, id);
+            }
         }
         let mut seen: Set<Span> = Set::default();
         for given in std::mem::take(&mut self.open.given).into_iter().rev() {
@@ -245,6 +247,12 @@ impl SemanticIndex {
             self.types.len(),
             self.arguments.len(),
         ];
+    }
+
+    /// Lets copies share what is large.
+    pub(crate) fn share(&mut self) {
+        self.definitions.share();
+        self.open.first.share();
     }
 
     /// Brings everything into order, when nothing more comes.

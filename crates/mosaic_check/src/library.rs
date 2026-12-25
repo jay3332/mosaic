@@ -1,8 +1,8 @@
 //! What every program sees of the standard library from outside: its names and types.
 //!
-//! They are the same for every program, so they are made once for the whole process, and each check begins with a copy of them. For that,
-//! [`Checker::declare`] always gets the files of the library first, by themselves, and then those of the program. It does so without a copy
-//! too, for somebody who changes the library. So a program gets the same from both.
+//! They are the same for every program, so they are made once for the whole process, and each check begins with a copy of them. The large
+//! tables of it are shared (see [`mosaic_base::table`]). [`Checker::declare`] always gets the files of the library first, by themselves, and
+//! then those of the program. It does so without a copy too, for somebody who changes the library. So a program gets the same from both.
 
 use std::sync::LazyLock;
 
@@ -82,8 +82,9 @@ pub fn get_ready() {
 
 /// The library as every check begins with it, and the same with what is kept to find texts for people.
 static KEPT: [LazyLock<Checker<'static>>; 2] = [
-    LazyLock::new(|| Checker::with_library(&ONLY_STD, None, false)),
-    LazyLock::new(|| Checker::with_library(&ONLY_STD, None, true)),
+    // A copy has no spare room in its lists.
+    LazyLock::new(|| Checker::with_library(&ONLY_STD, None, false).clone()),
+    LazyLock::new(|| Checker::with_library(&ONLY_STD, None, true).clone()),
 ];
 
 impl<'a> Checker<'a> {
@@ -116,7 +117,22 @@ impl<'a> Checker<'a> {
         checker.take_syntax(&files);
         checker.declare(&files);
         checker.index.settle();
+        checker.share();
         checker
+    }
+
+    /// Lets the copies for the checks share what is large here. The rest is copied each time, which only takes longer.
+    fn share(&mut self) {
+        self.program.funcs.share();
+        self.program.comps.share();
+        self.program.globals.share();
+        self.funcs.share();
+        self.comps.share();
+        self.globals.share();
+        self.members.share();
+        self.by_name.share();
+        self.by_head.share();
+        self.index.share();
     }
 
     /// Finds the names of files and the type of everything that others can see of them: all but code.

@@ -245,7 +245,7 @@ impl Play {
         };
         // It looks for the only one that others can use, or one with the name `App`.
         program.app = None;
-        for comp in &mut program.comps.raw {
+        for comp in &mut program.comps {
             comp.exported = comp.path == path.as_str();
             if !comp.exported && comp.name == "App" {
                 comp.name = "another App".into();

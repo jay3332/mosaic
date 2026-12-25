@@ -5,6 +5,8 @@ use std::hash::{BuildHasherDefault, Hasher};
 
 /// A map with [`FastHasher`].
 pub(crate) type Map<K, V> = HashMap<K, V, BuildHasherDefault<FastHasher>>;
+/// The same whose copies share what was there before: see [`mosaic_base::table`].
+pub(crate) type SharedMap<K, V> = mosaic_base::SharedMap<K, V, BuildHasherDefault<FastHasher>>;
 /// A set with [`FastHasher`].
 pub(crate) type Set<K> = HashSet<K, BuildHasherDefault<FastHasher>>;
 

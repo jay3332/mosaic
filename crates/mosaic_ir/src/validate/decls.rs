@@ -202,7 +202,7 @@ impl<'a> Validator<'a> {
         if !left.is_empty() {
             let names: Vec<&str> = left
                 .iter()
-                .map(|g| program.globals.raw[*g].name.as_str())
+                .map(|g| program.globals[Idx::new(*g)].name.as_str())
                 .collect();
             self.place = "constants".into();
             self.error(format!("are made from themselves: {}", names.join(", ")));
