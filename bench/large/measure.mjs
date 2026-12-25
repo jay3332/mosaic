@@ -25,9 +25,10 @@ const out = option('out')
 const adds = words.includes('--add') && words.splice(words.indexOf('--add'), 1).length > 0
 const only = option('only')?.split(',')
 const pictures = option('pictures')
+const note = option('note')
 const [folder, ...wanted] = words
 if (!folder) {
-  console.error('usage: node measure.mjs <folder> [preview] [editor] [check] [build] [release] [libraries] [--rounds 10] [--only mosaic,slint] [--out results.json [--add]] [--pictures folder]')
+  console.error('usage: node measure.mjs <folder> [preview] [editor] [check] [build] [release] [libraries] [--rounds 10] [--only mosaic,slint] [--out results.json [--add]] [--note \"Mosaic of today\"] [--pictures folder]')
   process.exit(1)
 }
 const base = resolve(folder)
@@ -56,7 +57,7 @@ const servers = [
 /** What has to be said beside the numbers. Rounds can only be added to those that were taken with the same. */
 const version = (program) => /\S+ (version )?\d+(\.\d+)+/.exec(spawnSync(program, ['--version'], { encoding: 'utf8' }).stdout)?.[0]
 const versions = [programs.mosaic, programs.viewer, 'rustc', 'clang'].map(version).filter(Boolean)
-const taken_with = `${cpus()[0].model}, ${availableParallelism()} of ${cpus().length} threads${getPriority() > 0 ? ' at low priority' : ''}, ${versions.join(', ')}`
+const taken_with = `${cpus()[0].model}, ${availableParallelism()} of ${cpus().length} threads${getPriority() > 0 ? ' at low priority' : ''}, ${versions.join(', ')}${note ? `, ${note}` : ''}`
 
 /** What was measured, for each part: the rounds, the samples, and what went wrong. Other parts in the file stay there. */
 const before = out && existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : {}
