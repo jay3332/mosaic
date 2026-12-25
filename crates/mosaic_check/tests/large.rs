@@ -208,3 +208,16 @@ fn components_with_two_ways_to_the_next() {
     let stated = stated.replace("component Page { Row { C0(width: 100px); C0() } }", page);
     soon("components with a state in a loop", &stated);
 }
+
+#[test]
+fn components_in_a_chain() {
+    // What each of them is gets known by the last one.
+    let chain = many(1000, |i| format!("component C{i} {{ C{}() }}\n", i + 1));
+    let texts = "component C1000 { \"a\" }\ncomponent Page { C0() }";
+    soon("components that show a text", &format!("{chain}{texts}"));
+    let things =
+        "component C1000 { Mesh(.sphere(1)) }\ncomponent Page { Scene3D(\"A ball\") { C0() } }";
+    let import = "import scene3d.{Mesh, Scene3D}\n";
+    let things = format!("{import}{chain}{things}");
+    soon("components that show a thing in space", &things);
+}
