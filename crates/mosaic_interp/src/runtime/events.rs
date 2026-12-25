@@ -10,6 +10,7 @@ use mosaic_scene::{
 use super::Runtime;
 use crate::context::Outside;
 use crate::instance::Scope;
+use crate::plan::LayerPlan;
 use crate::value::{Fields, List};
 use crate::views::{Item, NodeView, Press, Shown};
 use crate::{Trap, Value};
@@ -368,7 +369,12 @@ impl Runtime {
         };
         let window = caller.inst().window;
         let mut nodes = Vec::new();
-        nodes_of(&caller, &caller, &mut nodes);
+        let gives_id = |layer: &LayerPlan| {
+            let styles = self.facts.styles.borrow();
+            let base = &styles.list()[layer.style].base;
+            base.iter().any(|(prop, _)| *prop == PropId::Id)
+        };
+        nodes_named_by(&caller, &caller, &gives_id, &mut nodes);
         let scene = self.scene_of(window);
         let named =
             |node: &NodeId| scene.prop(*node, PropId::Id) == mosaic_scene::Value::Str(id.clone());
@@ -388,29 +394,41 @@ fn phase_of(value: &Value) -> usize {
     }
 }
 
-/// The nodes that belong to one instance, in the order of the tree, wherever they are inside of `scope`: those that its
-/// code has made, and the root views of the components that it uses.
-fn nodes_of(instance: &Rc<Scope>, scope: &Rc<Scope>, found: &mut Vec<NodeId>) {
-    fn look(instance: &Rc<Scope>, item: &Item, found: &mut Vec<NodeId>) {
-        if let Item::Node(node) | Item::Slot(Shown::Text(node)) = item {
-            let is_of = |scope: &Rc<Scope>| Rc::ptr_eq(scope.instance(), instance);
-            let mut roots = node.root.iter().flat_map(|root| root.chain());
-            if is_of(&node.scope) || roots.any(|root| root.site.as_ref().is_some_and(is_of)) {
-                found.push(node.id);
-            }
-            node.children
-                .borrow()
-                .iter()
-                .for_each(|child| look(instance, child, found));
-        } else {
-            item.scopes(&mut |inner| nodes_of(instance, inner, found));
-        }
+/// The nodes that can have an `id` from the code of one instance, in the order of the tree, wherever they are inside of `scope`:
+/// those that it has made, and the root views of components that it gives an `id`.
+fn nodes_named_by(
+    instance: &Rc<Scope>,
+    scope: &Rc<Scope>,
+    gives_id: &dyn Fn(&LayerPlan) -> bool,
+    found: &mut Vec<NodeId>,
+) {
+    let is_here = |scope: &Rc<Scope>| Rc::ptr_eq(scope.instance(), instance);
+    for item in scope.contents.borrow().iter() {
+        look(item, instance, &is_here, gives_id, found);
     }
-    scope
-        .contents
-        .borrow()
-        .iter()
-        .for_each(|item| look(instance, item, found));
+}
+
+fn look(
+    item: &Item,
+    instance: &Rc<Scope>,
+    is_here: &dyn Fn(&Rc<Scope>) -> bool,
+    gives_id: &dyn Fn(&LayerPlan) -> bool,
+    found: &mut Vec<NodeId>,
+) {
+    if let Item::Node(node) | Item::Slot(Shown::Text(node)) = item {
+        let mut calls = node.root.iter().flat_map(|root| root.chain());
+        let is_named = calls.any(|root| {
+            root.site.as_ref().is_some_and(is_here) && root.outer().is_some_and(gives_id)
+        });
+        if is_named || is_here(&node.scope) {
+            found.push(node.id);
+        }
+        for child in node.children.borrow().iter() {
+            look(child, instance, is_here, gives_id, found);
+        }
+    } else {
+        item.scopes(&mut |inner| nodes_named_by(instance, inner, gives_id, found));
+    }
 }
 
 /// The node itself, or the first one in it that can have the focus.

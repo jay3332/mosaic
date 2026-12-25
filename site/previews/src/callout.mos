@@ -1,0 +1,18 @@
+//! paint 354 fit
+
+export component Preview {
+  state by_valley = false
+  Column(gap: space.md) {
+    Callout(text: "The hut is open until 12 October. Bring your own sleeping bag.")
+    Callout(
+      title: "Snow above 2,100 m",
+      text: "The path over the pass is hard to see. The valley takes two hours longer.",
+      tone: .warning,
+    ) {
+      Button(use Small, align_self: .start, disabled: by_valley, on click => by_valley = true) {
+        "Take the valley"
+      }
+    }
+    Callout(title: "Four beds reserved", text: "Friday, 9 October, for one night.", tone: .success)
+  }
+}

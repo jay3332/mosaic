@@ -4,17 +4,19 @@
 //! whoever stops this in the middle has the old state, or the new one with a lock that the next command completes.
 
 use std::path::{Component, Path, PathBuf};
-use std::{fs, thread};
 
 use mosaic_base::{Diagnostic, FileId, Severity};
 
 use super::edit::{nowhere, remove, set, short};
-use super::graph::{
-    Here, MOST_AT_ONCE, Packages, Resolver, Sources, canonical, find_package, read_remote,
+use super::files::{self, MOST_MANIFEST};
+use super::git::without_password;
+use super::graph::{Here, Packages, Resolver, Sources, canonical, find_package, read_remote};
+use super::manifest::{
+    Dependency, Manifest, Source, has_password, instead, is_address, read_manifest,
 };
-use super::manifest::{Dependency, Manifest, Source, is_address, read_manifest};
 use super::names::is_module_name;
-use super::store::{replace, same_repository};
+use super::process::at_once;
+use super::store::same_repository;
 use super::version::Version;
 
 /// How often everything starts again because somebody else changed `mosaic.toml` in the meantime.
@@ -89,6 +91,12 @@ impl Place {
                 let version = version.strip_prefix('v').unwrap_or(version);
                 (address, Some(version.to_owned()))
             }
+            // Other tools have `@latest` and `@^2`. In `git@a.b:c` and `https://me@a.b/c`, it stands in front of the rest.
+            Some((address, version)) if address.contains('/') && !version.contains(['/', ':']) => {
+                return Err(format!(
+                    "`@{version}` isn't a version such as `@2`, `@2.1` or `@2.1.0`. Without one, the newest is taken"
+                ));
+            }
             _ => (argument, None),
         };
         // `github.com/ana/charts`, as it stands in the address bar of some browsers.
@@ -105,8 +113,12 @@ impl Place {
         if is_address(&url) {
             return Ok(Self::Repository { url, version });
         }
+        if let Some((message, _)) = instead(&url) {
+            return Err(message);
+        }
         Err(format!(
-            "`{argument}` is neither a folder nor the address of a repository, such as `https://github.com/ana/charts`"
+            "`{}` is neither a folder nor the address of a repository, such as `https://github.com/ana/charts`",
+            without_password(argument)
         ))
     }
 }
@@ -137,11 +149,13 @@ impl Resolver {
                     let message = "a package can't depend on itself".to_owned();
                     return Err(NotChanged::Asked(message));
                 }
-                let path = relative(&folder, &target).ok_or_else(|| {
-                    format!("`{shown}` is on another drive, and the path of a dependency is relative to the package")
-                })?;
+                let path = relative(&folder, &target).map_err(|why| format!("`{shown}` {why}"))?;
                 let span = nowhere();
                 (manifest.name, Source::Path { path, span }, String::new())
+            }
+            Place::Repository { url, .. } if has_password(url) => {
+                let why = "it has a password in it, which would be in `mosaic.toml` for everybody to read, and a credential helper of `git` can keep it";
+                return Err(NotChanged::Asked(cant_be_used(url, &why)));
             }
             Place::Repository { url, version } => {
                 let cant = |why: &dyn std::fmt::Display| cant_be_used(url, why);
@@ -172,6 +186,15 @@ impl Resolver {
         };
         self.change(folder, sources, |text, manifest| {
             let name = self::name(manifest, name, &own_name, &source)?;
+            // Only the version changes for a package that is there, and not how somebody has written its address.
+            let mut source = source.clone();
+            if let Source::Git { url, .. } = &mut source
+                && let Ok(old) = find(manifest, &name)
+                && let Source::Git { url: old, .. } = &old.source
+                && same_repository(old) == same_repository(url)
+            {
+                url.clone_from(old);
+            }
             let text = set(text, &name, &source, &written).ok_or_else(by_hand)?;
             Ok((text, vec![(name, None)]))
         })
@@ -226,33 +249,24 @@ impl Resolver {
             }
             let mut text = text.to_owned();
             let mut changed = Vec::new();
-            for some in wanted.chunks(MOST_AT_ONCE) {
-                let found: Vec<_> = thread::scope(|scope| {
-                    let threads: Vec<_> = some
-                        .iter()
-                        .map(|(_, url, _)| scope.spawn(|| self.store.versions(url)))
-                        .collect();
-                    threads.into_iter().map(|thread| thread.join()).collect()
-                });
-                for ((name, url, version), found) in some.iter().zip(found) {
-                    let found = found.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-                    let found = found.map_err(|why| cant_be_used(url, &why))?;
-                    let last = found.last().copied().unwrap_or(*version);
-                    let compatible = found.iter().rfind(|other| other.major == version.major);
-                    let best = if newest { Some(&last) } else { compatible };
-                    let best = best.copied().unwrap_or(*version).max(*version);
-                    if best > *version {
-                        let source = Source::Git {
-                            url: (*url).clone(),
-                            version: best,
-                            span: nowhere(),
-                        };
-                        text = set(&text, name, &source, &short(best)).ok_or_else(by_hand)?;
-                    }
-                    let newer = Some(last).filter(|last| last.major > best.major);
-                    if best > *version || newer.is_some() {
-                        changed.push(((*name).to_owned(), newer));
-                    }
+            let found = at_once(&wanted, |(_, url, _)| self.store.versions(url));
+            for ((name, url, version), found) in wanted.iter().zip(found) {
+                let found = found.map_err(|why| cant_be_used(url, &why))?;
+                let last = found.last().copied().unwrap_or(*version);
+                let compatible = found.iter().rfind(|other| other.major == version.major);
+                let best = if newest { Some(&last) } else { compatible };
+                let best = best.copied().unwrap_or(*version).max(*version);
+                if best > *version {
+                    let source = Source::Git {
+                        url: (*url).clone(),
+                        version: best,
+                        span: nowhere(),
+                    };
+                    text = set(&text, name, &source, &short(best)).ok_or_else(by_hand)?;
+                }
+                let newer = Some(last).filter(|last| last.major > best.major);
+                if best > *version || newer.is_some() {
+                    changed.push(((*name).to_owned(), newer));
                 }
             }
             Ok((text, changed))
@@ -271,11 +285,13 @@ impl Resolver {
         // If it is a link, what it leads to is written.
         let place = canonical(&place).unwrap_or(place);
         let read = || {
-            fs::read_to_string(&place).map_err(|error| {
-                NotChanged::Because(format!("`mosaic.toml` can't be read: {error}"))
-            })
+            let cant = |why: String| format!("`mosaic.toml` can't be read: {why}");
+            let bytes = files::read(&place, MOST_MANIFEST).map_err(cant)?;
+            let bytes = bytes.ok_or_else(|| cant("there is no such file".into()))?;
+            String::from_utf8(bytes).map_err(|_| cant("it isn't UTF-8".into()))
         };
         let mut text = read()?;
+        let mut alone = None;
         for _ in 0..MOST_TRIES {
             let (old, errors) = read_manifest(FileId(0), &text);
             if !errors.is_empty() {
@@ -310,15 +326,18 @@ impl Resolver {
             }
             let changes = changes(&old, new, &touched);
 
-            // Somebody may have changed the file while versions were fetched.
-            let now = read()?;
-            if now != text {
-                text = now;
+            // Somebody may have changed the file while versions were fetched. Then all of this happens again, and this time
+            // no other command can come in between.
+            alone = alone.or_else(|| self.store.alone());
+            let is_new = if new_text == text {
+                read()? == text
+            } else {
+                files::change(&place, Some(&text), &new_text)
+                    .map_err(|error| format!("`mosaic.toml` can't be written: {error}"))?
+            };
+            if !is_new {
+                text = read()?;
                 continue;
-            }
-            if new_text != text {
-                replace(&place, new_text.as_bytes())
-                    .map_err(|error| format!("`mosaic.toml` can't be written: {error}"))?;
             }
             if self.save_lock {
                 found.save_lock();
@@ -451,7 +470,7 @@ fn begins(version: Version, start: &str) -> bool {
 }
 
 fn cant_be_used(what: &str, why: &dyn std::fmt::Display) -> String {
-    format!("`{what}` can't be used: {why}")
+    format!("`{}` can't be used: {why}", without_password(what))
 }
 
 fn by_hand() -> NotChanged {
@@ -460,19 +479,20 @@ fn by_hand() -> NotChanged {
     NotChanged::Because(message.into())
 }
 
-/// The way from one folder to another, as it is written in `mosaic.toml`. Nothing if there is none.
-fn relative(from: &Path, to: &Path) -> Option<String> {
+/// The way from one folder to another, as it is written in `mosaic.toml`, or why there is none.
+fn relative(from: &Path, to: &Path) -> Result<String, &'static str> {
     let (from, to): (Vec<_>, Vec<_>) = (from.components().collect(), to.components().collect());
     let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
     let is_name = |part: &&Component| matches!(part, Component::Normal(_));
     if !from[common..].iter().all(|part| is_name(&part))
         || !to[common..].iter().all(|part| is_name(&part))
     {
-        return None;
+        return Err("is on another drive, and the path of a dependency is relative to the package");
     }
-    let mut parts = vec!["..".to_owned(); from.len() - common];
+    let mut parts = vec![".."; from.len() - common];
     for part in &to[common..] {
-        parts.push(part.as_os_str().to_str()?.to_owned());
+        let name = part.as_os_str().to_str();
+        parts.push(name.ok_or("has a name that isn't Unicode, which `mosaic.toml` can't have")?);
     }
-    Some(parts.join("/"))
+    Ok(parts.join("/"))
 }

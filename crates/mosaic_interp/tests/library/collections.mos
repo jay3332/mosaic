@@ -69,6 +69,46 @@ test "sets" {
   expect Set.from([1, 2]).intersection(Set.from([2, 3])).to_list() == [2]
 }
 
+trait Hand {
+  mutating func press(n: int)
+  mutating func twice(n: int) { press(n); self.press(n) }
+  mutating func lift() -> int?
+}
+
+struct Finger { presses: int }
+
+extend Finger: Hand {
+  mutating func press(n: int) { presses += n }
+  mutating func lift() -> int? {
+    presses -= 1
+    return if presses < 0 { none } else { presses }
+  }
+}
+
+struct Pair<U: Hand> {
+  left: U
+  right: List<U>
+  mutating func press(n: int) -> int? {
+    left.twice(n)
+    right[1].press(n)
+    return right[0].lift()
+  }
+}
+
+func pressed<U: Hand>(start: U, n: int) -> U {
+  var hand = start
+  hand.press(n)
+  hand.twice(n)
+  return hand
+}
+
+test "changes through a type parameter" {
+  expect pressed(Finger(1), 2) == Finger(7)
+  var pair = Pair(Finger(0), [Finger(1), Finger(5)])
+  expect pair.press(3) == 0 && pair.press(1) == none
+  expect pair == Pair(Finger(8), [Finger(-1), Finger(9)])
+}
+
 test "several items at once" {
   var list = [1, 2, 3]
   list.insert_all([8, 9], at: 1)

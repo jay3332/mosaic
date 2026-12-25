@@ -227,6 +227,7 @@ impl<'a> Checker<'a> {
             let info = &self.funcs[id];
             if matches!(info.owner, Owner::Made | Owner::Condition(_))
                 || !self.is_looked_at(info.module)
+                || self.func_waits(id)
             {
                 continue;
             }
@@ -253,7 +254,7 @@ impl<'a> Checker<'a> {
         }
         for id in (0..self.structs.len()).map(|i| StructId(i as u32)) {
             let place = self.structs[id];
-            if !self.is_looked_at(place.module) {
+            if !self.is_looked_at(place.module) || self.is_known_right(place.module) {
                 continue;
             }
             let generics = self.program.structs[id].generics.clone();

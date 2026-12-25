@@ -1,0 +1,29 @@
+//! Places in a page that links lead to.
+
+import catalog.{part_of}
+
+/// Something that the part of an address behind `#` can name. When it is asked for, it goes to the top of the window and gets the
+/// keyboard, so that whoever goes on with the keys, or listens, goes on from here.
+export component Place {
+  property id: string
+  property children: View
+  consume focus, router
+
+  Box(align: .stretch) {
+    // `focus.to` scrolls only until all of a view can be seen, which leaves a heading at the bottom. This view is as high as the window
+    // and takes no room, so its upper edge comes to the top, with some space above the heading.
+    Box(height: 0px, align: .bottom_start) {
+      Box(width: 1px, height: space.xl) {
+        Box(id: "here", height: window.height, focusable: true, tab_index: -1, focus_ring: .clear)
+      }
+    }
+    children
+  }
+
+  mount { arrive() }
+  watch router.path { arrive() }
+
+  func arrive() {
+    if id != "" && part_of(router.path) == id { focus.to("here") }
+  }
+}

@@ -1,0 +1,19 @@
+// Chapter 19, "Running tests": motion takes no time in a test. The scroll bar that shows while the button comes into view went on fading, so the
+// test stopped with `turn.endless` 800 ms later.
+
+component App {
+  Scroll {
+    for n in 1..30 key n {
+      Button(on click {}) { "Save $n" }
+    }
+  }
+}
+
+test "script" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find_all(.button)[24].click()
+  clock.advance(1000ms)
+}
+
+// ends

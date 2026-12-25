@@ -1,11 +1,11 @@
 //! Copies code from the old program to the new one.
 
-use mosaic_base::Span;
+use mosaic_base::{Diagnostic, Span};
 
 use super::{App, Args, Dimension, Explore, JsonOp, Mono, Service, Test, Token};
 use crate::{
     CellId, Code, CompId, ContextId, Expr, ExprKind, ExternId, Func, FuncId, GlobalId, Iter,
-    KernelId, LocalId, RefinedId, ServiceId, Stmt, StmtKind, Ty, TyId, View,
+    KernelId, LocalId, RefinedId, ServiceId, Stmt, StmtKind, TraitId, Ty, TyId, View, print,
     visit::{VisitorMut, write},
 };
 
@@ -171,6 +171,35 @@ impl<'m, 'a> Rewrite<'m, 'a> {
         self.ty(&mut e.ty);
     }
 
+    /// The same for a function that changes the value it is called on.
+    fn call_trait_mut(&mut self, e: &mut Expr, of: TraitId, method: u32) {
+        let ExprKind::CallMut(func, args, place, values) = &mut e.kind else {
+            return;
+        };
+        self.place(place);
+        for value in values {
+            self.expr(value);
+        }
+        for ty in args.iter_mut() {
+            self.ty(ty);
+        }
+        let args = std::mem::take(args);
+        let (args, type_args) = args.split_at(self.m.old.traits[of].generics.len());
+        let (own, found) = (self.m).implementation(of, args, method, place.ty, type_args, e.span);
+        if found != place.ty {
+            let refined = print::ty(&self.m.new, place.ty);
+            let base = print::ty(&self.m.new, found);
+            let name = self.m.old.funcs[*func].name;
+            self.m.fail(Diagnostic::error(
+                "generic.missing",
+                e.span,
+                format!("`{name}` of `{base}` could make a value that isn't a `{refined}`."),
+            ));
+        }
+        *func = own;
+        self.ty(&mut e.ty);
+    }
+
     /// `render` has no place for type arguments: they follow from the properties.
     fn render(&mut self, e: &mut Expr) {
         let ExprKind::Render(render) = &mut e.kind else {
@@ -267,6 +296,9 @@ impl VisitorMut for Rewrite<'_, '_> {
         let outside = std::mem::replace(&mut self.at, e.span);
         match &e.kind {
             ExprKind::CallTrait { .. } => self.call_trait(e),
+            ExprKind::CallMut(func, ..) if let Some(&(of, method)) = self.m.changing.get(func) => {
+                self.call_trait_mut(e, of, method);
+            }
             ExprKind::Render(_) => self.render(e),
             ExprKind::Json(JsonOp::Decode, _) => {
                 self.m.decodes = true;

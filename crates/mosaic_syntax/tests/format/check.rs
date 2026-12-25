@@ -209,9 +209,18 @@ pub fn long_lines(text: &str) -> Vec<String> {
     for line in text.split_inclusive('\n') {
         let end = start + line.len();
         let (mut after_comma, mut breaks) = (false, false);
+        // The text at the end of a row of a table, such as `("name", "a long text"),`, can stick out.
+        let mut has_last_text = false;
         let mut code_ends = start;
         while let Some(token) = tokens.next_if(|t| (t.span.start as usize) < end) {
-            breaks |= after_comma;
+            let closes = matches!(
+                token.kind,
+                TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace | TokenKind::Comma
+            );
+            let is_text = matches!(token.kind, TokenKind::Str | TokenKind::StrStart);
+            let is_last_text = after_comma && !has_last_text && is_text;
+            breaks |= after_comma && !is_last_text || has_last_text && in_string == 0 && !closes;
+            has_last_text |= is_last_text;
             after_comma = false;
             match token.kind {
                 TokenKind::StrStart => in_string += 1,
@@ -228,7 +237,12 @@ pub fn long_lines(text: &str) -> Vec<String> {
         let width = text
             .get(start..code_ends)
             .map_or(0, |code| code.chars().count());
-        if breaks && width > WIDTH {
+        // `("name", "a long text")` stays on one line, because breaking it wouldn't make the text shorter.
+        let quotes = line.replace("\\\"", "");
+        let is_entry = quotes.trim_end().trim_end_matches(',').ends_with("\")")
+            && quotes.contains("\", \"")
+            && quotes.matches('"').count() == 4;
+        if breaks && width > WIDTH && !is_entry {
             found.push(line.trim_end().to_owned());
         }
         start = end;

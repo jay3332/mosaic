@@ -191,7 +191,7 @@ export component TagChip {
 export template OnPicture for TagChip {
   set height = 24px
   // With `space.sm`, two of them no longer fit beside each other on a card
-  set pad_x = 7px
+  set pad_x = raw 7px
   set background = raw #ffffff.faded(18%)
   set backdrop_blur = 6px
   set color = raw #ffffff

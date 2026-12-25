@@ -47,6 +47,9 @@ impl Scene {
         let changed = |n: u32| old.tokens.get(n as usize) != new.get(n as usize);
         let groups = self.sheets.tokens_changed(changed);
         let turned = old.dark != dark;
+        if turned && at == 0 && self.backdrop.is_some_and(|color| color & 0xff != 0xff) {
+            self.damage.all();
+        }
         self.dirty_stacks(|stack, asks| {
             groups[stack] | if turned && asks.dark { dirty::RULES } else { 0 }
         });

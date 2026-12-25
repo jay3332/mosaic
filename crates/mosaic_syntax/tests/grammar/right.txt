@@ -158,6 +158,8 @@ func f() { match a { case "a".."b" => c  case none | -1..<2 | 'a' => d } }
 ---
 component A { state b = 1 computed c = b consume d func e() { } mount { } }
 ---
+service A { state b: C? computed d: E<F> state g = 1 async func h() }
+---
 service A for b.c { property d: int = 1 state e = 2 func f() needs { g } }
 ---
 test "a" with { } { }

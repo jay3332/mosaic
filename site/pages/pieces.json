@@ -1,0 +1,15 @@
+[
+  { "name": "Language", "says": "Designed and specified", "done": true, "readme": ["Language"] },
+  { "name": "Parser, formatter", "says": "A million lines a second", "done": true, "readme": ["Parser and formatter"] },
+  { "name": "Layout", "says": "As Chromium does it, for 60,000 random trees", "done": true, "readme": ["Layout"] },
+  { "name": "Text, painting", "says": "Done on the processor and with Metal", "done": true, "readme": ["Text, painting, pictures"] },
+  { "name": "Type checker", "says": "Accepts all examples. Tests and specs are next", "readme": ["Type checker"] },
+  { "name": "Interpreter, prover", "says": "Being written, and tested against each other", "readme": ["Interpreter, prover"] },
+  { "name": "Input, motion", "says": "Written, tested with simulated input", "readme": ["Input, text editing, motion, accessibility"] },
+  { "name": "Systems", "says": "Linux works, the others are being tested", "readme": ["Windows and input"] },
+  { "name": "Web", "says": "The runtime is done, the generator isn’t", "readme": ["Web"] },
+  { "name": "Native programs", "says": "The runtime is done, the generator isn’t", "readme": ["Native programs"] },
+  { "name": "Terminal", "says": "Being written", "readme": ["Terminal"] },
+  { "name": "Packages", "says": "Come from Git. Installers are being corrected", "readme": ["Packages"] },
+  { "name": "Editors, agents", "says": "Colors for five editors, skills for agents", "readme": ["Editors", "Coding agents"] }
+]

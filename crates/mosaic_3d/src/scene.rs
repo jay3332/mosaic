@@ -620,17 +620,26 @@ impl Object {
                     if node.parts.is_empty() {
                         continue;
                     }
-                    let bones = model.bones(node, &stance);
+                    let mut bones = model.bones(node, &stance);
+                    // Bones have taken it to its place already. If that mirrored it, this is undone and left to the matrix,
+                    // so that everything knows which sides are the outer ones.
+                    let own = if bones.is_empty() {
+                        own
+                    } else if model.is_mirrored(node, &stance) {
+                        let mirror = Matrix {
+                            x: -Vec3::X,
+                            ..Matrix::IDENTITY
+                        };
+                        bones.iter_mut().for_each(|b| *b = mirror * *b);
+                        mirror
+                    } else {
+                        Matrix::IDENTITY
+                    };
                     for (mesh, material) in &node.parts {
                         self.items.push(Item {
                             part: i as u32,
                             pose: mesh.bend(&stance.forms[i], &bones).map(Arc::new),
-                            // Bones have taken it to its place already.
-                            own: if bones.is_empty() {
-                                own
-                            } else {
-                                Matrix::IDENTITY
-                            },
+                            own,
                             ..item(mesh, material)
                         });
                     }

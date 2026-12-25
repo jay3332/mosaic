@@ -1,0 +1,17 @@
+// Chapter 10, "`for`": a view goes through a range of any integer type. The interpreter took each number for an `int`. The
+// checker's program is accepted from "Accept a view that goes through a range of any integer type" on.
+
+func one() -> uint64 = 1
+
+component App {
+  Column {
+    for n in one()..3 key n {
+      Text("$n", on appear => print("$n"))
+    }
+  }
+}
+
+// prints "1"
+// prints "2"
+// prints "3"
+// ends

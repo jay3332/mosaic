@@ -43,7 +43,7 @@ export component App {
       TimerRing(
         part: 1x * (left / phase.length),
         tint: if phase is .focus { color.accent } else { color.success },
-        track: color.surface_sunken,
+        track: color.line,
         size: 260px,
       )
       Text(

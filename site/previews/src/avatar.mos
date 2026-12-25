@@ -1,0 +1,18 @@
+//! paint 256 fit
+
+const rowers = ["Mira Lindqvist", "Tomás Rey", "Aiko Mori", "Jonas Weber", "Leila Haddad", "Samir Patel"]
+
+export component Preview {
+  Column(gap: space.lg) {
+    Row(gap: space.md) {
+      Avatar(name: "Ruth Adeyemi", diameter: 56px)
+      Column(gap: space.xxs) {
+        Text("Ruth Adeyemi", font: font.label)
+        Text("Steers the boat", font: font.small, color: color.text_muted)
+      }
+    }
+    Row(gap: space.sm) {
+      for name in rowers { Avatar(name: name) }
+    }
+  }
+}

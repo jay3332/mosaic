@@ -123,7 +123,9 @@ impl Scene {
             if self.can_focus(ix) {
                 return Some(ix);
             }
-            work.extend(self.nodes.children(ix).iter().rev());
+            // What a layer in it shows is in front of it, and not in it.
+            let children = self.nodes.children(ix).iter().rev();
+            work.extend(children.filter(|&&child| self.nodes[child].layer().is_none()));
         }
         None
     }

@@ -72,7 +72,8 @@ fn structs_are_the_same_in_c() {
         weight,
         tracking,
         italic,
-        tabular
+        tabular,
+        ligatures
     );
     same!(out, abi::Stop, "mos_stop_at", color, at);
     same!(out, abi::Paint, "mos_paint", tag, value = "as");
