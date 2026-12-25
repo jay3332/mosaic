@@ -285,7 +285,7 @@ component Name {
     error(
         "component.endless",
         "A component that never ends",
-        "The component always shows itself, directly or through others, so there would be no end to what is shown. Something has to decide whether there is one more: an `if`, or a `for` over the parts that are left.",
+        "The component always shows itself, directly or through others, so there would be no end to what is shown. Something has to decide whether there is one more: an `if`, or a `for` over the parts that are left. A `Router` in the view of a `route` would show this view again, so it belongs to what a window shows.",
         r#"
 component Comment {
   property text: string

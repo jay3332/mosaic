@@ -36,7 +36,7 @@
   ("color.text_success", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
   ("color.toast", false, [Only in the design, in #raw("themes.md"), for something that this text doesn't cover.]),
   ("color.toast_core", false, [Only in the design, in #raw("themes.md"), for something that this text doesn't cover.]),
-  ("component.endless", false, [The component always shows itself, directly or through others, so there would be no end to what is shown. Something has to decide whether there is one more: an #raw("if"), or a #raw("for") over the parts that are left.]),
+  ("component.endless", false, [The component always shows itself, directly or through others, so there would be no end to what is shown. Something has to decide whether there is one more: an #raw("if"), or a #raw("for") over the parts that are left. A #raw("Router") in the view of a #raw("route") would show this view again, so it belongs to what a window shows.]),
   ("context.missing", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("evaluate.rs", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
   ("event.forward", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),

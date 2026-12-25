@@ -541,6 +541,39 @@ component D { property n: int; if n > 0 { D(n - 1) } else { D(n + 1) } }
 >>   note: `A` shows `B`, which shows `A`
 >>   note: show it in an `if`, or in a `for` over what is left to show
 
+## recursion through values and functions
+component Let { Column { let x = Let(); x } }
+component Computed { computed v = Computed(); Box { v } }
+component State { state f: () -> View = () => State(); Box { f() } }
+component Func { func f() -> View = Func(); Box { f() } }
+component Local { func f() -> View { let x = Local(); let y = Box { x }; Row { y } }; f() }
+component Default { property v: View = Default(); Box { v } }
+component Card { property children: View; Row { children } }
+component Around { Card { Around() } }
+component Frame { property content: View = Home(); Column { content } }
+component Home { Frame() }
+component Row1 { property row: (int) -> View; Column { row(1) } }
+component Rows { Row1(_ => Rows()) }
+func framed(v: View) -> View = Box { v }
+component Framed { framed(Framed()) }
+func again() -> View { Column { "a"; again() } }
+component Page { Column { Let(); Card { Computed() }; Default("a"); Frame("a"); again() } }
+
+## views that show themselves only sometimes
+component Card { property on: bool; property children: View; Row { if on { children } } }
+component Around { Card(on: false) { Around() } }
+component Frame { property content: View = Home(); Column { content } }
+component Home { Frame("home") }
+component Turns {
+  property n: int
+  func f(n: int) -> View = if n > 0 { Turns(n - 1) } else { Text("end") }
+  func g(n: int) -> View { let views = [Turns(n - 1)]; if n > 0 { views[0] } }
+  computed later = Turns(n - 1)
+  Column { f(n); g(n); if n > 0 { later } }
+}
+func pick(a: View, b: View) -> View = a
+component Pick { Box { pick(Text("a"), Pick()) } }
+
 ## functions and defaults that show themselves
 struct Item { name: string, kids: List<Item> = [] }
 component Tree {

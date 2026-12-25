@@ -70,7 +70,7 @@ A pattern starts with `/`. Between its `/`s, each part is either a fixed text or
 
 The first route of the app that matches the place is the _current_ one. The expression after `=>` is a call of a component. In it, `route.x` is the value of the name `x`, a `string`. Apart from this, the arguments are constant expressions.
 
-The built-in component `Router` shows the view of the current route. It has no root view of its own.
+The built-in component `Router` shows the view of the current route. It has no root view of its own. In the view of a route, a `Router` would show this view again, without an end, so a view that always shows one is an error (`component.endless`).
 
 - If another route becomes the current one, the old view is removed, and the new one is made.
 - If the same route stays, but its values differ, the instance stays and gets the new properties. So a component for `/notes/:id` can load the next note with `async computed` alone.

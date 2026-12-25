@@ -608,3 +608,21 @@ component Bare { Column { Router() } }
 app Demo { window Main { Shell() }; route "/" => Home() }
 test "with a store" { let _ = render Shell() }
 test "without one" { let _ = render Bare() }
+
+## a `Router` in the view of a route
+component Frame { Column { "frame"; Router() } }
+component Home { Frame() }
+component Notes { Card { Router() } }
+component Card { property children: View; Box { children } }
+service Fixed for router { state history: List<string> = ["/about"] }
+component Apart { provide router = Fixed() { Card { Router() } } }
+component Shown { property n: int; Column { if n > 0 { Router() } } }
+app A {
+  route "/" => Home()
+  route "/about" => Home()
+  route "/notes" => Notes()
+  route "/shown" => Shown(1)
+  route "/apart" => Apart()
+  route "/router" => Router()
+  window Main { Router() }
+}
