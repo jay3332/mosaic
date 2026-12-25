@@ -51,18 +51,27 @@ def processors(percent):
 
 def marked():
     """All processes of this kind, of every command that runs now."""
-    found = {}
-    for path in glob.glob("/proc/[0-9]*/environ"):
+    every, found = {}, set()
+    for path in glob.glob("/proc/[0-9]*"):
+        pid = int(path.split("/")[2])
         try:
-            with open(path, "rb") as file:
+            with open(path + "/stat") as stat:
+                fields = stat.read().rsplit(")", 1)[1].split()
+            every[pid] = {"parent": int(fields[1]), "session": int(fields[3]), "pages": int(fields[21])}
+            with open(path + "/environ", "rb") as file:
                 if MARK.encode() + b"=" in file.read():
-                    pid = int(path.split("/")[2])
-                    with open(f"/proc/{pid}/stat") as stat:
-                        fields = stat.read().rsplit(")", 1)[1].split()
-                    found[pid] = {"session": int(fields[3]), "pages": int(fields[21])}
+                    found.add(pid)
         except (OSError, ValueError, IndexError):
             pass
-    return found
+    # Browsers write the names of their processes over the environment, so the mark is gone there. But every command has a
+    # session of its own, and what leaves it still has a parent.
+    sessions = {every[pid]["session"] for pid in found}
+    found |= {pid for pid, one in every.items() if one["session"] in sessions}
+    more = found
+    while more:
+        more = {pid for pid, one in every.items() if one["parent"] in more} - found
+        found |= more
+    return {pid: every[pid] for pid in found}
 
 
 def busy(pids):
