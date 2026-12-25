@@ -722,7 +722,7 @@ A #term[fact] is a condition that holds whenever a place in the program is reach
 + In a branch chosen by `is` or a pattern with literals or ranges: what the pattern says about the numbers in it.
 + `xs.count >= 0` for every list, set, map and text.
 
-A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop that does either. If the variable is a state, it also ends at every call that has effects, and at `await`.
+A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop or quantifier that does either. If the variable is a state, it also ends at every call that has effects, and at `await`.
 
 === What follows <types-entailment>
 
