@@ -341,8 +341,15 @@ impl<'p> Gen<'p> {
     /// Generates views that are a value. They are outermost views of the component if a place for those shows that value, wherever it is written.
     fn as_value<T>(&mut self, is_root: bool, f: impl FnOnce(&mut Self) -> T) -> T {
         let around = std::mem::replace(&mut self.frame().at_root, is_root);
+        let before = self.body.cells.take_seen();
         let made = f(self);
-        self.frame().at_root = around;
+        let seen = self.body.cells.take_seen();
+        let frame = self.frame();
+        frame.at_root = around;
+        // A component makes them as soon as it is made itself, so it has to wait for the first value of a `let`.
+        frame.loud |= frame.lets.iter().any(|(cell, ..)| seen.contains(cell));
+        self.body.cells.add_seen(before);
+        self.body.cells.add_seen(seen);
         made
     }
 

@@ -321,7 +321,7 @@ Box(background: color.surface_raised) {
 
 *Rows.* `rows` is such a list for the rows from the top. A row that isn't in it hugs. There are as many rows as the children cover, and at least as many as the list has.
 
-*Cells.* A child covers `column_span` columns, but at least 1 and at most all, and `.all` covers all. In a grid with `.fit` or `.fill`, a span of more than 1 covers all columns too. It covers `row_span` rows, at least 1.
+*Cells.* A child covers `column_span` columns, but at least 1 and at most all, and `.all` covers all. In a grid with `.fit` or `.fill`, nobody knows how many columns there are, so a view covers one of them or `.all`. A greater number that is only known when the program runs covers all columns too. It covers `row_span` rows, at least 1.
 
 #algorithm("Fill cells", takes: [the children and the number of columns $k$], gives: [a first column and row for each])[
   + Start at row 0 and column 0.
@@ -332,6 +332,8 @@ Box(background: color.surface_raised) {
 ]
 
 Cells that are left out are never filled later. `z` and `align_self` don't change the order.
+
+#error-rule("layout.column_span")[A number above 1 is written as the `column_span` of a view in a `Grid` whose `columns` are `.fit` or `.fill`, whichever condition holds.]
 
 #note[So with `.fill`, all columns stay as soon as one child covers more than one, and otherwise there are at most as many as there are children.]
 

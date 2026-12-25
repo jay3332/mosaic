@@ -179,6 +179,10 @@ component Bravo { Alpha(a: space.md) { "a" } }
 component Alpha { Row(‹width: .fill¦gap: space.md›) { "${«self.width»}" } }
 === layout.cyclic
 component Alpha { Row(width: .fill, ‹gap¦min_width›: raw if «self.width» > 9px { 1px } else { 2px }) { "a" } }
+=== layout.column_span view
+Grid(columns: ‹4¦.fit(min: 100px)›) { Text("a", column_span: «2») }
+=== layout.column_span view
+Grid(columns: .fill(min: 100px)) { Text("a", column_span: «‹.all¦3›») }
 === layout.no_component
 draw Alpha { func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, «‹size¦self›.width» / 4, #ff0000) } }
 component Bravo { Alpha(width: 20px, height: 20px) }

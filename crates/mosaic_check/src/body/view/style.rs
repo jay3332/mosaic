@@ -15,7 +15,7 @@ use super::sheet::{Own, Sheet, Styling, moved, part};
 use crate::comps::{InstanceKind, ViewTarget};
 
 /// What the runtime takes for `column_span: .all`. No grid has as many columns.
-const ALL_COLUMNS: i128 = i32::MAX as i128;
+pub(crate) const ALL_COLUMNS: i128 = i32::MAX as i128;
 
 /// How specific a name is. In one list of arguments, the more specific one wins, wherever it stands.
 pub(super) const RANKS: usize = 3;
@@ -188,7 +188,11 @@ impl<'a> Body<'_, 'a> {
         let int = |kind: ExprKind| Expr::new(kind, TypeTable::INT, span);
         let all = int(ExprKind::Const(Const::Int(ALL_COLUMNS)));
         let expr = match expr.kind {
-            ExprKind::Variant(0, mut parts) if parts.len() == 1 => parts.remove(0),
+            // Messages about the number are about all of `.count(2)`.
+            ExprKind::Variant(0, mut parts) if parts.len() == 1 => Expr {
+                span,
+                ..parts.remove(0)
+            },
             ExprKind::Variant(..) => all,
             _ => {
                 let count = locals.push(Local {

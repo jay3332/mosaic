@@ -350,7 +350,7 @@ func line(at: int) -> string? = asset.text(\"long.txt\").lines().get(at)
     project.add_asset(package, "texts/more/last.txt", "");
     // The longest that there can be.
     project.add_asset(package, "long.txt", "12 é 👋\n".repeat(90_909));
-    check("files", &project);
+    check("files_of_the_package", &project);
 }
 
 #[test]

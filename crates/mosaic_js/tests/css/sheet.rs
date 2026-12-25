@@ -435,6 +435,24 @@ fn values_that_are_missing_are_those_of_mosaic() {
         unset,
         [(&variable, true, "cover"), (&variable, true, "solid")]
     );
+
+    // Without a thickness an icon has that of its data, so nothing about it is said then.
+    let mut css = Css::new(&program, Options::default());
+    let thick = style(vec![(PropId::StrokeWidth, StyleValue::Slot(0))], vec![]);
+    let view = css.view(
+        NodeKind::Icon,
+        (&thick, &[slot]),
+        None,
+        Meaning::default(),
+        "view",
+    );
+    css.put_in_window(view);
+    let sheet = css.finish();
+    let [toggle] = sheet.views[view].toggles.as_slice() else {
+        panic!("{:?}", sheet.views[view].toggles);
+    };
+    let rule = format!(".{}{{stroke-width:", toggle.class);
+    assert!(own(&sheet).contains(&rule), "{}", own(&sheet));
 }
 
 /// The height of an icon that is as wide as what it is in comes from `::before`, and that has to know the size too when a condition brings it.
