@@ -636,10 +636,7 @@ export component Countdown {
       let before = left
       await clock.until(goal.plus(1s - left))
       now = clock.now()
-      let passed = time_marks.filter(m => before > m && left <= m)
-      if let mark = passed.last {
-        if left > 0s { said = "$name${words_left(mark)}" }
-      }
+      if left > 0s && time_marks.any(m => before > m && left <= m) { said = "$name${words_left(left)}" }
     }
     said = "${name}The time is up"
     end()
@@ -670,7 +667,9 @@ func words_left(time: Duration) -> string {
 component TimeTile {
   property number: int
   property unit: string
+  // The row around it says it in words.
   Column(
+    hidden: true,
     align: .center,
     fill: true,
     min_width: 64px,
@@ -1295,9 +1294,12 @@ test "counts down to a moment, and says when it is over" {
 
 test "counts from a time in tiles" {
   let clock = TestClock()
-  let view = render Countdown(from: 49h + 30min, tiles: true) with { clock }
+  let view = render Countdown(from: 49h, tiles: true) with { clock }
   expect view.has(.text, "2 days 1 hour left")
-  expect view.text.contains("02") && view.text.contains("30") && view.text.contains("minutes")
+  // The figures would be read out one by one.
+  expect !view.text.contains("02")
+  clock.advance(1s)
+  expect view.has(.text, "2 days left")
 }
 
 test "a time in words has its two largest parts" {
