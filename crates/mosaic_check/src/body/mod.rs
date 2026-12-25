@@ -81,6 +81,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast;
 
 pub(crate) use call::unit_word;
+pub(crate) use content::limited;
 pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::Default as DefaultValue;

@@ -346,6 +346,7 @@ impl<'a> Checker<'a> {
                 found.push(self.stops(value.name, value.value.expr.span, &places, &why));
             }
         }
+        let mut refused = Vec::new();
         for proof in proofs {
             let mut holds = true;
             let mut otherwise = proof.otherwise;
@@ -361,9 +362,10 @@ impl<'a> Checker<'a> {
                 }
             }
             if !holds {
-                found.push(otherwise);
+                refused.push(otherwise);
             }
         }
+        found.extend(crate::body::limited(refused));
         drop(evaluator);
         let is_right = found.is_empty() && !self.diagnostics.iter().any(Diagnostic::is_error);
         if is_generic && is_right {

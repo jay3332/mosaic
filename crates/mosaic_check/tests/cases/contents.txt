@@ -387,6 +387,60 @@ const kinds: List<Kind> = asset.value("kinds.json")
 >> asset.content kinds.json:4:14 `{`: there is no `with` here, which a `mixed` needs
 >>   2:33 `value("kinds.json")`: read as a `List<Kind>` here
 
+## many values that a type refuses
+// file: main.mos
+type Stars = int where self >= 1 && self <= 5
+const all: List<Stars> = asset.value("stars.json")
+const other: Map<string, Stars> = asset.value("stars.toml")
+// file: stars.json
+[9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
+// file: stars.toml
+soup = 0
+rice = 3
+>> asset.content stars.json:1:2 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:5 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:8 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:11 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:14 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:17 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:20 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:23 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:26 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:29 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:32 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:35 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:38 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:41 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:44 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:47 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:50 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:53 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:56 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:59 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>>   note: there are 2 more in this file
+>> asset.content stars.toml:1:8 `0`: `soup` has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   3:41 `value("stars.toml")`: read here
+
 ## pictures in a file
 // file: main.mos
 struct Dish { name: string; photo: image; more: List<image> = [] }
