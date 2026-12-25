@@ -1,4 +1,4 @@
-//! Commands that show a program without a window: `tree`.
+//! Commands that show a program without a window: `tree`, and what `render` has in common with it.
 //!
 //! What they have in common is here too: finding what to show, and the options for what is around it. To add such a command, take
 //! [`options`], [`WHAT`], [`open`] and [`surroundings`], and give a [`Refusal`] to [`refused`].
@@ -38,13 +38,22 @@ pub const fn options<const N: usize, const M: usize>(own: [Opt; N]) -> [Opt; M] 
     all
 }
 
-const fn option(setting: Setting) -> Opt {
+/// The option for one thing around a program.
+pub const fn option(setting: Setting) -> Opt {
     let value = match setting.value {
         None if is(setting, Setting::DARK) => Some(Value::Maybe("both")),
         None => None,
-        Some(name) if is(setting, Setting::THEME) => Some(Value::Word(name, complete::themes)),
+        Some(name) if is(setting, Setting::AFTER) => Some(Value::Each(name)),
+        Some(name) if is(setting, Setting::THEME) => Some(Value::Several(name, complete::themes)),
         Some(name) if is(setting, Setting::SIZE) => Some(Value::Several(name, complete::sizes)),
         Some(name) if is(setting, Setting::WITH) => Some(Value::Several(name, complete::stand_ins)),
+        Some(name)
+            if is(setting, Setting::PROPS)
+                || is(setting, Setting::LOCALE)
+                || is(setting, Setting::TEXT_SCALE) =>
+        {
+            Some(Value::Several(name, Vec::new))
+        }
         Some(name) => Some(Value::Word(name, Vec::new)),
     };
     Opt {
