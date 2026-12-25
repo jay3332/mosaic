@@ -461,6 +461,19 @@ test "in a second" {
 "#,
     ),
     error(
+        "text.unmeasured",
+        "Nothing here knows how large a text is",
+        "On the web, only the browser knows the letters and where a line breaks. So `Font.measure` needs a page there, and a script in Node or a worker has none. Measure where the page is, and give the size to the code without one. In windows, in terminals and in `mosaic test`, texts can always be measured.",
+        r#"
+/// For a script in Node.
+export func fits(title: string) -> bool = Font().measure(title, width: 200px).lines == 1
+"#,
+        r#"
+/// For a script in Node, which gets the size from the page.
+export func fits(title: TextSize) -> bool = title.lines == 1
+"#,
+    ),
+    error(
         "turn.endless",
         "The program never comes to rest",
         "A change starts something that makes the next change, and so on. After 100 rounds the program stops instead of standing still. Usually a `watch` changes what it watches, or two of them change what the other one watches. What follows from something else is a `computed`, which needs no `watch`. Or change it only if it isn't right yet. A handler for `resize` that changes the size of its own view does the same.",
