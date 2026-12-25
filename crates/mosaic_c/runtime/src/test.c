@@ -95,6 +95,14 @@ const mos_inst *mos_test_clock_of(const mos_frame *window) {
   return NULL;
 }
 
+const mos_inst *mos_test_clock_for(mos_frame *window) {
+  const uint32_t number = mos_test_all->clock;
+  uint32_t pos = 0;
+  // One that nobody gives is made by generated code, and `motion: true` needs one that is given.
+  if (given_by(level_of(window, &pos), number) || given_by(&whole, number)) mos_test_use(window, 0, number, "clock", 0);
+  return mos_test_clock_of(window);
+}
+
 // Windows -------------------------------------------------------------------------------------------------------------
 
 mos_frame *mos_test_open(mos_view shown, const mos_test_level *of, mos_node root, const mos_surroundings *around) {
@@ -129,7 +137,7 @@ void mos_test_around(mos_inst *in, const mos_test_level *of, mos_test_look look)
 
 const void *mos_test_provided(uint32_t id) {
   mos_frame *f = whole.in ? &whole.in->frame : NULL;
-  return f && f->kind->provided ? f->kind->provided(f, 0, id) : NULL;
+  return f && f->kind->provided ? f->kind->provided(f, UINT32_MAX, id) : NULL; // after everything that it gives
 }
 
 static mos_inst *tasks;
