@@ -8,7 +8,7 @@ use crate::{
     custom::DEEPEST,
     flex::{self, Item},
     heights::leaf_height,
-    tree::{Flags, at_least, if_so, length, positive},
+    tree::{Flags, at_least, at_most, if_so, length, positive},
     wants::{Main, Model, Place, align_of},
 };
 
@@ -311,7 +311,10 @@ fn finish_content(
     if facts.any(Flags::HIDES_X) {
         content.least = style.border_x();
     }
-    cache.widths.set(content);
+    cache.widths.set(Widths {
+        natural: at_most(content.natural, UNLIMITED),
+        least: at_most(content.least, UNLIMITED),
+    });
     let kept = cache.flags.get().without(Flags::CONTENT);
     cache.flags.set(kept.and(Flags::INTRINSIC).and(facts));
 }

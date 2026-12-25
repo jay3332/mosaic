@@ -292,6 +292,45 @@ fn an_endless_edge_of_a_scroll_leaves_its_baseline_a_number() {
 }
 
 #[test]
+fn sizes_that_multiply_stop_at_the_largest() {
+    use NodeKind::*;
+    // Ten times as large as the view around it, 40 times.
+    for kind in [Row, Column, Box, Grid, Flow, Scroll] {
+        let large = LayoutStyle {
+            width: Extent::Ratio(10.0),
+            height: Extent::Ratio(10.0),
+            ..LayoutStyle::default()
+        };
+        let mut arena = chain(40, |_| (kind, large.clone()));
+        *arena.style_mut(0) = LayoutStyle::default();
+        arena.layout(0, WINDOW, false);
+        for id in 0..arena.nodes.len() as u32 {
+            let r = arena.rect(id);
+            let sane = |v: f32| (0.0..=UNLIMITED).contains(&v);
+            assert!(sane(r.width) && sane(r.height), "{kind:?} {id}: {r:?}");
+            assert!(r.x.is_finite() && r.y.is_finite(), "{kind:?} {id}: {r:?}");
+        }
+    }
+
+    // Every grid is eight times as wide as what is in it.
+    let mut arena = Arena::default();
+    let row = arena.add(None, Row, LayoutStyle::default());
+    let mut at = row;
+    for _ in 0..45 {
+        let style = LayoutStyle {
+            width: Extent::Hug,
+            columns: Tracks::Count(8),
+            ..LayoutStyle::default()
+        };
+        at = arena.add(Some(at), Grid, style);
+    }
+    arena.text(at, &[10.0]);
+    let beside = arena.text(row, &[50.0]);
+    arena.layout(row, WINDOW, false);
+    assert_eq!((arena.rect(1).width, arena.rect(beside).x), (750.0, 750.0));
+}
+
+#[test]
 fn trees_without_anything() {
     use NodeKind::*;
     for kind in [

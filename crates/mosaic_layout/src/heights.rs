@@ -6,7 +6,7 @@ use crate::{
     Layout, LayoutStyle, NodeCache, Tree, UNLIMITED,
     child::{Child, Rooms, inside},
     flex::Item,
-    tree::{Flags, length, positive},
+    tree::{Flags, at_most, length, positive},
     wants::{Model, Place, Tall, align_of},
 };
 
@@ -254,7 +254,7 @@ fn finish_height(style: &LayoutStyle, cache: &NodeCache, mut height: f32) {
     if !cache.has(Flags::BARE) {
         height += style.inset_y();
     }
-    cache.natural_height.set(height);
+    cache.natural_height.set(at_most(height, UNLIMITED));
     let kept = cache.flags.get().without(Flags::ARRANGED);
     cache.flags.set(kept.and(Flags::WIDTHS.and(Flags::HEIGHT)));
 }
