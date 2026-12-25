@@ -230,7 +230,11 @@ func spring_rest(swing: float, damping: float) -> float {
   var high = low + step
   for _ in 0..<60 {
     let middle = (low + high) / 2.0
-    if spring_left(swing, damping, middle).abs() >= close { low = middle } else { high = middle }
+    if spring_left(swing, damping, middle).abs() >= close {
+      low = middle
+    } else {
+      high = middle
+    }
   }
   return high
 }

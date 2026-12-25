@@ -279,6 +279,32 @@ struct Empty { }
     (struct_body)))
 
 ================================================================================
+Defaults of what a case holds
+================================================================================
+
+enum Block { case heading(words: string, number: string = "", int = 2) }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (enum_declaration
+    (type_identifier)
+    (enum_body
+      (enum_case
+        (identifier)
+        (payload
+          (payload_part
+            (identifier)
+            (type_identifier))
+          (payload_part
+            (identifier)
+            (type_identifier)
+            (string))
+          (payload_part
+            (type_identifier)
+            (integer)))))))
+
+================================================================================
 Enums
 ================================================================================
 
