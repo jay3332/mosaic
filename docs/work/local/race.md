@@ -1,6 +1,6 @@
 # Against Slint, number by number
 Status: working
-Updated: 2026-12-25 08:20 UTC
+Updated: 2026-12-25 09:05 UTC
 Paths: `bench/large` (new), `bench/native`
 
 ## Done
@@ -8,7 +8,7 @@ Paths: `bench/large` (new), `bench/native`
 
 - `generate.mjs` writes one interface in both languages, with as many components as asked for, each in a file of its own and each used by others. `mosaic check` and Slint's compiler have no remark, and both look the same.
 - `measure.mjs` measures the preview, the language servers, the compilers alone, and builds for development and for release, with the same steps for both. `--add` puts more rounds to those that are there.
-- `mosaic run`, which this measures, is the one of `local/seeing` (`95c186f7`). `make/` builds native programs in the place of `mosaic build`. It needs the generator for C of the shared branch, `d20460e6` or later: the one on this branch makes C that doesn't compile. So take in the shared branch before you build it.
+- `mosaic run`, which this measures, is the one of `local/seeing` (`95c186f7`). `make/` builds native programs in the place of `mosaic build`.
 
 **Small programs**, `bench/native`:
 
@@ -21,6 +21,8 @@ Paths: `bench/large` (new), `bench/native`
 There are numbers, but they aren't here: first somebody checks whether the comparison is fair.
 
 ## How it was tested
+Large projects: `node bench/large/generate.mjs <number> <folder>` with 100, 1,000 and 5,000 components. `mosaic check` finds no problem, and `slint-viewer --check` says nothing with 100 and 1,000. With 5,000 it needs more than the 4 GB that one program may have on this computer. The pictures of the previews and of the built programs with 100 components were looked at: they are the same interface. Mosaic's built program is the same as its preview, pixel by pixel. `node bench/large/measure.mjs <folder>` was tried with all three numbers.
+
 Small programs: `node run.mjs --virtual --only check --toolkits mosaic,mosaic-speed,mosaic-size`. All nine do what they should. The to-do lists were made with the correction.
 
 ## Questions
@@ -28,3 +30,7 @@ None yet.
 
 ## For others
 1. `crates/mosaic_c/src/views/gesture.rs`, line 307: what `child.measure()` gives is written as `*(Size *)&t13`, and with a field behind it that becomes `(Size *)&t13->height`, which no C compiler takes. The library does this in `ListRow` and in other layouts, and `Checkbox`, `Switch` and `Disclosure` have a `ListRow` inside, so no program with one of them can be built. `*((Size *)&t13)` is right, that is `format!("*(({c_type} *)&{temp})")`. To see it: `cargo run --release --manifest-path bench/native/apps/mosaic/make/Cargo.toml -- bench/native/apps/mosaic/todo.mos todo cache`.
+2. `crates/mosaic_tools/src/watch.rs`, line 127: the pause between two looks at the files is 50 times as long as a look. That is meant to save processor time, but with 1,000 files `mosaic run` begins up to half a second after a file was saved, and with 5,000 files 2 to 6 seconds after it. The new picture itself takes 0.3 and 1.7 seconds. `inotify` tells it at once on Linux, and other systems have something like it; looking again and again is still right for network disks. To see it: `node bench/large/measure.mjs <folder> preview --only mosaic --rounds 1` with 5,000 components.
+3. `crates/mosaic_lsp`: the problems of a document come with those of the whole package, which is checked from the beginning 25 ms after the last key. The larger the project, the longer it takes: about 0.1 s after a key with 100 components, 0.2 s with 1,000 and 1 s with 5,000. A check of the document alone, which answers requests (`Package::near` in `packages.rs`, line 144), takes 12 to 19 ms with 100 and with 1,000. If its problems were published first, those that somebody is typing at would be there after that time, whatever the size of the project.
+4. The same server needs about 67 MB before it knows anything of a project, which is probably the library. Nobody has looked at what it consists of.
+5. `crates/mosaic_lsp/src/rename.rs`, line 159: renaming checks all files that have the name twice, as they are and as they will be. What they are is known already when the whole package was checked, and both checks can run at the same time. It takes 0.2 s when 375 files change and 1.2 s when 1,861 do.
