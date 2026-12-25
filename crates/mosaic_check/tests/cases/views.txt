@@ -306,7 +306,7 @@ component Page {
   }
 }
 >> warning name.unused 6:9 `unused`: nothing uses the name `unused`
->>   fix (certain): use `_` where a value isn't needed: 6:9 `unused` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 6:9 `unused` -> `_`
 >> warning name.unused 7:12 `x`: nothing uses the name `x`
 >>   fix (certain): only test whether there is a value: 7:8 `let x = items.first` -> `items.first != none`
 >> name.unknown 8:5 `nothing`: there is no name `nothing` here

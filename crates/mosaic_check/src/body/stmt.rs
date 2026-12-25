@@ -233,6 +233,9 @@ impl<'a> Body<'_, 'a> {
             if ty.is_none() && matches!(value.kind, ExprKind::Const(_)) && found == TypeTable::INT {
                 self.vars[var].start = Some(value.span);
             }
+            if self.is_changeable(&value) {
+                self.vars[var].copy_of = Some(value.span);
+            }
             if found == TypeTable::NEVER {
                 return (stmt(StmtKind::Expr(value)), true);
             }

@@ -342,7 +342,7 @@ component H { two() }
 >> component.root 7:11 `G`: `G` shows nothing
 >>   note: a component has one view among its members, such as a `Column { … }`
 >> warning name.unused 7:19 `x`: nothing uses the name `x`
->>   fix (certain): use `_` where a value isn't needed: 7:19 `x` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 7:19 `x` -> `_`
 >> component.root 9:15 `two()`: this function shows several views or none, and a component has one root view
 >>   note: put the views of the function into a `Column`, or this call
 

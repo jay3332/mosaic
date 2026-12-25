@@ -86,9 +86,9 @@ func f(xs: List<int>) -> int {
   return c
 }
 >> warning name.unused 2:7 `a`: nothing uses the name `a`
->>   fix (certain): use `_` where a value isn't needed: 2:7 `a` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 2:7 `a` -> `_`
 >> warning name.unused 3:7 `b`: nothing uses the name `b`
->>   fix (certain): use `_` where a value isn't needed: 3:7 `b` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 3:7 `b` -> `_`
 >> warning name.unused 4:7 `x`: nothing uses the name `x`
 >>   fix (certain): use `_` where a value isn't needed: 4:7 `x` -> `_`
 >> warning name.unused 7:11 `d`: nothing uses the name `d`

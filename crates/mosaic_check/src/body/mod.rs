@@ -44,7 +44,7 @@ mod type_call;
 mod unused;
 mod view;
 
-use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
+use mosaic_base::{Diagnostic, Edit, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
     BlockId, CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId,
     PatternVar, StmtKind, Ty, TyId, TypeTable,
@@ -95,6 +95,8 @@ struct Variable {
     item_of: Option<ItemOf>,
     /// The whole number that it starts with, which alone says that it is an `int`.
     start: Option<Span>,
+    /// The place that it is a copy of, if that can change itself.
+    copy_of: Option<Span>,
 }
 
 /// A list that a loop goes through, for messages about changing its items.
@@ -440,6 +442,7 @@ impl<'c, 'a> Body<'c, 'a> {
             like_case: false,
             item_of: None,
             start: None,
+            copy_of: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
         self.track(var);
@@ -492,6 +495,7 @@ impl<'c, 'a> Body<'c, 'a> {
             like_case: false,
             item_of: None,
             start: None,
+            copy_of: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
         self.track(var);
@@ -573,12 +577,33 @@ impl<'c, 'a> Body<'c, 'a> {
                         *span,
                         test.clone(),
                     ),
-                    None => diagnostic.fix(
-                        FixStatus::Certain,
-                        "use `_` where a value isn't needed",
-                        var.span,
-                        "_",
-                    ),
+                    None => {
+                        let mut all = vec![var.span];
+                        if var.kind == VarKind::Pattern {
+                            // The other alternatives have the name too.
+                            let others = self.c.index.references.iter().rev();
+                            let others =
+                                others.filter(|(span, def)| *def == var.def && *span != var.span);
+                            all.extend(others.map(|(span, _)| *span));
+                        }
+                        let edits = all.into_iter().map(|span| Edit {
+                            span,
+                            text: "_".into(),
+                        });
+                        // Somebody gave a name to a whole value in order to use it.
+                        let text = &self.c.project.sources.file(var.span.file).text;
+                        let before = text[..var.span.start as usize].trim_end();
+                        let status = if before.ends_with("let") || before.ends_with("var") {
+                            FixStatus::Likely
+                        } else {
+                            FixStatus::Certain
+                        };
+                        diagnostic.fix_edits(
+                            status,
+                            "use `_` where a value isn't needed",
+                            edits.collect(),
+                        )
+                    }
                 });
             }
         }

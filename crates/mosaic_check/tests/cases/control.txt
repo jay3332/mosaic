@@ -387,7 +387,7 @@ func d(s: Shape) -> int = match s {
 >> match.alternatives 7:27 `m`: only this alternative binds `m`
 >>   note: all alternatives bind the same names, so that the code can use them
 >> warning name.unused 11:15 `n`: nothing uses the name `n`
->>   fix (certain): use `_` where a value isn't needed: 11:15 `n` -> `_`
+>>   fix (certain): use `_` where a value isn't needed: 11:15 `n` -> `_`, 11:25 `n` -> `_`
 >> match.alternatives 11:25 `n`: `n` is a `string` here, and an `int` in the first alternative
 >>   11:15 `n`: an `int`
 >> match.duplicate_name 15:15 `a`: this pattern binds `a` twice
