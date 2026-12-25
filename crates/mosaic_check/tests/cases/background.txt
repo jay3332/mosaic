@@ -39,16 +39,35 @@ export component Page {
   event change(n: int)
   state n = 0
   func add() { n += 1 }
-  async func load() -> string = (await files.read("a")).ok() ?? ""
+  async func load() -> string = (await files.read("a")).value ?? ""
   Column {
     Text("a", on click => await in_background(() => { n = 1 }))
     Text("b", on click => await in_background(() => { add() }))
     Text("c", on click => await in_background(() => { change(1) }))
     Text("d", on click { n = await in_background(() => { let text = await load(); return text.count }) })
-    Text("e", on click { let at = await in_background(() => clock.now()); print("$at") })
+    Text("e", on click { let _ = await in_background(() => clock.now()) })
     Text("f $n", on click { let at = await in_background(() => { let _ = spawn load(); return 1 }); n = at })
   }
 }
+>> background.effect 9:55 `n`: a state can't be written in the background
+>>   note: let the lambda give the new value: `n = await in_background(() => …)`
+>> background.effect 10:55 `add`: `add` can't run in the background: only pure code and functions of C, Rust and wasm can
+>>   note: `add` changes a state
+>>   note: do it after the `await`, with the value of the lambda
+>> background.effect 11:55 `change`: an event can't be sent in the background
+>>   note: send `change` after the `await`
+>> background.effect 12:69 `await`: nothing can be waited for in the background
+>>   note: wait for it before, and use its value in the lambda
+>> background.effect 12:75 `load`: `load` can't run in the background: only pure code and functions of C, Rust and wasm can
+>>   note: `load` calls `files.read`
+>>   note: wait for it before, and use its value in the lambda
+>> background.effect 13:66 `now`: `clock.now` can't run in the background: only pure code and functions of C, Rust and wasm can
+>>   note: call it before, and use its value in the lambda
+>> background.effect 14:74 `spawn`: nothing can be started in the background
+>>   note: wait for it before, and use its value in the lambda
+>> background.effect 14:80 `load`: `load` can't run in the background: only pure code and functions of C, Rust and wasm can
+>>   note: `load` calls `files.read`
+>>   note: wait for it before, and use its value in the lambda
 
 ## a function value from anywhere
 async func first(work: () -> int) -> int needs { } = await in_background(work)
@@ -58,10 +77,20 @@ export component Page {
   state list = [2, 1]
   state n = 0
   Column {
-    Text("$list", on click { list = await in_background(() => sort(list)) })
+    Text("${list.count}", on click { list = await in_background(() => sort(list)) })
     Text("$n", on click { n = await in_background(work) + await first(() => 1) })
   }
 }
+>> background.lambda 1:74 `work`: `in_background` needs a lambda that is written here, or the name of a function: of `work`, nobody knows what it reads
+>>   note: write `in_background(() => …)` where the values are
+>> background.type 8:71 `sort`: `sort` can't go to the background: it is a function, and a function may read what changes
+>>   note: take what the work needs out of it first
+>> warning async.old_value 8:76 `list`: `list` may have changed while this ran, and that is lost
+>>   8:45 `await in_background(() => sort(list))`: this waits
+>>   note: keep it in a `var`, and give `list` its value from there
+>>   note: or let the work give only what is new, and add it here: `list.append(more)`
+>> background.lambda 9:51 `work`: `in_background` needs a lambda that is written here, or the name of a function: of `work`, nobody knows what it reads
+>>   note: write `in_background(() => …)` where the values are
 
 ## values that stay
 struct Column2 { title: string, text: (int) -> string }
@@ -75,15 +104,28 @@ export component Page {
     children
   }
 }
+>> background.type 7:57 `columns`: `columns` can't go to the background: `Column2.text` in it is a function
+>>   note: take what the work needs out of it first
+>> background.type 8:54 `() => (i: int) => i + n`: what this gives can't come back from the background: it is a function, and a function may read what changes
 
 ## the task has to be waited for
 export component Page {
   state n = 0
   func now() { n = in_background(() => 1) }
   func later() { in_background(() => 1) }
-  computed at_once = in_background(() => n + 1)
-  Text("$n $at_once", on click { now(); later() })
+  Text("$n", on click { now(); later() })
 }
+>> async.task_value 3:20 `in_background(() => 1)`: a task can only be named, awaited or left alone, not used as a value
+>>   note: its result, an `int`, is there after `await`, which `async` functions and handlers can do
+
+## a computed value from the background
+export component Page {
+  property n: int
+  computed twice = in_background(() => n * 2)
+  if let .ready(twice) = twice { Text("$twice") }
+}
+>> async.task_value 3:20 `in_background(() => n * 2)`: a task can only be named, awaited or left alone, not used as a value
+>>   fix (likely): load it with `async computed`: 3:3 `` -> `async `
 
 ## a work in a work, and one that nobody sees
 func count(n: int) -> int = n + 1
@@ -98,6 +140,9 @@ export component Page {
   }
   Text("$n", on click => twice())
 }
+>> background.effect 6:23 `in_background`: this already runs in the background
+>>   fix (certain): do it here, without `in_background`: 6:17 `await in_background(() => count(n))` -> `count(n)`
+>> warning statement.unused 9:25 `() => { let _ = count(n) }`: this gives no value, and running it in the background does nothing else
 
 ## what a work sees is old by then
 export component Page {
@@ -107,3 +152,7 @@ export component Page {
   }
   Text("${items.count}", on click => sort())
 }
+>> warning async.old_value 4:39 `items`: `items` may have changed while this ran, and that is lost
+>>   4:13 `await in_background(() => items.sorted())`: this waits
+>>   note: keep it in a `var`, and give `items` its value from there
+>>   note: or let the work give only what is new, and add it here: `items.append(more)`

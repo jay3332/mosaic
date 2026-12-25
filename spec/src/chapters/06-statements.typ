@@ -364,8 +364,10 @@ component Report {
   computed large = rows.filter(row => row > 100.0)
   func sum() -> float = large.sum()
 
-  Button("Add up", on click { shown = "${await in_background(() => sum())}" })
-  Text(shown)
+  Column {
+    Button("Add up", on click { shown = "${await in_background(() => sum())}" })
+    Text(shown)
+  }
 }
 ```
 ```mosaic-part

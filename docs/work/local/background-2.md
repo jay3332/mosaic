@@ -1,24 +1,36 @@
-# Work in the background, steps 1 and 2 of `cores.md`
+# Work in the background, step 2 of `cores.md`
 Status: working
-Updated: 2026-12-25 05:35 UTC
+Updated: 2026-12-25 06:55 UTC
 Paths: `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_prove`, `mosaic_fuzz`, `std/core`, `editors/`, chapters 2, 6 and 15, `skills/mosaic/references`, `docs/guide`
 
 ## Done
-- **Step 1**, written and not built yet: the units `b` and `gb`, and `0b` alone as zero bytes. The grammars in `editors/` take any word as a unit, so they stay as they are and only get cases.
-  - `1.001kb` was refused as "not a whole number of bytes", because a `float` holds a little less. Now the digits decide. Whole numbers are exact also above 2^53, and a size that `int64` can't hold is `number.range`; until now it became a wrong number.
-  - `ByteSize.text()` divides by `1b`, not by `1kb` and times 1000.
+Step 1 is on the branch `local/background`, which is in here.
 
-- **Step 2**, written and not built yet, in commits after step 1 that aren't pushed:
+- **Step 2**. It compiles, and its own tests in the interpreter and the checker pass. The rest is under *How it was tested*:
   - `mosaic_ir`: `ExprKind::Background` and `ExprKind::Known`, the pass `background.rs`, `func.once`, `LoadText::only_computes`, `OUTDATED_FOR`.
   - `mosaic_check` and `std/core/types.mos`: the special form, `background.lambda`, `background.effect`, `background.type`, `lambda.stale` and `async.old_value` for works, second fixes at `async.operand` and `load.call`.
   - `mosaic_interp` and `std/core/test.mos`: works on a stack of their own (`runtime/works.rs`), 4 ms for each picture, one turn for each arrival, stops and lines of `print` at the arrival, `TestClock(work: …)`, and rule 9.
   - `mosaic_prove`: the value of a work is followed, not only its type. Rule 9 isn't followed yet: if somebody reads `x.value` of a value that only computes, what comes after a change of its inputs counts as unknown.
   - `mosaic_js`, `mosaic_c`, `mosaic_shader`: one arm each that says that it isn't there yet.
   - Chapters 6, 15 and 19, `skills/mosaic/references/state.md`, `docs/guide/11-async.md`.
-  - Tests: `mosaic_interp/tests/library/background.mos` and two in `library.rs`; `mosaic_check/tests/cases/background.txt`, still without what the checker says.
+  - Tests: `mosaic_interp/tests/library/background.mos` and two in `library.rs`; `mosaic_check/tests/cases/background.txt`.
 
 ## How it was tested
-Nothing was run yet, neither step 1 nor step 2: no build, no test. Only `rustfmt` has read the changed Rust files, and found no mistake in their syntax.
+On the Mac, on top of the shared branch at `abdc710d`. That commit was tested alone too, and the failures were compared.
+
+- `cargo check` of `mosaic_ir`, `mosaic_check`, `mosaic_interp`, `mosaic_prove`, `mosaic_c`, `mosaic_shader`: compiles. `mosaic_js` had one match that didn't know the new kinds (`view/parts.rs`). It is corrected and **wasn't compiled again**.
+- `cargo test -p mosaic_interp --features check --test library`: 27 pass, among them the three about works, optimized and not: values, order, cancelling, `print`, stops, rule 9 with works of 40 ms and 400 ms, and pictures during a long work. `seams` fails because of a warning `link.nowhere`, which has nothing to do with works.
+- `cargo test -p mosaic_check`: the cases of `golden` that fail are the 20 of `abdc710d`. All messages in `background.txt` were read before they were kept. In `state.txt` one line is new: the second fix of `load.call`.
+
+What fails and doesn't fail on `abdc710d`:
+
+1. `fixes_help`: the second fix of `async.operand`, "run it beside the window", leads to `effect.not_pure` in the example of that code.
+2. `examples_are_right`: the example in chapter 6 had two root views. Corrected, and **not run again**.
+3. `deep_json` in `mosaic_ir/tests/evaluate.rs` stops with `TooDeep` at 1000. **It isn't known** whether that is from here: the tests of `mosaic_ir` weren't run on `abdc710d`.
+
+Nobody has run yet: the other tests of the interpreter with step 2, and all tests of `mosaic_prove`, `mosaic_js`, `mosaic_c`, `mosaic_fuzz`, `mosaic_play` and `mosaic_tools` with it; the playground, where a slice is a number of steps; clippy.
+
+For step 1 the tests of the interpreter ran without the feature `check`, so without `library.rs`. With it they ran only here, together with step 2, with the result above.
 
 ## Questions
 None of them holds up the work: without an answer I build what is written last in each.
@@ -51,10 +63,12 @@ None of them holds up the work: without an answer I build what is written last i
 **A gap in the checker.** A work that calls a function of a trait through a type parameter, whose implementation calls a `pure` function of JavaScript, isn't refused.
 
 ## To go on
-1. **Step 1**, by itself at `15c07818`: build; the tests of `mosaic_syntax`, `mosaic_check`, `mosaic_fuzz`, `mosaic_interp` and `editors/`; `python3 spec/check_grammar.py`; write `spec/src/generated` anew. Then `ready`. Nothing of step 2 is pushed before that.
-2. **Step 2:** compile it for the first time, crate by crate: `mosaic_ir`, `mosaic_check`, `mosaic_interp`, `mosaic_prove`, then the three targets.
-3. Golden files with `UPDATE=1`, and read all of them: the new `background.txt`, and those that change through the second fixes and the new property of `TestClock`.
-4. Tests for `mosaic_ir/src/background.rs` in `mosaic_ir/tests/background.rs`: what is captured, a computed value that is known and one that isn't, functions that call each other.
-5. `mosaic_prove`: rule 9 with a run that can still arrive, and works whose loops may not end. Tests for both.
-6. `mosaic_fuzz`: `in_background` around random pure calls, first compared only with the interpreter.
-7. Measure `quick-interp` before and after.
+1. The three failures above. For `deep_json`, first run it on `abdc710d`.
+2. Take in the shared branch (`28728d8d` or newer), and compile again.
+3. The tests of all crates that are named above as not run, compared with the shared branch. Clippy.
+4. `await load()` and `spawn load()` in a work are reported twice, for the word and for the call. Once is enough.
+5. A work that gives a value which nobody uses, as in `func later() { in_background(() => 1) }`, has no warning.
+6. Tests for `mosaic_ir/src/background.rs` in `mosaic_ir/tests/background.rs`: what is captured, a computed value that is known and one that isn't, functions that call each other.
+7. `mosaic_prove`: rule 9 with a run that can still arrive, and works whose loops may not end. Tests for both.
+8. `mosaic_fuzz`: `in_background` around random pure calls, first compared only with the interpreter.
+9. Measure `quick-interp` before and after.

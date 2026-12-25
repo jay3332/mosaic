@@ -128,6 +128,10 @@ impl Checker<'_> {
                 }
                 continue;
             };
+            // A work in a work is reported where it stands.
+            if self.lang.in_background == Some(func) {
+                continue;
+            }
             let mut looked = Looked::default();
             let why = self.stays_here(func, &mut looked);
             calls_library |= looked.library;
@@ -146,11 +150,14 @@ impl Checker<'_> {
                     Some(why) => diagnostic.note(format!("`{}` {why}", self.func_name(func))),
                     None => diagnostic,
                 };
-                self.report(if self.program.funcs[func].ret == TypeTable::VOID {
-                    diagnostic.note("do it after the `await`, with the value of the lambda")
+                let called = &self.program.funcs[func];
+                self.report(diagnostic.note(if called.ret == TypeTable::VOID {
+                    "do it after the `await`, with the value of the lambda"
+                } else if called.is_async {
+                    "wait for it before, and use its value in the lambda"
                 } else {
-                    diagnostic.note("wait for it before, and use its value in the lambda")
-                });
+                    "call it before, and use its value in the lambda"
+                }));
             }
         }
         calls_library
