@@ -148,7 +148,7 @@ component Save {
 
 ## import, as, export
 
-A file is a module. `export` shows something to others, together with the types that it names. `import cards.row.{Row as CardRow}` reads `src/cards/row.mos`. The library needs no import.
+A file is a module. `export` shows something to others, together with the types that it names. `import cards.row.{Row as CardRow}` reads `src/cards/row.mos`. The library needs no import, except for `markdown`: `import markdown.{Markdown}`.
 
 ```mosaic
 export struct Song { title: string }
@@ -409,6 +409,22 @@ component Timer {
     }
   }
   Text("$seconds s")
+}
+```
+
+## page
+
+What is true of the page that the component is shown on: `title`, `description`, `picture`, `listed`, `about` and `also`. The title is that of the window on every target, and the rest is for search engines and links. Of several components that say something, the inner one counts. It has no layout and no effect.
+
+```mosaic
+component Recipe {
+  property name: string
+  property about: string
+  page(title: name, description: about)
+  Column(gap: space.md) {
+    Heading(name)
+    Text(about)
+  }
 }
 ```
 

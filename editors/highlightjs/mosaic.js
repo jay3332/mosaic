@@ -21,7 +21,8 @@ export default function mosaic(hljs) {
 
   // Most words are keywords only before what they belong to: `state n = 0`, but `state.count`.
   const NOT_INFIX = re`(?!(?:as|case|else|for|in|is)${END})`;
-  const NAME_AHEAD = re`(?=[ \t]+${NOT_INFIX}(?!(?:key|where)[ \t]+[\p{L}_])[\p{L}_])`;
+  // `case theme if x` has a name.
+  const NAME_AHEAD = re`(?=[ \t]+${NOT_INFIX}(?!if${END}|(?:key|where)[ \t]+[\p{L}_])[\p{L}_])`;
   const VALUE_AHEAD = re`(?=[ \t]+(?:${NOT_INFIX}[\p{L}_\d"'#(\[]|\.(?!\.)|-(?![\s=>])|!(?!=)))`;
   const anyOf = words => `(?:${words.replaceAll(' ', '|')})`;
   const keywords = [
@@ -38,7 +39,7 @@ export default function mosaic(hljs) {
     re`expect(?=\()`,
     re`set(?=[ \t]+${NAME}[ \t]*=)`,
     re`watch(?=[ \t]+(?:\(|${NOT_INFIX}[\p{L}_]))`,
-    re`semantics(?=\([\p{L}_]+:)`,
+    re`(?<!case[ \t]+)(?:page|semantics)(?=\([\p{L}_]+:)`,
     re`(?<=(?:^|[{;])[ \t]*)reference(?=[ \t]*(?:\{|=[ \t]))`,
     re`(?<=^[ \t]*type[ \t]+${UPPER}[ \t]+(?:=[ \t]*"[^"\n]*"[ \t]+)?)close${END}`,
     re`keep(?=[ \t]+if${END})`,

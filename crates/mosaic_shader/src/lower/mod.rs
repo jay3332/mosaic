@@ -97,8 +97,8 @@ pub(crate) struct Lower<'a> {
     has_sight: bool,
     /// Whether parameters of what is called from outside can be lists of any length.
     pub(crate) has_buffers: bool,
-    /// Whether more functions can be those of the card.
-    pub(crate) is_cuda: bool,
+    /// Whether helpers can be CUDA's own, and more functions those of the card.
+    pub(crate) has_own: bool,
     /// Whether a compiler reads it that loses products: see `Body::factors`.
     pub(crate) hides_factors: bool,
 }
@@ -108,7 +108,7 @@ impl<'a> Lower<'a> {
         Self {
             has_sight,
             has_buffers: false,
-            is_cuda: false,
+            has_own: false,
             hides_factors: false,
             program,
             shapes: Shapes::default(),
@@ -461,7 +461,7 @@ impl<'a> Lower<'a> {
             types += &format!("uint mo_n{number};\n");
         }
         let types = types + "};\n";
-        let mut rest = library::needed(&functions, language, rounds) + &functions;
+        let mut rest = library::needed(&functions, language, rounds, self.has_own) + &functions;
         if language.can_mix_up() {
             rest = branches::keep(&rest, &types);
         }
@@ -483,6 +483,11 @@ impl<'a> Lower<'a> {
                 .collect(),
             _ => String::new(),
         };
+        let own = if self.has_own {
+            library::own(&rest)
+        } else {
+            String::new()
+        };
         [
             language.head(),
             types,
@@ -490,7 +495,7 @@ impl<'a> Lower<'a> {
             &buffers,
             end,
             language.run(),
-            &library::own(&rest, language),
+            &own,
             &sight[1],
             &spell(&rest),
         ]
