@@ -1,0 +1,110 @@
+//! Formulas, set from views. A `Span` can't stand lower than its neighbors, so each term is a view of its own.
+
+import content.{Equation, Term}
+import sizes.{sizes}
+
+/// A formula that goes on in the next line where there is no room.
+export component Formula {
+  property terms: List<Term>
+  /// Where its lines are if there are several.
+  property justify: Justify = .start
+  consume sizes
+
+  Flow(justify: self.justify, align: .center, role: .image, label: spoken(terms)) {
+    for (i, group) in groups(terms).enumerated() key i {
+      Row(align: .center, pad_start: raw if i > 0 { sizes.text * group[0].space } else { 0px }) {
+        for (i, term) in group.enumerated() key i { One(term) }
+      }
+    }
+  }
+}
+
+component One {
+  property term: Term
+  consume sizes
+  computed letters = sizes.body_font.with(
+    family: if term.is_code { look.code_font } else { look.formula_font },
+    size: sizes.text * if term.is_code { 0.85 } else { 1.06 },
+    line: sizes.text * 1.2,
+  )
+  computed small = letters.with(size: letters.size * 0.72)
+
+  Row(align: .center) {
+    if term.over.is_empty {
+      Text(term.text, font: letters, color: if term.is_code { color.text_accent } else { color.text })
+    } else {
+      // The line is as long as the longer one of the two.
+      Column(align: .stretch, gap: raw 2px) {
+        Formula(terms: term.over, justify: .center)
+        if term.under.is_empty {
+          Row(justify: .center) { Text(term.text, font: letters, color: color.text) }
+        } else {
+          Box(height: 1px, background: color.text)
+          Formula(terms: term.under, justify: .center)
+        }
+      }
+    }
+    if term.low != "" {
+      Text(term.low, font: small, color: color.text, offset_y: raw letters.size * 0.28)
+    }
+    if term.high != "" {
+      Text(term.high, font: small, color: color.text, offset_y: raw letters.size * -0.36)
+    }
+  }
+}
+
+/// Lines whose second halves begin below each other.
+export component Equations {
+  property lines: List<Equation>
+  consume sizes
+  computed is_aligned = lines.count > 1
+
+  Row(justify: .center, width: .fill) {
+    Grid(
+      columns: if is_aligned { [.hug, 1fr] } else { 1 },
+      gap: raw sizes.text * 0.28,
+      line_gap: raw 6px,
+      align: .start,
+    ) {
+      for line in lines {
+        if is_aligned { Formula(terms: line.left, justify: .end) }
+        Formula(terms: line.right, justify: if is_aligned { .start } else { .center })
+      }
+    }
+  }
+}
+
+/// Divides a formula where a line can break.
+func groups(terms: List<Term>) -> List<List<Term>> {
+  var all: List<List<Term>> = []
+  for term in terms {
+    if all.is_empty || term.space > 0.0 {
+      all.push([term])
+    } else {
+      all[all.count - 1].push(term)
+    }
+  }
+  return all
+}
+
+/// A formula in one line, for those who hear it.
+func spoken(terms: List<Term>) -> string = terms
+  .map(t => {
+    let own = if t.under.is_empty { t.text } else { "(${spoken(t.over)}) / (${spoken(t.under)})" }
+    let space = if t.space > 0.0 { " " } else { "" }
+    let high = if t.high != "" { "^${t.high}" } else { "" }
+    return "$space$own${t.low}$high"
+  })
+  .join("")
+
+test "a line of a formula breaks only at a space" {
+  let terms = [
+    Term(text: "f("),
+    Term(text: "e", low: "1"),
+    Term(text: ")"),
+    Term(text: "=", space: 0.28),
+    Term(text: "2", space: 0.28, high: "3"),
+  ]
+  expect groups(terms).map(g => g.count) == [3, 1, 1]
+  expect spoken(terms) == "f(e1) = 2^3"
+}

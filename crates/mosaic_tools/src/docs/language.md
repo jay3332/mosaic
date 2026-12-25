@@ -40,7 +40,7 @@ component Greeting {
   if let name = name {
     Text("${if late { "Good evening" } else { "Hello" }}, $name")
   } else {
-    Link("Sign in", to: "/sign-in")
+    Link("Sign in", href: "/sign-in")
   }
 }
 ```
@@ -530,6 +530,8 @@ draw Ring(part: Ratio, tint: Color = #3366cc) {
 }
 ```
 
+A shape from an SVG file is the text in the `d` of its `path`: `Path.parse("M4 12h16")`, or `none` if that isn't one.
+
 ## gesture, go
 
 Turns presses into events of its own, for what `on drag` and `on long_press` don't cover. The first `when` is where it starts, and `go` changes the phase. `claim()` takes the press away from everybody else. A view takes it with `use`: `Box(use Swipe(on left => next()))`.
@@ -706,7 +708,7 @@ func price(net: float, tax: float = 0.21) -> string = "€${(net * (1.0 + tax)).
 
 ## string
 
-Text: `"Hi $name, ${a + b}"`, or `"""` around several lines. A plain dollar sign is `\$`. Positions count characters.
+Text: `"Hi $name, ${a + b}"`, or `"""` around several lines. A plain dollar sign is `\$`. In `#"\d+ "quoted" $5"#` nothing is special, and `#"""` … `"""#` does the same over several lines. Positions count characters.
 
 ```mosaic
 func short(name: string) -> string = if name.count > 20 { "${name.slice(0, 19)}…" } else { name }
@@ -782,7 +784,7 @@ const most: ByteSize = 10mb
 
 ## image
 
-A picture: `asset("logo.png")` from the files of the package, `image.url("https://…")` or `image.bytes(data)`. An `Image` shows it.
+A picture: `asset("logo.png")` from the files of the package, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, or `image.pixels(data, width: 2)` for red, green, blue and alpha of each pixel. An `Image` shows it.
 
 ```mosaic
 component Portrait {

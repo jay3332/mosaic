@@ -1,0 +1,17 @@
+//! paint 354 fit --steps 'click Title; key End'
+
+export component Preview {
+  state title = "Aunt Vera's pancakes"
+  state text =
+    "Two eggs, a cup of flour, a cup of milk.\nLeave it alone for half an hour.\nThe first one never works."
+  Column(
+    gap: space.sm,
+    pad: space.xl,
+    background: color.warning_soft,
+    color: color.on_warning_soft,
+    radius: radius.lg,
+  ) {
+    TextInput(label: "Title", value: bind title, placeholder: "Title", font: font.title)
+    TextInput(label: "Note", value: bind text, placeholder: "Write something", multiline: true)
+  }
+}

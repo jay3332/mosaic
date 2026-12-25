@@ -487,7 +487,7 @@ impl Program {
             115 => {
                 if let Some(node) = self.any_view(scene) {
                     note!(self, "watch {node:?}");
-                    scene.watch_size(node);
+                    scene.watch_size(node, true, true);
                     self.made.get_mut(&node).expect("made").watched = true;
                 }
             }
@@ -744,12 +744,21 @@ impl Host for Program {
         made::draw(self.made[&node].variant, canvas, size);
     }
 
-    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size) {
+    fn resized(
+        &mut self,
+        scene: &mut Scene,
+        node: NodeId,
+        size: Size,
+        again: bool,
+    ) -> crate::Heard {
         note!(self, "  resized {node:?} {size:?}");
         assert!(scene.is_alive(node));
         assert!(self.made[&node].watched);
         assert!(size.width.is_finite() && size.height.is_finite());
-        self.maybe_act(scene, 8);
+        if !again {
+            self.maybe_act(scene, 8);
+        }
+        crate::Heard::once(again)
     }
 
     fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {

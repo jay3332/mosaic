@@ -1,0 +1,25 @@
+//! paint 354 360 --steps 'click button:Invite; click button:Oak table is sold'
+//! wide 612 360 --steps 'click button:Invite; click button:Oak table is sold'
+//! window
+
+export component Preview {
+  consume toasts
+  state things = ["Floor lamp", "Record player", "Oak table"]
+
+  func sell(thing: string) {
+    let before = things
+    things.remove_where(t => t == thing)
+    toasts.show("$thing is sold", action: "Undo", run: () => things = before)
+  }
+
+  Column(pad: space.lg, gap: space.lg) {
+    Row {
+      Heading("Yard sale", level: 1, fill: true)
+      Button(on click => toasts.show("24 neighbors are invited", tone: .success)) { "Invite" }
+    }
+    RowList(items: things, key: t => t, row: t => ListRow(title: t) {
+      IconButton(icon: .check, label: "$t is sold", on click => sell(t))
+    })
+    Toasts()
+  }
+}

@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use mosaic_base::{BitSet, Idx};
 use mosaic_ir::{
     CellId, CellKind, CompId, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, ServiceId, Stmt,
-    StmtKind, text,
+    StmtKind,
     visit::{Visitor, read},
 };
 
@@ -25,8 +25,8 @@ pub(crate) struct Reads {
     pub services: Vec<ServiceId>,
     /// It reads tokens.
     pub theme: bool,
-    /// It needs the size of the instance. Lambdas don't count for this.
-    pub size: bool,
+    /// It waits for the size of the instance.
+    pub waits: bool,
     /// The scene can't check a condition about the width of the instance.
     pub width: bool,
 }
@@ -35,8 +35,6 @@ pub(crate) struct Reads {
 pub(crate) fn of(source: Source<'_>, comp: Option<CompId>, expr: &Expr) -> Reads {
     let mut scan = Scan::new(source, comp);
     scan.expr(expr);
-    scan.found.size =
-        comp.is_some_and(|comp| text::needs_size(source.program, comp, expr).is_some());
     scan.finish()
 }
 

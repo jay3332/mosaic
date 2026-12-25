@@ -1,0 +1,108 @@
+//! Where things stop when they are drawn and moved: at parts of a measure.
+
+import measures.{Measure, measure_around}
+
+export enum Feel {
+  case plain
+  case dotted
+  case triplet
+}
+
+/// The parts that can be chosen: 1 for a whole measure, 4 for a quarter, and so on.
+export const parts: List<int> = [1, 2, 4, 8, 16, 32, 64, 128]
+
+/// What was chosen for a view.
+export struct SnapChoice {
+  part: int = 8
+  feel: Feel = .plain
+  is_on: bool = true
+
+  /// How many go into a whole note. It isn't a whole number for dotted ones.
+  computed count: float = match feel {
+    case plain => float(part)
+    case dotted => float(part) / 1.5
+    case triplet => float(part) * 1.5
+  }
+
+  /// The length of one part in ticks.
+  func unit(timebase: int) -> float = float(timebase * 4) / count
+
+  /// The next finer or coarser part.
+  func stepped(by: int) -> SnapChoice {
+    let index = parts.index_of(part) ?? 0
+    return with(part: parts[(index + by).clamp(0, parts.count - 1)])
+  }
+}
+
+/// A choice together with the song it is for.
+export struct Snap {
+  choice: SnapChoice = SnapChoice()
+  measures: List<Measure> = [Measure()]
+  timebase: int = 480
+
+  computed unit: float = choice.unit(timebase)
+  /// The same in whole ticks, for lengths of notes.
+  computed length: int = max(nearest(unit), 1)
+
+  /// The start of the part that a tick is in.
+  func down(tick: float) -> int =
+    if choice.is_on { snapped(tick, part => part.floor()) } else { tick.floor() }
+
+  func round(tick: float) -> int = if choice.is_on { always_round(tick) } else { nearest(tick) }
+
+  /// Like `round`, when snapping is off too.
+  func always_round(tick: float) -> int = snapped(tick, nearest)
+
+  /// Parts are counted from the start of the measure, so they fit again after one of an odd length.
+  func snapped(tick: float, rule: (float) -> int) -> int {
+    let measure = measure_around(measures, tick.floor(), timebase)
+    let beats = if choice.count == 1.0 { measure.numerator } else { 4 }
+    let size = float(timebase * beats) / choice.count
+    return nearest(float(rule((tick - float(measure.tick)) / size)) * size) + measure.tick
+  }
+}
+
+/// The nearest whole number, and the higher one from the middle between two.
+export func nearest(value: float) -> int = (value + 0.5).floor()
+
+test "parts of a measure" {
+  let snap = Snap(choice: SnapChoice(part: 8))
+  expect snap.unit == 240.0
+  expect [0.0, 119.0, 120.0, 239.0, 240.0].map(t => snap.round(t)) == [0, 0, 240, 240, 240]
+  expect [0.0, 119.0, 120.0, 239.0, 240.0].map(t => snap.down(t)) == [0, 0, 0, 0, 240]
+}
+
+test "dotted parts and triplets" {
+  expect SnapChoice(part: 8, feel: .dotted).unit(480) == 360.0
+  expect SnapChoice(part: 8, feel: .triplet).unit(480) == 160.0
+  let fine = Snap(choice: SnapChoice(part: 128, feel: .dotted))
+  expect fine.unit == 22.5
+  expect fine.length == 23
+  expect [22.0, 34.0, 45.0].map(t => fine.round(t)) == [23, 45, 45]
+}
+
+test "without snapping a tick is a whole number" {
+  let snap = Snap(choice: SnapChoice(is_on: false))
+  expect snap.round(10.5) == 11
+  expect snap.down(10.5) == 10
+  expect snap.always_round(100.0) == 0
+  expect snap.always_round(130.0) == 240
+}
+
+test "a whole part is a measure, however long that is" {
+  let measures = [Measure(numerator: 3)]
+  expect Snap(choice: SnapChoice(part: 1), measures: measures).round(800.0) == 1440
+  expect Snap(choice: SnapChoice(part: 2), measures: measures).round(800.0) == 960
+}
+
+test "parts begin again with each measure" {
+  // A half does not fit into 3/4: the second measure begins at 1440, and there the halves start anew.
+  let snap = Snap(choice: SnapChoice(part: 2), measures: [Measure(numerator: 3)])
+  expect [1300.0, 1500.0, 2300.0].map(t => snap.down(t)) == [960, 1440, 1440]
+}
+
+test "finer and coarser" {
+  expect SnapChoice(part: 8).stepped(1).part == 16
+  expect SnapChoice(part: 1).stepped(-1).part == 1
+  expect SnapChoice(part: 128, feel: .triplet).stepped(1) == SnapChoice(part: 128, feel: .triplet)
+}

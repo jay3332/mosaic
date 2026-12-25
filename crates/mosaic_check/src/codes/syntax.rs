@@ -184,7 +184,7 @@ const name: string = "José"
     error(
         "syntax.escape",
         "The escape doesn't exist",
-        "A backslash in a string starts one of `\\n`, `\\r`, `\\t`, `\\\\`, `\\\"`, `\\'`, `\\0`, `\\$` and `\\u{…}`. The backslash itself is written twice.",
+        "A backslash in a string starts one of `\\n`, `\\r`, `\\t`, `\\\\`, `\\\"`, `\\'`, `\\0`, `\\$` and `\\u{…}`. The backslash itself is written twice. In a text such as `#\"C:\\music\"#` nothing is special, neither `\\` nor `$` nor `\"`.",
         r#"
 const folder: string = "C:\music"
 "#,
@@ -371,7 +371,7 @@ component Greeting {
     error(
         "syntax.missing_value",
         "The value is missing",
-        "Constants, states, contexts and tokens start with a value. If there is none yet, use an optional: `state chosen: string? = none`.",
+        "Constants, states, contexts and tokens start with a value. If there is none yet, use an optional: `state chosen: string? = none`. Only a service can leave a value to its implementations, if it leaves them a function, too.",
         r#"
 component Counter {
   state count: int
@@ -452,7 +452,7 @@ const people: int = 1_000
     error(
         "syntax.pattern",
         "This isn't a pattern",
-        "Patterns are literals, ranges, `_`, `none`, names, `.case(a, b)`, `(a, b)`, and several of these with `|` between them. Anything else is asked after an `if`: `case n if n > limit => …`.",
+        "Patterns are literals, ranges, `_`, `none`, names, `.case(a, b)`, `(a, b)`, and several of these with `|` between them. Anything else is asked after an `if`: `case n if n > limit => …`. There are none for lists: `items.get(0)` gives an item or `none`.",
         r#"
 func is_title(text: string, title: string) -> bool = match text {
   case "The $title" => true

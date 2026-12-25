@@ -29,8 +29,8 @@ impl<'a> Checker<'a> {
                     .iter()
                     .any(|w| !w.quiet && self.is_looked_at(w.module));
             let is_other = matches!(self.comps[comp].sort, Sort::Made | Sort::Template(_));
-            let waits = self.is_known_right(self.comps[comp].module);
-            if !is_other && is_looked_at && !waits && !self.is_stopped() {
+            let waits = self.is_known_right(info.module);
+            if !is_other && !waits && is_looked_at && !self.is_stopped() {
                 self.member_code(comp);
             }
         }

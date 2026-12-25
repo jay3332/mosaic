@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,6 +16,7 @@ use mosaic_check::{Checked, Project};
 
 use crate::answer::Failure;
 use crate::report::{Report, View, count};
+use crate::stage::Script;
 use crate::style::printable;
 
 /// A package with everything that it depends on, kept in memory.
@@ -55,6 +56,8 @@ struct Found {
     checked: OnceCell<Checked>,
     /// What is wrong, where nobody has asked for more than that.
     problems: OnceCell<Vec<Diagnostic>>,
+    /// The program for a stage.
+    scripts: RefCell<Vec<Arc<Script>>>,
 }
 
 impl Workspace {
@@ -177,6 +180,11 @@ impl Workspace {
     pub fn checked(&self) -> &Checked {
         let checked = &self.found.checked;
         checked.get_or_init(|| mosaic_check::check(&self.loaded.project))
+    }
+
+    /// What stages have made of the program since the last change.
+    pub(crate) fn scripts(&self) -> &RefCell<Vec<Arc<Script>>> {
+        &self.found.scripts
     }
 
     /// Everything that is wrong: with the packages, and in their modules. Finding it takes less than [`Self::checked`], so who

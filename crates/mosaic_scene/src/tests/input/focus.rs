@@ -333,6 +333,23 @@ fn autofocus() {
 }
 
 #[test]
+fn autofocus_of_a_view_that_has_the_control_inside() {
+    let wants = |inside| {
+        column()
+            .slot(PropId::Autofocus, 0)
+            .p(PropId::Autofocus, yes())
+            .with(inside)
+    };
+    let stage = Stage::new(column().with([
+        stop(),
+        wants(vec![block(1.0, 1.0, RED), row().with([stop()])]),
+    ]));
+    assert_eq!(stage.focused(), "f");
+    let nothing = Stage::new(column().with([wants(vec![block(1.0, 1.0, RED)])]));
+    assert_eq!(nothing.focused(), "");
+}
+
+#[test]
 fn what_gets_the_focus_is_scrolled_into_view() {
     let inner = || {
         let list = column().with([block(100.0, 200.0, RED), stop(), block(100.0, 200.0, RED)]);

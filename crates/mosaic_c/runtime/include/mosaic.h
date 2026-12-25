@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 3 // changes whenever something here changes
+#define MOS_INTERFACE 5 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -44,7 +44,7 @@ typedef struct mos_font {
   double size, line;
   int32_t weight;
   double tracking;
-  bool italic, tabular;
+  bool italic, tabular, ligatures;
 } mos_font;
 
 typedef struct mos_image_data { uint32_t owners; } *mos_image; // the rest is up to the library
@@ -236,8 +236,9 @@ typedef struct mos_handler {
 typedef struct mos_drop_items_data *mos_drop_items; // MOS_LIST(mos_drop_items, mos_drop_item, …)
 void mos_node_on(mos_node node, const mos_handler *handlers, uint32_t count, void *cx); // can be called several times
 
-// The node is the root of a component that asks for its size: after a layout that changed it, mos_resized is called.
-void mos_node_watch_size(mos_node node, void *cx);
+// The node is the root of a component that uses its width, its height or both: after a layout that changed one that it uses, mos_resized
+// is called.
+void mos_node_watch_size(mos_node node, void *cx, bool width, bool height);
 
 // `claim()` in a gesture that the node has, given as the `cx` of its handlers: from now on what is pressed on the node belongs to it alone.
 void mos_node_claim(mos_node node, const void *gesture);
@@ -346,6 +347,7 @@ mos_str mos_days_ago_text(int32_t year, int32_t month, int32_t day, int32_t now_
 
 mos_image mos_image_url(mos_str address);
 mos_image mos_image_bytes(mos_bytes data);
+mos_image mos_image_pixels(mos_bytes data, int32_t width); // red, green, blue and alpha of each, not multiplied
 
 MOS_MAP(mos_dict, mos_str, mos_str, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_KEEP, MOS_STR_DROP) // Map<string, string>
 typedef struct mos_request { mos_str url; uint8_t method; mos_dict headers; mos_str body; double timeout; } mos_request;

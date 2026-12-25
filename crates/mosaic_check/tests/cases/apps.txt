@@ -35,7 +35,7 @@ app Small { window Main { Home() } }
 
 ## the router in a component
 component Home { "Home" }
-component Shell { Column { Link("Home", to: "/"); Router() } }
+component Shell { Column { Link("Home", href: "/"); Router() } }
 app Small {
   route "/" => Home()
   window Main { Shell() }
@@ -97,7 +97,7 @@ app Small {
 >> app.setting 5:11 `random_title`: `random_title` prints, so a setting can't use it
 >>   note: constants are evaluated while compiling
 >> type.mismatch 6:13 `3`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 6:13 `3` -> `"3"`
+>>   fix (likely): write it as a text: 6:13 `3` -> `"3"`
 >> type.unknown_implied 7:15 `perfect`: `Fidelity` has nothing named `.perfect`
 >>   note: it has `.balanced`, `.cases`, `.exact` and `.native`
 >> app.setting 8:10 `"logo.gif"`: an icon is a PNG or SVG file
@@ -139,7 +139,7 @@ app Small {
 >> app.window 5:27 `wide`: `wide` prints, so a window can't use it
 >>   note: constants are evaluated while compiling
 >> type.mismatch 5:43 `3`: this is an `int`, and a `px` is expected
->>   fix (certain): give it the unit `px`: 5:44 `` -> `px`
+>>   fix (likely): give it the unit `px`: 5:44 `` -> `px`
 >> component.root 6:10 `Empty`: `Small.Empty` shows nothing
 >>   note: a component has one view among its members, such as a `Column { … }`
 
@@ -308,7 +308,7 @@ explore Card {
   vary size in 3px
 }
 >> type.mismatch 3:18 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 3:18 `1` -> `"1"`
+>>   fix (likely): write it as a text: 3:18 `1` -> `"1"`
 >> explore.target 4:8 `title`: `title` is changed twice
 >>   3:8 `title`: the first time is here
 >> type.mismatch 5:16 `3px`: this is a `px`, and a `List<px>` is expected
@@ -418,15 +418,15 @@ test "invites" {
 >>   2:9 `mailer`: it has functions without a body, so it needs an implementation
 >>   fix (likely): provide `PostMailer` in the app: 14:12 `` -> `\n  provide mailer = PostMailer()\n `
 >> warning name.unused 16:7 `a`: nothing uses the name `a`
->>   fix (certain): use `_` where a value isn't needed: 16:7 `a` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 16:7 `a` -> `_`
 >> warning name.unused 17:7 `b`: nothing uses the name `b`
->>   fix (certain): use `_` where a value isn't needed: 17:7 `b` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 17:7 `b` -> `_`
 >> service.missing 17:11 `render Invite()`: `Invite` needs the service `mailer`, and nothing provides it
 >>   10:28 `mailer`: it is needed here
 >>   2:9 `mailer`: it has functions without a body, so it needs an implementation
 >>   note: give it one: `with { mailer: PostMailer() }`
 >> warning name.unused 18:7 `c`: nothing uses the name `c`
->>   fix (certain): use `_` where a value isn't needed: 18:7 `c` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 18:7 `c` -> `_`
 
 ## missing services of an implementation
 service api { func get(path: string) -> string }

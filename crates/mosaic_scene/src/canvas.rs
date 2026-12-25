@@ -13,6 +13,7 @@ use crate::fill::Filler;
 use crate::glyphs::Glyphs;
 use crate::look::text_style;
 use crate::picture::Pictures;
+use crate::pixels::Pixels;
 use crate::place::{Place, both, union};
 use crate::text::{Ink, TextPainter};
 use crate::{Font, ImageRef, Paint, Point, Size, Str, fill};
@@ -71,6 +72,8 @@ enum Step {
     StrokePath(Path, Stroke),
     Text(Box<Label>),
     Image(ImageRef, Rect),
+    /// Everywhere in the drawing.
+    Pixels(Pixels),
     Save,
     Restore,
     Transform(Affine),
@@ -273,6 +276,13 @@ impl<'a> Canvas<'a> {
         self.step(Step::Image(image, rect));
     }
 
+    /// Paints all of the drawing with a function.
+    pub fn pixels(&mut self, pixels: Pixels) {
+        let Size { width, height } = self.drawing.size;
+        self.covers(PxRect::new(0.0, 0.0, width, height));
+        self.step(Step::Pixels(pixels));
+    }
+
     /// Remembers position, turn, size and clip until `restore`.
     pub fn save(&mut self) {
         self.saved.push(self.now);
@@ -402,6 +412,13 @@ impl Replay<'_> {
                         self.filler
                             .picture(self.painter, picture, &area.into(), &area, fit);
                     }
+                }
+                // It isn't known what is behind an effect in a terminal.
+                Step::Pixels(pixels) if pixels.is_effect && self.letters.is_some() => {}
+                Step::Pixels(pixels) => {
+                    let Size { width, height } = drawing.size;
+                    let area = PxRect::new(0.0, 0.0, width, height);
+                    pixels.paint(self.painter, area, self.filler.opacity);
                 }
                 Step::Save => {
                     self.painter.save();
@@ -543,6 +560,30 @@ impl Drawing {
     /// Makes sure that the next drawing counts as another one, because letters look different now.
     pub fn outdate(&mut self) {
         self.size.width = f32::NAN;
+    }
+
+    /// Whether something in it is an effect.
+    pub fn sees_behind(&self) -> bool {
+        let is_effect = |step: &Step| matches!(step, Step::Pixels(pixels) if pixels.is_effect);
+        self.steps.iter().any(is_effect)
+    }
+
+    /// Whether a function paints it, and nothing else.
+    pub fn is_only_pixels(&self) -> bool {
+        matches!(self.steps[..], [Step::Pixels(_)])
+    }
+
+    /// Calls a function with every picture that it shows.
+    pub fn each_image(&self, f: &mut dyn FnMut(ImageRef)) {
+        for step in &self.steps {
+            match step {
+                Step::FillRect(_, paint, _)
+                | Step::FillCircle(_, _, paint)
+                | Step::FillPath(_, paint) => fill::each_image(paint, f),
+                Step::Image(image, _) => f(*image),
+                _ => {}
+            }
+        }
     }
 
     /// Whether it shows a picture.

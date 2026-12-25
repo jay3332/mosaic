@@ -104,6 +104,13 @@ fn tracks(value: &Value) -> Tracks {
     }
 }
 
+/// A value of a property in a style or a theme, which last as long as the program.
+pub(super) fn lasting(value: &Value, kind: ValueKind, images: &mut Images) -> Out {
+    let out = to_scene(value, kind, None, images);
+    out.each_image(&mut |image| images.stays(image));
+    out
+}
+
 /// A value of a property. `none` is unset. `usual` is the motion for a transition that doesn't say its own.
 pub(super) fn to_scene(
     value: &Value,

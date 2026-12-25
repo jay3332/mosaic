@@ -470,11 +470,15 @@ impl Runtime {
                 self.listen(window, id, outer);
                 self.theme_now = theme;
             }
-            if let Some(instance) = instance.filter(|instance| instance.plan.uses_size) {
+            if let Some(instance) = instance.filter(|instance| instance.plan.uses_size.any()) {
                 view.sized.borrow_mut().push(instance);
             }
         }
-        if let Some(inner) = view.inner.as_ref().filter(|inner| inner.plan.uses_size) {
+        if let Some(inner) = view
+            .inner
+            .as_ref()
+            .filter(|inner| inner.plan.uses_size.any())
+        {
             view.sized.borrow_mut().push(inner.clone());
         }
         if let Some(root) = view
@@ -485,7 +489,10 @@ impl Runtime {
             root.node.set(Some(id));
         }
         if !view.sized.borrow().is_empty() {
-            self.scene_of(window).watch_size(id);
+            let sized = view.sized.borrow();
+            let width = sized.iter().any(|instance| instance.plan.uses_size.width);
+            let height = sized.iter().any(|instance| instance.plan.uses_size.height);
+            self.scene_of(window).watch_size(id, width, height);
         }
         if view.listens(EventId::Appear) || view.listens(EventId::Disappear) {
             view.is_fresh.set(true);

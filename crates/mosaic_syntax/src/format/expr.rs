@@ -33,7 +33,7 @@ impl<'a> Walker<'a> {
             | ExprKind::Call(_)
             | ExprKind::Try(_) => return self.postfix(expr, indent),
             ExprKind::List(items) => {
-                let style = if items.len() < 4 || !items.iter().all(is_short_literal) {
+                let style = if !are_mostly_short(items) {
                     ListStyle::Lines
                 } else if self.is_table(items) {
                     ListStyle::Table
@@ -99,13 +99,20 @@ impl<'a> Walker<'a> {
     /// The value after `=` or `=>`, which may go on the next line as a whole.
     pub fn value(&mut self, value: &'a Expr) {
         let style = match &value.kind {
-            ExprKind::Binary(..) => AssignStyle::Parts,
-            ExprKind::Match(_) => AssignStyle::Braces,
             ExprKind::Call(call) if call.args.as_deref().is_some_and(is_row_of_data) => {
                 AssignStyle::Row
             }
-            _ => AssignStyle::Start,
+            _ => style_of(value),
         };
+        self.value_as(style, value);
+    }
+
+    /// The value of a function after `=`. That is never a row of a table.
+    pub fn func_value(&mut self, value: &'a Expr) {
+        self.value_as(style_of(value), value);
+    }
+
+    fn value_as(&mut self, style: AssignStyle, value: &'a Expr) {
         let assign = self.assign(style);
         let hug = self.expr_indented(value, u8::from(style != AssignStyle::Parts));
         self.doc.assigned(assign, hug.map(|hug| hug.at));
@@ -472,7 +479,16 @@ impl<'a> Walker<'a> {
         } else {
             // `=> { … }` means the same as `{ … }`.
             if self.next() == T::FatArrow {
-                self.skip(T::FatArrow);
+                let between = self.next_start()..self.start_of(1);
+                let mut comments = self.comments[self.comment..].iter();
+                let next = comments.find(|c| c.span.start >= between.start);
+                if next.is_some_and(|c| c.span.start < between.end) {
+                    // It is about the body, and there it stands best after the `=>`.
+                    self.tok(T::FatArrow);
+                    self.space();
+                } else {
+                    self.skip(T::FatArrow);
+                }
             }
             let at = self.block(body);
             Some(Hug { at, block: false })
@@ -679,6 +695,14 @@ fn is_sum_in_parens(expr: &Expr) -> bool {
     )
 }
 
+fn style_of(value: &Expr) -> AssignStyle {
+    match &value.kind {
+        ExprKind::Binary(..) => AssignStyle::Parts,
+        ExprKind::Match(_) => AssignStyle::Braces,
+        _ => AssignStyle::Start,
+    }
+}
+
 /// True for `("name", "a long text")`: at most two literals, the last of them a long string. It stays on one line, and
 /// the string can stick out, because breaking the line rarely makes such a string fit and hides the names.
 fn is_row_of_data(args: &[Arg]) -> bool {
@@ -700,6 +724,12 @@ fn is_row_of_data(args: &[Arg]) -> bool {
 
 fn is_literal(expr: &Expr) -> bool {
     matches!(expr.kind, ExprKind::Str(_)) || is_short_literal(expr)
+}
+
+/// Whether the items of a list share lines: a few literals that are longer don't give each of the others its own line.
+fn are_mostly_short(items: &[Expr]) -> bool {
+    let short = items.iter().filter(|item| is_short_literal(item)).count();
+    items.len() >= 4 && short * 2 > items.len() && items.iter().all(is_literal)
 }
 
 /// True for values of which many go on one line.

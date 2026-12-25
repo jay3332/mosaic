@@ -132,10 +132,11 @@ export component EditorView {
     on pointer_down => focus.to("keys"),
   ) {
     Box(fill: true, clip: true, align: .top_start) {
+      // Without a height of their own, the rows can't push the lines below them out of a window that gets lower.
       if row_count == 0 {
-        Welcome(lines: room.lines)
+        Welcome(lines: room.lines, height: 0px)
       } else {
-        Column(width: .fill) {
+        Column(width: .fill, height: 0px) {
           for i in editor.top..<editor.top + room.lines key i {
             if let row = editor.buffer.rows.get(i) {
               Line(
@@ -222,9 +223,9 @@ service FakeWindow for window {
   func close() { is_closed = true }
 }
 
-/// Files in memory. Each one takes a second to be written.
+/// Files in memory. Writing one takes as long as `writing` waits.
 export service FakeFiles for files {
-  consume clock
+  property writing: async () -> void = async () => {}
   property texts: Map<string, string> = [:]
   property is_full: bool = false
   state written: Map<string, string> = [:]
@@ -233,7 +234,7 @@ export service FakeFiles for files {
     if let text = texts[path] { .ok(text) } else { .error(.not_found) }
 
   async func write_bytes(path: string, data: Bytes) -> Result<void, FileError> {
-    await clock.sleep(1s)
+    await writing()
     if is_full { return .error(.failed("No space left on device")) }
     written[path] = string.from_bytes(data) ?? ""
     return .ok
@@ -242,7 +243,7 @@ export service FakeFiles for files {
 
 test "writes and saves" {
   let clock = TestClock()
-  let files = FakeFiles()
+  let files = FakeFiles(writing: () => clock.sleep(1s))
   let start = Buffer.from("int x;\n", none)
   let view = render EditorView(file: "a.c", start: start) with { clock, files } at (640px, 384px)
   expect view.text.contains("a.c - 1 lines")
@@ -258,7 +259,7 @@ test "writes and saves" {
 
 test "what is typed while it saves is still a change" {
   let clock = TestClock()
-  let files = FakeFiles()
+  let files = FakeFiles(writing: () => clock.sleep(1s))
   let view = render EditorView(file: "a", start: Buffer()) with { clock, files }
   view.type("a")
   view.shortcut("s")
@@ -270,7 +271,10 @@ test "what is typed while it saves is still a change" {
 
 test "says why it can't save" {
   let clock = TestClock()
-  let view = render EditorView(file: "a", start: Buffer()) with { clock, files: FakeFiles(is_full: true) }
+  let view = render EditorView(file: "a", start: Buffer()) with {
+    clock,
+    files: FakeFiles(writing: () => clock.sleep(1s), is_full: true),
+  }
   view.type("a")
   view.shortcut("s")
   clock.advance(1s)
@@ -332,4 +336,15 @@ test "shows as many rows as the window has room for" {
   expect view.text.lines().filter(l => l.contains("row")).count == 8
   view.resize(640px, 320px)
   expect view.text.lines().filter(l => l.contains("row")).count == 18
+}
+
+test "a smaller window scrolls to the cursor" {
+  let start = Buffer.from("row\n".repeated(100), none)
+  let view = render EditorView(file: "a", start: start) with { clock: TestClock() } at (640px, 320px)
+  for _ in 0..<17 { view.press(.down) }
+  view.resize(640px, 80px)
+  expect view.text.lines().filter(l => l.contains("row")).count == 3
+  expect view.text.contains("18/100")
+  // The cursor is in the last of the three rows, and the two lines at the bottom are below it.
+  expect view.by_id("keys").bounds.bottom == 48px
 }

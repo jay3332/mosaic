@@ -1,0 +1,144 @@
+//! Months of beats that nobody measured, for the demo. The buckets are filled directly, because a year of beats would take too long.
+
+import demo_world.{Machine, Trouble, noise}
+import record.{Record, Stats, kept_beats}
+import status.{Beat}
+import uptime_calculator.{Bucket, Unit, UptimeCalculator}
+
+/// What was measured of a machine until now.
+export func past_of(machine: Machine, now: Instant) -> Record {
+  let end = now.plus(-24h * machine.paused_days)
+  let first = now.plus(-24h * machine.days)
+  let buckets = (unit: Unit) => past_buckets(machine, unit, first, end, now)
+  let calculator = UptimeCalculator(buckets(.minute), hours: buckets(.hour), days: buckets(.day))
+  let seen = machine.troubles.filter(t => t.start(now).ms < end.ms)
+  return Record(
+    past_beats(machine, end, now),
+    events: past_events(seen, first, end, now, machine),
+    calculator: calculator,
+    stats: Stats.of(calculator, now),
+  )
+}
+
+/// A group is down while something in it is. So it has the troubles of all that is in it.
+export func past_of_group(id: int, children: List<(string, Machine)>, now: Instant) -> Record {
+  let troubles = children.flat_map(
+    child => child.1.troubles
+      .filter(t => t.status is .down)
+      .map(t => t.with(message: "Child monitors down: ${child.0}")),
+  )
+  let days = children.map(c => c.1.days).max()
+  return past_of(
+    Machine(id, ping: none, days: days, good: "All children up and running", known: troubles, small: 0),
+    now,
+  )
+}
+
+func past_buckets(
+  machine: Machine,
+  unit: Unit,
+  first: Instant,
+  end: Instant,
+  begin: Instant,
+) -> List<Bucket> {
+  let last = unit.start(end)
+  let length = unit.seconds
+  let from = max(unit.start(first), last - length * (unit.kept - 1))
+  // The troubles of this time in order, so that each bucket has to look only at the next ones
+  let troubles = machine.troubles.filter(t => t.end(begin).ms > float(from) * 1000.0)
+  let calm = match unit {
+    case minute => 1.0
+    case hour => 0.3
+    case day => 0.12
+  }
+  var buckets: List<Bucket> = []
+  var next = 0
+  // One that is asked every five minutes has a beat only in each fifth minute
+  let stride = max(machine.interval / length, 1)
+  for i in 0..<((last - from) / length + 1) {
+    let start = from + i * length
+    let stop = min(float(start + length) * 1000.0, end.ms)
+    let begins = max(float(start) * 1000.0, first.ms)
+    if stop > begins && start / length % stride == 0 {
+      let beats = ((stop - begins) / 1000.0 / float(machine.interval)).round()
+      let all = max(beats, 1)
+      while next < troubles.count && troubles[next].end(begin).ms <= begins { next += 1 }
+      var bad = 0
+      var maintained = 0
+      var j = next
+      while j < troubles.count && troubles[j].start(begin).ms < stop {
+        let trouble = troubles[j]
+        let shared = min(stop, trouble.end(begin).ms) - max(begins, trouble.start(begin).ms)
+        let count = ceil_to(shared / 1000.0 / float(machine.interval), all)
+        if trouble.status is .maintenance { maintained += count } else { bad += count }
+        j += 1
+      }
+      maintained = min(maintained, all)
+      bad = min(bad, all - maintained)
+      let up = all - bad - maintained
+      let ping = machine.ping_at(Instant((begins + stop) / 2.0), calm)
+      let reach = if all > 1 { machine.spread * (0.6 + noise(machine.id, start / length)) } else { 0.0 }
+      buckets.push(Bucket(
+        start,
+        up: up,
+        down: bad,
+        maintenance: maintained,
+        average_ping: if up > 0 { ping ?? 0.0 } else { 0.0 },
+        lowest_ping: if up > 0 { max(1.0, (ping ?? 1.0) - reach) } else { 0.0 },
+        highest_ping: if up > 0 { ping.map(p => p + reach * 1.6) ?? 0.0 } else { 0.0 },
+      ))
+    }
+  }
+  return buckets
+}
+
+func ceil_to(count: float, limit: int) -> int = if count <= 0.05 { 0 } else { min(count.ceil(), limit) }
+
+func past_beats(machine: Machine, end: Instant, begin: Instant) -> List<Beat> {
+  // The last beat is some seconds ago, and for each monitor it is another time
+  let newest = end.plus(-1s * (noise(machine.id, 1) * 0.8 * float(machine.interval)).round())
+  let count = min(kept_beats, machine.days * 86400 / machine.interval)
+  var beats: List<Beat> = []
+  for i in 0..<count {
+    let at = newest.plus(-1s * machine.interval * (count - 1 - i))
+    beats.push(beat_at(machine, at, begin, beats.last))
+  }
+  return beats
+}
+
+func beat_at(machine: Machine, at: Instant, begin: Instant, previous: Beat?) -> Beat {
+  if let trouble = machine.trouble(at, begin) {
+    let retries = if trouble.status is .maintenance { 0 } else { (previous?.retries ?? 0) + 1 }
+    let is_new = previous?.status != trouble.status && !(trouble.status is .pending)
+    return Beat(trouble.status, at: at, message: trouble.message, important: is_new, retries: retries)
+  }
+  let was_bad = previous?.status == .down || previous?.status == .maintenance
+  let ping = machine.ping_at(at).map(p => float(p.round()))
+  return Beat(.up, at: at, message: machine.good, ping: ping, important: was_bad)
+}
+
+/// The newest first, and at the end the first beat of all.
+func past_events(
+  troubles: List<Trouble>,
+  first: Instant,
+  end: Instant,
+  begin: Instant,
+  machine: Machine,
+) -> List<Beat> {
+  let up = (at: Instant) => Beat(
+    .up,
+    at: at,
+    message: machine.good,
+    ping: machine.ping_at(at).map(p => float(p.round())),
+    important: true,
+  )
+  var events = [up(first)]
+  for trouble in troubles.filter(t => !(t.status is .pending)) {
+    let start = trouble.start(begin)
+    events.push(Beat(trouble.status, at: start, message: trouble.message, important: true, retries: 1))
+    // Another trouble may have begun before this one was over
+    let is_followed = machine.troubles.any(t => t != trouble && t.covers(trouble.end(begin), begin))
+    if trouble.end(begin).ms < end.ms && !is_followed { events.push(up(trouble.end(begin))) }
+  }
+  return events.sorted(e => -e.at.ms)
+}

@@ -1,0 +1,240 @@
+//! What a page is made of. The generator writes every document as JSON for these types: see `lib/data.mjs`.
+
+/// What words are in a program, which decides about their color.
+export enum Kind {
+  case plain
+  case keyword
+  case name
+  /// A name where it is declared.
+  case declared
+  case string
+  case number
+  case comment
+  case wrong
+  case right
+}
+
+export enum Style {
+  case plain
+  case strong
+  case slanted
+  case code
+  case strong_code
+  /// The name of a rule: code, as dark as a heading.
+  case title
+  /// A formula of the specification.
+  case formula
+  /// What stands lower in a formula.
+  case index
+  /// A word such as “Error” before a name.
+  case label
+
+  computed is_code: bool = match self { case code | strong_code => true  case _ => false }
+}
+
+/// Words that look alike from the first to the last. A text is a list of them.
+export struct Words {
+  text: string
+  kind: Kind = .plain
+  style: Style = .plain
+  /// Where they lead: a place of the site such as `/guide/state#remember-a-number`, or an address elsewhere.
+  to: string = ""
+}
+
+/// Something in the library: a property, an event, a function.
+export struct Member {
+  id: string = ""
+  code: List<Words>
+  docs: List<Words> = []
+  /// What a token for a color is in light and in dark.
+  colors: (Color, Color)?
+}
+
+/// An icon of the library, and words for what it can mean.
+export struct Glyph {
+  name: string
+  words: string
+  path: string
+
+  /// Whether each of these words begins one of its own.
+  func fits(wanted: List<string>) -> bool {
+    let own = " ${name.replace("_", " ")} $words".lower()
+    return wanted.all(w => own.contains(" $w"))
+  }
+}
+
+/// A page in a list of pages, with a few words about it.
+export struct Card {
+  title: string
+  to: string
+  is_code: bool = false
+  about: List<Words> = []
+  /// The name of a picture of the program that the page is about.
+  picture: string = ""
+  /// The number of its piece, which stands in the place of a picture.
+  piece: int = 0
+}
+
+/// A file of a program, and where it begins on the page.
+export struct File {
+  name: string
+  to: string
+  lines: int
+}
+
+/// A picture that Mosaic has painted, and how large it is.
+export struct Painted {
+  name: string
+  width: px
+  height: px
+}
+
+/// A program with one of several themes.
+export struct Look {
+  theme: string
+  picture: Painted
+}
+
+/// A part of a formula: a letter with what belongs to it, or a fraction.
+export struct Term {
+  text: string = ""
+  is_code: bool = false
+  /// How far it is from the term before it, for letters with the size 1. A line can break only where there is a space.
+  space: float = 0.0
+  /// What stands after it, lower and higher.
+  low: string = ""
+  high: string = ""
+  /// What stands over it, or in a fraction over the line, and what stands below that line.
+  over: List<Term> = []
+  under: List<Term> = []
+}
+
+/// One line of a formula with several, whose second halves begin below each other.
+export struct Equation {
+  left: List<Term> = []
+  right: List<Term>
+}
+
+/// A rule of the specification.
+export struct Rule {
+  id: string = ""
+  name: string = ""
+  /// What has to hold, and what follows from it.
+  above: List<List<Term>> = []
+  below: List<Term>
+  /// When the rule is used, in words.
+  says: List<Words> = []
+}
+
+/// What a note is about. Each kind has a color of its own.
+export enum NoteKind {
+  case plain
+  case example
+  case choice
+  case open
+  case algorithm
+  case error
+  case warning
+  case stop
+  case limit
+}
+
+export enum Block {
+  /// The headings of the specification have numbers.
+  case heading(level: int, id: string, words: List<Words>, number: string?)
+  case text(words: List<Words>, is_lead: bool)
+  /// Marks such as "1." or "a." for its items. Without them, each has a small square.
+  case list(marks: List<string>, items: List<List<Block>>)
+  case program(name: string, code: List<Words>)
+  /// `is_long` says that it has sentences.
+  case table(head: List<List<Words>>, at_end: List<bool>, is_long: bool, rows: List<List<List<Words>>>)
+  case members(List<Member>)
+  case note(kind: NoteKind, blocks: List<Block>)
+  case cards(title: string, id: string, cards: List<Card>, is_gallery: bool)
+  /// The files of the program that the page shows.
+  case files(List<File>)
+  /// What a component looks like, on a phone and where there is more room.
+  case preview(label: string, is_window: bool, narrow: Painted, wide: Painted)
+  /// The same program with several themes.
+  case looks(says: string, all: List<Look>)
+  /// All icons of the library.
+  case icons(List<Glyph>)
+  /// A program in a large window and in one like a phone.
+  case shots(name: string, title: string)
+  /// A formula with a tile of its own.
+  case formula(List<Equation>)
+  case rules(List<Rule>)
+  /// A form that rules have, and how it is read.
+  case judgment(form: List<Term>, says: List<Words>)
+  /// A line across the text.
+  case line
+}
+
+/// One page.
+export struct Page {
+  path: string
+  title: string
+  is_code: bool = false
+  /// Has no list of its parts, and its text is as wide as the page.
+  is_wide: bool = false
+  /// Such as "Chapter 3", above the title.
+  above: string = ""
+  /// For search engines and lists.
+  description: string = ""
+  /// The page in the list of all pages under which this one is found, if it isn't there itself.
+  up: string = ""
+  /// Its source in the repository.
+  source: string = ""
+  /// One sentence about all of it, which has a tile of its own.
+  lead: List<Words> = []
+  /// Decides how the piece beside the title looks. A page in a section has the number that it has there.
+  piece: int = 1
+  blocks: List<Block>
+
+  /// What stands in the tiles below its title.
+  computed all: List<Part> =
+    (if lead.is_empty { [] } else { [Part(blocks: [.text(words: lead, is_lead: true)])] }).concat(parts(
+      blocks,
+    ))
+}
+
+/// The words without their looks.
+export func plain(words: List<Words>) -> string = words.map(w => w.text).join("")
+
+/// What stands in one tile. Text shares one up to the next heading, and everything that has a look of its own is alone.
+export struct Part {
+  /// The heading that it begins with, for the list of what is on the page.
+  id: string = ""
+  title: string = ""
+  blocks: List<Block>
+
+  /// Whether it is text, which has space around it.
+  computed is_text: bool = blocks.is_empty || shares_tile(blocks[0])
+}
+
+/// Divides a page into what stands in its tiles. A heading of the second level begins a new one.
+export func parts(blocks: List<Block>) -> List<Part> {
+  var all: List<Part> = []
+  // Whether the last tile takes more text.
+  var is_open = false
+  for block in blocks {
+    if let .heading(level, id, words, _) = block, level == 2 {
+      all.push(Part(id: id, title: plain(words), blocks: [block]))
+      is_open = true
+    } else if !shares_tile(block) {
+      all.push(Part(blocks: [block]))
+      is_open = false
+    } else if is_open {
+      all[all.count - 1].blocks.push(block)
+    } else {
+      all.push(Part(blocks: [block]))
+      is_open = true
+    }
+  }
+  return all
+}
+
+func shares_tile(block: Block) -> bool = match block {
+  case heading | text | list | rules | judgment | line => true
+  case _ => false
+}

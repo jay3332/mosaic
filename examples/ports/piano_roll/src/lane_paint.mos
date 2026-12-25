@@ -1,0 +1,62 @@
+//! The pictures of the lanes below the roll.
+
+import curves.{Curve}
+import lane_space.{LaneDot, dot_radius}
+
+export struct LineInk {
+  line: Color
+  /// The inside of a dot that is chosen.
+  chosen: Color
+}
+
+/// Steps from value to value. The part between the line and its base is filled.
+export draw LaneLine(dots: List<LaneDot>, chosen: Set<int>, base: px, ink: LineInk) {
+  func paint(canvas: Canvas, size: Size) {
+    let soft = ink.line.faded(14%)
+    for (i, dot) in dots.enumerated() {
+      let right = dots.get(i + 1)?.at.x ?? size.width
+      let left = max(dot.at.x, -10px)
+      canvas.fill_rect(Rect(left, min(dot.at.y, base), right - left, (dot.at.y - base).abs()), soft)
+      canvas.fill_rect(Rect(left, dot.at.y - 1px, right - left, 2px), ink.line)
+      if let next = dots.get(i + 1) {
+        let top = min(dot.at.y, next.at.y) - 1px
+        canvas.fill_rect(Rect(next.at.x - 1px, top, 2px, (dot.at.y - next.at.y).abs() + 2px), ink.line)
+      }
+    }
+    for dot in dots {
+      canvas.fill_circle(dot.at, dot_radius, ink.line)
+      if chosen.contains(dot.id) { canvas.fill_circle(dot.at, dot_radius - 1.5px, ink.chosen) }
+    }
+  }
+}
+
+/// How a line or a curve will be, while it is drawn.
+export draw CurvePreview(from: Point, to: Point, curve: Curve, ink: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    var path = Path()
+    path.move_to(from)
+    for i in 1..32 {
+      let part = float(i) / 32.0
+      path.line_to(Point(from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * curve.at(part)))
+    }
+    canvas.stroke_path(path, Stroke(2px, ink, dash: [6px, 5px]))
+    for end in [from, to] { canvas.fill_circle(end, dot_radius, ink) }
+  }
+}
+
+export struct VelocityBar {
+  id: int
+  x: px
+  height: px
+  is_chosen: bool
+}
+
+export draw VelocityBars(bars: List<VelocityBar>, ink: Color, chosen: Color, edge: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    for bar in bars {
+      let body = Rect(bar.x, size.height - bar.height, 5px, bar.height)
+      canvas.fill_rect(body, if bar.is_chosen { chosen } else { ink }, 1px)
+      canvas.fill_rect(Rect(body.x, body.y, 5px, 2px), edge, 1px)
+    }
+  }
+}

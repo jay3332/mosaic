@@ -3,37 +3,54 @@
 //! Addresses, keys and proxies work as they do elsewhere, because it is the user's own `git` with its settings. It never
 //! asks for anything: several of them run at once, and there may be nobody who could answer.
 //!
+//! Settings of the user and the system count, but not those of the project that is built: it can be somebody else's, too, and
+//! settings can name programs. So `git` runs as if it weren't in any repository.
+//!
 //! What comes from a repository isn't trusted. Files are taken out of it byte by byte, so nothing in it can run, and
 //! filters, line endings and other settings of the user change nothing. Whatever it sends has a limit.
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 use std::{env, fs, io, thread};
 
 use super::Problem;
+use super::process::{self, Limits, cannot_start};
 use super::sha256;
-use super::tree::{Entry, Tree, show};
+use super::tree::{Entry, Tree, brief, show};
 use super::version::Version;
 
 type Get<T> = Result<T, Problem>;
 
 /// The most that a repository can send for the versions that are fetched together.
 const MOST_DOWNLOADED: u64 = 512 << 20;
+/// How long fetching may take, and writing the files of a version. A megabyte in a second is enough for the largest one.
+const LONGEST: Duration = Duration::from_secs(15 * 60);
+/// For everything else. A server that says nothing is noticed before, with a message that says more.
+const SHORT: Limits = Limits {
+    time: Duration::from_secs(2 * 60),
+    memory: 512 << 20,
+    folder: None,
+};
 /// The most that the list of its tags can have.
 const MOST_LISTED: u64 = 32 << 20;
 
 /// The tags of a repository that name versions, with the commit of each.
-pub(crate) struct Tags(BTreeMap<String, String>);
+pub(crate) struct Tags {
+    by_version: BTreeMap<Version, BTreeMap<String, String>>,
+    /// From the oldest to the newest. There can be half a million, and a stranger's `mosaic.toml` can ask for thousands that
+    /// aren't there, so each error has the same list.
+    pub versions: Arc<[Version]>,
+}
 
 impl Tags {
     pub fn of(url: &str) -> Get<Self> {
-        let output = run(git(url).args(["ls-remote", "--tags", "--", url]), None)?;
-        let mut tags = BTreeMap::new();
+        let output = run(git().args(["ls-remote", "--tags", "--", url]), &SHORT)?;
+        let mut by_version: BTreeMap<Version, BTreeMap<String, String>> = BTreeMap::new();
         for line in String::from_utf8_lossy(&output).lines() {
             let Some((object, name)) = line.split_once('\t') else {
                 continue;
@@ -41,39 +58,54 @@ impl Tags {
             let name = name.strip_prefix("refs/tags/").unwrap_or(name);
             // A tag with a message is an object of its own, and `^{}` stands for the commit behind it. It comes later.
             let name = name.strip_suffix("^{}").unwrap_or(name);
-            if Version::of_tag(name).is_some() {
+            if let Some(version) = Version::of_tag(name) {
+                let tags = by_version.entry(version).or_default();
                 tags.insert(name.to_owned(), object.to_owned());
             }
         }
-        Ok(Self(tags))
+        let versions = by_version.keys().copied().collect();
+        Ok(Self {
+            by_version,
+            versions,
+        })
     }
 
-    /// All versions, from the oldest to the newest.
-    pub fn versions(&self) -> Vec<Version> {
-        let mut versions: Vec<Version> = self
-            .0
-            .keys()
-            .filter_map(|tag| Version::of_tag(tag))
-            .collect();
-        versions.sort_unstable();
-        versions.dedup();
-        versions
+    fn for_version(&self, version: Version) -> impl Iterator<Item = (&String, &String)> {
+        self.by_version.get(&version).into_iter().flatten()
+    }
+
+    /// Where the tag for a version is now, if it isn't at this commit.
+    pub fn moved(&self, version: Version, commit: &str) -> Option<Moved> {
+        let mut found = self.for_version(version).map(|(_, commit)| commit);
+        let Some(first) = found.next() else {
+            return Some(Moved::Gone);
+        };
+        // Of two tags for a version, such as `v1.0.0` and `1.0.0`, one is enough.
+        let mut all = std::iter::once(first).chain(found);
+        let is_there = all.any(|other| other.eq_ignore_ascii_case(commit));
+        (!is_there).then(|| Moved::To(first.clone()))
     }
 
     /// The tag for a version, and the object that it names.
     pub fn find(&self, version: Version) -> Get<(&str, &str)> {
-        let mut found = self
-            .0
-            .iter()
-            .filter(|(tag, _)| Version::of_tag(tag) == Some(version));
+        let mut found = self.for_version(version);
         let Some((tag, commit)) = found.next() else {
-            return Err(Problem::NoTag(self.versions()));
+            return Err(Problem::NoTag(self.versions.clone()));
         };
         match found.find(|(_, other)| *other != commit) {
             Some((other, _)) => Err(Problem::TwoTags(tag.clone(), other.clone())),
             None => Ok((tag, commit)),
         }
     }
+}
+
+/// What has become of the tag of a version whose commit is known.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Moved {
+    /// It names this commit.
+    To(String),
+    /// There is no tag for the version.
+    Gone,
 }
 
 /// A new repository for a moment, with some commits of another one and without their history.
@@ -85,12 +117,14 @@ pub(crate) struct Clone<'a> {
 impl<'a> Clone<'a> {
     /// `like`: the name of any object in the other repository.
     pub fn new(folder: PathBuf, url: &'a str, like: &str) -> Get<Self> {
-        let mut command = git(url);
+        let mut command = git();
         command.args(["init", "--quiet", "--bare", "--template="]);
-        if like.len() == 64 {
-            command.arg("--object-format=sha256");
-        }
-        run(command.arg(&folder), None)?;
+        // The user can have chosen the other one for new repositories. Old versions of `git` know neither the variable nor
+        // SHA-256.
+        let hash = if like.len() == 64 { "sha256" } else { "sha1" };
+        command.env("GIT_DEFAULT_HASH", hash);
+        let folder = path::absolute(&folder).map_err(|error| Problem::cache(&folder, &error))?;
+        run(command.arg(&folder), &SHORT)?;
         Ok(Self { folder, url })
     }
 
@@ -104,12 +138,13 @@ impl<'a> Clone<'a> {
         self.fetch(&what, true)?;
         let commits = (0..tags.len()).map(|at| {
             let name = format!("refs/wanted/{at}^{{commit}}");
-            let commit = run(
-                self.git().args(["rev-parse", "--verify", "--quiet", &name]),
-                None,
-            );
-            let commit = commit.map_err(|_| {
-                Problem::Refused(format!("its tag {} doesn't name a commit", show(tags[at])))
+            let commit = run(self.git().args(["rev-parse", "--verify", &name]), &SHORT);
+            let commit = commit.map_err(|problem| match problem {
+                Problem::Git(message) if message.contains("expected commit type") => {
+                    let tag = show(tags[at]);
+                    Problem::Refused(format!("its tag {tag} doesn't name a commit"))
+                }
+                other => other,
             })?;
             Ok(String::from_utf8_lossy(&commit).trim().to_owned())
         });
@@ -119,17 +154,20 @@ impl<'a> Clone<'a> {
     /// Fetches commits, whether tags still name them or not. Those that are gone are missing afterwards.
     pub fn fetch_commits(&self, commits: &[&str]) -> Get<()> {
         let what: Vec<String> = commits.iter().map(|&commit| commit.to_owned()).collect();
-        if self.fetch(&what, true).is_ok() {
-            return Ok(());
+        match self.fetch(&what, true) {
+            // One of them is gone, or the server doesn't give out any commit. All of them give out branches and tags.
+            Err(Problem::Git(message))
+                if message.starts_with("remote error")
+                    || commits.iter().any(|commit| message.contains(commit)) => {}
+            other => return other,
         }
-        // One of them is gone, or the server doesn't give out any commit. All of them give out branches and tags.
         let all = ["+refs/tags/*:refs/tags/*", "+refs/heads/*:refs/heads/*"];
         self.fetch(&all.map(str::to_owned), false)
     }
 
     pub fn has(&self, commit: &str) -> bool {
         let name = format!("{commit}^{{commit}}");
-        is_object_name(commit) && run(self.git().args(["cat-file", "-e", &name]), None).is_ok()
+        is_object_name(commit) && run(self.git().args(["cat-file", "-e", &name]), &SHORT).is_ok()
     }
 
     /// `shallow`: without the history.
@@ -140,14 +178,19 @@ impl<'a> Clone<'a> {
             command.arg("--depth=1");
         }
         command.arg("--").arg(self.url).args(what);
-        run(&mut command, Some((&self.folder, MOST_DOWNLOADED))).map(drop)
+        let limits = Limits {
+            time: LONGEST,
+            memory: 2 << 30,
+            folder: Some((&self.folder, MOST_DOWNLOADED)),
+        };
+        run(&mut command, &limits).map(drop)
     }
 
-    /// Lists the files of a commit.
-    pub fn list(&self, commit: &str) -> Get<Vec<Entry>> {
+    /// Lists the files of a commit. `-t` names the folders, too, so that they can be counted.
+    pub fn list(&self, commit: &str) -> Get<Tree> {
         let mut child = self
             .git()
-            .args(["ls-tree", "-r", "-l", "-z", "--full-tree", commit])
+            .args(["ls-tree", "-r", "-t", "-l", "-z", "--full-tree", commit])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
@@ -178,7 +221,7 @@ impl<'a> Clone<'a> {
         if !ended {
             return Err(Problem::Git("the files of a commit can't be listed".into()));
         }
-        Ok(tree.files)
+        Ok(tree)
     }
 
     /// Writes files into a new folder, and gives the hash of all of them.
@@ -200,16 +243,24 @@ impl<'a> Clone<'a> {
             .collect();
         let written = thread::scope(|scope| {
             // From another thread, because `git` stops reading while nobody takes what it writes.
-            scope.spawn(move || {
+            let ask = move || {
                 if let Some(mut stdin) = stdin {
                     let _ = stdin.write_all(objects.as_bytes());
                 }
-            });
+            };
+            let thread = thread::Builder::new().spawn_scoped(scope, ask);
+            thread.map_err(|error| cannot_start(&error))?;
             // Taken in here, so that it is closed after a mistake. Otherwise the other thread could wait forever.
             let mut output = BufReader::new(stdout.expect("it is piped"));
             let mut list = HashList::default();
             let mut made = PathBuf::new();
+            let start = Instant::now();
             for file in &files {
+                // A small one can be a change of a large one, and that of a larger one.
+                if start.elapsed() > LONGEST {
+                    let why = "it takes too long to take the files out of it";
+                    return Err(Problem::Refused(why.into()));
+                }
                 let content = read_object(&mut output, file.size)?;
                 let place = folder.join(&file.path);
                 let parent = place.parent().unwrap_or(folder);
@@ -240,7 +291,7 @@ impl<'a> Clone<'a> {
     }
 
     fn git(&self) -> Command {
-        let mut command = git(self.url);
+        let mut command = git();
         command.arg("--git-dir").arg(&self.folder);
         command
     }
@@ -299,18 +350,33 @@ pub(crate) fn is_object_name(text: &str) -> bool {
 
 // The command.
 
-fn git(url: &str) -> Command {
+/// `git` in no repository, whatever the current folder is.
+fn plain_git() -> Command {
+    // Nothing can be there, because our own program isn't a folder.
+    let program = env::current_exe().unwrap_or_else(|_| "/dev/null".into());
     let mut command = Command::new("git");
+    command
+        .env("GIT_DIR", program.join("no-repository"))
+        .stdin(Stdio::null());
+    // It stops at once in a folder that somebody has removed, which can only happen here.
+    if cfg!(unix) {
+        command.current_dir("/");
+    }
+    command
+}
+
+fn git() -> Command {
+    let mut command = plain_git();
     // When this runs inside of a hook, `git` has told its own programs where the repository is.
     let own = |name: &OsStr| {
         let names = [
-            "GIT_DIR",
             "GIT_WORK_TREE",
             "GIT_INDEX_FILE",
             "GIT_PREFIX",
             "GIT_COMMON_DIR",
             "GIT_NAMESPACE",
             "GIT_SHALLOW_FILE",
+            "GIT_QUARANTINE_PATH",
         ];
         names.iter().any(|own| name == *own)
             || name.to_str().is_some_and(|name| {
@@ -326,10 +392,32 @@ fn git(url: &str) -> Command {
         // Neither cleans up in the background, in a folder that is about to go, nor runs hooks of the user in it.
         .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
         .args(["-c", "core.hooksPath=/dev/null"])
+        // Nobody is asked, neither on the terminal nor in a window. `git` takes the first program for that which is set, and
+        // an empty one is none. They would show up for any server that a package of a stranger names, and a script that
+        // always gives the same answer would give it to all of them. Helpers for credentials know which server they are for.
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_ALLOW_PROTOCOL", "https:http:ssh:git:file")
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null());
+        .env("GIT_ASKPASS", "")
+        .env("GCM_INTERACTIVE", "never")
+        // The same for `ssh`, also with a command of the user. It would take the terminal without `force`, and this program
+        // gives no answer.
+        .env("SSH_ASKPASS", "false")
+        .env("SSH_ASKPASS_REQUIRE", "force")
+        // More than the largest file needs. Without it, a commit with a long message takes as much as it wants.
+        .env("GIT_ALLOC_LIMIT", "300m")
+        .env("LC_ALL", "C");
+    // It would count more than the settings.
+    command.env_remove("GIT_ALLOW_PROTOCOL");
+    // No address has `http`, but a setting of the user can lead from one to a server that speaks nothing else. What a server
+    // says can't: with `user`, `git` doesn't follow it from `https` to `http`.
+    for rule in [
+        "allow=never",
+        "https.allow=always",
+        "ssh.allow=always",
+        "file.allow=always",
+        "http.allow=user",
+    ] {
+        command.args(["-c", &format!("protocol.{rule}")]);
+    }
     // Without these, a server that says nothing more is waited for until somebody stops it.
     for (name, value) in [
         ("GIT_HTTP_LOW_SPEED_LIMIT", "100"),
@@ -339,8 +427,8 @@ fn git(url: &str) -> Command {
             command.env(name, value);
         }
     }
-    let is_ssh = url.starts_with("ssh://") || !url.contains("://");
-    if is_ssh && uses_plain_ssh() {
+    // Settings can send any address over SSH.
+    if uses_plain_ssh() {
         let ssh = "ssh -oBatchMode=yes -oConnectTimeout=60 -oServerAliveInterval=30";
         command.env("GIT_SSH_COMMAND", ssh);
     }
@@ -352,9 +440,8 @@ fn uses_plain_ssh() -> bool {
     static PLAIN: OnceLock<bool> = OnceLock::new();
     *PLAIN.get_or_init(|| {
         let has = |name| env::var_os(name).is_some_and(|value: OsString| !value.is_empty());
-        let setting = Command::new("git")
+        let setting = plain_git()
             .args(["config", "--get", "core.sshCommand"])
-            .stdin(Stdio::null())
             .output();
         !has("GIT_SSH_COMMAND")
             && !has("GIT_SSH")
@@ -362,54 +449,16 @@ fn uses_plain_ssh() -> bool {
     })
 }
 
-/// Runs `git` and gives what it writes. If a folder gets larger than is allowed meanwhile, it is stopped.
-pub(crate) fn run(command: &mut Command, watched: Option<(&Path, u64)>) -> Get<Vec<u8>> {
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| cannot_start(&error))?;
-    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
-    let read = |from: Option<Box<dyn Read + Send>>, most: u64| {
-        let mut text = Vec::new();
-        if let Some(from) = from {
-            let _ = from.take(most).read_to_end(&mut text);
-        }
-        text
-    };
-    thread::scope(|scope| {
-        let output = scope.spawn(move || {
-            let text = read(stdout.map(|out| Box::new(out) as _), MOST_LISTED + 1);
-            (text.len() as u64 <= MOST_LISTED).then_some(text)
-        });
-        // The end says what went wrong, but nobody has to write megabytes for that.
-        let errors = scope.spawn(move || read(stderr.map(|out| Box::new(out) as _), 1 << 20));
-        let mut wait = Duration::from_millis(1);
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) => {}
-                Err(error) => return Err(Problem::Git(error.to_string())),
-            }
-            thread::sleep(wait);
-            wait = (wait * 3 / 2).min(Duration::from_millis(100));
-            if let Some((folder, most)) = watched
-                && size_of(folder) > most
-            {
-                end(child, true);
-                let most = most >> 20;
-                return Err(Problem::Refused(format!("it sends more than {most} MB")));
-            }
-        };
-        let (output, errors) = (output.join(), errors.join());
-        let Some(output) = output.ok().flatten() else {
-            return Err(Problem::Refused("it has too many tags".into()));
-        };
-        if status.success() {
-            return Ok(output);
-        }
-        Err(Problem::Git(first_error(&errors.unwrap_or_default())))
-    })
+/// Runs `git` and gives what it writes.
+pub(crate) fn run(command: &mut Command, limits: &Limits) -> Get<Vec<u8>> {
+    let ended = process::run(command, limits, MOST_LISTED)?;
+    if ended.output.len() as u64 > MOST_LISTED {
+        return Err(Problem::Refused("it has too many tags".into()));
+    }
+    if ended.is_success {
+        return Ok(ended.output);
+    }
+    Err(Problem::Git(first_error(&ended.errors)))
 }
 
 /// Waits for the end, and says whether it was a good one.
@@ -418,13 +467,6 @@ fn end(mut child: Child, stop: bool) -> bool {
         let _ = child.kill();
     }
     child.wait().is_ok_and(|status| status.success())
-}
-
-fn cannot_start(error: &io::Error) -> Problem {
-    match error.kind() {
-        io::ErrorKind::NotFound => Problem::NoGit,
-        _ => Problem::Git(error.to_string()),
-    }
 }
 
 /// The line that says what is wrong. Others say what to try with `git`, or come from the server.
@@ -443,8 +485,8 @@ pub(crate) fn first_error(text: &[u8]) -> String {
     let line = line
         .trim_start_matches("fatal: ")
         .trim_start_matches("error: ");
-    let plain: String = line.chars().filter(|c| !c.is_control()).take(400).collect();
-    without_password(&plain)
+    // In this order, because half of an address doesn't show where the password ends.
+    brief(&without_password(line))
 }
 
 /// Takes names and passwords out of the addresses in a text.
@@ -462,16 +504,4 @@ pub(crate) fn without_password(text: &str) -> String {
         rest = &after[end..];
     }
     result + rest
-}
-
-/// The size of all files in a folder.
-fn size_of(folder: &Path) -> u64 {
-    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
-    entries
-        .map(|entry| match entry.metadata() {
-            Ok(about) if about.is_dir() => size_of(&entry.path()),
-            Ok(about) => about.len(),
-            Err(_) => 0,
-        })
-        .sum()
 }

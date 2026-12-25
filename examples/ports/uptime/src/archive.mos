@@ -1,0 +1,41 @@
+//! Where everything stays between two runs. The original has a database for this.
+
+import archive_text.{read_record, write_record}
+import json
+import record.{Record}
+import setup.{Setup}
+
+export service archive {
+  func load_setup(now: Instant) -> Setup
+  func save_setup(setup: Setup)
+  func load_record(id: int, now: Instant) -> Record
+  func save_record(id: int, record: Record)
+  func remove_record(id: int)
+  /// True if what is in it was made up.
+  computed is_demo: bool = false
+}
+
+/// In the small storage that every system has for a program.
+export service StoredArchive for archive {
+  consume storage
+
+  func load_setup(now: Instant) -> Setup {
+    let text = storage.get("setup") else { return Setup() }
+    match json.decode<Setup>(text) {
+      case ok(setup) { return setup }
+      case error(_) {
+        // The next change writes over it, so it is put aside for somebody who can still read it.
+        storage.set("setup.unreadable", text)
+        return Setup()
+      }
+    }
+  }
+  func save_setup(setup: Setup) { storage.set("setup", json.encode(setup)) }
+
+  func load_record(id: int, now: Instant) -> Record =
+    if let text = storage.get(record_key(id)) { read_record(text, now) ?? Record() } else { Record() }
+  func save_record(id: int, record: Record) { storage.set(record_key(id), write_record(record)) }
+  func remove_record(id: int) { storage.remove(record_key(id)) }
+}
+
+func record_key(id: int) -> string = "record.$id"

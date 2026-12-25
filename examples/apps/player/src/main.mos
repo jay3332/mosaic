@@ -54,8 +54,8 @@ export component Main {
       title: "Needle",
       fill: true,
       navigation: Column {
-        NavItem("Collection", to: "/", icon: .disc_3)
-        NavItem("Liked songs", to: "/liked", icon: .heart, count: deck.liked.count)
+        NavItem("Collection", href: "/", icon: .disc_3)
+        NavItem("Liked songs", href: "/liked", icon: .heart, count: deck.liked.count)
       },
     ) { Router() }
     if deck.song != none { NowPlaying() }

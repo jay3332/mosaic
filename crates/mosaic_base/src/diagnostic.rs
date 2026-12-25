@@ -47,7 +47,11 @@ pub struct Edit {
 pub enum FixStatus {
     /// Applying it has been checked to satisfy every assertion involved.
     Proved,
-    /// It resolves this diagnostic and keeps the evident intent.
+    /// Whoever wrote the line would make it without thinking. `mosaic fix` makes it without anybody looking.
+    ///
+    /// Never certain is a fix that takes away something that was written and has a meaning, one that adds a unit or
+    /// converts a number, one that makes public what was hidden, one that chooses a name because it sounds like that of
+    /// another library, and one of two for the same place.
     Certain,
     /// A guess worth trying.
     Likely,

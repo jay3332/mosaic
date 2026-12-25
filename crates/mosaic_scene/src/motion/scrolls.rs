@@ -342,7 +342,8 @@ impl Scene {
         }
     }
 
-    fn takes_no_time(&self) -> bool {
+    /// Whether a scroll is where it goes at once, and its bars don't fade.
+    pub(crate) fn takes_no_time(&self) -> bool {
         self.reduced_motion || self.motion.still
     }
 }

@@ -1,0 +1,232 @@
+//! Drawings with `pixel`, painted by the processor.
+
+use std::rc::Rc;
+
+use mosaic_check::Project;
+use mosaic_interp::platform::Memory;
+use mosaic_interp::tools::{Action, Session, Setup};
+use mosaic_interp::{Look, Options};
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_scene::Size;
+
+fn start(source: &str, component: Option<&str>) -> Session {
+    let project = Project::single("main.mos", source);
+    let checked = mosaic_check::check(&project);
+    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+        let shown = mosaic_base::render::text(project.sources(), found, false);
+        panic!("{shown}");
+    }
+    let options = MonoOptions {
+        keep_all: true,
+        ..MonoOptions::default()
+    };
+    let program = Rc::new(mono_with(checked.program, &options).expect("a program that ends"));
+    let setup = Setup {
+        component: component.map(str::to_owned),
+        size: Size::new(300.0, 400.0),
+        ..Setup::default()
+    };
+    let platform = Box::new(Memory::default());
+    let session = Session::start(program, platform, setup, Options::default());
+    let session = session.expect("the setup is right");
+    assert_eq!(session.stopped(), None);
+    session
+}
+
+fn act(session: &mut Session, actions: &str) {
+    for action in Action::parse_all(actions).expect("these are actions") {
+        session.act(&action).expect("the view is there");
+    }
+}
+
+/// The second drawing shows what is behind it, 4px further to the right.
+#[test]
+fn a_shader_is_painted_without_a_graphics_card() {
+    let source = "
+draw Halves(left: Color, right: Color) {
+  func pixel(at: Point, size: Size) -> Color = if at.x < size.width / 2 { left } else { right }
+}
+draw Moved(by: px) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color = behind.at(Point(at.x + by, at.y))
+}
+component App {
+  state right = #0000ff
+  Column(align: .start) {
+    Box {
+      Halves(left: #ff0000, right: right, width: 40.5px, height: 20px)
+      Moved(by: 4px, width: 40px, height: 20px)
+    }
+    Button(on click { right = #00ff00 }) { \"Change\" }
+  }
+}";
+    let mut session = start(source, Some("App"));
+    let colors = |session: &mut Session, places: [u32; 4]| {
+        let picture = session.picture();
+        let scale = picture.width() / 300;
+        places.map(|x| picture.get((x * scale) as i32, (10 * scale) as i32))
+    };
+    // As `0xAABBGGRR`.
+    let (red, blue, green) = (0xff00_00ff, 0xffff_0000, 0xff00_ff00);
+    assert_eq!(
+        colors(&mut session, [1, 15, 17, 39]),
+        [red, red, blue, blue]
+    );
+    act(&mut session, "click \"Change\"");
+    assert_eq!(
+        colors(&mut session, [1, 15, 17, 39]),
+        [red, red, green, green]
+    );
+}
+
+/// Whatever a function for pixels reads, it has the values that the drawing has.
+#[test]
+fn a_shader_reads_what_is_around_it() {
+    let source = "
+theme Light: Base { color { accent = #ff0000 } }
+theme Other: Light { color { accent = #00ff00 } }
+app Main { theme = Light  dark_theme = Other  window Main() { App() } }
+const start = 0.25
+draw Parts(count: int, twice: int = count * 2, on: Color = color.accent) {
+  func step(at: px, side: px) -> float = at / side
+  func pixel(at: Point, size: Size) -> Color {
+    let part = step(at.x, size.width)
+    if part < start { return on }
+    if part < float(count) / float(twice) { return color.accent }
+    return if size.width == 40px && twice == 4 { on.mix(#0000ff, 100%) } else { #000000 }
+  }
+}
+component App {
+  Column(align: .start) {
+    Parts(count: 2, on: #ffffff, width: 40px, height: 20px)
+    Parts(count: 2, width: 40px, height: 20px)
+  }
+}";
+    let mut session = start(source, None);
+    let (white, red, green, blue) = (0xffff_ffff, 0xff00_00ff, 0xff00_ff00, 0xffff_0000);
+    for (dark, accent) in [(false, red), (true, green), (false, red)] {
+        session.set_look(Look {
+            dark,
+            ..Look::default()
+        });
+        let picture = session.picture();
+        let row = |y: i32| [5, 15, 30].map(|x| picture.get(x, y));
+        assert_eq!(row(10), [white, accent, blue]);
+        assert_eq!(row(30), [accent, accent, blue]);
+    }
+}
+
+/// It doesn't stop the program, and is told once with its place.
+#[test]
+fn a_pixel_that_stops_is_magenta() {
+    let source = "
+draw Broken(parts: int) {
+  func pixel(at: Point, size: Size) -> Color {
+    if at.y > 15px { panic(\"too low\") }
+    return if 10 / (parts - (at.x / 10px).truncate()) > 0 { #ffffff } else { #000000 }
+  }
+}
+component App {
+  state parts = 1
+  Column(align: .start) {
+    Broken(parts: parts, width: 40px, height: 20px)
+    Button(on click { parts = 3 }) { \"Change\" }
+  }
+}";
+    let mut session = start(source, Some("App"));
+    let magenta = |session: &mut Session| {
+        let picture = session.picture();
+        let scale = picture.width() / 300;
+        let at = |x: u32, y: u32| picture.get((x * scale) as i32, (y * scale) as i32);
+        [at(5, 5), at(15, 5), at(35, 5), at(5, 18)].map(|p| p == 0xffff_00ff)
+    };
+    assert_eq!(magenta(&mut session), [false, true, false, true]);
+    assert_eq!(magenta(&mut session), [false, true, false, true]);
+    let warnings = session.runtime().warnings().to_vec();
+    let messages: Vec<_> = warnings.iter().map(|w| w.message.as_str()).collect();
+    let begin = "`pixel` stops here for some pixels, which are magenta: ";
+    assert_eq!(
+        messages,
+        [
+            format!("{begin}int.divide_by_zero"),
+            format!("{begin}program.panic, \"too low\"")
+        ]
+    );
+    let text = |at: usize| {
+        let span = warnings[at].span;
+        &source[span.start as usize..span.end as usize]
+    };
+    assert_eq!(text(1), "panic(\"too low\")");
+    assert!(text(0).starts_with("10 / (parts"), "{}", text(0));
+    act(&mut session, "click \"Change\"");
+    assert!(session.stopped().is_none());
+    assert_eq!(magenta(&mut session), [false, false, true, true]);
+    assert_eq!(session.runtime().warnings().len(), 2);
+}
+
+/// These run as Rust for pixels, and as Mosaic everywhere else.
+#[test]
+fn pixels_have_the_same_mathematics() {
+    let functions = [
+        "a.sin()",
+        "a.cos()",
+        "a.tan()",
+        "(a * 1deg).sin()",
+        "(a * 1deg).cos()",
+        "a.exp()",
+        "a.ln()",
+        "a.log2()",
+        "a.log10()",
+        "a.cbrt()",
+        "a.pow(b)",
+        "a.hypot(b)",
+    ];
+    // The last digits decide about the color.
+    let rows: Vec<_> = functions
+        .iter()
+        .map(|f| format!("{f} * 1e9 % 1.0"))
+        .collect();
+    let source = format!(
+        "
+func shade(at: Point) -> Color {{
+  let a = at.x / 7px - 1.3
+  let b = at.y / 13px
+  let rows = [{}]
+  let value = rows[(at.y / 10px).floor()]
+  return if value.is_nan() {{ #ff0000 }} else {{ Color.from_channels((value.abs() * 255.0).floor(), 0, 0, 255) }}
+}}
+draw Pixels() {{ func pixel(at: Point, size: Size) -> Color = shade(at) }}
+draw Paints() {{
+  func paint(canvas: Canvas, size: Size) {{
+    for x in 0..<40 {{
+      for y in 0..<120 {{
+        let at = Point(1px * (float(x) + 0.5), 1px * (float(y) + 0.5))
+        canvas.fill_rect(Rect(1px * x, 1px * y, 1px, 1px), shade(at))
+      }}
+    }}
+  }}
+}}
+component App {{
+  Row(align: .start) {{
+    Pixels(width: 40px, height: 120px)
+    Paints(width: 40px, height: 120px)
+  }}
+}}",
+        rows.join(", ")
+    );
+    let mut session = start(&source, Some("App"));
+    let picture = session.picture();
+    let mut colors = std::collections::HashSet::new();
+    for y in 0..120 {
+        for x in 0..40 {
+            let color = picture.get(x, y);
+            assert_eq!(
+                color,
+                picture.get(x + 40, y),
+                "{} at {x}",
+                functions[y as usize / 10]
+            );
+            colors.insert(color);
+        }
+    }
+    assert!(colors.len() > 200, "{}", colors.len());
+}

@@ -135,6 +135,22 @@ fn code_ligatures() {
         },
     );
     assert_near(p.size().width, 6.0 * 10.6);
+    // Nor in a style without them: every sign is the glyph it has on its own.
+    let plain = TextStyle {
+        ligatures: false,
+        ..mono
+    };
+    for text in ["a -> b", "a != b", "a <= b", "--help"] {
+        let ids = |p: &Paragraph| glyphs(p, 0).iter().map(|g| g.0).collect::<Vec<_>>();
+        let alone: Vec<_> = text
+            .chars()
+            .flat_map(|c| ids(&styled(&mut db, &c.to_string(), mono)))
+            .collect();
+        let p = styled(&mut db, text, plain);
+        assert_eq!(ids(&p), alone, "{text}");
+        assert_near(p.size().width, text.len() as f32 * 9.6);
+        assert_ne!(ids(&styled(&mut db, text, mono)), alone, "{text}");
+    }
 }
 
 #[test]

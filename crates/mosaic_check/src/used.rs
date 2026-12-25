@@ -1,7 +1,8 @@
 //! Checking only as much of the library as a program uses: see [`diagnose`].
 
+use mosaic_base::{Span, Symbol};
 use mosaic_ir::{CompId, FuncId, GlobalId};
-use mosaic_syntax::ast::{Item, ItemKind};
+use mosaic_syntax::ast::ItemKind;
 
 use crate::checker::{Checked, Checker, Mention};
 use crate::comps::Sort;
@@ -23,14 +24,18 @@ pub(crate) struct Used {
     open_funcs: Vec<FuncId>,
     open_globals: Vec<GlobalId>,
     open_comps: Vec<CompId>,
+    /// Names of components and functions of the library that count as used.
+    wanted: Set<Symbol>,
+    /// What the themes of the program need was looked for.
+    has_shaded: bool,
 }
 
 /// Finds everything that is wrong, like [`crate::check`], in a fraction of the time for small programs: of the library, only
-/// the code that the program uses is checked. With a theme of its own it takes as long as `check`.
+/// the code that the program uses is checked.
 ///
 /// The library has no mistakes, so the diagnostics are the same. In the program, functions, constants and components of the
-/// library that nothing uses have no code, and the index has no references from there. So this is for telling what is wrong,
-/// and not for running the program.
+/// library that nothing uses have no code, and the index has no references from there. So this is for telling what is wrong.
+/// To run the program, take [`check_for`].
 ///
 /// ```
 /// let project = mosaic_check::Project::single("a.mos", "const a: int(where it > 1) = \"b\".count\n");
@@ -38,26 +43,36 @@ pub(crate) struct Used {
 /// assert_eq!(mosaic_check::diagnose(&project).diagnostics, all);
 /// ```
 pub fn diagnose(project: &Project) -> Checked {
+    check_for(project, &[])
+}
+
+/// The same for running parts of a program: components, service implementations and functions of the library with these names have
+/// all of their code too, whether the program uses them or not.
+///
+/// What [`mosaic_ir::mono`] reaches from the program and from them is complete. So don't let it keep more than that, as
+/// [`keep_all`](mosaic_ir::mono::MonoOptions::keep_all) and [`exported`](mosaic_ir::mono::MonoOptions::exported) do.
+///
+/// ```
+/// use mosaic_ir::mono::{MonoOptions, mono_with};
+///
+/// let project = mosaic_check::Project::new();
+/// let checked = mosaic_check::check_for(&project, &["Badge"]);
+/// let badge = checked.program.comps.iter().find(|comp| comp.name.as_str() == "Badge").unwrap();
+/// let options = MonoOptions { roots: vec![badge.path], ..MonoOptions::app() };
+/// assert!(mono_with(checked.program, &options).is_ok());
+/// ```
+pub fn check_for(project: &Project, library: &[&str]) -> Checked {
     project.parse_all();
     let looked = on_large_stack(|| {
         let mut checker = Checker::new(project, Look::default());
         checker.used.is_on = true;
+        checker.used.wanted = library.iter().map(|name| Symbol::new(name)).collect();
         checker.run()
     });
     looked.expect("nothing stops it").checked
 }
 
 impl Checker<'_> {
-    /// Looks at the whole library after all if the program has a theme. Its colors have to fit everything that shows them, also
-    /// components that the program doesn't use.
-    pub fn themes_need_all(&mut self) {
-        let is_theme = |item: &Item| matches!(item.kind, ItemKind::Theme(_));
-        let own = self.modules.iter().filter(|module| !module.is_std);
-        if own.flat_map(|module| &module.ast.items).any(is_theme) {
-            self.used.is_on = false;
-        }
-    }
-
     /// Whether the code of a module is left alone until something uses it, and has no mistakes.
     pub fn is_known_right(&self, module: ModuleId) -> bool {
         self.used.is_on && self.modules[module].is_std
@@ -94,6 +109,24 @@ impl Checker<'_> {
 
     /// Checks the code of the library that was used so far, and what that uses in turn.
     pub fn used_code(&mut self) {
+        if self.used.is_on && !std::mem::replace(&mut self.used.has_shaded, true) {
+            self.uses_shaded();
+        }
+        let wanted = std::mem::take(&mut self.used.wanted);
+        if !wanted.is_empty() {
+            let comps = self.comps.iter_enumerated();
+            let named =
+                comps.filter(|(_, c)| wanted.contains(&c.name) && self.modules[c.module].is_std);
+            for id in named.map(|(id, _)| id).collect::<Vec<_>>() {
+                self.uses_comp(id);
+            }
+            let funcs = self.funcs.iter_enumerated();
+            let funcs = funcs.filter(|(_, f)| self.modules[f.module].is_std);
+            let named = funcs.filter(|(id, _)| wanted.contains(&self.program.funcs[*id].name));
+            for id in named.map(|(id, _)| id).collect::<Vec<_>>() {
+                self.uses(Mention::Func(id));
+            }
+        }
         loop {
             // Components come last, as they do when everything is checked: the types of functions are all known then.
             if let Some(id) = self.used.open_funcs.pop() {
@@ -110,10 +143,59 @@ impl Checker<'_> {
                     }
                     self.member_code(id);
                 }
-            } else {
+            } else if !self.uses_defaults() {
                 return;
             }
         }
+    }
+
+    /// Notes everything of the library that has a background, if the program has a theme of its own: its colors must be right there
+    /// too, whether the program uses it or not. See [`Self::note_shades`].
+    fn uses_shaded(&mut self) {
+        let mut themes = self.themes.infos.indices();
+        if !themes.any(|theme| self.is_own_theme(theme)) {
+            return;
+        }
+        let mut names: Set<Span> = Set::default();
+        for module in self.modules.iter().filter(|module| module.is_std) {
+            for item in &module.ast.items {
+                let name = match &item.kind {
+                    ItemKind::Component(component) => component.name.span,
+                    ItemKind::Template(template) => template.name.span,
+                    _ => continue,
+                };
+                if self.text(item.span).contains("background") {
+                    names.insert(name);
+                }
+            }
+        }
+        for id in self.comps.indices() {
+            if names.contains(&self.program.comps[id].span)
+                && self.comps[id].sort == Sort::Component
+            {
+                self.uses_comp(id);
+            }
+        }
+        for id in self.templates.infos.indices() {
+            if names.contains(&self.templates.infos[id].ast.name.span) {
+                self.template_says(id, None);
+            }
+        }
+    }
+
+    /// Notes the implementations that services have by themselves, for all services that checked components consume. Says
+    /// whether there is a new one.
+    fn uses_defaults(&mut self) -> bool {
+        let mut found = Vec::new();
+        for (id, comp) in self.program.comps.iter_enumerated() {
+            if self.used.comps.contains(&id) || !self.is_known_right(self.comps[id].module) {
+                let services = comp.consumes.iter();
+                found
+                    .extend(services.filter_map(|service| self.program.services[*service].default));
+            }
+        }
+        found.into_iter().for_each(|comp| self.uses_comp(comp));
+        !self.used.open_comps.is_empty()
     }
 
     fn used_func(&mut self, id: FuncId) {

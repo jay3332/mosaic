@@ -1,0 +1,344 @@
+//! The roll itself: notes can be drawn, moved, made longer, chosen and thrown away here.
+
+import desk.{desk}
+import editor.{editor}
+import note_drag.{NoteDrag}
+import playback.{playback}
+import press.{has_command}
+import region.{Edge, Region, Spot, edge_at, edge_reach, touch_reach}
+import roll_paint.{GhostShapes, Lanes, NoteInk, NoteShapes}
+import roll_space.{note_at}
+import track.{Note, Track}
+import track_colors.{chosen_tint, track_tint}
+import track_names.{track_name}
+
+/// What the pointer does since it was pressed.
+enum Held {
+  case nothing
+  case notes(NoteDrag)
+  /// Drawing a rectangle from a point. With the pencil it is made of whole keys, and it goes away at the end.
+  case marking(from: Spot, is_whole: bool)
+  case scrolling(from: Point)
+  case erasing
+}
+
+export component Stage {
+  consume desk
+  consume editor
+  consume playback
+
+  event menu?(at: Point)
+
+  state held: Held = .nothing
+  /// The note under the pointer as it was last seen, to hear it when its key changes.
+  state grabbed: Note? = none
+  state has_begun = false
+  state pointer: Cursor = .auto
+
+  computed is_drum: bool = editor.is_rhythm
+  /// Drums reach to the left of their tick, by half a key.
+  computed margin: float = if is_drum { desk.keys.scale / 2.0 / desk.time.scale } else { 0.0 }
+  computed seen: List<Note> = editor.track.notes_between(desk.time.from, desk.time.to + margin)
+  // Two pictures, so that the notes which stay aren't painted again while others move.
+  computed resting: List<Note> = seen.filter(n => !editor.picked.contains(n.id))
+  computed chosen: List<Note> = seen.filter(n => editor.picked.contains(n.id))
+  computed ghosts: List<Track> = editor.song.tracks.filter(
+    t => t.id != editor.track_id && !t.notes.is_empty && !desk.hidden.contains(t.id),
+  )
+  computed tint: Color = track_tint(editor.track, color.accent)
+  computed ink: NoteInk = NoteInk(
+    loud: tint,
+    quiet: color.note_quiet,
+    edge: if look.dark { tint.lighter(0.12) } else { tint.darker(0.12) },
+    label: font.caption,
+  )
+  computed bright: Color = chosen_tint(tint, look.dark)
+  computed region_rect: Rect? = editor.region.map(
+    r => run(() => {
+      let x = desk.place.x(r.from)
+      let y = 1px * desk.keys.y_of(r.top)
+      return Rect(x: x, y: y, width: desk.place.x(r.to) - x, height: 1px * desk.keys.y_of(r.bottom) - y)
+    }),
+  )
+
+  func spot(point: Point) -> Spot =
+    Spot(tick: desk.time.tick_at(point.x / 1px), key: desk.keys.exact_key_at(point.y / 1px))
+  func whole_spot(point: Point) -> Spot =
+    Spot(tick: desk.time.tick_at(point.x / 1px), key: float(desk.keys.exact_key_at(point.y / 1px).ceil()))
+
+  func edge(p: Pointer, x: px, width: px) -> Edge =
+    edge_at(p.position.x / 1px, x / 1px, width / 1px, if p.kind == .touch { touch_reach } else { edge_reach })
+
+  func begin(p: Pointer) {
+    desk.use_pane(.notes)
+    has_begun = false
+    match p.button {
+      case middle => held = .scrolling(from: p.position)
+      case secondary {
+        if desk.tool == .pencil {
+          held = .erasing
+          editor.begin()
+          erase(p.position)
+        }
+        let is_on_region = region_rect?.contains(p.position) ?? false
+        let is_free = !is_on_region && (desk.tool == .selection || note(p.position) == none)
+        if p.clicks % 2 == 0 && is_free { desk.toggle_tool() }
+      }
+      case _ => press(p)
+    }
+  }
+
+  func note(point: Point) -> Note? = note_at(seen, point, desk.place, is_drum)
+
+  func press(p: Pointer) {
+    if let rect = region_rect, rect.contains(p.position) {
+      let part = edge(p, rect.x, rect.width)
+      if part == .center && has_command(p) { copy_in_place() }
+      drag(part, p, none)
+    } else if desk.tool == .selection {
+      mark(p, is_whole: false)
+    } else if let note = note(p.position) {
+      press_note(note, p)
+    } else if p.modifiers.shift || has_command(p) {
+      mark(p, is_whole: true)
+    } else {
+      add_note(p)
+    }
+  }
+
+  func press_note(note: Note, p: Pointer) {
+    if p.modifiers.shift {
+      editor.toggle_note(note.id)
+      return
+    }
+    if !editor.picked.contains(note.id) { editor.pick([note.id]) }
+    playback.start_preview(note.number)
+    let rect = desk.place.rect(note, is_drum)
+    drag(if is_drum { .center } else { edge(p, rect.x, rect.width) }, p, note)
+  }
+
+  func drag(edge: Edge, p: Pointer, note: Note?) {
+    grabbed = note
+    held = .notes(NoteDrag(
+      edge: edge,
+      notes: editor.track.notes.filter(n => editor.picked.contains(n.id)),
+      grabbed: note,
+      region: editor.region,
+      start: whole_spot(p.position),
+    ))
+  }
+
+  /// The copies are moved, and the notes stay.
+  func copy_in_place() {
+    editor.begin()
+    has_begun = true
+    var changed = editor.track
+    let copies = changed.copy_notes(editor.picked, by: 0)
+    editor.edit_track(_ => changed)
+    editor.pick(copies)
+  }
+
+  func add_note(p: Pointer) {
+    let at = whole_spot(p.position)
+    if editor.track.is_conductor || at.key < 0.0 || at.key > 127.0 { return }
+    let length =
+      if is_drum { max(editor.song.timebase / 8, 1) } else { desk.last_duration ?? desk.snap.length }
+    let tick = if is_drum { desk.snap.round(at.tick) } else { desk.snap.down(at.tick) }
+    let note = Note(id: 0, tick: tick, duration: length, number: at.key.round(), velocity: desk.new_velocity)
+    editor.begin()
+    has_begun = true
+    var changed = editor.track
+    let id = changed.add_note(note)
+    editor.edit_track(_ => changed)
+    editor.pick([id])
+    playback.start_preview(note.number)
+    drag(.center, p, note.with(id: id))
+  }
+
+  func mark(p: Pointer, is_whole: bool) {
+    let from = if is_whole { whole_spot(p.position) } else { spot(p.position) }
+    if !playback.is_playing { playback.seek(desk.snap.round(from.tick)) }
+    held = .marking(from: from, is_whole: is_whole)
+    editor.set_region(none)
+    if !is_whole { editor.pick([]) }
+  }
+
+  func move(p: Pointer) {
+    match held {
+      case nothing {}
+      case notes(drag) => move_notes(drag, p)
+      case marking(from, is_whole) {
+        let to = if is_whole { whole_spot(p.position) } else { spot(p.position) }
+        editor.set_region(Region.between(snapped(from, is_whole), snapped(to, is_whole)))
+      }
+      case scrolling(from) {
+        desk.set_follows(false)
+        desk.scroll_by((from.x - p.position.x) / 1px, (from.y - p.position.y) / 1px)
+        held = .scrolling(from: p.position)
+      }
+      case erasing => erase(p.position)
+    }
+  }
+
+  func snapped(spot: Spot, is_whole: bool) -> Spot =
+    if is_whole { spot } else { spot.with(tick: float(desk.snap.round(spot.tick))) }
+
+  func move_notes(drag: NoteDrag, p: Pointer) {
+    let to = drag.at(whole_spot(p.position), desk.snap, free: p.modifiers.shift)
+    if !has_begun {
+      // A click changes nothing, so it isn't something to undo.
+      if to.region == editor.region && to.notes == drag.notes { return }
+      editor.begin()
+      has_begun = true
+    }
+    editor.put_notes(to.notes)
+    if drag.grabbed == none { editor.set_region(to.region) }
+    if let before = grabbed, let now = to.notes.find(n => n.id == before.id) {
+      if now.number != before.number { playback.start_preview(now.number) }
+      if now.tick != before.tick || now.duration != before.duration { desk.remember_duration(now.duration) }
+      grabbed = now
+    }
+  }
+
+  func erase(point: Point) {
+    let note = note(point) else { return }
+    editor.edit_track(track => {
+      var changed = track
+      changed.remove([note.id])
+      return changed
+    })
+  }
+
+  func end() {
+    match held {
+      case notes(drag) {
+        // A press on a note that didn't move it chooses only that one.
+        if let note = drag.grabbed, !has_begun { editor.pick([note.id]) }
+      }
+      case marking(_, is_whole) {
+        let region = editor.region
+        if let region = region, is_whole || !region.is_empty {
+          editor.pick(Set.from(editor.track.notes.filter(region.holds).map(n => n.id)))
+        } else {
+          // A click on an empty place.
+          editor.pick([])
+        }
+        if is_whole || (region?.is_empty ?? true) { editor.set_region(none) }
+      }
+      case _ {}
+    }
+    playback.end_preview()
+    held = .nothing
+    grabbed = none
+  }
+
+  func point(p: Pointer) {
+    if held != .nothing { return }
+    let rect = if let rect = region_rect, rect.contains(p.position) {
+      rect
+    } else if desk.tool == .pencil {
+      note(p.position).map(n => desk.place.rect(n, is_drum))
+    } else {
+      none
+    }
+    let next: Cursor = if let rect = rect {
+      if edge(p, rect.x, rect.width) == .center || is_drum {
+        .move
+      } else {
+        .resize_horizontal
+      }
+    } else if desk.tool == .selection {
+      .crosshair
+    } else {
+      .auto
+    }
+    if next != pointer { pointer = next }
+  }
+
+  Box(
+    width: .fill,
+    height: .fill,
+    clip: true,
+    cursor: pointer,
+    role: .image,
+    label: "Notes of ${track_name(editor.track)}: ${editor.track.notes.count}",
+    on pointer_down(p) => begin(p),
+    on pointer_move(p) {
+      move(p)
+      point(p)
+    },
+    on pointer_up => end(),
+    on pointer_cancel => end(),
+    on context_menu(p) => if desk.tool == .selection { menu(p.position) },
+    on resize(size) => desk.set_view(size.width / 1px, size.height / 1px),
+    focusable: true,
+    on focus => desk.use_pane(.notes),
+    when focus_visible { set border = color.focus },
+  ) {
+    Lanes(
+      at: desk.place,
+      scale: desk.scale?.keys,
+      beats: desk.beats,
+      lane: color.lane,
+      lane_dark: color.lane_dark,
+      lane_scale: color.lane_scale,
+      line: color.grid,
+      line_strong: color.grid_strong,
+      width: .fill,
+      height: .fill,
+    )
+    for track in ghosts key track.id { Ghost(track: track, width: .fill, height: .fill) }
+    NoteShapes(notes: resting, at: desk.place, is_drum: is_drum, ink: ink, width: .fill, height: .fill)
+    NoteShapes(
+      notes: chosen,
+      at: desk.place,
+      is_drum: is_drum,
+      ink: ink.with(loud: bright, quiet: bright.mix(color.note_quiet, 35%)),
+      width: .fill,
+      height: .fill,
+    )
+    if let rect = region_rect {
+      Box(
+        width: rect.width,
+        height: rect.height,
+        offset_x: rect.x,
+        offset_y: rect.y,
+        background: color.accent.faded(if desk.pane == .notes { 10% } else { 5% }),
+        border: color.accent.faded(if desk.pane == .notes { 100% } else { 30% }),
+      )
+    }
+    Playhead()
+  }
+}
+
+/// Notes of another track. They stay as they are while the notes of the chosen track move.
+component Ghost {
+  property track: Track
+  consume desk
+
+  computed tint: Color =
+    if track.color == none { color.ghost } else { track_tint(track, color.ghost).mix(color.ghost, 62%) }
+
+  GhostShapes(
+    notes: track.notes_between(desk.time.from, desk.time.to),
+    at: desk.place,
+    is_drum: track.is_rhythm,
+    tint: tint,
+    width: .fill,
+    height: .fill,
+  )
+}
+
+/// The line that goes through the song while it plays.
+export component Playhead {
+  consume desk
+  consume playback
+
+  computed x: float = desk.time.x_of(playback.heard)
+
+  if x >= -1.0 && x <= desk.time.width {
+    Box(width: 1px, height: .fill, offset_x: 1px * x.round(), background: color.playhead)
+  } else {
+    Box(width: 0px, height: 0px)
+  }
+}

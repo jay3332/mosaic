@@ -179,7 +179,7 @@ pub(crate) struct Checker<'a> {
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
     pub lang: Lang,
-    /// The parameters of the function of a shader. Among them, `Layer` means what is behind it.
+    /// The type of a parameter that may be what is behind an effect. There, `Layer` means that.
     pub behind_at: Option<Span>,
 
     /// Default values that were checked.
@@ -321,15 +321,14 @@ impl<'a> Checker<'a> {
         self.take_syntax();
         // Names, then types, then code: each step only needs what the ones before it have found.
         self.collect();
-        self.themes_need_all();
         self.signatures();
         self.declare_templates();
         self.declarations();
         self.prepare_facts();
         self.declare_theme_uses();
         self.bodies();
-        self.used_code();
         self.theme_values();
+        self.used_code();
         self.component_bodies();
         self.apps_and_tests();
         self.used_code();
@@ -355,6 +354,7 @@ impl<'a> Checker<'a> {
             self.lost_changes();
             self.check_themes();
             self.idle_watches();
+            self.type_circles();
             self.component_rules();
             self.primitives();
             self.shaders();
@@ -362,6 +362,9 @@ impl<'a> Checker<'a> {
         }
         self.check_literals();
         self.index.finish();
+        if self.look.files.is_none() {
+            self.unused_declarations();
+        }
         self.finish_diagnostics();
         let checked = Checked {
             program: self.program,

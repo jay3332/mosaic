@@ -164,6 +164,7 @@ pub fn random(seed: u64) -> Random {
                 locals,
                 expr,
                 deps: BitSet::new(),
+                needs_size: false,
             };
             let id = g.b.cell(comp, "computed", ty, CellKind::Computed(code));
             g.cells.push((id, ty, false));

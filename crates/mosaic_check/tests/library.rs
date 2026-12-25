@@ -14,6 +14,8 @@ fn nothing_is_said_about_the_library() {
     let project = Project::new();
     let checked = check_all(&project);
     assert!(checked.diagnostics.is_empty());
+    let of_less = mosaic_check::diagnose(&project).diagnostics;
+    assert!(of_less.is_empty(), "{of_less:?}");
     let count = checked.program.funcs.len();
     assert!(count > 350, "only {count} functions");
     let missing: Vec<&str> = checked

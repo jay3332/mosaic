@@ -1,0 +1,17 @@
+import luxon.{
+  date_time_from_iso, date_time_invalid_reason, date_time_is_valid, date_time_minus, date_time_plus, date_time_to_iso_date,
+  date_time_weekday_long, duration_from_object, DurationLikeObject,
+}
+
+func run_plus() -> string {
+  let week = duration_from_object(DurationLikeObject(week: 1.0, day: 1.0))
+  return date_time_to_iso_date(date_time_plus(date_time_from_iso("2024-02-25"), week)) ?? "none"
+}
+
+func run_invalid() -> string {
+  let date = date_time_from_iso("tomorrow")
+  return "${date_time_is_valid(date)} ${date_time_invalid_reason(date) ?? "none"} ${date_time_to_iso_date(date) ?? "none"}"
+}
+
+// run_invalid: false unparsable none
+// run_plus: 2024-03-04

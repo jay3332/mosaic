@@ -100,7 +100,7 @@ impl Views<'_> {
             match &mut view {
                 View::Node(node) => self.node(id, node),
                 View::Comp(usage) => self.usage(usage),
-                View::If { cond, then, .. } => self.never_shown(cond, *then),
+                View::If { cond, then, .. } => self.never_shown(cond, then),
                 _ => {}
             }
             match self.chosen(&view) {
@@ -124,18 +124,29 @@ impl Views<'_> {
         *views = out;
     }
 
-    /// Empties a block whose names the condition can't set anymore, because it never holds, although it may still stop.
-    fn never_shown(&mut self, cond: &Code, then: BlockId) {
-        let block = &mut self.blocks[then.index()];
-        if !block.params.is_empty() && !sets_cells(&cond.expr) {
-            block.params.clear();
-            block.views.clear();
-            block.lets.clear();
+    /// Gives a view an empty block instead of one whose names the condition can't set anymore, because it never holds, although it may
+    /// still stop. The functions of the old one, which may use its names, go away with it.
+    fn never_shown(&mut self, cond: &Code, then: &mut BlockId) {
+        let block = &self.blocks[then.index()];
+        if block.params.is_empty() || sets_cells(&cond.expr) {
+            return;
         }
+        let empty = Block {
+            parent: block.parent,
+            params: Vec::new(),
+            lets: Vec::new(),
+            views: Vec::new(),
+        };
+        *then = BlockId::new(self.blocks.len());
+        self.moved.push(*then);
+        self.blocks.push(empty);
     }
 
-    /// What a view with a constant condition always shows.
+    /// What a view with a constant condition always shows. One that waits for a size shows nothing at first.
     fn chosen(&self, view: &View) -> Chosen {
+        if view.waits() {
+            return Chosen::Itself;
+        }
         match view {
             View::If {
                 cond,

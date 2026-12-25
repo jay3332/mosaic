@@ -1,0 +1,126 @@
+//! What is shown while the player gives out notes ahead of time: the tests of the original's timeline.
+
+import player_bench.{Session, Sheet, note, tempo}
+import schedule.{Cue, Loop}
+
+/// A song with a note every 7 ticks, whose number is its tick.
+func dense(tempos: List<Cue> = []) -> Session {
+  let notes = (0..<1000).map(i => Cue(tick: i * 7, track: 0, message: note(i * 7)))
+  return Session(sheet: Sheet(cues: tempos.concat(notes)))
+}
+
+func is_in_sync(errors: List<float>) -> bool = errors.count > 20 && errors.max() < 0.0001
+
+func is_near(a: float, b: float) -> bool = (a - b).abs() < 0.00001
+
+test "shows every note when it is heard" {
+  var it = dense()
+  it.play()
+  it.advance(1000)
+  expect is_in_sync(it.errors())
+  // The first step is 50 milliseconds after the start.
+  expect it.shown(50) == 0.0
+  expect is_near(it.shown(1000), 950.0)
+}
+
+test "does not jump to the loop when playing from before it" {
+  var it = dense()
+  it.player.loop = Loop(begin: 500, end: 800, is_on: true)
+  it.play()
+  it.advance(1500)
+  expect is_in_sync(it.errors())
+  expect is_near(it.shown(250), 200.0)
+}
+
+test "plays up to the end of the loop before going back" {
+  var it = dense()
+  it.player.loop = Loop(begin: 130, end: 330, is_on: true)
+  it.play()
+  it.advance(1500)
+  expect is_in_sync(it.errors())
+  expect is_near(it.shown(379), 329.0)
+  expect is_near(it.shown(381), 131.0)
+}
+
+test "shows what is heard with a loop shorter than the timer interval" {
+  // There is one jump in a step at most, so it runs out of such a loop.
+  var it = dense()
+  it.player.loop = Loop(begin: 200, end: 230, is_on: true)
+  it.play()
+  it.advance(1500)
+  expect is_in_sync(it.errors())
+}
+
+test "is not affected by a loop range changed after it was scheduled" {
+  var it = dense()
+  it.player.loop = Loop(begin: 100, end: 300, is_on: true)
+  it.play()
+  it.advance(300)
+  it.player.loop = Loop(begin: 0, end: 900, is_on: true)
+  it.advance(700)
+  expect is_in_sync(it.errors())
+  expect is_near(it.shown(349), 299.0)
+  expect is_near(it.shown(351), 101.0)
+}
+
+test "waits at the destination of a seek" {
+  for tick in [3003, 7] {
+    var it = dense()
+    it.play()
+    it.advance(420)
+    it.seek(tick)
+    expect it.player.timeline.tick_at(420.0) == float(tick)
+    it.advance(700)
+    // The step at 450 gives it out, and it is heard 100 milliseconds later.
+    expect (421..550).all(t => it.shown(t) == float(tick))
+    expect is_in_sync(it.errors(from: 550))
+  }
+}
+
+test "waits at the start of the loop after seeking there" {
+  var it = dense()
+  it.player.loop = Loop(begin: 700, end: 1400, is_on: true)
+  it.seek(1050)
+  it.play()
+  it.advance(120)
+  it.seek(700)
+  it.advance(1000)
+  expect (121..250).all(t => it.shown(t) == 700.0)
+  expect is_in_sync(it.errors(from: 250))
+}
+
+test "follows a tempo that gets slower" {
+  var it = dense([tempo(300, 100)])
+  it.play()
+  it.advance(1500)
+  expect is_in_sync(it.errors())
+}
+
+test "follows a tempo that gets faster" {
+  var it = dense([tempo(300, 180)])
+  it.play()
+  it.advance(1000)
+  // It counts from the next step on, so the last notes of the old tempo are heard together with the first ones of
+  // the new. The new ones are shown.
+  let errors = it.errors()
+  expect errors.count_where(e => e > 0.0001) < 6
+  expect errors.max() < 50.0
+  expect is_in_sync(it.errors(from: 400))
+  let shown = (50..1000).map(it.shown)
+  expect shown.zip(shown.drop(1)).all(p => p.1 >= p.0)
+}
+
+test "stays at the position while stopped" {
+  var it = dense()
+  it.seek(123)
+  expect it.player.timeline.tick_at(0.0) == 123.0
+  expect it.player.timeline.tick_at(99999.0) == 123.0
+}
+
+test "does not grow during playback" {
+  var it = dense()
+  it.player.loop = Loop(begin: 100, end: 200, is_on: true)
+  it.play()
+  it.advance(1500)
+  expect it.player.timeline.stretches.count < 12
+}

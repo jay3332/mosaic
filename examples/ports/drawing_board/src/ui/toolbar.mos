@@ -1,0 +1,144 @@
+//! The tools, and the small buttons in the corners.
+
+import editor.commands_list.{keys_of}
+import editor.style.{Tool}
+import ui.desk.{desk}
+import ui.parts.{Island}
+
+export func icon_of(tool: Tool) -> IconData = match tool {
+  case hand => .hand
+  case selection => .mouse_pointer
+  case rectangle => .square
+  case diamond => .diamond
+  case ellipse => .circle
+  case arrow => .arrow_right
+  case line => .minus
+  case freehand => .pencil
+  case text => .type
+  case eraser => .eraser
+}
+
+/// All keys of a tool, as in "R or 2".
+export func keys_of_tool(tool: Tool) -> string =
+  tool.letters.concat(if let digit = tool.digit { [digit] } else { [] }).join(" or ")
+
+/// A tool. The digit in its corner is its key.
+component ToolButton {
+  consume desk
+  property tool: Tool
+  property is_narrow: bool
+  computed is_taken: bool = desk.tool == tool
+  Box(
+    role: .radio,
+    label: tool.label,
+    checked: is_taken,
+    width: if is_narrow { .auto } else { 36px },
+    fill: is_narrow,
+    height: if is_narrow { 44px } else { 36px },
+    radius: radius.md,
+    align: .center,
+    cursor: .pointer,
+    animate: motion.quick,
+    background: if is_taken { color.accent_soft } else { .clear },
+    color: if is_taken { color.on_accent_soft } else { color.text },
+    when hovered && !is_taken { set background = color.hover },
+    when pressed { set background = color.press },
+    on click => desk.perform(.tool(tool)),
+  ) {
+    Icon(icon_of(tool), size: if is_narrow { 20px } else { 18px })
+    if !is_narrow {
+      Text(
+        tool.digit ?? tool.letters[0],
+        font: font.caption.with(size: 9px, line: 10px),
+        color: if is_taken { color.on_accent_soft } else { color.text_muted },
+        align_self: .bottom_end,
+        pad: raw Insets(end: 4px, bottom: 2px),
+        hidden: true,
+      )
+    }
+    Tooltip(tool.label, keys: keys_of_tool(tool))
+  }
+}
+
+/// All tools in a row. On a narrow window they share its width, and the lock is in the menu.
+export component Toolbar {
+  consume desk
+  property is_narrow: bool
+  Island(width: if is_narrow { .fill } else { .hug }) {
+    Row(role: .toolbar, label: "Tools", pad: raw 4px, gap: if is_narrow { 0px } else { space.xs }) {
+      if !is_narrow {
+        IconButton(
+          icon: if desk.editor.keeps_tool { .lock } else { .lock_open },
+          label: "Keep selected tool active after drawing",
+          active: desk.editor.keeps_tool,
+          on click => desk.toggle_lock(),
+        )
+        Divider(axis: .vertical, height: 24px, align_self: .center)
+      }
+      Row(
+        role: .radio_group,
+        label: "Shapes",
+        fill: is_narrow,
+        gap: if is_narrow { 0px } else { space.xs },
+        focus_group: .horizontal,
+      ) {
+        for tool in Tool.cases key tool { ToolButton(tool: tool, is_narrow: is_narrow) }
+      }
+    }
+  }
+}
+
+export component ZoomButtons {
+  consume desk
+  property is_apple: bool
+  Island {
+    Row(pad: raw 2px) {
+      IconButton(
+        icon: .minus,
+        label: "Zoom out",
+        disabled: desk.camera.zoom <= 0.1,
+        on click => desk.perform(.zoom_out),
+      )
+      Box(
+        role: .button,
+        label: "Reset zoom",
+        width: 52px,
+        height: control.height,
+        radius: radius.md,
+        align: .center,
+        cursor: .pointer,
+        when hovered { set background = color.hover },
+        on click => desk.perform(.zoom_reset),
+      ) {
+        Text("${(desk.camera.zoom * 100.0).round()}%", font: font.small.numeric)
+        Tooltip("Reset zoom", keys: keys_of(.zoom_reset, is_apple))
+      }
+      IconButton(
+        icon: .plus,
+        label: "Zoom in",
+        disabled: desk.camera.zoom >= 30.0,
+        on click => desk.perform(.zoom_in),
+      )
+    }
+  }
+}
+
+export component UndoButtons {
+  consume desk
+  Island {
+    Row(pad: raw 2px) {
+      IconButton(
+        icon: .undo_2,
+        label: "Undo",
+        disabled: !desk.editor.can(.undo),
+        on click => desk.perform(.undo),
+      )
+      IconButton(
+        icon: .redo_2,
+        label: "Redo",
+        disabled: !desk.editor.can(.redo),
+        on click => desk.perform(.redo),
+      )
+    }
+  }
+}

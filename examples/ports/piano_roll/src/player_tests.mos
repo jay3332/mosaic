@@ -1,0 +1,356 @@
+//! The tests of the original's player.
+
+import midi.{Message, all_notes_off, all_sounds_off}
+import player.{Player}
+import player_bench.{Session, Sheet, call, call_note, every_100, note, on_all, program, rounded, tempo}
+import schedule.{Cue, Loop}
+
+test "emits events with timestamps matching their ticks" {
+  var it = Session.notes(10)
+  it.play()
+  expect it.player.is_playing
+  expect it.take().is_empty
+  it.advance(1000)
+  expect rounded(it.take()) == [call_note(50, 0, 0)].concat((1..9).map(i => call_note(i * 100, 50, i)))
+}
+
+test "reads events only within the look-ahead window" {
+  var it = Session.notes(10)
+  it.play()
+  it.advance(50)
+  expect it.take() == [call_note(50, 0, 0)]
+  it.advance(50)
+  expect it.take() == [call_note(100, 50, 1)]
+  it.advance(50)
+  expect it.take().is_empty
+  it.advance(50)
+  expect it.take() == [call_note(200, 50, 2)]
+}
+
+test "does not send any event twice" {
+  let cues = (0..<100).map(i => Cue(tick: i * 7, track: 0, message: note(i)))
+  var it = Session(sheet: Sheet(cues: cues))
+  it.play()
+  it.advance(1000)
+  expect it.take().map(c => c.sent.message) == cues.map(c => c.message)
+}
+
+test "passes trackId to the output" {
+  let cues = [Cue(tick: 0, track: 3, message: note(60)), Cue(tick: 10, track: none, message: note(61))]
+  var it = Session(sheet: Sheet(cues: cues))
+  it.play()
+  it.advance(50)
+  expect rounded(it.take()) == [call(50, 0, note(60), 3), call(50, 10, note(61), none)]
+}
+
+test "does not send meta events to the output" {
+  let name = Cue(tick: 10, track: 0, message: .meta(.words(.track_name, "foo")))
+  var it = Session(sheet: Sheet(cues: [tempo(0, 120), Cue(tick: 0, track: 0, message: note(60)), name]))
+  it.play()
+  it.advance(50)
+  expect it.take() == [call(50, 0, note(60))]
+}
+
+test "starts from the current position" {
+  var it = Session.notes(10)
+  it.seek(500)
+  it.play()
+  it.advance(300)
+  expect rounded(it.take())
+    == [call_note(50, 0, 5), call_note(100, 50, 6), call_note(200, 50, 7), call_note(300, 50, 8)]
+}
+
+test "ignores play() while playing" {
+  var it = Session.notes(10)
+  it.play()
+  it.advance(200)
+  it.take()
+  it.play()
+  it.advance(200)
+  expect rounded(it.take()) == [call_note(300, 50, 3), call_note(400, 50, 4)]
+}
+
+test "advances while playing" {
+  var it = Session.notes(100)
+  it.play()
+  it.advance(50)
+  expect it.player.position == 100
+  it.advance(50)
+  expect it.player.position == 150
+  it.advance(900)
+  expect it.player.position == 1050
+}
+
+test "does not advance while stopped" {
+  var it = Session.notes(10)
+  it.seek(300)
+  it.advance(1000)
+  expect it.player.position == 300
+  expect it.take().is_empty
+}
+
+test "is clamped to [0, endOfSong]" {
+  var it = Session(sheet: Sheet(last: 1000))
+  it.seek(-100)
+  expect it.player.position == 0
+  it.seek(5000)
+  expect it.player.position == 1000
+}
+
+test "jumps to the new position seamlessly" {
+  var it = Session(sheet: Sheet(cues: every_100(30), has_state: true))
+  it.play()
+  it.advance(500)
+  expect rounded(it.take()).last == call_note(500, 50, 5)
+  it.seek(2000)
+  expect it.player.position == 2000
+  // Up to 600 is still heard, until 650. Then come the end of all notes, the state, and the notes from 2000 on.
+  it.advance(50)
+  expect rounded(it.take()) == on_all(550, 100, all_notes_off).concat([call(550, 100, program(20))])
+  it.advance(50)
+  expect rounded(it.take()) == [call_note(600, 50, 20)]
+  it.advance(200)
+  expect rounded(it.take()) == [call_note(700, 50, 21), call_note(800, 50, 22)]
+  expect it.player.position == 2250
+}
+
+test "can seek backward" {
+  var it = Session.notes(30)
+  it.play()
+  it.advance(1000)
+  it.take()
+  it.seek(0)
+  it.advance(50)
+  expect rounded(it.take()) == on_all(1050, 100, all_notes_off)
+  it.advance(50)
+  expect rounded(it.take()) == [call_note(1100, 50, 0)]
+  it.advance(100)
+  expect rounded(it.take()) == [call_note(1200, 50, 1)]
+}
+
+test "sends all-sounds-off after the scheduled events and stops the timer" {
+  var it = Session.notes(30)
+  it.play()
+  it.advance(500)
+  it.take()
+  it.player.stop()
+  expect it.player.is_playing
+  it.advance(50)
+  expect rounded(it.take()) == on_all(550, 100, all_sounds_off)
+  expect !it.player.is_playing
+  it.advance(1000)
+  expect it.take().is_empty
+}
+
+test "keeps the position after stop" {
+  var it = Session.notes(30)
+  it.play()
+  it.advance(500)
+  it.player.stop()
+  it.advance(50)
+  expect it.player.position == 550
+  it.advance(1000)
+  expect it.player.position == 550
+}
+
+test "keeps the position set right after stop()" {
+  var it = Session.notes(30)
+  it.play()
+  it.advance(520)
+  it.player.stop()
+  it.seek(100)
+  it.advance(1000)
+  expect !it.player.is_playing
+  expect it.player.position == 100
+}
+
+test "resumes from the stopped position" {
+  var it = Session.notes(30)
+  it.play()
+  it.advance(500)
+  it.player.stop()
+  it.advance(50)
+  it.take()
+  it.play()
+  it.advance(500)
+  expect rounded(it.take()) == (6..10).map(i => call_note(i * 100, 50, i))
+}
+
+test "stays at the tick given to stopAt() and resumes from it" {
+  var it = Session.notes(20)
+  it.play()
+  it.advance(500)
+  it.player.stop_at(420.5, 100000)
+  expect it.player.position == 420
+  it.advance(1000)
+  expect !it.player.is_playing
+  expect it.player.position == 420
+  it.take()
+  it.play()
+  it.advance(100)
+  expect it.take()[0].sent.message == note(65)
+}
+
+test "does nothing when not playing" {
+  var it = Session.notes(30)
+  it.player.stop()
+  it.player.silence([0])
+  it.advance(100)
+  expect it.take().is_empty
+  expect !it.player.is_playing
+}
+
+test "can play again immediately after stop" {
+  var it = Session.notes(30)
+  it.play()
+  it.advance(500)
+  it.player.stop()
+  it.advance(50)
+  it.take()
+  it.seek(0)
+  it.play()
+  it.advance(50)
+  expect it.take() == [call_note(600, 0, 0)]
+}
+
+test "stops automatically at the end of the song" {
+  var it = Session(sheet: Sheet(cues: every_100(30), last: 1000))
+  it.play()
+  it.advance(900)
+  expect it.player.is_playing
+  it.advance(50)
+  expect !it.player.is_playing
+  expect it.player.position == 950
+  expect it.take().count == 10
+  it.advance(1000)
+  expect it.take().is_empty
+}
+
+test "repeats the loop range" {
+  var it = Session(sheet: Sheet(cues: every_100(30), has_state: true))
+  it.player.loop = Loop(begin: 200, end: 400, is_on: true)
+  it.play()
+  it.advance(350)
+  let first = [call_note(50, 0, 0), call_note(100, 50, 1), call_note(200, 50, 2), call_note(300, 50, 3)]
+  expect rounded(it.take())
+    == first.concat(on_all(350, 100, all_notes_off)).concat([call(350, 100, program(2))])
+  // Once around takes 200 milliseconds.
+  for start in [400, 600] {
+    it.advance(200)
+    expect rounded(it.take())
+      == [call_note(start, 50, 2), call_note(start + 100, 50, 3)]
+        .concat(on_all(start + 150, 100, all_notes_off))
+        .concat([call(start + 150, 100, program(2))])
+  }
+  expect it.player.position >= 200 && it.player.position <= 400
+}
+
+test "does not loop when disabled" {
+  var it = Session.notes(30)
+  it.player.loop = Loop(begin: 200, end: 400)
+  it.play()
+  it.advance(750)
+  expect it.take().map(c => c.sent.message) == (0..7).map(i => note(60 + i))
+}
+
+test "does not loop when playing after the loop end" {
+  var it = Session.notes(30)
+  it.player.loop = Loop(begin: 200, end: 400, is_on: true)
+  it.seek(500)
+  it.play()
+  it.advance(350)
+  expect it.take().map(c => c.sent.message) == (5..8).map(i => note(60 + i))
+}
+
+test "applies loop changes during playback" {
+  var it = Session.notes(30)
+  it.player.loop = Loop(begin: 200, end: 400, is_on: true)
+  it.play()
+  it.advance(500)
+  it.take()
+  it.player.toggle_loop()
+  it.advance(400)
+  expect rounded(it.take()) == (4..7).map(i => call_note(i * 100 + 200, 50, i))
+}
+
+test "setLoopBegin / setLoopEnd keep begin <= end" {
+  var player = Player()
+  player.set_loop_begin(100)
+  expect player.loop == Loop(begin: 100, end: 100)
+  player.set_loop_end(500)
+  expect player.loop == Loop(begin: 100, end: 500)
+  player.set_loop_begin(800)
+  expect player.loop == Loop(begin: 800, end: 800)
+  player.set_loop_end(50)
+  expect player.loop == Loop(begin: 50, end: 50)
+  player.set_loop_end(300)
+  player.toggle_loop()
+  player.set_loop_begin(100)
+  expect player.loop == Loop(begin: 100, end: 300, is_on: true)
+}
+
+test "toggleEnableLoop does nothing without a loop" {
+  var player = Player()
+  player.toggle_loop()
+  expect player.loop == none
+}
+
+test "toggleEnableLoop toggles enabled" {
+  var player = Player(loop: Loop(begin: 0, end: 100))
+  player.toggle_loop()
+  expect player.loop?.is_on == true
+  player.toggle_loop()
+  expect player.loop?.is_on == false
+}
+
+test "updates currentTempo by setTempo events" {
+  var it = Session(sheet: Sheet(cues: [tempo(0, 120), tempo(300, 200)]))
+  it.play()
+  it.advance(50)
+  expect it.player.bpm == 120.0
+  it.advance(300)
+  expect it.player.bpm == 200.0
+}
+
+test "schedules events faster with a higher tempo" {
+  let notes = [1000, 1100, 1200].map(t => Cue(tick: t, track: 0, message: note(t / 100)))
+  var it = Session(sheet: Sheet(cues: [tempo(0, 240)].concat(notes)))
+  it.play()
+  it.advance(1000)
+  expect rounded(it.take()) == [call(500, 50, note(10)), call(550, 50, note(11)), call(600, 50, note(12))]
+}
+
+test "can be set manually" {
+  var it = Session.notes(30)
+  it.player.bpm = 60.0
+  it.play()
+  it.advance(450)
+  expect rounded(it.take()) == [call_note(50, 0, 0), call_note(200, 50, 1), call_note(400, 50, 2)]
+}
+
+test "is prepended before the scheduled events" {
+  var it = Session.notes(30)
+  it.play()
+  it.advance(100)
+  it.take()
+  it.player.silence([3])
+  it.advance(100)
+  let silent = Message.channel(3, .controller(number: all_sounds_off, value: 0))
+  expect rounded(it.take()) == [call(150, 0, silent, none), call_note(200, 50, 2)]
+}
+
+test "resets controllers immediately, stops and rewinds" {
+  var it = Session.notes(30)
+  it.play()
+  it.advance(500)
+  it.take()
+  let messages = it.player.reset()
+  expect messages.count == 17
+  expect messages[15] == .channel(15, .controller(number: 121, value: 127))
+  expect messages[16] == .sysex([0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7])
+  expect it.player.position == 0
+  it.advance(50)
+  expect it.take() == on_all(550, 100, all_sounds_off)
+  expect !it.player.is_playing
+  expect it.player.position == 0
+}

@@ -1,0 +1,25 @@
+//! paint 354 fit
+//! wide 612 fit
+//! window
+
+struct Job { name: string, done: bool = false }
+
+export component Preview {
+  state jobs = [
+    Job("Windows", done: true),
+    Job("Curtains", done: true),
+    Job("Oven"),
+    Job("Cellar"),
+    Job("Balcony", done: true),
+    Job("Bicycles"),
+  ]
+  Page(
+    title: "Spring cleaning",
+    subtitle: "Saturday, from ten",
+    actions: Button(on click => jobs = jobs.map(j => j.with(done: false))) { "Reset" },
+  ) {
+    Grid(columns: .fit(min: 140px), gap: space.lg) {
+      for i in jobs.indices key i { Checkbox(label: jobs[i].name, value: bind jobs[i].done) }
+    }
+  }
+}

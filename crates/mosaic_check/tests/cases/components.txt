@@ -155,7 +155,7 @@ component Page {
 }
 >> type.mismatch 4:40 `"full"`: this is a `string`, and a `Ratio` is expected
 >> type.mismatch 8:14 `5`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 8:14 `5` -> `"5"`
+>>   fix (likely): write it as a text: 8:14 `5` -> `"5"`
 >> type.mismatch 9:28 `"2"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("2")` reads a number, and gives `none` for other texts
 >> type.mismatch 10:30 `1.0`: this is a `float`, and a `Ratio` is expected
@@ -342,7 +342,7 @@ component H { two() }
 >> component.root 7:11 `G`: `G` shows nothing
 >>   note: a component has one view among its members, such as a `Column { … }`
 >> warning name.unused 7:19 `x`: nothing uses the name `x`
->>   fix (certain): use `_` where a value isn't needed: 7:19 `x` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 7:19 `x` -> `_`
 >> component.root 9:15 `two()`: this function shows several views or none, and a component has one root view
 >>   note: put the views of the function into a `Column`, or this call
 
@@ -409,7 +409,7 @@ component Page {
 }
 >> type.mismatch 21:22 `1`: this is an `int`, and a `string` is expected
 >>   21:25 `2`: here too
->>   fix (certain): write it as a text: 21:22 `1` -> `"1"`, 21:25 `2` -> `"2"`
+>>   fix (likely): write it as a text: 21:22 `1` -> `"1"`, 21:25 `2` -> `"2"`
 
 ## generic components that nothing decides
 component Empty<T> { property items: List<T> = []; Text("${items.count}") }
@@ -490,6 +490,38 @@ component A {
 >>   fix (likely): remove it: 5:3 `func help() { once += 1 }…` -> ``
 >> warning needs.unused 6:11 `clock`: the component `A` doesn't use `clock`
 >>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``
+
+## what a service and its implementation consume
+service base {
+  func one() -> int = 1
+}
+service sum {
+  consume base
+  func total() -> int = base.one()
+}
+service Double for sum {
+  consume base
+  func total() -> int = base.one() * 2
+}
+service Three for sum {
+  func total() -> int = 3
+}
+service Four for sum {
+  consume base
+  func total() -> int = 4
+}
+service Five for sum {
+  consume base, base
+  func total() -> int = base.one() * 5
+}
+component App {
+  consume sum
+  "${sum.total()}"
+}
+>> warning needs.unused 16:11 `base`: the service `Four` doesn't use `base`
+>>   fix (certain): remove `base`: 16:3 `consume base…` -> ``
+>> name.duplicate 20:17 `base`: `base` is needed twice
+>>   20:11 `base`: the first time here
 
 ## members of other instances
 component A { state open = false; Text("$open") }

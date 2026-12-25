@@ -34,6 +34,24 @@ fn compile(project: &Project) -> Result<Program, String> {
     mono_with(checked.program, &options).map_err(|e| format!("{e:?}"))
 }
 
+/// Tests made into functions, as a program without tests leaves them out.
+fn functions_of_tests(source: &str) -> String {
+    let mut changed = String::new();
+    let mut count = 0;
+    for line in source.lines() {
+        if line.starts_with("test \"") {
+            changed += &format!("func test_{count}() {{");
+            count += 1;
+        } else if let Some(what) = line.trim_start().strip_prefix("expect ") {
+            changed += &format!("if !({what}) {{ panic(\"not as expected\") }}");
+        } else {
+            changed += line;
+        }
+        changed.push('\n');
+    }
+    changed
+}
+
 /// Functions that make something as big as an argument says.
 const MAKES_BIG: &[&str] = &[
     "repeated",
@@ -325,6 +343,12 @@ fn regex() {
 fn json() {
     let source = include_str!(library!("json.mos"));
     check("json", &Project::single("json.mos", source));
+}
+
+#[test]
+fn drawing() {
+    let source = functions_of_tests(include_str!(library!("drawing.mos")));
+    check("drawing", &Project::single("drawing.mos", source));
 }
 
 /// Functions that use the generic ones of the library with all kinds of types.

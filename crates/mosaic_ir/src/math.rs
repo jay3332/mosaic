@@ -239,12 +239,14 @@ pub fn hypot(v: f64, other: f64) -> f64 {
     }
     let long = if x < y { y } else { x };
     if long > 1e150 {
-        let (a, b) = (x * 1e-160, y * 1e-160);
-        return (a * a + b * b).sqrt() * 1e160;
+        let scale = power_of_two(-600);
+        let (a, b) = (x * scale, y * scale);
+        return (a * a + b * b).sqrt() * power_of_two(600);
     }
     if long < 1e-140 {
-        let (a, b) = (x * 1e160, y * 1e160);
-        return (a * a + b * b).sqrt() * 1e-160;
+        let scale = power_of_two(600);
+        let (a, b) = (x * scale, y * scale);
+        return (a * a + b * b).sqrt() * power_of_two(-600);
     }
     (x * x + y * y).sqrt()
 }

@@ -94,3 +94,106 @@ fn examples() {
         "only {count} tests"
     );
 }
+
+/// What a test changes itself is shown as soon as it looks, and a scroll bar that goes away again doesn't keep it busy.
+#[test]
+fn what_a_test_changes_is_shown() {
+    let text = r#"
+service counter {
+  state n = 0
+  func add() { n += 1 }
+}
+service Mine for counter {
+  state n = 0
+  func add() { n += 1 }
+}
+component Shown {
+  consume counter
+  event reached(n: int)
+  watch counter.n { reached(counter.n) }
+  "n is ${counter.n}"
+}
+component Long {
+  Scroll(height: 100px, id: "long") {
+    Column {
+      for i in 0..<100 key i { Text("line $i") }
+    }
+  }
+}
+
+test "a service" {
+  let counter = Mine()
+  let view = render Shown() with { counter }
+  counter.add()
+  expect view.text == "n is 1"
+  counter.add()
+  expect view.events == [.reached(1), .reached(2)]
+}
+
+test "a scroll bar goes away" {
+  let clock = TestClock()
+  let view = render Long() with { clock }
+  view.by_id("long").scroll(Point(0px, -200px))
+  clock.advance(10s)
+  view.by_id("long").scroll(Point(0px, -200px))
+  clock.advance(850ms)
+}
+"#;
+    let (count, wrong) = run("changes", &Project::single("changes.mos", text));
+    assert!(wrong.is_empty(), "\n{wrong}");
+    assert_eq!(count, 2);
+}
+
+/// `autofocus` and `focus.to` at a component of the library, whose outermost view can't have the focus itself.
+#[test]
+fn focus_goes_into_a_component() {
+    let text = r#"
+component Email {
+  TextField(label: "Email", value: "", on change(_) {})
+}
+component Form {
+  consume focus
+  Column {
+    TextField(label: "Name", value: "", autofocus: true, on change(_) {})
+    Email(id: "email")
+    Column(id: "group") { TextField(id: "street", label: "Street", value: "", on change(_) {}) }
+    Button(on click => focus.to("email")) { "to the email" }
+    Button(on click => focus.to("group")) { "to the group" }
+    Button(on click => focus.to("input")) { "to the inside" }
+  }
+}
+component Keys {
+  state count = 0
+  Column(
+    on key(_) {
+      count += 1
+      return true
+    },
+  ) {
+    "$count keys"
+  }
+}
+
+test "focus goes inside" {
+  let view = render Form()
+  let has = (name: string) => view.find(.text_field, name).focused
+  expect has("Name")
+  view.find(.button, "to the email").click()
+  expect has("Email")
+  view.find(.button, "to the group").click()
+  expect has("Street")
+  // An `id` belongs to the component that writes it, so this one isn't known here.
+  view.find(.button, "to the inside").click()
+  expect !has("Name") && !has("Email") && !has("Street")
+}
+
+test "keys without a focus" {
+  let view = render Keys()
+  view.press(.down)
+  expect view.text == "1 keys"
+}
+"#;
+    let (count, wrong) = run("focus", &Project::single("focus.mos", text));
+    assert!(wrong.is_empty(), "\n{wrong}");
+    assert_eq!(count, 2);
+}

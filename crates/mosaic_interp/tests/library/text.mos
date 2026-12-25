@@ -71,3 +71,21 @@ test "what stands at a position" {
   expect "éa//".has("//", at: 2) && "ab".has("", at: 1) && "ab".has("ab", at: 0)
   expect !"ab".has("a", at: -1) && !"ab".has("bc", at: 1) && !"ab".has("a", at: int.greatest)
 }
+
+test "texts in which nothing is special" {
+  let b = 2
+  expect #"\d+ "quoted" $5 ${b}"# == "\\d+ \"quoted\" \$5 \${b}"
+  expect ##"a "# b"## == "a \"# b"
+  expect #""# == ""
+  expect "${#"$b"#}$b" == "\$b2"
+  expect #"\u{41}"#.count == 6
+  let lines = #"""
+    {
+      "path": "C:\new"
+
+    }
+    """#
+  expect lines == "{\n  \"path\": \"C:\\new\"\n\n}\n"
+  let found = match "\\d" { case #"\d"# => true  case _ => false }
+  expect found
+}

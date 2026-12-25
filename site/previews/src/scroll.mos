@@ -1,0 +1,37 @@
+//! paint 354 fit --steps 'wheel 100,100 96'
+
+struct Tide { time: string, height: string, high: bool = false }
+
+const days = [
+  "Thursday": [Tide("5:02", "0.9 m"), Tide("11:14", "4.1 m", high: true), Tide("17:25", "1.1 m")],
+  "Friday": [Tide("5:48", "0.8 m"), Tide("11:59", "4.3 m", high: true), Tide("18:12", "0.9 m")],
+  "Saturday": [Tide("6:35", "0.7 m"), Tide("12:47", "4.4 m", high: true), Tide("19:01", "0.8 m")],
+]
+
+export component Preview {
+  Scroll(height: 240px, border: color.line, radius: radius.lg, label: "Tides") {
+    for (day, tides) in days key day {
+      Text(
+        day,
+        sticky: .top,
+        z: 1,
+        font: font.label,
+        pad_x: space.lg,
+        pad_y: space.sm,
+        background: color.surface_sunken,
+      )
+      for tide in tides key tide.time {
+        Row(pad_x: space.lg, pad_y: space.md, gap: space.md) {
+          Icon(
+            if tide.high { .waves_arrow_up } else { .waves_arrow_down },
+            size: control.icon,
+            color: color.text_accent,
+          )
+          Text(if tide.high { "High" } else { "Low" }, fill: true)
+          Text(tide.time, font: font.body.numeric)
+          Text(tide.height, font: font.body.numeric, color: color.text_muted)
+        }
+      }
+    }
+  }
+}

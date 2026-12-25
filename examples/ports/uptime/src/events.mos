@@ -1,0 +1,108 @@
+//! The table of everything that went down, came back, or was under maintenance.
+
+import pieces.{StatusPill}
+import places.{go}
+import status.{Beat}
+import texts
+import wall.{wall}
+
+/// An important beat, and whose it is.
+export struct Event {
+  monitor: int
+  name: string
+  /// The groups around it, as `Office / `.
+  group: string = ""
+  beat: Beat
+
+  computed key: string = "$monitor ${beat.at.ms}"
+}
+
+const per_page: int = 25
+
+export component EventTable {
+  /// The newest first.
+  property events: List<Event>
+  /// Also says which monitor it was, and leads there.
+  property shows_names: bool = true
+  consume router, wall
+  state page = 1
+
+  computed pages = max((events.count + per_page - 1) / per_page, 1)
+  // It can become shorter while somebody is on the last page
+  computed here = min(page, pages)
+  computed shown: List<Event> = events.slice((here - 1) * per_page, min(here * per_page, events.count))
+
+  Column(width: .fill, gap: space.md) {
+    if events.is_empty {
+      EmptyState(title: texts.no_events, text: texts.no_events_text, icon: .calendar_check)
+    } else if self.width >= 600px {
+      Table(
+        label: texts.events,
+        rows: shown,
+        key: e => e.key,
+        columns: columns(),
+        selectable: shows_names,
+        on select(e) => go(.monitor(e.monitor)),
+      )
+    } else {
+      RowList(items: shown, key: e => e.key, row: e => SmallEvent(e, shows_name: shows_names))
+    }
+    if pages > 1 {
+      Row(justify: .center) {
+        Pagination(page: here, count: pages, on change(p) => page = p)
+      }
+    }
+  }
+
+  func columns() -> List<TableColumn<Event>> {
+    let name =
+      TableColumn<Event>(title: texts.column_name, width: 2fr, text: e => e.name, view: e => NameCell(e))
+    let others: List<TableColumn<Event>> = [
+      TableColumn(
+        title: texts.column_status,
+        width: 104px,
+        text: e => texts.status_name(e.beat.status),
+        view: e => StatusPill(e.beat.status),
+      ),
+      TableColumn(title: texts.column_time, width: 144px, text: e => wall.text(e.beat.at)),
+      TableColumn(title: texts.column_message, width: 3fr, text: e => e.beat.message),
+    ]
+    return if shows_names { [name].concat(others) } else { others }
+  }
+}
+
+component NameCell {
+  property event_of: Event
+  Column(width: .fill) {
+    Text(event_of.name, font: font.label, overflow: .ellipsis)
+    if event_of.group != "" {
+      Text(event_of.group, font: font.caption, color: color.text_muted, overflow: .ellipsis)
+    }
+  }
+}
+
+/// The same facts one below the other, for narrow windows.
+component SmallEvent {
+  property event_of: Event
+  property shows_name: bool
+  consume router, wall
+
+  Row(
+    pad_x: space.md,
+    pad_y: space.md,
+    gap: space.md,
+    align: .start,
+    width: .fill,
+    when hovered && shows_name { set background = color.hover },
+    on click => if shows_name { go(.monitor(event_of.monitor)) },
+  ) {
+    StatusPill(event_of.beat.status)
+    Column(fill: true, min_width: 0px, gap: space.xxs) {
+      if shows_name { Text(event_of.name, font: font.label, overflow: .ellipsis) }
+      if event_of.beat.message != "" {
+        Text(event_of.beat.message, font: font.small, max_lines: 3, overflow: .ellipsis)
+      }
+      Text(wall.text(event_of.beat.at), font: font.caption.numeric, color: color.text_muted)
+    }
+  }
+}
