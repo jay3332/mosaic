@@ -166,6 +166,29 @@ app Trips {
 >>   15:5 `Map(zoom: 10, label: "Map")`: shown here
 >>   note: add an `impl android` to it, or show something else when `system.platform()` is `"android"`
 
+## drawings and layouts without their functions, in an app for some targets
+
+platform Map {
+  impl linux "map.c"
+}
+
+draw Dot(size: px) {
+  func point(canvas: Canvas, size: Size) {}
+}
+
+layout Lanes(gap: px) {
+  func place(children: Children, limits: Limits) -> Size = Size(gap, limits.width)
+}
+
+app Dots {
+  targets { linux }
+  window Main { Lanes(gap: 4px) { Dot(size: 4px) } }
+}
+>> layout.function 5:6 `Dot`: `Dot` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
+>>   fix (certain): call `point` so: 6:8 `point` -> `paint`
+>> layout.function 9:8 `Lanes`: `Lanes` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
+>>   fix (certain): call `place` so: 10:8 `place` -> `arrange`
+
 ## functions for other targets
 
 extern swift "CoreHaptics" {
