@@ -76,7 +76,7 @@ Every name gets a value where it is declared, so there is no variable without on
 
 *`let p = e else { … }`* allows a pattern that doesn't match every value. An optional is opened, as in `if let`: after `let user = session.user else { return }`, `user` is the value inside. If the pattern doesn't match, the block runs, and it must always leave. The names of `p` can't be used in it.
 
-#error-rule("name.unused", severity: "warning")[Nothing uses a name that is given by `let`, `var`, a pattern or a parameter of a lambda, a state, computed value or function of a component, or a function of a `layout` or `draw`. `_` takes the place of a value that isn't needed. In a package that has an `app` and that no other package depends on, this also counts for each declaration, for a property with a default that no call gives, and for a token of a theme that is only given a value. There it is only reported when the program has no errors.]
+#error-rule("name.unused", severity: "warning")[Nothing uses a name that is given by `let`, `var`, a pattern or a parameter of a lambda, a state, computed value or function of a component, or a function of a `layout` or `draw`. `_` takes the place of a value that isn't needed. In a package that has an `app` and that no other package depends on, this also counts for each declaration, for a property with a default that no call gives, and for a token of a theme that is only given a value. In others, it counts for each declaration without `export` in a module that exports something. Both are only reported when the program has no errors.]
 #error-rule("statement.else_continues")[The end of the block after `else` of a `let` can be reached.]
 
 == Assignment <statements-assignment>

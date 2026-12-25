@@ -124,6 +124,7 @@ const e = pick(true, "a", 1)
 const f = pick(true, none, none)
 >> type.mismatch 4:31 `none`: an `int` is always there, so it can't be `none`
 >>   note: `int?` is the type of an `int` or `none`
+>>   fix (likely): write the type: `pick<int?>(…)`: 4:21 `` -> `<int?>`
 >> type.mismatch 6:27 `1`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 6:27 `1` -> `"1"`
 >> type.unknown 7:22 `none`: nothing here says which type `none` has

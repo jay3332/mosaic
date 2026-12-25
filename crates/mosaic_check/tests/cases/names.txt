@@ -474,3 +474,35 @@ func f(x: int) -> int {
   if x > 3 { return 1 }
   throw "too small"
 }
+## what a module of a library keeps for nothing
+export component Card { Text(title("a")) }
+func title(text: string) -> string = text
+func again(text: string) -> string = again(text)
+/// Not used.
+component Old { property size: int = 1; "$size" }
+service timer { func now() -> int = 1 }
+service Slow for timer { func now() -> int = 2 }
+component Late { consume timer; "${timer.now()}" }
+component Tested { "a" }
+test "a" { expect (render Tested()).text == "a" }
+const spare = 3
+>> warning name.unused 3:6 `again`: nothing in this module uses the function `again`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 3:1 `func again(text: string) -> string = again(text)…` -> ``
+>>   fix (likely): export it: 3:1 `` -> `export `
+>> warning name.unused 5:11 `Old`: nothing in this module uses the component `Old`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 4:1 `/// Not used.…` -> ``
+>>   fix (likely): export it: 5:1 `` -> `export `
+>> warning name.unused 8:11 `Late`: nothing in this module uses the component `Late`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 8:1 `component Late { consume timer; "${timer.now()}" }…` -> ``
+>>   fix (likely): export it: 8:1 `` -> `export `
+>> warning name.unused 11:7 `spare`: nothing in this module uses the constant `spare`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 11:1 `const spare = 3…` -> ``
+>>   fix (likely): export it: 11:1 `` -> `export `
+
+## a module that exports nothing
+component Card { "a" }
+const spare = 3

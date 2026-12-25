@@ -42,10 +42,12 @@ syntax.expected: add `…`
 syntax.expected: write `…`
 syntax.handler: remove `…`
 syntax.handler: write `…`
+syntax.keyword: write `…`
 syntax.misplaced: move it there
 syntax.modifier: remove `…`
 syntax.none: write `…`
 syntax.operator: write `…`
+syntax.parens: remove them
 syntax.pattern: remove `…`
 syntax.separator: put one inside the other
 syntax.unexpected: write `…`
@@ -57,13 +59,15 @@ type.mismatch: leave out the type
 type.mismatch: put it into a text
 type.mismatch: put them in this order
 type.mismatch: remove the entry
+type.mismatch: replace `…` first
 type.mismatch: use `…`
-type.mismatch: write `…`
 type.mismatch: write it without a fraction
 type.mismatch: write it without quotes
+type.not_optional: replace `…` first
 type.not_optional: use `…`
 type.not_optional: use `…` alone
 type.not_optional: write `…`
+type.operator: put the test into parentheses
 type.operator: start with `…`, which makes it a `…`
 type.operator: use `…`
 type.parameters: add `…` for what isn't used
@@ -73,5 +77,6 @@ type.unknown_member: use `…`
 type.unknown_member: write `…`
 view.type: call it
 view.type: put it into a text
+view.type: render it first, in parentheses
 view.type: show it if it is there
 view.type: show it only sometimes with `…`

@@ -40,6 +40,10 @@ component Page {
     Divider()
   }
 }
+>> warning name.unused 34:11 `Page`: nothing in this module uses the component `Page`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 34:1 `component Page {…` -> ``
+>>   fix (likely): export it: 34:1 `` -> `export `
 
 ## unknown members and names
 component A {
@@ -734,6 +738,10 @@ export component A {
   consume clock
   Button(use Low, on click => print("go")) { "Go" }
 }
+>> warning name.unused 1:7 `Quiet`: nothing in this module uses the theme `Quiet`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 1:1 `theme Quiet { radius { md = 2px } }…` -> ``
+>>   fix (likely): export it: 1:1 `` -> `export `
 >> warning needs.unused 6:11 `clock`: the component `A` doesn't use `clock`
 >>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``
 

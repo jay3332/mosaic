@@ -344,3 +344,7 @@ component Row1 {
   state n = 0
   Card(use Tap(on tap => n += 1)) { Text("$n") }
 }
+>> warning name.unused 14:11 `Row1`: nothing in this module uses the component `Row1`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 14:1 `component Row1 {…` -> ``
+>>   fix (likely): export it: 14:1 `` -> `export `
