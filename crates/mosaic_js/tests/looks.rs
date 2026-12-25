@@ -5,7 +5,6 @@ mod common;
 use std::rc::Rc;
 
 use common::app::{App, browser, build};
-use mosaic_base::json::Json;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::tools::{Action, Session, Setup};
 use mosaic_js::Entry;
