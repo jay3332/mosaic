@@ -359,24 +359,66 @@ impl Parser<'_> {
         }
     }
 
-    /// `let a = 1, b = 2`, at `,`.
+    /// `let a = 1, b = 2`, at `,`, where the `let` or the name began at `start`.
     #[cold]
-    pub(in super::super) fn second_let(&mut self, word: &str, mutable: bool) {
+    pub(in super::super) fn second_let(&mut self, start: u32, word: &str, mutable: bool) {
         let span = self.tok.span;
         let word = word.trim_matches('`');
+        let next = self.nth_token(1);
+        // `b: 2` can be an argument behind a `)` too many, and `b: int = 2` can't.
+        let named = next.kind.is_name()
+            && match self.nth(2) {
+                T::Eq => true,
+                T::Colon => (3..32)
+                    .take_while(|i| !self.nth_token(*i).newline_before)
+                    .any(|i| self.nth(i) == T::Eq),
+                _ => false,
+            };
+        if next.newline_before {
+            let (indent, own) = (self.indent(next.span.start), self.indent(start));
+            let deeper = indent > own;
+            let is_again = |(at, _): (usize, bool)| self.tokens[at].span.start == start;
+            let beside = indent == own && self.recovery.let_again.is_some_and(is_again);
+            if !(named && (deeper || beside)) {
+                self.structural(|_| {
+                    let message = "statements are separated by line breaks, not commas";
+                    let status = if deeper {
+                        FixStatus::Likely
+                    } else {
+                        FixStatus::Certain
+                    };
+                    Diagnostic::error("syntax.separator", span, message).fix(
+                        status,
+                        "remove the comma",
+                        span,
+                        "",
+                    )
+                });
+                self.bump();
+                return;
+            }
+        }
         let diagnostic = Diagnostic::error(
             "syntax.declaration",
             span,
             format!("each `{word}` declares one name"),
         );
-        if self.nth(1).is_name() && matches!(self.nth(2), T::Eq | T::Colon) {
+        if named {
+            let edits = if next.newline_before {
+                let name = next.span.start;
+                vec![
+                    self.edit(span.start, span.end, ""),
+                    self.edit(name, name, format!("{word} ")),
+                ]
+            } else {
+                vec![self.edit(span.start, span.end, format!("; {word}"))]
+            };
             self.grouped(
                 self.recovery.item,
-                diagnostic.fix(
+                diagnostic.fix_edits(
                     FixStatus::Certain,
                     format!("write `{word}` before each"),
-                    span,
-                    format!("; {word}"),
+                    edits,
                 ),
             );
             self.bump();

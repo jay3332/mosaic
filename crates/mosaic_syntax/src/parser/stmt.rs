@@ -554,7 +554,9 @@ impl Parser<'_> {
 
     /// `p: T = e else { … }`
     fn let_rest(&mut self, start: u32, word: &str, mutable: bool) -> Stmt {
-        let pattern = if self.starts_pattern() && self.same_line() {
+        // The name after a comma can stand in the next line.
+        let here = self.same_line() || self.tok.span.start == start;
+        let pattern = if self.starts_pattern() && here {
             let from = self.tok.span.start;
             let first = self.beside(Self::pattern);
             if self.at(T::Comma) && self.pair_follows() {
@@ -567,7 +569,7 @@ impl Parser<'_> {
             } else {
                 first
             }
-        } else if self.tok.kind.is_keyword() && self.same_line() {
+        } else if self.tok.kind.is_keyword() && here {
             let name = self.reserved_name();
             crate::ast::Pattern {
                 span: name.span,
@@ -616,7 +618,7 @@ impl Parser<'_> {
             && !(self.ctx.free || self.ctx.head)
             && !matches!(self.nth(1), T::Case | T::RBrace)
         {
-            self.second_let(word, mutable);
+            self.second_let(start, word, mutable);
         }
         Stmt {
             span: self.span_from(start),
