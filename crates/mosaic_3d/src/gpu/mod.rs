@@ -665,7 +665,8 @@ impl GpuPainter {
         let bytes = vertices(mesh.vertices());
         let vertices = device.buffer(BufferKind::Vertices, bytes.len() as u32);
         device.write_buffer(vertices, 0, &bytes);
-        let large = mesh.vertices().len() > 65536;
+        // The largest number isn't a vertex with Metal and WebGL 2: they begin a new triangle there.
+        let large = mesh.vertices().len() > usize::from(u16::MAX);
         let bytes: Vec<u8> = if large {
             mesh.indices()
                 .iter()

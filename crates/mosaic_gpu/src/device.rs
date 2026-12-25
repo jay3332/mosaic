@@ -308,7 +308,8 @@ pub struct Draw<'a> {
     pub textures: &'a [Option<Texture>],
     /// One buffer for each layout, and where in it to start, in bytes.
     pub buffers: &'a [(Buffer, u32)],
-    /// Indices of vertices, and where to start, in bytes. `true` if they have 32 bits.
+    /// Indices of vertices, and where to start, in bytes. `true` if they have 32 bits. The largest number that they can have
+    /// must not be a vertex, because Metal and WebGL 2 begin a new shape there.
     pub indices: Option<(Buffer, u32, bool)>,
     /// Nothing outside of this is painted.
     pub clip: IRect,
