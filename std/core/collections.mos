@@ -288,6 +288,9 @@ export extend List<string> {
   intrinsic func join(separator: string = "") -> string
 }
 
+/// Values by their keys: `["Emma": 474, "Dune": 612]`, and `[:]` for an empty one. `map[key]` gives a `V?`, and `map[key] = value` adds or
+/// changes one. It keeps the order in which the keys were added, for `for`, `keys` and `entries`. The order doesn't count for `==`: two maps
+/// are equal when they have the same keys with the same values. Compare `entries` when it should.
 export extend<K, V> Map<K, V> {
   /// A map of keys with their values: `Map.from(names.zip(ages))`. When a key comes twice, the later value counts.
   static func from(pairs: List<(K, V)>) -> Map<K, V> {
@@ -317,6 +320,7 @@ export extend<K, V> Map<K, V> {
   }
 }
 
+/// Different values, without a key: `let days: Set<int> = [1, 5]`. It keeps the order in which they were added, which doesn't count for `==`.
 export extend<T> Set<T> {
   /// Number of items.
   intrinsic computed count: int

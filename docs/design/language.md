@@ -652,6 +652,9 @@ component CartButton {
 - `provide payments = StripePayments() { … }` supplies an implementation to a subtree, `app` supplies them for the whole app, and tests and previews with `with { payments: FakePayments() }`. A service without a default implementation must be
   provided wherever the app can reach a use (`service.missing`).
 - Built-in services: `clock http random storage files clipboard router window focus notifications share log system`.
+- `http.get(address, query: ["name": name])` adds names and values to an address, whatever characters they have. For everything else there is
+  `http.send(Request(…))`. Addresses are texts there. `Url.parse(text)` gives the parts of one, `Url?`, as browsers do, and its `text()` puts them together. `url.encode(text)` makes a piece
+  of an address of any text, and `url.decode(text)` is the way back, `string?`.
 
 **Async.** `async func` may `await`. `await f()` waits; awaiting a tuple `await (f(), g())` runs both at once. In a handler or other non-async code, calling an async function starts a task. In async code that needs `spawn f()`,
 and forgetting both is an error (`async.forgotten`); a handler, `watch` or `mount` counts as async code as soon as it contains an `await`. `await items.map_async(i => load(i), at_once: 4)` waits for many; where an async function is asked for, `i => load(i)` stands for `async i => await load(i)`. Tasks belong to the component instance (or service) that started them and are cancelled when it is removed: a cancelled task stops at its current `await`, and its `defer`s run.

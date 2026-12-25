@@ -128,7 +128,7 @@ fn chosen_files() {
     );
 }
 
-fn request(method: u32, url: &str) -> [Value; 1] {
+fn request(method: u32, url: &str, redirects: bool) -> [Value; 1] {
     let mut headers = Map::default();
     headers.insert("accept".into(), "text/plain".into());
     let timeout = 30_000.0;
@@ -138,6 +138,7 @@ fn request(method: u32, url: &str) -> [Value; 1] {
         headers.into(),
         "body".into(),
         timeout.into(),
+        redirects.into(),
     ])]
 }
 
@@ -151,6 +152,7 @@ fn http() {
             status,
             headers: headers.to_vec(),
             body: Str::new(body),
+            url: Str::default(),
         })
     };
     let mut world = library(|memory| {
@@ -166,7 +168,7 @@ fn http() {
             .into_iter()
             .for_each(|answer| memory.answer_http("PATCH", url, answer));
     });
-    let mut send = || wait_for(&mut world, "http.send", &mut request(3, url));
+    let mut send = || wait_for(&mut world, "http.send", &mut request(3, url, true));
     let mut headers = Map::default();
     headers.insert("x-a".into(), "1, 2".into());
     headers.insert("b".into(), "3".into());
@@ -175,7 +177,8 @@ fn http() {
         Ok(Value::ok(Value::structure([
             Value::Int(204),
             headers.into(),
-            "ok".into()
+            "ok".into(),
+            url.into()
         ])))
     );
     assert_eq!(
@@ -189,7 +192,7 @@ fn http() {
     assert_eq!(send(), Ok(Value::error(case(0, vec![]))));
     assert_eq!(send(), Ok(Value::error(case(1, vec![]))));
     assert_eq!(send(), Ok(Value::error(case(3, vec!["why".into()]))));
-    let other = wait_for(&mut world, "http.send", &mut request(0, url));
+    let other = wait_for(&mut world, "http.send", &mut request(0, url, true));
     assert_eq!(stop(other), Code::TestOutside, "GET has no answer");
     // The program gave the text no type.
     let Request::Http { headers, .. } = &memory(&mut world).requests[0] else {
@@ -200,6 +203,49 @@ fn http() {
         ("content-type", "text/plain;charset=UTF-8"),
     ];
     assert_eq!(headers[..], sent.map(|(n, v)| (Str::new(n), Str::new(v))));
+}
+
+#[test]
+fn redirects() {
+    let url = "https://a.example/";
+    let answer = |status, name| {
+        Ok(HttpResponse {
+            status,
+            headers: vec![(Str::new(name), Str::new("/b"))],
+            body: Str::new("moved"),
+            url: Str::new("https://a.example/a"),
+        })
+    };
+    let mut world = library(|memory| {
+        for status in [302, 304, 404] {
+            memory.answer_http("OPTIONS", url, answer(status, "Location"));
+        }
+        memory.answer_http("OPTIONS", url, answer(301, "a"));
+        memory.answer_http("OPTIONS", url, answer(301, "location"));
+    });
+    let mut headers = Map::default();
+    headers.insert("location".into(), "/b".into());
+    let found = Value::structure([
+        Value::Int(302),
+        headers.into(),
+        "moved".into(),
+        "https://a.example/a".into(),
+    ]);
+    let refused = |status| Value::error(case(2, vec![Value::Int(status), "moved".into()]));
+    let mut send = |redirects| {
+        let mut request = request(6, url, redirects);
+        wait_for(&mut world, "http.send", &mut request)
+    };
+    assert_eq!(send(false), Ok(Value::ok(found)));
+    assert_eq!(send(false), Ok(refused(304)));
+    assert_eq!(send(false), Ok(refused(404)));
+    assert_eq!(send(false), Ok(refused(301)), "it doesn't say where");
+    // The platform has followed all that it could follow.
+    assert_eq!(send(true), Ok(refused(301)));
+    let Request::Http { redirects, .. } = &memory(&mut world).requests[0] else {
+        panic!("another request")
+    };
+    assert!(!redirects);
 }
 
 /// Calls a function that gives its result at once.

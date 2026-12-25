@@ -224,9 +224,18 @@ fn structs_are_the_same_in_c() {
         method,
         headers,
         body,
-        timeout
+        timeout,
+        redirects
     );
-    same!(out, abi::Response, "mos_response", status, headers, body);
+    same!(
+        out,
+        abi::Response,
+        "mos_response",
+        status,
+        headers,
+        body,
+        url
+    );
     same!(out, abi::HttpError, "mos_http_error", tag, value = "as");
     same!(
         out,
