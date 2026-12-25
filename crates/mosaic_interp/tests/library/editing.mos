@@ -109,8 +109,8 @@ test "a range loses what is written over it" {
 }
 
 test "a range keeps the side of its caret when it moves" {
-  expect TextRange(4, 8, caret_first: true).moved("a", over: TextRange.at(0))
-    == TextRange(5, 9, caret_first: true)
+  let moved = TextRange(4, 8, caret_first: true).moved("a", over: TextRange.at(0))
+  expect moved == TextRange(5, 9, caret_first: true)
 }
 
 /// The same rule in the simplest words: each character says itself whether it belongs to the range.
