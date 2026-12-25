@@ -205,6 +205,7 @@ fn removing() {
             "{ b.path = \"b\", a.path = \"a\", c.path = \"c\" }",
             "{ b.path = \"b\", c.path = \"c\" }",
         ),
+        ("{a.path = \"a\", b.path = \"b\"}", "{b.path = \"b\"}"),
         ("{ a.git = \"https://a.b/a\", a.version = \"1\" }", "{ }"),
         (
             "{ a.git = \"https://a.b/a\", b.path = \"b\", a.version = \"1\" }",
