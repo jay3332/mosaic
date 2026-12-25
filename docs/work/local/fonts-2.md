@@ -3,7 +3,7 @@
 Taken over by the Mac, 2026-12-25 18:53 UTC.
 
 Status: working
-Updated: 2026-12-25 18:57 UTC
+Updated: 2026-12-25 18:58 UTC
 Paths: as in [`fonts.md`](fonts.md)
 
 ## Native programs
@@ -68,7 +68,7 @@ Of the programs in `examples/`, all letters are known of `hello` (17), `counter`
 8. Which of the seven examples really show what is typed, and which only have a view that reads a key: the reason is the same for both. A second reason in `Look::handler` would tell them apart.
 
 **Tests**
-- `cargo test -p mosaic_tools --lib fonts`: 20 of 20, of which 9 are of `letters.rs`, before the shared branch of 18:55 was taken in. `cargo clippy --all-targets --no-deps -- -D warnings` was clean for `mosaic_tools` and `mosaic_font` at the same state. **With the shared branch in it, nothing was compiled or tested again.**
+- `cargo test -p mosaic_tools --lib fonts`: 20 of 20, of which 9 are of `letters.rs`, before the shared branch of 18:55 was taken in. `cargo clippy --all-targets --no-deps -- -D warnings` was clean for `mosaic_tools` and `mosaic_font` at the same state. With the shared branch in it, `mosaic_tools` compiles without a warning, and **the tests have not run again there**. Of all 243 tests of `--lib`, only 74 had run when the machine was given up, and none of them had failed.
 - `every_function_of_the_library_is_known` is the one that matters most. It reads `std/core`: each function that the library has from the runtime gives something without text, or `gives` names it. A new one that nobody has thought about makes it fail. I didn't try whether it does, by taking one out.
 - The others: constants and numbers; both cases; months in German and Arabic with their digits; every language with a table; what comes from outside; a type that has itself in it; names of families; three whole programs through the checker, `mono` and `opt`.
 - They found three mistakes, all corrected: digits of a region are written in another way in the tables (`n4=٠`), so 1 to 9 would have been left out for Egypt; the tables of a language don't have its whole alphabet (no `ß` in the German one), so `usual` takes whole blocks of Unicode now; and English had a line break among its letters.
