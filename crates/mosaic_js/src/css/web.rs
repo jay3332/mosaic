@@ -99,6 +99,7 @@ const SIZE: &[PropId] = &[
     PropId::Fill,
     PropId::Aspect,
     PropId::Columns,
+    PropId::Rows,
     PropId::Axis,
     PropId::Clip,
     PropId::Multiline,
@@ -109,7 +110,12 @@ const CELL: &[PropId] = &[
     PropId::Width,
     PropId::Height,
     PropId::Fill,
+    PropId::MinHeight,
     PropId::MaxHeight,
+    PropId::PadTop,
+    PropId::PadBottom,
+    PropId::BorderTop,
+    PropId::BorderBottom,
 ];
 
 /// All views with what is known about them. Lists by view are by [`View::node`] where calls make no difference.
@@ -451,13 +457,13 @@ impl<'a, 'p> Web<'a, 'p> {
                     let is_over = self.group_can(node, SIZE, &has_aspect)
                         || self.has_helper(node)
                         || self.around(node).contains(&Some(NodeKind::Grid))
-                            && self.group_can(node, CELL, &asks_cell);
+                            && self.asks_cell(node);
                     if is_over { Form::Over } else { Form::One }
                 }
                 NodeKind::Image => {
                     let in_grid = |kind: &Option<NodeKind>| *kind == Some(NodeKind::Grid);
                     let is_over = self.around(node).iter().all(in_grid)
-                        && self.group_can(node, CELL, &asks_cell)
+                        && self.asks_cell(node)
                         && !self.group_can(node, CELL, &has_own_size);
                     if is_over { Form::Over } else { Form::One }
                 }
@@ -487,6 +493,18 @@ impl<'a, 'p> Web<'a, 'p> {
             self.forms.insert(node, form);
         }
         self.find_boxes();
+    }
+
+    /// Whether the height of a picture or canvas comes from a cell, but isn't just that of the cell.
+    fn asks_cell(&self, node: ViewId) -> bool {
+        let around = self.group[&node].iter().filter_map(|v| self.parents.get(v));
+        let has_rows = around.flatten().any(|parent| {
+            self.kind(*parent) == NodeKind::Grid
+                && self.group_can(self.node(*parent), &[PropId::Rows], &|state| {
+                    state.rows().is_some()
+                })
+        });
+        self.group_can(node, CELL, &|state| asks_cell(state, has_rows))
     }
 
     /// Finds the views in scrolls for both axes whose height follows from their width. Safari finds the height before it makes such a view as wide as its

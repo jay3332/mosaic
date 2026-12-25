@@ -131,6 +131,8 @@ test "searches when nobody types any more" {
 
 `TestClock` is a clock that you move by hand. `with { clock }` gives it to the component in place of the real one. That works because time is a [service](10-shared-state.md), like everything that comes from outside.
 
+`TestRandom(seed: 7)` does the same for `random`: it gives numbers that look like chance and are the same ones every time.
+
 `clock.advance(1h)` lets an hour pass as it does while somebody watches: whatever happens every minute happens sixty times. `clock.skip(1h)` is what a program notices of a computer that has slept: an hour has passed at once, and whatever slept goes on a single time. Try your timer with both.
 
 Things that move are at their end at once in a test, so it never has to wait for an animation. To look at one on its way, ask for `motion: true`:

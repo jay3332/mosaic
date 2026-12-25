@@ -510,6 +510,9 @@ impl<'a> Body<'_, 'a> {
                 let status = self.status_of_text(target, span);
                 replace(diagnostic, status, "put it into a text".into(), new)
             }
+            (Ty::View, _) if self.show(to) == "Paint" => diagnostic.note(
+                "a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves()  Text(title) }`",
+            ),
             (Ty::Enum(id, _), _) if self.c.is_load(id) => {
                 let diagnostic = diagnostic.note(self.how_to_read(span));
                 let loaded = self.loaded_type(base).filter(|ty| self.fits(*ty, to));
@@ -586,6 +589,13 @@ impl<'a> Body<'_, 'a> {
             }
             (Ty::Func { ret, params, .. }, _) if params.is_empty() && self.fits(ret, to) => {
                 diagnostic.fix(FixStatus::Likely, "call it", span.at_end(), "()")
+            }
+            (Ty::Func { ret, params, .. }, _)
+                if self.fits(ret, to) && !text.contains(char::is_whitespace) =>
+            {
+                let types: Vec<String> = params.iter().map(|ty| self.show(*ty)).collect();
+                let types = types.join(", ");
+                diagnostic.note(format!("`{text}(…)` calls it, with values for `({types})`"))
             }
             (
                 Ty::Func {

@@ -21,6 +21,7 @@ mod loads;
 mod made;
 mod nodes;
 mod pieces;
+mod pixel;
 mod plan;
 mod reach;
 mod reads;

@@ -66,6 +66,10 @@ func has_no_sign(x: float) -> bool = x.is_nan() || x.abs() >= 0.0  // proved
 func modulo_is_small(x: int, by: int) -> bool = by < 1 || by > 1000000000 || (x.modulo(by) >= 0 && x.modulo(by) < by)  // proved
 func reverses(a: int, b: int) -> bool = a.compare(b) != .less || b.compare(a) == .greater  // proved
 func rounds_near(x: px) -> bool = x < 0px || x > 1000px || (x.rounded() - x <= 0.51px && x - x.rounded() <= 0.51px)  // proved
+func rounds_to_a_step(x: px) -> bool = x < 0px || x > 1000px || (x.rounded(to: 8px) - x <= 4.01px && x - x.rounded(to: 8px) <= 4.01px)  // proved
+func steps_down(x: px) -> bool = x < 0px || x > 1000px || (x.floor(to: 8px) <= x + 0.01px && x - x.floor(to: 8px) <= 8.01px)  // proved
+func steps_up(x: Duration) -> bool = x < 0s || x > 1h || (x.ceil() >= x - 1ms && x.ceil() - x <= 1001ms)  // proved
+func steps_are_small(x: px) -> bool = x < 0px || x > 1000px || x - x.floor(to: 8px) < 7px  // refuted
 func has_room(x: int) -> bool = x + 1 > x  // refuted
 ";
 

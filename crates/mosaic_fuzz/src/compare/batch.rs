@@ -68,6 +68,9 @@ pub(super) fn alone<B: super::Backend>(
     outcome.unwrap_or_else(|| broken("it has an interface"))
 }
 
+/// Which program it is, its function that does everything, and its IR.
+type Call<'a> = (usize, &'a str, &'a Accepted);
+
 /// Runs programs, optimized or as they are. Those with an interface have no outcome.
 pub(super) fn run(
     batch: &mut impl Batch,
@@ -75,7 +78,7 @@ pub(super) fn run(
     calls: &[(&Job, &Accepted)],
 ) -> Vec<Option<Outcome>> {
     let mut out: Vec<Option<Outcome>> = vec![None; calls.len()];
-    let mut groups: Vec<(&Accepted, Vec<(usize, &str, &Accepted)>)> = Vec::new();
+    let mut groups: Vec<(&Accepted, Vec<Call<'_>>)> = Vec::new();
     for (i, (job, accepted)) in calls.iter().enumerate() {
         let Some(main) = &job.main else { continue };
         let call = (i, main.as_str(), *accepted);

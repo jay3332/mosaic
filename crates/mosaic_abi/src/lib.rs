@@ -175,7 +175,7 @@ props! {
     OffsetY = "offset_y": F32, Paint, animatable;
     /// Paint order among siblings; higher is in front.
     Z = "z": I32, Paint;
-    /// Grid columns covered.
+    /// Grid columns covered. Any number larger than there can be is all of them.
     ColumnSpan = "column_span": I32, Layout;
     /// Grid rows covered.
     RowSpan = "row_span": I32, Layout;
@@ -379,6 +379,8 @@ props! {
     /// The number of a theme of the program, from which the view and everything inside take their tokens. It isn't a part of styles: programs
     /// give it to the scene by itself.
     Theme = "theme": Enum, Layout, inherited;
+    /// The first rows of a `Grid`, as `Tracks.list`. The others hug.
+    Rows = "rows": Tracks, Layout;
 }
 
 named_enum! {

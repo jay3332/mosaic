@@ -212,13 +212,21 @@ const result = make => new Promise(done => {
   program(up => { o = child(up), o._n = document.createElement('div'); return o });
   turn(() => start(o, function* () { done(yield* make()) }()));
 });
-const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: '', $timeout: 3000, ...more });
+const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: '', $timeout: 3000, $redirects: true, ...more });
 test('http', async () => {
   const ok = await result(() => m.send(request('200', { $method: 1, $body: 'hello' })));
   same([ok._tag, ok._0.$status, ok._0.$body, ok._0.$headers.get('x-method')], [0, 200, 'h:hello', 'POST']);
   same((await result(() => m.send(request('404'))))._0, { _tag: 2, _0: 404, _1: 'h:' });
   same((await result(() => m.send(request('slow', { $timeout: 50 }))))._0._tag, 1);
   same((await result(() => m.send(request('', { $url: 'http://127.0.0.1:1/' }))))._0._tag, 3);
+  same((await result(() => m.send(request('200', { $method: 6 }))))._0.$headers.get('x-method'), 'OPTIONS');
+});
+test('http: answers that lead elsewhere', async () => {
+  const { _0: there } = await result(() => m.send(request('moved#a')));
+  same([there.$status, there.$url], [200, location.origin + '/echo/200?moved']);
+  // Without following, a page isn't told more than that there is one.
+  same(await result(() => m.send(request('moved#a', { $redirects: false }))), { _tag: 0, _0: { $status: 0, $headers: new Map, $body: '', $url: location.origin + '/echo/moved' } });
+  same((await result(() => m.send(request('404', { $redirects: false }))))._0._tag, 2);
 });
 test('http: cancelling aborts', async () => {
   let o;
@@ -390,6 +398,15 @@ test('pictures from numbers', async () => {
   c.reset(), m.drawImage(c, make(3), box), same(seen(c.canvas), Array(16).fill(0));
   const file = new Image;
   file.src = m.pictureAddress(p), await file.decode(), c.drawImage(file, 0, 0), same([seen(c.canvas), m.pictureAddress('a.png'), m.pictureAddress(make(3))], [right, 'a.png', 'data:,']);
+});
+test('pictures from one number for each pixel', () => {
+  const make = (...values) => m.valuesOf(values, 3), p = make(0, .5, 1, -1, 2, NaN), grays = [0, 128, 255, 0, 255, 0].flatMap(x => [x, x, x, 255]);
+  same([...m.canvasOf(p).getContext('2d').getImageData(0, 0, 3, 2).data], grays), same([p._width, p._height, make(1, 2)._height], [3, 2, 0]);
+  // Not a number is the same as itself, and the two zeros are two values.
+  same([m.samePicture(p, make(0, .5, 1, -1, 2, NaN)), m.samePicture(make(0, 0, 0), make(0, -0, 0)), m.samePicture(m.valuesOf([0, 0, 0, 0], 1), m.pixelsOf([0, 0, 0, 0], 1))], [true, false, false]);
+  same(new Set([p, make(0, 0, 0), make(0, -0, 0), make(0, .5, 1), m.pixelsOf([0, 0, 0], 3)].map(m.keyOfPicture)).size, 5);
+  // Where a text is wanted it is an address.
+  same([String(p).slice(0, 22), String(make(1)), `${m.valuesOf([1], 1)}` === String(m.pixelsOf([255, 255, 255, 255], 1))], ['data:image/png;base64,', 'data:,', true]);
 });
 test('another time zone', () => {
   const { getTimezoneOffset } = Date.prototype;

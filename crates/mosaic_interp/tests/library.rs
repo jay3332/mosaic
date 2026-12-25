@@ -207,6 +207,26 @@ fn a_key_that_stops() {
 }
 
 #[test]
+fn bytes() {
+    check_functions("bytes.mos", include_str!("library/bytes.mos"), "");
+}
+
+#[test]
+fn addresses() {
+    check("url.mos", include_str!("library/url.mos"), "");
+}
+
+#[test]
+fn random() {
+    check("random.mos", include_str!("library/random.mos"), "");
+}
+
+#[test]
+fn optionals() {
+    check("optionals.mos", include_str!("library/optionals.mos"), "");
+}
+
+#[test]
 fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
 }
@@ -316,6 +336,12 @@ fn types_that_follow() {
 #[test]
 fn optional() {
     check_functions("optional.mos", include_str!("library/optional.mos"), "");
+}
+
+#[test]
+fn const_funcs() {
+    let source = include_str!("library/const_funcs.mos");
+    check("const_funcs.mos", source, "");
 }
 
 #[test]
@@ -659,6 +685,11 @@ fn private_members() {
 #[test]
 fn views() {
     check("views.mos", include_str!("library/views.mos"), VIEWS);
+}
+
+#[test]
+fn grids() {
+    check("grids.mos", include_str!("library/grids.mos"), "");
 }
 
 #[test]

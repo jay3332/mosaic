@@ -106,7 +106,7 @@ func wide(a: float?) -> float = a ?? (if same<bool>(false) { 1.5 } else { same<i
 const t1 = eq("${plain(none)} ${maybe(none) == none} ${maybe(3) == 3} ${leaves(none)} ${wide(none)}", "1 true true 9 2")
 const t2 = eq("${either(none, 1) == 4} ${either(none, 2) == none}", "true true")
 const t3 = eq("${double(none) == none} ${double(5) == 5}", "true true")
-func first(a: int?) -> int? = same<string?>("x").map(_ => a) ?? 5
+func first(a: int?) -> int? = same<int??>(a) ?? 5
 const t4 = eq("${first(1) == 1} ${first(none) == none}", "true true")
 
 ## matching

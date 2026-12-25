@@ -125,8 +125,8 @@ export service TestLog {
   func add(line: string) { lines.push(line) }
 }
 
-/// `random` numbers that are the same every time, on every system, and in every version of Mosaic: those of the generator SplitMix64, whose
-/// state is `seed` at first. It has everything that `random` has. A function can get its numbers from one, too:
+/// The service `random` with numbers that are the same every time, on every system, and in every version of Mosaic: those of `Random(seed:)`. It has
+/// everything that `random` has: `test "…" with { random: TestRandom(seed: 7) } { … }`. A function can get its numbers from one, too:
 ///
 /// ```mosaic
 /// test "a die has six sides" {

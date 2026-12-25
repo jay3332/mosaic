@@ -186,7 +186,11 @@ pub(crate) unsafe fn tracks(t: &abi::Tracks) -> scene::Tracks {
     unsafe {
         match t.tag {
             0 => scene::Tracks::Count(t.value.count.max(0) as u32),
-            1 => scene::Tracks::Fit(t.value.fit as f32),
+            1 | 3 => scene::Tracks::Fit {
+                min: t.value.fit.min as f32,
+                most: t.value.fit.most.max(0) as u32,
+                fills: t.tag == 3,
+            },
             _ => scene::Tracks::List(
                 List::items(t.value.list)
                     .iter()
