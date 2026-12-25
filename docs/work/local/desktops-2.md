@@ -1,7 +1,7 @@
 # What a program can ask the system for
 
 Status: working
-Updated: 2026-12-25 17:27 UTC
+Updated: 2026-12-25 17:58 UTC
 Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, `.github/workflows/shell.yml`, a small commit each in `crates/mosaic_rt` and `crates/mosaic_preview` (see *For others*), and this report
 
 The answer of the board to `local/desktops`, in its order: `accent` and `text_scale` in `Appearance`; the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Each on all systems, or with nothing to do where a system has none. The owner: yes, "if requested by the programmer of course".
@@ -125,7 +125,9 @@ None.
 ## To go on
 
 - **The condition**: the owner said yes "if requested by the programmer of course". So a program that uses none of this pays nothing (no code that runs, connection, thread or wake-up), and nobody is asked for a permission before the first notification.
-- **Finished**: points 1, 2, 3 and 5. Point 4 is written for all systems and being tested on the phones and on macOS.
+- **Finished**: all five points.
+- **The clipboard, where to look**: `src/clipboard.rs` has what a program sees. Behind it are `src/unix/forms.rs` and `exchange.rs` for Linux, `forms.rs` in `src/windows`, `src/apple/macos`, `src/apple/ios` and `src/android`, `src/apple/types.rs` for the names of types, and `Clipboard.java`.
+- **What systems do differently**: GNOME turns the order of the forms around. On Apple's systems a type of a program gets a made-up name that has to conform to `public.data`, or programs in Swift don't find it. On macOS the system takes the second and later files from a program only when somebody asks. Android 7 can only make its clipboard manager on the main thread. libX11 1.8.7 loses answers after `XGetAtomNames` with an unknown atom, so names are asked for one by one.
 - **Why an option, and not at the first use**: Mutter doesn't tell a program that connects late what is selected, so the first paste would be empty. sway and KWin do. The same may hold for other protocols.
 - **Seen once, and not understood**: `mouse` in `tests/x11.rs` got no first frame within 20 s after its window was open. In about 2,500 more starts, most with a new Xvfb each and up to eight at the same time, it never happened again. Nothing of this work runs between the window and its first frame there.
 - **Seen once, and not understood, too**: in `testDialogs` on the simulator of an iPad, the window stayed black for 6 s after its first frame was drawn (run 51787847254). Nothing of points 3 and 5 runs there.
