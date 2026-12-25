@@ -561,8 +561,8 @@ struct Reader {
 
   /// `#"…"#`, from its first `#` on.
   mutating func take_raw() -> bool {
+    if !language.has_raw_texts || chars[at] != '#' { return false }
     let end = end_while(c => c == '#', from: at)
-    if end == at || !language.has_raw_texts { return false }
     if let quote = quote_at(end) {
       let marks = end - at
       take(end + quote.count, .text)
@@ -1596,6 +1596,7 @@ test "the time grows with the length" {
     ("sh", "a b "),
     ("yaml", "{a: "),
     ("css", "a:(;"),
+    ("c", "#"),
     ("css", "\"'"),
     ("html", "<a "),
     ("html", "<!"),

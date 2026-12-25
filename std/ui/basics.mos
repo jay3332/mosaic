@@ -602,3 +602,27 @@ test "code without a language is only a text" {
   expect (render Code("a\nb", block: true)).spoken == ["Code", "a\nb"]
   expect (render Code("a -- b", language: "unknown")).spoken == ["a -- b"]
 }
+
+/// Says whether all colors of code have a contrast of 4.5 on `color.fill`, and otherwise which contrasts they have.
+component Readable {
+  computed colors = [
+    code.word,
+    code.name,
+    code.type,
+    code.text,
+    code.number,
+    code.comment,
+    code.sign,
+    code.plain,
+    color.text_success,
+    color.text_danger,
+  ]
+  computed grounds =
+    [color.surface, color.surface_raised, color.surface_sunken].map(s => s.covered(color.fill))
+  computed contrasts = grounds.flat_map(ground => colors.map(c => ground.covered(c).contrast(ground)))
+  Text(if contrasts.all(c => c >= 4.5) { "yes" } else { contrasts.map(c => "$c").join(" ") })
+}
+
+test "code can be read in the themes of the library" {
+  for theme in [Base, BaseDark, TerminalTheme] { expect (render Readable(theme: theme)).text == "yes" }
+}
