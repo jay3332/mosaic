@@ -107,7 +107,9 @@ const RIGHT: &[(&str, &str)] = &[
     ("match n { case 0 => ", "; case _ => Text(\"b\") }"),
 ];
 
-/// Components that show what they get in two places, themselves or through another one.
+const IN_COMPONENT: &str = "component P {\n  state n = 1\n  Column {";
+
+/// What follows, with components that show what they get in two places, themselves or through another one.
 const COMPONENTS: &str = "}
 }
 
@@ -127,9 +129,8 @@ component Passes {
 
 #[test]
 fn views_in_views() {
-    let start = "component P {\n  state n = 1\n  Column {";
     let form = |(open, close): &(&'static str, &'static str)| {
-        Form([start, open, "Text(\"a\")", close, COMPONENTS])
+        Form([IN_COMPONENT, open, "Text(\"a\")", close, COMPONENTS])
     };
     let forms: Vec<Form> = RIGHT.iter().map(form).collect();
     none_doubles(&forms, true);
@@ -146,6 +147,10 @@ fn things_around_others() {
     // Once, each of these doubled the time.
     forms.push(Form(["func f() {\n", "Button { ", "1", " }", "\n}"]));
     forms.push(Form(["func f() {\n", "Button(", "1", ")", "\n}"]));
+    // Where there is no text, the checker looks for a name in every level. Buttons without one are a mistake.
+    for (open, close) in RIGHT {
+        forms.push(Form([IN_COMPONENT, open, "Spacer()", close, COMPONENTS]));
+    }
     for (start, piece, end) in CHAINS {
         forms.push(Form([start, piece, "", "", end]));
     }
