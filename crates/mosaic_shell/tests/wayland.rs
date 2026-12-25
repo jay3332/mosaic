@@ -629,14 +629,17 @@ fn devices_and_displays_come_and_go() {
     probe.forget();
     user.button(0x110, true);
     probe.wait_for(&["phase: Down"]);
-    // Everything is unplugged at once, with a button held down. Since wlroots 0.18 the server lets go of the button first, and
-    // before it leaves that to us.
-    let held = probe.lines().len();
+    // Everything is unplugged at once, with a button held down.
     drop(user);
+    // Some versions of the desktop let go of it themselves, and others say nothing, which ends the press without a click.
+    let end = probe.wait_for(&["kind: Mouse", "buttons: Buttons(0)"]);
+    assert!(
+        ["phase: Up", "phase: Cancel"]
+            .iter()
+            .any(|w| end.contains(w)),
+        "{end}"
+    );
     probe.wait_for(&["kind: Mouse", "phase: Leave"]);
-    let lines = probe.lines();
-    let ended = |line: &String| line.contains("phase: Cancel") || line.contains("phase: Up");
-    assert!(lines[held..].iter().any(ended), "the press goes on");
     probe.forget();
     sway.tell(&["output", "HEADLESS-1", "scale", "2"]);
     probe.wait_for(&["Resized", "scale: 2.0"]);
@@ -652,5 +655,8 @@ fn devices_and_displays_come_and_go() {
     sway.tell(&["output", "HEADLESS-2", "mode", &mode]);
     sway.tell(&["output", "HEADLESS-2", "bg", "#204060", "solid_color"]);
     probe.wait_for(&["Resized", "scale: 1.0"]);
+    // Newer versions of sway keep the middle of the window where it was in the display before, not its corner.
+    let place = [&LEFT.to_string(), &TOP.to_string()];
+    sway.tell(&["[app_id=\".*\"]", "move", "position", place[0], place[1]]);
     sway.shows_probe(Place(LEFT, TOP, 480, 320), None);
 }
