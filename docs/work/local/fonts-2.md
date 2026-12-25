@@ -3,12 +3,12 @@
 Taken over by the Mac, 2026-12-25 18:53 UTC.
 
 Status: working
-Updated: 2026-12-25 18:53 UTC
+Updated: 2026-12-25 18:57 UTC
 Paths: as in [`fonts.md`](fonts.md)
 
 ## Native programs
 
-This was part **c** of [`fonts.md`](fonts.md). The code for it is written, with tests. Two small crates of it compile and pass their tests: `cargo test -p mosaic_rt --no-default-features --lib notices` 4 of 4, `cargo test -p mosaic_font --lib` 15 of 15 (its tests in `tests/` didn't run again). `mosaic_tools`, where most of it is, compiles with it (`cargo check -p mosaic_tools --lib --profile test`), and nothing had to be corrected but an import that was never used. **None of the tests there has run yet**, and clippy ran nowhere.
+This was part **c** of [`fonts.md`](fonts.md). The code for it is written, with tests. Two small crates of it compile and pass their tests: `cargo test -p mosaic_rt --no-default-features --lib notices` 4 of 4, `cargo test -p mosaic_font --lib` 15 of 15 (its tests in `tests/` didn't run again). `mosaic_tools`, where most of it is, compiles with it (`cargo check -p mosaic_tools --lib --profile test`), and nothing had to be corrected but an import that was never used. **Its tests pass**: 6 of 6 in `native_fonts`, 2 of 2 in `kept` and 2 of 2 in `fonts::tests`, and clippy is clean for both crates (not run for `mosaic_rt`).
 
 **What is there**
 - `mosaic_tools/src/build/native_fonts.rs` is new: `native_files` has moved there from `build/fonts.rs`, which is only for pages now. It takes `How { in_terminal, develop, letters }` and gives `Files { all, families, notes, notices }`.
@@ -22,7 +22,7 @@ This was part **c** of [`fonts.md`](fonts.md). The code for it is written, with 
 - `parts::with_files` names the families in `--explain-size`. A message about a file of another package names the package (`Fonts::of`).
 
 **Next steps**
-1. `cargo test -p mosaic_tools --lib native_fonts`, then `kept` and `fonts::tests`, and correct what doesn't compile. The texts and numbers in the tests are what I expect, and none was seen yet.
+1. Done: the tests of `native_fonts`, `kept` and `fonts::tests` ran, and nothing in them had to be changed.
 2. Give `native_files` the letters. `Shown::of` in `fonts/letters.rs` wants the program after `mono` and `opt`, which `mosaic_c::whole` makes in its private `ready`, and `native::build` calls `native_files` before that. So `native::build` has to run both itself first, as `uses_network` there does with `mono_with` and the target. `letters: None` in `How` then becomes `shown.only()`, a note says `shown.others` if there are any, and fonts whose family isn't in `shown.families` stay out with a note in `leave_out`, which nothing does yet. In `build/library.rs` it stays `None`: the program that calls the library can give it any text.
 3. Build `docs/work/local/fonts-2/show.mos` as a package with the fonts of `site/fonts`, `JetBrainsMono.ttf` and `JetBrainsMono-Italic.woff2` in `fonts`, and compare its picture (`MOSAIC_PICTURE`) with that of `mosaic render`. Write down the size of each file, whole and with fewer letters. The program itself was never checked either.
 4. `docs/guide/08-look.md`, *Your own font*, still says that a `.woff2` alone is only for pages.
@@ -35,11 +35,13 @@ This was part **c** of [`fonts.md`](fonts.md). The code for it is written, with 
 
 ## Which letters a program can show
 
-This was the beginning of part **b** of [`fonts.md`](fonts.md): `mosaic_tools/src/fonts/letters.rs`. **It compiles** as a part of `mosaic_tools` (`cargo check -p mosaic_tools --lib --profile test`, without a warning). **Nothing calls it yet**, so no program and no page gets smaller by it.
+This was the beginning of part **b** of [`fonts.md`](fonts.md): `mosaic_tools/src/fonts/letters.rs`. **It compiles and passes its tests, and nothing calls it yet**, so no program and no page gets smaller by it.
+
+Of the programs in `examples/`, all letters are known of `hello` (17), `counter` (37) and `pomodoro` (46). `chat`, `dashboard`, `files`, `glass`, `settings`, `sketch` and `todo` have "people can type text", and `album` has "JSON can have any text". `checkout`, `invite_row` and `kernels` have no `app` that shows them, so they weren't looked at.
 
 **What is there**
 - `letters(&program) -> Option<Letters>`, as `fonts.md` asks for it, and `Shown::of(&program)`, which has more: `letters` that are in the program, `others` as the reason why there can be any others (`people can type text`), and `families` that are asked for (`None` if a name is computed). `Shown::uses(&font)` says whether a font can be asked for. The program is the one after `mono` and `opt`.
-- `usual(&languages)`: letters that people write in these languages, from the tables of `mosaic_locale`, in both cases, and ASCII. This is for the first file of a page whose letters aren't known, see step 3.
+- `usual(&languages)`: letters that people write in these languages: ASCII and the blocks of Unicode in which the letters of their tables in `mosaic_locale` are, in both cases. For Chinese, Japanese and Korean it has only what the library itself writes, so it is no answer there. This is for the first file of a page whose letters aren't known, see step 3.
 - It doesn't follow where a text goes: every constant in the program counts, also one that is never shown. So a letter can be too many and none too few.
 
 **What is known**
@@ -62,13 +64,15 @@ This was the beginning of part **b** of [`fonts.md`](fonts.md): `mosaic_tools/sr
 4. `on stop(problem)` has a text from outside. Nothing is drawn after it, so it doesn't count.
 5. In text from right to left a bracket is drawn as its mirror. `skera` adds these signs itself, as long as nobody sets `SUBSET_FLAGS_NO_BIDI_CLOSURE`, so they aren't in `Shown`. I only read that in its source.
 6. A family in `place.font.family = …` is found by the number of the field and the type `string`, not by the struct, so a family can be too many.
+7. `settings` asks for a family that is computed, by what `Shown` says, and I didn't look why. If that is a token which only goes through a function, `Look::family` should follow it.
+8. Which of the seven examples really show what is typed, and which only have a view that reads a key: the reason is the same for both. A second reason in `Look::handler` would tell them apart.
 
 **Tests**
-- 7 of the 8 tests that need no checker passed when they ran, in a small crate of its own with only this file and what it needs. The eighth found that `usual` had no `ẞ`. That is corrected, and the test compiles, but has not run again since.
-- `every_function_of_the_library_is_known` is the one that matters most. It reads `std/core`: each function that the library has from the runtime gives something without text, or `gives` names it. A new one that nobody has thought about makes it fail.
-- The others: constants and numbers; both cases; months in German and Arabic with their digits; every language with a table; what comes from outside; a type that has itself in it; names of families.
-- `whole_programs` sends two programs through the checker, `mono` and `opt`. It compiles and **has not run yet**.
-- Missing: each kind of handler, `router`, `extern`, JSON, services of the program's own in place of those of the library, a program for each language with all functions of `std/core/locale.mos`, and the test that would find most: run every program in `examples/`, collect the letters in the pictures' trees (`mosaic tree`) in all languages, and compare them with `Shown`.
+- `cargo test -p mosaic_tools --lib fonts`: 20 of 20, of which 9 are of `letters.rs`, before the shared branch of 18:55 was taken in. `cargo clippy --all-targets --no-deps -- -D warnings` was clean for `mosaic_tools` and `mosaic_font` at the same state. **With the shared branch in it, nothing was compiled or tested again.**
+- `every_function_of_the_library_is_known` is the one that matters most. It reads `std/core`: each function that the library has from the runtime gives something without text, or `gives` names it. A new one that nobody has thought about makes it fail. I didn't try whether it does, by taking one out.
+- The others: constants and numbers; both cases; months in German and Arabic with their digits; every language with a table; what comes from outside; a type that has itself in it; names of families; three whole programs through the checker, `mono` and `opt`.
+- They found three mistakes, all corrected: digits of a region are written in another way in the tables (`n4=٠`), so 1 to 9 would have been left out for Egypt; the tables of a language don't have its whole alphabet (no `ß` in the German one), so `usual` takes whole blocks of Unicode now; and English had a line break among its letters.
+- **Missing:** each kind of handler, `router`, `extern`, JSON, services of the program's own in place of those of the library, a program for each language with all functions of `std/core/locale.mos`, and the test that would find most: run every program in `examples/`, collect the letters in the pictures' trees (`mosaic tree`) in all languages, and compare them with `Shown`.
 
 **Next steps for pages**
 1. `build/web.rs`, `page`: call `Shown::of(&program)` behind `opt`, and give it to `fonts::for_page` in `build/fonts.rs`. For native programs, `build` in `build/native.rs` calls `native_files` before `mono` and `opt`, so there the program has to be made first, or `native_files` called later: `about` needs its files before the compiler runs, and `kinds` needs to know whether there are any.
