@@ -1,19 +1,7 @@
 # calls that are computed when the program is checked
 Status: working
-Updated: 2026-12-25 08:33 UTC
-Paths: this report, a module of its own in `crates/mosaic_check`, what makes constants in `crates/mosaic_ir/src/opt`, `examples/ports/jless`
+Updated: 2026-12-25 09:25 UTC
+Paths: this report, `crates/mosaic_check/src/ahead.rs` and what it needs beside it, `evaluate.rs` in `crates/mosaic_ir/src/opt`, `const` in front of `func` in `crates/mosaic_syntax`, `editors` and `spec`, `Regex.of` in `std/core/regex.mos`, `examples/ports/jless`
 
 ## Done
-Begun.
-
-## How it was tested
-Not yet.
-
-## Questions
-None.
-
-## For others
-Nothing.
-
-## To go on
-Everything.
+`const func` works in the checker and in all three generators. Tests of the crates that depend on it are running.
