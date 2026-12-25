@@ -113,7 +113,7 @@ pub(crate) fn show_notification(_: &mut dyn Backend, request: RequestId, new: No
     with(|notes| {
         notes.contents += 1;
         let content = notes.contents;
-        // The system shows another content under an old name only in its list, so each has a name of its own.
+        // Each content has a name of its own, so what the system still says about an older one is never taken for the new one.
         notes.take_away(request);
         notes.open.push(Open {
             request,
