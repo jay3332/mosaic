@@ -846,7 +846,9 @@ fn describe(
     let mut result = match problem {
         Problem::NoTag(versions) => {
             let mut result = error(format!("`{name}` has no version {version}"));
-            let same = versions.iter().rfind(|other| other.major == version.major);
+            let until = versions.partition_point(|other| other.major <= version.major);
+            let same = versions[..until].last();
+            let same = same.filter(|other| other.major == version.major);
             match (same.or(versions.last()), &versions[..]) {
                 (None, _) => {
                     result = result

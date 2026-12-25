@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs, thread};
 
@@ -167,7 +168,7 @@ fn several_versions_together() {
     }
     // One that isn't there doesn't disturb the others.
     let all = vec![v("1"), v("1.1"), v("2")];
-    assert_eq!(files[2], Err(Problem::NoTag(all.clone())));
+    assert_eq!(files[2], Err(Problem::NoTag(all.clone().into())));
     assert_eq!(folder.store().versions(&folder.url("charts")), Ok(all));
 
     // By commit, whether a tag names them or not.
@@ -198,6 +199,22 @@ fn a_hash_is_of_what_is_there() {
         files.hash,
         "sha256:2835507aa7c8f93c5c0f652257bfd3d3545f7fc6217642346a6580a624908f35"
     );
+}
+
+/// A `mosaic.toml` can name 5,000 versions that aren't there, and a repository have half a million that are. With a list for
+/// each error, this took all memory.
+#[test]
+fn many_versions_that_are_not_there() {
+    let folder = Folder::new("not-there");
+    folder.write("charts/a.mos", "");
+    folder.commit("charts", &["1.0.0", "2.0.0"]);
+    let needed = [1, 2].map(|patch| (Version::new(3, 0, patch), None));
+    let found = folder.store().get(&folder.url("charts"), &needed);
+    let [Err(Problem::NoTag(one)), Err(Problem::NoTag(other))] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!(one.len(), 2);
+    assert!(Arc::ptr_eq(one, other));
 }
 
 /// Whoever finds another address with the same digits could put other files there. That takes 2^48 tries for 12 digits,

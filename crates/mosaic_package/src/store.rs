@@ -253,7 +253,7 @@ impl Store {
         {
             compare(&place, &tags);
         }
-        Ok(tags.versions())
+        Ok(tags.versions.to_vec())
     }
 
     /// Waits until no other command changes a `mosaic.toml` or `mosaic.lock`, which takes only a moment. If this doesn't

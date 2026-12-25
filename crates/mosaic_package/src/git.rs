@@ -14,7 +14,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{self, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use std::{env, fs, io, thread};
 
@@ -40,12 +40,17 @@ const SHORT: Limits = Limits {
 const MOST_LISTED: u64 = 32 << 20;
 
 /// The tags of a repository that name versions, with the commit of each.
-pub(crate) struct Tags(BTreeMap<String, String>);
+pub(crate) struct Tags {
+    by_version: BTreeMap<Version, BTreeMap<String, String>>,
+    /// From the oldest to the newest. There can be half a million, and a stranger's `mosaic.toml` can ask for thousands that
+    /// aren't there, so each error has the same list.
+    pub versions: Arc<[Version]>,
+}
 
 impl Tags {
     pub fn of(url: &str) -> Get<Self> {
         let output = run(git().args(["ls-remote", "--tags", "--", url]), &SHORT)?;
-        let mut tags = BTreeMap::new();
+        let mut by_version: BTreeMap<Version, BTreeMap<String, String>> = BTreeMap::new();
         for line in String::from_utf8_lossy(&output).lines() {
             let Some((object, name)) = line.split_once('\t') else {
                 continue;
@@ -53,28 +58,20 @@ impl Tags {
             let name = name.strip_prefix("refs/tags/").unwrap_or(name);
             // A tag with a message is an object of its own, and `^{}` stands for the commit behind it. It comes later.
             let name = name.strip_suffix("^{}").unwrap_or(name);
-            if Version::of_tag(name).is_some() {
+            if let Some(version) = Version::of_tag(name) {
+                let tags = by_version.entry(version).or_default();
                 tags.insert(name.to_owned(), object.to_owned());
             }
         }
-        Ok(Self(tags))
-    }
-
-    /// All versions, from the oldest to the newest.
-    pub fn versions(&self) -> Vec<Version> {
-        let mut versions: Vec<Version> = self
-            .0
-            .keys()
-            .filter_map(|tag| Version::of_tag(tag))
-            .collect();
-        versions.sort_unstable();
-        versions.dedup();
-        versions
+        let versions = by_version.keys().copied().collect();
+        Ok(Self {
+            by_version,
+            versions,
+        })
     }
 
     fn for_version(&self, version: Version) -> impl Iterator<Item = (&String, &String)> {
-        let is_for = move |tag: &str| Version::of_tag(tag) == Some(version);
-        self.0.iter().filter(move |(tag, _)| is_for(tag))
+        self.by_version.get(&version).into_iter().flatten()
     }
 
     /// Where the tag for a version is now, if it isn't at this commit.
@@ -93,7 +90,7 @@ impl Tags {
     pub fn find(&self, version: Version) -> Get<(&str, &str)> {
         let mut found = self.for_version(version);
         let Some((tag, commit)) = found.next() else {
-            return Err(Problem::NoTag(self.versions()));
+            return Err(Problem::NoTag(self.versions.clone()));
         };
         match found.find(|(_, other)| *other != commit) {
             Some((other, _)) => Err(Problem::TwoTags(tag.clone(), other.clone())),

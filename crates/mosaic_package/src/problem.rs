@@ -3,6 +3,7 @@
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::version::Version;
 
@@ -10,7 +11,7 @@ use super::version::Version;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Problem {
     /// The repository has only these versions.
-    NoTag(Vec<Version>),
+    NoTag(Arc<[Version]>),
     /// Two tags for the version name different commits.
     TwoTags(String, String),
     /// They would have to be fetched, but that isn't wanted.
