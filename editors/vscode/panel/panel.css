@@ -88,7 +88,8 @@ header { display: flex; flex: none; flex-wrap: wrap; gap: 2px 12px; padding: 4px
 .is-full #window { position: absolute; inset: 0; }
 #view:not(.is-full) { background: var(--vscode-sideBar-background, transparent); }
 #view:not(.is-full) #window { box-shadow: 0 0 0 1px var(--vscode-contrastBorder, var(--vscode-widget-border, #8884)); }
-#window:focus-within::after { position: absolute; inset: 0; border: 1px solid var(--vscode-focusBorder); content: ''; pointer-events: none; }
+/* Whoever uses the mouse knows where it is. */
+.with-keys #window:focus-within::after { position: absolute; inset: 0; border: 1px solid var(--vscode-focusBorder); content: ''; pointer-events: none; }
 #mark { position: absolute; border: 1px solid var(--vscode-focusBorder); background: color-mix(in srgb, var(--vscode-focusBorder) 18%, transparent); pointer-events: none; }
 #empty { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 24px; color: var(--vscode-descriptionForeground); text-align: center; text-wrap: balance; pointer-events: none; }
 #empty:empty, #view:has(.is-there) #empty { display: none; }

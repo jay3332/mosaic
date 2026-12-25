@@ -6,6 +6,8 @@ Paths: `editors/vscode`, `crates/mosaic_lsp`, `crates/mosaic_play`, and `playgro
 ## Done
 Nothing yet. The branch begins with `local/playground` and `local/seeing`.
 
+Wanted from the first half: a `mosaic` (a development build is enough) beside `show.wasm`, to try the panel in a real editor with the real server. The panel hides `BaseDark` and `TerminalTheme` in `choices.themes`, which are the library's, so that a program without a theme of its own has nothing to choose.
+
 Changed: paths of other packages begin with `widgets:/`, not `widgets:`, since a module could be called like that; `show` says `error` for a theme or a stand-in that isn't there; `frame` has `stand_ins` and `unanswered` together, whenever there is a new question.
 
 ## The interface
