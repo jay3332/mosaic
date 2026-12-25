@@ -6,7 +6,7 @@ use common::{check_all, sound};
 use mosaic_check::Project;
 use mosaic_ir::{
     Expr, ExprKind, Func, FuncBody, FuncId, GenericParam, Local, LocalId, Place, PlaceRoot,
-    Program, Stmt, StmtKind, TraitId, Ty, TyId, TypeTable,
+    Program, Stmt, StmtKind, StructId, TraitId, Ty, TyId, TypeTable,
 };
 
 #[test]
@@ -78,6 +78,16 @@ fn choices(program: &mut Program, param: &GenericParam) -> Vec<TyId> {
         .collect();
     if bounds.iter().any(|b| b == "Summable") {
         return vec![TypeTable::INT, TypeTable::PX, TypeTable::FLOAT];
+    }
+    if bounds.iter().any(|b| b == "ClipShape") {
+        let shape = |id: &StructId| {
+            let name = program.structs[*id].name.as_str();
+            name == "Rect" || name == "Path"
+        };
+        let shapes: Vec<StructId> = program.structs.indices().filter(shape).collect();
+        assert_eq!(shapes.len(), 2);
+        let ty = |id| program.types.intern(Ty::Struct(id, Vec::new()));
+        return shapes.into_iter().map(ty).collect();
     }
     let pair = program
         .types
