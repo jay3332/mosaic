@@ -85,10 +85,7 @@ impl Runtime {
                 let closure = match self.stack.values[vb + f as usize].clone() {
                     Value::Func(closure) => closure,
                     // A view block without parameters is already what a call of it gives.
-                    block @ Value::View(_) if n == 0 => {
-                        set(self, v, block);
-                        return Ok(Next::Same);
-                    }
+                    block @ Value::View(_) if n == 0 => return set(self, v, block),
                     other => {
                         let kind = other.kind();
                         return Err(Trap::new(Code::Unsupported, format!("{kind} was called")));
