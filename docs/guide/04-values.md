@@ -28,7 +28,7 @@ export component App {
 
 A function says which kind of value it wants and which it gives: `(pages: int, per_day: int) -> int`. In a block, `return` gives the result. A function that is only one expression is written with `=`.
 
-You may write the name of an argument, `per_day: 25`, and should when a number alone wouldn't say what it is.
+You may write the name of an argument, `per_day: 25`, and should when a number alone wouldn't say what it is. What stands behind `//` is a note for people, and Mosaic skips it.
 
 ## Kinds of values
 
@@ -41,7 +41,7 @@ You may write the name of an argument, `per_day: 25`, and should when a number a
 | `px`, `Duration`, `Ratio`, `deg` | `16px`, `2s`, `50%`, `90deg` | Sizes, times, parts, angles |
 | `Color` | `#1f2937` | Colors, when they don't come from the theme |
 
-Two kinds never mix by accident. `count * 1.5` with an `int` is a mistake, because it isn't clear whether you want 4 or 4.5: write `float(count) * 1.5`, and `.round()`, `.floor()` or `.ceil()` when it has to be a whole number again. Dividing two `int`s gives an `int`: `7 / 2` is 3, and `7 % 2` is the rest, 1.
+Two kinds never mix by accident. `count * 1.5` with an `int` is a mistake, because it isn't clear whether 3 should become 4 or 4.5: write `float(count) * 1.5`, and `.round()`, `.floor()` or `.ceil()` when it has to be a whole number again. Dividing two `int`s gives an `int`: `7 / 2` is 3, and `7 % 2` is the rest, 1.
 
 If a calculation can't have a right result, such as a number that is too large for an `int`, the program stops and says where. It never goes on with a wrong one.
 
@@ -64,11 +64,11 @@ export component App {
 
 ![Three lines about four books, and two buttons](book-names.png)
 
-`title => title.count > 5` is a small function without a name: it takes a title, and says whether it has more than five letters. `filter` asks it about each title and keeps those with a yes. Lists can do much more: `map` changes each item, `find` looks for one, `any` and `all` ask about all of them, `sum` adds up. `mosaic docs List` shows everything.
+`title => title.count > 5` is a small function without a name: it takes a title, and says whether it has more than five letters. `filter` asks it about each title and keeps those with a yes. Lists can do much more: `map` changes each item, `find` looks for one, `any` and `all` ask about all of them, `sum` adds up. `mosaic docs List` shows everything. When a function has to do something for each item, there is `for title in titles { … }`.
 
 `titles[0]` is the first item, because counting begins at 0. If there is none, the program stops. `titles.first` and `titles.get(0)` are careful: they give *maybe* a title.
 
-A **map** finds things by a key, `["Emma": 474, "Dune": 612]`, and a **set** has everything only once.
+A **map** finds things by a key, `["Emma": 474, "Dune": 612]`, and a **set** has everything only once: `let seen: Set<string> = ["Emma", "Dune"]`.
 
 ## Maybe
 
@@ -101,7 +101,7 @@ export component App {
 There are four ways to deal with it:
 
 - `a ?? b` takes `b` if `a` is nothing: `titles.first ?? "missing"`.
-- `if let pages = … { … }` does something only if there is a value, and calls it `pages`.
+- `if let pages = … { … }` does something only if there is a value, and calls it `pages`. Behind a comma, you can ask more about it.
 - `let pages = … else { return … }` leaves the function if there is none. After that, `pages` is certain.
 - `title?.count` asks further only if there is something, and gives nothing otherwise. In the same way, `book?.pages += 1` changes a `var` or a state only if there is something in it.
 
@@ -146,10 +146,11 @@ export component App {
 
 - You make a value with the name of the struct: `Book(title: "Kindred", pages: 264)`. What has a value in the declaration, like `status`, may be left out.
 - Case `reading` has something with it, the page. The others have nothing. So a book that is waiting can't have a page by mistake. An enum is often better than several `bool`s, of which only some combinations make sense.
-- `match` looks which case it is and gives the value behind it. It must have an answer for each. If you add a case to `Status` next month, `mosaic check` shows every place that has to know about it.
-- Where it is clear which enum is meant, a dot and the case are enough: `.finished`.
+- `match` looks which case it is and gives the value behind it. The first line that fits counts, so the one with `if` stands before the one without. There must be an answer for each case. If you add a case to `Status` next month, `mosaic check` shows every place that has to know about it.
+- Where it is clear which enum is meant, a dot and the case are enough: `.finished`. `book.status is .finished` asks for one case alone.
+- If no case has anything with it, as in `enum Genre { case novel  case essay }`, then `genre.name` is its name as a text, `"novel"`, and `genre.name.capitalized()` is `"Novel"`. In [chapter 6](06-lists.md#one-of-several), an enum gives its cases words of their own.
 
-To get a book that differs in one thing, write `book.with(status: .finished)`. The old one stays as it is.
+In a `var` or a `state`, you can change a part of a value: `book.status = .finished`. To get a second book that differs in one thing, write `book.with(status: .finished)`. The old one stays as it is.
 
 ## Numbers and dates for people
 

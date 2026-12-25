@@ -16,7 +16,9 @@ The main axis of a `Row` goes sideways, that of a `Column` down.
 | `Column` | below each other | as wide as the column, `.stretch` |
 | `Box` | on top of each other | as large as the box, `.stretch` |
 
-`align:` changes the last column for all children, and `align_self:` on a child only for this one.
+`align:` changes the last column for all children, and `align_self:` on a child only for this one. In a `Box`, `align` says both directions: `.top_end` is a corner, and `.start` the middle of the edge where text begins.
+
+If there is space left along the main axis, `justify:` says where: `.end` moves the children to the end, `.center` to the middle, and `.between` puts the space between them.
 
 ## Sizes
 
@@ -28,7 +30,7 @@ The main axis of a `Row` goes sideways, that of a `Column` down.
 | `.fill` | All the space that is left |
 | `.hug` | As large as what is inside, never stretched |
 
-`min_width`, `max_width` and the same for heights are limits. The most useful argument is the short one: `fill: true` takes the space that is left along the main axis, whichever that is.
+`min_width`, `max_width` and the same for heights are limits. The most useful argument is the short one: `fill: true` takes the space that is left along the main axis, whichever that is, and in a `Box` all of it.
 
 A usual screen: something fixed at the top, and below it something that takes the rest and scrolls.
 
@@ -54,6 +56,28 @@ export component App {
 - The title fills, so the icons are pushed to the right end. `Spacer()` between two views does the same.
 - The `Scroll` fills what the bar leaves. If nothing limited its height, it would be as high as its content, and there would be nothing to scroll.
 
+Another usual screen has one thing in the middle. Put a `Scroll` around that too:
+
+```mosaic
+export component App {
+  state email = ""
+
+  Scroll(height: .fill) {
+    Box(fill: true, align: .center) {
+      Column(width: .fill, max_width: 400px, pad: space.xl, gap: space.lg) {
+        Heading("Welcome back", level: 1)
+        TextField(label: "Email", value: bind email)
+        Button(use Primary, on click {}) { "Send me a link" }
+      }
+    }
+  }
+}
+```
+
+![A title, a field and a blue button in the middle of the window](in-the-middle.png)
+
+The `Box` is as high as the window, and higher if its content needs more. With the `Box` alone, the button would be below the edge of a low window, and nobody could get there.
+
 ## When space is short
 
 In a `Row` that is too narrow, texts become narrower first and wrap. Sizes in `px` never shrink. So give the text that may be cut `fill: true` and `overflow: .ellipsis`, and leave the rest alone:
@@ -76,6 +100,8 @@ export component App {
 ```
 
 ![The same row twice in a narrow place: first the title ends in dots, then it wraps onto three lines](short-of-space.png)
+
+`fill: true` alone makes nothing narrower than its longest word, so a long name or address can push the rest out of the row. With `min_width: 0px` it gets narrower, and the word breaks.
 
 If something doesn't fit at all, it sticks out at the end. It is never cut silently, and `mosaic tree` tells you about it.
 
@@ -155,36 +181,13 @@ export component App {
 
 For a small difference a rule is enough: `Column(width: .fill, pad: space.xl, when self.width < 480px { set pad = space.lg })`.
 
+`self.height` is its height. A component that shows as many rows as fit into it has to put them into a `Scroll` itself. Otherwise the rows hold it as high as it was, and their number stays when the window gets lower.
+
 ## One component decides
 
-Each component asks for its *own* width, and that is another one than that of the component around it. So two components with the same limit don't switch at the same moment. In this program, a button belongs into the head of a wide window, and below the text of a narrow one. **It is wrong:**
+Each component asks for its *own* width, and that is another one than that of the component around it. So two components with the same limit don't switch at the same moment.
 
-```mosaic
-component Head {
-  event add()
-
-  Row(width: .fill, gap: space.md) {
-    Heading("Books", fill: true)
-    if self.width >= 640px {
-      Button(use Primary, on click => add()) { "Add a book" }
-    }
-  }
-}
-
-export component App {
-  state count = 0
-
-  Column(width: .fill, pad: space.group, gap: space.lg) {
-    Head(on add => count += 1)
-    Text("$count books")
-    if self.width < 640px {
-      Button(use Primary, on click => count += 1) { "Add a book" }
-    }
-  }
-}
-```
-
-At 500px the button is below, and at 760px in the head. At 700px there is none. `App` is 700px wide, and leaves the button to the head. But the head stands inside of `pad`, 48px on each side, so it is only 604px wide, and leaves the button to `App`. Nothing warns, because each of the two is right about itself, and on a phone and on a large display everything looks fine.
+Say that a button belongs into the head of a wide window, and below the text of a narrow one. `Head` shows it `if self.width >= 640px`, and `App` `if self.width < 640px`. At 500px the button is below, and at 760px in the head. At 700px there is none: `App` is 700px wide and leaves the button to the head, but the head stands inside of `pad`, 48px on each side, so it is only 604px wide and leaves the button to `App`. Nothing warns, because each of the two is right about itself.
 
 Let one component decide, and tell the other:
 
@@ -243,13 +246,13 @@ export component App {
 When something isn't where you expected it, don't guess:
 
 - `mosaic tree` prints every view with its place and size, and lists what sticks out, overlaps, or can't be read.
-- `mosaic why src/main.mos:12:5 width` explains how one width came about, step by step.
+- `mosaic why src/main.mos:12:5 width` will explain how one width came about, step by step. It is being written.
 
 | What you see | Usual reason |
 |---|---|
 | Something is narrower than you want | It stands in a `Row`, or in something that hugs. Add `fill: true` |
-| Text pushes a button out | The text needs `fill: true` and `overflow: .ellipsis` |
-| A `Scroll` doesn't scroll | Nothing limits its height. Add `fill: true`, in a column that has a height |
+| Text pushes a button out | The text needs `fill: true`, and `overflow: .ellipsis` or `min_width: 0px` |
+| A `Scroll` doesn't scroll | It stands in another `Scroll`, in a `Grid` or in a `Flow`, which let it be as high as its content. Give it a `height` |
 | Something is wider than you want | `Column` and `Box` stretch. Add `align: .start` to them, or `align_self: .start` to the child |
 | At some widths, something is missing or there twice | Two components ask for `self.width`. [One decides](#one-component-decides), and tells the other |
 

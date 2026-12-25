@@ -6,7 +6,9 @@
 ///
 /// `Button(on click => save()) { "Save" Tooltip("Saves to this device") }`
 export component Tooltip {
+  /// A few words. Say the same with a `label`, because screen readers don't get this.
   property text: Words
+  /// A shortcut for the same thing, such as "⌘C".
   property keys: string = ""
   Layer(
     anchor: .above_center,
@@ -37,7 +39,9 @@ export component Tooltip {
 
 /// Anything attached to the view it is written in. Show it with `if`.
 export component Popover {
+  /// What stands in it, from top to bottom.
   property children: View
+  /// Escape, or a press beside it. Make the condition of the `if` false here, or it stays.
   event close()
   Layer(
     role: .dialog,
@@ -104,8 +108,11 @@ context menu: MenuHost = MenuHost()
 /// Commands attached to the view it is written in: `MenuItem`s, with a `MenuLine` between groups. Show it with `if`, or use
 /// `MenuButton`. For fields and other controls there is `Popover`.
 export component Menu {
+  /// What all of it is about, for screen readers.
   property label: Words = "Menu"
+  /// `MenuItem`s, and `MenuLine`s between groups of them.
   property children: View
+  /// Something was chosen, or Escape or a press beside it. Make the condition of the `if` false here, or it stays.
   event close()
   consume clock, focus
   state entries: List<MenuEntry> = []
@@ -198,7 +205,9 @@ export component Menu {
 
 /// A command in a `Menu`.
 export component MenuItem {
+  /// What it does, beginning with a verb.
   property text: Words
+  /// Before the words.
   property icon: IconData? = none
   /// Its shortcut, such as "⌘C". Handling the shortcut is up to the app.
   property keys: string = ""
@@ -206,7 +215,9 @@ export component MenuItem {
   property danger: bool = false
   /// For what can be switched on and off, or is one of several to choose from. `none` for everything else.
   property checked: bool? = none
+  /// Shown, but it can't be chosen now.
   property disabled: bool = false
+  /// It was chosen. The menu gets `close` before.
   event click()
   consume menu, focus
   Row(
@@ -281,6 +292,7 @@ export component MenuLine {
 export component MenuButton {
   /// What it says. With `shows`, only assistive technology says it.
   property label: Words
+  /// Before the words.
   property icon: IconData? = none
   /// Shows only the icon, for toolbars and rows.
   property hide_label: bool = false
@@ -292,6 +304,7 @@ export component MenuButton {
   property icon_size: px = control.icon
   /// As in a `Button`. `use Small` and `use Large` set it.
   property room: px = space.lg
+  /// What is in the menu: `MenuItem`s, and `MenuLine`s between groups of them.
   property children: View
   state open = false
   state width = 0px
@@ -354,13 +367,16 @@ export component MenuButton {
 /// }
 /// ```
 export component Dialog {
+  /// What it is about, or the question.
   property title: Words
+  /// What stands between the title and the buttons.
   property children: View
   /// Buttons at the end, the main one last. A way to cancel is added before them. Several go into a `Row`, or into a function that returns
   /// them, and then they stand below each other where the window is too narrow. Without any, there is a cross beside the title.
   property actions: View? = none
   /// The words on the button that closes it.
   property cancel: Words = "Cancel"
+  /// It was cancelled, with the button, the cross, Escape or a press beside it. Make the condition of the `if` false here.
   event close()
 
   Layer(
@@ -502,13 +518,16 @@ layout Endings(gap: px) {
 /// It is 420px wide, or as wide as you say with `width`, and leaves some of the window free. Between its children is `space.lg`, and they
 /// scroll while the title and the buttons stay.
 export component Sheet {
+  /// What it is about.
   property title: Words
+  /// What stands below the title.
   property children: View
   /// `.window_end`, `.window_start` or `.window_bottom`. Unless it is given, a sheet comes from the end, and from below where the window is
   /// too narrow for something beside it.
   property edge: Anchor? = none
   /// Buttons at the end, the main one last.
   property actions: View? = none
+  /// The cross, Escape or a press beside it. Make the condition of the `if` false here.
   event close()
 
   computed at: Anchor = edge ?? if window.width < 600px { .window_bottom } else { .window_end }
@@ -548,13 +567,17 @@ export component Sheet {
 
 /// A short message about something that just happened.
 export struct Toast {
+  /// Its number. `toasts.close(id)` takes it away.
   id: int
   /// One with the same key takes its place.
   key: string = ""
+  /// What happened, in one sentence.
   text: Words
+  /// Whether that is good or bad.
   tone: Tone = .neutral
   /// A button that undoes it or leads further.
   action: Words = ""
+  /// What the button does.
   run: () -> void = () => {}
 
   /// It stays for longer than a moment, so there is a cross.
@@ -563,7 +586,9 @@ export struct Toast {
 
 /// Shows messages from anywhere: `toasts.show("Saved")`. The app needs one `Toasts()` view.
 export service toasts {
+  /// The messages, the oldest first. `Toasts` shows the last four.
   state shown: List<Toast> = []
+  /// The number that the next message gets.
   state next_id = 1
   /// Somebody is at them, so none goes away.
   state held = false
@@ -594,6 +619,7 @@ export service toasts {
   }
   /// Keeps all messages until it is called with `false`.
   func hold(on: bool) { held = on }
+  /// Takes a message away after some time. `show` calls it.
   async func expire(id: int, after: Duration) {
     await clock.sleep(after)
     while held { await clock.sleep(1s) }

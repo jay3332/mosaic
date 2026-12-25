@@ -12,7 +12,7 @@ fn documentation_with_and_without_a_package() {
         page.starts_with("component Button\nDoes something when pressed"),
         "{page}"
     );
-    assert!(page.contains("\n  on click()\n"), "{page}");
+    assert!(page.contains("\n  on click()"), "{page}");
     let found = folder.run(&["docs", "pick", "a", "date"]).ended(0);
     assert!(
         found.lines().take(3).any(|line| line.contains("DateField")),
