@@ -310,8 +310,10 @@ impl Parser<'_> {
         let missing = self.prev.span == word;
         let (status, title) = if missing {
             (FixStatus::Likely, "remove `try`")
-        } else {
+        } else if can_fail(&value) {
             (FixStatus::Certain, "write `?` after it")
+        } else {
+            (FixStatus::Likely, "write `?` after it")
         };
         if !has_mark && !missing {
             edits.push(self.edit(span.end, span.end, "?"));
@@ -1050,6 +1052,15 @@ fn lambda_head(params: &[Param]) -> String {
             let names: Vec<&str> = params.iter().map(|p| p.name.name.as_str()).collect();
             format!("({})", names.join(", "))
         }
+    }
+}
+
+/// True for what can fail itself, rather than a call somewhere in it.
+fn can_fail(value: &Expr) -> bool {
+    match &value.kind {
+        ExprKind::Await(inner) | ExprKind::Paren(inner) => can_fail(inner),
+        ExprKind::Call(_) | ExprKind::Name(_) | ExprKind::Try(_) => true,
+        _ => false,
     }
 }
 

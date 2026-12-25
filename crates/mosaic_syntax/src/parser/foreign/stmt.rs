@@ -408,7 +408,9 @@ impl Parser<'_> {
             if !(named && (deeper || beside)) {
                 self.structural(|_| {
                     let message = "statements are separated by line breaks, not commas";
-                    let status = if deeper {
+                    // `(c, d) = pair` would get new values.
+                    let pair = matches!(next.kind, T::LParen | T::LBracket | T::LBrace);
+                    let status = if deeper || beside || pair {
                         FixStatus::Likely
                     } else {
                         FixStatus::Certain

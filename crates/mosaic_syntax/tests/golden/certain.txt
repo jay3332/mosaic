@@ -1278,3 +1278,44 @@ struct A { Name: string; size: int; back: Color; at: Point }
 func f(Name: string, size: int, back: Color, at: Point) { }
 1:12 error naming.case at `Name`: field names are written in snake_case, unlike `Name`
     fix (Likely): rename it to `name`
+
+=== a try before a field and before an if
+func f() { let a = try e().f; let b = try if a { b() } else { c() }; let c = try d().e() }
+---
+1:20 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Postfix `?` passes an error on: `let text = read(path)?`.
+    fix (Likely): write `?` after it
+1:39 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Postfix `?` passes an error on: `let text = read(path)?`.
+    fix (Likely): write `?` after it
+1:78 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Postfix `?` passes an error on: `let text = read(path)?`.
+    fix (Certain): write `?` after it
+---
+func f() { let a = try e().f; let b = try if a { b() } else { c() }; let c = d().e()? }
+1:20 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Postfix `?` passes an error on: `let text = read(path)?`.
+    fix (Likely): write `?` after it
+1:39 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Postfix `?` passes an error on: `let text = read(path)?`.
+    fix (Likely): write `?` after it
+
+=== a pair after the comma of a let, on its own line
+func f() {
+    let a = 1,
+        b = 2,
+        (c, d) = p
+}
+---
+2:14 error syntax.declaration at `,`: each `let` declares one name
+    fix (Certain): write `let` before each
+3:14 error syntax.separator at `,`: statements are separated by line breaks, not commas
+    fix (Likely): remove the comma
+---
+func f() {
+    let a = 1
+        let b = 2,
+        (c, d) = p
+}
+3:18 error syntax.separator at `,`: statements are separated by line breaks, not commas
+    fix (Likely): remove the comma
