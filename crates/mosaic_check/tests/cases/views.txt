@@ -192,7 +192,7 @@ component Page {
 >>   fix (likely): use `item.id` to tell the items apart: 12:22 `` -> ` key item.id`
 >> view.key 13:5 `for item in items`: this shows `Around`, which holds `Memory`, which has the state `n`, and nothing says which item it belongs to
 >>   fix (likely): use `item.id` to tell the items apart: 13:22 `` -> ` key item.id`
->> view.key 14:5 `for item in items`: this shows `TextField`, which holds a `TextInput`, which has a cursor, and nothing says which item it belongs to
+>> view.key 14:5 `for item in items`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
 >>   fix (likely): use `item.id` to tell the items apart: 14:22 `` -> ` key item.id`
 >> view.key 16:5 `for item in items`: this shows a view with `enter`, which moves when it comes or goes, and nothing says which item it belongs to
 >>   fix (likely): use `item.id` to tell the items apart: 16:22 `` -> ` key item.id`
