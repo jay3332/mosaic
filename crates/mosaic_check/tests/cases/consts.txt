@@ -119,3 +119,15 @@ const far = wide()
 >> token.no_theme 4:13 `wide`: `wide` uses the token `space.md`, and a constant has its value before there is a theme
 >>   1:26 `md`: the token is used here
 >>   note: components, templates and functions that they call can use tokens
+
+## tokens in the defaults of functions and fields
+struct Look { tint: Color = color.accent  size: px = 8px }
+func badge(text: string, tint: Color = color.accent, gap: px = space.sm * 2) -> View = Box(background: tint, pad: gap) { text }
+func shade(look: Look = Look()) -> Color = look.tint
+component Page { Column(background: shade()) { badge("a"); badge("b", tint: color.danger); badge("c", gap: Look().size) } }
+const dark = shade()
+const look = Look(size: 3px)
+service painter { computed tint = Look().tint  func paint() -> Color = shade(Look(tint: #ffffff)) }
+
+## a token without its group in a default
+func badge(text: string, tint: Color = accent) -> View = Box(background: tint) { text }

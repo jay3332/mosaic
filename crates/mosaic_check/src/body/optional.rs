@@ -516,7 +516,18 @@ impl<'a> Body<'_, 'a> {
         } else {
             inner
         };
-        let mut right = self.value(b, Some(first));
+        let mut right = match first == inner {
+            // One of the branches can have an optional, or a lambda can give one, which is only seen there.
+            true => self.first_right(
+                b.span,
+                &[
+                    &|this| this.value(b, Some(inner)),
+                    &|this| this.value(b, Some(left.ty)),
+                    &|this| this.value(b, Some(inner)),
+                ],
+            ),
+            false => self.value(b, Some(first)),
+        };
         // What is wrong there may have been an optional or not, so nothing is known about all of it.
         if has_errors(&right) {
             return self.error(span);

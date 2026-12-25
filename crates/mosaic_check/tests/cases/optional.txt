@@ -399,3 +399,10 @@ func c(n: int?) -> string { return "${n ?? unknown}" }
 >> type.void 2:56 `{}`: this block has no value, because its last statement has none
 >>   note: an `int?` is expected
 >> name.unknown 3:44 `unknown`: there is no name `unknown` here
+
+## a lambda that gives an optional on the right of `??`
+func main() {
+  let first: List<int?> = [none, 2]
+  let found = first.min_by(_ => 4) ?? ["a"].min_by(_ => 4).map(_ => [1].find_index(_ => false)) else { return }
+  print("${found ?? 0}")
+}
