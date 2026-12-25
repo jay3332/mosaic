@@ -1,0 +1,15 @@
+//! paint 354 240
+//! wide 612 240
+//! window
+
+export component Preview {
+  Column(width: .fill, height: .fill) {
+    Bar(title: "Sourdough", back: () => {}) { IconButton(icon: .share, label: "Share", on click {}) }
+    Column(fill: true, pad: space.lg) {
+      Text("Mix the flour with the water, and leave both alone for an hour.", color: color.text_muted)
+    }
+    Bar(edge: .bottom, title: "Step 1 of 6") {
+      Button(use Primary, on click {}) { "Next" }
+    }
+  }
+}
