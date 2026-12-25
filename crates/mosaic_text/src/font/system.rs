@@ -513,9 +513,8 @@ fn walk(dir: &Path, depth: u32, seen: &mut Vec<PathBuf>, out: &mut Vec<PathBuf>)
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut entries: Vec<_> = entries.flatten().collect();
-    entries.sort_unstable_by_key(|e| e.file_name());
-    for entry in entries {
+    let mut inside = Vec::new();
+    for entry in entries.flatten() {
         let path = entry.path();
         let kind = match entry.file_type() {
             // Only what a link leads to takes another question to the system.
@@ -525,7 +524,7 @@ fn walk(dir: &Path, depth: u32, seen: &mut Vec<PathBuf>, out: &mut Vec<PathBuf>)
         let Ok(kind) = kind else { continue };
         let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         if kind.is_dir() {
-            walk(&path, depth + 1, seen, out);
+            inside.push(path);
         } else if kind.is_file()
             && ["ttf", "otf", "ttc", "otc"]
                 .iter()
@@ -533,6 +532,11 @@ fn walk(dir: &Path, depth: u32, seen: &mut Vec<PathBuf>, out: &mut Vec<PathBuf>)
         {
             out.push(path);
         }
+    }
+    // Which of two ways to the same directory is taken doesn't depend on the order of the system.
+    inside.sort_unstable();
+    for dir in inside {
+        walk(&dir, depth + 1, seen, out);
     }
 }
 
