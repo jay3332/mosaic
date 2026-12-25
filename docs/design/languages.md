@@ -276,6 +276,7 @@ Nothing of this appears in a program without a folder `languages` and without `l
 | `language.plain` | warning | A literal that is shown, but goes through a `string` on its way: "Make `title` a `Words`", as a fix that somebody has to look at, because `raw` before the text can be meant as well |
 | `language.pieces` | warning | A sentence made of parts, such as `"Delete " + kind`, or a literal in a hole. The order of words differs between languages |
 | `language.number` | warning | A `float`, `Date`, `Time` or `Duration` in a hole of a text without `text()`, `money()`, … |
+| `language.by` | error | A `by` that doesn't stand directly after a text in quotes, or whose value is neither a `bool` nor an enum without values |
 | `language.mark` | error | A `<1>` that isn't closed or that the text doesn't have |
 | `language.unknown` | error | A file for a language that CLDR doesn't know, with the nearest names |
 
