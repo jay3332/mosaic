@@ -156,11 +156,13 @@ struct Finisher {
   mutating func id_of(title: string) -> string {
     let name = slug(title)
     var id = name
-    while let count = ids[id] {
-      ids[name] = count + 1
-      id = "$name-${count + 1}"
+    var count = ids[name] ?? 0
+    while ids.contains(id) {
+      count += 1
+      id = "$name-$count"
     }
     ids[id] = 0
+    ids[name] = count
     return id
   }
 }
@@ -339,6 +341,7 @@ test "headings have the ids of GitHub" {
   expect drawn("# Cooking the *rice*\n## What's next?")
     == "h1#cooking-the-rice(Cooking the _rice_) h2#whats-next(What's next?)"
   expect drawn("# A\n# A\n# A-1\n# A") == "h1#a(A) h1#a-1(A) h1#a-1-1(A-1) h1#a-2(A)"
+  expect drawn("# A-1\n# A\n# A\n# A") == "h1#a-1(A-1) h1#a(A) h1#a-2(A) h1#a-3(A)"
   expect drawn("Title\n===\n\nSmaller\n---") == "h1#title(Title) h2#smaller(Smaller)"
   expect drawn("# C#\n#5 is no heading\n### Closed ###") == "h1#c(C#) p(#5 is no heading) h3#closed(Closed)"
 }
