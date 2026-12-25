@@ -31,6 +31,7 @@ The same number gives the same files, and both versions show the same: the same 
 What is different:
 
 - The search field and the bars at the side of what scrolls are those of each library. Slint shows the hint in its field larger in the preview than in a built program, although both are told the same size.
+- Slint's software renderer fades each part of a button that is off, and so its text more than the others do.
 - Buttons and rows are the project's own. In Mosaic they can be used with the keyboard. In Slint each would need a `FocusScope` for that, and it was left out.
 - Mosaic can translate every text. In Slint each would need `@tr("…")`, which was left out too.
 
