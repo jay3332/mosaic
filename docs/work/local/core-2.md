@@ -1,7 +1,7 @@
 # The library of additions 18
 
-Status: working
-Updated: 2026-12-25 04:22 UTC
+Status: ready
+Updated: 2026-12-25 05:01 UTC
 Paths: `std/core`, and what its functions need in `mosaic_ir`, `mosaic_interp`, `mosaic_c`, `mosaic_js`, `mosaic_rt` and `mosaic_text`; the chapters 4, 15, 19 and 20; `language.md`, the guide and the skills; this report
 
 ## Done
@@ -16,19 +16,20 @@ Everything of *The library* but `Regex`, pictures and fonts, and what belongs to
 - **Texts and lists**: `trim_start`, `trim_end` (139), `text.cells` (45), `list.swap` (100).
 - **Tests**: `found.find(…)` and `found.find_all(…)` look inside of a view (98). The message lists what is in it.
 
-`MOS_INTERFACE` is 5 here: this branch and the shared one had both made it 4. `local/join` has 5 for something else, so it has to become 6 there.
+`MOS_INTERFACE` is 6 here; the shared branch has 5.
 
 ## How it was tested
 
-After joining the shared branch at `c4bad279`:
+After joining the shared branch at `145ef2eb`:
 
-- `mosaic_interp`: unit tests 113, library 22, programs, using. `mosaic_rt` with `test-host`: unit tests 32, core 7, layout 2, and the program `services`, in which another program changes a file. The other seven programs passed before the join and were not run again.
-- `mosaic_js`: every function of the library with random values against the interpreter, tests, and the browser's `platform` 28 of 28, also small. A second page changes files and values there, as another page does.
-- `mosaic_c`: every function of the library against the interpreter, with sanitizers; tasks; the tests of the runtime.
+- `mosaic_interp`: unit tests 116, library 22, programs, using and sessions. `mosaic_ir`, `mosaic_preview`, `mosaic_play` and the cells of `mosaic_text`.
+- `mosaic_rt` with `test-host`: unit tests 32, core 7, layout 2, and all eight programs. In `services`, another program changes a file. `todo` failed on the shared branch as well: its expected text lacked the keyboard in the field for editing, which has `autofocus`. That line is corrected.
+- `mosaic_js`: every function of the library with random values against the interpreter (12), tests, golden, and the browser's `platform` 28 of 28, also small. A second page changes files and values there, as another page does.
+- `mosaic_c`: every function of the library and of the examples against the interpreter, with sanitizers, drawing, and texts in many languages; tasks; the tests of the runtime with clang and gcc.
 - `mosaic_rt` compiles for macOS, iOS (simulator), Windows and wasm without a warning.
-- Clippy has nothing about lines of this branch. The specification is set, and its grammar and codes are checked.
+- Clippy has nothing about lines of this branch. The programs in the changed chapters of the guide (23) and in the changed skills (9) have no problems. The specification is set, and its grammar and codes are checked.
 
-**Fails, and does so on `c4bad279` alone as well:** `covers_the_standard_library` in `mosaic_ir` (`Layer.at` isn't classified); `a_shader_is_painted_without_a_graphics_card` in `mosaic_interp`; `small_programs` in `mosaic_c` (`List_Point_2`); `survives_reading_and_writing` in `mosaic_js` (looks for `addresses.txt` in `target`); every program of the guide and the skills, because of warnings about `ChartPlot` in the library, which `local/join` has corrected.
+**Fails on the shared branch as well, and is left:** `small_programs` in `mosaic_c` (`List_Point_2` instead of `List_Point`, a name only); `survives_reading_and_writing` in `mosaic_js`, whose copy of the tests looks for `mosaic_abi/addresses.txt` in `target`.
 
 **Never seen:** the sheets for sharing on a screen; Android's code isn't compiled here; `storage.changed` of the wasm build is compiled and hasn't run in a page.
 
@@ -40,6 +41,8 @@ After joining the shared branch at `c4bad279`:
 
 ## For others
 
+- `local/pictures` changes `mosaic.h` too and still has `MOS_INTERFACE` 5. Whoever joins both takes 7.
+- `mosaic_preview` and `mosaic_play` know the new requests. In a preview, `files.changed` looks at the file four times a second, `storage.changed` never comes, because nobody else has the texts of a preview, and `share.send` gives `.cancelled`. The page of the playground has no files.
 - **The owner wants hot reload and a live preview in editors for certain** (25 December). Both are in the design and on the board. `mosaic-preview` (`local/preview`) reloads on each save already, and `mosaic/preview` of the language server is still unanswered while the editors have a command for it.
 - Commits outside of my paths, each by itself: float literals beside a `float32` (`mosaic_check`); comparisons in C and JavaScript leave out functions that need a component; `tests/json.mjs` asks a fresh process when V8 misreads keys; the routers in the ports `compass` and `conduit` have `back(to:)`, and the stand-ins of `files` and `share` in the examples the new parameters; `fill_rule` in the icons of the C examples, which an earlier commit of mine in `core` had broken.
 - `platform.page.js` failed on every computer west of Greenwich: `-0` instead of `0`. Corrected.
