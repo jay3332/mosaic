@@ -147,3 +147,91 @@ fn of_a_program() {
 "#;
     assert_eq!(list(&project, &checked), expected);
 }
+
+const TRANSLATED: &str = r#"
+# file: main.mos
+func files(n: int) -> Words = "$n files"
+func hello(name: Words) -> Words = "Hello, $name"
+func greet() -> Words = hello(raw "Ada")
+func rated(stars: float) -> Words = "${stars.text(digits: 1)} stars"
+component Shown {
+  Column {
+    Text(files(3))
+    Text(greet())
+    Text(rated(4.5))
+  }
+}
+app A {
+  title = "Files"
+  window Main { Shown() }
+}
+# file: languages/en.toml
+"$n files" = { 0 = "No files", one = "$n file", other = "$n files" }
+# file: languages/de.toml
+"Files" = "Dateien"
+"$n files" = { one = "Eine Datei", other = "$n Dateien" }
+"Hello, $name" = "Hallo, $name"
+"${stars.text(digits: 1)} stars" = "${stars.text(digits: 1)} Sterne"
+"#;
+
+/// What the functions of a program look like, and those that it gets for its translations.
+fn functions(text: &str) -> String {
+    let project = common::project(text.trim_start());
+    let checked = check_all(&project);
+    if let Some(d) = checked.diagnostics.first() {
+        panic!("{}", mosaic_base::render::text(project.sources(), d, false));
+    }
+    let mut out = String::new();
+    for (id, func) in checked.program.funcs.iter_enumerated() {
+        let is_made = ["language_index", "plural_form"].contains(&func.name.as_str());
+        if is_made || !project.is_std(func.span.file) {
+            out += &mosaic_ir::print::func(&checked.program, id);
+        }
+    }
+    assert_eq!(common::sound(checked.program), Vec::<String>::new());
+    // The numbers of functions change with the library.
+    let mut parts = out.split('#');
+    let first = parts.next().unwrap_or("").to_owned();
+    parts.fold(first, |out, part| {
+        out + part.trim_start_matches(|c: char| c.is_ascii_digit())
+    })
+}
+
+/// English and German have the same rules for forms, so they share a function.
+#[test]
+fn translations_are_code() {
+    let expected = r#"
+fn files(n: int) -> string pure = if language_index(Locale.current().tag) == 1 then if plural_form(n) == 1 then "Eine Datei" else concat(text(n), " Dateien") else if n == 0 then "No files" else if plural_form(n) == 1 then concat(text(n), " file") else concat(text(n), " files")
+fn hello(name: string) -> string pure = if language_index(Locale.current().tag) == 1 then concat("Hallo, ", name) else concat("Hello, ", name)
+fn greet() -> string pure = hello("Ada")
+fn rated(stars: float) -> string pure = {
+  let %1 = float.text(stars, wrap(1))
+  if language_index(Locale.current().tag) == 1 then concat(%1, " Sterne") else concat(%1, " stars")
+}
+fn language_index(tag: string) -> int pure = match string.slice(tag, 0, 3) {
+  "de" | "de-" => 1
+  _ => 0
+}
+fn plural_form(%0: int) -> int pure = {
+  let %1 = if %0 < 0 then if %0 > -1000000000 then -%0 else 1000000000 - (%0 % 1000000) else %0
+  if %1 == 1 then 1 else 5
+}
+"#;
+    assert_eq!(functions(TRANSLATED), expected.trim_start());
+}
+
+/// A program that has no translations is the same as one that knows nothing about languages.
+#[test]
+fn others_stay_as_they_are() {
+    let (source, _) = TRANSLATED
+        .split_once("# file: languages/en.toml")
+        .expect("there are translations");
+    let shown = |text: &str| {
+        let project = common::project(text.trim_start());
+        mosaic_ir::print::program(&check_all(&project).program)
+    };
+    let plain = shown(source);
+    assert!(!plain.contains("language_index"));
+    let with_languages = shown(&format!("{source}# file: languages/en.toml\n"));
+    assert_eq!(plain, with_languages);
+}

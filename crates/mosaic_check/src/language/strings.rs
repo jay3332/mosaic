@@ -7,7 +7,7 @@ use mosaic_syntax::ast::StrPart;
 
 use super::flow::{Flow, Found, Hole, Piece, Role, To};
 use super::mark::Mark;
-use super::numbers::Number;
+use super::numbers::number_in;
 
 impl<'c, 'a> Flow<'c, 'a> {
     /// Whether a string is the same in every language.
@@ -162,7 +162,7 @@ impl<'c, 'a> Flow<'c, 'a> {
             {
                 Hole::Plain
             }
-            _ => match Number::shown_by(self.program, value) {
+            _ => match number_in(&self.program.types, |id| self.program.funcs[id].name, value) {
                 Some(_) => Hole::Number,
                 None => Hole::Any,
             },

@@ -5,7 +5,9 @@
 
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::visit::each_expr;
-use mosaic_ir::{Code, Expr, ExprKind, FuncBody, FuncId, GenericParam, StructId, Ty, TyId};
+use mosaic_ir::{
+    Code, Expr, ExprKind, FuncBody, FuncId, GenericParam, StructId, Ty, TyId, TypeTable,
+};
 use mosaic_syntax::ast;
 
 use super::Body;
@@ -40,6 +42,8 @@ impl<'a> Body<'_, 'a> {
         span: Span,
     ) -> Expr {
         match self.c.default_value(of) {
+            // A text keeps its place, by which it gets its translations.
+            Default::Simple(value) if self.c.notes.is_on && value.ty == TypeTable::STR => value,
             Default::Simple(value) => Expr { span, ..value },
             Default::Func(func) => {
                 self.effect(EffectKind::Call(func), span);

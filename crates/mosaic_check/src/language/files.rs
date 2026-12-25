@@ -1,12 +1,12 @@
 //! The languages that a program speaks, and what is wrong with its files of translations.
 
-use mosaic_base::{Diagnostic, FixStatus, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, IndexVec, Symbol};
 use mosaic_locale::data;
 use mosaic_locale::files::{File, Texts, names, problems, tag_problem};
 use mosaic_package::toml::quote;
 
 use crate::checker::Checker;
-use crate::project::Package;
+use crate::project::{Package, PackageId};
 
 /// The language of texts whose package names none.
 const USUAL: &str = "en";
@@ -28,23 +28,22 @@ impl Checker<'_> {
         } else {
             Texts::default()
         };
-        for (id, package) in project.packages.iter_enumerated() {
-            let files = self.files_of(package, &texts);
-            if id != root {
-                continue;
-            }
-            let own = self.own_language(package).unwrap_or(USUAL);
-            if is_whole {
-                self.diagnostics.extend(problems(&texts, &files, own));
-            }
-            // `en.toml` of an English program has only forms for its own texts.
-            let is_other =
-                |tag: &&str| data::plain(tag) != data::plain(own) && tag_problem(tag).is_none();
-            let others = files.iter().map(|file| file.tag.as_str()).filter(is_other);
-            self.program.languages = std::iter::once(own)
-                .chain(others)
-                .map(Symbol::new)
-                .collect();
+        let packages = project.packages.iter();
+        let files: IndexVec<PackageId, Vec<File>> = packages
+            .map(|package| self.files_of(package, &texts))
+            .collect();
+        let own = self.own_language(&project.packages[root]).unwrap_or(USUAL);
+        // `en.toml` of an English program has only forms for its own texts.
+        let is_other =
+            |tag: &&str| data::plain(tag) != data::plain(own) && tag_problem(tag).is_none();
+        let others = files[root].iter().map(|file| file.tag.as_str());
+        self.program.languages = std::iter::once(own)
+            .chain(others.filter(is_other))
+            .map(Symbol::new)
+            .collect();
+        if is_whole {
+            self.diagnostics.extend(problems(&texts, &files[root], own));
+            self.speak(&texts, &files);
         }
         self.texts = texts;
     }

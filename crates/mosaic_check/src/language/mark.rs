@@ -221,8 +221,8 @@ impl<'a> Checker<'a> {
         let (first, rest) = path.parts.split_first()?;
         let own = |module: ModuleId, name: Symbol| self.modules[module].names.get(&name).copied();
         let is_reserved = crate::collect::is_reserved(first.name);
-        let mut entry: Entry = Some(first.name)
-            .filter(|_| !is_reserved)
+        let mut entry: Entry = (!is_reserved)
+            .then_some(first.name)
             .and_then(|name| own(module, name))
             .or_else(|| self.prelude.get(&first.name).copied())?;
         for part in rest {

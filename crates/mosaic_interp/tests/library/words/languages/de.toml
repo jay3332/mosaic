@@ -1,0 +1,19 @@
+"$count files" = { 0 = "Keine Dateien", one = "Eine Datei", other = "$count Dateien" }
+"$name added $count photos" = { "$count" = { one = { female = "$name hat ihr erstes Foto hinzugefügt", male = "$name hat sein erstes Foto hinzugefügt", other = "$name hat ein Foto hinzugefügt" }, other = "$name hat $count Fotos hinzugefügt" } }
+"The door is moving" = { true = "Die Tür geht auf", false = "Die Tür geht zu" }
+"${stars.text(digits: 1)} stars from ${by.compact()} people" = { "${by.compact()}" = { one = "${stars.text(digits: 1)} Sterne von einer Person", other = "${stars.text(digits: 1)} Sterne von ${by.compact()} Leuten" } }
+"Moved $what from $from to $to" = "Von $from nach $to verschoben: $what (jetzt in $to)"
+"Owner: ${name ?? \"nobody\"}" = "Besitzer: ${name ?? \"nobody\"}"
+"nobody" = "niemand"
+"Color of $name" = "Farbe von $name"
+"Took ${names.pop() ?? \"nobody\"}, and ${names.count} are left" = "Noch ${names.count} ohne ${names.pop() ?? \"nobody\"}"
+"Address" = "Adresse"
+"Payment" = "Zahlung"
+"Hello" = "Hallo"
+"$hello, $name!" = "$hello, $name!"
+"Read the <1>terms</1> and the <2>rules</2>" = "Lies die <2>Regeln</2> und die <1>Bedingungen</1>"
+"You read <1>${read.count} parts</1>" = { one = "Du hast <1>einen Teil</1> gelesen", other = "Du hast <1>${read.count} Teile</1> gelesen" }
+"Add one" = "Eins mehr"
+"Step" = "Schritt"
+"Steps" = "Schritte"
+"All of them" = "Alle"

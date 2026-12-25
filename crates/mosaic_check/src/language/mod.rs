@@ -4,17 +4,21 @@
 //! which language it is written, three things are kept meanwhile ([`Notes`]): where types are written, the parts of strings, and what stands
 //! after `raw`. When everything has its type, [`flow`] follows each value to the place where it goes. A string whose place is a `Words` is
 //! one that people read. [`texts`] lists them and finds the ones that are shown without being a `Words`, and [`files`] compares them with
-//! the translations.
+//! the translations. At last [`speak`] puts the translations into the program: each text becomes a `match` over the language.
 
 mod by;
 mod calls;
+mod choice;
 mod files;
 mod flow;
 mod mark;
+mod marked;
 mod numbers;
 mod reached;
+mod speak;
 mod stmts;
 mod strings;
+mod tag;
 mod texts;
 mod views;
 
