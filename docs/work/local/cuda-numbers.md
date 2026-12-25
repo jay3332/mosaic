@@ -19,8 +19,9 @@ This is what the board decided about the first part of `cuda`. The branch begins
 | What | What came out |
 | --- | --- |
 | The new sine in C against a sine with 96 bits of 2/π in whole numbers and `sinl`, for every 400th `float32` from 1e8 on | None of 2,128,817 is wrong |
+| `cuda.txt` alone, with NVRTC 12.8 for `compute_52` and `compute_120`, on an RTX PRO 6000 Blackwell with the driver 580.159.04: every 311th `float32` from 1e8 on, with both signs | None of 5,476,056 is wrong, with each of the two |
 
-Not yet: a build, and a card.
+Not yet: a build of the crates.
 
 ## What comes next
 - `a.multiply_add(b, c)`, rounded once everywhere: decided, not begun.
