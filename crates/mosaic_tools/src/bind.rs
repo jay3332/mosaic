@@ -94,9 +94,8 @@ fn plain(path: &Path) -> Vec<String> {
     for part in path.components() {
         match part {
             Component::CurDir => {}
-            Component::ParentDir if out.len() > 1 => {
-                out.pop();
-            }
+            // Above the topmost folder there is nothing.
+            Component::ParentDir => out.truncate((out.len() - 1).max(1)),
             other => out.push(other.as_os_str().to_string_lossy().into_owned()),
         }
     }
