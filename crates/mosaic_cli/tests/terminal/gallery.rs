@@ -393,6 +393,8 @@ fn sizes() {
     play.rest(1000);
     play.point("The largest heading");
     play.rest(300);
-    assert_eq!(play.screen().text(), before.text());
+    // A spinner is somewhere else each time.
+    let still = |text: String| text.replace(|c| ('\u{2801}'..='\u{28ff}').contains(&c), "\u{2800}");
+    assert_eq!(still(play.screen().text()), still(before.text()));
     assert_eq!(play.quit(), "");
 }
