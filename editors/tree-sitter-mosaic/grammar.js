@@ -888,9 +888,13 @@ export default grammar({
       repeat(choice(alias($._multiline_string_text, $.string_content), $.escape_sequence, $.interpolation)),
       token.immediate('"""'),
     )),
+    /** After `$` a word is always a name, whatever the text says next: `"$event event"`. */
+    _name_in_text: _ => token.immediate(prec(1, /[\p{XID_Start}_&&[^\p{Lu}]]\p{XID_Continue}*/)),
     escape_sequence: _ => token.immediate(/\\(u\{[^}"\r\n]*\}|[^\r\n])/),
     interpolation: $ => choice(
-      seq(alias(token.immediate('$'), '$'), choice($._lower_name, $.type_identifier, $.self)),
+      seq(alias(token.immediate('$'), '$'), choice(
+        alias($._name_in_text, $.identifier), $.type_identifier, alias(token.immediate(prec(2, 'self')), $.self),
+      )),
       seq(alias($._interpolation_open, '${'), $.expression, '}'),
     ),
 
