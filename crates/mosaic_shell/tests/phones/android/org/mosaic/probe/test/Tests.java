@@ -39,8 +39,8 @@ import java.util.regex.Pattern;
  */
 public final class Tests extends Instrumentation {
     private static final String[] TESTS = {
-        "pictures", "waiting", "animation", "fingers", "pen", "mouse", "keys", "keyboard", "turning", "sizes", "appearance", "background", "goingBack",
-        "killed", "addresses", "accessibility", "exploring", "dialogs",
+        "pictures", "waiting", "animation", "fingers", "pen", "mouse", "keys", "keyboard", "turning", "sizes", "appearance", "textSize", "background",
+        "goingBack", "killed", "addresses", "accessibility", "exploring", "dialogs",
     };
     private static final String PROBE = "org.mosaic.probe";
     private static final String ACTIVITY = PROBE + "/dev.mosaic.MosaicActivity";
@@ -763,6 +763,20 @@ public final class Tests extends Instrumentation {
             shell("settings put global animator_duration_scale 1");
         }
         waitFor("appearance", "dark: false");
+    }
+
+    private void textSize() throws Exception {
+        probe("");
+        String start = lines().get(0);
+        check(start.contains("text_scale: 1.0"), start);
+        check(start.contains(Build.VERSION.SDK_INT < 31 ? "accent: None" : "accent: Some(["), start);
+        try {
+            shell("settings put system font_scale 1.3");
+            waitFor("appearance", "text_scale: 1.3");
+        } finally {
+            shell("settings put system font_scale 1.0");
+        }
+        waitFor("appearance", "text_scale: 1.0");
     }
 
     private void background() throws Exception {

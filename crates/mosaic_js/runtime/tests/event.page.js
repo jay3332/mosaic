@@ -434,6 +434,20 @@ test('the number of a slider, and nothing where none was given', () => {
   const el = page('<div role=progressbar></div>').firstChild, at = (...range) => { m.setRange(el, ...range); return ['now', 'min', 'max'].map(n => el.getAttribute('aria-value' + n)) };
   same([at(30, 0, 100), at(0, 0, 100), at(0, 0, 0), at(5, 0, 0), at(0, 7, 7), at(NaN, 0, 1), at(-2.5, -5, Infinity)], [['30', '0', '100'], ['0', '0', '100'], [null, null, null], ['5', '0', '0'], [null, null, null], ['0', '0', '1'], ['-2.5', '-5', '0']]);
 });
+test('lists in which several can be chosen', async () => {
+  const lists = [['true', null, null], ['true', 'false'], ['true', 'true'], [null, null], ['mixed', null]].map(given => {
+    const list = page('<ul role=listbox>' + '<li><p role=option></p></li>'.repeat(given.length) + '</ul>').firstChild;
+    return given.forEach((is, i) => m.setChosen(list.children[i].firstChild, is)), list;
+  });
+  const alone = page('<p role=checkbox></p>').firstChild;
+  m.setChosen(alone, 'false'), await pause(0);
+  same(lists.map(list => list.ariaMultiSelectable), [null, 'true', 'true', null, 'true']);
+  same([lists[1].children[1].firstChild.ariaChecked, lists[3].children[0].firstChild.ariaChecked, alone.ariaChecked], ['false', null, 'false']);
+  // The program stops asking for several, and what isn't an entry of this list doesn't count.
+  m.setChosen(lists[1].children[1].firstChild, null), await pause(0), same(lists[1].ariaMultiSelectable, null);
+  lists[1].children[1].innerHTML = '<p role=checkbox aria-checked=true></p><ul role=listbox><li role=option aria-checked=true></ul>';
+  m.setChosen(lists[1].children[0].firstChild, 'true'), await pause(0), same(lists[1].ariaMultiSelectable, null);
+});
 test('live texts are announced', async () => {
   page(`<p>Saved</p>`, o => m.announce(o._n, false));
   await pause(100), same([document.querySelector('#say-polite').textContent, document.querySelector('#say-polite').ariaLive], ['Saved', 'polite']);

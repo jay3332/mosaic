@@ -119,6 +119,8 @@ export extend IconData {
   const armchair: IconData = IconData("armchair", path: "M19 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v3M3 16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0zM5 18v2M19 18v2")
   /// currency, money, cash, banknote, funds, finance, payment, balance
   const armenian_dram: IconData = IconData("armenian-dram", path: "M11 10h8M11 14h8M17 20V10a6 6 0 0 0-12 0")
+  /// back, previous, return, leave; points as `.arrow_left` and to the other side where lines begin on the right
+  const arrow_back: IconData = IconData("arrow-back", path: "M12 19l-7-7 7-7M19 12H5", mirrors: true)
   /// direction, movement, vertical, downward, downwards, south, descend, page down
   const arrow_big_down: IconData = IconData("arrow-big-down", path: "M9 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6a1 1 0 0 0 1 1h3.293a.707.707 0 0 1 .5 1.207l-7.086 7.086a1 1 0 0 1-1.414 0l-7.086-7.086a.707.707 0 0 1 .5-1.207H8a1 1 0 0 0 1-1z")
   /// direction, movement, vertical, downward, downwards, south, descend, page down
@@ -161,7 +163,9 @@ export extend IconData {
   const arrow_down_wide_narrow: IconData = IconData("arrow-down-wide-narrow", path: "M3 16l4 4 4-4M7 20V4M11 4h10M11 8h7M11 12h4")
   /// alphabet, character, text, font, typography, direction, movement, vertical; formerly arrow_down_za
   const arrow_down_z_a: IconData = IconData("arrow-down-z-a", path: "M3 16l4 4 4-4M7 4v16M15 4h5l-5 6h5M15 20v-3.5a2.5 2.5 0 0 1 5 0V20M20 18h-5")
-  /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding
+  /// forward, next, continue, go on; points as `.arrow_right` and to the other side where lines begin on the right
+  const arrow_forward: IconData = IconData("arrow-forward", path: "M5 12h14M12 5l7 7-7 7", mirrors: true)
+  /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding; always points to the left, while `.arrow_back` follows the line
   const arrow_left: IconData = IconData("arrow-left", path: "M12 19l-7-7 7-7M19 12H5")
   /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding
   const arrow_left_from_line: IconData = IconData("arrow-left-from-line", path: "M9 6l-6 6 6 6M3 12h14M21 19V5")
@@ -169,7 +173,7 @@ export extend IconData {
   const arrow_left_right: IconData = IconData("arrow-left-right", path: "M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4")
   /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding
   const arrow_left_to_line: IconData = IconData("arrow-left-to-line", path: "M3 19V5M13 6l-6 6 6 6M7 12h14")
-  /// direction, movement, horizontal, rightward, rightwards, east, navigation, following
+  /// direction, movement, horizontal, rightward, rightwards, east, navigation, following; always points to the right, while `.arrow_forward` follows the line
   const arrow_right: IconData = IconData("arrow-right", path: "M5 12h14M12 5l7 7-7 7")
   /// direction, movement, horizontal, rightward, rightwards, east, navigation, following
   const arrow_right_from_line: IconData = IconData("arrow-right-from-line", path: "M3 5v14M21 12H7M15 18l6-6-6-6")
@@ -829,15 +833,19 @@ export extend IconData {
   const chess_queen: IconData = IconData("chess-queen", path: "M10.68 5.499l-.996 4.982a.65.65 0 0 1-1.131.295L5.885 7.663M13.32 5.5l.995 4.98a.65.65 0 0 0 1.131.296l2.668-3.113M20.428 8.952 17.5 18M4 20a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM6.5 18 3.571 8.952M10 4a2 2 0 1 0 4 0a2 2 0 1 0 -4 0zM18 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0zM2 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z")
   /// castle, piece, board game
   const chess_rook: IconData = IconData("chess-rook", path: "M5 20a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1zM10 2v2M14 2v2M17 18l-1-9M6 2v5a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V2M6 4h12M7 18l1-9")
+  /// back, previous; points as `.chevron_left` and to the other side where lines begin on the right
+  const chevron_back: IconData = IconData("chevron-back", path: "M15 18l-6-6 6-6", mirrors: true)
   /// direction, movement, vertical, downward, downwards, south, descend, page down
   const chevron_down: IconData = IconData("chevron-down", path: "M6 9l6 6 6-6")
   /// previous, music
   const chevron_first: IconData = IconData("chevron-first", path: "M17 18l-6-6 6-6M7 6v12")
+  /// forward, next, more, details; points as `.chevron_right` and to the other side where lines begin on the right
+  const chevron_forward: IconData = IconData("chevron-forward", path: "M9 18l6-6-6-6", mirrors: true)
   /// skip, next, music
   const chevron_last: IconData = IconData("chevron-last", path: "M7 18l6-6-6-6M17 6v12")
-  /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding
+  /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding; always points to the left, while `.chevron_back` follows the line
   const chevron_left: IconData = IconData("chevron-left", path: "M15 18l-6-6 6-6")
-  /// direction, movement, horizontal, rightward, rightwards, east, navigation, following
+  /// direction, movement, horizontal, rightward, rightwards, east, navigation, following; always points to the right, while `.chevron_forward` follows the line
   const chevron_right: IconData = IconData("chevron-right", path: "M9 18l6-6-6-6")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up
   const chevron_up: IconData = IconData("chevron-up", path: "M18 15l-6-6-6 6")

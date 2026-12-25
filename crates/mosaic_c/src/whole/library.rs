@@ -2,12 +2,17 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 
 use mosaic_ir::Optimize;
 
 use super::Error;
+use crate::context::Options;
 use crate::driver;
 use crate::target::{System, Target};
+
+/// Tests build many programs at once, and all of them need the library. The first one makes it, and the others wait for that.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// Where a program can be seen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,7 +41,7 @@ const CRATES: &[&str] = &[
 ];
 
 /// What the library is made with. Everything else that it can do isn't in it.
-fn features(system: System, fronts: &[Front], tests: bool) -> String {
+fn features(system: System, fronts: &[Front], tests: bool, is_library: bool) -> String {
     if tests {
         return "test,shaping,images".to_owned();
     }
@@ -44,6 +49,9 @@ fn features(system: System, fronts: &[Front], tests: bool) -> String {
         return "runtime,bundled-fonts".to_owned();
     }
     let mut all = vec!["shaping", "images"];
+    if is_library {
+        all.push("embed");
+    }
     if matches!(system, System::Linux { .. } | System::Android) {
         all.push("picture-emoji");
     }
@@ -55,7 +63,9 @@ fn features(system: System, fronts: &[Front], tests: bool) -> String {
                     all.extend(["x11", "wayland"]);
                 }
             }
+            Front::Terminal if is_library => {}
             Front::Terminal => all.push("terminal"),
+            Front::Hidden if is_library => all.push("bundled-fonts"),
             // The same letters on every machine.
             Front::Hidden => all.extend(["headless", "bundled-fonts"]),
         }
@@ -115,7 +125,7 @@ impl Library<'_> {
         target: Target,
         level: Optimize,
         fronts: &[Front],
-        tests: bool,
+        options: &Options,
         cache: &Path,
     ) -> Result<PathBuf, Error> {
         let root = match self {
@@ -128,7 +138,8 @@ impl Library<'_> {
             Optimize::Size => "size",
             Optimize::Memory => "memory",
         };
-        let features = features(target.system, fronts, tests);
+        let tests = options.tests;
+        let features = features(target.system, fronts, tests, options.library.is_some());
         let mut parts = vec![
             target.rust_name().to_owned(),
             level.to_owned(),
@@ -140,6 +151,7 @@ impl Library<'_> {
             stamps_in(root.join("crates/mosaic_interp/src/testing"), &mut parts);
         }
         let library = driver::kept(cache, &parts, "library.a")?;
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         if library.exists() {
             return Ok(library);
         }

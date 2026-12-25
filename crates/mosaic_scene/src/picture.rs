@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::Fit;
-use mosaic_paint::{Image, Numbers, Path, Pixmap, Rect as PxRect, Sampled};
+use mosaic_paint::{Affine, Image, Numbers, Path, Pixmap, Rect as PxRect, Sampled};
 
 use crate::glyphs::QuickMap;
 use crate::{Icon, ImageRef, Size, Str};
@@ -78,6 +78,8 @@ pub(crate) struct IconNode {
     /// Tells its path from others.
     pub number: u32,
     pub path: Rc<Path>,
+    /// The path is that of the mirror.
+    pub mirrored: bool,
 }
 
 impl PartialEq for IconNode {
@@ -87,6 +89,8 @@ impl PartialEq for IconNode {
             && self.lines == other.lines
             && self.icon.size == other.icon.size
             && self.icon.fill_rule == other.icon.fill_rule
+            // The next change of the direction asks for it.
+            && self.icon.mirrors == other.icon.mirrors
     }
 }
 
@@ -107,8 +111,8 @@ pub(crate) struct Pictures {
     /// Asked for since the last time the host was told.
     pub wanted: Vec<ImageRef>,
     icons: Vec<Option<Parsed>>,
-    /// Where the path data of an icon is in memory, and the number of the icon.
-    numbers: QuickMap<usize, u32>,
+    /// Where the path data of an icon is in memory and the size of the mirror it is seen in, or 0, and the number of the icon.
+    numbers: QuickMap<(usize, u32), u32>,
     /// Icons were removed, so their numbers will mean others.
     pub renumbered: bool,
 }
@@ -142,10 +146,11 @@ impl Pictures {
         }
     }
 
-    /// Reads the path of an icon, or finds it.
-    pub fn icon(&mut self, icon: &Icon) -> (u32, Rc<Path>) {
-        let address = icon.path.address();
-        if let Some(&number) = self.numbers.get(&address)
+    /// Reads the path of an icon, or finds it. `mirrored` gives the one that a mirror shows.
+    pub fn icon(&mut self, icon: &Icon, mirrored: bool) -> (u32, Rc<Path>) {
+        let mirror = if mirrored { icon.size.to_bits() } else { 0 };
+        let key = (icon.path.address(), mirror);
+        if let Some(&number) = self.numbers.get(&key)
             && let Some(Some(parsed)) = self.icons.get(number as usize)
         {
             return (number, parsed.path.clone());
@@ -154,7 +159,11 @@ impl Pictures {
             self.forget_unused();
         }
         // Path data with a mistake shows nothing; tools report it.
-        let path = Rc::new(Path::from_svg(&icon.path).unwrap_or_default());
+        let mut path = Path::from_svg(&icon.path).unwrap_or_default();
+        if mirrored {
+            path.transform(&Affine::new(-1.0, 0.0, 0.0, 1.0, icon.size, 0.0));
+        }
+        let path = Rc::new(path);
         let parsed = Some(Parsed {
             _text: icon.path.clone(),
             path: path.clone(),
@@ -170,7 +179,7 @@ impl Pictures {
                 self.icons.len() - 1
             }
         } as u32;
-        self.numbers.insert(address, number);
+        self.numbers.insert(key, number);
         (number, path)
     }
 
@@ -190,8 +199,12 @@ impl Pictures {
     }
 }
 
-/// Where all of a picture goes so that it fits a box.
-pub(crate) fn fitted(fit: Fit, picture: Size, area: &PxRect, scale: f32) -> PxRect {
+/// The middle of a box, as [`origin_of`](crate::look::origin_of) gives it.
+pub(crate) const MIDDLE: (f32, f32) = (0.5, 0.5);
+
+/// Where all of a picture goes so that it fits a box. `at` says which point of the picture lies on the same point of the box, as parts of
+/// width and height.
+pub(crate) fn fitted(fit: Fit, at: (f32, f32), picture: Size, area: &PxRect, scale: f32) -> PxRect {
     let (width, height) = (area.width(), area.height());
     let (own_width, own_height) = (picture.width, picture.height);
     if own_width <= 0.0 || own_height <= 0.0 {
@@ -204,8 +217,16 @@ pub(crate) fn fitted(fit: Fit, picture: Size, area: &PxRect, scale: f32) -> PxRe
         Fit::None => scale,
     };
     let (w, h) = (own_width * by, own_height * by);
-    // The free space on both sides is divided into whole pixels, so that nothing gets blurred that doesn't have to.
-    let side = |low: f32, room: f32, size: f32| low + ((room - size) * 0.5 + 0.01).floor();
+    // The free space on both sides is divided into whole pixels, so that nothing gets blurred that doesn't have to. At the end there is
+    // nothing to divide, and a part of a pixel would be left open.
+    let side = |low: f32, room: f32, size: f32, at: f32| {
+        let free = (room - size) * at;
+        low + if at < 1.0 {
+            (free + 0.01).floor()
+        } else {
+            free
+        }
+    };
     let even = |v: f32| {
         if (v - v.round()).abs() < 0.01 {
             v.round()
@@ -214,7 +235,12 @@ pub(crate) fn fitted(fit: Fit, picture: Size, area: &PxRect, scale: f32) -> PxRe
         }
     };
     let (w, h) = (even(w), even(h));
-    PxRect::new(side(area.left, width, w), side(area.top, height, h), w, h)
+    PxRect::new(
+        side(area.left, width, w, at.0),
+        side(area.top, height, h, at.1),
+        w,
+        h,
+    )
 }
 
 #[cfg(test)]
@@ -225,11 +251,32 @@ mod tests {
     #[test]
     fn fitting() {
         let area = PxRect::new(10.0, 10.0, 100.0, 50.0);
-        let fit = |fit| fitted(fit, Size::new(20.0, 20.0), &area, 2.0);
+        let fit = |fit| fitted(fit, MIDDLE, Size::new(20.0, 20.0), &area, 2.0);
         assert_eq!(fit(Fit::Fill), area);
         assert_eq!(fit(Fit::Cover), PxRect::new(10.0, -15.0, 100.0, 100.0));
         assert_eq!(fit(Fit::Contain), PxRect::new(35.0, 10.0, 50.0, 50.0));
         assert_eq!(fit(Fit::None), PxRect::new(40.0, 15.0, 40.0, 40.0));
+    }
+
+    #[test]
+    fn corners_and_edges() {
+        let area = PxRect::new(10.0, 10.0, 100.0, 50.0);
+        let place = |fit, at| fitted(fit, at, Size::new(20.0, 20.0), &area, 2.0);
+        // The top of a picture that is too high, and its bottom.
+        assert_eq!(place(Fit::Cover, (0.5, 0.0)).top, 10.0);
+        assert_eq!(place(Fit::Cover, (0.5, 1.0)).bottom, 60.0);
+        assert_eq!(place(Fit::Contain, (0.0, 0.5)).left, 10.0);
+        assert_eq!(place(Fit::Contain, (1.0, 0.5)).right, 110.0);
+        assert_eq!(
+            place(Fit::None, (1.0, 1.0)),
+            PxRect::new(70.0, 20.0, 40.0, 40.0)
+        );
+        assert_eq!(place(Fit::Fill, (1.0, 1.0)), area);
+        // Nothing stays open at the end if the picture ends within a pixel.
+        let odd = fitted(Fit::Cover, (1.0, 0.5), Size::new(33.0, 20.0), &area, 1.0);
+        assert_eq!((odd.left, odd.right), (10.0, 110.0));
+        let high = fitted(Fit::Cover, (0.5, 1.0), Size::new(33.0, 20.0), &area, 1.0);
+        assert_eq!(high.bottom, 60.0);
     }
 
     #[test]
@@ -240,17 +287,22 @@ mod tests {
             path: path.clone(),
             stroke: 2.0,
             fill_rule: FillRule::NonZero,
+            mirrors: false,
         };
         let mut pictures = Pictures::default();
         let line = Str::from("M4 12h16");
-        let (first, path) = pictures.icon(&icon(&line));
+        let (first, path) = pictures.icon(&icon(&line), false);
         assert!(!path.is_empty());
-        let (again, same) = pictures.icon(&icon(&line));
+        let (again, same) = pictures.icon(&icon(&line), false);
         assert!(first == again && Rc::ptr_eq(&path, &same));
+        // The one in a mirror has a number of its own.
+        let (mirrored, other) = pictures.icon(&icon(&line), true);
+        assert!(mirrored != first && !Rc::ptr_eq(&path, &other));
+        assert_eq!(pictures.icon(&icon(&line), true).0, mirrored);
         for n in 0..3 * MOST_ICONS {
-            pictures.icon(&icon(&Str::from(format!("M4 {n}h16"))));
+            pictures.icon(&icon(&Str::from(format!("M4 {n}h16"))), false);
         }
         assert!(pictures.icons.len() <= MOST_ICONS + 1 && pictures.renumbered);
-        assert_eq!(pictures.icon(&icon(&line)).0, first);
+        assert_eq!(pictures.icon(&icon(&line), false).0, first);
     }
 }

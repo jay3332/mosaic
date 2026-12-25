@@ -1,0 +1,5 @@
+// Chapter 3: `mutating` stands only before functions of types.
+
+mutating func alpha() -> int = 1
+
+// error syntax.modifier in line 3

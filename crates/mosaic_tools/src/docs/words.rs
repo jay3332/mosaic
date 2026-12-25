@@ -90,7 +90,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Heading", "title h1 h2 header headline"),
     ("Icon", "svg symbol glyph"),
     ("IconButton", "toolbar"),
-    ("IconData", "icons picker list"),
+    ("IconData", "iconpicker icons choose list"),
     ("Image", "img picture photo asyncimage"),
     ("Image.label", "alt"),
     ("Key.shortcut", "keyboard hotkey"),

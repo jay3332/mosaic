@@ -3,7 +3,7 @@ import leaflet.{
   map_get_center, map_get_zoom, map_has_layer, map_on_moveend, map_remove, map_set_view, marker,
 }
 
-func run_map() -> string {
+func run_map() -> string needs { } {
   let place = map_set_view(map("place"), latLng(51.5, -0.1), 13.0)
   let center = map_get_center(place)
   let pin = layer_bind_popup(layer_add_to(marker(latLng(51.5, -0.1)), place), "<b>here</b>")

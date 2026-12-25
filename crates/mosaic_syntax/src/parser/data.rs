@@ -5,7 +5,9 @@ use mosaic_base::{Diagnostic, FixStatus};
 use super::Parser;
 use super::func::{Hiding, Modifiers};
 use super::naming::Case;
-use crate::ast::{Case as EnumCase, Enum, Extend, Field, Ident, Struct, Trait, TypeMember};
+use crate::ast::{
+    Case as EnumCase, CasePart, Enum, Extend, Field, Ident, Struct, Trait, TypeMember,
+};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -294,7 +296,13 @@ impl Parser<'_> {
                 if label.is_none() && !p.starts_type() {
                     return None;
                 }
-                Some((label, p.ty_after("`:`")))
+                let ty = p.ty_after("`:`");
+                let default = p.eat(T::Eq).then(|| p.expr_after("`=`"));
+                Some(CasePart {
+                    name: label,
+                    ty,
+                    default,
+                })
             });
         } else if self.at(T::LBrace) && self.same_line() {
             payload = self.braces_payload();

@@ -50,7 +50,7 @@ def message(node, known):
             types += ["NONE", "NONE", "NONE"]
             continue
         signature += ("?" if arg.get("allow-null") == "true" else "") + KINDS[kind]
-        types.append(f"&raw const {interface.upper()}" if interface in known else "NONE")
+        types.append(f"&{interface.upper()}" if interface in known else "NONE")
     return signature, types
 
 
@@ -76,15 +76,14 @@ def main():
             assert version == interfaces[name], f"{path} is too old for {name}"
             upper = name.upper()
             for direction, tag in [("REQUESTS", "request"), ("EVENTS", "event")]:
-                out.append(f"static {upper}_{direction}: &[Message] = &[")
-                for m in node.findall(tag):
-                    if int(m.get("since", "1")) > version:
-                        continue
+                messages = [m for m in node.findall(tag) if int(m.get("since", "1")) <= version]
+                out.append(f"static {upper}_{direction}: [Message; {len(messages)}] = [")
+                for m in messages:
                     signature, types = message(m, known)
                     out.append(f'    Message::new(c"{m.get("name")}", c"{signature}", &[{", ".join(types)}]),')
                 out.append("];")
             out.append(f"/// `{name}`, version {version}.")
-            out.append(f'pub(super) static {upper}: Interface = Interface::new(c"{name}", {version}, {upper}_REQUESTS, {upper}_EVENTS);')
+            out.append(f'pub(super) static {upper}: Interface = Interface::new(c"{name}", {version}, &{upper}_REQUESTS, &{upper}_EVENTS);')
             out.append(f"/// Numbers of the messages of `{name}`.")
             out.append(f"pub(super) mod {name} {{")
             for tag in ["request", "event"]:

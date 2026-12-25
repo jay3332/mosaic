@@ -33,6 +33,8 @@ SEVERAL = {
     "pad_x": ["pad_start", "pad_end"],
     "pad_y": ["pad_top", "pad_bottom"],
     "border": [f"border_{e}_{part}" for part in BORDER for e in EDGES],
+    "border_x": [f"border_{e}_{part}" for part in BORDER for e in ["start", "end"]],
+    "border_y": [f"border_{e}_{part}" for part in BORDER for e in ["top", "bottom"]],
     **{f"border_{e}": [f"border_{e}_{part}" for part in BORDER] for e in EDGES},
     "radius": [f"radius_{c}" for c in CORNERS],
 }
@@ -42,8 +44,8 @@ UNSET = {
     "min_width": "unset", "max_width": "unset", "min_height": "unset", "max_height": "unset",
     "aspect": "unset", "align_self": "unset", "line_gap": "gap", "focus_group": "unset", "stroke_width": "its own",
     "value_now": "unset", "value_min": "unset", "value_max": "unset", "shared": "unset", "href": "unset", "id": "unset",
-    "size": "unset", "enter": "none", "exit": "none", "border_top": "border", "border_end": "border",
-    "border_bottom": "border", "border_start": "border", "pad_x": "pad", "pad_y": "pad", "pad_top": "pad_y",
+    "size": "unset", "enter": "none", "exit": "none", "border_x": "border", "border_y": "border",
+    "border_top": "border_y", "border_bottom": "border_y", "border_start": "border_x", "border_end": "border_x", "pad_x": "pad", "pad_y": "pad", "pad_top": "pad_y",
     "pad_bottom": "pad_y", "pad_start": "pad_x", "pad_end": "pad_x", "caret_color": "color", "label": "unset",
     "selection_color": "theme", "placeholder_color": "color", "level": "unset", "hint": "unset", "value_text": "unset",
 }  # fmt: skip
@@ -53,6 +55,8 @@ INHERITED = ["color", "font", "text_align", "focus_ring"]
 # What the sources don't describe because the name says it, for a reader who has only the table.
 MEANING = {
     "border": "A line along every edge, inside the box.",
+    "border_x": "A line along the start and end edges, inside the box.",
+    "border_y": "A line along the top and bottom edges, inside the box.",
     **{f"border_{e}": f"A line along the {e} edge, inside the box." for e in EDGES},
     "pad": "Space between the edges and the content.",
     "pad_x": "Space at the start and the end.",
@@ -60,7 +64,7 @@ MEANING = {
     "radius": "How round the corners are.",
     "columns": "Number, least width or list of the columns.",
     "axis": "The direction in which the content scrolls.",
-    "align": "Placement of the children across the main axis, or both ways in a `Box`.",
+    "align": "Placement of the children across the main axis, or both ways in a `Box`; in an `Image`, that of the picture.",
     "checked": "Whether something with a check mark is on.",
     "role": "What the view is, for assistive technology.",
     "anchor": "What the layer is placed next to.",

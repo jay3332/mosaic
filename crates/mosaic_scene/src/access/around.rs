@@ -1,6 +1,8 @@
 //! What is said about items by what is around them: names, how many there are, and what the focus is on.
 
-use mosaic_abi::{EventId, NodeKind, Role};
+use std::collections::HashSet;
+
+use mosaic_abi::{EventId, NodeKind, Role, Tristate};
 
 use super::walk::{Known, Made, is_shown};
 use super::{AccessActions, AccessNode, AccessTree, number_at};
@@ -121,6 +123,31 @@ pub(super) fn name(scene: &Scene, known: &mut Known, items: &mut [AccessNode], p
         {
             item.hint = known.texts(scene, more);
             item.described_by = as_item(more);
+        }
+    }
+}
+
+/// Finds the lists in which several entries can be chosen: one of them says that it isn't chosen but could be, or two are.
+///
+/// Where only the chosen one says so, as in a list that belongs to a field, choosing another takes its place.
+pub(super) fn choices(items: &mut [AccessNode], places: &[u32]) {
+    // Lists with an entry that is chosen.
+    let mut with_one = HashSet::new();
+    for at in 0..items.len() {
+        let item = &items[at];
+        let is_entry = matches!(item.role, Role::Option | Role::TreeItem | Role::TableRow);
+        if !is_entry || item.checked == Tristate::Unset {
+            continue;
+        }
+        let is_chosen = item.checked == Tristate::On;
+        let mut outer = item.parent;
+        while let Some(place) = outer.and_then(|node| number_at(places, node)) {
+            let list = &mut items[place];
+            if matches!(list.role, Role::ListBox | Role::Tree | Role::Table) {
+                list.several |= !is_chosen || !with_one.insert(place);
+                break;
+            }
+            outer = list.parent;
         }
     }
 }

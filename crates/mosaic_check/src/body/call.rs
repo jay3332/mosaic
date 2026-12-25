@@ -26,6 +26,9 @@ impl<'a> Body<'_, 'a> {
         let value = self.call_target(target, given, want);
         if self.c.diagnostics.len() > marks {
             self.call_of_hidden(call, e.span, marks);
+            if self.list_before_dot(call, marks) {
+                return self.error(e.span);
+            }
         }
         value
     }
@@ -234,7 +237,12 @@ impl<'a> Body<'_, 'a> {
 
     fn call_other(&mut self, id: OtherId, given: Given<'a>) -> Expr {
         if self.c.others[id].is_view() {
-            return self.view_value(given.span, |b, out| b.use_component(id, given, out));
+            let marks = self.c.diagnostics.len();
+            let value = self.view_value(given.span, |b, out| b.use_component(id, given, out));
+            if self.is_for_package(id, given, marks) {
+                return self.error(given.span);
+            }
+            return value;
         }
         if let ast::ItemKind::Service(_) = self.c.others[id].item.kind {
             return match self.c.view_sig(id) {
@@ -645,6 +653,7 @@ impl<'a> Body<'_, 'a> {
         let mut sig = self.c.case_sig(id, case);
         let mut known = known;
         known.resize(sig.generics.len(), None);
+        let mut void = 0;
         // `.ok()` for a `Result<void, E>`: a part without a value isn't given.
         if let Some(want) = want {
             let below = self.c.below_optionals(want);
@@ -656,6 +665,10 @@ impl<'a> Body<'_, 'a> {
                 let types = self.c.subst_all(&types, &args, None);
                 if types.contains(&TypeTable::VOID) {
                     known = found;
+                    let bits = types.iter().take(64).enumerate();
+                    void = bits.fold(0, |all, (i, ty)| {
+                        all | u64::from(*ty == TypeTable::VOID) << i
+                    });
                     let params = sig.params.iter().zip(&types);
                     let params = params.filter(|(_, ty)| **ty != TypeTable::VOID);
                     sig = Rc::new(Sig {
@@ -692,7 +705,7 @@ impl<'a> Body<'_, 'a> {
             sig,
             known,
             this: None,
-            defaults: Defaults::None,
+            defaults: Defaults::Case(id, case, void),
             direct: Direct::Pure,
         };
         let called = self.call_with(&callee, given, want);
