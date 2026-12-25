@@ -321,6 +321,7 @@ impl<'a> Checker<'a> {
         self.take_syntax();
         // Names, then types, then code: each step only needs what the ones before it have found.
         self.collect();
+        self.themes_need_all();
         self.signatures();
         self.declare_templates();
         self.declarations();

@@ -1,6 +1,7 @@
 //! Checking only as much of the library as a program uses: see [`diagnose`].
 
 use mosaic_ir::{CompId, FuncId, GlobalId};
+use mosaic_syntax::ast::{Item, ItemKind};
 
 use crate::checker::{Checked, Checker, Mention};
 use crate::comps::Sort;
@@ -25,7 +26,7 @@ pub(crate) struct Used {
 }
 
 /// Finds everything that is wrong, like [`crate::check`], in a fraction of the time for small programs: of the library, only
-/// the code that the program uses is checked.
+/// the code that the program uses is checked. With a theme of its own it takes as long as `check`.
 ///
 /// The library has no mistakes, so the diagnostics are the same. In the program, functions, constants and components of the
 /// library that nothing uses have no code, and the index has no references from there. So this is for telling what is wrong,
@@ -47,6 +48,16 @@ pub fn diagnose(project: &Project) -> Checked {
 }
 
 impl Checker<'_> {
+    /// Looks at the whole library after all if the program has a theme. Its colors have to fit everything that shows them, also
+    /// components that the program doesn't use.
+    pub fn themes_need_all(&mut self) {
+        let is_theme = |item: &Item| matches!(item.kind, ItemKind::Theme(_));
+        let own = self.modules.iter().filter(|module| !module.is_std);
+        if own.flat_map(|module| &module.ast.items).any(is_theme) {
+            self.used.is_on = false;
+        }
+    }
+
     /// Whether the code of a module is left alone until something uses it, and has no mistakes.
     pub fn is_known_right(&self, module: ModuleId) -> bool {
         self.used.is_on && self.modules[module].is_std
