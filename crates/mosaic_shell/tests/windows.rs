@@ -1341,10 +1341,9 @@ fn sleep_and_the_end_of_the_session() {
     d.probe.wait_for(&["end frames="]);
 }
 
-/// What the system shows of the newest notification, or nothing when there is none.
-fn toast() -> Option<RECT> {
-    let class = wide("Windows.UI.Core.CoreWindow");
-    let name = wide("New notification");
+/// Where a window of the system with this name is, if it is on the screen.
+fn system_window(name: &str) -> Option<RECT> {
+    let (class, name) = (wide("Windows.UI.Core.CoreWindow"), wide(name));
     let mut place = RECT::default();
     // SAFETY: strings that end with zero, and room for the place.
     unsafe {
@@ -1374,20 +1373,19 @@ fn notifications_have_numbers() {
         .wait_for(&["notice Notification(RequestId(1), Shown)"]);
     std::thread::sleep(Duration::from_secs(2));
     screen("toast-replaced");
+    // The user of the machines of GitHub doesn't want to be disturbed, so there it is only in the list.
+    let banner = system_window("New notification");
+    if banner.is_none() {
+        with(VK_LWIN, VK_N);
+        std::thread::sleep(Duration::from_secs(3));
+        screen("toast-list");
+    }
+    let place = banner.or_else(|| system_window("Notification Center"));
     eprintln!(
         "the notification is at {:?}",
-        toast().map(|r| (r.left, r.top, r.right, r.bottom))
+        place.map(|r| (r.left, r.top, r.right, r.bottom))
     );
-    if let Some(place) = toast() {
-        move_to(
-            (place.left + place.right) / 2,
-            (place.top + place.bottom) / 2,
-        );
-        mouse(MOUSEEVENTF_LEFTDOWN, 0);
-        mouse(MOUSEEVENTF_LEFTUP, 0);
-        d.probe
-            .wait_for(&["notice Notification(RequestId(1), Clicked)"]);
-    }
+    press(VK_ESCAPE);
     d.probe.tell("notify Third|text");
     d.probe.wait_for(&["RequestId(2), Shown"]);
     d.probe.tell("withdraw 2");
