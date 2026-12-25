@@ -15,6 +15,7 @@ mod prove;
 mod render;
 mod run;
 mod seeing;
+mod states;
 mod test;
 mod trying;
 mod why;
@@ -267,6 +268,28 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic prove examples/invite_row.mos",
         run: prove::prove,
+    },
+    Command {
+        name: "states",
+        about: "Lists the states that a component can be in, and what leads from one to another",
+        details: "They are found without running the program, so these are all that there are, or the answer says where there may be \
+                  more. States that are alike in what the program and its `spec` ask for are one. It also says out of which nothing \
+                  leads, such as one where people wait for an answer that never comes.",
+        arguments: &[Argument {
+            name: "component",
+            about: "A component, `file.mos:Component`, or a file with only one",
+            value: Value::PathOr("component", complete::components),
+            needed: true,
+            many: false,
+        }],
+        options: &[Opt {
+            name: "as",
+            letter: None,
+            about: "Writes a drawing for Graphviz, or for Mermaid, which Markdown can have",
+            value: Some(Value::Choice(&["dot", "mermaid"])),
+        }],
+        example: "mosaic states examples/checkout.mos",
+        run: states::states,
     },
     Command {
         name: "fix",

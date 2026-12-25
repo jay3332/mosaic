@@ -16,6 +16,7 @@ mod prove;
 mod render;
 mod seeing;
 mod shells;
+mod states;
 mod tests;
 mod trying;
 mod usage;

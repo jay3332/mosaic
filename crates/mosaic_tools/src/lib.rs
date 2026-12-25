@@ -37,6 +37,7 @@ pub mod report;
 pub mod run;
 mod search;
 pub mod stage;
+pub mod states;
 pub mod style;
 pub mod test;
 #[cfg(test)]
