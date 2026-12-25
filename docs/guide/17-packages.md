@@ -103,9 +103,7 @@ import books.{Book}
 
 export const shelf: List<Book> = asset.value("books.json")
 
-test "each book has pages" {
-  expect shelf.all(book => book.pages > 0)
-}
+test "each book has pages" { expect shelf.all(book => book.pages > 0) }
 ```
 
 The type says what has to be in the file. If a book has no `pages`, or `"pages": "many"`, `mosaic check` shows the line in `books.json`, just as if it were code. Fields with a default can be left out. A file that ends with `.toml` works as well, and is nicer for settings. If a field is an `image`, the file has the path of the picture, seen from the file: `"cover": "covers/emma.jpg"`.
