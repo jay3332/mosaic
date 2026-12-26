@@ -1,6 +1,6 @@
 {
-  "name": "mosaic-vscode-syntax",
-  "displayName": "Mosaic",
+  "name": "mosaic-ui",
+  "displayName": "Mosaic UI",
   "description": "Mosaic, a language for user interfaces: colors, snippets, checking while you type, and a live preview",
   "version": "0.1.0",
   "publisher": "jay3332",

@@ -45,7 +45,7 @@ About fifty more questions are at the ends of the designs, each with a recommend
 
 **Before the first release**
 
-6. **Accounts**, all in your name: a publisher in the Visual Studio Marketplace (the extension says `jay3332`), Open VSX and npm. The packages can be built, and nothing has been published anywhere.
+6. **Accounts**, all in your name: Open VSX and npm. The publisher `jay3332` in the Visual Studio Marketplace exists already. The packages can be built, and nothing has been published anywhere. The extension for VS Code is called *Mosaic UI* (`jay3332.mosaic-ui`), because the name *Mosaic* is taken there. The part behind the dot can't be changed after the first upload.
 7. **Certificates**: an Apple Developer ID for macOS and iOS, and one for signing programs for Windows. Without them people see a warning when they open a program. They go into the secrets of the repository, never into a file.
 8. **The release itself.** The workflow *Tool* already makes `mosaic` for all systems, with checksums and scripts that install it. Nobody has released it.
 
