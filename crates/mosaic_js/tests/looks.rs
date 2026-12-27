@@ -80,6 +80,7 @@ fn differences(shown: &Pixmap, wanted: &Pixmap) -> Vec<(i32, i32)> {
 fn start(app: &App, size: (f32, f32)) -> Session {
     let setup = Setup {
         size: Size::new(size.0, size.1),
+        still: false,
         ..Setup::default()
     };
     let platform = Box::new(Memory::default());
