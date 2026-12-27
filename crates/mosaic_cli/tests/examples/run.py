@@ -201,6 +201,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     tool = options.tool.resolve()
     rows, wrong = [], 0
+    messages = {}
 
     def one(job):
         row = try_one(job)
@@ -215,6 +216,7 @@ def main():
             if NOT_MEANT.search(text):
                 return path, target, "not meant for it", took, None
             first = next((line for line in text.splitlines() if line.startswith("error")), text[:200])
+            messages[name_of(path), target] = text
             return path, target, first[:220], took, None
         size = sum(file.stat().st_size for file in folder.rglob("*") if file.is_file() and file.suffix != ".dmg")
         problem = None if target == "web" else start(target, folder, options.windows)
@@ -247,6 +249,10 @@ def main():
         rows.append((state, target, name, f"{size / 1e3:.0f} kB" if size else "", f"{took:.1f} s", problem or ""))
     for row in rows:
         print("{:6} {:9} {:18} {:>9} {:>8}  {}".format(*row))
+    # A line of the table has room for the first line of a message, which often doesn't say why.
+    for state, target, name, *_ in rows:
+        if state == "WRONG" and (name, target) in messages:
+            print(f"\n{target} {name}:\n{messages[name, target].strip()[-4000:]}\n")
     count = {state: sum(row[0] == state for row in rows) for state in ("fine", "built", "known", "WRONG", "-")}
     print(f"{count['fine']} fine, {count['built']} built and not started, {count['known']} known, {count['WRONG']} wrong, {count['-']} not meant for the target")
     if options.out is None:
