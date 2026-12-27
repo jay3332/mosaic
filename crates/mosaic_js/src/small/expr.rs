@@ -51,11 +51,7 @@ pub fn simplify(e: &mut Expr) {
                 *e = std::mem::replace(&mut sides.0, Expr::Undefined);
             }
         }
-        Expr::Binary(op @ (Binary::Eq | Binary::Ne), sides) => {
-            if let (Expr::Num(a), Expr::Num(b)) = &**sides {
-                *e = Expr::Bool((a == b) == (*op == Binary::Eq));
-            }
-        }
+        Expr::Binary(op, _) if op.compares() => compared(e),
         // `{_tag: 3, _0: a.b}?._tag` is `3`.
         Expr::Member(of, name, _) if is_tag(*name) && only_reads(of) => {
             if let Some(tag) = tag_of(of) {
@@ -109,6 +105,24 @@ pub fn simplify(e: &mut Expr) {
             }
         }
         _ => {}
+    }
+}
+
+/// Puts the result in the place of a comparison of two numbers that are known: `36 < 20` is `false`. JavaScript compares them by the same
+/// rules as this does: `-0` is `0`, and `NaN` is neither equal to anything nor less or more.
+pub fn compared(e: &mut Expr) {
+    if let Expr::Binary(op, sides) = e
+        && let (Expr::Num(a), Expr::Num(b)) = &**sides
+    {
+        *e = Expr::Bool(match op {
+            Binary::Eq | Binary::LooseEq => a == b,
+            Binary::Ne | Binary::LooseNe => a != b,
+            Binary::Lt => a < b,
+            Binary::Le => a <= b,
+            Binary::Gt => a > b,
+            Binary::Ge => a >= b,
+            _ => return,
+        });
     }
 }
 

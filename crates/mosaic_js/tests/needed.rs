@@ -162,3 +162,31 @@ fn themes_that_nobody_names_do_not_count() {
     assert!(asks(&compile("", &terminal), height));
     assert!(asks(&compile("dark_theme = Low.dark", ""), height));
 }
+
+/// Whether a script compares two numbers that stand in it, as `36<20` does.
+fn compares_numbers(script: &str) -> bool {
+    let is_part = |c: char| c.is_ascii_alphanumeric() || "_$.".contains(c);
+    let is_number = |text: &str| text.parse::<f64>().is_ok();
+    script.match_indices(['<', '>']).any(|(at, _)| {
+        let (before, after) = (&script[..at], &script[at + 1..]);
+        let rest = before.trim_end_matches(is_part);
+        let right = after.strip_prefix('=').unwrap_or(after);
+        let right = &right[..right.len() - right.trim_start_matches(is_part).len()];
+        // `a - 1 < 2`
+        let is_whole = !rest.ends_with(['+', '-', '*', '/', '%']);
+        is_whole && is_number(&before[rest.len()..]) && is_number(right)
+    })
+}
+
+/// All that is left of a comparison is its answer.
+#[test]
+fn no_script_compares_two_constants() {
+    assert!(compares_numbers("let e=36<20;") && compares_numbers("()=>36<=20.5?0:16"));
+    assert!(!compares_numbers("a=>a<20||a-1<2||36<b") && !compares_numbers("<h2>2</h2>"));
+    for control in CONTROLS {
+        let (_, script) = compile(&format!(
+            "export component App {{\n  state on = false\n  Column(gap: space.md) {{\n    {control}\n    Button(on click => on = !on) {{ \"$on\" }}\n    TextField(label: \"Name\", value: bind name)\n  }}\n  state name = \"\"\n}}\n"
+        ));
+        assert!(!compares_numbers(&script), "{control}:\n{script}");
+    }
+}
