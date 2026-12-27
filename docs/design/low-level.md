@@ -1,6 +1,6 @@
 # Memory, layout, threads and the system
 
-> Part of [one proposal](proposal.md) of December 2026, not built. What it says about `@` is replaced by [annotations.md](annotations.md): `@repr(packed)` and numbers for the cases of an enum come, too. Links between nodes that can be removed are keys of a `Map`, as in [guarded-memory.md](guarded-memory.md).
+> Part of [one proposal](proposal.md) of December 2026, designed, not built. What it says about `@` is replaced by [annotations.md](annotations.md): `@repr(packed)` and numbers for the cases of an enum come, too. Links between nodes that can be removed are keys of a `Map`, as in [guarded-memory.md](guarded-memory.md).
 
 Most programs never think about any of this. This document is for the others: filters, parsers, sound, servers, tools and devices. It says how a program changes memory in place, gives data an exact layout, runs on several threads, and calls the system. **All of it is designed and none of it is built, except that the interpreter runs `in_background`, in place.** Compiled programs refuse it today.
 

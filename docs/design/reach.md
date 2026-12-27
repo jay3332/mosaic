@@ -1,6 +1,6 @@
 # How far Mosaic reaches: command line, devices, phones, games
 
-**A direction of December 2026. Nothing here is built** unless it says "today". Jay asked for these goals: programs for the command line with parts in the terminal, small devices down to microcontrollers, games in 2D and 3D from an official library, and phones as complete as with Flutter. What follows from that was worked out here in one go, from the code and the other designs, without trials. Numbers called *goals* aren't measurements. Whoever builds a part begins with its first step, which finds out whether the rest holds.
+**A direction of December 2026. Nothing is built**, except for what it calls "today". Jay asked for these goals: programs for the command line with parts in the terminal, small devices down to microcontrollers, games in 2D and 3D from an official library, and phones as complete as with Flutter. What follows from that was worked out here in one go, from the code and the other designs, without trials. Numbers called *goals* aren't measurements. Whoever builds a part begins with its first step, which finds out whether the rest holds.
 
 - [In short](#in-short)
 - [1 What stays as it is](#1-what-stays-as-it-is)

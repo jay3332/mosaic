@@ -1,6 +1,6 @@
 # Between values and raw pointers
 
-> Part of [one proposal](proposal.md) of December 2026, not built. It explains why there is no `unsafe`, no raw pointer and no pool.
+> Part of [one proposal](proposal.md) of December 2026, designed, not built. It explains why there is no `unsafe`, no raw pointer and no pool.
 
 Many languages have something between plain values and raw pointers: counted pointers, weak ones, pointers with bounds, and a word such as `unsafe` for the rest. This document says which of it Mosaic has, what is proved about it, what has to be believed, and what a coding agent should be told. **Values, positions, maps and handles of C exist. `Memory`, `Shared` and C in the file are designed in [low-level.md](low-level.md) and not built.** This document adds no type, no word and no name to the prelude.
 

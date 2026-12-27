@@ -1,6 +1,6 @@
 # Types and constants that belong to a trait
 
-> Part of [one proposal](proposal.md) of December 2026, not built. Two things were decided differently afterwards. **Defaults:** `trait Multiply<By = Self>` and `type Output = Self` are allowed, and a function in the trait can't rely on them. **Section 6:** a type has `Add` when it says so, `extend Vec: Add { }`, and not by itself as soon as it has a `+`. That is one line more, it is how `Comparable` works, and a sign that means something else can't fit by accident.
+> Part of [one proposal](proposal.md) of December 2026, designed, not built. Two things were decided differently afterwards. **Defaults:** `trait Multiply<By = Self>` and `type Output = Self` are allowed, and a function in the trait can't rely on them. **Section 6:** a type has `Add` when it says so, `extend Vec: Add { }`, and not by itself as soon as it has a `+`. That is one line more, it is how `Comparable` works, and a sign that means something else can't fit by accident.
 
 A trait lists functions today. This document adds types and constants to it, and lets one trait ask for another. **All of it is designed and nothing is built**, except where it says "today".
 

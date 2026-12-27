@@ -1,6 +1,6 @@
 # Annotations, and numbers for the cases of an enum
 
-> Part of [one proposal](proposal.md) of December 2026, not built. `@allow` is described in section 4 of the proposal.
+> Part of [one proposal](proposal.md) of December 2026, designed, not built. `@allow` is described in section 4 of the proposal.
 
 `@name` in front of a declaration says how something is stored, compiled or checked. This document says which names there are, what each one costs and brings, and why the others are missing. **None of it is built.** Today every `@` is the error `syntax.attribute`, and `case hello = 1` is `syntax.case`.
 

@@ -1,6 +1,6 @@
 # One design: memory, layout, threads, operators, traits, annotations, waiting
 
-**Approved on 27 December 2026, with every recommendation of [section 13](#13-decisions). Nothing here is built yet** unless it says "today". It is the short version; each part links to a longer one with all rules. It ends with [the decisions](#13-decisions).
+**Approved on 27 December 2026, with every recommendation of [section 13](#13-decisions). Nothing is built yet**, except for what it calls "today". It is the short version; each part links to a longer one with all rules. It ends with [the decisions](#13-decisions).
 
 ## 1 The answers
 

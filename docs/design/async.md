@@ -1,6 +1,6 @@
 # Waiting: the first of several, a limit, a condition
 
-> Part of [one proposal](proposal.md) of December 2026, not built. 
+> Part of [one proposal](proposal.md) of December 2026, designed, not built.
 
 Status: a design. **Everything marked "new" is not built.** Examples marked "ran" ran with today's compiler, with a stand-in for the new functions that can't end the losers.
 

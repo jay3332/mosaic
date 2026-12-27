@@ -1,6 +1,6 @@
 # Operators for types of one's own, and bits
 
-> Part of [one proposal](proposal.md) of December 2026, not built. [traits.md 6](traits.md#6-operators) adds traits that generic code can ask for, and lists what changes here.
+> Part of [one proposal](proposal.md) of December 2026, designed, not built. [traits.md 6](traits.md#6-operators) adds traits that generic code can ask for, and lists what changes here.
 
 `a + b` works today on numbers, lengths, times, texts, `Point` and `float2` to `float4`, and on nothing else. This document says how a type of a program gets it, and what is still missing for working with bits. **All of it is designed and nothing is built**, except where it says "today".
 
