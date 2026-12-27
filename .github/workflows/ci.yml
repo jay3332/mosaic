@@ -139,7 +139,12 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: editors/package-lock.json
-      - run: npm ci && npm run build && npm test
+      - run: npm ci && npm run build
+        working-directory: editors
+      # People install from the repository, so what the build writes has to be in it, new files too.
+      - run: git add -N . && git diff --exit-code -- .
+        working-directory: editors
+      - run: npm test
         working-directory: editors
 
   examples:
