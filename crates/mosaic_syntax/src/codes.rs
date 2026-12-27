@@ -230,7 +230,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.separator",
-        "Commas separate what is between parentheses and brackets, new lines what is between braces.",
+        "Commas separate the parts of a list, such as arguments, fields and cases, and `;` or new lines separate statements.",
     ),
     (
         "syntax.set",

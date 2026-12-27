@@ -218,7 +218,7 @@ component MemberView {
     background: color.surface,
     pad_x: sizes.tile,
     pad_y: raw 14px,
-    when is_meant { set border_start = Border(color.cyan, 4px)  set pad_start = sizes.tile - 4px },
+    when is_meant { set border_start = Border(color.cyan, 4px); set pad_start = sizes.tile - 4px },
   ) {
     Column(gap: raw 4px) {
       Row(gap: raw 16px, justify: .between, align: .center) {
@@ -437,7 +437,7 @@ component Chips {
           pad_y: raw 8px,
           radius: radius.full,
           border: Border(color.edge, 2px),
-          when hovered { set color = color.text_accent  set border = Border(color.text_accent, 2px) },
+          when hovered { set color = color.text_accent; set border = Border(color.text_accent, 2px) },
         )
       }
     }

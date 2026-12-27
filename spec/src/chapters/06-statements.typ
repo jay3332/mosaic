@@ -140,8 +140,8 @@ In words, for a list in a variable: first the index, then the value, and then th
 ```mosaic
 component Order {
   state xs = [10, 20, 30]
-  func first() -> int { print("first")  return 0 }
-  func drop() -> int { xs.remove(at: 1)  return 5 }
+  func first() -> int { print("first"); return 0 }
+  func drop() -> int { xs.remove(at: 1); return 5 }
   mount {
     xs[first()] += drop()
     xs[2] = 1

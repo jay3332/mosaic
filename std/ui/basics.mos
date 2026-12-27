@@ -50,7 +50,7 @@ export component Heading {
     role: .heading,
     level: level,
     color: color.text,
-    font: match level { case 1 => font.title  case 2 => font.heading  case _ => font.subheading },
+    font: match level { case 1 => font.title, case 2 => font.heading, case _ => font.subheading },
   )
 }
 
@@ -85,7 +85,7 @@ export component Link {
     radius: radius.xs,
     when hovered && !disabled { set underline = true },
     when pressed && !disabled { set opacity = 70% },
-    when disabled { set opacity = 50%  set cursor = .not_allowed },
+    when disabled { set opacity = 50%; set cursor = .not_allowed },
     on click => click(),
   )
 }
@@ -474,7 +474,7 @@ export component CardButton {
       set border = Border(color.accent)
       set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 1px, color: color.accent)])
     },
-    when disabled { set opacity = 50%  set shadow = .off  set cursor = .not_allowed },
+    when disabled { set opacity = 50%; set shadow = .off; set cursor = .not_allowed },
     on click => click(),
   ) { children }
 }

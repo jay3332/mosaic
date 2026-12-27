@@ -173,7 +173,7 @@ func f() {
     Request(url: "https://example.com/a/long/address/that/breaks"),
     Request(url: "https://example.com/other"),
   ])))
-  expect (a, match b { case c => d  case e => f })
+  expect (a, match b { case c => d, case e => f })
   log("""
     One.
       Two.
@@ -345,3 +345,76 @@ const a = f("名名名名名名名名名名名名名名名名名名名名名名�
 const a = f("名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名", b)
 const a =
   f("名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名", b)
+
+=== cases and arms that no longer fit
+enum Direction { case north, case north_east, case east, case south_east, case south, case south_west, case west_1 }
+enum Direction { case north, case north_east, case east, case south_east, case south, case south_west, case west }
+func f(n: int) {
+  let name = match n { case 0 => "nothing at all", case 1 => "exactly one", case 2 => "two of them", case _ => "" }
+  let nam = match n { case 0 => "nothing at all", case 1 => "exactly one", case 2 => "two of them", case _ => "" }
+}
+theme T { color { accent = #ff0000, focus = #00ff00, background = #ffffff, foreground = #000000, edge = #cccccc } }
+---
+enum Direction {
+  case north
+  case north_east
+  case east
+  case south_east
+  case south
+  case south_west
+  case west_1
+}
+enum Direction {
+  case north
+  case north_east
+  case east
+  case south_east
+  case south
+  case south_west
+  case west
+}
+func f(n: int) {
+  let name = match n {
+    case 0 => "nothing at all"
+    case 1 => "exactly one"
+    case 2 => "two of them"
+    case _ => ""
+  }
+  let nam = match n {
+    case 0 => "nothing at all"
+    case 1 => "exactly one"
+    case 2 => "two of them"
+    case _ => ""
+  }
+}
+theme T {
+  color { accent = #ff0000, focus = #00ff00, background = #ffffff, foreground = #000000, edge = #cccccc }
+}
+
+=== an arm that no longer fits
+func f(n: int) {
+  match n { case 0 => run(Request(url: "https://example.com/a/long/address", method: .post, body: text, token: t)), case _ => 1 }
+}
+---
+func f(n: int) {
+  match n {
+    case 0 => run(Request(url: "https://example.com/a/long/address", method: .post, body: text, token: t))
+    case _ => 1
+  }
+}
+
+=== rules of a style that no longer fit
+component C {
+  Box(when hovered { set background = color.accent; set foreground = color.on_accent; set radius = 12px; set pad = 4px })
+}
+---
+component C {
+  Box(
+    when hovered {
+      set background = color.accent
+      set foreground = color.on_accent
+      set radius = 12px
+      set pad = 4px
+    },
+  )
+}

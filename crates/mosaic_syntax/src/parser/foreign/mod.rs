@@ -256,18 +256,30 @@ impl Parser<'_> {
         }
     }
 
-    /// `,` between things that are separated by line breaks. Repeated in one block, it is one mistake.
+    /// `,` where only `;` or a line break separates things, or where there is nothing to separate. Repeated in one
+    /// block, it is one mistake.
     #[cold]
-    pub(super) fn odd_comma(&mut self, group: usize, message: &str) {
+    pub(super) fn odd_comma(&mut self, group: usize) {
         let span = self.tok.span;
-        let glued = self.nth_token(1).span.start == span.end;
-        let edit = self.edit(span.start, span.end, if glued { " " } else { "" });
+        let next = self.nth_token(1);
+        let is_first = matches!(self.prev.kind, T::LBrace | T::Comma | T::Semi);
+        let message = if is_first {
+            "there is nothing in front of this comma"
+        } else {
+            "these are separated by `;` or line breaks, not by commas"
+        };
+        let (title, text) = if is_first || next.newline_before || next.kind == T::RBrace {
+            ("remove the commas", "")
+        } else {
+            ("write `;`", ";")
+        };
         self.grouped(
             group,
-            Diagnostic::error("syntax.separator", span, message).fix_edits(
+            Diagnostic::error("syntax.separator", span, message).fix(
                 FixStatus::Certain,
-                "remove the commas",
-                vec![edit],
+                title,
+                span,
+                text,
             ),
         );
         self.bump();

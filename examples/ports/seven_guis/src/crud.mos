@@ -41,7 +41,7 @@ export component Crud {
             radius: radius.sm,
             cursor: .pointer,
             when hovered { set background = color.hover },
-            when selected { set background = color.accent_soft  set color = color.on_accent_soft },
+            when selected { set background = color.accent_soft; set color = color.on_accent_soft },
             on click => clicked = i,
             // So the arrow keys choose, as in the lists of most systems.
             on focus => clicked = i,

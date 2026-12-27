@@ -289,8 +289,8 @@ export component MenuItem {
     },
     focus_ring: color.focus_edge,
     when focus_visible { set shadow = shadow.focus },
-    when focus_visible && menu.is_by_pointer { set focus_ring = .clear  set shadow = .off },
-    when disabled { set opacity = 50%  set cursor = .not_allowed },
+    when focus_visible && menu.is_by_pointer { set focus_ring = .clear; set shadow = .off },
+    when disabled { set opacity = 50%; set cursor = .not_allowed },
     on appear => menu.enter(MenuEntry(
       text: () => text,
       is_disabled: () => disabled,
@@ -432,7 +432,7 @@ export component MenuButton {
         // One that is alone is a little larger than one beside words.
         icon_size: min(if height < control.height { icon_size } else { icon_size + 2px }, high),
         expanded: open,
-        when open { set background = color.hover  set color = color.text },
+        when open { set background = color.hover; set color = color.text },
         on click => open = !open,
       )
       if open {
@@ -664,7 +664,7 @@ export component Sheet {
   computed at: Anchor = edge ?? if window.width < 600px { .window_bottom } else { .window_end }
   computed from_bottom = at is .window_bottom
   computed hidden_at = Transition(
-    offset_x: match at { case window_end => 420px  case window_start => -420px  case _ => 0px },
+    offset_x: match at { case window_end => 420px, case window_start => -420px, case _ => 0px },
     offset_y: if from_bottom { 420px } else { 0px },
   )
   Layer(

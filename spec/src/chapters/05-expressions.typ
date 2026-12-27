@@ -431,7 +431,7 @@ It leaves in the same way as `return` (#sec("statements-leaving")), so `defer`s 
 
 #example[
 ```mosaic
-enum LoadError { case http(HttpError)  case format(JsonError) }
+enum LoadError { case http(HttpError), case format(JsonError) }
 
 async func load(url: string) -> Result<List<int>, LoadError> needs { http } {
   let answer = await http.get(url)?

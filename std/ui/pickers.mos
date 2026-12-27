@@ -223,7 +223,7 @@ component Entries<T: Equatable> {
         autofocus: start == i,
         when hovered && start == none && !disabled { set background = color.hover },
         when disabled { set cursor = .not_allowed },
-        when chosen && start == none { set background = color.accent_soft  set color = color.on_accent_soft },
+        when chosen && start == none { set background = color.accent_soft; set color = color.on_accent_soft },
         on focus => at = i,
         on pointer_move => at = i,
         on click {
@@ -765,7 +765,7 @@ export component CommandPalette {
                 height: control.line,
                 pad_x: space.md,
                 gap: space.md,
-                when disabled { set opacity = 50%  set cursor = .not_allowed },
+                when disabled { set opacity = 50%; set cursor = .not_allowed },
                 tab_index: -1,
                 // The list can't be scrolled from here, so the marked one stays at its edge.
                 sticky: if i != at { .off } else if top_of(i) < scrolled { .top } else { .bottom },

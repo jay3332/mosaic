@@ -123,7 +123,7 @@ export component DateRangePicker {
                   color: color.text,
                   cursor: .pointer,
                   tab_index: if date == cursor { 0 } else { -1 },
-                  when disabled { set opacity = 35%  set cursor = .not_allowed },
+                  when disabled { set opacity = 35%; set cursor = .not_allowed },
                   on click {
                     cursor = date
                     choice = choice.pressed(date)

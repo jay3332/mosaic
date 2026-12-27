@@ -410,10 +410,7 @@ impl Parser<'_> {
                     continue;
                 }
                 if p.at(T::Comma) {
-                    p.odd_comma(
-                        open,
-                        "declarations are separated by line breaks, not commas",
-                    );
+                    p.odd_comma(open);
                     continue;
                 }
                 let before = p.pos;

@@ -1338,7 +1338,7 @@ component ByWidth {
   }
 }
 
-enum Direction { case ascending  case descending }
+enum Direction { case ascending, case descending }
 
 component TableHead {
   property title: Words
@@ -1380,7 +1380,7 @@ component TableHead {
       color: if sorted == none { color.text_muted } else { color.text },
       justify: end_of(align),
       when hovered && !disabled { set color = color.text },
-      when disabled { set opacity = 50%  set cursor = .not_allowed },
+      when disabled { set opacity = 50%; set cursor = .not_allowed },
       on hover(inside) => near = inside,
       on click => sort(),
     ) {
@@ -1558,7 +1558,7 @@ export component Tree {
         // Rows touch each other, which leaves no room for a ring.
         focus_ring: color.focus_edge,
         when focus_visible { set shadow = shadow.focus },
-        when disabled { set opacity = 50%  set cursor = .not_allowed },
+        when disabled { set opacity = 50%; set cursor = .not_allowed },
         on focus => at = item.id,
         on blur => at = "",
         on click {

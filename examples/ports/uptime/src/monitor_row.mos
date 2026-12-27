@@ -158,7 +158,7 @@ export component MonitorRow {
           align: .center,
           radius: radius.sm,
           color: color.text_muted,
-          when hovered { set background = color.hover  set color = color.text },
+          when hovered { set background = color.hover; set color = color.text },
           on click => turn(!is_open),
         ) {
           Icon(

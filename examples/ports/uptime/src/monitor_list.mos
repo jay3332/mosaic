@@ -11,7 +11,7 @@ import texts
 import tree.{Filter, Line, lines}
 
 /// What is asked before it happens to all chosen monitors.
-enum Asking { case pause  case delete }
+enum Asking { case pause, case delete }
 
 export component MonitorList {
   /// Lines can be put into groups with a mouse.

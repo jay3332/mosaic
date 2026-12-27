@@ -242,7 +242,7 @@ component MonthView {
           animate: motion.quick,
           when hovered && !disabled { set background = color.hover },
           when pressed && !disabled { set background = color.press },
-          when disabled { set opacity = 50%  set cursor = .not_allowed },
+          when disabled { set opacity = 50%; set cursor = .not_allowed },
           on click => flip(),
         ) {
           Text(title, font: font.label.semibold, overflow: .ellipsis, live: .polite)
@@ -478,7 +478,7 @@ component DateCell {
     },
     when hovered && !disabled { set background = if chosen { color.accent_strong } else { color.hover } },
     when pressed && !disabled { set background = if chosen { color.accent_strong } else { color.press } },
-    when disabled { set opacity = 50%  set cursor = .not_allowed },
+    when disabled { set opacity = 50%; set cursor = .not_allowed },
     on click => choose(),
   ) {
     Text(text, overflow: .ellipsis)
@@ -803,7 +803,7 @@ component TimeCell {
     color: if chosen { color.on_accent } else { color.text },
     when hovered && !disabled { set background = if chosen { color.accent_strong } else { color.hover } },
     when pressed && !disabled { set background = if chosen { color.accent_strong } else { color.press } },
-    when disabled { set opacity = 50%  set cursor = .not_allowed },
+    when disabled { set opacity = 50%; set cursor = .not_allowed },
     on click => choose(),
   ) { Text(text, overflow: .ellipsis) }
 }

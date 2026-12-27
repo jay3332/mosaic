@@ -27,7 +27,7 @@ export struct Group {
   entries: List<Entry> = []
 }
 
-export enum PageTheme { case auto  case light  case dark }
+export enum PageTheme { case auto, case light, case dark }
 
 export enum IncidentStyle {
   case info

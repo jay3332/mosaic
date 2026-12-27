@@ -9,13 +9,13 @@ import tags.{Label, Tag}
 import tree.{Tree}
 import words
 
-export enum ThemeChoice { case light  case dark  case auto }
+export enum ThemeChoice { case light, case dark, case auto }
 
 /// Where the small bar of a monitor stands in the list.
-export enum BarPlace { case normal  case bottom  case none_at_all }
+export enum BarPlace { case normal, case bottom, case none_at_all }
 
 /// What stands under a bar.
-export enum BarTimes { case plain  case with_line  case hidden }
+export enum BarTimes { case plain, case with_line, case hidden }
 
 export struct Settings {
   theme: ThemeChoice = .auto

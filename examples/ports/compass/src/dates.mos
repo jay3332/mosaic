@@ -40,7 +40,7 @@ export struct Choice {
   }
 }
 
-export enum Part { case outside  case first  case between  case last  case alone }
+export enum Part { case outside, case first, case between, case last, case alone }
 
 /// What a calendar shows of a month: six weeks, with `none` for each day that belongs to another month. No month needs more, and with as
 /// many for all of them, nothing moves when somebody turns the month.

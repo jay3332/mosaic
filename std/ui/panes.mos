@@ -853,7 +853,7 @@ export component Rating {
           radius: radius.xs,
           color: color.line_strong,
           animate: motion.quick,
-          when hovered && !disabled { set scale = 1.15  set color = color.warning },
+          when hovered && !disabled { set scale = 1.15; set color = color.warning },
           when pressed && !disabled { set scale = 0.95 },
           when disabled { set cursor = .not_allowed },
           on click => change(n),

@@ -164,6 +164,6 @@ component BarButton {
     on pointer_down(p) => if p.button == .primary { hold() },
     on pointer_up => release(),
     on pointer_cancel => release(),
-    when hovered { set background = color.hover  set color = color.text },
+    when hovered { set background = color.hover; set color = color.text },
   ) { Icon(icon, size: 11px) }
 }

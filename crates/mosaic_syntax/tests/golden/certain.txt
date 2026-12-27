@@ -564,8 +564,6 @@ func f(a: E) -> int {
     fix (Certain): add `case`
 2:14 error syntax.operator at `::`: parts of a name are joined with `.`
     fix (Certain): write `.`
-2:25 error syntax.separator at `,`: cases are separated by line breaks, not commas
-    fix (Certain): remove the commas
 2:28 error syntax.operator at `::`: parts of a name are joined with `.`
     fix (Certain): write `.`
 3:19 error syntax.operator at `::`: parts of a name are joined with `.`
@@ -576,7 +574,7 @@ func f(a: E) -> int {
     fix (Certain): write `.`
 ---
 func f(a: E) -> int {
-  match a { case E.a => g(1) case E.b(x) => g(x) }
+  match a { case E.a => g(1), case E.b(x) => g(x) }
   match a { case E.a: g(1); break; case E.b: g(2); break; }
 }
 3:21 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
@@ -1006,14 +1004,12 @@ func f() { match a { case 1, 2 => g()
 4:11 error syntax.expected at `=>`: expected a pattern after `,`, but found `=>`
 5:2 error syntax.arm at `1`: each arm of a `match` starts with `case`
     fix (Certain): add `case`
-5:8 error syntax.separator at `,`: cases are separated by line breaks, not commas
-    fix (Certain): remove the commas
 ---
 func f() { match a { case 1 | 2 => g()
  case .a | .b(x) |
   .c => h()
  case .a, => 2
- case 1 => 2 case 2 => 3 } }
+ case 1 => 2, case 2 => 3 } }
 4:11 error syntax.expected at `=>`: expected a pattern after `,`, but found `=>`
 
 === a map with a key that ends with `?`
@@ -1510,14 +1506,14 @@ enum B { case red,green, blue }
     fix (Certain): import each on a line of its own
 2:10 error syntax.case at `red`: each case of an enum starts with `case`
     fix (Certain): add `case`
-3:18 error syntax.case at `,`: each `case` declares one case
-    fix (Certain): write `case` before each
+3:19 error syntax.case at `green`: each `case` declares one case
+    fix (Certain): add `case`
 ---
 import a
 import b
 import c
-enum A { case red case green case blue(int)case grey }
-enum B { case red case green case blue }
+enum A { case red, case green, case blue(int), case grey }
+enum B { case red, case green, case blue }
 
 === the choice of Python has all of a sum in it
 func a() { let x = a + 1 if c else d; let y = a or b if c else d + 1 }
@@ -1566,8 +1562,6 @@ component B{spec{given a in 1..5,b>1{prove{a>0}}}}
     fix (Certain): add `case`
 6:11 error syntax.none at `Some`: an optional holds its value directly, without `Some`
     fix (Certain): remove `Some`
-6:27 error syntax.separator at `,`: cases are separated by line breaks, not commas
-    fix (Certain): remove the commas
 7:11 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
     fix (Certain): write `if`
 9:11 error syntax.for_colon at `:`: a template names its component with `for`
@@ -1589,7 +1583,7 @@ func f() -> int {
   let c=!await ready()
   let d=c()? ??a
   for s in names{}
-  match x{case n if n>3=>1 case None=>2}
+  match x{case n if n>3=>1,case None=>2}
   return if !a { b } else { c }
 }
 template A for Button{when hovered{set color = blue}}

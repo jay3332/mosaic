@@ -265,6 +265,7 @@ impl Parser<'_> {
                 self.grouped(open, diagnostic);
             }
             out.push(ThemeEntry::Token(self.theme_token(docs, open)));
+            self.eat(T::Comma);
             return;
         }
         if is_group {
@@ -318,7 +319,9 @@ impl Parser<'_> {
             let func = self.func(docs, modifiers);
             self.need_body(&func);
             out.push(ThemeEntry::Func(func));
-        } else if self.tok.kind.is_name() && (next.newline_before || next.kind == T::RBrace) {
+        } else if self.tok.kind.is_name()
+            && (next.newline_before || matches!(next.kind, T::RBrace | T::Comma))
+        {
             // `accent`, while typing.
             let name = self.ident();
             let binding = self.binding(name, &format!("`{}`", name.name));
@@ -328,6 +331,7 @@ impl Parser<'_> {
                 ty: None,
                 value: binding.value,
             }));
+            self.eat(T::Comma);
         }
     }
 

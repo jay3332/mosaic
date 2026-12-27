@@ -300,22 +300,27 @@ impl<'a> Walker<'a> {
         self.expr_indented(&inner.value, 2);
         self.space();
         let at = self.doc.entries.len();
-        self.row(2, &inner.arms, Self::arm);
+        self.row(",", &inner.arms, Self::arm);
         self.doc.close(group);
         Some(Hug { at, block: false })
     }
 
-    /// Braces around parts that stay on one line if they are written on one line and fit. Then `flat` spaces
-    /// separate them.
-    pub fn row<I>(&mut self, flat: u8, parts: &'a [I], mut part: impl FnMut(&mut Self, &'a I)) {
+    /// Braces around parts that stay on one line if they are written on one line and fit. Then `sign` stands between
+    /// them.
+    pub fn row<I>(
+        &mut self,
+        sign: &'static str,
+        parts: &'a [I],
+        mut part: impl FnMut(&mut Self, &'a I),
+    ) {
         self.braces(1, |w| {
             if w.next_is_on_new_line() {
                 w.doc.force();
             }
             for (i, item) in parts.iter().enumerate() {
-                w.skip_semis();
-                w.line_in_row(if i == 0 { 1 } else { flat });
+                w.line_between(1);
                 part(w, item);
+                w.separate(sign, i + 1 < parts.len());
             }
         });
     }

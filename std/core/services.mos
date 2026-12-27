@@ -282,7 +282,7 @@ export service clipboard {
 }
 
 /// What somebody has asked `router` for.
-enum Wish { case push(path: string)  case replace(path: string)  case back(to: string?) }
+enum Wish { case push(path: string), case replace(path: string), case back(to: string?) }
 
 /// The place that a text means, seen from another place: what the address of a link means on a page of a browser.
 func place_of(text: string, from: string) -> string {

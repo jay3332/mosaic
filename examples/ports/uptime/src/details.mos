@@ -16,7 +16,7 @@ import texts
 import uptime_calculator.{Uptime}
 import wording.{milliseconds, percent}
 
-enum Asking { case pause  case delete  case clear_events  case clear_beats }
+enum Asking { case pause, case delete, case clear_events, case clear_beats }
 
 export component Details {
   property monitor: Monitor

@@ -128,8 +128,8 @@ fn same_comments(
     Ok(())
 }
 
-/// No spaces at the ends of lines, one empty line at most, none at the edges of blocks, nothing longer than
-/// necessary, and no `;` or `,` that isn't needed.
+/// No spaces at the ends of lines, never two between things on one line, one empty line at most, none at the edges of
+/// blocks, nothing longer than necessary, and a `;` or `,` exactly where one is needed.
 fn tidy(text: &str, parsed: &Parsed) -> Result<(), String> {
     if text.is_empty() {
         return Ok(());
@@ -179,6 +179,9 @@ fn tidy(text: &str, parsed: &Parsed) -> Result<(), String> {
         if gap.contains(" \n") || gap.contains('\t') || gap.contains('\r') {
             return Err(format!("odd white space before {:?}", &text[start..end]));
         }
+        if at > 0 && gap.contains("  ") && !gap.contains('\n') {
+            return Err(format!("two spaces before {:?}", &text[start..end]));
+        }
         if gap.contains("\n\n\n") {
             return Err(format!("two empty lines before {:?}", &text[start..end]));
         }
@@ -194,20 +197,31 @@ fn tidy(text: &str, parsed: &Parsed) -> Result<(), String> {
         at = end;
         after_comment = is_comment;
     }
-    semicolons(text, &tokens)
+    separators(text, &tokens)
 }
 
-fn semicolons(text: &str, tokens: &[Token]) -> Result<(), String> {
-    for pair in tokens.windows(2) {
-        if pair[0].kind == TokenKind::Semi && pair[1].kind != TokenKind::Dot {
-            return Err(format!(
-                "a `;` before {:?}",
-                &text[pair[1].span.start as usize..pair[1].span.end as usize]
-            ));
-        }
-        let closes = matches!(pair[1].kind, TokenKind::RParen | TokenKind::RBracket);
-        if pair[0].kind == TokenKind::Comma && closes && !pair[1].newline_before {
-            return Err("a `,` before a bracket on the same line".to_owned());
+/// On one line there is a `,` between two cases, arms or values and a `;` between two rules of a style. Neither stands
+/// at the end of a line or in front of a closing bracket there, except after the last element of a list.
+fn separators(text: &str, tokens: &[Token]) -> Result<(), String> {
+    use TokenKind::{Case, Comma, Dot, Eq, LBrace, RBrace, RBracket, RParen, Semi, Set, Use, When};
+    let kind = |i: usize| tokens.get(i).map(|t| t.kind);
+    for (i, pair) in tokens.windows(2).enumerate() {
+        let [first, second] = [pair[0].kind, pair[1].kind];
+        let is_same_line = !pair[1].newline_before;
+        let is_rule = match second {
+            Set => kind(i + 2).is_some_and(TokenKind::is_word) && kind(i + 3) == Some(Eq),
+            _ => matches!(second, Use | When),
+        };
+        let is_right = match first {
+            Semi => second == Dot || is_same_line && is_rule,
+            Comma if is_same_line => !matches!(second, RParen | RBracket | RBrace),
+            Comma => second != Case,
+            _ if is_same_line && second == Case => first == LBrace,
+            _ => true,
+        };
+        if !is_right {
+            let place = &text[pair[0].span.start as usize..pair[1].span.end as usize];
+            return Err(format!("a wrong separator in {place:?}"));
         }
     }
     Ok(())

@@ -151,7 +151,7 @@ component BarLink {
     font: font.label,
     color: if here { color.text } else { color.text_muted },
     animate: motion.quick,
-    when hovered { set background = color.hover  set color = color.text },
+    when hovered { set background = color.hover; set color = color.text },
   ) {
     children
     Text(text, max_width: 160px, overflow: .ellipsis)

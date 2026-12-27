@@ -45,7 +45,7 @@ export component Tabs<T: Equatable> {
               color: if chosen { color.text } else { color.text_muted },
               animate: motion.quick,
               when hovered && !disabled { set color = color.text },
-              when disabled { set opacity = 50%  set cursor = .not_allowed },
+              when disabled { set opacity = 50%; set cursor = .not_allowed },
               when focus_visible { set shadow = shadow.focus },
               on click => change(option),
             ) {
@@ -106,9 +106,9 @@ export component NavItem {
     background: if here { color.press } else { .clear },
     animate: motion.quick,
     when window.width < 800px { set height = control.large },
-    when hovered && !here && !disabled { set background = color.hover  set color = color.text },
-    when pressed && !here && !disabled { set background = color.press  set color = color.text },
-    when disabled { set opacity = 50%  set cursor = .not_allowed },
+    when hovered && !here && !disabled { set background = color.hover; set color = color.text },
+    when pressed && !here && !disabled { set background = color.press; set color = color.text },
+    when disabled { set opacity = 50%; set cursor = .not_allowed },
     when focus_visible { set shadow = shadow.focus },
   ) {
     if let mark = icon { Icon(mark, size: control.icon) }
@@ -315,9 +315,9 @@ layout TextAfter(gap: px) {
 /// It is as high as the window, or as what is around it, and scrolls its content. Something with a height of `.fill` in it still gets as
 /// high as what is in it, so for a conversation with its own `Bar`s and `Scroll` say `height: 100%`:
 ///
-/// `SidebarLayout(…) { Column(width: .fill, height: 100%) { Bar(title: "launch") { … }  Scroll(fill: true) { … }  Bar(edge: .bottom) { … } } }`
+/// `SidebarLayout(…) { Column(width: .fill, height: 100%) { Bar(title: "launch") { … }; Scroll(fill: true) { … }; Bar(edge: .bottom) { … } } }`
 ///
-/// What stands below everything, such as a player: `Column(width: .fill, height: .fill) { SidebarLayout(…) { … }  Bar(edge: .bottom) { … } }`.
+/// What stands below everything, such as a player: `Column(width: .fill, height: .fill) { SidebarLayout(…) { … }; Bar(edge: .bottom) { … } }`.
 export component SidebarLayout {
   /// The name of the app, above the places.
   property title: Words
@@ -566,7 +566,7 @@ export component Breadcrumbs {
             pad_y: space.xxs,
             radius: radius.xs,
             cursor: .pointer,
-            when hovered { set color = color.text  set underline = true },
+            when hovered { set color = color.text; set underline = true },
             when pressed { set opacity = 70% },
           )
         }
@@ -805,7 +805,7 @@ export component Disclosure {
         animate: motion.quick,
         when hovered && !disabled { set background = color.hover },
         when pressed && !disabled { set background = color.press },
-        when disabled { set opacity = 50%  set cursor = .not_allowed },
+        when disabled { set opacity = 50%; set cursor = .not_allowed },
         when focus_visible { set shadow = shadow.focus },
         on click => open = !open,
       ) {

@@ -551,3 +551,81 @@ component C {
     a: 0 / type * #0b0c0e80 * "a longer text with quotes and ",
   } at /* a */ (100px, Primary)
 }
+
+=== comments between cases and arms
+enum A { case a, /* one */ case b /* two */, case c }
+enum B {
+  case a, // one
+  // two
+  case b // three
+  , case c
+}
+func f(n: int) {
+  match n { case 0 => 1, /* one */ case 1 => 2 /* two */, case _ => 3 /* three */ }
+  match n {
+    // zero
+    case 0 => 1, // one
+    /* two */ case 1 => 2,
+    // three
+    case _ => 3
+    // four
+  }
+  match n { case 0 => 1, // one
+    case _ => 2 }
+}
+---
+enum A { case a, /* one */ case b /* two */, case c }
+enum B {
+  case a // one
+  // two
+  case b // three
+  case c
+}
+func f(n: int) {
+  match n { case 0 => 1, /* one */ case 1 => 2 /* two */, case _ => 3 /* three */ }
+  match n {
+    // zero
+    case 0 => 1 // one
+    /* two */ case 1 => 2
+    // three
+    case _ => 3
+    // four
+  }
+  match n {
+    case 0 => 1 // one
+    case _ => 2
+  }
+}
+
+=== comments between the values of a theme and the rules of a style
+theme A {
+  color { accent = #ff0000, /* one */ focus = #00ff00 /* two */, last = #0000ff }
+  color {
+    accent = #ff0000, // one
+    /// Two.
+    focus = #00ff00,
+  }
+}
+component C {
+  Box(when hovered { set opacity = 50% /* one */; /* two */ set radius = 4px })
+  Box(when hovered { set opacity = 50%; // one
+    set radius = 4px })
+}
+---
+theme A {
+  color { accent = #ff0000, /* one */ focus = #00ff00 /* two */, last = #0000ff }
+  color {
+    accent = #ff0000 // one
+    /// Two.
+    focus = #00ff00
+  }
+}
+component C {
+  Box(when hovered { set opacity = 50% /* one */; /* two */ set radius = 4px })
+  Box(
+    when hovered {
+      set opacity = 50% // one
+      set radius = 4px
+    },
+  )
+}

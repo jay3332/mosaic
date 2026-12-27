@@ -677,7 +677,12 @@ impl Parser<'_> {
         } else {
             let group = self.pos;
             let start = self.pool::<Arm>().len();
-            self.no_brace("`{` and the cases", |p| p.arm_line(group));
+            self.no_brace("`{` and the cases", |p| {
+                p.arm_line(group);
+                if p.nth(1) == T::Case {
+                    p.eat(T::Comma);
+                }
+            });
             self.take_from(start)
         };
         Expr {
@@ -702,7 +707,7 @@ impl Parser<'_> {
                     continue;
                 }
                 T::Comma => {
-                    self.odd_comma(open, "cases are separated by line breaks, not commas");
+                    self.odd_comma(open);
                     continue;
                 }
                 T::RParen | T::RBracket => {
@@ -724,6 +729,7 @@ impl Parser<'_> {
                 break;
             }
             self.arm_line(open);
+            self.eat(T::Comma);
         }
         self.ctx = outer;
         self.take_from(start)

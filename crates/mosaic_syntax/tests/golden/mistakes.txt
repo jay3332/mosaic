@@ -279,10 +279,8 @@ func f() -> int { return match x { .a => 1, .b => 2, _ => 3 } }
 ---
 1:36 error syntax.arm at `.`: each arm of a `match` starts with `case`
     fix (Certain): add `case`
-1:43 error syntax.separator at `,`: cases are separated by line breaks, not commas
-    fix (Certain): remove the commas
 ---
-func f() -> int { return match x { case .a => 1 case .b => 2 case _ => 3 } }
+func f() -> int { return match x { case .a => 1, case .b => 2, case _ => 3 } }
 
 === switch
 func f() { switch x { case a => g() } }
@@ -1499,7 +1497,7 @@ enum E { red, green, blue }
 1:10 error syntax.case at `red`: each case of an enum starts with `case`
     fix (Certain): add `case`
 ---
-enum E { case red case green case blue }
+enum E { case red, case green, case blue }
 
 === enum from Rust
 enum Shape { Circle { radius: float }, Square(float), }
@@ -1513,15 +1511,15 @@ enum Shape { Circle { radius: float }, Square(float), }
 1:40 error naming.case at `Square`: case names are written in snake_case, unlike `Square`
     fix (Likely): rename it to `square`
 ---
-enum Shape { case circle( radius: float ) case square(float) }
+enum Shape { case circle( radius: float ), case square(float), }
 
 === several cases
 enum E { case a, b, c }
 ---
-1:16 error syntax.case at `,`: each `case` declares one case
-    fix (Certain): write `case` before each
+1:18 error syntax.case at `b`: each `case` declares one case
+    fix (Certain): add `case`
 ---
-enum E { case a case b case c }
+enum E { case a, case b, case c }
 
 === raw values
 enum E { case a = 1  case b = 2 }
@@ -1655,10 +1653,8 @@ theme A { color { accent: #ffffff, text: #000000 } }
 ---
 1:25 error syntax.colon_equals at `:`: tokens are written `name = value`
     fix (Certain): write `=`
-1:34 error syntax.separator at `,`: declarations are separated by line breaks, not commas
-    fix (Certain): remove the commas
 ---
-theme A { color { accent = #ffffff text = #000000 } }
+theme A { color { accent = #ffffff, text = #000000 } }
 
 === typed token
 theme A { color { accent: Color = #ffffff } }
@@ -4064,3 +4060,117 @@ func f() {
 1:39 error syntax.unexpected at `:`: expected a new line after this declaration, but found `:`
 8:4 error syntax.same_line at `,`: expected an operator or a new line, but found `,`
 9:3 error syntax.argument at `c`: `c: …` is an argument, which belongs in the parentheses of a view or call
+
+=== commas between the rules of a style
+component C {
+  Box(when hovered { set opacity = 50%, set radius = 4px, set pad = 1px }, id: "a")
+}
+template T for Box {
+  set opacity = 50%,
+  set radius = 4px,
+}
+---
+2:39 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): write `;`
+5:20 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): remove the commas
+---
+component C {
+  Box(when hovered { set opacity = 50%; set radius = 4px; set pad = 1px }, id: "a")
+}
+template T for Box {
+  set opacity = 50%
+  set radius = 4px
+}
+
+=== commas between statements
+func f() {
+  a = 1, b = 2
+  g(), h(1, 2), i()
+  if a { g(), h() }
+}
+---
+2:8 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): write `;`
+4:13 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): write `;`
+---
+func f() {
+  a = 1; b = 2
+  g(); h(1, 2); i()
+  if a { g(); h() }
+}
+
+=== commas between members
+component C {
+  state a = 1, state b = 2
+  state c = 3,
+  property d: int
+}
+---
+2:14 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): write `;`
+---
+component C {
+  state a = 1; state b = 2
+  state c = 3
+  property d: int
+}
+
+=== commas with nothing in front of them
+enum A { , case a,, case b }
+func f(n: int) -> int = match n { , case 0 => 1,, case _ => 2, }
+theme T { color { , a = #ffffff,, b = #000000 } }
+---
+1:10 error syntax.separator at `,`: there is nothing in front of this comma
+    fix (Certain): remove the commas
+2:35 error syntax.separator at `,`: there is nothing in front of this comma
+    fix (Certain): remove the commas
+3:19 error syntax.separator at `,`: there is nothing in front of this comma
+    fix (Certain): remove the commas
+---
+enum A {  case a, case b }
+func f(n: int) -> int = match n {  case 0 => 1, case _ => 2, }
+theme T { color {  a = #ffffff, b = #000000 } }
+
+=== names after one case, on several lines
+enum A {
+  case a, b,
+    c(int), d
+  case e,
+  f
+}
+---
+2:11 error syntax.case at `b`: each `case` declares one case
+    fix (Certain): add `case`
+---
+enum A {
+  case a, case b,
+    case c(int), case d
+  case e,
+  case f
+}
+
+=== cases without their word, with payloads
+enum A { a(x: int, y: int), b, c = 1, }
+---
+1:10 error syntax.case at `a`: each case of an enum starts with `case`
+    fix (Certain): add `case`
+1:34 error syntax.case at `=`: a case stands for itself and has no other value
+    note: Add a `computed` that matches on `self` to give each case a number or text.
+    fix (Likely): remove the value
+---
+enum A { case a(x: int, y: int), case b, case c, }
+
+=== a comma after a function of an enum
+enum A { case a, func b() -> int = 1, case c }
+---
+1:37 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): write `;`
+---
+enum A { case a, func b() -> int = 1; case c }
+
+=== a function in a group of a theme
+theme T { color { a = #ffffff, func b() -> Color = #000000 } }
+---
+1:32 error syntax.misplaced at `func`: the functions of a theme stand directly in it, not in a group

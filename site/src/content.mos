@@ -29,7 +29,7 @@ export enum Style {
   /// A word such as “Error” before a name.
   case label
 
-  computed is_code: bool = match self { case code | strong_code => true  case _ => false }
+  computed is_code: bool = match self { case code | strong_code => true, case _ => false }
 }
 
 /// Words that look alike from the first to the last. A text is a list of them.

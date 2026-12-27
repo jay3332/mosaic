@@ -3,7 +3,7 @@
 import theme.{letters}
 
 /// How large it is: `.small` in the bar at the top, `.wide` where it takes all the room that there is.
-export enum GoSize { case small  case usual  case wide }
+export enum GoSize { case small, case usual, case wide }
 
 export component Go {
   property text: string
@@ -31,7 +31,7 @@ export component Go {
     gap: raw 10px,
     justify: if size == .wide { .between } else { .center },
     width: if size == .wide { .fill } else { .hug },
-    min_height: raw match size { case small => 44px  case usual => 48px  case wide => 54px },
+    min_height: raw match size { case small => 44px, case usual => 48px, case wide => 54px },
     pad_x: raw if size == .small { 16px } else { 20px },
     pad_y: raw 4px,
     radius: radius.full,

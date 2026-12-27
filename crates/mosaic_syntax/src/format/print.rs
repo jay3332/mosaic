@@ -406,11 +406,13 @@ fn reach(doc: &Doc<'_>, from: usize) -> u32 {
         return 0;
     };
     let mut extra = 0;
+    // What is only there on one line: the group around it is broken, or there would be nothing to decide.
+    let mut hidden = 0;
     // Where a comment starts after which there is only a line break.
     let mut comment = None;
     let mut i = from;
     while let Some(entry) = doc.entries.get(i) {
-        let width = entry.width - first.width + extra;
+        let width = entry.width - first.width + extra - hidden;
         match entry.op {
             Op::Line { .. } | Op::Fill => return comment.unwrap_or(width),
             Op::Assign { .. } | Op::Lines(..) => return width,
@@ -422,6 +424,7 @@ fn reach(doc: &Doc<'_>, from: usize) -> u32 {
             }
             Op::Text(_) | Op::Lower(_) | Op::Space => comment = None,
             Op::IfBroken(_) => extra += 1,
+            Op::IfFlat(text) => hidden += columns(text),
             Op::Group {
                 end, rigid: true, ..
             } => {
@@ -435,5 +438,5 @@ fn reach(doc: &Doc<'_>, from: usize) -> u32 {
         }
         i += 1;
     }
-    comment.unwrap_or(doc.width - first.width + extra)
+    comment.unwrap_or(doc.width - first.width + extra - hidden)
 }

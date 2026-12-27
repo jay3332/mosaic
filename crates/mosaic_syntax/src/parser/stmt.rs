@@ -189,6 +189,9 @@ impl Parser<'_> {
         if matches!(self.tok.kind, T::Comma | T::Colon) && self.recovery.is_in_list {
             return self.skip_line();
         }
+        if self.at(T::Comma) && self.comma_after_stmt() {
+            return self.odd_comma(self.recovery.block);
+        }
         if self.at(T::Comma) && self.nth_token(1).newline_before && self.comma_again() {
             return self.skip_line();
         }
@@ -219,6 +222,79 @@ impl Parser<'_> {
         if !starts {
             self.skip_line();
         }
+    }
+
+    /// At the `,` after a statement: true when nothing but another statement can be meant to follow. After a value, or
+    /// in front of one, it can also belong to a list or tuple without its brackets.
+    #[cold]
+    fn comma_after_stmt(&mut self) -> bool {
+        let Some(last) = self.pool::<Stmt>().last() else {
+            return false;
+        };
+        let start = last.span.start;
+        let is_done = match &last.kind {
+            StmtKind::Expr(value) => matches!(
+                value.kind,
+                ExprKind::Call(_) | ExprKind::If(_) | ExprKind::Match(_)
+            ),
+            StmtKind::Let { .. } | StmtKind::Return(_) => false,
+            _ => true,
+        };
+        let next = self.nth_token(1);
+        if !is_done || next.kind == T::RBrace {
+            return is_done;
+        }
+        if next.newline_before && self.indent(next.span.start) != self.indent(start) {
+            return false;
+        }
+        // Behind a `)` too many, it separates arguments.
+        let line = self.tokens[self.pos + 2..].iter().take(256);
+        let end = self.pos + 2 + line.take_while(|t| !t.newline_before).count();
+        let is_paren = |kind| matches!(kind, T::RParen | T::RBracket);
+        if (self.pos + 1..end).any(|i| is_paren(self.tokens[i].kind) && self.pair(i).is_none()) {
+            return false;
+        }
+        self.is_more_than_value(self.pos + 1)
+    }
+
+    /// Whether the statement at token `at` starts with a word of its own, assigns something or calls something.
+    fn is_more_than_value(&self, at: usize) -> bool {
+        let mut depth = 0u32;
+        for token in self.tokens[at..].iter().take(256) {
+            match token.kind {
+                T::Let
+                | T::Var
+                | T::Return
+                | T::If
+                | T::Match
+                | T::For
+                | T::While
+                | T::Break
+                | T::Continue
+                | T::Defer
+                    if depth == 0 =>
+                {
+                    return true;
+                }
+                T::LBracket => depth += 1,
+                T::RBracket if depth > 0 => depth -= 1,
+                _ if depth > 0 || token.kind == T::Dot || token.kind.is_word() => {}
+                kind => {
+                    return matches!(
+                        kind,
+                        T::LParen
+                            | T::LBrace
+                            | T::Eq
+                            | T::PlusEq
+                            | T::MinusEq
+                            | T::StarEq
+                            | T::SlashEq
+                            | T::PercentEq
+                    );
+                }
+            }
+        }
+        false
     }
 
     /// At the `,` at the end of a line: true when the line before it ended with one, too. They are the rest of one list
@@ -570,13 +646,14 @@ impl Parser<'_> {
     pub(super) fn let_stmt(&mut self) -> Stmt {
         let start = self.tok.span.start;
         let word = self.tok.kind.describe();
+        let is_alone = self.prev.kind == T::FatArrow;
         let mut mutable = self.at(T::Var);
         self.bump();
         if self.at(T::Ident) && self.word() == "mut" && self.nth(1) != T::Eq {
             self.let_mut(start);
             mutable = true;
         }
-        self.let_rest(start, word, mutable)
+        self.let_rest(start, word, mutable, is_alone)
     }
 
     /// `b = 2` in `let a = 1, b = 2`.
@@ -584,11 +661,12 @@ impl Parser<'_> {
     fn let_again(&mut self) -> Stmt {
         let start = self.tok.span.start;
         let mutable = self.recovery.let_again.is_some_and(|(_, mutable)| mutable);
-        self.let_rest(start, if mutable { "`var`" } else { "`let`" }, mutable)
+        let word = if mutable { "`var`" } else { "`let`" };
+        self.let_rest(start, word, mutable, false)
     }
 
-    /// `p: T = e else { … }`
-    fn let_rest(&mut self, start: u32, word: &str, mutable: bool) -> Stmt {
+    /// `p: T = e else { … }`. After `=>` it `is_alone`, and none can follow.
+    fn let_rest(&mut self, start: u32, word: &str, mutable: bool, is_alone: bool) -> Stmt {
         // The name after a comma can stand in the next line.
         let here = self.same_line() || self.tok.span.start == start;
         let pattern = if self.starts_pattern() && here {
@@ -647,12 +725,9 @@ impl Parser<'_> {
         } else {
             self.else_leaves(&mut value)
         };
-        // In `f(() => let a = 1, b: 2)` and `while x => let a = 1, b` the comma belongs to what is around.
-        if self.at(T::Comma)
-            && self.same_line()
-            && !(self.ctx.free || self.ctx.head)
-            && !matches!(self.nth(1), T::Case | T::RBrace)
-        {
+        // In `f(() => let a = 1, b: 2)` and `while x => let a = 1, b` the comma belongs to what is around, also after an
+        // arm or the value of a theme.
+        if self.at(T::Comma) && self.same_line() && !(self.ctx.free || self.ctx.head || is_alone) {
             self.second_let(start, word, mutable);
         }
         Stmt {

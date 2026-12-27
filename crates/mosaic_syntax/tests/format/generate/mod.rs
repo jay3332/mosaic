@@ -62,6 +62,9 @@ const SIMPLE: &[&str] = &[
     ".a_case",
 ];
 
+/// What can stand between fields, cases, arms and the values of a theme.
+const PARTS: &[&str] = &[", ", ",", "; ", ";", " ", "  "];
+
 pub struct Generator<'a> {
     random: &'a mut Random,
     out: String,
@@ -128,18 +131,24 @@ impl Generator<'_> {
         }
     }
 
-    /// Braces around parts on lines of their own, or on one line with `separator` between them.
-    fn braces(&mut self, max: usize, separator: &str, mut part: impl FnMut(&mut Self)) {
+    /// Braces around parts on lines of their own, or on one line. Between them is any of `separators`, which can also
+    /// stand at the ends of lines and after the last part.
+    fn braces(&mut self, max: usize, separators: &[&str], mut part: impl FnMut(&mut Self)) {
         self.put("{");
         self.indent += 1;
-        let one_line = !separator.is_empty() && self.one_in(3);
-        for i in 0..self.random.below(max + 1) {
+        let one_line = !separators.is_empty() && self.one_in(3);
+        let count = self.random.below(max + 1);
+        for i in 0..count {
             if !one_line {
                 self.line();
             } else if i > 0 {
-                self.put(separator);
+                self.pick(separators);
             }
             part(self);
+            let ends_line = !one_line || i + 1 == count;
+            if ends_line && !separators.is_empty() && self.one_in(8) {
+                self.put(separators[0].trim_end());
+            }
         }
         self.indent -= 1;
         if one_line {
@@ -260,7 +269,7 @@ impl Generator<'_> {
                 "{\n  \"text\"\n}",
             ]);
         }
-        self.braces(3, "; ", |g| g.stmt(depth - 1));
+        self.braces(3, &["; "], |g| g.stmt(depth - 1));
     }
 
     fn stmt(&mut self, depth: usize) {
@@ -342,7 +351,7 @@ impl Generator<'_> {
     // Styles.
 
     fn styles(&mut self, depth: usize) {
-        self.braces(3, "  ", |g| g.style(depth));
+        self.braces(3, &["; ", ";", " "], |g| g.style(depth));
     }
 
     fn style(&mut self, depth: usize) {
@@ -500,7 +509,7 @@ impl Generator<'_> {
             }
             8 => {
                 self.put("spec ");
-                self.braces(3, "", |g| {
+                self.braces(3, &[], |g| {
                     g.pick(&["given ", "assert ", "budget "]);
                     g.expr(2);
                 });
@@ -528,7 +537,7 @@ impl Generator<'_> {
                 self.put("struct S");
                 self.generics();
                 self.put(" ");
-                self.braces(4, ", ", |g| {
+                self.braces(4, PARTS, |g| {
                     g.name();
                     g.put(": ");
                     g.ty(1);
@@ -542,7 +551,7 @@ impl Generator<'_> {
                 self.put("enum E");
                 self.generics();
                 self.put(" ");
-                self.braces(5, "  ", |g| {
+                self.braces(5, PARTS, |g| {
                     g.pick(&[
                         "case a",
                         "case long_name(int, name: string?)",
@@ -564,11 +573,11 @@ impl Generator<'_> {
                     "extend<T: Equal> List<T>: Equal ",
                     "extend a.B? ",
                 ]);
-                self.braces(3, "", Self::type_member);
+                self.braces(3, &[], Self::type_member);
             }
             7 => {
                 self.pick(&["trait Shape ", "trait Shape<T> "]);
-                self.braces(3, "", |g| {
+                self.braces(3, &[], |g| {
                     g.put("func a");
                     g.params();
                     g.result();
@@ -583,12 +592,12 @@ impl Generator<'_> {
             }
             9 => {
                 self.pick(&["theme Dark ", "theme Dark: a.Base "]);
-                self.braces(3, "", |g| match g.random.below(4) {
+                self.braces(3, &[], |g| match g.random.below(4) {
                     0 => g.func(),
                     1 => g.pick(&["use Large for Row", "use Big(size: 1px) for a.B"]),
                     _ => {
                         g.pick(&["color ", "space "]);
-                        g.braces(3, "  ", |g| {
+                        g.braces(3, PARTS, |g| {
                             g.pick(&["sm = ", "md: px = "]);
                             g.expr(1);
                         });
@@ -599,13 +608,13 @@ impl Generator<'_> {
                 self.put("gesture Swipe");
                 self.params();
                 self.put(" ");
-                self.braces(3, "", |g| {
+                self.braces(3, &[], |g| {
                     if g.one_in(2) {
                         g.put("state x = ");
                         return g.expr(1);
                     }
                     g.put("when idle ");
-                    g.braces(2, "", |g| {
+                    g.braces(2, &[], |g| {
                         g.put("on down(p) => ");
                         g.simple_stmt(1);
                     });
@@ -620,7 +629,7 @@ impl Generator<'_> {
                 self.put("component C");
                 self.generics();
                 self.put(" ");
-                self.braces(6, "", Self::member);
+                self.braces(6, &[], Self::member);
             }
         }
     }

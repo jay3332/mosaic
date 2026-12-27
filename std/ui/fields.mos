@@ -96,7 +96,7 @@ export template Outline(
     ])
   }
   when focus_visible { set focus_ring = color.focus_edge }
-  when disabled { set opacity = 50%  set cursor = .not_allowed }
+  when disabled { set opacity = 50%; set cursor = .not_allowed }
 }
 
 /// The field is a `SearchField` that shows its cross.
@@ -293,7 +293,7 @@ export component SearchField {
           cursor: .pointer,
           radius: radius.xl,
           animate: motion.quick,
-          when hovered && !disabled { set background = color.hover  set color = color.text },
+          when hovered && !disabled { set background = color.hover; set color = color.text },
           when pressed { set background = color.press },
           focus_ring: color.focus_edge,
           when focus_visible { set shadow = shadow.focus },
@@ -408,7 +408,7 @@ export component Checkbox {
       radius: radius.xs,
       color: color.text,
       cursor: .pointer,
-      when disabled { set opacity = 50%  set cursor = .not_allowed },
+      when disabled { set opacity = 50%; set cursor = .not_allowed },
       on hover(inside) => over = inside,
       on click => change(!value),
     ) {
@@ -625,7 +625,7 @@ component RadioLine {
     radius: radius.xs,
     font: font.small,
     cursor: .pointer,
-    when disabled { set opacity = 50%  set cursor = .not_allowed },
+    when disabled { set opacity = 50%; set cursor = .not_allowed },
     on hover(inside) => over = inside,
     on click => choose(),
   ) {
@@ -694,7 +694,7 @@ export component Segments<T: Equatable> {
         Shadow([ShadowLayer(0px, 0px, 0px, 1px, color: color.text_danger, inset: true)])
       },
       focus_group: .horizontal,
-      when disabled { set opacity = 50%  set cursor = .not_allowed },
+      when disabled { set opacity = 50%; set cursor = .not_allowed },
       on key(k) {
         by_arrow = k.is(.up) || k.is(.down) || k.is(.left) || k.is(.right)
         return false
@@ -1084,7 +1084,7 @@ component StepButton {
     cursor: .pointer,
     color: color.text_muted,
     animate: motion.quick,
-    when hovered && !disabled { set background = color.hover  set color = color.text },
+    when hovered && !disabled { set background = color.hover; set color = color.text },
     when pressed { set background = color.press },
     when at_end { set opacity = 40% },
     when disabled { set cursor = .not_allowed },

@@ -242,8 +242,8 @@ impl Parser<'_> {
                 let name = p.name("`case`", Case::Snake, "case");
                 cases.push(p.enum_case(docs, name));
                 // `case a, b`, from Swift.
-                while p.at(T::Comma) && p.nth(1).is_name() {
-                    p.several_cases(open);
+                while p.eat(T::Comma) && p.at_case_name() {
+                    p.missing_case_word(open, "each `case` declares one case");
                     let name = p.ident();
                     p.declare(name, Case::Snake, "case");
                     cases.push(p.enum_case(None, name));
@@ -258,13 +258,11 @@ impl Parser<'_> {
             if let Some(member) = p.type_member(docs.clone(), hiding) {
                 members.push(member);
             } else if p.tok.kind.is_name() && !matches!(p.nth(1), T::Colon | T::Dot) {
-                p.missing_case_word(open);
+                p.missing_case_word(open, "each case of an enum starts with `case`");
                 let name = p.ident();
                 p.declare(name, Case::Snake, "case");
                 cases.push(p.enum_case(docs, name));
-                if p.at(T::Comma) {
-                    p.comma_after_case(open);
-                }
+                p.eat(T::Comma);
             }
         });
         Enum {

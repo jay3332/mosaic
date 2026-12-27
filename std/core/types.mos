@@ -8,10 +8,10 @@ export enum Result<T, E> {
   case error(E)
 
   /// The value, or `none` after a failure.
-  computed value: T? = match self { case ok(v) => v  case error(_) => none }
+  computed value: T? = match self { case ok(v) => v, case error(_) => none }
 
   /// The value, or `other` after a failure.
-  func or(other: T) -> T = match self { case ok(v) => v  case error(_) => other }
+  func or(other: T) -> T = match self { case ok(v) => v, case error(_) => other }
 
   /// Changes the value and keeps a failure as it is.
   func map<U>(change: (T) -> U) -> Result<U, E> = match self {

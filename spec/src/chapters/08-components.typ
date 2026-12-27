@@ -46,7 +46,7 @@ component Notice {
 }
 ```
 ```mosaic-part
-component Pair { "one"  "two" }        // error component.root
+component Pair { "one"; "two" }        // error component.root
 ```]
 
 === Making and removing instances <components-life>

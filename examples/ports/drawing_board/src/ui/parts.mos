@@ -64,7 +64,7 @@ export component Tap {
     color: color.text,
     when hovered { set background = color.surface_sunken.covered(color.hover) },
     when pressed { set background = color.surface_sunken.covered(color.press) },
-    when disabled { set opacity = 40%  set cursor = .not_allowed },
+    when disabled { set opacity = 40%; set cursor = .not_allowed },
     on click => tap(),
   ) {
     Icon(icon, size: control.icon)

@@ -1,6 +1,6 @@
 //! A conversation with an assistant that answers word by word.
 
-enum Who { case me  case assistant }
+enum Who { case me, case assistant }
 
 struct Message {
   id: int

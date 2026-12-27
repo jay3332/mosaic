@@ -14,7 +14,7 @@ func in_cells(family: string) -> Font = Font(family, size: 40px / 3, line: cell_
 
 /// For windows.
 export theme Plain {
-  look { hue = 250.0  tint = 0.6  roundness = 0.6 }
+  look { hue = 250.0, tint = 0.6, roundness = 0.6 }
   color {
     text_key: Color = ink(250.0, look.dark)
     text_quoted: Color = ink(145.0, look.dark)

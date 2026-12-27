@@ -3,9 +3,9 @@
 enum Phase {
   case focus
   case rest
-  computed title: string = match self { case focus => "Focus"  case rest => "Break" }
-  computed length: Duration = match self { case focus => 25min  case rest => 5min }
-  computed next: Phase = match self { case focus => .rest  case rest => .focus }
+  computed title: string = match self { case focus => "Focus", case rest => "Break" }
+  computed length: Duration = match self { case focus => 25min, case rest => 5min }
+  computed next: Phase = match self { case focus => .rest, case rest => .focus }
 }
 
 draw TimerRing(part: Ratio, tint: Color, track: Color) {

@@ -15,11 +15,11 @@ export enum Kind {
   computed can_nest: bool = self is .group
 }
 
-export enum Encoding { case json  case form  case xml }
+export enum Encoding { case json, case form, case xml }
 
-export enum Verb { case get  case post  case put  case patch  case delete  case head }
+export enum Verb { case get, case post, case put, case patch, case delete, case head }
 
-export enum SignIn { case nobody  case basic  case bearer }
+export enum SignIn { case nobody, case basic, case bearer }
 
 /// How the answer of a query is compared with what is expected.
 export enum Comparison {

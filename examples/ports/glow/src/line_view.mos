@@ -79,7 +79,7 @@ component PieceView {
       cursor: .pointer,
       focus_ring: .clear,
       on click => follow(style.link),
-      when focus_visible { set color = palette.logo  set background = palette.logo_background },
+      when focus_visible { set color = palette.logo; set background = palette.logo_background },
     )
   } else {
     Text(
@@ -94,7 +94,7 @@ component PieceView {
       href: style.link,
       label: if style.link == "" { "" } else { piece.text },
       focus_ring: .clear,
-      when focus_visible { set color = palette.logo  set background = palette.logo_background },
+      when focus_visible { set color = palette.logo; set background = palette.logo_background },
     )
   }
 }

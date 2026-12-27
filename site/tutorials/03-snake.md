@@ -127,7 +127,7 @@ Back to the rules, in `src/game.mos`. A step needs to know which cell is beside 
 
 ```mos
 /// How far a game is.
-export enum Stage { case new  case going  case lost  case won }
+export enum Stage { case new, case going, case lost, case won }
 ```
 
 With a few `bool`s instead, a game could be lost and won at the same time. With an enum it can't.
@@ -323,7 +323,7 @@ extend Direction {
 }
 
 /// How far a game is.
-export enum Stage { case new  case going  case lost  case won }
+export enum Stage { case new, case going, case lost, case won }
 
 export struct Game {
   /// Where the snake lies, its head first.
@@ -712,7 +712,7 @@ extend Direction {
 }
 
 /// How far a game is.
-export enum Stage { case new  case going  case lost  case won }
+export enum Stage { case new, case going, case lost, case won }
 
 export struct Game {
   /// Where the snake lies, its head first.

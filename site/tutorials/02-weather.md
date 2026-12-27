@@ -676,7 +676,7 @@ The program still has the colors that every program begins with. Cool grays and 
 
 ```mos
 theme Outdoors {
-  look { hue = 235.0  accent_hue = 45.0  tint = 1.5  roundness = 1.4 }
+  look { hue = 235.0, accent_hue = 45.0, tint = 1.5, roundness = 1.4 }
 }
 
 app Weather {
@@ -791,7 +791,7 @@ async func ask<T: Codable>(url: string) -> Result<T, HttpError> needs { http } {
 import open_meteo.{Day, Place, find_places, load_days}
 
 theme Outdoors {
-  look { hue = 235.0  accent_hue = 45.0  tint = 1.5  roundness = 1.4 }
+  look { hue = 235.0, accent_hue = 45.0, tint = 1.5, roundness = 1.4 }
 }
 
 app Weather {

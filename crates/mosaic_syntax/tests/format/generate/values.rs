@@ -1,6 +1,6 @@
 //! Expressions of random programs.
 
-use super::{Generator, SIMPLE, VIEWS};
+use super::{Generator, PARTS, SIMPLE, VIEWS};
 
 impl Generator<'_> {
     pub(super) fn expr(&mut self, depth: usize) {
@@ -259,9 +259,9 @@ impl Generator<'_> {
         self.name();
         self.put(" ");
         if depth == 0 {
-            return self.pick(&["{ case a => 1 }", "{ case .b => x  case _ {} }"]);
+            return self.pick(&["{ case a => 1 }", "{ case .b => x, case _ {} }"]);
         }
-        self.braces(4, "  ", |g| {
+        self.braces(4, PARTS, |g| {
             g.put("case ");
             g.pattern(2);
             if g.one_in(4) {

@@ -96,7 +96,7 @@ theme InkDark: Ink {
 
 /// White on indigo, for what is promised.
 export theme Promise: Site {
-  look { dark = true  keyword_weight = 700 }
+  look { dark = true, keyword_weight = 700 }
   color {
     surface = color.indigo
     // What is chosen or below the pointer, with white words on it too.

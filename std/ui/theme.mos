@@ -3,7 +3,7 @@
 //! Every token follows from the few values in `look`, so a new visual direction is one line:
 //!
 //! ```mosaic
-//! theme Orchard { look { hue = 140.0  roundness = 1.6 } }
+//! theme Orchard { look { hue = 140.0, roundness = 1.6 } }
 //! ```
 //!
 //! Any hue gives readable text in light and dark. Single tokens can still be replaced, and whatever is made from them follows.
@@ -334,7 +334,7 @@ export theme BaseDark: Base {
 
 /// For terminals: flat, compact, and light or dark as the terminal is.
 export theme TerminalTheme: Base {
-  look { tint = 0.0  depth = 0.0  ruled = false }
+  look { tint = 0.0, depth = 0.0, ruled = false }
   color {
     // Lines have to be seen on the background of the terminal, which is rarely as dark or as light as `surface`.
     line = if look.dark { neutral(0.40, 0.0) } else { neutral(0.80, 0.0) }

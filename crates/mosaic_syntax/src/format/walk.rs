@@ -326,15 +326,6 @@ impl<'a> Walker<'a> {
         self.doc.line(flat, blank);
     }
 
-    /// Like [`Self::line_between`] for parts without commas between them, which can be on one line. A comment before a
-    /// part would seem to belong to the one before it there.
-    pub fn line_in_row(&mut self, flat: u8) {
-        self.line_between(flat);
-        if self.has_comment() {
-            self.doc.force();
-        }
-    }
-
     /// True if an empty line follows in the source, not at an edge of a block.
     fn blank_line_ahead(&self) -> bool {
         let next = self.comment_start.min(self.next_start());
@@ -563,16 +554,17 @@ impl<'a> Walker<'a> {
         self.touching = false;
     }
 
-    /// After a field: fields on one line have commas between them, and fields on lines of their own don't.
-    pub fn comma_if_flat(&mut self, more: bool) {
+    /// After a part in braces: parts on one line have `sign` between them, and parts on lines of their own don't.
+    pub fn separate(&mut self, sign: &'static str, more: bool) {
         self.settle_inside();
         if more {
-            self.doc.if_flat(",");
+            self.doc.if_flat(sign);
         }
         if self.next() == T::Comma {
             self.skip(T::Comma);
         }
         self.touching = false;
+        self.skip_semis();
     }
 
     /// True if token `at`, the first of an element, is on another line than the element before it.

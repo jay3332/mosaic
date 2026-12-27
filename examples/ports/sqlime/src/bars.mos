@@ -9,8 +9,8 @@ export template Plain for Button {
   set shadow = .off
   set color = color.text_accent
   set pad_x = space.sm
-  when hovered { set background = color.accent  set color = color.on_accent }
-  when pressed { set background = color.accent_strong  set color = color.on_accent_strong }
+  when hovered { set background = color.accent; set color = color.on_accent }
+  when pressed { set background = color.accent_strong; set color = color.on_accent_strong }
 }
 
 export component TopBar {

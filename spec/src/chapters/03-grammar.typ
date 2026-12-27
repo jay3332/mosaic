@@ -184,7 +184,8 @@ Modifiers may have any order. `const` is one only if `func` and a name follow, w
 Struct      = "struct" <same-line> name Generics? "{"
                 (";" | Field ","? | TypeMember)* "}"
 Field       = Private? name TypeNote Default?
-Enum        = "enum" <same-line> name Generics? "{" (";" | Case | TypeMember)* "}"
+Enum        = "enum" <same-line> name Generics? "{"
+                (";" | Case ","? | TypeMember)* "}"
 Case        = "case" <same-line> name
                 (<same-line> "(" (Payload ("," Payload)* ","?)? ")")?
 Payload     = (name ":")? Type Default?
@@ -198,9 +199,9 @@ TypeAlias   = "type" <same-line> name Generics? "=" Type ("where" Expr)?
 IntrinsicType = "intrinsic" <same-line> "type" <same-line> name Generics?
 ```
 
-Fields, cases and members need nothing between them. A `,` can follow a field, but not a case or another member.
+Fields, cases and members need nothing between them. A `,` can follow a field or a case, also the last one, but not another member. On one line `mosaic fmt` writes it between them: `enum Size { case small, case large }`.
 
-#error-rule("syntax.separator")[A comma separates cases, members or match arms.]
+#error-rule("syntax.separator")[A comma follows a member, a rule of a style or a statement, where a `;` or a new line belongs, or nothing stands in front of it.]
 
 `intrinsic` marks what each target implements. Only the standard library may use it.
 
@@ -275,12 +276,12 @@ When        = "when" <head> Expr StyleBlock
 
 Theme       = "theme" <same-line> name (":" Path)? "{"
                 (";" | Func | ThemeUse | TokenGroup)* "}"
-TokenGroup  = name <same-line> "{" (";" | Token)* "}"
+TokenGroup  = name <same-line> "{" (";" | Token ","?)* "}"
 Token       = name TypeNote? "=" Expr
 ThemeUse    = Use "for" Type
 ```
 
-Tokens may share a line: `space { sm = 8px  md = 16px }`.
+The tokens of a group need nothing between them, and a `,` can follow each: `space { sm = 8px, md = 16px }`. What a #nt("StyleBlock") holds is separated by `;` on one line, not by `,`: `when hovered { set opacity = 50%; set radius = 4px }`.
 
 A token always stands in a group, and a group can't hold another one.
 
@@ -515,14 +516,14 @@ f(b<c, d>(e))
 If          = "if" <head> Conditions Block ("else" (If | Block))?
 Conditions  = Condition ("," Condition)*
 Condition   = "let" Pattern "=" Expr | Expr
-Match       = "match" <head> Expr "{" (";" | Arm)* "}"
+Match       = "match" <head> Expr "{" (";" | Arm ","?)* "}"
 Arm         = "case" <same-line> Pattern (<same-line> "if" <head> Guard)?
                 (Arrow | Block)
 Guard       = Quantifier | Coalesce
 ```
 
 `else` belongs to the nearest `if` before it that has none.
-Arms need nothing between them, because `case` can't continue one.
+Arms need nothing between them, because `case` can't continue one. A `,` can follow each, and on one line `mosaic fmt` writes it between them: `match n { case 0 => 1, case _ => 2 }`.
 
 A #nt("Guard") isn't a lambda. This decides `case n if done => "a"`: the guard is `done`, and `=>` begins the value of the arm. What `watch` watches is one too, so in `watch size => twice = size * 2` the value is `size`.
 

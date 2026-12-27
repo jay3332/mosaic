@@ -13,7 +13,7 @@ import tags.{Label, labels}
 import texts
 import wording.{short}
 
-export enum Task { case add  case edit  case clone }
+export enum Task { case add, case edit, case clone }
 
 export component MonitorForm {
   property task: Task

@@ -238,7 +238,7 @@ impl<'a> Walker<'a> {
         self.expr_indented(cond, 2);
         self.space();
         let group = self.open();
-        self.row(2, rules, Self::style);
+        self.row(";", rules, Self::style);
         self.doc.close(group);
     }
 }

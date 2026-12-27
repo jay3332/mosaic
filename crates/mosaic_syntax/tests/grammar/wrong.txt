@@ -158,7 +158,9 @@ func f() { match a { b => c } }
 ---
 func f() { match a { case b: c } }
 ---
-func f() { match a { case b => c, case d => e } }
+func f() { match a { case b => c,, case d => e } }
+---
+func f() { match a { , case b => c } }
 ---
 func f() { match a { case let b => c } }
 ---
@@ -192,7 +194,25 @@ component A { const b = 1 }
 ---
 struct A { b }
 ---
-enum A { case b, case c }
+enum A { case b,, case c }
+---
+enum A { , case b }
+---
+enum A { case b, c }
+---
+enum A { case b, func c() { }, }
+---
+theme A { b { c = 1,, d = 2 } }
+---
+theme A { b { c = 1 }, d { e = 2 } }
+---
+template A for B { set c = 1, set d = 2 }
+---
+component A { B(when c { set d = 1, set e = 2 }) }
+---
+func f() { a = 1, b = 2 }
+---
+func f() { a(), b() }
 ---
 struct A { is: bool }
 ---

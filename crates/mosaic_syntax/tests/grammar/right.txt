@@ -293,3 +293,39 @@ const a = 18446744073709551615px + 1e20px + 99999999999999999999.0px
 component A { self.B(1)
  self.B
  selfish.B { } }
+---
+enum A { case b, case c(d: int, e: int), case f, }
+---
+enum A {
+  case b,
+  case c,
+  func d() { }
+}
+---
+enum A { case b; case c, case d case e }
+---
+func f() { match a { case b => c, case d => e, } }
+---
+func f() {
+  match a {
+    case b => c,
+    case d { },
+  }
+}
+---
+func f() { match a { case b => c(1, 2), case d => [1, 2], case e => (g, h) => g, case i => match j { case k => l, case m => n } } }
+---
+func f() { g(match a { case b => c, case d => e }, match a { case _ => b, }, c) }
+---
+theme A { b { c = 1, d: int = f(1, 2), e = (g, h) => g, } func i() -> int = 1 }
+---
+theme A {
+  b {
+    c = 1,
+    d = 2,
+  }
+}
+---
+theme A { b { c = () => let d = 1, e = 2 } }
+---
+func f() { match a { case b => let c = 1, case d => return, case e => return f, } }
