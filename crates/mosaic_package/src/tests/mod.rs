@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use mosaic_base::{Diagnostic, FileId};
 
-use super::manifest::{Source, read_manifest};
+use super::manifest::{Source, read_manifest, read_size};
 use super::resolve::{Wanted, choose};
 use super::toml::{Kind, Value};
 use super::{lock, names, sha256, store, toml, version::Version};
@@ -625,6 +625,24 @@ fn mistakes_in_manifests() {
             "\"cpu\"",
             "there is no `cpu` here",
             Some("renderer = \"software\""),
+        ),
+        (
+            "max_script = \"4 kg\"",
+            "\"4 kg\"",
+            "this should be a size, but it is `\"4 kg\"`",
+            None,
+        ),
+        (
+            "max_script = -1",
+            "-1",
+            "this should be a size, but it is `-1`",
+            None,
+        ),
+        (
+            "max_script = true",
+            "true",
+            "this should be a size, but it is `true`",
+            None,
         ),
         (
             "[publish]\nmaintainer = \"ada@example.com\"",
@@ -1252,6 +1270,27 @@ fn what_programs_are_painted_with() {
         let (manifest, errors) = read_manifest(FILE, &text);
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(manifest.renderer.as_deref(), renderer);
+    }
+}
+
+#[test]
+fn how_large_scripts_may_be() {
+    for (value, bytes) in [
+        ("0", 0),
+        ("812", 812),
+        ("\"0\"", 0),
+        ("\"812 B\"", 812),
+        ("\"4kB\"", 4_000),
+        ("\"12.5 kB\"", 12_500),
+        ("\"1.5 MB\"", 1_500_000),
+    ] {
+        let text = format!("name = \"a\"\nversion = \"1.0.0\"\nmax_script = {value}\n");
+        let (manifest, errors) = read_manifest(FILE, &text);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(manifest.max_script, Some(bytes), "{value}");
+    }
+    for text in ["", "kB", "4 k", "4 kB 1", "1.2.3 kB", "-1", "four"] {
+        assert_eq!(read_size(text), None, "{text}");
     }
 }
 

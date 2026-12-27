@@ -29,6 +29,8 @@ pub struct Manifest {
     pub language: Option<(String, Span)>,
     /// `renderer`: one of [`RENDERERS`], for programs with a window. Without it, the build decides.
     pub renderer: Option<String>,
+    /// `max_script`: how many bytes the script of a page may have at most, for the build. 0 is a page without a script.
+    pub max_script: Option<u64>,
     /// `[dependencies]`, in the order of the file.
     pub dependencies: Vec<Dependency>,
     /// `[link.x]`: how native libraries are found.
@@ -93,6 +95,21 @@ pub struct Publish {
     pub category: Option<String>,
     /// Each of [`PERMISSIONS`] that it asks people for, with the reason that they read.
     pub permissions: Vec<(String, String)>,
+}
+
+/// A size as `mosaic build` writes it, in bytes: `812 B`, `12.5 kB`, `4kB`, `3 MB`, and `0`. 1 kB is 1000 bytes.
+pub fn read_size(text: &str) -> Option<u64> {
+    let text = text.trim();
+    let end = text.find(|c: char| !c.is_ascii_digit() && c != '.');
+    let (number, unit) = text.split_at(end.unwrap_or(text.len()));
+    let unit = match unit.trim_start().to_ascii_lowercase().as_str() {
+        "" | "b" => 1.0,
+        "kb" => 1e3,
+        "mb" => 1e6,
+        _ => return None,
+    };
+    let number: f64 = number.parse().ok()?;
+    Some((number * unit).round() as u64)
 }
 
 /// What a program with a window is painted with: the graphics card, or the processor alone.
@@ -256,6 +273,7 @@ impl Reader<'_> {
             source_span: start,
             language: None,
             renderer: None,
+            max_script: None,
             dependencies: Vec::new(),
             links: Vec::new(),
             assets: Vec::new(),
@@ -288,6 +306,7 @@ impl Reader<'_> {
                     manifest.language = tag.map(|tag| (tag, value.span));
                 }
                 "renderer" => manifest.renderer = self.renderer(value),
+                "max_script" => manifest.max_script = self.size(value),
                 "dependencies" => {
                     if let Some(table) = self.table(value, "`charts = { path = \"../charts\" }`") {
                         let read = table
@@ -336,6 +355,7 @@ impl Reader<'_> {
                         "source",
                         "language",
                         "renderer",
+                        "max_script",
                         "dependencies",
                         "link",
                         "assets",
@@ -784,6 +804,24 @@ impl Reader<'_> {
         // It is one letter away from its opposite.
         let better = (value.as_str() == Some("cpu")).then_some("software");
         self.one_of_or(value, RENDERERS, better)
+    }
+
+    /// A number of bytes, or a text such as `"12.5 kB"`.
+    fn size(&mut self, value: &Value) -> Option<u64> {
+        let size = match &value.kind {
+            toml::Kind::Int(bytes) => u64::try_from(*bytes).ok(),
+            toml::Kind::Str(text) => read_size(text),
+            _ => None,
+        };
+        if size.is_none() {
+            let found = &self.text[value.span.start as usize..value.span.end as usize];
+            let message = format!("this should be a size, but it is `{found}`");
+            self.errors.push(
+                Diagnostic::error(CODE, value.span, message)
+                    .note("Sizes are such as `0`, `\"800 B\"` and `\"12.5 kB\"`."),
+            );
+        }
+        size
     }
 
     fn one_of(&mut self, value: &Value, all: &[&str]) -> Option<String> {

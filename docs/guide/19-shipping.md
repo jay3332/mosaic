@@ -65,6 +65,31 @@ Every Mosaic program also runs in a terminal, over a slow connection too: `mosai
 
 `optimize` says what counts most: `.balanced`, `.speed`, `.size` or `.memory`. Only what you use is part of the program. `mosaic build --explain-size` lists what costs how much.
 
+### Pages with little JavaScript
+
+A page has a script only if something can happen on it. Texts, pictures, colors, rows and links need none: a browser can do all that alone. So a page that only shows something is HTML and CSS, and so is a site of several places in which nothing but links leads from one to the next. What scrolls inside of a page still needs one: browsers let keys scroll a `Scroll` only after a press in it.
+
+If you want it to stay that way, say so:
+
+```sh
+mosaic build --target web --max-script 0
+```
+
+As soon as something needs a script, nothing is built, and you see what it is:
+
+```text
+error: the script of the page has 3.7 kB, and `--max-script` allows none
+Why there is a script
+  the state `count` in src/main.mos:5:9
+  `on click` of `Button` in src/main.mos:7:5
+What is largest in it
+  what all programs have           2.6 kB
+  std/ui/buttons.mos               310 B
+  src/main.mos                     215 B
+```
+
+With a size such as `--max-script 12.5kB`, a script may be there, but not a larger one. `max_script = "12.5 kB"` in `mosaic.toml` does the same for every build, so you notice the day on which a script grows. `--explain-size` says what the script consists of, and what in your program or in the library asks for each part.
+
 Programs are fast without much thought, because only what depends on a change is done again. If something is slow anyway:
 
 1. Measure. `mosaic bench` shows how long a frame takes, and `mosaic why App --updates 'click button "Add"'` which views are updated and why.

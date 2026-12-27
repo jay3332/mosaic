@@ -191,8 +191,17 @@ pub const COMMANDS: &[Command] = &[
             Opt {
                 name: "explain-size",
                 letter: None,
-                about: "Say what takes the space",
+                about: "Say what takes the space, and what asks for it",
                 value: None,
+            },
+            Opt {
+                name: "max-script",
+                letter: None,
+                about: "Build no page whose script is larger, and say what needs it: `4kB`, `12.5kB`, or `0` for a page without a script. \
+                        `max_script` in `mosaic.toml` does the same for every build",
+                value: Some(Value::Word("size", || {
+                    vec![("0".to_owned(), "No script at all".to_owned())]
+                })),
             },
         ],
         example: "mosaic build examples/mail --target web",

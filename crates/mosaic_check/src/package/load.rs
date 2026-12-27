@@ -109,6 +109,8 @@ pub struct LoadedPackage {
     pub publish: Publish,
     /// `renderer` in its manifest: one of [`mosaic_package::RENDERERS`].
     pub renderer: Option<String>,
+    /// `max_script` in its manifest: how many bytes the script of a page may have at most.
+    pub max_script: Option<u64>,
 }
 
 impl Loader {
@@ -253,6 +255,7 @@ impl Loading {
             links: Vec::new(),
             publish: Publish::default(),
             renderer: None,
+            max_script: None,
         });
         self.module(id, &path, file);
     }
@@ -296,6 +299,7 @@ impl Loading {
                 links: package.manifest.links.clone(),
                 publish: package.manifest.publish.clone(),
                 renderer: package.manifest.renderer.clone(),
+                max_script: package.manifest.max_script,
             });
         }
         for (at, package) in found.list.iter().enumerate() {

@@ -309,6 +309,106 @@ fn says_what_takes_the_space_in_a_page() {
 }
 
 #[test]
+fn builds_no_page_with_a_larger_script() {
+    let still = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  Link(\"a\", href: \"https://ada.dev\")\n}\n";
+    let live = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"{count}\", on click => count += 1)\n}\n";
+    let folder = Folder::package(still);
+    let build = |more: &[&str]| folder.run(&[&["build", "-t", "web"], more].concat());
+    let ran = build(&["--max-script", "0", "--explain-size"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(!ran.out.contains("app.js"), "{}", ran.out);
+    assert!(!folder.path().join("dist/web/app.js").exists());
+    let before = folder.read("dist/web/index.html");
+
+    folder.write("src/main.mos", live);
+    let ran = build(&["--max-script", "0"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    let told = format!("{}{}", ran.out, ran.err);
+    for part in [
+        "`--max-script` allows none",
+        "the state `count` in src/main.mos:5:",
+        "`on click` of `Button` in src/main.mos:6:",
+        "What is largest in it",
+        "std/ui/buttons.mos",
+        "the runtime for clicks",
+    ] {
+        assert!(told.contains(part), "{part}: {told}");
+    }
+    // What was there stays.
+    assert_eq!(folder.read("dist/web/index.html"), before);
+
+    let ran = build(&["--max-script", "0", "--json"]);
+    let answer = Json::parse(&ran.out).expect("JSON");
+    let script = answer.get("script").expect("a script");
+    let size = script.get("size").and_then(Json::as_f64).expect("a size");
+    assert!(matches!(script.get("needs"), Some(Json::Arr(needs)) if needs.len() >= 2));
+    let ran = build(&["--max-script", &format!("{size} B")]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert_eq!(folder.read("dist/web/app.js").len() as f64, size);
+
+    folder.write("mosaic.toml", format!("{MANIFEST}max_script = \"1 kB\"\n"));
+    let ran = build(&[]);
+    let told = format!("{}{}", ran.out, ran.err);
+    let limit = "`max_script` in `mosaic.toml` allows at most 1.0 kB";
+    assert!(ran.code == Some(1) && told.contains(limit), "{told}");
+    assert_eq!(build(&["--max-script", "1 MB"]).code, Some(0));
+    assert_eq!(build(&["--develop"]).code, Some(0));
+
+    for (wrong, message) in [
+        (
+            &["--max-script", "small"][..],
+            "`--max-script` can't be `small`",
+        ),
+        (&["--max-script", "0", "--develop"], "`--develop`"),
+        (&["--max-script", "0", "-t", "terminal"], "for the web"),
+        (&["--max-script", "0", "--lib"], "`--lib` makes none"),
+    ] {
+        let ran = folder.run(&[&["build"], wrong].concat());
+        assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
+        assert!(ran.err.contains(message), "{message}: {}", ran.err);
+    }
+}
+
+#[test]
+fn says_who_asks_for_the_runtime() {
+    let main = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"{count}\", on click => count += 1)\n}\n";
+    let folder = Folder::package(main);
+    let ran = folder.run(&["build", "-t", "web", "--explain-size"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    for part in [
+        "What the runtime does in it",
+        "clicks",
+        "compressed",
+        "what all programs have",
+        "`Button` in std/ui/buttons.mos:",
+        "Why there is a script",
+    ] {
+        assert!(ran.out.contains(part), "{part}: {}", ran.out);
+    }
+    let ran = folder.run(&["build", "-t", "web", "--explain-size", "--json"]);
+    let answer = Json::parse(&ran.out).expect("JSON");
+    let Some(Json::Arr(built)) = answer.get("built") else {
+        panic!("{}", ran.out);
+    };
+    let script = built[0].get("script").expect("a script");
+    let number = |of: &Json, name: &str| of.get(name).and_then(Json::as_f64).expect("a number");
+    let whole = folder.read("dist/web/app.js").len() as f64;
+    let compressed = number(script, "compressed");
+    assert!(
+        compressed > 0.2 * whole && compressed < 0.7 * whole,
+        "{compressed} of {whole}"
+    );
+    let Some(Json::Arr(runtime)) = script.get("runtime") else {
+        panic!("{}", ran.out);
+    };
+    let sizes: Vec<f64> = runtime.iter().map(|of| number(of, "size")).collect();
+    assert!(sizes.is_sorted_by(|a, b| a >= b), "{sizes:?}");
+    // A page that shows a number and hears clicks has more of the runtime than of anything else.
+    let core = number(script, "rest") + sizes.iter().sum::<f64>();
+    assert!(core > 0.3 * whole && core < whole, "{core} of {whole}");
+}
+
+#[test]
 fn takes_packages_along() {
     let main = "app Small {\n  window Main { Hello() }\n}\nextern js \"twice\" version \"1\" {\n  pure func twice(text: string) -> string\n}\n\
                 component Hello {\n  state n = \"a\"\n  Button(on click => n = twice(n)) { n }\n}\n";

@@ -155,6 +155,7 @@ impl Workspace {
                 links: Vec::new(),
                 publish: Publish::default(),
                 renderer: None,
+                max_script: None,
             });
         }
         for (i, package) in packages.iter().enumerate() {

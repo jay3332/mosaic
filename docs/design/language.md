@@ -308,6 +308,8 @@ All paths that begin with `guide/` lead into this folder then, for all five func
 
 `renderer` at the top says what programs with a window are painted with: `"gpu"` or `"software"`. Without it, the [build](native.md) decides.
 
+`max_script` at the top says how large the script of a page may be: `"12.5 kB"`, a number of bytes, or `0` for a page without a script. `mosaic build` says what needs more. `--max-script` decides for one build.
+
 `[publish]` holds what packages for systems and stores say about a program, each only needed by what shows it: `publisher`, `maintainer = "Ada Example <ada@example.com>"` (without it there is no `.deb`), `summary`, `description`, `website`, `copyright` and `category`. `[publish.permissions]` has a sentence for each permission that people are asked for, such as `camera = "To scan the codes of parcels."`. The title, icon and identifier are in `app`, and languages follow from the translations.
 
 ```toml

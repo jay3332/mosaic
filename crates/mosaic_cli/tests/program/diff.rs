@@ -4,7 +4,7 @@ use std::process::Command;
 
 use mosaic_base::json::Json;
 
-use crate::common::Folder;
+use crate::common::{Folder, MANIFEST};
 
 const LIST: &str = "\
 export component Entry {
@@ -44,10 +44,14 @@ fn git(folder: &Folder, words: &[&str]) {
 
 fn repository() -> Folder {
     let folder = Folder::package(LIST);
-    git(&folder, &["init", "--quiet"]);
-    git(&folder, &["add", "--all"]);
-    git(&folder, &["commit", "--quiet", "--message", "Take one"]);
+    commit(&folder);
     folder
+}
+
+fn commit(folder: &Folder) {
+    git(folder, &["init", "--quiet"]);
+    git(folder, &["add", "--all"]);
+    git(folder, &["commit", "--quiet", "--message", "Take one"]);
 }
 
 #[test]
@@ -95,6 +99,18 @@ fn says_what_behaves_differently() {
         text.contains(" is gone\n") && !text.contains("in the bag"),
         "{text}"
     );
+}
+
+#[test]
+fn compares_pages_of_any_size() {
+    let main = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"a {count}\", on click => count += 1)\n}\n";
+    let folder = Folder::package(main);
+    // This is about what is shipped.
+    folder.write("mosaic.toml", format!("{MANIFEST}max_script = 0\n"));
+    commit(&folder);
+    folder.write("src/main.mos", main.replace("\"a {", "\"another {"));
+    let text = folder.run(&["diff"]).ended(0);
+    assert!(text.contains("the program for the web"), "{text}");
 }
 
 #[test]

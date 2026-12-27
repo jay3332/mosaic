@@ -12,7 +12,8 @@ use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_js::Entry;
 
 use super::folder::Folder;
-use super::{Content, Options, Said, fonts, level, parts};
+use super::script::{About, Most, TooLarge, compressed};
+use super::{Content, NoPage, Options, fonts, level, parts};
 use crate::answer::Failure;
 use crate::bind::failure;
 use crate::files::{describe, shown};
@@ -24,6 +25,7 @@ pub struct Page {
     pub files: Vec<(String, Vec<u8>)>,
     notes: Vec<String>,
     parts: Vec<parts::Part>,
+    script: Option<About>,
 }
 
 /// Builds a program that was checked and has an `app`.
@@ -32,10 +34,15 @@ pub fn build(
     checked: &Checked,
     options: &Options,
     place: &Path,
-) -> Result<Said, Failure> {
+) -> Result<Result<Content, NoPage>, Failure> {
     // Before the work, so that nobody waits for a folder that can't be written.
     let mut folder = Folder::new(place)?;
-    let page = match page(workspace, checked, options)? {
+    // While somebody looks for mistakes, the script is larger anyway.
+    let most = match options.develop {
+        true => None,
+        false => Most::of(options.max_script.as_deref(), workspace)?,
+    };
+    let page = match page(workspace, checked, options, most)? {
         Ok(page) => page,
         Err(found) => return Ok(Err(found)),
     };
@@ -47,15 +54,17 @@ pub fn build(
         files,
         notes: page.notes,
         parts: page.parts,
+        script: page.script,
     }))
 }
 
-/// Makes the files of a page, and writes none.
+/// Makes the files of a page, and writes none. There is no page if its script is larger than `most`.
 pub fn page(
     workspace: &Workspace,
     checked: &Checked,
     options: &Options,
-) -> Result<Result<Page, Vec<Diagnostic>>, Failure> {
+    most: Option<Most>,
+) -> Result<Result<Page, NoPage>, Failure> {
     let app = checked.program.app.as_ref();
     let optimize = match &options.optimize {
         Some(name) => level(name),
@@ -70,7 +79,7 @@ pub fn page(
     };
     let program = match mono_with(checked.program.clone(), &only) {
         Ok(program) => program,
-        Err(found) => return Ok(Err(vec![*found])),
+        Err(found) => return Ok(Err(vec![*found].into())),
     };
     let how = OptOptions {
         address_of: Some(mosaic_js::asset_address),
@@ -83,6 +92,7 @@ pub fn page(
     let program = opt(program, &how);
     let wanted = mosaic_js::Options {
         optimize,
+        maps: options.develop,
         base_path: options.base.clone().unwrap_or_else(|| "/".to_owned()),
         fidelity: if is_exact {
             mosaic_js::Fidelity::Exact
@@ -98,15 +108,15 @@ pub fn page(
             mosaic_js::Options::release(Entry::App)
         }
     };
-    let sources = options.develop.then(|| workspace.sources());
-    let output = match mosaic_js::generate(&program, sources, &wanted) {
+    let sources = workspace.sources();
+    let output = match mosaic_js::generate(&program, Some(sources), &wanted) {
         Ok(output) => output,
         Err(missing) => {
             let found = missing.into_iter().map(|missing| {
                 let message = format!("programs for the web can't have this yet: {}", missing.what);
                 Diagnostic::error("program.unsupported", missing.at, message)
             });
-            return Ok(Err(found.collect()));
+            return Ok(Err(found.collect::<Vec<_>>().into()));
         }
     };
     let is_address = |name: &str| {
@@ -134,6 +144,38 @@ pub fn page(
         });
         files.push((file.path.clone(), text.into_bytes()));
     }
+    let script = files.iter().find(|(path, _)| path == "app.js");
+    let script = script.map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned());
+    let size = script.as_ref().map_or(0, |script| script.len() as u64);
+    let too_much = most.filter(|most| size > most.bytes);
+    let mut parts = Vec::new();
+    let mut about = None;
+    if options.explain || too_much.is_some() {
+        // The map would say in the script where it is, so there is another one for this.
+        let mapped = mosaic_js::Options {
+            maps: true,
+            ..wanted.clone()
+        };
+        let with_map = mosaic_js::generate(&program, Some(sources), &mapped);
+        let with_map = with_map.unwrap_or_default();
+        let text = |end: &str| with_map.files.iter().find(|file| file.path.ends_with(end));
+        if let (Some(script), Some(map)) = (text(".js"), text(".js.map")) {
+            let map = without_folders(&map.text, workspace);
+            parts = parts::of_script(&script.text, &map);
+        }
+        if let Some(script) = &script {
+            let shares = mosaic_js::explain(&program, sources, &wanted, &output, &compressed);
+            let shares = shares.unwrap_or_default();
+            about = Some(About::new(script, &output.needs, &shares, &parts, sources));
+        }
+    }
+    if let Some(most) = too_much {
+        let what = TooLarge::new(size, most, about.unwrap_or_default(), &parts);
+        return Ok(Err(NoPage::TooLarge(Box::new(what))));
+    }
+    if options.explain {
+        parts = parts::with_scripts(parts, &shipped.files);
+    }
     files.extend(shipped.files.iter().cloned());
     let fonts = if options.develop {
         fonts::as_they_are(workspace)?
@@ -159,22 +201,11 @@ pub fn page(
     });
     let notes = notes.chain(shipped.notes.iter().cloned());
     let notes = notes.chain(fonts.notes).collect();
-    let mut parts = Vec::new();
-    if options.explain {
-        // The map would say in the script where it is, so there is another one for this.
-        let with_map = mosaic_js::generate(&program, Some(workspace.sources()), &wanted);
-        let output = with_map.unwrap_or_default();
-        let text = |end: &str| output.files.iter().find(|file| file.path.ends_with(end));
-        if let (Some(script), Some(map)) = (text(".js"), text(".js.map")) {
-            let map = without_folders(&map.text, workspace);
-            parts = parts::of_script(&script.text, &map);
-        }
-        parts = parts::with_scripts(parts, &shipped.files);
-    }
     Ok(Ok(Page {
         files,
         notes,
         parts,
+        script: about,
     }))
 }
 
