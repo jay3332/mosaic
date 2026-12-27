@@ -11,7 +11,8 @@ use mosaic_ir::{CellKind, Code, CompKind, FuncId, HandlerEvent, TyId};
 use mosaic_solver::Formula;
 
 use super::follow::{
-    Code as Any, Done, Follow, Given, Log, PointId, RootCode, can_matter, cells_of, is_quiet,
+    Code as Any, Done, Follow, Given, Log, PointId, RootCode, can_matter, cells_of, is_outside,
+    is_own, is_quiet,
 };
 use crate::boxes::NodeId;
 use crate::exec::{Issue, IssueKind, Machine, Moment, Waits};
@@ -104,12 +105,40 @@ impl<'p> Turns<'p> {
             given: Formula::TRUE,
             changes_outside: Formula::FALSE,
         };
+        turns.kept_inside();
         turns.start();
         turns.mount();
         turns.events();
         turns.outside();
         turns.go_on();
         turns
+    }
+
+    /// Functions in cells of components inside. Code that only changes such cells isn't run, so nobody sees which functions get there. They can
+    /// be functions of the component that is looked at, and are called whenever the one inside likes.
+    fn kept_inside(&mut self) {
+        let m = &self.case.machine;
+        let program = m.program;
+        for shown in &m.scene.instances {
+            let instance = shown.scope.instance();
+            if instance.path.is_empty() {
+                continue;
+            }
+            let comp = &program.comps[instance.comp];
+            let mut cells = comp.cells.iter();
+            let kept = cells.find(|cell| {
+                let is_changed = is_own(&cell.kind) && !is_outside(&cell.kind);
+                is_changed && program.can_hold_actions(cell.ty)
+            });
+            if let Some(cell) = kept {
+                let what = format!("the function that `{}` keeps in `{}`", comp.name, cell.name);
+                self.outside.push(Issue {
+                    when: shown.there.clone(),
+                    span: cell.span,
+                    kind: IssueKind::Outside(what),
+                });
+            }
+        }
     }
 
     pub fn m(&mut self) -> &mut Machine<'p> {

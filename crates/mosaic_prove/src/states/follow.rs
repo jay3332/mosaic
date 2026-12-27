@@ -431,9 +431,7 @@ impl Follow {
 fn forget(m: &mut Machine<'_>, cells: &[(Scope, CellId)], which: &dyn Fn(&Scope) -> bool) {
     for (scope, id) in cells {
         if which(scope) {
-            let ty = m.program.comps[scope.instance().comp].cells[*id].ty;
-            let value = m.any("what may have changed meanwhile", ty);
-            m.set_cell(scope, *id, value);
+            m.forget_cell_because(scope, *id, "what may have changed meanwhile");
         }
     }
     m.services_change();
@@ -482,7 +480,7 @@ impl Effects for Follow {
         if instance.path.is_empty() {
             self.log(m, Act::Emit(name));
             for arg in args {
-                m.may_call(arg, 0);
+                m.may_call(arg);
             }
             self.other(m, name.as_str());
             return;
@@ -530,7 +528,7 @@ impl Effects for Follow {
             }),
         );
         for arg in args {
-            m.may_call(arg, 0);
+            m.may_call(arg);
         }
         self.0.borrow_mut().others.push(m.path.clone());
         m.outside_value(&path, ret)
@@ -711,7 +709,8 @@ pub(super) enum Code<'p> {
     Expr(&'p Expr),
 }
 
-/// Whether nobody outside of a component can notice that code runs: it only computes, and changes cells of its own.
+/// Whether nobody outside of a component can notice that code runs: it only computes, and changes cells of its own. If it makes views,
+/// somebody will: nothing here says what their handlers do.
 pub(super) fn is_quiet(program: &Program, code: Code<'_>) -> bool {
     !finds(program, code, &|program, e| match &e.kind {
         ExprKind::CallService(..)
@@ -721,6 +720,8 @@ pub(super) fn is_quiet(program: &Program, code: Code<'_>) -> bool {
         | ExprKind::Spawn(_)
         | ExprKind::Background(..)
         | ExprKind::MakeService(..)
+        | ExprKind::ViewBlock(_)
+        | ExprKind::MakeView(_)
         | ExprKind::CallValue(..) => true,
         ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => {
             let func = &program.funcs[*func];

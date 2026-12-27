@@ -252,9 +252,11 @@ impl Machine<'_> {
         }
         let effects = self.effects.clone();
         effects.write(self, &home, id, &value);
+        self.keep(&home, id, &value);
         self.write_cell_quietly(&home, id, value);
     }
 
+    /// A cell has another value from now on, and nobody has to be told.
     pub(super) fn write_cell_quietly(&mut self, scope: &Scope, id: CellId, value: Value) {
         let comp = &self.program.comps[scope.instance().comp];
         let home = scope.home(comp.cells[id].block);

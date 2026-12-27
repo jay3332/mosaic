@@ -661,8 +661,13 @@ impl Machine<'_> {
     }
 
     pub(crate) fn forget_cell(&mut self, scope: &Scope, id: CellId) {
+        self.forget_cell_because(scope, id, "a cell that a loop changes");
+    }
+
+    /// A cell has any value from now on.
+    pub(crate) fn forget_cell_because(&mut self, scope: &Scope, id: CellId, what: &str) {
         let ty = self.program.comps[scope.instance().comp].cells[id].ty;
-        let value = self.any("a cell that a loop changes", ty);
+        let value = self.any(what, ty);
         self.write_cell_quietly(scope, id, value);
     }
 

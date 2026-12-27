@@ -250,6 +250,7 @@ impl Machine<'_> {
 
     /// Sets a cell, although no code of the program does.
     pub(crate) fn set_cell(&mut self, scope: &Scope, id: mosaic_ir::CellId, value: Value) {
+        self.keep(scope, id, &value);
         self.write_cell_quietly(scope, id, value);
     }
 

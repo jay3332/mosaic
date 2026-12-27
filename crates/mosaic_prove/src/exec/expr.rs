@@ -392,7 +392,7 @@ impl Machine<'_> {
                 // The service may call the functions that it gets whenever it runs.
                 for (_, value) in values {
                     self.expr(value, frame);
-                    if self.has_functions(value.ty, 0) {
+                    if self.program.can_hold_functions(value.ty) {
                         self.outside_if(Formula::TRUE, "a service that gets a function");
                     }
                 }

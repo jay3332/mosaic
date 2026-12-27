@@ -602,7 +602,7 @@ impl<'p> Machine<'p> {
                     self.services_change();
                     self.waits = Some(Waits::Service);
                     for arg in &args {
-                        self.may_call(arg, 0);
+                        self.may_call(arg);
                     }
                     let effects = self.effects.clone();
                     effects.other(self, path);

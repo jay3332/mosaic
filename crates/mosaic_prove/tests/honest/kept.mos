@@ -1,0 +1,220 @@
+// Functions that are kept in a cell and called later. What they do then isn't followed, so nothing is proved about what never happens if one of
+// them can change a cell. Functions that only compute don't stand in the way. Each program with `unknown` has a run in which the statement is
+// false: "Add" and then "Undo".
+
+struct Step { name: string, run: () -> void }
+
+enum Way {
+  case nothing
+  case back(() -> void)
+}
+
+component Plain {
+  state count = 0
+  state undo: () -> void = () => {}
+  Column {
+    Button("Add", on click { count += 1; undo = () => { count = -5 } })
+    Button("Undo", on click => undo())
+    Text("$count")
+  }
+  spec { assert count >= 0 }  // unknown
+}
+
+component FromTheStart {
+  state count = 0
+  state undo: () -> void = () => { count = -5 }
+  Button("Undo", on click => undo())
+  spec { assert count >= 0 }  // unknown
+}
+
+component InOptional {
+  state count = 0
+  state undo: (() -> void)? = none
+  Column {
+    Button("Add", on click { count += 1; undo = () => { count = -5 } })
+    Button("Undo", on click { if let back = undo { back() } })
+  }
+  spec { assert count >= 0 }  // unknown
+}
+
+component InStruct {
+  state count = 0
+  state undo = Step(name: "", run: () => {})
+  Column {
+    Button("Add", on click { count += 1; undo.run = () => { count = -5 } })
+    Button("Undo", on click => undo.run())
+  }
+  spec { assert count >= 0 }  // unknown
+}
+
+component InEnum {
+  state count = 0
+  state undo: Way = .nothing
+  Column {
+    Button("Add", on click { count += 1; undo = .back(() => { count = -5 }) })
+    Button("Undo", on click { if let .back(back) = undo { back() } })
+  }
+  spec { assert count >= 0 }  // unknown
+}
+
+component InTuple {
+  state count = 0
+  state undo: (string, () -> void) = ("", () => {})
+  Column {
+    Button("Add", on click { count += 1; undo = ("add", () => { count = -5 }) })
+    Button("Undo", on click => undo.1())
+  }
+  spec { assert count >= 0 }  // unknown
+}
+
+component InList {
+  state count = 0
+  state undo: List<() -> void> = []
+  Column {
+    Button("Add", on click { count += 1; undo.push(() => { count = -5 }) })
+    Button("Undo", on click { if let back = undo.last { back() } })
+  }
+  spec { assert count >= 0 }  // unknown
+}
+
+component OnePerItem {
+  state count = 0
+  state undo: List<Step> = []
+  Column {
+    Button("Add", on click { count += 1; undo = [Step(name: "add", run: () => { count = -5 })] })
+    for step in undo { Button("Undo", on click => step.run()) }
+  }
+  spec { assert count >= 0 }  // unknown
+}
+
+component InMap {
+  state count = 0
+  state undo: Map<string, () -> void> = [:]
+  Column {
+    Button("Add", on click { count += 1; undo["add"] = () => { count = -5 } })
+    Button("Undo", on click { if let back = undo["add"] { back() } })
+  }
+  spec { assert count >= 0 }  // unknown
+}
+
+component InWatch {
+  state count = 0
+  state asked = 0
+  state undo: () -> void = () => {}
+  watch asked { undo() }
+  Column {
+    Button("Add", on click { count += 1; undo = () => { count = -5 } })
+    Button("Undo", on click => asked = 1)
+  }
+  spec { assert count >= 0 }  // unknown
+}
+
+component AsView {
+  state count = 0
+  state extra: (() -> View)? = none
+  Column {
+    Button("Add", on click { count += 1; extra = () => Button("Undo", on click { count = -5 }) })
+    if let view = extra { view() }
+  }
+  spec { assert count >= 0 }  // unknown
+}
+
+component Passes {
+  property run: () -> void
+  Button("Undo", on click => run())
+}
+
+component ToAnother {
+  state count = 0
+  state undo: () -> void = () => {}
+  Column {
+    Button("Add", on click { count += 1; undo = () => { count = -5 } })
+    Passes(run: undo)
+  }
+  spec { assert count >= 0 }  // unknown
+}
+
+component KeepsFirst {
+  property run: () -> void
+  state kept = run
+  Button("Undo", on click => kept())
+}
+
+component KeepsLater {
+  property run: () -> void
+  state kept: (() -> void)? = none
+  mount { kept = run }
+  Button("Undo", on click { if let back = kept { back() } })
+}
+
+component InsideFirst {
+  state count = 0
+  KeepsFirst(run: () => { count = -5 })
+  spec { assert count >= 0 }  // unknown
+}
+
+component InsideLater {
+  state count = 0
+  KeepsLater(run: () => { count = -5 })
+  spec { assert count >= 0 }  // unknown
+}
+
+component Gives {
+  property run: () -> void
+  event give(back: () -> void)
+  Button("Add", on click => give(run))
+}
+
+component FromAnEvent {
+  state count = 0
+  state undo: () -> void = () => {}
+  Column {
+    Gives(run: () => { count = -5 }, on give(back) => undo = back)
+    Button("Undo", on click => undo())
+  }
+  spec { assert count >= 0 }  // unknown
+}
+
+component Computes {
+  state count = 0
+  state next: (int) -> int = n => n + 1
+  state wanted: (int) -> bool = n => n > 2
+  Column {
+    Button("Add", on click { count = clamp(next(count), 0, 100) })
+    Button("Faster", on click { next = n => n + 2; wanted = n => n > count })
+    if wanted(3) { Text("$count") }
+  }
+  spec { assert count >= 0 }  // proved
+}
+
+component Filtered {
+  property items: List<int>
+  state wanted: (int) -> bool = _ => true
+  Column {
+    Button("Large", on click => wanted = n => n > 3)
+    for item in items { if wanted(item) { Text("$item") } }
+  }
+}
+
+component InsideComputes {
+  state count = 0
+  Column {
+    Filtered(items: [1, 2, 3])
+    Button("Add", on click { count = min(count + 1, 100) })
+  }
+  spec { assert count >= 0 }  // proved
+}
+
+component NeverKept {
+  property on: bool
+  state count = 0
+  state undo: () -> void = () => {}
+  Column {
+    Button("Add", on click {
+      count = min(count + 1, 100)
+      if on && !on { undo = () => { count = -5 } }
+    })
+    Button("Undo", on click => undo())
+  }
+  spec { assert count >= 0 }  // proved
+}

@@ -58,7 +58,7 @@ impl Machine<'_> {
             effects.other(self, func.name.as_str());
         }
         for arg in &args {
-            self.may_call(arg, 0);
+            self.may_call(arg);
         }
         let value = self.any(&what, func.ret);
         // Not every function has a parameter.

@@ -173,7 +173,8 @@ pub enum Function {
         id: u32,
         /// What it is called.
         path: Rc<str>,
-        /// It may be one of the program that can change its state. Otherwise it comes from outside.
+        /// It may be one of the program that can change its state. Otherwise it comes from outside, or from a cell at the start of a turn: whoever
+        /// put it there gave it away.
         is_ours: bool,
     },
 }

@@ -239,6 +239,40 @@ fn a_graph_for_tools() {
     assert!(json.contains("\"at_once\":[\"payments.charge\"]"), "{json}");
 }
 
+/// "Undo" calls a function that nobody follows, so there may be more states than those that were found. One that only computes hides nothing.
+#[test]
+fn a_function_that_is_kept_makes_the_graph_open() {
+    let counter = |state: &str, keeps: &str, calls: &str| {
+        let source = format!(
+            "component Counter {{
+  state count = 0
+  state {state}
+  Column {{
+    Button(on click {{ if count < 9 {{ count += 1 }}; {keeps} }}) {{ \"Add\" }}
+    Button(on click {{ {calls} }}) {{ \"Undo\" }}
+  }}
+  spec {{ assert count >= 0 }}
+}}"
+        );
+        let open = graph(&source, "Counter").open;
+        open.iter().map(ToString::to_string).collect::<Vec<_>>()
+    };
+    let undo = "undo: () -> void = () => {}";
+    let given = counter(undo, "undo = () => { count = -5 }", "undo()");
+    assert_eq!(given.len(), 1, "{given:?}");
+    assert!(
+        given[0].contains("a function that is given away"),
+        "{given:?}"
+    );
+    let next = "next: (int) -> int = n => n + 1";
+    let computes = counter(
+        next,
+        "next = n => n + 2",
+        "if next(count) >= 0 && next(count) <= 9 { count = next(count) }",
+    );
+    assert!(computes.is_empty(), "{computes:?}");
+}
+
 #[test]
 #[ignore = "only shows something"]
 fn show() {

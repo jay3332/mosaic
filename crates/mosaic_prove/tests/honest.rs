@@ -7,8 +7,9 @@ use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_prove::prove::{Prover, SpecAnswer};
 
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 4] = [
     ("all.mos", include_str!("honest/all.mos")),
+    ("kept.mos", include_str!("honest/kept.mos")),
     ("named_theme.mos", include_str!("honest/named_theme.mos")),
     ("terminal.mos", include_str!("honest/terminal.mos")),
 ];
