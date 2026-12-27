@@ -13,7 +13,7 @@ what lets a program tuned for CUDA still run on a phone.
 | 3D | Product viewers, data, maps, games-like interfaces, in the same tree, state and events as everything else |
 | Compute | Images, video, audio, particles, simulation and local models without leaving the language |
 
-Not a goal: replacing CUDA, PyTorch or a game engine. Those are reached with `extern` and `platform`.
+Not a goal: replacing CUDA or PyTorch. Those are reached with `extern` and `platform`. Games are a goal since December 2026, in a package of their own: [reach.md 5](reach.md#5-games).
 
 ## 1 Drawing the interface
 
