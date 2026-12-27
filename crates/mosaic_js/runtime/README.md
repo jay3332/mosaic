@@ -465,7 +465,7 @@ n0._motion = settle;                               // animate
 - `enter` runs when a view is put into something that was on the screen in the frame before; what is inside of a new view doesn't have one of its own. One that is made while its `exit` runs goes on from where that is.
 - `with_parent`: an `exit` that also runs together with what is around it has `_exit` and the attribute `data-leave`. An `enter` like that is an animation in CSS, and so is one that repeats.
 - While a view leaves, it keeps its place on the screen but takes no room, unless it collapses: it has the class `leaves`, whose rule is in the part `exit` of `reset.css`, outside of the layer. The element around blocks with `exit` or `animate` has the class `rel` for this. The runtime sets `position: relative` where it is missing.
-- `animate` of size and look is `transition` in CSS. `_motion` is needed for moving among siblings, springs that are interrupted, and `shared`.
+- `animate` of size and look is `transition` in CSS. `_motion` is needed for moving among siblings, springs that are interrupted, and `shared`. A view only moves among siblings if a block (`if`, `match`, `for`, a slot or a value) in the same element can change: only then does it have `_motion` for this, and the program the part `PLACES`.
 - `shared: name`: `gone(b, shareView(n0, name, settle))`, with the view's `animate`. If the name changes, call what `shareView` gave, and `shareView` again.
 
 ## 13. Scroll, `lazy`, `layout`, `draw`

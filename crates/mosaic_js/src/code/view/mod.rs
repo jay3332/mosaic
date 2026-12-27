@@ -34,7 +34,7 @@ use crate::js::walk::{VisitMut, write as walk_mut};
 use crate::js::{self, Item, Name, Stmt, Var};
 use crate::runtime::Part;
 use html::Hole;
-use plan::Plan;
+use plan::{Beside, Plan};
 #[cfg(test)]
 pub(crate) use special::INPUT_KINDS;
 pub(super) use surroundings::Size;
@@ -44,6 +44,7 @@ pub(super) use surroundings::Size;
 pub(super) struct Views<'p> {
     plan: Option<Rc<Plan<'p>>>,
     facts: Option<Rc<facts::Facts>>,
+    beside: Option<Rc<Beside>>,
     /// Views whose code is being generated, the innermost last.
     frames: Vec<Frame>,
     /// Functions that make components.
@@ -181,6 +182,17 @@ impl<'p> Gen<'p> {
         let facts = Rc::new(facts::Facts::of(self.program, &self.services));
         self.views.facts = Some(facts.clone());
         facts
+    }
+
+    /// Which views something can come, go or change its place beside.
+    fn beside(&mut self) -> Rc<Beside> {
+        if let Some(beside) = &self.views.beside {
+            return beside.clone();
+        }
+        let (plan, facts) = (self.plan(), self.view_facts());
+        let beside = Rc::new(Beside::of(&plan, &facts, &self.services));
+        self.views.beside = Some(beside.clone());
+        beside
     }
 
     /// Whether effects can be noticed in the middle of an update, so that views have to be made and updated exactly in their order.

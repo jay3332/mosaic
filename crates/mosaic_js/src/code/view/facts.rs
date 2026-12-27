@@ -9,10 +9,10 @@ use mosaic_ir::style::Constant;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
     CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody,
-    FuncId, HandlerEvent, Program, ThemeId, Ty,
+    FuncId, HandlerEvent, Pattern, PatternVar, Program, ThemeId, Ty,
 };
 
-use super::super::calls::{Calls, cells_of, does_something};
+use super::super::calls::{Calls, cells_of, cells_of_expr, does_something};
 use super::Moving;
 use super::values::reads_tokens;
 
@@ -185,14 +185,40 @@ impl Facts {
         comp: CompId,
         code: &Code,
     ) -> bool {
+        self.can_change_expr(program, services, comp, &code.expr)
+    }
+
+    /// The same for an expression.
+    pub fn can_change_expr(
+        &self,
+        program: &Program,
+        services: &Calls,
+        comp: CompId,
+        e: &Expr,
+    ) -> bool {
         let about = About {
             program,
             services,
             varying: &self.varying,
         };
-        let read = cells_of(program, code);
-        let changes = |id| about.changes(&self.moving, comp, id, &mut BitSet::new());
-        about.asks(code) || read.iter().map(CellId::new).any(changes)
+        let read = cells_of_expr(program, e);
+        // Names that a pattern in it gives to something aren't read from elsewhere.
+        let mut named = Named(BitSet::new());
+        named.expr(e);
+        let changes = |id| about.changes(&self.moving, comp, CellId::new(id), &mut BitSet::new());
+        about.asks(e) || (read.iter()).any(|id| !named.0.contains(id) && changes(id))
+    }
+}
+
+/// The cells that patterns give a value to.
+struct Named(BitSet);
+
+impl Visitor for Named {
+    fn pattern(&mut self, pattern: &Pattern) {
+        if let Pattern::Bind(PatternVar::Cell(id)) = pattern {
+            self.0.insert(id.index());
+        }
+        walk::walk_pattern(self, pattern);
     }
 }
 
@@ -248,10 +274,10 @@ struct About<'a> {
 }
 
 impl About<'_> {
-    /// Whether a code asks something that isn't a cell of the instance: a service, or the theme.
-    fn asks(&self, code: &Code) -> bool {
-        !self.services.in_expr(&code.expr).is_empty()
-            || reads_tokens(self.program, self.varying, &code.expr, &|_| false)
+    /// Whether an expression asks something that isn't a cell of the instance: a service, or the theme.
+    fn asks(&self, e: &Expr) -> bool {
+        !self.services.in_expr(e).is_empty()
+            || reads_tokens(self.program, self.varying, e, &|_| false)
     }
 
     /// Whether a cell can have another value later.
@@ -264,7 +290,7 @@ impl About<'_> {
             CellKind::Prop => moving.contains(&(comp, id)),
             CellKind::Computed(code) | CellKind::Let(code) => {
                 let read = cells_of(self.program, code);
-                self.asks(code)
+                self.asks(&code.expr)
                     || (read.iter()).any(|id| self.changes(moving, comp, CellId::new(id), seen))
             }
             _ => true,
@@ -298,7 +324,7 @@ impl Visitor for Uses<'_> {
         let from = if self.is_free { None } else { self.comp };
         let given = usage.props.iter().map(|(cell, code)| {
             // Codes of a view that is a value can use locals of the code around them.
-            let asks = self.about.asks(code) || reads_locals(code);
+            let asks = self.about.asks(&code.expr) || reads_locals(code);
             (cells_of(self.about.program, code), asks, usage.comp, *cell)
         });
         self.found.push((from, given.collect()));
@@ -308,9 +334,14 @@ impl Visitor for Uses<'_> {
 
 /// Whether a code reads a local that isn't its own, as those of a view that is a value do.
 pub(super) fn reads_locals(code: &Code) -> bool {
+    reads_locals_from(&code.expr, code.locals.len())
+}
+
+/// Whether an expression reads a local with this number or a higher one.
+pub(super) fn reads_locals_from(e: &Expr, first: usize) -> bool {
     let mut found = false;
-    mosaic_ir::visit::each_expr(&code.expr, &mut |e| {
-        found |= matches!(e.kind, ExprKind::Local(id) if id.index() >= code.locals.len());
+    mosaic_ir::visit::each_expr(e, &mut |e| {
+        found |= matches!(e.kind, ExprKind::Local(id) if id.index() >= first);
     });
     found
 }

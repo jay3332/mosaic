@@ -737,7 +737,7 @@ fn one_or_list(mut values: Vec<js::Expr>) -> js::Expr {
 }
 
 /// The cells that a pattern binds.
-fn cells_of(pattern: &Pattern, out: &mut Vec<CellId>) {
+pub(super) fn cells_of(pattern: &Pattern, out: &mut Vec<CellId>) {
     match pattern {
         Pattern::Bind(PatternVar::Cell(id)) => out.push(*id),
         Pattern::Some(inner) => cells_of(inner, out),

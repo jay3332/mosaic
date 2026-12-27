@@ -156,7 +156,7 @@ impl<'p> Gen<'p> {
             &|_| false,
         );
         self.gestures(&node.gestures, &host.outer);
-        self.motions(css, &of.style, &of.layer, &host);
+        self.motions(css, &of.style, &of.layer, &host, id, None);
         self.after_children(node, &of.style, &of.layer, &host);
         self.go_to(around);
 
@@ -255,7 +255,7 @@ impl<'p> Gen<'p> {
         self.meaning(style, layer, &host, None);
         let events = of.layer.events;
         let inner_calls = plan.calls_inside(usage.usage.comp, node);
-        let has = |event: EventId| {
+        let listens = |event: EventId| {
             events.contains(event)
                 || inner_calls.iter().any(|call| {
                     let outer = plan.uses[*call].outer.as_ref();
@@ -271,10 +271,10 @@ impl<'p> Gen<'p> {
             &usage.usage.outer_handlers,
             &inner,
             of.element.tag == "button",
-            &has,
+            &listens,
         );
         self.gestures(&usage.usage.outer_gestures, &outer);
-        self.motions(css, style, layer, &host);
+        self.motions(css, style, layer, &host, node, Some(id));
         let inside = self.go_to(around);
         self.direction_attribute(&usage.usage.outer, &host, None);
         self.go_to(inside);
