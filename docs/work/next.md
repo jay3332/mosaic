@@ -19,6 +19,20 @@ Nobody has tried to break the first two on purpose yet. That was planned: odd pr
 
 The rules of the two warnings. *Unnamed:* a bare `true` or `false` for a parameter declared as `bool` or `bool?`, in a call with two or more arguments. Free are type parameters (`List.filled(9, false)`) and constructors that are items of a list or map, which is a table. The fix is certain, and names every argument behind it, too. *Swapped:* arguments without names whose own names lie crosswise to those of the parameters. Free are calls of a function in itself, a constructor in its own type, and a body that calls it both ways round. Two fixes, neither certain: swap them, or write the names.
 
+## Tests that fail
+
+The workflow *CI* is what `main` has to pass. *Whole* runs everything else, and 14 of its tests fail, all of them since before the commas. Some only need a file made anew, others may be real:
+
+| Part | Tests |
+| --- | --- |
+| Checker, tools | `what_nobody_uses_may_be_impossible`, `every_function_of_the_library_is_known` |
+| Prover | `questions_about_library_functions`, `everything_in_the_library_fits`, `examples_do_what_they_say` |
+| Random programs | `random_programs_have_no_wrong_value`, `random_programs_find_what_is_open`, `what_is_open_still_goes_wrong`, `every_mistake_of_the_tables_is_found`. The first three: the generator writes effects where only pure code may stand (`effect.not_pure`) |
+| Web | `edges`, `parts`, `states_look_as_if_written_down` |
+| Native, Vulkan | `no_compiler_warns`, `edges_do_the_same` |
+
+They come before anything new. While they fail, nobody sees what else breaks.
+
 ## Next, in this order
 
 **1. Repairs.** They need no new syntax. Each was tried and is real:
@@ -29,7 +43,7 @@ The rules of the two warnings. *Unnamed:* a bare `true` or `false` for a paramet
 | 2 | `mosaic fix --all` hides mistakes: it writes `max(i, 0)`, `?? 0` or `?? ""`, which nobody chose | A call `price(prices, i)` where `i` may be -1. [guarded-memory.md 6](../design/guarded-memory.md#6-repairs) says what to offer |
 | 3 | A constant's name as a pattern matches everything, and `mosaic fix` turns it into `_` | `const hello: int = 1`, `match n { case hello => …, case _ => … }` with `n` = 7 |
 | 4 | `mosaic prove` refutes what is right about a map, | `state todo: Map<int, int> = [1: 7]` with `assert todo.count == 1` |
-| | and proves something wrong | "proved" for `count >= 0`, though a function kept in a state sets it to -5 |
+| | and proves something wrong | "proved" for `count >= 0`, though a function kept in a state sets it to -5. **Somebody works on it**: branch `claude/tender-archimedes-xxqk4s`. Look there first |
 | 5 | Lists are copied without need | `let last = xs.last ?? 0`, then `xs.push(…)` in a loop: 326 ms for 64,000 items and not 0.14 |
 | 6 | Each access in a loop is checked by itself | A blur over bytes takes 10.5 times as long as C, and 1.03 times with one check before the loop |
 
