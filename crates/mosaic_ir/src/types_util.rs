@@ -1,5 +1,8 @@
 //! Relations between types that several passes need.
 
+use std::collections::HashSet;
+
+use crate::effects::acts;
 use crate::visit::{Visitor, read};
 use crate::{BinaryOp, Conversion, Dim, OpaqueId, Program, Ty, TyId, TypeTable};
 
@@ -152,6 +155,49 @@ pub(crate) fn equatable(program: &Program, ty: TyId) -> bool {
         }
     }
     go(program, ty, &mut Vec::new())
+}
+
+impl Program {
+    /// Whether a value of this type can be a function, or have one somewhere inside.
+    pub fn can_hold_functions(&self, ty: TyId) -> bool {
+        self.holds(ty, false)
+    }
+
+    /// Whether there can be a function in a value of this type that does more than compute: only the types `(…) -> void` and `async (…) -> T`
+    /// allow effects, and a function that gives a view gives its handlers with it.
+    pub fn can_hold_actions(&self, ty: TyId) -> bool {
+        self.holds(ty, true)
+    }
+
+    fn holds(&self, ty: TyId, only_actions: bool) -> bool {
+        let mut open = vec![ty];
+        let mut seen = HashSet::new();
+        while let Some(ty) = open.pop() {
+            if !seen.insert(ty) {
+                continue;
+            }
+            match self.types.get(ty) {
+                Ty::Func { .. } if !only_actions || acts(self, ty) => return true,
+                Ty::Func { ret, .. } => open.push(*ret),
+                Ty::View if only_actions => return true,
+                Ty::Optional(inner) | Ty::List(inner) | Ty::Set(inner) => open.push(*inner),
+                Ty::Map(key, value) => open.extend([key, value]),
+                Ty::Tuple(parts) => open.extend(parts),
+                Ty::Struct(id, args) => {
+                    open.extend(args);
+                    open.extend(self.structs[*id].fields.iter().map(|field| field.ty));
+                }
+                Ty::Enum(id, args) => {
+                    open.extend(args);
+                    let cases = self.enums[*id].cases.iter();
+                    open.extend(cases.flat_map(|case| &case.payload).map(|(_, ty)| *ty));
+                }
+                Ty::Refined(id) => open.push(self.refined[*id].base),
+                _ => {}
+            }
+        }
+        false
+    }
 }
 
 /// Whether `<` works on values of this type without a trait.
