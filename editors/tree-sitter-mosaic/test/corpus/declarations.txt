@@ -318,7 +318,7 @@ enum Load<T> {
   func reset() -> Load<T> = .idle
 }
 enum Side { case left; case right }
-enum Way { case up  case down }
+enum Way { case up, case down }
 
 --------------------------------------------------------------------------------
 
@@ -622,3 +622,112 @@ service session {
         (identifier)
         (parameters)
         (block)))))
+
+================================================================================
+Commas between cases, arms and the values of a theme
+================================================================================
+
+enum Shape { case circle(r: px), case square(px, px), case dot, }
+func f(n: int) -> int = match n { case 0 => g(1, 2), case 1 { 2 }, case _ => 3, }
+theme Dark {
+  color { accent = #ff0000, focus: Color = rgb(1, 2, 3), }
+  space {
+    sm = 8px,
+    md = 16px,
+  }
+}
+template Calm for Box { when hovered { set opacity = 50%; set radius = 4px } }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (enum_declaration
+    (type_identifier)
+    (enum_body
+      (enum_case
+        (identifier)
+        (payload
+          (payload_part
+            (identifier)
+            (type_identifier))))
+      (enum_case
+        (identifier)
+        (payload
+          (payload_part
+            (type_identifier))
+          (payload_part
+            (type_identifier))))
+      (enum_case
+        (identifier))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (match_expression
+      (identifier)
+      (match_body
+        (match_arm
+          (integer)
+          (call_expression
+            (identifier)
+            (arguments
+              (integer)
+              (integer))))
+        (match_arm
+          (integer)
+          (block
+            (integer)))
+        (match_arm
+          (wildcard)
+          (integer)))))
+  (theme_declaration
+    (type_identifier)
+    (theme_body
+      (token_group
+        (identifier)
+        (theme_body
+          (token_declaration
+            (identifier)
+            (color))
+          (token_declaration
+            (identifier)
+            (type_identifier)
+            (call_expression
+              (identifier)
+              (arguments
+                (integer)
+                (integer)
+                (integer))))))
+      (token_group
+        (identifier)
+        (theme_body
+          (token_declaration
+            (identifier)
+            (quantity
+              (integer)
+              (unit)))
+          (token_declaration
+            (identifier)
+            (quantity
+              (integer)
+              (unit)))))))
+  (template_declaration
+    (type_identifier)
+    (type_identifier)
+    (style_block
+      (when_rule
+        (identifier)
+        (style_block
+          (set_rule
+            (identifier)
+            (quantity
+              (integer)
+              (unit)))
+          (set_rule
+            (identifier)
+            (quantity
+              (integer)
+              (unit))))))))

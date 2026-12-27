@@ -397,7 +397,7 @@ export default grammar({
       '{',
       repeat(seq(
         choice($.token_group, $.token_declaration, $.theme_use, $.function_declaration),
-        optional($._end),
+        optional(choice(',', $._end)),
       )),
       '}',
     ),
@@ -782,7 +782,7 @@ export default grammar({
     )),
 
     match_expression: $ => seq('match', field('value', $.expression), field('body', $.match_body)),
-    match_body: $ => seq('{', repeat(seq($.match_arm, optional($._end))), '}'),
+    match_body: $ => seq('{', repeat(seq($.match_arm, optional(choice(',', $._end)))), '}'),
     match_arm: $ => prec.right(seq(
       'case',
       field('pattern', $.pattern),

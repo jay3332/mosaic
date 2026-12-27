@@ -295,7 +295,7 @@ struct S { state: int, computed: bool, static func f() -> int
     3  constant.numeric.decimal
 }
     }  punctuation.section.block.end
-theme T { state { on = 1; off: Color = raw #fff }  use = 3; use X(1) for Button 
+theme T { state { on = 1, off: Color = raw #fff }; use = 3; use X(1) for Button 
     theme  storage.type.theme
     T  entity.name.type.theme
     {  punctuation.section.block.begin
@@ -304,7 +304,7 @@ theme T { state { on = 1; off: Color = raw #fff }  use = 3; use X(1) for Button
     on  support.type.property-name
     =  keyword.operator.assignment
     1  constant.numeric.decimal
-    ;  punctuation.terminator.statement
+    ,  punctuation.separator
     off  support.type.property-name
     :  punctuation.separator.type
     Color  entity.name.type
@@ -312,6 +312,7 @@ theme T { state { on = 1; off: Color = raw #fff }  use = 3; use X(1) for Button
     raw  storage.modifier
     #fff  constant.other.color.rgb-value.hex
     }  punctuation.section.block.end
+    ;  punctuation.terminator.statement
     use  support.type.property-name
     =  keyword.operator.assignment
     3  constant.numeric.decimal
