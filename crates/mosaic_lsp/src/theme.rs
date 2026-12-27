@@ -547,7 +547,7 @@ mod tests {
     fn colors_are_those_of_the_checker() {
         for theme in [
             "",
-            "theme T: Base { look { dark = true  vividness = 0.1 } }",
+            "theme T: Base { look { dark = true, vividness = 0.1 } }",
             "theme T: Base { color { accent = #0a5f7a } }",
             "theme T: Base { look { dark = true } color { accent = #8a8a8a } }",
         ] {
@@ -581,7 +581,7 @@ mod tests {
     #[test]
     fn themes_extend_each_other() {
         let text = "theme Night: Red { look { dark = true } color { other: Color = shade() } }\n\
-                    theme Red { look { hue = 25.0 } color { danger = rgb(1, 2, 3).faded(50%)  own: Color = #abc } func shade() -> Color = grey(3) }\n\
+                    theme Red { look { hue = 25.0 } color { danger = rgb(1, 2, 3).faded(50%), own: Color = #abc } func shade() -> Color = grey(3) }\n\
                     func grey(part: int) -> Color = rgb(part, part, part)\n\
                     app A { theme = Night }";
         let project = Project::single("a.mos", text);

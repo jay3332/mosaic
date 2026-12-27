@@ -18,7 +18,7 @@ gesture Hold(after: int = 3) {
   }
 }
 
-enum Step { case open  case paid(by: string) }
+enum Step { case open, case paid(by: string) }
 
 component Pay {
   property note: string = ""

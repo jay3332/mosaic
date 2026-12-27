@@ -9,7 +9,7 @@ use crate::client::{Client, Folder, apply, cursor};
 const GARDEN: &str = r#"//! Everything that grows.
 
 /// How a plant feels. More about that.
-export enum Mood { case happy  case thirsty(days: int) }
+export enum Mood { case happy, case thirsty(days: int) }
 
 export struct Plant {
   name: string
@@ -165,12 +165,12 @@ fn the_first_member_is_the_right_one() {
         ("func f(name: string) -> string = name.tr‸", "trim"),
         ("func f(name: string) -> bool = name.is_e‸", "is_empty"),
         (
-            "struct P { x: int  y: int }\nfunc f(p: P) -> int = p.‸",
+            "struct P { x: int, y: int }\nfunc f(p: P) -> int = p.‸",
             "x",
         ),
         // The rest of the file doesn't parse.
         (
-            "struct P { x: int  y: int }\nfunc f(p: P) { let a = p.‸\n  let b = (\n}",
+            "struct P { x: int, y: int }\nfunc f(p: P) { let a = p.‸\n  let b = (\n}",
             "x",
         ),
         (
@@ -180,7 +180,7 @@ fn the_first_member_is_the_right_one() {
         ("func f(a: string?) -> string = a.o‸", "or"),
         // A whole number is wanted, and only one of the members is one.
         (
-            "struct P { name: string  size: int }\nfunc f(p: P) -> int { return p.‸ }",
+            "struct P { name: string, size: int }\nfunc f(p: P) -> int { return p.‸ }",
             "size",
         ),
     ]);
@@ -201,19 +201,19 @@ fn the_first_value_fits() {
         ("func f() { let total = 1\n  let b = to‸ }", "total"),
         ("func f() { let total = 1\n  tot‸\n}", "total"),
         (
-            "enum Size { case small  case large }\nfunc f() -> Size = .‸",
+            "enum Size { case small, case large }\nfunc f() -> Size = .‸",
             "small",
         ),
         (
-            "enum Size { case small  case large }\nfunc f() -> Size = .l‸",
+            "enum Size { case small, case large }\nfunc f() -> Size = .l‸",
             "large",
         ),
         (
-            "enum Size { case small  case large }\nfunc f(s: Size) -> bool = s == .‸",
+            "enum Size { case small, case large }\nfunc f(s: Size) -> bool = s == .‸",
             "small",
         ),
         (
-            "enum Size { case small  case large }\nfunc g(size: Size) {}\nfunc f() { g(.‸) }",
+            "enum Size { case small, case large }\nfunc g(size: Size) {}\nfunc f() { g(.‸) }",
             "small",
         ),
         ("func f(on: bool) {}\nfunc g() { f(on: tr‸) }", "true"),
@@ -674,7 +674,7 @@ fn first_is_in(around: impl Fn(&str) -> String, cases: &[(&str, &str)]) {
 fn specs_know_their_facts() {
     let pay = |clause: &str| {
         format!(
-            "enum Step {{ case open  case paid(by: string) }}\n\
+            "enum Step {{ case open, case paid(by: string) }}\n\
              component Pay {{\n  property note: string = \"\"\n  state step: Step = .open\n  \
              Text(note)\n  spec {{\n    {clause}\n  }}\n}}"
         )
@@ -759,13 +759,26 @@ fn lines_go_on_with_the_right_word() {
         ("type Small = int where ‸", "self"),
         ("type Small = int where s‸", "self"),
         (
-            "enum E { case a  case b }\nfunc f(e: E) -> int = match e { case a => 1  ‸ }",
+            "enum E { case a, case b }\nfunc f(e: E) -> int = match e { case a => 1  ‸ }",
             "case",
         ),
         (
-            "enum E { case a  case b }\nfunc f(e: E) { match e { case a { }  ‸ } }",
+            "enum E { case a, case b }\nfunc f(e: E) { match e { case a { }  ‸ } }",
             "case",
         ),
+        // Also after a comma.
+        ("enum E { case a, ‸ }", "case"),
+        ("enum E { case a, c‸ }", "case"),
+        (
+            "enum E { case a, case b }\nfunc f(e: E) -> int = match e { case a => 1, ‸ }",
+            "case",
+        ),
+        (
+            "enum E { case a, case b }\nfunc f(e: E) { match e { case a { }, c‸ } }",
+            "case",
+        ),
+        ("theme T { color { accent = #ffffff, ‸ } }", "surface"),
+        ("theme T { color { accent = #ffffff, foc‸ } }", "focus"),
         (
             "component A { Text(\"a\") }\nexplore A { vary dark ‸ }",
             "in",

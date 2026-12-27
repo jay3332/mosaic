@@ -23,7 +23,7 @@ component Bed {
 }
 "#;
 
-const SEEDS: &str = "/// 🌱\nexport struct Seed { name: string  days: int = 3 }\n\n/// Puts it into the ground.\nexport func sow(seed: Seed) -> List<Seed> = [seed]\n";
+const SEEDS: &str = "/// 🌱\nexport struct Seed { name: string, days: int = 3 }\n\n/// Puts it into the ground.\nexport func sow(seed: Seed) -> List<Seed> = [seed]\n";
 
 /// Checks need a large stack, which a page gives to its module.
 fn on_large_stack(work: impl FnOnce() + Send + 'static) {

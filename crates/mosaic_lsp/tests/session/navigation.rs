@@ -306,7 +306,7 @@ fn templates_and_themes_are_found() {
                 theme Late: Night { color { accent = .white } }\n\
                 template Loud for Button { set width = 200px }\n\
                 component Main { Button(use Loud) { \"a\" } }\n\
-                app Shop { theme = Late  route \"/\" => Main() }\n";
+                app Shop { theme = Late; route \"/\" => Main() }\n";
     let mut session = Session::new(text);
     for (part, name, line) in [
         ("theme = La‸te", "Late", 1),

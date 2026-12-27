@@ -7,11 +7,11 @@ use mosaic_base::obj;
 
 use crate::client::{Client, Folder, list, position};
 
-pub const HELPER: &str = "/// 🌱\nexport struct Seed { name: string  days: int = 3 }\nexport func sow(seed: Seed) -> List<Seed> = [seed]\n";
+pub const HELPER: &str = "/// 🌱\nexport struct Seed { name: string, days: int = 3 }\nexport func sow(seed: Seed) -> List<Seed> = [seed]\n";
 
 pub const MAIN: &str = r#"import helper.{Seed, sow}
 
-enum Weather { case sun  case rain(mm: float) }
+enum Weather { case sun, case rain(mm: float) }
 
 func words(weather: Weather) -> string = match weather {
   case sun => "☀️ dry"
@@ -26,9 +26,9 @@ component Bed {
   Column(gap: space.md) {
     Text("$total seeds: ${words(weather)}")
     for seed in seeds key seed.name {
-      Row { Text(seed.name)  Text("${seed.days}") }
+      Row { Text(seed.name); Text("${seed.days}") }
     }
-    Button(on click => { weather = .rain(mm: 2.5)  change(weather) }) { "Rain" }
+    Button(on click => { weather = .rain(mm: 2.5); change(weather) }) { "Rain" }
   }
 }
 

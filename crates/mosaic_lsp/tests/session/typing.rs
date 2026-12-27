@@ -20,17 +20,17 @@ const PROGRAMS: &[&str] = &[
     r##"/* Grüße: } שלום { не закрыто
  * 日本語 } 😀
  */
-enum Weather { case sun  case rain(mm: float) }
+enum Weather { case sun, case rain(mm: float) }
 
 template Calm(wide: px = 2px) for Button {
   set pad_x = wide // 間 }
-  when hovered { set opacity = 50%  when active { set radius = 1px /* { */ } }
+  when hovered { set opacity = 50%; when active { set radius = 1px /* { */ } }
 }
 
 func words(weather: Weather, имя: string) -> string = match weather {
   case sun => "☀️ {dry} ${имя} } 😀"
-  case rain(mm) if mm > 1.0 => { let 数 = "}"  "$mm mm, ${if mm > 10.0 { "a ${"lot } {"}" } else { "مرحبا" }}" }
-  case rain(_) => match имя { case "{" => "😀😀"  case _ => { "}" } }
+  case rain(mm) if mm > 1.0 => { let 数 = "}"; "$mm mm, ${if mm > 10.0 { "a ${"lot } {"}" } else { "مرحبا" }}" }
+  case rain(_) => match имя { case "{" => "😀😀", case _ => { "}" } }
 }
 "##,
     r##"/// 名前 { }
@@ -60,8 +60,8 @@ func text(n: int) -> string {
   Column(gap: space.md) {
     Text("$total Samen: ${words(weather)}")
     // Ein Beet {
-    for seed in seeds key seed.name { Row { Text(seed.name)  Text("${seed.days}") } }
-    if total > 2 { "много" } else { match weather { case .sun => Text("晴れ")  case _ => { Spacer() } } }
+    for seed in seeds key seed.name { Row { Text(seed.name); Text("${seed.days}") } }
+    if total > 2 { "много" } else { match weather { case .sun => Text("晴れ"), case _ => { Spacer() } } }
     Button(on click => { weather = .rain(mm: 2.5); change(weather) }) { "Rain 🌧" }
     Drag(on move(at) => { x = at.x }, on end { x = 0 })
   }

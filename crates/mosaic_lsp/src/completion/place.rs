@@ -575,7 +575,13 @@ impl Probe {
                 _ => Place::Nothing,
             };
         };
-        if tokens[open].kind != TokenKind::LBrace || !self.starts_statement() {
+        if tokens[open].kind != TokenKind::LBrace {
+            return Place::Nothing;
+        }
+        if last == Some(TokenKind::Comma) && !self.around.starts_line {
+            return self.after_comma(&tokens[..open]);
+        }
+        if !self.starts_statement() {
             return Place::Nothing;
         }
         // `component A<T> {`: the word that the line begins with, or one after `export`.
@@ -631,6 +637,35 @@ impl Probe {
             _ => return Place::Statement { in_view: false },
         };
         Place::Member(inside)
+    }
+
+    /// The place after a comma in braces, with the tokens before these.
+    fn after_comma(&self, before: &[Token]) -> Place {
+        if let [above @ .., name] = before
+            && name.kind.is_name()
+            && self.is_in_theme(above)
+        {
+            return Place::Token(Symbol::new(self.project.sources().slice(name.span)));
+        }
+        let mut depth = 0;
+        for token in before.iter().rev() {
+            match token.kind {
+                TokenKind::RBrace | TokenKind::RParen | TokenKind::RBracket => depth += 1,
+                TokenKind::LBrace | TokenKind::LParen | TokenKind::LBracket if depth > 0 => {
+                    depth -= 1;
+                }
+                TokenKind::LBrace | TokenKind::LParen | TokenKind::LBracket => break,
+                TokenKind::Semi | TokenKind::Comma if depth == 0 => break,
+                TokenKind::Match if depth == 0 => return Place::Arm,
+                TokenKind::Enum if depth == 0 => return Place::Member(Inside::Enum),
+                TokenKind::Struct if depth == 0 => return Place::Member(Inside::Struct),
+                _ => {}
+            }
+            if token.newline_before {
+                break;
+            }
+        }
+        Place::Nothing
     }
 
     /// Whether the innermost braces that are open belong to a theme.
