@@ -21,13 +21,13 @@ The rules of the two warnings. *Unnamed:* a bare `true` or `false` for a paramet
 
 ## Tests that fail
 
-The workflow *CI* is what `main` has to pass. *Whole* runs everything else, and 14 of its tests fail, all of them since before the commas. Some only need a file made anew, others may be real:
+The workflow *CI* is what `main` has to pass. *Whole* runs everything else, and 15 of its tests fail, all of them since before the commas. Some only need a file made anew, others may be real:
 
 | Part | Tests |
 | --- | --- |
 | Checker, tools | `what_nobody_uses_may_be_impossible`, `every_function_of_the_library_is_known` |
 | Prover | `questions_about_library_functions`, `everything_in_the_library_fits`, `examples_do_what_they_say` |
-| Random programs | `random_programs_have_no_wrong_value`, `random_programs_find_what_is_open`, `what_is_open_still_goes_wrong`, `every_mistake_of_the_tables_is_found`. The first three: the generator writes effects where only pure code may stand (`effect.not_pure`) |
+| Random programs | `random_programs_have_no_wrong_value`, `random_programs_find_what_is_open`, `what_is_open_still_goes_wrong`, `every_mistake_of_the_tables_is_found`. The first three: the generator writes effects where only pure code may stand (`effect.not_pure`). `features_appear_often`: `rows: [` comes up in 2 of 400 programs and not in 4. GitHub often stops this part before its end, so a list without that test doesn't mean that it passed |
 | Web | `edges`, `parts`, `states_look_as_if_written_down` |
 | Native, Vulkan | `no_compiler_warns`, `edges_do_the_same` |
 
