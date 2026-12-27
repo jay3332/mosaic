@@ -1,6 +1,6 @@
 # How far Mosaic reaches: command line, devices, phones, games
 
-**A direction of December 2026. Nothing is built**, except for what it calls "today". Jay asked for these goals: programs for the command line with parts in the terminal, small devices down to microcontrollers, games in 2D and 3D from an official library, and phones as complete as with Flutter. What follows from that was worked out here in one go, from the code and the other designs, without trials. Numbers called *goals* aren't measurements. Whoever builds a part begins with its first step, which finds out whether the rest holds.
+**A direction of December 2026. Nothing is built**, except for what it calls "today". Jay asked for these goals: programs for the command line with parts in the terminal, small devices down to microcontrollers, games in 2D and 3D from an official library, and phones as complete as with Flutter. What follows from that was worked out here in one go, from the code and the other designs, without trials. Numbers called *goals* aren't measurements. The examples pass `mosaic check` with stand-ins for what is new: `std.cli`, `game` and the setting `run`. Whoever builds a part begins with its first step, which finds out whether the rest holds.
 
 - [In short](#in-short)
 - [1 What stays as it is](#1-what-stays-as-it-is)
@@ -17,7 +17,7 @@
 
 | Goal | Decision | Language | Size |
 | --- | --- | --- | --- |
-| Command line | A `main` function with typed arguments, and views below the prompt | `app { run = main }`, approved already | small, then medium |
+| Command line | A `main` function with typed arguments, and views below the prompt | `app Names { run = main }`, approved already | small, then medium |
 | `forall` | A failed `expect forall` names the item that broke it | none | small |
 | Linux without a desktop | A new shell of the same runtime: screen and touch straight from the kernel | none | medium |
 | Microcontrollers | A second, small runtime in C that paints line by line. A program is checked against the memory of the board | a target, `device`, and `float32` | large |
@@ -40,37 +40,62 @@ A language that promises all of this and does nothing of it well is worth less t
 **Typed arguments** come on top, in `std.cli`, because every tool needs help texts, wrong values and spelling mistakes handled, and everyone writes them differently:
 
 ```mosaic
-import { parse } from "std/cli"
+import std.cli.{cli}
 
-/// Finds large files.
+app Names { run = main }
+
+/// Lists what is in a folder.
 struct Options {
   /// The folder to look in
   folder: string
-  /// Only files larger than this, in MB
-  over: int = 10
-  /// Also look in hidden folders
+  /// How many names at most
+  most: int = 100
+  /// Also what begins with a dot
   hidden: bool = false
 }
 
-app Large { run = main }
-
-async func main(args: List<string>) -> int {
-  let options = parse<Options>(args) else { return 2 }
-  …
+async func main(args: List<string>) -> int needs { cli, files } {
+  let options = match cli.parse<Options>(args) {
+    case ok(options) => options
+    case error(code) => return code
+  }
+  match await files.list(options.folder) {
+    case ok(names) => {
+      let shown = names.filter(name => options.hidden || !name.starts_with("."))
+      for name in shown.take(options.most) { cli.print(name) }
+      return 0
+    }
+    case error(problem) => {
+      cli.complain("${options.folder}: ${problem.message}")
+      return 1
+    }
+  }
 }
 ```
 
 - A field without a value is an argument by position, one with a value an option, `--over 20`. The comments are the help, `--help` shows it, and an enum with values in its cases is a set of subcommands.
-- `parse` reads the struct as `json` does when it decodes, so nothing new is needed in the language. A mistake is written to standard error, with the nearest name.
-- `std.cli` also has `print`, `input` (a line, or all of a pipe), `is_terminal`, and colors that go away in a pipe.
+- `cli.parse` reads the struct as `json.decode` does, so nothing new is needed in the language. It has written the help or the mistake already when it gives a code to end with: 0 after `--help`, 2 after a mistake, with the nearest name that exists.
+- `cli` is a service, so a test puts another one in its place. It also has `print`, `complain` for standard error, `input` (a line, or all of a pipe), `is_terminal`, and colors that go away in a pipe.
 
 **Views below the prompt.** Between two lines of a tool, a component can ask or show something, and then becomes lines of the history:
 
 ```mosaic
-let chosen = await terminal.show(Picker(files))     // takes as many lines as it needs, not the window
+import std.cli.{cli}
+
+component Picker {
+  property names: List<string>
+  event choose(name: string)
+  Column {
+    for name in names { Button(name, on click => choose(name)) }
+  }
+}
+
+/// Takes as many lines as it needs, and not the whole window.
+async func pick(names: List<string>) -> string? needs { cli } =
+  await cli.show<string>(answer => Picker(names, on choose(name) => answer(name)))
 ```
 
-`mosaic_tui` paints whole windows today. It needs a second way that keeps its lines at the cursor, grows, and leaves its last picture behind. If the output isn't a terminal, `show` gives `none`, so a tool has to say what happens in a script. A view in this place has tests like any other.
+`mosaic_tui` paints whole windows today. It needs a second way that keeps its lines at the cursor, grows, and leaves its last picture behind. If the output isn't a terminal, or somebody presses Escape, `show` gives `none`, so a tool has to say what happens in a script. A view in this place has tests like any other.
 
 **Proof:** a rewrite of three known tools in examples: one that filters lines from a pipe, one with subcommands, one that picks from a list as `fzf` does. Each starts in under 10 ms and is smaller than 1 MB (goals).
 
@@ -79,9 +104,11 @@ let chosen = await terminal.show(Picker(files))     // takes as many lines as it
 `expect li.all(x => f(x))` and `expect forall x in li { f(x) }` mean the same, also for an empty list. Today both only say "this isn't true". `forall` is syntax, so the compiler knows the item and can say it:
 
 ```
+failed: prices
 error[test.expect]: this isn't true for every item
-4 | expect forall x in prices { x > 0 }
-  |                             ^^^^^ `x` is -3, the item at 2 of 5
+ --> prices.mos:3:31
+3 |   expect forall x in prices { x > 0 }
+  |                               ^^^^^ `x` is -3, which is `prices[1]`
 ```
 
 - The first item that breaks it, its position, and the values of both sides if the claim compares two. With `forall a, b in …`, both.
@@ -158,32 +185,50 @@ A package, `game`, in this repository and with the version of the compiler, impo
 The largest danger is what makes Mosaic good for interfaces: each value that changes updates what depends on it. With thousands of things that move, that would be far too much. So **a thing in a game is a value and not a view**:
 
 ```mosaic
-import { Game, Input } from "game"
+import game.{Game, Input, Playable, play}
 
-struct Ship { at: Point, speed: Point, health: int }
+struct Ship { at: Point, speed: Point, health: int = 3 }
 
 struct World {
   ships: List<Ship> = []
   score: int = 0
-
-  mutating func step(input: Input) { … }                        // always the same 1/60 s
-  func draw(canvas: Canvas, before: World, part: float) { … }   // as often as the screen wants
 }
 
-component Play {
+extend World: Playable {
+  /// Always the same 1/60 s.
+  mutating func step(input: Input) {
+    for i in ships.indices { ships[i].at += ships[i].speed }
+    if input.fire { score += 1 }
+  }
+
+  /// As often as the screen shows pictures. `part` says how far it is on the way from `before` to this step.
+  func draw(canvas: Canvas, before: World, part: float) {
+    for ship in ships {
+      canvas.fill_circle(ship.at, radius: 6px, paint: color.accent)
+    }
+  }
+}
+
+component Match {
   state world = World()
 
-  Stack {
-    Game(bind world, steps: 60)
-    Text("${world.score}")                                      // an ordinary view above it
+  Box {
+    Game(world: bind world, steps: 60)
+    // An ordinary view above it.
+    Text("${world.score}")
   }
+}
+
+test "a shot counts" {
+  let world = play(World(), [Input(fire: true)])
+  expect world.score == 1
 }
 ```
 
 - **Steps of the same length**, and pictures as often as the screen shows them, mixed from the last two steps. After a pause, at most five steps are made up for.
 - `Game` is **one** view for the compiler. `world` counts as changed once for each picture, and `score` updates its text only if it is another number.
 - **Menus, inventory, settings, the level editor** and tools for the developer are ordinary Mosaic, over the game or beside it. That is what other engines are worst at.
-- `trait World` may be better than two functions with fixed names. Whoever builds it decides with three games written both ways.
+- **`Playable` is a trait** with the two functions `step` and `draw`, so the compiler says what a world lacks. A `draw` can't have type parameters today. The package gives its canvas to a function `(Canvas) -> void` instead, which works.
 
 **Entities.** No entity component system at first. A list for each kind of thing is shorter, is checked, and is fast as soon as [lists in a struct are](low-level.md#3-layout). Two things are to be measured in the first step, because the approved design left them out for want of a program that needs them:
 
@@ -195,7 +240,7 @@ component Play {
 ### What only Mosaic can do here
 
 - **The same game twice.** Chance, time and input come from services, and steps have one length. So the inputs of a session are the whole session: a replay, a report of a bug and a test are the same small file.
-- **Tests without a screen:** `play(world, inputs, steps: 600)`, then `expect world.score == 3`. `mosaic render` shows the picture at any step.
+- **Tests without a screen**, like the one above: `play` makes one step for each input. `mosaic render` shows the picture at any step.
 - **Specs for rules:** nobody falls out of the level, every level can be won, health is never below zero. `mosaic prove` tries many inputs and gives the shortest that breaks it. Where it can't try all, it has to say so.
 - Agents can write games that they can check, which they can't in engines with an editor.
 
@@ -213,7 +258,7 @@ component Play {
 
 ## 6 Phones
 
-**Today** `mosaic build --target ios` and `--target android` make projects and packages, and both are being tested. The look and the scrolling of the system are there, as well as services for files, storage, clipboard, sharing and notifications. But on Apple's systems and Android, the code for storage, clipboard and notifications **has only been compiled and never run** ([stopped.md](../work/stopped.md)). `platform MapView { impl ios "MapKit.MKMapView" }` puts a view of the system into a program.
+**Today** `mosaic build --target ios` and `--target android` make projects and packages, and both are being tested. The look and the scrolling of the system are there, as well as services for files, storage, clipboard, sharing and notifications. But on Apple's systems and Android, the code for storage, clipboard and notifications **has only been compiled and never run** ([stopped.md](../work/stopped.md)). `platform MapView { … impl ios "MapKit.MKMapView" }` puts a view of the system into a program.
 
 People choose Flutter for phones because of its packages for what a phone can do, and its tools. Two things are needed for that:
 
