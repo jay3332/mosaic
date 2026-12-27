@@ -5,7 +5,7 @@
 //!   becomes a [derived token](crate::Token::derived). Functions stay as they were written.
 //! - [`OptLevel::Release`] also evaluates constant parts of code, picks branches, puts small functions and function values in place of
 //!   their calls, and takes out what isn't used: locals, functions, cells, properties and views. It knows the whole program, so a context that
-//!   nothing provides with another value than its own is a constant.
+//!   nothing provides with another value than its own is a constant, and so is a token with one value in all themes that can be in force.
 //!
 //! What stays the same: every value down to the bits of a `float`, whether, where and in which order something stops the program, has
 //! an effect or prints, and what the tests of a program see. What waits for the size of its instance, what an instance is told about it, and

@@ -1,12 +1,12 @@
 //! What a page has of the library depends on the whole program: a control that adapts to what is around it brings nothing for places that it is
-//! never in.
+//! never in, and a length that is the same in all themes of the page is a number.
 
 mod common;
 
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{Optimize, Program};
+use mosaic_ir::{ExprKind, Optimize, Program, visit::read};
 use mosaic_js::{Entry, Options, generate};
 
 /// The app of a file as a release build for the web has it, and its script.
@@ -34,6 +34,25 @@ fn compile(source: &str) -> (Program, String) {
 
 fn has(program: &Program, comp: &str) -> bool {
     program.comps.iter().any(|c| c.name.as_str() == comp)
+}
+
+/// Whether some code asks the theme for a token.
+fn asks(program: &Program, token: &str) -> bool {
+    struct Asks<'p>(&'p Program, &'p str, bool);
+    impl read::Visitor for Asks<'_> {
+        fn expr(&mut self, e: &mosaic_ir::Expr) {
+            if let ExprKind::Token(id) = &e.kind {
+                self.2 |= self.0.tokens[*id].name.as_str() == self.1;
+            }
+            read::walk_expr(self, e);
+        }
+    }
+    let mut asks = Asks(program, token, false);
+    let funcs = program.funcs.iter();
+    funcs.for_each(|func| read::Visitor::func(&mut asks, func));
+    let comps = program.comps.iter();
+    comps.for_each(|comp| read::Visitor::component(&mut asks, comp));
+    asks.2
 }
 
 const CONTROLS: [&str; 3] = [
@@ -112,4 +131,34 @@ export component App {
     let text = mosaic_ir::print::program(&program);
     assert!(text.contains("large mark"), "{text}");
     assert!(!text.contains("small mark"), "{text}");
+}
+
+const COUNTER: &str = r#"
+component Main {
+  state count = 0
+  Column {
+    Button(on click => count += 1) { "Count $count" }
+    MORE
+  }
+}
+"#;
+
+/// A `Button` compares its height with other sizes. In a terminal it has another one than in a window.
+#[test]
+fn themes_that_nobody_names_do_not_count() {
+    let compile = |settings: &str, more: &str| {
+        let own = "theme Low { control { height = 28px } }\n";
+        let app = format!("app Test {{\n  {settings}\n  window Main {{ Main() }}\n}}\n");
+        compile(&(app + own + &COUNTER.replace("MORE", more))).0
+    };
+    let height = "control.height";
+    assert!(!asks(&compile("", ""), height));
+    assert!(!asks(&compile("terminal_theme = Low", ""), height));
+    assert!(!asks(&compile("theme = Low", ""), height));
+    // Two for the same page.
+    let named = "Row(theme: Low) { Button(on click => count = 0) { \"Reset\" } }";
+    assert!(asks(&compile("", named), height));
+    let terminal = named.replace("Low", "TerminalTheme");
+    assert!(asks(&compile("", &terminal), height));
+    assert!(asks(&compile("dark_theme = Low.dark", ""), height));
 }

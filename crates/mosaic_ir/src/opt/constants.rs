@@ -13,7 +13,7 @@ use super::value::{Value, from_expr, is_constant, size_of_text, to_expr};
 use super::{Budget, OptLevel, OptOptions};
 use crate::{
     Attr, Code, Component, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
-    Program, Spec, Token, TokenId, TyId, mono, print,
+    Program, Spec, Token, TokenId, TyId, mono, print, stacks,
     visit::{Visitor, VisitorMut, read, write},
 };
 
@@ -24,7 +24,7 @@ const LARGEST: usize = 50_000;
 pub(super) struct Constants {
     /// By [`GlobalId`].
     pub globals: Vec<Option<Value>>,
-    /// Tokens with the same value in every theme, by [`TokenId`].
+    /// Tokens with the same value in every theme that can be in force, by [`TokenId`].
     pub tokens: Vec<Option<Value>>,
 }
 
@@ -50,13 +50,11 @@ impl Constants {
             options.level == OptLevel::Release && program.explores.is_empty() && !themes.is_empty();
         let mut tokens = vec![None; count];
         if fixed {
+            let used: Vec<_> = (themes_in_use(program).iter().map(|i| &themes[i])).collect();
             for (i, token) in tokens.iter_mut().enumerate() {
-                let first = themes[0][i].as_ref().filter(|v| v.is_data());
-                let everywhere = |v: &&Value| {
-                    themes
-                        .iter()
-                        .all(|t| t[i].as_ref().is_some_and(|w| w.same(v)))
-                };
+                let first = used[0][i].as_ref().filter(|v| v.is_data());
+                let everywhere =
+                    |v: &&Value| (used.iter()).all(|t| t[i].as_ref().is_some_and(|w| w.same(v)));
                 *token = first.filter(everywhere).cloned();
             }
         }
@@ -99,6 +97,31 @@ impl Constants {
         }
         constants
     }
+}
+
+/// The themes that can be in force somewhere: those of the app, and those that the program names. A theme that is only declared doesn't
+/// count, such as `TerminalTheme` in a program for windows, where each length is another one than in all other themes.
+fn themes_in_use(program: &Program) -> BitSet {
+    let all = || program.themes.indices().map(Idx::index).collect();
+    let Some(app) = &program.app else {
+        return all();
+    };
+    let named = stacks::named(program);
+    // `theme.dark` of a theme that is only known while running is one that the program doesn't have as such.
+    if named.iter().any(|(_, form)| form.is_some()) {
+        return all();
+    }
+    let named = named.iter().map(|(theme, _)| *theme);
+    [
+        app.theme,
+        app.dark_theme,
+        app.terminal_theme,
+        app.terminal_dark_theme,
+    ]
+    .into_iter()
+    .chain(named)
+    .map(Idx::index)
+    .collect()
 }
 
 struct Work<'a> {

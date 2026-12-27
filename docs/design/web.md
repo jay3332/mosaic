@@ -46,9 +46,10 @@ The [README of the runtime](../../crates/mosaic_js/runtime/README.md) has the ex
 
 ## What a program doesn't need
 
-A release build looks at the whole program and leaves out what can't happen in it. The first is done for every target.
+A release build looks at the whole program and leaves out what can't happen in it. The first two are done for every target.
 
 - **Contexts.** If nothing provides a context with another value than the one that it is declared with, it is a constant, and what components would do for other values goes away. So a `Switch` brings a `ListRow` along only if there is a `RowGroup` somewhere in the program. Where a `provide` stands doesn't matter: behind an `if` or on another route it can be around any instance some day.
+- **Tokens.** One that is the same in every theme that can be in force is a constant. These are the themes of the app and all that the program names, as for the [prover](proving.md#what-is-assumed). A theme that is only declared doesn't count, and `terminal_theme` counts only in a program for terminals.
 
 ## Values
 

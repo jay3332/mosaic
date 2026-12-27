@@ -1,9 +1,11 @@
-//! What the optimizer knows of what is around an instance: contexts that nothing provides are constants.
+//! What the optimizer knows of what is around an instance: contexts that nothing provides are constants, and tokens that are the same in every
+//! theme that can be in force.
 
 mod common;
 
 use common::{ROOT, column, text_node};
-use mosaic_base::{IndexVec, Span};
+use mosaic_abi::PropId;
+use mosaic_base::{IndexVec, Span, Symbol};
 use mosaic_ir::{
     builder::*,
     mono::{MonoOptions, mono_with},
@@ -409,4 +411,144 @@ fn nothing_is_known_while_developing() {
     p.b.view(page, ROOT, shown);
     let program = mono_with(p.b.finish(), &MonoOptions::default()).expect("a program that ends");
     is_open(&print::program(&opt(program, &OptOptions::default())));
+}
+
+// Themes
+
+/// Themes with a height each. The tokens are `height` and `look.dark`.
+fn themes(heights: &[(&str, f64)]) -> Builder {
+    let mut b = Builder::new();
+    for (name, ty) in [("height", T::PX), ("look.dark", T::BOOL)] {
+        b.program.tokens.push(Token {
+            name: name.into(),
+            ty,
+            derived: None,
+        });
+    }
+    for (name, height) in heights {
+        b.program.themes.push(Theme {
+            name: Symbol::new(name),
+            values: [px(*height), boolean(name.ends_with("Dark"))]
+                .into_iter()
+                .collect(),
+            spans: [Span::default(); 2].into_iter().collect(),
+            span: Span::default(),
+        });
+    }
+    b
+}
+
+const ALL: [(&str, f64); 5] = [
+    ("Base", 36.0),
+    ("BaseDark", 36.0),
+    ("TerminalTheme", 16.0),
+    ("TerminalThemeDark", 16.0),
+    ("Dense", 28.0),
+];
+
+fn theme_ty(b: &mut Builder) -> TyId {
+    let theme = b.program.opaques.push(Opaque {
+        name: "Theme".into(),
+        close: None,
+        foreign: None,
+    });
+    b.ty(Ty::Opaque(theme))
+}
+
+/// `Text("low", pad_top: height)` in an app with the themes of [`ALL`], which has more themes for a terminal. `more` adds what else there is
+/// in `Page`.
+fn height_of(target: Option<&str>, more: impl FnOnce(&mut Builder, CompId)) -> String {
+    let mut b = themes(&ALL);
+    let page = b.component("Page");
+    let mut low = text_node(Code::constant(string("low")));
+    let height = make(ExprKind::Token(TokenId(0)), T::PX);
+    low.attrs.push(Attr::constant(PropId::PadTop, height));
+    b.view(page, ROOT, View::Node(Box::new(low)));
+    more(&mut b, page);
+    b.program.app = Some(App {
+        dark_theme: ThemeId(1),
+        terminal_theme: ThemeId(2),
+        terminal_dark_theme: ThemeId(3),
+        ..app(page, vec![])
+    });
+    let wanted = MonoOptions {
+        target: target.map(Symbol::new),
+        ..MonoOptions::app()
+    };
+    let text = print::program(&optimized_for(b.finish(), &wanted));
+    let line = text.lines().find(|line| line.contains("pad_top = "));
+    line.unwrap_or(&text).trim().to_owned()
+}
+
+const OPEN: &str = "pad_top = height";
+
+/// `Dense` is in the program, but it is never shown.
+#[test]
+fn only_themes_in_use_count() {
+    let nothing = |_: &mut Builder, _| {};
+    assert_eq!(height_of(Some("web"), nothing), "pad_top = 36.0px");
+    assert_eq!(height_of(Some("linux"), nothing), "pad_top = 36.0px");
+    assert_eq!(height_of(Some("terminal"), nothing), "pad_top = 16.0px");
+    // It can be shown in a window and in a terminal.
+    assert_eq!(height_of(None, nothing), OPEN);
+}
+
+/// Any theme can be shown on any target, if the program names it.
+#[test]
+fn a_theme_that_is_named_counts() {
+    for theme in [2, 4] {
+        let as_view = |b: &mut Builder, page| {
+            let ty = theme_ty(b);
+            let maybe = b.optional(ty);
+            let named = make(ExprKind::Const(Const::Int(theme)), ty);
+            let named = make(ExprKind::Some(Box::new(named)), maybe);
+            let mut part = column(vec![]);
+            part.attrs.push(Attr::constant(PropId::Theme, named));
+            b.view(page, ROOT, View::Node(Box::new(part)));
+        };
+        assert_eq!(height_of(Some("web"), as_view), OPEN, "{theme}");
+        // In a constant that a function reads.
+        let as_value = |b: &mut Builder, page| {
+            let ty = theme_ty(b);
+            let named = b.global("chosen", make(ExprKind::Const(Const::Int(theme)), ty));
+            let id = b.method(page, ROOT, "choose", &[], ty, |_| {
+                make(ExprKind::Global(named), ty)
+            });
+            b.program.funcs[id].is_async = true;
+            b.program.comps[page].mounts.push(id);
+        };
+        assert_eq!(height_of(Some("web"), as_value), OPEN, "{theme}");
+    }
+}
+
+/// `chosen.dark`, of a theme that is only known while running, is none of those that the program has.
+#[test]
+fn a_form_that_is_made_while_running_counts() {
+    let turned = |b: &mut Builder, page| {
+        let ty = theme_ty(b);
+        let maybe = b.optional(ty);
+        let dark = b.intrinsic("theme.dark", &[("self", ty)], ty);
+        let mut part = column(vec![]);
+        let base = make(ExprKind::Const(Const::Int(0)), ty);
+        let value = b.code(|f| make(ExprKind::Some(Box::new(f.call(dark, vec![base]))), maybe));
+        part.attrs.push(Attr {
+            prop: PropId::Theme,
+            value,
+        });
+        b.view(page, ROOT, View::Node(Box::new(part)));
+    };
+    assert_eq!(height_of(Some("web"), turned), OPEN);
+}
+
+/// Somebody else says which themes such a program has.
+#[test]
+fn without_an_app_every_theme_counts() {
+    let mut b = themes(&ALL);
+    let page = b.component("Page");
+    let mut low = text_node(Code::constant(string("low")));
+    let height = make(ExprKind::Token(TokenId(0)), T::PX);
+    low.attrs.push(Attr::constant(PropId::PadTop, height));
+    b.view(page, ROOT, View::Node(Box::new(low)));
+    let text = print::program(&optimized(b.finish()));
+    assert!(text.contains(OPEN), "{text}");
 }
