@@ -49,6 +49,8 @@ pub struct Options {
     pub prerender: bool,
     /// The path that the program lives at, such as `/` or `/shop/`.
     pub base_path: String,
+    /// Makes a source map too, if the sources are there.
+    pub maps: bool,
     /// What is generated.
     pub entry: Entry,
 }
@@ -63,6 +65,7 @@ impl Options {
             fidelity: Fidelity::Normal,
             prerender: false,
             base_path: "/".to_owned(),
+            maps: true,
             entry,
         }
     }
@@ -134,6 +137,12 @@ impl Output {
         self.files.push(File { path, text });
     }
 
+    /// Whether none of the first screens could be in the pages.
+    pub(crate) fn is_empty_at_first(&self) -> bool {
+        let is_page = |file: &&File| file.path.ends_with("index.html");
+        !self.empty.is_empty() && self.files.iter().filter(is_page).count() <= 1
+    }
+
     /// The text of a file.
     pub fn text(&self, path: &str) -> Option<&str> {
         let mut files = self.files.iter();
@@ -147,7 +156,8 @@ pub fn asset_address(path: &str) -> String {
     format!("assets/{}", path.replace('?', "%3F"))
 }
 
-/// Generates the files for a program, which must be the result of `mono`, and better also of `opt`. With `sources`, there is a source map.
+/// Generates the files for a program, which must be the result of `mono`, and better also of `opt`. With `sources`, it can say
+/// where something is, and there is a source map if `options` want one.
 ///
 /// # Errors
 /// When the program has something that can't be generated yet.
@@ -203,11 +213,13 @@ struct Made {
     needs: Needs,
 }
 
-fn script(
+/// Generates the code of a program, and gives it to `then` before the runtime is in it.
+pub(crate) fn generated<T>(
     program: &Program,
     sources: Option<&SourceMap>,
     options: &Options,
-) -> Result<Made, Vec<Missing>> {
+    then: impl FnOnce(Gen<'_>) -> T,
+) -> T {
     let program = follow_defaults(program);
     let facts = Facts::of(&program, options);
     let mut g = Gen::new(&facts, options);
@@ -223,14 +235,24 @@ fn script(
         }
     }
     g.finish();
-    // Tests show views too, and all of them can run in a browser.
-    let is_page = !matches!(options.entry, Entry::Functions(_)) || g.has_views();
-    let page = is_page.then(|| g.page());
-    let needs = g.needs();
-    Ok(Made {
-        script: g.linked()?,
-        page,
-        needs,
+    then(g)
+}
+
+fn script(
+    program: &Program,
+    sources: Option<&SourceMap>,
+    options: &Options,
+) -> Result<Made, Vec<Missing>> {
+    generated(program, sources, options, |mut g| {
+        // Tests show views too, and all of them can run in a browser.
+        let is_page = !matches!(options.entry, Entry::Functions(_)) || g.has_views();
+        let page = is_page.then(|| g.page());
+        let needs = g.needs();
+        Ok(Made {
+            script: g.linked()?,
+            page,
+            needs,
+        })
     })
 }
 
@@ -240,7 +262,7 @@ fn check(conditions: &[String]) -> String {
     format!("<script>{all}?document.currentScript.remove():document.body.textContent=''</script>")
 }
 
-fn make_small(script: &mut Script, options: &Options) {
+pub(crate) fn make_small(script: &mut Script, options: &Options) {
     if options.is_release() {
         crate::small::make_small(script);
     }
@@ -413,13 +435,24 @@ fn later_needs(screens: &Screens, sources: Option<&SourceMap>) -> Vec<Need> {
     all
 }
 
-fn files(script: &Script, sources: Option<&SourceMap>, options: &Options) -> Output {
+/// The script as it is written, with what a source map needs if there will be one.
+fn written(script: &Script, options: &Options, maps: bool) -> write::Text {
     let style = Style {
         is_readable: options.is_dev,
         shortens_properties: options.is_release(),
-        maps: sources.is_some(),
+        maps,
     };
-    let mut text = write::write(script, style);
+    write::write(script, style)
+}
+
+/// The script as it is in a file without a source map.
+pub(crate) fn text_of(script: &Script, options: &Options) -> String {
+    written(script, options, false).code
+}
+
+fn files(script: &Script, sources: Option<&SourceMap>, options: &Options) -> Output {
+    let sources = sources.filter(|_| options.maps);
+    let mut text = written(script, options, sources.is_some());
     let map = sources.map(|sources| write::source_map(&text, "app.js", sources));
     if map.is_some() && options.is_dev {
         text.code.push_str("//# sourceMappingURL=app.js.map\n");

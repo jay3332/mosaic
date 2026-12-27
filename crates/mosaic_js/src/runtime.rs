@@ -113,7 +113,11 @@ const NEEDS: &[(&str, Part)] = {
 
 /// A set of [`Part`]s.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct Parts(u64);
+pub struct Parts {
+    all: u64,
+    /// Those that don't only follow from others.
+    asked: u64,
+}
 
 impl Parts {
     /// Every one but [`Part::DEV`].
@@ -129,14 +133,19 @@ impl Parts {
 
     /// Adds one and those that follow from it.
     pub fn add(&mut self, part: Part) {
+        self.asked |= 1 << part as u64;
+        self.follow(part);
+    }
+
+    fn follow(&mut self, part: Part) {
         if self.has(part) {
             return;
         }
-        self.0 |= 1 << part as u64;
+        self.all |= 1 << part as u64;
         for (from, to) in FOLLOW {
             if *from == part {
                 for part in *to {
-                    self.add(*part);
+                    self.follow(*part);
                 }
             }
         }
@@ -144,7 +153,18 @@ impl Parts {
 
     /// Whether it is one of them.
     pub const fn has(self, part: Part) -> bool {
-        self.0 & 1 << part as u64 != 0
+        self.all & 1 << part as u64 != 0
+    }
+
+    /// Those that are still there when nobody asks for some of them.
+    fn without(self, is_out: &dyn Fn(&str) -> bool) -> Self {
+        let mut parts = Self::default();
+        for part in Part::ALL {
+            if self.asked & 1 << *part as u64 != 0 && !is_out(part.name()) {
+                parts.add(*part);
+            }
+        }
+        parts
     }
 
     fn has_name(self, name: &str) -> bool {
@@ -154,7 +174,7 @@ impl Parts {
 }
 
 /// The functions and constants of the runtime that a program uses.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Runtime {
     vars: HashMap<&'static str, Var>,
     /// Besides those that follow from the functions that are used.
@@ -178,11 +198,24 @@ impl Runtime {
             .or_insert_with(|| vars.add(Symbol::new(name)))
     }
 
+    /// Whether the program asks for one of these parts and functions.
+    pub(crate) fn has_any(&self, is_it: impl Fn(&str) -> bool) -> bool {
+        let mut parts = Part::ALL.iter().filter(|part| self.parts.has(**part));
+        parts.any(|part| is_it(part.name())) || self.vars.keys().any(|name| is_it(name))
+    }
+
     /// Puts what the program needs in front of it.
     ///
     /// # Panics
     /// When the program uses a name that the runtime doesn't have.
-    pub fn link(mut self, script: &mut Script) {
+    pub fn link(self, script: &mut Script) {
+        self.link_without(script, &|_| false);
+    }
+
+    /// The same as if nobody asked for these parts and functions, which shows how much they are. The script doesn't run then: where the program has
+    /// such a function, there is a number.
+    pub(crate) fn link_without(mut self, script: &mut Script, is_out: &dyn Fn(&str) -> bool) {
+        self.parts = self.parts.without(is_out);
         let mut asked = Asked(vec![false; script.vars.len()]);
         for item in &script.items {
             asked.expr(&item.value);
@@ -192,11 +225,8 @@ impl Runtime {
             asked.0[var.0 as usize] = true;
         }
         for (name, part) in NEEDS {
-            if self
-                .vars
-                .get(name)
-                .is_some_and(|var| asked.0[var.0 as usize])
-            {
+            let var = self.vars.get(name).filter(|_| !is_out(name));
+            if !is_out(part.name()) && var.is_some_and(|var| asked.0[var.0 as usize]) {
                 self.parts.add(*part);
             }
         }
@@ -260,10 +290,25 @@ impl Runtime {
         for (var, _) in &script.exports {
             used.var(*var);
         }
+        let outs = self.vars.iter().filter(|(name, _)| is_out(name));
+        let outs: Vec<Var> = outs.map(|(_, var)| *var).collect();
+        let next = std::mem::take(&mut used.next).into_iter();
+        let (outs, next): (Vec<usize>, Vec<usize>) =
+            next.partition(|i| outs.contains(&found[*i].var));
+        // The runtime itself can need them too.
+        for i in &outs {
+            used.found[*i] = false;
+        }
+        used.next = next;
         while let Some(i) = used.next.pop() {
             used.expr(&found[i].value);
         }
-        let used = used.found;
+        let mut used = used.found;
+        for i in outs {
+            if !std::mem::replace(&mut used[i], true) {
+                found[i].value = Expr::Num(0.0);
+            }
+        }
         let kept = found
             .into_iter()
             .zip(used)

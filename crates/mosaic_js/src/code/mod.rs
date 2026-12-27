@@ -353,7 +353,14 @@ impl<'p> Gen<'p> {
     }
 
     /// The same, before it was made small.
-    pub(crate) fn linked(mut self) -> Result<Script, Vec<Missing>> {
+    pub(crate) fn linked(self) -> Result<Script, Vec<Missing>> {
+        let (mut script, runtime) = self.unlinked()?;
+        runtime.link(&mut script);
+        Ok(script)
+    }
+
+    /// The code of the program, and what has to be linked with it.
+    pub(crate) fn unlinked(mut self) -> Result<(Script, Runtime), Vec<Missing>> {
         self.finish();
         if !self.missing.is_empty() {
             return Err(self.missing);
@@ -367,8 +374,13 @@ impl<'p> Gen<'p> {
         if turned::has_turned(self.program) {
             self.runtime.parts.add(runtime::Part::TURNED);
         }
-        self.runtime.link(&mut self.script);
-        Ok(self.script)
+        Ok((self.script, self.runtime))
+    }
+
+    /// Who asks for some parts and functions of the runtime, by their names. `word` is what is written for them, if that is always the same.
+    pub(crate) fn who_asks(&self, word: &str, is_it: impl Fn(&str) -> bool) -> Vec<needs::Need> {
+        let places = Places::new(self.program, self.known_plan(), self.sources);
+        places.askers(word, self.asks.sites(is_it))
     }
 
     /// Why the program has a script, as far as that can be seen without running it, and why it has to show its places itself instead of having a page for

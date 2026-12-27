@@ -1,4 +1,4 @@
-//! Why a program has a script.
+//! Why a program has a script, and why each part of the runtime is in it.
 //!
 //! While code is generated, [`Asks`] notes where something of the runtime is asked for. [`Search`] looks through the views and cells of the program for
 //! everything that can happen after the first screen. A place in the library says little to somebody who has written a program, so it becomes the places
@@ -87,6 +87,15 @@ impl Asks {
     pub fn of(&self, name: &str) -> &[Site] {
         self.0.get(name).map_or(&[], Vec::as_slice)
     }
+
+    /// The same for several names, in the order of the sources.
+    pub fn sites(&self, is_it: impl Fn(&str) -> bool) -> Vec<Site> {
+        let of = self.0.iter().filter(|(name, _)| is_it(name));
+        let mut all: Vec<Site> = of.flat_map(|(_, sites)| sites).copied().collect();
+        all.sort_by_key(|site| (site.at.file.0, site.at.start, site.comp));
+        all.dedup();
+        all
+    }
 }
 
 /// Whether the program has written it, and not the library.
@@ -168,6 +177,41 @@ impl<'a, 'p> Places<'a, 'p> {
         if out.is_empty() {
             let name = site.comp.map(|comp| self.program.comps[comp].name);
             out.push((Distance::MAX, name, site.at));
+        }
+        out
+    }
+
+    /// Who asks for something of the runtime: what the program has written itself comes first, and then each component of the library once. `word` is what
+    /// is written for it, if that is always the same.
+    pub fn askers(&self, word: &str, sites: Vec<Site>) -> Vec<Need> {
+        let (own, others): (Vec<Site>, Vec<Site>) =
+            sites.into_iter().partition(|site| self.is_own(site.at));
+        let count = own.len();
+        let mut out: Vec<Need> = Vec::new();
+        for (i, site) in own.into_iter().chain(others).enumerate() {
+            let comp = site.comp.map(|comp| &self.program.comps[comp]);
+            let at = match comp {
+                Some(comp) if site.at == Span::default() => comp.span,
+                _ => site.at,
+            };
+            // Code of one component can stand in another.
+            let name = comp.filter(|comp| comp.span.file == at.file);
+            let name = name.map(|comp| comp.name.as_str());
+            let is_own = i < count;
+            let what = match (word, name) {
+                ("", Some(name)) => format!("`{name}`"),
+                ("", None) => "code".to_owned(),
+                (word, Some(name)) if !is_own => format!("{word} of `{name}`"),
+                (word, _) => word.to_owned(),
+            };
+            let is_there = |need: &Need| {
+                let is_same = need.what == what && need.at.file == at.file;
+                is_same && (!is_own || word.is_empty() || need.at == at)
+            };
+            if !out.iter().any(is_there) {
+                let why = String::new();
+                out.push(Need { what, at, why });
+            }
         }
         out
     }

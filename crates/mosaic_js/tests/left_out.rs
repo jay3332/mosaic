@@ -6,7 +6,7 @@ use mosaic_check::Project;
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_js::{Entry, Options, Output, generate};
+use mosaic_js::{Entry, Options, Output, explain, generate};
 
 const APP: &str = "app Small { window Main(title: \"Small\") { Main() } }";
 
@@ -525,4 +525,82 @@ fn pages_without_a_script() {
         check(name, *needs, &format!("{HOME}\n{more}\n{app}\n"));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What the runtime does in the script of a program, with who asks for it.
+#[test]
+fn what_the_runtime_is_for() {
+    let source = format!(
+        "component Main {{
+  state open = false
+  Column {{
+    Text(\"a\", role: .button, on click => open = !open)
+    if open {{ Text(\"b\") }}
+    Tile()
+    Link(\"c\", href: \"https://ada.dev\")
+  }}
+}}
+component Tile {{ Box(width: 10px, height: 10px, animate: linear(200ms), background: color.accent) }}
+{APP}"
+    );
+    let (project, program) = ready(&source);
+    let options = Options::release(Entry::App);
+    let output = generate(&program, Some(project.sources()), &options).expect("a script");
+    let shares = explain(&program, project.sources(), &options, &output, &str::len);
+    let shares = shares.expect("the same script");
+    let whole = output.text("app.js").expect("a script").len();
+    let all: usize = shares.iter().map(|share| share.size).sum();
+    assert!(all < whole, "{all} of {whole}");
+    let of = |name: &str| {
+        let share = shares.iter().find(|share| share.name == name);
+        share.unwrap_or_else(|| panic!("no {name}: {shares:?}"))
+    };
+    for (name, what, line) in [
+        ("moving siblings", "`animate`", 10),
+        ("clicks", "`on click`", 4),
+        ("links", "`href` of `Link`", 0),
+    ] {
+        let share = of(name);
+        assert!(share.size > 100, "{share:?}");
+        assert_eq!(share.size, share.compressed);
+        let need = &share.needs[0];
+        assert_eq!(need.what, what);
+        let place = project.sources().locate(need.at);
+        let is_there = match line {
+            0 => place.starts_with("std/ui/basics.mos:"),
+            line => place.starts_with(&format!("small.mos:{line}:")),
+        };
+        assert!(is_there, "{name}: {place}");
+    }
+    assert!(
+        shares.iter().all(|share| share.name != "layers"),
+        "{shares:?}"
+    );
+}
+
+/// A place in the source map for each character of a short script, or nothing for what is of the runtime.
+#[test]
+fn the_runtime_is_no_ones_in_the_source_map() {
+    let source = format!(
+        "component Main {{ state n = 0\n Text(\"$n\", role: .button, on click => n += 1) }}\n{APP}"
+    );
+    let output = build_with(&source, &Options::release(Entry::App));
+    let map = output.text("app.js.map").expect("a map");
+    let (_, mappings) = map.split_once("\"mappings\":\"").expect("mappings");
+    // Whatever begins without a source has one number only, and there is at least one of these behind something of the program.
+    let segments = mappings
+        .split_once('"')
+        .expect("their end")
+        .0
+        .split([',', ';']);
+    let numbers = |segment: &str| {
+        let is_last = |c: &char| "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef".contains(*c);
+        segment.chars().filter(is_last).count()
+    };
+    let segments: Vec<usize> = segments.map(numbers).collect();
+    let first = segments
+        .iter()
+        .position(|count| *count > 1)
+        .expect("a place in the program");
+    assert!(segments[first..].contains(&1), "{segments:?}");
 }

@@ -22,6 +22,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `src/small/` | Makes release scripts smaller, see below |
 | `src/css/` | Styles and the style sheet |
 | `src/first/` | Runs the script to get the first screen as HTML, see below |
+| `src/explain.rs` | `explain`: what each use of the runtime adds to a script. It leaves the parts and functions of one out and looks how much smaller the script is |
 | `runtime/` | The runtime itself, with its own tests and hand-written examples |
 | `runtime/dom/` | A small DOM for Node, in which test blocks run without a browser, see below |
 
@@ -42,7 +43,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `calls.rs` | Which cells of services functions read, also through other functions |
 | `locale.rs` | Functions that need the tables of languages, and the constant with those that a program uses |
 | `constants.rs`, `types.rs` | Constants of modules, questions about types |
-| `needs.rs` | What in a program needs a script, for `Output::needs` |
+| `needs.rs` | What in a program needs a script (`Output::needs`), and who asks for a part of the runtime |
 | `view/` | Views, see below |
 
 `src/small/` goes through a finished script, only in release:
