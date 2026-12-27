@@ -1,0 +1,400 @@
+//! A function that a cell keeps stays the same when something changes that it reads. Whoever calls it has to follow all the same.
+
+component Saved {
+  state count = 0
+  state saved: () -> int = () => 0
+  Column {
+    Button("save", on click => saved = () => count)
+    Button("more", on click => count += 1)
+    Text("saved ${saved()}")
+  }
+}
+test "the text follows" {
+  let view = render Saved()
+  view.find(.button, "save").click()
+  view.find(.button, "more").click()
+  expect view.text == "save\nmore\nsaved 1"
+  view.find(.button, "more").click()
+  expect view.text == "save\nmore\nsaved 2"
+}
+
+component InComputed {
+  state n = 1
+  state kept: () -> int = () => n
+  computed twice = kept() * 2
+  computed four = twice * 2
+  Column {
+    Button("more", on click => n += 1)
+    Text("text $four")
+  }
+}
+test "in a computed value" {
+  let view = render InComputed()
+  view.find(.button, "more").click()
+  expect view.text == "more\ntext 8"
+}
+
+component InWatch {
+  state n = 1
+  state kept: () -> int = () => n
+  state seen: List<int> = []
+  watch kept() { seen.push(kept()) }
+  Column {
+    Button("more", on click => n += 1)
+    Text("seen ${seen.map(item => "$item").join(", ")}")
+  }
+}
+test "in a watch" {
+  let view = render InWatch()
+  view.find(.button, "more").click()
+  view.find(.button, "more").click()
+  expect view.text == "more\nseen 2, 3"
+}
+
+component InChoices {
+  state n = 1
+  state kept: (int) -> bool = i => i <= n
+  Column {
+    Button("more", on click => n += 1)
+    if kept(2) { Text("two") } else { Text("not two") }
+    for i in 1..5 { if kept(i) { Text("item $i") } }
+    let all = [1, 2, 3, 4].filter(kept)
+    Text("all ${all.map(item => "$item").join(", ")}")
+    for i in [1, 2, 3, 4].filter(kept) { Text("i $i") }
+    match [1, 2, 3, 4].filter(kept).count {
+      case 1 => Text("one")
+      case 2 => Text("two of them")
+      case _ => Text("many")
+    }
+  }
+}
+test "in choices" {
+  let view = render InChoices()
+  expect view.text == "more\nnot two\nitem 1\nall 1\ni 1\none"
+  view.find(.button, "more").click()
+  expect view.text == "more\ntwo\nitem 1\nitem 2\nall 1, 2\ni 1\ni 2\ntwo of them"
+}
+
+component Shows {
+  property run: () -> string
+  Text("child ${run()}")
+}
+component Hands {
+  property run: () -> string
+  Shows(run: () => "(${run()})")
+}
+component ToChild {
+  state n = 1
+  state kept: () -> string = () => "$n"
+  Column {
+    Button("more", on click => n += 1)
+    Shows(run: kept)
+    Shows(run: () => "<${kept()}>")
+    Hands(run: kept)
+  }
+}
+test "to a child" {
+  let view = render ToChild()
+  view.find(.button, "more").click()
+  expect view.text == "more\nchild 2\nchild <2>\nchild (2)"
+}
+
+context label: () -> string = () => "none"
+component Reads {
+  consume label
+  Text("reads ${label()}")
+}
+component InContext {
+  state n = 1
+  state kept: () -> string = () => "$n"
+  Column {
+    Button("more", on click => n += 1)
+    provide label = kept { Reads() }
+  }
+}
+test "in a context" {
+  let view = render InContext()
+  view.find(.button, "more").click()
+  expect view.text == "more\nreads 2"
+}
+
+enum Way { case nothing  case shows(() -> string) }
+struct Heading { title: string, show: (int) -> string }
+component InValues {
+  state n = 1
+  state maybe: (() -> string)? = none
+  state heading = Heading(title: "", show: i => "$i")
+  state way: Way = .nothing
+  state many: List<() -> string> = []
+  state named: Map<string, () -> string> = [:]
+  Column {
+    Button("save", on click {
+      maybe = () => "maybe $n"
+      heading.show = i => "heading ${i + n}"
+      way = .shows(() => "way $n")
+      many = [() => "many $n", () => "more $n"]
+      named["a"] = () => "named $n"
+    })
+    Button("more", on click => n += 1)
+    if let f = maybe { Text(f()) }
+    Text(heading.show(1))
+    if let .shows(f) = way { Text(f()) }
+    match way {
+      case .shows(f) => Text("match ${f()}")
+      case .nothing => Text("no way")
+    }
+    for f in many { Text(f()) }
+    for f in many { Shows(run: f) }
+    if let f = named["a"] { Text(f()) }
+  }
+}
+test "in values" {
+  let view = render InValues()
+  view.find(.button, "save").click()
+  view.find(.button, "more").click()
+  expect view.text == "save\nmore\nmaybe 2\nheading 3\nway 2\nmatch way 2\nmany 2\nmore 2\nchild many 2\nchild more 2\nnamed 2"
+}
+
+component Gives {
+  property name: string
+  state own = 1
+  event give(f: () -> string)
+  Row {
+    Button("give", on click => give(() => "$name $own"))
+    Button("own", on click => own += 1)
+  }
+}
+component FromBelow {
+  state n = 1
+  state kept: () -> string = () => "nothing"
+  Column {
+    Text("before ${kept()}")
+    Gives(name: "name $n", on give(f) => kept = f)
+    Text("after ${kept()}")
+    Button("more", on click => n += 1)
+  }
+}
+test "from below" {
+  let view = render FromBelow()
+  view.find(.button, "give").click()
+  view.find(.button, "own").click()
+  expect view.text == "before name 1 2\ngive own\nafter name 1 2\nmore"
+  view.find(.button, "more").click()
+  expect view.text == "before name 2 2\ngive own\nafter name 2 2\nmore"
+}
+
+component FromItems {
+  state n = 1
+  state kept: () -> string = () => "nothing"
+  Column {
+    Text("before ${kept()}")
+    for i in 0..<2 key i {
+      let name = "item ${i * 10 + n}"
+      Button("take $i", on click => kept = () => name)
+    }
+    for (at, i) in [n, n * 2].enumerated() {
+      Button("have $at", on click => kept = () => "$i")
+    }
+    Text("after ${kept()}")
+    Button("more", on click => n += 1)
+  }
+}
+test "from items" {
+  let view = render FromItems()
+  view.find(.button, "take 1").click()
+  expect view.text == "before item 11\ntake 0\ntake 1\nhave 0\nhave 1\nafter item 11\nmore"
+  view.find(.button, "more").click()
+  expect view.text == "before item 12\ntake 0\ntake 1\nhave 0\nhave 1\nafter item 12\nmore"
+  view.find(.button, "have 1").click()
+  expect view.text == "before 4\ntake 0\ntake 1\nhave 0\nhave 1\nafter 4\nmore"
+  view.find(.button, "more").click()
+  expect view.text == "before 6\ntake 0\ntake 1\nhave 0\nhave 1\nafter 6\nmore"
+}
+
+component Chain {
+  state n = 1
+  state a: () -> int = () => n
+  state b: () -> int = () => a() + 1
+  func c() -> int = b() + 1
+  Column {
+    Button("more", on click => n += 1)
+    Text("chain ${c()}")
+  }
+}
+test "chains" {
+  let view = render Chain()
+  view.find(.button, "more").click()
+  expect view.text == "more\nchain 4"
+}
+
+service store {
+  state n = 1
+  state kept: () -> string = () => "store $n"
+  func more() { n += 1 }
+  func shown() -> string = kept()
+  func keep(f: () -> string) { kept = f }
+}
+component FromService {
+  consume store
+  state own = 1
+  Column {
+    Button("more", on click => store.more())
+    Button("own", on click => own += 1)
+    Button("keep", on click => store.keep(() => "own $own"))
+    Text(store.shown())
+    Text(store.kept())
+  }
+}
+test "in a service" {
+  let view = render FromService()
+  view.find(.button, "more").click()
+  expect view.text == "more\nown\nkeep\nstore 2\nstore 2"
+  view.find(.button, "keep").click()
+  view.find(.button, "own").click()
+  expect view.text == "more\nown\nkeep\nown 2\nown 2"
+}
+
+component AsView {
+  state n = 1
+  state kept: (() -> View)? = none
+  Column {
+    Button("save", on click => kept = () => Text("view $n"))
+    Button("more", on click => n += 1)
+    if let f = kept { f() }
+  }
+}
+test "as a view" {
+  let view = render AsView()
+  view.find(.button, "save").click()
+  view.find(.button, "more").click()
+  expect view.text == "save\nmore\nview 2"
+}
+
+struct Entry { label: string, run: () -> void }
+component Counts {
+  property entries: List<Entry>
+  property wanted: (int) -> bool
+  state started = 0
+  watch wanted(1) { started += 1 }
+  Column {
+    for entry in entries { Button(entry.label, on click => entry.run()) }
+    Text("started $started, ${wanted(1)}")
+  }
+}
+component Mixed {
+  state n = 1
+  state label: () -> string = () => "label $n"
+  state wanted: (int) -> bool = i => i < n
+  state changes = 0
+  watch wanted(1) { changes += 1 }
+  Column {
+    Button("more", on click => n += 1)
+    Button("other", on click => wanted = i => i > n)
+    Counts(entries: [Entry(label: label(), run: () => n += 10)], wanted: wanted)
+    Text("changes $changes")
+  }
+}
+test "mixed" {
+  let view = render Mixed()
+  view.find(.button, "more").click()
+  expect view.text == "more\nother\nlabel 2\nstarted 1, true\nchanges 1"
+  view.find(.button, "label 2").click()
+  expect view.text == "more\nother\nlabel 12\nstarted 1, true\nchanges 1"
+  view.find(.button, "other").click()
+  expect view.text == "more\nother\nlabel 12\nstarted 2, false\nchanges 2"
+}
+// Code that calls a kept function and gives another function on, which a kept function reads.
+func chosen(n: int) -> () -> int = () => n
+
+component Child {
+  property show: () -> int
+  state saved: () -> int = () => 0
+  Column {
+    Text("child ${saved()}")
+    Button("take", on click => saved = () => show() + 1)
+  }
+}
+
+component GoesOn {
+  state n = 1
+  state kept: () -> int = () => 0
+  Column {
+    Text("own ${kept()}")
+    Child(show: chosen(kept()))
+    Button("keep", on click => kept = () => n)
+    Button("more", on click => n += 1)
+  }
+}
+test "a function that is given on" {
+  let view = render GoesOn()
+  view.find(.button, "keep").click()
+  view.find(.button, "take").click()
+  expect view.text == "own 1\nchild 2\ntake\nkeep\nmore"
+  view.find(.button, "more").click()
+  expect view.text == "own 2\nchild 3\ntake\nkeep\nmore"
+  view.find(.button, "more").click()
+  expect view.text == "own 3\nchild 4\ntake\nkeep\nmore"
+}
+
+// Reads in a handler what is computed with the function.
+component Own {
+  state n = 1
+  state seen = 0
+  state kept: () -> int = () => 0
+  computed twice = kept() * 2
+  Column {
+    Text("$twice")
+    Button("keep", on click => kept = () => n)
+    Button("more", on click {
+      seen = twice
+      n += 1
+      seen = seen * 100 + twice
+    })
+    Text("seen $seen")
+  }
+}
+test "is right in the handler at once" {
+  let view = render Own()
+  view.find(.button, "keep").click()
+  view.find(.button, "more").click()
+  expect view.text == "4\nkeep\nmore\nseen 204"
+}
+
+// A watch that changes what the function reads.
+component Watches {
+  state n = 1
+  state kept: () -> int = () => 0
+  state seen: List<int> = []
+  watch kept() {
+    seen.push(kept())
+    if n < 5 { n += 1 }
+  }
+  Column {
+    Text(seen.map(n => "$n").join(", "))
+    Button("keep", on click => kept = () => n)
+  }
+}
+test "a watch goes on until nothing changes" {
+  let view = render Watches()
+  view.find(.button, "keep").click()
+  expect view.text == "1, 2, 3, 4, 5\nkeep"
+}
+// A handler that runs in the second update of the views.
+component Late {
+  state inner: () -> int = () => 1
+  state kept: () -> int = () => inner()
+  state is_first = true
+  state is_second = true
+  Column {
+    Text("top ${kept()}")
+    if is_second { Text("two", on disappear => inner = () => 5) }
+    if is_first { Text("one", on disappear => is_second = false) }
+    Text("bottom ${kept()}")
+    Button("go", on click => is_first = false)
+  }
+}
+test "a handler in the second update" {
+  let view = render Late()
+  view.find(.button, "go").click()
+  expect view.text == "top 5\nbottom 5\ngo"
+}

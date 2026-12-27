@@ -367,6 +367,8 @@ impl Runtime {
                 if self.replace(instance, index, value) {
                     instance.cells[index as usize].seen.set(GIVEN);
                     self.now.changed(instance, index);
+                    let readers = &instance.plan.readers[*cell];
+                    self.now.given(readers.answers, instance.is_opaque(index));
                 }
             }
         }

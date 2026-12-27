@@ -29,10 +29,10 @@ pub(crate) enum Look<'a> {
 
 impl Look<'_> {
     /// What it reads.
-    pub fn reads(self, program: &Program, comp: CompId) -> Reads {
+    pub fn reads(self, cx: &Cx, comp: CompId) -> Reads {
         match self {
-            Self::Code(code) => reads::of(program, comp, &code.expr),
-            Self::Slot(expr, may_miss) => reads::of_slot(program, comp, expr, may_miss),
+            Self::Code(code) => reads::of(cx, comp, &code.expr),
+            Self::Slot(expr, may_miss) => reads::of_slot(cx, comp, expr, may_miss),
             Self::Width => Reads::width(),
         }
     }
@@ -112,11 +112,11 @@ pub(crate) fn each_shown(cx: &Cx, plan: &Plan, look: &mut dyn FnMut(&Reads)) {
     }
     if let mosaic_ir::CompKind::Layout(func) | mosaic_ir::CompKind::Draw(func) = plan.comp.kind {
         let func = super::pixel::looks_with(plan.comp, func);
-        look(&reads::of_func(cx.program, plan.id, func));
+        look(&reads::of_func(cx, plan.id, func));
     }
     if matches!(plan.comp.kind, mosaic_ir::CompKind::Platform(_)) {
         for prop in &plan.comp.props {
-            look(&reads::of_cell(cx.program, plan.id, prop.cell));
+            look(&reads::of_cell(cx, plan.id, prop.cell));
         }
     }
 }
@@ -129,13 +129,13 @@ pub(crate) fn in_frame(
     views: &[Piece],
     look: &mut dyn FnMut(&Reads),
 ) {
-    each_piece(views, &mut |of| look(&of.reads(cx.program, plan.id)));
+    each_piece(views, &mut |of| look(&of.reads(cx, plan.id)));
     for (cell, of) in plan.comp.cells.iter_enumerated() {
         if let mosaic_ir::CellKind::Let(value) = &of.kind
             && frame > 0
             && plan.cells[cell].frame == frame
         {
-            look(&reads::of(cx.program, plan.id, &value.expr));
+            look(&reads::of(cx, plan.id, &value.expr));
         }
     }
 }

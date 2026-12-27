@@ -243,6 +243,7 @@ impl<'a> Validator<'a> {
                     "storage_problem" => matches!(program.types.get(cell.ty), Ty::Optional(of)
                         if matches!(program.types.get(*of), Ty::Enum(..))),
                     "direction" => matches!(program.types.get(cell.ty), Ty::Enum(..)),
+                    crate::answers::NAME => cell.ty == TypeTable::VOID,
                     "locale" => matches!(program.types.get(cell.ty), Ty::Struct(..)),
                     _ => false,
                 };

@@ -49,6 +49,8 @@ pub(crate) enum How {
     Context(ContextId),
     /// A cell of a service.
     Service(ServiceId, u32),
+    /// Nowhere: it is the fact that functions which cells keep may give other answers.
+    Answers,
 }
 
 /// A cell of a component.
@@ -71,6 +73,8 @@ pub(crate) enum LinkTo {
     Around,
     Context(ContextId),
     Service(ServiceId),
+    /// Functions that cells keep.
+    Answers,
 }
 
 /// What a frame is.
@@ -313,6 +317,8 @@ pub(crate) struct Plan<'p> {
     pub loads: Vec<LoadPlan>,
     /// The use of the component can give a function that its root is given to.
     pub is_dressed: bool,
+    /// Cells that functions read which cells keep, and whether their values can't be compared.
+    pub kept: BTreeMap<CellId, bool>,
     /// Sources that `watch` and `async computed` look at.
     pub seen: BTreeSet<Source>,
     /// The bit of each source that views look at.

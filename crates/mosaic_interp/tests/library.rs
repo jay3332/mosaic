@@ -788,6 +788,13 @@ fn stand_ins_and_restarts() {
 }
 
 #[test]
+fn functions_that_cells_keep() {
+    check("kept.mos", include_str!("library/kept.mos"), "");
+    let source = include_str!("library/kept_around.mos");
+    check("kept_around.mos", source, "");
+}
+
+#[test]
 fn titles_of_pages() {
     check("titles.mos", include_str!("library/titles.mos"), "");
 }

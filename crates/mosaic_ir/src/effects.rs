@@ -16,6 +16,7 @@
 //!   implementation has, and needs the service, but not what the implementations need. A trait function stands for all its
 //!   implementations.
 //! - Foreign, intrinsic and interface functions keep the `needs` they declare; foreign ones also keep `is_pure`.
+//! - Code that calls a function which a cell may have kept also reads the fact for that: see [`crate::answers`].
 
 use std::collections::BTreeSet;
 
@@ -23,7 +24,9 @@ use mosaic_base::{BitSet, IndexVec};
 
 use crate::{
     CellId, CellKind, Code, CompId, Component, Expr, ExprKind, Func, FuncBody, FuncId, Place,
-    PlaceRoot, Program, ServiceId, StmtKind, Ty, TyId, TypeTable, intrinsics,
+    PlaceRoot, Program, ServiceId, StmtKind, Ty, TyId, TypeTable,
+    answers::{self, Answers},
+    intrinsics,
     visit::{Visitor, VisitorMut, read, write},
 };
 
@@ -78,6 +81,8 @@ pub struct Effects {
     nodes: Vec<Summary>,
     /// Where the cells of each component start among the nodes.
     cells: IndexVec<CompId, usize>,
+    /// Only if a component has the fact.
+    answers: Option<Answers>,
 }
 
 impl Effects {
@@ -89,6 +94,11 @@ impl Effects {
     /// What evaluating a `computed` or `let` cell does. Nothing for other cells.
     pub(crate) fn cell(&self, comp: CompId, cell: CellId) -> &Summary {
         &self.nodes[self.cells[comp] + cell.0 as usize]
+    }
+
+    /// What is known about functions that cells keep, if code of the program depends on it.
+    pub const fn answers(&self) -> Option<&Answers> {
+        self.answers.as_ref()
     }
 
     /// What evaluating a code of `comp` does. Its dependencies are [`Summary::reads`].
@@ -105,6 +115,10 @@ impl Effects {
             self.follow(program, &mut summary, *edge);
         }
         connect_service_cells(program, comp, &mut summary);
+        if let (Some(answers), Some(comp)) = (&self.answers, comp) {
+            let follows = answers.follows(program, comp, expr);
+            read_fact(&program.comps[comp], &mut summary, follows);
+        }
         summary
     }
 
@@ -293,7 +307,11 @@ pub fn analyze(program: &Program) -> Effects {
         }
     }
 
-    let mut effects = Effects { nodes, cells };
+    let mut effects = Effects {
+        nodes,
+        cells,
+        answers: Answers::in_program(program),
+    };
     for group in components(&edges, |edge| edge.target()) {
         // Within a cycle, effects flow around until nothing changes.
         loop {
@@ -314,7 +332,26 @@ pub fn analyze(program: &Program) -> Effects {
             }
         }
     }
+    if let Some(answers) = &effects.answers {
+        for (id, func) in program.funcs.iter_enumerated() {
+            if let Some((comp, _)) = func.owner {
+                let summary = &mut effects.nodes[id.0 as usize];
+                read_fact(&program.comps[comp], summary, answers.follows_call(id));
+            }
+        }
+    }
     effects
+}
+
+/// Settles whether the fact for functions that cells keep is among what some code reads. Code that only makes a function doesn't read it.
+fn read_fact(comp: &Component, summary: &mut Summary, follows: bool) {
+    if let Some(fact) = answers::fact_of(comp) {
+        if follows {
+            summary.reads.insert(fact.0 as usize);
+        } else {
+            summary.reads.remove(fact.0 as usize);
+        }
+    }
 }
 
 /// Adds the cells through which a component reads the service cells in `summary`.

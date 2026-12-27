@@ -1,0 +1,180 @@
+//! A function that a cell keeps reads what is around the component that made it. Whoever calls it follows that too, also when the component is gone.
+
+theme Soft: Base {
+  color { surface = #ffece9 }
+}
+
+context level: int = 1
+
+service counter {
+  state count = 0
+  func add() { count += 1 }
+  func twice() -> int = count * 2
+}
+
+component Reader {
+  property name: string
+  property keep: (() -> string) -> void
+  consume level, counter
+  state own = 0
+  Column(width: .fill) {
+    Button("$name color", on click => keep(() => color.surface.hex()))
+    Button("$name level", on click => keep(() => "level $level"))
+    Button("$name window", on click => keep(() => "window ${(window.width / 1px).round()}"))
+    Button("$name width", on click => keep(() => "width ${(self.width / 1px).round()}"))
+    Button("$name count", on click => keep(() => "count ${counter.count}"))
+    Button("$name twice", on click => keep(() => "twice ${counter.twice()}"))
+    Button("$name own", on click => keep(() => "own $own"))
+    Button("$name add", on click => own += 1)
+  }
+}
+
+component Around {
+  consume counter
+  state kept: () -> string = () => "none"
+  state high = 1
+  state soft = false
+  state is_there = true
+  state asked = ""
+  state seen: List<string> = []
+  watch kept() { seen.push(kept()) }
+  Column {
+    Text(kept(), role: .status)
+    Button("level", on click => high += 1)
+    Button("soft", on click => soft = !soft)
+    Button("count", on click => counter.add())
+    Button("close", on click => is_there = false)
+    Button("ask", on click => asked = kept())
+    Text(asked, id: "asked")
+    Column(theme: if soft { Soft } else { Base }, width: if high > 2 { 50% } else { 100% }) {
+      provide level = high { if is_there { Reader(name: "in", keep: f => kept = f) } }
+    }
+    Text("seen ${seen.join(", ")}")
+  }
+}
+
+/// Whether the view shows this, which is also what a handler gets that calls the function.
+func shows<E>(view: TestView<E>, wanted: string) -> bool {
+  view.find(.button, "ask").click()
+  return view.find(.status).text == wanted && view.by_id("asked").text == wanted
+}
+
+test "the theme" {
+  let view = render Around()
+  view.find(.button, "in color").click()
+  let before = view.find(.status).text
+  view.find(.button, "soft").click()
+  expect shows(view, "#ffece9")
+  view.find(.button, "soft").click()
+  expect shows(view, before)
+}
+
+test "a context" {
+  let view = render Around()
+  view.find(.button, "in level").click()
+  expect shows(view, "level 1")
+  view.find(.button, "level").click()
+  expect shows(view, "level 2")
+  view.find(.button, "level").click()
+  expect shows(view, "level 3")
+  expect view.text.ends_with("seen level 1, level 2, level 3")
+}
+
+test "the window" {
+  let view = render Around() at (500px, 900px)
+  view.find(.button, "in window").click()
+  expect shows(view, "window 500")
+  view.resize(400px, 900px)
+  expect shows(view, "window 400")
+}
+
+test "the width of the component" {
+  let view = render Around() at (500px, 900px)
+  view.find(.button, "in width").click()
+  expect shows(view, "width 500")
+  view.resize(400px, 900px)
+  expect shows(view, "width 400")
+  view.find(.button, "level").click()
+  view.find(.button, "level").click()
+  expect shows(view, "width 200")
+}
+
+test "a service" {
+  let view = render Around()
+  view.find(.button, "in count").click()
+  view.find(.button, "count").click()
+  expect shows(view, "count 1")
+  view.find(.button, "in twice").click()
+  view.find(.button, "count").click()
+  expect shows(view, "twice 4")
+}
+
+test "an instance" {
+  let view = render Around()
+  view.find(.button, "in add").click()
+  view.find(.button, "in own").click()
+  expect shows(view, "own 1")
+  view.find(.button, "in add").click()
+  expect shows(view, "own 2")
+  view.find(.button, "close").click()
+  expect shows(view, "own 2")
+}
+
+test "a service, when the instance is gone" {
+  let view = render Around()
+  view.find(.button, "in count").click()
+  view.find(.button, "close").click()
+  view.find(.button, "count").click()
+  expect shows(view, "count 1")
+}
+
+test "the window, when the instance is gone" {
+  let view = render Around() at (500px, 900px)
+  view.find(.button, "in window").click()
+  view.find(.button, "close").click()
+  view.resize(400px, 900px)
+  expect shows(view, "window 400")
+}
+
+test "a context, when the instance is gone" {
+  let view = render Around()
+  view.find(.button, "in level").click()
+  view.find(.button, "close").click()
+  view.find(.button, "level").click()
+  expect shows(view, "level 2")
+}
+
+test "the theme, when the instance is gone" {
+  let view = render Around()
+  view.find(.button, "in color").click()
+  view.find(.button, "close").click()
+  view.find(.button, "soft").click()
+  expect shows(view, "#ffece9")
+}
+
+// A function that changes the state of an instance that is gone.
+component Far {
+  property keep: (() -> int, () -> void) -> void
+  state own = 1
+  Button("keep", on click => keep(() => own, () => { own += 1 }))
+}
+component Outlives {
+  state ask: () -> int = () => 0
+  state act: () -> void = () => { }
+  state is_there = true
+  Column {
+    Text("asked ${ask()}")
+    if is_there { Far(keep: (f, g) => { ask = f; act = g }) }
+    Button("close", on click => is_there = false)
+    Button("act", on click => act())
+  }
+}
+test "the state of an instance that is gone" {
+  let view = render Outlives()
+  view.find(.button, "keep").click()
+  view.find(.button, "act").click()
+  expect view.text == "asked 2\nkeep\nclose\nact"
+  view.find(.button, "close").click()
+  view.find(.button, "act").click()
+  expect view.text == "asked 3\nclose\nact"
+}

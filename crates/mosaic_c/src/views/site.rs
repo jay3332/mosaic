@@ -167,6 +167,7 @@ impl<'v, 'c, 'p> Site<'v, 'c, 'p> {
                 self.got(format!("{name}_get(self->{link})"), ty)
             }
             How::Service(service, n) => self.service_cell(needs, *service, *n, ty),
+            How::Answers => Val::constant("0", Own::Plain),
         }
     }
 
@@ -489,14 +490,20 @@ impl Plan<'_> {
             stale |= self.stales(source);
             is_seen |= self.seen.contains(&source);
         }
+        let kept = self.tell_kept(cells);
         if dirty == 0 && stale == 0 && !is_seen {
-            return None;
+            return kept.map(str::to_owned);
         }
-        Some(format!(
+        let mut text = format!(
             "mos_changed(&self->inst, {}, {})",
             self.bit_names(dirty),
             self.bit_names(stale)
-        ))
+        );
+        if let Some(told) = kept {
+            text += ", ";
+            text += told;
+        }
+        Some(text)
     }
 
     /// Declares the frames around one, as far as a text names them.

@@ -129,16 +129,17 @@ impl<'c, 'p> Views<'c, 'p> {
             lines.push("bool has_size".into());
         }
         for (to, field) in &plan.links {
-            lines.push(match to {
-                LinkTo::Around => format!("mos_around *{field}"),
+            match to {
+                LinkTo::Around => lines.push(format!("mos_around *{field}")),
                 LinkTo::Context(context) => {
                     needs.add(Item::Context(*context));
-                    format!("{} *{field}", self.context_names[*context])
+                    lines.push(format!("{} *{field}", self.context_names[*context]));
                 }
                 LinkTo::Service(service) => {
-                    format!("{} *{field}", self.service_ty(needs, *service))
+                    lines.push(format!("{} *{field}", self.service_ty(needs, *service)));
                 }
-            });
+                LinkTo::Answers => {}
+            }
             lines.push(format!("mos_link link_{field}"));
         }
     }

@@ -16,6 +16,7 @@ export const reserved = 'x y z r d x1 x2 y1 y2 cx cy dx dy rx ry fx fy fr k1 k2 
 /** Parts of the program that a line ending in `//?NAME` belongs to. The line is left out when none of these is used. */
 export const parts = {
   SCOPE: 'contexts, services, or cells about the surroundings (`provide`, `service`, `follow`)',
+  KEPT: 'code that calls functions which cells keep, if these read cells (`answers`)',
   THEME: 'code that reads values of the theme in force (`startThemes`)',
   WAYS: 'views with a `direction` of their own',
   DIRECTION: 'texts in several languages, one of which is written from right to left',

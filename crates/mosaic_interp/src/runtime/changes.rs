@@ -8,6 +8,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use mosaic_base::Idx;
+use mosaic_ir::answers::NAME;
 use mosaic_ir::{BlockId, CellId, CellKind};
 
 use super::Runtime;
@@ -26,6 +27,12 @@ pub(crate) struct Changes {
     /// again for the next. This is the number of such a time, or 0.
     epoch: Cell<u64>,
     epochs: Cell<u64>,
+    /// When something changed last that functions read which cells keep: see [`mosaic_ir::answers`].
+    answers: Cell<u64>,
+    /// The last such change of which everyone knows who calls those functions.
+    answers_told: Cell<u64>,
+    /// Code of the program has run since the views were updated last. See [`Self::given`].
+    has_run: Cell<bool>,
     log: Log,
 }
 
@@ -35,6 +42,9 @@ impl Default for Changes {
             stamp: Cell::new(1),
             epoch: Cell::new(0),
             epochs: Cell::new(0),
+            answers: Cell::new(0),
+            answers_told: Cell::new(0),
+            has_run: Cell::new(true),
             log: Log::default(),
         }
     }
@@ -79,6 +89,41 @@ impl Changes {
         };
         drop(old);
         self.changed(block, index);
+        self.answers_change(readers_of(block, index).answers);
+    }
+
+    /// Notes that something has changed, which functions that cells keep may read.
+    pub(crate) fn answers_change(&self, is_read: bool) {
+        if is_read {
+            self.answers.set(self.now());
+        }
+    }
+
+    /// The same for something that got its value because views were updated. If that can't be compared, it counts only in the first update after
+    /// code of the program ran: `Child(show: chosen(kept()))` gives `Child` another function whenever `kept` is asked again, which would never end.
+    pub(crate) fn given(&self, is_read: bool, is_opaque: bool) {
+        self.answers_change(is_read && (!is_opaque || self.has_run.get()));
+    }
+
+    pub(crate) fn answers(&self) -> u64 {
+        self.answers.get()
+    }
+
+    /// Whether somebody still has to hear that functions which cells keep may give other answers.
+    pub(crate) fn has_answers(&self) -> bool {
+        self.answers.get() > self.answers_told.get()
+    }
+
+    /// They hear of it now, so it counts from now on: also for code that has run since, as in other backends, which only know that it is out of date.
+    pub(crate) fn tell_answers(&self) {
+        let now = self.next();
+        self.answers.set(now);
+        self.answers_told.set(now);
+    }
+
+    /// Code of the program ran, or else the views were updated.
+    pub(crate) fn ran(&self, has_run: bool) {
+        self.has_run.set(has_run);
     }
 
     /// What tools hear of changes.
@@ -98,11 +143,14 @@ impl Changes {
         if epoch != 0 && slot.marked.replace(epoch) == epoch {
             return;
         }
-        let plan = &block.plan;
-        let cell = plan.cells[block.block][index as usize];
-        mark(block, &plan.readers[cell]);
+        mark(block, readers_of(block, index));
         touch(block.instance());
     }
+}
+
+/// What reads a cell of a block or instance.
+fn readers_of(block: &Scope, index: u16) -> &Readers {
+    &block.plan.readers[block.plan.cells[block.block][index as usize]]
 }
 
 /// Flags what reads something in a block or instance.
@@ -224,6 +272,7 @@ impl Runtime {
                     .iter()
                     .any(|(c, cell)| c == context && cell.changed.get() > seen)
             }
+            CellKind::Environment(name) if *name == NAME => self.now.answers() > seen,
             CellKind::Environment(name) => {
                 self.environment_changed(scope.inst().window) > seen
                     || Environment::named(*name) == Some(Environment::Dark)
@@ -310,7 +359,9 @@ impl Runtime {
             if self.replace(block, index, value) {
                 block.cells[index as usize].changed.set(self.now.next());
                 let cell = block.plan.cells[block.block][index as usize];
-                expect(block, cell, &block.plan.readers[cell]);
+                let readers = &block.plan.readers[cell];
+                self.now.given(readers.answers, block.is_opaque(index));
+                expect(block, cell, readers);
             }
         }
     }

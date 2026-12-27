@@ -317,6 +317,14 @@ bool mos_source_changed(mos_source *source, uint32_t cells); // true when a foll
 // Before computing a cell that depends on a source: from then on, changes of the source are told again.
 MOS_INLINE void mos_look(mos_link *link) { link->to->told = 0; }
 
+// Functions that cells keep, for instances whose code calls them: they are followed like something with one cell. What such a function reads can change
+// while the cell still has the same function. Whatever gives something that they read another value calls mos_answers_changed after it. For what gets its
+// value while views are updated and can't be compared, such as another function, `loose` is true: that counts only in the first update after code of the
+// program ran. Otherwise a view that gets a new function whenever a kept one is asked again could go on without an end.
+void mos_answers_changed(bool loose);
+// `facts` are the bits 1 << MOS_AROUND_… of what they read in any window, the same in every call.
+void mos_answers_follow(mos_link *link, mos_inst *who, const mos_follow *map, uint32_t facts);
+
 // What is provided for a service or context to views at `pos` of `up`, or null when nothing is.
 const void *mos_provided(mos_frame *up, uint32_t pos, uint32_t id);
 // A service of the whole program, made when first needed. Called when it is complete, at the end of the function that makes it: then it takes its place

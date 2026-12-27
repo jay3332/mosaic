@@ -1,16 +1,19 @@
 //! What code of a component looks at, so that it runs again when that changes.
 //!
-//! [`mosaic_ir::effects`] knows which cells code reads. Views also have to know of the services whose functions it calls, and of the theme.
+//! [`mosaic_ir::effects`] knows which cells code reads. Views also have to know of the services whose functions it calls, and of the theme. Code that
+//! calls functions which a cell has kept also reads the fact of [`mosaic_ir::answers`].
 
 use std::collections::BTreeSet;
 
 use mosaic_base::{BitSet, Idx};
+use mosaic_ir::answers::{self, Answers};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     Block, CellId, CellKind, CompId, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, Program,
     ServiceId, Stmt, StmtKind, TokenId,
 };
 
+use crate::context::Cx;
 use crate::maps::HashSet;
 
 /// What some code reads, directly and through everything that it calls.
@@ -36,7 +39,8 @@ impl Reads {
     }
 }
 
-struct Scan<'p> {
+struct Scan<'c, 'p> {
+    cx: &'c Cx<'p>,
     program: &'p Program,
     comp: Option<CompId>,
     found: Reads,
@@ -44,16 +48,16 @@ struct Scan<'p> {
 }
 
 /// What an expression of a component reads.
-pub(crate) fn of(program: &Program, comp: CompId, expr: &Expr) -> Reads {
-    let mut scan = Scan::new(program, comp);
-    scan.expr(expr);
+pub(crate) fn of(cx: &Cx, comp: CompId, expr: &Expr) -> Reads {
+    let mut scan = Scan::new(cx, comp);
+    scan.code(expr);
     scan.found
 }
 
 /// What the program has to compute for the value of a slot. Tokens are left to the scene.
-pub(crate) fn of_slot(program: &Program, comp: CompId, expr: &Expr, may_miss: bool) -> Reads {
-    let mut scan = Scan::new(program, comp);
-    each_computed(expr, may_miss, &mut |_| {}, &mut |e| scan.expr(e));
+pub(crate) fn of_slot(cx: &Cx, comp: CompId, expr: &Expr, may_miss: bool) -> Reads {
+    let mut scan = Scan::new(cx, comp);
+    each_computed(expr, may_miss, &mut |_| {}, &mut |e| scan.code(e));
     scan.found
 }
 
@@ -109,16 +113,17 @@ pub(crate) fn each_computed(
 }
 
 /// What a cell stands for: itself, and everything that its value is computed from.
-pub(crate) fn of_cell(program: &Program, comp: CompId, cell: CellId) -> Reads {
-    let mut scan = Scan::new(program, comp);
+pub(crate) fn of_cell(cx: &Cx, comp: CompId, cell: CellId) -> Reads {
+    let mut scan = Scan::new(cx, comp);
     scan.cell(cell);
     scan.found
 }
 
 /// What a function reads.
-pub(crate) fn of_func(program: &Program, comp: CompId, func: FuncId) -> Reads {
-    let mut scan = Scan::new(program, comp);
+pub(crate) fn of_func(cx: &Cx, comp: CompId, func: FuncId) -> Reads {
+    let mut scan = Scan::new(cx, comp);
     scan.called(func);
+    scan.asks(|answers| answers.follows_call(func));
     scan.found
 }
 
@@ -145,24 +150,44 @@ fn has_block(program: &Program, comp: CompId, expr: &Expr) -> bool {
 
 /// The code that gives a property its value when nobody else does, if only the instance can compute it: the value can change, or it is a
 /// view with blocks.
-pub(crate) fn changing_default(
-    program: &Program,
+pub(crate) fn changing_default<'p>(
+    cx: &Cx<'p>,
     comp: CompId,
     cell: CellId,
-) -> Option<&mosaic_ir::Code> {
+) -> Option<&'p mosaic_ir::Code> {
+    let program = cx.program;
     let prop = program.comps[comp].props.iter().find(|p| p.cell == cell)?;
     prop.default.as_ref().filter(|code| {
-        of(program, comp, &code.expr) != Reads::default() || has_block(program, comp, &code.expr)
+        of(cx, comp, &code.expr) != Reads::default() || has_block(program, comp, &code.expr)
     })
 }
 
-impl<'p> Scan<'p> {
-    fn new(program: &'p Program, comp: CompId) -> Self {
+impl<'c, 'p> Scan<'c, 'p> {
+    fn new(cx: &'c Cx<'p>, comp: CompId) -> Self {
         Self {
-            program,
+            cx,
+            program: cx.program,
             comp: Some(comp),
             found: Reads::default(),
             funcs: HashSet::default(),
+        }
+    }
+
+    fn code(&mut self, expr: &Expr) {
+        self.expr(expr);
+        if let Some(comp) = self.comp {
+            self.asks(|answers| answers.follows(self.program, comp, expr));
+        }
+    }
+
+    /// Notes the fact about functions that cells keep, if this says that the code follows it.
+    fn asks(&mut self, follows: impl FnOnce(&Answers) -> bool) {
+        if let Some(comp) = self.comp
+            && let Some(answers) = self.cx.effects.answers()
+            && let Some(fact) = answers::fact_of(&self.program.comps[comp])
+            && follows(answers)
+        {
+            self.found.cells.insert(fact.index());
         }
     }
 
@@ -182,7 +207,7 @@ impl<'p> Scan<'p> {
             _ => None,
         };
         if let Some(code) = code {
-            self.expr(&code.expr);
+            self.code(&code.expr);
         }
     }
 
@@ -199,7 +224,7 @@ impl<'p> Scan<'p> {
     }
 }
 
-impl Visitor for Scan<'_> {
+impl Visitor for Scan<'_, '_> {
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Cell(cell) => self.cell(*cell),

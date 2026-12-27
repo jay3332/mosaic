@@ -81,7 +81,9 @@ impl<'p> Gen<'p> {
         self.out.push(Stmt::constant(o, made));
         let mut own = of.cells.iter().filter(|cell| cell.block.is_none());
         // Changes matter where somebody follows them, and for what the instance computes itself.
+        let kept = self.read_by_kept(comp);
         let notices = is_followed
+            || kept.iter().next().is_some()
             || !of.watches.is_empty()
             || self.history_of(comp).is_some()
             || own.any(|cell| match &cell.kind {

@@ -169,6 +169,7 @@ impl Runtime {
     /// Runs tasks, watches, `async computed` and views until nothing is out of date.
     fn settle(&mut self) -> Result<(), Trap> {
         self.rounds_left = ROUNDS;
+        self.now.ran(true);
         for _ in 0..IDLE_ROUNDS {
             self.has_worked = false;
             self.round()?;
@@ -190,18 +191,42 @@ impl Runtime {
     fn round(&mut self) -> Result<(), Trap> {
         self.now.begin_code();
         while let Some(task) = self.ready.pop_front() {
+            self.now.ran(true);
             self.work()?;
             self.resume(&task, None)?;
         }
+        self.ask_again();
         let mut started = self.sweep(Flags::WATCHES, Flags::WATCHES_IN, Self::look_at_watches)?;
         started |= self.sweep(Flags::LOADS, Flags::LOADS_IN, Self::look_at_loads)?;
         self.now.end_code();
-        if started { Ok(()) } else { self.update_all() }
+        if started {
+            self.now.ran(true);
+            return Ok(());
+        }
+        self.update_all()?;
+        self.now.ran(false);
+        Ok(())
+    }
+
+    /// Lets code look again that calls functions which cells keep, if these read something that has changed.
+    fn ask_again(&mut self) {
+        fn mark(scope: &Rc<Scope>) {
+            if scope.inst.is_some() {
+                super::changes::mark(scope, &scope.plan.answers_readers);
+            }
+            scopes_in(scope).iter().for_each(mark);
+        }
+        if self.now.has_answers() {
+            self.now.tell_answers();
+            self.tops().iter().for_each(mark);
+        }
     }
 
     /// Whether something may be left to do.
     pub(super) fn is_unsettled(&self) -> bool {
-        !self.ready.is_empty() || self.tops().iter().any(|top| top.flags.get().has(LEFT))
+        !self.ready.is_empty()
+            || self.now.has_answers()
+            || self.tops().iter().any(|top| top.flags.get().has(LEFT))
     }
 
     /// The instances that aren't in others: services of the program, then what windows show.

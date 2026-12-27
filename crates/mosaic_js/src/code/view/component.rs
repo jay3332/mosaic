@@ -62,7 +62,8 @@ impl<'p> Gen<'p> {
         let program = self.program;
         let of = &program.comps[comp];
         let mut read = BitSet::new();
-        mosaic_ir::visit::each_code(of, &mut |_, code| self.reads(code, &mut read));
+        mosaic_ir::visit::each_code(of, &mut |_, code| self.reads(comp, code, &mut read));
+        read.union_with(&self.read_by_kept(comp));
         for (_, cell) in of.cells.iter_enumerated() {
             if let CellKind::LastValue(of) = &cell.kind {
                 read.insert(of.index());
@@ -598,30 +599,37 @@ impl<'p> Gen<'p> {
         let mut first = Vec::new();
         let mut params = Vec::new();
         let mut args = Vec::new();
+        let mut is_told = false;
         if !bound.vars.is_empty() {
             let news: Vec<Var> = bound.vars.iter().map(|_| self.var("v")).collect();
-            for ((var, new), bit) in bound.vars.iter().zip(&news).zip(&bits) {
+            let is_in = (bound.in_place != 0).then(|| {
+                let d = js::Expr::from(frame.changed);
+                js::Expr::binary(Binary::BitAnd, d, js::Expr::int(bound.in_place.into()))
+            });
+            for (((var, new), bit), cells) in
+                bound.vars.iter().zip(&news).zip(&bits).zip(&bound.cells)
+            {
                 let mut test = js::Expr::binary(Binary::Ne, (*var).into(), (*new).into());
-                if bound.in_place != 0 {
-                    let d = js::Expr::from(frame.changed);
-                    let is_in =
-                        js::Expr::binary(Binary::BitAnd, d, js::Expr::int(bound.in_place.into()));
-                    test = js::Expr::binary(Binary::Or, test, is_in);
+                if let Some(is_in) = &is_in {
+                    test = js::Expr::binary(Binary::Or, test, is_in.clone());
                 }
-                let mut then = vec![Stmt::expr(js::Expr::assign((*var).into(), (*new).into()))];
+                let (mut then, tell) = self.tell_kept(cells, is_in.as_ref());
+                is_told |= !tell.is_empty();
+                then.push(Stmt::expr(js::Expr::assign((*var).into(), (*new).into())));
                 if uses & bit != 0 {
                     then.push(Stmt::expr(js::Expr::Assign(
                         Some(Binary::BitOr),
                         Box::new((frame.changed.into(), js::Expr::int((*bit).into()))),
                     )));
                 }
+                then.extend(tell);
                 first.push(Stmt::new(Js::If(test, then, Vec::new())));
             }
             params.push((bound.binding(&news), None));
             args.push(bound.value());
         }
         // Handlers need the last values, even if no view shows them.
-        if uses & own == 0 && !is_read.get() {
+        if uses & own == 0 && !is_read.get() && !is_told {
             first.clear();
         }
         let update = self.updater(b, &mut frame, params, first, args);

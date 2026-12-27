@@ -30,7 +30,7 @@ use crate::{
     App, Code, CompId, CompKind, Component, ContextId, Dimension, Enum, EnumId, Explore, ExprKind,
     Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global, GlobalId, JsonOp,
     Kernel, KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId, Service, ServiceId,
-    Struct, StructId, Test, Token, TyId, background, direction, effects, locale, text,
+    Struct, StructId, Test, Token, TyId, answers, background, direction, effects, locale, text,
     visit::write,
 };
 use rewrite::Rewrite;
@@ -116,6 +116,7 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
     direction::resolve(&mut new);
     text::record(&mut new);
     background::lift(&mut new);
+    answers::resolve(&mut new);
     effects::compute(&mut new);
     Ok(new)
 }

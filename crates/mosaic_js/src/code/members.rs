@@ -4,6 +4,7 @@
 //! cells, and functions that something uses are declared by [`Gen::declare_functions`]. Components with views are made in the same way.
 
 mod cells;
+mod kept;
 mod services;
 
 use std::cell::{Cell, RefCell};
@@ -15,7 +16,7 @@ use mosaic_ir::outside::FromOutside;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
     CellId, CellKind, Code, CompId, Component, ContextId, Expr, ExprKind, FuncBody, FuncId,
-    LoadText, Program, ServiceId, Ty,
+    LoadText, Program, ServiceId, Ty, answers,
 };
 
 use super::calls::cells_of;
@@ -232,6 +233,7 @@ impl<'p> Gen<'p> {
                 self.declare_after(id, &mut done, false);
             }
         }
+        self.declare_kept(comp);
     }
 
     /// Declares a cell after those that it reads: a `state` can begin with something that is computed further down. `is_now` if its value is needed at once.
@@ -251,7 +253,7 @@ impl<'p> Gen<'p> {
         done.insert(id.index());
         if let Some(code) = code {
             let mut read = BitSet::new();
-            self.reads(code, &mut read);
+            self.reads(comp, code, &mut read);
             for other in read.iter().map(CellId::new) {
                 // Those start when all are there, in the order of the source.
                 let is_load = matches!(
@@ -353,6 +355,7 @@ impl<'p> Gen<'p> {
                     let at = self.call("follow", args, Span::default());
                     self.save(name, at)
                 };
+                self.declare_kept_context(*context, &at);
                 cells.bind(id, at.member("_v"));
             }
             CellKind::Service(service, _) => {
@@ -370,6 +373,20 @@ impl<'p> Gen<'p> {
             CellKind::Environment(fact) if *fact == "storage_problem" => {
                 let value = self.storage_cell(id, name);
                 cells.bind(id, value);
+            }
+            CellKind::Environment(fact) if *fact == answers::NAME => {
+                let bit = cells.bits(id).map_or(0, |(_, bits)| bits);
+                if bit != 0 {
+                    let from = self.of_runtime("answers");
+                    let args = [
+                        self.owner(),
+                        from,
+                        js::Expr::int(1),
+                        js::Expr::int(bit.into()),
+                    ];
+                    let follow = self.call("follow", args.to_vec(), Span::default());
+                    self.out.push(Stmt::expr(follow));
+                }
             }
             CellKind::Prop
             | CellKind::Item
@@ -540,8 +557,8 @@ impl<'p> Gen<'p> {
     }
 
     /// Cells that a code reads, also through functions, without going into computed ones.
-    pub(super) fn reads(&self, code: &Code, into: &mut BitSet) {
-        into.union_with(&cells_of(self.program, code));
+    pub(super) fn reads(&self, comp: CompId, code: &Code, into: &mut BitSet) {
+        into.union_with(&cells_of(self.program, &self.program.comps[comp], code));
     }
 
     /// The bits of the services in the instance whose functions a code calls.
@@ -568,7 +585,7 @@ impl<'p> Gen<'p> {
         seen.insert(id.index());
         match &self.program.comps[comp].cells[id].kind {
             CellKind::Computed(code) | CellKind::Let(code) => {
-                let read = cells_of(self.program, code);
+                let read = cells_of(self.program, &self.program.comps[comp], code);
                 let own = self.bits_of_calls(code) | self.bits_of_tokens(code, &|_| false);
                 let read = read.iter().map(CellId::new);
                 read.fold(own, |bits, id| bits | self.sources(comp, id, seen))

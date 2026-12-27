@@ -323,7 +323,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 }
                 let value = t.value(&site, code, "value");
                 let flag = format!("self->{name}.has");
-                views.store_computed(t, value, &place, &flag, Some(bit), plan);
+                let kept = views.tell_kept_context(context);
+                views.store_computed(t, value, &place, &flag, Some((bit, kept)), plan);
             });
             t.line(&format!("if (f->stale & {}) {{", plan.bit_names(bit)));
             t.out.push_str(&body);

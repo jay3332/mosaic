@@ -31,6 +31,7 @@ pub(crate) mod view;
 use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::{BitSet, Idx, IndexVec, SourceMap, Span, Symbol};
+use mosaic_ir::answers::Answers;
 use mosaic_ir::const_intrinsics::JsonNames;
 use mosaic_ir::json::JsonForms;
 use mosaic_ir::proofs::{Proofs, Range};
@@ -155,6 +156,8 @@ pub struct Gen<'p> {
     members: members::Facts,
     /// What is read of services.
     services: calls::Calls,
+    /// Functions that cells keep, if code calls some that read cells.
+    answers: Option<Answers>,
     /// The implementation of each service where nothing else is provided.
     defaults: Defaults,
     /// The languages of the program, if something needs them.
@@ -320,6 +323,7 @@ impl<'p> Gen<'p> {
             tasks: tasks::Facts::of(program, &defaults),
             members: members::Facts::of(program),
             services: calls::Calls::of(program),
+            answers: Answers::in_program(program),
             speech: None,
             makers: HashMap::new(),
             default_makers: HashMap::new(),

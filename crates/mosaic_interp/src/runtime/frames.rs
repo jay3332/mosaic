@@ -236,6 +236,7 @@ impl Runtime {
         inst.size.set(size);
         inst.size_changed.set(self.now.next());
         super::changes::mark(scope, &scope.plan.size_readers);
+        self.now.answers_change(scope.plan.size_readers.answers);
         if is_first {
             if scope.plan.loads.iter().any(|load| load.waits) {
                 scope.flag(Flags::LOADS);
@@ -375,6 +376,7 @@ impl Host for Runtime {
                     scope.inst().state.set(state);
                     scope.inst().state_changed.set(rt.now.next());
                     super::changes::mark(scope, &scope.plan.state_readers);
+                    rt.now.answers_change(scope.plan.state_readers.answers);
                 }
                 Ok(())
             });

@@ -1,6 +1,6 @@
 // Facts about the surroundings, as cells that components follow, and the theme.
 import { inside } from './outside.js';
-import { child, notify, top, turn } from './tree.js';
+import { askAgain, child, notify, top, turn } from './tree.js';
 
 /** Follows cells of a service, a context or the surroundings: when those in `mask` change, `bit` of `o` is marked. */
 export const follow = (o, from, mask, bit) => {
@@ -19,6 +19,7 @@ export const setContext = (holder, value) => {
   if (holder._v !== value) {
     holder._v = value;
     notify(holder, 1);
+    if (value?._name) askAgain();   //?KEPT
   }
 };
 /**

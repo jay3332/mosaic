@@ -6,7 +6,7 @@ use super::facts::Facts;
 use super::value::{Value, from_expr, is_constant};
 use crate::{
     Block, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Expr,
-    ExprKind, Func, FuncBody, FuncId, Program, Provided, Ty, View,
+    ExprKind, Func, FuncBody, FuncId, Program, Provided, Ty, View, answers,
     visit::{Visitor, VisitorMut, read, write},
 };
 
@@ -170,6 +170,8 @@ struct Live<'a> {
     blocks: BitSet,
     cells: BitSet,
     todo: Vec<Item>,
+    /// The fact for functions that cells keep.
+    answers: Option<CellId>,
 }
 
 enum Item {
@@ -181,6 +183,14 @@ impl Visitor for Live<'_> {
     fn cell(&mut self, id: &CellId) {
         if self.cells.insert(id.index()) {
             self.todo.push(Item::Cell(*id));
+        }
+    }
+    fn cells(&mut self, deps: &BitSet) {
+        // It is the only cell that code depends on without naming it.
+        if let Some(fact) = self.answers
+            && deps.contains(fact.index())
+        {
+            self.cell(&fact);
         }
     }
     fn block_id(&mut self, id: &BlockId) {
@@ -257,6 +267,7 @@ pub(super) fn remove_unused(program: &mut Program, facts: &Facts) {
             blocks: BitSet::new(),
             cells: BitSet::new(),
             todo: Vec::new(),
+            answers: answers::fact_of(comp),
         };
         if comp.blocks.is_empty() {
             for func in &by_block[id][0] {

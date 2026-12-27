@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::{
     BlockId, Cell, CellId, CellKind, Code, CompId, Dim, IntTy, Program, Ty, TyId, TypeTable,
-    style::Styles,
+    answers::Answers, style::Styles,
 };
 
 use crate::code::{Class, Repr};
@@ -25,6 +25,8 @@ pub(crate) struct Facts {
     /// For each component, how many cells an instance has, and an instance of each of its blocks. The root block has none of its own: its
     /// cells belong to the instance.
     pub sizes: IndexVec<CompId, (u16, IndexVec<BlockId, u16>)>,
+    /// Functions that cells keep, if code calls some that read cells.
+    pub answers: Option<Answers>,
     /// Whether functions such as `float.sin` run as Rust, which gives the same bits: for pixels, of which there are many. Otherwise the code
     /// of the library runs, because it says what the functions are.
     pub quick_math: bool,
@@ -87,6 +89,7 @@ impl Facts {
             equals_itself,
             places,
             sizes,
+            answers: Answers::in_program(program),
             quick_math: false,
             checks_proofs: false,
             styles: RefCell::new(Styles::new(program)),

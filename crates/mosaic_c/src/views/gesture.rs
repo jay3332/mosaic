@@ -100,7 +100,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             CompKind::Layout(func) => (*func, "rearrange"),
             _ => return,
         };
-        let bits = self.bits(&reads::of_func(self.views.cx.program, plan.id, func));
+        let bits = self.bits(&reads::of_func(self.views.cx, plan.id, func));
         if bits != 0 {
             t.line(&format!(
                 "if ({}) mos_node_{name}(f->parent);",

@@ -7,7 +7,7 @@ use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
     CellId, CellKind, Code, CompKind, Component, Expr, ExprKind, FuncBody, FuncId, Program,
-    ServiceId, StmtKind,
+    ServiceId, StmtKind, answers,
 };
 
 /// All bits of a service.
@@ -184,7 +184,7 @@ impl Calls {
                     if !self.in_expr(&code.expr).is_empty() {
                         return ALL;
                     }
-                    next.extend(cells_of(program, code).iter().map(CellId::new));
+                    next.extend(cells_of(program, of, code).iter().map(CellId::new));
                 }
                 CellKind::LastValue(of) => next.push(*of),
                 // They share bits of others when the instance is made.
@@ -196,13 +196,8 @@ impl Calls {
     }
 }
 
-/// The cells that a code reads, also through functions of the instance, without going into computed ones.
-pub(in crate::code) fn cells_of(program: &Program, code: &Code) -> BitSet {
-    cells_of_expr(program, &code.expr)
-}
-
-/// The same for an expression.
-pub(in crate::code) fn cells_of_expr(program: &Program, e: &Expr) -> BitSet {
+/// The cells that a code of a component reads, also through functions of the instance, without going into computed ones.
+pub(in crate::code) fn cells_of(program: &Program, of: &Component, code: &Code) -> BitSet {
     struct Reads<'a>(&'a Program, BitSet);
     impl Visitor for Reads<'_> {
         fn cell(&mut self, id: &CellId) {
@@ -215,7 +210,12 @@ pub(in crate::code) fn cells_of_expr(program: &Program, e: &Expr) -> BitSet {
         }
     }
     let mut reads = Reads(program, BitSet::new());
-    reads.expr(e);
+    reads.expr(&code.expr);
+    // Its text doesn't name this one.
+    let is_fact = |id: &usize| answers::is_fact(&of.cells[CellId::new(*id)]);
+    if let Some(fact) = code.deps.iter().find(is_fact) {
+        reads.1.insert(fact);
+    }
     reads.1
 }
 

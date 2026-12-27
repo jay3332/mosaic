@@ -276,6 +276,11 @@ void mos_queue(mos_frame *f) {
 
 static void say_titles(void);
 
+static mos_source answers; // what follows functions that cells keep
+static uint32_t answer_facts;
+static bool asked;        // they have changed, and those who follow them haven't heard yet
+static bool fresh = true; // false while views are updated again though no code of the program ran since
+
 static void spread(void) {
   // A change can go on through services that use others, in any order.
   for (bool again = true; again;) {
@@ -284,6 +289,7 @@ static void spread(void) {
       mos_frame *f = queue.items[i];
       if (f->kind->spread && !(f->flags & MOS_FRAME_REMOVED)) again |= f->kind->spread((mos_inst *)f);
     }
+    if (asked) asked = false, again |= mos_source_changed(&answers, 1);
   }
 }
 
@@ -402,6 +408,8 @@ void mos_handles(void) {
 }
 const char *mos_begun(void) { return begun; }
 
+static bool is_waiting(void) { return mos_tasks_ready() || queue.count || later.count || asked; }
+
 static bool views_wait(void) {
   for (uint32_t i = 0; i < queue.count; i++)
     if (!removed(queue.items[i]) && queue.items[i]->dirty && queue.items[i]->kind->update) return true;
@@ -415,17 +423,25 @@ void mos_settle(void) {
 #endif
     return;
   }
-  if (!handled && (mos_tasks_ready() || queue.count || later.count)) begun = NULL;
+  if (!handled && is_waiting()) begun = NULL;
   handled = false;
-  for (rounds = 1; mos_tasks_ready() || queue.count || later.count; rounds++) {
+  bool ran = true; // code of the program, since the views were updated last
+  for (rounds = 1; is_waiting(); rounds++) {
     // The round after the last one only looks whether something is left to do.
     bool over = rounds > MOST_ROUNDS;
     if (over && mos_tasks_ready()) endless();
+    ran |= mos_tasks_ready();
     mos_tasks_run();
     spread();
     bool watched = start(false), fetched = start(true);
     if (over && (watched || fetched || views_wait())) endless();
-    if (!watched && !fetched) update_views();
+    if (watched || fetched) {
+      ran = true;
+      continue;
+    }
+    fresh = ran;
+    update_views();
+    fresh = true, ran = false;
   }
   say_titles();
   rounds = 0;
@@ -434,7 +450,7 @@ void mos_settle(void) {
 }
 
 #if defined(MOS_TESTS)
-bool mos_test_is_settled(void) { return !(mos_tasks_ready() || queue.count || later.count); }
+bool mos_test_is_settled(void) { return !is_waiting(); }
 #endif
 
 bool mos_mounted(void) {
@@ -564,6 +580,7 @@ static void around_changed(mos_around *a, mos_surroundings new) {
   if (old.storage_problem != new.storage_problem) cells |= 1 << MOS_AROUND_STORAGE_PROBLEM;
   mos_source_stale(&a->source, cells);
   mos_source_changed(&a->source, cells);
+  if (cells & answer_facts) mos_answers_changed(false);
   for (mos_around *inner = a->first; inner; inner = inner->next) around_changed(inner, new);
 }
 
@@ -765,6 +782,19 @@ bool mos_source_changed(mos_source *source, uint32_t cells) {
     f->dirty |= dirty;
   }
   return news;
+}
+
+void mos_answers_follow(mos_link *link, mos_inst *who, const mos_follow *map, uint32_t facts) {
+  answer_facts = facts;
+  mos_follow_start(link, &answers, who, map);
+}
+
+void mos_answers_changed(bool loose) {
+  if (loose && !fresh) return;
+  mos_source_stale(&answers, 1);
+  // A handler can change much, and tells once, at its end.
+  if (place.up) mos_source_changed(&answers, 1);
+  else asked = true;
 }
 
 const void *mos_provided(mos_frame *up, uint32_t pos, uint32_t id) {

@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mosaic_abi::{EventId, PropId};
 use mosaic_base::{Idx, IndexVec};
+use mosaic_ir::answers;
 use mosaic_ir::style::{Layer, Styles};
 use mosaic_ir::{
     BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Handler, HandlerEvent, Node, View,
@@ -138,7 +139,7 @@ pub(crate) fn plan<'p>(
             CellKind::Let(_) => How::Let,
             CellKind::Prop
                 if facts.omitted.contains(&(id, cell))
-                    && reads::changing_default(program, id, cell).is_some() =>
+                    && reads::changing_default(cx, id, cell).is_some() =>
             {
                 given += 1;
                 How::Given(1 << (given - 1))
@@ -176,6 +177,7 @@ pub(crate) fn plan<'p>(
         watches,
         loads,
         is_dressed: facts.dressed.contains(&id),
+        kept: super::kept::read_by_kept(cx, id),
         seen: BTreeSet::new(),
         dirty: BTreeMap::new(),
         stale: BTreeMap::new(),
@@ -270,7 +272,7 @@ pub(super) const FACTS: usize = 9;
 pub(super) const THEME: usize = 5;
 
 /// Where a fact about the window is.
-fn around(name: &str) -> How {
+pub(super) fn around(name: &str) -> How {
     match name {
         "window.width" => How::Around("window_width", 0),
         "window.height" => How::Around("window_height", 1),
@@ -280,6 +282,7 @@ fn around(name: &str) -> How {
         "fonts" => How::Around("fonts", 7),
         "storage_problem" => How::Around("storage_problem", 8),
         "locale" => How::Locale,
+        answers::NAME => How::Answers,
         _ => How::Around("right_to_left", 4),
     }
 }
@@ -289,7 +292,7 @@ pub(super) const BITS: u32 = 30;
 
 /// Gives numbers to what changes.
 fn number(cx: &Cx, plan: &mut Plan) {
-    let (program, id) = (cx.program, plan.id);
+    let id = plan.id;
     let bit = |n: usize| 1u32 << n.min(BITS as usize - 1);
     // The cells of a service have the numbers of its interface, for those who follow it.
     let interface = plan.comp.implements.as_ref().map_or(&[][..], |i| &i.cells);
@@ -312,7 +315,7 @@ fn number(cx: &Cx, plan: &mut Plan) {
     // Computed cells that are remembered. Few components have more of them than there are bits.
     let mut provided = Vec::new();
     super::codes::each_provided(&plan.frames[0].views, &mut |pos, code| {
-        provided.push((pos, reads::of(program, id, &code.expr)));
+        provided.push((pos, reads::of(cx, id, &code.expr)));
     });
     for (pos, reads) in provided {
         plan.gives.insert(pos, bit(next));
@@ -334,7 +337,7 @@ fn number(cx: &Cx, plan: &mut Plan) {
     }
     plan.from = (plan.stale.keys())
         .map(|cell| {
-            let reads = reads::of_cell(program, id, *cell);
+            let reads = reads::of_cell(cx, id, *cell);
             let mut from = plan.sources(&reads);
             if !matches!(plan.cells[*cell].how, How::Given(_)) {
                 from.remove(&Source::Cell(*cell));
@@ -344,16 +347,16 @@ fn number(cx: &Cx, plan: &mut Plan) {
         .collect();
     for watch in &plan.comp.watches {
         plan.seen
-            .extend(plan.sources(&reads::of(program, id, &watch.value.expr)));
+            .extend(plan.sources(&reads::of(cx, id, &watch.value.expr)));
     }
     if let Some(title) = plan.title() {
         plan.seen
-            .extend(plan.sources(&reads::of(program, id, &title.expr)));
+            .extend(plan.sources(&reads::of(cx, id, &title.expr)));
     }
     for load in plan.loads.clone() {
         for cell in load.inputs {
             plan.seen
-                .extend(plan.sources(&reads::of_cell(program, id, cell)));
+                .extend(plan.sources(&reads::of_cell(cx, id, cell)));
         }
     }
     if plan.comp.implements.is_some() {
@@ -429,6 +432,9 @@ impl<'p> Builder<'_, '_, 'p> {
                 CellKind::Context(context) => _ = found.insert(LinkTo::Context(*context)),
                 CellKind::Service(service, _) => _ = found.insert(LinkTo::Service(*service)),
                 CellKind::Environment(name) if *name == "locale" => {}
+                CellKind::Environment(name) if *name == answers::NAME => {
+                    found.insert(LinkTo::Answers);
+                }
                 CellKind::Environment(_) | CellKind::SelfWidth | CellKind::SelfHeight => {
                     found.insert(LinkTo::Around);
                 }
@@ -448,6 +454,7 @@ impl<'p> Builder<'_, '_, 'p> {
             .map(|to| {
                 let name = match to {
                     LinkTo::Around => "around".to_owned(),
+                    LinkTo::Answers => "answers".to_owned(),
                     LinkTo::Context(id) => program.contexts[id].name.as_str().to_owned(),
                     LinkTo::Service(id) => program.services[id].name.as_str().to_owned(),
                 };

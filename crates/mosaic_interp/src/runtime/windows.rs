@@ -468,6 +468,7 @@ impl Runtime {
                     .iter()
                     .for_each(|top| mark_environment(top, window));
             }
+            rt.ask_for_facts();
             Ok(())
         });
         true
@@ -501,6 +502,14 @@ impl Runtime {
         for top in self.tops() {
             mark_environment(&top, window);
         }
+        self.ask_for_facts();
+    }
+
+    /// Functions that cells keep may read facts about a window.
+    fn ask_for_facts(&self) {
+        let mut answers = self.facts.answers.iter();
+        self.now
+            .answers_change(answers.any(|a| a.facts().next().is_some()));
     }
 
     /// Closes a window. When it was the first one, the whole program ends. True if it goes on.

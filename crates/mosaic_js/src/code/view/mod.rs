@@ -379,7 +379,7 @@ impl<'p> Gen<'p> {
             return 0;
         };
         let mut read = BitSet::new();
-        self.reads(code, &mut read);
+        self.reads(comp, code, &mut read);
         let cells: Vec<CellId> = read.iter().map(mosaic_base::Idx::new).collect();
         let mut bits = self.bits_of_calls(code);
         for id in cells {

@@ -450,8 +450,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         for slot in &slots {
             match slot.source {
                 From::Code { code, expr } => {
-                    let (program, may_miss) = (self.views.cx.program, slot.some.is_some());
-                    let bits = self.bits(&reads::of_slot(program, self.plan.id, expr, may_miss));
+                    let may_miss = slot.some.is_some();
+                    let bits =
+                        self.bits(&reads::of_slot(self.views.cx, self.plan.id, expr, may_miss));
                     let site = self.site();
                     let views = self.views;
                     let body = t.aside(deeper, |t| {
@@ -492,7 +493,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     ) {
         let Some(theme) = layer.theme else { return };
         if let Some(spot) = layer.spot {
-            let bits = self.bits(&reads::of(self.views.cx.program, self.plan.id, &theme.expr));
+            let bits = self.bits(&reads::of(self.views.cx, self.plan.id, &theme.expr));
             let around = self.plan.around(Some(spot));
             let body = t.aside(usize::from(when != When::New), |t| {
                 t.line(&format!("mos_node_theme({place}, {around}->theme);"));
@@ -568,7 +569,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         when: When,
         with: &dyn Fn(&str) -> String,
     ) {
-        let bits = self.bits(&reads::of(self.views.cx.program, self.plan.id, &theme.expr));
+        let bits = self.bits(&reads::of(self.views.cx, self.plan.id, &theme.expr));
         let site = self.site();
         let ty = theme.expr.ty;
         let cx = self.views.cx;

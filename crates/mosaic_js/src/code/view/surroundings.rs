@@ -66,7 +66,9 @@ impl<'p> Gen<'p> {
             if around.is_none() {
                 around = Some(self.of_runtime("around"));
             }
-            let value = around.clone().expect("it was made").member(member);
+            let at = around.clone().expect("it was made");
+            self.declare_kept_fact(name.as_str(), &at, flag);
+            let value = at.member(member);
             let bits = cells.bits(id).map_or(0, |(_, bits)| bits);
             cells.bind(id, value);
             mask |= flag;

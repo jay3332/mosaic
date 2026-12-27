@@ -316,8 +316,16 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 };
                 (kept, format!("self->{field}->source"), map)
             }
+            LinkTo::Answers => {
+                let cells = plan.cells.iter_enumerated();
+                let fact = cells.filter(|(_, cell)| cell.how == How::Answers);
+                let map = fact.map(|(cell, _)| plan.follow_of(Source::Cell(cell)));
+                (String::new(), String::new(), map.collect())
+            }
         };
-        t.line(&format!("self->{field} = {start};"));
+        if to != LinkTo::Answers {
+            t.line(&format!("self->{field} = {start};"));
+        }
         if map.iter().all(|entry| *entry == (0, 0)) {
             return;
         }
@@ -331,6 +339,13 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             "static const mos_follow {table}[] = {{{}}};\n",
             super::style::wrapped(&entries)
         ));
+        if to == LinkTo::Answers {
+            let facts = views.facts_of_kept();
+            t.line(&format!(
+                "mos_answers_follow(&self->link_{field}, &self->inst, {table}, {facts});"
+            ));
+            return;
+        }
         t.line(&format!(
             "mos_follow_start(&self->link_{field}, &{source}, &self->inst, {table});"
         ));
@@ -590,6 +605,13 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             plan.bit_names(dirty),
             plan.bit_names(stale)
         ));
+        let mut kept = plan.kept.keys();
+        if kept.any(|cell| {
+            let kind = &plan.comp.cells[*cell].kind;
+            matches!(kind, CellKind::SelfWidth | CellKind::SelfHeight)
+        }) {
+            t.line("mos_answers_changed(false);");
+        }
         t
     }
 
@@ -677,6 +699,7 @@ pub(super) fn links_of(plan: &Plan, sources: &std::collections::BTreeSet<Source>
                 How::Around(..) => LinkTo::Around,
                 How::Context(context) => LinkTo::Context(context),
                 How::Service(service, _) => LinkTo::Service(service),
+                How::Answers => LinkTo::Answers,
                 _ => continue,
             },
         };

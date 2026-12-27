@@ -171,6 +171,7 @@ impl Runtime {
             if rt.replace(&top, index, value) {
                 top.cells[index as usize].seen.set(GIVEN);
                 rt.now.changed(&top, index);
+                rt.now.answers_change(top.plan.readers[prop].answers);
             }
             Ok(())
         });

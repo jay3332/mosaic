@@ -9,6 +9,7 @@ use mosaic_base::{BitSet, Idx};
 use mosaic_ir::{
     CellId, CellKind, CompId, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, ServiceId, Stmt,
     StmtKind,
+    answers::fact_of,
     visit::{Visitor, read},
 };
 
@@ -35,6 +36,11 @@ pub(crate) struct Reads {
 pub(crate) fn of(source: Source<'_>, comp: Option<CompId>, expr: &Expr) -> Reads {
     let mut scan = Scan::new(source, comp);
     scan.expr(expr);
+    if let (Some(comp), Some(answers)) = (comp, &source.facts.answers)
+        && answers.follows(source.program, comp, expr)
+    {
+        scan.answers();
+    }
     scan.finish()
 }
 
@@ -42,6 +48,11 @@ pub(crate) fn of(source: Source<'_>, comp: Option<CompId>, expr: &Expr) -> Reads
 pub(crate) fn of_func(source: Source<'_>, comp: CompId, func: FuncId) -> Reads {
     let mut scan = Scan::new(source, Some(comp));
     scan.called(func);
+    if let Some(answers) = &source.facts.answers
+        && answers.follows_call(func)
+    {
+        scan.answers();
+    }
     scan.finish()
 }
 
@@ -65,6 +76,14 @@ impl<'p> Scan<'p> {
             funcs: HashSet::new(),
             cells: BitSet::new(),
             depth: 0,
+        }
+    }
+
+    /// It calls functions that a cell has kept.
+    fn answers(&mut self) {
+        let fact = (self.comp).and_then(|comp| fact_of(&self.source.program.comps[comp]));
+        if let Some(fact) = fact {
+            self.cell(fact);
         }
     }
 

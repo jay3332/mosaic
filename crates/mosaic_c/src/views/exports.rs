@@ -210,11 +210,14 @@ impl<'c, 'p> Views<'c, 'p> {
             let place = format!("self->{}", of.field);
             let flag = format!("self->{}", flag_of(plan, prop.cell));
             let first = self.set_new(&mut needs, prop.ty, &place, &flag, &value);
-            let told = format!(
+            let mut told = format!(
                 "mos_props_changed(&self->inst, {}, {})",
                 plan.bit_names(plan.dirty_of(source)),
                 plan.bit_names(plan.stales(source))
             );
+            if let Some(kept) = plan.tell_kept(&[prop.cell]) {
+                told = format!("{told}, {kept}");
+            }
             _ = writeln!(
                 body,
                 "  if ({changed} && self->given & {bit}) {{\n    {set};\n  }} else if ({changed}) {{\n    self->given |= {bit};\n    {first};\n    {told};\n  }}"

@@ -160,26 +160,37 @@ pub(crate) fn equatable(program: &Program, ty: TyId) -> bool {
 impl Program {
     /// Whether a value of this type can be a function, or have one somewhere inside.
     pub fn can_hold_functions(&self, ty: TyId) -> bool {
-        self.holds(ty, false)
+        self.holds(ty, &mut |ty| matches!(self.types.get(ty), Ty::Func { .. }))
+    }
+
+    /// Whether two values of this type can be found to be the same: functions and views never are, nor anything that has some inside.
+    pub fn can_be_compared(&self, ty: TyId) -> bool {
+        !self.holds(ty, &mut |ty| {
+            matches!(self.types.get(ty), Ty::Func { .. } | Ty::View)
+        })
     }
 
     /// Whether there can be a function in a value of this type that does more than compute: only the types `(…) -> void` and `async (…) -> T`
     /// allow effects, and a function that gives a view gives its handlers with it.
     pub fn can_hold_actions(&self, ty: TyId) -> bool {
-        self.holds(ty, true)
+        self.holds(ty, &mut |ty| {
+            acts(self, ty) || *self.types.get(ty) == Ty::View
+        })
     }
 
-    fn holds(&self, ty: TyId, only_actions: bool) -> bool {
+    /// Whether a value of this type can have one of a type in it that is `wanted`. What a function gives counts as in it.
+    pub(crate) fn holds(&self, ty: TyId, wanted: &mut dyn FnMut(TyId) -> bool) -> bool {
         let mut open = vec![ty];
         let mut seen = HashSet::new();
         while let Some(ty) = open.pop() {
             if !seen.insert(ty) {
                 continue;
             }
+            if wanted(ty) {
+                return true;
+            }
             match self.types.get(ty) {
-                Ty::Func { .. } if !only_actions || acts(self, ty) => return true,
                 Ty::Func { ret, .. } => open.push(*ret),
-                Ty::View if only_actions => return true,
                 Ty::Optional(inner) | Ty::List(inner) | Ty::Set(inner) => open.push(*inner),
                 Ty::Map(key, value) => open.extend([key, value]),
                 Ty::Tuple(parts) => open.extend(parts),

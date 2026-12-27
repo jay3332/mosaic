@@ -190,7 +190,7 @@ impl Facts {
             services,
             varying: &self.varying,
         };
-        let read = cells_of(program, code);
+        let read = cells_of(program, &program.comps[comp], code);
         let changes = |id| about.changes(&self.moving, comp, id, &mut BitSet::new());
         about.asks(code) || read.iter().map(CellId::new).any(changes)
     }
@@ -263,7 +263,7 @@ impl About<'_> {
         match &self.program.comps[comp].cells[id].kind {
             CellKind::Prop => moving.contains(&(comp, id)),
             CellKind::Computed(code) | CellKind::Let(code) => {
-                let read = cells_of(self.program, code);
+                let read = cells_of(self.program, &self.program.comps[comp], code);
                 self.asks(code)
                     || (read.iter()).any(|id| self.changes(moving, comp, CellId::new(id), seen))
             }
@@ -295,11 +295,18 @@ impl Visitor for Uses<'_> {
         self.is_free = false;
     }
     fn comp_use(&mut self, usage: &CompUse) {
+        let program = self.about.program;
         let from = if self.is_free { None } else { self.comp };
+        // Those of a function don't matter.
+        let read = |code| {
+            from.map_or_else(BitSet::new, |id| {
+                cells_of(program, &program.comps[id], code)
+            })
+        };
         let given = usage.props.iter().map(|(cell, code)| {
             // Codes of a view that is a value can use locals of the code around them.
             let asks = self.about.asks(code) || reads_locals(code);
-            (cells_of(self.about.program, code), asks, usage.comp, *cell)
+            (read(code), asks, usage.comp, *cell)
         });
         self.found.push((from, given.collect()));
         walk::walk_comp_use(self, usage);

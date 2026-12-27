@@ -111,6 +111,9 @@ impl<'c, 'p> Views<'c, 'p> {
                 plan.bit_names(stale)
             );
         }
+        if let Some(told) = plan.tell_kept(&[cell]) {
+            _ = writeln!(text, "  {told};");
+        }
         out.need_all(cx, &needs);
         out.push_function(&format!("static {head} {{\n{text}}}\n"));
     }
@@ -171,7 +174,14 @@ impl<'c, 'p> Views<'c, 'p> {
                     t.line(&format!("{look};"));
                 }
                 let value = t.value(&site, code, "value");
-                self.store_computed(t, value, &place, &flag, tells, plan);
+                self.store_computed(
+                    t,
+                    value,
+                    &place,
+                    &flag,
+                    tells.map(|bits| (bits, None)),
+                    plan,
+                );
             });
             t.line(&format!(
                 "if (self->inst.frame.stale & {bit_name}{given}) {{"
@@ -198,18 +208,18 @@ impl<'c, 'p> Views<'c, 'p> {
         out.push_function(&format!("static {head} {{\n{unused}{start}{}}}\n", t.out));
     }
 
-    /// Stores a value that was computed. When `tells` has bits, others hear of it if it is another one.
+    /// Stores a value that was computed. When `tells` has bits, others hear of it if it is another one, and then the call with them is made too.
     pub(super) fn store_computed<'v>(
         &'v self,
         t: &mut Text<'v, 'c, 'p>,
         value: super::text::Value,
         place: &str,
         flag: &str,
-        tells: Option<u32>,
+        tells: Option<(u32, Option<&str>)>,
         plan: &Plan<'p>,
     ) {
         let cx = self.cx;
-        let Some(bits) = tells else {
+        let Some((bits, kept)) = tells else {
             let set = self.set_new(&mut t.needs, value.ty, place, flag, &value.text);
             t.line(&format!("{set};"));
             return;
@@ -235,6 +245,9 @@ impl<'c, 'p> Views<'c, 'p> {
                 "self->inst.frame.dirty |= {};",
                 plan.bit_names(bits)
             ));
+            if let Some(told) = kept {
+                t.line(&format!("{told};"));
+            }
         });
         // Nothing and `none` look the same.
         let is_opt = matches!(

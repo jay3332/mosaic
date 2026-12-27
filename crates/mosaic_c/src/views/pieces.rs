@@ -114,7 +114,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let (CellKind::Let(code), How::Let) = (&of.kind, how) else {
                 continue;
             };
-            let bits = self.bits(&reads::of(self.views.cx.program, self.plan.id, &code.expr));
+            let bits = self.bits(&reads::of(self.views.cx, self.plan.id, &code.expr));
             let site = self.site();
             let views = self.views;
             let place = site.place(*cell);
@@ -257,7 +257,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let mut bits = 0;
         let mut body = String::new();
         for (cell, code) in &of.props {
-            let own = self.bits(&reads::of(views.cx.program, self.plan.id, &code.expr));
+            let own = self.bits(&reads::of(views.cx, self.plan.id, &code.expr));
             if own == 0 {
                 continue;
             }
@@ -311,23 +311,23 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         dress: bool,
         is_one: bool,
     ) -> (u32, String) {
-        let program = self.views.cx.program;
+        let cx = self.views.cx;
         let mut bits = 0;
         for slot in &outer.made.slots {
             bits |= match slot.source {
                 mosaic_ir::style::Source::Code { expr, .. } => {
                     let may_miss = slot.some.is_some();
-                    self.bits(&reads::of_slot(program, self.plan.id, expr, may_miss))
+                    self.bits(&reads::of_slot(cx, self.plan.id, expr, may_miss))
                 }
                 mosaic_ir::style::Source::SelfWidth(_) => self.size_bits(),
             };
         }
         if let Some(theme) = outer.theme {
-            bits |= self.bits(&reads::of(program, self.plan.id, &theme.expr));
+            bits |= self.bits(&reads::of(cx, self.plan.id, &theme.expr));
         }
         for gesture in &outer.gestures {
             for (_, code) in &gesture.usage.props {
-                bits |= self.bits(&reads::of(program, self.plan.id, &code.expr));
+                bits |= self.bits(&reads::of(cx, self.plan.id, &code.expr));
             }
         }
         if bits == 0 {
@@ -535,8 +535,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     // Slots --------------------------------------------------------------------------------------------------------------
 
     fn show_slot(&mut self, t: &mut Text<'v, 'c, 'p>, slot: &'v SlotPiece<'p>, place: &Place) {
-        let program = self.views.cx.program;
-        let mut bits = self.bits(&reads::of(program, self.plan.id, &slot.value.expr));
+        let mut bits = self.bits(&reads::of(self.views.cx, self.plan.id, &slot.value.expr));
         if slot.waits {
             bits |= self.size_bits();
         }
@@ -594,8 +593,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 if !self.is_instance() {
                     // The value isn't there before the item is, so it is computed at once.
                     let site = self.site();
-                    let bits =
-                        self.bits(&reads::of(self.views.cx.program, self.plan.id, &code.expr));
+                    let bits = self.bits(&reads::of(self.views.cx, self.plan.id, &code.expr));
                     let place = format!("{field}.value");
                     let views = self.views;
                     body.push_str(&t.aside(1, |t| {
@@ -615,8 +613,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                             let same = cx.op(&mut t.needs, Op::Same, value.ty, &place, "given");
                             let set = cx.set(&mut t.needs, value.ty, &place, "given");
                             let drop = cx.drop(&mut t.needs, value.ty, "given");
+                            let kept = match views.tell_kept_context(context) {
+                                Some(told) => format!(" {told};"),
+                                None => String::new(),
+                            };
                             t.line(&format!(
-                                "if ({}) {{ {set}; mos_source_stale(&{field}.source, 1), mos_source_changed(&{field}.source, 1); }}", not(&same)
+                                "if ({}) {{ {set}; mos_source_stale(&{field}.source, 1), mos_source_changed(&{field}.source, 1);{kept} }}", not(&same)
                             ));
                             if let Some(drop) = drop {
                                 t.line(&format!("else {drop};"));
@@ -636,8 +638,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 let site = self.site();
                 let mut body = String::new();
                 for (cell, code) in &provided.props {
-                    let own =
-                        self.bits(&reads::of(self.views.cx.program, self.plan.id, &code.expr));
+                    let own = self.bits(&reads::of(self.views.cx, self.plan.id, &code.expr));
                     if own == 0 {
                         continue;
                     }

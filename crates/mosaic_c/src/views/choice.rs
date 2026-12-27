@@ -26,13 +26,13 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             end: "before".into(),
             is_root: place.is_root,
         };
-        let program = self.views.cx.program;
+        let cx = self.views.cx;
         let mut bits = match choice.on {
-            On::If(cond) => self.bits(&reads::of(program, self.plan.id, &cond.expr)),
+            On::If(cond) => self.bits(&reads::of(cx, self.plan.id, &cond.expr)),
             On::Match(value, arms) => {
-                let mut all = self.bits(&reads::of(program, self.plan.id, &value.expr));
+                let mut all = self.bits(&reads::of(cx, self.plan.id, &value.expr));
                 for guard in arms.iter().filter_map(|a| a.guard.as_ref()) {
-                    all |= self.bits(&reads::of(program, self.plan.id, &guard.expr));
+                    all |= self.bits(&reads::of(cx, self.plan.id, &guard.expr));
                 }
                 all
             }
@@ -105,7 +105,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             if let Some(block) = branch.block {
                 for cell in &self.plan.comp.blocks[block].lets {
                     if let CellKind::Let(code) = &self.plan.comp.cells[*cell].kind {
-                        let read = reads::of(self.views.cx.program, self.plan.id, &code.expr);
+                        let read = reads::of(self.views.cx, self.plan.id, &code.expr);
                         all |= self.bits(&read);
                     }
                 }
@@ -121,7 +121,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         super::codes::each_piece(views, &mut |of| {
             all |= match of {
                 super::codes::Look::Width => self.size_bits(),
-                of => self.bits(&of.reads(cx.program, plan.id)),
+                of => self.bits(&of.reads(cx, plan.id)),
             };
         });
         fn frames(views: &[Piece], look: &mut dyn FnMut(usize)) {
@@ -407,6 +407,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     "self->inst.frame.stale |= {};",
                     self.plan.bit_names(stales)
                 ));
+            }
+            if let Some(told) = self.plan.tell_kept(&[cell]) {
+                t.line(&format!("{told};"));
             }
         });
         let same = cx.op(&mut t.needs, Op::Same, ty, &place, from);

@@ -94,6 +94,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     "if (self->link_{field}.to) mos_follow_end(&self->link_{field});"
                 ));
                 t.line(&match to {
+                    LinkTo::Answers => continue,
                     LinkTo::Around => format!("mos_around_drop(self->{field});"),
                     LinkTo::Context(context) => {
                         format!("{}_leave(self->{field});", views.context_names[*context])

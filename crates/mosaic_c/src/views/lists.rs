@@ -238,10 +238,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         each: &'v ForPiece<'p>,
         place: &Place,
     ) {
-        let (program, id) = (self.views.cx.program, self.plan.id);
-        let mut bits = self.bits(&reads::of(program, id, &each.iter.expr));
+        let (cx, id) = (self.views.cx, self.plan.id);
+        let mut bits = self.bits(&reads::of(cx, id, &each.iter.expr));
         if let Some(key) = each.key {
-            bits |= self.bits(&reads::of(program, id, &key.expr)) & !self.item_bits(each);
+            bits |= self.bits(&reads::of(cx, id, &key.expr)) & !self.item_bits(each);
         }
         if each.waits {
             bits |= self.size_bits();
@@ -447,6 +447,16 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                             &format!("item->dirty |= {}", plan.bit_names(bits)),
                             Fx {
                                 changes: true,
+                                ..Fx::NONE
+                            },
+                        );
+                    }
+                    if let Some(told) = plan.tell_kept(&[cell]) {
+                        let changes = true;
+                        f.stmt(
+                            told,
+                            Fx {
+                                changes,
                                 ..Fx::NONE
                             },
                         );

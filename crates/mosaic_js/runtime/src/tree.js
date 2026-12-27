@@ -60,7 +60,20 @@ export const top = {
 };
 
 /** Tells those that follow a service, a context or the surroundings. */
-export const notify = (from, bits) => from._subs?.forEach(f => { if (bits & f._mask) mark(f._o, f._bit) });
+export const notify = (from, bits) => (
+  bits & (from._asked | from._loose) && askAgain(!(bits & from._asked)),   //?KEPT
+  from._subs?.forEach(f => { if (bits & f._mask) mark(f._o, f._bit) })
+);
+/**
+ * What code follows that calls functions which cells keep: bit 1 says that they may give something else, though they are the same. `_asked` of an instance, or
+ * of something that it follows, are the cells that such functions read, and `_loose` those of them whose values can't be compared.
+ */
+export const answers = { _subs: undefined };
+/**
+ * Tells them. A value that can't be compared counts only in the first update of the views after code of the program ran: if a view is given another function
+ * whenever a kept one is asked again, and that one reads what the view is given, there would be no end.
+ */
+export const askAgain = isLoose => { if (!isLoose || now._fresh) notify(answers, 1) };
 /** Tells that cells of an instance have changed. */
 export const mark = (o, bits) => {
   o._dirty |= bits;
@@ -171,7 +184,7 @@ export const gone = (o, f) => { (o._gone ||= []).push(f) };
 /**
  * The state of the program: how many watches and async computeds were started, whether a turn is running, and turns that have to wait for it to end. `_inner` is
  * what is being updated, `_at` how far an update of the views has come, `_pass` its number, and `_late` what has changed behind it. `_sizes` are the checks of
- * all that hears of its size, and `_turn` is the number of the turn for them.
+ * all that hears of its size, and `_turn` is the number of the turn for them. `_fresh` is false while views are updated again though no code has run since.
  */
 export const now = {
   _starts: 0,           //?SETTLE
@@ -181,6 +194,7 @@ export const now = {
   _first: [],           //?AFTER
   _sizes: new Set,      //?FIRST
   _turn: 0,             //?FIRST
+  _fresh: true,         //?KEPT
   _inner: undefined,    //?ORDER
   _at: undefined,       //?ORDER
   _pass: 0,             //?ORDER
@@ -194,17 +208,23 @@ export const now = {
 export const endless = () => stop('turn.endless', 'changes cause each other without an end');
 /** Section 3 of runtime.md. When nothing but events changes cells, one look at the views is enough. */
 export const settle = () => {
+  let ran = true;                                     //?KEPT
   for (let round = 0; top._path || ready.length;) {   //?LOOP
     if (round++ === 100) endless();                             //?LOOP
     const starts = now._starts;                       //?SETTLE
+    ran ||= ready.length > 0;                         //?KEPT
     while (ready.length) resume(...ready.shift());    //?TASKS
     walk(top, WATCHES, runWatches);                   //?WATCH
     walk(top, ASYNCS, runAsyncs);                     //?ASYNC
+    ran ||= starts !== now._starts;                   //?KEPT
     if (starts !== now._starts) continue;             //?SETTLE
     measureShared();                                  //?SHARED
     now._pass++;                                      //?ORDER
     now._at = top;                                    //?ORDER
+    now._fresh = ran;                                 //?KEPT
     walk(top, VIEWS, update);
+    now._fresh = true;                                //?KEPT
+    ran = false;                                      //?KEPT
     now._at = undefined;                              //?ORDER
     now._late.splice(0).forEach(o => flag(o, ALL));   //?ORDER
   }                                                   //?LOOP

@@ -281,8 +281,17 @@ impl Runtime {
         if let Some(settle) = settle {
             scene.set_settle_motion(settle);
         }
-        self.themes_changed = self.now.next();
+        self.theme_is_new();
         Ok(())
+    }
+
+    fn theme_is_new(&mut self) {
+        self.themes_changed = self.now.next();
+        let mut answers = self.facts.answers.iter();
+        // `dark` is what the theme says.
+        self.now.answers_change(
+            answers.any(|a| a.reads_theme() || a.facts().any(|fact| fact == "dark")),
+        );
     }
 
     /// When any theme changed last, which is at least as late as that of the code of a block.
@@ -343,7 +352,7 @@ impl Runtime {
         if at.theme.replace(as_theme(value)) == as_theme(value) {
             return;
         }
-        self.themes_changed = self.now.next();
+        self.theme_is_new();
         if let Some(scope) = scope {
             expect_theme(scope);
         }

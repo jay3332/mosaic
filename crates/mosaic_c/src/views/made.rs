@@ -449,6 +449,9 @@ impl Writer<'_, '_, '_> {
                     plan.bit_names(stales)
                 );
             }
+            if let Some(told) = plan.tell_kept(&[*cell]) {
+                _ = writeln!(body, "    {told};");
+            }
             _ = writeln!(sets, "  if ({}) {{\n{body}  }}", not(&same));
         }
         _ = views;

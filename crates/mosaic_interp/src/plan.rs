@@ -10,7 +10,7 @@ use mosaic_abi::EventId;
 use mosaic_base::{BitSet, Idx, IndexVec, Symbol};
 use mosaic_ir::{
     BlockId, CellId, CellKind, Code, CompId, CompKind, ContextId, Expr, FuncId, HandlerEvent,
-    Local, LocalId, PageFact, Program, ServiceId, Sides,
+    Local, LocalId, PageFact, Program, ServiceId, Sides, answers,
 };
 
 use crate::cells::CellPlace;
@@ -57,6 +57,8 @@ pub(crate) struct CompPlan {
     pub state_readers: Readers,
     /// What depends on facts about the window and the system.
     pub environment_readers: Readers,
+    /// Whoever calls functions that cells keep.
+    pub answers_readers: Readers,
     /// It has cells that are such facts. Who uses a service with some hears of them too.
     pub has_facts: bool,
     /// The sides that it hears of when the size of its root changes. If there is one, the scene has to watch it.
@@ -89,6 +91,8 @@ pub(crate) struct Readers {
     pub through: BitSet,
     pub watches: bool,
     pub loads: bool,
+    /// Functions that cells keep read it.
+    pub answers: bool,
 }
 
 /// Code whose value is kept until something it read has changed.
@@ -340,8 +344,10 @@ impl CompPlan {
             size_readers: Readers::default(),
             state_readers: Readers::default(),
             environment_readers: Readers::default(),
-            has_facts: (decl.cells.iter())
-                .any(|cell| matches!(cell.kind, CellKind::Environment(_))),
+            answers_readers: Readers::default(),
+            has_facts: (decl.cells.iter()).any(|cell| {
+                matches!(cell.kind, CellKind::Environment(_)) && !answers::is_fact(cell)
+            }),
             uses_size: decl.uses_size.unwrap_or_default(),
             uses_state: (decl.cells.iter()).any(|cell| matches!(cell.kind, CellKind::SelfIs(_))),
             gesture: match &decl.kind {
@@ -376,6 +382,13 @@ impl CompPlan {
         let (blocks, reads) = views::blocks(planner)?;
         plan.blocks = blocks;
         plan.note_readers(planner, reads);
+        if let Some(answers) = &source.facts.answers {
+            let reads = Reads {
+                all: answers.read(comp).clone(),
+                ..Reads::default()
+            };
+            plan.note(decl, &reads, &|readers| readers.answers = true);
+        }
         if let CompKind::Draw(func) | CompKind::Layout(func) = &decl.kind {
             let reads = reads::of_func(source, comp, decl.pixel.map_or(*func, |pixel| pixel.func));
             if decl.pixel.is_some() {
@@ -430,6 +443,9 @@ impl CompPlan {
             match &decl.cells[cell].kind {
                 CellKind::Service(service, _) => f(entry(&mut self.service_readers, *service)),
                 CellKind::Context(context) => f(entry(&mut self.context_readers, *context)),
+                CellKind::Environment(name) if *name == answers::NAME => {
+                    f(&mut self.answers_readers);
+                }
                 CellKind::Environment(name) => {
                     f(&mut self.environment_readers);
                     if Environment::named(*name) == Some(Environment::Dark) {

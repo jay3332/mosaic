@@ -252,6 +252,9 @@ impl Runtime {
             }
             super::changes::touch(&user);
         }
+        let mut answers = self.facts.answers.iter();
+        self.now
+            .given(answers.any(|a| a.reads_context(context)), is_opaque);
     }
 }
 

@@ -93,7 +93,7 @@ impl Gen<'_> {
         let make = js::Func::giving(vec![tag], value);
         let args = vec![self.languages(), make.into()];
         let here = self.call("localeHere", args, Span::default());
-        self.fact_cell(id, name, here)
+        self.fact_cell(id, name, "locale", here)
     }
 
     /// Reads the fact `fonts` of the surroundings. There is no page in a test where fonts could arrive.
@@ -102,7 +102,7 @@ impl Gen<'_> {
             return js::Expr::int(0);
         }
         let here = self.call("fontsHere", Vec::new(), Span::default());
-        self.fact_cell(id, name, here)
+        self.fact_cell(id, name, "fonts", here)
     }
 
     /// Reads the fact `storage_problem` of the surroundings. In a test, everything can be stored.
@@ -111,11 +111,11 @@ impl Gen<'_> {
             return js::Expr::Undefined;
         }
         let here = self.call("storageHere", Vec::new(), Span::default());
-        self.fact_cell(id, name, here)
+        self.fact_cell(id, name, "storage_problem", here)
     }
 
     /// A cell for `here`, which the runtime keeps, and the component follows if something depends on it.
-    fn fact_cell(&mut self, id: CellId, name: &str, here: js::Expr) -> js::Expr {
+    fn fact_cell(&mut self, id: CellId, name: &str, fact: &str, here: js::Expr) -> js::Expr {
         let bit = self.cells().bits(id).map_or(0, |(_, bits)| bits);
         let here = if bit == 0 {
             here
@@ -128,7 +128,9 @@ impl Gen<'_> {
             ];
             self.call("follow", args, Span::default())
         };
-        self.save(name, here).member("_v")
+        let here = self.save(name, here);
+        self.declare_kept_fact(fact, &here, 1);
+        here.member("_v")
     }
 
     /// Puts the constant with the languages in front of everything else, if something uses it.
