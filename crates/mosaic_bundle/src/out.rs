@@ -75,6 +75,25 @@ pub(crate) fn folder(
 }
 
 fn put(path: &Path, new: &Path, check: impl Fn(&Path) -> Result<(), Error>) -> Result<(), Error> {
+    let mut left = Vec::new();
+    let done = try_to_put(path, new, check, &mut left);
+    for old in left {
+        // If nothing new is there, what was there before may be all that somebody has.
+        if done.is_ok() || std::fs::rename(&old, path).is_err() && path.exists() {
+            remove(&old);
+        }
+    }
+    done
+}
+
+/// `left` gets what was at the place and is now beside it: it couldn't go back, because another run had put something there and moved it
+/// away again.
+fn try_to_put(
+    path: &Path,
+    new: &Path,
+    check: impl Fn(&Path) -> Result<(), Error>,
+    left: &mut Vec<PathBuf>,
+) -> Result<(), Error> {
     let mut tries = 0;
     loop {
         tries += 1;
@@ -98,8 +117,12 @@ fn put(path: &Path, new: &Path, check: impl Fn(&Path) -> Result<(), Error>) -> R
         };
         let done = std::fs::rename(new, path);
         // Back again, unless another run has put its own there.
-        if had_one && (done.is_ok() || std::fs::rename(&old, path).is_err() && path.exists()) {
-            remove(&old);
+        let is_back = had_one && done.is_err() && std::fs::rename(&old, path).is_ok();
+        if had_one && !is_back {
+            match done.is_ok() || path.exists() {
+                true => remove(&old),
+                false => left.push(old),
+            }
         }
         match done {
             // Another run was faster. Its result can be gone again by now.
@@ -187,9 +210,9 @@ mod tests {
             tree.file(format!("a/{i}"), "1");
         }
         std::thread::scope(|scope| {
-            for _ in 0..4 {
+            for _ in 0..8 {
                 scope.spawn(|| {
-                    for _ in 0..20 {
+                    for _ in 0..50 {
                         folder(&path, &tree, |_| Ok(())).unwrap();
                     }
                 });
