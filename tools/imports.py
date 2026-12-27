@@ -117,7 +117,7 @@ class Program:
         with tempfile.TemporaryDirectory() as folder:
             is_package = len(self.files) > 1 or "main.mos" not in self.files
             what = Path(folder) if is_package else Path(folder, "main.mos")
-            for _ in range(12):
+            for _ in range(100):
                 for name, text in self.files.items():
                     path = Path(folder, "src", name) if is_package and name.endswith(".mos") else Path(folder, name)
                     path.parent.mkdir(parents=True, exist_ok=True)
@@ -201,7 +201,7 @@ def wanted(diagnostics, options):
 def in_place(path, options):
     """A package or a file on its own, which is changed where it is."""
     count, found = 0, checked(path, options)
-    for _ in range(12):
+    for _ in range(100):
         edits = {} if options.list else wanted(found, options)
         edits = {file: change for file, change in edits.items() if file.is_relative_to(path)}
         if not edits:

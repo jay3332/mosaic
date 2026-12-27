@@ -22,7 +22,7 @@ export struct Stroke { key: string }
 // file: main.mos
 component Name {
   state name: string = ""
-  Field("Name") { TextInput(bind name) }
+  Field("Name") { Text(name) }
 }
 // file: board.mos
 export struct Field { row: int, column: int }
@@ -35,8 +35,8 @@ export struct Field { row: int, column: int }
 
 ## a component beside an enum
 // file: main.mos
-component Undo { Button("Undo") }
-func is_left(button: PointerButton) -> bool = button == .primary
+component Undo { Button("Undo", on click => {}) }
+func is_left(button: PointerButton) -> bool = button is primary
 // file: mouse.mos
 export enum Button { left, right }
 
@@ -56,14 +56,17 @@ component Remove { Box(use Primary) { Text("Remove") } }
 ## a template that comes with its component
 import std.ui.{Button}
 
-component Remove { Button("Remove", use Primary) }
+component Remove { Button("Remove", use Primary, on click => {}) }
 
 ## behind words
 component Page {
   consume http
   Text("Hello")
 }
-component Shown { provide http = http  Text("Hello") }
+component Shown {
+  provide http = http
+  Text("Hello")
+}
 
 ## an own name wins
 struct Button { row: int }
@@ -75,7 +78,7 @@ component Page { Text("Hello", pad: space.lg) }
 ## a token of the library known through an import
 import std.ui.{Button}
 
-component Page { Column(gap: space.lg) { Button("Hello") } }
+component Page { Column(gap: space.lg) { Button("Hello", on click => {}) } }
 
 ## a design for its tokens
 import std.ui.{Base}
@@ -124,10 +127,13 @@ component Page { Column(theme: BaseDark) { Text("Hello") } }
 
 ## an app with a theme of the library
 component Page { Text("Hello") }
-app Pages { theme = TerminalTheme  window Main(title: "Page") { Page() } }
+app Pages {
+  theme = TerminalTheme
+  window Main(title: "Page") { Page() }
+}
 
 ## something similar that needs an import
-component Page { Buton("Hello") }
+component Page { Buton("Hello", on click => {}) }
 
 ## what everybody knows
 component Page {
@@ -150,3 +156,11 @@ test "counts" {
   view.find(.button, "Press").click()
   expect view.text.contains("Pressed 1 times")
 }
+
+## a module of the package that has the name of one of the library
+// file: main.mos
+func written(all: List<int>) -> string = json.encode(all)
+// file: read.mos
+func read(text: string) -> int = json.first_number(text)
+// file: files/json.mos
+export func first_number(text: string) -> int = text.count

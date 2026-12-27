@@ -43,7 +43,10 @@ impl Checker<'_> {
         if info.sort == Sort::Made || self.is_known_right(info.module) {
             return;
         }
-        let unused = info.consumed.iter().filter(|c| c.is_everywhere && !c.used);
+        // Code with a mistake may need more than what can be seen in it.
+        let has_mistake = self.has_mistake(comp);
+        let unused = info.consumed.iter();
+        let unused = unused.filter(|c| c.is_everywhere && !c.used && !has_mistake);
         // What the service of an implementation consumes is for the service.
         let own = unused.filter(|c| !self.is_taken_over(comp, c.name.span));
         let unused: Vec<_> = own.map(|c| c.name).collect();
@@ -66,7 +69,7 @@ impl Checker<'_> {
         }
         // Others see everything of a service, and a drawing has nothing else.
         let sort = self.comps[comp].sort;
-        if !matches!(sort, Sort::Component | Sort::Gesture) || self.has_mistake(comp) {
+        if !matches!(sort, Sort::Component | Sort::Gesture) || has_mistake {
             return;
         }
         let members = self.comps[comp].members.clone();

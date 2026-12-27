@@ -34,7 +34,12 @@ impl Checker<'_> {
     /// Its path as a program writes it: `cards.track_row` or `std.ui`.
     pub fn path_of(&self, inside: Inside) -> String {
         match inside {
-            Inside::Module(id) => self.modules[id].path.clone(),
+            Inside::Module(id) => {
+                let module = &self.modules[id];
+                // Only `asset` is reached this way, behind the word with this name.
+                let word = module.path.strip_prefix("core.").filter(|_| module.is_std);
+                word.unwrap_or(&module.path).to_owned()
+            }
             Inside::Public(id) => self.publics[id].about.path(),
         }
     }

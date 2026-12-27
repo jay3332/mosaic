@@ -47,6 +47,9 @@ pub const BEHIND_WORDS: [&str; 14] = [
     "locale",
 ];
 
+/// The files that declare them.
+const WORDS_IN: [&str; 2] = ["core.services", "core.locale"];
+
 /// A module of the library as programs import it.
 #[derive(Debug)]
 pub struct Public {
@@ -435,7 +438,8 @@ pub(crate) fn home_of(file: &str, name: &str) -> Option<Home> {
     if PRELUDE.contains(&name) {
         return Some(Home::Prelude);
     }
-    if BEHIND_WORDS.contains(&name) {
+    // `files` of `std.markdown` is another one.
+    if BEHIND_WORDS.contains(&name) && WORDS_IN.contains(&file) {
         return Some(Home::Behind);
     }
     if let Some((_, module)) = ELSEWHERE.iter().find(|(other, _)| *other == name) {

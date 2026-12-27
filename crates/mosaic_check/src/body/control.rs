@@ -124,7 +124,7 @@ impl<'a> Body<'_, 'a> {
         let Lowered { ir, pat, .. } = self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
         self.binding = None;
         let span = pattern.span.to(value.span);
-        if ty == TypeTable::ERROR || ty == TypeTable::NEVER || self.c.diagnostics.len() > errors {
+        if self.c.has_error(ty) || ty == TypeTable::NEVER || self.c.diagnostics.len() > errors {
             return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
         }
         let is_always = self.c.always_matches(ty, &pat);
@@ -649,7 +649,7 @@ impl<'a> Body<'_, 'a> {
             return Expr { span, ..value };
         }
         if ty == TypeTable::ERROR || value.ty == TypeTable::ERROR || !is_complete {
-            let ty = if value.ty == TypeTable::ERROR {
+            let ty = if value.ty == TypeTable::ERROR && ty != TypeTable::NEVER {
                 TypeTable::ERROR
             } else {
                 ty

@@ -119,7 +119,8 @@ fn words(code: &str) -> Vec<Word<'_>> {
             _ => in_import && !(tokens[i].newline_before && kind(i - 1).is_name()),
         };
         let before = i.checked_sub(1).map_or(T::Eof, kind);
-        if !kind(i).is_name() || matches!(before, T::Dot | T::QuestionDot) {
+        let is_behind_dot = matches!(before, T::Dot | T::QuestionDot);
+        if !kind(i).is_name() || is_behind_dot && !in_import {
             continue;
         }
         let is_lower = text(i).starts_with(char::is_lowercase);

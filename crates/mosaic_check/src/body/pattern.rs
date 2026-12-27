@@ -481,6 +481,10 @@ impl<'a> Body<'_, 'a> {
         if let Some(first) = &names.first {
             let same = first.iter().find(|b| b.name.name == name.name).copied();
             let Some(same) = same else {
+                // It may be a case of a type that isn't known.
+                if self.c.has_error(ty) {
+                    return None;
+                }
                 self.report(
                     Diagnostic::error(
                         "match.alternatives",
@@ -590,7 +594,7 @@ impl<'a> Body<'_, 'a> {
                 Some((id, case)) => self.bare_case(id, case, ty, p.span),
                 None => each(self, p, names),
             };
-            if i > 0 && errors == self.c.diagnostics.len() {
+            if i > 0 && errors == self.c.diagnostics.len() && !self.c.has_error(ty) {
                 let missing = first.iter().find(|b| {
                     let mut here = names.bound[from..].iter();
                     !here.any(|n| n.name.name == b.name.name)

@@ -26,7 +26,7 @@ func written(numbers: List<int>) -> string = json.encode(numbers)
 ## a module without std before it
 import ui.{Button, Row}
 
-component Note { Row { Button("Remove") } }
+component Note { Row { Button("Remove", on click => {}) } }
 
 ## modules of before
 import markdown
@@ -48,7 +48,10 @@ func title(post: File<Post>) -> string = post.title
 ## names of the library itself
 import std.{Button, Date, Row}
 
-component Note { property day: Date  Row { Button("$day") } }
+component Note {
+  property day: Date
+  Row { Button("$day", on click => {}) }
+}
 
 ## the library as a module
 import std
@@ -65,12 +68,12 @@ import std.math
 import std.ui.{Button, Point}
 
 func origin() -> Point = Point(0px, 0px)
-component Note { Button("${origin().x}") }
+component Note { Button("${origin().x}", on click => {}) }
 
 ## a name that needs no import
 import std.ui.{Button, Row}
 
-component Note { Row { Button("Remove") } }
+component Note { Row { Button("Remove", on click => {}) } }
 
 ## another name for what needs no import
 import std.ui.{Row as Line}
@@ -103,9 +106,9 @@ func said(error: HttpError) -> string = error.message
 ## an item as a module
 import std.ui.Button
 
-component Note { Button("Remove") }
+component Note { Button("Remove", on click => {}) }
 
 ## something unused
 import std.ui.{Button, Primary}
 
-component Note { Button("Remove", use Primary) }
+component Note { Button("Remove", use Primary, on click => {}) }

@@ -447,23 +447,27 @@ impl<'a> Checker<'a> {
         true
     }
 
-    /// How a module is imported that a name in front of a dot means, if there is one with this last name: one that has what stands behind the
-    /// dot, for the library.
+    /// How a module is imported that a name in front of a dot means, if there is one with this last name. One that has what stands behind the
+    /// dot comes first, and then those of the program.
     fn module_called(&self, name: Ident, from: ModuleId) -> Option<String> {
         let text = &self.project.sources.file(name.span.file).text;
         let after = text[name.span.end as usize..].strip_prefix('.')?;
-        let paths = self.modules.iter_enumerated().filter_map(|(id, module)| {
+        let end = after.find(|c: char| !c.is_alphanumeric() && c != '_');
+        let item = Symbol::new(&after[..end.unwrap_or(after.len())]);
+        let lacks_it = |inside: Inside| self.item_in(inside, item).is_none();
+        let own = self.modules.iter_enumerated().filter_map(|(id, module)| {
             let last = module.path.rsplit('.').next();
             let matches = id != from && !module.is_std && last == Some(name.name.as_str());
-            matches.then(|| self.path_from(id, from)).flatten()
+            let path = matches.then(|| self.path_from(id, from)).flatten()?;
+            Some((lacks_it(Inside::Module(id)), path.len(), path))
         });
-        let own = paths.min_by_key(|path| (path.len(), path.clone()));
-        own.or_else(|| {
-            let module = Inside::Public(self.public_called(name.name.as_str())?);
-            let end = after.find(|c: char| !c.is_alphanumeric() && c != '_');
-            let item = Symbol::new(&after[..end.unwrap_or(after.len())]);
-            self.item_in(module, item).map(|_| self.path_of(module))
-        })
+        let own = own.min();
+        let public = self.public_called(name.name.as_str()).map(Inside::Public);
+        let public = public.filter(|public| !lacks_it(*public));
+        match (own, public) {
+            (None | Some((true, ..)), Some(public)) => Some(self.path_of(public)),
+            (own, _) => own.map(|(.., path)| path),
+        }
     }
 
     /// How a module is written in the imports of another one, if it can be.
@@ -512,9 +516,19 @@ impl<'a> Checker<'a> {
         let ItemKind::Import(import) = &item.kind else {
             return None;
         };
-        let (mut found, mut hidden) = self.elsewhere(name.name, module, Wanted::Value);
-        if found.is_empty() && hidden.is_none() {
-            (found, hidden) = self.elsewhere(name.name, module, Wanted::Trait);
+        let (mut found, hidden) = self.elsewhere(name.name, module, Wanted::Value);
+        let (traits, hidden_trait) = self.elsewhere(name.name, module, Wanted::Trait);
+        let hidden = hidden.or(hidden_trait);
+        for other in traits {
+            if found.iter().all(|one| one.path != other.path) {
+                found.push(other);
+            }
+        }
+        // If the program and the library have it, the path says which one is meant.
+        let is_std = import.path.first().is_some_and(|part| part.name == "std");
+        let is_meant = |one: &Exported| (one.origin == Origin::Library) == is_std;
+        if found.iter().any(is_meant) {
+            found.retain(is_meant);
         }
         let Some(first) = found.first() else {
             let (path, span) = hidden?;

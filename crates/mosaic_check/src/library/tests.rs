@@ -132,6 +132,9 @@ fn using(name: &str, kind: Option<&ItemKind>) -> String {
         Some(ItemKind::Template(_) | ItemKind::Gesture(_)) => {
             format!("component Uses{name} {{ Box(use {name}) }}")
         }
+        Some(ItemKind::Service(service)) if service.implements.is_some() => {
+            format!("func makes_{name}() {{ let it = {name}() }}")
+        }
         Some(ItemKind::Service(_) | ItemKind::Context(_)) => {
             format!("component Asks_{name} {{\n  consume {name}\n  Box()\n}}")
         }

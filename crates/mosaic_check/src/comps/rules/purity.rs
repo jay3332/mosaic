@@ -99,6 +99,12 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether a function names a service that isn't known, so that its effects aren't either.
+    fn needs_unknown(&self, func: FuncId) -> bool {
+        let needs = self.funcs[func].needs.iter().flatten();
+        needs.into_iter().any(|need| need.what == Needed::Error)
+    }
+
     /// A function that implements one of a service may only have effects if that one has.
     fn service_effects(&mut self, does: &[Does]) {
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
@@ -108,7 +114,10 @@ impl Checker<'_> {
             let service = &self.program.services[implements.service];
             let pairs = implements.methods.iter().zip(&service.methods);
             let wrong = pairs.filter(|(own, wanted)| {
-                own != wanted && !self.funcs[**own].quiet && !does[wanted.0 as usize].effects
+                own != wanted
+                    && !self.funcs[**own].quiet
+                    && !does[wanted.0 as usize].effects
+                    && !self.needs_unknown(**wanted)
             });
             let wrong: Vec<(FuncId, FuncId)> = wrong.map(|(a, b)| (*a, *b)).collect();
             let of = service.name;
