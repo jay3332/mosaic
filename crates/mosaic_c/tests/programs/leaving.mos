@@ -8,7 +8,7 @@ struct Mail {
   paint: Color
 }
 
-enum Mode { case off  case low(level: int)  case high(name: string) }
+enum Mode { case off, case low(level: int), case high(name: string) }
 
 const all = [Mail("one", #cc0000), Mail("two", #00aa00), Mail("three", #0000cc), Mail("four", #aa00aa)]
 
@@ -47,7 +47,7 @@ export component App {
     goes = to
     count += 1
     open = !open
-    mode = match mode { case .off => .low(count)  case .low(n) => .high("high $n")  case .high => .off }
+    mode = match mode { case .off => .low(count), case .low(n) => .high("high $n"), case .high => .off }
     if mails.is_empty { mails = all } else { mails = mails.filter(mail => mail.name != all[count % 4].name) }
     shown = if shown == none { () => Row(size: 20px, background: #008888, exit: away(goes)) } else { none }
   }

@@ -1,9 +1,9 @@
 error[spec.refuted]: `Text` sticks out of its `Row` by 19.75px when `self.width` is 320px and `name` is 131.75px wide
  --> app.mos:5:52
-5 |   Row(gap: 8px) { Box(width: 200px, height: 40px)  Text(name) }
+5 |   Row(gap: 8px) { Box(width: 200px, height: 40px); Text(name) }
   |                                                    ^^^^^^^^^^ 
  --> app.mos:5:3
-5 |   Row(gap: 8px) { Box(width: 200px, height: 40px)  Text(name) }
+5 |   Row(gap: 8px) { Box(width: 200px, height: 40px); Text(name) }
   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 320px
   note: in this example, `name` is "Konstantinopoulos"
   note: the views in the `Row` are 200px and 131.75px wide with 8px between them, and there is room for 320px
@@ -14,10 +14,10 @@ error[spec.refuted]: `Text` sticks out of its `Row` by 19.75px when `self.width`
 
 error[spec.refuted]: `Box` sticks out of its `Row` by 48px when `self.width` is 320px
  --> app.mos:9:52
-9 |   Row(gap: 8px) { Box(width: 200px, height: 40px)  Box(width: 160px, height: 40px) }
+9 |   Row(gap: 8px) { Box(width: 200px, height: 40px); Box(width: 160px, height: 40px) }
   |                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
  --> app.mos:9:3
-9 |   Row(gap: 8px) { Box(width: 200px, height: 40px)  Box(width: 160px, height: 40px) }
+9 |   Row(gap: 8px) { Box(width: 200px, height: 40px); Box(width: 160px, height: 40px) }
   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 320px
   note: the views in the `Row` are 200px and 160px wide with 8px between them, and there is room for 320px
   note: `--strict` asks this for widths from 320px to 7680px. A `given self.width in …` in a `spec` says what the component is made for
@@ -63,10 +63,10 @@ error[spec.refuted]: `Button` sticks out of its `Row` by 2px when `self.width` i
 
 error[spec.refuted]: `Text` sticks out of its `Row` by 59.75px when `name` is 131.75px wide
   --> app.mos:35:66
-35 |   Row(width: 200px, gap: 8px) { Box(width: 120px, height: 20px)  Text(name) }
+35 |   Row(width: 200px, gap: 8px) { Box(width: 120px, height: 20px); Text(name) }
    |                                                                  ^^^^^^^^^^ 
   --> app.mos:35:3
-35 |   Row(width: 200px, gap: 8px) { Box(width: 120px, height: 20px)  Text(name) }
+35 |   Row(width: 200px, gap: 8px) { Box(width: 120px, height: 20px); Text(name) }
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 200px
   note: in this example, `name` is "Konstantinopoulos"
   note: the views in the `Row` are 120px and 131.75px wide with 8px between them, and there is room for 200px

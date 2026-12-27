@@ -880,7 +880,7 @@ fn another_theme_gives_other_sizes() {
     let mut session = session(
         r#"
 theme Day { font { body = Font(size: 16px, line: 24px) } }
-theme Night: Day { look { dark = true }  font { body = Font(size: 32px, line: 40px) } }
+theme Night: Day { look { dark = true }; font { body = Font(size: 32px, line: 40px) } }
 app Main {
   theme = Day
   dark_theme = Night

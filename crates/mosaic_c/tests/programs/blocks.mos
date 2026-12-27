@@ -302,7 +302,7 @@ test "motion for all of a test, unless a view has none" with { clock: TestClock(
   expect view.by_id("box").shown.box.y == start + 32px
 }
 
-enum Where { case home  case room(id: int) }
+enum Where { case home, case room(id: int) }
 component Holds {
   property children: View
   Box { children }
@@ -373,7 +373,7 @@ service desk_of_songs {
 
 component Titles {
   consume desk_of_songs
-  Column { Text(desk_of_songs.title)  Text(desk_of_songs.last) }
+  Column { Text(desk_of_songs.title); Text(desk_of_songs.last) }
 }
 
 component Songs {
@@ -433,7 +433,7 @@ test "a view that goes away while it waits for its update" {
   expect view.text == "Next\nanas 4"
 }
 
-enum Part { case text(string)  case quote(List<Part>)  case list(List<List<Part>>) }
+enum Part { case text(string), case quote(List<Part>), case list(List<List<Part>>) }
 
 /// Only a value everywhere, and the first use is one.
 func sketch(part: Part) -> string = match part {

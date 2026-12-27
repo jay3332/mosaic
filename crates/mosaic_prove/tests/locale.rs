@@ -29,8 +29,8 @@ func numbers_have_two_digits(number: int) -> bool = number.padded(2).count == 2
 // refuted
 func every_day_is_written_alike(day: int) -> bool = Date(2026, 12, day).text() == "24.12.2026"
 enum Tint {
-  case navy  case sand  case poppy
-  computed main: Color = match self { case navy => #001441  case sand => #c29b7e  case poppy => #ff5e5e }
+  case navy, case sand, case poppy
+  computed main: Color = match self { case navy => #001441, case sand => #c29b7e, case poppy => #ff5e5e }
 }
 // proved
 func words_can_be_read(tint: Tint) -> bool = tint.main.contrast(tint.main.readable()) >= 4.5

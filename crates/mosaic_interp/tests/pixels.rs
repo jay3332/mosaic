@@ -84,7 +84,7 @@ fn a_shader_reads_what_is_around_it() {
     let source = "
 theme Light: Base { color { accent = #ff0000 } }
 theme Other: Light { color { accent = #00ff00 } }
-app Main { theme = Light  dark_theme = Other  window Main() { App() } }
+app Main { theme = Light; dark_theme = Other; window Main() { App() } }
 const start = 0.25
 draw Parts(count: int, twice: int = count * 2, on: Color = color.accent) {
   func step(at: px, side: px) -> float = at / side
@@ -297,7 +297,7 @@ component App {
 #[test]
 fn pixels_read_pictures() {
     let source = "
-struct Map { heights: image  size: int }
+struct Map { heights: image, size: int }
 draw Cells(map: Map, all: (image, image), far: float) {
   func pixel(at: Point, size: Size) -> Color {
     let x = at.x / size.width

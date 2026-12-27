@@ -13,8 +13,8 @@ enum Shape {
   case circle(radius: float)
   case named(string, int64)
 }
-struct Place { x: int  y: int }
-struct Note { title: string  at: Place  tags: List<string> = [] }
+struct Place { x: int, y: int }
+struct Note { title: string, at: Place, tags: List<string> = [] }
 type Small = int where self >= 0 && self <= 9
 
 service Basket {

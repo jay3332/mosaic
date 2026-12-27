@@ -222,7 +222,7 @@ component App {
 /// A program without an app has the dark theme of the library in the dark, as in a browser.
 #[test]
 fn without_an_app() {
-    let source = "component App { Column { Row(theme: Base.dark) { Inner() }  Other() } }\n\
+    let source = "component App { Column { Row(theme: Base.dark) { Inner() }; Other() } }\n\
                   component Inner { Text(\"a\") }\ncomponent Other { Text(\"b\") }";
     let program = program(&Project::single("app.mos", source)).expect("there is an `App`");
     let stacks = Stacks::of(&program);

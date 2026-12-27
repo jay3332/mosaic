@@ -134,7 +134,7 @@ component Clock {
 component LongWord {
   property word: string
   property mark: IconData
-  Row { Text(word)  Icon(mark) }
+  Row { Text(word); Icon(mark) }
   spec {
     given self.width in 100px..1000px
     assert self.texts[0].width <= self.width  // proved
@@ -148,9 +148,9 @@ component Held {
   Column(align: .start) {
     Text("Wait for me", wrap: .off)
     Text("Wait for me", max_lines: 1, overflow: .ellipsis, wrap: .off)
-    Text { "Wait for "  Span("the last one", wrap: .off) }
-    Text { "Wait for "  Span("me", font: font.small) }
-    Text(wrap: .off) { "Wait for "  Span("me", font: font.small) }
+    Text { "Wait for "; Span("the last one", wrap: .off) }
+    Text { "Wait for "; Span("me", font: font.small) }
+    Text(wrap: .off) { "Wait for "; Span("me", font: font.small) }
   }
   spec {
     given self.width in 60px..1000px

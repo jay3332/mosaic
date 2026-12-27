@@ -3,10 +3,10 @@
 //! A `Text` that wraps is as wide as its longest word, also with `fill: true`, so a link or a long name sticks out of a row. `min_width: 0px` lets
 //! such a word break. Some of the components here have it, and in the others `fits` is wrong.
 
-enum Tone { case neutral  case accent  case danger  case warning }
-struct Item { id: string  title: string  text: string  icon: IconData? = none  count: int }
-struct Toast { id: int  text: string  tone: Tone  action: string }
-struct Bar { name: string  part: float }
+enum Tone { case neutral, case accent, case danger, case warning }
+struct Item { id: string, title: string, text: string, icon: IconData? = none, count: int }
+struct Toast { id: int, text: string, tone: Tone, action: string }
+struct Bar { name: string, part: float }
 
 func numbered(items: List<string>) -> List<(int, string)> {
   var out: List<(int, string)> = []
@@ -513,7 +513,7 @@ component Page {
   property text: string
   Column(align: .center, width: .fill) {
     Column(width: 100%, max_width: 960px, pad_x: space.xl, pad_y: space.xxl, gap: space.xl,
-      when self.width < 600px { set pad_x = space.lg  set pad_y = space.xl }) {
+      when self.width < 600px { set pad_x = space.lg; set pad_y = space.xl }) {
       Column(gap: space.xs) {
         Text(title, font: font.title)
         if subtitle != "" { Text(subtitle, color: color.text_muted) }

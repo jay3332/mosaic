@@ -21,7 +21,7 @@ const COMMON: &str = "struct Box {
   }
   mutating func put(x: uint8) { b = x }
 }
-enum Way { case left  case right  case around }
+enum Way { case left, case right, case around }
 const table: List<int> = [3, -1, 2147483647, 0]
 const no_byte: uint8 = 0
 const one: uint8 = 1

@@ -368,10 +368,10 @@ component App {
 #[test]
 fn terminals_have_their_own_themes() {
     let source = r#"
-theme Light { look { dark = false }  color { surface = #ffffff } }
+theme Light { look { dark = false }; color { surface = #ffffff } }
 theme Green: Light { color { surface = #e0ffe0 } }
-theme DarkGreen: Light { look { dark = true }  color { surface = #002000 } }
-theme Dark: Light { look { dark = true }  color { surface = #101010 } }
+theme DarkGreen: Light { look { dark = true }; color { surface = #002000 } }
+theme Dark: Light { look { dark = true }; color { surface = #101010 } }
 app Main {
   theme = Light
   dark_theme = Dark

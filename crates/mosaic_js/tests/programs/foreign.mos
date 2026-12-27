@@ -16,7 +16,7 @@ struct Look {
   wide: bool = false
 }
 
-enum Mode { case fast  case slow }
+enum Mode { case fast, case slow }
 
 type Percent = int where self >= 0 && self <= 100
 

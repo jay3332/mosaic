@@ -321,10 +321,10 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
 const SAME_NAMES: &str = r#"
 type Row = int where self >= -4 && self <= 92
 struct Even { row: Row, more: List<Row>, name: string }
-func other_row(n: int) -> string = match json.decode<Row>("$n") { case ok(x) => "${x + 1}"  case error(e) => e.message }
+func other_row(n: int) -> string = match json.decode<Row>("$n") { case ok(x) => "${x + 1}", case error(e) => e.message }
 func other_even(row: int, more: List<int>, name: string) -> string {
   let text = "{\"row\": $row, \"more\": ${json.encode(more)}, \"name\": ${json.encode(name)}}"
-  return match json.decode<Even>(text) { case ok(x) => json.encode([x])  case error(e) => "${e.path}: ${e.message}" }
+  return match json.decode<Even>(text) { case ok(x) => json.encode([x]), case error(e) => "${e.path}: ${e.message}" }
 }
 "#;
 

@@ -1,6 +1,6 @@
 //! A list with a state, a condition, and a component that is used for each item.
 
-struct Item { name: string  done: bool = false }
+struct Item { name: string, done: bool = false }
 
 component Line {
   property item: Item

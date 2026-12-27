@@ -1,6 +1,6 @@
 //! Functions that use the library and the language with many types. The test calls each of them with many values.
 
-enum Suit { case hearts  case spades  case clubs }
+enum Suit { case hearts, case spades, case clubs }
 enum Shape {
   case dot
   case circle(radius: float)
@@ -236,7 +236,7 @@ enum Piece {
 func pieces_back(s: string, n: int) -> string {
   let word = json.encode(s)
   let text = "[{\"heading\":{\"words\":$word}},{\"heading\":{\"words\":$word,\"at\":[$n]}},{\"line\":{\"0\":$word}},{\"more\":{}},{\"more\":{\"next\":{\"more\":{\"far\":$n}},\"far\":null}}]"
-  return match json.decode<List<Piece>>(text) { case ok(pieces) => "${pieces == [.heading(s), .heading(s, at: [n]), .line(s), .more(), .more(next: .more(far: n), far: none)]} ${json.encode(pieces)}"  case error(e) => "wrong ${e.path}" }
+  return match json.decode<List<Piece>>(text) { case ok(pieces) => "${pieces == [.heading(s), .heading(s, at: [n]), .line(s), .more(), .more(next: .more(far: n), far: none)]} ${json.encode(pieces)}", case error(e) => "wrong ${e.path}" }
 }
 func there_and_back(u: User) -> bool = json.decode<User>(json.encode(u)) == .ok(u)
 func read_ints(text: string) -> string {

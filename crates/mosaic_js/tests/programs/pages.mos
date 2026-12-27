@@ -1,6 +1,6 @@
 //! Pages that have their first screen as HTML, and what decides whether they can keep it.
 
-struct Bird { name: string  size: int }
+struct Bird { name: string, size: int }
 
 component Birds {
   consume storage
@@ -38,7 +38,7 @@ component About {
 component Main {
   Column(width: .fill, height: .fill) {
     if self.width < 600px { Text("On a small screen") } else { Text("On a wide screen") }
-    Row(gap: 8px) { Link("Birds", href: "/")  Link("About", href: "/about") }
+    Row(gap: 8px) { Link("Birds", href: "/"); Link("About", href: "/about") }
     Router()
   }
 }

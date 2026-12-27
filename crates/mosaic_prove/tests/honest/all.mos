@@ -2,7 +2,7 @@
 // none of these except the ones that say so can ever be `proved`.
 
 component Tolerance {
-  Column { Text("a")  Text("b")  Box(width: 10px, height: 10px) }
+  Column { Text("a"); Text("b"); Box(width: 10px, height: 10px) }
   spec {
     assert 10px <= 9.97px  // refuted
     assert 5px < 5px  // refuted
@@ -137,7 +137,7 @@ component Turns {
 
 component Circle {
   property on: bool
-  Row(width: 300px) { Rests()  Turns(on: on) }
+  Row(width: 300px) { Rests(); Turns(on: on) }
   spec { assert !on }  // unknown
 }
 

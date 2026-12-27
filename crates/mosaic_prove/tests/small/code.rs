@@ -555,7 +555,7 @@ impl Small {
             return at(ExprKind::And(boxed(from), boxed(to)), T::BOOL, span);
         }
         if op == B::Coalesce {
-            // `match a { case some(x) => x  case none => b }`
+            // `match a { case some(x) => x, case none => b }`
             let a = self.expr(a, None, env);
             let ty = self.optional_of(Some(a.ty)).expect("an optional");
             let b = self.expr(b, Some(ty), env);

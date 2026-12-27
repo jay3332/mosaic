@@ -1,6 +1,6 @@
 //! Any number of items.
 
-struct Person { name: string  age: int }
+struct Person { name: string, age: int }
 
 component People {
   property people: List<Person>

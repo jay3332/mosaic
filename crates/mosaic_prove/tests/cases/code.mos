@@ -1,6 +1,6 @@
 //! Statements about what code computes.
 
-enum Plan { case free  case pro(seats: int)  case team(seats: int, name: string) }
+enum Plan { case free, case pro(seats: int), case team(seats: int, name: string) }
 
 func price(plan: Plan) -> int = match plan {
   case free => 0

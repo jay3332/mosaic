@@ -251,8 +251,8 @@ mod tests {
     use crate::stage::{Attempt, Stage, Subject, Surroundings};
 
     const BOARD: &str = "\
-enum Filter { case all  case mine }
-struct Card { title: string  tags: List<string> }
+enum Filter { case all, case mine }
+struct Card { title: string, tags: List<string> }
 service todos {
   state left = 3
 }

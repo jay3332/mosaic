@@ -225,7 +225,7 @@ enum Piece {
 func pieces_back(s: string, n: int) -> string {
   let word = json.encode(s)
   let text = "[{\"heading\":{\"words\":$word}},{\"heading\":{\"words\":$word,\"at\":[$n]}},{\"line\":{\"0\":$word}},{\"more\":{}},{\"more\":{\"next\":{\"more\":{\"far\":$n}},\"far\":null}}]"
-  return match json.decode<List<Piece>>(text) { case ok(pieces) => "${pieces == [.heading(s), .heading(s, at: [n]), .line(s), .more(), .more(next: .more(far: n), far: none)]} ${json.encode(pieces)}"  case error(e) => "wrong ${e.path}" }
+  return match json.decode<List<Piece>>(text) { case ok(pieces) => "${pieces == [.heading(s), .heading(s, at: [n]), .line(s), .more(), .more(next: .more(far: n), far: none)]} ${json.encode(pieces)}", case error(e) => "wrong ${e.path}" }
 }
 
 test "parts of cases have defaults" {
@@ -233,14 +233,14 @@ test "parts of cases have defaults" {
   let made = Piece.heading("One")
   expect made is .heading("One", "", _) && made == .heading("One", number: "", at: [1, 2]) && made != .heading("One", "1")
   expect Piece.more() == .more(next: .line("last", 3), far: 4)
-  let missing = match json.decode<Piece>("{\"line\":{}}") { case ok(_) => ""  case error(e) => e.path }
+  let missing = match json.decode<Piece>("{\"line\":{}}") { case ok(_) => "", case error(e) => e.path }
   expect missing == "line.0"
 }
 
 // These are compared for many arguments, by the tests of the generators.
 func any_json(all: List<json.Json>) -> string = json.encode(all)
-func any_back(all: List<json.Json>) -> string = match json.decode<json.Json>(json.encode(all)) { case ok(x) => json.encode(x)  case error(e) => "${e.message} ${e.path}" }
-func any_text(s: string) -> string = match json.decode<List<json.Json?>>("[$s, {\"a\": $s}, null]") { case ok(x) => json.encode(x)  case error(e) => "wrong ${e.path}" }
+func any_back(all: List<json.Json>) -> string = match json.decode<json.Json>(json.encode(all)) { case ok(x) => json.encode(x), case error(e) => "${e.message} ${e.path}" }
+func any_text(s: string) -> string = match json.decode<List<json.Json?>>("[$s, {\"a\": $s}, null]") { case ok(x) => json.encode(x), case error(e) => "wrong ${e.path}" }
 /// Texts that are almost right: each moment written in one of the ways of others, with one character changed.
 func moment_near(ms: float, i: int, at: int, c: char) -> string {
   let iso = Instant(ms % 100000000000000.0).iso

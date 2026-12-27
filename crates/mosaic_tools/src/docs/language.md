@@ -513,7 +513,7 @@ The look of an app as tokens. A few knobs in `look` change all of them, single o
 
 ```mosaic
 theme Orchard {
-  look { hue = 140.0  accent_hue = 150.0  roundness = 1.5 }
+  look { hue = 140.0, accent_hue = 150.0, roundness = 1.5 }
   color { danger = oklch(0.55, 0.2, 25.0) }
   space { gutter: px = 20px }
 }
@@ -901,7 +901,7 @@ func read(text: string) -> List<Note> = json.decode<List<Note>>(text).or([])
 All cases of an enum in which none holds a value, in their order: `Size.cases`. `size.name` is the name of one.
 
 ```mosaic
-enum Size { case small  case medium  case large }
+enum Size { case small, case medium, case large }
 
 component Choice {
   state size: Size = .medium

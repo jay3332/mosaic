@@ -379,7 +379,7 @@ component App {
 #[test]
 fn what_leaves_knows_why() {
     let source = r#"
-struct Mail { name: string  paint: Color }
+struct Mail { name: string, paint: Color }
 component App {
   state goes = 0px
   state mails = [Mail("one", #ff0000), Mail("two", #0000ff)]

@@ -86,7 +86,7 @@ test "texts in which nothing is special" {
     }
     """#
   expect lines == "{\n  \"path\": \"C:\\new\"\n\n}\n"
-  let found = match "\\d" { case #"\d"# => true  case _ => false }
+  let found = match "\\d" { case #"\d"# => true, case _ => false }
   expect found
 }
 

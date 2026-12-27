@@ -1,9 +1,9 @@
 warning[layout.overflow]: `Text` sticks out of its `Row` by 19.75px when `self.width` is 320px and `name` is 131.75px wide
  --> app.mos:5:52
-5 |   Row(gap: 8px) { Box(width: 200px, height: 40px)  Text(name) }
+5 |   Row(gap: 8px) { Box(width: 200px, height: 40px); Text(name) }
   |                                                    ^^^^^^^^^^ 
  --> app.mos:5:3
-5 |   Row(gap: 8px) { Box(width: 200px, height: 40px)  Text(name) }
+5 |   Row(gap: 8px) { Box(width: 200px, height: 40px); Text(name) }
   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 320px
   note: in this example, `name` is "Konstantinopoulos"
   note: the views in the `Row` are 200px and 131.75px wide with 8px between them, and there is room for 320px
@@ -13,10 +13,10 @@ warning[layout.overflow]: `Text` sticks out of its `Row` by 19.75px when `self.w
 
 warning[layout.overflow]: `Box` sticks out of its `Row` by 48px when `self.width` is 320px
  --> app.mos:9:52
-9 |   Row(gap: 8px) { Box(width: 200px, height: 40px)  Box(width: 160px, height: 40px) }
+9 |   Row(gap: 8px) { Box(width: 200px, height: 40px); Box(width: 160px, height: 40px) }
   |                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
  --> app.mos:9:3
-9 |   Row(gap: 8px) { Box(width: 200px, height: 40px)  Box(width: 160px, height: 40px) }
+9 |   Row(gap: 8px) { Box(width: 200px, height: 40px); Box(width: 160px, height: 40px) }
   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 320px
   note: the views in the `Row` are 200px and 160px wide with 8px between them, and there is room for 320px
   fix (proved): let the `Box` be narrower than 160px: `width: .fill, max_width: 160px`

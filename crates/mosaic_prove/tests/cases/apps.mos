@@ -209,7 +209,7 @@ component Versus {
 }
 
 /// A total below a list.
-struct Item { title: string  price: string }
+struct Item { title: string, price: string }
 component Cart {
   property items: List<Item>
   Column(gap: space.sm, pad: space.lg) {
@@ -371,12 +371,12 @@ component Padded {
 }
 
 /// A key for each kind of thing.
-enum Kind { case info  case warning  case error }
+enum Kind { case info, case warning, case error }
 component Status {
   property kind: Kind
   property text: string
   Row(gap: space.sm, pad: space.md) {
-    Box(size: match kind { case info { 16px }  case warning { 20px }  case error { 24px } })
+    Box(size: match kind { case info { 16px }, case warning { 20px }, case error { 24px } })
     Text(text, fill: true, min_width: 0px)
   }
   spec {

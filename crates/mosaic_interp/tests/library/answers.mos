@@ -9,13 +9,13 @@ component Asks {
   Column {
     Button(on click {
       let before = await files.read("a.txt")
-      say(match before { case ok(_) => "there"  case error(e) => if e is .not_found { "not found" } else { "?" } })
+      say(match before { case ok(_) => "there", case error(e) => if e is .not_found { "not found" } else { "?" } })
       await files.write("a.txt", "one")
-      say(match await files.write("a.txt", "two", overwrite: false) { case ok => "?"  case error(e) => e.message })
+      say(match await files.write("a.txt", "two", overwrite: false) { case ok => "?", case error(e) => e.message })
       say((await files.read("a.txt")).or("?"))
       say((await files.read_bytes("a.txt")).map(b => "${b.count} bytes").or("?"))
       await files.write_bytes("a.txt", [255])
-      say(match await files.read("a.txt") { case ok(_) => "?"  case error(e) => e.message })
+      say(match await files.read("a.txt") { case ok(_) => "?", case error(e) => e.message })
       await files.remove("a.txt")
       say((await files.read("a.txt")).or("gone"))
     }) { "files" }

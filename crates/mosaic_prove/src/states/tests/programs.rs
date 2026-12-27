@@ -61,7 +61,7 @@ component Countdown {
 
 /// A watch whose task is cancelled when it starts again.
 const SEARCH: &str = r#"
-enum Found { case nothing case busy case some(int) }
+enum Found { case nothing, case busy, case some(int) }
 service api { async func count(text: string) -> int }
 component Search {
   consume api
@@ -153,7 +153,7 @@ component Pair {
 
 /// Text that is typed, and answers that depend on it.
 const FORM: &str = r#"
-enum Step { case editing case sending case refused case sent }
+enum Step { case editing, case sending, case refused, case sent }
 service api { async func send(name: string, age: int) -> bool }
 component Form {
   property least: int
@@ -253,7 +253,7 @@ component Chain {
 
 /// Something that a service gives at once, and a mount that uses it.
 const EARLY: &str = r#"
-enum Theme { case light case dark }
+enum Theme { case light, case dark }
 service store { func load() -> Theme? func save(theme: Theme) }
 component Early {
   consume store

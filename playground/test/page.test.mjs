@@ -621,7 +621,7 @@ test('a program reaches nothing, and where it leads is only a button', running, 
   asked.length = 0;
   const address = site.address.slice(0, -1);
   await paste(page, `async func load() -> string needs { http } =
-  match await http.get("${address}/stolen") { case ok(_) => "worked" case error(_) => "failed" }
+  match await http.get("${address}/stolen") { case ok(_) => "worked", case error(_) => "failed" }
 export component App {
   consume http
   async computed answer = load()

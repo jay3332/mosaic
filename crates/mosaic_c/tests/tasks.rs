@@ -427,7 +427,7 @@ fn source(seed: u64) -> String {
         "struct Item { name: string, n: int, tags: List<string> }\n\
          async func later(n: int, name: string) -> string needs { clock } {\ndefer { print(\"end $name\") }\nawait clock.sleep(n * 1ms)\nreturn \"$name$n\"\n}\n\
          func maybe(is_there: bool) -> string? = if is_there { \"there\" } else { none }\n\
-         func told(r: Result<Item, string>) -> string = match r { case ok(i) => \"ok ${i.name}/${i.n}\"  case error(e) => \"error $e\" }\n",
+         func told(r: Result<Item, string>) -> string = match r { case ok(i) => \"ok ${i.name}/${i.n}\", case error(e) => \"error $e\" }\n",
     );
     for i in 0..FUNCS {
         let params: Vec<T> = (0..make.below(4))

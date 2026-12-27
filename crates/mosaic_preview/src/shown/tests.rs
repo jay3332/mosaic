@@ -322,7 +322,7 @@ fn a_changed_program_goes_on() {
 }
 
 const NOTES: &str = "struct Note { title: string }
-enum Kind { case plain  case big(size: int) }
+enum Kind { case plain, case big(size: int) }
 export component App {
   state notes: List<Note> = []
   state kind = Kind.plain

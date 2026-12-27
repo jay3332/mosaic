@@ -4,7 +4,7 @@ use mosaic_base::json::Json;
 
 use crate::common::{Folder, MANIFEST};
 
-const MAIN: &str = "app Small { title = \"Notes\"  window Main { Page(count: 3) } }\n\n\
+const MAIN: &str = "app Small { title = \"Notes\"; window Main { Page(count: 3) } }\n\n\
     component Page {\n  property count: int\n  Text(\"$count notes\")\n}\n";
 
 /// From nothing to a program in two languages, as an agent does it.

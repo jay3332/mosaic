@@ -395,7 +395,7 @@ export component App {
     }
   }
 }
-app Main { theme = Few  window Main { App() } }",
+app Main { theme = Few; window Main { App() } }",
     );
     let mut themes = program.themes.iter_enumerated();
     let many = themes.find(|(_, theme)| theme.name.as_str() == "Many");

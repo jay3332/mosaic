@@ -1,5 +1,5 @@
 /// A small program with everything that a translation can do.
-enum Gender { case female  case male  case unknown }
+enum Gender { case female, case male, case unknown }
 
 func files(count: int) -> Words = "$count files"
 func added(name: string, count: int, gender: Gender) -> Words = "$name added $count photos".by(gender)
@@ -26,7 +26,7 @@ struct Step { number: int, name: Words = "Step" }
 component Bar {
   property title: Words = "Steps"
   property note: Words? = "All of them"
-  Column { Text(title)  if let text = note { Text(text) }  Text(Step(1).name) }
+  Column { Text(title); if let text = note { Text(text) }; Text(Step(1).name) }
 }
 
 component Terms {

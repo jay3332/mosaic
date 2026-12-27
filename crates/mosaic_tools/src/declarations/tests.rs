@@ -61,13 +61,13 @@ draw Line
 #[test]
 fn types_services_and_the_rest() {
     let source = r#"
-struct Point { x: px = 0px  y: px = 0px
+struct Point { x: px = 0px, y: px = 0px
   const zero: Point = Point()
   computed length: px = (x * x + y * y).sqrt()
   mutating func move(by: Point) { x += by.x }
   static func at<T: Codable + Equatable>(value: T) -> Point = Point()
 }
-enum Answer { case yes  case no(string)  case later(at: Instant, why: string) }
+enum Answer { case yes, case no(string), case later(at: Instant, why: string) }
 type Percent = int where self >= 0 && self <= 100
 trait Shape { func area() -> float }
 extend List<Point>: Shape { func area() -> float = 0.0 }
@@ -80,7 +80,7 @@ service mail {
 context depth: int = 0
 const words = ["a very long list of words that nobody wants to read in an outline", "b"]
 template Loud(size: px = 20px) for Button { set height = size }
-theme Night: Base { look { dark = true }  color { accent = #ff0000 }  use Loud for Button }
+theme Night: Base { look { dark = true }; color { accent = #ff0000 }; use Loud for Button }
 app Demo {
   title = "Demo"
   targets { web, linux }

@@ -1,6 +1,6 @@
 struct Order { number: string }
-enum PayError { case declined case offline }
-enum Charged { case ok(Order) case error(PayError) }
+enum PayError { case declined, case offline }
+enum Charged { case ok(Order), case error(PayError) }
 service payments {
   async func charge(cents: int) -> Charged
 }

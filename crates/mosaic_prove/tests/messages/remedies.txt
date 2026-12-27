@@ -1,9 +1,9 @@
 warning[layout.overflow]: `Text` sticks out of its `Row` by 68px when `self.width` is 320px and `first_name` is 186px wide
  --> app.mos:7:71
-7 |   Row(gap: 8px) { "$first_name"  Text(middle_name, font: font.label)  Text(last_name) }
+7 |   Row(gap: 8px) { "$first_name"; Text(middle_name, font: font.label); Text(last_name) }
   |                                                                       ^^^^^^^^^^^^^^^ 
  --> app.mos:7:3
-7 |   Row(gap: 8px) { "$first_name"  Text(middle_name, font: font.label)  Text(last_name) }
+7 |   Row(gap: 8px) { "$first_name"; Text(middle_name, font: font.label); Text(last_name) }
   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 320px
   note: in this example, `first_name` is "Wolfeschlegelsteinhausen" and `last_name` is "Wolfeschlegelsteinhausen"
   note: the views in the `Row` are 186px wide each with 8px between them, and there is room for 320px

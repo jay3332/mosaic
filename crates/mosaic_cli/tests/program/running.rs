@@ -8,7 +8,7 @@ use mosaic_base::json::Json;
 use crate::common::{Folder, Ran};
 
 const BOARD: &str = "\
-enum Filter { case all  case mine }
+enum Filter { case all, case mine }
 
 app Board {
   title = \"Cards\"

@@ -9,7 +9,7 @@ use mosaic_js::{Entry, Options, generate};
 
 /// The handler that takes something away also says where to. What `for` gives keeps the value that it had last.
 const APP: &str = r#"
-struct Mail { name: string  paint: Color }
+struct Mail { name: string, paint: Color }
 component Main {
   state goes = 0px
   state mails = [Mail("one", #ff0000), Mail("two", #0000ff)]

@@ -1,7 +1,7 @@
 //! What a browser and the interpreter have to paint alike. Every drawing covers its place, so that its colors are those of the window.
 
-enum Kind { case plain  case striped }
-struct Parts { heights: image  colors: (image, image)  kind: Kind  wide: int }
+enum Kind { case plain, case striped }
+struct Parts { heights: image, colors: (image, image), kind: Kind, wide: int }
 
 const heights: List<float32> = [0.2, 0.9, 0.1, 0.5, 1.4, 0.0, 0.3, -0.5, 0.7, 0.6]
 const colors: List<uint8> = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255]

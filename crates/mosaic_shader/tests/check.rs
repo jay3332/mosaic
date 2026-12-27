@@ -98,7 +98,7 @@ const REFUSED: &[(&str, &str, &str)] = &[
         "",
     ),
     (
-        "export enum E { case one(int)  case two }\nexport func it(e: E) -> int = 1",
+        "export enum E { case one(int), case two }\nexport func it(e: E) -> int = 1",
         "the enum `E`",
         "",
     ),

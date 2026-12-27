@@ -49,7 +49,7 @@ pub fn component(random: &mut Random) -> String {
         funcs: Vec::new(),
     };
     w.out.push_str(
-        "enum Step { case idle case busy(int) case done(int?) }\n\
+        "enum Step { case idle, case busy(int), case done(int?) }\n\
          service api { func size(n: int) -> int async func get(n: int) -> int async func ask(b: bool) -> bool async func step() -> Step }\n\
          component C {\n  property start: int\n  consume api\n  consume clock\n",
     );
@@ -90,7 +90,7 @@ pub fn component(random: &mut Random) -> String {
         w.view();
     }
     if has_load {
-        w.out.push_str("    match l { case loading => \"Loading\" case failed(e) => \"No\" case ready(x) => Button(on click => n = x) { \"Take\" } }\n");
+        w.out.push_str("    match l { case loading => \"Loading\", case failed(e) => \"No\", case ready(x) => Button(on click => n = x) { \"Take\" } }\n");
     }
     w.out
         .push_str("    Button(on click => f()) { \"F\" }\n  }\n");
@@ -111,7 +111,7 @@ impl Writer<'_> {
             }
             2 => {
                 self.out
-                    .push_str("match s { case idle => \"Idle\" case busy(x) => ");
+                    .push_str("match s { case idle => \"Idle\", case busy(x) => ");
                 self.numbers.push("x".into());
                 self.button();
                 self.numbers.pop();

@@ -108,7 +108,7 @@ If the run disagrees, the search continues with what it learned. If nothing is f
 ## What happens over time (`states`)
 
 ```mosaic
-enum Step { case review  case paying  case failed(PayError)  case paid(Order) }
+enum Step { case review, case paying, case failed(PayError), case paid(Order) }
 
 component Checkout {
   …

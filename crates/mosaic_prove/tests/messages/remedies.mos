@@ -4,7 +4,7 @@ component Named {
   property first_name: string
   property middle_name: string
   property last_name: string
-  Row(gap: 8px) { "$first_name"  Text(middle_name, font: font.label)  Text(last_name) }
+  Row(gap: 8px) { "$first_name"; Text(middle_name, font: font.label); Text(last_name) }
 }
 
 component Wide {

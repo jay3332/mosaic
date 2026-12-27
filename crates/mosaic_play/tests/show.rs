@@ -341,7 +341,7 @@ fn only_files_that_changed() {
 
 const CARD: &str = r##"
 /// How it feels.
-export enum Mood { case calm; case loud }
+export enum Mood { case calm, case loud }
 theme Sea { color { accent = #0a5f7a } }
 theme Wood { color { accent = #7a5f0a } }
 export component Card {

@@ -184,7 +184,7 @@ fn what_people_can_do_is_tried() {
 #[test]
 fn other_values_of_properties_are_tried() {
     let main = "\
-enum Tone { case calm  case loud }
+enum Tone { case calm, case loud }
 component Note {
   property busy: bool = false
   property tone: Tone = .calm
@@ -318,7 +318,7 @@ fn rows_of_a_list_are_told_together() {
 
 #[test]
 fn a_picture_says_what_no_property_does() {
-    let main = "component Photo {\n  Column { Text(\"A\")  Image(asset(\"dot.png\"), label: \"A dot\", width: 20px, height: 20px) }\n}\n";
+    let main = "component Photo {\n  Column { Text(\"A\"); Image(asset(\"dot.png\"), label: \"A dot\", width: 20px, height: 20px) }\n}\n";
     let dot = |color: [u8; 4]| {
         let mut picture = mosaic_paint::Pixmap::new(2, 2);
         picture.pixels_mut().fill(u32::from_ne_bytes(color));
@@ -342,7 +342,7 @@ fn a_picture_says_what_no_property_does() {
 
 #[test]
 fn a_function_for_each_pixel() {
-    let main = "component Sky {\n  Column { Text(\"Sky\")  Air(width: 40px, height: 40px) }\n}\ndraw Air() {\n  func pixel(at: Point, size: Size) -> Color {\n    return #2244aa\n  }\n}\n";
+    let main = "component Sky {\n  Column { Text(\"Sky\"); Air(width: 40px, height: 40px) }\n}\ndraw Air() {\n  func pixel(at: Point, size: Size) -> Color {\n    return #2244aa\n  }\n}\n";
     let diff = after(main, "#2244aa", "#aa4422");
     let sky = thing(&diff, "Sky");
     assert_eq!(
@@ -375,11 +375,11 @@ export component Tag {
   property loud: bool = false
   property size: int = 1
   event close()
-  Row { Text(name)  IconButton(icon: .x, label: \"Close\", on click => close()) }
+  Row { Text(name); IconButton(icon: .x, label: \"Close\", on click => close()) }
 }
 export func twice(of: int) -> int = of * 2
 func half(of: int) -> int = of / 2
-export struct Point { x: int  y: int = twice(of: half(of: 2)) }
+export struct Point { x: int, y: int = twice(of: half(of: 2)) }
 export component Old { Text(\"Old\") }
 ";
     let folder = repository(main);

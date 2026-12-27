@@ -707,10 +707,10 @@ fn answers_have_a_form_outside() {
 fn a_window_begins_with_values_of_the_theme() {
     let source = r#"
 theme Light {
-  color { text = #ff0000  surface = #0000ff  focus = #00ff00 }
+  color { text = #ff0000, surface = #0000ff, focus = #00ff00 }
 }
 theme Dark: Light {
-  color { text = #ffff00  surface = #000000 }
+  color { text = #ffff00, surface = #000000 }
 }
 app Main {
   theme = Light
@@ -746,7 +746,7 @@ component App {
 }
 
 const DOOR: &str = r#"
-enum Filter { case all  case mine }
+enum Filter { case all, case mine }
 component App {
   property filter: Filter = .all
   property chosen: int? = 3

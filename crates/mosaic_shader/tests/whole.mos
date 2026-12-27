@@ -1,6 +1,6 @@
 // Kernels with lists that every item reads where it likes.
 
-export struct Cell { height: float32  kind: uint8  is_wall: bool }
+export struct Cell { height: float32, kind: uint8, is_wall: bool }
 
 export kernel blurred(at: int, field: List<int>) -> int {
   reference {

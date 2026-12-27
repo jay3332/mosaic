@@ -1,6 +1,6 @@
 //! Components that do something over time. Behind each statement there is the answer that it should get.
 
-enum Step { case idle case busy case failed(int) case done(string) }
+enum Step { case idle, case busy, case failed(int), case done(string) }
 
 service api {
   async func save(text: string) -> bool
@@ -154,7 +154,7 @@ component Careless {
 
 // Time, watches and loads.
 
-enum Light { case dark case lit }
+enum Light { case dark, case lit }
 
 component Blinking {
   consume clock
@@ -331,7 +331,7 @@ component Told {
 
 // A button that is off leads nowhere, also beside a field, where the same click can change something before.
 
-enum Post { case open  case sent }
+enum Post { case open, case sent }
 
 component Off {
   state text = ""

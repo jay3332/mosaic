@@ -1,5 +1,5 @@
 struct Todo { title: string, tags: List<string>, done: bool }
-enum Filter { case all  case with_tag(string)  case done(bool) }
+enum Filter { case all, case with_tag(string), case done(bool) }
 
 func shown(todos: List<Todo>, filter: Filter) -> List<Todo> = todos.filter(t => match filter {
   case all => true

@@ -1,6 +1,6 @@
 //! Boxes: what follows from sizes, gaps and padding.
 
-struct Person { name: string  photo: image? = none }
+struct Person { name: string, photo: image? = none }
 
 /// The example of the design.
 component InviteRow {

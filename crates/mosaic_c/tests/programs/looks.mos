@@ -1,16 +1,16 @@
 //! Borders in which each edge has a color, a width and a style of its own, and themes for a part of the window, drawn at every step.
 
 theme Day: Base {
-  color { surface = #ffece9  text = #402020  line = #cc8877 }
+  color { surface = #ffece9, text = #402020, line = #cc8877 }
 }
 
 theme Dusk: Day {
-  color { surface = #fff0d0  text = #203020 }
+  color { surface = #fff0d0, text = #203020 }
   space { sm = 12px }
 }
 
 theme Warm: Base {
-  color { accent = #ee6600  line = #ee6600 }
+  color { accent = #ee6600, line = #ee6600 }
 }
 
 /// What stands alone wins over `border`, and what the use says over what the component says.

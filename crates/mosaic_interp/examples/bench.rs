@@ -66,7 +66,7 @@ func sieve(most: int) -> int {
   return count
 }
 
-struct Body { x: float  v: float }
+struct Body { x: float, v: float }
 
 func bodies(rounds: int) -> int {
   var all: List<Body> = []
