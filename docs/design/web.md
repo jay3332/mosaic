@@ -44,6 +44,12 @@ const Stepper = (up, step, change) => {                  // the owner, the prope
 
 The [README of the runtime](../../crates/mosaic_js/runtime/README.md) has the exact form of all of this, and is what the generator follows. Property names that begin with `_` or `$` are shortened, the same way in the program and in the runtime.
 
+## What a program doesn't need
+
+A release build looks at the whole program and leaves out what can't happen in it. The first is done for every target.
+
+- **Contexts.** If nothing provides a context with another value than the one that it is declared with, it is a constant, and what components would do for other values goes away. So a `Switch` brings a `ListRow` along only if there is a `RowGroup` somewhere in the program. Where a `provide` stands doesn't matter: behind an `if` or on another route it can be around any instance some day.
+
 ## Values
 
 - Numbers are JavaScript numbers. `int` results are checked: `(t = a + b) === (t | 0) ? t : stop(…)`. The check disappears where ranges prove it can't fail: loop counters, indexes, additions of small constants after a comparison. `Math.imul` is used for multiplication only when the exact product is known to fit in 53 bits.

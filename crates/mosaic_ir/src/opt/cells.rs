@@ -5,8 +5,8 @@ use mosaic_base::{BitSet, Idx, IndexVec};
 use super::facts::Facts;
 use super::value::{Value, from_expr, is_constant};
 use crate::{
-    Block, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Expr,
-    ExprKind, Func, FuncBody, FuncId, Program, Provided, Ty, View,
+    Block, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, ContextId,
+    Expr, ExprKind, Func, FuncBody, FuncId, Program, Provided, Ty, View,
     visit::{Visitor, VisitorMut, read, write},
 };
 
@@ -25,7 +25,7 @@ fn open_comps(program: &Program) -> BitSet {
         .collect()
 }
 
-/// What a property is given in all uses of a component.
+/// What a property is given in all uses of a component, or a context by its declaration and everybody who provides it.
 #[derive(Clone)]
 enum Given {
     /// There was no use yet.
@@ -44,12 +44,20 @@ impl Given {
             _ => Self::Varies,
         };
     }
+
+    fn always(&self) -> Option<Value> {
+        match self {
+            Self::Always(value) => Some(value.clone()),
+            _ => None,
+        }
+    }
 }
 
-/// Goes through all uses of components.
+/// Goes through all uses of components, and all places that provide a context.
 struct Uses<'a> {
     program: &'a Program,
     given: IndexVec<CompId, Vec<Given>>,
+    contexts: IndexVec<ContextId, Given>,
 }
 
 impl Uses<'_> {
@@ -68,9 +76,21 @@ impl Uses<'_> {
             self.given[comp][prop.cell.index()].add(value);
         }
     }
+
+    fn provides(&mut self, context: ContextId, value: &Expr) {
+        let value = self.constant(value);
+        self.contexts[context].add(value);
+    }
 }
 
 impl Visitor for Uses<'_> {
+    fn view(&mut self, block: BlockId, view: &View) {
+        if let View::ProvideContext { context, value, .. } = view {
+            self.provides(*context, &value.expr);
+        }
+        read::walk_view(self, block, view);
+    }
+
     fn comp_use(&mut self, usage: &CompUse) {
         self.usage(
             usage.comp,
@@ -95,6 +115,9 @@ impl Visitor for Uses<'_> {
             }
             ExprKind::Render(render) => {
                 self.usage(render.comp, render.props.iter().map(|(cell, e)| (*cell, e)));
+                for (context, value) in &render.contexts {
+                    self.provides(*context, value);
+                }
             }
             _ => {}
         }
@@ -108,6 +131,10 @@ fn left_to_right() -> Value {
 }
 
 /// Values of the cells that never change, for every component. Needs up-to-date effects.
+///
+/// A context is one of them if nothing in the program provides another value than the one that it is declared with. Where a `provide` stands
+/// doesn't matter: behind an `if` or on another route it can still be around an instance some day. Nobody outside of the program can provide
+/// one. Who shows an exported component, in a library or a page, gives it properties and hears its events, and there are no others.
 pub(super) fn constant_cells(program: &Program) -> IndexVec<CompId, Vec<Option<Value>>> {
     let mut written: IndexVec<CompId, BitSet> =
         program.comps.iter().map(|_| BitSet::new()).collect();
@@ -123,7 +150,15 @@ pub(super) fn constant_cells(program: &Program) -> IndexVec<CompId, Vec<Option<V
             .iter()
             .map(|c| vec![Given::Nothing; c.cells.len()])
             .collect(),
+        contexts: program.contexts.iter().map(|_| Given::Nothing).collect(),
     };
+    // Where nothing provides a context, it has the value of its declaration.
+    let declared = program.contexts.iter_enumerated();
+    let declared = declared.map(|(id, context)| (id, &context.default));
+    let tests = program.tests.iter().flat_map(|test| &test.contexts);
+    for (id, code) in declared.chain(tests.map(|(id, code)| (*id, code))) {
+        uses.provides(id, &code.expr);
+    }
     read::walk_program(&mut uses, program);
     let app = program
         .app
@@ -144,17 +179,16 @@ pub(super) fn constant_cells(program: &Program) -> IndexVec<CompId, Vec<Option<V
             let value = |(cell, decl): (CellId, &Cell)| match &decl.kind {
                 CellKind::State(code) if !written[id].contains(cell.index()) => constant(code),
                 CellKind::Computed(code) | CellKind::Let(code) => constant(code),
-                CellKind::Prop if !open.contains(id.index()) => match &uses.given[id][cell.index()]
-                {
-                    Given::Always(value) => Some(value.clone()),
-                    _ => None,
-                },
+                CellKind::Prop if !open.contains(id.index()) => {
+                    uses.given[id][cell.index()].always()
+                }
                 CellKind::Environment(name) if is_left_to_right && name == "direction" => {
                     Some(left_to_right())
                 }
                 CellKind::Context(id) if is_left_to_right && program.is_direction(*id) => {
                     Some(Value::Some(left_to_right().into()))
                 }
+                CellKind::Context(id) => uses.contexts[*id].always(),
                 _ => None,
             };
             comp.cells.iter_enumerated().map(value).collect()

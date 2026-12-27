@@ -4,7 +4,8 @@
 //!   static styles are static data from the first build on. A property that is computed from tokens alone, such as `color.accent.lighter(0.05)`,
 //!   becomes a [derived token](crate::Token::derived). Functions stay as they were written.
 //! - [`OptLevel::Release`] also evaluates constant parts of code, picks branches, puts small functions and function values in place of
-//!   their calls, and takes out what isn't used: locals, functions, cells, properties and views.
+//!   their calls, and takes out what isn't used: locals, functions, cells, properties and views. It knows the whole program, so a context that
+//!   nothing provides with another value than its own is a constant.
 //!
 //! What stays the same: every value down to the bits of a `float`, whether, where and in which order something stops the program, has
 //! an effect or prints, and what the tests of a program see. What waits for the size of its instance, what an instance is told about it, and
