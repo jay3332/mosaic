@@ -5,7 +5,7 @@ right to refuse it, takes it out here.
 
 === 4.8 a value that is known where it stands, though a later argument changes it
 type Small = int where self < 10
-enum Way { case small(Small)  case other }
+enum Way { case small(Small), case other }
 struct Stock {
   left: int
   mutating func refill() -> int { left = 100; return 1 }

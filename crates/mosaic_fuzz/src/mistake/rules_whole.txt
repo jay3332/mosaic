@@ -233,7 +233,7 @@ app Alpha { targets { web, ‹macos¦beos› }; window Main() { "alpha" } }
 app Alpha { targets { web, ‹macos¦web› }; window Main() { "alpha" } }
 === language.by package
 --- main.mos
-export enum Alpha { case bravo  case charlie }
+export enum Alpha { case bravo, case charlie }
 export func delta(name: string, alpha: Alpha, age: int) -> Words = "$name wrote".«by(‹alpha¦age›)»
 --- languages/en.toml
 === language.form package

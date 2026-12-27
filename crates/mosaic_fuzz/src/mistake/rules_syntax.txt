@@ -117,9 +117,9 @@ struct Alpha { a: int; func b()‹ {}¦› }
 === syntax.local_function stmt
 ‹let alpha = () => 1¦func alpha() -> int = 1›
 === syntax.separator
-enum Alpha { case a‹;¦,› case b }
+template Alpha for Row { when hovered { set gap = raw 1px‹;¦,› set opacity = 50% } }
 === syntax.separator
-func alpha(a: bool) -> int = match a { case true => 1‹;¦,› case false => 2 }
+enum Alpha { ‹¦, ›case a, case b }
 === syntax.separator
 component Alpha { state n = 0‹;¦,› "$n" }
 === syntax.reserved
@@ -176,9 +176,9 @@ let alpha: int? = ‹none¦nil›
 === syntax.none stmt
 let alpha: string? = ‹none¦undefined›
 === syntax.arm
-func alpha(a: bool) -> int = match a { case true => 1; ‹case _¦default› => 2 }
+func alpha(a: bool) -> int = match a { case true => 1, ‹case _¦default› => 2 }
 === syntax.arm
-func alpha(a: bool) -> int = match a { case true ‹=>¦:› 1; case _ => 2 }
+func alpha(a: bool) -> int = match a { case true ‹=>¦:› 1, case _ => 2 }
 === syntax.handler view
 Button("alpha", ‹on click => {}¦onClick: () => {}›)
 === syntax.handler view
@@ -192,9 +192,9 @@ func alpha(a: int‹,¦› b: int) -> int = a + b
 === syntax.missing_comma stmt
 let alpha = [1‹,¦› 2]
 === syntax.pattern
-func alpha(a: string) -> int = match a { case ‹"b"¦"b ${1}"› => 1; case _ => 2 }
+func alpha(a: string) -> int = match a { case ‹"b"¦"b ${1}"› => 1, case _ => 2 }
 === syntax.pattern
-func alpha(a: int) -> int = match a { case ‹2¦1 + 1› => 1; case _ => 2 }
+func alpha(a: int) -> int = match a { case ‹2¦1 + 1› => 1, case _ => 2 }
 === syntax.pattern
 enum Alpha { case a(n: int) }
 func alpha(a: Alpha) -> int = match a { case .a(‹n¦n: m›) => 1 }
@@ -228,7 +228,7 @@ Row‹(gap: raw 8px)¦› { ‹¦gap: raw 8px
 === syntax.block_value stmt free
 let alpha = ‹run(() => { return 1 })¦{ 1 }›
 === syntax.case free
-enum Alpha { ‹case a; case b¦a, b› }
+enum Alpha { ‹case a, case b¦a, b› }
 === syntax.colon_block stmt free
 if true‹ {¦:›
   print("alpha")
@@ -263,7 +263,7 @@ export const eighteen = 1
 === syntax.keyword free
 ‹func¦fn› alpha() -> int = 1
 === syntax.keyword free
-func alpha(a: int) -> int = ‹match¦switch› a { case 1 => 2; case _ => 3 }
+func alpha(a: int) -> int = ‹match¦switch› a { case 1 => 2, case _ => 3 }
 === syntax.markdown file free
 ‹¦```mosaic›
 const seventeen = 1

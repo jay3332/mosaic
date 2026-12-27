@@ -658,7 +658,7 @@ fn dead_code(program: &mut Program, rng: &mut Rng) -> bool {
             if self.rng.chance(25) && count > 1 {
                 const NEVER: &[&str] = &[
                     "if \"left\" == \"right\" { Text(\"never\") }",
-                    "match \"left\".count { case 9 => Text(\"never\"); case _ => {} }",
+                    "match \"left\".count { case 9 => Text(\"never\"), case _ => {} }",
                 ];
                 views.insert(
                     self.rng.below(views.len() + 1),

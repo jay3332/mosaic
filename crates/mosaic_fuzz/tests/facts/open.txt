@@ -278,7 +278,7 @@ test "0" { let _ = f() }
 
 === 4.8 arguments
 type Some = int where self > 0
-enum Way { case left  case right(int) }
+enum Way { case left, case right(int) }
 func go(way: Way, count: Some) -> int = count
 func f(a: List<int>) -> int {
   var xs = a
