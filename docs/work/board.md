@@ -145,6 +145,8 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 
 | Task | Needs | Paths |
 | --- | --- | --- |
+| [`kept-functions`](kept-functions.md), of which the rest is a list | Nothing | `spec/src/chapters/14-execution.typ`, `spec/model/`, `crates/mosaic_{ir,interp,js,c}` where they speak of `answers` |
+| [`native-provide`](findings/native-provide.md): a context after its `provide` was removed, and a leak | Nothing | `crates/mosaic_c/src/views/{loads,inst,choice}.rs`, `crates/mosaic_c/src/circles.rs` |
 | [`build`](#build) | Compilers for several systems: best on the Mac | `crates/mosaic_cli/src/commands/build.rs`, new folder `crates/mosaic_tools/src/build/`; small corrections in `mosaic_bundle` |
 | [`phone`](#phone) | A browser | `site/`, without `site/previews` and `site/shots`, which `library-3` has |
 | [`editor-preview`](#editor-preview) | `playground`, whose `show.wasm` it uses | `editors/vscode`, `crates/mosaic_lsp`, `crates/mosaic_play` |
