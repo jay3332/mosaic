@@ -16,7 +16,7 @@ const SHOWN: usize = 4;
 
 const PROGRAM: &str = "The program";
 const STANDARD: &str = "Controls";
-const CORE: &str = "Core of Mosaic";
+pub(super) const CORE: &str = "Core of Mosaic";
 const OTHERS: &str = "Others";
 
 /// Something that takes space, with what it consists of. The largest come first.
@@ -423,7 +423,7 @@ pub fn of_script(script: &str, map: &str) -> Vec<Part> {
         match source {
             Some(source) if source.starts_with("std/") => sum.add(STANDARD, source, size),
             Some(source) => sum.add(PROGRAM, source, size),
-            None => sum.add(CORE, "what all programs have", size),
+            None => sum.add(CORE, "the runtime", size),
         }
     };
     let mut source = 0;

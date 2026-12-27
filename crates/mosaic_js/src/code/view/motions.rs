@@ -7,6 +7,7 @@ use mosaic_ir::style::{Layer, Source, Style, StyleValue};
 use super::attrs::{Asked, Given, Host, given};
 use super::element::has;
 use super::events::Listener;
+use super::plan::{NodeIx, UseIx};
 use crate::code::Gen;
 use crate::css::{Played, ViewCss, is_animation, may_go_with_parent};
 use crate::js::tree::{Binary, StmtKind as Js};
@@ -14,8 +15,16 @@ use crate::js::{self, Stmt, read, scope};
 use crate::runtime::Part as Of;
 
 impl<'p> Gen<'p> {
-    /// `enter`, `exit`, `animate` and `shared`.
-    pub(super) fn motions(&mut self, css: &ViewCss, style: &Style, layer: &Layer<'p>, host: &Host) {
+    /// `enter`, `exit`, `animate` and `shared` of a node, or what a call adds to one that is the root of its component.
+    pub(super) fn motions(
+        &mut self,
+        css: &ViewCss,
+        style: &Style,
+        layer: &Layer<'p>,
+        host: &Host,
+        node: NodeIx,
+        call: Option<UseIx>,
+    ) {
         let mut moves = false;
         for (prop, played, name) in [
             (PropId::Enter, &css.enter, "_enter"),
@@ -26,12 +35,15 @@ impl<'p> Gen<'p> {
             if played.is_none() && !has_conditions {
                 continue;
             }
+            match name {
+                "_enter" => self.uses(Of::ENTER),
+                "_exit" => self.uses(Of::EXIT),
+                _ if self.is_beside_changes(node, call) => self.uses(Of::PLACES),
+                // The style sheet does all the rest, but only the script can go on with the speed of a spring.
+                _ if !may_spring(played.as_ref()) && !self.plan().is_shared(node) => continue,
+                _ => {}
+            }
             moves |= name == "_motion";
-            self.uses(match name {
-                "_enter" => Of::ENTER,
-                "_exit" => Of::EXIT,
-                _ => Of::PLACES,
-            });
             if has_conditions {
                 self.moved_when(prop, name, style, layer, host);
                 continue;
@@ -41,8 +53,8 @@ impl<'p> Gen<'p> {
             let to = Self::member(n.clone(), name);
             match played {
                 Played::Script { text, with_parent } => {
-                    if text.contains("_spring:[") && name == "_motion" {
-                        self.views.listeners.insert(Listener::Springs);
+                    if name == "_motion" && may_spring(Some(played)) {
+                        self.hears(Listener::Springs);
                     }
                     let value = self.played(text, name);
                     self.once(vec![Stmt::expr(js::Expr::assign(to, value))]);
@@ -66,7 +78,7 @@ impl<'p> Gen<'p> {
                             self.call("transitionOf", vec![value, usual], Span::default())
                         }
                         None => {
-                            self.views.listeners.insert(Listener::Springs);
+                            self.hears(Listener::Springs);
                             self.call("motionOf", vec![value], Span::default())
                         }
                     };
@@ -92,6 +104,16 @@ impl<'p> Gen<'p> {
         if has(style, PropId::Shared) {
             self.share_place(style, layer, host, moves);
         }
+    }
+
+    /// Whether something can come, go or change its place beside a node, or beside what a call shows. Then `animate` moves it from where it was.
+    fn is_beside_changes(&mut self, node: NodeIx, call: Option<UseIx>) -> bool {
+        let (plan, beside) = (self.plan(), self.beside());
+        let at = match call {
+            Some(call) => beside.usage(&plan, call, node),
+            None => beside.node(node),
+        };
+        at.is_some()
     }
 
     /// One of these with conditions around it, as in `when far { set exit = … }`. The program finds out which one holds: for `enter` as the view is
@@ -174,7 +196,7 @@ impl<'p> Gen<'p> {
         let (more, value) = self.apart(|g| g.stable("v", value));
         stmts.extend(more);
         let made = if name == "_motion" {
-            self.views.listeners.insert(Listener::Springs);
+            self.hears(Listener::Springs);
             self.call("motionOf", vec![value.clone()], Span::default())
         } else {
             let usual = self.usual_motion(name);
@@ -267,4 +289,9 @@ impl<'p> Gen<'p> {
         self.constant_item(var, e);
         var.into()
     }
+}
+
+/// Whether a motion can be a spring. Those that the program computes, or that have conditions, can be anything.
+fn may_spring(played: Option<&Played>) -> bool {
+    !matches!(played, Some(Played::Script { text, .. }) if !text.contains("_spring:["))
 }

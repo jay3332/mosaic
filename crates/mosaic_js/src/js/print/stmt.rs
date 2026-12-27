@@ -8,7 +8,7 @@ use crate::js::tree::{Binding, Expr, Func, FuncKind, Let, Stmt, StmtKind, Var};
 impl Printer<'_> {
     /// Writes `const a = …;` or `function* a() { … }` at the top of a program.
     pub fn item(&mut self, var: Var, value: &Expr, at: Span) {
-        self.at(at);
+        self.item_at(at);
         if let Expr::Func(f) = value
             && f.kind != FuncKind::Arrow
         {
@@ -24,10 +24,15 @@ impl Printer<'_> {
 
     /// Writes more variables in the same declaration, for short text. `first` begins it.
     pub fn joined_item(&mut self, var: Var, value: &Expr, at: Span, first: bool) {
-        self.at(at);
+        self.item_at(at);
         self.raw(if first { "let" } else { "," });
         self.var(var);
         self.default(Some(value));
+    }
+
+    /// An item without a place, such as those of the runtime, doesn't belong to the one before it.
+    fn item_at(&mut self, at: Span) {
+        self.map((at != Span::default()).then_some(at));
     }
 
     /// Statements, one after another.

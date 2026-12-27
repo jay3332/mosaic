@@ -16,6 +16,7 @@ mod motions;
 mod parts;
 mod place;
 pub(super) mod plan;
+mod silent;
 mod special;
 pub(crate) mod start;
 mod surroundings;
@@ -26,15 +27,17 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::{BitSet, Span};
-use mosaic_ir::{BlockId, CellId, Code, CompId, Expr, TokenId};
+use mosaic_ir::{BlockId, CellId, Code, CompId, Expr, FuncId, TokenId};
 
+use super::needs::Site;
 use super::{Gen, Missing, Order};
 use crate::js::tree::{Binary, StmtKind as Js};
 use crate::js::walk::{VisitMut, write as walk_mut};
 use crate::js::{self, Item, Name, Stmt, Var};
 use crate::runtime::Part;
 use html::Hole;
-use plan::Plan;
+use plan::Beside;
+pub(in crate::code) use plan::Plan;
 #[cfg(test)]
 pub(crate) use special::INPUT_KINDS;
 pub(super) use surroundings::Size;
@@ -44,6 +47,8 @@ pub(super) use surroundings::Size;
 pub(super) struct Views<'p> {
     plan: Option<Rc<Plan<'p>>>,
     facts: Option<Rc<facts::Facts>>,
+    beside: Option<Rc<Beside>>,
+    silent: Option<Rc<HashSet<FuncId>>>,
     /// Views whose code is being generated, the innermost last.
     frames: Vec<Frame>,
     /// Functions that make components.
@@ -53,6 +58,14 @@ pub(super) struct Views<'p> {
     pub(super) ends: HashMap<usize, values::End>,
     /// What the page has to listen to.
     listeners: BTreeSet<events::Listener>,
+    /// The view whose code is being generated.
+    at: Option<Span>,
+    /// Something has an address, or can have one.
+    has_links: bool,
+    /// Some addresses are written into the page by the script.
+    sets_links: bool,
+    /// Something is disabled, or can be.
+    has_disabled: bool,
     /// Themes that code uses as values.
     themes: HashMap<u32, Var>,
     /// Views for calls in functions, by the address of the call.
@@ -181,6 +194,32 @@ impl<'p> Gen<'p> {
         let facts = Rc::new(facts::Facts::of(self.program, &self.services));
         self.views.facts = Some(facts.clone());
         facts
+    }
+
+    /// Which views something can come, go or change its place beside.
+    fn beside(&mut self) -> Rc<Beside> {
+        if let Some(beside) = &self.views.beside {
+            return beside.clone();
+        }
+        let (plan, facts) = (self.plan(), self.view_facts());
+        let beside = Rc::new(Beside::of(&plan, &facts, &self.services));
+        self.views.beside = Some(beside.clone());
+        beside
+    }
+
+    /// Handlers that nothing would happen without.
+    fn silent(&mut self) -> Rc<HashSet<FuncId>> {
+        if let Some(silent) = &self.views.silent {
+            return silent.clone();
+        }
+        let silent = Rc::new(silent::silent(&self.plan()));
+        self.views.silent = Some(silent.clone());
+        silent
+    }
+
+    /// The same, if any views have been generated.
+    pub(super) fn known_silent(&self) -> Option<&HashSet<FuncId>> {
+        self.views.silent.as_deref()
     }
 
     /// Whether effects can be noticed in the middle of an update, so that views have to be made and updated exactly in their order.
@@ -413,7 +452,25 @@ impl<'p> Gen<'p> {
 
     /// Notes that the program uses a part of the runtime.
     pub(in crate::code) fn uses(&mut self, part: Part) {
+        self.asks.note(part.name(), self.site());
         self.runtime.parts.add(part);
+    }
+
+    /// What code is being generated for.
+    pub(in crate::code) fn site(&self) -> Site {
+        let at = match self.views.at {
+            Some(at) if !self.views.frames.is_empty() => at,
+            _ => self.at,
+        };
+        Site {
+            comp: self.body.cells.comp(),
+            at,
+        }
+    }
+
+    /// The plan, if anything that was generated shows views.
+    pub(in crate::code) fn known_plan(&self) -> Option<Rc<Plan<'p>>> {
+        self.views.plan.clone()
     }
 
     /// `owner._name`

@@ -202,8 +202,8 @@ export intrinsic component View {
   /// A name for `focus.to`, for tests and for tools. Nobody sees it.
   property id: string = ""
 
-  /// Pressed and released, or Enter or Space while it has the focus. It needs a text inside or a `label`. Of several
-  /// around each other, only the innermost gets it.
+  /// Pressed and released, or Enter or Space while it has the focus. For a link, which has an `href`, it is only Enter.
+  /// It needs a text inside or a `label`. Of several around each other, only the innermost gets it.
   event click(p: Pointer)
   /// Pressed twice in a row. `on click` runs both times too, before it.
   event double_click(p: Pointer)

@@ -522,10 +522,8 @@ impl<'p> Gen<'p> {
             "focus.to" => {
                 self.uses(crate::runtime::Part::FOCUS);
                 let listener = super::events::Listener::MouseDown;
-                self.views.listeners.insert(listener);
-                self.views
-                    .listeners
-                    .insert(super::events::Listener::PointerDown);
+                self.hears(listener);
+                self.hears(super::events::Listener::PointerDown);
                 let owner = self.owner();
                 self.call("focusTo", vec![owner, next()], at)
             }

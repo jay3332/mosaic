@@ -1,0 +1,42 @@
+//! Views that change by themselves, with curves and springs, while nothing comes or goes beside them. There is no text.
+
+component Press {
+  property name: string
+  event click()
+  Box(id: name, label: name, width: 30px, height: 20px, on click => click())
+}
+
+component Bar {
+  property wide: bool
+  property how: Motion
+  Box(width: if wide { 120px } else { 30px }, height: 14px, background: if wide { #cc0000 } else { #0000cc }, animate: how)
+}
+
+export component App {
+  state wide = false
+  state open = false
+  Column(pad: 10px, gap: 6px, align: .start, background: #ffffff) {
+    Row {
+      Press("wide", on click => wide = !wide)
+      Press("open", on click => open = !open)
+    }
+    // What is behind one that gets wider goes with it at once.
+    Row(gap: 4px) {
+      Bar(wide, how: linear(200ms))
+      Box(size: 14px, background: #00aa00, animate: linear(200ms))
+    }
+    // A spring goes on with its speed when it is turned around.
+    Bar(wide, how: spring(120.0, 14.0))
+    // Something comes beside the parent, but not beside the bar.
+    Row(gap: 4px) {
+      if open { Box(size: 14px, background: #000000) }
+      Row { Bar(wide, how: linear(200ms)) }
+    }
+    // It comes and goes itself, and nothing is beside it.
+    Box(height: 14px) { if open { Bar(wide, how: linear(200ms)) } }
+  }
+}
+
+app Alone {
+  window Main(title: "Alone", width: 200px, height: 160px) { App() }
+}

@@ -191,3 +191,28 @@ fn parts() {
     ];
     compare("parts", (500.0, 500.0), &steps);
 }
+
+/// What `animate` moves because something comes, goes or changes its place beside it.
+#[test]
+fn beside() {
+    let steps = [
+        "open", "wait 60", "next", "wait 50", "turn", "wait 80", "open", "wait 90", "next",
+        "wait 40", "turn", "wait 500", "next",
+    ];
+    compare("beside", (200.0, 260.0), &steps);
+}
+
+/// What it moves without that.
+#[test]
+fn alone() {
+    let steps = [
+        "wide",
+        "wait 80",
+        "open",
+        "wait 60",
+        "wait 3000",
+        "wide",
+        "wait 50",
+    ];
+    compare("alone", (200.0, 160.0), &steps);
+}

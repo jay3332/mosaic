@@ -121,7 +121,7 @@ An `href` that is followed is either a path, which begins with `/` and not with 
 So a press can be taken back by moving away before letting go. A button inside a link or a clickable row is clicked alone, and the link isn't followed.
 If the platform opens links in another window or tab with a modifier key, it does that instead of both steps.
 
-`click` also runs when the control has the focus and Enter or Space goes down (#sec("input-keyboard")), and when assistive technology presses it. Then `position` is the middle of the view, `button` is `.primary` and `clicks` is 1. `kind` is `.keyboard` for a key and `.assistive` for assistive technology. A `context_menu` that a key asks for is `.keyboard`, too.
+The control that has the focus is also clicked when Enter goes down, when Space does and it isn't a link that is followed (#sec("input-keyboard")), and when assistive technology presses it. Then `position` is the middle of the view, `button` is `.primary` and `clicks` is 1. `kind` is `.keyboard` for a key and `.assistive` for assistive technology. A `context_menu` that a key asks for is `.keyboard`, too.
 Such a click has no `pointer_down` and no `pointer_up`, and doesn't make the view `pressed`.
 Some assistive technology presses views as a mouse or a finger does. Then nobody can tell the difference, and it is such a press.
 
@@ -187,7 +187,8 @@ If no handler has used the key, the first line of this table that fits applies. 
   table.header[Key][Does],
   [plain Up, Down in a `TextInput` with one line], [move the focus inside the group, if the field is in a focus group with these arrows and Shift isn't held (#sec("input-focus"))],
   [any, in a `TextInput`], [what #sec("text-editing") says, if it says something],
-  [plain Enter, Space], [clicks the focused control. If the key repeats, nothing happens],
+  [plain Enter], [clicks the focused control. If the key repeats, nothing happens],
+  [plain Space], [the same, if the control has a handler for `click` and no `href` that is followed (#sec("input-controls"))],
   [plain Escape], [takes the layer in front that is modal or has a handler for `dismiss`, and runs that handler. A modal layer without one stays, and those behind it too],
   [plain Tab, Shift Tab], [moves the focus to the next or the previous stop],
   [plain arrows of its axis, Home, End in a focus group], [move the focus inside the group (#sec("input-focus"))],
@@ -230,7 +231,7 @@ The controls of `std/ui` are ordinary components. With the rules above and their
   columns: (auto, 1fr),
   table.header[Control][Keys],
   [`Button`, `IconButton`, `Checkbox`, `Switch`, `MenuItem`], [Enter or Space: click],
-  [`Link`], [Enter or Space: follow],
+  [`Link`, and any other of them that has an address], [Enter: follow],
   [`Slider`], [Up or Right: one step more. Down or Left: one step less. Page Up, Page Down: ten steps. Home, End: the lowest and the highest value],
   [`RadioGroup`, `Segments`], [Tab: to the one that is chosen. Arrows: choose the next or the previous one],
   [`Tabs`], [Tab: to the one that is chosen. Arrows: move the focus. Enter or Space: choose],

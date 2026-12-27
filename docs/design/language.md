@@ -314,6 +314,8 @@ All paths that begin with `guide/` lead into this folder then, for all five func
 
 `renderer` at the top says what programs with a window are painted with: `"gpu"` or `"software"`. Without it, the [build](native.md) decides.
 
+`max_script` at the top says how large the script of a page may be: `"12.5 kB"`, a number of bytes, or `0` for a page without a script. `mosaic build` says what needs more. `--max-script` decides for one build.
+
 `[publish]` holds what packages for systems and stores say about a program, each only needed by what shows it: `publisher`, `maintainer = "Ada Example <ada@example.com>"` (without it there is no `.deb`), `summary`, `description`, `website`, `copyright` and `category`. `[publish.permissions]` has a sentence for each permission that people are asked for, such as `camera = "To scan the codes of parcels."`. The title, icon and identifier are in `app`, and languages follow from the translations.
 
 ```toml
@@ -645,7 +647,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 
 | Built-in event | Parameters |
 |---|---|
-| `click` `double_click` `long_press` `context_menu` | `(p: Pointer)`; `click` also fires for Enter and Space, and from assistive technology. Then `p.kind` is `.keyboard` or `.assistive`, and not `.mouse`, `.touch` or `.pen` |
+| `click` `double_click` `long_press` `context_menu` | `(p: Pointer)`; `click` also fires for Enter and Space, but for a view with `href` only for Enter, and from assistive technology. Then `p.kind` is `.keyboard` or `.assistive`, and not `.mouse`, `.touch` or `.pen` |
 | `hover` | `(inside: bool)` |
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
 | `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, `claimed` (from now on it is no click), and position within the view as `x_ratio`, `y_ratio` |

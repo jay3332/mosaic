@@ -3,6 +3,7 @@
 //! Which classes and which element a view gets depends on the views around it and in it, whatever blocks, slots and components are between them. So the
 //! plan goes through the program once, gives everything to [`crate::css`], and remembers what each view became.
 
+mod beside;
 mod elements;
 mod items;
 mod loose;
@@ -19,9 +20,10 @@ use mosaic_ir::{
     View,
 };
 
-use super::element::{Element, case, constant};
+use super::element::{Element, case, constant, has};
 use crate::Options;
 use crate::css::{self, Choice, Count, Css, Meaning, ViewCss, ViewId};
+pub(in crate::code) use beside::Beside;
 use items::Item;
 use loose::Loose;
 pub(in crate::code) use search::{is_view, outermost};
@@ -244,6 +246,15 @@ impl<'p> Plan<'p> {
             let name = self.program.comps[usage.comp].name.as_str();
             panic!("the plan knows every call, but not this one of `{name}`")
         })
+    }
+
+    /// Whether a node, or a call that has it as its root, says `shared`.
+    pub fn is_shared(&self, id: NodeIx) -> bool {
+        let of = &self.nodes[id];
+        let calls = of.calls.iter();
+        let calls = calls.filter_map(|call| self.uses[*call].outer.as_ref());
+        let mut styles = calls.map(|(_, style)| style).chain([&of.style]);
+        styles.any(|style| has(style, PropId::Shared))
     }
 
     /// The nodes that can be the root of a component, with the calls between it and them, from the inside out.

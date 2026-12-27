@@ -5,6 +5,7 @@
 //! - [`native_fonts`] puts the fonts of a package beside it.
 //! - [`library`] makes one that programs in other languages use.
 //! - [`parts`] says what takes the space.
+//! - [`script`] says why a page has a script, and refuses one that is too large.
 //! - [`folder`] keeps what a build has made whole: it is all there, or what was there before.
 
 mod about;
@@ -14,6 +15,7 @@ mod library;
 mod native;
 mod native_fonts;
 mod parts;
+mod script;
 mod web;
 
 pub(crate) use native::{FROM_SOURCE, has_source};
@@ -28,6 +30,7 @@ use mosaic_check::Checked;
 use mosaic_check::package::Loader;
 use mosaic_ir::Optimize;
 pub use parts::Part;
+pub use script::{About, Reason, TooLarge, Used};
 
 use crate::answer::{Answer, Exit, Failure};
 use crate::style::{Style, printable, table};
@@ -71,6 +74,8 @@ pub struct Options {
     pub keeps_state: bool,
     /// Say what takes the space.
     pub explain: bool,
+    /// How large the script of a page may be, such as `12.5 kB`, and `0` for none. Without it, what `mosaic.toml` says.
+    pub max_script: Option<String>,
     /// The path of a page on its server, such as `/shop/`. Without it, `/`.
     pub base: Option<String>,
     /// Download nothing.
@@ -82,6 +87,20 @@ pub struct Options {
 /// What is in the folder of a target, or what is wrong with the program.
 type Said = Result<Content, Vec<Diagnostic>>;
 
+/// Why there is no page.
+enum NoPage {
+    /// Something is wrong with the program.
+    Wrong(Vec<Diagnostic>),
+    /// Its script is larger than somebody wants.
+    TooLarge(Box<TooLarge>),
+}
+
+impl From<Vec<Diagnostic>> for NoPage {
+    fn from(found: Vec<Diagnostic>) -> Self {
+        Self::Wrong(found)
+    }
+}
+
 /// The files of a page by their paths, or what is wrong with the program.
 type PageFiles = Result<Vec<(String, Vec<u8>)>, Vec<Diagnostic>>;
 
@@ -91,6 +110,7 @@ struct Content {
     files: Vec<(String, u64)>,
     notes: Vec<String>,
     parts: Vec<Part>,
+    script: Option<About>,
 }
 
 /// What came out.
@@ -100,6 +120,8 @@ pub enum Ended {
     Built(Built),
     /// Something is wrong with the program.
     Wrong(Wrong),
+    /// The script of the page is larger than somebody wants.
+    TooLarge(Box<TooLarge>),
 }
 
 /// What was built.
@@ -128,6 +150,8 @@ pub struct Made {
     pub notes: Vec<String>,
     /// What takes the space, if somebody asked for it.
     pub parts: Vec<Part>,
+    /// The same for the script of a page: why there is one, and what the runtime does in it.
+    pub script: Option<About>,
 }
 
 /// Why nothing was built.
@@ -168,6 +192,18 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
     };
     let named = names(&checked);
     let (targets, left_out) = targets(&named, options.target.as_deref(), native::has_tools)?;
+    if options.max_script.is_some() {
+        if options.develop {
+            return Err(Failure::usage(
+                "`--max-script` is for what people get, and `--develop` for looking for mistakes",
+            ));
+        }
+        if !targets.contains(&"web") {
+            return Err(Failure::usage(
+                "`--max-script` is for the web, and nothing is built for it here",
+            ));
+        }
+    }
     let mut made = Vec::new();
     for target in &targets {
         let place = match &options.out {
@@ -176,7 +212,11 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
             None => usual_folder(workspace).join(target),
         };
         let said = match *target {
-            "web" => web::build(workspace, &checked, options, &place)?,
+            "web" => match web::build(workspace, &checked, options, &place)? {
+                Err(NoPage::TooLarge(what)) => return Ok(Ended::TooLarge(what)),
+                Err(NoPage::Wrong(found)) => Err(found),
+                Ok(content) => Ok(content),
+            },
             _ => native::build(workspace, &checked, options, target, &place)?,
         };
         match said {
@@ -186,6 +226,7 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
                 files: content.files,
                 notes: content.notes,
                 parts: content.parts,
+                script: content.script,
             }),
             Err(found) => return Ok(wrong(workspace, found)),
         }
@@ -219,6 +260,11 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
             "`--explain-size` doesn't work with `--lib` yet",
         ));
     }
+    if options.max_script.is_some() {
+        return Err(Failure::usage(
+            "`--max-script` is for pages, and `--lib` makes none",
+        ));
+    }
     let checked = match library::check(workspace) {
         Ok(checked) => checked,
         Err(found) => return Ok(wrong(workspace, found)),
@@ -234,6 +280,7 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
                 files: content.files,
                 notes: content.notes,
                 parts: content.parts,
+                script: None,
             }],
             left_out: Vec::new(),
             time: begun.elapsed(),
@@ -274,14 +321,18 @@ fn wrong(workspace: &Workspace, found: Vec<Diagnostic>) -> Ended {
     })
 }
 
-/// The files of a page for `mosaic run`, or what is wrong with the program.
+/// The files of a page for `mosaic run` and `mosaic diff`, or what is wrong with the program. Its script can be of any size.
 pub(crate) fn page(workspace: &Workspace, options: &Options) -> Result<PageFiles, Failure> {
     let checked = match checked(workspace) {
         Ok(checked) => checked,
         Err(found) => return Ok(Err(found)),
     };
     targets(&names(&checked), Some("web"), native::has_tools)?;
-    Ok(web::page(workspace, &checked, options)?.map(|page| page.files))
+    Ok(match web::page(workspace, &checked, options, None)? {
+        Ok(page) => Ok(page.files),
+        Err(NoPage::Wrong(found)) => Err(found),
+        Err(NoPage::TooLarge(_)) => unreachable!("it can be of any size"),
+    })
 }
 
 /// The targets that the app names.
@@ -379,6 +430,7 @@ impl Answer for Ended {
         match self {
             Self::Built(built) => built.text(style),
             Self::Wrong(wrong) => wrong.report().text(style),
+            Self::TooLarge(what) => what.text(style),
         }
     }
 
@@ -386,13 +438,14 @@ impl Answer for Ended {
         match self {
             Self::Built(built) => built.json(),
             Self::Wrong(wrong) => wrong.report().json(),
+            Self::TooLarge(what) => what.json(),
         }
     }
 
     fn exit(&self) -> Exit {
         match self {
             Self::Built(_) => Exit::Fine,
-            Self::Wrong(_) => Exit::Problem,
+            Self::Wrong(_) | Self::TooLarge(_) => Exit::Problem,
         }
     }
 }
@@ -418,6 +471,9 @@ impl Built {
                     (part.name.to_owned(), text)
                 });
                 out.push_str(&table(&rows.collect::<Vec<_>>(), style, 4));
+            }
+            if let Some(script) = &made.script {
+                out.push_str(&script.text(style));
             }
             for note in &made.notes {
                 let _ = writeln!(out, "  {}", style.wrap(&printable(note), 2, 2));
@@ -455,6 +511,7 @@ impl Built {
                 "folder" => made.folder.to_string_lossy().into_owned(),
                 "files" => Json::Arr(files.collect()),
                 "parts" => made.parts.iter().map(part).collect::<Vec<_>>(),
+                "script" => made.script.as_ref().map_or(Json::Null, About::json),
                 "notes" => made.notes.iter().map(String::as_str).collect::<Vec<_>>(),
             }
         });

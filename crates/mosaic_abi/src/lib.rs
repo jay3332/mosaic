@@ -406,7 +406,7 @@ props! {
 named_enum! {
     /// Events the runtime sends to handlers.
     pub enum EventId {
-        /// Pressed and released, Enter or Space, or activated by assistive technology.
+        /// Pressed and released, Enter, Space if it is no link, or activated by assistive technology.
         Click = "click",
         /// Two clicks in quick succession.
         DoubleClick = "double_click",

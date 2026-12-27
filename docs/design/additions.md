@@ -48,7 +48,7 @@ Column(
 | Focus in | Own keys | Edge |
 | --- | --- | --- |
 | a `TextInput` | all that chapter 12 gives a meaning in *Editing*: what types a character, the keys and shortcuts for the caret, deleting, copying and undo. In one line not Up, Down and Enter. Never Escape and Tab | the root view of the component that writes the `TextInput` |
-| a view with a handler for `click` | plain Enter and Space | the view itself |
+| a view with a handler for `click` | plain Enter, and plain Space unless it is a link | the view itself |
 | a view with a handler for `increment` or `decrement` | the plain arrows that call it | the view itself |
 | an item of a focus group | the plain arrows, Home and End that move the focus in it | the view with `focus_group` |
 

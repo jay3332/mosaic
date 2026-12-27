@@ -29,6 +29,8 @@ unicode-width = { version = "0.2", default-features = false }
 
 # `mosaic build` and `mosaic bind` run compilers, and there is no terminal in a browser, where the playground uses the rest.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
+# What the script of a page has after compression. `mosaic_font` has it anyway.
+brotli = { version = "9.1", default-features = false, features = ["std"] }
 mosaic_bind = { path = "../mosaic_bind" }
 mosaic_bundle = { path = "../mosaic_bundle" }
 mosaic_c = { path = "../mosaic_c" }

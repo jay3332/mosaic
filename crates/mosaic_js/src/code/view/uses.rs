@@ -27,6 +27,7 @@ impl<'p> Gen<'p> {
     /// A component in a view.
     pub(super) fn comp_use(&mut self, usage: &'p CompUse, parent: Option<&NodeRef>) -> Part {
         self.frame().is_owner = true;
+        let at = self.views.at.replace(usage.span);
         let plan = self.plan();
         let is_fixed = plan.is_fixed(usage.comp);
         let id = plan.use_at(usage);
@@ -110,6 +111,7 @@ impl<'p> Gen<'p> {
             self.piece(bits, vec![Stmt::expr(call)]);
         }
         self.go_to(around);
+        self.views.at = at;
         Part::Hole(hole)
     }
 

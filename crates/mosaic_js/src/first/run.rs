@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use mosaic_base::Symbol;
+use mosaic_base::{Span, Symbol};
 
 use super::dom::Dom;
 use super::value::{Kind, Obj, Slot, Steps, V};
@@ -93,6 +93,18 @@ impl<'a> Scope<'a> {
 const DEEPEST: u32 = 2000;
 const LONGEST: u64 = 5_000_000;
 
+/// How many of them are kept, for people.
+const MOST_WAITS: usize = 50;
+
+/// Something that calls back after the first screen, or that isn't known before somebody looks at it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Wait {
+    /// What it is, as in "`setTimeout`".
+    pub what: String,
+    /// Where the calls are that led to it, the innermost first.
+    pub at: Vec<Span>,
+}
+
 /// A browser that has loaded the script.
 pub(super) struct Browser<'a> {
     pub script: &'a Script,
@@ -109,12 +121,18 @@ pub(super) struct Browser<'a> {
     pub place: String,
     /// The copies of templates in the order in which they were made: their first and last nodes.
     pub made: RefCell<Vec<(super::dom::Id, super::dom::Id)>>,
-    /// Whether something was asked for that calls back later.
-    pub waits: Cell<bool>,
+    /// What was asked for that calls back later.
+    pub waits: RefCell<Vec<Wait>>,
+    /// The router wants to hear of other places.
+    pub moves: Cell<bool>,
+    /// Where the program has the calls that are running, the innermost last.
+    at: RefCell<Vec<Span>>,
     /// What the script has set as the title of the page.
     pub title: RefCell<Option<String>>,
     /// JavaScript that has to be true for the page to be right.
     pub assumed: RefCell<Vec<String>>,
+    /// What that is about, for people.
+    pub about: RefCell<Vec<Wait>>,
     depth: Cell<u32>,
     steps: Cell<u64>,
 }
@@ -166,9 +184,12 @@ impl<'a> Browser<'a> {
             root,
             place: place.to_owned(),
             made: RefCell::default(),
-            waits: Cell::new(false),
+            waits: RefCell::default(),
+            moves: Cell::new(false),
+            at: RefCell::default(),
             title: RefCell::default(),
             assumed: RefCell::default(),
+            about: RefCell::default(),
             depth: Cell::new(0),
             steps: Cell::new(0),
         }
@@ -227,6 +248,23 @@ impl<'a> Browser<'a> {
         self.expr(e, &Scope::new(None))
     }
 
+    /// Notes that something is asked for that calls back later.
+    pub fn waits_for(&self, what: &str) {
+        let wait = self.here(what);
+        let mut waits = self.waits.borrow_mut();
+        if waits.len() < MOST_WAITS && !waits.contains(&wait) {
+            waits.push(wait);
+        }
+    }
+
+    /// The same with the place where the program is.
+    pub fn here(&self, what: &str) -> Wait {
+        Wait {
+            what: what.to_owned(),
+            at: self.at.borrow().iter().rev().copied().collect(),
+        }
+    }
+
     // Calls
 
     pub fn call(&self, f: &V<'a>, args: Vec<V<'a>>) -> Result<'a> {
@@ -260,7 +298,7 @@ impl<'a> Browser<'a> {
             return Ok(V::object(Kind::Steps(Cell::new(Some(Box::new(steps))))));
         }
         if func.is_async {
-            self.waits.set(true);
+            self.waits_for("something that takes time");
             return Ok(V::object(Kind::Promise));
         }
         self.enter(func, scope, this, args)
@@ -664,7 +702,7 @@ impl<'a> Browser<'a> {
             },
             Expr::Raw(_) => return asks("JavaScript of the program"),
             Expr::Yield(value) => {
-                self.waits.set(true);
+                self.waits_for("something that takes time");
                 let value = match value {
                     Some(value) => self.expr(value, scope)?,
                     None => V::Undefined,
@@ -755,6 +793,19 @@ impl<'a> Browser<'a> {
     }
 
     fn call_expr(&self, call: &'a Call, scope: &Rc<Scope<'a>>) -> Result<'a, Option<V<'a>>> {
+        if call.at == Span::default() {
+            return self.call_here(call, scope);
+        }
+        self.at.borrow_mut().push(call.at);
+        let result = self.call_here(call, scope);
+        // What can't be known here ends the run, and then this is the place.
+        if !matches!(result, Err(Stop::Asks(_))) {
+            self.at.borrow_mut().pop();
+        }
+        result
+    }
+
+    fn call_here(&self, call: &'a Call, scope: &Rc<Scope<'a>>) -> Result<'a, Option<V<'a>>> {
         // A method that is here is called without making a value of it.
         if let Expr::Member(of, name, optional) = &call.callee
             && !call.optional

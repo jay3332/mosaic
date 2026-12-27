@@ -101,6 +101,9 @@ impl Element {
     pub fn set(&mut self, name: &str, value: &str) {
         match self.attrs.iter_mut().find(|(n, _)| n == name) {
             Some((_, old)) if name == "class" => {
+                if old.split(' ').any(|class| class == value) {
+                    return;
+                }
                 if !old.is_empty() && !value.is_empty() {
                     old.push(' ');
                 }

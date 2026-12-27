@@ -77,9 +77,11 @@ task is cancelled.
   A condition makes a selector stronger. Where a later class has to win over it, the condition goes into `:where()`: `.d:where(:hover)`.
 - Tokens are custom properties on the root, only those used, computed at build time. Dark is a media query, plus an attribute that overrides it. When a program has one theme and no dark one, tokens are written in directly.
 - Meaning picks the element: `<button>`, `<a href>`, `<h2>`, `<ul>`, `<nav>`, `<input>`, `<fieldset disabled>`, and `role` and `aria-*` for the rest. A `<ul>` has `role=list` too, because Safari takes one without bullets for no list. A few lines of reset make them look like nothing.
+- An `<a href>` needs no script: a click, also with a modifier key or the middle button, and Enter are the browser's. The program has a say in links only if it has something else that hears clicks or keys. If nothing on the pages of an app is live, the browser also goes from one page to the next, and the app has no script. [`crates/mosaic_js/README.md`](../../crates/mosaic_js/README.md) says what counts as live.
 - A browser follows any `href`, `javascript:` too. So generated pages only contain addresses that `mosaic_abi::Address` reads, and an address that isn't known while building is set with `setLink`, never as a plain attribute. On the server side it is the same rule: an address that leads nowhere is left out.
 - Changes of size and look, and repeating motion, are CSS transitions and animations. Springs become `linear()` easings computed at build time; interrupted ones continue from the current speed.
 - `enter`, `exit`, `shared` and moving among siblings use the Web Animations API. All of it is read and started once per frame, however many turns there were: from what the last frame showed to what the next one will.
+  The code that moves among siblings is only there for views beside which something can come, go or change its place: an `if`, a `match`, a `for`, a slot or a value, in the same element, also through components and across their borders. A button that stands alone needs nothing but its transitions in CSS. Where the compiler can't tell, the code stays.
   What `exit` and `animate` cost grows with the list in which something changes, because places have to be known before the change: about 1 µs for each view in it, and one or two more layouts of the page in that frame. For 1,000 views that is 5 to 13 ms instead of 1.4, so long lists should be `lazy`.
 - A `Layer` is an element with `popover=manual`, so it is above everything without `z-index`. A modal one is a `<dialog>`, but it isn't opened with `showModal`: that would also shut out what lies in front of it, such as a message. An empty popover behind it catches what the pointer does, and the runtime keeps the focus inside. Layers with a higher `z` are shown again after a new one, as browsers know no other order. Its position is computed as on every other target.
 
@@ -118,7 +120,7 @@ Compressed with brotli. The first four are the examples of the runtime, written 
 
 | Program | JavaScript | HTML with the CSS in it |
 |---|---|---|
-| Hello world | none | 0.5 kB |
+| Hello world, and pages of text, pictures and links | none | 0.5 kB |
 | Counter | 550 bytes | 1.1 kB |
 | A list of rows that are made, changed, swapped and removed | 2.4 kB | 0.9 kB |
 | To-do list with storage | 10.5 kB | 2.4 kB |

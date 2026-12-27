@@ -4,10 +4,13 @@
 
 pub mod code;
 pub mod css;
+mod explain;
 mod first;
 pub mod js;
 mod output;
 pub mod runtime;
 mod small;
 
+pub use code::needs::Need;
+pub use explain::{Share, explain};
 pub use output::{Entry, Fidelity, File, Options, Output, asset_address, generate};

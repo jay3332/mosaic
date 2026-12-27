@@ -57,7 +57,10 @@ export const onClick = e => {
   if (press._over && e.detail) return e.preventDefault();       //?PRESS
   const link = e.target.closest?.('a,[role=link][href]');       //?LINK
   // With a modifier the browser opens a link in another tab or window.
-  if (n && link === n && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return followLink(link, true);   //?LINK
+  if (n && link === n && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {   //?LINK
+    followLink(link, true);                                     //?OPENS
+    return;                                                     //?LINK
+  }                                                             //?LINK
   if (n?._click) turn(n._click, e, n);
   // The link around something that was clicked, or that is disabled, isn't followed.
   if (link && link !== n) e.preventDefault();                   //?LINK
@@ -65,7 +68,7 @@ export const onClick = e => {
     e.preventDefault();                                         //?ROUTER
     turn(link._go, insideOf(link));                             //?ROUTER
   }                                                             //?ROUTER
-  else if (link) followLink(link);                              //?LINK
+  else if (link) followLink(link);                              //?OPENS
 };
 export const onDoubleClick = e => {
   if (press._over) return;                                      //?PRESS

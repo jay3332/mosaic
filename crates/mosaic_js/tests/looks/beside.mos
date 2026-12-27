@@ -1,0 +1,95 @@
+//! Views that go to another place because something comes, goes or changes its place beside them, however it gets there: through a component, as `children`, in
+//! a `for`, or as a value. There is no text.
+
+component Press {
+  property name: string
+  event click()
+  Box(id: name, label: name, width: 30px, height: 20px, on click => click())
+}
+
+/// Its root moves, wherever it is used.
+component Tile {
+  property paint: Color
+  Box(size: 20px, background: paint, animate: linear(200ms))
+}
+
+/// Its root only moves if a call says so.
+component Plain {
+  property paint: Color
+  Box(size: 20px, background: paint)
+}
+
+/// Something comes before what it is given.
+component Framed {
+  property open: bool
+  property children: View
+  Row(gap: 4px, height: 20px) {
+    if open { Box(size: 20px, background: #000000) }
+    children
+  }
+}
+
+/// Nothing is around what it shows, so all of it is beside what is beside the call.
+component Maybe {
+  property open: bool
+  if open { Box(size: 20px, background: #888888) }
+}
+
+component Slotted {
+  property before: View? = none
+  Row(gap: 4px, height: 20px) {
+    if let view = before { view }
+    Tile(#aa0000)
+  }
+}
+
+export component App {
+  state open = false
+  state which = 0
+  state order = [1, 2, 3]
+  computed paints = [#cc0000, #00aa00, #0000cc]
+  Column(pad: 10px, gap: 6px, align: .start, background: #ffffff) {
+    Row {
+      Press("open", on click => open = !open)
+      Press("next", on click => which = (which + 1) % 3)
+      Press("turn", on click => order = [order[2], order[0], order[1]])
+    }
+    // An `if` beside it.
+    Row(gap: 4px, height: 20px) {
+      if open { Box(size: 20px, background: #000000) }
+      Tile(#cc0000)
+      Tile(#00aa00)
+    }
+    // As children of a component that has one.
+    Framed(open) { Tile(#0000cc)  Tile(#cc00cc) }
+    // A component that is nothing but an `if`.
+    Row(gap: 4px, height: 20px) {
+      Maybe(open)
+      Plain(#008888, animate: linear(200ms))
+    }
+    // `match`
+    Row(gap: 4px, height: 20px) {
+      match which {
+        case 0 => {}
+        case 1 => Box(size: 20px, background: #000000)
+        case _ => Box(width: 50px, height: 20px, background: #888888)
+      }
+      Tile(#aa5500)
+    }
+    // The items of a `for` change their places.
+    Row(gap: 4px, height: 20px) {
+      for n in order key n { Tile(paints[n - 1]) }
+    }
+    // A value.
+    Slotted(before: if open { Plain(#000000) } else { none })
+    // What moves with its parent doesn't move by itself.
+    Row(gap: 4px, height: 20px) {
+      if open { Box(size: 20px, background: #000000) }
+      Row(gap: 4px) { Tile(#5500aa)  Tile(#aa0055) }
+    }
+  }
+}
+
+app Beside {
+  window Main(title: "Beside", width: 200px, height: 260px) { App() }
+}

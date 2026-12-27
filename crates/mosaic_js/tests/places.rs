@@ -47,6 +47,36 @@ app Routes {
 }
 "#;
 
+/// Only its links do something, so browsers can do all of it by themselves.
+const STILL: &str = r#"
+component Around {
+  property children: View
+  Column {
+    Row(role: .navigation) {
+      Link("Home", href: "/")
+      Link("About", href: "/about")
+      Link("Team", href: "/about/team")
+    }
+    children
+  }
+}
+component Home { Around { Text("Welcome") } }
+component About {
+  Around {
+    Text("About us")
+    Button(href: "/") { "Back home" }
+  }
+}
+component Team { Around { Text("Ada") } }
+
+app Site {
+  title = "Site"
+  route "/" => Home()
+  route "/about" => About()
+  route "/about/team" => Team()
+}
+"#;
+
 /// Makes the page of an app, and gives the folder in which it is.
 fn page(source: &str, name: &str, base_path: &str, is_dev: bool) -> PathBuf {
     let project = Project::single("places.mos", source.to_owned());
@@ -79,7 +109,10 @@ fn page(source: &str, name: &str, base_path: &str, is_dev: bool) -> PathBuf {
         .unwrap_or_else(|missing| panic!("{missing:?}"));
     let folder = common::folder(&format!("{name}_{is_dev}"));
     for file in &output.files {
-        std::fs::write(folder.join(&file.path), &file.text).expect("a file for a test");
+        let place = folder.join(&file.path);
+        let parent = place.parent().expect("it is in the folder");
+        std::fs::create_dir_all(parent).expect("a folder for a test");
+        std::fs::write(place, &file.text).expect("a file for a test");
     }
     folder
 }
@@ -107,5 +140,18 @@ fn links_find_a_router_that_nothing_else_uses() {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/routes.js");
     for is_dev in [true, false] {
         common::node(&page(ROUTES, "routes", "/", is_dev), script, &[]);
+    }
+}
+
+#[test]
+fn a_site_works_without_a_script() {
+    if !common::has_browser() {
+        return;
+    }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/still.js");
+    for is_dev in [true, false] {
+        let folder = page(STILL, "still", "/", is_dev);
+        assert_eq!(folder.join("app.js").exists(), is_dev);
+        common::node(&folder, script, &[&is_dev.to_string()]);
     }
 }

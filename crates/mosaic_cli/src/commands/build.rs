@@ -28,6 +28,7 @@ pub fn build(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         develop: call.has("develop"),
         explain: call.has("explain-size"),
         base: call.value("base"),
+        max_script: call.value("max-script"),
         offline: call.has("offline"),
         library: call.has("lib"),
     };

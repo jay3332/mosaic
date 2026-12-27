@@ -287,13 +287,14 @@ test('a button whose content changes while it is pressed is clicked', async () =
     await input('click', x + 20, y + 20), same(taken(), ['a']);
   }
 });
-test('Enter and Space that repeat click once', async () => {
+test('Enter and Space click, and only once if they repeat', async () => {
   listen();
   let a, b, l;
   page(`<div><button id=a>a</button><div id=b tabindex=0>b</div><a id=l href="#x" tabindex=0>l</a></div>`, (o, find) => { a = find('#a'), b = find('#b'), l = find('#l'); for (const n of [a, b, l]) n._click = say(n.id) });
+  // Space doesn't click a link.
   for (const [el, key] of [[a, 'Enter'], [a, 'Space'], [b, 'Enter'], [b, 'Space'], [l, 'Enter'], [l, 'Space']]) {
     el.focus(), await input('keydown', key), await input('keydown', key), await input('keydown', key), await input('keyup', key), await frames();
-    same(taken(), [el.id], el.id + key);
+    same(taken(), el === l && key === 'Space' ? [] : [el.id], el.id + key);
   }
   history.replaceState(null, '', location.pathname);
 });

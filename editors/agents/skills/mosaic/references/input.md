@@ -2,7 +2,7 @@
 
 ## What comes for free
 
-- A view with `on click` is a control: it can be focused, reacts to Enter, Space and assistive technology, and shows a focus ring.
+- A view with `on click` is a control: it can be focused, reacts to Enter, Space and assistive technology, and shows a focus ring. A link, which is a view with an `href`, reacts to Enter and not to Space, which scrolls.
 - It must have a name: the text inside, or `label: "Close"`. Pictures too: `label: "Ana smiling"`, or `label: .decorative`.
 - Say so when it isn't a button: `role: .tab, selected: active`. Library components do. `mosaic docs Role` lists the roles.
 

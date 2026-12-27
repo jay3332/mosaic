@@ -69,7 +69,7 @@ impl<'p> Gen<'p> {
                 }
             }
             NodeKind::Scroll => {
-                self.views.listeners.insert(Listener::Scrolls);
+                self.hears(Listener::Scrolls);
                 if constant(style, PropId::StickToEnd).and_then(boolean) == Some(true) {
                     let n = self.node_var(&host.scroller);
                     let stick = self.call("stickToEnd", vec![n], node.span);
@@ -105,9 +105,9 @@ impl<'p> Gen<'p> {
     fn field(&mut self, style: &Style, layer: &Layer<'p>, host: &Host, elements: &mut [Element]) {
         use PropId as P;
         self.uses(Of::FIELD);
-        self.views.listeners.insert(Listener::Input);
+        self.hears(Listener::Input);
         if host.element.is_multiline {
-            self.views.listeners.insert(Listener::Key);
+            self.hears(Listener::Key);
         }
         let input = elements.last_mut().expect("a field has an element");
         for prop in [
@@ -249,8 +249,8 @@ impl<'p> Gen<'p> {
 
     fn open_layer(&mut self, node: &'p Node, style: &Style, layer: &Layer<'p>, host: &Host) {
         self.uses(Of::LAYER);
-        self.views.listeners.insert(Listener::Layers);
-        self.views.listeners.insert(Listener::Key);
+        self.hears(Listener::Layers);
+        self.hears(Listener::Key);
         let n = self.node_var(&host.outer);
         let is_modal = constant(style, PropId::Modal).and_then(boolean);
         // Setting this one is a call.
@@ -279,7 +279,7 @@ impl<'p> Gen<'p> {
                 later.push((stmts, name, value, bits));
             }
             if prop == PropId::Anchor {
-                self.views.listeners.insert(Listener::Outside);
+                self.hears(Listener::Outside);
             }
         }
         if let Some(f) = self.handler_for(&node.handlers, EventId::Dismiss) {
@@ -335,8 +335,8 @@ impl<'p> Gen<'p> {
         make: impl FnOnce(&mut Self) -> Vec<Part>,
     ) -> Option<Part> {
         self.uses(Of::LAYER);
-        self.views.listeners.insert(Listener::Hints);
-        self.views.listeners.insert(Listener::Layers);
+        self.hears(Listener::Hints);
+        self.hears(Listener::Layers);
         let block = self.frame().block;
         let maker = self.maker_of(block, Bound::default(), |g, b| {
             let parts = make(g);

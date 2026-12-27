@@ -110,7 +110,9 @@ impl Gen<'_> {
     fn stops(&self, pixel: &Pixel) -> js::Expr {
         let stops = (0..).map_while(|site: u32| pixel.stop(site << 3 | 1));
         let place = |stop: Stopped| {
-            let sources = self.sources.filter(|_| stop.span != Span::default());
+            let sources = self
+                .sources
+                .filter(|_| self.options.maps && stop.span != Span::default());
             let at = sources.map_or(String::new(), |sources| sources.locate(stop.span));
             let mut parts = vec![js::Expr::str(&at)];
             parts.extend(stop.message.map(|text| js::Expr::str(text.as_str())));
