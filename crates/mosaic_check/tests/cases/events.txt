@@ -630,7 +630,7 @@ component Page {
 >>   fix (certain): remove `() =>`: 5:24 `() => ` -> ``
 
 ## a task that may fail, where nothing can wait
-component Press { property press: () -> void = () => {}  Button(on click => press()) { "Go" } }
+component Press { property press: () -> void = () => {}; Button(on click => press()) { "Go" } }
 service store {
   consume files
   async func save() -> Result<void, FileError> { return await files.write("a", "b") }

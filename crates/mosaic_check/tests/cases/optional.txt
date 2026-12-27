@@ -483,14 +483,14 @@ func guarded(value: string?) -> int = match value {
 }
 func several(value: int?) -> int {
   let one = value
-  return match one { case none | 0 => 0  case _ => one + 1 }
+  return match one { case none | 0 => 0, case _ => one + 1 }
 }
 component Shown {
   property value: Value?
   computed longer: string? = value?.words()
   Column {
-    match value { case none => "-"  case _ => Text(value.words()) }
-    match longer { case none => "-"  case _ => Button(on click { print(longer.upper()) }) { longer } }
+    match value { case none => "-", case _ => Text(value.words()) }
+    match longer { case none => "-", case _ => Button(on click { print(longer.upper()) }) { longer } }
   }
 }
 >> type.unknown_member 15:19 `len`: `string` has no member `len`
@@ -508,12 +508,12 @@ func with_guard(value: string?, is_open: bool) -> int = match value {
 }
 func changed(first: string?) -> int {
   var value = first
-  return match value { case none => 0  case _ => value.len }
+  return match value { case none => 0, case _ => value.len }
 }
 component Shown {
   state value: string? = none
   Column {
-    match value { case none => Button(on click => value = "a") { "a" }  case _ => Text(value.upper()) }
+    match value { case none => Button(on click => value = "a") { "a" }, case _ => Text(value.upper()) }
   }
 }
 >> type.unknown_member 2:20 `len`: `string?` has no member `len`
@@ -580,7 +580,7 @@ func p<T>(a: T?) -> T? = none
 func f() -> int = p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(none) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1
 
 ## what follows `?.` on something that is there
-struct Page2 { title: string? = none  count: int = 0 }
+struct Page2 { title: string? = none, count: int = 0 }
 func a(p: Page2) -> int = p?.count ?? 0
 func b(p: Page2) { if let n = p?.count { print("$n") } }
 func c(p: Page2) -> int? = p?.count
@@ -608,10 +608,10 @@ component Card {
 >> needs.missing 4:26 `load`: `load` needs `clock`, and the component `Card` doesn't have it
 >>   fix (certain): let `Card` use `clock`: 3:3 `` -> `consume clock\n  `
 >> type.not_optional 5:20 `title`: this is a `Load<string, never>`, which is never `none`, so `??` has nothing to replace
->>   note: it is loading, loaded or failed: `match title { case loading => …; case ready(title) => …; case failed(e) => … }` handles each of them, and `title.value` is what was loaded last, or `none`
+>>   note: it is loading, loaded or failed: `match title { case loading => …, case ready(title) => …, case failed(e) => … }` handles each of them, and `title.value` is what was loaded last, or `none`
 >>   fix (likely): take what was loaded last, or `none`: 5:25 `` -> `.value`
 >> type.not_optional 6:22 `title`: this is a `Load<string, never>`, which is never `none`, so `??` has nothing to replace
->>   note: it is loading, loaded or failed: `match title { case loading => …; case ready(title) => …; case failed(e) => … }` handles each of them, and `title.value` is what was loaded last, or `none`
+>>   note: it is loading, loaded or failed: `match title { case loading => …, case ready(title) => …, case failed(e) => … }` handles each of them, and `title.value` is what was loaded last, or `none`
 >>   fix (likely): take what was loaded last, or `none`: 6:27 `` -> `.value`
 
 ## `??` after a comparison
@@ -626,7 +626,7 @@ func same(name: string?) -> bool = "Ana" == name ?? ""
 >>   fix (likely): replace `none` first: 3:45 `` -> `(`, 3:55 `` -> `)`
 
 ## the largest item of a list that may be empty
-struct Line2 { id: int  price: float }
+struct Line2 { id: int, price: float }
 func next(lines: List<Line2>) -> int = (lines.map(l => l.id).max() ?? 0) + 1
 func cheapest(prices: List<float>) -> float = prices.min() ?? 0.0
 func right(prices: List<float>) -> float = prices.min_by(p => p) ?? prices.max()

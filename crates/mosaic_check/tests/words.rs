@@ -58,7 +58,7 @@ fn of_files() {
 
 const PROGRAM: &str = r#"
 # file: main.mos
-enum Gender { case female  case male }
+enum Gender { case female, case male }
 struct Person { name: string, gender: Gender, photos: int, title: Words? = none }
 const steps: List<Words> = ["Address", "Payment"]
 

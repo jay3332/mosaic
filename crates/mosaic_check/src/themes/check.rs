@@ -266,17 +266,21 @@ impl Checker<'_> {
         Some(edits)
     }
 
-    /// The edit that puts a line behind the first `{` after a place.
+    /// The edit that puts a line behind the first `{` after a place, or on that line if there is more on it.
     fn first_line_edit(&self, after: Span, indent: &str, line: &str) -> Option<Edit> {
         let text = &self.project.sources.file(after.file).text;
         let rest = &text[after.end as usize..];
         let brace = after.end + rest.find('{')? as u32 + 1;
-        let is_open = text[brace as usize..]
-            .trim_start_matches([' ', '\t'])
-            .starts_with('\n');
-        let new = match is_open {
-            true => format!("\n{indent}{line}"),
-            false => format!(" {line} "),
+        let inside = &text[brace as usize..];
+        let first = inside.trim_start_matches([' ', '\t']);
+        let new = if first.starts_with('\n') {
+            format!("\n{indent}{line}")
+        } else if inside.starts_with('}') {
+            format!(" {line} ")
+        } else if first.starts_with('}') {
+            format!(" {line}")
+        } else {
+            format!(" {line};")
         };
         Some(Edit {
             span: Span::new(after.file, brace, brace),
@@ -331,7 +335,7 @@ impl Checker<'_> {
         let indent = &before[start..];
         let text = match indent.trim().is_empty() {
             true => format!("\n{indent}{line}"),
-            false => format!("  {line}"),
+            false => format!(", {line}"),
         };
         Some(Edit {
             span: value.span.at_end(),

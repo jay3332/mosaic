@@ -209,7 +209,7 @@ export func best(xs: List<int>) -> int? = xs.first
 export func next(n: int) -> int = n + 1
 export struct Spot { x: int }
 export struct Shape { x: int }
-export enum Way { case up  case down }
+export enum Way { case up, case down }
 const secret = 3
 // file: sizes.mos
 export const large = 5
@@ -457,7 +457,7 @@ func f() -> string { println(a); return title }
 >> name.unknown 14:41 `title`: there is no name `title` here
 
 ## a case with payload without it
-enum Shape { case circle(int)  case dot }
+enum Shape { case circle(int), case dot }
 const a: Shape = Shape.circle
 >> name.not_a_value 2:18 `Shape.circle`: the case `circle` of `Shape` has a payload, so it needs one here
 >>   1:26 `int`: declared here

@@ -18,7 +18,7 @@ const b = both(Robot(2))
 const c = User("Ana").greeting()
 
 ## a trait without its function
-trait Named { func title() -> string  func more() -> int = 1 }
+trait Named { func title() -> string; func more() -> int = 1 }
 struct User { name: string }
 extend User: Named { }
 >> trait.missing_function 3:8 `User`: `User` lacks `title` for the trait `Named`
@@ -34,7 +34,7 @@ extend B: Named { func title() -> string = "" }
 struct C { }
 extend C: Named { func title(n: int) -> int = panic("no") }
 struct D { }
-extend D: Named { func title(n: int) -> string = ""  func other() { } }
+extend D: Named { func title(n: int) -> string = ""; func other() { } }
 struct E { }
 extend E: Named { static func title(n: int) -> string = "" }
 >> trait.missing_function 3:30 `n`: `n` must be an `int`, and is a `string`
@@ -127,9 +127,9 @@ func f<T: Describable>(x: T) -> string = "${x}"
 >>   fix (likely): ask for it with the bound `T: Describable`: 5:9 `` -> `: Describable`
 
 ## static functions of a trait
-trait Zero { static func zero() -> Self  func plus(other: Self) -> Self }
-extend int: Zero { static func zero() -> int = 0  func plus(other: int) -> int = self + other }
-extend string: Zero { static func zero() -> string = ""  func plus(other: string) -> string = self + other }
+trait Zero { static func zero() -> Self; func plus(other: Self) -> Self }
+extend int: Zero { static func zero() -> int = 0; func plus(other: int) -> int = self + other }
+extend string: Zero { static func zero() -> string = ""; func plus(other: string) -> string = self + other }
 func total<T: Zero>(xs: List<T>) -> T = xs.fold(T.zero(), (a, b) => a.plus(b))
 const a = total([1, 2, 3])
 const b = total(["a", "b"])
@@ -261,8 +261,8 @@ func d<U: Hand>(start: () -> U) { start().press(1) }
 >>   note: only a `var`, a `state` or a part of one can change
 
 ## a trait on a type of the library changes nothing in the library
-trait Scaled { func times(factor: float) -> Self  func plus(a: float, b: float) -> string }
-extend float: Scaled { func times(factor: float) -> float = self * factor  func plus(a: float, b: float) -> string = "" }
+trait Scaled { func times(factor: float) -> Self; func plus(a: float, b: float) -> string }
+extend float: Scaled { func times(factor: float) -> float = self * factor; func plus(a: float, b: float) -> string = "" }
 const power = 3.0.pow(2.5)
 const own = 3.0.times(2.5)
 

@@ -65,7 +65,7 @@ func area(width: int, height: int) -> int {
 enum Phase { work, rest }
 "#,
         r#"
-enum Phase { case work  case rest }
+enum Phase { case work, case rest }
 "#,
     ),
     error(

@@ -35,7 +35,7 @@ component Bar {
 ## parameters
 template Tag(active: bool, wide: px = 2 * space.sm) for Button {
   set pad_x = wide
-  when active { set background = color.accent_soft  set color = color.on_accent_soft }
+  when active { set background = color.accent_soft; set color = color.on_accent_soft }
 }
 
 component Bar {
@@ -364,7 +364,7 @@ component Panel {
 
 template Narrow(limit: px) for Panel {
   set pad = space.md
-  when self.width < 400px { set pad = space.sm  set dense = true }
+  when self.width < 400px { set pad = space.sm; set dense = true }
   when self.width < limit { set opacity = 90% }
 }
 

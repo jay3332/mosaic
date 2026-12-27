@@ -8,7 +8,7 @@ use super::Body;
 
 const GRADIENT: &str =
     "`gradient([color.accent, color.danger], angle: 90deg)` spreads colors along a line";
-const PICTURE: &str = "a picture is a view of its own, and the first view in a `Box` is behind the others: `Box { Image(…)  Text(…) }`";
+const PICTURE: &str = "a picture is a view of its own, and the first view in a `Box` is behind the others: `Box { Image(…); Text(…) }`";
 const HSL: &str = "`oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue";
 const CALC: &str = "lengths are calculated like numbers, as in `self.width - 10px`, and `.fill` takes the space that is left";
 const VARIABLES: &str =

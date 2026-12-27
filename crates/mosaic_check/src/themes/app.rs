@@ -179,13 +179,13 @@ impl<'a> Checker<'a> {
             found.map_or(at, |found| at + found as u32 + 1)
         };
         // As the entry that it stands in front of: on a line of its own, or beside it.
-        let before = |from: u32, first: Option<u32>, new: &str| {
+        let before = |from: u32, first: Option<u32>, new: &str, sign: &str| {
             let inside = after(from, '{');
             let space = first.and_then(|first| text.get(inside as usize..first as usize));
             let space = space.filter(|space| space.trim().is_empty());
             let new = match space {
                 Some(space) if space.contains('\n') => format!("{space}{new}"),
-                Some(_) => format!(" {new} "),
+                Some(_) => format!(" {new}{sign}"),
                 None => format!(" {new}"),
             };
             (Span::new(file, inside, inside), new)
@@ -201,12 +201,14 @@ impl<'a> Checker<'a> {
         });
         match look {
             Some((name, tokens)) => {
-                before(name.span.end, tokens.first().and_then(start), "dark = true")
+                let first = tokens.first().and_then(start);
+                before(name.span.end, first, "dark = true", ",")
             }
             None => before(
                 theme.name.span.end,
                 theme.entries.first().and_then(start),
                 "look { dark = true }",
+                ";",
             ),
         }
     }

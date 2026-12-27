@@ -49,13 +49,13 @@ fn what_only_an_app_uses_has_its_code() {
     let main = "component Main { Text(\"Hello\") }\n";
     for app in [
         "app A { route \"/\" => Main() }",
-        "app A { route \"/\" => Main()  route \"/:id\" => Main() }",
-        "app A { route \"/\" => Main()  window B { Router() } }",
+        "app A { route \"/\" => Main(); route \"/:id\" => Main() }",
+        "app A { route \"/\" => Main(); window B { Router() } }",
         "app A { window B { Main() } }",
-        "app A { window B { Main() }  on stop(p) { storage.set(\"last\", p.message) } }",
-        "app A { window B { Main() }  theme = Base }",
-        "app A { window B { Main() }  on stop(p) { storage.set(\"last\", router.path) } }",
-        "app A { window B { Main() }  on stop(p) { keep() } }\nfunc keep() needs { storage } { storage.set(\"at\", \"b\") }",
+        "app A { window B { Main() }; on stop(p) { storage.set(\"last\", p.message) } }",
+        "app A { window B { Main() }; theme = Base }",
+        "app A { window B { Main() }; on stop(p) { storage.set(\"last\", router.path) } }",
+        "app A { window B { Main() }; on stop(p) { keep() } }\nfunc keep() needs { storage } { storage.set(\"at\", \"b\") }",
     ] {
         let project = Project::single("main.mos", format!("{app}\n{main}"));
         let checked = mosaic_check::check_for(&project, &[]);
@@ -253,7 +253,7 @@ fn an_extend_changes_nothing_in_the_packages_below() {
     let own = format!("{has_far}const mine = 1.far(2) + 1.near(2)");
     project.add_file(main, "main.mos", own);
     let below = "trait Near { func near(by: int) -> int }\nextend int: Near { func near(by: int) -> int = by }\n\
-                 extend int { func far() -> string = \"far\"  func both() -> string = far() + self.far() }\n\
+                 extend int { func far() -> string = \"far\"; func both() -> string = far() + self.far() }\n\
                  const farther = 1.far(2)\nconst far_text = 1.far()";
     project.add_file(charts, "charts.mos", below);
     let found: Vec<String> = check_all(&project)
@@ -281,7 +281,7 @@ fn what_nobody_uses_may_be_impossible() {
         format!(
             "const names = [\"b\", \"a\"].sorted()\n\
              component Main {{ Column {{ for name in names {{ Text(name) }}; {shown} }} }}\n\
-             app A {{ title = \"a\"  window Main(title: \"Main\") {{ Main() }} }}\n"
+             app A {{ title = \"a\"; window Main(title: \"Main\") {{ Main() }} }}\n"
         )
     };
     let errors = |own: String| {
@@ -328,7 +328,7 @@ fn a_default_is_wrong_where_a_text_is_decoded() {
                component Main { property text: string; Text(match json.decode<lights.Seen>(text) { case ok(seen) => seen.name; case error(_) => \"bad\" }) }\n";
     project.add_file(main, "main.mos", own);
     let below = "const plain: image = image.pixels([0, 0, 0, 255], width: 1)\n\
-                 export struct Seen { name: string  level: float = float(plain.value(0.5, 0.5)) }\n";
+                 export struct Seen { name: string, level: float = float(plain.value(0.5, 0.5)) }\n";
     project.add_file(lights, "lights.mos", below);
     let place = |span: mosaic_base::Span| {
         let file = project.sources().file(span.file);

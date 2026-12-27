@@ -33,7 +33,7 @@ component Page {
 }
 
 ## what paints does nothing else
-service log { state lines = 0  func more() { lines += 1 } }
+service log { state lines = 0; func more() { lines += 1 } }
 func noted(canvas: Canvas) needs { log } { log.more(); canvas.save() }
 func told(canvas: Canvas, tell: () -> void) { tell(); canvas.save() }
 func with(canvas: Canvas, paint: (Canvas) -> void) { paint(canvas) }
@@ -105,7 +105,7 @@ component Page {
 >>   note: a `draw` only paints, and does it again whenever something that it uses has changed
 
 ## a type argument doesn't make a painter of a function that can have effects
-service log { state lines = 0  func more() { lines += 1 } }
+service log { state lines = 0; func more() { lines += 1 } }
 func loud<T>() -> (T) -> void needs { log } = _ => log.more()
 func same<T>(act: (T) -> void) -> (T) -> void = act
 struct Held<T> { act: (T) -> void }

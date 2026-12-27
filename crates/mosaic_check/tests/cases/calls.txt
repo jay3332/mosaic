@@ -189,7 +189,7 @@ const d = [1, 2].map(x => { if x > 1 { return 1 } })
 func twice(n: int) -> int = n * 2
 struct Wrapped { n: int }
 extend Wrapped { static func of(n: int) -> Wrapped = Wrapped(n) }
-enum Shape { case circle(int)  case dot }
+enum Shape { case circle(int), case dot }
 const a = [1, 2].map(twice)
 const b = [1, 2].map(Wrapped)
 const c = [1, 2].map(Wrapped.of)
@@ -428,7 +428,7 @@ func d() -> string = show([1], 2, x => "$x")
 >>   fix (likely): name it `name`: 5:32 `` -> `name: `
 
 ## a line of its own that goes on with the one above
-enum Shape { case ball(size: float)  case box }
+enum Shape { case ball(size: float), case box }
 func shape(size: float) -> Shape {
   let x = 3
   .ball(size)

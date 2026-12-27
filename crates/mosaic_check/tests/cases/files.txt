@@ -12,10 +12,10 @@ export struct Track { title: string, plays: int = 0 }
 // file: main.mos
 import model.{Track, load as load_tracks, Repeat}
 func all() -> List<Track> = load_tracks(2)
-func next(r: Repeat) -> Repeat = match r { case off => .one  case one => .off }
+func next(r: Repeat) -> Repeat = match r { case off => .one, case one => .off }
 // file: model.mos
 export struct Track { title: string }
-export enum Repeat { case off  case one }
+export enum Repeat { case off, case one }
 export func load(n: int) -> List<Track> = (0..<n).map(i => Track("$i"))
 
 ## both endings
@@ -213,7 +213,7 @@ export theme Tide { tide { height = 3px } }
 >> theme.missing_token 1:5 `Main`: the app has the theme `Base`, which has no value for `tide.height`
 >>   2:34 `height`: it is used here
 >>   note: the theme `Tide` has a value
->>   fix (likely): use the theme `Tide` for the app: 1:1 `` -> `import tide.{Tide}\n\n`, 1:11 `` -> ` theme = Tide `
+>>   fix (likely): use the theme `Tide` for the app: 1:1 `` -> `import tide.{Tide}\n\n`, 1:11 `` -> ` theme = Tide;`
 
 ## tokens of a theme that keeps to its module
 // file: main.mos
@@ -462,9 +462,9 @@ export struct Track {
   func heard() -> string = twice()
 }
 // file: other.mos
-trait Halved { func half() -> float  func distance() -> int }
-extend int: Halved { func half() -> float = 0.5  func distance() -> int = self }
-trait Told { func describe() -> string  func twice() -> string = describe() + describe() }
+trait Halved { func half() -> float; func distance() -> int }
+extend int: Halved { func half() -> float = 0.5; func distance() -> int = self }
+trait Told { func describe() -> string; func twice() -> string = describe() + describe() }
 extend Track: Told { func describe() -> string = title }
 import main.{Track}
 >> name.unknown 3:34 `distance`: `distance` comes from an `extend` of another module, so it needs `self.`
@@ -485,14 +485,14 @@ export struct Track {
 extend int { func quarter() -> int = half() / 2 }
 // file: other.mos
 import main.{Track}
-trait Told { func describe() -> string  func twice() -> string = describe() + describe() }
+trait Told { func describe() -> string; func twice() -> string = describe() + describe() }
 export extend Track: Told { func describe() -> string = title }
 export extend Track { func long() -> string = twice() + shown() }
 export extend int { func half() -> int = self / 2 }
 
 ## an extend finds what its own module adds without self.
-trait Told { func describe() -> string  func twice() -> string = describe() + describe() }
-struct Track { title: string  func shown() -> string = describe() + twice() }
+trait Told { func describe() -> string; func twice() -> string = describe() + describe() }
+struct Track { title: string, func shown() -> string = describe() + twice() }
 extend Track: Told { func describe() -> string = title + long() }
 extend Track { func long() -> string = twice() + shown() }
 extend int: Told { func describe() -> string = "$self" + twice() }

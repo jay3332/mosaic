@@ -272,13 +272,18 @@ impl Body<'_, '_> {
         })
     }
 
-    /// A `set` with what separates it from others: the space before it, and a `;` after it.
+    /// A `set` with what separates it from others: the space before it, and the `;` after it, or before it if it is the
+    /// last on its line.
     fn with_separators(&self, span: Span) -> Span {
         let text = &self.c.project.sources().file(span.file).text;
-        let before = &text[..span.start as usize];
-        let start = before.trim_end().len() as u32;
+        let before = text[..span.start as usize].trim_end();
         let has_end = text[span.end as usize..].starts_with(';');
-        Span::new(span.file, start, span.end + u32::from(has_end))
+        let start = if has_end {
+            before
+        } else {
+            before.strip_suffix(';').unwrap_or(before)
+        };
+        Span::new(span.file, start.len() as u32, span.end + u32::from(has_end))
     }
 }
 

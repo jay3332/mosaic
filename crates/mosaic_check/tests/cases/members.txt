@@ -75,7 +75,7 @@ func c(o: Outer?) -> string? = o?.inner?.n.padded(3)
 
 ## two members with one name
 struct A { x: int, x: string }
-enum B { case a  case a }
+enum B { case a, case a }
 struct C { with: int }
 >> type.duplicate_member 1:20 `x`: there is already a member with the name `x`
 >>   1:12 `x`: the first one is here
@@ -85,7 +85,7 @@ struct C { with: int }
 >>   note: every struct has `with`, which gives a changed copy
 
 ## enum cases
-enum Shape { case circle(radius: float)  case square(float)  case dot }
+enum Shape { case circle(radius: float), case square(float), case dot }
 const a: Shape = .dot
 const b: Shape = .circle(radius: 1)
 const c: Shape = .circle(2)
@@ -94,7 +94,7 @@ const e = Shape.dot
 const f: List<Shape> = [.dot, .square(1)]
 
 ## enum cases wrongly
-enum Shape { case circle(radius: float)  case square(float)  case dot }
+enum Shape { case circle(radius: float), case square(float), case dot }
 const a: Shape = .dott
 const b: Shape = .circle
 const c: Shape = .dot(1)
@@ -117,8 +117,8 @@ const g: int = .dot
 >>   note: it has `.from`, `.from_float`, `.greatest`, `.least`, `.parse` and `.zero`
 
 ## cases and name
-enum Color2 { case red  case green }
-enum Shape { case circle(float)  case dot }
+enum Color2 { case red, case green }
+enum Shape { case circle(float), case dot }
 const a: List<Color2> = Color2.cases
 const b: string = Color2.red.name
 const c = Shape.dot.name
@@ -129,7 +129,7 @@ const d = Shape.cases
 >>   note: only an enum whose cases all stand alone has `cases`, and `circle` has something in it
 
 ## implied members look through optionals
-enum Level { case low  case high }
+enum Level { case low, case high }
 const a: Level? = .low
 func f(l: Level?) -> bool = l == .low
 func g(l: Level) -> bool = l == .high || l != .low
@@ -376,8 +376,8 @@ struct W { a: int
   func a() -> int = 1
 }
 func k(w: W) -> int = w.a + w.a()
-enum E { case a(int)  case a(string)  case b }
-func l(e: E) -> int = match e { case .a(x) => x  case .b => 0 }
+enum E { case a(int), case a(string), case b }
+func l(e: E) -> int = match e { case .a(x) => x, case .b => 0 }
 func m() -> E = .a(1)
 func n(e: E) -> bool = e == E.a(2)
 struct C { x: int
@@ -645,7 +645,7 @@ component Keys {
     if k.key == .enter { print("a") }
     if k.key != "Escape" { print("a") }
     if k.key == "Plus" { print("a") }
-    match k.key { case .enter => print("a")  case _ => {} }
+    match k.key { case .enter => print("a"), case _ => {} }
     if k.keyCode == 13 { print("a") }
     return false
   }) { "x" }
@@ -677,7 +677,7 @@ func c(day: Date) -> Date = day.minus(days: 3)
 func d(day: Date) -> Date = day.plus(days: 3, months: 4)
 func e(day: Date) -> Date = day.plus(3)
 func f(day: Date, other: Date) -> int = day.since(other)
-struct Timer { left: int  func wait_seconds(seconds: int) -> Timer = self.with(left: seconds) }
+struct Timer { left: int, func wait_seconds(seconds: int) -> Timer = self.with(left: seconds) }
 func g(timer: Timer) -> Timer = timer.wait(seconds: 3)
 func h(day: Date) -> Date = day.plus(days: max(3, 4))
 >> type.unknown_member 1:33 `plus`: `Date` has no member `plus`
@@ -698,7 +698,7 @@ func h(day: Date) -> Date = day.plus(days: max(3, 4))
 >>   fix (certain): use `plus_days`: 9:33 `plus(days: ` -> `plus_days(`
 
 ## a name that a type doesn't have, and the nearest ones that it has
-enum Animal { case ant  case bear  case cat  case dog  case eagle  case fox  case goat  case horse  case ibex  case jaguar  case koala  case lion  case sea_lion  case zebra }
+enum Animal { case ant, case bear, case cat, case dog, case eagle, case fox, case goat, case horse, case ibex, case jaguar, case koala, case lion, case sea_lion, case zebra }
 struct Seen { animal: Animal, at: Date }
 func a() -> Animal = .lion_cub
 func b() -> Animal = .zeal

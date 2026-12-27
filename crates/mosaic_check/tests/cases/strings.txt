@@ -5,7 +5,7 @@ func a(n: int, x: float, b: bool, c: char, s: string) -> string = "${n} ${x} ${b
 func b(w: px, t: Duration, r: Ratio, d: deg, z: ByteSize) -> string = "${w} ${t} ${r} ${d} ${z}"
 
 ## what has none
-enum Shape { case circle(int)  case dot }
+enum Shape { case circle(int), case dot }
 struct Point2 { x: int }
 func a(x: int?) -> string = "${x}"
 func b(xs: List<int>) -> string = "${xs}"

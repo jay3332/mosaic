@@ -101,7 +101,7 @@ func b(x: float32) -> float32 = max(-1.5, x)
 func c(x: float32?) -> List<float32?> = [0.5, x]
 func d(x: float32, is_small: bool) -> float32 {
   let size = if is_small { 0.5 } else { x }
-  let kind = match size { case 1.0 => x  case _ => (2.5) }
+  let kind = match size { case 1.0 => x, case _ => (2.5) }
   let of = (n: int) => {
     if n == 0 { return 0.25 }
     return kind
@@ -424,7 +424,7 @@ struct Both { big: Big<int>, tall: Tall<int>, both: Both }
 
 ## enums that need themselves
 enum A { case more(A) }
-enum B { case more(B)  case done }
+enum B { case more(B), case done }
 >> type.infinite 1:6 `A`: every `A` would contain another one, without end
 >>   1:20 `A`: this part
 >>   note: an optional or a list can be empty, which ends it
@@ -434,7 +434,7 @@ enum B { case more(B)  case done }
 struct A { s: Same<Same<A>> }
 struct Same<T> { x: T }
 struct Pair<X, Y> { x: Either<Y, X> }
-enum Either<X, Y> { case a(X)  case b(Y) }
+enum Either<X, Y> { case a(X), case b(Y) }
 struct Both { p: Pair<Both, Both> }
 struct One { p: Pair<One, int> }
 struct Listed { p: Pair<List<Listed>, Listed?> }
@@ -451,7 +451,7 @@ struct Listed { p: Pair<List<Listed>, Listed?> }
 struct Nest<T> { value: T, more: Nest<Nest<T?>> }
 struct Two<T> { more: Two<(T, T)> }
 struct Many<T> { more: List<Many<(T, T)>> }
-enum Tree<T> { case leaf(T)  case node(Tree<(T, T)>) }
+enum Tree<T> { case leaf(T), case node(Tree<(T, T)>) }
 struct Out<T> { a: In<T?> }
 struct In<T> { a: Out<T?> }
 func same(a: Many<int>, b: Many<int>) -> bool = a == b
@@ -493,8 +493,8 @@ enum Block<T> {
   case plain(string = "")
   func short() -> Block<T> = .heading("a", dots: 1)
 }
-enum Load { case ready(Result<void, string> = .ok)  case text(a: string? = none, b: int) }
-func f(b: Block<int>) -> int = match b { case heading(_, _, n) => n  case list(xs, _, _) => xs.count  case plain => 0 }
+enum Load { case ready(Result<void, string> = .ok), case text(a: string? = none, b: int) }
+func f(b: Block<int>) -> int = match b { case heading(_, _, n) => n, case list(xs, _, _) => xs.count, case plain => 0 }
 func g() -> List<Block<int>> = [.heading("a"), .heading("a", "1"), .heading(words: "a", dots: 2), .list(), .list([1], wait: 2s), .list(more: .plain()), .plain()]
 func h() -> List<Load> = [.ready(), .ready(.error("x")), .text(b: 3), .text(a: "x", b: 3)]
 

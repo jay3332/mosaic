@@ -25,7 +25,7 @@ extend<T: Equatable> Queue<T> {
 
 const best = longest([Track(\"a\", 3), .new(\"b\")])
 const again: model.Track? = best
-enum Kind { case small  case large(int) }
+enum Kind { case small, case large(int) }
 const kinds: List<Kind> = [.small, .large(3)]
 func sizes() -> int {
   var q = Queue([1])

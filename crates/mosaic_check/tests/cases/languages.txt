@@ -2,13 +2,13 @@ What is said about texts in a program with translations, and about those that ar
 
 ## nothing without translations
 component Card { property title: string; Text(title) }
-component Shown { Column { Card(title: "Hello")  Text("${1.5} km") } }
+component Shown { Column { Card(title: "Hello"); Text("${1.5} km") } }
 app A { window Main { Shown() } }
 
 ## a text that is shown but isn't translated
 # file: main.mos
 component Card { property title: string; Text(title) }
-component Shown { Column { Card(title: "Hello")  Card(title: "$1") } }
+component Shown { Column { Card(title: "Hello"); Card(title: "$1") } }
 app A { window Main { Shown() } }
 # file: languages/en.toml
 >> warning language.plain 2:40 `"Hello"`: this text is shown, but it isn't translated
@@ -22,7 +22,7 @@ struct Tab { id: string, name: string, icon: string? = none }
 enum Step {
   case address
   case payment
-  computed title: string = match self { case address => "Address"  case payment => "Payment" }
+  computed title: string = match self { case address => "Address", case payment => "Payment" }
 }
 const tab_names = ["First", "Second"]
 func greeting(name: string) -> string {
@@ -182,8 +182,8 @@ app A { window Main { Shown() } }
 
 ## by
 # file: main.mos
-enum Gender { case female  case male  case other }
-enum Shape { case circle(px)  case dot }
+enum Gender { case female, case male, case other }
+enum Shape { case circle(px), case dot }
 func a(name: string, who: Gender, is_new: bool) -> Words =
   if is_new { "$name came".by(who) } else { "$name was here".by(is_new) }
 func b(count: int, shape: Shape, text: Words) -> List<Words> =
@@ -197,7 +197,7 @@ func b(count: int, shape: Shape, text: Words) -> List<Words> =
 >>   note: the one that isn't given yet is `choice`
 
 ## by in a program without translations
-enum Gender { case female  case male }
+enum Gender { case female, case male }
 func a(name: string, who: Gender) -> string = "$name came".by(who)
 func b(name: string) -> string = "$name came".by(name)
 >> language.by 3:47 `by`: a text can't have a form for each `string`

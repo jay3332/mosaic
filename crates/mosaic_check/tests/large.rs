@@ -201,7 +201,7 @@ fn specs_and_states() {
         format!("    Button(\"${{s{i} == .a}}\", on click => s{i} = .b)\n")
     });
     let text = format!(
-        "enum S {{ case a; case b; case c }}\ncomponent P {{\n{states}  Column {{\n{buttons}  }}\n}}"
+        "enum S {{ case a; case b; case c }}\ncomponent P {{\n{states}; Column {{\n{buttons}  }}\n}}"
     );
     soon("many states", &text);
 }

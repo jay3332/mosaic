@@ -28,7 +28,7 @@ const REFERENCE: &str = "For a value, use `state`. A view gets a name by `id: \"
 const CONTEXT: &str = "Declare a `context` with a default, give it a value with `provide`, and read it with `consume`.";
 const PLATFORM: &str = "`system.platform()` is a text such as `\"web\"`, `\"ios\"` or `\"macos\"`.";
 const MATH: &str = "Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.";
-const WAIT: &str = "`await clock.sleep(300ms)` waits, in an `async func`, a `watch`, a `mount` or a handler. To repeat something, wait in a loop: `while true { tick()  await clock.sleep(1s) }`.";
+const WAIT: &str = "`await clock.sleep(300ms)` waits, in an `async func`, a `watch`, a `mount` or a handler. To repeat something, wait in a loop: `while true { tick(); await clock.sleep(1s) }`.";
 const PARSE: &str =
     "`int.parse(text)` and `float.parse(text)` give `none` if the text is not a number.";
 const TEXT: &str = "Values go into a text with `$`: `\"$count of ${items.count}\"`.";
@@ -386,7 +386,7 @@ const UNWRAP: &str = "`x ?? other` gives another value when there is none, and `
 const AWAIT: &str =
     "Write `await` in front of the call, in an `async func`, and go on in the next line.";
 const FAILED: &str =
-    "The result is a value: `match result { case ok(value) => …  case error(reason) => … }`.";
+    "The result is a value: `match result { case ok(value) => …, case error(reason) => … }`.";
 const UNITS: &str = "A unit stands directly after its number: `16px`, `1.5s`, `90deg`.";
 const LETTERS: &str = "`text.chars()` gives the characters, and `text.slice(2, 3)` a part.";
 const JOINS: &str = "The `map` of an optional gives one optional, also when the function gives one itself: `text.map(int.parse)`.";

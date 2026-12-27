@@ -38,7 +38,7 @@ const b = biggest([(1, "a"), (2, "b")])
 >>   fix (likely): ask for it with the bound `T: Comparable`: 10:23 `` -> ` + Comparable`
 
 ## a generic enum
-enum Tree<T> { case leaf  case node(value: T, children: List<Tree<T>>) }
+enum Tree<T> { case leaf, case node(value: T, children: List<Tree<T>>) }
 extend<T> Tree<T> {
   func count() -> int = match self {
     case leaf => 0
@@ -54,7 +54,7 @@ const n = t.count()
 const s = t.map(x => "$x")
 
 ## the type arguments of a case
-enum Tree<T> { case leaf  case node(T) }
+enum Tree<T> { case leaf, case node(T) }
 const a = Tree.node(1)
 const b = Tree.leaf
 const c: Tree<string> = Tree.leaf
@@ -82,8 +82,8 @@ func wrong(n: int) -> bool = rules[0].test("a")
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 
 ## zero through a type parameter
-trait Zero { static func nothing() -> Self  func plus(other: Self) -> Self }
-extend int: Zero { static func nothing() -> int = 0  func plus(other: int) -> int = self + other }
+trait Zero { static func nothing() -> Self; func plus(other: Self) -> Self }
+extend int: Zero { static func nothing() -> int = 0; func plus(other: int) -> int = self + other }
 func sum<T: Zero>(xs: List<T>) -> T = xs.fold(T.nothing(), (a, b) => a.plus(b))
 const a = sum([1, 2, 3])
 const b = sum(["a"])
@@ -103,7 +103,7 @@ trait Animal {
   func speak() -> string = "${name()} says ${noise()}"
 }
 struct Dog { }
-extend Dog: Animal { func name() -> string = "Dog"  func noise() -> string = "Woof" }
+extend Dog: Animal { func name() -> string = "Dog"; func noise() -> string = "Woof" }
 struct Fish { }
 extend Fish: Animal { func name() -> string = "Fish" }
 const a = Dog().speak() + Fish().speak()
@@ -254,8 +254,8 @@ func h(items: List<int>) -> List<int> = items.map(x => missing)
 >> name.unknown 4:56 `missing`: there is no name `missing` here
 
 ## a mistake in the argument that says what the others are
-struct Row2 { name: string  size: int }
-struct Shown<T> { title: string  text: (T) -> string }
+struct Row2 { name: string, size: int }
+struct Shown<T> { title: string, text: (T) -> string }
 func table<T>(rows: List<T>, columns: List<Shown<T>>, order: (T) -> int) -> int = rows.map(order).fold(0, (a, b) => a + b) + columns.count
 func main() {
   print("${table(missing, [Shown("Name", text: r => r.name)], order: r => r.size)}")

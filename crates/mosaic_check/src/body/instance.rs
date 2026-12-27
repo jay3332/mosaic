@@ -327,7 +327,7 @@ impl<'a> Body<'_, 'a> {
         let is_name = !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_');
         let name = if is_name { text } else { "value" };
         let all = format!(
-            "it is loading, loaded or failed: `match {} {{ case loading => …; case ready({name}) => …; case failed(e) => … }}` handles each of them",
+            "it is loading, loaded or failed: `match {} {{ case loading => …, case ready({name}) => …, case failed(e) => … }}` handles each of them",
             if text.contains('\n') { "…" } else { text }
         );
         if self.has_last_value(text) {

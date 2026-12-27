@@ -61,7 +61,7 @@ component Note {
 "#,
         r#"
 component Note {
-  Column { Text("Hi", pad: space.md)  Text("Hi", pad: raw 13px) }
+  Column { Text("Hi", pad: space.md); Text("Hi", pad: raw 13px) }
 }
 "#,
     ),
@@ -74,7 +74,7 @@ component Panel {
   Column(width: .fill, when self.width < 600px {
     set gap = space.sm
     when self.width >= 900px { set gap = space.lg }
-  }) { Text("One")  Text("Two") }
+  }) { Text("One"); Text("Two") }
 }
 "#,
         r#"
@@ -83,7 +83,7 @@ component Panel {
     width: .fill,
     when self.width < 600px { set gap = space.sm },
     when self.width >= 900px { set gap = space.lg },
-  ) { Text("One")  Text("Two") }
+  ) { Text("One"); Text("Two") }
 }
 "#,
     ),
@@ -236,12 +236,12 @@ component Note {
         "A `Text` holds strings and `Span`s, which flow together as one text. A `Span` stands nowhere else. To put a picture next to a text, use a `Row`.",
         r#"
 component Saved {
-  Text { Icon(.check)  "Saved" }
+  Text { Icon(.check); "Saved" }
 }
 "#,
         r#"
 component Saved {
-  Row(gap: space.sm) { Icon(.check)  Text("Saved") }
+  Row(gap: space.sm) { Icon(.check); Text("Saved") }
 }
 "#,
     ),
@@ -355,7 +355,7 @@ app Greeter {
 "#,
         r#"
 theme Night {
-  look { hue = 260.0  dark = true }
+  look { hue = 260.0, dark = true }
 }
 
 component Hello { Text("Hello") }

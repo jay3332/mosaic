@@ -278,7 +278,7 @@ func g(x: float) -> bool = x in 0.0..1.0
 >> type.operator 6:31 `5`: `in` looks into a list, a set, the keys of a map or a range, and this is an `int`
 
 ## what is looked for takes on the type of the items
-enum Way { case up  case down }
+enum Way { case up, case down }
 func same<T>(value: T) -> T = value
 func a(way: Way) -> bool = way in [.up] && .up in [way] && same(.up) in [way]
 func b() -> bool = [1.5].flat_map(_ => []) in [[1, 2], []]

@@ -471,10 +471,10 @@ func is_title(text: string, title: string) -> bool = match text {
         "The word already has a meaning",
         "Words such as `if`, `for`, `match` and `in` are part of the language, so nothing can have them as its name. After a dot they can be used. `intrinsic` is only for the standard library.",
         r#"
-enum Way { case in  case out }
+enum Way { case in, case out }
 "#,
         r#"
-enum Way { case inward  case outward }
+enum Way { case inward, case outward }
 "#,
     ),
     error(
@@ -495,18 +495,16 @@ func area(width: int, height: int) -> int {
     ),
     error(
         "syntax.separator",
-        "There are no commas between lines",
-        "Between braces, new lines separate the members, cases and arms. Commas are for parentheses and brackets.",
+        "A comma stands where a `;` belongs",
+        "Commas separate the parts of a list: arguments, fields, cases, the arms of a `match` and the values of a theme. Statements and the rules of a style that share a line have a `;` between them. On lines of their own, nothing stands between them.",
         r#"
-func label(count: int) -> string = match count {
-  case 0 => "Empty",
-  case _ => "$count tracks",
+template Quiet for Button {
+  when hovered { set opacity = 90%, set radius = radius.lg }
 }
 "#,
         r#"
-func label(count: int) -> string = match count {
-  case 0 => "Empty"
-  case _ => "$count tracks"
+template Quiet for Button {
+  when hovered { set opacity = 90%; set radius = radius.lg }
 }
 "#,
     ),

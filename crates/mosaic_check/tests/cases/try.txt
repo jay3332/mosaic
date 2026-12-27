@@ -23,8 +23,8 @@ func c(s: string) -> Result<int, int> = .ok(parse(s)?)
 >>   note: `map_error` makes an `int` of it first
 
 ## errors of one case
-enum Problem { case parsing(string)  case missing(int) }
-enum Two { case a(string)  case b(string) }
+enum Problem { case parsing(string), case missing(int) }
+enum Two { case a(string), case b(string) }
 func parse(s: string) -> Result<int, string> = .error(s)
 func a(s: string) -> Result<int, Problem> = .ok(parse(s)?)
 func b(s: string) -> Result<int, Two> = .ok(parse(s)?)

@@ -83,7 +83,7 @@ fn values() {
 
 #[test]
 fn members() {
-    let text = "struct Song { title: string  parts: List<int> = []\n  computed size: int = parts.count\n  \
+    let text = "struct Song { title: string, parts: List<int> = []\n  computed size: int = parts.count\n  \
                 func louder(by: float) -> Song = self }\nfunc f(song: Song?) {\n  let a = song?.«x»\n}";
     let found = own(&at(text));
     for one in [
@@ -126,7 +126,7 @@ fn members_named_like_groups() {
 
 #[test]
 fn ready_values() {
-    let text = "enum Size { case small  case large(by: int)\n  static const usual: Size = .small }\n\
+    let text = "enum Size { case small, case large(by: int)\n  static const usual: Size = .small }\n\
                 func f() -> Size = «x»";
     let looked = at(text);
     let names: Vec<String> = looked
@@ -147,7 +147,7 @@ fn ready_values() {
         Some(ChoiceKind::Case { payload: true })
     );
     // After the dot, only those.
-    let looked = at("enum Size { case small  case large(by: int) }\nfunc f() -> Size = .«x»");
+    let looked = at("enum Size { case small, case large(by: int) }\nfunc f() -> Size = .«x»");
     assert_eq!(wanted(&looked).as_deref(), Some("Size"));
     assert!(
         looked
@@ -415,7 +415,7 @@ fn what_is_offered_needs_one_declaration() {
 fn code_of_something_unknown() {
     for code in [
         "Unknown(on click => «x»)",
-        "Unknown(on click(event) => { let y = event  wet = «x» })",
+        "Unknown(on click(event) => { let y = event; wet = «x» })",
         "Unknown { Text(\"${«x»}\") }",
         "Unknown { Unknown { for i in 0..<wet { Text(\"${«x»}\") } } }",
         "Text(\"a\", on unknown => «x»)",
@@ -528,7 +528,7 @@ fn two_apps() {
 fn facts_that_a_spec_can_ask_for() {
     let of = |clause: &str| {
         let text = format!(
-            "enum Step {{ case open  case paid(by: string) }}\n\
+            "enum Step {{ case open, case paid(by: string) }}\n\
              component Pay {{\n  property note: string = \"\"\n  state step: Step = .open\n  \
              Text(note)\n  spec {{\n    {clause}\n  }}\n}}"
         );

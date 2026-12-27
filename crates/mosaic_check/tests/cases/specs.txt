@@ -21,7 +21,7 @@ component PriceTag {
 
 ## a spec about states
 
-enum Step { case review  case paying  case failed(string)  case paid }
+enum Step { case review, case paying, case failed(string), case paid }
 
 service payments {
   async func charge(cents: int) -> Result<void, string>
@@ -262,7 +262,7 @@ component Bar {
 >> type.mismatch 25:67 `open`: `reaches` asks for a case of a state, such as `.paid`
 
 ## a part of a case that is reached can be anything
-enum Step { case open  case paid(by: string, at: int) }
+enum Step { case open, case paid(by: string, at: int) }
 
 component Pay {
   state step: Step = .open
@@ -272,8 +272,8 @@ component Pay {
 
 ## which state is meant
 
-enum Step { case start  case done }
-enum Other { case start  case finished }
+enum Step { case start, case done }
+enum Other { case start, case finished }
 
 component Two {
   state first: Step = .start

@@ -68,7 +68,7 @@ fn assert_around(source: &str, expected: &str) {
 #[test]
 fn a_view_with_a_theme_has_it_for_all_inside() {
     assert_around(
-        "component Page { Column { A()  Column(theme: Small) { Row { B() }  Column(theme: Night) { C() } }  D(theme: Night) } }",
+        "component Page { Column { A(); Column(theme: Small) { Row { B() }; Column(theme: Night) { C() } }; D(theme: Night) } }",
         "\
 A: Base, BaseDark
 B: Small
@@ -145,7 +145,7 @@ fn views_that_are_given_stand_where_they_are_shown() {
          component Inner {\n  property children: View\n  Column(theme: Round) { children }\n}\n\
          component Page {\n  \
            func foot() -> View { B() }\n  \
-           Column { Framed(foot: foot(), item: (at) => C()) { A() }  D() }\n\
+           Column { Framed(foot: foot(), item: (at) => C()) { A() }; D() }\n\
          }",
         "\
 A: Small
@@ -181,12 +181,12 @@ fn a_component_in_itself() {
     assert_around(
         "component Tree {\n  \
            property depth: int\n  \
-           Column { A()  if depth > 0 { Tree(depth: depth - 1, theme: Small) } }\n\
+           Column { A(); if depth > 0 { Tree(depth: depth - 1, theme: Small) } }\n\
          }\n\
          component Page { Tree(depth: 3) }\n\
          component Lost {\n  \
            property is_deep: bool\n  \
-           Column(theme: Night) { B()  if is_deep { Lost(is_deep: false) } }\n\
+           Column(theme: Night) { B(); if is_deep { Lost(is_deep: false) } }\n\
          }",
         "\
 A: Base, BaseDark, Small
@@ -207,7 +207,7 @@ fn windows() {
     let page = "component Page { Text(\"a\") }\n";
     let none = ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"];
     assert_eq!(names(page), none);
-    let app = "theme Sea: Base { look { hue = 220.0 } }\napp Main { theme = Sea  window Main { Page() } }\n";
+    let app = "theme Sea: Base { look { hue = 220.0 } }\napp Main { theme = Sea; window Main { Page() } }\n";
     let [light, dark, ..] = names(&format!("{page}{app}"));
     assert_eq!([light, dark], ["Sea", "SeaDark"]);
 }
@@ -217,7 +217,7 @@ fn windows() {
 fn routes() {
     let pages = |window: &str| {
         let found = around(&format!(
-            "{THEMES}component P {{\n  property id: string\n  Column {{ Text(id)  Row(theme: Small) {{ B() }} }}\n}}\n\
+            "{THEMES}component P {{\n  property id: string\n  Column {{ Text(id); Row(theme: Small) {{ B() }} }}\n}}\n\
              app Main {{\n  route \"/\" => A()\n  route \"/pages/:id\" => P(id: route.id)\n  \
              window Main {{ {window} }}\n}}\n"
         ));
@@ -226,7 +226,7 @@ fn routes() {
         lines.collect::<Vec<_>>().join("\n")
     };
     assert_eq!(
-        pages("Column { Column(theme: Night) { Router() }  C() }"),
+        pages("Column { Column(theme: Night) { Router() }; C() }"),
         "A: Night\nB: Small\nP: Night"
     );
     assert_eq!(
@@ -239,7 +239,7 @@ fn routes() {
 #[test]
 fn tables() {
     let program = program(&format!(
-        "{THEMES}component Page {{ Row {{ Column(theme: Small.dark) {{ A() }}  B(theme: Night) }} }}\n\
+        "{THEMES}component Page {{ Row {{ Column(theme: Small.dark) {{ A() }}; B(theme: Night) }} }}\n\
          app Main {{ window Main {{ Page() }} }}\n"
     ));
     let stacks = Stacks::of(&program);

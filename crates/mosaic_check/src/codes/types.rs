@@ -455,12 +455,12 @@ func names() -> List<string> {
         "The type has no such member",
         "`.name` means a case, a constant or a static function of the type that is expected here, and this type has none with the name.",
         r#"
-enum Phase { case work  case rest }
+enum Phase { case work, case rest }
 
 func first() -> Phase = .wrok
 "#,
         r#"
-enum Phase { case work  case rest }
+enum Phase { case work, case rest }
 
 func first() -> Phase = .work
 "#,

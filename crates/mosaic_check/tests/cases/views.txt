@@ -343,7 +343,7 @@ component Page {
   }
 }
 >> match.missing 6:5 `match shape`: no arm is for `none_`
->>   fix (likely): add the arm: 6:82 `` -> `  case none_ { }`
+>>   fix (likely): add the arm: 6:82 `` -> `, case none_ { }`
 >> warning match.unreachable 7:105 `square(_)`: no value gets here, because the arms before match all of them
 >>   7:90 `_`: this matches them
 >>   fix (likely): remove the arm: 7:100 `case square(_) => "z"` -> ``

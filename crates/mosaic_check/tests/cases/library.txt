@@ -68,7 +68,7 @@ func d(s: string) -> int = int.parse(s) ?? 0
 
 ## json
 struct Track { title: string, seconds: float, artist: string? = none }
-enum Repeat { case off  case one  case all }
+enum Repeat { case off, case one, case all }
 struct Settings { repeat: Repeat, tracks: List<Track>, volume: Map<string, int> }
 import json
 func save(s: Settings) -> string = json.encode(s, pretty: true)

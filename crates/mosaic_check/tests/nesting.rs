@@ -152,15 +152,15 @@ fn types_in_types() {
     for levels in [8, 16, 20, 24, 28, 40] {
         let types = (1..=levels).map(|i| {
             let of = i - 1;
-            format!("struct S{i} {{ a: S{of}  b: List<S{of}>  c: E{of} }}\n")
+            format!("struct S{i} {{ a: S{of}, b: List<S{of}>, c: E{of} }}\n")
                 + &format!(
-                    "enum E{i} {{ case a(x: E{of}, y: S{of})  case b(x: (E{of}, S{of}?)) }}\n"
+                    "enum E{i} {{ case a(x: E{of}, y: S{of}), case b(x: (E{of}, S{of}?)) }}\n"
                 )
         });
         let types: String = types.collect();
         let (checked, took) = timed_alone(format!(
             "struct S0 {{ a: int }}
-enum E0 {{ case a  case b(x: S0) }}
+enum E0 {{ case a, case b(x: S0) }}
 {types}
 func is_same(a: S{levels}, b: S{levels}) -> bool = a == b
 func keys(a: E{levels}) -> Map<E{levels}, int> = [a: 1]
@@ -176,8 +176,8 @@ func keys(a: E{levels}) -> Map<E{levels}, int> = [a: 1]
 #[test]
 fn types_that_grow() {
     for text in [
-        "struct S<T> { a: List<S<List<T>>>  b: List<S<Set<T>>>  c: T }",
-        "enum S<T> { case a(x: S<List<T>>)  case b(x: S<T?>)  case c(x: T) }",
+        "struct S<T> { a: List<S<List<T>>>, b: List<S<Set<T>>>, c: T }",
+        "enum S<T> { case a(x: S<List<T>>), case b(x: S<T?>), case c(x: T) }",
     ] {
         let more =
             "func f(x: S<int>) -> bool = x == x\nfunc g(x: S<int>) -> Map<S<int>, int> = [x: 1]\n";

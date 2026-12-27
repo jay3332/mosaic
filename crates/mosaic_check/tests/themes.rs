@@ -17,7 +17,7 @@ fn sample(hues: impl Iterator<Item = u32> + Clone, vividness: &[f64], tints: &[f
                 for dark in [false, true] {
                     let name = format!("Look{hue}x{i}x{j}{}", if dark { "Dark" } else { "" });
                     source.push_str(&format!(
-                        "theme {name} {{ look {{ hue = {hue}.0  vividness = {vivid:?}  tint = {tint:?}  dark = {dark} }} }}\n"
+                        "theme {name} {{ look {{ hue = {hue}.0; vividness = {vivid:?}; tint = {tint:?}; dark = {dark} }} }}\n"
                     ));
                     names.push(name);
                 }
@@ -100,10 +100,10 @@ fn a_list_of_all_tokens() {
         "theme Sea {\n  \
            look { hue = 220.0 }\n  \
            color { accent = #0a5f7a }\n  \
-           wave { height: px = crest(4px)  deep: Color = color.accent  far: Color = if look.dark { #ffffff } else { #000000 } }\n  \
+           wave { height: px = crest(4px), deep: Color = color.accent, far: Color = if look.dark { #ffffff } else { #000000 } }\n  \
            func crest(size: px) -> px = size * look.density\n\
          }\n\
-         theme Storm: Sea { wave { height = 12px }  look { density = 0.5 } }\n\
+         theme Storm: Sea { wave { height = 12px }; look { density = 0.5 } }\n\
          template Calm(much: Ratio) for Panel { set opacity = much }\n\
          component Page {\n  Column {\n    \
            Column(theme: Storm) { Panel(width: wave.height); Box(background: wave.deep, border: wave.far) }\n    \
@@ -175,7 +175,7 @@ fn accents(steps: u32) -> (String, usize) {
         for dark in [false, true] {
             let name = format!("Look{i}{}", if dark { "Dark" } else { "" });
             source.push_str(&format!(
-                "theme {name} {{ look {{ dark = {dark} }}  color {{ accent = {color}  danger = {color} }} }}\n"
+                "theme {name} {{ look {{ dark = {dark} }}; color {{ accent = {color}; danger = {color} }} }}\n"
             ));
             names.push(name);
         }

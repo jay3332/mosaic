@@ -106,14 +106,14 @@ component Page {
 >>   fix (likely): add the comma: 15:34 `` -> `,`, 15:38 `` -> `,`
 
 ## the pointer in views
-component Page { Column { if hovered { Text("a") }  Text(if pressed { "b" } else { "c" }) } }
+component Page { Column { if hovered { Text("a") }; Text(if pressed { "b" } else { "c" }) } }
 >> style.condition 1:30 `hovered`: `hovered` is only known in the condition of a `when`
 >>   note: `when hovered { set … }` changes how a view looks, and `self.hovered` is about the whole component
 >> style.condition 1:61 `pressed`: `pressed` is only known in the condition of a `when`
 >>   note: `when pressed { set … }` changes how a view looks, and `self.pressed` is about the whole component
 
 ## the pointer in code
-component Page { state n = 0  computed is_big = hovered && n > 1; Button("a $is_big", on click => { if pressed { n += 1 } }) }
+component Page { state n = 0; computed is_big = hovered && n > 1; Button("a $is_big", on click => { if pressed { n += 1 } }) }
 >> style.condition 1:49 `hovered`: `hovered` is only known in the condition of a `when`
 >>   note: `when hovered { set … }` changes how a view looks, and `self.hovered` is about the whole component
 >> style.condition 1:104 `pressed`: `pressed` is only known in the condition of a `when`
@@ -198,7 +198,7 @@ component Page {
 
 ## tokens where there is no theme
 const wide = space.md
-service s { computed c = color.accent  func f() -> px = space.sm }
+service s { computed c = color.accent; func f() -> px = space.sm }
 func g() -> px = space.md
 component Page { consume s; state p = space.md; Box(pad: g() + p) { "${wide}" } }
 >> token.no_theme 1:20 `md`: `md` is a token, and a constant has its value before there is a theme
@@ -226,7 +226,7 @@ component Page { state n = 3; Box(width: raw 3px, pad: raw space.sm, on click =>
 >>   fix (likely): make it large enough: 1:46 `3px` -> `24px`
 
 ## a misspelled token
-theme Mine { color { acent = #aa0000; brand = #aa0000 }  space { medium = 12px } }
+theme Mine { color { acent = #aa0000; brand = #aa0000 }; space { medium = 12px } }
 app A { theme = Mine; window Main { Box(background: color.brand) } }
 >> warning name.unused 1:22 `acent`: this is a new token, and nothing uses `color.acent`
 >>   note: `color.accent` is another one
@@ -848,7 +848,7 @@ component Page {
 draw Waves() { func pixel(at: Point, size: Size) -> Color { return #ffffff } }
 component Card { Box(background: Waves(), width: 100px, height: 100px) }
 >> type.mismatch 2:34 `Waves()`: this is a `View`, and a `Paint` is expected
->>   note: a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves()  Text(title) }`
+>>   note: a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves(); Text(title) }`
 
 ## a `let` between the members of a component
 component Page {

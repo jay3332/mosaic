@@ -222,17 +222,25 @@ impl<'a> Checker<'a> {
         tokens.insert(id, ast);
     }
 
-    /// A place with the line break and spaces before it, if it has lines for itself.
+    /// A place with the spaces before it and one separator beside it, and with the line break if it has lines for itself.
     fn whole_lines(&self, span: Span) -> Span {
         let text = &self.project.sources.file(span.file).text;
-        let before = &text[..span.start as usize];
+        let blank = [' ', '\t'];
+        let mut before = text[..span.start as usize].trim_end_matches(blank);
         let after = &text[span.end as usize..];
-        let start = before.trim_end_matches([' ', '\t']).len();
-        let ends = after.trim_start_matches([' ', '\t']).starts_with('\n');
-        if before[..start].ends_with('\n') && ends {
-            return Span::new(span.file, start as u32 - 1, span.end);
+        let rest = after.trim_start_matches(blank);
+        let rest = match rest.strip_prefix([',', ';']) {
+            Some(rest) => rest,
+            None => {
+                before = before.strip_suffix([',', ';']).unwrap_or(before);
+                after
+            }
+        };
+        if rest.trim_start_matches(blank).starts_with('\n') {
+            before = before.strip_suffix('\n').unwrap_or(before);
         }
-        Span::new(span.file, start as u32, span.end)
+        let end = text.len() - rest.len();
+        Span::new(span.file, before.len() as u32, end as u32)
     }
 
     /// Declares the functions of all themes, when all tokens are there.

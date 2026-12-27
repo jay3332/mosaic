@@ -206,7 +206,7 @@ component Folds { state open = false; Column(width: if open { 100px } else { 10p
 component Chooses { property is_small: bool; if is_small { Small() } else { Wide() } }
 
 component Calls { if self.width > 100px { Small() } else { Wide() } }
-component Matches { match self.width > 100px { case true => Small()  case false => Wide() } }
+component Matches { match self.width > 100px { case true => Small(), case false => Wide() } }
 component Through { Chooses(is_small: self.width > 100px) }
 component Arguments { if self.width > 100px { Sized(wide: 10px) } else { Sized(wide: 20px) } }
 component States { if self.width > 100px { Folds() } else { Folds() } }
@@ -287,7 +287,7 @@ component Calls {
 
 ## a weight that is chosen
 component Weighs { property big: bool; Column(fill: if big { 1fr } else { 2fr }) { Box(width: self.width / 2) } }
-component Matched { property big: bool; Column(fill: match big { case true => 1fr  case false => 2fr }) { Box(width: self.width / 2) } }
+component Matched { property big: bool; Column(fill: match big { case true => 1fr, case false => 2fr }) { Box(width: self.width / 2) } }
 component Grows { property grows: bool; Column(width: 100px, fill: grows) { Box(width: self.width / 2) } }
 component Not { property grows: bool; Column(fill: grows) { Box(width: self.width / 2) } }
 component Ratio { Box(height: 100px, aspect: 2.0) { Box(width: self.width / 2, height: 10px) } }

@@ -21,7 +21,7 @@ export theme Sea {
 theme Storm: Sea { wave { height = 12px } }
 
 /// Less of everything.
-template Calm(much: Ratio) for Card { set opacity = much  when loud { set pad = wave.height } }
+template Calm(much: Ratio) for Card { set opacity = much; when loud { set pad = wave.height } }
 template Wide for View { set width = .fill }
 
 component Card {

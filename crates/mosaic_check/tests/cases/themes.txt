@@ -89,6 +89,26 @@ theme Wide {
 >>   3:5 `md`: the first value is here
 >>   fix (likely): keep only the first: 3:14 `…` -> ``
 
+## a token twice, with commas
+theme Last { space { md = 16px, md = 20px } }
+theme Between { space { md = 16px, md = 20px, sm = 4px } }
+theme Long {
+  space {
+    md = 16px,
+    md = 20px,
+    sm = 4px,
+  }
+}
+>> theme.duplicate_token 1:33 `md`: the theme gives `space.md` a value twice
+>>   1:22 `md`: the first value is here
+>>   fix (likely): keep only the first: 1:31 `, md = 20px` -> ``
+>> theme.duplicate_token 2:36 `md`: the theme gives `space.md` a value twice
+>>   2:25 `md`: the first value is here
+>>   fix (likely): keep only the first: 2:35 ` md = 20px,` -> ``
+>> theme.duplicate_token 6:5 `md`: the theme gives `space.md` a value twice
+>>   5:5 `md`: the first value is here
+>>   fix (likely): keep only the first: 5:15 `…` -> ``
+
 ## a token twice in two groups
 theme Wide {
   space { md = 16px }
@@ -214,7 +234,7 @@ app Mosaic {
 }
 >> theme.missing_token 5:7 `Sun`: the theme `Sun` has no value for `color.brand`
 >>   9:46 `brand`: it is used here
->>   fix (likely): give `color.brand` a value: 6:25 `` -> `  brand = #0a5f7a`
+>>   fix (likely): give `color.brand` a value: 6:25 `` -> `, brand = #0a5f7a`
 
 ## a theme of a package has the tokens that the project adds
 theme Sea {
@@ -289,7 +309,7 @@ theme Pale {
 
 ## contrast of the colors of code on surfaces, but not of what a theme adds to them
 theme Pale {
-  code { comment = #c0c0c0  marked = #fff3c4 }
+  code { comment = #c0c0c0, marked = #fff3c4 }
 }
 >> theme.contrast 2:20 `#c0c0c0`: `code.comment` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
 >>   note: the same goes for `code.comment` on `color.surface` and `code.comment` on `color.surface_raised`
@@ -512,7 +532,7 @@ app Hello {
 >> warning theme.not_dark 13:16 `Night`: nothing in `Night` says that it is dark, so it is a light theme
 >>   2:7 `Night`: declared here
 >>   note: `dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Night` doesn't set
->>   fix (likely): say that it is dark: 3:9 `` -> ` dark = true `
+>>   fix (likely): say that it is dark: 3:9 `` -> ` dark = true,`
 >> warning theme.not_dark 14:25 `Terminal`: nothing in `Terminal` says that it is dark, so it is a light theme
 >>   6:7 `Terminal`: declared here
 >>   note: `terminal_dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Terminal` doesn't set
@@ -532,6 +552,14 @@ app Hello {
 >>   1:7 `Night`: declared here
 >>   note: `dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Night` doesn't set
 >>   fix (likely): say that it is dark: 2:9 `` -> `\n    dark = true`
+
+## a theme for the dark with a group on its line
+theme Night { color { accent = #8080ff } }
+app Hello { dark_theme = Night; window Main() { Column { "Hi" } } }
+>> warning theme.not_dark 2:26 `Night`: nothing in `Night` says that it is dark, so it is a light theme
+>>   1:7 `Night`: declared here
+>>   note: `dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Night` doesn't set
+>>   fix (likely): say that it is dark: 1:14 `` -> ` look { dark = true };`
 
 ## a theme for the dark without anything
 theme Night { }

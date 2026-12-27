@@ -255,7 +255,7 @@ draw Helped(time: float) {
 >>   fix (likely): remove it: 3:3 `func pixel(at: Point, size: Size) -> Color = #ff0000…` -> ``
 
 ## what a graphics card can't do
-enum Shape { case dot(px)  case line }
+enum Shape { case dot(px), case line }
 func rounds(n: int) -> int {
   var left = n
   while left > 1 { left = left / 2 }
@@ -299,7 +299,7 @@ component Page {
 >>   note: It has no memory that grows. A list can be used where its number of items is known when the program is built, as in `[0.25, 0.5, 0.25]`.
 
 ## pictures in a shader
-struct Skin { of: image  bumps: image }
+struct Skin { of: image, bumps: image }
 func high(bumps: image, x: float) -> float = float(bumps.value(x, 0.5))
 draw Ground(skin: Skin, sky: image, night: bool) {
   func pixel(at: Point, size: Size) -> Color {
@@ -351,7 +351,7 @@ extend image: Bright { func bright() -> float = float(self.value(0.1, 0.2)) }
 extend int: Bright { func bright() -> float = float(self) }
 func any<T: Bright>(x: T) -> float = x.bright()
 func all<T: Bright>(xs: List<T>) -> List<float> = xs.map(x => x.bright())
-struct Named { of: image  name: string }
+struct Named { of: image, name: string }
 extend Named: Comparable { func compare(other: Named) -> Order = any(self.of).compare(any(other.of)) }
 component Show<T: Bright> { property x: T; Text("${x.bright()}") }
 draw Lit(of: image) { func pixel(at: Point, size: Size) -> Color = #ffffff.mix(#000000, 100% * (any(of) + of.twice())) }
@@ -428,7 +428,7 @@ component Page { property sky: image; Text("${any(sky)}") }
 
 ## functions that read pictures as values, and ones that change something
 func light(of: image) -> float = float(of.value(0.5, 0.5))
-struct Sum { all: float = 0.0  mutating func add(of: image) { self.all += light(of) } }
+struct Sum { all: float = 0.0, mutating func add(of: image) { self.all += light(of) } }
 draw Summed(sky: image) {
   func pixel(at: Point, size: Size) -> Color { var sum = Sum(); sum.add(sky); return #ffffff.mix(#000000, 100% * sum.all) }
 }
@@ -464,12 +464,12 @@ component Missing { Text("${more(1.0)}") }
 import json
 const sample: image = image.pixels([0, 0, 0, 255], width: 1)
 func light(of: image) -> float = float(of.value(0.5, 0.5))
-struct Seen { name: string  level: float = light(sample) }
-enum Kind { case lit(level: float = light(sample))  case dark }
+struct Seen { name: string, level: float = light(sample) }
+enum Kind { case lit(level: float = light(sample)), case dark }
 struct Unread { level: float = light(sample) }
 type Lit = image where light(self) > 0.5
 service lamp { func level() -> float }
-service Real for lamp { property at: float  func level() -> float = at }
+service Real for lamp { property at: float; func level() -> float = at }
 component Page {
   consume lamp
   property text: string
@@ -482,7 +482,7 @@ component Page {
 }
 component Level { property level: float; Text("$level") }
 explore Level { vary level in [light(sample), 1.0] }
-app A { title = "a"  provide lamp = Real(at: light(sample))  window Main(title: "Main") { Page("", sky: sample) } }
+app A { title = "a"; provide lamp = Real(at: light(sample)); window Main(title: "Main") { Page("", sky: sample) } }
 test "with" with { lamp: Real(at: light(sample)) } { let page = render Page("", sky: sample); print(page.text) }
 >> gpu.unsupported 15:16 `json.decode<Seen>(text)`: pictures can only be read in `pixel`
 >>   4:29 `level`: its default is used if the text doesn't have it
@@ -510,7 +510,7 @@ test "with" with { lamp: Real(at: light(sample)) } { let page = render Page("", 
 import json
 const sample: image = image.pixels([0, 0, 0, 255], width: 1)
 func light(of: image) -> float = float(of.value(0.5, 0.5))
-struct Seen { name: string  level: float = light(sample) }
+struct Seen { name: string, level: float = light(sample) }
 func read<T: Codable>(text: string) -> T? = match json.decode<T>(text) { case ok(all) => all; case error(_) => none }
 component Read<T: Codable> { property text: string; Text(match json.decode<T>(text) { case ok(_) => "good"; case error(_) => "bad" }) }
 component Page {
@@ -534,7 +534,7 @@ import json
 const sample: image = image.pixels([0, 0, 0, 255], width: 1)
 func light(of: image) -> float = float(of.value(0.5, 0.5))
 type Level = float where self >= light(sample)
-struct Seen { name: string  level: Level }
+struct Seen { name: string, level: Level }
 func read<T: Codable>(text: string) -> T? = match json.decode<T>(text) { case ok(all) => all; case error(_) => none }
 component Page {
   property text: string

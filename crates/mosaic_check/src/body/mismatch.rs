@@ -565,7 +565,7 @@ impl<'a> Body<'_, 'a> {
                 replace(diagnostic, status, "put it into a text".into(), new)
             }
             (Ty::View, _) if self.show(to) == "Paint" => diagnostic.note(
-                "a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves()  Text(title) }`",
+                "a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves(); Text(title) }`",
             ),
             (Ty::Enum(id, _), _) if self.c.is_load(id) => {
                 let diagnostic = diagnostic.note(self.how_to_read(span));

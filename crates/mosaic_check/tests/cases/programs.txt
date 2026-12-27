@@ -35,7 +35,7 @@ const tree = Node.sum([.number(1.0), .product([.number(2.0), .number(3.0)])])
 const value = tree.value()
 
 ## a parser with errors
-enum ParseError { case empty  case bad(char: string, at: int) }
+enum ParseError { case empty, case bad(char: string, at: int) }
 func digit(c: string, at: int) -> Result<int, ParseError> = match int.parse(c) {
   case none => .error(.bad(char: c, at: at))
   case n => .ok(n)
@@ -68,7 +68,7 @@ func a() -> int {
 }
 
 ## a state machine
-enum Door { case open  case closed  case locked(code: int) }
+enum Door { case open, case closed, case locked(code: int) }
 extend Door {
   func next(code: int) -> Door = match self {
     case open => .closed
@@ -109,7 +109,7 @@ func total(items: List<Item>) -> float {
 ## a value that is computed on the way
 func f(n: int) -> string {
   let kind = if n < 0 { "negative" } else if n == 0 { "zero" } else { "positive" }
-  let size = match n.abs() { case 0..9 => "small"  case _ => "large" }
+  let size = match n.abs() { case 0..9 => "small", case _ => "large" }
   return "$kind and $size"
 }
 func g(n: int) -> int {

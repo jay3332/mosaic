@@ -338,7 +338,7 @@ component Header {
 "#,
         r#"
 component Header {
-  Column { "Mosaic"  Divider() }
+  Column { "Mosaic"; Divider() }
 }
 "#,
     ),
@@ -488,7 +488,7 @@ component Page {
     error(
         "event.duplicate",
         "The event has two handlers",
-        "Put both into one handler: `on click { save()  close() }`.",
+        "Put both into one handler: `on click { save(); close() }`.",
         r#"
 component Save {
   event save()
@@ -662,12 +662,12 @@ draw Dot(tint: Color) {
         "A `Divider` is as long as the view around it lets it be. In a `Row` that is nothing, unless it stands upright with `axis: .vertical`, or takes the free space with `fill: true`. In a `Column` it lies, and is as wide as the `Column` if that stretches it.",
         r#"
 component Tools {
-  Row(gap: space.sm) { "Pen"  Divider()  "Paper" }
+  Row(gap: space.sm) { "Pen"; Divider(); "Paper" }
 }
 "#,
         r#"
 component Tools {
-  Row(gap: space.sm) { "Pen"  Divider(axis: .vertical)  "Paper" }
+  Row(gap: space.sm) { "Pen"; Divider(axis: .vertical); "Paper" }
 }
 "#,
     ),
@@ -678,13 +678,13 @@ component Tools {
         r#"
 component Person {
   property name: string
-  Row(width: .fill) { Box(width: 400px, height: 40px)  Text(name) }
+  Row(width: .fill) { Box(width: 400px, height: 40px); Text(name) }
 }
 "#,
         r#"
 component Person {
   property name: string
-  Row(width: .fill) { Box(width: 40px, height: 40px)  Text(name, fill: true, overflow: .ellipsis) }
+  Row(width: .fill) { Box(width: 40px, height: 40px); Text(name, fill: true, overflow: .ellipsis) }
 }
 "#,
     ),

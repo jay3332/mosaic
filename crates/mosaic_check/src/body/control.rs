@@ -957,7 +957,7 @@ impl<'a> Body<'_, 'a> {
             arms.map(|p| format!("\n{indent}case {p} {body}")).collect()
         } else {
             let arms = patterns.iter();
-            arms.map(|p| format!("  case {p} {body}")).collect()
+            arms.map(|p| format!(", case {p} {body}")).collect()
         };
         (last.span.at_end(), new)
     }

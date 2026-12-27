@@ -82,7 +82,7 @@ test "d" { let clock = FakeClock(); let v = render Page() with { clock }; await 
 >> warning name.unused 5:41 `v`: nothing uses the name `v`
 >>   fix (likely): use `_` where a value isn't needed: 5:41 `v` -> `_`
 >> name.unknown 5:98 `sleep`: there is no name `sleep` here
->>   note: `await clock.sleep(300ms)` waits, in an `async func`, a `watch`, a `mount` or a handler. To repeat something, wait in a loop: `while true { tick()  await clock.sleep(1s) }`.
+>>   note: `await clock.sleep(300ms)` waits, in an `async func`, a `watch`, a `mount` or a handler. To repeat something, wait in a loop: `while true { tick(); await clock.sleep(1s) }`.
 
 ## render with other things
 component Card2 { property title: string; event close(); Button(title, on click => close()) }

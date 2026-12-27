@@ -67,7 +67,7 @@ export enum Align {
 }
 /// Which day it is. (abi)
 export enum Weekday { case monday }
-export enum NamedKey { case f1  case up }
+export enum NamedKey { case f1, case up }
 enum Inside { case a }
 ";
     let file = mosaic_syntax::parse(mosaic_base::FileId(0), source);
