@@ -43,7 +43,7 @@ component Header {
 
 **What is as high as the window, or as its part of it, has `height: 100%`, and what scrolls in it has `fill: true`.** With `height: .fill` it gets as high as its content inside of a `SidebarLayout` or a `DetailLayout`, and the bar scrolls away with the rest.
 
-- A bar, and what scrolls below it: `Column(width: .fill, height: 100%) { Bar(title: …) { … }  Scroll(fill: true) { … } }`. The same in each column of a `Row(width: .fill, height: 100%)`.
+- A bar, and what scrolls below it: `Column(width: .fill, height: 100%) { Bar(title: …) { … }; Scroll(fill: true) { … } }`. The same in each column of a `Row(width: .fill, height: 100%)`.
 - Such a screen below something else in a column stands in a `Box(fill: true, min_height: 0px) { … }`.
 - A page that scrolls: `Scroll(width: .fill, height: 100%) { Page(title: …) { … } }`. In a `SidebarLayout`, `Page` alone.
 - Something small in the middle, such as signing in: `Scroll(width: .fill, height: 100%) { Box(fill: true, pad: space.lg, align: .center) { Column(width: .fill, max_width: 360px) { … } } }`.
@@ -88,8 +88,8 @@ What is in one place on a phone and in another on a desktop is decided once, in 
 
 ## On top of things
 
-- A badge on a picture: `Box { Image(…)  Badge("New", align_self: .top_end, offset_x: -8px, offset_y: 8px) }`.
-- Menus, tooltips, popovers: **inside** the view they belong to, behind an `if`: `Button(on click => open = true) { "More"  if open { Menu(on close => open = false) { … } } }`.
+- A badge on a picture: `Box { Image(…); Badge("New", align_self: .top_end, offset_x: -8px, offset_y: 8px) }`.
+- Menus, tooltips, popovers: **inside** the view they belong to, behind an `if`: `Button(on click => open = true) { "More"; if open { Menu(on close => open = false) { … } } }`.
 - Dialogs and sheets: anywhere, behind an `if`. Never build one from `Box` and `z`.
 - `sticky: .top` keeps a heading visible inside its `Scroll`. It needs a `background` and `z: 1`, or what goes by shows. In a `Row(align: .start)`, a column that stays beside a long one needs `height: .hug`.
 - Something that covers the whole window, such as a photo: `Layer(modal: true, on dismiss => close()) { Column(width: .fill, fill: true, min_height: 0px, background: color.surface) { … } }`.

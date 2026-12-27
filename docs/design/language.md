@@ -75,9 +75,15 @@ String escapes: `\n \r \t \\ \" \' \0 \$ \u{…}`. `$` starts interpolation only
 a new line are `.`, `?.`, `??`, `else`, and every binary operator except `-` (inside `( )`, `[ ]` and `${ }` also `-`). A statement `if`
 or `match` ends at its last `}`. A call's `(`, an index's `[` and a
 children `{` must be on the same line as what they follow. `;` may separate statements on one line; the
-formatter removes it. Two statements may share a line without `;` when the first ends with `)`, `}` or a
-string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an upper-case name or a string (this is what lets
-`Row { Icon(.star) Text("Starred") }` work).
+formatter gives each a line of its own, except in a short `when a { set b = c; set d = e }`. Two statements may share a
+line without `;` when the first ends with `)`, `}` or a string, and the second starts with a hard keyword, `provide`,
+`expect`, `go`, an upper-case name or a string (this is what lets `Row { Icon(.star) Text("Starred") }` work).
+
+**Separators in braces.** On one line, commas separate the things of a list: fields, cases, the arms of a `match` and the
+tokens of a theme, as in `enum Size { case small, case large }`, `match n { case 0 => 1, case _ => 2 }` and
+`color { accent = #ff0000, focus = #00ff00 }`. A comma after the last one is allowed. On lines of their own nothing has to
+stand between them, and the formatter removes what does. Statements, and `set`, `use` and `when` in a style, take `;`
+instead, because such a block often stands between the commas of a call.
 
 ## 3 Types
 
@@ -477,7 +483,7 @@ theme Studio {
 
 theme StudioDark: Studio {
   look { dark = true }
-  color { surface = oklch(0.18, 0.01, 259)  text = oklch(0.95, 0.01, 259) }
+  color { surface = oklch(0.18, 0.01, 259), text = oklch(0.95, 0.01, 259) }
 }
 
 template Primary for Button {

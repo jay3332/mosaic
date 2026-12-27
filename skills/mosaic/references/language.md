@@ -70,7 +70,8 @@ func first_even(numbers: List<int>) -> int? {
 }
 ```
 
-- One statement per line, or `;` between them, also in `{ … }` on one line.
+- One statement per line, or `;` between them, also in `{ … }` on one line: `when hovered { set opacity = 50%; set radius = 4px }`.
+- Cases, arms, fields and the values of a theme have commas between them on one line, `match n { case 0 => 1, case _ => 2 }`, and nothing on lines of their own.
 - `for (i, x) in xs.enumerated()`, `for (key, value) in map`, `0..<n` without `n` and `1..n` with it.
 - Lambdas: `x => x * 2`, `(a, b) => a + b`, `() => 0`. A pair is one value: `xs.enumerated().map(p => "${p.0}: ${p.1}")`.
 - `let user = found else { return }` leaves when there is nothing. `if let user = found, user.active { … }`.
@@ -81,7 +82,7 @@ func first_even(numbers: List<int>) -> int? {
 - `text?.count` is `none` when `text` is. `page?.count += 1` and `pages[id]?.lines.push(x)` do nothing without a value. `value?` at the end of an expression returns early with the `none` or the error.
 - `??` is weaker than a comparison: `(items.last ?? 0.0) > 1.0`.
 - `.value` of a `Result` is what is in `ok`, or `none`. `.or(x)` gives the value or `x`. For a `Result<void, E>` the arm is `case ok => …`.
-- `match (before, after) { case (none, _) => …  case (.up, .down) | (.down, .up) => … }` takes several values at once.
+- `match (before, after) { case (none, _) => …, case (.up, .down) | (.down, .up) => … }` takes several values at once.
 - A value that needs several statements: `run(() => { … return x })`.
 - List tools: `map filter find any all count_where fold sum join sorted(by: x => x.name) reversed take drop take_while enumerated zip grouped min_by unique chunked compact_map concat insert(x, at: 0) remove_where`. `mosaic docs List` shows all.
 

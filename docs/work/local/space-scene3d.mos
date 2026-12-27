@@ -288,7 +288,7 @@ export struct Environment {
   /// The same light from everywhere.
   static func even(color: Color) -> Environment = Environment(.even(color))
 }
-export enum Surroundings { case studio  case sky(sun: float3)  case even(color: Color) }
+export enum Surroundings { case studio, case sky(sun: float3), case even(color: Color) }
 
 /// What every thing accepts, as [View] says it for flat views. `Light`, `Line` and `Pin` say what they leave out.
 export intrinsic component ScenePart {
@@ -400,7 +400,7 @@ export struct Material {
   const shadow: Material = Material(cover: .shadow)
 }
 /// Use [Material.glass] and [Material.shadow].
-export enum Cover { case auto  case glass  case shadow }
+export enum Cover { case auto, case glass, case shadow }
 
 /// A model from a file. It is there once it is loaded.
 export intrinsic component Model {

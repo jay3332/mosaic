@@ -144,7 +144,7 @@ for placed in arranged(events) key placed.event.id {
 }
 ```
 
-- `offset_x` and `offset_y` have the type `Distance`, `enum Distance { case length(px)  case part(Ratio) }`, with the conversions `px | Ratio → Distance`.
+- `offset_x` and `offset_y` have the type `Distance`, `enum Distance { case length(px), case part(Ratio) }`, with the conversions `px | Ratio → Distance`.
 - `offset_x: p` moves by the length that `width: p` would give without limits, and `offset_y: p` by that of `height: p`. Where `height: p` counts as `.auto`, because the height of the parent follows from its content, it moves by 0px.
 - It moves as `px` do: no box of another view changes, and `+` is toward the end, so it is mirrored from right to left. With `animate`, a change between `px` and `%` moves gradually.
 - `Transition` keeps `px`. In a terminal the edge is rounded when painted.
@@ -416,7 +416,7 @@ component StageColumn {
   ) {
     Heading(stage.title, level: 2)
     for task in board.tasks.filter(t => t.stage == stage) key task.id {
-      Row(carry: task, gap: space.sm, when carried { set rotate = 2deg  set shadow = shadow.lg }) {
+      Row(carry: task, gap: space.sm, when carried { set rotate = 2deg; set shadow = shadow.lg }) {
         Grip(label: "Move ${task.title}")
         Text(task.title, fill: true, overflow: .ellipsis)
       }

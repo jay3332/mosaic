@@ -146,9 +146,9 @@ export component App {
 
 - You make a value with the name of the struct: `Book(title: "Kindred", pages: 264)`. What has a value in the declaration, like `status`, may be left out.
 - Case `reading` has something with it, the page. The others have nothing. So a book that is waiting can't have a page by mistake. An enum is often better than several `bool`s, of which only some combinations make sense.
-- `match` looks which case it is and gives the value behind it. The first line that fits counts, so the one with `if` stands before the one without. There must be an answer for each case. If you add a case to `Status` next month, `mosaic check` shows every place that has to know about it.
+- `match` looks which case it is and gives the value behind it. The first line that fits counts, so the one with `if` stands before the one without. There must be an answer for each case. If you add a case to `Status` next month, `mosaic check` shows every place that has to know about it. A short `match` fits on one line, with commas: `match n { case 0 => "none", case _ => "$n books" }`.
 - Where it is clear which enum is meant, a dot and the case are enough: `.finished`. `book.status is .finished` asks for one case alone.
-- If no case has anything with it, as in `enum Genre { case novel  case essay }`, then `genre.name` is its name as a text, `"novel"`, and `genre.name.capitalized()` is `"Novel"`. In [chapter 6](06-lists.md#one-of-several), an enum gives its cases words of their own.
+- If no case has anything with it, as in `enum Genre { case novel, case essay }`, then `genre.name` is its name as a text, `"novel"`, and `genre.name.capitalized()` is `"Novel"`. In [chapter 6](06-lists.md#one-of-several), an enum gives its cases words of their own.
 
 In a `var` or a `state`, you can change a part of a value: `book.status = .finished`. To get a second book that differs in one thing, write `book.with(status: .finished)`. The old one stays as it is.
 

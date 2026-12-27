@@ -72,7 +72,7 @@ The other kind of promise is about time: what a person can do, step by step. Her
 ```mosaic
 struct Loan { days: int }
 
-enum LendError { case offline  case lent_out }
+enum LendError { case offline, case lent_out }
 
 service desk {
   async func lend(book: string) -> Result<Loan, LendError>

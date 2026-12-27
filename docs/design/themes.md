@@ -29,13 +29,13 @@ The web site of Mosaic has six themes for three looks, a `struct` with its sizes
 
 ```mosaic
 theme Site {
-  look { hue = 275.0  roundness = 0.0  is_bold: bool = false }
+  look { hue = 275.0, roundness = 0.0, is_bold: bool = false }
   color {
     surface = if look.is_bold { #edeff4 } else { #ffffff }
     text = #10112a
     accent = #585ade
   }
-  size { tile: px = 18px  joint: px = 2px }
+  size { tile: px = 18px, joint: px = 2px }
   font {
     title = letters(44px, 1.02)
     say: Font = letters(26px, 1.12)
@@ -71,7 +71,7 @@ theme First: Site {
 /// Programs on dark tiles.
 theme Ink: Site {
   look { dark = true }
-  color { surface = #14152e  surface_raised = #1a1b36  surface_sunken = #101126  text = #ffffff }
+  color { surface = #14152e, surface_raised = #1a1b36, surface_sunken = #101126, text = #ffffff }
 }
 
 component Start {
@@ -117,12 +117,12 @@ People choose the color, so nobody knows it while the program is built. On `#ffd
 ### A dark part, and "Same as device"
 
 ```mosaic
-enum Brightness { case device  case light  case dark }
+enum Brightness { case device, case light, case dark }
 
 component App {
   consume looks
 
-  Column(theme: match looks.saved.brightness { case device => none  case light => Light  case dark => Dark }, height: .fill) {
+  Column(theme: match looks.saved.brightness { case device => none, case light => Light, case dark => Dark }, height: .fill) {
     Hero()
     Examples()
   }
@@ -145,14 +145,14 @@ component Hero {
 
 ```mosaic
 theme Reader {
-  look { hue = 250.0  tint = 0.6 }
+  look { hue = 250.0, tint = 0.6 }
   color {
     text_key: Color = oklch(0.47, 0.14, 250.0)
     text_number: Color = oklch(0.47, 0.14, 330.0)
   }
   size { edge: px = 8px }
   when dark {
-    color { text_key = oklch(0.80, 0.12, 250.0)  text_number = oklch(0.80, 0.12, 330.0) }
+    color { text_key = oklch(0.80, 0.12, 250.0), text_number = oklch(0.80, 0.12, 330.0) }
   }
 }
 
@@ -175,10 +175,10 @@ import toasts.{Toaster}
 
 theme Paper {
   look { hue = 80.0 }
-  color { toast = #fff8e1  on_toast = #3d2f00 }
+  color { toast = #fff8e1, on_toast = #3d2f00 }
   radius { toast = 0px }
   when dark {
-    color { toast = #3d2f00  on_toast = #fff8e1 }
+    color { toast = #3d2f00, on_toast = #fff8e1 }
   }
 }
 ```
@@ -219,7 +219,7 @@ For the first program, on a narrow window of a device with light colors:
 - **A token without a value** has to be said by somebody. That is new, and works like a context without a default ([additions 11](additions.md#11-contexts-without-a-default)). The type has to be written:
 
   ```mosaic
-  theme Card { color { paper: Color  surface = color.paper } }
+  theme Card { color { paper: Color, surface = color.paper } }
   ```
 
   A part that needs `color.paper` where nobody says it is the error `theme.missing_token`. The compiler knows all piles, so nothing can be missing while a program runs. For every other token rule 4 finds a value, as additions 17 (27) decided.
@@ -266,7 +266,7 @@ Beside them: tokens, constants, pure functions, `&&`, `||`, `!`. Nothing that is
 **Order.** In one theme the last entry that holds wins. So a plain entry stands above the `when`s, small windows come before large ones, and `style.overridden` warns if a block can never have an effect. Between two themes the higher one wins, whatever its conditions are:
 
 ```mosaic
-theme Site { size { joint: px = 2px }  when window.width >= 768px { size { joint = 8px } } }
+theme Site { size { joint: px = 2px }; when window.width >= 768px { size { joint = 8px } } }
 theme First: Site { size { joint = 4px } }
 ```
 
@@ -321,7 +321,7 @@ Column(theme: if dark { Midnight } else { Linen }, height: .fill) { … }
 
 ```mosaic
 theme Site { color { ink: Color = #14152e } }
-theme Ink: Site { look { dark = true }  color { surface = color.ink  text = #ffffff } }
+theme Ink: Site { look { dark = true }; color { surface = color.ink, text = #ffffff } }
 
 component Sample {
   property children: View
@@ -411,7 +411,7 @@ What a service shows in one place, such as toasts, has the theme of that place.
 
 ```mosaic
 struct Choice { name: string, theme: Theme }
-theme Sepia { look { hue = 75.0  tint = 2.5 } }
+theme Sepia { look { hue = 75.0, tint = 2.5 } }
 const choices: List<Choice> = [Choice("Sepia", Sepia), Choice("Night", Night)]
 
 component Reader {
@@ -570,8 +570,8 @@ A pair is proved for every color that can be provided, if the value in front is
 Everything else is an error. One color in the list could be light and the other dark: on `#717171` and a gray that is only a little lighter, neither black nor white reaches 4.5. What is behind has to be opaque, so a `faded` provided color is no proof.
 
 ```mosaic
-theme Shop { color { accent = #0a5f7a  on_accent = #ffffff } }                    // fine, and wrong with `provide color.accent`
-theme Shop { color { accent = #0a5f7a  on_accent = color.accent.readable() } }    // fine for every color
+theme Shop { color { accent = #0a5f7a, on_accent = #ffffff } }                    // fine, and wrong with `provide color.accent`
+theme Shop { color { accent = #0a5f7a, on_accent = color.accent.readable() } }    // fine for every color
 ```
 
 The first one gets the error at the `provide`, with the second one as the fix. A program without the `provide` keeps `#ffffff`: whoever doesn't use it pays nothing.
@@ -689,7 +689,7 @@ export theme Painted {
     on_chosen = color.on_paint.readable()
     focus = color.on_paint
   }
-  when high_contrast { color { text_muted = color.on_paint  line = color.on_paint } }
+  when high_contrast { color { text_muted = color.on_paint, line = color.on_paint } }
 }
 ```
 

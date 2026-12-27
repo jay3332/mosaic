@@ -124,7 +124,7 @@ For all others there is `mosaic languages --export de.po`, or `.xliff`, and `--i
 - With several numbers, the hole is named: `"$done of $count files" = { "$count" = { one = "…", other = "…" } }`. This can be nested.
 - `${size.text(digits: 1)}` and `${n.compact()}` count too, as they are shown: "1.0 stars", not "1.0 star". So the forms that a text needs go by how its number is shown: `$views` in French needs `one` and
   `other`, and `${views.compact()}` also `many`, for "1,2 million".
-- A program in one language needs none of this: `match count { case 1 => "1 file"  case _ => "$count files" }`. If it is translated later, both texts are, and the second may have forms.
+- A program in one language needs none of this: `match count { case 1 => "1 file", case _ => "$count files" }`. If it is translated later, both texts are, and the second may have forms.
 
 **Gender.** Many languages need to know who somebody is where English doesn't. `by` gives a text something to choose by, and does nothing else:
 

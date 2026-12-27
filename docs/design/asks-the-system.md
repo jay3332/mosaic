@@ -62,7 +62,7 @@ They follow the rules of [`on stop`](../../spec/src/chapters/14-execution.typ), 
 ## Messages with an answer
 
 ```mosaic
-export enum Answer { case opened  case button(int)  case closed  case refused }
+export enum Answer { case opened, case button(int), case closed, case refused }
 
 service notifications {
   async func show(title: Words, text: Words = "") -> bool
@@ -80,7 +80,7 @@ service notifications {
 ## Several forms on the clipboard
 
 ```mosaic
-export enum Clip { case text(string)  case html(string)  case picture(Bytes)  case files(List<string>)  case other(type: string, data: Bytes) }
+export enum Clip { case text(string), case html(string), case picture(Bytes), case files(List<string>), case other(type: string, data: Bytes) }
 
 service clipboard {
   async func read_text() -> string?

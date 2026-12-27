@@ -176,7 +176,7 @@ Undoing is easy because lists are values: `before` still is what it was.
 Menus, tooltips and popovers belong to the view that they are written in, and appear beside it:
 
 ```mosaic
-enum Order { case title  case author }
+enum Order { case title, case author }
 
 export component App {
   state order: Order = .title

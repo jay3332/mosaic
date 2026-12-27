@@ -235,7 +235,7 @@ export const all_docs: List<Doc> = in_folder("guide", group: "Guide")
   .concat(asset.value<List<Doc>>("reference.json"))
 
 /// For the search.
-export struct Found { path: string  title: string  parts: List<markdown.Part> }
+export struct Found { path: string, title: string, parts: List<markdown.Part> }
 export const found: List<Found> = all_docs.map(doc =>
   Found(path: doc.path, title: doc.title, parts: markdown.parts(doc.text)))
 
@@ -402,7 +402,7 @@ app Shop {
   }
 }
 
-struct Line { id: string  name: string  price: float  count: int = 1 }
+struct Line { id: string, name: string, price: float, count: int = 1 }
 
 service cart {
   consume storage
@@ -485,8 +485,8 @@ The texts of the program itself are translated in `languages/de.toml`, as everyw
 
 import facts
 
-struct Dish { name: string  about: string = ""  price: float }
-struct Course { name: string  dishes: List<Dish> }
+struct Dish { name: string, about: string = "", price: float }
+struct Course { name: string, dishes: List<Dish> }
 struct MenuCard { courses: List<Course> }
 
 const card = asset.value<MenuCard>("menu.toml")
@@ -882,7 +882,7 @@ An `id` that would be there twice is on an empty `<a>` in front of the outermost
 **This makes a page larger.** `if wide { A } else { B }` around half a page writes this half twice. If more than 20 kB of a page are for windows of another size, `page.hidden` names the `if`. The way out is to let the container change and not its content:
 
 ```mosaic
-Grid(columns: if window.width >= 1000px { [1fr, 1fr] } else { [1fr] }) { Story()  Pictures() }
+Grid(columns: if window.width >= 1000px { [1fr, 1fr] } else { [1fr] }) { Story(); Pictures() }
 ```
 
 **`dark` follows the theme around the view**, not only the device: a dark tile on a light page is dark. Colors do it by `light-dark()`. For everything else there is a switch, two properties that are set wherever a theme sets `color-scheme`:
@@ -948,9 +948,9 @@ Today the body is as large as the window, and a `Scroll` in it scrolls. For a si
 **The outermost vertical `Scroll` that fills the window is the scroll of the page, and what stands beside it stays where it is.** On the web, it is the scroll of the document itself. So these are right as everybody writes them:
 
 ```mosaic
-window Main { Scroll { TopBar()  Router() } }                          // the bar scrolls away
-window Main { Column { TopBar()  Scroll(fill: true) { Router() } } }   // the bar stays
-window Main { Column { Scroll(fill: true) { Router() }  Player() } }   // the player stays below
+window Main { Scroll { TopBar(); Router() } }                          // the bar scrolls away
+window Main { Column { TopBar(); Scroll(fill: true) { Router() } } }   // the bar stays
+window Main { Column { Scroll(fill: true) { Router() }; Player() } }   // the player stays below
 window Main { SidebarLayout(title: "…", navigation: …) { Router() } }  // the list stays at the side
 ```
 
@@ -1135,8 +1135,8 @@ export enum Block {
 }
 /// `first` of a list is `none` if it has points and no numbers. `done` is for lists with boxes. `loose` says that empty lines
 /// stand between the items, so they need more room.
-export struct Item { blocks: List<Block>  done: bool? = none  loose: bool = false }
-export struct Piece { text: string  bold: bool = false  italic: bool = false  code: bool = false  struck: bool = false  href: string? = none }
+export struct Item { blocks: List<Block>, done: bool? = none, loose: bool = false }
+export struct Piece { text: string, bold: bool = false, italic: bool = false, code: bool = false, struck: bool = false, href: string? = none }
 ```
 
 A `picture` from a file of the package knows its size, so nothing jumps.
