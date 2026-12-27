@@ -101,9 +101,17 @@ impl Scene {
     /// What a key does without Control, Alt and Meta if no handler has used it.
     fn plain_key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
         let focused = self.focused_ix();
-        if matches!(key.named, NamedKey::Enter | NamedKey::Space)
-            && let Some(ix) = focused.filter(|&ix| self.can_click(ix))
-        {
+        let presses = |ix: u32| match key.named {
+            NamedKey::Enter => self.can_click(ix),
+            // A link is only followed by Enter, as in browsers. Space scrolls there.
+            NamedKey::Space => {
+                self.can_click(ix)
+                    && self.nodes[ix].listens(EventId::Click)
+                    && !self.leads_somewhere(ix)
+            }
+            _ => false,
+        };
+        if let Some(ix) = focused.filter(|&ix| presses(ix)) {
             if !key.repeated {
                 self.click_without_pointer(ix, PointerKind::Keyboard, key.modifiers, host);
             }

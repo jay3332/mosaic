@@ -102,13 +102,14 @@ fn sign_of(op: Binary) -> Option<&'static str> {
 
 impl<'a> Browser<'a> {
     /// The page is only right where this JavaScript is true.
-    pub fn assume(&self, condition: String) -> Result<'a, ()> {
+    pub fn assume(&self, condition: String, what: &'static str) -> Result<'a, ()> {
         let mut assumed = self.assumed.borrow_mut();
         if !assumed.contains(&condition) {
             if assumed.len() == MOST {
                 return asks("too much about the visitor");
             }
             assumed.push(condition);
+            self.about.borrow_mut().push(self.here(what));
         }
         Ok(())
     }
@@ -117,7 +118,8 @@ impl<'a> Browser<'a> {
     pub fn seen(&self, v: &V<'a>) -> Result<'a> {
         match v.kind() {
             Some(Kind::Either(light, _)) => {
-                self.assume("!matchMedia('(prefers-color-scheme:dark)').matches".to_owned())?;
+                let is_light = "!matchMedia('(prefers-color-scheme:dark)').matches".to_owned();
+                self.assume(is_light, "whether the visitor likes it dark")?;
                 self.seen(light)
             }
             Some(Kind::Secret(secret)) => {
@@ -125,7 +127,7 @@ impl<'a> Browser<'a> {
                     return asks(secret.what);
                 };
                 // Numbers are only right for windows of exactly this size.
-                self.assume(match likely {
+                let condition = match likely {
                     V::Bool(true) => secret.code.clone(),
                     V::Bool(false) => {
                         // `(!code)` was put together by `unary_secret`.
@@ -134,7 +136,8 @@ impl<'a> Browser<'a> {
                         code.map_or_else(|| format!("!{}", secret.code), str::to_owned)
                     }
                     _ => return asks(secret.what),
-                })?;
+                };
+                self.assume(condition, secret.what)?;
                 Ok(likely.clone())
             }
             _ => Ok(v.clone()),
@@ -268,7 +271,8 @@ impl<'a> Browser<'a> {
     pub fn navigator(&self, name: &str) -> Result<'a> {
         Ok(match name {
             "language" | "languages" => {
-                self.assume("/^en-US(,en)?$/.test(navigator.languages)".to_owned())?;
+                let english = "/^en-US(,en)?$/.test(navigator.languages)".to_owned();
+                self.assume(english, "the languages of the visitor")?;
                 let first = V::str("en-US");
                 if name == "language" {
                     first
@@ -278,7 +282,8 @@ impl<'a> Browser<'a> {
             }
             // Only `isApple` in event.js looks at it.
             "platform" => {
-                self.assume("!/Mac|iP/.test(navigator.platform)".to_owned())?;
+                let others = "!/Mac|iP/.test(navigator.platform)".to_owned();
+                self.assume(others, "the system of the visitor")?;
                 V::str("")
             }
             // Which keys there are is told later, if ever.
@@ -289,7 +294,8 @@ impl<'a> Browser<'a> {
 
     /// `localStorage.getItem(key)`: somebody who comes for the first time.
     pub fn stored(&self, key: &Rc<str>) -> Result<'a> {
-        self.assume(format!("localStorage.getItem({})===null", quoted(key)))?;
+        let nothing = format!("localStorage.getItem({})===null", quoted(key));
+        self.assume(nothing, "what the browser has stored")?;
         Ok(V::Null)
     }
 }

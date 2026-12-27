@@ -54,7 +54,7 @@ impl<'p> Gen<'p> {
             match played {
                 Played::Script { text, with_parent } => {
                     if name == "_motion" && may_spring(Some(played)) {
-                        self.views.listeners.insert(Listener::Springs);
+                        self.hears(Listener::Springs);
                     }
                     let value = self.played(text, name);
                     self.once(vec![Stmt::expr(js::Expr::assign(to, value))]);
@@ -78,7 +78,7 @@ impl<'p> Gen<'p> {
                             self.call("transitionOf", vec![value, usual], Span::default())
                         }
                         None => {
-                            self.views.listeners.insert(Listener::Springs);
+                            self.hears(Listener::Springs);
                             self.call("motionOf", vec![value], Span::default())
                         }
                     };
@@ -196,7 +196,7 @@ impl<'p> Gen<'p> {
         let (more, value) = self.apart(|g| g.stable("v", value));
         stmts.extend(more);
         let made = if name == "_motion" {
-            self.views.listeners.insert(Listener::Springs);
+            self.hears(Listener::Springs);
             self.call("motionOf", vec![value.clone()], Span::default())
         } else {
             let usual = self.usual_motion(name);

@@ -81,6 +81,7 @@ impl<'p> Gen<'p> {
         let of = &plan.nodes[id];
         let css = &plan.views[of.view];
         let node: &'p Node = of.node;
+        let at = self.views.at.replace(node.span);
         let names = of.element.names_in(node.kind, css.form);
         let mut elements: Vec<Element> = names.iter().map(|name| Element::new(name)).collect();
         for (element, classes) in elements.iter_mut().zip(&css.classes) {
@@ -159,6 +160,7 @@ impl<'p> Gen<'p> {
         self.motions(css, &of.style, &of.layer, &host, id, None);
         self.after_children(node, &of.style, &of.layer, &host);
         self.go_to(around);
+        self.views.at = at;
 
         elements[content].children = children;
         if css.has_gradient {

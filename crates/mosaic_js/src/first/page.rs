@@ -184,7 +184,7 @@ impl<'a> Browser<'a> {
             return Ok(());
         }
         if text.starts_with("on") {
-            self.waits.set(true);
+            self.waits_for(&format!("`{text}`"));
             return Ok(());
         }
         let is_nothing = value.is_nothing();
@@ -243,7 +243,7 @@ impl<'a> Browser<'a> {
                 dom.set_attribute(id, "value", Some(&new));
             }
             None if matches!(text, "indeterminate" | "scrollTop" | "scrollLeft") => {
-                self.waits.set(true);
+                self.waits_for(&format!("`{text}`"));
             }
             None => return asks(format!("to set `{text}` of a node")),
         }
@@ -385,7 +385,7 @@ impl<'a> Browser<'a> {
                 V::Num(if is_later { 4.0 } else { 2.0 })
             }
             "addEventListener" => {
-                self.waits.set(true);
+                self.waits_for(&format!("`{}`", text(0)?));
                 V::Undefined
             }
             _ => return asks(format!("`{name}` of a node")),
@@ -572,15 +572,22 @@ impl<'a> Browser<'a> {
                 }
                 list
             }
-            ("document" | "window", "addEventListener") | ("history", _) => {
-                self.waits.set(true);
+            ("document" | "window", "addEventListener") => {
+                let event = self.text(&first)?;
+                if !self.is_for_clicks(&event, args.get(1))? {
+                    self.waits_for(&format!("`{event}`"));
+                }
+                V::Undefined
+            }
+            ("history", _) => {
+                self.moves.set(true);
                 V::Undefined
             }
             ("console", _) => V::Undefined,
             ("performance" | "Date", "now") => visitor::time(),
             ("localStorage", "getItem") => return self.stored(&self.text(&first)?),
             ("Promise", _) => {
-                self.waits.set(true);
+                self.waits_for("something that takes time");
                 V::object(Kind::Promise)
             }
             ("document", "getElementById") => {
@@ -599,14 +606,64 @@ impl<'a> Browser<'a> {
         })
     }
 
+    /// Whether a listener is one of the two that only click views. They wait for nothing if there is no view to click: see [`Self::hears_clicks`].
+    fn is_for_clicks(&self, event: &str, listener: Option<&V<'a>>) -> Result<'a, bool> {
+        let usual = match event {
+            "click" => "onClick",
+            "keydown" => "onRepeat",
+            _ => return Ok(false),
+        };
+        let (Some(var), Some(listener)) = (self.runtime(usual), listener) else {
+            return Ok(false);
+        };
+        Ok(self.item(var)?.is(listener))
+    }
+
+    /// Whether the script has a say when something in the page is clicked: a view listens to it, or a link isn't followed as the browser would do it.
+    /// The router has one too, for links that lead to places in the program: that sets [`Self::moves`], and those places are in the result.
+    pub fn hears_clicks(&self) -> std::result::Result<Vec<String>, &'static str> {
+        let has = |id: Id, name: &str| match self.nodes.borrow().get(&id) {
+            Some(V::Obj(own)) => own.props.borrow().get(Symbol::new(name)).is_some(),
+            _ => false,
+        };
+        let dom = self.dom.borrow();
+        let mut places = Vec::new();
+        for id in dom.inside(self.body) {
+            if has(id, "_click") {
+                return Err("a click");
+            }
+            let Some(href) = dom.attribute(id, "href") else {
+                continue;
+            };
+            if dom.name(id) != Some("a") {
+                return Err("a link with controls in it");
+            }
+            let is_disabled =
+                |id: Id| dom.attribute(id, "aria-disabled").as_deref() == Some("true");
+            if dom.around(id).any(is_disabled) {
+                return Err("a link that is disabled");
+            }
+            if has(id, "_go") {
+                self.moves.set(true);
+                places.push(href);
+            }
+        }
+        Ok(places)
+    }
+
     pub fn global_call(&self, name: Symbol, args: Vec<V<'a>>) -> Result<'a> {
         match name.as_str() {
-            "addEventListener"
-            | "setTimeout"
-            | "setInterval"
-            | "requestAnimationFrame"
-            | "queueMicrotask" => {
-                self.waits.set(true);
+            "addEventListener" => {
+                let event = self.text(args.first().unwrap_or(&V::Undefined))?;
+                if &*event == "popstate" {
+                    self.moves.set(true);
+                } else {
+                    self.waits_for(&format!("`{event}`"));
+                }
+                Ok(V::Undefined)
+            }
+            "setTimeout" | "setInterval" | "requestAnimationFrame" | "queueMicrotask" => {
+                self.waits_for("something that happens later");
                 Ok(V::Num(1.0))
             }
             "matchMedia" => {

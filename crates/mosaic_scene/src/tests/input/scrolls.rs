@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use mosaic_abi::{Anchor, Axis, EventId, Interaction, NodeKind, PropId};
 
-use super::super::{Call, Spec, block, column, row, view};
+use super::super::{Call, Spec, block, column, row, string, view};
 use super::{POINTER, Stage, hears, yes};
 use crate::PointerAction::{Down, Move, Up};
 use crate::{EventData, Input, Key, Modifiers, NamedKey, NodeId, Point, System, Value};
@@ -639,4 +639,29 @@ fn items_stay_while_they_are_needed() {
     scroll_list(&mut stage, 3000.0);
     assert!(!stage.scene.is_alive(next));
     assert_eq!(stage.scene.held(list).len(), 1);
+}
+
+/// As in a browser, Space scrolls where a link has the focus, also if it hears clicks. A link that leads nowhere is none.
+#[test]
+fn space_follows_no_link() {
+    let link = |to: &str| {
+        let link = block(40.0, 40.0, RED).p(PropId::Href, string(to));
+        link.on(EventId::Click)
+    };
+    let mut stage = Stage::new(scroll(
+        Axis::Vertical,
+        column().with([link("/x"), link("javascript:alert(1)"), link(""), tall()]),
+    ));
+    stage.scene.set_reduced_motion(true);
+    stage.key(NamedKey::Tab);
+    assert!(stage.key(NamedKey::Space));
+    assert_eq!(stage.log(), Vec::<String>::new());
+    assert!(stage.offset("a").y > 0.0);
+    assert!(stage.key(NamedKey::Enter));
+    assert_eq!(stage.log(), ["c click"]);
+    for name in ["d click", "e click"] {
+        stage.key(NamedKey::Tab);
+        assert!(stage.key(NamedKey::Space));
+        assert_eq!(stage.log(), [name]);
+    }
 }

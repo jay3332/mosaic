@@ -95,6 +95,8 @@ fn pressing_controls() {
     assert_eq!(stage.focused(), "c");
     assert!(!stage.key(NamedKey::Enter));
     stage.key(NamedKey::Tab);
+    assert!(!stage.key(NamedKey::Space));
+    assert_eq!(stage.asks(), []);
     assert!(stage.key(NamedKey::Enter));
     assert_eq!(stage.asks(), [crate::Ask::Open("/x".into())]);
 }

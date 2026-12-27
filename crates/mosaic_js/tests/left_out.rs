@@ -3,6 +3,7 @@
 mod common;
 
 use mosaic_check::Project;
+use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_js::{Entry, Options, Output, generate};
@@ -11,8 +12,19 @@ const APP: &str = "app Small { window Main(title: \"Small\") { Main() } }";
 
 /// Builds a program for reading, which leaves out as much as the smallest one.
 fn build(source: &str) -> Output {
-    let source = format!("{source}\n{APP}\n");
-    let project = Project::single("small.mos", source.clone());
+    build_with(&format!("{source}\n{APP}\n"), &Options::dev(Entry::App))
+}
+
+/// The same for a program that has an `app`.
+fn build_with(source: &str, options: &Options) -> Output {
+    let (project, program) = ready(source);
+    generate(&program, Some(project.sources()), options)
+        .unwrap_or_else(|missing| panic!("{missing:?}\n{source}"))
+}
+
+/// A program as the generator gets it for something to ship.
+fn ready(source: &str) -> (Project, Program) {
+    let project = Project::single("small.mos", source.to_owned());
     let mut checked = mosaic_check::check(&project);
     let shown: String = (checked.diagnostics.iter())
         .filter(|found| found.is_error())
@@ -21,9 +33,8 @@ fn build(source: &str) -> Output {
     assert!(checked.is_ok(), "{shown}");
     mosaic_check::start(&project, &mut checked).expect("an app");
     let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
-    let program = opt(program, &OptOptions::default());
-    generate(&program, None, &Options::dev(Entry::App))
-        .unwrap_or_else(|missing| panic!("{missing:?}\n{source}"))
+    let program = opt(program, &OptOptions::release(Default::default()));
+    (project, program)
 }
 
 /// Whether the script has a function of the runtime.
@@ -37,36 +48,124 @@ const BESIDE: &[(&str, bool, &str)] = &[
     // Nothing comes or goes.
     ("alone", false, "Row { Tile() }"),
     ("two of them", false, "Row {\n Tile()\n Tile()\n }"),
-    ("a sibling that changes", false, "Row {\n Tile(open)\n Text(\"{open}\")\n Tile()\n }"),
-    ("an `if` beside the parent", false, "Row {\n if open { Text(\"a\") }\n Row { Tile() }\n }"),
-    ("an `if` in a sibling", false, "Row {\n Row { if open { Text(\"a\") } }\n Tile()\n }"),
+    (
+        "a sibling that changes",
+        false,
+        "Row {\n Tile(open)\n Text(\"{open}\")\n Tile()\n }",
+    ),
+    (
+        "an `if` beside the parent",
+        false,
+        "Row {\n if open { Text(\"a\") }\n Row { Tile() }\n }",
+    ),
+    (
+        "an `if` in a sibling",
+        false,
+        "Row {\n Row { if open { Text(\"a\") } }\n Tile()\n }",
+    ),
     ("an `if` around it", false, "Row { if open { Tile() } }"),
-    ("either of two", false, "Row { if open { Tile() } else { Tile(true) } }"),
-    ("an `if` that never changes", false, "Row {\n Maybe(true)\n Tile()\n }"),
-    ("a `for` that never changes", false, "Row { for n in [1, 2, 3] {\n Tile()\n Text(\"{n}\")\n } }"),
+    (
+        "either of two",
+        false,
+        "Row { if open { Tile() } else { Tile(true) } }",
+    ),
+    (
+        "an `if` that never changes",
+        false,
+        "Row {\n Maybe(true)\n Tile()\n }",
+    ),
+    (
+        "a `for` that never changes",
+        false,
+        "Row { for n in [1, 2, 3] {\n Tile()\n Text(\"{n}\")\n } }",
+    ),
     ("children", false, "Around { Tile() }"),
     ("a value", false, "Slot(shown: Tile())"),
-    ("it isn't said", false, "Row {\n if open { Text(\"a\") }\n Plain()\n }"),
-    ("the `provide` around it", false, "Row { provide level = count { Tile() } }"),
+    (
+        "it isn't said",
+        false,
+        "Row {\n if open { Text(\"a\") }\n Plain()\n }",
+    ),
+    (
+        "the `provide` around it",
+        false,
+        "Row { provide level = count { Tile() } }",
+    ),
     // Something does.
-    ("an `if` before it", true, "Row {\n if open { Text(\"a\") }\n Tile()\n }"),
-    ("an `if` behind it", true, "Row {\n Tile()\n if open { Text(\"a\") }\n }"),
-    ("in another `if`", true, "Row {\n if open { Tile() }\n if !open { Tile() }\n }"),
-    ("`match`", true, "Row {\n match count {\n case 0 => Text(\"a\")\n case _ => {}\n }\n Tile()\n }"),
-    ("a `for` beside it", true, "Row {\n for n in list { Text(\"{n}\") }\n Tile()\n }"),
+    (
+        "an `if` before it",
+        true,
+        "Row {\n if open { Text(\"a\") }\n Tile()\n }",
+    ),
+    (
+        "an `if` behind it",
+        true,
+        "Row {\n Tile()\n if open { Text(\"a\") }\n }",
+    ),
+    (
+        "in another `if`",
+        true,
+        "Row {\n if open { Tile() }\n if !open { Tile() }\n }",
+    ),
+    (
+        "`match`",
+        true,
+        "Row {\n match count {\n case 0 => Text(\"a\")\n case _ => {}\n }\n Tile()\n }",
+    ),
+    (
+        "a `for` beside it",
+        true,
+        "Row {\n for n in list { Text(\"{n}\") }\n Tile()\n }",
+    ),
     ("in a `for`", true, "Row { for n in list key n { Tile() } }"),
-    ("in a `for` with an `if`", true, "Row { for n in [1, 2] {\n Tile()\n if open { Text(\"{n}\") }\n } }"),
-    ("rounds with an `if`", true, "Row { for n in [1, 2] { if count == n { Text(\"a\") } else { Tile() } } }"),
-    ("a component that is an `if`", true, "Row {\n Maybe(open)\n Tile()\n }"),
-    ("in a component that is an `if`", true, "Row {\n Maybe(open)\n MaybeTile(!open)\n }"),
+    (
+        "in a `for` with an `if`",
+        true,
+        "Row { for n in [1, 2] {\n Tile()\n if open { Text(\"{n}\") }\n } }",
+    ),
+    (
+        "rounds with an `if`",
+        true,
+        "Row { for n in [1, 2] { if count == n { Text(\"a\") } else { Tile() } } }",
+    ),
+    (
+        "a component that is an `if`",
+        true,
+        "Row {\n Maybe(open)\n Tile()\n }",
+    ),
+    (
+        "in a component that is an `if`",
+        true,
+        "Row {\n Maybe(open)\n MaybeTile(!open)\n }",
+    ),
     ("children beside an `if`", true, "Opened(open) { Tile() }"),
-    ("children with an `if`", true, "Before { if open { Text(\"a\") } }"),
-    ("a value beside it", true, "Slot(shown: if open { Maybe(true) } else { none })"),
+    (
+        "children with an `if`",
+        true,
+        "Before { if open { Text(\"a\") } }",
+    ),
+    (
+        "a value beside it",
+        true,
+        "Slot(shown: if open { Maybe(true) } else { none })",
+    ),
     ("a view from a function", true, "Slot(shown: made(count))"),
-    ("a component that calls a function for each", true, "Each(item: _ => Tile(), count: count)"),
-    ("a call that says it", true, "Row {\n if open { Text(\"a\") }\n Plain(animate: linear(200ms))\n }"),
+    (
+        "a component that calls a function for each",
+        true,
+        "Each(item: _ => Tile(), count: count)",
+    ),
+    (
+        "a call that says it",
+        true,
+        "Row {\n if open { Text(\"a\") }\n Plain(animate: linear(200ms))\n }",
+    ),
     ("the size of the component", true, "Sized()"),
-    ("a `provide` around it", true, "Row {\n provide level = 2 { Tile() }\n if open { Text(\"a\") }\n }"),
+    (
+        "a `provide` around it",
+        true,
+        "Row {\n provide level = 2 { Tile() }\n if open { Text(\"a\") }\n }",
+    ),
 ];
 
 const PARTS: &str = "
@@ -174,4 +273,256 @@ fn springs_go_on() {
         assert_eq!(has(&output, "onTransition"), hears, "{motion}");
         assert!(!has(&output, "moves"), "{motion}");
     }
+}
+
+/// Views of a program, whether its script has a say in links, and whether it follows some of them itself.
+const LINKS: &[(&str, bool, bool, &str)] = &[
+    (
+        "a button",
+        false,
+        false,
+        "Button(\"a\", on click => count += 1)",
+    ),
+    (
+        "one with an icon",
+        false,
+        false,
+        "IconButton(.x, label: \"a\", on click => count += 1)",
+    ),
+    (
+        "a row of a list",
+        false,
+        false,
+        "ListRow(\"a\", on click => count += 1)",
+    ),
+    (
+        "a card",
+        false,
+        false,
+        "CardButton(on click => count += 1) { Text(\"a\") }",
+    ),
+    (
+        "a menu",
+        false,
+        false,
+        "if count > 0 { Menu(on close => count = 0) { MenuItem(\"a\", on click => count += 1) } }",
+    ),
+    (
+        "an address that is empty",
+        false,
+        false,
+        "Text(\"a\", role: .link, href: \"\", on click => count += 1)",
+    ),
+    (
+        "only links",
+        false,
+        false,
+        "Column {\n Link(\"a\", href: \"https://ada.dev\")\n Text(\"b\", role: .link, href: \"#b\")\n }",
+    ),
+    (
+        "an address that changes",
+        false,
+        false,
+        "Text(\"a\", role: .link, href: address)",
+    ),
+    (
+        "a link beside a button",
+        true,
+        false,
+        "Column {\n Link(\"a\", href: \"https://ada.dev\")\n Button(\"b\", on click => count += 1)\n }",
+    ),
+    (
+        "an address that changes beside a button",
+        true,
+        false,
+        "Column {\n Text(\"a\", role: .link, href: address)\n Button(\"b\", on click => count += 1)\n }",
+    ),
+    (
+        "one that is disabled",
+        true,
+        false,
+        "Text(\"a\", role: .link, href: \"https://ada.dev\", disabled: true)",
+    ),
+    (
+        "a link with a control in it",
+        true,
+        true,
+        "Row(role: .link, href: \"https://ada.dev\", focusable: true) { Button(\"b\", on click => count += 1) }",
+    ),
+];
+
+#[test]
+fn links() {
+    let mut wrong = Vec::new();
+    for (name, hears, opens, views) in LINKS {
+        let source = format!(
+            "component Main {{
+  state count = 0
+  computed address = if count > 0 {{ \"https://ada.dev\" }} else {{ \"\" }}
+  Column {{
+    {views}
+  }}
+}}"
+        );
+        let output = build(&source);
+        let script = output.text("app.js").expect("a script");
+        let found = (
+            script.contains("a,[role=link][href]"),
+            has(&output, "followLink"),
+        );
+        if found != (*hears, *opens) {
+            wrong.push(format!("{name}: {found:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Programs, and whether they have a script when they are ready to ship.
+const STILL: &[(&str, bool, &str)] = &[
+    ("text", false, "component Main { Text(\"a\") }"),
+    (
+        "a link",
+        false,
+        "component Main { Link(\"a\", href: \"https://ada.dev\") }",
+    ),
+    (
+        "a link that leads nowhere",
+        false,
+        "component Main { Text(\"a\", role: .link, href: \"#a\") }",
+    ),
+    (
+        "a link whose clicks are heard",
+        true,
+        "component Main { Link(\"a\", href: \"https://ada.dev\", on click => print(\"a\")) }",
+    ),
+    (
+        "links of a component that nobody listens to",
+        false,
+        "component Main { Column {\n More(\"ada\")\n More(\"bob\")\n } }
+component More { property name: string\n event click?()\n Link(name, href: \"https://$name.dev\", on click => click()) }",
+    ),
+    // Keys scroll it before anything in it was pressed, which browsers do for whole pages only.
+    (
+        "something that scrolls",
+        true,
+        "component Main { Scroll { Text(\"a\", height: 2000px) } }",
+    ),
+    (
+        "all that can lead somewhere",
+        false,
+        "component Main { Column {
+  Button(href: \"https://ada.dev\") { \"a\" }
+  CardButton(href: \"https://ada.dev/more\") { Text(\"b\") }
+  for name in [\"ada\", \"bob\"] { Link(name, href: \"https://$name.dev\") }
+} }",
+    ),
+    (
+        "one of them is heard",
+        true,
+        "component Main { Column {\n More(\"ada\")\n More(\"bob\", on click => print(\"b\"))\n } }
+component More { property name: string\n event click?()\n Link(name, href: \"https://$name.dev\", on click => click()) }",
+    ),
+    (
+        "an address that the program computes",
+        false,
+        "component Main {
+  let names = [\"ada\", \"bob\"]
+  Column { for name in names { Link(name, href: \"https://$name.dev\") } }
+}",
+    ),
+    (
+        "a link that is disabled",
+        true,
+        "component Main { Text(\"a\", role: .link, href: \"https://ada.dev\", disabled: true) }",
+    ),
+    (
+        "a link with a control in it",
+        true,
+        "component Main { Row(role: .link, href: \"https://ada.dev\", focusable: true) { Link(\"b\", href: \"https://bob.dev\") } }",
+    ),
+    (
+        "a click",
+        true,
+        "component Main { Text(\"a\", role: .button, on click => print(\"a\")) }",
+    ),
+];
+
+const HOME: &str = "component Home { Column {
+  Text(\"about\", role: .link, href: \"/about/#team\")
+  Text(\"elsewhere\", role: .link, href: \"https://ada.dev\")
+} }
+component About { Text(\"home\", role: .link, href: \"/\") }";
+
+/// Apps with places, the parts of `app` in the second text, and whether they have a script.
+const SITES: &[(&str, bool, &str, &str)] = &[
+    ("places with pages", false, "", ""),
+    (
+        "a place with a name in it",
+        true,
+        "component Book { property id: string\n Text(id) }",
+        "route \"/books/:id\" => Book(id: route.id)",
+    ),
+    (
+        "a link to nowhere",
+        true,
+        "component Lost { Text(\"a\", role: .link, href: \"/lost\") }",
+        "route \"/x\" => Lost()",
+    ),
+    (
+        "a link that asks something",
+        true,
+        "component Asks { Text(\"a\", role: .link, href: \"/about?a=1\") }",
+        "route \"/x\" => Asks()",
+    ),
+    (
+        "a place with something live",
+        true,
+        "component Live { state n = 0\n Text(\"$n\", role: .button, on click => n += 1) }",
+        "route \"/x\" => Live()",
+    ),
+    (
+        "a place that comes slowly",
+        true,
+        "component Slow { Text(\"a\", enter: Transition(opacity: 0%), animate: linear(200ms)) }",
+        "route \"/x\" => Slow()",
+    ),
+    (
+        "what was there before",
+        true,
+        "component Past { consume router\n if router.can_go_back { Text(\"a\") } }",
+        "route \"/x\" => Past()",
+    ),
+    (
+        "the place that it is at",
+        false,
+        "component Here { consume router\n Text(router.path) }",
+        "route \"/x\" => Here()",
+    ),
+];
+
+#[test]
+fn pages_without_a_script() {
+    let mut wrong = Vec::new();
+    let shipped = Options::release(Entry::App);
+    let mut check = |name: &str, needs: bool, source: &str| {
+        let output = build_with(source, &shipped);
+        let has_script = output.text("app.js").is_some();
+        let is_asked_for = output.files.iter().any(|file| file.text.contains("app.js"));
+        if has_script != needs || is_asked_for != needs || output.needs.is_empty() == needs {
+            wrong.push(format!(
+                "{name}: has a script {has_script}, asks for it {is_asked_for}, because of {:?}",
+                output.needs
+            ));
+        }
+    };
+    for (name, needs, source) in STILL {
+        check(name, *needs, &format!("{source}\n{APP}\n"));
+    }
+    for (name, needs, more, routes) in SITES {
+        let app = format!(
+            "app Small {{ route \"/\" => Home()\n route \"/about\" => About()\n {routes} }}"
+        );
+        check(name, *needs, &format!("{HOME}\n{more}\n{app}\n"));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

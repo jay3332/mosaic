@@ -224,7 +224,7 @@ impl<'a> Browser<'a> {
                 }
                 Kind::Global(global) => self.global_method(global.as_str(), text, args),
                 Kind::Watcher => {
-                    self.waits.set(true);
+                    self.waits_for("something that watches the page");
                     Ok(V::Undefined)
                 }
                 Kind::Func(..) | Kind::Method(..) if text == "call" => {
@@ -249,7 +249,7 @@ impl<'a> Browser<'a> {
                     Ok(result)
                 }
                 Kind::Promise => {
-                    self.waits.set(true);
+                    self.waits_for("something that takes time");
                     Ok(of.clone())
                 }
                 Kind::Plain | Kind::Error(_) => type_error(&format!("there is no method `{text}`")),

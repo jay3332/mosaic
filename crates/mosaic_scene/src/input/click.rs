@@ -61,11 +61,24 @@ impl Scene {
         let id = self.nodes.id(ix);
         self.tell_with(id, EventId::Click, data, host);
         if let Some(ix) = self.there(id)
-            && let Value::Str(to) = self.value(ix, PropId::Href)
-            && let Some(Address::Inside(to) | Address::Outside(to)) = Address::read(&to)
+            && let Some(to) = self.address(ix)
         {
             self.asks.push(Ask::Open(to.into()));
         }
+    }
+
+    /// Whether a view is a link that is followed.
+    pub(super) fn leads_somewhere(&self, ix: u32) -> bool {
+        self.address(ix).is_some()
+    }
+
+    /// Where a view leads, if it is a link and leads anywhere.
+    fn address(&self, ix: u32) -> Option<String> {
+        let Value::Str(to) = self.value(ix, PropId::Href) else {
+            return None;
+        };
+        let (Address::Inside(to) | Address::Outside(to)) = Address::read(&to)?;
+        Some(to.to_owned())
     }
 
     /// A click by a key or by assistive technology.

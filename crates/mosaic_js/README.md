@@ -42,6 +42,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `calls.rs` | Which cells of services functions read, also through other functions |
 | `locale.rs` | Functions that need the tables of languages, and the constant with those that a program uses |
 | `constants.rs`, `types.rs` | Constants of modules, questions about types |
+| `needs.rs` | What in a program needs a script, for `Output::needs` |
 | `view/` | Views, see below |
 
 `src/small/` goes through a finished script, only in release:
@@ -90,7 +91,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `view/html.rs` | Templates, and variables for the nodes in them |
 | `view/place.rs` | `if`, `match`, `for` and slots: places whose content changes |
 | `view/values.rs` | Views as values, `render`, routes |
-| `view/events.rs` | Handlers |
+| `view/events.rs`, `view/silent.rs` | Handlers, and which of them do nothing |
 | `view/special.rs` | Text fields, pictures, icons, scrolls, layers, `theme:`, `enter`, `exit` and `animate` |
 | `view/attached.rs` | Gestures, and what fills a `layout`, a `draw` or a platform view |
 | `view/surroundings.rs` | Contexts, themes, the size and states of a component, `mount` and `watch` |
@@ -123,7 +124,11 @@ So nothing is written down twice, and there can be no node that the script doesn
 
 - `/` and each `route` without parameters get a file: `about/index.html`. `Output::empty` says which of them are empty, and why.
 - A style sheet of up to 16 kB is inside of the pages, so that they don't wait for a second file. A larger one is `app.css`.
-- A program in which nothing can ever happen after its first screen has no script.
+- A page on which nothing can ever happen after its first screen has no script. Links don't count: browsers follow them by themselves. A `Scroll` does,
+  for the keys that scroll it before anything in it was pressed. If no page of an app with routes needs a script, and each link leads to one of them or
+  out of the program, the browser goes from page to page, and there is no script at all. An app with places that have no page (`/books/:id`), with motion
+  when views come or go, with a `watch`, or with something that asks for the places before (`router.history`) keeps its script on all pages, and so does
+  one in which anything is live. `Output::needs` says why there is a script.
 - What the visitor decides has a likely value, and a condition at the end of the page: nothing is stored, the language is American English, the window
   is 1280 × 800, and it isn't an Apple device. Whoever it isn't right for gets an empty page, as without a first screen. For numbers only
   comparisons become conditions. A program that has to know the exact size, the time, or something random has no first screen.

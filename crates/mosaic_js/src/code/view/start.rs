@@ -78,7 +78,7 @@ impl<'p> Gen<'p> {
         let top = self.of_runtime("top");
         let mut start: Vec<_> = self.last_moment(top.clone()).into_iter().collect();
         let home = self.options.base_path.trim_end_matches('/').to_owned();
-        if !home.is_empty() && (self.runtime.parts.has(Of::LINK) || self.has_places()) {
+        if !home.is_empty() && (self.views.sets_links || self.has_places()) {
             let path = self.of_runtime("site").member("_path");
             start.push(Stmt::expr(js::Expr::assign(path, js::Expr::str(&home))));
         }
@@ -179,8 +179,33 @@ impl<'p> Gen<'p> {
         Some(Stmt::expr(self.call("startThemes", args, Span::default())))
     }
 
+    /// Browsers follow links by themselves. The script only has to know of them where it has a say in clicks too: what is around a link must not be clicked
+    /// with it, one that is disabled or behind a modal layer isn't followed, nor one that a press has moved, and one that a handler gives the focus is
+    /// followed by the same Enter.
+    fn hear_links(&mut self) {
+        use Listener::{Click, Hints, Key, Layers, Outside};
+        let views = &self.views;
+        let hears = [Click, Key, Outside, Layers, Hints]
+            .iter()
+            .any(|listener| views.listeners.contains(listener));
+        let parts = &self.runtime.parts;
+        // Tests click links themselves, and look at where they lead.
+        let is_test = self.options.entry == Entry::Tests;
+        if views.has_links
+            && (hears
+                || views.has_disabled
+                || is_test
+                || parts.has(Of::LINK)
+                || parts.has(Of::PRESS))
+        {
+            self.uses(Of::LINK);
+            self.views.listeners.insert(Click);
+        }
+    }
+
     /// What the page listens to.
     pub(in crate::code) fn listeners(&mut self) -> Vec<Stmt> {
+        self.hear_links();
         let mut out = Vec::new();
         let found: Vec<Listener> = self.views.listeners.iter().copied().collect();
         for listener in &found {

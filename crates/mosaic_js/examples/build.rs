@@ -83,6 +83,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             for (place, asks) in &output.empty {
                 println!("{place} is made in the browser: the program asks for {asks}");
             }
+            for need in &output.needs {
+                let at = project.sources().locate(need.at);
+                println!("the script is there for {} {} at {at}", need.what, need.why);
+            }
             Ok(())
         }
         Err(missing) => {

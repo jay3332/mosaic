@@ -1,10 +1,11 @@
 //! What goes in and what comes out.
 
 use mosaic_base::json::Json;
-use mosaic_base::{SourceMap, Symbol};
+use mosaic_base::{SourceMap, Span, Symbol};
 use mosaic_ir::{FuncId, Optimize, Program};
 
 use crate::code::given::follow_defaults;
+use crate::code::needs::{self, Need, Needs};
 use crate::code::view::start::Page;
 use crate::code::{Facts, Gen, Missing};
 use crate::first;
@@ -105,6 +106,9 @@ pub struct Output {
     pub packages: Vec<Symbol>,
     /// Places whose first screen isn't in the HTML, although it was wanted, and what the program asks for before it: `/`, "`localStorage`".
     pub empty: Vec<(String, String)>,
+    /// Why there is a script, if there is one: the places in the program that need it, the nearest first. What the library does for the program comes after
+    /// what the program does itself.
+    pub needs: Vec<Need>,
 }
 
 impl Output {
@@ -157,15 +161,20 @@ pub fn generate(
             what:
                 "exact pictures, which are painted into a canvas by the runtime of native programs"
                     .to_owned(),
-            at: mosaic_base::Span::default(),
+            at: Span::default(),
         }]);
     }
     if options.prerender && options.entry == Entry::App {
         return with_screens(program, sources, options);
     }
-    let (mut script, page) = script(program, sources, options)?;
+    let Made {
+        mut script,
+        page,
+        needs,
+    } = script(program, sources, options)?;
     make_small(&mut script, options);
     let mut output = files(&script, sources, options);
+    output.needs = needs.live;
     if let Some(mut page) = page {
         let start = match options.entry {
             Entry::Tests => TESTS_START,
@@ -185,12 +194,20 @@ const START: &str = "<script type=module src=app.js></script>";
 /// Whoever runs the tests chooses one: `program.runTest(program.tests[0][1], program.tests[0][2])`.
 const TESTS_START: &str = "<script type=module>import * as program from './app.js'; globalThis.program = program</script>";
 
-/// The script, which isn't small yet, and what all pages have.
+/// A program before it is written into files.
+struct Made {
+    /// It isn't small yet.
+    script: Script,
+    /// What all pages have.
+    page: Option<Page>,
+    needs: Needs,
+}
+
 fn script(
     program: &Program,
     sources: Option<&SourceMap>,
     options: &Options,
-) -> Result<(Script, Option<Page>), Vec<Missing>> {
+) -> Result<Made, Vec<Missing>> {
     let program = follow_defaults(program);
     let facts = Facts::of(&program, options);
     let mut g = Gen::new(&facts, options);
@@ -209,7 +226,12 @@ fn script(
     // Tests show views too, and all of them can run in a browser.
     let is_page = !matches!(options.entry, Entry::Functions(_)) || g.has_views();
     let page = is_page.then(|| g.page());
-    Ok((g.linked()?, page))
+    let needs = g.needs();
+    Ok(Made {
+        script: g.linked()?,
+        page,
+        needs,
+    })
 }
 
 /// Empties the page before it is shown to somebody for whom it isn't right. `</` would end the script.
@@ -230,7 +252,11 @@ fn with_screens(
     sources: Option<&SourceMap>,
     options: &Options,
 ) -> Result<Output, Vec<Missing>> {
-    let (mut script, page) = script(program, sources, options)?;
+    let Made {
+        mut script,
+        page,
+        needs,
+    } = script(program, sources, options)?;
     let mut page = page.expect("an app has pages");
     let routes = program.app.iter().flat_map(|app| &app.routes);
     let has_names = |route: &str| route.contains(['*', ':']);
@@ -245,11 +271,38 @@ fn with_screens(
         .collect();
     let mut empty = Vec::new();
     for (place, screen) in places.iter().zip(&screens) {
-        if let Err(what) = screen {
-            empty.push(((*place).to_owned(), what.clone()));
+        if let Err(wait) = screen {
+            empty.push(((*place).to_owned(), wait.what.clone()));
         }
     }
+    let stills = screens.iter().flatten().flat_map(|screen| &screen.still);
+    let mut lost: Vec<&String> = stills.flat_map(|still| &still.leads_to).collect();
+    lost.retain(|address| !has_page(address, home, &places));
+    lost.sort_unstable();
+    lost.dedup();
+    let reasons = |is_site: bool| {
+        let mut all = first_needs(&screens, sources);
+        all.extend(needs.live.iter().cloned());
+        if all.is_empty() && is_site {
+            all.extend(needs.stays.iter().cloned());
+            all.extend(lost.iter().map(|address| Need {
+                what: format!("the link to `{address}`"),
+                at: Span::default(),
+                why: "leads to no place with a page of its own".to_owned(),
+            }));
+        }
+        if all.is_empty() {
+            all.extend(later_needs(&screens, sources));
+        }
+        all.extend(open.iter().map(|route| Need {
+            what: format!("the route `{route}`"),
+            at: Span::default(),
+            why: "stands for places that have no page of their own".to_owned(),
+        }));
+        all
+    };
     if empty.len() == places.len() {
+        let needs = reasons(false);
         // Then it doesn't need what finds its nodes in a page.
         let options = Options {
             prerender: false,
@@ -257,31 +310,39 @@ fn with_screens(
         };
         let mut output = generate(program, sources, &options)?;
         output.empty = empty;
+        output.needs = needs;
         return Ok(output);
     }
+    // Then a browser that follows a link shows the same as the program would.
+    let is_site = open.is_empty()
+        && needs.stays.is_empty()
+        && lost.is_empty()
+        && (screens.iter())
+            .all(|screen| screen.as_ref().is_ok_and(|screen| screen.still.is_some()));
     let mut output = Output {
         empty,
         ..Output::default()
     };
     output.add_styles(&mut page, options);
-    let mut needs_script = false;
-    for (place, screen) in places.into_iter().zip(screens) {
+    let mut has_script = false;
+    for (place, screen) in places.iter().zip(&screens) {
         // A server without a file for a place gives the first page.
-        let is_shared = place == "/" && !open.is_empty();
-        let title = screen
-            .as_ref()
-            .ok()
-            .and_then(|screen| screen.title.as_deref());
+        let is_shared = *place == "/" && !open.is_empty();
+        let screen = screen.as_ref().ok();
+        let still = screen.and_then(|screen| screen.still.as_ref());
+        let still = still.filter(|still| !is_shared && (is_site || !still.moves));
+        let title = screen.and_then(|screen| screen.title.as_deref());
         let mut html = page.before_script(title);
-        let needs = is_shared || screen.as_ref().map_or(true, |screen| screen.needs_script);
-        needs_script |= needs;
-        if needs {
+        if still.is_none() {
+            has_script = true;
             html.push_str(START);
         }
         html.push_str(&page.body);
-        if let Ok(screen) = screen {
+        if let Some(still) = still {
+            html.push_str(&still.html);
+        } else if let Some(screen) = screen {
             html.push_str(&screen.html);
-            let mut conditions = screen.conditions;
+            let mut conditions = screen.conditions.clone();
             if is_shared {
                 let home = Json::Str(format!("{home}/")).to_string();
                 conditions.insert(0, format!("location.pathname=={home}"));
@@ -294,13 +355,62 @@ fn with_screens(
         let slash = if folder.is_empty() { "" } else { "/" };
         output.add(&format!("{folder}{slash}index.html"), html);
     }
-    if needs_script {
+    if has_script {
+        output.needs = reasons(places.len() > 1);
         make_small(&mut script, options);
         let script = files(&script, sources, options);
         output.files.splice(0..0, script.files);
         output.packages = script.packages;
     }
     Ok(output)
+}
+
+/// Whether an address in the program is that of a place that has a page. What it says behind a `?` is only known in the browser.
+fn has_page(address: &str, home: &str, places: &[&str]) -> bool {
+    let place = address.split('#').next().unwrap_or_default();
+    let place = place.strip_prefix(home).unwrap_or(place);
+    let plain = |place: &str| place.trim_end_matches('/').to_owned();
+    let is_it = |of: &&str| plain(of) == plain(place);
+    places.iter().any(is_it)
+}
+
+type Screens = [Result<first::Screen, first::Wait>];
+
+/// What first screens ask for that only the browser knows.
+fn first_needs(screens: &Screens, sources: Option<&SourceMap>) -> Vec<Need> {
+    let asked = screens.iter().flat_map(|screen| match screen {
+        Ok(screen) => &screen.about[..],
+        Err(wait) => std::slice::from_ref(wait),
+    });
+    let mut all: Vec<Need> = Vec::new();
+    for wait in asked {
+        let need = Need {
+            what: "the first screen".to_owned(),
+            at: needs::nearest(&wait.at, sources),
+            why: format!("depends on {}", wait.what),
+        };
+        if !all.contains(&need) {
+            all.push(need);
+        }
+    }
+    all
+}
+
+/// What the script waits for after the first screens, by its own words. People see that only if nothing in the program explains it.
+fn later_needs(screens: &Screens, sources: Option<&SourceMap>) -> Vec<Need> {
+    let waits = screens.iter().flatten().flat_map(|screen| &screen.waits);
+    let mut all: Vec<Need> = Vec::new();
+    for wait in waits {
+        let need = Need {
+            what: wait.what.clone(),
+            at: needs::nearest(&wait.at, sources),
+            why: String::new(),
+        };
+        if !all.contains(&need) {
+            all.push(need);
+        }
+    }
+    all
 }
 
 fn files(script: &Script, sources: Option<&SourceMap>, options: &Options) -> Output {
@@ -325,7 +435,7 @@ fn files(script: &Script, sources: Option<&SourceMap>, options: &Options) -> Out
     Output {
         files,
         packages: script.imports.iter().map(|(_, source)| *source).collect(),
-        empty: Vec::new(),
+        ..Output::default()
     }
 }
 

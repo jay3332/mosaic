@@ -162,7 +162,7 @@ pub trait Host {
 A host may change the scene in all of these that give it one, but must not call `frame` or `input` there. [The README of the scene](../../crates/mosaic_scene/README.md) says how a frame goes, and what the code relies on.
 
 Events reach the program from the node outward to the root of the window or `Layer`. `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel` and `drop` are given to the innermost node that listens. `pointer_*`, `focus`, `blur` and `key` go to every listening node from the inside out; `key` stops when
-used. `hover` goes to each node entered or left. Input that nothing uses does what the platform would: a wheel scrolls, Tab moves the focus, Space and Enter press the focused control, arrows move in a focus group.
+used. `hover` goes to each node entered or left. Input that nothing uses does what the platform would: a wheel scrolls, Tab moves the focus, Space and Enter press the focused control, Enter alone follows a link, arrows move in a focus group.
 
 Chapters 12 (text) and 13 (input) of the specification (`spec/src/chapters/`) have the exact rules for hit testing, focus, gestures, dragging, layers and text fields, and chapter 9 for motion. They win over this summary.
 

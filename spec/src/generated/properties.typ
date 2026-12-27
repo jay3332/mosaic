@@ -151,7 +151,7 @@
     [`appear`], [], [every view], [It is on the screen for the first time. What an `if` shows again is new, and gets this again.],
     [`blur`], [], [every view], [The keyboard focus has left it and everything inside.],
     [`change`], [`value: string`], [`TextInput`], [The text as it is after typing, pasting or deleting. It doesn't run when the program changes `value`.],
-    [`click`], [`p: Pointer`], [every view], [Pressed and released, or Enter or Space while it has the focus. It needs a text inside or a `label`. Of several around each other, only the innermost gets it.],
+    [`click`], [`p: Pointer`], [every view], [Pressed and released, or Enter or Space while it has the focus. For a link, which has an `href`, it is only Enter. It needs a text inside or a `label`. Of several around each other, only the innermost gets it.],
     [`context_menu`], [`p: Pointer`], [every view], [The right button, the key for menus, or a finger that is held where there is no `on long_press`. The system's own menu isn't shown then.],
     [`decrement`], [], [every view], [A screen reader asks for the previous value, or it has the focus and Down or Left went down without an `on key` using it.],
     [`disappear`], [], [every view], [It was taken away.],

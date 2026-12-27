@@ -186,6 +186,8 @@ impl<'p> Gen<'p> {
                     _ => value,
                 }
             };
+            let is_never = matches!(found, Found::Constant(js::Expr::Bool(false)));
+            self.views.has_disabled |= prop == P::Disabled && !is_never;
             match found {
                 Found::Constant(value) => {
                     let Some(text) = self.constant_attribute(prop, &value, is_bool, element.tag)
@@ -459,7 +461,7 @@ impl<'p> Gen<'p> {
         }
         if let Some(found) = self.found(style, layer, PropId::FocusGroup) {
             self.uses(runtime::Part::GROUP);
-            self.views.listeners.insert(super::events::Listener::Key);
+            self.hears(super::events::Listener::Key);
             let n = js::Expr::from(host.outer.var(&mut self.script.vars));
             let (stmts, value, bits) = found.parts();
             // The cases of `Axis` are what the runtime counts with, and `none` is no group.
@@ -479,9 +481,18 @@ impl<'p> Gen<'p> {
         let Some(found) = self.found(style, layer, PropId::Href) else {
             return;
         };
-        self.uses(runtime::Part::LINK);
-        self.views.listeners.insert(super::events::Listener::Click);
         let is_anchor = host.element.tag == "a";
+        if matches!(&found, Found::Constant(js::Expr::Str(href)) if Address::read(href.as_str()).is_none())
+        {
+            return;
+        }
+        // Browsers follow an `<a>` by themselves. Whether the script has to know of it is decided when everything is there: see `hear_links`.
+        self.views.has_links = true;
+        let site = self.site();
+        self.asks.note(runtime::Part::LINK.name(), site);
+        if !is_anchor {
+            self.uses(runtime::Part::OPENS);
+        }
         match found {
             Found::Constant(js::Expr::Str(href)) => {
                 let Some(place) = Address::read(href.as_str()) else {
@@ -500,6 +511,7 @@ impl<'p> Gen<'p> {
                         html.set("href", &there);
                     }
                     _ => {
+                        self.views.sets_links = true;
                         let n = js::Expr::from(host.inner.var(&mut self.script.vars));
                         let args = vec![n, js::Expr::Str(href)];
                         let set = self.call("setLink", args, Span::default());
@@ -514,6 +526,7 @@ impl<'p> Gen<'p> {
                 let (stmts, value, bits) = found.parts();
                 let value = js::Expr::binary(Binary::Else, value, js::Expr::str(""));
                 let n = js::Expr::from(host.inner.var(&mut self.script.vars));
+                self.views.sets_links = true;
                 let set = self.of_runtime("setLink");
                 self.set_when_new(stmts, value, bits, None, |value| {
                     js::Expr::call(set, vec![n, value], Span::default())

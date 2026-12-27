@@ -10,4 +10,5 @@ mod output;
 pub mod runtime;
 mod small;
 
+pub use code::needs::Need;
 pub use output::{Entry, Fidelity, File, Options, Output, asset_address, generate};

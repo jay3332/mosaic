@@ -17,6 +17,7 @@ mod json;
 mod locale;
 mod make;
 mod members;
+pub(crate) mod needs;
 mod ops;
 mod pattern;
 mod place;
@@ -48,6 +49,7 @@ use crate::{Entry, Options};
 use expr::Dest;
 pub use expr::Want;
 pub use members::{Cells, Outer};
+use needs::{Asks, Needs, Places};
 use types::Types;
 
 /// What is found out about a program before anything is generated.
@@ -134,6 +136,8 @@ pub struct Gen<'p> {
     pub script: Script,
     /// What it uses of the runtime.
     pub runtime: Runtime,
+    /// Where the program has asked for that.
+    asks: Asks,
     /// Variables of functions, constants and generated helpers.
     funcs: HashMap<FuncId, Var>,
     globals: HashMap<GlobalId, constants::Place>,
@@ -307,6 +311,7 @@ impl<'p> Gen<'p> {
             types: Types::of(program),
             script: Script::default(),
             runtime: Runtime::default(),
+            asks: Asks::default(),
             funcs: HashMap::new(),
             globals: HashMap::new(),
             texts: HashMap::new(),
@@ -364,6 +369,18 @@ impl<'p> Gen<'p> {
         }
         self.runtime.link(&mut self.script);
         Ok(self.script)
+    }
+
+    /// Why the program has a script, as far as that can be seen without running it, and why it has to show its places itself instead of having a page for
+    /// each.
+    pub(crate) fn needs(&self) -> Needs {
+        let places = Places::new(self.program, self.known_plan(), self.sources);
+        let mut comps = self.program.comps.indices();
+        let router = comps.find(|id| self.history_of(*id).is_some());
+        Needs {
+            live: places.needs(needs::live(&places, self.known_silent())),
+            stays: places.needs(needs::stays(&places, &self.asks, router)),
+        }
     }
 
     /// Generates everything that is used and wasn't generated yet.
@@ -436,6 +453,7 @@ impl<'p> Gen<'p> {
 
     /// Something of the runtime.
     pub fn of_runtime(&mut self, name: &'static str) -> js::Expr {
+        self.asks.note(name, self.site());
         self.runtime.var(&mut self.script.vars, name).into()
     }
 
