@@ -7,7 +7,7 @@ use mosaic_ir::{
 
 use crate::checker::Checker;
 use crate::decl::{
-    Def, FuncInfo, Module, ModuleId, OpaqueDeclId, OtherId, Owner, Structural, TypeDef,
+    Def, FuncInfo, Inside, Module, ModuleId, OpaqueDeclId, OtherId, Owner, Structural, TypeDef,
 };
 use crate::hash::Map;
 use crate::library::{ASSET_MEMBERS, MARKDOWN};
@@ -69,8 +69,15 @@ pub(crate) struct Lang {
 impl Checker<'_> {
     /// Finds what the language itself refers to in the standard library.
     pub fn well_known(&mut self) {
-        let entries: Vec<(Symbol, Def)> = self.prelude.iter().map(|(n, e)| (*n, e.def)).collect();
+        let entries: Vec<(Symbol, Def)> = self.library.iter().map(|(n, e)| (*n, e.def)).collect();
+        let json = self.public_called("json").map(Inside::Public);
+        let of_json = |name| match self.item_in(json?, name)?.def {
+            Def::Func(id) => Some(id),
+            _ => None,
+        };
+        let (encode, decode) = (of_json(sym().encode), of_json(sym().decode));
         let lang = &mut self.lang;
+        (lang.encode, lang.decode) = (encode, decode);
         for (name, def) in entries {
             match def {
                 Def::Type(TypeDef::Enum(id)) => {
@@ -100,10 +107,6 @@ impl Checker<'_> {
                 }
                 Def::Type(TypeDef::Opaque(id)) if name == sym().lanes => {
                     lang.lanes = Some(id);
-                }
-                Def::Module(id) if name == sym().json => {
-                    lang.encode = self.modules[id].func(sym().encode);
-                    lang.decode = self.modules[id].func(sym().decode);
                 }
                 _ => {}
             }

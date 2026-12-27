@@ -1,0 +1,184 @@
+//! That every name of the library is where the table says, and only there.
+
+use std::collections::BTreeSet;
+
+use mosaic_base::diagnostic::Edit;
+use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_syntax::ast::{ItemKind, ThemeEntry};
+
+use super::{
+    BEHIND_WORDS, ELSEWHERE, EVERYTHING, FORMER, Home, MODULES, MOVED, OTHER_WORDS, PRELUDE, Reach,
+    home_of, homes, module_called, name_of, reach,
+};
+use crate::{Project, check};
+
+/// Names that the checker makes, and no file declares.
+const MADE: [&str; 38] = [
+    "bool", "char", "string", "int", "int8", "int16", "int64", "uint8", "uint16", "uint32", "uint64",
+    "float", "float32", "void", "never", "px", "fr", "deg", "Color", "Duration", "Ratio", "ByteSize",
+    "List", "Map", "Set", "View", "Equatable", "Hashable", "Codable", "Comparable", "Describable",
+    "Words", "ViewFacts", "Component", "Order", "image", "asset", "Load",
+];
+
+/// What the files of the library export: their paths as modules, each with the name and kind of an item.
+fn exports(project: &Project) -> Vec<(String, &'static str, &ItemKind)> {
+    let files = project.files().filter(|file| !project.has_icons(*file));
+    let items = files.flat_map(|file| {
+        let path = project.module_path(file);
+        let items = project.parsed(file).module.items.iter();
+        let items = items.filter(|item| item.exported);
+        items.filter_map(move |item| Some((path.clone(), name_of(item)?, &item.kind)))
+    });
+    items.collect()
+}
+
+/// A program that knows only the small prelude.
+fn strict(text: &str) -> Project {
+    let mut project = Project::single("main.mos", text);
+    project.use_small_prelude();
+    project
+}
+
+fn errors(project: &Project) -> Vec<Diagnostic> {
+    let mut found = check(project).diagnostics;
+    found.retain(|one| one.is_error() && !project.is_std(one.span.file));
+    found
+}
+
+#[test]
+fn every_export_has_a_home() {
+    let project = Project::new();
+    let mut lost = Vec::new();
+    for (file, name, _) in exports(&project) {
+        let is_inside = reach(&file) == Reach::Inside;
+        if home_of(&file, name).is_none() != is_inside {
+            lost.push(format!("{file}.{name}"));
+        }
+    }
+    assert!(lost.is_empty(), "{lost:?}");
+}
+
+#[test]
+fn the_tables_name_what_there_is() {
+    let project = Project::new();
+    let exports = exports(&project);
+    let is_there = |name: &str| {
+        MADE.contains(&name) || exports.iter().any(|(_, exported, _)| *exported == name)
+    };
+    let elsewhere = ELSEWHERE.iter().map(|(name, _)| *name);
+    let names = PRELUDE.into_iter().chain(BEHIND_WORDS).chain(elsewhere);
+    let lost: Vec<&str> = names.filter(|name| !is_there(name)).collect();
+    assert!(lost.is_empty(), "{lost:?}");
+    let all: BTreeSet<&str> = PRELUDE.into_iter().chain(BEHIND_WORDS).collect();
+    assert_eq!(all.len(), PRELUDE.len() + BEHIND_WORDS.len(), "a name stands twice");
+    for (_, module) in ELSEWHERE.iter().chain(&OTHER_WORDS).chain(&FORMER) {
+        assert!(module_called(module).is_some(), "there is no module `{module}`");
+    }
+    for (other, _) in OTHER_WORDS {
+        assert!(module_called(other).is_none(), "`{other}` is a module itself");
+    }
+    for (_, old, module, new) in MOVED {
+        assert_eq!(homes(new), [Home::Module(module)], "{new}");
+        assert!(homes(old).is_empty(), "{old}");
+    }
+}
+
+#[test]
+fn no_type_has_two_modules() {
+    let project = Project::new();
+    for (_, name, kind) in exports(&project) {
+        let is_func = matches!(kind, ItemKind::Func(_) | ItemKind::Template(_));
+        let homes = homes(name);
+        assert!(is_func || homes.len() <= 1, "{name}: {homes:?}");
+    }
+}
+
+#[test]
+fn known_names_mean_one_thing() {
+    let project = Project::new();
+    let mut taken: BTreeSet<&str> = crate::body::FACTS.into_iter().chain(["window"]).collect();
+    for (_, name, kind) in exports(&project) {
+        match kind {
+            ItemKind::Service(_) | ItemKind::Context(_) => {
+                taken.insert(name);
+            }
+            ItemKind::Theme(theme) => {
+                taken.extend(theme.entries.iter().filter_map(|entry| match entry {
+                    ThemeEntry::Group(group, _) => Some(group.name.as_str()),
+                    _ => None,
+                }));
+            }
+            _ => {}
+        }
+    }
+    let both: Vec<&str> = PRELUDE.into_iter().filter(|name| taken.contains(name)).collect();
+    assert!(both.is_empty(), "{both:?}");
+}
+
+#[test]
+fn every_module_can_be_imported() {
+    let lines = MODULES.iter().map(|module| format!("import {}", module.path()));
+    let text = lines.collect::<Vec<_>>().join("\n");
+    let found = errors(&strict(&text));
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// Code that needs a name, by what it stands for.
+fn using(name: &str, kind: Option<&ItemKind>) -> String {
+    match kind {
+        Some(ItemKind::Component(_) | ItemKind::Layout(_) | ItemKind::Draw(_) | ItemKind::Platform(_)) => {
+            format!("component Shows{name} {{ {name}() }}")
+        }
+        Some(ItemKind::Template(_) | ItemKind::Gesture(_)) => {
+            format!("component Uses{name} {{ Box(use {name}) }}")
+        }
+        Some(ItemKind::Service(_) | ItemKind::Context(_)) => {
+            format!("component Asks_{name} {{\n  consume {name}\n  Box()\n}}")
+        }
+        Some(ItemKind::Theme(_)) => format!("theme My{name}: {name} {{}}"),
+        Some(ItemKind::Trait(_)) => format!("func has_{name}<T: {name}>(it: T) {{}}"),
+        Some(ItemKind::Func(_) | ItemKind::Kernel(_)) => format!("func calls_{name}() {{ let it = {name}() }}"),
+        Some(ItemKind::Const(_)) => format!("func reads_{name}() {{ let it = {name} }}"),
+        _ => format!("func takes_{name}(it: {name}) {{}}"),
+    }
+}
+
+/// Each name that has to be imported is found, and is there after its fix.
+#[test]
+fn every_name_gets_its_import() {
+    let library = Project::new();
+    let exports = exports(&library);
+    for module in MODULES.iter().filter(|module| module.name != EVERYTHING) {
+        let names = module.names().filter(|name| homes(name).len() == 1);
+        let names: Vec<&str> = names.collect();
+        let kind = |name: &str| {
+            let mut exports = exports.iter();
+            exports.find(|(_, of, _)| *of == name).map(|(_, _, kind)| *kind)
+        };
+        let lines = names.iter().map(|name| using(name, kind(name)));
+        let text = lines.collect::<Vec<_>>().join("\n");
+        let found = errors(&strict(&text));
+        let mut edits: Vec<Edit> = Vec::new();
+        for name in &names {
+            let named = |one: &&Diagnostic| {
+                &text[one.span.start as usize..one.span.end as usize] == *name
+                    && matches!(one.code, "name.unknown" | "template.unknown")
+            };
+            let error = found.iter().find(named);
+            let error = error.unwrap_or_else(|| panic!("nothing is said about `{name}`"));
+            let fix = error.fixes.iter().find(|fix| fix.status == FixStatus::Certain);
+            let fix = fix.unwrap_or_else(|| panic!("`{name}` has no certain fix: {error:?}"));
+            edits.extend(fix.edits.iter().cloned());
+        }
+        let mut fixed = text;
+        for edit in edits {
+            assert_eq!(edit.span.start, edit.span.end, "{edit:?}");
+            fixed.insert_str(edit.span.start as usize, &edit.text);
+        }
+        let mut left = errors(&strict(&fixed));
+        left.retain(|one| {
+            ["name.unknown", "template.unknown", "import.unknown_item", "syntax.import"].contains(&one.code)
+        });
+        assert!(left.is_empty(), "{}: {left:#?}", module.name);
+    }
+}

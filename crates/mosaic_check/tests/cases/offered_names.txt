@@ -1,0 +1,152 @@
+# small prelude
+
+## a stroke of the library beside one of the package
+// file: main.mos
+func line(color: Color) -> LineCap = Stroke(width: 2px, color: color).cap
+// file: keys.mos
+export struct Stroke { key: string }
+
+## a stroke of the package beside one of the library
+// file: main.mos
+func undo() -> string = Stroke(key: "z").key
+// file: keys.mos
+export struct Stroke { key: string }
+
+## both fit
+// file: main.mos
+func named(stroke: Stroke) -> bool = true
+// file: keys.mos
+export struct Stroke { key: string }
+
+## a field on a form beside one of a game
+// file: main.mos
+component Name {
+  state name: string = ""
+  Field("Name") { TextInput(bind name) }
+}
+// file: board.mos
+export struct Field { row: int, column: int }
+
+## a type and not a component
+// file: main.mos
+func first(fields: List<Field>) -> int = fields[0].row
+// file: board.mos
+export struct Field { row: int, column: int }
+
+## a component beside an enum
+// file: main.mos
+component Undo { Button("Undo") }
+func is_left(button: PointerButton) -> bool = button == .primary
+// file: mouse.mos
+export enum Button { left, right }
+
+## nothing that fits
+// file: main.mos
+func left() -> Color = Stroke(size: 2px)
+// file: keys.mos
+export struct Stroke { key: string }
+
+## in front of a dot
+// file: main.mos
+func ways() -> bool = Method.get == .get
+
+## a template of the library
+component Remove { Box(use Primary) { Text("Remove") } }
+
+## a template that comes with its component
+import std.ui.{Button}
+
+component Remove { Button("Remove", use Primary) }
+
+## behind words
+component Page {
+  consume http
+  Text("Hello")
+}
+component Shown { provide http = http  Text("Hello") }
+
+## an own name wins
+struct Button { row: int }
+component Page { Text("${Button(row: 2).row}") }
+
+## a token of the library
+component Page { Text("Hello", pad: space.lg) }
+
+## a token of the library known through an import
+import std.ui.{Button}
+
+component Page { Column(gap: space.lg) { Button("Hello") } }
+
+## a design for its tokens
+import std.ui.{Base}
+
+component Page { Column(pad: space.lg) { Text("Hello") } }
+
+## a design for nothing
+import std.ui.{Base}
+
+component Page { Text("Hello") }
+
+## the button goes and its tokens stay
+import std.ui.{Button}
+
+component Page { Column(pad: space.lg) { Text("Hello") } }
+
+## a bare theme
+theme Ink {
+  color {
+    surface = #fbfaf4
+    text = #101a30
+    marked: Color = #ffe08a
+  }
+}
+
+component Page { Text("Hello", background: color.marked, color: color.text) }
+
+## a bare theme gives an accent
+theme Ink { color { accent = #a00000 } }
+
+## a bare theme turns the hue
+theme Ink { look { hue = 140.0 } }
+
+## a bare theme mixes
+theme Ink { color { marked: Color = soft(20.0) } }
+
+## a theme with the design
+import std.ui.{Base}
+
+theme Ink: Base { look { hue = 140.0 } }
+
+component Page { Text("Hello", pad: space.lg) }
+
+## a theme by its name
+component Page { Column(theme: BaseDark) { Text("Hello") } }
+
+## an app with a theme of the library
+component Page { Text("Hello") }
+app Pages { theme = TerminalTheme  window Main(title: "Page") { Page() } }
+
+## something similar that needs an import
+component Page { Buton("Hello") }
+
+## what everybody knows
+component Page {
+  state count = 0
+  Column(pad: 24px, gap: 12px, align: .start) {
+    Text("Pressed $count times")
+    Box(
+      role: .button,
+      pad: 8px,
+      border: Border(color.text, 1px),
+      radius: 6px,
+      when hovered { set opacity = 70% },
+      on click => count += 1,
+    ) { "Press" }
+  }
+}
+
+test "counts" {
+  let view = render Page()
+  view.find(.button, "Press").click()
+  expect view.text.contains("Pressed 1 times")
+}

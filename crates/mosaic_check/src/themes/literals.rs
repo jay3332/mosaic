@@ -1,6 +1,6 @@
 //! Values that are written out where the theme has something, and which token comes closest.
 
-use mosaic_base::{Diagnostic, FixStatus, Idx, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::const_intrinsics::{chroma, color_hex, hue, lightness};
 use mosaic_ir::opt::evaluate::Evaluator;
 use mosaic_ir::{Const, Expr, ExprKind, Program, Ty, TyId, TypeTable};
@@ -204,14 +204,8 @@ impl Checker<'_> {
 
     /// The tokens of a group that a module knows, in the order in which they are declared.
     fn tokens_for(&self, module: ModuleId, group: &str) -> Vec<(&'static str, mosaic_ir::TokenId)> {
-        let group = Symbol::new(group);
-        if !self.knows_group(module, group) {
-            return Vec::new();
-        }
-        let tokens = self.tokens.groups[&group].iter();
-        let mut tokens: Vec<_> = tokens.map(|(name, id)| (name.as_str(), *id)).collect();
-        tokens.sort_unstable_by_key(|(_, id)| id.index());
-        tokens
+        let tokens = self.known_tokens(module, Symbol::new(group)).into_iter();
+        tokens.map(|(name, id)| (name.as_str(), id)).collect()
     }
 }
 

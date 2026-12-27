@@ -8,6 +8,7 @@ mod assets;
 mod background;
 mod body;
 mod bounds;
+mod candidates;
 mod checker;
 mod circles;
 pub mod codes;
@@ -27,8 +28,10 @@ mod hash;
 mod heard;
 mod icons;
 mod idle;
+mod import_place;
 mod imports;
 mod index;
+mod inside;
 mod kept;
 mod kernels;
 mod lacking;
@@ -37,7 +40,7 @@ mod language;
 #[cfg(test)]
 #[path = "../../../ci/left_out.rs"]
 mod left_out;
-mod library;
+pub mod library;
 mod look;
 mod lost;
 mod member_blocks;
@@ -74,8 +77,9 @@ mod used;
 pub use apps::{Exports, exports, start};
 pub use assets::{Asset, Seen, is_picture};
 pub use checker::{Checked, check};
+pub use import_place::{ImportPlace, add_import, import_place};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
-pub use library::{Reach, reach};
+pub use library::{Reach, imports_for, reach};
 pub use look::{
     Called, Choice, ChoiceKind, Here, LOOK_STACK, Look, Looked, Origin, Parameter, look,
     look_on_this_thread,

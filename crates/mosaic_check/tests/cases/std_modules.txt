@@ -1,0 +1,111 @@
+# small prelude
+
+## the module that has a name
+component Note {
+  property day: Date
+  Button("Remove", on click => print("$day"))
+}
+
+## all names of a file at once
+component Shop {
+  state day: Date? = none
+  Card {
+    DateField("Day", bind day)
+    Button("Buy", use Primary, on click => {})
+  }
+}
+
+## the module is imported as a whole
+import std.json
+
+func read(text: string) -> Result<int, JsonError> = json.decode<int>(text)
+
+## a module that isn't imported
+func written(numbers: List<int>) -> string = json.encode(numbers)
+
+## a module without std before it
+import ui.{Button, Row}
+
+component Note { Row { Button("Remove") } }
+
+## modules of before
+import markdown
+import json
+
+component Note { property text: string  markdown.Markdown(json.encode(text)) }
+
+## names of modules of before
+import code.{parts}
+
+func count(text: string) -> int = parts(text, language: "mosaic").count
+
+## a document was a file
+import std.markdown.{File}
+
+struct Post { day: string }
+func title(post: File<Post>) -> string = post.title
+
+## names of the library itself
+import std.{Button, Date, Row}
+
+component Note { property day: Date  Row { Button("$day") } }
+
+## the library as a module
+import std
+
+## a module that doesn't exist
+import std.math.{clamp}
+
+func within(x: float) -> float = clamp(x, 0.0, 1.0)
+
+## a module with another name
+import std.math
+
+## a name of another module
+import std.ui.{Button, Point}
+
+func origin() -> Point = Point(0px, 0px)
+component Note { Button("${origin().x}") }
+
+## a name that needs no import
+import std.ui.{Button, Row}
+
+component Note { Row { Button("Remove") } }
+
+## another name for what needs no import
+import std.ui.{Row as Line}
+
+component Note { Line { Text("Hi") } }
+
+## a name of its own in the place of a view
+import std.prelude.{Row as Line}
+
+component Row { Line { Text("Hi") } }
+component Note { Row() }
+
+## the prelude as it is anyway
+import std.prelude.{Row}
+
+component Note { Row { Text("Hi") } }
+
+## a service
+import std.http.{http, HttpError}
+
+component Note {
+  consume http
+  state text: string = ""
+  Text(text)
+  mount { text = (await http.get("https://example.com/a")).value?.text ?? "" }
+}
+
+func said(error: HttpError) -> string = error.message
+
+## an item as a module
+import std.ui.Button
+
+component Note { Button("Remove") }
+
+## something unused
+import std.ui.{Button, Primary}
+
+component Note { Button("Remove", use Primary) }

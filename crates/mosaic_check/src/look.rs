@@ -6,7 +6,8 @@ use mosaic_base::{FileId, Span, Symbol};
 use mosaic_ir::{Ty, TyId, TypeTable};
 
 use crate::checker::{Checked, Checker};
-use crate::decl::{Def, ModuleId, TypeDef};
+use crate::decl::{Def, Inside, ModuleId, TypeDef};
+use crate::library::EVERYTHING;
 use crate::index::DefinitionId;
 use crate::project::Project;
 use crate::syms::sym;
@@ -126,6 +127,8 @@ pub enum Origin {
     Module,
     /// The standard library.
     Library,
+    /// This public module of the library, such as `ui`. It has to be imported first.
+    Importable(&'static str),
 }
 
 /// A call around a place.
@@ -275,12 +278,13 @@ impl Checker<'_> {
     }
 
     /// The items of another module, when an editor asks about the name after its dot.
-    pub fn items_here(&mut self, inside: ModuleId, name: Span, from: ModuleId) {
+    pub fn items_here(&mut self, inside: Inside, name: Span, from: ModuleId) {
         if !self.is_here(name) {
             return;
         }
-        let names = self.modules[inside].names.iter();
-        let names = names.filter(|(_, e)| e.import.is_none() && (e.exported || inside == from));
+        let is_own = inside == Inside::Module(from);
+        let names = self.names_in(inside).iter();
+        let names = names.filter(|(_, e)| e.import.is_none() && (e.exported || is_own));
         let entries: Vec<(Symbol, Def)> = names.map(|(name, e)| (*name, e.def)).collect();
         let choices = entries.into_iter();
         let choices = choices.filter_map(|(name, def)| self.choice(name, def, Origin::Member));
@@ -328,13 +332,22 @@ impl Checker<'_> {
     pub fn module_choices(&mut self, module: ModuleId, wanted: Wanted) -> Vec<Choice> {
         let own = self.modules[module].names.iter();
         let own = own.map(|(name, e)| (*name, e.def, Origin::Module));
-        let library = self.prelude.iter();
+        let library = self.known_in(module).iter();
         let library = library.map(|(name, e)| (*name, e.def, Origin::Library));
-        let all: Vec<(Symbol, Def, Origin)> = own.chain(library).collect();
+        let mut all: Vec<(Symbol, Def, Origin)> = own.chain(library).collect();
+        if self.project.has_small_prelude() && !self.modules[module].is_std {
+            let services = self.behind_words.iter();
+            let services = services.filter(|_| wanted == Wanted::Need);
+            all.extend(services.map(|(name, e)| (*name, e.def, Origin::Library)));
+            for public in self.publics.iter().filter(|p| p.about.name != EVERYTHING) {
+                let origin = Origin::Importable(public.about.name);
+                all.extend(public.names.iter().map(|(name, e)| (*name, e.def, origin)));
+            }
+        }
         let mut out = Vec::new();
         for (name, def, origin) in all {
             // Modules have something of any kind.
-            if wanted.accepts(def) || matches!(def, Def::Module(_)) {
+            if wanted.accepts(def) || def.inside().is_some() {
                 out.extend(self.choice(name, def, origin));
             }
         }
@@ -365,7 +378,7 @@ impl Checker<'_> {
                 ty = Some(self.program.globals[id].ty);
                 ChoiceKind::Const
             }
-            Def::Module(_) => ChoiceKind::Module,
+            Def::Module(_) | Def::Public(_) => ChoiceKind::Module,
             Def::Service(_) => ChoiceKind::Service,
             Def::Context(id) => {
                 ty = Some(self.program.contexts[id].ty);

@@ -593,7 +593,7 @@ fn with_importers(workspace: &Workspace, mut files: BTreeSet<FileId>) -> BTreeSe
             if files.contains(&other) {
                 continue;
             }
-            let Some(path) = project.import_path(file, other) else {
+            let Some(path) = project.path_from(file, other) else {
                 continue;
             };
             let items = &project.parsed(other).module.items;

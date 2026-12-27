@@ -68,8 +68,9 @@ impl<'a> Body<'_, 'a> {
         let ast::ExprKind::Name(name) = call.callee.kind else {
             return false;
         };
-        let own = self.c.modules[self.env.module].names.get(&name);
-        let found = own.or_else(|| self.c.prelude.get(&name));
+        let module = self.env.module;
+        let own = self.c.modules[module].names.get(&name);
+        let found = own.or_else(|| self.c.known_in(module).get(&name));
         found.is_some_and(|entry| match entry.def {
             Def::Other(id) => self.c.others[id].is_view(),
             _ => false,

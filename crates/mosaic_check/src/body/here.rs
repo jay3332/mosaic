@@ -81,11 +81,13 @@ impl<'a> Body<'_, 'a> {
         let below = self.c.underlying(below);
         let mut implied = self.members_of(TypeOrName::Type(below), false, Origin::Member);
         implied.retain(|c| c.ty == Some(below));
-        let groups = self.c.tokens.groups.iter();
-        let mut all: Vec<_> = groups
-            .filter(|(group, _)| self.c.knows_group(self.env.module, **group))
-            .flat_map(|(group, tokens)| tokens.iter().map(|(name, id)| (*id, *group, *name)))
-            .collect();
+        let module = self.env.module;
+        let groups = self.c.known_groups(module);
+        let tokens = groups.flat_map(|group| {
+            let tokens = self.c.known_tokens(module, group).into_iter();
+            tokens.map(move |(name, id)| (id, group, name))
+        });
+        let mut all: Vec<_> = tokens.collect();
         all.sort_unstable_by_key(|(id, ..)| *id);
         let mut tokens = Vec::new();
         for (id, group, name) in all {
@@ -299,10 +301,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn choices_of(&mut self, group: Symbol) -> Vec<Choice> {
-        let tokens = self.c.tokens.groups[&group].iter();
-        let mut tokens: Vec<_> = tokens.map(|(name, id)| (*name, *id)).collect();
-        // As they are declared: scales go from small to large.
-        tokens.sort_unstable_by_key(|(_, id)| *id);
+        let tokens = self.c.known_tokens(self.env.module, group);
         let mut out = Vec::new();
         for (name, id) in tokens {
             let ty = known(self.c.token_type(id));

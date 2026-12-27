@@ -146,10 +146,11 @@ impl<'a> Body<'_, 'a> {
         let entry = match &call.callee.kind {
             ast::ExprKind::Name(name) => self.c.lookup(module, *name),
             ast::ExprKind::Member { object, name, .. } => match &object.kind {
-                ast::ExprKind::Name(of) => match self.c.lookup(module, *of).map(|e| e.def) {
-                    Some(Def::Module(of)) => self.c.modules[of].names.get(&name.name).copied(),
-                    _ => None,
-                },
+                ast::ExprKind::Name(of) => {
+                    let inside = self.c.lookup(module, *of);
+                    let inside = inside.and_then(|entry| entry.def.inside());
+                    inside.and_then(|inside| self.c.item_in(inside, name.name))
+                }
                 _ => None,
             },
             // The parser reports what isn't a name.

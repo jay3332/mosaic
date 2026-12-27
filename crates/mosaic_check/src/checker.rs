@@ -17,8 +17,8 @@ use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
     AliasDecl, AliasId, DefaultOf, Entry, Extend, ExtendId, FuncInfo, Head, Member, MemberId,
-    Module, ModuleId, OpaqueDecl, OpaqueDeclId, Other, OtherId, Owner, Place, Sig, Structural,
-    TypeParams,
+    Module, ModuleId, OpaqueDecl, OpaqueDeclId, Other, OtherId, Owner, Place, PublicId,
+    PublicModule, Sig, Structural, TypeParams,
 };
 use crate::effects::Effect;
 use crate::externs::ExternInfo;
@@ -126,8 +126,13 @@ pub(crate) struct Checker<'a> {
     pub index: SemanticIndex,
 
     pub modules: IndexVec<ModuleId, Module<'a>>,
+    /// What the files of the library know: all of it, except for the parts that nothing else in it uses.
+    pub library: Map<Symbol, Entry>,
     /// What every module knows without an import.
     pub prelude: Map<Symbol, Entry>,
+    /// Services and contexts of the library that are found where one is meant.
+    pub behind_words: Map<Symbol, Entry>,
+    pub publics: IndexVec<PublicId, PublicModule>,
     pub structs: IndexVec<StructId, Place<&'a ast::Struct>>,
     /// Those that are made for the events of a component have no declaration.
     pub enums: IndexVec<EnumId, Place<Option<&'a ast::Enum>>>,
@@ -306,7 +311,10 @@ impl<'a> Checker<'a> {
             diagnostics: Vec::new(),
             index: SemanticIndex::default(),
             modules: IndexVec::new(),
+            library: Map::default(),
             prelude: Map::default(),
+            behind_words: Map::default(),
+            publics: IndexVec::new(),
             structs: IndexVec::new(),
             enums: IndexVec::new(),
             traits: IndexVec::new(),
@@ -461,6 +469,7 @@ impl<'a> Checker<'a> {
         if self.look.files.is_none() && !self.is_for_show() {
             self.unused_declarations();
         }
+        self.needs_no_base();
         self.finish_diagnostics();
         if self.used.lacks_icons {
             return None;

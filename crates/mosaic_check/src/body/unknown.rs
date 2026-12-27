@@ -2,6 +2,7 @@
 
 use mosaic_abi::Interaction;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::TypeTable;
 use mosaic_syntax::ast::{self, Ident};
 
 use super::Body;
@@ -159,7 +160,11 @@ impl<'a> Body<'_, 'a> {
             self.c.fix_again(name);
             return;
         }
-        if self.report_meant(name) || self.report_setter(name) || self.report_let_of_view(name) {
+        if self.report_theme_func(name)
+            || self.report_meant(name)
+            || self.report_setter(name)
+            || self.report_let_of_view(name)
+        {
             return;
         }
         if FACTS.iter().any(|f| name.name == **f) {
@@ -243,9 +248,37 @@ impl<'a> Body<'_, 'a> {
             known.extend(Interaction::ALL.iter().map(|i| Symbol::new(i.name())));
         }
         self.uses_similar(name.name);
+        let wanted = self.wanted_of(name.span);
         self.c
-            .unknown_name(name, self.env.module, Wanted::Value, &known);
+            .unknown_name(name, self.env.module, wanted, &known);
         self.has_ended(name);
+    }
+
+    /// Reports `neutral(0.5, 0.1)` in a theme that doesn't extend `Base`, whose function that is.
+    fn report_theme_func(&mut self, name: Ident) -> bool {
+        let (Some(theme), Some(base)) = (self.theme, self.c.base_theme()) else {
+            return false;
+        };
+        if !self.c.themes.infos[base].funcs.contains_key(&name.name) {
+            return false;
+        }
+        let (word, of) = (name.name, self.c.program.themes[theme].name);
+        let message = format!("`{word}` is a function of the theme `Base`, and `{of}` doesn't extend it");
+        let diagnostic = Diagnostic::error("name.unknown", name.span, message);
+        self.c.needs_base(theme, diagnostic);
+        true
+    }
+
+    /// What the name of something unknown stands for by its place.
+    fn wanted_of(&mut self, name: Span) -> Wanted {
+        let is_view = self.view_called == Some(name) || self.implied == Some(TypeTable::VIEW);
+        if is_view {
+            return Wanted::View;
+        }
+        match self.implied.is_some() && self.implied == self.c.theme_ty() {
+            true => Wanted::Theme,
+            false => Wanted::Value,
+        }
     }
 
     /// Reports a name that is a member of `self` from an `extend` that the module doesn't see.
@@ -316,7 +349,7 @@ impl<'a> Body<'_, 'a> {
             format!("`{text}` is {what}, not a value"),
         );
         match def {
-            Def::Module(_) => {
+            Def::Module(_) | Def::Public(_) => {
                 diagnostic = diagnostic.note(format!("its items are used as `{text}.name`"));
             }
             Def::Service(_) => {

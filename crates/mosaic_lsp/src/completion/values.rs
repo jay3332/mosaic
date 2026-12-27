@@ -176,6 +176,7 @@ impl List<'_> {
             Origin::Instance => 10,
             Origin::Module => 20,
             Origin::Library => 30,
+            Origin::Importable(_) => 40,
         };
         // Nothing begins with a group of tokens but a value. Where a token fits, all of them are offered with their groups.
         if choice.kind == ChoiceKind::Group {
@@ -738,7 +739,7 @@ pub fn component_called(project: &Project, own: FileId, name: Symbol) -> Option<
     }
     let nearness = |file: FileId| {
         let is_imported = || {
-            let path = project.import_path(file, own);
+            let path = project.path_from(file, own);
             path.is_some_and(|path| imported.contains(&path))
         };
         match () {

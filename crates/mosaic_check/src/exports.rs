@@ -155,7 +155,7 @@ impl<'a> Checker<'a> {
             self.no_private(ty, scope, &all);
         }
         for need in &f.needs {
-            let entry = self.lookup(scope.module, need.name);
+            let entry = self.need(scope.module, need.name);
             if let Some(entry) = entry
                 && entry.import.is_none()
                 && !entry.exported

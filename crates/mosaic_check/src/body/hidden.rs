@@ -75,7 +75,7 @@ impl<'a> Body<'_, 'a> {
         let module = self.env.module;
         let entry = self.c.modules[module].names.get(&name.name).copied();
         let is_own = entry.is_some();
-        let entry = entry.or_else(|| self.c.prelude.get(&name.name).copied());
+        let entry = entry.or_else(|| self.c.known_in(module).get(&name.name).copied());
         let Some(Entry {
             def: Def::Func(_),
             import,

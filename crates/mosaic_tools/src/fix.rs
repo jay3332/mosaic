@@ -221,7 +221,7 @@ impl State {
                 taken.push(candidate);
             }
         }
-        let texts = match self.texts(workspace, &edits) {
+        let texts = match self.texts(workspace, &with_joined_imports(&edits)) {
             Some(texts) => texts,
             // One of them breaks a file. Find out which.
             None => {
@@ -230,7 +230,7 @@ impl State {
                 for candidate in taken {
                     let mut with = edits.clone();
                     with.extend(fits(&edits, &candidate.fix.edits).unwrap_or_default());
-                    if self.texts(workspace, &with).is_some() {
+                    if self.texts(workspace, &with_joined_imports(&with)).is_some() {
                         edits = with;
                         good.push(candidate);
                     } else {
@@ -238,9 +238,11 @@ impl State {
                     }
                 }
                 taken = good;
-                self.texts(workspace, &edits).unwrap_or_default()
+                self.texts(workspace, &with_joined_imports(&edits))
+                    .unwrap_or_default()
             }
         };
+        let edits = with_joined_imports(&edits);
         let applied = taken.iter().map(|chosen| {
             let file = workspace.sources().file(chosen.span.file);
             let at = line_col(file, chosen.span.start);
@@ -560,12 +562,72 @@ fn clash(a: &Edit, b: &Edit) -> bool {
         return false;
     }
     let (from, to) = (a.span.start.max(b.span.start), a.span.end.min(b.span.end));
+    // Whole lines can be added in any order, and so can imports and more names for one.
+    let is_line = |edit: &Edit| edit.text.ends_with('\n') || added_import(edit).is_some();
+    let is_name = |edit: &Edit| edit.text.strip_prefix(", ").is_some_and(is_word);
     match (a.span.is_empty(), b.span.is_empty()) {
         (false, false) => from < to,
-        // Whole lines can be added in any order.
-        (true, true) => from == to && !(a.text.ends_with('\n') && b.text.ends_with('\n')),
+        (true, true) => from == to && ![is_line, is_name].iter().any(|is| is(a) && is(b)),
         _ => from <= to,
     }
+}
+
+fn is_word(text: &str) -> bool {
+    text.chars().all(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// The import that an edit adds, without the lines around it.
+fn added_import(edit: &Edit) -> Option<&str> {
+    let import = edit.text.trim();
+    let is_import = edit.span.is_empty() && import.starts_with("import ") && !import.contains('\n');
+    is_import.then_some(import)
+}
+
+/// The same edits with all imports that are added at one place in a single one: a line for each module.
+fn with_joined_imports(edits: &[Edit]) -> Vec<Edit> {
+    let mut joined: Vec<Edit> = Vec::new();
+    let mut imports: BTreeMap<(FileId, u32), BTreeMap<&str, Vec<&str>>> = BTreeMap::new();
+    for edit in edits {
+        let Some(import) = added_import(edit) else {
+            joined.push(edit.clone());
+            continue;
+        };
+        let place = (edit.span.file, edit.span.start);
+        let modules = imports.entry(place).or_insert_with(|| {
+            joined.push(edit.clone());
+            BTreeMap::new()
+        });
+        let (module, names) = match import.split_once(".{") {
+            Some((module, names)) => (module, names.trim_end_matches('}')),
+            None => (import, ""),
+        };
+        modules.entry(module).or_default().push(names);
+    }
+    for edit in &mut joined {
+        let place = (edit.span.file, edit.span.start);
+        if added_import(edit).is_none() {
+            continue;
+        }
+        let Some(modules) = imports.get(&place) else {
+            continue;
+        };
+        let mut lines = Vec::new();
+        for (module, names) in modules {
+            // As a whole, and names out of it.
+            if names.contains(&"") {
+                lines.push((*module).to_owned());
+            }
+            let mut names: Vec<&str> = names.iter().copied().filter(|n| !n.is_empty()).collect();
+            names.sort_unstable();
+            if !names.is_empty() {
+                lines.push(format!("{module}.{{{}}}", names.join(", ")));
+            }
+        }
+        let start = edit.text.len() - edit.text.trim_start().len();
+        let end = edit.text.trim_end().len();
+        edit.text.replace_range(start..end, &lines.join("\n"));
+    }
+    joined
 }
 
 /// What `mosaic fix` says: what was done, and what is left.

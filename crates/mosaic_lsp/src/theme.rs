@@ -60,7 +60,7 @@ impl<'a> Look<'a> {
                 }
             }
         }
-        let base = Symbol::new("Base");
+        let (plain, base) = (Symbol::new("Plain"), Symbol::new("Base"));
         let mut chain = Vec::new();
         let mut next = Some(used.unwrap_or(base));
         while let Some(&(theme, file)) = next.and_then(|name| themes.get(&name)) {
@@ -71,7 +71,9 @@ impl<'a> Look<'a> {
             chain.push((theme, file));
             next = match &theme.base {
                 Some(path) => path.parts.last().map(|name| name.name),
-                None => (theme.name.name != base).then_some(base),
+                None if theme.name.name == plain => None,
+                None if project.has_small_prelude() || project.is_std(file) => Some(plain),
+                None => Some(base),
             };
         }
         let mut look = Self {

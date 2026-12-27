@@ -279,15 +279,9 @@ impl<'a> Checker<'a> {
             self.report(diagnostic);
             return None;
         }
-        let token = self
-            .tokens
-            .groups
-            .get(&group.name)?
-            .get(&name.name)
-            .copied();
-        let Some(token) = token else {
-            let names: Vec<Symbol> = self.tokens.groups[&group.name].keys().copied().collect();
-            let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+        let Some(token) = self.known_token(module, group.name, name.name) else {
+            let names = self.known_tokens(module, group.name);
+            let mut names: Vec<&str> = names.iter().map(|(name, _)| name.as_str()).collect();
             names.sort_unstable();
             let diagnostic = Diagnostic::error(
                 "explore.target",

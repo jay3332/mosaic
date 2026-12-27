@@ -460,7 +460,7 @@ fn how_files_are_imported() {
     let row = project.add_file(main, "cards/row.mos", "");
     let axis = project.add_file(charts, "axis.mos", "");
     let itself = project.add_file(charts, "graphs.mos", "");
-    let path = |file, from| project.import_path(file, from);
+    let path = |file, from| project.path_from(file, from);
     assert_eq!(path(row, own).as_deref(), Some("cards.row"));
     assert_eq!(path(axis, own).as_deref(), Some("graphs.axis"));
     assert_eq!(path(itself, own).as_deref(), Some("graphs"));

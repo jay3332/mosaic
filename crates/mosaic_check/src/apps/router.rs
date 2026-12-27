@@ -62,7 +62,7 @@ impl<'a> Checker<'a> {
         let Some((comp, _)) = self.apps.router else {
             return;
         };
-        let service = match self.prelude.get(&Symbol::new("router")).map(|e| e.def) {
+        let service = match self.library_item("router").map(|entry| entry.def) {
             Some(Def::Service(service)) => service,
             _ => return,
         };

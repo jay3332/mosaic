@@ -10,7 +10,7 @@ use super::{Body, LocalName, VarId};
 use crate::checker::{GlobalState, Mention};
 use crate::comps::Change;
 use crate::comps::{CodeRole, InstanceKind, InstanceName, Sort};
-use crate::decl::{Def, Entry, ModuleId, Needed, OtherId, TypeDef};
+use crate::decl::{Def, Entry, Inside, Needed, OtherId, TypeDef};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName};
 
@@ -39,7 +39,7 @@ enum Named {
 
 /// Something before a `.` that isn't a value.
 pub(super) enum Prefix {
-    Module(ModuleId),
+    Module(Inside),
     Type(TypeOrName),
     Service(ServiceId),
     /// A component, for its events.
@@ -257,15 +257,17 @@ impl<'a> Body<'_, 'a> {
             return Some(Named::Entry(entry));
         }
         // Functions see the tokens of the place that calls them.
-        let is_group = self.c.knows_group(module, name);
-        is_group.then_some(Named::Group(name))
+        if self.c.knows_group(module, name) {
+            return Some(Named::Group(name));
+        }
+        // Tests and the app have nothing to say with that they need a service. Others hear that they have to.
+        self.c.behind_words.get(&name).copied().map(Named::Entry)
     }
 
     /// Whether `group.name` is a token, also if a member of the component has the name of the group.
     pub(super) fn names_token(&mut self, group: Symbol, name: Symbol) -> bool {
-        let tokens = self.c.tokens.groups.get(&group);
-        tokens.is_some_and(|tokens| tokens.contains_key(&name))
-            && self.c.knows_group(self.env.module, group)
+        let token = self.c.known_token(self.env.module, group, name);
+        token.is_some()
             && matches!(self.find(group), Some(Named::Group(_) | Named::Instance(_)))
     }
 
@@ -469,8 +471,8 @@ impl<'a> Body<'_, 'a> {
         {
             self.hidden_by_group(group, hidden, span)
         } else {
-            let tokens = self.c.tokens.groups[&group].keys();
-            match tokens.map(|n| n.as_str()).min() {
+            let tokens = self.c.known_tokens(self.env.module, group);
+            match tokens.iter().map(|(name, _)| name.as_str()).min() {
                 Some(first) => diagnostic.note(format!("a token is written as `{group}.{first}`")),
                 None => diagnostic,
             }
@@ -512,15 +514,17 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// `color.accent`
-    pub(super) fn token(&mut self, group: Symbol, name: Ident) -> Target<'a> {
+    pub(super) fn token(&mut self, group: Ident, name: Ident) -> Target<'a> {
         if name.name == Symbol::EMPTY {
             return Target::Error;
         }
-        self.tokens_here(name.span, group);
-        let Some(id) = self.c.tokens.groups[&group].get(&name.name).copied() else {
-            self.c.unknown_token(group, name);
+        self.tokens_here(name.span, group.name);
+        let module = self.env.module;
+        let Some(id) = self.c.known_token(module, group.name, name.name) else {
+            self.c.unknown_token(module, group, name, self.theme);
             return Target::Error;
         };
+        self.c.uses_token(module, id);
         let def = self.c.tokens.infos[id].def;
         self.c.index.refer(name.span, def);
         if !self.has_theme(name.span) {
@@ -729,7 +733,7 @@ impl<'a> Body<'_, 'a> {
         };
         match self.find(*symbol)? {
             Named::Entry(Entry {
-                def: Def::Module(_) | Def::Other(_),
+                def: Def::Module(_) | Def::Public(_) | Def::Other(_),
                 ..
             }) => self.prefix(e),
             _ => None,
@@ -738,7 +742,8 @@ impl<'a> Body<'_, 'a> {
 
     fn entry_prefix(&mut self, entry: Entry, name: Ident) -> Option<Prefix> {
         let prefix = match entry.def {
-            Def::Module(module) => Prefix::Module(module),
+            Def::Module(id) => Prefix::Module(Inside::Module(id)),
+            Def::Public(id) => Prefix::Module(Inside::Public(id)),
             Def::Type(def) => Prefix::Type(self.type_named(def)),
             Def::Error => Prefix::Error,
             Def::Service(id) if self.test.is_some() => Prefix::Service(id),
@@ -756,7 +761,7 @@ impl<'a> Body<'_, 'a> {
                 Prefix::Error
             }
             Def::Func(func) if self.c.lang.asset == Some(func) => {
-                Prefix::Module(self.c.lang.asset_members?)
+                Prefix::Module(Inside::Module(self.c.lang.asset_members?))
             }
             // The name of a theme is a value.
             Def::Other(id) if self.c.themes.by_item.contains_key(&id) => return None,

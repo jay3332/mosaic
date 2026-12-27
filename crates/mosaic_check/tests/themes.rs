@@ -147,6 +147,40 @@ fn a_list_of_all_tokens() {
     assert_eq!(places, ["crest(4px)", "crest(4px)", "12px"]);
 }
 
+/// Whoever imports a design keeps the ground, the text and the ring that a bare program has.
+#[test]
+fn base_begins_with_the_values_of_plain() {
+    let project = project(
+        "component Page { property all: List<Theme> = [Plain, Plain.dark, Base, Base.dark]  Text(\"a\") }",
+    );
+    let program = check_all(&project).program;
+    let theme = |name: &str| {
+        let mut all = program.themes.iter_enumerated();
+        all.find(|(_, t)| t.name == name).expect("the theme").0
+    };
+    let themes = ["Plain", "Base", "PlainDark", "BaseDark"].map(theme);
+    let tokens = token_values(&program, &themes);
+    for name in [
+        "look.dark",
+        "color.surface",
+        "color.text",
+        "color.focus",
+        "font.body",
+        "motion.settle",
+        "motion.enter",
+        "motion.exit",
+    ] {
+        let token = tokens.iter().find(|t| t.name == name).expect("the token");
+        let shown = token.values.iter().map(|value| {
+            let value = value.value.as_ref().expect("a value");
+            print::expr(&program, None, &Default::default(), value)
+        });
+        let shown: Vec<String> = shown.collect();
+        assert_eq!(shown[0], shown[1], "{name}");
+        assert_eq!(shown[2], shown[3], "{name} in the dark");
+    }
+}
+
 /// A group belongs to the package of its theme: those that depend on it know it, and it means nothing in those that it depends on.
 #[test]
 fn a_group_is_a_name_only_where_its_package_is_known() {

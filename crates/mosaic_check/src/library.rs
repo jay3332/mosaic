@@ -1,20 +1,329 @@
-//! Which modules of the standard library a program has to import.
+//! Where every name of the standard library lives: known without an import, behind a word such as `consume`, or in one of the public
+//! modules, such as `std.ui`.
+//!
+//! The files that the library is made of are something else. Programs never name them.
 
-/// The modules that need it, and the names that they have in an import. The names in most of them are too common to be known
-/// everywhere, such as `parse`, and nobody wants to be offered every icon twice.
-const IMPORTED: [(&str, &str); 3] = [
-    ("code", "ui.code"),
-    ("markdown", MARKDOWN),
-    ("std.icons.all", "icons.all"),
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+use mosaic_syntax::ast::{Item, ItemKind};
+
+use crate::project::Project;
+
+mod fragment;
+
+pub use fragment::imports_for;
+
+/// What every file knows without an import. A name joins only if the language itself knows it, if nearly every program needs it, if it is a
+/// view without a look, or if such a view can't be used without writing it. When in doubt, it is imported.
+pub const PRELUDE: [&str; 58] = [
+    // Types of the language.
+    "bool", "char", "string", "int", "int8", "int16", "int64", "uint8", "uint16", "uint32", "uint64",
+    "float", "float32", "void", "never",
+    // Types of literals.
+    "px", "fr", "deg", "Color", "Duration", "Ratio", "ByteSize",
+    // `[…]`, `[a: b]`, and what `for` goes through.
+    "List", "Map", "Set",
+    // What a component shows.
+    "View",
+    // Traits that are needed in bounds, or that operators stand for.
+    "Equatable", "Hashable", "Codable", "Comparable", "Order", "Describable",
+    // Behind `try` and `?`, and what `async computed` gives.
+    "Result", "Load",
+    // Files of the program.
+    "image", "asset",
+    "min", "max", "run", "panic", "print",
+    // Views without a look.
+    "Row", "Column", "Box", "Grid", "Flow", "Scroll", "Spacer", "Text", "Span", "TextInput", "Image", "Icon", "Layer",
+    "Router",
+    // What has to be written by name to use them.
+    "Border", "Font", "Transition",
 ];
 
-/// The module with the members of the function `asset`, which are found through it.
-pub(crate) const ASSET_MEMBERS: &str = "core.asset";
+/// Services, and one context, that are found only where a service or context is meant: behind `consume`, `needs`, `provide` and `with`, and in
+/// `service S for`. The list is closed. A service that comes later is imported from its module, as `toasts` is.
+pub const BEHIND_WORDS: [&str; 14] = [
+    "clock", "random", "http", "storage", "files", "notifications", "share", "clipboard", "router", "window", "focus", "system", "log",
+    "locale",
+];
 
-/// The module with `markdown.files`, which the checker does a part of.
-pub(crate) const MARKDOWN: &str = "ui.markdown";
+/// A module of the library as programs import it.
+#[derive(Debug)]
+pub struct Public {
+    /// As it is written after `std.`: `ui`.
+    pub name: &'static str,
+    /// One sentence about it.
+    pub about: &'static str,
+    /// The files whose names it exports, unless [`ELSEWHERE`] says something else.
+    files: &'static [&'static str],
+    /// The file that stands for all of it.
+    main: &'static str,
+}
 
-/// How a program gets at what a module of the library exports.
+impl Public {
+    /// As a program writes it: `std.ui`.
+    pub fn path(&self) -> String {
+        format!("std.{}", self.name)
+    }
+
+    /// The path of the file that stands for it: `ui/basics.mos`.
+    pub fn main_file(&self) -> String {
+        format!("{}.mos", self.main.replace('.', "/"))
+    }
+
+    /// The path of that file as a module: `ui.basics`.
+    pub(crate) fn main(&self) -> &'static str {
+        self.main
+    }
+
+    /// The names that it exports, sorted.
+    pub fn names(&self) -> impl Iterator<Item = &'static str> {
+        let is_here = |home: &Home| match home {
+            Home::Module(name) => *name == self.name,
+            Home::Prelude | Home::Behind => self.name == EVERYTHING,
+        };
+        HOMES
+            .iter()
+            .filter(move |(_, homes)| homes.iter().any(is_here))
+            .map(|(name, _)| &**name)
+    }
+}
+
+/// The first part of the paths of all public modules.
+pub(crate) const LIBRARY: &str = "std";
+
+/// The module that exports what needs no import, for a file with a name of its own in its place.
+pub(crate) const EVERYTHING: &str = "prelude";
+
+/// All public modules.
+pub const MODULES: [Public; 21] = [
+    Public {
+        name: "app",
+        about: "What the program itself can say and hear",
+        files: &[],
+        main: "core.types",
+    },
+    Public {
+        name: "binary",
+        about: "Bytes",
+        files: &[],
+        main: "core.bytes",
+    },
+    Public {
+        name: "code",
+        about: "Programs as text in colors",
+        files: &["ui.code"],
+        main: "ui.code",
+    },
+    Public {
+        name: "drawing",
+        about: "Drawing by hand, and layouts of your own",
+        files: &["core.drawing"],
+        main: "core.drawing",
+    },
+    Public {
+        name: "files",
+        about: "Answers of the service `files` and of `storage`",
+        files: &[],
+        main: "core.services",
+    },
+    Public {
+        name: "http",
+        about: "Requests and their answers",
+        files: &[],
+        main: "core.services",
+    },
+    Public {
+        name: "icons",
+        about: "The list of all icons",
+        files: &["icons.all"],
+        main: "icons.all",
+    },
+    Public {
+        name: "input",
+        about: "Keys, pointers, dragging, editing text",
+        files: &["core.input", "core.commands", "core.editing"],
+        main: "core.input",
+    },
+    Public {
+        name: "json",
+        about: "JSON",
+        files: &["core.json"],
+        main: "core.json",
+    },
+    Public {
+        name: "locale",
+        about: "Languages and their ways to write",
+        files: &["core.locale"],
+        main: "core.locale",
+    },
+    Public {
+        name: "markdown",
+        about: "Texts in Markdown",
+        files: &[MARKDOWN],
+        main: MARKDOWN,
+    },
+    Public {
+        name: "num",
+        about: "More kinds of numbers",
+        files: &[
+            "core.numbers",
+            "core.math",
+            "core.random",
+            "core.simd",
+            "core.vectors",
+            "core.collections",
+        ],
+        main: "core.numbers",
+    },
+    Public {
+        name: EVERYTHING,
+        about: "What needs no import, for a file that has a name of its own in its place",
+        files: &[],
+        main: "core.types",
+    },
+    Public {
+        name: "regex",
+        about: "Patterns in texts",
+        files: &["core.regex"],
+        main: "core.regex",
+    },
+    Public {
+        name: "style",
+        about: "Values for arguments and themes",
+        files: &["core.style"],
+        main: "core.style",
+    },
+    Public {
+        name: "test",
+        about: "Stand-ins and checks for tests",
+        files: &["core.test", "ui.specs"],
+        main: "core.test",
+    },
+    Public {
+        name: "text",
+        about: "Searching in texts",
+        files: &[],
+        main: "ui.pickers",
+    },
+    Public {
+        name: "threads",
+        about: "Work beside the interface",
+        files: &[],
+        main: "core.types",
+    },
+    Public {
+        name: "time",
+        about: "Days, times and moments",
+        files: &["core.dates"],
+        main: "core.dates",
+    },
+    Public {
+        name: "ui",
+        about: "Components with a design, and the theme that they share",
+        files: &[
+            "ui.basics",
+            "ui.buttons",
+            "ui.charts",
+            "ui.dates",
+            "ui.fields",
+            "ui.lists",
+            "ui.navigation",
+            "ui.overlays",
+            "ui.panes",
+            "ui.pickers",
+            "ui.theme",
+        ],
+        main: "ui.basics",
+    },
+    Public {
+        name: "url",
+        about: "Addresses",
+        files: &["core.url"],
+        main: "core.url",
+    },
+];
+
+/// The module of each name that isn't in the one of its file, and of those that the checker makes.
+const ELSEWHERE: [(&str, &str); 25] = [
+    // core.types
+    ("Point", "drawing"),
+    ("Size", "drawing"),
+    ("Rect", "drawing"),
+    ("Direction", "input"),
+    ("TextDirection", "style"),
+    ("Bytes", "binary"),
+    ("clamp", "num"),
+    ("Fidelity", "app"),
+    ("Optimize", "app"),
+    ("in_background", "threads"),
+    // core.style
+    ("FillRule", "drawing"),
+    // core.services
+    ("Instant", "time"),
+    ("HttpError", "http"),
+    ("Method", "http"),
+    ("Request", "http"),
+    ("Response", "http"),
+    ("FileError", "files"),
+    ("StorageProblem", "files"),
+    ("ShareResult", "app"),
+    ("Problem", "app"),
+    // ui.pickers
+    ("search", "text"),
+    ("match_score", "text"),
+    // Made by the checker.
+    ("Component", "test"),
+    ("ViewFacts", "test"),
+    ("Words", "locale"),
+];
+
+/// Names that have moved: the module and name of before, and those of now.
+const MOVED: [(&str, &str, &str, &str); 1] = [("markdown", "File", "markdown", "Document")];
+
+/// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
+const OTHER_WORDS: [(&str, &str); 38] = [
+    ("math", "num"),
+    ("numbers", "num"),
+    ("int", "num"),
+    ("float", "num"),
+    ("sync", "threads"),
+    ("thread", "threads"),
+    ("task", "threads"),
+    ("concurrency", "threads"),
+    ("atomic", "threads"),
+    ("fs", "files"),
+    ("file", "files"),
+    ("io", "files"),
+    ("date", "time"),
+    ("datetime", "time"),
+    ("bytes", "binary"),
+    ("buffer", "binary"),
+    ("string", "text"),
+    ("strings", "text"),
+    ("regexp", "regex"),
+    ("re", "regex"),
+    ("net.http", "http"),
+    ("fetch", "http"),
+    ("canvas", "drawing"),
+    ("graphics", "drawing"),
+    ("geometry", "drawing"),
+    ("components", "ui"),
+    ("widgets", "ui"),
+    ("controls", "ui"),
+    ("theme", "style"),
+    ("css", "style"),
+    ("color", "style"),
+    ("events", "input"),
+    ("keyboard", "input"),
+    ("testing", "test"),
+    ("intl", "locale"),
+    ("i18n", "locale"),
+    ("icon", "icons"),
+    ("uri", "url"),
+];
+
+/// How a program got at what a module of the library exports, before there were public modules. [`homes`] says how it is now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach<'a> {
     /// The names are known everywhere.
@@ -35,23 +344,164 @@ pub enum Reach<'a> {
 /// assert_eq!(reach("ui.markdown_blocks"), Reach::Inside);
 /// ```
 pub fn reach(path: &str) -> Reach<'static> {
-    if path == ASSET_MEMBERS {
-        return Reach::Inside;
+    match path {
+        ASSET_MEMBERS => Reach::Inside,
+        "ui.code" => Reach::Import("code"),
+        MARKDOWN => Reach::Import("markdown"),
+        "icons.all" => Reach::Import("std.icons.all"),
+        _ if path.starts_with("ui.markdown_") => Reach::Inside,
+        _ => Reach::Everywhere,
     }
-    for (name, module) in IMPORTED {
-        if let Some(rest) = path.strip_prefix(module) {
-            if rest.is_empty() {
-                return Reach::Import(name);
-            }
-            if rest.starts_with('_') {
-                return Reach::Inside;
+}
+
+/// The names that imports of modules of the library had before all of them began with `std`.
+const FORMER: [(&str, &str); 5] = [
+    ("code", "code"),
+    ("json", "json"),
+    ("markdown", "markdown"),
+    ("std.icons.all", "icons"),
+    ("url", "url"),
+];
+
+/// The module with the members of the function `asset`, which are found through it.
+pub(crate) const ASSET_MEMBERS: &str = "core.asset";
+
+/// The module with `markdown.files`, which the checker does a part of.
+pub(crate) const MARKDOWN: &str = "ui.markdown";
+
+/// Where a program finds a name of the library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Home {
+    /// Everywhere, without an import.
+    Prelude,
+    /// Behind `consume` and other words that a service or context follows.
+    Behind,
+    /// In this one of the [`MODULES`].
+    Module(&'static str),
+}
+
+/// Whether files know only the [`PRELUDE`] without an import. Otherwise they know the whole library, as before. `MOSAIC_PRELUDE=small` says it
+/// for the time in which both can be checked.
+pub(crate) fn is_small() -> bool {
+    static IS_SMALL: LazyLock<bool> =
+        LazyLock::new(|| std::env::var_os("MOSAIC_PRELUDE").is_some_and(|value| value == "small"));
+    *IS_SMALL
+}
+
+/// Everywhere that a program finds a name of the library. Two modules can have functions with one name, such as `encode`.
+///
+/// ```
+/// use mosaic_check::library::{Home, homes};
+///
+/// assert_eq!(homes("Row"), [Home::Prelude]);
+/// assert_eq!(homes("clock"), [Home::Behind]);
+/// assert_eq!(homes("Button"), [Home::Module("ui")]);
+/// assert_eq!(homes("parts"), [Home::Module("code"), Home::Module("markdown")]);
+/// assert!(homes("Knob").is_empty());
+/// ```
+pub fn homes(name: &str) -> Vec<Home> {
+    HOMES.get(name).cloned().unwrap_or_default()
+}
+
+/// The public module with this name, by its place in [`MODULES`].
+pub(crate) fn module_called(name: &str) -> Option<usize> {
+    MODULES.iter().position(|module| module.name == name)
+}
+
+/// The public module that a path meant before all of them began with `std`: `markdown`, `std.icons.all`.
+pub(crate) fn formerly(path: &str) -> Option<&'static str> {
+    let mut former = FORMER.iter();
+    former.find(|(before, _)| *before == path).map(|(_, now)| *now)
+}
+
+/// The module that a word means which isn't the name of one, such as `math`.
+pub(crate) fn meant_module(word: &str) -> Option<&'static str> {
+    let mut words = OTHER_WORDS.iter();
+    words.find(|(other, _)| *other == word).map(|(_, name)| *name)
+}
+
+/// The module and name that a name of a public module has now, if it has moved.
+pub(crate) fn moved(module: &str, name: &str) -> Option<(&'static str, &'static str)> {
+    let mut all = MOVED.iter();
+    let found = all.find(|(from, old, ..)| (*from, *old) == (module, name))?;
+    Some((found.2, found.3))
+}
+
+/// Where programs find something that a file of the library exports. `None` for what only the library itself uses.
+pub(crate) fn home_of(file: &str, name: &str) -> Option<Home> {
+    if file == ASSET_MEMBERS {
+        return None;
+    }
+    if PRELUDE.contains(&name) {
+        return Some(Home::Prelude);
+    }
+    if BEHIND_WORDS.contains(&name) {
+        return Some(Home::Behind);
+    }
+    if let Some((_, module)) = ELSEWHERE.iter().find(|(other, _)| *other == name) {
+        return Some(Home::Module(module));
+    }
+    let mut modules = MODULES.iter();
+    let module = modules.find(|module| module.files.contains(&file))?;
+    Some(Home::Module(module.name))
+}
+
+/// The homes of all names, sorted.
+static HOMES: LazyLock<BTreeMap<String, Vec<Home>>> = LazyLock::new(|| {
+    let mut homes: BTreeMap<String, Vec<Home>> = BTreeMap::new();
+    let mut add = |name: &str, home: Home| {
+        let all = homes.entry(name.to_owned()).or_default();
+        if !all.contains(&home) {
+            all.push(home);
+        }
+    };
+    PRELUDE.iter().for_each(|name| add(name, Home::Prelude));
+    BEHIND_WORDS.iter().for_each(|name| add(name, Home::Behind));
+    for (name, module) in ELSEWHERE {
+        add(name, Home::Module(module));
+    }
+    let project = Project::new();
+    // The icons are many, and none of them has a name of its own.
+    for file in project.files().filter(|file| !project.has_icons(*file)) {
+        let path = project.module_path(file);
+        let items = project.parsed(file).module.items.iter();
+        for name in items.filter(|item| item.exported).filter_map(name_of) {
+            if let Some(home) = home_of(&path, name) {
+                add(name, home);
             }
         }
     }
-    Reach::Everywhere
+    homes
+});
+
+/// The name that an item declares.
+fn name_of(item: &Item) -> Option<&'static str> {
+    let name = match &item.kind {
+        ItemKind::Const(of) => of.name,
+        ItemKind::Func(of) => of.name,
+        ItemKind::Struct(of) => of.name,
+        ItemKind::Enum(of) => of.name,
+        ItemKind::Alias(of) => of.name,
+        ItemKind::Trait(of) => of.name,
+        ItemKind::IntrinsicType(name, _) => *name,
+        ItemKind::Component(of) => of.name,
+        ItemKind::Template(of) => of.name,
+        ItemKind::Theme(of) => of.name,
+        ItemKind::Context(of) => of.name,
+        ItemKind::Service(of) => of.name,
+        ItemKind::Layout(of) | ItemKind::Draw(of) => of.name,
+        ItemKind::Gesture(of) => of.name,
+        ItemKind::Platform(of) => of.name,
+        ItemKind::Kernel(of) => of.name,
+        ItemKind::App(of) => of.name,
+        ItemKind::Import(_)
+        | ItemKind::Extend(_)
+        | ItemKind::Extern(_)
+        | ItemKind::Test(_)
+        | ItemKind::Explore(_) => return None,
+    };
+    Some(name.name.as_str())
 }
 
-/// The names in imports of all modules that need one.
-pub(crate) fn imported() -> impl Iterator<Item = &'static str> {
-    IMPORTED.iter().map(|(name, _)| *name)
-}
+#[cfg(test)]
+mod tests;

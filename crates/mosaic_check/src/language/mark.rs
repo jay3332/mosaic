@@ -219,17 +219,14 @@ impl<'a> Checker<'a> {
     /// What the name of a type means, without a word about it.
     fn type_of_path(&self, path: &ast::Path, module: ModuleId) -> Option<TypeDef> {
         let (first, rest) = path.parts.split_first()?;
-        let own = |module: ModuleId, name: Symbol| self.modules[module].names.get(&name).copied();
+        let own = |name: Symbol| self.modules[module].names.get(&name).copied();
         let is_reserved = crate::collect::is_reserved(first.name);
         let mut entry: Entry = (!is_reserved)
             .then_some(first.name)
-            .and_then(|name| own(module, name))
-            .or_else(|| self.prelude.get(&first.name).copied())?;
+            .and_then(own)
+            .or_else(|| self.known_in(module).get(&first.name).copied())?;
         for part in rest {
-            let Def::Module(inside) = entry.def else {
-                return None;
-            };
-            entry = own(inside, part.name)?;
+            entry = self.item_in(entry.def.inside()?, part.name)?;
         }
         match entry.def {
             Def::Type(def) => Some(def),

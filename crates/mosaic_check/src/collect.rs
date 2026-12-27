@@ -11,11 +11,11 @@ use mosaic_syntax::token::TokenKind;
 use crate::checker::{Checker, GlobalInfo, GlobalState, ServiceInfo};
 use crate::decl::{
     AliasDecl, AliasState, Def, Entry, FuncInfo, Module, ModuleId, OpaqueDecl, Other, Owner, Place,
-    Structural, TypeDef,
+    PublicModule, Structural, TypeDef,
 };
 use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, DefinitionKind};
-use crate::library::{Reach, reach};
+use crate::library::{EVERYTHING, Home, LIBRARY, MODULES, Reach, home_of, reach};
 use crate::project::{PackageId, STD_PACKAGE};
 use crate::syms::sym;
 
@@ -80,7 +80,7 @@ impl<'a> Checker<'a> {
                 span: nowhere,
                 import: None,
             };
-            self.prelude.insert(Symbol::new(name), entry);
+            self.library.insert(Symbol::new(name), entry);
         };
         for (name, ty) in RESERVED {
             add(name, TypeDef::Plain(*ty));
@@ -120,7 +120,7 @@ impl<'a> Checker<'a> {
                 span: nowhere,
                 import: None,
             };
-            self.prelude.insert(name, entry);
+            self.library.insert(name, entry);
         }
     }
 
@@ -139,7 +139,16 @@ impl<'a> Checker<'a> {
             let good = part.starts_with(|c: char| c.is_ascii_lowercase())
                 && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
                 && TokenKind::of_word(part).is_name();
-            if !good {
+            if part == LIBRARY && !is_std {
+                self.report(
+                    Diagnostic::error(
+                        "module.name",
+                        start,
+                        format!("`{}` can't be imported, because `{part}` is the name of the standard library", entry.path),
+                    )
+                    .note("give it another name, such as `basics`"),
+                );
+            } else if !good {
                 let why = if TokenKind::of_word(part).is_name() {
                     "names of modules start with a lower-case letter and have only letters, digits and `_`"
                 } else {
@@ -456,34 +465,50 @@ impl<'a> Checker<'a> {
         true
     }
 
+    /// Puts what the library exports where others find it: in the prelude, among the services or in a public module, and in the map for the
+    /// library itself.
     fn fill_prelude(&mut self) {
+        let publics = MODULES.iter().map(|about| PublicModule {
+            about,
+            names: Map::default(),
+            def: None,
+        });
+        self.publics = publics.collect();
+        for (name, entry) in self.library.clone() {
+            self.give_home("", name, entry);
+        }
         for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
             let module = &self.modules[id];
-            if !module.is_std || reach(&module.path) != Reach::Everywhere {
+            if !module.is_std {
                 continue;
             }
-            let own = name_of_module(&module.path);
-            if let Some(name) = own {
-                let entry = Entry {
-                    def: Def::Module(id),
-                    exported: true,
-                    span: Span::new(module.file, 0, 0),
-                    import: None,
-                };
-                self.prelude.insert(name, entry);
-            }
-            // `json.encode` is only there with its module.
-            let is_hidden =
-                |name: &Symbol| own.is_some() && [sym().encode, sym().decode].contains(name);
             let mut names: Vec<(Symbol, Entry)> = module
                 .names
                 .iter()
-                .filter(|(name, e)| e.exported && !is_hidden(name))
+                .filter(|(_, e)| e.exported && e.import.is_none())
                 .map(|(name, e)| (*name, *e))
                 .collect();
             names.sort_by_key(|(_, entry)| entry.span);
+            let path = module.path.clone();
+            for public in self.publics.iter_mut() {
+                if public.about.main() == path {
+                    public.def = Some(module.def);
+                }
+            }
+            for (name, entry) in &names {
+                self.give_home(&path, *name, *entry);
+            }
+            if reach(&path) != Reach::Everywhere {
+                continue;
+            }
+            let own = self.word_of_module(&path);
+            self.library.extend(own);
+            // `json.encode` is only there with its module.
+            let is_hidden =
+                |name: Symbol| own.is_some() && [sym().encode, sym().decode].contains(&name);
+            names.retain(|(name, _)| !is_hidden(*name));
             for (name, entry) in names {
-                let old = self.prelude.insert(name, entry);
+                let old = self.library.insert(name, entry);
                 if let Some(old) = old
                     && name != sym().image
                     && !(self.is_template(old.def) && self.is_template(entry.def))
@@ -501,6 +526,44 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Puts a name of the library where programs find it, if they do.
+    fn give_home(&mut self, path: &str, name: Symbol, entry: Entry) {
+        let Some(home) = home_of(path, name.as_str()) else {
+            return;
+        };
+        let module = match home {
+            Home::Prelude => {
+                self.prelude.insert(name, entry);
+                EVERYTHING
+            }
+            Home::Behind => {
+                self.behind_words.insert(name, entry);
+                EVERYTHING
+            }
+            Home::Module(module) => module,
+        };
+        let mut publics = self.publics.iter_mut();
+        if let Some(public) = publics.find(|public| public.about.name == module) {
+            public.names.insert(name, entry);
+        }
+    }
+
+    /// `json` and `url`, whose functions stand behind them also without an import: `json.encode(value)`.
+    fn word_of_module(&self, path: &str) -> Option<(Symbol, Entry)> {
+        if !["core.json", "core.url"].contains(&path) {
+            return None;
+        }
+        let mut publics = self.publics.iter_enumerated();
+        let (id, public) = publics.find(|(_, public)| public.about.main() == path)?;
+        let entry = Entry {
+            def: Def::Public(id),
+            exported: true,
+            span: self.index.definitions[public.def?].span,
+            import: None,
+        };
+        Some((Symbol::new(public.about.name), entry))
+    }
+
     /// The definition behind a name.
     pub fn definition_of(&self, def: Def) -> Option<DefinitionId> {
         Some(match def {
@@ -514,6 +577,7 @@ impl<'a> Checker<'a> {
             Def::Func(id) => self.funcs[id].def?,
             Def::Const(id) => self.globals[id].def,
             Def::Module(id) => self.modules[id].def,
+            Def::Public(id) => self.publics[id].def?,
             Def::Service(id) => self.services[id].place.def,
             Def::Context(id) => self.contexts[id].def,
             Def::Other(id) => self.others[id].def,
@@ -521,21 +585,10 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// The name of a module of the library whose functions stand behind it: `json.encode(value)`, `url.encode(text)`.
-fn name_of_module(path: &str) -> Option<Symbol> {
-    match path {
-        "core.json" => Some(sym().json),
-        "core.url" => Some(sym().url),
-        _ => None,
-    }
-}
-
 /// Whether a name always means a built-in type.
 pub(crate) fn is_reserved(name: Symbol) -> bool {
     static NAMES: LazyLock<Set<Symbol>> = LazyLock::new(|| {
-        let others = [
-            "float2", "float3", "float4", "image", "int8", "int16", "uint16", "uint32", "uint64",
-        ];
+        let others = ["int8", "int16", "uint16", "uint32", "uint64"];
         let names = RESERVED.iter().map(|(name, _)| *name).chain(others);
         let lower = names.filter(|n| n.starts_with(|c: char| c.is_ascii_lowercase()));
         lower.map(Symbol::new).collect()

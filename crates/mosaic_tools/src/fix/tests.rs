@@ -40,6 +40,10 @@ fn which_edits_fit_together() {
     assert!(clash((3, 3, "x"), (3, 3, "y")));
     assert!(!clash((3, 3, "x\n"), (3, 3, "y\n")));
     assert!(!clash((3, 3, "x"), (4, 4, "y")));
+    assert!(!clash((3, 3, "\nimport a"), (3, 3, "\nimport b.{C}")));
+    assert!(clash((3, 3, "\nimport a"), (3, 3, "x")));
+    assert!(!clash((3, 3, ", A"), (3, 3, ", B")));
+    assert!(clash((3, 3, ", A"), (3, 3, ", B: 3")));
 
     let taken = [edit(3, 3, "import a\n")];
     assert_eq!(fits(&taken, &[edit(3, 3, "import a\n")]), Some(vec![]));
@@ -50,6 +54,45 @@ fn which_edits_fit_together() {
     assert_eq!(
         fits(&taken, &[edit(9, 9, "x")]),
         Some(vec![edit(9, 9, "x")])
+    );
+}
+
+#[test]
+fn imports_at_one_place_are_joined() {
+    let edits = [
+        edit(3, 3, "\nimport b.{D}\n\n"),
+        edit(9, 9, "x"),
+        edit(3, 3, "\nimport b.{C}\n\n"),
+        edit(3, 3, "\nimport a\n\n"),
+    ];
+    let joined = [
+        edit(3, 3, "\nimport a\nimport b.{C, D}\n\n"),
+        edit(9, 9, "x"),
+    ];
+    assert_eq!(with_joined_imports(&edits), joined);
+}
+
+#[test]
+fn all_imports_of_a_file_in_one_round() {
+    let files = [
+        ("mosaic.toml", "name = \"small\"\nversion = \"1.0.0\"\n"),
+        (
+            "src/a.mos",
+            "export const one = 1\nexport struct Two { x: int }\n",
+        ),
+        ("src/b.mos", "export func three() -> int = 3\n"),
+        (
+            "src/main.mos",
+            "// Mine.\n\n//! Some.\n\nconst c = one + three()\nconst d = Two(3)\n",
+        ),
+    ];
+    let folder = TestFolder::new(&files);
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    let fixes = fix(&mut workspace, false).unwrap();
+    assert_eq!(fixes.applied.len(), 3);
+    assert_eq!(
+        folder.read("src/main.mos"),
+        "// Mine.\n\n//! Some.\n\nimport a.{Two, one}\nimport b.{three}\n\nconst c = one + three()\nconst d = Two(3)\n"
     );
 }
 
