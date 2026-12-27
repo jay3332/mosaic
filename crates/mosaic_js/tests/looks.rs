@@ -161,6 +161,14 @@ fn edges() {
 }
 
 #[test]
+fn paints() {
+    let steps = [
+        "ink", "wait 80", "turn", "wait 300", "ink", "wait 300", "turn",
+    ];
+    compare("paints", (300.0, 140.0), &steps);
+}
+
+#[test]
 fn parts() {
     let steps = [
         "warm",

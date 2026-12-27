@@ -136,6 +136,13 @@ impl Reading {
         Self { part, format }
     }
 
+    /// How the color in `Paint.solid(color)` is written where this writes a paint. A color alone needs none of what knows gradients and
+    /// pictures.
+    pub(crate) fn of_solid(&self) -> Option<Self> {
+        let is_paint = matches!((self.part, &self.format), (Part::Whole, Format::Paint(_)));
+        is_paint.then(|| Self::new(Part::Whole, Format::Color))
+    }
+
     /// The text for a constant. `None` is unset.
     pub(crate) fn constant(&self, e: &Expr, address: &dyn Fn(&str) -> String) -> Option<String> {
         if matches!(bare(e).kind, ExprKind::None) {

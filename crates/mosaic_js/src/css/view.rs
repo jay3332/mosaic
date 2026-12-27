@@ -162,6 +162,11 @@ impl Own {
                 Source::Code { expr, .. } => {
                     let mut leaves = Vec::new();
                     each_result(expr, &mut |e| {
+                        // `Paint.clear`
+                        let e = match &e.kind {
+                            ExprKind::Global(id) => &program.globals[*id].value.expr,
+                            _ => e,
+                        };
                         let is_known = matches!(e.kind, ExprKind::Token(_) | ExprKind::None)
                             || Constant::new(e).is_some()
                             || token_in(e).is_some();

@@ -190,3 +190,40 @@ fn no_script_compares_two_constants() {
         assert!(!compares_numbers(&script), "{control}:\n{script}");
     }
 }
+
+/// What writes gradients and pictures is only there for a background that can be one.
+#[test]
+fn a_color_brings_no_gradients() {
+    let compile = |background: &str| {
+        let source = r#"
+export component App {
+  state on = false
+  state ink = #cc2200
+  let looks: List<Paint> = [ink, gradient([ink, #ffffff])]
+  Column {
+    Row(background: BACKGROUND) { "Here" }
+    Button(on click => { on = !on; ink = ink.darker(0.1) }) { "${looks.count}" }
+  }
+}
+"#;
+        compile(&source.replace("BACKGROUND", background)).1
+    };
+    for color in [
+        "ink",
+        "if on { ink } else { color.accent }",
+        "if on { ink.faded(40%) } else { Paint.clear }",
+        "Paint.solid(ink)",
+    ] {
+        let script = compile(color);
+        assert!(!script.contains("gradient"), "{color}:\n{script}");
+    }
+    for paint in [
+        "gradient([ink, #ffffff])",
+        "if on { ink } else { gradient([ink, #ffffff]) }",
+        "looks[if on { 0 } else { 1 }]",
+        ".layers([ink.faded(40%), color.accent])",
+    ] {
+        let script = compile(paint);
+        assert!(script.contains("-gradient("), "{paint}:\n{script}");
+    }
+}
