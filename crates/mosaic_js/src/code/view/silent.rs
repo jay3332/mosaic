@@ -1,4 +1,4 @@
-//! Handlers of links that do nothing.
+//! Handlers for clicks that do nothing.
 //!
 //! `Link` of the library says when it was pressed, and most programs don't want to know that. All that its handler does then is to send on an event that
 //! nobody handles. The script would have to be there for that, although browsers follow links by themselves. A `Button` that is a link is the same, but for
@@ -54,7 +54,7 @@ fn is_empty(program: &Program, id: FuncId) -> bool {
     }
 }
 
-/// The functions of handlers for clicks on links that nothing would happen without.
+/// The functions of handlers for clicks without which everything would be the same.
 pub(super) fn silent(plan: &Plan<'_>) -> HashSet<FuncId> {
     let mut out = HashSet::new();
     let is_click = |handler: &&Handler| handler.event == HandlerEvent::Scene(EventId::Click);
@@ -71,7 +71,7 @@ pub(super) fn silent(plan: &Plan<'_>) -> HashSet<FuncId> {
             args.iter().all(is_plain) && !heard.contains(&(comp, event))
         })
     };
-    // An address that changes can lead nowhere, and then a click would go to what is around, if that wants it.
+    // Without a link, or with one that can lead nowhere, a click would go to what is around, if that wants it.
     let mut others = Vec::new();
     let mut takes_clicks = false;
     for of in &plan.nodes {
@@ -85,9 +85,9 @@ pub(super) fn silent(plan: &Plan<'_>) -> HashSet<FuncId> {
         let is_link = has(&of.style, PropId::Href) && leads_somewhere != Some(false);
         takes_clicks |= is_link && of.element.tag != "a";
         for handler in of.node.handlers.iter().filter(is_click) {
-            if !is_link || !does_nothing(of.comp, handler.func) {
+            if !does_nothing(of.comp, handler.func) {
                 takes_clicks = true;
-            } else if leads_somewhere == Some(true) {
+            } else if is_link && leads_somewhere == Some(true) {
                 out.insert(handler.func);
             } else {
                 others.push(handler.func);

@@ -417,6 +417,21 @@ component More { property name: string\n event click?()\n Link(name, href: \"htt
 } }",
     ),
     (
+        "one that leads nowhere among them",
+        false,
+        "component Main { Column {
+  CardButton(href: \"#there\") { Text(\"b\") }
+  for name in [\"ada\", \"bob\"] { Link(name, href: \"https://$name.dev\") }
+} }",
+    ),
+    (
+        "one of them in something that is clicked",
+        true,
+        "component Main { state n = 0
+  Column(role: .button, label: \"a\", on click => n += 1) { Link(\"$n\", href: \"https://ada.dev\") }
+}",
+    ),
+    (
         "one of them is heard",
         true,
         "component Main { Column {\n More(\"ada\")\n More(\"bob\", on click => print(\"b\"))\n } }

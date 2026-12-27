@@ -85,6 +85,7 @@ Why there is a script
 What is largest in it
   what all programs have           2.6 kB
   std/ui/buttons.mos               310 B
+  the runtime for clicks           262 B
   src/main.mos                     215 B
 ```
 
