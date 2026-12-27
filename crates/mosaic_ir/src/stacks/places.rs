@@ -604,6 +604,12 @@ impl<'e> Lets<'e> {
     }
 }
 
+/// Every theme that stands as a value in a program, in all forms that it can get there: what the program can put in force besides the
+/// themes of the app.
+pub(crate) fn named(program: &Program) -> Vec<(ThemeId, Option<bool>)> {
+    Named::of(program)
+}
+
 /// Finds every theme that stands as a value in a program, and which forms it makes of them.
 struct Named<'p> {
     program: &'p Program,

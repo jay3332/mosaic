@@ -1,4 +1,5 @@
-//! A program for one target: `system.platform()` is a constant, and what only runs elsewhere is left out.
+//! A program for one target: `system.platform()` is a constant, the app has the themes for this target only, and what only runs elsewhere
+//! is left out.
 //!
 //! This happens before anything is copied, so that functions and components that only other targets need aren't part of the
 //! program at all.
@@ -8,15 +9,19 @@ use mosaic_base::Symbol;
 use crate::visit::read::Visitor;
 use crate::visit::write::{self, VisitorMut};
 use crate::{
-    BinaryOp, BlockId, CompId, Component, Const, Expr, ExprKind, FuncBody, Pattern, Program,
+    App, BinaryOp, BlockId, CompId, Component, Const, Expr, ExprKind, FuncBody, Pattern, Program,
     ServiceId, TyId, TypeTable, UnaryOp, View,
 };
 
-/// Puts the name of the target in the place of `system.platform()`, and takes only the branches that it leads to.
+/// Leaves the themes that the app has on the target, puts the name of the target in the place of `system.platform()`, and takes only the
+/// branches that it leads to.
 ///
-/// Does nothing if the program makes an implementation of `system` of its own, which can say something else. One that only its tests
-/// make counts if these are kept.
+/// The name stays unknown if the program makes an implementation of `system` of its own, which can say something else. One that only its
+/// tests make counts if these are kept.
 pub(super) fn settle(program: &mut Program, target: Symbol, with_tests: bool) {
+    if let Some(app) = &mut program.app {
+        settle_themes(app, target);
+    }
     let Some((service, method)) = platform(program) else {
         return;
     };
@@ -40,6 +45,15 @@ pub(super) fn settle(program: &mut Program, target: Symbol, with_tests: bool) {
     }
     for context in program.contexts.iter_mut() {
         settle.code(&mut context.default);
+    }
+}
+
+/// Only a terminal shows the themes for terminals, and it shows none of the others by itself.
+fn settle_themes(app: &mut App, target: Symbol) {
+    if target == "terminal" {
+        (app.theme, app.dark_theme) = (app.terminal_theme, app.terminal_dark_theme);
+    } else {
+        (app.terminal_theme, app.terminal_dark_theme) = (app.theme, app.dark_theme);
     }
 }
 

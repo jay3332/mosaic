@@ -1,6 +1,7 @@
 //! Values of constants go where they are used, if they are used once.
 
 use super::count::{Class, Counts};
+use super::expr;
 use crate::js::tree::{Binding, Expr, Prop, Stmt, StmtKind, Var};
 use crate::js::walk::{Visit, VisitMut, write};
 
@@ -19,6 +20,11 @@ pub(super) fn constant<'a>(s: &'a Stmt, counts: &Counts) -> Option<(Var, &'a Exp
 pub fn copies(stmts: &mut Vec<Stmt>, counts: &mut Counts) {
     let mut i = 0;
     while i < stmts.len() {
+        // `h < 20`, after `h` was replaced by its number.
+        if let StmtKind::Let(_, parts) = &mut stmts[i].kind {
+            let values = parts.iter_mut().filter_map(|(_, value)| value.as_mut());
+            values.for_each(expr::compared);
+        }
         let found = constant(&stmts[i], counts);
         let value = match found {
             Some((var, Expr::Var(of))) if counts.is_fixed(*of) => {

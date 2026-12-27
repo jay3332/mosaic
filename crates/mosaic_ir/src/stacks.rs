@@ -41,6 +41,7 @@ use crate::opt::evaluate::{Evaluator, TokenValues};
 use crate::{Const, Expr, ExprKind, Program, ThemeId, TokenId, TypeTable};
 
 pub use places::Places;
+pub(crate) use places::named;
 
 define_index! {
     /// All themes that are in force at a place, as one.

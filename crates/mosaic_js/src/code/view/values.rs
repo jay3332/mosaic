@@ -54,6 +54,13 @@ impl<'p> Gen<'p> {
                 self.scripted(value, |v, _| test.script(v))
             }
             End::Text { reading, unset } => {
+                // `Paint.solid(color)`
+                if let Some(reading) = reading.of_solid()
+                    && let ExprKind::Variant(0, parts) = &e.kind
+                {
+                    let color = self.value(&parts[0], Want::Read);
+                    return Some(self.scripted(color, |v, uses| reading.script(v, uses)));
+                }
                 let value = self.value(e, Want::Read);
                 let Some(unset) = unset else {
                     return Some(self.scripted(value, |v, uses| reading.script(v, uses)));

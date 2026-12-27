@@ -80,6 +80,7 @@ fn differences(shown: &Pixmap, wanted: &Pixmap) -> Vec<(i32, i32)> {
 fn start(app: &App, size: (f32, f32)) -> Session {
     let setup = Setup {
         size: Size::new(size.0, size.1),
+        still: false,
         ..Setup::default()
     };
     let platform = Box::new(Memory::default());
@@ -157,6 +158,14 @@ fn compare(name: &str, size: (f32, f32), steps: &[&str]) {
 #[test]
 fn edges() {
     compare("edges", (400.0, 500.0), &["turn", "thick", "turn"]);
+}
+
+#[test]
+fn paints() {
+    let steps = [
+        "ink", "wait 80", "turn", "wait 300", "ink", "wait 300", "turn",
+    ];
+    compare("paints", (300.0, 140.0), &steps);
 }
 
 #[test]
