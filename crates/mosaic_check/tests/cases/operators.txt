@@ -406,6 +406,17 @@ func a(x: Money) -> Money = x + x
 >> syntax.expected 3:8 `__add__`: an operator is a function with the sign as its name: `func +(other: Money) -> Money`
 >>   fix (certain): write `func +`: 3:8 `__add__` -> `+`
 
+## the traits of other languages
+struct Money { cents: int }
+extend Money: Add {
+  func +(other: Money) -> Money = Money(cents + other.cents)
+}
+func twice<T: AdditiveArithmetic>(x: T) -> T = x
+>> name.unknown 2:15 `Add`: there is no trait `Add` here
+>>   note: An operator is a function with the sign as its name: `func +(other: Money) -> Money`. A trait of your own can ask for it.
+>> name.unknown 5:15 `AdditiveArithmetic`: there is no trait `AdditiveArithmetic` here
+>>   note: An operator is a function with the sign as its name: `func +(other: Money) -> Money`. A trait of your own can ask for it.
+
 ## signs of a type with type parameters
 struct Vector<T> {
   items: List<T>
