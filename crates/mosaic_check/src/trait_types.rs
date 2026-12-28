@@ -1387,7 +1387,8 @@ impl<'a> Checker<'a> {
         for (i, param) in params.iter().enumerate() {
             if param.origin == Origin::Own && self.names_param(ty, i) {
                 let shown = self.show(*args.get(i)?);
-                said.push(format!("`{}` is `{shown}` here", param.name));
+                let name = param.name.as_str().trim_start_matches("Self.");
+                said.push(format!("`{name}` is `{shown}` here"));
             }
         }
         (!said.is_empty()).then(|| said.join(", and "))

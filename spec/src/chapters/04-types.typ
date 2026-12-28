@@ -731,13 +731,14 @@ func collect<S: Source>(from: S) -> List<S.Item> {
 A default says nothing about others: the functions of the trait, and code with a type parameter that has it, only know that `T.X` is a type.
 
 ```mosaic
-trait Scaled<By = Self> {
+trait Parted<By = Self> {
   type Output = Self
-  func scaled(by: By) -> Output
+  func /(by: By) -> Output
 }
 
-extend Duration: Scaled<float> { func scaled(by: float) -> Duration = self * by }
-func twice<T: Scaled<float>>(x: T) -> T.Output = x.scaled(2.0)
+extend Duration: Parted<float> { }
+extend Duration: Parted { type Output = float }
+func halved<T: Parted<float>>(x: T) -> T.Output = x / 2.0
 ```
 
 A type of a trait has no type parameters.

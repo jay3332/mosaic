@@ -235,7 +235,9 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn is_sign_reported(&mut self, op: Op, types: [TyId; 2]) -> bool {
         let sign = Symbol::new(op.text());
         let mut types = types.into_iter();
-        types.any(|ty| self.c.has_wrong_sign(ty, sign, &self.env))
+        types.any(|ty| {
+            self.c.has_wrong_sign(ty, sign, &self.env) || self.c.may_have_more(ty, &self.env)
+        })
     }
 
     /// What can be said about an operator between two values, one of which has a type with signs, or could have one. `None` if
@@ -342,16 +344,22 @@ impl<'a> Body<'_, 'a> {
         let methods = self.c.trait_methods.get(&sign).cloned();
         for (of, method) in methods.unwrap_or_default() {
             let asking = &self.c.program.traits[of];
-            if !asking.generics.is_empty() {
-                continue;
-            }
             let (name, func) = (asking.name, asking.methods[method as usize]);
+            // `Multiply<float>` of `std.num`: its operand is its only type parameter.
+            let written = self.c.written_params(of);
+            let args = match written {
+                0 if asking.generics.is_empty() => Vec::new(),
+                1 if self.c.traits[of].is_some_and(|t| self.c.modules[t.module].is_std) => {
+                    vec![other]
+                }
+                _ => continue,
+            };
             let sig = self.c.sig(func);
             let [param] = &sig.params[..] else {
                 continue;
             };
             let operand = param.ty;
-            let operand = self.c.subst(operand, &[], Some(ty));
+            let operand = self.c.subst(operand, &args, Some(ty));
             let is_fit = operand == other || self.is_number(operand) && self.is_number(other);
             if !is_fit {
                 continue;
@@ -363,7 +371,11 @@ impl<'a> Body<'_, 'a> {
                 continue;
             };
             let count = diagnostic.fixes.len();
-            let mut diagnostic = self.c.with_bound(diagnostic, ty, name.as_str(), a.span);
+            let wanted = match args.first() {
+                Some(arg) if *arg != ty => format!("{name}<{}>", self.show(*arg)),
+                _ => name.to_string(),
+            };
+            let mut diagnostic = self.c.with_bound(diagnostic, ty, &wanted, a.span);
             if let Some(fix) = diagnostic.fixes.get_mut(count) {
                 let edits: Vec<Edit> = import;
                 fix.edits.extend(edits);

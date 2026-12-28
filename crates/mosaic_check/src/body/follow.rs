@@ -34,7 +34,16 @@ impl<'a> Body<'_, 'a> {
                     if args.is_empty() {
                         continue;
                     }
-                    let Some(only) = self.only_implementation(ty, *of) else {
+                    // With several, such as `Multiply<float>` and `Multiply<Rate>`, those that are known say which one.
+                    let only = self.only_implementation(ty, *of).or_else(|| {
+                        let sure = known.iter().zip(unknowns).map(|(known, unknown)| {
+                            known.filter(|ty| !self.c.is_open(*ty)).unwrap_or(*unknown)
+                        });
+                        let sure: Vec<TyId> = sure.collect();
+                        let sure = self.c.subst_all(args, &sure, None);
+                        self.only_fitting(ty, *of, &sure, known.len())
+                    });
+                    let Some(only) = only else {
                         continue;
                     };
                     let args = self.c.subst_all(args, unknowns, None);
@@ -61,6 +70,25 @@ impl<'a> Body<'_, 'a> {
     /// The type arguments of a trait that a type has only once.
     fn only_implementation(&mut self, ty: TyId, of: TraitId) -> Option<Vec<TyId>> {
         let mut all = self.c.every_implementation(ty, of, &self.env);
+        let only = all.pop()?;
+        let is_known = !only.iter().any(|ty| self.c.has_error(*ty));
+        (all.is_empty() && is_known).then_some(only)
+    }
+
+    /// The type arguments of the only implementation that these can be, where [`Ty::Infer`] stands for what isn't known yet.
+    fn only_fitting(
+        &mut self,
+        ty: TyId,
+        of: TraitId,
+        args: &[TyId],
+        count: usize,
+    ) -> Option<Vec<TyId>> {
+        let mut all = self.c.every_implementation(ty, of, &self.env);
+        all.retain(|theirs| {
+            let mut found = vec![None; count];
+            let mut pairs = args.iter().zip(theirs);
+            pairs.all(|(arg, their)| self.c.unify_call(*arg, *their, &mut found))
+        });
         let only = all.pop()?;
         let is_known = !only.iter().any(|ty| self.c.has_error(*ty));
         (all.is_empty() && is_known).then_some(only)
