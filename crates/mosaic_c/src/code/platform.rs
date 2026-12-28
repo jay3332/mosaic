@@ -7,6 +7,7 @@ use super::Fun;
 use super::args::Want;
 use super::intrinsic::STOPS;
 use super::value::{Fx, Own, Val};
+use crate::background::Apart;
 use crate::context::Cx;
 use crate::file::Pieces;
 use crate::items::{Item, Needs, Op};
@@ -294,14 +295,16 @@ impl<'p> Fun<'_, 'p> {
         let host = self.host;
         let mut mark = None;
         if let mosaic_ir::ExprKind::Closure(func, _) = &work.kind
-            && self.cx.apart.contains(func)
+            && let Some(apart) = self.cx.apart.get(func)
         {
-            mark = Some(if self.cx.program.funcs[*func].captures == 0 {
-                "NULL".to_owned()
-            } else {
-                self.need(Item::WorkMark(*func));
-                format!("{}_mark", self.cx.funcs[*func])
-            });
+            mark = Some(
+                if self.cx.program.funcs[*func].captures == 0 && *apart == Apart::Computes {
+                    "NULL".to_owned()
+                } else {
+                    self.need(Item::WorkMark(*func));
+                    format!("{}_mark", self.cx.funcs[*func])
+                },
+            );
         }
         let start = if !self.cx.options.tests {
             match &mark {

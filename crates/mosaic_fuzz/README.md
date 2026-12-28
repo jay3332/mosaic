@@ -67,7 +67,7 @@ These need the features `js` and `c` of the crate, and run only when they are na
 | `js`, `js-dev` | JavaScript of a release and for development, in Node |
 | `page`, `page-dev` | The same for programs with an interface: a page of a release and for development, whose test clicks and types in a small stand-in for a browser |
 | `c` | C of a release, built by clang with checks of memory and of what C leaves undefined; blocks that nobody frees are found too |
-| `c-gcc`, `c-dev` | C of a release by GCC, and C for development by clang |
+| `c-gcc`, `c-dev`, `c-apart` | C of a release by GCC, C for development by clang, and a release in which the program runs as a work in the background, on a thread of its own |
 
 The program for `c` is the core of the runtime with the stand-ins of its own tests for a screen, and with one for texts in English (`compare/english.c`): the part of the runtime that is written in Rust isn't needed.
 

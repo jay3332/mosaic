@@ -33,6 +33,13 @@ MOS_INLINE void mos_foreign_set(mos_foreign *slot, mos_foreign value) {
 
 void *mos_foreign_get(mos_foreign f, mos_at at); // stops when it is closed, and waits until no other thread has it
 void *mos_foreign_take(mos_foreign f, mos_at at); // the same, for the function that closes it: from now on it is closed
+#if defined(MOS_THREADS)
+// Works in the background on other threads. One that can call foreign functions has a line of its own, for the handles that it makes, and the lines of
+// the handles that it gets, so nobody else uses one of them until it has ended.
+extern MOS_PER_THREAD uint64_t mos_work_line; // that of the work which runs on this thread, or 0
+uint64_t mos_foreign_new_line(void); // only on the thread of the program, as the next one
+uint64_t mos_foreign_line(mos_foreign f);
+#endif
 void mos_foreign_end(void); // at the end of the program: closes all that are open, the newest first
 
 const char *mos_foreign_text(mos_str s, mos_at at); // for C, with a zero at its end: stops when there is one in it

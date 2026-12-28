@@ -412,6 +412,35 @@ func height(count: int) -> px = Font(size: 16px, line: 16px).measure("a".repeate
     assert!(count >= 2, "{count}");
 }
 
+/// The last use of a value is in a test behind others, and what comes when that test fails has to know whether the value is still there. Only
+/// the optimizer writes such code: a call that it hasn't dissolved doesn't use up the list.
+#[test]
+fn values_that_a_later_test_uses_up() {
+    const SOURCE: &str = r#"
+func by_a_guard(word: string, n: int) -> string {
+  let all = ["f".repeated(n.clamp(0, 9))].concat(["g"])
+  let kept = [(n, word)]
+  let got = match word {
+    case "" => []
+    case "apple" | _ if all.fold(false, (_, x) => x.count > 5) => kept
+    case _ => kept
+  }
+  return "${got.count}"
+}
+func by_a_condition(word: string, n: int) -> string {
+  let all = ["f".repeated(n.clamp(0, 9))].concat(["g"])
+  if word != "apple", n > -9999, all.fold(true, (yes, x) => yes && x.count < 5) { return "all" }
+  return "none"
+}
+"#;
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", SOURCE);
+    let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 40))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(count >= 2, "{count}");
+}
+
 /// Files that are read when the program is compiled, with everything in a text that a string of the made code could stumble over.
 #[test]
 fn files_of_the_package() {

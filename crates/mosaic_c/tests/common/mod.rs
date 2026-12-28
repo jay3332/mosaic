@@ -145,7 +145,7 @@ pub const WAYS: &[Way] = &[
 /// With the sanitizer that finds races. It needs more memory than some computers give a program.
 pub const RACES: Way = Way {
     name: "clang with threads checked",
-    command: "clang -fsanitize=thread",
+    command: "clang -fsanitize=thread -DCHECKED",
     optimize: Optimize::Balanced,
     sanitize: false,
     develop: false,

@@ -79,11 +79,21 @@ impl Calls {
     }
 }
 
+/// Tells the core where the stack of this new thread ends, for functions of the program that call each other.
+fn know_the_stack() {
+    // SAFETY: only this thread reads it.
+    unsafe { crate::core::mos_stack_ends(crate::stop::stack_end_of(FOREIGN_STACK)) };
+}
+
 /// Runs a call on another thread, or here if the system gives no more threads.
 fn begin(call: Call) {
     let number = call.number;
     calls().running.insert(number, call);
-    if !crate::ops::work_with("foreign", FOREIGN_STACK, move || run(number)) {
+    let is_there = crate::ops::work_with("foreign", FOREIGN_STACK, move || {
+        know_the_stack();
+        run(number);
+    });
+    if !is_there {
         run(number);
     }
 }
@@ -195,8 +205,7 @@ pub unsafe extern "C" fn mos_background_start(op: *mut Op, work: *mut Work) {
     drop(works);
     let is_there = crate::ops::work_with("background", FOREIGN_STACK, || {
         crate::stop::behind_the_window();
-        // SAFETY: only this thread reads it.
-        unsafe { crate::core::mos_stack_ends(crate::stop::stack_end_of(FOREIGN_STACK)) };
+        know_the_stack();
         do_works();
     });
     if !is_there {
