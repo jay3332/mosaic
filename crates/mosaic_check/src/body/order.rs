@@ -52,7 +52,7 @@ struct Done {
     proved: Range<usize>,
 }
 
-impl<'a> Body<'_, 'a> {
+impl Body<'_, '_> {
     /// What is known and proved where a loop begins.
     pub(super) fn begins(&self) -> Begin {
         Begin {

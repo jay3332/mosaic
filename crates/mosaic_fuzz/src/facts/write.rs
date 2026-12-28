@@ -306,15 +306,21 @@ impl Writer {
         let homes: Vec<Home> = place.vars.iter().map(|var| self.vars[*var].home).collect();
         let is_own = homes.iter().all(|home| *home == self.home) && self.home != Home::Local;
         let has_state = homes.contains(&Home::State);
+        // For the checker, a function value may read any state. Where no variable is one, it isn't seen here when they change.
+        let mut states = Vec::new();
+        if self.home == Home::State {
+            states = self.all_at(Home::State);
+        }
         match self.rng.below(100) {
             // A lambda keeps the values that variables have now, but reads states when it is called.
-            roll if roll < 8 || (roll >= 75 && has_state) => {
+            roll if !states.is_empty() && (roll < 8 || (roll >= 75 && has_state)) => {
                 let name = self.fresh("read");
                 let head = format!("let {name} = () => {}\n", place.text);
                 self.declared_in_head(&head);
                 place = place.read_by(|_| format!("{name}()"));
-                place.vars.retain(|var| self.vars[*var].home == Home::State);
-                place.is_function_value = !place.vars.is_empty();
+                place.vars = states;
+                place.is_function_value = true;
+                place.is_computed = true;
                 self.readers.push((name, place.vars.clone()));
             }
             // In a component, the checker takes every call of a function for one that can change the states (4.41).
