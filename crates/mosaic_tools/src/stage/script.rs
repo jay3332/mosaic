@@ -527,6 +527,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         optimize: Default::default(),
         provides: Vec::new(),
         windows: Vec::new(),
+        contexts: Vec::new(),
         routes: Vec::new(),
         files: Vec::new(),
         own_answer: None,
