@@ -1460,6 +1460,11 @@ fn keys_that_are_let_go() {
 }
 
 #[test]
+fn whether_somebody_looks_at_the_window() {
+    check("looking.mos", include_str!("library/looking.mos"), "");
+}
+
+#[test]
 fn where_scrolls_are() {
     check("scrolls.mos", include_str!("library/scrolls.mos"), "");
 }

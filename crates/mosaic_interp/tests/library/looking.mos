@@ -1,0 +1,111 @@
+//! Whether somebody looks at the window: `window.visible` and `window.active`, for components and services, and `hide` and `show` in tests.
+
+/// Hears whether anybody looks at the program at all.
+service audience {
+  state log: List<string> = []
+  computed is_there = window.visible
+  computed is_ready = window.active
+  watch window.visible { log.push(if window.visible { "come" } else { "gone" }) }
+}
+
+component Game {
+  consume storage, audience
+  state score = 0
+  state is_paused = false
+  state log: List<string> = []
+  computed runs = window.active && !is_paused
+  watch window.visible {
+    if !window.visible {
+      storage.set("score", "$score")
+      is_paused = true
+    }
+  }
+  watch window.active { log.push("active ${window.active}") }
+  mount { score = int.parse(storage.get("score") ?? "") ?? 0 }
+  Column {
+    Box(
+      label: "game",
+      size: 40px,
+      role: .group,
+      focusable: true,
+      opacity: if window.visible { 100% } else { 50% },
+      on key(k) => k.is(.right),
+      on key_up => log.push("up ${window.visible}"),
+      on blur => log.push("blur"),
+    )
+    if !window.visible { Text("hidden", id: "hidden") }
+    Button(on click => score += 1) { "more" }
+    Button(on click => is_paused = false) { "go on" }
+    Text("$score $runs", id: "game")
+    Text("${audience.is_there} ${audience.is_ready}", id: "audience")
+    Text(audience.log.join(", "), id: "heard")
+    Text(log.join(", "), id: "log")
+  }
+}
+
+test "a window is in front until it is hidden" {
+  let view = render Game()
+  let game = view.by_id("game")
+  expect game.text == "0 true"
+  expect view.by_id("audience").text == "true true"
+  view.hide()
+  expect game.text == "0 false"
+  expect view.by_id("hidden").text == "hidden"
+  expect view.by_id("audience").text == "false false"
+  expect view.by_id("heard").text == "gone"
+  view.show()
+  expect game.text == "0 false"
+  expect view.by_id("audience").text == "true true"
+  expect view.by_id("heard").text == "gone, come"
+  view.find(.button, "go on").click()
+  expect game.text == "0 true"
+  expect view.by_id("log").text == "active false, active true"
+}
+
+test "what is so already changes nothing" {
+  let view = render Game()
+  view.show()
+  expect view.by_id("log").text == ""
+  view.hide()
+  view.hide()
+  expect view.by_id("log").text == "active false"
+  expect view.by_id("heard").text == "gone"
+}
+
+test "keys are let go when this is known, and the focus stays" {
+  let view = render Game()
+  view.find(.group, "game").focus()
+  view.hold(.right)
+  view.hide()
+  expect view.by_id("log").text == "active false, up false"
+  view.release(.right)
+  view.show()
+  expect view.by_id("log").text == "active false, up false, active true"
+  expect view.find(.group, "game").focused
+}
+
+test "it is time to save something, and a program that starts again is in front" {
+  let view = render Game()
+  view.find(.button, "more").click()
+  view.find(.button, "more").click()
+  view.hide()
+  view.restart()
+  expect view.by_id("game").text == "2 true"
+  expect view.by_id("audience").text == "true true"
+}
+
+test "each window has its own, and services ask for any" {
+  let one = render Game()
+  let two = render Game()
+  one.hide()
+  expect one.by_id("game").text == "0 false"
+  expect two.by_id("game").text == "0 true"
+  expect two.by_id("audience").text == "true true"
+  expect two.by_id("heard").text == ""
+  two.hide()
+  expect one.by_id("audience").text == "false false"
+  expect two.by_id("heard").text == "gone"
+  one.show()
+  expect two.by_id("game").text == "0 false"
+  expect two.by_id("audience").text == "true true"
+}

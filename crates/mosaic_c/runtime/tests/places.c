@@ -15,7 +15,7 @@ static void Mark_update(mos_frame *f, uint32_t dirty) {
 }
 static void Mark_drop(mos_frame *f) { mos_around_leave(&((Mark *)f)->around, &((Mark *)f)->link); }
 static const mos_kind Mark_kind = {.name = "Mark", .size = sizeof(Mark), .update = Mark_update, .drop = Mark_drop};
-static const mos_follow Mark_around[] = {{1, 0}, {0, 0}, {2, 0}, {0, 0}, {0, 0}, {4, 0}, {0, 0}};
+static const mos_follow Mark_around[MOS_AROUND_ACTIVE + 1] = {{1, 0}, {0, 0}, {2, 0}, {0, 0}, {0, 0}, {4, 0}, {0, 0}};
 static Mark *Mark_new(mos_frame *up, uint32_t pos, uint32_t number) {
   Mark *self = mos_frame_new(&Mark_kind, MOS_FRAME_INST, up, pos, 0);
   self->number = number;
@@ -84,6 +84,34 @@ static void themes(void) {
   NO_BLOCKS_LEFT();
 }
 
+// Who looks at the program, for services --------------------------------------------------------------------------------
+
+static void look(App *app, bool visible, bool active, const char *what) {
+  const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, visible, active};
+  mos_surroundings_set(&app->inst.frame, &around), mos_settle();
+  const mos_surroundings *any = &mos_around_everywhere()->now;
+  printf("%s: %s, %s\n", what, any->visible ? "visible" : "hidden", any->active ? "active" : "not active");
+}
+static void windows(void) {
+  static const mos_window all[] = {{.name = "App", .open = App_open}};
+  static const mos_theme themes[] = {{"Day", false, NULL}, {"Night", true, NULL}};
+  static const mos_app app = {.interface = MOS_INTERFACE, .windows = all, .window_count = 1, .themes = themes, .theme_count = 2};
+  const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true};
+  mos_start(&app);
+  App *one = (App *)mos_window_open(0, fake_window(), &around), *two = (App *)mos_window_open(0, fake_window(), &around);
+  mos_settle();
+  look(one, true, false, "the second is in front");
+  look(two, false, false, "the second is minimized");
+  look(one, true, true, "the first has the keyboard");
+  look(two, true, false, "the second is behind it");
+  look(one, false, false, "the first is minimized");
+  look(two, false, false, "both are");
+  mos_end();
+  printf("the next program: %s\n", mos_around_everywhere()->now.visible ? "visible" : "hidden");
+  fake_reset();
+  NO_BLOCKS_LEFT();
+}
+
 // Who hears an event ---------------------------------------------------------------------------------------------------
 
 static bool hears(void *cx, const void *data) {
@@ -129,6 +157,7 @@ static void routes(void) {
 
 int main(void) {
   themes();
+  windows();
   gestures();
   routes();
   return 0;

@@ -41,6 +41,7 @@ export class Stage {
   #isComposing = false;
   /** Escape was pressed, so the next Tab leaves. */ #isLeaving = false;
   #isShown = false;
+  #see = () => this.#send({ event: 'shown', is: !document.hidden });
   #lastTouched = -Infinity;
   /** Questions since the last answer. The time says nothing: browsers stop the clocks of a page for minutes, and the thread of the page can be busy. */
   #unanswered = 0;
@@ -159,6 +160,7 @@ export class Stage {
   close() {
     clearInterval(this.#clock);
     this.#sizes.disconnect();
+    document.removeEventListener('visibilitychange', this.#see);
     this.#player.close();
     this.#maker?.close();
     this.#canvas?.remove();
@@ -314,6 +316,7 @@ export class Stage {
       this.#isComposing = false;
       this.#send({ event: 'compose', text: '' }, ...event.data ? [{ event: 'text', text: event.data }] : []);
     });
+    document.addEventListener('visibilitychange', this.#see);
     for (const name of ['focus', 'blur']) field.addEventListener(name, () => this.#send({ event: 'focus', has: name === 'focus' }));
   }
 }

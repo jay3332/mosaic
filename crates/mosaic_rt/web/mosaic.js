@@ -337,6 +337,7 @@ export async function start(canvas, source) {
     if (e.data) wasm.mos_page_text(...give(e.data));
   });
   listen(window, "focus blur", (e) => wasm.mos_page_focus(e.type === "focus"));
+  listen(document, "visibilitychange", () => wasm.mos_page_shown(!document.hidden));
   listen(canvas, "dragenter dragover", (e) => {
     e.preventDefault();
     isOver = true;
@@ -361,6 +362,7 @@ export async function start(canvas, source) {
   for (const query of ["(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)", "(hover: hover)", `(resolution: ${devicePixelRatio}dppx)`]) {
     listen(matchMedia(query), "change", () => wasm.mos_page_changed());
   }
-  if (document.hasFocus()) wasm.mos_page_focus(true);
+  wasm.mos_page_focus(document.hasFocus());
+  if (document.hidden) wasm.mos_page_shown(false);
   return () => imports.closed();
 }

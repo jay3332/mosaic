@@ -422,7 +422,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("while", "loop repeat"),
     (
         "window",
-        "active background blur document focus foreground hidden inactive lifecycle minimized pause resume suspend tab visibility visible",
+        "background foreground lifecycle minimized pagevisibility suspend visibility",
     ),
     ("window.open_url", "tab browser external link"),
 ];
