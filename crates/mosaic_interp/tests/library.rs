@@ -1551,6 +1551,11 @@ fn events_that_are_passed_on() {
 }
 
 #[test]
+fn presses_at_a_place() {
+    check("pressed_at.mos", include_str!("library/pressed_at.mos"), "");
+}
+
+#[test]
 fn keys_that_are_let_go() {
     check("key_up.mos", include_str!("library/key_up.mos"), "");
 }

@@ -26,7 +26,15 @@ pub(super) const TABLE: &Table = &[
     ),
     (
         "found.click",
-        Now(|cx, a| hands(cx, a, |hands, node, _| hands.click(node, 1))),
+        Now(|cx, a| hands(cx, a, |hands, node, a| hands.click_at(node, spot(&a[1])))),
+    ),
+    (
+        "found.context_menu",
+        Now(|cx, a| {
+            hands(cx, a, |hands, node, a| {
+                hands.context_menu(node, spot(&a[1]))
+            })
+        }),
     ),
     (
         "found.disabled",
@@ -91,6 +99,14 @@ pub(super) const TABLE: &Table = &[
     ("testview.hold", Now(hold)),
     ("testview.matches_picture", Now(matches_picture)),
     ("testview.press", Now(press)),
+    (
+        "testview.press_text",
+        Now(|cx, a| {
+            keys(cx, a, |hands, a| {
+                hands.press_text(a[1].as_str(), modifiers(&a[2]))
+            })
+        }),
+    ),
     ("testview.release", Now(release)),
     ("testview.resize", Now(resize)),
     ("testview.restart", Now(restart)),
@@ -202,6 +218,11 @@ fn hands(
     let (window, node) = found(cx, &args[0])?;
     f(&mut Hands::new(&mut Rendered { cx, window }), node, args)?;
     Ok(Value::Void)
+}
+
+/// A place in a view, if one is given.
+fn spot(at: &Value) -> Option<Point> {
+    at.clone().into_option().map(|at| drawing::point(&at))
 }
 
 fn drag(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {

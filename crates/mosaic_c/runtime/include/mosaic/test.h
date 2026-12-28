@@ -104,13 +104,15 @@ void mos_test_release(mos_test_view view, uint32_t key, mos_at at);
 void mos_test_hide(mos_test_view view, mos_at at);
 void mos_test_show(mos_test_view view, mos_at at);
 void mos_test_shortcut(mos_test_view view, mos_str text, bool shift, mos_at at);
+void mos_test_press_text(mos_test_view view, mos_str text, bool shift, bool control, bool alt, bool meta, mos_at at);
 void mos_test_type(mos_test_view view, mos_str text, mos_at at);
 void mos_test_settle(mos_test_view view, mos_at at);
 void mos_test_resize(mos_test_view view, double width, double height, mos_at at);
 void mos_test_restart(mos_test_view view, mos_at at);
 bool mos_test_matches_picture(mos_test_view view, mos_str name, mos_at at); // `at` says beside which file the picture is
 
-void mos_found_click(mos_found of, mos_at at);
+void mos_found_click(mos_found of, bool is_at, double x, double y, mos_at at); // in the middle, unless `is_at`
+void mos_found_context_menu(mos_found of, bool is_at, double x, double y, mos_at at);
 void mos_found_double_click(mos_found of, mos_at at);
 void mos_found_hover(mos_found of, mos_at at);
 void mos_found_focus(mos_found of, mos_at at);

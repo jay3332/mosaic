@@ -538,6 +538,33 @@ pub(crate) unsafe extern "C" fn mos_test_shortcut(view: u32, text: TextRef, shif
     Rendered::hands(window_of(view), at, |hands| hands.shortcut(text, shift));
 }
 
+/// `view.press_text(…)`
+///
+/// # Safety
+/// `text` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_press_text(
+    view: u32,
+    text: TextRef,
+    shift: bool,
+    control: bool,
+    alt: bool,
+    meta: bool,
+    at: At,
+) {
+    // SAFETY: the caller promises it.
+    let text = unsafe { borrow(text) };
+    let modifiers = Modifiers {
+        shift,
+        control,
+        alt,
+        meta,
+    };
+    Rendered::hands(window_of(view), at, |hands| {
+        hands.press_text(text, modifiers)
+    });
+}
+
 /// `view.type(…)`
 ///
 /// # Safety
@@ -614,10 +641,18 @@ fn write(file: &Path, content: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&part, file)
 }
 
-/// `found.click()`
+/// `found.click(…)`: in the middle, or at a place in it if `is_at`.
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn mos_found_click(of: u32, at: At) {
-    touch(of, at, |hands, node| hands.click(node, 1));
+pub(crate) extern "C" fn mos_found_click(of: u32, is_at: bool, x: f64, y: f64, at: At) {
+    let spot = is_at.then(|| point(x, y));
+    touch(of, at, |hands, node| hands.click_at(node, spot));
+}
+
+/// `found.context_menu(…)`: at the same places.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_context_menu(of: u32, is_at: bool, x: f64, y: f64, at: At) {
+    let spot = is_at.then(|| point(x, y));
+    touch(of, at, |hands, node| hands.context_menu(node, spot));
 }
 
 /// `found.double_click()`

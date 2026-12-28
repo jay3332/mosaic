@@ -37,6 +37,9 @@ export extend<E> TestView<E> {
   intrinsic func release(key: NamedKey)
   /// Presses the shortcut key with this character, and with Shift if that is wanted: `view.shortcut("z", shift: true)`.
   intrinsic func shortcut(text: string, shift: bool = false)
+  /// Presses the key that types this, with modifiers: `view.press_text("t", Modifiers(alt: true))`. With Alt, Control or Meta, it types nothing. With
+  /// Shift, a letter is a capital one.
+  intrinsic func press_text(text: string, modifiers: Modifiers = Modifiers())
   /// Types text into whatever has the focus.
   intrinsic func type(text: string)
   /// Lets time pass until nothing moves but what repeats forever. For `motion: true`.
@@ -83,7 +86,15 @@ export extend<E> TestView<E> {
 
 export extend Found {
   /// Presses it in the middle of the part that can be seen, with a mouse. If something is in front, the test fails.
-  intrinsic func click()
+  ///
+  /// With `at`, it is pressed at this place, which counts from the start and the top of its box. If that can't be seen, the test fails too.
+  ///
+  /// ```mosaic
+  /// view.by_id("board").click(at: Point(30px, 10px))
+  /// ```
+  intrinsic func click(at: Point? = none)
+  /// Presses it with the secondary button of the mouse, at the same places as `click`, so that `on context_menu` hears it.
+  intrinsic func context_menu(at: Point? = none)
   /// Clicks twice in a row.
   intrinsic func double_click()
   /// Moves the mouse there.
