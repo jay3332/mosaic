@@ -186,7 +186,10 @@ impl Runtime {
         theme: &mut Option<Theme>,
         is_still: &mut bool,
     ) -> Entry {
-        match (self.program.contexts[context].name.as_str(), &value) {
+        match (
+            self.program.contexts[context].setting().unwrap_or(""),
+            &value,
+        ) {
             ("dark", Value::Bool(dark)) => look.dark = *dark,
             ("reduced_motion", Value::Bool(reduced)) => look.reduced_motion = *reduced,
             ("can_hover", Value::Bool(can)) => look.can_hover = *can,

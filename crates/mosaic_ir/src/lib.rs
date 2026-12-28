@@ -291,6 +291,25 @@ pub struct Context {
     pub span: Span,
 }
 
+impl Context {
+    /// The setting of the window that a test gives with this one, such as `dark`. A context that a program declares can have the same name, and then
+    /// it is only that: those for settings stand nowhere in the source.
+    pub fn setting(&self) -> Option<&'static str> {
+        const SETTINGS: [&str; 6] = [
+            "dark",
+            "motion",
+            "reduced_motion",
+            "can_hover",
+            "direction",
+            "theme",
+        ];
+        if self.span.start != self.span.end {
+            return None;
+        }
+        SETTINGS.into_iter().find(|name| self.name == *name)
+    }
+}
+
 /// A theme token, or a pure expression over tokens such as `color.accent.lighter(0.05)`.
 #[derive(Clone, Debug)]
 pub struct Token {

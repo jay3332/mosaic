@@ -606,13 +606,8 @@ impl<'p> Gen<'p> {
         for (id, value) in &render.contexts {
             let value = self.value(value, Want::Keep);
             let value = self.stable("v", value);
-            let name = program.contexts[*id].name;
-            let is_setting = matches!(
-                name.as_str(),
-                "dark" | "motion" | "reduced_motion" | "can_hover" | "direction" | "theme"
-            );
-            around.push(if is_setting {
-                self.setting(name.as_str(), value)
+            around.push(if let Some(name) = program.contexts[*id].setting() {
+                self.setting(name, value)
             } else {
                 let name = js::Expr::Str(self.context_name(*id).text);
                 self.call("provide", vec![up.into(), name, value], at)
