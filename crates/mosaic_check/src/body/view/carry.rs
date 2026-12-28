@@ -58,13 +58,14 @@ pub(super) fn is_drop(call: &Use<'_>, event: EventOf) -> bool {
 impl<'a> Body<'_, 'a> {
     /// The value that a view carries. Its type is what decides where it can go.
     pub(super) fn carried(&mut self, value: &Value<'a>, call: &Use<'a>) -> Code {
-        let code = self.code(|b| b.value(value.value, None));
+        let mut code = self.code(|b| b.value(value.value, None));
         let ty = match self.c.kind(code.expr.ty) {
             Ty::Optional(inner) => *inner,
             _ => code.expr.ty,
         };
-        if !self.c.has_error(ty) {
-            self.can_be_carried(ty, value.value.span);
+        if !self.c.has_error(ty) && !self.can_be_carried(ty, value.value.span) {
+            // Nobody has to say that no target takes it either.
+            code.expr.ty = TypeTable::ERROR;
         }
         let drag = (call.handlers.iter()).find(|handled| {
             let name = call.event(handled.event).sig.name;
@@ -84,10 +85,10 @@ impl<'a> Body<'_, 'a> {
         code
     }
 
-    /// Reports a type that nothing can be carried by.
-    fn can_be_carried(&mut self, ty: TyId, at: Span) {
+    /// Whether a value of a type can be carried. Reports it if not.
+    fn can_be_carried(&mut self, ty: TyId, at: Span) -> bool {
         if self.c.has(ty, Structural::Equatable, &self.env) {
-            return;
+            return true;
         }
         let message = format!(
             "a `{}` can't be carried, because nobody could tell two of them apart",
@@ -104,6 +105,7 @@ impl<'a> Body<'_, 'a> {
         let part = part.unwrap_or(ty);
         diagnostic = self.c.with_bound(diagnostic, part, "Equatable", at);
         self.report(diagnostic);
+        false
     }
 
     /// One of the handlers of a view for `drop`. `before` has those in front of it, with what they take.

@@ -4,8 +4,8 @@ use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::carry::Takes;
 use mosaic_ir::{
-    Attr, BlockId, CellKind, CompId, CompUse, ExprKind, Handler, HandlerEvent, Node, Program, Ty,
-    TyId, View, print,
+    Attr, BlockId, CellKind, CompId, CompUse, Conversion, Expr, ExprKind, Handler, HandlerEvent,
+    Node, Program, Ty, TyId, TypeTable, View, print,
 };
 
 use super::around::{Each, Step, each_view};
@@ -295,10 +295,11 @@ impl All<'_> {
             }
             names
         };
-        let is_open = |types: &[TyId]| types.iter().any(|ty| program.is_open(*ty));
+        // What has an error could be anything.
+        let is_open = |ty: TyId| ty == TypeTable::ERROR || program.is_open(ty);
+        let has_open = |types: &[TyId]| types.iter().any(|ty| is_open(*ty));
         for carry in &self.carries {
-            let is_known =
-                taken.contains(&carry.ty) || is_open(&taken) || program.is_open(carry.ty);
+            let is_known = taken.contains(&carry.ty) || has_open(&taken) || is_open(carry.ty);
             if is_known || self.can_be_elsewhere(carry.comp) {
                 continue;
             }
@@ -318,7 +319,7 @@ impl All<'_> {
         }
         for target in &self.drops {
             let is_known =
-                carried.contains(&target.item) || is_open(&carried) || program.is_open(target.item);
+                carried.contains(&target.item) || has_open(&carried) || is_open(target.item);
             if is_known || self.can_be_elsewhere(target.comp) {
                 continue;
             }
@@ -464,6 +465,14 @@ impl All<'_> {
     }
 }
 
+/// Whether a value of the type `View` is known to be only text, or nothing.
+fn is_text(value: &Expr) -> bool {
+    matches!(
+        value.kind,
+        ExprKind::Convert(Conversion::TextView, _) | ExprKind::None
+    )
+}
+
 /// A `for` whose items are carried.
 struct Loop {
     span: Span,
@@ -522,6 +531,7 @@ impl Places<'_> {
                         });
                     }
                 }
+                View::Slot { value, .. } if is_text(&value.expr) => {}
                 View::Slot { .. } => self.shown_from_outside(comp),
                 _ => {
                     let mut blocks = Vec::new();
@@ -563,7 +573,7 @@ impl Places<'_> {
                     blocks.push(block);
                 }
             });
-            if blocks.is_empty() && self.shows_views(value.expr.ty) {
+            if blocks.is_empty() && self.shows_views(value.expr.ty) && !is_text(&value.expr) {
                 self.shown_from_outside(comp);
             }
             for block in blocks {
