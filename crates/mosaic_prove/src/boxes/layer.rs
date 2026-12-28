@@ -164,12 +164,7 @@ impl Geometry {
         let place = self.cx.positive(place);
         let place = (self.cx).ite(&turned, window - size - &place, place);
         // It is moved from there like any other view.
-        let style = self.style(id);
-        if !sideways {
-            return place + &style.offset_y;
-        }
-        let turned = self.turned(id);
-        place + (self.cx).ite(&turned, -&style.offset_x, style.offset_x.clone())
+        place + self.moved(id, sideways)
     }
 
     /// Both edges of the view that a layer is in.

@@ -69,11 +69,6 @@ pub(super) const VAGUE: &[&str] = NAMES[0];
 
 /// The shortest name for a property together with those that are written with it: `pad` for `pad_top`.
 pub(crate) fn family(prop: PropId) -> &'static str {
-    match prop {
-        PropId::OffsetXPart => return PropId::OffsetX.name(),
-        PropId::OffsetYPart => return PropId::OffsetY.name(),
-        _ => {}
-    }
     let vague = NAMES[0]
         .iter()
         .copied()
@@ -81,7 +76,16 @@ pub(crate) fn family(prop: PropId) -> &'static str {
     vague
         .clone()
         .find(|name| props(name).contains(&prop))
-        .unwrap_or(prop.name())
+        .unwrap_or(plain(prop))
+}
+
+/// The name that a program writes for a property. The length and the part of an offset have one.
+pub(crate) const fn plain(prop: PropId) -> &'static str {
+    match prop {
+        PropId::OffsetXPart => PropId::OffsetX.name(),
+        PropId::OffsetYPart => PropId::OffsetY.name(),
+        _ => prop.name(),
+    }
 }
 
 /// One name for properties of one [`family`] that have the same reason: `pad`, `pad_x`, or `pad_top, pad_start`.
@@ -109,7 +113,7 @@ pub(crate) fn together(all: &[PropId]) -> String {
         all.iter().map(
             |prop| match PropId::BORDER_WIDTHS.iter().position(|width| width == prop) {
                 Some(side) => ["border_top", "border_end", "border_bottom", "border_start"][side],
-                None => prop.name(),
+                None => plain(*prop),
             },
         );
     each.collect::<Vec<_>>().join(", ")
