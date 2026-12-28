@@ -1283,3 +1283,14 @@ theme A {
     last = 1
   }
 }
+
+=== rules without a sign between them, and a question mark in the second
+template A for Box {
+  when a { use B  set c = d?.e }
+  when a { use B(1)  when b.c { set d = e?.f? } }
+}
+---
+template A for Box {
+  when a { use B; set c = d?.e }
+  when a { use B(1); when b.c { set d = e?.f? } }
+}

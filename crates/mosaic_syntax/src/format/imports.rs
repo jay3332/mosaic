@@ -69,9 +69,14 @@ pub(super) fn extent(walker: &Walker<'_>, item: &Item) -> Extent {
         below = comment.span.start;
         from -= 1;
     }
-    let following = tokens
-        .get(last)
-        .map_or(walker.src.len() as u32, |t| t.span.start);
+    // What stands behind the `;` of an item at the end of its line belongs to it too.
+    let is_semi = |t: &&Token| t.kind == TokenKind::Semi;
+    let after = last + tokens[last..].iter().take_while(is_semi).count();
+    let (last, following) = match tokens.get(after) {
+        Some(next) if next.newline_before => (after, next.span.start),
+        Some(_) => (last, tokens[last].span.start),
+        None => (after, walker.src.len() as u32),
+    };
     let mut to = comments.partition_point(|c| c.span.start < item.span.end);
     let mut end = item.span.end;
     while let Some(comment) = comments.get(to)
