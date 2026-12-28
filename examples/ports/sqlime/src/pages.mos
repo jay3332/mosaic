@@ -76,7 +76,7 @@ component Feature {
   property title: string
   property children: View
   Column(gap: space.xs) {
-    Heading(title, level: 3)
+    Heading(title, level: 2)
     children
   }
 }

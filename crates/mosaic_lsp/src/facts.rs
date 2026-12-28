@@ -138,6 +138,22 @@ pub fn docs(name: &str) -> Option<&'static str> {
     find(name).map(|fact| fact.docs)
 }
 
+/// What a fact about the window says, such as `window.active`.
+pub fn docs_of_window(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "width" => "How wide the window is.",
+        "height" => "How high the window is.",
+        "visible" => {
+            "Whether the window can be seen: it isn't minimized, and not in a tab or a program in the background. One behind another window is \
+             visible. In a service, whether any window is."
+        }
+        "active" => {
+            "Whether the window has the keyboard. Then it is also visible. In a service, whether any window has it."
+        }
+        _ => return None,
+    })
+}
+
 /// How a fact is called that needs something else, such as `inside(v)`.
 pub fn call(name: &str) -> Option<&'static str> {
     find(name)

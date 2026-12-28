@@ -185,6 +185,8 @@ pub enum Input {
     Select(u32, u32),
     /// The window gained or lost the keyboard.
     WindowFocus(bool),
+    /// The window can be seen again, or it can't: it is minimized, or in a tab or a program in the background. One behind another window can be seen.
+    WindowShown(bool),
     /// The size of the window or how many device pixels a px has changed.
     Resize {
         /// The new size in px.

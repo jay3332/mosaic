@@ -47,6 +47,8 @@ pub struct WindowState {
     pub fullscreen: bool,
     /// Minimized, or known not to be visible. It gets no frames until this ends.
     pub hidden: bool,
+    /// It is only `hidden` because other windows are in front of all of it, or because it is on another desktop. Only macOS tells this apart.
+    pub covered: bool,
 }
 
 /// What is pointing.

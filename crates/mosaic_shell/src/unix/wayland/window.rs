@@ -69,6 +69,7 @@ impl States {
             maximized: self.maximized && !self.fullscreen,
             fullscreen: self.fullscreen,
             hidden: self.suspended,
+            covered: false,
         }
     }
 

@@ -260,6 +260,11 @@ impl Cx<'_> {
         self.runtime.resize_test(window, size)
     }
 
+    /// Has the window of a test hidden, or shown again.
+    pub fn show(&mut self, window: u32, is_shown: bool) -> Result<(), Trap> {
+        self.runtime.show_test(window, is_shown)
+    }
+
     /// The title that the components of a window say with `page`, or an empty text.
     pub fn title(&mut self, window: u32) -> Result<Value, Trap> {
         self.runtime.title(window)

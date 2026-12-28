@@ -6,7 +6,7 @@ use mosaic_ir::{TraitId, Ty, TyId};
 use mosaic_syntax::ast::{self, Generic, ItemKind, TypeMember};
 
 use crate::checker::Checker;
-use crate::decl::Structural;
+use crate::decl::{Def, Structural};
 use crate::members::Env;
 use crate::text::is_inside;
 
@@ -26,7 +26,12 @@ impl<'a> Checker<'a> {
         let part = structural.and_then(|what| self.culprit(ty, what, env));
         let part = part.unwrap_or(ty);
         if let Ty::Param(..) = self.kind(part) {
-            return self.with_bound(diagnostic, part, &name, at);
+            // `Summable` of `std.num` has to be imported for it.
+            let known = self.program.traits[of].name;
+            let place = self.definition_of(Def::Trait(of));
+            let import = place.and_then(|place| self.reach(env.module, known, place));
+            let import = import.unwrap_or_default();
+            return self.with_bound_and(diagnostic, part, &name, at, import);
         }
         if structural == Some(Structural::Codable)
             && let Some(diagnostic) = self.with_codable(diagnostic.clone(), part)

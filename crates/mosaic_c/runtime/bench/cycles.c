@@ -65,7 +65,7 @@ static uint32_t below(uint32_t n) {
 }
 
 int main(void) {
-  static const mos_surroundings around = {.window_width = 800, .window_height = 600};
+  static const mos_surroundings around = {.window_width = 800, .window_height = 600, .visible = true, .active = true};
   mos_start(&app);
   App *self = (App *)mos_window_open(0, 1, &around);
   mos_settle();

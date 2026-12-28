@@ -90,6 +90,10 @@ pub(super) const TABLE: &Table = &[
     ("testview.find", Now(find)),
     ("testview.find_all", Now(find_all)),
     ("testview.has", Now(has)),
+    (
+        "testview.hide",
+        Now(|cx, a| cx.show(window(&a[0]), false).map(|()| Value::Void)),
+    ),
     ("testview.hold", Now(hold)),
     ("testview.matches_picture", Now(matches_picture)),
     ("testview.press", Now(press)),
@@ -103,6 +107,10 @@ pub(super) const TABLE: &Table = &[
     (
         "testview.shortcut",
         Now(|cx, a| keys(cx, a, |hands, a| hands.shortcut(a[1].as_str()))),
+    ),
+    (
+        "testview.show",
+        Now(|cx, a| cx.show(window(&a[0]), true).map(|()| Value::Void)),
     ),
     (
         "testview.spoken",

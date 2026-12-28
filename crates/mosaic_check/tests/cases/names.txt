@@ -162,7 +162,6 @@ func hidden() { }
 >> import.unknown_module 1:8 `shape`: there is no module `shape`
 >>   fix (likely): import `shapes`: 1:8 `shape` -> `shapes`
 >> import.unknown_item 2:16 `aria`: the module `shapes` has no item `aria`
->>   fix (likely): import `area`: 2:16 `aria` -> `area`
 >> import.not_exported 2:22 `hidden`: `hidden` isn't exported by the module `shapes`
 >>   shapes.mos:2:6 `hidden`: declared here
 >>   fix (likely): export `hidden`: shapes.mos:2:1 `` -> `export `

@@ -96,7 +96,8 @@ func shift(counts: List<int>, i: int, j: int) -> List<int> {
         "A function with a `mutating` parameter needs a place, and one that is passed on as a value gets values.",
         r#"
 func double(mutating x: int) { x *= 2 }
-func all(xs: List<int>) -> List<void> = xs.map(double)
+func all(xs: List<int>, change: (int) -> void) { for x in xs { change(x) } }
+func f(xs: List<int>) { all(xs, double) }
 "#,
         r#"
 func double(x: int) -> int = x * 2

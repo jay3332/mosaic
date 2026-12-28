@@ -13,6 +13,8 @@ const d: int = size<Pair<Kind, int64>>()
 ## the order has to be said
 import std.binary.{encode}
 func a(n: int) -> Bytes = encode(n)
+>> call.arguments 2:35 `)`: `encode` also needs `order: ByteOrder`
+>>   binary.mos `order`: declared here
 
 ## what has none
 import std.binary.{encode}
@@ -30,21 +32,45 @@ func f(x: Found) -> Bytes = encode(x, order: .big)
 func g(x: Empty) -> Bytes = encode(x, order: .big)
 func h(x: int?) -> Bytes = encode(x, order: .big)
 func i(x: (Album, int)) -> Bytes = encode(x, order: .big)
+>> binary.type 7:29 `encode`: a `Track` has no fixed size in bytes, because `title` is a `string`
+>>   note: write the number of its bytes and then `text.to_bytes()`, as most formats do
+>> binary.type 8:29 `encode`: an `Album` has no fixed size in bytes, because `best.title` is a `string`
+>>   note: write the number of its bytes and then `text.to_bytes()`, as most formats do
+>> binary.type 9:27 `encode`: a `Way` has no fixed size in bytes
+>>   note: its cases need numbers: `enum Way: uint8 { case left = 0, … }`
+>> binary.type 10:33 `encode`: a `List<int>` has no fixed size in bytes
+>>   note: write how many there are and then `encode_items(…)`, and read them with `items` of a `Reader`
+>> binary.type 11:37 `encode`: a `(int, string)` has no fixed size in bytes, because of the `string` in it
+>>   note: write the number of its bytes and then `text.to_bytes()`, as most formats do
+>> binary.type 12:29 `encode`: a `Found` has no fixed size in bytes
+>>   note: a case that holds something is as long as what it holds: write a number for the case, and then what is in it
+>> binary.type 13:29 `encode`: an `Empty` has no fixed size in bytes
+>>   note: it has no fields
+>> binary.type 14:28 `encode`: an `int?` has no fixed size in bytes
+>>   note: write a `bool` that says whether it is there, and then the value if it is
+>> binary.type 15:36 `encode`: a `(Album, int)` has no fixed size in bytes, because of the `string` in it
+>>   note: write the number of its bytes and then `text.to_bytes()`, as most formats do
 
 ## a refinement type needs a check
 import std.binary.{encode}
 type Percent = int where self >= 0 && self <= 100
 func a(x: Percent) -> Bytes = encode(x, order: .big)
+>> binary.type 3:31 `encode`: a `Percent` has no fixed size in bytes
+>>   note: bytes can hold any `int`: read that, and check it with `Percent.from`
 
 ## a private field
 import std.binary.{decode, BinaryError}
 struct Account { id: int; private balance: int }
 func a(data: Bytes) -> Result<Account, BinaryError> = decode<Account>(data, order: .big)
+>> binary.type 3:55 `decode`: an `Account` has no fixed size in bytes
+>>   note: `balance` of an `Account` is private, so bytes from somewhere else can't say what it is
 
 ## a type parameter needs the trait
 import std.binary.{Binary, encode}
 func a<T>(x: T) -> Bytes = encode(x, order: .big)
 func b<T: Binary>(x: T) -> Bytes = encode((x, x), order: .big)
+>> generic.bound 2:28 `encode`: `encode` needs a type with the trait `Binary` for `T`, and `T` doesn't have it
+>>   fix (likely): ask for it with the bound `T: Binary`: 2:9 `` -> `: Binary`
 
 ## nobody gives it to a type
 import std.binary.{Binary}
@@ -52,6 +78,8 @@ struct Track { id: uint32 }
 struct Name { text: string }
 extend Track: Binary {}
 extend Name: Binary {}
+>> trait.overlap 4:15 `Binary`: `Binary` always means the same, so no type can have its own: numbers have it, and everything that consists of them
+>> trait.overlap 5:14 `Binary`: `Binary` always means the same, so no type can have its own: numbers have it, and everything that consists of them
 
 ## what is too large
 import std.binary.{encode, size}

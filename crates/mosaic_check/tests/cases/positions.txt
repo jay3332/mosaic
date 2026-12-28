@@ -82,6 +82,25 @@ func a(xs: List<int>, table: Table, text: string) -> int {
   let back = -1
   return ys.remove(at: -1) + xs[back + 2]
 }
+>> warning list.negative 4:6 `-1`: positions are counted from 0 at the beginning, so nothing is at `-1`
+>>   note: `last` gives the last one, or `none` if there is none
+>>   fix (likely): count from the end: 4:6 `-1` -> `ys.count - 1`
+>> warning list.negative 6:21 `-2`: positions are counted from 0 at the beginning, so nothing is at `-2`
+>>   fix (likely): count from the end: 6:21 `-2` -> `xs.count - 2`
+>> warning list.negative 7:24 `-3`: positions are counted from 0 at the beginning, so nothing is at `-3`
+>>   note: the last one is at `count - 1`
+>> warning list.negative 8:42 `-1`: positions are counted from 0 at the beginning, so nothing is at `-1`
+>>   note: `last` gives the last one, or `none` if there is none
+>>   fix (likely): count from the end: 8:42 `-1` -> `table.rows.count - 1`
+>> warning list.negative 8:61 `-1`: positions are counted from 0 at the beginning, so nothing is at `-1`
+>>   note: the last one is at `count - 1`
+>>   note: `last` gives the last one, or `none` if there is none
+>> warning list.negative 8:75 `-1`: positions are counted from 0 at the beginning, so nothing is at `-1`
+>>   note: the last one is at `count - 1`
+>>   note: `last` gives the last one, or `none` if there is none
+>> warning list.negative 10:24 `-1`: positions are counted from 0 at the beginning, so nothing is at `-1`
+>>   note: the last one is at `count - 1`
+>>   note: `last` gives the last one, or `none` if there is none
 
 ## what comes out
 func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }

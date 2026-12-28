@@ -54,3 +54,13 @@ func b(x: int) -> int {
   return all >> 31
 }
 func c(x: int64) -> int64 = x << 63 | 1 << 64
+>> int.shift 1:42 `9`: `uint8` has 8 bits, so a shift by 9 always stops
+>>   note: a `uint8` can be shifted by 0 to 7
+>> int.shift 1:51 `8`: `uint8` has 8 bits, so a shift by 8 always stops
+>>   note: a `uint8` can be shifted by 0 to 7
+>> int.shift 4:11 `32`: `int` has 32 bits, so a shift by 32 always stops
+>>   note: an `int` can be shifted by 0 to 31
+>> int.shift 5:11 `-1`: a shift by a negative number always stops
+>>   note: an `int` can be shifted by 0 to 31
+>> int.shift 8:44 `64`: `int64` has 64 bits, so a shift by 64 always stops
+>>   note: an `int64` can be shifted by 0 to 63

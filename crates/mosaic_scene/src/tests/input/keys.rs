@@ -144,6 +144,14 @@ fn keys_that_are_let_go_early() {
     assert_eq!(stage.log(), ["b key_up"]);
     stage.input(Input::WindowFocus(true));
     assert!(!stage.let_go(NamedKey::F2));
+    // Nobody can see the window. Its focus stays where it is.
+    let (mut stage, inner) = start();
+    stage.input(Input::WindowShown(true));
+    assert_eq!(stage.log(), Vec::<String>::new());
+    stage.input(Input::WindowShown(false));
+    assert_eq!(stage.log(), ["b key_up"]);
+    stage.input(Input::WindowShown(true));
+    assert_eq!(stage.scene.focused(), Some(inner));
     // The focus leaves the view.
     let (mut stage, _) = start();
     let other = stage.node("c");

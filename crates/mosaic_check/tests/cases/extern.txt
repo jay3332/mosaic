@@ -339,7 +339,7 @@ extern c "words.h" link "words" {
 >> extern.type 24:17 `Map<string, int>`: C can't be given a `Map<string, int>`
 >>   note: C has no map that is the same as this one
 >> extern.type 25:16 `Kind`: C can't be given a `Kind`
->>   note: C has nothing that corresponds to an enum of Mosaic
+>>   note: C only knows the enums that are declared in this `extern` block: `enum answer = "int" { case ok = "SQLITE_OK" }`
 >> extern.type 26:15 `Own`: C can't be given an `Own`
 >>   note: C only knows the structs that are declared in this `extern` block
 >> extern.type 27:15 `() -> void`: C can't be given a `() -> void`
@@ -355,7 +355,7 @@ extern c "words.h" link "words" {
 >> extern.type 32:16 `(int, int)`: C can't be given a `(int, int)`
 >>   note: C has no tuples; a struct in this block gives the parts names
 >> extern.type 33:15 `Result<int, string>`: C can't give a `Result<int, string>` to a program
->>   note: C has nothing that corresponds to an enum of Mosaic
+>>   note: C only knows the enums that are declared in this `extern` block: `enum answer = "int" { case ok = "SQLITE_OK" }`
 >> extern.type 34:15 `Set<int>`: C can't be given a `Set<int>`
 >>   note: C has no set that is the same as this one
 >> extern.type 35:16 `View`: C can't be given a `View`
@@ -809,6 +809,7 @@ func b() -> mode_t needs {} {
   return opened.how
 }
 func c(answer: Answer) -> int = answer.number
+>> type.unknown_member 20:40 `number`: `Answer` has no member `number`
 
 ## enums that aren't those of a header
 enum Way { case left, case right }
@@ -825,3 +826,17 @@ extern js "./ways.js" {
   enum Side { case left, case right }
   func side(way: Way) -> Way
 }
+>> extern.type 3:35 `0`: the numbers of this enum come from the header
+>>   note: a case has the name that it has there, or that name in quotes: `case ok = "SQLITE_OK"`
+>> extern.type 4:44 `int`: a case of C is a number, so it holds nothing
+>> extern.type 5:8 `Empty`: `Empty` has no cases
+>> extern.type 6:14 `uint8`: the numbers of this enum come from the header
+>>   note: a case has the name that it has there, or that name in quotes: `case ok = "SQLITE_OK"`
+>> extern.type 7:31 `shown`: an enum of a library only has cases
+>>   note: add it outside of the block, with `extend Mode { … }`
+>> extern.type 8:18 `Way`: C can't be given a `Way`
+>>   note: C only knows the enums that are declared in this `extern` block: `enum answer = "int" { case ok = "SQLITE_OK" }`
+>> extern.type 9:20 `Mode?`: C can't be given a `Mode?`
+>>   note: `none` stands for a number that no case has, so only C can give it
+>> extern.type 12:8 `Side`: only a block of C can have an enum, and this one is for JavaScript
+>>   note: declare the enum outside of the block

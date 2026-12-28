@@ -161,18 +161,47 @@ trait Source { type Item<'a>; func next<'a>() -> Self::Item? }
 func f<'a, T: Source>(x: &'a T) -> <T as Source>::Item? = x.next()
 
 ## what is there when nobody says it
-trait Scaled<By = Self> { type Output = Self; func scaled(by: By) -> Output }
-extend Duration: Scaled<float> { func scaled(by: float) -> Duration = self * by }
-extend float: Scaled { func scaled(by: float) -> float = self * by }
-extend int: Scaled { type Output = float; func scaled(by: int) -> float = float(self * by) }
-func twice<T: Scaled<float>>(x: T) -> T.Output = x.scaled(2.0)
-func squared<T: Scaled>(x: T) -> T.Output = x.scaled(x)
-const a: Duration = twice(1s)
-const b: float = squared(3)
-func same<T: Scaled>(x: T) -> T = x.scaled(x)
+trait Parted<By = Self> { type Output = Self; func /(by: By) -> Output }
+extend Duration: Parted<float> { }
+extend Duration: Parted { type Output = float }
+extend float: Parted { }
+func halved<T: Parted<float>>(x: T) -> T.Output = x / 2.0
+func parts<T: Parted>(x: T, of: T) -> T.Output = x / of
+const a: Duration = halved(1s)
+const b: float = parts(3s, of: 2s)
+func same<T: Parted>(x: T) -> T = x / x
+
+## defaults that name what comes later
+trait Pair { type First = Second; type Second = int; func a() -> First }
+trait Two<A = B, B = int> { func *(a: A) -> B }
 
 ## defaults where there are none
 struct Box<T = int> { item: T }
 func f<T = int>(x: T) -> T = x
-trait Pair<A = B, B = int> { func a() -> A; func b() -> B }
-trait Other { type First = Second; type Second = int }
+
+## traits for signs
+import std.num.{Add, Divide, Multiply, Summable}
+struct Money {
+  cents: int
+  func +(other: Money) -> Money = Money(cents + other.cents)
+  func *(by: int) -> Money = Money(cents * by)
+  func /(by: Money) -> float = float(cents) / float(by.cents)
+}
+extend Money: Summable { const zero = Money(0) }
+extend Money: Multiply<int> { }
+extend Money: Divide { }
+struct Name { text: string }
+extend Name: Add { }
+func f<T: Add>(x: T) -> T = x + x
+const a = f("a")
+const b = [Money(1)].sum()
+
+## a trait for signs that isn't imported
+struct Money { cents: int; func +(other: Money) -> Money = Money(cents + other.cents) }
+extend Money: Summable { const zero = Money(0) }
+func f<T: Add>(x: T) -> T = x + x
+func g<T>(x: List<T>) -> T = x.sum()
+
+## a sign that the bounds don't ask for
+func twice<T>(x: T) -> T = x + x
+func scaled<T>(x: T, by: float) -> T = x * by

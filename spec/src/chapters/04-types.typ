@@ -731,13 +731,14 @@ func collect<S: Source>(from: S) -> List<S.Item> {
 A default says nothing about others: the functions of the trait, and code with a type parameter that has it, only know that `T.X` is a type.
 
 ```mosaic
-trait Scaled<By = Self> {
+trait Parted<By = Self> {
   type Output = Self
-  func scaled(by: By) -> Output
+  func /(by: By) -> Output
 }
 
-extend Duration: Scaled<float> { func scaled(by: float) -> Duration = self * by }
-func twice<T: Scaled<float>>(x: T) -> T.Output = x.scaled(2.0)
+extend Duration: Parted<float> { }
+extend Duration: Parted { type Output = float }
+func halved<T: Parted<float>>(x: T) -> T.Output = x / 2.0
 ```
 
 A type of a trait has no type parameters.
@@ -763,6 +764,32 @@ A struct with a private field is `Codable` only if its module says so (#sec("dec
 The library itself writes some of the rows above as `extend`s, for example `extend int: Comparable`. That can't be observed: a second one for the same type is the error #code-ref("trait.overlap") in either case.
 For the types in the table, `compare` agrees with `<` of #sec("expressions-operators"). For `float`, `float32` and dimensions it also orders NaN: it is equal to itself and greater than everything else. `false` is less than `true`.
 A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A map whose keys have the type of a type parameter isn't `Codable`, whatever bounds the parameter has, because it can stand for a type that isn't among the keys above. A refinement type has every trait of its base, and may have its own `Describable`.
+
+*Signs.* The module `std.num` has a trait for each of four signs, for generic code that asks for them, and one for sums. A type has them when an `extend` says so. As with every trait, that `extend` leaves out a sign that the type has (#sec("declarations-signs")). For the types of the library, the traits say what #sec("expressions-operators") says about two values of this type, about a dimension or a vector and a `float`, and about a dimension and a `Ratio`.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Trait][What it asks of a type $T$],
+  [`Add`], [`func +(other: Self) -> Self`],
+  [`Subtract`], [`func -(other: Self) -> Self`],
+  [`Multiply<By = Self>`], [`func *(by: By) -> Output`, with `type Output = Self`],
+  [`Divide<By = Self>`], [`func /(by: By) -> Output`, with `type Output = Self`],
+  [`Summable`], [`Add`, and `const zero: Self`, the sum of nothing],
+)
+
+```mosaic
+import std.num.{Add, Multiply, Subtract}
+
+struct Velocity {
+  x: float
+  y: float
+  func +(other: Velocity) -> Velocity = Velocity(x + other.x, y + other.y)
+}
+extend Velocity: Add { }
+
+/// `by` is the part of the way from `a` to `b`.
+func mixed<T: Add + Subtract + Multiply<float, Output = T>>(a: T, b: T, by: float) -> T = a + (b - a) * by
+```
 
 `extend T: Comparable` should describe a total order that agrees with `==`. Nothing checks this. `sorted_with` and the others give the result that their source defines, whatever `compare` does.
 

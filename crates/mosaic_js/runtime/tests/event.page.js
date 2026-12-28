@@ -516,6 +516,21 @@ test('surroundings', async () => {
   await input('media', { colorScheme: 'light', reducedMotion: 'reduce' }), await pause(50), same(taken().at(-1), [false, true, 0]), document.dir = 'rtl', await pause(10), same(taken(), [[false, true, 1]]);
   document.dir = '', await input('media', { reducedMotion: 'no-preference' }), await pause(50), taken();
 });
+test('whether somebody looks at the window', async () => {
+  let o, isHidden = false;
+  const see = type => (type === 'visibilitychange' ? document : globalThis).dispatchEvent(new Event(type));
+  Object.defineProperty(document, 'hidden', { get: () => isHidden, configurable: true });
+  see('focus');
+  page('<input>', p => { o = p, m.follow(o, m.sightOf(o), 1 | 2, 1), o._u = () => log.push([m.sight._visible, m.sight._active]) });
+  see('focus'), taken();
+  see('blur'), same(taken(), [[true, false]]), see('blur'), same(taken(), []), see('focus'), same(taken(), [[true, true]]);
+  // The turn is over when the event is, since a phone may stop the page after it.
+  isHidden = true, see('visibilitychange'), same(taken(), [[false, false]]), see('blur'), same(taken(), []);
+  isHidden = false, see('visibilitychange'), same(taken(), [[true, false]]), see('focus'), same(taken(), [[true, true]]);
+  // Elements of the page have such events too.
+  o._n.dispatchEvent(new FocusEvent('blur')), same([taken(), m.sightOf(o) === m.lookOut()], [[], true]);
+  delete document.hidden;
+});
 test('the number of a slider, and nothing where none was given', () => {
   const el = page('<div role=progressbar></div>').firstChild, at = (...range) => { m.setRange(el, ...range); return ['now', 'min', 'max'].map(n => el.getAttribute('aria-value' + n)) };
   same([at(30, 0, 100), at(0, 0, 100), at(0, 0, 0), at(5, 0, 0), at(0, 7, 7), at(NaN, 0, 1), at(-2.5, -5, Infinity)], [['30', '0', '100'], ['0', '0', '100'], [null, null, null], ['5', '0', '0'], [null, null, null], ['0', '0', '1'], ['-2.5', '-5', '0']]);

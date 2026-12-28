@@ -510,10 +510,13 @@ impl Window {
     }
 
     fn update_state(&self) {
+        let hidden = self.shown.get() && (self.ns.isMiniaturized() || self.occluded.get());
         let new = WindowState {
             maximized: self.is_maximized(),
             fullscreen: self.is_fullscreen(),
-            hidden: self.shown.get() && (self.ns.isMiniaturized() || self.occluded.get()),
+            hidden,
+            // One that is minimized, or whose program was hidden, isn't on the screen for the system either.
+            covered: hidden && !self.ns.isMiniaturized() && self.ns.isVisible(),
         };
         if self.state.replace(new) != new {
             self.frames.stop(new.hidden);
