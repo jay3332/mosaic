@@ -44,7 +44,15 @@ impl<'c, 'p> Views<'c, 'p> {
             ""
         };
         let value = t.value_in(self, None, &of.default, &of.default.expr, "value");
-        t.line(&format!("c->value = {};", value.text));
+        if matches!(
+            cx.program.types.get(of.default.expr.ty),
+            mosaic_ir::Ty::Never
+        ) {
+            // It has none, and the program has just stopped.
+            t.line(&format!("MOS_UNUSED({});", value.text));
+        } else {
+            t.line(&format!("c->value = {};", value.text));
+        }
         let ask = match self.number(LinkTo::Context(id)) {
             Some(number) => format!(
                 "  const void *found = mos_provided(up, pos, {number});\n  if (found) {{\n    {name} *c = (void *)(uintptr_t)found;\n    mos_keep(c->owner);\n    return c;\n  }}\n"

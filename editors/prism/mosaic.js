@@ -42,7 +42,7 @@
     'set(?=[ \\t]+' + NAME + '[ \\t]*=)',
     'watch(?=[ \\t]+(?:\\(|' + NOT_INFIX + '[\\p{L}_]))',
     '(?:page|semantics)(?=\\([\\p{L}_]+:)',
-    '(?<=(?:^|[\\n{;])[ \\t]*)reference(?=[ \\t]*(?:\\{|=[ \\t]))',
+    '(?<=(?:^|[\\n{;])[ \\t]*)reference(?=[ \\t]*(?:\\{|=(?:\\s|$)))',
     'keep(?=[ \\t]+(?:if' + END + '|' + NAME + '[ \\t]*:))',
     'at(?=[ \\t]+\\()',
     'on(?=[ \\t]+\\.)',
@@ -123,6 +123,11 @@
     ],
     // Two words that are keywords before the same brackets elsewhere.
     'case-name': pattern('(' + START + 'case[ \\t]+)(?:page|semantics)(?=\\()', { lookbehind: true, alias: 'function' }),
+    // The same for two that are keywords behind the name of a foreign type.
+    'declared-name': pattern(
+      '(' + START + anyOf('computed const let property state var') + '[ \\t]+)(?:close|cancel)(?=\\s*:)',
+      { lookbehind: true, alias: 'attr-name' }
+    ),
     keyword: pattern(START + '(?:' + keywords.join('|') + ')'),
     boolean: pattern(START + '(?:false|true)' + END + '(?!\\s*:)'),
     constant: pattern(START + 'none' + END + '(?!\\s*:)'),

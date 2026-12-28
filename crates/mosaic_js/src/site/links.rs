@@ -58,7 +58,12 @@ pub(crate) fn broken(
             None => &screen.links[..],
         };
         for link in links {
-            let Some((own, is_part)) = leads_nowhere(link, places, &by_path) else {
+            let found = match link.strip_prefix('#') {
+                // On this page.
+                Some(part) => lacks(page, part).then(|| (link.to_string(), true)),
+                None => leads_nowhere(link, places, &by_path),
+            };
+            let Some((own, is_part)) = found else {
                 continue;
             };
             let on = wrong.entry((own, is_part)).or_default();
@@ -69,7 +74,7 @@ pub(crate) fn broken(
     }
     let found = wrong.into_iter().map(|((address, is_part), on)| Broken {
         at: place_of(program, sources, places.site, &address, &on),
-        near: similar(&address, is_part, places, pages),
+        near: similar(&address, is_part, places, pages, &on),
         address,
         is_part,
         pages: on,
@@ -110,16 +115,24 @@ fn leads_nowhere(link: &str, places: &Places<'_>, pages: &ByPath<'_>) -> Option<
             nowhere(false)
         };
     };
+    if lacks(page, part) {
+        nowhere(true)
+    } else {
+        None
+    }
+}
+
+/// Whether it is certain that no view on the page has the `id` that stands behind the `#` of an address.
+fn lacks(page: &Shown<'_>, part: &str) -> bool {
+    let Ok(screen) = &page.screen else {
+        return false;
+    };
     // Browsers take the name along to where a redirect leads, and something that only they add could have it.
-    let screen = page.screen.as_ref().ok()?;
     if page.goes_to.is_some() || screen.still.is_none() {
-        return None;
+        return false;
     }
     let part = address::decoded(part).unwrap_or_else(|| part.to_owned());
-    if part.is_empty() || part == "top" || screen.parts.contains(&part) {
-        return None;
-    }
-    nowhere(true)
+    !part.is_empty() && part != "top" && !screen.parts.contains(&part)
 }
 
 fn similar(
@@ -127,14 +140,16 @@ fn similar(
     is_part: bool,
     places: &Places<'_>,
     pages: &[Shown<'_>],
+    on: &[String],
 ) -> Option<String> {
     let shown = |page: &Shown<'_>| address::shown(page.place);
     if is_part {
         let (way, part) = address.split_once('#')?;
         let path = way.split('?').next().unwrap_or(way).trim_end_matches('/');
-        let page = pages
-            .iter()
-            .find(|page| shown(page).trim_end_matches('/') == path)?;
+        let page = pages.iter().find(|page| match way.is_empty() {
+            true => on.first().is_some_and(|on| on == page.place),
+            false => shown(page).trim_end_matches('/') == path,
+        })?;
         let parts = page.screen.as_ref().ok()?.parts.iter().map(|part| &**part);
         return closest(part, parts).map(|part| format!("{way}#{part}"));
     }

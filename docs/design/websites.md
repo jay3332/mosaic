@@ -573,7 +573,9 @@ Today `route "/guide/*rest" => Document()` shows every page, but nobody can say 
 **A `for` around routes makes a route for each item of a list.**
 
 ```mosaic
-for post in posts { route "${post.address}" => PostPage(post: post) }
+app Blog {
+  for post in posts { route "${post.address}" => PostPage(post: post) }
+}
 ```
 
 The list says which pages there are, and each page gets its item. So nothing has to be looked up by its address, and there is no "not found" to write inside of `PostPage`.
@@ -1413,7 +1415,7 @@ Old addresses like `/guide/state` lead on to `/guide/state/` by themselves on Gi
 
 ## 21 In which order
 
-Each step leaves everything working. Small is under 500 lines with tests, medium up to 1,500, large more. Steps 1 to 4 and 7 are built, and a part of step 8. Steps 5 and 6 [wait](#steps-5-and-6-wait). Where [section 23](#23-what-is-built-and-what-is-different) says something else than the table, it counts.
+Each step leaves everything working. Small is under 500 lines with tests, medium up to 1,500, large more. Steps 1 to 4 and 7 are built, and a part of steps 5 and 8. The rest of step 5, and step 6, [wait](#what-waits-of-steps-5-and-6). Where [section 23](#23-what-is-built-and-what-is-different) says something else than the table, it counts.
 
 | Step | What | Crates and folders | Size | Needs |
 | --- | --- | --- | --- | --- |
@@ -1421,7 +1423,7 @@ Each step leaves everything working. Small is under 500 lines with tests, medium
 | 2 | Built: **Routes**: `for` around them, files, `Redirect`, `site`, places in all targets, `http.get("/…")` | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_abi`, `mosaic_c`, `mosaic_rt`, `mosaic_js`, `mosaic_tools`, `std`, `editors` | medium | 1 |
 | 3 | Built: **`page(…)`**, and `window.set_title` goes | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_js`, `mosaic_c`, six examples | small | |
 | 4 | Built: **Wishes of the router** | `std/core/services.mos`, tests | small | |
-| 5 | Waits: **Scroll of the page**: which one it is, the places when going back, the bars that stay | `mosaic_ir` (which one), `mosaic_js` (`css`), `mosaic_interp`, `mosaic_rt`, `docs/design/css-mapping.md`, `tests/css` | medium | |
+| 5 | Built in part: **Scroll of the page**: which one it is, the places when going back, `#part`. The scroll of the document in CSS and the bars that stay with it wait | `mosaic_ir` (which one), `mosaic_js` (`css`), `mosaic_interp`, `mosaic_rt`, `docs/design/css-mapping.md`, `tests/css` | medium | |
 | 6 | Waits: **The library without `layout`** in `Bar`, `Disclosure` and lists, `pad` below 0 | `mosaic_layout`, `mosaic_js` (`css`), `mosaic_solver`, `std/ui` | small | |
 | 7 | Built: **`markdown`, `code`, `feed`, `facts`, `url`** | `std`, `mosaic_shell` and `mosaic_js` for zones | medium | 1, tables in texts |
 | 8 | Built in part: **Pages**: a run with everything unknown that depends on the window, the HTML of it, head, 404, map, check of links. A page without anything live has no script, and any other has the whole one and starts anew, as today | `mosaic_site` (new), `mosaic_interp` (`Made`, unknown), `mosaic_js` (HTML of a page), `mosaic_cli`, `mosaic_tools` | large | 2, 3, 5 |
@@ -1521,14 +1523,24 @@ What waits: links in the Markdown files that routes write, links between places 
 In the playground no zone is known.
 - **Days and times are known while building**: `Date.iso`, `Date.parse` and the same of `Time` and `Instant`. Without them no feed could be a file.
 
-### Steps 5 and 6 wait
+### The places of the page
 
-Both are larger than the table says, and each needs a decision first. Nothing of them is built.
+Built of [section 7](#7-the-scroll-of-the-page) is what holds on every target: a new page begins at its top or at the part that its address names, going back and forward lead to where the page was, and `#part` alone is an address in this page.
 
-**The scroll of the page**, step 5. [Section 7](#7-the-scroll-of-the-page) says that a page is at its old place when somebody goes back, that `SidebarLayout` did this until now, and that `position:` works as with every `Scroll`. But `Scroll` has no `position`: [additions 9](additions.md#9-scrolling-to-a-place) isn't built, and is large by itself. `SidebarLayout` has a plain `Scroll`, which stays where it is when the page changes. So the order is additions 9, then this step.
+- **`router` knows the places.** `router.position` is a `ScrollPosition` ([additions 9](additions.md#9-scrolling-to-a-place)), and `router.scrolled(…)` remembers it. All of it is Mosaic in `std/core/services.mos`, so every target has it.
+- **Which `Scroll` it is** is said by the code and not by the size: the one in whose block `Router()` is written. The checker takes `PageScroll` of the library for it. `SidebarLayout` has one. A component that gets the page as its `children` writes `PageScroll` itself.
+- A `Scroll` with a `position`, `stick_to_end` or `axis` is left alone.
+- **An old place waits** for what the page loads again, until somebody scrolls.
+- **Another query in place of the last one** (`router.replace("?q=tea")`) leaves the page where it is, as a search needs it.
+- **The first page of a build doesn't jump**: if the browser has already scrolled to the part, or somebody has, before the script runs, that stays.
+- **`link.broken`** also looks at `#part` alone, on the pages of a build.
+- Loading a page again in the browser begins at its top: the places are only in memory.
 
-- A program can already let each page begin at its top: `key router.path { Scroll(fill: true) { Router() } }`.
-- The rules for CSS could come alone, but then going back would be worse than today: the browser scrolls the document to a place in a page that the script hasn't shown yet.
+### What waits of steps 5 and 6
+
+**The scroll of the document**, step 5. On the web, the page still scrolls in an element, so a phone doesn't hide its address bar and printing gives one page. This part is larger than the table says:
+
+- The browser would scroll the document to an old place in a page that the script hasn't shown yet. So the script has to do it with `history.scrollRestoration = "manual"`, and pages without one leave it to the browser.
 - The runtime for the web finds what scrolls by the classes `Sy` and `Sx`: for keys, for `on scroll`, `stick_to_end`, lazy columns, and to keep the place while developing. Each of them has to know the document too.
 - A component has one set of classes, wherever it is used. A `SidebarLayout` that is the window in one place and a part of a page in another can't have the scroll of the page.
 

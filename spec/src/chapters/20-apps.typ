@@ -61,7 +61,7 @@ The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`
 A text for them that doesn't begin with `/` is relative to the current place, as the address of a link is on a page of a browser (RFC 3986). At this place, `?sort=name` means `/notes/17?sort=name`, `#top` means `/notes/17?sort=date#top`, `18` means `/notes/18`, and `../` means `/`. So the current place always begins with `/`.
 `push(p)` does nothing if `p` is the current place. `back()` goes to the place before, if there is one. `back(to: p)` goes to the last time that `p` was shown and forgets what came after it, and if `p` isn't in the history, it is the only place in it afterwards.
 These three are wishes: a watch of the service carries them out, in the order of the calls. So it happens in the turn of the call and after the code that called them, and this code still reads the old place.
-A link whose `href` begins with `/` (#sec("input-controls")) and an address of this kind that the platform hands to the program go to `router.push`, on every target. So `href: "/notes"` is all that a link needs.
+A link whose `href` begins with `/` or `#` (#sec("input-controls")) and an address of this kind that the platform hands to the program go to `router.push`, on every target. So `href: "/notes"` is all that a link needs.
 A pattern starts with `/`. Between its `/`s, each part is either a fixed text or `:` and a name. The last part can also be `*` and a name.
 
 #algorithm("Match a route", takes: [a pattern and a place], gives: [the values of the names, or no match])[
@@ -72,6 +72,15 @@ A pattern starts with `/`. Between its `/`s, each part is either a fixed text or
 ]
 
 The first route of the app that matches the place is the _current_ one. The expression after `=>` is a call of a component. In it, `route.x` is the value of the name `x`, a `string`. Apart from this, the arguments are constant expressions.
+
+*The scroll of the page.* `router.position` is where the page is scrolled to, and `router.scrolled(p)` remembers it. When `router.history` changes, the position of the place that is left is kept with it, and the new one is, by the first of these that holds:
+- for a place that is in the history already, or that the user goes forward to: the position kept with it, as `ScrollPosition.at` (#sec("layout-scroll")), so that it waits for content that isn't there yet;
+- for a place that replaces the last one, has the same path and no `#`, and differs in what is after `?`: the position as it is;
+- for a place with a `#`: the first view whose `id` is the text behind it, without its `%` sequences, at the top edge. If there is none, a new page begins at its top until there is one, and a page that was shown already stays where it is;
+- otherwise the start.
+`push(p)` with the current place goes to its part again, if it has one.
+
+*`PageScroll`* of the library is a `Scroll` with this position. A `Scroll` in whose block `Router()` is written, not inside another `Scroll` or a `Layer` and without `position`, `stick_to_end`, `axis` and `use`, is a `PageScroll`. `SidebarLayout` has one around its content. One whose content isn't higher than itself remembers nothing.
 
 The built-in component `Router` shows the view of the current route. It has no root view of its own. In the view of a route, a `Router` would show this view again, without an end, so a view that always shows one is an error (`component.endless`).
 

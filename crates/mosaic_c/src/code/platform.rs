@@ -1,7 +1,7 @@
 //! What the platform does: the clock, files, the clipboard, … A service that no component of the program replaces is a few functions of the
 //! runtime library. Others belong to the [`crate::host::Host`].
 
-use mosaic_ir::{Expr, ServiceId, Ty, TyId, intrinsics};
+use mosaic_ir::{Expr, ExprKind, ServiceId, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
@@ -230,6 +230,12 @@ impl<'p> Fun<'_, 'p> {
         let wants: Vec<_> = args.iter().map(|a| (a, Want::Lent)).collect();
         let vals = self.operands(&wants);
         let fx = vals.iter().fold(fx, |fx, v| v.fx.and(fx));
+        if let ("zone_now" | "zone_offset", Some(changes)) = (name, args.last())
+            && let (ExprKind::Local(_), Some(val)) = (&changes.kind, vals.last())
+        {
+            // It only says when to ask again, and may be there for nothing else.
+            self.line(&format!("MOS_UNUSED({});", val.text));
+        }
         match name {
             "clock.now" | "zone_now" => {
                 let ty = self.cx.ty(&mut self.needs, e.ty).to_owned();

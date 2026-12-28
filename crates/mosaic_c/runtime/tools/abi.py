@@ -15,7 +15,7 @@ ENUMS = r"named_enum! \{(?:\s*///[^\n]*)*\s*pub enum (\w+) \{(.*?)\n    \}\n\}"
 
 
 def constant(name):
-    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).upper()
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).upper()
 
 
 def enums(source):
