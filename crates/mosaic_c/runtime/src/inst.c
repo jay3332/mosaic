@@ -826,6 +826,8 @@ bool mos_source_changed(mos_source *source, uint32_t cells) {
     mos_frame *f = &link->who->frame;
     uint32_t dirty = follow(link, cells).dirty;
     if (f->flags & MOS_FRAME_REMOVED || !dirty) continue;
+    // Views can change it: a theme, for example. The instance has its turn in this pass then, which doesn't look at its watches.
+    if (place.up && (f->kind->watch || f->kind->fetch)) f->flags |= MOS_FRAME_AGAIN;
     // A computed cell that code reads early notes its bits in `dirty` too, but queues nothing.
     if (!(f->flags & MOS_FRAME_QUEUED)) mos_queue(f);
     else if (!(dirty & ~f->dirty)) continue;
