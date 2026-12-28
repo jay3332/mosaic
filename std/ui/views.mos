@@ -235,6 +235,10 @@ export intrinsic component View {
   /// used it, otherwise it goes on to the view around. It comes before typing, so a plain letter that is used here
   /// can't be typed in a field inside.
   event key(k: Key)
+  /// A key is let go that an `on key` of this view has used. It comes once for each, and earlier when the window loses
+  /// the keyboard, the focus leaves the view or the view becomes `disabled`, so no key stays held. `k` is the key as
+  /// it was pressed. Many terminals don't tell when a key is let go: there it comes right after `key`.
+  event key_up(k: Key)
   /// The keyboard focus has come to it or to something inside. Moving on inside isn't told.
   event focus()
   /// The keyboard focus has left it and everything inside.

@@ -11,6 +11,7 @@ stack-size=1048576
 --export=mos_page_pointer
 --export=mos_page_wheel
 --export=mos_page_key
+--export=mos_page_key_up
 --export=mos_page_text
 --export=mos_page_compose
 --export=mos_page_select

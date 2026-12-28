@@ -528,6 +528,8 @@ named_enum! {
         Increment = "increment",
         /// Assistive technology asked for the previous value.
         Decrement = "decrement",
+        /// A key that a handler of the view has used was let go, or doesn't go to the view any longer.
+        KeyUp = "key_up",
     }
 }
 

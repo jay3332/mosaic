@@ -48,8 +48,10 @@ impl<A: App> Runner<A> {
         }
         match item {
             Item::Key(key) => self.press(key),
-            // The scene doesn't care, and few terminals tell.
-            Item::Released(_) => {}
+            Item::Released(key) => {
+                let time = now();
+                self.send(Input::KeyUp { time, key });
+            }
             Item::Mouse(mouse) => self.point(mouse),
             Item::Focus(on) => {
                 self.send(Input::WindowFocus(on));
@@ -83,9 +85,10 @@ impl<A: App> Runner<A> {
             false
         } else {
             let by_word = by_word(&key);
+            let is_told = self.tells_release(&key);
             // Only if the program has nothing else for Alt.
-            self.send(Input::Key { time, key })
-                || by_word.is_some_and(|key| self.send(Input::Key { time, key }))
+            self.strike(time, key, is_told)
+                || by_word.is_some_and(|key| self.strike(time, key, false))
         };
         if is_second || !was_used && shortcut == Some('c') {
             self.app.event(&mut self.shell, Event::CloseRequested);
@@ -98,6 +101,28 @@ impl<A: App> Runner<A> {
         } else if shortcut == Some('l') {
             self.screen.forget();
         }
+    }
+
+    /// A key goes down, and up again at once if nobody tells when it is let go.
+    fn strike(&mut self, time: f64, key: Key, is_told: bool) -> bool {
+        let up = (!is_told).then(|| key.clone());
+        let was_used = self.send(Input::Key { time, key });
+        if let Some(key) = up.filter(|_| was_used) {
+            self.send(Input::KeyUp { time, key });
+        }
+        was_used
+    }
+
+    /// Whether the terminal tells when this key is let go. Only the protocol of Kitty has that.
+    fn tells_release(&self, key: &Key) -> bool {
+        self.shell.capabilities.modern_keys
+            && match key.named {
+                // It leaves these out, so that they work in a shell after a program that has crashed.
+                NamedKey::Enter | NamedKey::Tab | NamedKey::Backspace => false,
+                // A sign that needs Shift comes as the sign, and goes as the key that has it.
+                NamedKey::Character => key.base.chars().all(char::is_alphanumeric),
+                _ => true,
+            }
     }
 
     /// Where something in the terminal is, in px.

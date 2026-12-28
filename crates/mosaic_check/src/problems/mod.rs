@@ -9,6 +9,7 @@ mod called;
 mod contrast;
 mod dragging;
 mod headings;
+mod keys;
 mod lines;
 mod overflow;
 mod pictures;
@@ -123,6 +124,7 @@ impl Each for Look<'_> {
         self.faint_text(node, around);
         self.silent(node, around);
         self.other_name(node);
+        self.waits_for_key(node);
     }
 
     fn usage(&mut self, usage: &CompUse, around: &[Step<'_>]) {
@@ -130,6 +132,7 @@ impl Each for Look<'_> {
         self.component_in_picture(usage, around);
         self.no_ring_of(usage, around);
         self.other_name_of(usage);
+        self.waits_for_key_of(usage);
     }
 }
 

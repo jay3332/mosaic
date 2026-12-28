@@ -48,6 +48,7 @@ const EVENTS: &[(&str, &str)] = &[
     ("key_down", "key"),
     ("key_press", "key"),
     ("key_pressed", "key"),
+    ("key_up", "key_up"),
     ("focus", "focus"),
     ("blur", "blur"),
     ("appear", "appear"),

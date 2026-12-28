@@ -33,6 +33,7 @@ If a view in the chain, or one around the layer, is `disabled` or became `inert`
   [`wheel`], [first], [see #sec("input-wheel")],
   [`drop`], [first], [something is released over the view],
   [`key`], [see #sec("input-keyboard")], [a key goes down, or repeats],
+  [`key_up`], [the view that used the key], [the key is let go, see #sec("input-keys")],
   [`focus`, `blur`], [see #sec("input-focus")], [the view or something in it has got or lost the keyboard focus],
   [`increment`, `decrement`], [the view], [assistive technology asks for the next or the previous value, or see #sec("input-keyboard")],
 )
@@ -170,7 +171,20 @@ A key goes to the chain of the view that has the focus. If none has it, it goes 
 
 === Handlers for keys <input-keys>
 
-`key` is offered from the inside out until a handler gives `true`, which means that it has used the key. Releasing a key isn't reported.
+`key` is offered from the inside out until a handler gives `true`, which means that it has used the key.
+
+A key that a handler has used is _held_ by the view of this handler until it is let go. Then the view gets `key_up`, once, however often the key has repeated. Nobody else gets it: not the views around it, and no view for a key that nobody has used. The key counts as let go as soon as one of these happens:
+
+- it goes up,
+- the window loses the keyboard,
+- after a turn, keys no longer go to the view: it isn't in the chain any more that a key would be offered to, or a view in this chain is `disabled` or `inert`.
+
+`k` is the key as it was when it went down, with the same `text`, `base` and modifiers, but `repeated` is `false`. So the test that found the key in `key` finds it in `key_up`. A view that is removed gets nothing. If the focus moves, `blur` and `focus` come first.
+The handler of `key_up` gives no value.
+
+#choice[Where the platform doesn't tell when a key goes up, as in many terminals, it counts as let go right after `key`.]
+
+#error-rule("key_up.unused", severity: "warning")[A view has a handler for `key_up`, but neither it nor one of its gestures has one for `key`. For a use of a component, the outermost view of the component counts as well, and nothing is reported if that isn't always the same one.]
 
 The handler of a `key` is the only one that can give a value, of the type `bool`:
 

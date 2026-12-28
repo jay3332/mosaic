@@ -292,10 +292,20 @@ export async function start(canvas, source) {
     const isPrecise = e.deltaMode === 0 && (Math.abs(e.deltaY) < 50 || e.deltaX !== 0);
     if (wasm.mos_page_wheel(...place(e), e.deltaX * by, e.deltaY * by, isPrecise, held(e))) e.preventDefault();
   }, { passive: false });
+  // Keys that are down, with the names that they had then: Shift may be let go before them.
+  const down = new Map();
   for (const target of [canvas, field]) {
+    listen(target, "keyup", (e) => {
+      // While Command is held, the browser doesn't tell which other keys are let go.
+      for (const at of isApple && e.key === "Meta" ? [...down.keys()] : [e.code || e.key]) {
+        const names = down.get(at);
+        if (names && down.delete(at)) wasm.mos_page_key_up(...give(names[0]), ...give(names[1]));
+      }
+    });
     listen(target, "keydown", (e) => {
       if (e.isComposing || e.keyCode === 229 || /^(Shift|Control|Alt|AltGraph|Meta|CapsLock|NumLock|ScrollLock|Dead|Process|Fn)$/.test(e.key)) return;
       const command = isCommand(e);
+      down.set(e.code || e.key, [e.key, base(e)]);
       const used = wasm.mos_page_key(...give(e.key), ...give(base(e)), held(e), e.repeat, command);
       if (used) e.preventDefault();
       else if (target === canvas && [...e.key].length === 1 && !command && !e.altKey) wasm.mos_page_text(...give(e.key));
@@ -307,7 +317,10 @@ export async function start(canvas, source) {
     e.preventDefault();
     const [range] = e.getTargetRanges();
     const key = { deleteContentBackward: "Backspace", deleteContentForward: "Delete", deleteWordBackward: "Backspace", insertLineBreak: "Enter", insertParagraph: "Enter" }[e.inputType];
-    if (key) wasm.mos_page_key(...give(key), ...give(""), key === "Backspace" && e.inputType === "deleteWordBackward" ? (isApple ? 4 : 2) : 0, false, false);
+    if (key) {
+      wasm.mos_page_key(...give(key), ...give(""), key === "Backspace" && e.inputType === "deleteWordBackward" ? (isApple ? 4 : 2) : 0, false, false);
+      wasm.mos_page_key_up(...give(key), ...give(""));
+    }
     else if (e.data ?? e.dataTransfer) {
       if (e.inputType === "insertReplacementText" && range) wasm.mos_page_select(characters(field.value, range.startOffset), characters(field.value, range.endOffset));
       wasm.mos_page_text(...give(e.data ?? e.dataTransfer.getData("text/plain")));
