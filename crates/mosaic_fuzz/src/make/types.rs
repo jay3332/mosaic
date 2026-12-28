@@ -188,8 +188,12 @@ impl Gen {
                             inside.extend(fields.iter().map(|f| p.filled(&f.ty, &given)));
                         }
                         Shape::Enum(cases) => {
-                            inside
-                                .extend(cases.iter().flat_map(|c| &c.1).map(|f| p.filled(&f.ty, &given)));
+                            inside.extend(
+                                cases
+                                    .iter()
+                                    .flat_map(|c| &c.1)
+                                    .map(|f| p.filled(&f.ty, &given)),
+                            );
                         }
                         Shape::Refined(base, ..) => inside.push(base.clone()),
                     }

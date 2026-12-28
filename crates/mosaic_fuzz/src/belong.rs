@@ -69,7 +69,11 @@ impl Program {
 
     /// Whether a type parameter is what another one's bound says: the `K` of `<K, S: Source<Item = K>>`.
     pub fn is_pinned(&self, id: Id) -> bool {
-        let mut said = self.asks.iter().flat_map(|(_, asks)| asks).flat_map(|ask| &ask.types);
+        let mut said = self
+            .asks
+            .iter()
+            .flat_map(|(_, asks)| asks)
+            .flat_map(|ask| &ask.types);
         said.any(|(_, known)| *known == Known::Is(Type::Param(id)))
     }
 

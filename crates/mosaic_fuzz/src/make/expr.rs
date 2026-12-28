@@ -125,7 +125,14 @@ impl Gen {
         let all: Vec<Type> = self
             .locals()
             .map(|l| l.ty.clone())
-            .filter(|t| !t.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..))))
+            .filter(|t| {
+                !t.any(&|t| {
+                    matches!(
+                        t,
+                        Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..)
+                    )
+                })
+            })
             .collect();
         if !all.is_empty() && self.chance(60) {
             self.rng.pick(&all).clone()
@@ -145,7 +152,14 @@ impl Gen {
                     None
                 }
             })
-            .filter(|t| !t.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..))))
+            .filter(|t| {
+                !t.any(&|t| {
+                    matches!(
+                        t,
+                        Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..)
+                    )
+                })
+            })
             .collect();
         if !all.is_empty() && self.chance(65) {
             self.rng.pick(&all).clone()
@@ -186,10 +200,7 @@ impl Gen {
             n(has.optionals, 4),
             n(has.results, 4),
             6,
-            n(
-                has.members,
-                if self.open_types.is_empty() { 8 } else { 45 },
-            ),
+            n(has.members, if self.open_types.is_empty() { 8 } else { 45 }),
             n(has.lambdas, 3),
         ]);
         Some(match way {
@@ -566,7 +577,9 @@ impl Gen {
                 let inner = (!parts.is_empty() && self.chance(85)).then(|| {
                     parts
                         .iter()
-                        .map(|f| self.pat(&self.p.filled(&f.ty, &given), depth - 1, At::Inside, binds))
+                        .map(|f| {
+                            self.pat(&self.p.filled(&f.ty, &given), depth - 1, At::Inside, binds)
+                        })
                         .collect()
                 });
                 Pat::Case(*def, case, inner)

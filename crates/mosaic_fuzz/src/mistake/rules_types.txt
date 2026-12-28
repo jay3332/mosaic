@@ -122,6 +122,23 @@ extend int: Alpha { func a() -> int = 1 }
 extend ‹string¦int›: Alpha { func a() -> int = 2 }
 === trait.cycle
 trait Alpha { type Beta‹¦: Alpha›; func a() -> Beta }
+=== trait.missing_function
+trait Alpha { type Beta; func a() -> Beta }
+extend «int»: Alpha { ‹type Beta = int; ¦›func a() -> int = 1 }
+=== trait.missing_function
+trait Alpha { const a: int }
+extend int: Alpha { const a: «‹int¦string›» = ‹1¦"b"› }
+=== generic.bound
+trait Alpha { type Beta: Hashable; func a() -> int }
+extend int: Alpha { type Beta = «‹int¦() -> int›»; func a() -> int = 1 }
+=== generic.bound
+trait Alpha { func a() -> int }
+trait Beta: Alpha { func b() -> int }
+‹extend int: Alpha { func a() -> int = 1 }¦›
+extend int: «Beta» { func b() -> int = 2 }
+=== type.unknown_member
+trait Alpha { type Beta; func a() -> Beta }
+func alpha<T: Alpha>(b: T) -> T.«‹Beta¦Elem›» = b.a()
 === trait.parameter
 trait Alpha‹¦<Beta>› { func a() -> ‹int¦Beta› }
 === trait.unclear_type

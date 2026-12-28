@@ -392,7 +392,12 @@ fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
                     let mut reads = Reads::default();
                     reads.walk_view(view);
                     let is_plain = |ty: &Type| {
-                        !ty.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..)))
+                        !ty.any(&|t| {
+                            matches!(
+                                t,
+                                Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..)
+                            )
+                        })
                     };
                     !reads.is_tied
                         && reads

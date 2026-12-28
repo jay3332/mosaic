@@ -169,11 +169,7 @@ impl Gen {
         (0..4).find_map(|_| self.some_instance(&ids, found.to_vec()))
     }
 
-    fn some_instance(
-        &mut self,
-        ids: &[Id],
-        mut found: Vec<(Id, Type)>,
-    ) -> Option<Vec<(Id, Type)>> {
+    fn some_instance(&mut self, ids: &[Id], mut found: Vec<(Id, Type)>) -> Option<Vec<(Id, Type)>> {
         for id in ids {
             if self.p.is_pinned(*id) {
                 continue;
@@ -367,7 +363,7 @@ impl Gen {
         let on = self.place(d, &|g, ty| g.traits_had(ty).contains(&of), false)?;
         let given = [(SELF_TYPE, on.ty.clone())];
         let params = self.p.funcs[func].params.clone();
-        let mut args = self.args(&params, &given, false, d);
+        let mut args = self.args_around(Vec::new(), &params, &given, false, d);
         self.arrange(&mut args, &params);
         let result = self.p.filled(&self.p.funcs[func].result, &given);
         let into = (result != Type::Void && self.chance(60)).then(|| (self.name(), result));
@@ -529,8 +525,10 @@ impl Gen {
         }
         // One that asks for the first.
         let mut above = plain(of);
-        if let (Some((id, _)), true) = (self.p.traits[of].types.first(), self.chance(35)) {
-            let id = *id;
+        let first = self.p.traits[of].types.first().map(|(id, _)| *id);
+        if let Some(id) = first
+            && self.chance(35)
+        {
             let ty = self.p.settled(&item_of(&types[0], id));
             above.types.push((id, Known::Is(ty)));
         }
@@ -827,7 +825,10 @@ impl Gen {
         for (id, asks) in &types {
             let default = defaults.iter().find(|(name, _)| name == id);
             let item = match default {
-                Some((_, default)) if self.chance(50) => default.with(&this),
+                // Nothing gives an `A` or a `B` for a `Pair<A, B>` where there is no value.
+                Some((_, default)) if (open.is_empty() || *default != THIS) && self.chance(50) => {
+                    default.with(&this)
+                }
                 _ if open.is_empty() => self.item_type_with(asks),
                 _ => {
                     let mut all: Vec<Type> = open.iter().map(|on| item_of(on, *id)).collect();
@@ -954,7 +955,9 @@ impl Gen {
                 // `<K, S: T<Item = K>>`. `K` has the bounds that the type has in the trait.
                 let k = self.upper_name();
                 let types = self.p.traits[of].types.iter();
-                let mut bounds = types.filter(|(x, _)| *x == id).map(|(_, asks)| asks.clone());
+                let mut bounds = types
+                    .filter(|(x, _)| *x == id)
+                    .map(|(_, asks)| asks.clone());
                 let bounds = bounds.next().unwrap_or_default();
                 if !bounds.is_empty() {
                     self.p.asks.push((k, bounds));

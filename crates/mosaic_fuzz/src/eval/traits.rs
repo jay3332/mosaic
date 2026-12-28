@@ -24,8 +24,7 @@ impl Eval<'_> {
                     unify(&i.ty, on, &i.params, &mut Vec::new())
                 };
                 // A refinement type has what its base has, and some types aren't known here.
-                let by_value =
-                    |i: &usize| value.is_some_and(|value| is_of(value, &p.impls[*i].ty));
+                let by_value = |i: &usize| value.is_some_and(|value| is_of(value, &p.impls[*i].ty));
                 let mut all = (0..p.impls.len()).filter(has_trait);
                 let at = all.clone().find(by_type).or_else(|| all.find(by_value));
                 let name = p.name(p.funcs[func].name);

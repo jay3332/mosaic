@@ -486,18 +486,19 @@ pub fn is_alone(e: &Expr) -> bool {
                 Kind::Call { types, .. } => types.iter().any(|ty| ty.any(&Type::is_open)),
                 _ => false,
             };
-            self.0 &= !is_open && !matches!(
-                e.kind,
-                Kind::Var(_)
-                    | Kind::Lend(_)
-                    | Kind::Member(_)
-                    | Kind::Consumed(_)
-                    | Kind::Shared(..)
-                    | Kind::Emit(..)
-                    | Kind::Await(_)
-                    | Kind::Spawn(_)
-                    | Kind::Raw(_)
-            );
+            self.0 &= !is_open
+                && !matches!(
+                    e.kind,
+                    Kind::Var(_)
+                        | Kind::Lend(_)
+                        | Kind::Member(_)
+                        | Kind::Consumed(_)
+                        | Kind::Shared(..)
+                        | Kind::Emit(..)
+                        | Kind::Await(_)
+                        | Kind::Spawn(_)
+                        | Kind::Raw(_)
+                );
         }
     }
     let mut look = Look(true);

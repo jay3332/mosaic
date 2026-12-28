@@ -41,7 +41,12 @@ pub(crate) struct Around {
 
 impl Gen {
     pub(super) fn is_state_type(ty: &Type) -> bool {
-        !ty.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..)))
+        !ty.any(&|t| {
+            matches!(
+                t,
+                Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..)
+            )
+        })
     }
 
     /// A type for a property, state or event, often one that views like.
