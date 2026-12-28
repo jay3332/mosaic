@@ -313,18 +313,23 @@ impl<'p> Fun<'_, 'p> {
             crate::pieces::DO => self.in_pieces(args, e),
             crate::sorts::SORT => {
                 let vals = self.operands(&[(&args[0], Want::Own), (&args[1], Want::Lent)]);
-                let layouts = &self.cx.layouts;
-                let (list, order) = (layouts.base(args[0].ty), layouts.base(args[1].ty));
-                self.need(Item::Sort(list, order));
-                let list = layouts.name(list);
+                let cx = self.cx;
+                let (list, order) = (cx.layouts.base(args[0].ty), cx.layouts.base(args[1].ty));
+                let func = match args[1].kind {
+                    ExprKind::Closure(func, _) if cx.analysis.is_lambda(cx.program, func) => {
+                        Some(func)
+                    }
+                    _ => None,
+                };
+                self.need(Item::Sort(list, order, func));
                 let text = format!(
-                    "{list}_by_{}({}, {})",
-                    layouts.name(order),
+                    "{}({}, {})",
+                    cx.sort_name(list, order, func),
                     vals[0].text,
                     vals[1].text
                 );
                 let fx = (vals.iter())
-                    .fold(self.cx.value_fx(order), |fx, v| v.fx.and(fx))
+                    .fold(cx.order_fx(order, func), |fx, v| v.fx.and(fx))
                     .and(STOPS);
                 self.called(text, e.ty, fx)
             }

@@ -40,6 +40,7 @@ pub use exports::Exports;
 pub use file::{File, Pieces};
 pub use host::{Host, NoHost};
 pub use items::{Item, Needs, Op};
+pub use sorts::STAY;
 pub use target::Target;
 pub use views::Roots;
 pub use whole::{Whole, build};
@@ -95,7 +96,7 @@ pub fn generate_program(
             .filter(|func| !code::task::lasting(program, *func).is_empty())
             .collect();
         let mut program = early::lower(background::lower(
-            sorts::lower(Cow::Borrowed(program)),
+            sorts::lower(Cow::Borrowed(program), sources),
             options,
         ));
         for func in stay {
@@ -137,7 +138,7 @@ pub fn generate_with(
 ) -> Output {
     parallel::with_stack(|| {
         let program = early::lower(background::lower(
-            sorts::lower(Cow::Borrowed(program)),
+            sorts::lower(Cow::Borrowed(program), sources),
             options,
         ));
         let cx = Cx::new(&program, sources, options);

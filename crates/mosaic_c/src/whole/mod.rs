@@ -412,6 +412,7 @@ fn level(options: &Options) -> opt::OptOptions {
     opt::OptOptions {
         // The program finds its pictures by their names.
         address_of: Some(str::to_owned),
+        stay: &crate::STAY,
         ..if options.develop {
             opt::OptOptions::default()
         } else {

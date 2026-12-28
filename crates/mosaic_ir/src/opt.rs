@@ -69,6 +69,8 @@ pub struct OptOptions {
     pub steps: u64,
     /// Keep functions, components and other declarations that nothing uses.
     pub keep_unused: bool,
+    /// Functions that stay calls, by their names without types, because what makes the program has something better than their code.
+    pub stay: &'static [&'static str],
     /// The address of a picture that comes with the program, by its name, if what runs the program is known. Then a text that has such an address
     /// in it can be made now, and otherwise the running program makes it.
     pub address_of: Option<fn(&str) -> String>,
@@ -81,6 +83,7 @@ impl Default for OptOptions {
             favor: Optimize::Balanced,
             steps: 100_000,
             keep_unused: false,
+            stay: &[],
             address_of: None,
         }
     }
@@ -248,9 +251,16 @@ struct Cx<'a> {
     budget: Budget,
     steps: u64,
     left: &'a Cell<u64>,
+    stay: &'static [&'static str],
 }
 
 impl Cx<'_> {
+    /// Whether calls of this function stay, see [`OptOptions::stay`].
+    fn stays(&self, f: &Func) -> bool {
+        let name = f.name.as_str();
+        !self.stay.is_empty() && self.stay.contains(&name.split('<').next().unwrap_or(name))
+    }
+
     /// Work that may be spent on one constant.
     fn fuel(&self) -> u64 {
         self.steps.min(self.left.get())
@@ -324,6 +334,7 @@ impl Round<'_> {
             budget: Budget::new(self.options.favor),
             steps: self.options.steps,
             left: self.left,
+            stay: self.options.stay,
         }
     }
 

@@ -267,7 +267,7 @@ impl<'a> Pieces<'a> {
             Item::Work(ty) => cx.define_work(self, ty),
             Item::WorkMark(func) => cx.define_work_mark(self, func),
             Item::Pieces(func) => cx.define_pieces(self, func),
-            Item::Sort(list, order) => cx.define_sort(self, list, order),
+            Item::Sort(list, order, func) => cx.define_sort(self, list, order, func),
             Item::ResultDrop(ty) => {
                 if self.shared.insert(cx.result_drop_name(ty)) {
                     cx.define_result_drop(self, ty);

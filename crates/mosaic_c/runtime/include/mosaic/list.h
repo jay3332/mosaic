@@ -159,12 +159,12 @@ typedef void mos_sort_level(const void *cx, const void *from, void *to, uint32_t
 mos_list *mos_list_sort(mos_list *given, const mos_type *type, mos_sort_level *level, const void *cx);
 #define MOS_SORT_LEVEL(fn, T, Cx, AFTER) \
   static void fn(const void *cx_at, const void *from_at, void *to_at, uint32_t width, uint32_t start, uint32_t n) { \
-    Cx cx = *(const Cx *)cx_at; \
-    const T *from = (const T *)from_at; \
+    Cx cx = *(Cx const *)cx_at; \
+    T const *from = (T const *)from_at; \
     MOS_UNUSED(cx); \
     while (start < n) { \
       uint32_t middle = n - start > width ? start + width : n, end = n - middle > width ? middle + width : n; \
-      const T *a = from + start, *a_end = from + middle, *b = a_end, *b_end = from + end; \
+      T const *a = from + start, *a_end = from + middle, *b = a_end, *b_end = from + end; \
       T *out = (T *)to_at + start; \
       while (a < a_end && b < b_end) { \
         bool second = AFTER(cx, a, b); \
