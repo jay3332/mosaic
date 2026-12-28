@@ -122,6 +122,8 @@ extend int: Alpha { func a() -> int = 1 }
 extend ‹string¦int›: Alpha { func a() -> int = 2 }
 === trait.cycle
 trait Alpha { type Beta‹¦: Alpha›; func a() -> Beta }
+=== trait.parameter
+trait Alpha‹¦<Beta>› { func a() -> ‹int¦Beta› }
 === trait.unclear_type
 trait Alpha { type Key; func a() -> Key }
 trait Beta { type ‹Other¦Key›; func b() -> int }

@@ -314,7 +314,9 @@ impl<'a> Checker<'a> {
             }
         };
         if let Some(duty) = duty {
-            let is_self = scope.this.is_some_and(|this| *self.kind(this) == Ty::SelfTy);
+            let is_self = scope
+                .this
+                .is_some_and(|this| *self.kind(this) == Ty::SelfTy);
             self.obligations.push(Obligation {
                 duty,
                 generics: Vec::new(),
@@ -788,7 +790,9 @@ impl<'a> Checker<'a> {
         let args: Vec<TyId> = args.map(|a| self.written(a, scope)).collect();
         let wanted = self.written_params(id);
         if wanted != args.len() {
-            self.wrong_args(ty.span, name, wanted, args.len());
+            if !(wanted == 0 && self.names_its_type(id, ty)) {
+                self.wrong_args(ty.span, name, wanted, args.len());
+            }
             return None;
         }
         Some((id, args))

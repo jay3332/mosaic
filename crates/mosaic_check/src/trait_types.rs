@@ -575,6 +575,36 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Reports `Source<int>` for a trait that has one type and no type parameters. False if it is something else.
+    pub fn names_its_type(&mut self, of: TraitId, bound: &ast::Type) -> bool {
+        let types = self.types_of_trait(of);
+        let own: Vec<&TraitType> = types.iter().filter(|t| t.from.is_none()).collect();
+        let (TypeKind::Named(_, args), [only]) = (&bound.kind, &own[..]) else {
+            return false;
+        };
+        let [arg] = &args[..] else {
+            return false;
+        };
+        let trait_name = self.program.traits[of].name;
+        self.report(
+            Diagnostic::error(
+                "type.arguments",
+                arg.span,
+                format!(
+                    "`{trait_name}` has no type parameters, and its type `{}` is named",
+                    only.path
+                ),
+            )
+            .fix(
+                FixStatus::Certain,
+                format!("write `{} =` in front of it", only.path),
+                Span::new(arg.span.file, arg.span.start, arg.span.start),
+                format!("{} = ", only.path),
+            ),
+        );
+        true
+    }
+
     fn no_such_type(&mut self, of: TraitId, name: Ident) {
         let types = self.types_of_trait(of);
         let own = types.iter().filter(|ty| !ty.path.as_str().contains('.'));
@@ -589,6 +619,39 @@ impl<'a> Checker<'a> {
             diagnostic = diagnostic.note(format!("it has {}", list_of_names(own.iter())));
         }
         self.report(diagnostic);
+    }
+
+    /// Warns of `trait Source<T>` with a function that has a name: a type can have it only once, so `T` follows from the type.
+    pub fn follows_from_type(&mut self, of: TraitId) {
+        let Some(place) = self.traits[of] else {
+            return;
+        };
+        let named = place.ast.members.iter().find(|member| match member {
+            TraitMember::Func(func) => !ast::is_sign(func.name.name.as_str()),
+            TraitMember::Const(_) => true,
+            TraitMember::Type(_) => false,
+        });
+        let Some(named) = named.map(TraitMember::name) else {
+            return;
+        };
+        for param in &place.ast.generics {
+            let (name, trait_name) = (param.name, place.ast.name.name);
+            self.report(
+                Diagnostic::warning(
+                    "trait.parameter",
+                    name.span,
+                    format!(
+                        "a type can have `{trait_name}` only once, so `{}` follows from it",
+                        name.name
+                    ),
+                )
+                .label(named.span, "no type can have two members with this name")
+                .note(format!(
+                    "write `type {0}` in the trait and `type {0} = …` in each `extend`; for `T: {trait_name}` it is `T.{0}` then",
+                    name.name
+                )),
+            );
+        }
     }
 
     // What types give

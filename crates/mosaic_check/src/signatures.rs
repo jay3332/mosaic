@@ -292,6 +292,7 @@ impl<'a> Checker<'a> {
             self.trait_method(id, &mut methods, func, ast.name.name);
         }
         self.program.traits[id].methods = methods;
+        self.follows_from_type(id);
     }
 
     /// Adds something with a name of its own to a trait.

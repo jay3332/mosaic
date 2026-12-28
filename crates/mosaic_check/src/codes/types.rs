@@ -189,6 +189,32 @@ extend Track: Describable {
 }
 "#,
     ),
+    warning(
+        "trait.parameter",
+        "What follows from the type is no type parameter",
+        "A type has a trait once, because it can't have two functions with the same name. So whatever differs between the types that have the trait follows from the type, and belongs into the trait: `type Item` there, `type Item = string` in the `extend`, and `S.Item` where it is used. Otherwise everything that has to do with the trait names one more type parameter. Only a trait whose functions are all signs needs one, because a type can have `*` for several operands.",
+        r#"
+trait Source<Item> {
+  mutating func next() -> Item?
+}
+
+func first<S: Source<Item>, Item>(of: S) -> Item? {
+  var source = of
+  return source.next()
+}
+"#,
+        r#"
+trait Source {
+  type Item
+  mutating func next() -> Item?
+}
+
+func first<S: Source>(of: S) -> S.Item? {
+  var source = of
+  return source.next()
+}
+"#,
+    ),
     error(
         "trait.unclear_type",
         "Two traits have a type with this name",

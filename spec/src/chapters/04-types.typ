@@ -729,6 +729,7 @@ func collect<S: Source>(from: S) -> List<S.Item> {
 
 A type of a trait has no type parameters, and a trait can't say what it is if an `extend` doesn't.
 
+#error-rule("trait.parameter", severity: "warning")[A trait has a type parameter, and a constant or a function that isn't a sign. A type can have such a trait only once, so the type parameter follows from the type.]
 #error-rule("trait.unclear_type")[`T.X` is written, and two traits of `T` have a type `X` that aren't known to be the same.]
 
 === Built-in traits <types-built-in-traits>
