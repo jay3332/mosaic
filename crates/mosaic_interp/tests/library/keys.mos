@@ -17,7 +17,7 @@ struct Table<K: Hashable> {
     return at
   }
   func has(key: K) -> bool = keys[place_of(key)] == key
-  func mutate add(key: K) { keys[place_of(key)] = key }
+  mutating func add(key: K) { keys[place_of(key)] = key }
 }
 
 func number<T: Hashable>(value: T) -> int = value.hash()
@@ -65,7 +65,7 @@ test "low bits are spread" {
 }
 
 test "a table of one's own" {
-  var table = Table<Place>.of(16)
+  var table: Table<Place> = Table.of(16)
   let home = Place("home", at: Point(3, 4), notes: ["a", "b"])
   table.add(home)
   table.add(home.with(name: "work"))
