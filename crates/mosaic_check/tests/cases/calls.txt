@@ -183,6 +183,19 @@ const d = [1, 2].map(x => { if x > 1 { return 1 } })
 >>   note: if both fit one type, write that type where the value goes
 >> function.missing_return 4:51 `}`: this lambda must give an `int`, and its end can be reached without one
 
+## a lambda where the result can be missing
+func keyed<T, K: Equatable>(x: T, key: (T) -> K?) -> bool = key(x) == none
+func double(x: int) -> int = x * 2
+const a = keyed(3, key: x => x)
+const b = keyed(3, key: x => { if x > 1 { return x }; return x * 2 })
+const c: List<int> = [1, 2].compact_map(x => x)
+const d: List<List<int>> = [1, 2].compact_map(x => if x > 1 { [x] } else { [] })
+const e = keyed(3, key: x => { print("$x") })
+const f = keyed(3, key: double)
+>> type.mismatch 7:25 `x => { print("$x") }`: this lambda is a `(int) -> void`, which doesn't fit here
+>> type.mismatch 8:25 `double`: `key` must be a `(T) -> K?`, and this is a `(int) -> int`
+>>   1:35 `key`: declared here
+
 ## functions as values
 func twice(n: int) -> int = n * 2
 struct Wrapped { n: int }

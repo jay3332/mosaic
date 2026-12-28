@@ -87,3 +87,18 @@ test "what has a type keeps it" {
   expect first(Input(held: [7 / 2]), or_else: Input()).held == [3]
   expect first(Input(), or_else: Input(held: [7 / 2])).held == [3]
 }
+
+func keyed<T, K: Equatable>(x: T, key: (T) -> K?) -> bool = key(x) == none
+
+test "a lambda gives a value where one can be missing" {
+  expect !keyed(3, key: x => x)
+  expect !keyed(3, key: x => {
+    if x > 1 { return "a" }
+    return "b"
+  })
+  expect keyed(3, key: x => {
+    if x > 4 { return x }
+    return none
+  })
+  expect [1, 2, 3].compact_map(x => x * 2) == [2, 4, 6]
+}
