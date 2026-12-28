@@ -980,6 +980,8 @@ export struct SwipeAction {
 ///
 /// A short swipe toward the start of the line shows the actions as buttons. A long one does the last of them, so give that one a way
 /// back, such as "Undo" in a message. Not everybody can swipe: a menu at the end of the row has the same actions.
+///
+/// It stands in a `RowGroup`, or is the `row` of a `RowList`. A press on it still sends the `select` of the list, and a swipe doesn't.
 export component SwipeRow {
   /// What the row is about, for the name of its menu.
   property label: Words
@@ -2672,4 +2674,60 @@ test "a small push does nothing, and the menu has all" {
   view.find(.button, "More: Invoice").click()
   view.find(.menu_item, "Delete").click()
   expect !view.has(.text, "Invoice")
+}
+
+component PressedMails {
+  state mails = ["Invoice", "Lunch", "Report"]
+  state opened = ""
+  state log = ""
+  state picked: Set<string> = []
+  property choose: bool = false
+  Column(width: 380px) {
+    Text("opened $opened, did $log, chosen ${picked.count}")
+    if choose {
+      RowList(
+        label: "Mails",
+        items: mails,
+        key: m => m,
+        chosen: bind picked,
+        name: m => m,
+        on select(m) => opened = m,
+        row: m => swiped(m),
+      )
+    } else {
+      RowList(label: "Mails", items: mails, key: m => m, on select(m) => opened = m, row: m => swiped(m))
+    }
+  }
+  func swiped(m: string) -> View =
+    SwipeRow(
+      m,
+      actions: [
+        SwipeAction("Archive", icon: .archive, act: () => log = "archive $m"),
+        SwipeAction(
+          "Delete",
+          icon: .trash,
+          act: () => {
+            log = "delete $m"
+            mails = mails.filter(x => x != m)
+          },
+          danger: true,
+        ),
+      ],
+    ) { ListRow(m) }
+}
+test "a press on a row that can be swiped opens it, and a swipe doesn't" {
+  for choose in [false, true] {
+    let view = render PressedMails(choose: choose)
+    view.find(.table_row, "Lunch").click()
+    expect view.has(.text, "opened Lunch, did , chosen 0")
+    view.find(.table_row, "Report").drag(Point(-120px, 0px))
+    expect view.has(.text, "opened Lunch, did , chosen 0")
+    expect view.has(.button, "Delete")
+    view.find(.button, "Archive").click()
+    expect view.has(.text, "opened Lunch, did archive Report, chosen 0")
+    view.find(.button, "More: Invoice").click()
+    view.find(.menu_item, "Delete").click()
+    expect view.has(.text, "opened Lunch, did delete Invoice, chosen 0")
+    expect !view.has(.text, "Invoice")
+  }
 }

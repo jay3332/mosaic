@@ -295,7 +295,7 @@ It is a small machine with **phases**. The first one, `idle`, is where it waits.
 
 There is a button with a cross, too. Not everybody can swipe, and nobody can see that it is possible.
 
-This shows how a gesture is made. For the rows of a list there is `SwipeRow`, which shows actions behind the row and has a menu with the same ones.
+This shows how a gesture is made. For the rows of a list there is `SwipeRow`, which shows actions behind the row and has a menu with the same ones. As the `row` of a `RowList` it gets along with `on select`: a press opens the row, and a swipe doesn't.
 
 ---
 

@@ -647,6 +647,9 @@ enum Offer<T> {
 ///
 /// `ChipField("Labels", options: labels, name: l => l.name, value: bind chosen)` chooses among those that are there. With `make`, new ones can
 /// be typed: `ChipField("Labels", name: l => l, make: text => text, value: bind labels)`.
+///
+/// Whoever leaves the field needs no Enter after the last one: a whole name and what `make` takes become a chip by themselves. Other text goes
+/// away without `make`. With it, the text stays to be finished, such as half an address, and isn't in `value`.
 export component ChipField<T: Equatable> {
   /// What is chosen here, above the field.
   property label: Words
@@ -789,8 +792,12 @@ export component ChipField<T: Equatable> {
         return true
       },
       on blur {
-        // Nobody has to press Enter after the last one.
-        if let option = meant(typed) { add(option) }
+        // Nobody has to press Enter after the last one. What only the options could end goes away, as in a `Combobox`.
+        if let option = meant(typed) {
+          add(option)
+        } else if make == none {
+          typed = ""
+        }
         open = false
       },
     ) {
@@ -1664,4 +1671,44 @@ test "a color is taken away again, and Tab reaches the button for it" {
     view.find(.button, "Clear").click()
     expect !view.has(.dialog) && view.text.contains("Choose")
   }
+}
+
+component ChosenLabels {
+  state labels = ["red"]
+  property new: bool = false
+  Column {
+    ChipField(
+      "Labels",
+      options: ["red", "green", "blue"],
+      name: l => l,
+      make: if new {
+        text => if text.contains("@") { text } else { none }
+      } else {
+        none
+      },
+      value: bind labels,
+    )
+    Button("Next", on click {})
+    Text("has ${labels.join(" ")}")
+  }
+}
+
+test "what was typed counts when the field is left, or goes away" {
+  let view = render ChosenLabels()
+  let field = view.find(.text_field, "Labels")
+  field.type("Green")
+  view.find(.button, "Next").focus()
+  expect view.has(.text, "has red green")
+  field.type("gre")
+  view.find(.button, "Next").focus()
+  expect view.has(.text, "has red green") && field.value == ""
+
+  let other = render ChosenLabels(new: true)
+  let address = other.find(.text_field, "Labels")
+  address.type("mia")
+  other.find(.button, "Next").focus()
+  expect other.has(.text, "has red") && address.value == "mia"
+  address.type("mia@home")
+  other.find(.button, "Next").focus()
+  expect other.has(.text, "has red mia@home") && address.value == ""
 }

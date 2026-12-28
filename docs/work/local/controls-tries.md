@@ -27,7 +27,7 @@ Each has a test in its file that fails without the repair, but for three things 
 
 ## Questions
 
-1. What is typed in a `ChipField` and is no chip stays there when somebody leaves it, and isn't in `value`. Next to chips it looks as if it counted. Should it go away, or be an error? It stays meanwhile.
+1. What is typed in a `ChipField` and is no chip stays there when somebody leaves it, and isn't in `value`. Next to chips it looks as if it counted. Should it go away, or be an error? Decided: a whole name and what `make` takes become a chip when the field is left; other text goes away without `make`, as in a `Combobox`, and stays with it.
 2. `ColorField` had no `clear`, as the fields for dates have. It has one now.
 3. Down goes into an open `ColorField` now, to the chosen color, as in a `DateRangeField`.
 4. Any `Popover` stays open when Tab leads out of it, and may lie over what has the keyboard. The fields close theirs by themselves. Should `Popover` do it?
@@ -41,4 +41,3 @@ Each has a test in its file that fails without the repair, but for three things 
 - `mosaic tree` says that the chips of a `ChipField` can't be reached with the keyboard when its text is below the edge of the window. The arrow keys reach them.
 - `mosaic tree` says "listens to `pointer_down`, but can't be reached with the keyboard" for a `SwipeRow` without actions.
 - `mosaic try` has no action for the right button, and tests have none either. Only the key for menus opens a `Menu(at_pointer: true)` there: `press menu`, and `view.press(.menu)`.
-- The documentation doesn't say: that a `SwipeRow` belongs into a `RowList` or a `RowGroup`, and how it gets along with `on select`; what happens to a text in a `ChipField` that is no chip; how a `Menu(at_pointer: true)` is tested.
