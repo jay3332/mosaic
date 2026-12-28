@@ -51,7 +51,15 @@ Finished pages (`mosaic build`), Chromium 159 on Linux. "Before" is the same pag
 
 ## How it was tested
 
-TESTED
+In `crates/mosaic_js/tests/workers.rs`, for development and for release, with threads of Node in place of workers:
+
+- 11 works of its own and the 11 of native programs (`threads.mos`), each compared with the same in the page: values, lines, order, stops with code and words. The test also asks whether a work really ran in a worker, and whether the worker managed it: otherwise the page would do it, and nobody would notice.
+- 540 random values of 90 random types, there and back.
+- Cancelled after 0 to 120 ms, and one that computes for long, whose worker has to be gone after a second.
+- Without `Worker`, with a policy that forbids it, without the file, and with the script of another version.
+- **In a real browser** (headless Chromium), a page with works in an `async computed`, in handlers, with lists that change in between, left in the middle, and with a stop. In seven ways: as it is, at a deeper address, with a strict `Content-Security-Policy`, with `worker-src 'none'`, without the file, with another version, in an old browser. For development at `/`, and as a release with `--base /shop/`.
+
+Random programs: the new part `js-apart` of `mosaic-fuzz`, as `c-apart` natively, runs each program as a whole in a worker of Node. 479 ran that way, some of them with stops, and none did something else than the interpreter. RESTTESTS
 
 ## Open
 

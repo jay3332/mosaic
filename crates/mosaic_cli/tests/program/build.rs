@@ -459,6 +459,37 @@ fn builds_no_page_with_a_larger_script() {
     }
 }
 
+/// `work.js` is there if a work in the background can run beside the page, and doesn't count for `--max-script`.
+#[test]
+fn makes_a_script_for_workers() {
+    let main = |work: &str| {
+        format!(
+            "app Small {{\n  window Main {{ Sums() }}\n}}\ncomponent Sums {{\n  state n = 0\n  \
+             Button(on click => n = await in_background(() => {work})) {{ \"Sum $n\" }}\n}}\n"
+        )
+    };
+    let folder = Folder::package(&main("(0..<n + 9).fold(0, (a, b) => a + b)"));
+    let ran = folder.run(&["build", "-t", "web", "--explain-size"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("work.js"), "{}", ran.out);
+    let (app, work) = (
+        folder.read("dist/web/app.js"),
+        folder.read("dist/web/work.js"),
+    );
+    let at = app.find("work.js?").expect("the address of the script");
+    assert!(work.contains(&app[at..at + 20]), "it is another version");
+    let limit = format!("{} B", app.len());
+    let ran = folder.run(&["build", "-t", "web", "--max-script", &limit]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+
+    // This is over before a message would be there.
+    folder.write("src/main.mos", main("n + 1"));
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(!folder.path().join("dist/web/work.js").exists());
+    assert!(!folder.read("dist/web/app.js").contains("work.js"));
+}
+
 #[test]
 fn says_who_asks_for_the_runtime() {
     let main = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"{count}\", on click => count += 1)\n}\n";
