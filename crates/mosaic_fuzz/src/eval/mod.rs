@@ -345,6 +345,7 @@ impl<'p> Eval<'p> {
                     },
                 }
             }
+            Kind::Lend(_) => panic!("a call reads the places that it lends"),
             Kind::Chain(on, hole, rest) => match self.eval(f, on)? {
                 Value::None => {
                     if e.ty == Type::Void {

@@ -173,7 +173,9 @@ impl Gen {
         let params: Vec<Field> = (0..count)
             .map(|_| {
                 let ty = self.random_type(1);
-                self.field(ty)
+                let mut field = self.field(ty);
+                field.lent = mode == Mode::Mutating && self.has.lent && self.chance(35);
+                field
             })
             .collect();
         let is_open = this.any(&|t| matches!(t, Type::Param(_)));

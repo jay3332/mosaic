@@ -10,6 +10,7 @@ pub mod containers;
 pub mod declare;
 pub mod expr;
 pub mod items;
+pub mod lent;
 pub mod library;
 pub mod named;
 pub mod nested;
@@ -145,6 +146,10 @@ features! {
     colors,
     /// Quantifiers.
     quantifiers,
+    /// Parts of lists, `xs[a..<b]`, also as places.
+    parts,
+    /// `mutating` parameters.
+    lent,
     /// The functions that show the order of steps belong to a service that counts them, instead of
     /// being plain ones.
     counting,
@@ -265,6 +270,8 @@ pub struct Gen {
     pub(crate) consts: Vec<(Id, Type)>,
     /// Functions of the module that can be called.
     pub(crate) callable: Vec<usize>,
+    /// Those that change some of their parameters, which only statements call.
+    pub(crate) lending: Vec<usize>,
     pub(crate) trace: Option<Trace>,
     /// Whether the code may call what prints.
     pub(crate) effects: bool,
@@ -339,6 +346,7 @@ impl Gen {
             scopes: vec![Vec::new()],
             consts: Vec::new(),
             callable: Vec::new(),
+            lending: Vec::new(),
             trace: None,
             effects: false,
             result: None,

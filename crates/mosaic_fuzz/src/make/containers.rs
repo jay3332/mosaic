@@ -196,6 +196,11 @@ impl Gen {
             let items = (0..count).map(|_| self.expr(item, d)).collect();
             return Some(Expr::new(Kind::List(items), ty.clone()));
         }
+        if has.parts && self.chance(7) {
+            let on = self.alone_of(ty, d);
+            let (range, _) = self.part_range();
+            return Some(Expr::new(Kind::Index(boxed(on), boxed(range)), ty.clone()));
+        }
         if self.chance(35) {
             let made = match &**item {
                 Type::Int(kind) if self.chance(60) => {
