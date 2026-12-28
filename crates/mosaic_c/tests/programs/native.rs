@@ -90,7 +90,7 @@ impl Native {
         let is_checked = matches!(kind, Kind::Checked | Kind::CheckedTests);
         let tests = matches!(kind, Kind::Tests | Kind::CheckedTests);
         let options = Options {
-            sanitize: is_checked,
+            sanitize: is_checked && std::env::var_os("NO_SANITIZER").is_none(),
             check_core: is_checked,
             tests,
             ..match kind {
