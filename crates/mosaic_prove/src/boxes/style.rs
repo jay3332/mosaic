@@ -278,6 +278,9 @@ pub struct Style {
     /// Moves the node and what is inside, after layout.
     pub offset_x: Term,
     pub offset_y: Term,
+    /// The same as parts of its own size, which are added.
+    pub offset_x_part: Term,
+    pub offset_y_part: Term,
     /// The view has a direction of its own, and that is from right to left.
     pub rtl: Option<[Formula; 2]>,
 }
@@ -312,6 +315,8 @@ impl Default for Style {
             offset_x: Term::zero(),
             rtl: None,
             offset_y: Term::zero(),
+            offset_x_part: Term::zero(),
+            offset_y_part: Term::zero(),
         }
     }
 }

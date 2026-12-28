@@ -236,6 +236,7 @@ impl Machine<'_> {
                     style.sticky = Cases::one(Sticky::Off);
                     style.align_self = Cases::one(None);
                     (style.offset_x, style.offset_y) = (Term::zero(), Term::zero());
+                    (style.offset_x_part, style.offset_y_part) = (Term::zero(), Term::zero());
                 }
                 (style, Content::Unknown)
             }

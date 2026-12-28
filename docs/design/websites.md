@@ -1156,7 +1156,7 @@ A `picture` from a file of the package knows its size, so nothing jumps.
 **Components in the text.** `::name{a="1" b="two words"}` is a block of its own. `:::name{…}` until `:::` has blocks in it, and more colons go around fewer: a tag ends at a line with exactly as many as it began with, or with the text. Several tools for documentation read this form.
 
 - `show` decides what it is. The usual view of a tag is what stands in it.
-- If `show` gives the usual view of a tag back as it is, nobody knows this name. On a page of the build that is the error `markdown.unknown`, with its line in the file. While a program runs, what stands in the tag is shown, without the name.
+- If `show` gives the usual view of a tag back as it is, nobody knows this name. The checker warns with `markdown.unknown`, at its line in the file. While a program runs, what stands in the tag is shown, without the name.
 - Values are texts. A component that needs a number reads it with `int.parse`.
 
 **HTML in Markdown isn't HTML.** It is shown as the text that it is, and for files of the package there is the warning `markdown.html`. Links follow the [rule for addresses](additions.md#18-what-eight-more-programs-asked-for), so `javascript:` leads nowhere, and if `link` gives `""`, the words are no link. So the text of a stranger runs nothing, on any target. Its pictures are loaded from where it says, and that place learns that somebody reads it, and when. `pictures: .own` loads only those that come with the program: their address names no scheme and no host, also after what a browser leaves out or takes for a `/`. With [`site`](#5-where-the-site-is), those under its address are the program's own, too. `pictures: .off` loads none.
@@ -1343,7 +1343,7 @@ and two functions: `int32_t mos_place_find(mos_str path)`, which gives the index
 | `site.address` | error | `site` has to be a whole address, such as `"https://ana.example/"` | |
 | `site.missing` | error | `url.full` needs to know where the site is | `site = "https://…/"` in `app` |
 | `script.large` | warning | 214 kB of `articles` are in the script, because `Search` reads them while the program runs | write a file, `route "/articles.json" => json.encode(articles)`, and read it with `http.get("/articles.json")` when somebody needs it |
-| `markdown.unknown` | error | nothing shows the tag `forcast` | fix, if `show` has a similar one: `forecast` |
+| `markdown.unknown` | warning, in the file | nothing shows the tag `forcast` | fix, if `show` has a similar one: `forecast` |
 | `markdown.html` | warning, in the file | HTML in Markdown is shown as text | a tag, `::name{…}`, can be any component |
 
 `route posts => …` without quotes says: "the address of a route is a text in quotes: `route "/${…}" => …`".
@@ -1515,7 +1515,10 @@ What waits: links in the Markdown files that routes write, links between places 
 - **`zone.unknown` is a warning** and no error: new names are added to the list of zones from time to time. It only looks at names that are written out. With a zone that the system doesn't know, nothing is open.
 - **`url.join(from, link)`** says where a link on a page leads. What the design called `url.parts` is `Url.parse`.
 
-What waits: the messages `markdown.unknown` and `markdown.html` of [section 17](#17-messages). In the playground no zone is known.
+- **`markdown.unknown` is a warning of the checker**, and no error of a page. Whether a function shows a tag can't be asked, because views can't be compared. So the checker looks whether the name stands anywhere in the code. It finds a tag with a mistake in its name, and never complains about one that a table of components knows.
+- **`markdown.html`** is said once for each file, and only for names that HTML has.
+
+In the playground no zone is known.
 - **Days and times are known while building**: `Date.iso`, `Date.parse` and the same of `Time` and `Instant`. Without them no feed could be a file.
 
 ### Steps 5 and 6 wait

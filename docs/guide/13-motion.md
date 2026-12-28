@@ -111,7 +111,7 @@ A view that leaves can't be clicked any more, and if it comes back in the meanti
 
 In a list that appears as a whole, let each row wait a little longer than the one before it: `enter: .slide_up.after(30ms * index)`. `after` works on motions too, and `motion.settle.length` says how long one takes.
 
-You can write your own way of coming in: `enter: Transition(opacity: 0%, scale: 0.9, rotate: -3deg, motion: spring(stiffness: 200.0, damping: 14.0))`. It says how the view looks *before* it is there. The less a spring is damped, the more it swings.
+You can write your own way of coming in: `enter: Transition(opacity: 0%, scale: 0.9, rotate: -3deg, motion: spring(stiffness: 200.0, damping: 14.0))`. It says how the view looks *before* it is there. For a panel that comes in from the edge, write `Transition(offset_y: 100%)`: that is exactly its own height, whatever is in it. The less a spring is damped, the more it swings.
 
 ## From one place to another
 

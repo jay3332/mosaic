@@ -222,6 +222,8 @@ pub(crate) struct Checker<'a> {
     pub texts: Texts,
     /// The translations of the package that is checked.
     pub translations: Vec<File>,
+    /// The tags in all texts that `markdown.files` reads.
+    pub tags: Vec<crate::tags::Tag>,
     /// The type of a parameter that may be what is behind an effect. There, `Layer` means that.
     pub behind_at: Option<Span>,
 
@@ -387,6 +389,7 @@ impl<'a> Checker<'a> {
             notes: crate::language::Notes::new(project),
             texts: Texts::default(),
             translations: Vec::new(),
+            tags: Vec::new(),
             behind_at: None,
             defaults: Map::default(),
             default_effects: Vec::new(),
@@ -473,6 +476,7 @@ impl<'a> Checker<'a> {
             }
             self.drop_shapes();
             self.drop_template_shapes();
+            mosaic_ir::offsets::drop_idle(&mut self.program);
             mosaic_ir::effects::compute(&mut self.program);
             self.lent_to_effects();
             if !self.is_for_show() {
@@ -491,6 +495,7 @@ impl<'a> Checker<'a> {
             self.shaders();
             self.languages();
             self.compute_calls();
+            self.unknown_tags();
         }
         self.check_literals();
         self.index.finish();

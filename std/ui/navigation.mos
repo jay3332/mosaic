@@ -360,8 +360,8 @@ export component SidebarLayout {
           scrim: color.scrim,
           width: 288px,
           height: 100%,
-          enter: Transition(offset_x: -288px, motion: motion.settle),
-          exit: Transition(offset_x: -288px, motion: motion.exit),
+          enter: Transition(offset_x: -100%, motion: motion.settle),
+          exit: Transition(offset_x: -100%, motion: motion.exit),
           on dismiss => open = false,
         ) {
           SidePanel(
@@ -478,8 +478,8 @@ component DetailPanel {
   event close()
   computed from_bottom = !is_wide && window.width < 600px
   computed hidden_at = Transition(
-    offset_x: if from_bottom { 0px } else if is_wide { 360px } else { 420px },
-    offset_y: if from_bottom { 420px } else { 0px },
+    offset_x: if from_bottom { 0px } else { 100% },
+    offset_y: if from_bottom { 100% } else { 0px },
     with_parent: true,
   )
 

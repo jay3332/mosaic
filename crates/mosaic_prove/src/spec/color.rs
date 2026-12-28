@@ -232,6 +232,8 @@ impl Machine<'_> {
             let props = [
                 PropId::OffsetX,
                 PropId::OffsetY,
+                PropId::OffsetXPart,
+                PropId::OffsetYPart,
                 PropId::Scale,
                 PropId::Rotate,
             ];

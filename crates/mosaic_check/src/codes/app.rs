@@ -343,6 +343,60 @@ app Restaurant {
 "##,
     ),
     warning(
+        "markdown.html",
+        "HTML in Markdown is shown as text",
+        "`Markdown` shows no HTML, so the text of a stranger can't bring any into the program. In a file that `markdown.files` reads, this is said once for each file, at the first place. A line that ends with `\\` goes on in a new one, `**` and `*` make words bold and slanted, and for everything else there are tags: `::video{name=\"pan\"}` in a line of its own can be any component, and `show` of `Markdown` says which. A sign that is meant stands in code, `` `<b>` ``, or as `\\<b>`.",
+        r#"
+// file: main.mos
+import markdown.{Markdown}
+import markdown
+const posts = markdown.files<Map<string, string>>("posts")
+export component Post { Markdown(posts[0].text) }
+// file: posts/rice.md
+Wash it <b>twice</b>.
+"#,
+        r#"
+// file: main.mos
+import markdown.{Markdown}
+import markdown
+const posts = markdown.files<Map<string, string>>("posts")
+export component Post { Markdown(posts[0].text) }
+// file: posts/rice.md
+Wash it **twice**.
+"#,
+    ),
+    warning(
+        "markdown.unknown",
+        "Nothing shows this tag",
+        "A tag in Markdown, `::forecast{city=\"Oslo\"}`, is shown by the function that `Markdown` gets as `show`: `case tag(\"forecast\", values, _) => Forecast(city: values[\"city\"] ?? \"\")`. If the name stands nowhere in the code, no function can look for it. Then only what is in the tag is shown. `note`, `important`, `tip`, `warning` and `caution` are shown by `markdown.notes`, which is there without a `show`.",
+        r#"
+// file: main.mos
+import markdown.{Block, Markdown}
+import markdown
+const posts = markdown.files<Map<string, string>>("posts")
+func shown(block: Block, usual: View) -> View = match block {
+  case tag("forecast", values, _) => Text(values["city"] ?? "")
+  case _ => markdown.notes(block, usual)
+}
+export component Post { Markdown(posts[0].text, show: shown) }
+// file: posts/trip.md
+::forcast{city="Oslo"}
+"#,
+        r#"
+// file: main.mos
+import markdown.{Block, Markdown}
+import markdown
+const posts = markdown.files<Map<string, string>>("posts")
+func shown(block: Block, usual: View) -> View = match block {
+  case tag("forecast", values, _) => Text(values["city"] ?? "")
+  case _ => markdown.notes(block, usual)
+}
+export component Post { Markdown(posts[0].text, show: shown) }
+// file: posts/trip.md
+::forecast{city="Oslo"}
+"#,
+    ),
+    warning(
         "link.nowhere",
         "The link leads nowhere",
         "A place in the program begins with `/`, as in `/about`. An address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. No target follows anything else: not `example.org` without its `https://`, not `about` without its `/`, and not `#`. What does something without leading anywhere is a `Button` with `on click`.",

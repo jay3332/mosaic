@@ -64,6 +64,8 @@ fn way(motion: Motion) -> Transition {
         opacity: 1.0,
         offset_x: 0.0,
         offset_y: 0.0,
+        offset_x_part: 0.0,
+        offset_y_part: 0.0,
         scale: 1.0,
         rotate: 0.0,
         collapse: false,

@@ -21,8 +21,8 @@ enum Step {
     Case(TyId, u32),
     /// By a function of the library with one parameter, such as `Insets.all`.
     Call(FuncId, TyId),
-    /// Into a struct whose first field is the value, which can be optional there, and the others have their defaults.
-    First(TyId),
+    /// Into a struct with the value in this field, which can be optional there, and the others have their defaults.
+    Field(TyId, usize),
     /// `true` and `false` become these cases or numbers.
     Bool(TyId),
     /// The same for a `bool?` and a `Tristate`, whose `.unset` is `none`.
@@ -103,8 +103,10 @@ impl Checker<'_> {
                         let func = self.static_func(Head::Struct(id), "all")?;
                         Some(Step::Call(func, to))
                     }
-                    (TypeTable::COLOR, "Border") => Some(Step::First(to)),
-                    (_, "Motions") if self.is_motion(from) => Some(Step::First(to)),
+                    (TypeTable::COLOR, "Border") => Some(Step::Field(to, 0)),
+                    (TypeTable::PX, "Offset") => Some(Step::Field(to, 0)),
+                    (TypeTable::RATIO, "Offset") => Some(Step::Field(to, 1)),
+                    (_, "Motions") if self.is_motion(from) => Some(Step::Field(to, 0)),
                     _ => None,
                 }
             }
@@ -229,26 +231,28 @@ impl<'a> Body<'_, 'a> {
                 self.mention(Mention::Func(func), span);
                 Expr::new(ExprKind::Call(func, Vec::new(), vec![value]), to, span)
             }
-            Step::First(to) => {
+            Step::Field(to, index) => {
                 let Ty::Struct(id, _) = *self.c.kind(to) else {
                     return self.error(span);
                 };
                 let fields = &self.c.program.structs[id].fields;
                 let types: Vec<TyId> = fields.iter().map(|f| f.ty).collect();
-                let first = types.first().copied().unwrap_or(value.ty);
-                let is_there = matches!(self.c.kind(first), Ty::Optional(of) if *of == value.ty);
-                let mut values = vec![if is_there {
+                let field = types.get(index).copied().unwrap_or(value.ty);
+                let is_there = matches!(self.c.kind(field), Ty::Optional(of) if *of == value.ty);
+                let mut value = Some(if is_there {
                     Expr::new(
                         ExprKind::Convert(Conversion::Wrap, Box::new(value)),
-                        first,
+                        field,
                         span,
                     )
                 } else {
                     value
-                }];
-                for (i, ty) in types.into_iter().enumerate().skip(1) {
+                });
+                let mut values = Vec::with_capacity(types.len());
+                for (i, ty) in types.into_iter().enumerate() {
+                    let given = value.take_if(|_| i == index);
                     let of = crate::decl::DefaultOf::Field(id, i as u32);
-                    values.push(self.use_default(of, &[], ty, span));
+                    values.push(given.unwrap_or_else(|| self.use_default(of, &[], ty, span)));
                 }
                 Expr::new(ExprKind::Struct(values), to, span)
             }

@@ -192,7 +192,10 @@ static void put_motions(const mos_motions *m) {
   put(")");
 }
 static void put_transition(const mos_transition *t) {
-  put_numbers("transition", &t->opacity, 5), put(t->collapse ? " collapse " : " "), t->motion.has ? put_motions(&t->motion.value) : put("usual");
+  const double numbers[] = {t->opacity, t->offset_x.length, t->offset_y.length, t->scale, t->rotate};
+  put_numbers("transition", numbers, 5);
+  if (t->offset_x.part != 0 || t->offset_y.part != 0) put_numbers(" part", (const double[]){t->offset_x.part, t->offset_y.part}, 2);
+  put(t->collapse ? " collapse " : " "), t->motion.has ? put_motions(&t->motion.value) : put("usual");
   put(" delay "), put_number(t->delay), put(" "), put(repeat_names[t->repeats]), put(t->with_parent ? " with parent" : "");
 }
 static const mos_type extent_type = {sizeof(mos_extent), NULL, NULL};

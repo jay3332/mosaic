@@ -504,7 +504,14 @@ impl<'a> Checker<'a> {
     fn may_give(&mut self, theme: ThemeId, group: Ident, ast: &'a ast::ThemeToken) {
         let module = self.themes.infos[theme].module;
         let name = ast.name;
-        if ast.ty.is_some() || !self.is_strict() || !self.is_of_base(group.name, Some(name.name)) {
+        if ast.ty.is_some() || !self.is_of_base(group.name, Some(name.name)) {
+            return;
+        }
+        let known = self.known_token(module, group.name, name.name);
+        if let Some(id) = known {
+            self.uses_token(module, id);
+        }
+        if !self.is_strict() {
             return;
         }
         let shown = format!("{}.{}", group.name, name.name);
@@ -516,7 +523,7 @@ impl<'a> Checker<'a> {
                 theme,
                 Diagnostic::error("token.unknown", name.span, message),
             );
-        } else if self.known_token(module, group.name, name.name).is_none() {
+        } else if known.is_none() {
             let message = format!("`{PLAIN}` has no token `{shown}`");
             let note = format!(
                 "it is one of `{BASE}`; with its type, as in `{}: … = …`, it would be one of your own",
