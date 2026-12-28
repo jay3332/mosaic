@@ -166,6 +166,8 @@ impl Parser<'_> {
             }
             match token.kind {
                 T::FatArrow | T::Arrow | T::Colon | T::LBrace if depth == 0 => return true,
+                // The arrow belongs to another arm, and `b = 2` changes something.
+                T::Case | T::Semi | T::Eq if depth == 0 => return false,
                 T::LParen | T::LBracket | T::LBrace => depth += 1,
                 T::RParen | T::RBracket | T::RBrace => match depth.checked_sub(1) {
                     Some(d) => depth = d,
