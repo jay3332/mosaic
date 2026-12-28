@@ -125,8 +125,7 @@ impl<'a> Checker<'a> {
             }
             if let Some(status) = foreign.fix {
                 let title = format!("use `{}`", foreign.write);
-                let mut edits = self.renamed(name.span, foreign.write);
-                edits.extend(self.imports_of(module, foreign.write));
+                let edits = self.renamed(name.span, foreign.write);
                 diagnostic = diagnostic.fix_edits(status, title, edits);
             } else if !foreign.write.is_empty() && foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(format!("it is `{}` in Mosaic", foreign.write));
@@ -338,28 +337,6 @@ impl<'a> Checker<'a> {
         });
         let of_library: Vec<Def> = of_library.map(|entry| entry.def).collect();
         self.reach_what(module, name, |def| of_library.contains(&def))
-    }
-
-    /// The imports that a file lacks for code that a fix writes into it.
-    fn imports_of(&self, module: ModuleId, code: &str) -> Vec<Edit> {
-        if !self.is_strict() || self.modules[module].is_std {
-            return Vec::new();
-        }
-        let is_word = |c: char| c.is_alphanumeric() || c == '_';
-        let mut edits = Vec::new();
-        for (at, _) in code.match_indices(is_word) {
-            // Only where a word begins, and nothing stands in front that it belongs to.
-            if code[..at].ends_with(|before: char| is_word(before) || before == '.') {
-                continue;
-            }
-            let rest = &code[at..];
-            let end = rest.find(|c: char| !is_word(c)).unwrap_or(rest.len());
-            let (word, after) = rest.split_at(end);
-            if !after.starts_with(':') && matches!(homes(word)[..], [Home::Module(_)]) {
-                edits.extend(self.reach_library(module, word).unwrap_or_default());
-            }
-        }
-        edits
     }
 
     fn reach_what(
@@ -609,7 +586,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The edit that adds an import to those that are there.
-    fn add_line(&self, module: ModuleId, import: &str) -> Edit {
+    pub fn add_line(&self, module: ModuleId, import: &str) -> Edit {
         if !self.is_strict() {
             return self.line_formerly(module, import);
         }

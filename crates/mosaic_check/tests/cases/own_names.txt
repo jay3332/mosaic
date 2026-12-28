@@ -67,3 +67,12 @@ component Text {
   Words(words)
 }
 component Page { Text("Hi") }
+
+## a fix that writes something of the library
+component Hello { "Hello" }
+test "greets" {
+  let a = render Hello() with { clock }
+  expect a.text == "Hello"
+}
+>> test.with 3:33 `clock`: `clock` alone is short for `clock: clock`, and nothing here has this name
+>>   fix (likely): give the one for tests: 3:38 `` -> `: TestClock()`, 1:1 `` -> `import std.test.{TestClock}\n\n`

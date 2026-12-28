@@ -497,6 +497,7 @@ impl<'a> Checker<'a> {
             self.unused_declarations();
         }
         self.needs_no_base();
+        self.imports_for_fixes();
         self.finish_diagnostics();
         if self.used.lacks_icons {
             return None;

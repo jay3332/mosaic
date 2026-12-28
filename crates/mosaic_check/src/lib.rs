@@ -26,6 +26,7 @@ mod exports;
 mod externs;
 mod finish;
 mod finite;
+mod fix_imports;
 mod functions;
 mod hash;
 mod heard;
