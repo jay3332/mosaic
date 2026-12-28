@@ -95,6 +95,7 @@ component Level {
 
   watch world.stage {
     if world.stage == .won && repeats == none { won(world.time) }
+    if world.stage != .running { repeats = none }
   }
 
   Box(
