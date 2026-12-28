@@ -128,7 +128,7 @@ const wrong = 9_000_000_000            // error number.range: an int
 const wrong: uint8 = -1                // error number.range
 ```]
 
-*`float` is the same everywhere.* Every operation gives the exact result rounded to the nearest value of the type, to the even one of two that are equally near. No operation is computed with more precision, two are never joined into one that rounds once, and values close to zero aren't replaced by zero. So nothing that a program computes with `float` can differ between targets.
+*`float` is the same everywhere.* Every operation gives the exact result rounded to the nearest value of the type, to the even one of two that are equally near. No operation is computed with more precision, two are never joined into one that rounds once, and values close to zero aren't replaced by zero. `x.multiply_add(y, z)` is one operation: the exact $x y + z$, rounded once. So nothing that a program computes with `float` can differ between targets.
 An operation on `float32` gives the result of the same operation on binary64, rounded to binary32.
 
 *Functions of numbers.* The library declares these as `intrinsic`. $x$ is the value before the dot. All others, such as `sin` and `pow`, are written in Mosaic.

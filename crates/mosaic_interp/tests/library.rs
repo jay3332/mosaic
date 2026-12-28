@@ -1332,6 +1332,7 @@ component Sky {
 /// A function of a real number, as `math.mos` and as the compiler has it.
 type One = (&'static str, &'static str, fn(f64) -> f64);
 type Two = (&'static str, &'static str, fn(f64, f64) -> f64);
+type Three = (&'static str, &'static str, fn(f64, f64, f64) -> f64);
 
 const ONE: [One; 15] = [
     ("sin", "x.sin()", math::sin),
@@ -1363,6 +1364,52 @@ const TWO: [Two; 4] = [
         math::pow_float32(narrow(x), y)
     }),
 ];
+
+const THREE: [Three; 2] = [
+    ("multiply_add", "x.multiply_add(y, z)", f64::mul_add),
+    (
+        "multiply_add_float32",
+        "x.to_float32().multiply_add(y.to_float32(), z.to_float32())",
+        |x, y, z| f64::from((x as f32).mul_add(y as f32, z as f32)),
+    ),
+];
+
+/// Arguments for `multiply_add`: those of others, sums of which almost nothing is left, and sums a little below the middle between two numbers.
+fn sums(pairs: &[(f64, f64)]) -> Vec<(f64, f64, f64)> {
+    let near = |v: f64| f64::from_bits(v.to_bits() ^ 1);
+    let mut sums = Vec::new();
+    for (i, (x, y)) in pairs.iter().enumerate() {
+        let product = x * y;
+        for z in [
+            SPECIAL[i % SPECIAL.len()],
+            -product,
+            near(-product),
+            pairs[i / 2].1,
+        ] {
+            sums.push((*x, *y, z));
+        }
+    }
+    let two = |k: i32| 2_f64.powi(k);
+    let least = f64::from_bits(1);
+    // The last number of each is odd, so exactly in the middle the next one would be nearer.
+    for (half, digits, z) in [
+        (-53, 30, 1.0 + f64::EPSILON),
+        (-1001, 30, (1.0 + f64::EPSILON) * two(-948)),
+        (-1075, 30, least),
+        (-1075, 30, f64::MIN_POSITIVE - least),
+        (970, 30, f64::MAX),
+        // For `float32`.
+        (-24, 23, 1.0 + two(-23)),
+        (-100, 23, (1.0 + two(-23)) * two(-76)),
+        (-150, 23, two(-149)),
+        (103, 23, f64::from(f32::MAX)),
+    ] {
+        let x = two(half / 2) * (1.0 + two(-digits));
+        let y = two(half - half / 2) * (1.0 - two(-digits));
+        sums.extend([(x, y, z), (-x, y, z), (x, -y, -z), (-x, -y, -z)]);
+    }
+    sums
+}
 
 /// The nearest `float32`.
 fn narrow(x: f64) -> f64 {
@@ -1446,6 +1493,9 @@ fn math_has_the_same_bits_as_the_compiler() {
     for (name, body, _) in TWO {
         source += &format!("func {name}(x: float, y: float) -> float = {body}\n");
     }
+    for (name, body, _) in THREE {
+        source += &format!("func {name}(x: float, y: float, z: float) -> float = {body}\n");
+    }
     let project = Project::single("functions.mos", source);
     let file = project.find("functions.mos").expect("it was added");
     let options = MonoOptions {
@@ -1484,6 +1534,17 @@ fn math_has_the_same_bits_as_the_compiler() {
                 assert!(
                     same(a, b),
                     "{level:?}: {name}({x:e}, {y:e}) is {a:e}, and {b:e} in the compiler"
+                );
+            }
+        }
+        let sums = sums(&pairs);
+        for (name, _, of_compiler) in THREE {
+            let func = find(name);
+            for (x, y, z) in &sums {
+                let (a, b) = (call(func, &[*x, *y, *z]), of_compiler(*x, *y, *z));
+                assert!(
+                    same(a, b),
+                    "{level:?}: {name}({x:e}, {y:e}, {z:e}) is {a:e}, and {b:e} in the compiler"
                 );
             }
         }

@@ -81,6 +81,8 @@ pub(super) struct Body<'a, 'l> {
     pub owner: Option<CompId>,
     /// Shapes of the locals that have been introduced.
     pub shapes: IndexVec<LocalId, Option<Shape>>,
+    /// The numbers of those that name a constant.
+    pub known: IndexVec<LocalId, Option<Known>>,
     /// Whether what they get first is data as it was read.
     pub data: IndexVec<LocalId, bool>,
     /// Declarations at the start.
@@ -121,6 +123,7 @@ impl<'a, 'l> Body<'a, 'l> {
             locals,
             owner,
             shapes: locals.iter().map(|_| None).collect(),
+            known: locals.iter().map(|_| None).collect(),
             data: locals.iter().map(|_| false).collect(),
             top: String::new(),
             out: String::new(),

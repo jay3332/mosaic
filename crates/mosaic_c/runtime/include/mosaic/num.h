@@ -10,6 +10,8 @@
 #define mos_fmod __builtin_fmod
 #define mos_floor __builtin_floor
 #define mos_sqrt __builtin_sqrt
+#define mos_fma __builtin_fma
+#define mos_fmaf __builtin_fmaf
 #else
 #include <math.h>
 #define MOS_NAN ((double)NAN)
@@ -17,6 +19,8 @@
 #define mos_fmod fmod
 #define mos_floor floor
 #define mos_sqrt sqrt
+#define mos_fma fma
+#define mos_fmaf fmaf
 #endif
 
 // `a + b`, `a - b`, `a * b` for one type: the result, or the program stops at `at`.

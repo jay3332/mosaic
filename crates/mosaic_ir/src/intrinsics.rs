@@ -16,14 +16,18 @@
 //!
 //! `system.platform` is the only function of a service without effects, because it is fixed when the program is built.
 
-use crate::Func;
+use crate::{Func, FuncBody, Program};
 
-/// Functions of the standard library with a body for which graphics cards have their own. In a program with shaders or kernels they stay
-/// functions, because a shader is made from what the optimizer leaves.
-pub const ON_CARDS: [&str; 13] = [
+/// Functions of the standard library with a body for which graphics cards have their own, `asin` to `atan2` only with CUDA. In a program with
+/// shaders or kernels they stay functions, because a shader is made from what the optimizer leaves.
+pub const ON_CARDS: [&str; 19] = [
     "float.sin",
     "float.cos",
     "float.tan",
+    "float.asin",
+    "float.acos",
+    "float.atan",
+    "float.atan2",
     "float.exp",
     "float.ln",
     "float.log2",
@@ -31,9 +35,11 @@ pub const ON_CARDS: [&str; 13] = [
     "float.pow",
     "float.cbrt",
     "float.hypot",
+    "float.multiply_add",
     "float32.sin",
     "float32.exp",
     "float32.pow",
+    "float32.multiply_add",
 ];
 
 /// Whether a function with a name that a compiler looks for, such as those of [`ON_CARDS`], is the one of the standard library. A program can add
@@ -43,6 +49,8 @@ pub fn is_from_library(func: &Func) -> bool {
     let params: &[&str] = match name.rsplit('.').next() {
         Some("pow") => &["self", "exponent"],
         Some("compare" | "hypot") => &["self", "other"],
+        Some("atan2") => &["self", "x"],
+        Some("multiply_add") => &["self", "b", "c"],
         _ => &["self"],
     };
     let given = func.locals.raw.iter().skip(func.captures as usize);
@@ -50,6 +58,18 @@ pub fn is_from_library(func: &Func) -> bool {
     given
         .map(|param| param.name.as_str())
         .eq(params.iter().copied())
+}
+
+/// Functions of the standard library with a body that is only for machines without an instruction for them.
+const ON_MACHINES: [&str; 2] = ["float.multiply_add", "float32.multiply_add"];
+
+/// Makes intrinsics of functions that the backend has, instead of their bodies.
+pub fn leave_to_machine(program: &mut Program) {
+    for func in program.funcs.iter_mut() {
+        if ON_MACHINES.contains(&func.name.as_str()) && is_from_library(func) {
+            func.body = FuncBody::Intrinsic(func.name);
+        }
+    }
 }
 
 /// What passes may assume about an intrinsic.
@@ -96,11 +116,11 @@ const TOTAL: &[&str] = &[
     "encode",
     "files",
     "float.floored",
+    "float.multiply_add",
     "float.parse",
     "float.sqrt",
     "float.to_float32",
-    "fonts_now",
-    "found",
+    "float32.multiply_add",
     "func.once",
     "image.at",
     "image.bytes",

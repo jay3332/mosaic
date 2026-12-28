@@ -158,6 +158,7 @@ impl<'a> Body<'a, '_> {
             ExprKind::Local(id) => match self.shapes[*id] {
                 Some(shape) => Val {
                     varies: self.locals[*id].mutable,
+                    known: self.known[*id],
                     is_data: self.data[*id] && !self.locals[*id].mutable,
                     ..Val::new(self.name(*id), shape)
                 },

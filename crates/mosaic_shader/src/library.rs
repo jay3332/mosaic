@@ -30,8 +30,9 @@ fn names(text: &str) -> impl Iterator<Item = &str> {
 type Gets = fn(Language) -> bool;
 
 /// What the names of blocks end with that only some languages get, in place of the block without that end.
-const SPECIAL: [(&str, Gets); 3] = [
+const SPECIAL: [(&str, Gets); 4] = [
     ("_high", Language::has_mulhi),
+    ("_once", Language::has_fma),
     ("_exact", Language::keeps_nan),
     ("_glsl", |language| matches!(language, Language::Glsl)),
 ];
