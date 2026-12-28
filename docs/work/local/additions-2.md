@@ -21,7 +21,13 @@ Paths: `docs/design/additions.md`, `crates/mosaic_syntax`, `crates/mosaic_check`
 
 ## How it was tested
 
-TESTED
+- Compiled here: `mosaic_abi` and `mosaic_syntax`, each with its tests. All other Rust, the C and the JavaScript were not compiled or run, and **no test in Rust has run**. The expected texts of new cases and goldens were written by hand; those for `storage` follow messages of a finished command.
+- A copy of `TimeField` in a program of its own passes its 7 tests, and copies of `save` and `load` pass 4, both in the interpreter with a finished command. `storage.load` itself, and `TimeField` in the library, have not run.
+- The tests for guards ran in a form without guards.
+- `spec/check_grammar.py` accepts all 652 files, and finds the one problem named below. `spec/diagnostics.py` says nothing about the new codes.
+- The sources that were shortened were rewritten by a script with the rule of the formatter, not by the formatter itself. So `mosaic fmt --check std examples site/src site/shots site/previews` has to show whether they agree.
+
+To run: `mosaic_syntax`, `mosaic_abi`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_js`, `mosaic_c`, `mosaic_rt`, `mosaic_preview`, `mosaic_fuzz`, `mosaic_prove`, `mosaic_lsp`, `mosaic_tools`, `mosaic test std`, the tests of the examples, `mosaic fmt --check`, and the pictures of the previews, because a `TimeField` looks different now.
 
 ## Questions
 
