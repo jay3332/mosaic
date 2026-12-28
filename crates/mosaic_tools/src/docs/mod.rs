@@ -11,7 +11,8 @@ mod words;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{FileId, SourceMap};
-use mosaic_check::{Project, Reach};
+use mosaic_check::Project;
+use mosaic_check::library::{is_apart, is_part};
 
 use crate::answer::Failure;
 use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
@@ -128,9 +129,8 @@ impl<'a> Library<'a> {
                 Some(_) => "",
             };
             let name_in_std = name_in_std.replace('/', ".");
-            let reach = mosaic_check::reach(&name_in_std);
             // The members of `asset` have pages, though they are in a module that nobody can import.
-            if reach == Reach::Inside && prefix(path).is_none() {
+            if is_part(&name_in_std) && prefix(path).is_none() {
                 continue;
             }
             let is_open = package.as_ref().is_some_and(|(is_open, _)| *is_open);
@@ -155,10 +155,6 @@ impl<'a> Library<'a> {
                         continue;
                     }
                 }
-                // Only themes of files with the small prelude extend it.
-                if package.is_none() && found.name == "Plain" && !project.has_small_prelude() {
-                    continue;
-                }
                 if package.is_none() && path == "std/core/binary.mos" {
                     // Nobody else calls the functions of `Binary`, or can write them for a type.
                     match found.kind {
@@ -176,13 +172,15 @@ impl<'a> Library<'a> {
                     {
                         found.docs = docs.trim_end().to_owned();
                     }
-                    let before = match reach {
-                        Reach::Import(name) => Some(name),
-                        _ => prefix(path),
+                    // As they are written after an import of the module: `json.encode`, `paths.name`.
+                    let before = match is_apart(&name_in_std) {
+                        true => project.import_path(&found.name, file, file),
+                        false => prefix(path).map(str::to_owned),
                     };
                     if let Some(before) = before
                         && found.kind == Kind::Func
                     {
+                        let before = before.trim_start_matches("std.");
                         let name = format!("{before}.{}", found.name);
                         found.head = found.head.replacen(&found.name, &name, 1);
                         found.name = name;
@@ -294,6 +292,14 @@ impl<'a> Library<'a> {
 
     /// Finds things by their name: `Button`, `text field`, `List.sorted`, `sorted`, `color.accent`, `draw`.
     pub fn named(&self, name: &str) -> Vec<Topic> {
+        // `std.ui.Button` is `Button`, and `std.json.encode` is `json.encode`.
+        if let Some((module, item)) = (name.strip_prefix("std.")).and_then(|rest| rest.split_once('.')) {
+            let found = self.named(&format!("{module}.{item}"));
+            return match found.is_empty() {
+                true => self.named(item),
+                false => found,
+            };
+        }
         let language = self.language.iter().enumerate();
         let language = language
             .flat_map(|(i, entry)| entry.names.iter().map(move |n| (*n, Topic::Language(i))));

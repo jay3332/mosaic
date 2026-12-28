@@ -335,7 +335,7 @@ impl Checker<'_> {
         let library = self.known_in(module).iter();
         let library = library.map(|(name, e)| (*name, e.def, Origin::Library));
         let mut all: Vec<(Symbol, Def, Origin)> = own.chain(library).collect();
-        if self.project.has_small_prelude() && !self.modules[module].is_std {
+        if !self.modules[module].is_std {
             let services = self.behind_words.iter();
             let services = services.filter(|_| wanted == Wanted::Need);
             all.extend(services.map(|(name, e)| (*name, e.def, Origin::Library)));

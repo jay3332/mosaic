@@ -136,7 +136,7 @@ impl Checker<'_> {
                     (tokens, others) = tokens.into_iter().partition(is_meant);
                 }
                 // What every program has says nothing about its look.
-                if self.is_strict() && tokens.iter().all(|(_, id)| self.is_plain_token(*id)) {
+                if tokens.iter().all(|(_, id)| self.is_plain_token(*id)) {
                     continue;
                 }
                 let value = values.as_ref().and_then(|values| {

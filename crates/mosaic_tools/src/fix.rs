@@ -213,21 +213,15 @@ impl State {
         if chosen.is_empty() {
             return Vec::new();
         }
-        // With the small prelude, a file can lack many imports at once.
-        let joins = workspace.project().has_small_prelude();
-        let join = |edits: &[Edit]| match joins {
-            true => with_joined_imports(edits),
-            false => edits.to_vec(),
-        };
         let mut taken: Vec<Chosen> = Vec::new();
         let mut edits: Vec<Edit> = Vec::new();
         for candidate in chosen {
-            if let Some(new) = fits(&edits, &candidate.fix.edits, joins) {
+            if let Some(new) = fits(&edits, &candidate.fix.edits) {
                 edits.extend(new);
                 taken.push(candidate);
             }
         }
-        let texts = match self.texts(workspace, &join(&edits)) {
+        let texts = match self.texts(workspace, &with_joined_imports(&edits)) {
             Some(texts) => texts,
             // One of them breaks a file. Find out which.
             None => {
@@ -235,8 +229,8 @@ impl State {
                 let mut good = Vec::new();
                 for candidate in taken {
                     let mut with = edits.clone();
-                    with.extend(fits(&edits, &candidate.fix.edits, joins).unwrap_or_default());
-                    if self.texts(workspace, &join(&with)).is_some() {
+                    with.extend(fits(&edits, &candidate.fix.edits).unwrap_or_default());
+                    if self.texts(workspace, &with_joined_imports(&with)).is_some() {
                         edits = with;
                         good.push(candidate);
                     } else {
@@ -244,10 +238,10 @@ impl State {
                     }
                 }
                 taken = good;
-                self.texts(workspace, &join(&edits)).unwrap_or_default()
+                self.texts(workspace, &with_joined_imports(&edits)).unwrap_or_default()
             }
         };
-        let edits = join(&edits);
+        let edits = with_joined_imports(&edits);
         let applied = taken.iter().map(|chosen| {
             let file = workspace.sources().file(chosen.span.file);
             let at = line_col(file, chosen.span.start);
@@ -548,28 +542,28 @@ fn moved(edits: &[Edit], file: FileId, at: u32) -> u32 {
 }
 
 /// The edits of a fix that are new, if all of them can be made together with those that are `taken`. Two fixes often want the
-/// same thing, such as one import for two names. `joins` says whether imports at one place are put together.
-fn fits(taken: &[Edit], new: &[Edit], joins: bool) -> Option<Vec<Edit>> {
+/// same thing, such as one import for two names.
+fn fits(taken: &[Edit], new: &[Edit]) -> Option<Vec<Edit>> {
     let added: Vec<Edit> = new
         .iter()
         .filter(|edit| !taken.contains(edit))
         .cloned()
         .collect();
-    let is_free = |edit: &Edit| !taken.iter().any(|other| clash(other, edit, joins));
+    let is_free = |edit: &Edit| !taken.iter().any(|other| clash(other, edit));
     // One of two equal edits isn't enough for the other fix, if that wants more.
     let is_partly_done = !added.is_empty() && added.len() < new.len();
     (!is_partly_done && added.iter().all(is_free)).then_some(added)
 }
 
 /// Whether the result would depend on which of two edits comes first.
-fn clash(a: &Edit, b: &Edit, joins: bool) -> bool {
+fn clash(a: &Edit, b: &Edit) -> bool {
     if a.span.file != b.span.file {
         return false;
     }
     let (from, to) = (a.span.start.max(b.span.start), a.span.end.min(b.span.end));
     // Whole lines can be added in any order, and so can imports and more names for one.
-    let is_line = |edit: &Edit| edit.text.ends_with('\n') || joins && added_import(edit).is_some();
-    let is_name = |edit: &Edit| joins && edit.text.strip_prefix(", ").is_some_and(is_word);
+    let is_line = |edit: &Edit| edit.text.ends_with('\n') || added_import(edit).is_some();
+    let is_name = |edit: &Edit| edit.text.strip_prefix(", ").is_some_and(is_word);
     match (a.span.is_empty(), b.span.is_empty()) {
         (false, false) => from < to,
         (true, true) => from == to && !(is_line(a) && is_line(b) || is_name(a) && is_name(b)),

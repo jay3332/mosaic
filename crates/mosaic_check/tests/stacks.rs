@@ -9,7 +9,7 @@ use mosaic_base::Severity;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::evaluate::Evaluator;
 use mosaic_ir::stacks::{PileId, Places, Stacks, Window};
-use mosaic_ir::{Program, ThemeId};
+use mosaic_ir::{Program, Theme, ThemeId};
 
 const LIGHT_AND_DARK: [Window; 2] = [Window::new(false, false), Window::new(false, true)];
 
@@ -285,28 +285,30 @@ fn tables() {
 /// The usual themes and the services that the compiler itself asks for are those of the library, whatever the program calls so.
 #[test]
 fn own_names_are_not_those_of_the_library() {
-    let own = "theme Base { look { density = 0.5 } }\n\
-        theme BaseDark { look { density = 0.6 } }\n\
+    let own = "theme Plain { color { text = #101010 } }\n\
+        theme PlainDark { look { dark = true } color { text = #f0f0f0 } }\n\
         service router { state places = 0; func push(path: string) { places += 1 } }\n\
         component Page {\n  \
           consume router\n  \
           Column {\n    \
-            Text(\"${router.places}\", theme: Base)\n    \
-            Text(\"b\", theme: BaseDark, on click => router.push(\"/\"))\n  \
+            Text(\"${router.places}\", theme: Plain)\n    \
+            Text(\"b\", theme: PlainDark, on click => router.push(\"/\"))\n  \
           }\n\
         }\n";
-    let program = program(own);
+    let project = project(own);
+    let checked = check_all(&project);
+    assert!(checked.is_ok(), "{:?}", checked.diagnostics);
+    let program = checked.program;
     let named = |id: ThemeId| program.themes[id].name.as_str();
     let usual = program.usual;
     let names = [usual.light, usual.dark, usual.terminal, usual.terminal_dark].map(named);
-    let expected = ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"];
+    let expected = ["Plain", "PlainDark", "TerminalTheme", "TerminalThemeDark"];
     assert_eq!(names, expected);
-    // The library is first, and so are its themes.
-    for (id, name) in [(usual.light, "Base"), (usual.dark, "BaseDark")] {
-        let all = program.themes.iter_enumerated();
-        let mut called = all.filter(|(_, theme)| theme.name == name);
-        assert_eq!(called.next().map(|(first, _)| first), Some(id), "{name}");
-        assert!(called.next().is_some(), "the own `{name}`");
+    let is_of_library = |theme: &Theme| project.is_std(theme.span.file);
+    for (id, name) in [(usual.light, "Plain"), (usual.dark, "PlainDark")] {
+        assert!(is_of_library(&program.themes[id]), "{name}");
+        let mut called = program.themes.iter().filter(|theme| theme.name == name);
+        assert!(called.any(|theme| !is_of_library(theme)), "the own `{name}`");
     }
     let routers = program.services.iter().filter(|s| s.name == "router");
     let mut of_library: Vec<bool> = routers.map(|s| s.is_library).collect();
@@ -314,13 +316,12 @@ fn own_names_are_not_those_of_the_library() {
     assert_eq!(of_library, [false, true]);
 }
 
-/// With the small prelude, a package without `Base` can have a token with a name of the library. Both are in the program.
+/// A package without `Base` can have a token with a name of the library. Both are in the program.
 #[test]
 fn a_token_beside_that_of_the_library() {
     let own = "theme Ink { space { md: Ratio = 50% } }\n\
         component Page { Text(\"Hi\", opacity: space.md, theme: Ink) }\n";
-    let mut project = project(own);
-    project.use_small_prelude();
+    let project = project(own);
     let checked = check_all(&project);
     let messages: Vec<&str> = checked
         .diagnostics

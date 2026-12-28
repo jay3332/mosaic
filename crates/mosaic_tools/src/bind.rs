@@ -49,9 +49,7 @@ pub fn bind(words: impl IntoIterator<Item = String>) -> Result<Declared, Failure
     find_header(&mut args);
     find_script(&mut args);
     let mut bound = args.bind().map_err(failure)?;
-    if Project::new().has_small_prelude() {
-        bound.text = with_imports(bound.text);
-    }
+    bound.text = with_imports(bound.text);
     if let Some(place) = &args.output {
         write(place, &bound.text)?;
     }

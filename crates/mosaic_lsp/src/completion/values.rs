@@ -582,7 +582,7 @@ impl List<'_> {
                     && let Some(name) = name_of(item)
                 {
                     known.insert(name.name);
-                    if project.has_small_prelude() && project.is_std(file) {
+                    if project.is_std(file) {
                         let path = project.import_path(name.name.as_str(), file, own);
                         if let Some(path) = path.filter(|path| Some(path) != beside.as_ref()) {
                             entry = self.imported(entry, name.name, path);

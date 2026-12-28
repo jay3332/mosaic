@@ -135,11 +135,7 @@ impl<'a> Checker<'a> {
             // One of the library that isn't imported is known all the same.
             return number(self, self.theme_base(id)).or(base);
         }
-        let wanted = match self.is_strict() {
-            true => Wanted::Theme,
-            false => Wanted::Value,
-        };
-        let Some(entry) = self.path_entry(path, module, wanted) else {
+        let Some(entry) = self.path_entry(path, module, Wanted::Theme) else {
             return base;
         };
         let Def::Other(other) = entry.def else {

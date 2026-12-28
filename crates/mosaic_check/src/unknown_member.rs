@@ -151,12 +151,8 @@ impl<'a> Checker<'a> {
             _ => &[],
         };
         if of_module.contains(&name.name.as_str()) {
-            let hidden = match self.is_strict() {
-                true => format!("the module `std.{module}`"),
-                false => format!("the `{module}` of the library"),
-            };
             self.report(diagnostic.note(format!(
-                "a value here has the name `{module}`, so {hidden} can't be reached: give the value another name"
+                "a value here has the name `{module}`, so the module `std.{module}` can't be reached: give the value another name"
             )));
             return;
         }

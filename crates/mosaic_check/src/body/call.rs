@@ -251,12 +251,10 @@ impl<'a> Body<'_, 'a> {
                     None
                 }
                 ast::ArgKind::Use(used) => {
-                    if self.c.is_strict() {
-                        if let Some(first) = used.name.parts.first() {
-                            self.c.lookup(self.env.module, first.name);
-                        }
-                        self.quiet_arguments(used.args.as_deref().unwrap_or_default());
+                    if let Some(first) = used.name.parts.first() {
+                        self.c.lookup(self.env.module, first.name);
                     }
+                    self.quiet_arguments(used.args.as_deref().unwrap_or_default());
                     None
                 }
             });
@@ -267,9 +265,6 @@ impl<'a> Body<'_, 'a> {
     /// Takes back what was said since `marks`, except which imports are missing: whoever writes one of them wants to write all.
     fn keep_missing_imports(&mut self, marks: usize) {
         let new = self.c.diagnostics.split_off(marks);
-        if !self.c.is_strict() {
-            return;
-        }
         let is_missing = |d: &Diagnostic| {
             d.code == "name.unknown" && d.fixes.iter().any(|fix| fix.title.starts_with("import "))
         };

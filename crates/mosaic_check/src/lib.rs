@@ -91,7 +91,7 @@ pub use assets::{Asset, Seen, is_picture};
 pub use checker::{Checked, check};
 pub use import_place::{ImportPlace, add_import, import_place};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
-pub use library::{Reach, imports_for, reach};
+pub use library::imports_for;
 pub use look::{
     Called, Choice, ChoiceKind, Here, LOOK_STACK, Look, Looked, Origin, Parameter, look,
     look_on_this_thread,

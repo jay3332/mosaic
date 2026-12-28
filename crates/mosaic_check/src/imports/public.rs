@@ -7,10 +7,9 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_syntax::ast::{self, ImportName, Item};
 
 use crate::checker::Checker;
-use crate::decl::{Def, Entry, Inside, ModuleId, PublicId};
+use crate::decl::{Def, Inside, ModuleId, PublicId};
 use crate::library::{
-    EVERYTHING, Home, LIBRARY, MODULES, formerly, homes, main_of, meant_module, module_called,
-    renamed,
+    EVERYTHING, Home, LIBRARY, MODULES, homes, meant_module, module_called,
 };
 use crate::text::list_of_names;
 
@@ -32,7 +31,7 @@ impl Places {
             let name = one.name.name.as_str();
             let homes = homes(name);
             places.is_unclear |= homes.len() != 1;
-            if let Some(note) = note_of(name, &homes) {
+            if let Some(note) = where_it_is(name) {
                 places.notes.push(note);
             }
             let module = match homes[..] {
@@ -82,9 +81,10 @@ fn written(name: &str, one: &ImportName) -> String {
     }
 }
 
-/// Where the library has a name.
-fn note_of(name: &str, homes: &[Home]) -> Option<String> {
-    Some(match homes {
+/// Where the library has a name, as a sentence.
+pub(crate) fn where_it_is(name: &str) -> Option<String> {
+    let homes = homes(name);
+    Some(match &homes[..] {
         [] => return None,
         [Home::Prelude] => format!("`{name}` is known without an import"),
         [Home::Behind] => {
@@ -116,10 +116,8 @@ impl Checker<'_> {
         item: &Item,
     ) -> Def {
         let name = one.name;
-        let of = self.publics[target].about.name;
         let inside = Inside::Public(target);
-        let found = self.item_in(inside, name.name);
-        if let Some(entry) = found.or_else(|| self.renamed_item(inside, name.name)) {
+        if let Some(entry) = self.item_in(inside, name.name) {
             if let Some(def) = self.definition_of(entry.def) {
                 self.index.refer(name.span, def);
             }
@@ -134,20 +132,6 @@ impl Checker<'_> {
             name.span,
             format!("the module `{path}` has no item `{}`", name.name),
         );
-        if let Some(now) = renamed(of, name.name.as_str()) {
-            let known_as = match one.alias {
-                Some(_) => now.to_owned(),
-                None => format!("{now} as {}", name.name),
-            };
-            let title = format!("import `{now}`");
-            self.report(diagnostic.note(format!("it is called `{now}` now")).fix(
-                FixStatus::Certain,
-                title,
-                name.span,
-                known_as,
-            ));
-            return Def::Error;
-        }
         let homes = homes(name.name.as_str());
         let written = written(name.name.as_str(), one);
         let without = self.without_name(item, name.span);
@@ -158,7 +142,7 @@ impl Checker<'_> {
             }
             _ => None,
         };
-        if let Some(note) = note_of(name.name.as_str(), &homes) {
+        if let Some(note) = where_it_is(name.name.as_str()) {
             diagnostic = diagnostic.note(note);
         }
         diagnostic = match (into, &homes[..]) {
@@ -195,36 +179,6 @@ impl Checker<'_> {
         entry.map_or(Def::Error, |entry| entry.def)
     }
 
-    /// What a module had under a name that is now called otherwise, as long as the old names are allowed.
-    pub fn renamed_item(&self, inside: Inside, name: Symbol) -> Option<Entry> {
-        let Inside::Public(of) = inside else {
-            return None;
-        };
-        let now = renamed(self.publics[of].about.name, name.as_str());
-        self.item_in(inside, Symbol::new(now.filter(|_| !self.is_strict())?))
-    }
-
-    /// What the public module that a file stands for has besides the items of this file.
-    pub(super) fn beside_file(&self, file: ModuleId, name: Symbol) -> Option<Entry> {
-        let file = &self.modules[file];
-        let public = main_of(&file.path).filter(|_| file.is_std)?;
-        self.item_in(Inside::Public(self.public_called(public)?), name)
-    }
-
-    /// Where the library has something that one of its modules doesn't, and how that is called now if it has another name.
-    pub fn known_as_now(
-        &self,
-        inside: Inside,
-        name: Symbol,
-    ) -> Option<(String, Option<&'static str>)> {
-        if let Inside::Public(of) = inside
-            && let Some(now) = renamed(self.publics[of].about.name, name.as_str())
-        {
-            return Some((format!("it is called `{now}` now"), Some(now)));
-        }
-        Some((note_of(name.as_str(), &homes(name.as_str()))?, None))
-    }
-
     /// Reports a path that begins with `std` and leads nowhere.
     pub(super) fn unknown_public(&mut self, item: &Item, import: &ast::Import, whole: Span) {
         let parts: Vec<&str> = import.path[1..]
@@ -255,10 +209,6 @@ impl Checker<'_> {
             whole,
             format!("the standard library has no module `{word}`"),
         );
-        if let Some(now) = formerly(&format!("{LIBRARY}.{word}")) {
-            let diagnostic = to_public(diagnostic, now, whole);
-            return self.report(diagnostic);
-        }
         let path = |name: &str| format!("{LIBRARY}.{name}");
         if import.names.is_some() && !places.is_unclear {
             let diagnostic = places.added_to(diagnostic, item.span, line);
@@ -311,13 +261,17 @@ impl Checker<'_> {
     ) -> Result<Diagnostic, Box<Diagnostic>> {
         let text = self.text(whole);
         let places = Places::of(import.names.as_deref().unwrap_or_default());
-        if let Some(now) = formerly(text) {
-            return Ok(to_public(diagnostic, now, whole));
-        }
-        if module_called(text).is_some() {
-            return Ok(match import.names {
-                Some(_) => places.added_to(diagnostic, item.span, self.whole_line(item.span)),
-                None => to_public(diagnostic, text, whole),
+        if let Some(public) = self.public_called(text).map(Inside::Public) {
+            let names = import.names.as_deref().unwrap_or_default();
+            let has_all = names
+                .iter()
+                .all(|one| self.item_in(public, one.name.name).is_some());
+            return Ok(match (has_all, places.is_unclear) {
+                (true, _) => to_public(diagnostic, text, whole, FixStatus::Certain),
+                (false, true) => to_public(diagnostic, text, whole, FixStatus::Likely),
+                (false, false) => {
+                    places.added_to(diagnostic, item.span, self.whole_line(item.span))
+                }
             });
         }
         let Some(meant) = meant_module(text) else {
@@ -346,11 +300,11 @@ impl Checker<'_> {
 }
 
 /// Says that a module of the library is meant, whose path is another one.
-fn to_public(diagnostic: Diagnostic, name: &str, whole: Span) -> Diagnostic {
+fn to_public(diagnostic: Diagnostic, name: &str, whole: Span, status: FixStatus) -> Diagnostic {
     let path = format!("{LIBRARY}.{name}");
     diagnostic
         .note(format!("the one of the library is `{path}`"))
-        .fix(FixStatus::Certain, format!("import `{path}`"), whole, path)
+        .fix(status, format!("import `{path}`"), whole, path)
 }
 
 /// `its modules are …`

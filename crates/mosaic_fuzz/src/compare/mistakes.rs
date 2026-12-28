@@ -30,7 +30,7 @@ fn package(files: &[File], names: impl Fn(usize) -> String) -> (Project, Vec<mos
             let language = path.strip_prefix("languages/");
             match language.and_then(|name| name.strip_suffix(".toml")) {
                 Some(tag) => project.add_translations(package, tag, &path, text),
-                None => project.add_file(package, &path, with_imports(&project, text)),
+                None => project.add_file(package, &path, with_imports(text)),
             }
         })
         .collect();

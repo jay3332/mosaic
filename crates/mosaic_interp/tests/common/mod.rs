@@ -23,6 +23,8 @@ pub use lower::lower;
 
 /// What every program can use without declaring it.
 const PRELUDE: &str = r#"
+import std.time.{Instant}
+
 service clock {
   intrinsic func now() -> Instant
   async intrinsic func sleep(time: Duration)

@@ -2,7 +2,7 @@
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
-use mosaic_check::library::{Home, MODULES, Public, homes, name_in};
+use mosaic_check::library::{Home, MODULES, Public, homes};
 
 use crate::declarations::{Kind, first_sentence};
 use crate::style::{Style, prose, table};
@@ -13,11 +13,8 @@ use super::Library;
 pub(super) type Which = Option<&'static Public>;
 
 impl Library<'_> {
-    /// Whether a question is about the modules, as long as files don't know the whole library anyway.
+    /// Whether a question is about the modules.
     pub(super) fn module_named(&self, question: &str) -> Option<Which> {
-        if !self.project.has_small_prelude() {
-            return None;
-        }
         if question == "std" {
             return Some(None);
         }
@@ -44,7 +41,7 @@ impl Library<'_> {
             });
             found.extend(declared.map(|d| {
                 let docs = first_sentence(&d.docs).to_string();
-                (name_in(module.name, name), d.kind.name(), docs)
+                (name, d.kind.name(), docs)
             }));
         }
         // What no file declares: `int`, `List`, `Equatable`.

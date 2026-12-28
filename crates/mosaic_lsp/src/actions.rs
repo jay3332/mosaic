@@ -126,7 +126,7 @@ impl Actions<'_> {
                 self.add(&capital(&fix.title), "quickfix", edit, more);
             }
         }
-        if self.question.project.has_small_prelude() && found.iter().any(|d| lacks(d).is_some()) {
+        if found.iter().any(|d| lacks(d).is_some()) {
             self.all_imports();
         }
     }

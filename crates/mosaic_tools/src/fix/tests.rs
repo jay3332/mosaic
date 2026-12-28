@@ -29,8 +29,8 @@ fn edit(start: u32, end: u32, text: &str) -> Edit {
 fn which_edits_fit_together() {
     let clash = |a: (u32, u32, &str), b: (u32, u32, &str)| {
         let (a, b) = (edit(a.0, a.1, a.2), edit(b.0, b.1, b.2));
-        assert_eq!(super::clash(&a, &b, true), super::clash(&b, &a, true));
-        super::clash(&a, &b, true)
+        assert_eq!(super::clash(&a, &b), super::clash(&b, &a));
+        super::clash(&a, &b)
     };
     assert!(clash((0, 5, "x"), (4, 6, "y")));
     assert!(clash((0, 9, "x"), (4, 6, "y")));
@@ -44,20 +44,18 @@ fn which_edits_fit_together() {
     assert!(clash((3, 3, "\nimport a"), (3, 3, "x")));
     assert!(!clash((3, 3, ", A"), (3, 3, ", B")));
     assert!(clash((3, 3, ", A"), (3, 3, ", B: 3")));
-    let imports = [edit(3, 3, "\nimport a"), edit(3, 3, "\nimport b")];
-    assert!(super::clash(&imports[0], &imports[1], false));
 
     let taken = [edit(3, 3, "import a\n")];
     assert_eq!(
-        fits(&taken, &[edit(3, 3, "import a\n")], true),
+        fits(&taken, &[edit(3, 3, "import a\n")]),
         Some(vec![])
     );
     assert_eq!(
-        fits(&taken, &[edit(3, 3, "import a\n"), edit(9, 9, "x")], true),
+        fits(&taken, &[edit(3, 3, "import a\n"), edit(9, 9, "x")]),
         None
     );
     assert_eq!(
-        fits(&taken, &[edit(9, 9, "x")], true),
+        fits(&taken, &[edit(9, 9, "x")]),
         Some(vec![edit(9, 9, "x")])
     );
 }
@@ -93,7 +91,6 @@ fn all_imports_of_a_file_in_one_round() {
     ];
     let folder = TestFolder::new(&files);
     let mut workspace = Workspace::open(folder.path()).unwrap();
-    workspace.use_small_prelude();
     let fixes = fix(&mut workspace, false).unwrap();
     assert_eq!(fixes.applied.len(), 3);
     assert_eq!(

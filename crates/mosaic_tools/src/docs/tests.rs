@@ -1033,11 +1033,10 @@ component Hand {
     assert_eq!(example("Toast"), None);
 }
 
-/// With the small prelude, names are found in modules.
+/// Names are found in modules.
 #[test]
 fn the_modules_of_the_library() {
-    let mut project = Project::new();
-    project.use_small_prelude();
+    let project = Project::new();
     let library = Library::new(&project);
     for (question, there, elsewhere) in [
         ("std", ["std.ui", "std.num", "std.prelude"], "Checkbox"),

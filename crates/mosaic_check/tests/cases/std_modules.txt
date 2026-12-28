@@ -1,5 +1,3 @@
-# small prelude
-
 ## the module that has a name
 component Note {
   property day: Date

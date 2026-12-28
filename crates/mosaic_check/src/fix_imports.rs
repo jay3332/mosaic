@@ -14,7 +14,7 @@ use crate::library::{Home, homes};
 impl Checker<'_> {
     /// Adds to each fix the imports that its file lacks for the names in it.
     pub fn imports_for_fixes(&mut self) {
-        if !self.is_strict() || self.diagnostics.is_empty() {
+        if self.diagnostics.is_empty() {
             return;
         }
         let modules = self.modules.iter_enumerated();

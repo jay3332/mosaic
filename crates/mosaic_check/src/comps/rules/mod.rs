@@ -51,8 +51,7 @@ impl Checker<'_> {
         let has_mistake = self.has_mistake(comp);
         let unused = info.consumed.iter();
         // Code with a mistake may need more than what can be seen in it.
-        let is_unclear = has_mistake && self.is_strict();
-        let unused = unused.filter(|c| c.is_everywhere && !c.used && !is_unclear);
+        let unused = unused.filter(|c| c.is_everywhere && !c.used && !has_mistake);
         // What the service of an implementation consumes is for the service, and for all of its implementations.
         let is_used = |name: Span| {
             let mut all = self.comps.iter().flat_map(|other| &other.consumed);

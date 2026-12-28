@@ -74,9 +74,7 @@ impl Checker<'_> {
                 hidden = Some((path, entry.span));
             }
         }
-        if self.is_strict() {
-            found.extend(self.in_library(name).filter(|e| wanted.accepts(e.def)));
-        }
+        found.extend(self.in_library(name).filter(|e| wanted.accepts(e.def)));
         found.sort_by(|a, b| (a.origin, &a.path).cmp(&(b.origin, &b.path)));
         (found, hidden)
     }

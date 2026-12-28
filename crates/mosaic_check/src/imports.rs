@@ -1,9 +1,9 @@
 //! Imports: which module a path leads to, which of its names a file takes, and which it never uses.
 
 use crate::checker::Checker;
-use crate::collect::{ModuleTree, is_reserved};
+use crate::collect::ModuleTree;
 use crate::decl::{Def, Entry, Imported, Inside, ModuleId};
-use crate::library::{EVERYTHING, LIBRARY, formerly, imported_formerly};
+use crate::library::{EVERYTHING, LIBRARY};
 use crate::project::PackageId;
 use crate::tokens::BASE;
 use mosaic_base::diagnostic::Edit;
@@ -11,6 +11,8 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_syntax::ast::{self, Ident, Item, ItemKind};
 
 mod public;
+
+pub(crate) use public::where_it_is;
 
 impl<'a> Checker<'a> {
     pub(crate) fn imports(&mut self, module: ModuleId, tree: &ModuleTree) {
@@ -36,18 +38,16 @@ impl<'a> Checker<'a> {
         let found = self.find_module(module, &import.path, tree);
         let target = match found {
             Some(Inside::Module(id)) if id == module => {
-                let mut diagnostic = Diagnostic::error(
+                let diagnostic = Diagnostic::error(
                     "import.unknown_module",
                     whole,
                     "a module can't import itself",
                 );
-                // It has the name that one of the library had before.
-                if self.is_strict() {
-                    diagnostic = match self.meant_public(item, import, whole, diagnostic) {
-                        Ok(done) => done,
-                        Err(diagnostic) => *diagnostic,
-                    };
-                }
+                // It can have the name of one of the library.
+                let diagnostic = match self.meant_public(item, import, whole, diagnostic) {
+                    Ok(done) => done,
+                    Err(diagnostic) => *diagnostic,
+                };
                 self.report(diagnostic);
                 None
             }
@@ -96,12 +96,11 @@ impl<'a> Checker<'a> {
         let package = self.modules[from].package;
         let first = path[0].name;
         let parts: Vec<&str> = path.iter().map(|part| part.name.as_str()).collect();
-        if first == LIBRARY && !self.has_own_std(from, tree) {
-            let public = || match parts[1..] {
+        if first == LIBRARY {
+            return match parts[1..] {
                 [name] => self.public_called(name).map(Inside::Public),
                 _ => None,
             };
-            return self.former(&parts).or_else(public);
         }
         let find = |package: PackageId, path: &[&str]| {
             let path = path.join(".");
@@ -129,29 +128,7 @@ impl<'a> Checker<'a> {
             };
             return find(*on, inside).map(Inside::Module);
         }
-        self.former(&parts).or(itself.map(Inside::Module))
-    }
-
-    /// Whether `std` is a folder or a dependency of the program, which comes first as long as files know the whole library.
-    fn has_own_std(&self, module: ModuleId, tree: &ModuleTree) -> bool {
-        let package = self.modules[module].package;
-        let mut dependencies = self.project.packages[package].dependencies.iter();
-        let is_there = tree.tops.contains(&(package, Symbol::new(LIBRARY)))
-            || dependencies.any(|(name, _)| name == LIBRARY);
-        is_there && !self.is_strict()
-    }
-
-    /// The file of the library that a path meant before there were public modules, as long as that is allowed.
-    fn former(&self, path: &[&str]) -> Option<Inside> {
-        let public = formerly(&path.join(".")).filter(|_| !self.is_strict())?;
-        // It is as old as the public modules, so it has always brought all that is in it.
-        if public == "num" {
-            return None;
-        }
-        let file = self.publics[self.public_called(public)?].about.main();
-        let mut modules = self.modules.iter_enumerated();
-        let (id, _) = modules.find(|(_, module)| module.is_std && module.path == file)?;
-        Some(Inside::Module(id))
+        itself.map(Inside::Module)
     }
 
     fn unknown_module(
@@ -164,7 +141,7 @@ impl<'a> Checker<'a> {
     ) {
         let text = self.text(whole).to_string();
         let package = self.modules[module].package;
-        if import.path[0].name == LIBRARY && self.is_strict() {
+        if import.path[0].name == LIBRARY {
             self.unknown_public(item, import, whole);
             return;
         }
@@ -223,15 +200,7 @@ impl<'a> Checker<'a> {
                 ));
             }
         }
-        let first = import.path[0].name;
-        if first == LIBRARY && !tree.tops.contains(&(package, first)) {
-            self.report(diagnostic.note(format!(
-                "of the standard library only {} are imported; everything else is known without an import",
-                crate::text::list_of_names(imported_formerly())
-            )));
-            return;
-        }
-        if !is_folder && self.is_strict() {
+        if !is_folder {
             diagnostic = match self.meant_public(item, import, whole, diagnostic) {
                 Ok(done) => return self.report(done),
                 Err(diagnostic) => *diagnostic,
@@ -267,10 +236,7 @@ impl<'a> Checker<'a> {
         } else if self.modules[module].is_std || import.path.len() > 1 {
             diagnostic = diagnostic.note("a path leads from the source root of the package to a file: `cards.track_row` is `cards/track_row.mos`");
         } else {
-            diagnostic = diagnostic.note(match self.is_strict() {
-                true => "other packages are listed under `[dependencies]` in mosaic.toml, and the modules of the standard library begin with `std`",
-                false => "other packages are listed under `[dependencies]` in mosaic.toml; most of the standard library needs no import",
-            });
+            diagnostic = diagnostic.note("other packages are listed under `[dependencies]` in mosaic.toml, and the modules of the standard library begin with `std`");
         }
         self.report(diagnostic);
     }
@@ -295,9 +261,6 @@ impl<'a> Checker<'a> {
             } else {
                 self.not_exported(name, target, entry);
             }
-            return entry.def;
-        }
-        if let Some(entry) = self.beside_file(target, name.name) {
             return entry.def;
         }
         let mut diagnostic = Diagnostic::error(
@@ -348,7 +311,18 @@ impl<'a> Checker<'a> {
                 let title = format!("import `{better}`");
                 diagnostic.fix(FixStatus::Likely, title, name.span, better)
             }
-            None => diagnostic,
+            None => self.with_all_items(diagnostic, target),
+        }
+    }
+
+    /// Adds to an error about a module of the library what it has, if that isn't too much to read. So it also helps with a name of before.
+    pub fn with_all_items(&self, diagnostic: Diagnostic, target: Inside) -> Diagnostic {
+        let names = self.exported_names(target);
+        match target {
+            Inside::Public(_) if names.len() <= 16 => {
+                diagnostic.note(format!("it has {}", crate::text::list_of_names(names.iter())))
+            }
+            _ => diagnostic,
         }
     }
 
@@ -383,17 +357,6 @@ impl<'a> Checker<'a> {
         self.report(diagnostic);
     }
 
-    /// Whether an import only says what a name means anyway, as `import std.num.{float2}` does without the small prelude.
-    fn is_built_in(&self, name: Symbol, def: Def, from: Option<Inside>) -> bool {
-        let Some(Inside::Public(from)) = from else {
-            return false;
-        };
-        let itself = self.publics[from].names.get(&name);
-        !self.is_strict()
-            && is_reserved(name, false)
-            && itself.is_some_and(|entry| entry.def == def)
-    }
-
     fn bind_import(
         &mut self,
         module: ModuleId,
@@ -403,7 +366,7 @@ impl<'a> Checker<'a> {
         item: &Item,
         alone: bool,
     ) {
-        if self.is_built_in(name.name, def, from) || self.check_reserved(name) {
+        if self.check_reserved(name) {
             return;
         }
         let place = self.modules[module].imports.len() as u32;

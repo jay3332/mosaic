@@ -115,7 +115,7 @@ impl Judge {
 
     fn together(&mut self, programs: &[Written]) -> Vec<Judged> {
         for (i, program) in programs.iter().enumerate() {
-            let text = with_imports(&self.project, &program.text);
+            let text = with_imports(&program.text);
             match self.files.get(i) {
                 Some(file) => self.project.set_file(*file, text),
                 None => {

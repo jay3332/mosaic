@@ -317,9 +317,6 @@ impl<'a> Body<'_, 'a> {
 
     /// What the name of something unknown stands for by its place.
     fn wanted_of(&mut self, name: Span) -> Wanted {
-        if !self.c.is_strict() {
-            return Wanted::Value;
-        }
         let is_view = self.view_called == Some(name) || self.implied == Some(TypeTable::VIEW);
         if is_view {
             return Wanted::View;

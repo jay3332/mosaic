@@ -627,9 +627,7 @@ impl<'a> Checker<'a> {
     /// `module.item`, reported if it doesn't exist or isn't exported.
     pub fn module_item(&mut self, inside: Inside, name: Ident, from: ModuleId) -> Option<Entry> {
         self.items_here(inside, name.span, from);
-        let found = self.item_in(inside, name.name);
-        let found = found.or_else(|| self.renamed_item(inside, name.name));
-        let Some(entry) = found else {
+        let Some(entry) = self.item_in(inside, name.name) else {
             let path = self.path_of(inside);
             let mut diagnostic = Diagnostic::error(
                 "import.unknown_item",
@@ -637,13 +635,9 @@ impl<'a> Checker<'a> {
                 format!("the module `{path}` has no item `{}`", name.name),
             );
             if let Inside::Public(_) = inside
-                && let Some((note, now)) = self.known_as_now(inside, name.name)
+                && let Some(note) = crate::imports::where_it_is(name.name.as_str())
             {
                 diagnostic = diagnostic.note(note);
-                if let Some(now) = now {
-                    let title = format!("use `{now}`");
-                    diagnostic = diagnostic.fix(FixStatus::Certain, title, name.span, now);
-                }
             } else if let Some(better) = self.meant_item(inside, name.name.as_str()) {
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
@@ -681,9 +675,6 @@ impl<'a> Checker<'a> {
     /// The service or context that a name means where one has to stand: one that the module has, or else one of the library. Other things
     /// with this name only count if there is none.
     pub fn need(&mut self, module: ModuleId, name: Symbol) -> Option<Entry> {
-        if !self.is_strict() {
-            return self.lookup(module, name);
-        }
         let is_need = |def: Def| matches!(def, Def::Service(_) | Def::Context(_));
         let library = self.behind_words.get(&name).copied();
         let library = library.or_else(|| self.known_in(module).get(&name).copied());
@@ -692,9 +683,6 @@ impl<'a> Checker<'a> {
 
     /// The same for a type.
     fn lookup_type(&mut self, module: ModuleId, name: Symbol) -> Option<Entry> {
-        if !self.is_strict() {
-            return self.lookup(module, name);
-        }
         let library = self.known_in(module).get(&name).copied();
         self.lookup_what(module, name, library, |def| matches!(def, Def::Type(_)))
     }
@@ -727,7 +715,7 @@ impl<'a> Checker<'a> {
 
     /// Looks up a name among what a module declares and imports.
     pub fn lookup_own(&mut self, module: ModuleId, name: Symbol) -> Option<Entry> {
-        if crate::collect::is_reserved(name, self.is_strict()) {
+        if crate::collect::is_reserved(name) {
             return None;
         }
         let entry = self.modules[module].names.get(&name).copied()?;

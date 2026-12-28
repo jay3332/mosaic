@@ -4,8 +4,6 @@
 //! A program without any must be right, and then its code is validated, made concrete and optimized too.
 //! `UPDATE=1 cargo test -p mosaic_check --test golden` writes the diagnostics anew. Read them all before keeping them.
 //! `CASES=views,state` takes only files with these names, and `CASES_IN=folder` those of another folder.
-//!
-//! In a file that begins with the line `# small prelude`, programs know only the small prelude, as with `MOSAIC_PRELUDE=small`.
 
 mod common;
 
@@ -21,29 +19,16 @@ use mosaic_check::Project;
 /// One program of a file.
 struct Case {
     name: String,
-    has_small_prelude: bool,
     code: String,
     expected: String,
 }
 
-impl Case {
-    fn project(&self, code: &str) -> Project {
-        let mut project = common::project(code);
-        if self.has_small_prelude {
-            project.use_small_prelude();
-        }
-        project
-    }
-}
-
 fn cases(text: &str) -> Vec<Case> {
-    let has_small_prelude = text.lines().next() == Some("# small prelude");
     let mut cases: Vec<Case> = Vec::new();
     for line in text.lines() {
         if let Some(name) = line.strip_prefix("## ") {
             cases.push(Case {
                 name: name.to_owned(),
-                has_small_prelude,
                 code: String::new(),
                 expected: String::new(),
             });
@@ -125,7 +110,7 @@ fn shown(project: &Project, diagnostics: &[Diagnostic]) -> String {
 
 /// What is wrong with a case: another result than the expected one, or a fix that doesn't help.
 fn run(case: &Case) -> (String, Vec<String>) {
-    let project = case.project(&case.code);
+    let project = common::project(&case.code);
     let checked = check_all(&project);
     let found = shown(&project, &checked.diagnostics);
     let mut problems = Vec::new();
@@ -162,7 +147,7 @@ fn fixes_help(
             if fixed.contains('…') {
                 continue;
             }
-            let after = check_all(&case.project(&fixed)).diagnostics;
+            let after = check_all(&common::project(&fixed)).diagnostics;
             let left = errors(&after);
             let count = |all: &[&str], code: &str| all.iter().filter(|c| **c == code).count();
             // Without a mistake in the syntax, more of the code is checked.

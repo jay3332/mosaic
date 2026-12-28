@@ -7,8 +7,8 @@ use mosaic_base::{Diagnostic, FixStatus};
 use mosaic_syntax::ast::{ItemKind, Template, ThemeEntry, TypeKind};
 
 use super::{
-    BEHIND_WORDS, ELSEWHERE, EVERYTHING, FORMER, Home, INSIDE, MODULES, OTHER_WORDS, PRELUDE,
-    RENAMED, Reach, WORDS_IN, home_of, homes, module_called, name_in, name_of, reach,
+    APART, BEHIND_WORDS, ELSEWHERE, EVERYTHING, Home, MODULES, OTHER_WORDS, PRELUDE, WORDS_IN,
+    home_of, homes, is_part, module_called, name_of,
 };
 use crate::{Project, check};
 
@@ -66,11 +66,8 @@ fn exports(project: &Project) -> Vec<(String, &'static str, &ItemKind)> {
     items.collect()
 }
 
-/// A program that knows only the small prelude.
-fn strict(text: &str) -> Project {
-    let mut project = Project::single("main.mos", text);
-    project.use_small_prelude();
-    project
+fn program(text: &str) -> Project {
+    Project::single("main.mos", text)
 }
 
 /// Whether a template is for every view.
@@ -113,7 +110,7 @@ fn every_export_has_one_home() {
     let project = Project::new();
     let mut wrong = Vec::new();
     for (file, name, _) in exports(&project) {
-        let is_inside = reach(&file) == Reach::Inside || INSIDE.contains(&name);
+        let is_inside = is_part(&file);
         let tables = [
             is_inside,
             PRELUDE.contains(&name),
@@ -154,7 +151,7 @@ fn the_tables_name_what_there_is() {
         PRELUDE.len() + BEHIND_WORDS.len(),
         "a name stands twice"
     );
-    for (_, module) in ELSEWHERE.iter().chain(&OTHER_WORDS).chain(&FORMER) {
+    for (_, module) in ELSEWHERE.iter().chain(&OTHER_WORDS) {
         assert!(
             module_called(module).is_some(),
             "there is no module `{module}`"
@@ -166,13 +163,11 @@ fn the_tables_name_what_there_is() {
             "`{other}` is a module itself"
         );
     }
-    for (module, before, now) in RENAMED {
-        assert!(is_there(before), "{before}");
-        assert_eq!(homes(now), [Home::Module(module)], "{now}");
-        assert!(homes(before).is_empty(), "{before}");
-    }
-    for name in INSIDE {
-        assert!(is_there(name) && homes(name).is_empty(), "{name}");
+    let files: Vec<String> = (project.files())
+        .map(|file| project.module_path(file))
+        .collect();
+    for file in APART {
+        assert!(files.iter().any(|path| path == file), "{file}");
     }
 }
 
@@ -219,7 +214,7 @@ fn every_module_can_be_imported() {
         .iter()
         .map(|module| format!("import {}", module.path()));
     let text = lines.collect::<Vec<_>>().join("\n");
-    let found = errors(&strict(&text));
+    let found = errors(&program(&text));
     assert!(found.is_empty(), "{found:?}");
 }
 
@@ -261,7 +256,7 @@ fn every_name_gets_its_import() {
     for module in MODULES.iter().filter(|module| module.name != EVERYTHING) {
         let kind = |name: &str| {
             let mut exports = exports.iter();
-            let found = exports.find(|(_, of, _)| name_in(module.name, of) == name);
+            let found = exports.find(|(_, of, _)| *of == name);
             found.map(|(_, _, kind)| *kind)
         };
         // Templates of a component come with it.
@@ -273,7 +268,7 @@ fn every_name_gets_its_import() {
         let names: Vec<&str> = names.filter(|name| !comes_along(name)).collect();
         let lines = names.iter().map(|name| using(name, kind(name)));
         let text = lines.collect::<Vec<_>>().join("\n");
-        let found = errors(&strict(&text));
+        let found = errors(&program(&text));
         let mut edits: Vec<Edit> = Vec::new();
         for name in &names {
             let named = |one: &&Diagnostic| {
@@ -294,7 +289,7 @@ fn every_name_gets_its_import() {
             assert_eq!(edit.span.start, edit.span.end, "{edit:?}");
             fixed.insert_str(edit.span.start as usize, &edit.text);
         }
-        let mut left = errors(&strict(&fixed));
+        let mut left = errors(&program(&fixed));
         left.retain(|one| {
             [
                 "name.unknown",

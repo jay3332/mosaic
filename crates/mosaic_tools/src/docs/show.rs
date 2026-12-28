@@ -315,9 +315,9 @@ impl<'a> Docs<'a> {
         out
     }
 
-    /// How a file gets to know something of the library, if it doesn't know all of it.
+    /// How a file gets to know something of the library.
     fn how_to_reach(&self, page: &Page) -> Option<String> {
-        if !self.library.project.has_small_prelude() || page.package.is_some() {
+        if page.package.is_some() {
             return None;
         }
         // Functions of some modules are shown with the module in front: `json.encode`.
@@ -325,13 +325,12 @@ impl<'a> Docs<'a> {
         if before == "asset" {
             return Some("known without an import".to_owned());
         }
-        let module = before.strip_prefix("std.").unwrap_or(before);
         let homes = homes(name);
         if homes
             .iter()
-            .any(|home| matches!(home, Home::Module(of) if *of == module))
+            .any(|home| matches!(home, Home::Module(of) if *of == before))
         {
-            return Some(format!("import std.{module}"));
+            return Some(format!("import std.{before}"));
         }
         let ways = homes.iter().map(|home| match home {
             Home::Prelude => "known without an import".to_owned(),

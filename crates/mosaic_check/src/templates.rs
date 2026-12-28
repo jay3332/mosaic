@@ -265,12 +265,8 @@ impl<'a> Checker<'a> {
         if name.name == Symbol::EMPTY {
             return;
         }
-        let kind = match self.is_strict() {
-            true => wanted,
-            false => Wanted::Value,
-        };
-        if self.is_elsewhere(name.name, module, kind) {
-            self.unknown_name(name, module, kind, &[]);
+        if self.is_elsewhere(name.name, module, wanted) {
+            self.unknown_name(name, module, wanted, &[]);
             return;
         }
         let what = match wanted {
@@ -391,7 +387,7 @@ impl<'a> Checker<'a> {
     fn templates_beside(&self, name: Symbol, module: ModuleId, on: OtherId) -> Vec<TemplateId> {
         let library = self.templates.library.get(&name);
         let library = library.into_iter().flatten().copied();
-        if !self.is_strict() || self.modules[module].is_std {
+        if self.modules[module].is_std {
             return library.collect();
         }
         let of = self.others[on].module;
@@ -445,10 +441,7 @@ impl<'a> Checker<'a> {
             name.span,
             format!("there is no template `{}` for `{of}`", name.name),
         );
-        let others = match self.is_strict() {
-            true => self.for_others(name.name, on),
-            false => Vec::new(),
-        };
+        let others = self.for_others(name.name, on);
         if all.is_nothing() && !others.is_empty() {
             let others: Vec<String> = others.iter().map(|of| format!("`{of}`")).collect();
             diagnostic = diagnostic.note(format!(
@@ -479,7 +472,7 @@ impl<'a> Checker<'a> {
                 t.module == module
                     || self.modules[t.module].is_std
                         && t.exported
-                        && (!self.is_strict() || self.is_beside(*id, on))
+                        && self.is_beside(*id, on)
             })
             .map(|(_, t)| t.ast.name.name.as_str())
             .collect();

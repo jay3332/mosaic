@@ -139,10 +139,10 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Whether a theme gives both colors. With the small prelude, components of the library take from `Base` what it doesn't give.
+    /// Whether a theme gives both colors. Components of the library take from `Base` what it doesn't give.
     pub(super) fn answers_for(&self, theme: ThemeId, front: TokenId, behind: TokenId) -> bool {
         let is_given = |token| self.giver(theme, token).is_some();
-        !self.is_strict() || is_given(front) && is_given(behind)
+        is_given(front) && is_given(behind)
     }
 
     /// The color that the text is meant for, if the background is made from that.

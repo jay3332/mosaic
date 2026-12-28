@@ -17,8 +17,6 @@ use crate::suggest::{Foreign, ONLY_CALLED, Use, foreign};
 use crate::text::{is_inside, list_of_names, similar};
 use crate::types::Wanted;
 
-mod former;
-
 impl Wanted {
     /// Whether a declaration is something of this kind. What can stand at a place is less: see [`Checker::fitting`].
     pub fn accepts(self, def: Def) -> bool {
@@ -77,11 +75,7 @@ impl<'a> Checker<'a> {
             format!("there is no {} `{text}` here", wanted.what()),
         );
 
-        let left = match self.is_strict() {
-            true => self.missing_import(diagnostic, name, module, wanted),
-            false => self.missing_import_formerly(diagnostic, name, module, wanted),
-        };
-        let Some(mut diagnostic) = left else {
+        let Some(mut diagnostic) = self.missing_import(diagnostic, name, module, wanted) else {
             return;
         };
 
@@ -316,9 +310,6 @@ impl<'a> Checker<'a> {
         module: ModuleId,
     ) -> Result<Diagnostic, Box<Diagnostic>> {
         let (found, hidden) = self.elsewhere(name.name, module, Wanted::Used);
-        if !self.is_strict() {
-            return self.with_first_import(diagnostic, name.name, module, found, hidden);
-        }
         self.with_import(diagnostic, name, module, Wanted::Used, found, hidden)
     }
 
@@ -358,12 +349,7 @@ impl<'a> Checker<'a> {
             .find_map(|wanted| {
                 let (found, _) = self.elsewhere(name, module, wanted);
                 let found = found.into_iter().find(|e| is_it(e.def));
-                let formerly = || {
-                    let found = self.in_library_formerly(name, module, wanted);
-                    let (path, def) = found.filter(|_| !self.is_strict())?;
-                    is_it(def).then(|| path.to_owned())
-                };
-                found.map(|e| e.path).or_else(formerly)
+                found.map(|e| e.path)
             })?;
         Some(vec![self.add_import(module, &path, name.as_str())])
     }
@@ -547,14 +533,12 @@ impl<'a> Checker<'a> {
         let ItemKind::Import(import) = &item.kind else {
             return None;
         };
-        let (mut found, mut hidden) = self.elsewhere(name.name, module, Wanted::Value);
-        if self.is_strict() || found.is_empty() && hidden.is_none() {
-            let (traits, hidden_trait) = self.elsewhere(name.name, module, Wanted::Trait);
-            hidden = hidden.or(hidden_trait);
-            for other in traits {
-                if found.iter().all(|one| one.path != other.path) {
-                    found.push(other);
-                }
+        let (mut found, hidden) = self.elsewhere(name.name, module, Wanted::Value);
+        let (traits, hidden_trait) = self.elsewhere(name.name, module, Wanted::Trait);
+        let hidden = hidden.or(hidden_trait);
+        for other in traits {
+            if found.iter().all(|one| one.path != other.path) {
+                found.push(other);
             }
         }
         // If the program and the library have it, the path says which one is meant.
@@ -600,9 +584,6 @@ impl<'a> Checker<'a> {
 
     /// The edit that adds an import to those that are there.
     pub fn add_line(&self, module: ModuleId, import: &str) -> Edit {
-        if !self.is_strict() {
-            return self.line_formerly(module, import);
-        }
         let file = self.modules[module].file;
         let text = &self.project.sources.file(file).text;
         import_place(text, self.project.parsed(file)).edit(file, import)

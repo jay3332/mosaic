@@ -467,11 +467,10 @@ fn how_files_are_imported() {
     assert_eq!(path(own, axis), None);
     let of_library = |path| project.find(path).expect("a file of the library");
     assert_eq!(path(of_library("std/core/style.mos"), own), None);
-    let markdown = path(of_library("std/ui/markdown.mos"), own);
-    assert_eq!(markdown.as_deref(), Some("markdown"));
-    assert_eq!(path(of_library("std/ui/markdown_blocks.mos"), own), None);
-    let icons = path(of_library("std/icons/all.mos"), own);
-    assert_eq!(icons.as_deref(), Some("std.icons.all"));
+    let markdown = of_library("std/ui/markdown.mos");
+    assert_eq!(path(markdown, own), None);
+    let of_markdown = |name| project.import_path(name, markdown, own);
+    assert_eq!(of_markdown("Document").as_deref(), Some("std.markdown"));
 }
 
 #[test]
