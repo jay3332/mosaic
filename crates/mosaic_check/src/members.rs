@@ -353,17 +353,17 @@ impl<'a> Checker<'a> {
                 if self.lang.hashed == Some(of) && self.implements(ty, of, &[], env) {
                     return vec![Vec::new()];
                 }
-                return bounds
-                    .filter(|(id, _)| *id == of)
-                    .map(|(_, args)| args.clone())
-                    .collect();
+                let all = bounds.filter(|(id, _)| *id == of);
+                let all = all.map(|(_, args)| args.clone()).collect();
+                return self.once_each(ty, of, all);
             }
             Ty::SelfTy => {
                 if env.this_trait != Some(of) {
                     let above = env.this_trait.map(|own| self.traits_above(own));
                     let above = above.unwrap_or_default().into_iter();
                     let above = above.filter(|(id, _)| *id == of);
-                    return above.map(|(_, args)| args).collect();
+                    let all = above.map(|(_, args)| args).collect();
+                    return self.once_each(ty, of, all);
                 }
                 let own = crate::types::params_of(&self.program.traits[of].generics);
                 return vec![own.into_iter().map(|t| self.ty(t)).collect()];

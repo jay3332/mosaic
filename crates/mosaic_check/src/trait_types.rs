@@ -549,6 +549,45 @@ impl<'a> Checker<'a> {
         Some((id, args))
     }
 
+    /// The bounds of a type with the same trait, where those that only differ in what they say about its types are one:
+    /// `S: Source + Lines` asks for `Source` twice if `Lines` is a `Source<Item = string>`, and `S.Item` is a string.
+    pub fn once_each(&mut self, own: TyId, of: TraitId, all: Vec<Vec<TyId>>) -> Vec<Vec<TyId>> {
+        if all.len() < 2 {
+            return all;
+        }
+        let written = self.written_params(of);
+        let types = self.types_of_trait(of);
+        let name = match self.kind(own) {
+            Ty::Param(_, name) => *name,
+            _ => Symbol::new("Self"),
+        };
+        let is_open = |this: &Self, at: usize, ty: TyId| {
+            let path = types
+                .get(at)
+                .map(|ty| joined(name.as_str(), ty.path.as_str()));
+            matches!(this.kind(ty), Ty::Param(_, n) if Some(*n) == path)
+        };
+        let mut kept: Vec<Vec<TyId>> = Vec::new();
+        for args in all {
+            let same = kept.iter_mut().find(|other| {
+                let hidden = other[written..].iter().zip(&args[written..]).enumerate();
+                let mut hidden = hidden
+                    .map(|(at, (a, b))| a == b || is_open(self, at, *a) || is_open(self, at, *b));
+                other[..written] == args[..written] && hidden.all(|fits| fits)
+            });
+            let Some(same) = same else {
+                kept.push(args);
+                continue;
+            };
+            for (at, (old, new)) in same.iter_mut().zip(args).skip(written).enumerate() {
+                if is_open(self, at, *old) {
+                    *old = new;
+                }
+            }
+        }
+        kept
+    }
+
     /// `S.Item` of a trait with a type parameter `S`, from its type arguments so far.
     fn behind_arg(
         &mut self,
