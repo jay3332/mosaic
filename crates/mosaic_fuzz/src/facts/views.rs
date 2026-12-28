@@ -339,8 +339,7 @@ impl Writer {
     fn whole(&mut self, it: usize, block: &str, form: usize) -> String {
         let (test, _, is_opposite) = self.tested(it);
         let ty = self.types[self.foci[it].ty];
-        let ranges = !matches!(ty.base, Base::List | Base::Stock);
-        let range = ty.range().filter(|_| ranges);
+        let range = ty.range().filter(|_| ty.base.is_matched());
         let column = format!("Column {{\n{}}}\n", indented(block, 1));
         let none = "Text(\"\")\n".to_string();
         let either = |yes: &str, no: &str| {

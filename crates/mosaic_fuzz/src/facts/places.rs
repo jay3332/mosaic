@@ -12,6 +12,8 @@ pub(super) enum Base {
     List,
     /// A `Stock`, by its field `left`.
     Stock,
+    /// A `List<Tab>`, by its count. A `Tab` has a function.
+    Tabs,
 }
 
 impl Base {
@@ -23,7 +25,18 @@ impl Base {
             Self::Char => "Char",
             Self::List => "List",
             Self::Stock => "Stock",
+            Self::Tabs => "Tabs",
         }
+    }
+
+    /// Whether a refinement type of it is about a count.
+    pub fn is_counted(self) -> bool {
+        matches!(self, Self::List | Self::Tabs)
+    }
+
+    /// Whether its numbers can stand in the pattern of a `match`.
+    pub fn is_matched(self) -> bool {
+        !self.is_counted() && self != Self::Stock
     }
 
     /// A number as it is written. For a `float` they count halves, and for a `char` they are codes.
@@ -69,6 +82,7 @@ impl Refined {
                 *rng.pick(&[(code('a'), code('z')), (None, code('m')), (code('b'), None)])
             }
             Base::List => *rng.pick(&[(Some(1), None), (Some(1), Some(3)), (Some(2), None)]),
+            Base::Tabs => *rng.pick(&[(Some(1), None), (Some(1), Some(3)), (None, Some(3))]),
         };
         Self {
             base,
@@ -86,13 +100,14 @@ impl Refined {
             Base::Char => "char",
             Base::List => "List<int>",
             Base::Stock => "Stock",
+            Base::Tabs => "List<Tab>",
         }
     }
 
     /// What the condition compares, for a value that is written like this.
     pub fn subject(self, value: &str) -> String {
         match self.base {
-            Base::List => format!("{value}.count"),
+            Base::List | Base::Tabs => format!("{value}.count"),
             Base::Stock => format!("{value}.left"),
             _ => value.to_string(),
         }
@@ -142,7 +157,7 @@ impl Refined {
         let away = match self.base {
             _ if rng.chance(40) => 1,
             Base::Char => rng.range(5, 20),
-            Base::List => rng.range(1, 6),
+            Base::List | Base::Tabs => rng.range(1, 6),
             _ => 90,
         };
         match (self.first, self.last) {
@@ -156,6 +171,7 @@ impl Refined {
     pub fn value(self, n: i64) -> String {
         match self.base {
             Base::List => format!("[{}]", vec!["1"; n.max(0) as usize].join(", ")),
+            Base::Tabs => format!("[{}]", vec!["tab(1)"; n.max(0) as usize].join(", ")),
             Base::Stock => format!("Stock({n}, [1, {n}], 0.5, 'c', Inner({n}))"),
             _ => self.literal(n),
         }
@@ -188,6 +204,8 @@ pub(super) enum Kind {
     Map,
     /// A struct with a field, a list and a map of refinement types.
     Safe,
+    /// A list of structs with a function.
+    Tabs,
 }
 
 impl Kind {
@@ -202,6 +220,7 @@ impl Kind {
             Self::Tuple => "pair",
             Self::Map => "map",
             Self::Safe => "safe",
+            Self::Tabs => "tabs",
         }
     }
 
@@ -215,6 +234,7 @@ impl Kind {
             Self::Tuple => "(int, float)",
             Self::Map => "Map<string, int>",
             Self::Safe => "Safe",
+            Self::Tabs => "List<Tab>",
         }
     }
 
@@ -234,6 +254,7 @@ impl Kind {
             Self::Safe => format!(
                 "Safe(Digit.clamp({one}), [Share.clamp(real({two}))], [\"a\": Small.clamp(letter({one}))])"
             ),
+            Self::Tabs => format!("tabs_of({one})"),
         }
     }
 
@@ -257,6 +278,7 @@ impl Kind {
             Self::Tuple => &[(".0", Self::Int), (".1", Self::Float)],
             Self::Map => &[("", Self::Map)],
             Self::Safe => &[("", Self::Safe)],
+            Self::Tabs => &[("", Self::Tabs)],
         }
     }
 }
@@ -357,6 +379,11 @@ pub(super) fn read(rng: &mut Rng, vars: &[Var], var: usize) -> Place {
         is_own_index: true,
         ..place(&text, Base::Int)
     };
+    // A generic function doesn't know what is in the list. If there may be a function in it, the checker takes it for one that is called.
+    let count_of = |is_unsure| Place {
+        is_unsure,
+        ..count("").read_by(|name| format!("count_of({name})"))
+    };
     match vars[var].kind {
         Kind::Int | Kind::Index => place("", Base::Int),
         Kind::Float => place("", Base::Float),
@@ -396,13 +423,19 @@ pub(super) fn read(rng: &mut Rng, vars: &[Var], var: usize) -> Place {
             7 => place("", Base::Stock),
             _ => own(format!(".rows[{name}.rows[0]]")),
         },
+        Kind::Tabs => match rng.weighted([4, 3, 3]) {
+            0 => count(".count"),
+            1 => place("", Base::Tabs),
+            _ => count_of(true),
+        },
         Kind::List => {
             let index = vars.iter().position(|var| var.kind == Kind::Index);
-            match (rng.weighted([6, 2, 4, 3, 2, 4]), index) {
+            match (rng.weighted([6, 2, 4, 3, 2, 4, 2]), index) {
                 (1, _) => place(&format!("[{name}.count - 1]"), Base::Int),
                 (2, _) => own(format!("[{name}[0]]")),
                 (3, _) => count(".count"),
                 (4, _) => place("", Base::List),
+                (6, _) => count_of(false),
                 (5, Some(index)) => Place {
                     vars: vec![var, index],
                     ..place(&format!("[{}]", vars[index].name), Base::Int)

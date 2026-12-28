@@ -105,6 +105,8 @@ pub(super) struct Writer {
     pub boxes: BTreeSet<usize>,
     pub kept: BTreeSet<usize>,
     pub grows: bool,
+    /// The types for which a generic function looks at the count of a list, and whether it calls a function in between.
+    pub generals: BTreeSet<(usize, bool)>,
     needed: BTreeSet<usize>,
     declared: String,
     pub members: String,
@@ -131,6 +133,18 @@ const SHARED: &[(&str, &str)] = &[
     (
         "Way",
         "enum Way {\n  case one(int)\n  case two(int, int)\n}\n",
+    ),
+    (
+        "tab(",
+        "struct Tab { name: string, act: () -> void }\nfunc tab(n: int) -> Tab = Tab(\"$n\", () => {})\n",
+    ),
+    (
+        "tabs_of(",
+        "func tabs_of(n: int) -> List<Tab> = List.filled(max(n, 0), tab(1))\n",
+    ),
+    (
+        "count_of(",
+        "func count_of<T>(xs: List<T>) -> int = xs.count\n",
     ),
     (
         "some(",
@@ -236,6 +250,7 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         boxes: BTreeSet::new(),
         kept: BTreeSet::new(),
         grows: false,
+        generals: BTreeSet::new(),
         needed: BTreeSet::new(),
         declared: String::new(),
         members: String::new(),
@@ -272,7 +287,7 @@ impl Writer {
         let count = self.rng.range(2, 4) as usize;
         let mut kinds: Vec<Kind> = Vec::new();
         for _ in 0..count {
-            let kind = match self.rng.weighted([5, 2, 1, 5, 4, 2, 1, 2]) {
+            let kind = match self.rng.weighted([5, 2, 1, 5, 4, 2, 1, 2, 2]) {
                 0 => Kind::Int,
                 1 => Kind::Float,
                 2 => Kind::Char,
@@ -280,7 +295,8 @@ impl Writer {
                 4 => Kind::List,
                 5 => Kind::Tuple,
                 6 => Kind::Map,
-                _ => Kind::Safe,
+                7 => Kind::Safe,
+                _ => Kind::Tabs,
             };
             kinds.push(kind);
         }
@@ -670,6 +686,20 @@ impl Writer {
                 let items: Vec<String> = items.iter().map(i64::to_string).collect();
                 format!("[{}]", items.join(", "))
             }
+            Kind::Tabs => {
+                let n = if types.is_empty() || rng.chance(20) {
+                    *rng.pick(&[0, 12])
+                } else {
+                    rng.pick(&types).bad(rng).min(12)
+                };
+                Refined {
+                    base: Base::Tabs,
+                    first: None,
+                    last: None,
+                    is_in_two: false,
+                }
+                .value(n)
+            }
             Kind::Tuple => format!("({}, {})", number(rng), of(rng, Base::Float, "50.0")),
             Kind::Safe => {
                 let [one, all, map] = SAFE.map(|(_, base, [first, last])| {
@@ -885,10 +915,8 @@ impl Writer {
     /// Two numbers for a run of the program, most of which fit the types.
     fn inputs(&mut self) -> (i64, i64) {
         let mut number = || {
-            let numbers = self
-                .types
-                .iter()
-                .filter(|ty| !matches!(ty.base, Base::Char | Base::List));
+            let is_number = |ty: &&Refined| ty.base != Base::Char && !ty.base.is_counted();
+            let numbers = self.types.iter().filter(is_number);
             let numbers: Vec<Refined> = numbers.copied().collect();
             let rng = &mut self.rng;
             match rng.below(5) {

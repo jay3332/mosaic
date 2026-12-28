@@ -227,10 +227,10 @@ impl Writer {
             Base::Float if is_none => "real(0) / real(0)".to_string(),
             Base::Float => format!("real({})", self.number()),
             Base::Char => format!("letter({})", self.number()),
-            Base::List | Base::Stock => refined.certain(),
+            Base::List | Base::Stock | Base::Tabs => refined.certain(),
         };
         let text = match refined.base {
-            Base::List | Base::Stock => value,
+            Base::List | Base::Stock | Base::Tabs => value,
             _ if refined.is_in_two => format!("{name}.clamp({name}Wide.clamp({value}))"),
             _ => format!("{name}.clamp({value})"),
         };
@@ -395,7 +395,7 @@ impl Writer {
                 own_index: true,
                 ..Ways::NONE
             }));
-        } else if matches!(ty.base, Base::List | Base::Stock) {
+        } else if ty.base.is_counted() || ty.base == Base::Stock {
             // Nothing says how many values a list has, or what is in the fields of a struct.
             self.fails(focus);
         } else {
@@ -580,7 +580,7 @@ impl Writer {
     fn matched(&mut self) -> bool {
         let foci = (0..self.foci.len()).filter(|focus| {
             let ty = self.types[self.foci[*focus].ty];
-            ty.range().is_some() && !matches!(ty.base, Base::List | Base::Stock)
+            ty.range().is_some() && ty.base.is_matched()
         });
         let foci: Vec<usize> = foci.collect();
         if foci.is_empty() {

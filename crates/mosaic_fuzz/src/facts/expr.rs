@@ -3,7 +3,7 @@
 
 use super::Ways;
 use super::known::{Doubt, Facts, Known, joined};
-use super::places::{Base, Home, Kind, Var};
+use super::places::{Base, Home, Kind, Place, Var};
 use super::write::{Focus, Layout, Writer};
 
 /// A condition, and what is known after it.
@@ -191,12 +191,64 @@ impl Writer {
     /// A number, a change, or a value whose type is asked for.
     fn leaf(&mut self) -> String {
         let is_sure = self.facts.iter().any(|k| matches!(k, Known::Yes { .. }));
-        match self.rng.weighted([3, if is_sure { 4 } else { 1 }, 5]) {
+        match self.rng.weighted([6, if is_sure { 8 } else { 2 }, 10, 1]) {
             1 => self.change(Gives::Int),
+            3 => self.counted_in_general(),
             2 => (self.wanted()).map(|focus| self.asked_by_call(focus)),
             _ => None,
         }
         .unwrap_or_else(|| self.number())
+    }
+
+    /// A call of a generic function that looks at the count of a list and then asks for the type of that count.
+    fn counted_in_general(&mut self) -> Option<String> {
+        let is_list = |var: &usize| {
+            matches!(self.vars[*var].kind, Kind::List | Kind::Tabs) && !self.shadows.contains(var)
+        };
+        let lists: Vec<usize> = (0..self.vars.len()).filter(is_list).collect();
+        let ints = (0..self.types.len()).filter(|ty| self.types[*ty].base == Base::Int);
+        let ints: Vec<usize> = ints.collect();
+        if lists.is_empty() || ints.is_empty() {
+            return None;
+        }
+        let list = *self.rng.pick(&lists);
+        let ty = *self.rng.pick(&ints);
+        // Only a component may call what can have effects, and for the checker that may change any state.
+        let may_call =
+            self.home == Home::State && !self.here.is_pure && self.here.may_change.is_none();
+        let calls = may_call && self.rng.chance(50);
+        let name = if calls { "most" } else { "least" };
+        if self.generals.insert((ty, calls)) {
+            let count = Place::new("xs.count".to_string(), Base::Int, Vec::new());
+            self.foci.push(Focus {
+                place: count,
+                ty,
+                name_of: None,
+                is_old: false,
+            });
+            let (test, _, is_opposite) = self.tested(self.foci.len() - 1);
+            self.foci.pop();
+            let test = if is_opposite {
+                format!("!({test})")
+            } else {
+                test
+            };
+            let ask = self.marked("xs.count", Vec::new(), None);
+            let need = self.needing(ty);
+            let (param, needs, act) = if calls {
+                (", act: () -> void", " needs { }", "    act()\n")
+            } else {
+                ("", "", "")
+            };
+            self.declare(format!(
+                "func {name}{ty}<T>(xs: List<T>{param}) -> int{needs} {{\n  if {test} {{\n{act}    return {need}({ask})\n  }}\n  return 1\n}}\n"
+            ));
+        }
+        if calls && let Some(state) = self.all_at(Home::State).first() {
+            self.effect(*state, Ways::NONE);
+        }
+        let given = if calls { ", () => {}" } else { "" };
+        Some(format!("{name}{ty}({}{given})", self.vars[list].name))
     }
 
     /// A number that nothing depends on.
