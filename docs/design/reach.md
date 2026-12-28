@@ -327,7 +327,7 @@ A list that Jay found good, with what is there today and what it takes. It is ne
 | 8 | Official packages for what programs need | Few | Database, sign-in, camera, payments (6) |
 | 9 | Promises about versions | None | From 1.0 on: what compiles today compiles tomorrow. `language = "2027"` in `mosaic.toml`, and `mosaic fix` moves a program on |
 | 10 | Playground | On the site | Links to what somebody wrote |
-| 11 | Templates | Seven: program, phone with sign-in, dashboard, terminal, command line, library, site | A game |
+| 11 | Templates | Eight: program, phone with sign-in, dashboard, terminal, command line, game, library, site | |
 | 12 | A part of an existing program | `mosaic build --lib`, components for the web | A guide for each: React, SwiftUI, Android, Qt |
 | 13 | Profiler | Measurements in [bench](../../bench) only | A command. What each frame spent, and which state caused it. The compiler knows both |
 | 14–19 | 3D, compute, sound, pads, physics, games | Renderer and compute exist | Section 5. Not needed for a first release |

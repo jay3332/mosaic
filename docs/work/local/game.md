@@ -1,14 +1,14 @@
-# The package `game`, step 1
+# The package `game`, step 1, and a template for a game
 
-Status: ready
-Updated: 2026-12-28 11:37 UTC
-Paths: packages/game, docs/work/local/game.md
+Status: working
+Updated: 2026-12-28 20:24 UTC
+Paths: packages/game, crates/mosaic_tools/{src/new.rs,templates/game.mos}, docs/work/local/game.md
 
 By the ninth machine, on top of `local/lent`. **Taken from the design:** step 1 of [reach.md 5](../../design/reach.md#5-games), without `canvas.sprites`, which belongs to the compiler. The design names no folder, so this is in `packages/game`.
 
 ## Done
 
-- **The package**, with a [README](../../../packages/game/README.md). `Playable`, `Input`, `Game` and `play` have the form of the design, with one difference: `Playable<A>` and `Input<A>` have the actions of the game as a type parameter, an enum. So a wrong name of an action is an error, and `Playable<Move>` needs no other declaration.
+- **The package**, with a [README](../../../packages/game/README.md). `Playable`, `Input`, `Game` and `play` have the form of the design, with one difference: `Playable` has the actions of the game as a type of the trait, `type Action = Move`, so a wrong name of an action is an error.
 - `Game` makes steps of one length, at most five after a pause, and paints between the last two. It scales the world to its place, and takes keys, buttons for fingers, and taps as positions of the world.
 - `Replay` is the inputs of a session as a value for `json.encode`. `Game(replay: …)` plays it.
 - Rectangles, circles and maps of tiles. No list of neighbours: the three games don't need one.
@@ -19,6 +19,11 @@ Two answers for section 9 and the text of the design, both only for the interpre
 
 - **A state as large as a world costs nothing by itself.** 115 steps that leave 20,000 things alone took 0.01 s together with their pictures. What costs is changing the list, because `before` keeps the old one, so there is a copy for each picture.
 - **`before` can't be used for things that come and go.** Their positions in the list shift. The shooter goes back along the speed of each thing instead, and only the one ship uses `before`. That is one more reason for numbers that stay with a thing.
+
+- Later on 28 December: up to date with `both-next`. A key counts until `on key_up`, and not for 600 ms. Points 1, 2, 4 and 5 of *For others* are done in the language since then.
+- `mosaic new stars --template game`: a small game in one file, without the package, because that can't be added by an address yet. It fits into any window, takes keys, a finger or the mouse, and has tests.
+- `packages` is among the programs that *Whole* checks and formats.
+- A pattern for an event of a component without events said "it has ; `_` matches the rest".
 
 ## How it was tested
 

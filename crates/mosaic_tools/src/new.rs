@@ -22,6 +22,7 @@ pub const NAMES: &[&str] = &[
     "site",
     "terminal",
     "tool",
+    "game",
     "library",
 ];
 
@@ -100,6 +101,14 @@ fn template(name: &str) -> Option<Template> {
             &[
                 MANIFEST,
                 ("src/main.mos", include_str!("../templates/tool.mos")),
+            ],
+        ),
+        "game" => (
+            "a game",
+            "mosaic run",
+            &[
+                MANIFEST,
+                ("src/main.mos", include_str!("../templates/game.mos")),
             ],
         ),
         "library" => (

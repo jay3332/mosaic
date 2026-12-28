@@ -17,6 +17,7 @@ fn new_packages_have_no_problems() {
         "site",
         "terminal",
         "tool",
+        "game",
         "library",
     ] {
         let name = format!("my {template}");
