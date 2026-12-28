@@ -1,33 +1,71 @@
 //! `Binary` of `std.binary`: which types have a fixed size in bytes. They have it by themselves, and `mono` makes their functions.
 
 use mosaic_base::{Diagnostic, Span};
-use mosaic_ir::{TraitId, Ty, TyId};
+use mosaic_ir::{IntTy, TraitId, Ty, TyId};
 
 use crate::checker::Checker;
+use crate::finite::Finite;
 use crate::members::Env;
 
 impl Checker<'_> {
-    /// Whether a struct, a tuple or an enum consists of what has a fixed size. The library says it of numbers and `bool`.
+    /// Whether a struct, a tuple or an enum consists of what has a fixed size, and isn't too large. The library says it of
+    /// numbers and `bool`.
     pub(crate) fn is_binary(&mut self, ty: TyId, of: TraitId, env: &Env) -> bool {
+        if !matches!(
+            self.kind(ty),
+            Ty::Struct(..) | Ty::Tuple(_) | Ty::Enum(..) | Ty::Refined(_)
+        ) {
+            return false;
+        }
+        // A type that contains itself is reported, and nothing more follows from that.
+        if !Finite::default().has_values(&self.program, ty) {
+            return true;
+        }
+        let (_, largest) = IntTy::I32.range();
+        self.known_bytes(ty, of, env)
+            .is_some_and(|bytes| bytes <= largest)
+    }
+
+    /// How many bytes a value of a type takes, if all values take the same. It counts up to one more than the largest
+    /// `int`, and what stands for a type or is reported counts as one byte.
+    fn bytes_of(&mut self, ty: TyId, of: TraitId, env: &Env) -> Option<i128> {
+        let (_, largest) = IntTy::I32.range();
+        match self.known_bytes(ty, of, env) {
+            Some(bytes) => Some(bytes.min(largest + 1)),
+            None => self.may_have_more(ty, env).then_some(1),
+        }
+    }
+
+    fn known_bytes(&mut self, ty: TyId, of: TraitId, env: &Env) -> Option<i128> {
         match self.kind(ty) {
-            Ty::Struct(id, _) if self.structs[*id].ast.fields.iter().any(|f| f.is_private) => false,
+            Ty::Bool => Some(1),
+            Ty::Int(kind) => Some(i128::from(kind.bits() / 8)),
+            Ty::Float32 => Some(4),
+            Ty::Float => Some(8),
+            Ty::Struct(id, _) if self.structs[*id].ast.fields.iter().any(|f| f.is_private) => None,
             Ty::Struct(..) | Ty::Tuple(_) => {
                 let parts = self.parts_of(ty);
-                !parts.is_empty()
-                    && parts
-                        .iter()
-                        .all(|part| self.implements(*part, of, &[], env))
+                let mut all: i128 = 0;
+                for part in &parts {
+                    all = all.saturating_add(self.bytes_of(*part, of, env)?);
+                }
+                (!parts.is_empty()).then_some(all)
             }
-            Ty::Enum(id, _) => self.program.enums[*id].numbers.is_some(),
+            Ty::Enum(id, _) => {
+                let (kind, _) = self.program.enums[*id].numbers.as_ref()?;
+                Some(i128::from(kind.bits() / 8))
+            }
             // `uint8[4]`
             Ty::Refined(id) => {
                 let refined = &self.program.refined[*id];
-                match (self.kind(refined.base), refined.count) {
-                    (Ty::List(item), Some(1..)) => self.implements(*item, of, &[], env),
-                    _ => false,
-                }
+                let (Ty::List(item), Some(count @ 1..)) = (self.kind(refined.base), refined.count)
+                else {
+                    return None;
+                };
+                let item = self.bytes_of(*item, of, env)?;
+                Some(item.saturating_mul(count.into()))
             }
-            _ => false,
+            _ => self.implements(ty, of, &[], env).then_some(1),
         }
     }
 
@@ -41,6 +79,15 @@ impl Checker<'_> {
     ) -> Option<Diagnostic> {
         if self.lang.binary != Some(of) {
             return None;
+        }
+        if self.known_bytes(ty, of, env).is_some() {
+            let (_, largest) = IntTy::I32.range();
+            let message = format!(
+                "a value of `{}` takes more than {largest} bytes",
+                self.show(ty)
+            );
+            let note = "the number of its bytes has to be an `int`: write large data in parts, one after the other";
+            return Some(Diagnostic::error("binary.type", at, message).note(note));
         }
         // The innermost part that has none.
         let mut part = ty;
@@ -56,7 +103,7 @@ impl Checker<'_> {
                 }
             }
             let parts = self.parts_of(part);
-            let wrong = |p: &TyId| !self.implements(*p, of, &[], env);
+            let wrong = |p: &TyId| self.bytes_of(*p, of, env).is_none();
             let Some(index) = parts.iter().position(wrong) else {
                 break;
             };

@@ -1,7 +1,7 @@
 //! `Binary` of `std.binary` for structs, tuples and enums with numbers: the functions are made here, part by part. Numbers and `bool` have theirs from
 //! the library.
 
-use mosaic_base::{BitSet, Span, Symbol};
+use mosaic_base::{BitSet, Diagnostic, Span, Symbol};
 
 use super::{Args, Mono};
 use crate::{
@@ -81,17 +81,25 @@ impl Mono<'_> {
         })
     }
 
-    /// How many bytes a value of a type takes, if all values take the same.
+    /// How many bytes a value of a type takes, if all values take the same. It counts up to one more than the largest `int`.
     pub(super) fn binary_size(&mut self, ty: TyId, at: Span) -> Option<i128> {
-        match self.shape(ty, at)? {
-            Shape::Simple(size) => Some(size),
-            Shape::Numbers(_, kind, _) => Some(i128::from(kind.bits() / 8)),
-            Shape::Items(item, count) => Some(self.binary_size(item, at)? * i128::from(count)),
-            Shape::Parts(parts) => parts
-                .into_iter()
-                .map(|(_, ty)| self.binary_size(ty, at))
-                .sum(),
-        }
+        let size = match self.shape(ty, at)? {
+            Shape::Simple(size) => size,
+            Shape::Numbers(_, kind, _) => i128::from(kind.bits() / 8),
+            Shape::Items(item, count) => {
+                let item = self.binary_size(item, at)?;
+                item.saturating_mul(count.into())
+            }
+            Shape::Parts(parts) => {
+                let mut all: i128 = 0;
+                for (_, ty) in parts {
+                    all = all.saturating_add(self.binary_size(ty, at)?);
+                }
+                all
+            }
+        };
+        let (_, largest) = IntTy::I32.range();
+        Some(size.min(largest + 1))
     }
 
     /// Whether some bytes are no value of a type. The others need no code that looks for it.
@@ -113,7 +121,16 @@ impl Mono<'_> {
         at: Span,
     ) -> Option<FuncId> {
         let shape = self.shape(ty, at)?;
-        self.binary_size(ty, at)?;
+        let (_, largest) = IntTy::I32.range();
+        if self.binary_size(ty, at)? > largest {
+            // The checker says it of types that it knows. This one is made from type parameters.
+            let shown = print::ty(&self.new, ty);
+            self.fail(Diagnostic::error(
+                "binary.type",
+                at,
+                format!("a value of `{shown}` takes more than {largest} bytes"),
+            ));
+        }
         let declared = self.old.traits[of].methods[method as usize];
         let args = Args {
             params: Vec::new(),

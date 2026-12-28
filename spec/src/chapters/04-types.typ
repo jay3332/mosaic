@@ -701,8 +701,8 @@ A type with type parameters, such as `Pair<A, B>`, has a trait of the first thre
 - a tuple with at least one part, and a struct with at least one field and none that is `private`: its parts or fields, in the order of the declaration, with nothing between them;
 - `T[n]` with an $n$ above 0, of such a type: its items in order.
 
-No other type has it, also no other refinement type, and no `extend` outside of the standard library can give it to one: that is the error #code-ref("trait.overlap"). `decode<T>(b, order: o)` gives `ok` with the value for which `encode` gives $b$, and an `error` if there is none. The numbers of the bytes of a NaN are the exception: all of them give NaN.
-#error-rule("binary.type")[A type without a fixed size in bytes is used where a type parameter needs `Binary`.]
+A type of which a value would take more than 2147483647 bytes doesn't have it. No other type has it either, also no other refinement type, and no `extend` outside of the standard library can give it to one: that is the error #code-ref("trait.overlap"). `decode<T>(b, order: o)` gives `ok` with the value for which `encode` gives $b$, and an `error` if there is none. The numbers of the bytes of a NaN are the exception: all of them give NaN.
+#error-rule("binary.type")[A type without a fixed size in bytes, or with one above 2147483647, is used where a type parameter needs `Binary`. That a type made from type parameters is too large may be reported where the program is built.]
 
 *JSON.* `json.encode(v)` gives this text, and `json.decode<T>(s)` reads it:
 

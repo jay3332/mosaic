@@ -245,6 +245,24 @@ fn golden() {
     assert!(wrong.is_empty(), "\n{wrong}");
 }
 
+/// How large a type made from type parameters is shows only when the code is made concrete.
+#[test]
+fn a_size_that_no_int_holds() {
+    let project = project(
+        "import std.binary.{Binary, size}\n\
+         func twice<T: Binary>() -> int = size<(T, T)>()\n\
+         func a() -> int = twice<uint8[2147483647]>()\n",
+    );
+    let checked = check_all(&project);
+    assert_eq!(shown(&project, &checked.diagnostics), "");
+    assert_eq!(
+        sound(checked.program),
+        [
+            "mono: a value of `(uint8[2147483647], uint8[2147483647])` takes more than 2147483647 bytes"
+        ]
+    );
+}
+
 /// The last letter takes more than one byte, and nothing follows it, not even the end of the line.
 #[test]
 fn files_that_end_early() {
