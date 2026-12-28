@@ -27,7 +27,7 @@ export extend Board {
     let at = straight(element, place)
     if !frame(element).contains(at) { return false }
     if element.kind == .freehand {
-      return Outline.way(element.points.map(p => p.plus(element.at)), true).holds(at)
+      return Outline.way(element.points.map(p => p + element.at), true).holds(at)
     }
     return outline_of(placed(element)).holds(at)
   }
@@ -133,7 +133,7 @@ export extend Board {
     }
     let edge = outline_of(placed(element))
     if let .ellipse(middle, radii) = edge {
-      if area.contains(turned(middle.plus(Vec(radii.x, 0.0)))) { return true }
+      if area.contains(turned(middle + Vec(radii.x, 0.0))) { return true }
     }
     if edge.sides.any(s => area.contains(turned(s.from)) || area.contains(turned(s.to))) { return true }
     return area.sides.any(s => !crossings(element, s).is_empty)

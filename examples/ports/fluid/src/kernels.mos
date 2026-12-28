@@ -16,7 +16,7 @@ import shaders
 import shaders.{Velocity}
 
 export kernel splat(base: Light, color: Light, x: float, y: float, radius: float) -> Light {
-  reference = base.adding(color.multiplied(shaders.splat(x, y, radius)))
+  reference = base + color * shaders.splat(x, y, radius)
 }
 
 export kernel curl(left: Velocity, right: Velocity, top: Velocity, bottom: Velocity) -> float {
@@ -76,16 +76,16 @@ export kernel shading(
   bottom: Light,
   texel: float,
 ) -> Light {
-  reference = light.multiplied(shaders.shading(left, right, top, bottom, texel))
+  reference = light * shaders.shading(left, right, top, bottom, texel)
 }
 
 /// The second half: with the rays and the glow of the same cell.
 export kernel display(smoke: Light, rays: float, glow: Light) -> Light {
-  reference = smoke
-    .multiplied(rays)
-    .adding(Light(
+  reference =
+    smoke * rays
+    + Light(
       shaders.linear_to_gamma(glow.red * rays),
       shaders.linear_to_gamma(glow.green * rays),
       shaders.linear_to_gamma(glow.blue * rays),
-    ))
+    )
 }

@@ -21,7 +21,7 @@ export struct Dice {
   mutating func multiple_splats(amount: int) -> List<Splat> {
     var splats: List<Splat> = []
     for _ in 0..<amount {
-      let color = generate_color().multiplied(10.0)
+      let color = generate_color() * 10.0
       splats.push(Splat(
         roll(),
         y: roll(),

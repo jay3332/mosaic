@@ -40,7 +40,7 @@ export extend Board {
       let box = bounds_of(part)
       let shift = match side {
         case start => Vec(whole.left - box.left, whole.top - box.top)
-        case center => whole.center.minus(box.center)
+        case center => whole.center - box.center
         case end => Vec(whole.right - box.right, whole.bottom - box.bottom)
       }
       out = out.moved(without_labels(part), if is_level { Vec(shift.x, 0.0) } else { Vec(0.0, shift.y) })

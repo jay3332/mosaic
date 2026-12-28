@@ -41,7 +41,7 @@ export func light(hue: float, saturation: float, value: float) -> Light {
 }
 
 /// A lively color, dim enough for many layers of it.
-export func smoke_color(hue: float) -> Light = light(hue, 1.0, 1.0).multiplied(0.15)
+export func smoke_color(hue: float) -> Light = light(hue, 1.0, 1.0) * 0.15
 
 test "each sixth of the circle goes from one color to the next" {
   expect light(0.0, 1.0, 1.0) == Light(1.0, 0.0, 0.0)
