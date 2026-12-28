@@ -1,9 +1,10 @@
 //! Functions of `std/core` that the core of the runtime has, or that are a few signs of C.
 
-use mosaic_ir::{Expr, ExprKind, Place, PlaceRoot, Ty, TyId, intrinsics};
+use mosaic_ir::{Expr, Place, PlaceRoot, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
+use super::opened::Spot;
 use super::place::part_of_list;
 use super::value::{Fx, Own, Stops, Val, in_macro, prec};
 use crate::items::{Item, MapPart};
@@ -271,9 +272,13 @@ impl<'p> Fun<'_, 'p> {
         let fx = list.fx.and(index.fx);
         let name = self.cx.ty(&mut self.needs, args[0].ty).to_owned();
         let is_safe = self.cx.proofs.is_safe(e);
-        if let ExprKind::Local(id) = args[0].kind
-            && let Some((item, item_fx)) =
-                self.open_item(id, &index.text, (!is_safe).then(|| self.cx.at(e.span)), e)
+        if let Some(spot) = Spot::of(&args[0])
+            && let Some((item, item_fx)) = self.open_item(
+                &spot,
+                &index.text,
+                (!is_safe).then(|| self.cx.at(e.span)),
+                e,
+            )
         {
             return Val::place(item, own, fx.and(item_fx));
         }

@@ -10,9 +10,10 @@ use std::fmt::Write as _;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     BinaryOp, Const, Expr, ExprKind, IntTy, Iter, LocalId, Optimize, Pattern, PatternVar, Place,
-    PlaceRoot, PlaceStep, Stmt, StmtKind,
+    PlaceStep, Stmt, StmtKind,
 };
 
+use super::opened::Spot;
 use super::{Aside, Fun};
 use crate::types::layout::Repr;
 
@@ -42,13 +43,16 @@ enum Reach {
 pub(super) struct Plan {
     names: Vec<(LocalId, Reach)>,
     /// The index, its list, and the access.
-    checks: Vec<(Reach, LocalId, *const Expr)>,
+    checks: Vec<(Reach, Spot, *const Expr)>,
 }
 
 impl Plan {
     /// The lists whose number of items it needs.
-    pub fn lists(&self) -> Vec<LocalId> {
-        self.checks.iter().map(|(_, list, _)| *list).collect()
+    pub fn lists(&self) -> Vec<Spot> {
+        self.checks
+            .iter()
+            .map(|(_, list, _)| list.clone())
+            .collect()
     }
 }
 
@@ -58,20 +62,22 @@ struct Search<'a, 'b, 'p> {
     plan: Plan,
 }
 
-/// The locals that a loop changes, in whole or in part. `resized`: without lists of which only items change.
+/// What a loop changes, without lists of which only items change.
 #[derive(Default)]
-struct Changed {
-    all: HashSet<LocalId>,
-    resized: HashSet<LocalId>,
+struct Changed(Vec<Spot>);
+
+impl Changed {
+    fn has(&self, spot: &Spot) -> bool {
+        self.0.iter().any(|changed| changed.holds(spot))
+    }
 }
 
 impl Visitor for Changed {
     fn place(&mut self, place: &Place) {
-        if let PlaceRoot::Local(id) = place.root {
-            self.all.insert(id);
-            if !matches!(place.path.first(), Some(PlaceStep::Index(_))) {
-                self.resized.insert(id);
-            }
+        if let Some((spot, step)) = Spot::of_place(place)
+            && !matches!(step, Some(PlaceStep::Index(_)))
+        {
+            self.0.push(spot);
         }
         read::walk_place(self, place);
     }
@@ -83,15 +89,14 @@ impl Search<'_, '_, '_> {
     }
 
     /// Whether a local is a list from before the loop that keeps its number of items.
-    fn is_list(&self, id: LocalId) -> bool {
-        let repr = &self.fun.cx.layouts.get(self.fun.locals[id].ty).repr;
-        self.fun.vars[id].is_some()
-            && matches!(repr, Repr::List(_))
-            && !self.changed.resized.contains(&id)
+    fn is_list(&self, spot: &Spot) -> bool {
+        let found = self.fun.spot(spot);
+        found.is_some_and(|(_, ty)| matches!(self.fun.cx.layouts.get(ty).repr, Repr::List(_)))
+            && !self.changed.has(spot)
     }
 
-    /// The arguments of an intrinsic whose first one is a local.
-    fn asks<'e>(&self, e: &'e Expr, name: &str) -> Option<(LocalId, &'e [Expr])> {
+    /// The arguments of an intrinsic whose first one is a spot.
+    fn asks<'e>(&self, e: &'e Expr, name: &str) -> Option<(Spot, &'e [Expr])> {
         super::opened::asks(self.fun.cx.program, e, name)
     }
 
@@ -105,21 +110,24 @@ impl Search<'_, '_, '_> {
                 i32::MIN => "INT32_MIN".into(),
                 n => n.to_string(),
             })),
-            ExprKind::Local(id) => {
-                if let Some(at) = self.plan.names.iter().position(|(name, _)| name == id) {
+            ExprKind::Local(_) | ExprKind::Field(..) => {
+                if let ExprKind::Local(id) = &e.kind
+                    && let Some(at) = self.plan.names.iter().position(|(name, _)| name == id)
+                {
                     return Some(Reach::Name(at));
                 }
-                let var = self.fun.vars[*id].as_ref()?;
-                (!self.changed.all.contains(id)).then(|| Reach::One(var.place.clone()))
+                let spot = Spot::of(e)?;
+                let (place, _) = self.fun.spot(&spot)?;
+                (!self.changed.has(&spot)).then_some(Reach::One(place))
             }
             ExprKind::Call(..) => {
                 let (list, _) = self
                     .asks(e, "list.count")
-                    .filter(|(id, _)| self.is_list(*id))?;
-                let place = &self.fun.vars[list].as_ref()?.place;
+                    .filter(|(list, _)| self.is_list(list))?;
+                let (place, _) = self.fun.spot(&list)?;
                 Some(Reach::One(format!(
                     "(int32_t){}->head.count",
-                    super::place::arrow_base(place)
+                    super::place::arrow_base(&place)
                 )))
             }
             ExprKind::Binary(BinaryOp::Add, a, b) => {
@@ -139,7 +147,7 @@ impl Search<'_, '_, '_> {
     }
 
     fn name(&mut self, id: LocalId, reach: Option<Reach>) {
-        if let Some(reach) = reach.filter(|_| !self.changed.all.contains(&id)) {
+        if let Some(reach) = reach.filter(|_| !self.changed.has(&Spot::from(id))) {
             self.plan.names.push((id, reach));
         }
     }
@@ -150,8 +158,8 @@ impl Search<'_, '_, '_> {
     }
 
     /// `list[index]`, which is `access`.
-    fn access(&mut self, list: LocalId, index: &Expr, access: *const Expr) {
-        if self.is_list(list)
+    fn access(&mut self, list: Spot, index: &Expr, access: *const Expr) {
+        if self.is_list(&list)
             && let Some(reach) = self.reach(index)
         {
             self.plan.checks.push((reach, list, access));
@@ -211,11 +219,10 @@ impl Visitor for Search<'_, '_, '_> {
     }
 
     fn place(&mut self, place: &Place) {
-        if let (PlaceRoot::Local(id), Some(PlaceStep::Index(index))) =
-            (place.root, place.path.first())
+        if let Some((spot, Some(PlaceStep::Index(index)))) = Spot::of_place(place)
             && !self.fun.cx.proofs.is_index_safe(index)
         {
-            self.access(id, index, index);
+            self.access(spot, index, index);
         }
         read::walk_place(self, place);
     }
@@ -272,7 +279,7 @@ impl<'p> Fun<'_, 'p> {
     /// Writes a loop with the checks of a plan, or as it is if there is nothing to gain. `write` writes the loop.
     pub(super) fn with_plan(&mut self, mut plan: Plan, write: impl FnOnce(&mut Self)) {
         plan.checks
-            .retain(|(_, list, _)| self.count_of(*list).is_some());
+            .retain(|(_, list, _)| self.count_of(list).is_some());
         if plan.checks.is_empty() {
             write(self);
             return;
@@ -309,7 +316,7 @@ impl<'p> Fun<'_, 'p> {
         }
         let mut checks: Vec<String> = Vec::new();
         for (reach, list, _) in &plan.checks {
-            let count = self.count_of(*list).expect("only these are left");
+            let count = self.count_of(list).expect("only these are left");
             let check = format!("mos_span_within({}, {count})", spell(reach, &names));
             if !checks.contains(&check) {
                 checks.push(check);

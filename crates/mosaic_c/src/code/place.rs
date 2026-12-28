@@ -4,6 +4,7 @@ use mosaic_ir::{Expr, Place, PlaceRoot, PlaceStep, Ty, TyId};
 
 use super::Fun;
 use super::args::Want;
+use super::opened::Spot;
 use super::value::{Fx, Own, Stops, Val, bit, member};
 use crate::types::owners::{address, pointee};
 
@@ -148,8 +149,8 @@ impl<'p> Fun<'_, 'p> {
             let next = self.part_ty(ty, step);
             match step {
                 Step::Index(index, e)
-                    if i == 0
-                        && let Some((item, item_fx)) = self.open_target(target.root, index, e) =>
+                    if let Some((item, item_fx)) =
+                        self.open_target(target.root, &target.steps[..i], index, e) =>
                 {
                     place = item;
                     fx = fx.and(item_fx);
@@ -191,12 +192,23 @@ impl<'p> Fun<'_, 'p> {
     }
 
     /// An item of a list that a loop opened.
-    fn open_target(&self, root: PlaceRoot, index: &Val, e: &Expr) -> Option<(String, Fx)> {
-        let PlaceRoot::Local(id) = root else {
+    fn open_target(
+        &self,
+        root: PlaceRoot,
+        before: &[Step<'p>],
+        index: &Val,
+        e: &Expr,
+    ) -> Option<(String, Fx)> {
+        let PlaceRoot::Local(local) = root else {
             return None;
         };
+        let fields = before.iter().map(|step| match step {
+            Step::Field(field) => Some(*field),
+            _ => None,
+        });
+        let fields = fields.collect::<Option<Vec<u32>>>()?;
         self.open_item(
-            id,
+            &Spot { local, fields },
             &index.text,
             (!self.cx.proofs.is_index_safe(e)).then(|| self.cx.at(e.span)),
             e,

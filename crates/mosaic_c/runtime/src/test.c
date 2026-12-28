@@ -93,7 +93,7 @@ typedef struct {
 static use *uses;
 static uint32_t use_count, use_room;
 
-mos_frame *mos_test_keep(mos_inst *service, mos_inst *user) {
+void *mos_test_keep(mos_inst *service, mos_inst *user) {
   if (use_count == use_room) {
     uint32_t stay = 0;
     for (uint32_t i = 0; i < use_count; i++) {

@@ -103,10 +103,11 @@ void mos_stop_range(double x, mos_at at) {
 void mos_stop_index(int32_t index, uint32_t count, mos_at at) {
   char text[80];
   char *p = text;
+  memcpy(p, "position ", 9), p += 9;
   p += mos_write_i64(p, index);
   memcpy(p, " is outside of a list with ", 27), p += 27;
   p += mos_write_u64(p, count);
-  memcpy(p, " items", 6), p += 6;
+  memcpy(p, " items", 6), p += count == 1 ? 5 : 6;
   mos_stop("list.index", text, (size_t)(p - text), at);
 }
 
