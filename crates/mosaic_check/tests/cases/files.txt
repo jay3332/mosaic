@@ -268,6 +268,7 @@ export func area(size: int) -> int = size * size
 >>   fix (likely): call `requests.area`, with `import requests`: 2:1 `` -> `import requests\n`, 13:24 `area` -> `requests.area`
 
 ## a name that is imported beside the wrong one
+// file: main.mos
 import tracks.{encode_items, decode_items}
 func f() -> int = encode_items()
 // file: tracks.mos
