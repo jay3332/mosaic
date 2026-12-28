@@ -736,11 +736,14 @@ impl Source<'_> {
         }
         let generics = generics.iter().map(|generic| {
             let bounds: Vec<_> = generic.bounds.iter().map(|b| self.text(b.span)).collect();
-            if bounds.is_empty() {
-                generic.name.name.to_string()
-            } else {
-                format!("{}: {}", generic.name.name, bounds.join(" + "))
+            let mut text = generic.name.name.to_string();
+            if !bounds.is_empty() {
+                text.push_str(&format!(": {}", bounds.join(" + ")));
             }
+            if let Some(default) = &generic.default {
+                text.push_str(&format!(" = {}", self.text(default.span)));
+            }
+            text
         });
         format!("<{}>", generics.collect::<Vec<_>>().join(", "))
     }

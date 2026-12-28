@@ -12,13 +12,12 @@ By the ninth machine: steps 1 to 6 of [traits.md](../../design/traits.md#10-orde
 - **`const sides: int` in a trait**, with or without a value, as `T.sides` and `Self.sides`.
 - **`trait Ranked: Named`**, apart from which each trait still gets an `extend` of its own.
 - **Defaults**: `type Output = Self` and `trait Scaled<By = Self>`, as decided after the design.
-- **Codes**: `trait.cycle`, `trait.unclear_type`, and the warning `trait.parameter` for a type parameter that follows from the type that has the trait. Forms of Rust and Swift are repaired: `associatedtype`, `typealias`, `Self::Item`, `<T as Source>::Item`, `where S.Item: Hashable`, `Item<'a>`, `static var sides: int { get }`, `Source<int>` for a named type.
+- **Codes**: `trait.missing_function` is `trait.missing_member`. New are `trait.cycle`, `trait.unclear_type`, and the warning `trait.parameter` for a type parameter that follows from the type that has the trait. Forms of Rust and Swift are repaired: `associatedtype`, `typealias`, `Self::Item`, `<T as Source>::Item`, `where S.Item: Hashable`, `Item<'a>`, `static var sides: int { get }`, `Source<int>` for a named type.
 - **Examples**: the traits of `puzzles` say `type Params` and `type Hand`, so `Midend<P, S, U>` is `Midend<S>` in 18 files. `Summable` has `const zero`, and `T.zero()` became `T.zero`.
 - The editor offers the types behind `S.`. The specification, the skill, `language.md` and tree-sitter know all of it.
 
 What differs from the design, or is left out:
 
-- The code stays `trait.missing_function` also for types and constants. The design wants `trait.missing_member`.
 - `S.Item.Key.Next…` may be as long as somebody likes. A limit of 60 ends what never ends. The design allows a name only right behind a type parameter.
 - Constants of two types that need each other in a circle aren't found by the rule against circles.
 - When a type has one trait for several operands and an `extend` names only the type of it, the first that fits counts.

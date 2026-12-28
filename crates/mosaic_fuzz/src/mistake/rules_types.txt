@@ -104,13 +104,13 @@ func bravo() -> int = «alpha(‹1¦"b"›)»
 let alpha = «[1px, ‹2px¦true›]»
 === type.no_join
 func alpha(a: bool) -> string { let b = «if a { 'c' } else { ‹'d'¦2.5› }»; return "$b" }
-=== trait.missing_function
+=== trait.missing_member
 trait Alpha { func a() -> int; func b() -> int }
 extend «int: Alpha» { func a() -> int = 1‹; func b() -> int = 2¦› }
-=== trait.missing_function
+=== trait.missing_member
 trait Alpha { func a() -> int }
 extend «int: Alpha { func a() -> ‹int = 1¦string = "b"› }»
-=== trait.missing_function
+=== trait.missing_member
 trait Alpha { func a() -> int }
 extend «int: Alpha { func a() -> int = 1‹¦; func b() -> int = 1› }»
 === trait.foreign

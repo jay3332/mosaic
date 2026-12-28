@@ -286,11 +286,12 @@ export default grammar({
       optional(seq(':', field('trait', $.type))),
       field('body', $.declaration_body),
     ),
-    /** `type Item: Hashable` in a trait, and `type Item = int` in an `extend`. */
+    /** `type Item: Hashable` in a trait, `type Item = int` in an `extend`, and `type Output = Self` in both. */
     associated_type: $ => prec.right(seq(
       'type',
       field('name', $._new_type),
-      optional(choice($._bounds, seq('=', field('type', $.type)))),
+      optional($._bounds),
+      optional(seq('=', field('type', $.type))),
     )),
     /** What `trait`, `extend`, `layout` and `draw` hold. */
     declaration_body: $ => seq(

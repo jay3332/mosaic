@@ -21,7 +21,7 @@ const c = User("Ana").greeting()
 trait Named { func title() -> string; func more() -> int = 1 }
 struct User { name: string }
 extend User: Named { }
->> trait.missing_function 3:8 `User`: `User` lacks `title` for the trait `Named`
+>> trait.missing_member 3:8 `User`: `User` lacks `title` for the trait `Named`
 >>   1:20 `title`: asked for here
 >>   fix (likely): add what is missing, to be written: 3:21 ` ` -> `\n  func title() -> string { panic("title isn't written yet") }\n`
 
@@ -37,16 +37,16 @@ struct D { }
 extend D: Named { func title(n: int) -> string = ""; func other() { } }
 struct E { }
 extend E: Named { static func title(n: int) -> string = "" }
->> trait.missing_function 3:30 `n`: `n` must be an `int`, and is a `string`
+>> trait.missing_member 3:30 `n`: `n` must be an `int`, and is a `string`
 >>   1:20 `title`: `Named.title` is declared here
->> trait.missing_function 5:24 `title`: `title` must have 1 parameter
+>> trait.missing_member 5:24 `title`: `title` must have 1 parameter
 >>   1:20 `title`: `Named.title` is declared here
->> trait.missing_function 7:41 `int`: the result of `title` must be `string`
+>> trait.missing_member 7:41 `int`: the result of `title` must be `string`
 >>   1:20 `title`: `Named.title` is declared here
 >>   fix (likely): change it to `string`: 7:41 `int` -> `string`
->> trait.missing_function 9:59 `other`: the trait `Named` has no function `other`
+>> trait.missing_member 9:59 `other`: the trait `Named` has no function `other`
 >>   note: it has `title`; other members go into an `extend D` without a trait
->> trait.missing_function 11:31 `title`: `title` can't be `static`
+>> trait.missing_member 11:31 `title`: `title` can't be `static`
 >>   1:20 `title`: `Named.title` is declared here
 
 ## twice
@@ -365,9 +365,9 @@ extend int: Asks {
   func nothing() -> int needs { first } = first
   func both() -> int needs { second, first } = first + second
 }
->> trait.missing_function 9:21 `needs { second }`: `one` must have the same `needs`, and `first` is missing
+>> trait.missing_member 9:21 `needs { second }`: `one` must have the same `needs`, and `first` is missing
 >>   4:8 `one`: `Asks.one` is declared here
->> trait.missing_function 10:25 `needs { first }`: `nothing` must have the same `needs`, and the trait has no `first` there
+>> trait.missing_member 10:25 `needs { first }`: `nothing` must have the same `needs`, and the trait has no `first` there
 >>   5:8 `nothing`: `Asks.nothing` is declared here
 
 ## an implementation that asks more of its type parameters than its trait
@@ -394,17 +394,17 @@ extend<N: Named> Of<N>: Shows {
   func two<A: Named, B>(a: A, b: B) -> string = a.name() + value.name()
   func pairs<A, B: Paired<A>>(a: A, b: B) -> string = b.with(a)
 }
->> trait.missing_function 9:8 `show`: `T` can't need `Named`, because `Shows.show` takes types without it
+>> trait.missing_member 9:8 `show`: `T` can't need `Named`, because `Shows.show` takes types without it
 >>   4:8 `show`: `Shows.show` is declared here
->> trait.missing_function 15:8 `two`: `B` can't need `Named`, because `Shows.two` takes types without it
+>> trait.missing_member 15:8 `two`: `B` can't need `Named`, because `Shows.two` takes types without it
 >>   5:8 `two`: `Shows.two` is declared here
->> trait.missing_function 16:8 `pairs`: `B` can't need `Paired<B>`, because `Shows.pairs` takes types without it
+>> trait.missing_member 16:8 `pairs`: `B` can't need `Paired<B>`, because `Shows.pairs` takes types without it
 >>   6:8 `pairs`: `Shows.pairs` is declared here
 
 ## another member in an implementation of a trait without functions
 trait Marker { }
 extend int: Marker { func half() -> int = self / 2 }
->> trait.missing_function 2:27 `half`: the trait `Marker` has no function `half`
+>> trait.missing_member 2:27 `half`: the trait `Marker` has no function `half`
 >>   note: it has no functions; other members go into an `extend int` without a trait
 
 ## moments have no order, but there is something between them
