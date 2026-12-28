@@ -653,9 +653,9 @@ fn views_that_cant_be_reached() {
     };
     assert_eq!(reach_at(80.0, 20.0), Ok(Point::new(80.0, 20.0)));
     assert_eq!(
-        reach_at(10.0, 20.5),
+        reach_at(55.5, 20.0),
         Err(
-            "the button \"under\" can't be reached: at 10px, 20.5px is the button \"over\""
+            "the button \"under\" can't be reached: at 55.5px, 20px is the button \"over\""
                 .to_owned()
         )
     );

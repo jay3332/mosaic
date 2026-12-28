@@ -186,7 +186,8 @@ fn only_what_takes_it() {
     let song = block(100.0, 20.0, RED).carry(SONG);
     let deck = block(100.0, 100.0, RED).takes(SONG, 0);
     let inner = deck.with([block(50.0, 50.0, RED).takes(TASK, 0)]);
-    let mut stage = Stage::new(row().with([column().with([song]), inner]));
+    let from = column().size(100.0, 100.0).with([song]);
+    let mut stage = Stage::new(row().with([from, inner]));
     stage.on_event(|_, _, _, _| {});
     // The innermost one takes something else, so the one around it gets it.
     stage.down(10.0, 10.0);
@@ -198,6 +199,30 @@ fn only_what_takes_it() {
     assert_eq!(stage.log(), ["d drop c before the end"]);
     rest(&mut stage);
     assert_eq!(stage.at(stage.node("c")), [0.0, 0.0, 100.0, 20.0]);
+}
+
+#[test]
+fn one_thing_at_a_time() {
+    let mut stage = board();
+    stage.down(10.0, 10.0);
+    stage.moved(10.0, 30.0);
+    assert_eq!((&*carried(&stage), &*targeted(&stage)), ("c", "b"));
+    // A finger rests on another one, and moves.
+    stage.finger(1, PointerAction::Down, 110.0, 10.0);
+    stage.wait(1000.0);
+    stage.check();
+    stage.finger(1, PointerAction::Move, 110.0, 40.0);
+    assert_eq!((&*carried(&stage), &*targeted(&stage)), ("c", "b"));
+    stage.up(10.0, 30.0);
+    rest(&mut stage);
+    assert_eq!(
+        (inside(&stage, "b"), inside(&stage, "f")),
+        ("dce".into(), "gh".into())
+    );
+    assert_eq!(
+        (carried(&stage), targeted(&stage)),
+        (String::new(), String::new())
+    );
 }
 
 #[test]

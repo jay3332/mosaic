@@ -329,6 +329,10 @@ impl Scene {
     }
 
     fn pick_up(&mut self, wanted: &Wanted, host: &mut dyn Host) {
+        // One thing at a time: another finger, or a key while the mouse carries something, changes nothing.
+        if self.is_carrying() {
+            return;
+        }
         if !self.in_frame && !self.is_settled() {
             self.settle_early(None, host);
         }

@@ -594,7 +594,10 @@ impl Scene {
             false => Point::new(0.0, -by.y),
         };
         let start = press.start;
-        let may_carry = press.is_primary() && !press.puts_down && !self.is_path_off(&press.path);
+        let may_carry = press.is_primary()
+            && !press.puts_down
+            && !self.is_carrying()
+            && !self.is_path_off(&press.path);
         let mut carried = None;
         let claim = press.path.chain().iter().find_map(|&id| {
             let ix = self.there(id)?;
@@ -847,7 +850,7 @@ impl Scene {
     /// A finger that rests on a view with `carry` picks it up.
     fn hold_carried(&mut self, at: usize) -> bool {
         let press = &self.input.presses[at];
-        if !press.is_touch() || self.is_path_off(&press.path) {
+        if !press.is_touch() || self.is_carrying() || self.is_path_off(&press.path) {
             return false;
         }
         let mut chain = press.path.chain().iter().filter_map(|&id| self.there(id));

@@ -286,5 +286,5 @@ component Board {
   }
 }
 >> effect.not_pure 12:33 `asks`: `asks` has effects, so it can't be called in pure code
->>   note: `asks` changes a state
+>>   note: `asks` changes `count`
 >>   note: the condition is asked again and again while something is carried over the view
