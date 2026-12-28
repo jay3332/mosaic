@@ -283,7 +283,7 @@ impl Mono<'_> {
     }
 
     /// Calls a trait's function without type arguments whose values are all of the implementing type.
-    fn call_implementation(
+    pub(super) fn call_implementation(
         &mut self,
         of: TraitId,
         method: u32,
