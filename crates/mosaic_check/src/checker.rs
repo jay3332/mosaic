@@ -467,6 +467,7 @@ impl<'a> Checker<'a> {
                 self.stale_lambdas();
                 self.crosswise_calls();
                 self.lost_changes();
+                self.lost_parts();
                 self.idle_watches();
                 self.unmet_conditions();
                 self.unheard_events();

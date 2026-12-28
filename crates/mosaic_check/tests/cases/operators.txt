@@ -476,3 +476,24 @@ func a(x: Date, y: Date) -> Date = x + (x - y)
 func b(x: Date, y: Days) -> Date = y + x
 >> type.operator 8:36 `y + x`: `+` doesn't work between a `Days` and a `Date`
 >>   note: `Date` has `a + Days` and `a - Date`
+
+## a sign that forgets a part
+struct Money {
+  cents: int
+  currency: string
+  note: string = ""
+  func +(other: Money) -> Money = Money(cents + other.cents, currency)
+  func -(other: Money) -> Money = self.with(cents: cents - other.cents)
+  func *(other: Money) -> Money = if same(other) { Money(cents * other.cents, currency) } else { self }
+  func /(by: int) -> Money = Money(cents / by, currency)
+  func %(other: Money) -> Money = Money(cents % other.cents, if note == other.note { currency } else { other.currency })
+  func same(other: Money) -> bool = currency == other.currency
+}
+struct Point2 { x: int; y: int; func +(other: Point2) -> Point2 = Point2(x + other.x, y + other.y) }
+struct First { x: int; y: int; func +(other: First) -> First = First(x + other.x, y + 1) }
+>> warning operator.lost_part 5:8 `+`: `+` never looks at `currency` of `other`, so the result silently has that of the left side
+>>   note: compare them first, or give the function a name that says what happens
+>> warning operator.lost_part 6:8 `-`: `-` never looks at `currency` and `note` of `other`, so the result silently has those of the left side
+>>   note: compare them first, or give the function a name that says what happens
+>> warning operator.lost_part 13:37 `+`: `+` never looks at `y` of `other`, so the result silently has that of the left side
+>>   note: compare them first, or give the function a name that says what happens

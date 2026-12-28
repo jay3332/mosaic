@@ -44,6 +44,7 @@ mod lent;
 mod library;
 mod look;
 mod lost;
+mod lost_part;
 mod member_blocks;
 mod member_hints;
 mod members;

@@ -226,6 +226,7 @@ func half<T: Scaled>(x: T) -> T = x * 0.5
 #error-rule("operator.sign")[A function has a sign as its name that isn't one of `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^` and `!`.]
 #error-rule("operator.twice")[A type or a trait has two functions with the same sign that one operand fits.]
 #error-rule("operator.foreign")[An `extend` gives a sign to a type that its package doesn't declare.]
+#error-rule("operator.lost_part", severity: "warning")[A function with a sign takes a value of the same struct and gives one, and uses the other value only for some of its fields. A field that it doesn't read there and does read from `self`, or that is in the result because all of `self` is, silently has the value of the left side.]
 
 == Name lookup <declarations-lookup>
 

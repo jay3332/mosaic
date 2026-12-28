@@ -323,6 +323,8 @@ struct Alpha { a: int; func *(by: ‹int¦string›) -> Alpha = self }
 struct Alpha { a: int; func +(other: Alpha) -> ‹Alpha¦float› = ‹other¦1.5› }
 === operator.twice
 struct Alpha { a: int; func *(by: int) -> Alpha = self; func ‹+¦*›(by: float) -> Alpha = self }
+=== operator.lost_part warning
+struct Alpha { a: int; b: int; func +(other: Alpha) -> Alpha = Alpha(a + other.a, ‹b + other.b¦b›) }
 === operator.foreign
 struct Alpha { a: int }
 extend int { func ‹alpha¦*›(by: float) -> Alpha = Alpha(1) }
