@@ -388,6 +388,10 @@ fn key_like(name: &str) -> (NamedKey, &'static str) {
         "end" => NamedKey::End,
         "page_up" => NamedKey::PageUp,
         "page_down" => NamedKey::PageDown,
+        "f2" => NamedKey::F2,
+        "f3" => NamedKey::F3,
+        "f4" => NamedKey::F4,
+        "f8" => NamedKey::F8,
         _ => NamedKey::Other,
     };
     (named, "")
