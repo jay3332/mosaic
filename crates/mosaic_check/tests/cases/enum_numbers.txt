@@ -14,44 +14,82 @@ const last: uint8 = Message.data.number
 enum Message: uint16 { case hello = 1 }
 func a(m: Message) -> uint8 = m.number
 func b(m: Message) -> int = m.number
+>> type.mismatch 2:31 `m.number`: this is a `uint16`, and a `uint8` is expected
+>>   note: `uint8.from(m.number)` gives a `uint8?`, which is `none` for a number that doesn't fit
+>>   fix (likely): use 0 for a number that doesn't fit: 2:31 `m.number` -> `uint8.from(m.number) ?? 0`
 
 ## not all cases have one
 enum A { case a = 1, case b, case c = 5, case d }
 enum B { case a, case b = 1 }
 enum C { case a = 1, case b, case c = 2 }
+>> enum.number 1:27 `b`: `b` has no number, and `a` has one
+>>   note: nothing is counted on, because a new case in the middle would change all numbers behind it
+>>   fix (likely): write `b = 2`: 1:28 `` -> ` = 2`
+>> enum.number 1:47 `d`: `d` has no number, and `a` has one
+>>   note: nothing is counted on, because a new case in the middle would change all numbers behind it
+>>   fix (likely): write `d = 6`: 1:48 `` -> ` = 6`
+>> enum.number 2:15 `a`: `a` has no number, and `b` has one
+>>   note: nothing is counted on, because a new case in the middle would change all numbers behind it
+>> enum.number 3:27 `b`: `b` has no number, and `a` has one
+>>   note: nothing is counted on, because a new case in the middle would change all numbers behind it
 
 ## a type and no numbers
 enum A: uint8 { case a, case b }
+>> enum.number 1:22 `a`: `a` has no number
+>>   note: `: uint8` says that every case has one, like `case a = 0`
 
 ## a type that isn't one of whole numbers
 enum A: string { case a, case b }
 enum B: float { case a = 1 }
 enum C: u8 { case a = 1 }
+>> enum.number 1:9 `string`: the numbers of cases are whole, so `string` can't be their type
+>>   note: write `int`, `uint8`, `uint16` or the like
+>> enum.number 2:9 `float`: the numbers of cases are whole, so `float` can't be their type
+>>   note: write `int`, `uint8`, `uint16` or the like
+>> name.unknown 3:9 `u8`: there is no type `u8` here
+>>   fix (certain): use `uint8`: 3:9 `u8` -> `uint8`
 
 ## a number that doesn't fit
 enum A: uint8 { case a = 1, case b = 256, case c = -1 }
+>> number.range 1:38 `256`: `256` doesn't fit in `uint8`, which goes from 0 to 255
+>> number.range 1:52 `-1`: `-1` doesn't fit in `uint8`, which goes from 0 to 255
 
 ## a number twice
 enum A { case a = 1, case b = 2, case c = 1 }
 func f(n: int) -> A? = A.from(n)
+>> enum.number 1:43 `1`: `a` and `c` are both 1
+>>   1:19 `1`: the first one is here
+>>   note: for a second name, write `const c: A = .a` in the enum
 
 ## a case that holds something
 enum A { case a = 1, case b(x: int) = 2 }
+>> enum.number 1:39 `2`: a case that holds something can't have a number
+>>   1:32 `int`: it holds this
+>>   note: a number alone couldn't be turned back into such a case
 
 ## the names of the members are taken
 enum A { case a = 1; computed number: int = 2 }
 enum B { case a = 1; static func from(name: string) -> B? = none }
 enum C { case number = 1, case from = 2 }
+>> type.duplicate_member 1:31 `number`: the name `number` is taken here
+>>   note: an enum whose cases have numbers has `number`, which is the one of a case
+>> type.duplicate_member 2:34 `from`: the name `from` is taken here
+>>   note: an enum whose cases have numbers has `from`, which finds the case of a number
+>> type.duplicate_member 3:32 `from`: the name `from` is taken here
+>>   note: an enum whose cases have numbers has `from`, which finds the case of a number
 
 ## without numbers these names are free
 enum A { case a; computed number: int = 2; static func from(name: string) -> A? = none }
 enum B { case a }
 func f(b: B) -> int = b.number
 func g(n: int) -> B? = B.from(n)
+>> type.unknown_member 3:25 `number`: `B` has no member `number`
+>> type.unknown_member 4:26 `from`: `B` has no member `from`
 
 ## a pattern names the case
 enum A { case a = 1, case b = 2 }
 func f(x: A) -> int = match x { case 1 => 1, case _ => 2 }
+>> match.pattern_type 2:38 `1`: this is an `int`, and the value is an `A`
 
 ## with type parameters and members of its own
 enum Kind<T> { case a = 1, case b = 2; computed twice: int = number * 2 }
