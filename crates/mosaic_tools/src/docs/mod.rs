@@ -3,6 +3,7 @@
 
 mod examples;
 mod language;
+mod modules;
 mod show;
 #[cfg(test)]
 mod tests;
@@ -153,6 +154,10 @@ impl<'a> Library<'a> {
                     if found.kind == Kind::Extend && found.parts.is_empty() {
                         continue;
                     }
+                }
+                // Only themes of files with the small prelude extend it.
+                if package.is_none() && found.name == "Plain" && !project.has_small_prelude() {
+                    continue;
                 }
                 if package.is_none() && path == "std/core/binary.mos" {
                     // Nobody else calls the functions of `Binary`, or can write them for a type.
@@ -490,6 +495,9 @@ impl<'a> Library<'a> {
         let question = question.trim();
         if question.is_empty() {
             return Ok(Docs::overview(self));
+        }
+        if let Some(which) = self.module_named(question) {
+            return Ok(Docs::modules(self, which));
         }
         let named = self.named(question);
         let mut known = self.known_elsewhere(question);

@@ -45,6 +45,15 @@ fn what_makes_no_sense() {
 }
 
 #[test]
+fn the_import_that_they_need() {
+    let of =
+        |ty: &str| format!("//! Few.\n\nexport extern c \"a.h\" {{\n  func read(it: {ty})\n}}\n");
+    assert_eq!(with_imports(of("string")), of("string"));
+    let wanted = of("Bytes").replacen("\n\n", "\n\nimport std.binary.{Bytes}\n\n", 1);
+    assert_eq!(with_imports(of("Bytes")), wanted);
+}
+
+#[test]
 fn files_that_are_there_stay() {
     let folder = TestFolder::new(&[("a.mos", "// mine\n")]);
     let place = folder.path().join("a.mos");

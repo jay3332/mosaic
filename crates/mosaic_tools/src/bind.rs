@@ -7,8 +7,9 @@ use std::fs;
 use std::path::{Component, Path, PathBuf, absolute};
 
 use mosaic_base::json::Json;
-use mosaic_base::obj;
+use mosaic_base::{FileId, obj};
 use mosaic_bind::{Args, Bound, Problem};
+use mosaic_check::{Project, add_import};
 
 use crate::answer::{Answer, Failure};
 use crate::files::{describe, shown};
@@ -47,7 +48,10 @@ pub fn bind(words: impl IntoIterator<Item = String>) -> Result<Declared, Failure
     let library = args.library.clone();
     find_header(&mut args);
     find_script(&mut args);
-    let bound = args.bind().map_err(failure)?;
+    let mut bound = args.bind().map_err(failure)?;
+    if Project::new().has_small_prelude() {
+        bound.text = with_imports(bound.text);
+    }
     if let Some(place) = &args.output {
         write(place, &bound.text)?;
     }
@@ -56,6 +60,19 @@ pub fn bind(words: impl IntoIterator<Item = String>) -> Result<Declared, Failure
         bound,
         place: args.output,
     })
+}
+
+/// Declarations with the import that they need. Of all names of the library in them, only `Bytes` isn't known everywhere, and nothing foreign
+/// gets this name.
+fn with_imports(mut text: String) -> String {
+    let file = FileId::default();
+    let parsed = mosaic_syntax::parse(file, &text);
+    let mut names = parsed.tokens.iter().map(|token| token.span);
+    if names.any(|name| &text[name.start as usize..name.end as usize] == "Bytes") {
+        let edit = add_import(&text, &parsed, file, "std.binary", "Bytes");
+        text.insert_str(edit.span.start as usize, &edit.text);
+    }
+    text
 }
 
 /// A header that is a file here, and not one of the system, is written relative to the module: `./native/tiny.h`.

@@ -1032,3 +1032,24 @@ component Hand {
     assert_eq!(example("App"), None);
     assert_eq!(example("Toast"), None);
 }
+
+/// With the small prelude, names are found in modules.
+#[test]
+fn the_modules_of_the_library() {
+    let mut project = Project::new();
+    project.use_small_prelude();
+    let library = Library::new(&project);
+    for (question, there, elsewhere) in [
+        ("std", ["std.ui", "std.num", "std.prelude"], "Checkbox"),
+        ("std.num", ["Summable", "clamp", "Random"], "Checkbox"),
+        ("std.ui", ["Button", "Base", "Primary"], "Summable"),
+        ("std.markdown", ["Document", "files", "Block"], "Checkbox"),
+        ("std.prelude", ["Row", "Equatable", "clock"], "Checkbox"),
+    ] {
+        let page = text(&library, question);
+        for name in there {
+            assert!(page.contains(name), "{name} is missing in\n{page}");
+        }
+        assert!(!page.contains(elsewhere), "{page}");
+    }
+}
