@@ -1,7 +1,7 @@
 # What a program costs, and where
 
 Status: working
-Updated: 2026-12-28 20:09 UTC
+Updated: 2026-12-28 21:22 UTC
 Paths: crates/mosaic_interp/src/runtime/spent.rs, crates/mosaic_tools/src/profile, crates/mosaic_cli/src/commands/profile.rs, docs/guide/19-shipping.md
 
 By the ninth machine: row 13 of [reach.md, section 7](../../design/reach.md#7-what-a-first-release-needs).
@@ -13,6 +13,8 @@ By the ninth machine: row 13 of [reach.md, section 7](../../design/reach.md#7-wh
 - The guide named `mosaic bench`, which doesn't exist.
 
 ## How it was tested
+
+- By hand on Linux, with the command of Tool 52386407382: `examples/todo.mos` with typing and Enter. It shows the start and each action.
 
 ## Questions
 

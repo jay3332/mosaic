@@ -1,7 +1,7 @@
 # The package `game`, step 1, and a template for a game
 
 Status: working
-Updated: 2026-12-28 20:24 UTC
+Updated: 2026-12-28 21:22 UTC
 Paths: packages/game, crates/mosaic_tools/{src/new.rs,templates/game.mos}, docs/work/local/game.md
 
 By the ninth machine, on top of `local/lent`. **Taken from the design:** step 1 of [reach.md 5](../../design/reach.md#5-games), without `canvas.sprites`, which belongs to the compiler. The design names no folder, so this is in `packages/game`.
@@ -40,6 +40,8 @@ On the ninth machine, with the command of the run for `local/lent` (`19d7ad42a`)
 `mosaic prove` proves the three assertions about views, two in `shooter` and one in `puzzle`. The latter was refuted at first, rightly: "Level 10" was cut. `mosaic check` and `mosaic fmt --check` have nothing to say. Pictures of all three games were looked at. `mosaic build --target web` writes all three, with scripts of 38 to 68 kB.
 
 **Not tried:** the written pages in a browser, compiled programs, a window, a real keyboard that repeats keys, fingers, frames per second. The time of a step is in the README.
+
+- By hand on Linux, with the command of Tool 52386407382: `mosaic new newgame --template game`, then `mosaic check` finds nothing and its 3 tests pass.
 
 ## Questions
 
