@@ -99,6 +99,8 @@ fn every_code_is_explained_once() {
     let mut needed: BTreeSet<&str> = rules.keys().chain(&made).map(|code| &**code).collect();
     needed.extend(mosaic_syntax::codes::CODES.iter().map(|(code, _)| *code));
     needed.extend(mosaic_locale::files::CODES);
+    // The checker finds some stops before the program runs, and those are explained as such.
+    needed.retain(|code| !stops().any(|stop| stop.code == *code));
     let mut seen = BTreeSet::new();
     for entry in all() {
         assert!(seen.insert(entry.code), "{} is there twice", entry.code);

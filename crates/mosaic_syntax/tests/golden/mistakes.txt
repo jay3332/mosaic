@@ -1457,17 +1457,17 @@ struct A { mutating func f(x: int) { self.x = x }  mutating func g() { self.x = 
 === parameters that change what is given
 func f(inout a: int, ref b: int, mut c: int) {}
 ---
-1:8 error syntax.parameter at `inout`: a parameter is written `name: T`, without `inout`
-    note: Parameters never change; copy one with `var` to change it.
-    fix (Likely): remove `inout`
-1:22 error syntax.parameter at `ref`: a parameter is written `name: T`, without `ref`
-    note: Parameters never change; copy one with `var` to change it.
-    fix (Likely): remove `ref`
+1:8 error syntax.parameter at `inout`: a parameter that changes what the caller has is written `mutating a`
+    note: The call says it too: `sort(&names)`.
+    fix (Certain): write `mutating`
+1:22 error syntax.parameter at `ref`: a parameter that changes what the caller has is written `mutating b`
+    note: The call says it too: `sort(&names)`.
+    fix (Certain): write `mutating`
 1:34 error syntax.parameter at `mut`: a parameter is written `name: T`, without `mut`
-    note: Parameters never change; copy one with `var` to change it.
+    note: A parameter keeps its value; copy it with `var` to change the copy.
     fix (Certain): remove `mut`
 ---
-func f(a: int, b: int, c: int) {}
+func f(mutating a: int, mutating b: int, c: int) {}
 
 === swift labels
 func f(_ a: int, with b: int) {}
