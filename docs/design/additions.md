@@ -672,7 +672,7 @@ In this order, each after two real programs have used what comes before it.
 
 ## 17 What five translated programs asked for
 
-*Missing* of the rules: `needs {}` for a function that gives a value (20) and tokens of libraries (27). Of the small additions: `{ … }` for any `View` (68), `focus.back()` (43), the two corners of `Anchor` (50), and in tests `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40). `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. Lambdas that take a tuple apart (32), `Motions` (28) and `watch` of a part of a struct (60) are built.
+*Missing* of the rules: `needs {}` for a function that gives a value (20) and tokens of libraries (27). Of the small additions: `focus.back()` (43), the two corners of `Anchor` (50), and in tests `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40). `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. Lambdas that take a tuple apart (32), `{ … }` for any `View` (68), `Motions` (28) and `watch` of a part of a struct (60) are built.
 
 Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`local/ports.md`](../work/local/ports.md), entries 1 to 71 with the smallest example of each). What is a plain mistake is on the board. These are the decisions about the language. A number in brackets is the entry there.
 

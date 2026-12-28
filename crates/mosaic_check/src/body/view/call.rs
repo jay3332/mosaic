@@ -395,7 +395,7 @@ impl<'a> Body<'_, 'a> {
                 {
                     let slot = slot.name;
                     diagnostic = diagnostic.note(format!(
-                        "its views are given by name: `{name}({slot}: Text(\"…\"))`; only a property `children: View` gets what stands in braces"
+                        "its views are given by name: `{name}({slot}: {{ … }})`; only a property `children: View` gets what stands in braces behind the call"
                     ));
                 }
                 if block.stmts.is_empty() {

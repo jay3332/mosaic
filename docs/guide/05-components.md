@@ -154,7 +154,7 @@ export component App {
 
 ![A frame with the title "On my table", a button on the right, and two lines of text](panel.png)
 
-`children` is the name that braces fill. Any other property of the kind `View`, like `actions`, is given as an argument. If nobody gives one, nothing is there.
+`children` is the name that braces fill. Any other property of the kind `View`, like `actions`, is given as an argument. Several views stand in braces there, too: `actions: { EditButton() DeleteButton() }`. If nobody gives one, nothing is there.
 
 The button is written in `App`, so its handler changes the state of `App`, although `Panel` decides where the button stands.
 

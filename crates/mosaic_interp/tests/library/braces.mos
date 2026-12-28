@@ -1,0 +1,54 @@
+//! Braces for arguments that take a `View`.
+
+component Panel {
+  property title: string
+  property actions: View
+  property foot: View? = none
+  property children: View
+  Column {
+    Row { title; actions }
+    children
+    if let foot { foot } else { "no foot" }
+  }
+}
+
+func framed(view: View, before: string) -> View = Column { before; view }
+
+component Page {
+  state count = 0
+  state names = ["a", "b"]
+  Column {
+    Panel(
+      title: "Names",
+      actions: {
+        Button("Add", on click => names.push("c"))
+        Button("Count", on click => count += 1)
+        if count > 0 { "counted $count" }
+      },
+      foot: { "the end" },
+    ) {
+      for name in names key name { "name $name" }
+    }
+    framed({ "one"; "two" }, before: "zero")
+    Panel(title: "Empty", actions: { let twice = count * 2; "twice $twice" })
+  }
+}
+
+test "views in braces are shown, and follow" {
+  let view = render Page()
+  expect view.text.contains("the end")
+  expect view.text.contains("no foot")
+  expect view.text.contains("zero\none\ntwo")
+  expect !view.text.contains("counted")
+  view.find(.button, "Count").click()
+  view.find(.button, "Add").click()
+  expect view.text.contains("counted 1")
+  expect view.text.contains("twice 2")
+  expect view.text.contains("name c")
+}
+
+test "without anything around them" {
+  let view = render Panel(title: "t", actions: { "x"; "y" }) { "z" }
+  expect view.text.contains("x")
+  expect view.text.contains("y")
+}
