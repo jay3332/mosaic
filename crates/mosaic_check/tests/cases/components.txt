@@ -1655,6 +1655,8 @@ component Page {
 >> warning focus.no_view 19:33 `"deep"`: no view here has the `id` "deep", so nothing gets the focus
 >>   note: an `id` belongs to the component that writes it, and this one has `email`, `given`, `inside`, `mine` and `shown`
 
+
+
 ## a text whose level is 0 is no heading
 component App {
   Column {

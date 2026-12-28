@@ -1,6 +1,7 @@
 // `t += e` reads `t` first, also a part of a list.
 
 func f() -> int { print("f"); return 1 }
+component App { Text("") }
 test "script" {
   var a: List<int> = []
   a[1..1][0] += f()
