@@ -891,6 +891,7 @@ static mos_char cased(mos_char c, bool upper) {
   if (c < 128) return upper ? c - 32 * (c >= 'a' && c <= 'z') : c + 32 * (c >= 'A' && c <= 'Z');
   if (upper) {
     if (c >= 0xE0 && c <= 0xFE && c != 0xF7) return c - 32;
+    if (c == 0xFF) return 0x178;
     if (c == 0x3C2) return 0x3A3;
     if (c >= 0x3B1 && c <= 0x3C9) return c - 32;
     if (c >= 0x430 && c <= 0x44F) return c - 32;
@@ -933,7 +934,7 @@ static mos_str map_case(mos_str s, bool upper) {
 }
 mos_str mos_unicode_upper(mos_str s) { return map_case(s, true); }
 mos_str mos_unicode_lower(mos_str s) { return map_case(s, false); }
-bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && (c < 0x2000 || (c >= 0x3041 && c < 0xA000) || (c >= 0xAC00 && c < 0xD7A4) || c == 0xFB01 || c == 0x10000); }
+bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && (c < 0x2000 || (c >= 0x3041 && c < 0xA48D) || (c >= 0xAC00 && c < 0xD7A4) || c == 0xFB01 || c == 0x10000); }
 int32_t mos_unicode_cells(mos_str s) { return (int32_t)s->chars; }
 mos_strs mos_unicode_graphemes(mos_str s) {
   mos_strs out = mos_strs_new(0);
@@ -944,7 +945,7 @@ mos_strs mos_unicode_graphemes(mos_str s) {
     const char *here = p;
     mos_char c = mos_char_next(&p);
     bool flag = c >= 0x1F1E6 && c <= 0x1F1FF, mark = (c >= 0x300 && c < 0x370) || c == 0x200D || c == 0xFE0F || (c >= 0x1F3FB && c <= 0x1F3FF);
-    bool joined = mark || last == 0x200D || (last == '\r' && c == '\n') || (flag && flags % 2 == 1);
+    bool joined = mark || (last == 0x200D && c >= 0x2190) || (last == '\r' && c == '\n') || (flag && flags % 2 == 1);
     if (here > start && !joined) mos_strs_push(&out, mos_str_utf8(start, (size_t)(here - start))), start = here;
     flags = flag ? flags + 1 : 0;
     last = c;
