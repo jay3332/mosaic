@@ -1316,18 +1316,15 @@ component Page {
     Text("l", color: raw #eeeeee, background: raw #ffffff, opacity: if faint { 50% } else { 100% })
   }
 }
->> warning access.contrast 5:26 `#777777`: this text can't be read well: its contrast is 1.26, and it needs 4.5
+>> warning access.contrast 5:26 `#777777`: this text can't be read well: its contrast is 1.26, and it needs 3
 >>   5:51 `#888888`: this is behind it
 >>   fix (likely): use `#212121`, the nearest color that can be read: 5:26 `#777777` -> `#212121`
->> warning access.contrast 6:57 `#eeeeee`: this text can't be read well: its contrast is 1.16, and it needs 4.5
+>> warning access.contrast 6:57 `#eeeeee`: this text can't be read well: its contrast is 1.16, and it needs 3
 >>   6:25 `#ffffff`: this is behind it
 >>   fix (likely): use `#767676`, the nearest color that can be read: 6:57 `#eeeeee` -> `#767676`
->> warning access.contrast 7:45 `#eeeeee`: this text can't be read well: its contrast is 1.16, and it needs 4.5
+>> warning access.contrast 7:45 `#eeeeee`: this text can't be read well: its contrast is 1.16, and it needs 3
 >>   7:25 `#ffffff`: this is behind it
 >>   fix (likely): use `#767676`, the nearest color that can be read: 7:45 `#eeeeee` -> `#767676`
->> warning access.contrast 12:26 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
->>   12:51 `#ffffff`: this is behind it
->>   fix (likely): use `#767676`, the nearest color that can be read: 12:26 `#8a8a8a` -> `#767676`
 >> warning access.contrast 13:26 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
 >>   13:51 `#ffffff`: this is behind it
 >>   fix (likely): use `#767676`, the nearest color that can be read: 13:26 `#8a8a8a` -> `#767676`
@@ -1356,6 +1353,7 @@ component Page {
     Column(font: font.display) { Text("g", color: raw #8a8a8a, background: raw #ffffff) }
   }
 }
+app Shown { window Main { Page() } }
 >> warning access.contrast 3:40 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
 >>   3:65 `#ffffff`: this is behind it
 >>   fix (likely): use `#767676`, the nearest color that can be read: 3:40 `#8a8a8a` -> `#767676`

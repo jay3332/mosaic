@@ -552,8 +552,6 @@ component Names {
 >>   note: say what is in it with `label: "…"`
 >> access.no_label 14:5 `RowList`: this list can be used, and has no name for people who only hear the program
 >>   note: say what is in it with `label: "…"`
->> access.no_label 16:5 `RowList`: this list can be used, and has no name for people who only hear the program
->>   note: say what is in it with `label: "…"`
 >> access.no_label 17:5 `TileList`: this list can be used, and has no name for people who only hear the program
 >>   note: say what is in it with `label: "…"`
 >> access.no_label 18:12 `RowList`: this list can be used, and has no name for people who only hear the program

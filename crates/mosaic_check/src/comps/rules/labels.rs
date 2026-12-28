@@ -495,12 +495,12 @@ impl Checker<'_> {
             }
         }
         // A list of the library that is the root of a component is wrong there, and not at each place where that is used.
+        let is_library = |comp: CompId| self.project.is_std(program.comps[comp].span.file);
         bare.retain(|bare| {
-            let is_of_library = self.is_known_right(self.comps[bare.of].module);
             let Some(comp) = bare.root_of.filter(|comp| !labeled.contains(comp)) else {
                 return true;
             };
-            if bare.what == What::Control || !is_of_library {
+            if bare.what == What::Control || !is_library(bare.of) || is_library(comp) {
                 return true;
             }
             blamed.insert(comp);

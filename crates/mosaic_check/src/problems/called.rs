@@ -254,6 +254,7 @@ impl Read<'_> {
                 Some(())
             }
             ExprKind::Some(inner) | ExprKind::Convert(_, inner) => self.shown(scope, inner),
+            ExprKind::Block(stmts, Some(last)) if stmts.is_empty() => self.shown(scope, last),
             ExprKind::None => Some(()),
             ExprKind::If(_, then, Some(or_else)) => {
                 self.shown(scope, then)?;
@@ -270,6 +271,7 @@ impl Read<'_> {
     fn values(&mut self, scope: &Scope<'_>, value: &Expr) -> Option<Vec<Written>> {
         match &value.kind {
             ExprKind::Const(Const::Str(text)) => Some(vec![(text.as_str().to_owned(), value.span)]),
+            ExprKind::Block(stmts, Some(last)) if stmts.is_empty() => self.values(scope, last),
             ExprKind::None => Some(Vec::new()),
             ExprKind::Some(inner) | ExprKind::Convert(_, inner) | ExprKind::Field(inner, 0) => {
                 self.values(scope, inner)
