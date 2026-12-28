@@ -694,7 +694,7 @@ impl Found {
 }
 
 /// Whether a value isn't `none`. What is made in this place is there, so its parts aren't computed once more only to ask.
-fn is_there(value: js::Expr) -> js::Expr {
+pub(super) fn is_there(value: js::Expr) -> js::Expr {
     match value {
         js::Expr::Object(_) => js::Expr::Bool(true),
         js::Expr::Undefined => js::Expr::Bool(false),

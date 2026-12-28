@@ -1,7 +1,9 @@
 //! Operators.
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
-use mosaic_ir::{BinaryOp, BlockId, Expr, ExprKind, Stmt, StmtKind, Ty, TyId, TypeTable, UnaryOp};
+use mosaic_ir::{
+    BinaryOp, BlockId, Const, Expr, ExprKind, Stmt, StmtKind, Ty, TyId, TypeTable, UnaryOp,
+};
 use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::call::after;
@@ -644,6 +646,29 @@ impl<'a> Body<'_, 'a> {
         )
     }
 
+    /// Reports a shift by a written number that stops each time.
+    fn shifts_too_far(&mut self, ty: TyId, by: &Expr, at: Span) -> bool {
+        let Ty::Int(int) = *self.c.kind(ty) else {
+            return false;
+        };
+        let bits = int.bits();
+        let Some(by) = written_number(by).filter(|by| !(0..i128::from(bits)).contains(by)) else {
+            return false;
+        };
+        let shown = self.show(ty);
+        let message = if by < 0 {
+            "a shift by a negative number always stops".to_string()
+        } else {
+            format!("`{shown}` has {bits} bits, so a shift by {by} always stops")
+        };
+        let most = bits - 1;
+        self.report(
+            Diagnostic::error("int.shift", at, message)
+                .note(format!("a `{shown}` can be shifted by 0 to {most}")),
+        );
+        true
+    }
+
     fn shift(&mut self, op: Op, a: Side<'a>, b: &'a ast::Expr, span: Span, want: Want) -> Expr {
         let left = match a.found {
             Some(found) => found,
@@ -664,6 +689,9 @@ impl<'a> Body<'_, 'a> {
             return self.error(span);
         }
         let right = self.convert(right, TypeTable::INT, b.span);
+        if self.shifts_too_far(ty, &right, b.span) {
+            return self.error(span);
+        }
         let ir = if op == Op::Shl {
             BinaryOp::Shl
         } else {
@@ -674,6 +702,15 @@ impl<'a> Body<'_, 'a> {
             ty,
             span,
         )
+    }
+}
+
+/// The number that is written there, with its sign.
+fn written_number(e: &Expr) -> Option<i128> {
+    match &e.kind {
+        ExprKind::Const(Const::Int(value)) => Some(*value),
+        ExprKind::Unary(UnaryOp::Neg, of) => written_number(of).map(|value| -value),
+        _ => None,
     }
 }
 

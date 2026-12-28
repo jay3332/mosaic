@@ -44,3 +44,13 @@ component A {
     one ^= 255
   })
 }
+
+## shifts that always stop
+func a(x: uint8, n: int) -> uint8 = x << 9 | x >> 8 | x << 7 | x << n
+func b(x: int) -> int {
+  var all = x
+  all <<= 32
+  all >>= -1
+  return all >> 31
+}
+func c(x: int64) -> int64 = x << 63 | 1 << 64
