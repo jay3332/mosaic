@@ -1545,6 +1545,11 @@ fn keys_that_are_let_go() {
 }
 
 #[test]
+fn values_in_storage() {
+    check("keeping.mos", include_str!("library/keeping.mos"), "");
+}
+
+#[test]
 fn keys_with_conditions() {
     check("guards.mos", include_str!("library/guards.mos"), "");
 }

@@ -21,7 +21,7 @@ enum Show {
 
 service todos {
   consume storage, random
-  state items: List<Todo> = json.decode<List<Todo>>(storage.get("todos") ?? "[]").or([])
+  state items: List<Todo> = storage.load("todos") ?? []
   computed left: int = items.count_where(t => !t.done)
 
   func add(text: string) { items.push(Todo(id: random.id(), text: text)) }
@@ -39,7 +39,7 @@ service todos {
   func remove(id: string) { items.remove_where(t => t.id == id) }
   func clear_done() { items.remove_where(t => t.done) }
 
-  watch items { storage.set("todos", json.encode(items)) }
+  watch items { storage.save("todos", items) }
 }
 
 export component App {

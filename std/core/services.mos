@@ -239,6 +239,30 @@ export service storage {
   intrinsic func set(key: string, value: string)
   /// Forgets what was kept under a key.
   intrinsic func remove(key: string)
+  /// Keeps a value under a key, as the text that `json.encode` makes of it.
+  func save<T: Codable>(key: string, value: T) { set(key, json.encode(value)) }
+  /// The value that [save] has kept under this key, or `none`.
+  ///
+  /// ```
+  /// state todos: List<Todo> = storage.load("todos") ?? []
+  /// watch todos { storage.save("todos", todos) }
+  /// ```
+  ///
+  /// The text can be one of an older version of the program. It is read as `json.decode` does: what has a default may be missing, and what the type
+  /// doesn't have is left out. If it doesn't fit, this gives `none`, says why in the log, and keeps the text under `"$key.old"`, because the next
+  /// `save` takes its place.
+  func load<T: Codable>(key: string) -> T? {
+    let text = get(key)?
+    match json.decode<T>(text) {
+      case ok(value) => return value
+      case error(problem) {
+        set("$key.old", text)
+        let place = if problem.path == "" { "" } else { " at `${problem.path}`" }
+        print("error: what `storage` has under \"$key\" doesn't fit$place: ${problem.message}. It is under \"$key.old\" now.")
+        return none
+      }
+    }
+  }
   /// Waits until somebody else has changed this value: another window or page of the app. What this one sets isn't a change, and nothing is lost
   /// that happens between two calls.
   ///

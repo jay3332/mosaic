@@ -10,13 +10,13 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | partly: guards and `k.types`; the order is missing | 1 | medium |
 | [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | built | 1 | small |
 | [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | built | 1 | small |
-| [4](#4-offsets-in-parts-of-the-parent) | `offset_x: 50%` | not built | 1 | small |
+| [4](#4-offsets-in-parts-of-the-parent) | `offset_x: 50%` | not built, and larger than it looks | 1 | medium |
 | [5](#5-the-date-of-today) | `clock.today` | built | 1 | small |
 | [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | built, but for one message | 1 | small |
 | [7](#7-a-key-for-one-view) | `key room.id { … }` | built | 1 | small |
 | [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | built, but for one proposal | 1 | small |
 | [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | not built | 2 | large |
-| [10](#10-storage-keeps-values) | `storage` keeps values, not only text | not built | 2 | small |
+| [10](#10-storage-keeps-values) | `storage` keeps values, not only text | built, as `load` and `save` | 2 | small |
 | [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | built, but for the tools that show one component by itself | 2 | medium |
 | [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | not built | 3 | large |
 | [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | built | 3 | small |
@@ -140,6 +140,8 @@ Progress(label: "Steps done", value: .of(task.finished, task.steps.count))
 **Rejected.** `int / int` gives a `float`: then every index needs a conversion. A warning: there is no program in which the silent conversion is meant.
 
 ## 4 Offsets in parts of the parent
+
+*Not built.* The type and its conversions are small, but the part is of a length that only the layout knows, so all that reads an offset today without asking the layout has to learn it: painting, hit testing, `Found.bounds`, `animate` and `enter` in the scene, the boxes of the prover, and the styles in JavaScript, where `sticky`, the children of a `layout` and views with a gradient that covers use `position` themselves. Each of these can only be tried in a browser and with pictures. Until then `offset_x: self.width * Ratio.of(1, 3)` in the parent does it, after the first layout.
 
 **What for.** Events side by side in a calendar, pins on a picture, a playhead. Today they read `self.width`, are made after the first layout, and code runs whenever the window changes.
 
@@ -309,8 +311,8 @@ component Thread {
 Both have `at_start`, `at_end` (within 1px, or on the way there), `progress` along the main axis, and `is_at(name)`. It is `Equatable`, and a wish is never equal to a report. It is `Codable`: a report keeps `names`, `past`, `offset`, `at_start` and `at_end`, a wish itself. So a reader opens where one stopped:
 
 ```mosaic
-state place: ScrollPosition = storage.get("place") ?? .start
-watch place.names { await clock.sleep(1s); storage.set("place", place) }
+state place: ScrollPosition = storage.load("place") ?? .start
+watch place.names { await clock.sleep(1s); storage.save("place", place) }
 ```
 
 **Rules.** The main axis of a `.both` scroll is the vertical one.
@@ -349,25 +351,26 @@ DOM: `scrollTop` and `scrollLeft` in the phase after layout. `overflow-anchor: n
 
 ## 10 Storage keeps values
 
+Built in the library, as `load` and `save`, so that nothing is renamed: `get` and `set` stay for texts. A service may have functions with type parameters, an implementation inherits them, and they call its own `get` and `set`. So a replacement in a test has only those, and no code of errors is needed.
+
 **What for.** All eight programs that keep something (six of the new ones and two examples) turn it into text by hand, in five different ways.
 
 ```mosaic
 service todos {
   consume storage
-  state items: List<Todo> = storage.get("todos") ?? []
-  watch items { storage.set("todos", items) }
+  state items: List<Todo> = storage.load("todos") ?? []
+  watch items { storage.save("todos", items) }
 }
 ```
 
-- `get<T: Codable>(key: string) -> T?` and `set<T: Codable>(key: string, value: T)` keep the value as JSON. `read(key) -> string?` and `write(key, text)` are for a text as it is. `remove(key)` stays.
+- `load<T: Codable>(key: string) -> T?` and `save<T: Codable>(key: string, value: T)` keep the value as JSON. `get(key) -> string?` and `set(key, text)` are for a text as it is. `remove(key)` stays.
 - `T` comes from the type that is expected. Without one it is `type.unknown`, with a declared type as the help.
 - A field with a default may be missing in the text, and fields that the struct doesn't have are ignored, as in `json`. So a new field in something that is kept needs a default.
-- *If the text doesn't fit*, `get` gives `none`, writes the text to `"$key.old"`, and says it with `log.error`, with the key and the place in the text, in release builds too. Otherwise the next `set` would write an empty list over what somebody has made.
-- **`service.generic`** (error): a function of a service with type parameters has a body, and an implementation can't replace it. The message comes where one tries. It is lowered as a plain function that calls `read` and `write`, because a call of a service has no place for types in the IR. A replacement in a test has `read`, `write` and `remove`.
-- **Targets.** The two functions that exist are renamed to `read` and `write`. Nothing else.
+- *If the text doesn't fit*, `load` gives `none`, writes the text to `"$key.old"`, and prints a line that begins with `error: `, with the key and the place in the text, in release builds too. Otherwise the next `save` would write an empty list over what somebody has made.
+- **Targets.** Nothing changes for them.
 - **Tests.** Each `render` begins with an empty storage. `with { storage: … }` gives another.
 
-**Rejected.** `saved state x = …`: it would read and write something outside without a word in `consume`. Failing with a `Result`: there is nothing a program could do except what `get` does.
+**Rejected.** `saved state x = …`: it would read and write something outside without a word in `consume`. Failing with a `Result`: there is nothing a program could do except what `load` does.
 
 ## 11 Contexts without a default
 
@@ -905,7 +908,7 @@ Each is decided as written above. These are the ones that change what people fee
 4. **Sound stops while no window is visible** ([15](#15-sound)), also for a minimized window on a desktop, unless a player has `background: true`. *Recommended*, because it is the same everywhere. Ask again after the first real music program.
 5. **`int / int` isn't converted to `float` or `Ratio`**, as an error and not a warning ([3](#3-the-share-of-two-numbers)). *Recommended.* The first build with it will show whether the library depends on the conversion.
 6. **`;` between statements is always needed**, except between views ([8](#8-three-rules-made-exact)). *Recommended.* Only five examples in the specification and the tests of the grammar change, and a few lines in the skills.
-7. **`storage.get` and `set` keep values, and text moves to `read` and `write`** ([10](#10-storage-keeps-values)). *Recommended* before anything is released: later it would lose what people have stored.
+7. **The names in `storage`** ([10](#10-storage-keeps-values)). `load` and `save` keep values, `get` and `set` texts. The other way was that `get` and `set` keep values, and texts move to `read` and `write`. It would have to be decided before anything is released: later it would lose what people have stored.
 8. **Moving without dragging.** WCAG 2.5.7 wants a way with single presses for whatever can be carried. A `Grip` or a menu entry with `grip: true` is one. *Recommended*: a warning only with `mosaic check --strict`, and a line in the skill. As an ordinary warning it would be in the way of every first try.
 9. **Linux plays AAC and H.264 only if GStreamer is installed** ([16](#16-later-steps)). *Recommended*: own decoders mean patents and security work.
 

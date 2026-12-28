@@ -63,7 +63,7 @@ A service has `state`, `computed` and functions, like a component, but shows not
 
 ## Keep it for the next time
 
-`storage` is a service that comes with Mosaic. It keeps texts under a name, on this device, for the next start:
+`storage` is a service that comes with Mosaic. It keeps values under a name, on this device, for the next start:
 
 ```mosaic
 struct Book {
@@ -74,7 +74,7 @@ struct Book {
 
 service library {
   consume storage, random
-  state books: List<Book> = json.decode<List<Book>>(storage.get("books") ?? "[]").or([])
+  state books: List<Book> = storage.load("books") ?? []
 
   func add(title: string) { books.push(Book(id: random.id(), title: title)) }
   func set_read(id: string, is_read: bool) {
@@ -84,7 +84,7 @@ service library {
   }
   func remove(id: string) { books.remove_where(book => book.id == id) }
 
-  watch books { storage.set("books", json.encode(books)) }
+  watch books { storage.save("books", books) }
 }
 
 export component App {
@@ -126,7 +126,9 @@ export component App {
 
 ![A field and a button, and below it the books that were there the last time](library-kept.png)
 
-- `json.encode` makes a text of any value, and `json.decode<List<Book>>` a value of a text again. That can fail, for instance when the text is damaged, and `.or([])` says what to take then.
+- `storage.save` keeps any plain value, and `storage.load` gives it back. The first time there is none, and `?? []` says what to take then.
+- What is kept outlives your program as it is today. If you give `Book` a new field, give the field a default, or the books from before don't fit any more. `load` gives `none` for what doesn't fit, says so in the log, and keeps the old text under `"books.old"`.
+- `storage.set` and `storage.get` do the same with a text as it is. The text of a value is JSON, as `json.encode` writes it.
 - `watch books { … }` runs each time after `books` has changed. No matter which function changed it: it is kept.
 - If the app has two windows, or the page is open twice, `await storage.changed("books")` waits until the other one has written something. Read the value again then.
 - `random.id()` gives a name that no other book has. Counting would give the same number twice after something was removed.
