@@ -1,7 +1,7 @@
 //! `app A { … }`
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Fidelity, FuncId, Optimize, ThemeId, TyId, TypeTable, Window};
+use mosaic_ir::{ContextId, Fidelity, FuncId, Optimize, ThemeId, TyId, TypeTable, Window};
 use mosaic_syntax::ast::{self, ItemKind};
 
 use super::constants::{Constant, Goal};
@@ -109,6 +109,7 @@ impl<'a> Checker<'a> {
             own_answer: None,
             site: None,
             provides: Vec::new(),
+            contexts: Vec::new(),
             on_stop: None,
             is_command: false,
             span: ast.name.span,
@@ -250,6 +251,7 @@ impl<'a> Checker<'a> {
                     .label(first.event.span, "the first one is here"),
                 );
             } else {
+                self.guard_of_other(handler);
                 found = Some(handler);
             }
         }
@@ -398,6 +400,11 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Whether a context is the `locale` of the library. The window follows it too, with its fonts and the direction of its lines.
+    fn is_locale(&self, id: ContextId) -> bool {
+        self.program.contexts[id].name == "locale" && self.modules[self.contexts[id].module].is_std
+    }
+
     fn services_of_app(
         &mut self,
         module: ModuleId,
@@ -412,21 +419,45 @@ impl<'a> Checker<'a> {
             };
             let service = match entry.map(|e| e.def) {
                 Some(Def::Service(service)) => service,
+                Some(Def::Context(id)) if self.is_locale(id) => {
+                    self.report(
+                        Diagnostic::error(
+                            "app.provide",
+                            name.span,
+                            "the app has the `locale` that fits the person best",
+                        )
+                        .note("a part of a window can have another one: `provide locale = … { … }` around its views"),
+                    );
+                    self.provided_for_nothing(value, module);
+                    continue;
+                }
+                Some(Def::Context(id)) => {
+                    let env = Env::module(module);
+                    let (code, effects) = self.context_of_app(id, value, name.span, env);
+                    self.apps.constants.push(Constant {
+                        effects,
+                        what: "the value of a context",
+                        code: "const.not_pure",
+                        goal: Goal::Nowhere,
+                    });
+                    if let Some(twice) = once.add(name.name, name.span, "app.provide") {
+                        self.report(twice);
+                    } else if let Some(app) = &mut self.program.app {
+                        app.contexts.push((id, code));
+                    }
+                    continue;
+                }
                 other => {
                     if let Some(other) = other.filter(|def| *def != Def::Error) {
                         let what = self.what(other);
-                        let mut diagnostic = Diagnostic::error(
+                        self.report(Diagnostic::error(
                             "app.provide",
                             name.span,
-                            format!("`{}` is {what}, and an app provides services", name.name),
-                        );
-                        if let Def::Context(_) = other {
-                            diagnostic = diagnostic.note(format!(
-                                "the value of a context is given where views are: `provide {} = … {{ … }}` in the window",
+                            format!(
+                                "`{}` is {what}, and an app provides services and contexts",
                                 name.name
-                            ));
-                        }
-                        self.report(diagnostic);
+                            ),
+                        ));
                     }
                     self.provided_for_nothing(value, module);
                     continue;

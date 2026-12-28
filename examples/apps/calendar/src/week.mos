@@ -122,8 +122,8 @@ export component WeekView {
               events: agenda.on_day(day),
               line: if day == today { time.hour * 60 + time.minute } else { none },
               fill: true,
-              on open(e) => open(e),
-              on create(e) => create(e),
+              on open,
+              on create,
             )
           }
         }

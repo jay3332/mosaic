@@ -81,6 +81,9 @@ component Pay {
   }
 }
 import std.ui.{Button}
+>> warning provide.outer 23:68 `payments.charge(3)`: `payments` here isn't the one that this block provides
+>>   note: a component doesn't see what it provides itself, only the components inside do
+>>   note: put what is inside into a component of its own, which consumes it
 >> warning statement.lost_error 23:68 `payments.charge(3)`: this gives a `Result<string, PayError>`, and nothing looks at whether it has failed
 >>   note: `let _ = await …` says that it doesn't matter
 >>   fix (likely): say what happens then: 23:68 `` -> `if let .error(e) = await `, 23:86 `` -> ` { … }`

@@ -1,6 +1,6 @@
 //! What generic code can ask of numbers, and of types with signs of their own.
 //!
-//! A type has these when it says so. Its sign can stand in the type or in the `extend`: with `func +` in `Money`, `extend Money: Add { }`
+//! A type has these when it says so. Its sign can stand in the type or in the `extend`: with `func +` in `Money`, `extend Money: Add {}`
 //! is all. For `%`, `&` and signs in front, a program declares a trait of its own, `trait Rest { func %(by: Self) -> Self }`.
 
 /// Has `a + b`, where both and the sum are of this type.
@@ -46,138 +46,182 @@ export trait Summable: Add {
   const zero: Self
 }
 
-extend int: Add { }
-extend int: Subtract { }
-extend int: Multiply { }
-extend int: Divide { }
-extend int: Summable { const zero = 0 }
+extend int: Add {}
+extend int: Subtract {}
+extend int: Multiply {}
+extend int: Divide {}
+extend int: Summable {
+  const zero = 0
+}
 
-extend int8: Add { }
-extend int8: Subtract { }
-extend int8: Multiply { }
-extend int8: Divide { }
-extend int8: Summable { const zero = 0 }
+extend int8: Add {}
+extend int8: Subtract {}
+extend int8: Multiply {}
+extend int8: Divide {}
+extend int8: Summable {
+  const zero = 0
+}
 
-extend int16: Add { }
-extend int16: Subtract { }
-extend int16: Multiply { }
-extend int16: Divide { }
-extend int16: Summable { const zero = 0 }
+extend int16: Add {}
+extend int16: Subtract {}
+extend int16: Multiply {}
+extend int16: Divide {}
+extend int16: Summable {
+  const zero = 0
+}
 
-extend int64: Add { }
-extend int64: Subtract { }
-extend int64: Multiply { }
-extend int64: Divide { }
-extend int64: Summable { const zero = 0 }
+extend int64: Add {}
+extend int64: Subtract {}
+extend int64: Multiply {}
+extend int64: Divide {}
+extend int64: Summable {
+  const zero = 0
+}
 
-extend uint8: Add { }
-extend uint8: Subtract { }
-extend uint8: Multiply { }
-extend uint8: Divide { }
-extend uint8: Summable { const zero = 0 }
+extend uint8: Add {}
+extend uint8: Subtract {}
+extend uint8: Multiply {}
+extend uint8: Divide {}
+extend uint8: Summable {
+  const zero = 0
+}
 
-extend uint16: Add { }
-extend uint16: Subtract { }
-extend uint16: Multiply { }
-extend uint16: Divide { }
-extend uint16: Summable { const zero = 0 }
+extend uint16: Add {}
+extend uint16: Subtract {}
+extend uint16: Multiply {}
+extend uint16: Divide {}
+extend uint16: Summable {
+  const zero = 0
+}
 
-extend uint32: Add { }
-extend uint32: Subtract { }
-extend uint32: Multiply { }
-extend uint32: Divide { }
-extend uint32: Summable { const zero = 0 }
+extend uint32: Add {}
+extend uint32: Subtract {}
+extend uint32: Multiply {}
+extend uint32: Divide {}
+extend uint32: Summable {
+  const zero = 0
+}
 
-extend uint64: Add { }
-extend uint64: Subtract { }
-extend uint64: Multiply { }
-extend uint64: Divide { }
-extend uint64: Summable { const zero = 0 }
+extend uint64: Add {}
+extend uint64: Subtract {}
+extend uint64: Multiply {}
+extend uint64: Divide {}
+extend uint64: Summable {
+  const zero = 0
+}
 
-extend float: Add { }
-extend float: Subtract { }
-extend float: Multiply { }
-extend float: Divide { }
-extend float: Summable { const zero = 0.0 }
+extend float: Add {}
+extend float: Subtract {}
+extend float: Multiply {}
+extend float: Divide {}
+extend float: Summable {
+  const zero = 0.0
+}
 
-extend float32: Add { }
-extend float32: Subtract { }
-extend float32: Multiply { }
-extend float32: Divide { }
-extend float32: Summable { const zero = 0.0 }
+extend float32: Add {}
+extend float32: Subtract {}
+extend float32: Multiply {}
+extend float32: Divide {}
+extend float32: Summable {
+  const zero = 0.0
+}
 
-extend px: Add { }
-extend px: Subtract { }
-extend px: Multiply<float> { }
-extend px: Multiply<Ratio> { }
-extend px: Divide<float> { }
-extend px: Divide<Ratio> { }
-extend px: Divide { type Output = float }
-extend px: Summable { const zero = 0px }
+extend px: Add {}
+extend px: Subtract {}
+extend px: Multiply<float> {}
+extend px: Multiply<Ratio> {}
+extend px: Divide<float> {}
+extend px: Divide<Ratio> {}
+extend px: Divide {
+  type Output = float
+}
+extend px: Summable {
+  const zero = 0px
+}
 
-extend fr: Add { }
-extend fr: Subtract { }
-extend fr: Multiply<float> { }
-extend fr: Multiply<Ratio> { }
-extend fr: Divide<float> { }
-extend fr: Divide<Ratio> { }
-extend fr: Divide { type Output = float }
-extend fr: Summable { const zero = 0fr }
+extend fr: Add {}
+extend fr: Subtract {}
+extend fr: Multiply<float> {}
+extend fr: Multiply<Ratio> {}
+extend fr: Divide<float> {}
+extend fr: Divide<Ratio> {}
+extend fr: Divide {
+  type Output = float
+}
+extend fr: Summable {
+  const zero = 0fr
+}
 
-extend deg: Add { }
-extend deg: Subtract { }
-extend deg: Multiply<float> { }
-extend deg: Multiply<Ratio> { }
-extend deg: Divide<float> { }
-extend deg: Divide<Ratio> { }
-extend deg: Divide { type Output = float }
-extend deg: Summable { const zero = 0deg }
+extend deg: Add {}
+extend deg: Subtract {}
+extend deg: Multiply<float> {}
+extend deg: Multiply<Ratio> {}
+extend deg: Divide<float> {}
+extend deg: Divide<Ratio> {}
+extend deg: Divide {
+  type Output = float
+}
+extend deg: Summable {
+  const zero = 0deg
+}
 
-extend Duration: Add { }
-extend Duration: Subtract { }
-extend Duration: Multiply<float> { }
-extend Duration: Multiply<Ratio> { }
-extend Duration: Divide<float> { }
-extend Duration: Divide<Ratio> { }
-extend Duration: Divide { type Output = float }
-extend Duration: Summable { const zero = 0s }
+extend Duration: Add {}
+extend Duration: Subtract {}
+extend Duration: Multiply<float> {}
+extend Duration: Multiply<Ratio> {}
+extend Duration: Divide<float> {}
+extend Duration: Divide<Ratio> {}
+extend Duration: Divide {
+  type Output = float
+}
+extend Duration: Summable {
+  const zero = 0s
+}
 
-extend Ratio: Add { }
-extend Ratio: Subtract { }
-extend Ratio: Multiply<float> { }
-extend Ratio: Multiply { }
-extend Ratio: Divide<float> { }
-extend Ratio: Divide { type Output = float }
-extend Ratio: Summable { const zero = 0% }
+extend Ratio: Add {}
+extend Ratio: Subtract {}
+extend Ratio: Multiply<float> {}
+extend Ratio: Multiply {}
+extend Ratio: Divide<float> {}
+extend Ratio: Divide {
+  type Output = float
+}
+extend Ratio: Summable {
+  const zero = 0%
+}
 
-extend ByteSize: Add { }
-extend ByteSize: Subtract { }
-extend ByteSize: Multiply<float> { }
-extend ByteSize: Multiply<Ratio> { }
-extend ByteSize: Divide<float> { }
-extend ByteSize: Divide<Ratio> { }
-extend ByteSize: Divide { type Output = float }
-extend ByteSize: Summable { const zero = 0b }
+extend ByteSize: Add {}
+extend ByteSize: Subtract {}
+extend ByteSize: Multiply<float> {}
+extend ByteSize: Multiply<Ratio> {}
+extend ByteSize: Divide<float> {}
+extend ByteSize: Divide<Ratio> {}
+extend ByteSize: Divide {
+  type Output = float
+}
+extend ByteSize: Summable {
+  const zero = 0b
+}
 
-extend Point: Add { }
-extend Point: Subtract { }
-extend Point: Multiply<float> { }
-extend Point: Divide<float> { }
+extend Point: Add {}
+extend Point: Subtract {}
+extend Point: Multiply<float> {}
+extend Point: Divide<float> {}
 
-extend float2: Add { }
-extend float2: Subtract { }
-extend float2: Multiply<float> { }
-extend float2: Multiply { }
-extend float2: Divide<float> { }
+extend float2: Add {}
+extend float2: Subtract {}
+extend float2: Multiply<float> {}
+extend float2: Multiply {}
+extend float2: Divide<float> {}
 
-extend float3: Add { }
-extend float3: Subtract { }
-extend float3: Multiply<float> { }
-extend float3: Multiply { }
-extend float3: Divide<float> { }
+extend float3: Add {}
+extend float3: Subtract {}
+extend float3: Multiply<float> {}
+extend float3: Multiply {}
+extend float3: Divide<float> {}
 
-extend float4: Add { }
-extend float4: Subtract { }
-extend float4: Multiply<float> { }
-extend float4: Multiply { }
-extend float4: Divide<float> { }
+extend float4: Add {}
+extend float4: Subtract {}
+extend float4: Multiply<float> {}
+extend float4: Multiply {}
+extend float4: Divide<float> {}

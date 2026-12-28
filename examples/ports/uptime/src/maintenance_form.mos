@@ -216,7 +216,8 @@ component MomentField {
         // Its name is for people who can't see that it belongs to the day beside it
         Row(label: "$label, ${texts.time}", role: .group) {
           TimeField(
-            label: "",
+            label: texts.time,
+            hide_label: true,
             value: moment.time,
             width: 116px,
             on change(time) => change(moment.with(time: time)),

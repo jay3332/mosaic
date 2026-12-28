@@ -194,7 +194,7 @@ impl From<&Item> for Tree {
             ItemKind::Context(c) => Tree::new("context")
                 .with(&c.name)
                 .with(&c.ty)
-                .with(&c.default),
+                .all(&c.default),
             ItemKind::Service(s) => s.into(),
             ItemKind::Layout(p) => primitive("layout", p),
             ItemKind::Draw(p) => primitive("draw", p),
@@ -612,6 +612,7 @@ impl From<&Handler> for Tree {
             .at(handler.span)
             .with(&handler.event)
             .group("params", &handler.params)
+            .group("if", handler.guard.iter().map(|guard| &guard.cond))
             .with(&handler.body)
     }
 }

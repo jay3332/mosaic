@@ -335,7 +335,10 @@ impl<'w> Hands<'w> {
     }
 
     /// Presses the key that types a text together with the shortcut key.
-    pub fn shortcut(&mut self, text: &str) -> Result<(), Trap> {
+    pub fn shortcut(&mut self, text: &str, shift: bool) -> Result<(), Trap> {
+        // A letter is a capital one then.
+        let capital = shift.then(|| text.to_uppercase());
+        let text = capital.as_deref().unwrap_or(text);
         let named = if text == " " {
             NamedKey::Space
         } else {
@@ -346,6 +349,7 @@ impl<'w> Hands<'w> {
             text,
             Modifiers {
                 control: true,
+                shift,
                 ..Modifiers::default()
             },
         )

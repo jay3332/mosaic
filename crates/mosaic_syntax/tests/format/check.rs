@@ -73,10 +73,40 @@ fn split(module: &Module) -> (Vec<String>, String) {
     (imports, Tree::from(&rest).to_string())
 }
 
+/// A tree on one line, with the short form of each handler that only calls the event of the same name.
+fn passed_on(tree: &str) -> String {
+    let tree = tree.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut parts = tree.split("(on=> ");
+    let mut short = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let name = part.split(' ').next().unwrap_or_default();
+        let mut rest = &part[name.len()..];
+        let mut params = "";
+        if let Some(inside) = rest.strip_prefix(" (params ") {
+            (params, rest) = inside.split_once(')').unwrap_or_default();
+        }
+        let args: Vec<String> = params.split(' ').map(|p| format!("(arg {p})")).collect();
+        let call = match params {
+            "" => format!(" (block (call {name} ())))"),
+            _ => format!(" (block (call {name} (() {}))))", args.join(" ")),
+        };
+        match rest.strip_prefix(&call) {
+            Some(rest) => short.push_str(&format!("(on {name}){rest}")),
+            None => short.push_str(&format!("(on=> {part}")),
+        }
+    }
+    short
+}
+
 fn same_meaning(before: &Module, after: &Module) -> Result<(), String> {
-    let (before, after) = (split(before), split(after));
+    let (mut before, mut after) = (split(before), split(after));
     if before.0 != after.0 {
         return Err(format!("other imports: {:?} and {:?}", before.0, after.0));
+    }
+    if before.1 != after.1 {
+        // `on open(e) => open(e)` became `on open`.
+        before.1 = passed_on(&before.1);
+        after.1 = passed_on(&after.1);
     }
     let differs = before.1.lines().zip(after.1.lines()).find(|(a, b)| a != b);
     match differs {

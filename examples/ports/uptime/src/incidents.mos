@@ -65,7 +65,7 @@ component IncidentCard {
     Text(incident.title, font: font.heading, role: .heading, level: 2)
     Text(incident.content)
     Dates(incident, tint: look_of.1.faded(85%))
-    if is_editing { IncidentButtons(incident, page: page, on edit => edit()) }
+    if is_editing { IncidentButtons(incident, page: page, on edit) }
   }
 }
 

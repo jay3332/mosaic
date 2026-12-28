@@ -114,7 +114,7 @@ export struct Code {
   mutating func press_shortcut(k: Key) -> bool {
     if k.shortcut("a") {
       select(0, text.count)
-    } else if k.shortcut("z") && k.modifiers.shift {
+    } else if k.shortcut("z", shift: true) {
       redo()
     } else if k.shortcut("z") {
       undo()

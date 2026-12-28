@@ -109,7 +109,7 @@ component Tile {
     cursor: .pointer,
     background: raw #000000,
     on hover(inside) => over = inside,
-    on click => click(),
+    on click,
   ) {
     Picture(
       scene_of_continent(name),
@@ -240,6 +240,6 @@ component SearchButton {
     radius: radius.xl,
     icon: .search,
     disabled: !enabled,
-    on click => click(),
+    on click,
   ) { texts.search }
 }

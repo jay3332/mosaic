@@ -177,6 +177,9 @@ def wanted(diagnostics, options):
         for fix in diagnostic.get("fixes", []):
             if not fix["certain"] or not WANTED.match(fix["title"]):
                 continue
+            # `json.` in front of a name, and nothing like `self.` or `T.Item`.
+            if re.match(r"write `\w+\.", fix["title"]) and not all(re.fullmatch(r"(?!self\b)[a-z]\w*\.", edit["text"]) for edit in fix["edits"]):
+                continue
             for edit in fix["edits"]:
                 path = Path(edit["file"]).resolve()
                 place = (edit["start"], edit["end"])
@@ -218,20 +221,25 @@ def wanted(diagnostics, options):
 def in_place(path, options):
     """A package or a file on its own, which is changed where it is."""
     count, found = 0, checked(path, options)
+    # Whether a file was formatted before. Others are left as they are.
+    was_formatted = {}
     for _ in range(100):
         edits = {} if options.list else wanted(found, options)
         edits = {file: change for file, change in edits.items() if file.is_relative_to(path)}
         if not edits:
             break
         for file, (changes, lines) in edits.items():
+            if file not in was_formatted:
+                was_formatted[file] = not options.last_line and formatted(file, options, "--check")
             text = Text.plain(file.read_text(encoding="utf-8"))
             text.change(changes)
             if lines:
                 text.add_last_lines(lines)
             file.write_text(text.written(), encoding="utf-8")
             count += 1
-        if not options.last_line:
-            subprocess.run([options.mosaic, "fmt", *map(str, edits)], capture_output=True, check=False)
+        for file in edits:
+            if was_formatted[file]:
+                formatted(file, options)
         found = checked(path, options)
     return count, of_names(found)
 

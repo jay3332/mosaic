@@ -530,7 +530,7 @@ export component Dialog {
       has_cross: actions == none,
       border: color.line,
       radius: radius.xl,
-      on close => close(),
+      on close,
     ) { children }
   }
 }
@@ -694,7 +694,7 @@ export component Sheet {
       starts_at_cross: true,
       height: if from_bottom { .hug } else { .fill },
       radius: if from_bottom { Corners.top(radius.xl) } else { 0px },
-      on close => close(),
+      on close,
     ) { children }
   }
 }

@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use mosaic_abi::Address;
 use mosaic_base::Symbol;
 
 use super::dom::{Id, What};
@@ -648,7 +649,8 @@ impl<'a> Browser<'a> {
             if dom.around(id).any(is_disabled) {
                 return Err("a link that is disabled");
             }
-            if has(id, "_go") {
+            // Addresses that are only known now can lead out of the program, and then the browser follows them.
+            if has(id, "_go") && !Address::is_outside(&href) {
                 self.moves.set(true);
                 places.push(href);
             }

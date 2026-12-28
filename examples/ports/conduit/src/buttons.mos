@@ -16,7 +16,7 @@ export component HeartButton {
     label: "$action (${article.favorites})",
     hint: article.title,
     active: article.favorited,
-    on click => click(),
+    on click,
   ) {
     if words { "$action (${article.favorites})" } else { "${article.favorites}" }
   }
@@ -29,7 +29,7 @@ export component FollowButton {
   let on = author.bond is .following
   let words = if on { "Unfollow ${author.username.text}" } else { "Follow ${author.username.text}" }
 
-  Button(use Small, icon: if on { .check } else { .plus }, active: on, on click => click()) {
+  Button(use Small, icon: if on { .check } else { .plus }, active: on, on click) {
     Text(words, overflow: .ellipsis)
   }
 }

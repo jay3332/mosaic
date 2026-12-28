@@ -4,7 +4,7 @@ Status: working
 Updated: 2026-12-28 14:32 UTC
 Paths: crates/mosaic_check, crates/mosaic_ir, crates/mosaic_tools/src/{diff,docs,fix,stage}, crates/mosaic_lsp/src, crates/mosaic_fuzz/src, places that read themes and services by name in mosaic_js, mosaic_c, mosaic_interp and mosaic_prove, docs/work/small-prelude.md
 
-By the ninth machine, for [small-prelude.md](../small-prelude.md). `origin/prelude-base` is merged on top of `local/both-next`. The state `c65b4bfdb` compiled on GitHub at the first attempt and is in `local/both-next`. **What came after it isn't compiled yet**: `mosaic docs std`, the import in `mosaic bind`, and `Plain` hidden without the variable.
+By the ninth machine, for [small-prelude.md](../small-prelude.md). `origin/prelude-base` is merged on top of `local/both-next`. The state `c65b4bfdb` compiled on GitHub at the first attempt and is in `local/both-next`. **What came after it isn't compiled yet**: `mosaic docs std`, the import in `mosaic bind`, `Plain` hidden without the variable, `style.literal` and `needs_base`.
 
 ## Done
 
@@ -25,7 +25,7 @@ By the ninth machine, for [small-prelude.md](../small-prelude.md). `origin/prelu
 
 - The expected messages of `cases/std_modules.txt` and `cases/offered_names.txt`, which need `UPDATE=1`.
 - Step 2: `theme.contrast_used`, which waits for step 3. In a package that has a token of its own beside one of `Base`, code of a theme that does extend `Base` gets the own one too.
-- The templates of `mosaic new` are in the branch `local/prelude-moved`, with `bare`: they are right in both forms, so there is no second set of them.
+- The template `bare`, and the one for a library without a design. As long as every file knows `Base`, `style.literal` warns of their `pad: 24px`, so they come with step 3. Their texts are in 9.4 of the plan; the other templates have their imports in `local/prelude-moved`.
 - The editor has no tests with the variable, since its sessions have no way to set it.
 
 ## Other than in the plan
@@ -35,6 +35,29 @@ By the ninth machine, for [small-prelude.md](../small-prelude.md). `origin/prelu
 - Without the variable the usual dark theme stays `BaseDark`. With it, it is the dark form of `Plain`.
 - `Base` still has all its tokens and doesn't extend `Plain`. `File` in `markdown.mos` keeps its name, and `std.markdown` calls it `Document`. Both change with step 3.
 - `theme.contrast_used` waits for step 3: its example in `codes` and its random mistake are checked without the variable, where it can't come up.
+
+## The moved programs, `local/prelude-moved`
+
+They were moved with `tools/imports.py` and the command of `c65b4bfdb`, and are right with and without the variable. An import of a name that is known anyway gives no warning without the variable, so nothing had to be decided there.
+
+| Moved | Checked |
+|---|---|
+| Examples, ports, site, playground, screens of the skills: MOVED1 | Each says the same as before, in both modes |
+| Programs in the guide, the skills, the tutorials and the design documents | `docs/guide/check.py` and `skills/check.py` in both modes. Pieces in the design documents that name things which don't exist keep these mistakes |
+| `.mos` files, templates and golden cases under `crates` | MOVED2 |
+
+What the moves showed, and what was corrected in the checker:
+
+- `style.literal` warned in a file that imports nothing.
+- Only the first theme of a package was told to extend `Base`. Four themes were silent beside one that does, and would have lost their hue.
+- `import std.ui.{Base}` counted as unused without the variable where a theme extends `Base` without saying so (`ports/orca`).
+- A file `markdown.mos` that imports `markdown` meant the library. It gets the fix now.
+
+Not moved:
+
+- Programs in strings of Rust. `tools/imports.py` can do it, but only a run of all tests shows which of them name positions.
+- Sentences that say "the library needs no import", in `skills/mosaic/references/language.md`, `crates/mosaic_tools/src/docs/language.md` and the guide. They are true until step 3, and 9.3 and 12 of the plan have the new ones.
+- The specification.
 
 ## What steps 3 and 4 need
 

@@ -69,12 +69,7 @@ component StoryText {
   let article = story.article
 
   Column(gap: space.xl) {
-    let bar = StoryBar(
-      article,
-      on heart => heart(),
-      on follow => follow(),
-      on deleted => router.replace(Place.home.path),
-    )
+    let bar = StoryBar(article, on heart, on follow, on deleted => router.replace(Place.home.path))
     Column(gap: space.lg, pad_top: space.lg) {
       Heading(article.title, level: 1)
       if article.description != "" {

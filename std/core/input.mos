@@ -181,9 +181,9 @@ export struct Key {
   func leads_on(direction: TextDirection) -> bool =
     self.is(if direction == .right_to_left { .left } else { .right })
   /// True for the shortcut key with this character: `k.shortcut("s")`, `k.shortcut(">")`. Another key may be needed to type it,
-  /// as Shift is for `>` on many keyboards.
-  func shortcut(text: string) -> bool =
-    command && (base == text && !modifiers.alt || self.text == text && self.text != base)
+  /// as Shift is for `>` on many keyboards. `k.shortcut("z", shift: true)` is the one with Shift, and `k.shortcut("z")` the one without.
+  func shortcut(text: string, shift: bool = false) -> bool =
+    command && (base == text && !modifiers.alt && modifiers.shift == shift || self.text == text && self.text != base)
   /// True when this character is typed: `k.types("n")`, but not Command+N, Control+N or Meta+N. Alt may be held, because some keyboards need it
   /// for signs such as `@`.
   func types(text: string) -> bool = self.text == text && !command && !modifiers.control && !modifiers.meta

@@ -40,7 +40,7 @@ export component SyncUpForm {
   Sheet(
     title: heading,
     edge: if window.width < 600px { .window_bottom } else { .window_end },
-    on close => close(),
+    on close,
     actions: Row(gap: space.sm) {
       Button(on click => close()) { cancel }
       Button(use Primary, on click => save(draft)) { confirm }

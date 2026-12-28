@@ -154,6 +154,9 @@ impl<'p> Scan<'p> {
         for (_, provided) in program.app.iter().flat_map(|app| &app.provides) {
             self.provided(provided);
         }
+        for (_, value) in program.app.iter().flat_map(|app| &app.contexts) {
+            self.code(value);
+        }
 
         // Functions that something else calls.
         let mut open = Vec::new();

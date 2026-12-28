@@ -57,7 +57,7 @@ export component SnapPicker {
     ) {
       Text(short(choice), font: font.body.numeric, min_width: 40px, text_align: .center)
       if is_open {
-        Popover(on close => is_open = false) { SnapForm(choice: choice, on change(to) => change(to)) }
+        Popover(on close => is_open = false) { SnapForm(choice: choice, on change) }
       }
     }
   }

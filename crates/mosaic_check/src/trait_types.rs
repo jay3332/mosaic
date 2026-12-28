@@ -86,7 +86,8 @@ pub(crate) struct ExtendHead {
 pub(crate) struct TypesOfTraits<'a> {
     known: crate::hash::Map<TraitId, TraitTypes>,
     /// What a bound says about a type, `S: Source<Item = int>`: by the definition of the type parameter or trait, and the path behind it.
-    given: crate::hash::Map<(DefinitionId, Symbol), TyId>,
+    /// Each with the definition in the trait, as two traits can have a type with the same name.
+    given: crate::hash::Map<(DefinitionId, Symbol), Vec<(TyId, DefinitionId)>>,
     /// The paths of [`Self::given`] for each definition.
     paths: crate::hash::Map<DefinitionId, Vec<Symbol>>,
     pub givers: Vec<Giver<'a>>,
@@ -510,7 +511,7 @@ impl<'a> Checker<'a> {
                 }
             };
             if given.is_some() {
-                self.give(root.0, here, arg.unwrap_or(TypeTable::ERROR));
+                self.give(root.0, here, arg.unwrap_or(TypeTable::ERROR), ty.def);
             }
             args.push(arg.unwrap_or(TypeTable::ERROR));
         }
@@ -531,9 +532,10 @@ impl<'a> Checker<'a> {
         if let Some(place) = self.traits[id] {
             let paths = self.trait_types.paths.get(&place.def);
             for path in paths.cloned().unwrap_or_default() {
-                if let Some(ty) = self.trait_types.given.get(&(place.def, path)).copied() {
+                let given = self.trait_types.given.get(&(place.def, path)).cloned();
+                for (ty, def) in given.unwrap_or_default() {
                     let ty = self.subst(ty, &args, Some(own));
-                    self.give(root.0, joined(&before, path.as_str()), ty);
+                    self.give(root.0, joined(&before, path.as_str()), ty, def);
                 }
             }
         }
@@ -606,9 +608,19 @@ impl<'a> Checker<'a> {
         theirs.get(index as usize).copied()
     }
 
-    fn give(&mut self, root: DefinitionId, path: Symbol, ty: TyId) {
-        if self.trait_types.given.insert((root, path), ty).is_none() {
+    fn give(&mut self, root: DefinitionId, path: Symbol, ty: TyId, def: DefinitionId) {
+        let all = self.trait_types.given.entry((root, path)).or_default();
+        if all.is_empty() {
             self.trait_types.paths.entry(root).or_default().push(path);
+        }
+        // The bounds of a declaration can be read again, and know more then.
+        let missing = TypeTable::ERROR;
+        if ty == missing && all.iter().any(|(_, of)| *of == def) {
+            return;
+        }
+        all.retain(|(known, of)| *of != def || *known != missing);
+        if !all.contains(&(ty, def)) {
+            all.push((ty, def));
         }
     }
 
@@ -1084,8 +1096,11 @@ impl<'a> Checker<'a> {
         };
         if let (Some(root), Some((_, behind))) = (root, whole.split_once('.')) {
             let key = (root, Symbol::new(behind));
-            let given = self.trait_types.given.get(&key).copied();
-            found.extend(given.map(|ty| (ty, None)));
+            let given = self.trait_types.given.get(&key).cloned();
+            let given = given.unwrap_or_default();
+            // `L: Lines + Source`, where `Lines` is a `Source<Item = int>`: the same type, and one of both says what it is.
+            found.retain(|(_, def)| !given.iter().any(|(_, of)| Some(*of) == *def));
+            found.extend(given.into_iter().map(|(ty, def)| (ty, Some(def))));
         }
         found
     }
@@ -1366,13 +1381,12 @@ impl<'a> Checker<'a> {
                     "`{trait_name}` asks for the trait `{name}`, and `{shown}` doesn't have it"
                 ),
             );
-            let line =
-                match ast.generics.is_empty() && self.has_all_of(this, above, &above_args, env) {
-                    true => {
-                        self.extend_beside(ast, above, format!("extend {shown}: {name} {{ }}"), env)
-                    }
-                    false => None,
-                };
+            let line = match ast.generics.is_empty()
+                && self.has_all_of(this, above, &above_args, env)
+            {
+                true => self.extend_beside(ast, above, format!("extend {shown}: {name} {{}}"), env),
+                false => None,
+            };
             self.report(match line {
                 Some((line, edits)) => {
                     diagnostic.fix_edits(FixStatus::Certain, format!("write `{line}`"), edits)

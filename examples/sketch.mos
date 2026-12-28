@@ -92,7 +92,7 @@ export component App {
         drawing.undo()
         return true
       }
-      if k.shortcut("y") {
+      if k.shortcut("y") || k.shortcut("z", shift: true) {
         drawing.redo()
         return true
       }

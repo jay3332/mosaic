@@ -6,6 +6,7 @@ func text(x: int??) -> string {
   if let y = x { if let z = y { return "some $z" } else { return "some none" } }
   return "none"
 }
+component App { Text("") }
 test "script" {
   print(text(inside<int?>(none)))
   print(text(inside<int?>(5)))

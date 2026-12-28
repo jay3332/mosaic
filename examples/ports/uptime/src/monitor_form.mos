@@ -375,7 +375,7 @@ component NewGroup {
   FormDialog(
     title: texts.new_group,
     actions: Button(use Primary, disabled: name.trim() == "", on click => finish()) { texts.confirm },
-    on close => close(),
+    on close,
   ) {
     TextField(label: texts.group_name, value: bind name, autofocus: true, on submit => finish())
   }

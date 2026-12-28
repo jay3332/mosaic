@@ -173,6 +173,6 @@ export component Words {
     cursor: .pointer,
     radius: radius.xs,
     when hovered { set underline = true },
-    on click => click(),
+    on click,
   )
 }

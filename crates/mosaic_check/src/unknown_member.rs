@@ -5,7 +5,6 @@ use crate::checker::Checker;
 use crate::decl::{Def, MemberId, MemberKind, Source};
 use crate::members::{Candidate, Env, Unfit, Written};
 use crate::suggest::{OWN_THEME, Use, foreign, foreign_where};
-use crate::syms::sym;
 use crate::text::{list_of_names, similar};
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{TraitId, Ty, TyId, TypeTable};
@@ -146,7 +145,12 @@ impl<'a> Checker<'a> {
         }
         // `url.encode(url)`: the value has the name of the module, and the nearer name counts.
         let module = self.text(object);
-        if ["json", "url"].contains(&module) && [sym().encode, sym().decode].contains(&name.name) {
+        let of_module = match module {
+            "json" => &["encode", "decode"][..],
+            "url" => &["encode", "decode", "full", "slug"],
+            _ => &[],
+        };
+        if of_module.contains(&name.name.as_str()) {
             let hidden = match self.is_strict() {
                 true => format!("the module `std.{module}`"),
                 false => format!("the `{module}` of the library"),

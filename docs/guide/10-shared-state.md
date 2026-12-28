@@ -65,7 +65,7 @@ A service has `state`, `computed` and functions, like a component, but shows not
 
 ## Keep it for the next time
 
-`storage` is a service that comes with Mosaic. It keeps texts under a name, on this device, for the next start:
+`storage` is a service that comes with Mosaic. It keeps values under a name, on this device, for the next start:
 
 ```mosaic
 import std.json
@@ -79,7 +79,7 @@ struct Book {
 
 service library {
   consume storage, random
-  state books: List<Book> = json.decode<List<Book>>(storage.get("books") ?? "[]").or([])
+  state books: List<Book> = storage.load("books") ?? []
 
   func add(title: string) { books.push(Book(id: random.id(), title: title)) }
   func set_read(id: string, is_read: bool) {
@@ -89,7 +89,7 @@ service library {
   }
   func remove(id: string) { books.remove_where(book => book.id == id) }
 
-  watch books { storage.set("books", json.encode(books)) }
+  watch books { storage.save("books", books) }
 }
 
 export component App {
@@ -131,7 +131,9 @@ export component App {
 
 ![A field and a button, and below it the books that were there the last time](library-kept.png)
 
-- `json.encode` makes a text of any value, and `json.decode<List<Book>>` a value of a text again. That can fail, for instance when the text is damaged, and `.or([])` says what to take then.
+- `storage.save` keeps any plain value, and `storage.load` gives it back. The first time there is none, and `?? []` says what to take then.
+- What is kept outlives your program as it is today. If you give `Book` a new field, give the field a default, or the books from before don't fit any more. `load` gives `none` for what doesn't fit and prints why, and the next `save` keeps the old text under `"books.old"`.
+- `storage.set` and `storage.get` do the same with a text as it is. The text of a value is JSON, as `json.encode` writes it.
 - `watch books { … }` runs each time after `books` has changed. No matter which function changed it: it is kept.
 - If the app has two windows, or the page is open twice, `await storage.changed("books")` waits until the other one has written something. Read the value again then.
 - `random.id()` gives a name that no other book has. Counting would give the same number twice after something was removed.
@@ -142,7 +144,7 @@ export component App {
 
 | Service | For |
 |---|---|
-| `clock` | What time it is, and waiting |
+| `clock` | What time it is, the date of today, and waiting |
 | `random` | Chance, and names for new things |
 | `http` | Talking to servers |
 | `storage`, `files` | Keeping things |
@@ -166,9 +168,7 @@ import std.time.{Time}
 import std.ui.{Base}
 
 func greeting() -> string needs { clock } {
-  let now = clock.now()
-  let hour = Time.at(now, clock.utc_offset(now)).hour
-  return match hour {
+  return match clock.time().hour {
     case 5..11 => "Good morning"
     case 12..17 => "Good afternoon"
     case _ => "Good evening"
@@ -221,6 +221,11 @@ export component App {
 ![The same two titles twice, on the left with much room, on the right small and close](compact.png)
 
 `context` declares it with a value that holds when nobody says otherwise. `provide` gives another one to everything inside of its braces. `consume` reads it.
+
+Two things to know:
+
+- Often there is no value that is right when nobody says one. Then leave it out, `context currency: string`, and Mosaic reports every place where nothing provides it. For the whole app, one line in the `app` is enough: `provide currency = "EUR"`. A test gives it with `render Price(amount: 3) with { currency: "EUR" }`.
+- `provide` is for the components inside. The component that writes it still reads the value from around itself, also between the braces, and Mosaic warns there.
 
 ---
 

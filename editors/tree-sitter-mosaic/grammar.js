@@ -53,7 +53,7 @@ const LEADING_WORDS = [
   'test', 'explore', 'app', 'type',
   'property', 'event', 'state', 'computed', 'consume', 'watch',
   'private', 'static', 'mutating', 'pure', 'intrinsic',
-  'render', 'raw', 'bind', 'forall', 'exists', 'go', 'expect', 'provide', 'on', 'use', 'when',
+  'render', 'raw', 'bind', 'forall', 'exists', 'go', 'expect', 'provide', 'key', 'on', 'use', 'when',
 ];
 
 /** Contextual keywords that start a member of a component, and are names in every expression. */
@@ -621,6 +621,7 @@ export default grammar({
       $.while_statement,
       $.for_statement,
       $.provide_statement,
+      $.key_statement,
       $.defer_statement,
       $.expect_statement,
       $.go_statement,
@@ -657,6 +658,8 @@ export default grammar({
       field('value', $.expression),
       field('body', $.block),
     ),
+    /** `key id { … }`: what is in it begins anew with another value. */
+    key_statement: $ => seq('key', field('key', $.expression), field('body', $.block)),
     defer_statement: $ => prec.right(seq('defer', choice($.statement, $.block))),
     expect_statement: $ => prec.right(seq('expect', $.expression)),
     go_statement: $ => seq('go', field('state', $._lower_name)),
@@ -781,6 +784,7 @@ export default grammar({
       'on',
       field('event', $._lower_name),
       optional(field('parameters', $.handler_parameters)),
+      optional(seq('if', $._conditions)),
       // `on open` alone passes the event on.
       optional($._arrow_body),
     )),

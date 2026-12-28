@@ -10,6 +10,7 @@ use mosaic_syntax::ast::{self, Ident};
 
 use super::signature::{Declared, Members, view_sig};
 use super::{CellInfo, Sort, ViewSig, ViewTarget, Written};
+use crate::body::Handling;
 use crate::checker::Checker;
 use crate::decl::{Def, ModuleId, OtherId, TypeParams};
 use crate::index::{DefinitionId, DefinitionKind};
@@ -178,6 +179,13 @@ impl<'a> Checker<'a> {
         let every = self.every_view();
         let mut found: Vec<Handler> = Vec::new();
         let mut names: Vec<Ident> = Vec::new();
+        let keys = ast.handlers.iter().filter(|h| h.event.name == "key");
+        let keys: Vec<&'a ast::Handler> = keys.collect();
+        let last = keys.iter().copied().find(|h| h.guard.is_none());
+        let is_behind = |h: &ast::Handler| last.is_some_and(|l| l.span.start < h.span.start);
+        let guarded = keys.iter().copied();
+        let guarded = guarded.filter(|h| h.guard.is_some() && !is_behind(h));
+        let guarded: Vec<&'a ast::Handler> = guarded.collect();
         self.phase_here(&every, ast);
         for handler in &ast.handlers {
             let name = handler.event;
@@ -194,6 +202,27 @@ impl<'a> Checker<'a> {
                 continue;
             };
             self.index.refer(name.span, event.def);
+            let handling = if name.name == "key" {
+                if let Some(last) = last.filter(|_| handler.guard.is_some() && is_behind(handler)) {
+                    self.report(Checker::never_asked("gesture.handler", handler, last));
+                    continue;
+                }
+                // The first of them stands for all.
+                let is_known = handler.guard.is_some() || !is_behind(handler);
+                if is_known && names.iter().any(|n| n.name == name.name) {
+                    continue;
+                }
+                Handling {
+                    guarded: &guarded,
+                    last,
+                }
+            } else {
+                self.guard_of_other(handler);
+                Handling {
+                    guarded: &[],
+                    last: Some(handler),
+                }
+            };
             if let Some(first) = names.iter().find(|n| n.name == name.name) {
                 self.report(
                     Diagnostic::error(
@@ -210,7 +239,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             names.push(name);
-            let func = self.phase_handler(comp, event, handler);
+            let func = self.phase_handler(comp, event, handling);
             let Some(event) = EventId::from_name(name.name.as_str()) else {
                 continue;
             };

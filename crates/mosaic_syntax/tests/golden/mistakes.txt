@@ -2238,11 +2238,7 @@ func f() { g() ; h() }
 === extends trait
 trait A: B { func f() }
 ---
-1:8 error syntax.conformance at `: B`: a trait is implemented apart from the type: `extend A: Trait { … }`
-    note: Structs and enums can always be compared and copied; that needs no trait.
-    fix (Likely): remove it
----
-trait A { func f() }
+fine
 
 === fields with let
 struct A { let x: int; var y: int }
@@ -4102,8 +4098,8 @@ trait Named {
   func shown() -> string
 }
 ---
-2:3 error syntax.misplaced at `computed`: a trait lists functions only
-    note: Ask for a value with `func label() -> T`.
+2:3 error syntax.misplaced at `computed`: a trait lists functions, constants and types
+    note: Ask for a value with `func label() -> T`, or with `const label: T` for one that all values have in common.
 
 === private in a theme and an extern block
 theme T { color { private accent = #00aaff } private use Plain for Card }

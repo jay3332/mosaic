@@ -89,13 +89,51 @@ fn answers_count_until_something_changes() {
         Outcome::Held
     );
     let changed = open(&main.replace("A pear", "An apple"));
-    let changed = audit(&changed, &again, false).unwrap();
-    assert_eq!(outcome(&changed, "1.1.1"), Outcome::Open);
-    assert!(
-        changed
-            .page()
-            .contains("> Before the last change: yes, Ada Lovelace")
-    );
+    let page = audit(&changed, &again, false).unwrap().page();
+    let old = "> Before the last change: yes, Ada Lovelace, 2027-01-31\n> The star is decoration.\n\nAnswer:\n";
+    assert!(page.contains(old), "{page}");
+    // The old answer is there until somebody gives a new one.
+    let next = audit(&changed, &page, false).unwrap();
+    assert_eq!(outcome(&next, "1.1.1"), Outcome::Open);
+    assert_eq!(next.page(), page);
+    let page = answered(&page, "1.1.1", "yes, Ada Lovelace, 2027-02-01");
+    let next = audit(&changed, &page, false).unwrap();
+    assert_eq!(outcome(&next, "1.1.1"), Outcome::Held);
+    assert!(!next.page().contains("The star is decoration."));
+}
+
+#[test]
+fn all_lines_of_an_answer_stay() {
+    let workspace = open(&APP.replace("Image(asset(\"pear.png\")", "Icon(.star"));
+    let page = audit(&workspace, "", false).unwrap().page();
+    let answer = "yes, Ada Lovelace, 2027-01-31\n# Pages\n#3 is the ticket.\n\n## 2.5 hours\n- all of them\n<!-- to do: the next one -->\n> as agreed";
+    let page = answered(&page, "2.4.2", answer);
+    let next = audit(&workspace, &page, false).unwrap();
+    assert_eq!(outcome(&next, "2.4.2"), Outcome::Held);
+    let again = next.page();
+    assert!(again.contains(&format!("Answer: {answer}\n")), "{again}");
+    assert_eq!(audit(&workspace, &again, false).unwrap().page(), again);
+}
+
+#[test]
+fn every_link_is_asked_about() {
+    let links = "\
+export component App {
+  Column(pad: 16px) {
+    Link(\"Pears\", href: \"https://ana.example/pears\")
+    Text(\"here\", href: \"https://ana.example\")
+    Button(\"More\", href: \"https://ana.example/more\")
+  }
+}
+";
+    let workspace = open(links);
+    let audit = audit(&workspace, "", false).unwrap();
+    let mut rows = audit.rows.iter();
+    let row = rows.find(|row| row.criterion.number == "2.4.4").unwrap();
+    let places = &row.question.as_ref().expect("a question").places;
+    let lines = places.iter().map(|at| audit.at(*at));
+    let lines: Vec<String> = lines.collect();
+    assert_eq!(lines, ["main.mos:3:5", "main.mos:4:18", "main.mos:5:20"]);
 }
 
 #[test]

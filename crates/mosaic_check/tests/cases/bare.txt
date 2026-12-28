@@ -81,6 +81,7 @@ app Notes {
 component Page {
   Box(pad: 24px, radius: 6px, background: #ffffff) { Text("Hi", color: #1c1a14) }
 }
+>> warning name.unused 1:21 `wide`: nothing in this program uses the token `space.wide`
 >> warning style.literal 9:12 `24px`: this distance is written out, so no theme can change it
 >>   note: the nearest token is `space.wide`, which is `24px`
 >>   fix (likely): use `space.wide`: 9:12 `24px` -> `space.wide`
@@ -95,3 +96,26 @@ theme Paper { look { hue = 70.0, tint = 4.0 } }
 component Page { Column { Text("Hi", theme: Orchard); Text("Hi", theme: Paper) } }
 >> token.unknown 4:22 `hue`: `look.hue` is a token of `Base`, and `Paper` doesn't extend it
 >>   fix (certain): write `theme Paper: Base`: 4:12 `` -> `: Base`
+
+## a theme that gives a token of the library
+import std.ui.{Base}
+
+theme Ink { color { accent = #a00000 } }
+
+component Page { Text("Hi", theme: Ink) }
+
+## an exploration of a token of the library
+import std.ui.{Base}
+
+component Page { Text("Hi") }
+explore Page { across theme.look.hue in [20.0, 140.0] }
+
+## a theme for the dark that doesn't say so
+import std.ui.{Base}
+
+theme Night: Base { look { hue = 200.0 } }
+app Hello { dark_theme = Night; window Main() { Column { "Hi" } } }
+>> warning theme.not_dark 4:26 `Night`: nothing in `Night` says that it is dark, so it is a light theme
+>>   3:7 `Night`: declared here
+>>   note: `dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Night` doesn't set
+>>   fix (likely): say that it is dark: 3:27 `` -> ` dark = true,`

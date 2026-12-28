@@ -56,7 +56,7 @@ import std.binary.{encode, decode, BinaryError, Bytes}
 type Percent = int where self >= 0 && self <= 100
 func a(x: Percent) -> Bytes = encode(x, order: .big)
 func b(data: Bytes) -> Result<Percent, BinaryError> = decode<Percent>(data, order: .big)
->> binary.type 5:55 `decode`: a `Percent` has no fixed size in bytes
+>> binary.type 4:55 `decode`: a `Percent` has no fixed size in bytes
 >>   note: bytes can hold any `int`: read that, and check it with `Percent.from`
 
 ## a private field

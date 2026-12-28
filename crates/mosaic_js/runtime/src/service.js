@@ -272,13 +272,19 @@ export const platform = () => 'web';
 /** `zone_offset`, in ms, for a moment in ms since 1970: 0 for one that no calendar has. */
 export const utcOffset = ms => 0 - (new Date(ms).getTimezoneOffset() || 0) * 60000;
 /**
- * Calls `travelled` in a turn when this place has other clocks, as after a journey. Browsers don't tell, so this looks when somebody comes back to the page.
- * How far the clocks are from UTC in winter and in summer tells time zones apart.
+ * Calls `travelled` in a turn when this place has other clocks, as after a journey, or another day. Browsers don't tell, so this looks when somebody comes
+ * back to the page, and at midnight. How far the clocks are from UTC in winter and in summer tells time zones apart.
  */
 export const followClocks = travelled => {
-  const start = Date.now(), clocks = () => utcOffset(start) + ' ' + utcOffset(start + 182 * 864e5);
-  let known = clocks();
-  for (const what of ['focus', 'visibilitychange']) addEventListener(what, () => { if (known !== (known = clocks())) turn(travelled) });
+  const start = Date.now(), clocks = () => utcOffset(start) + ' ' + utcOffset(start + 182 * 864e5) + new Date().toDateString();
+  let known = clocks(), timer;
+  const look = () => {
+    clearTimeout(timer);
+    timer = setTimeout(look, new Date().setHours(24, 0, 0, 0) - Date.now());
+    if (known !== (known = clocks())) turn(travelled);
+  };
+  for (const what of ['focus', 'visibilitychange']) addEventListener(what, look);
+  look();
 };
 /**
  * `page(title: …)` of the components that are there. `_own` is the title that the page has without them, `_said` the one it has, and `_look` tells that

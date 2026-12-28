@@ -39,7 +39,6 @@ export component BookingForm {
   /// The fields whose mistakes are shown: those that somebody has left, and all after a try to send.
   state seen: Set<string> = []
   state sending = false
-  state today: Date = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
 
   func mistake(id: string) -> string =
     if seen.contains(id) { answers.mistakes.find(m => m.0 == id)?.1 ?? "" } else { "" }
@@ -82,7 +81,7 @@ export component BookingForm {
             id: "day",
             label: "Day",
             value: answers.day,
-            earliest: today,
+            earliest: clock.today,
             error: mistake("day"),
             on change(day) => answers.day = day,
           )

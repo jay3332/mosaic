@@ -66,9 +66,9 @@ export component MonthView {
           outside: start.plus_days(i).month != day.month,
           chosen: start.plus_days(i) == day,
           today: start.plus_days(i) == today,
-          on choose(d) => choose(d),
-          on open(e) => open(e),
-          on create(e) => create(e),
+          on choose,
+          on open,
+          on create,
         )
       }
     }

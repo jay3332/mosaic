@@ -109,9 +109,7 @@ export component Home {
 /// The corner that makes the editor higher, for a mouse.
 component Corner {
   event drag(d: Drag)
-  Box(align_self: .end, size: 16px, cursor: .resize_vertical, hidden: true, on drag(d) => drag(d)) {
-    Lines(size: 14px)
-  }
+  Box(align_self: .end, size: 16px, cursor: .resize_vertical, hidden: true, on drag) { Lines(size: 14px) }
 }
 
 draw Lines(ink: Color = color.line_strong) {

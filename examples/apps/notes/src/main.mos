@@ -261,7 +261,7 @@ component NoteRow {
     focus_ring: color.focus_edge,
     when hovered && !chosen { set background = color.hover },
     when focus_visible { set shadow = shadow.focus },
-    on click => click(),
+    on click,
   ) {
     Row(gap: space.xs) {
       Words(note.title, whole: font.small.semibold, fill: true)

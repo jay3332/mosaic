@@ -228,8 +228,8 @@ export component ColorRow {
       is_open: is_open,
       of_background: of_background,
       anchor: anchor,
-      on change(next) => change(next),
-      on open(next) => open(next),
+      on change,
+      on open,
     )
   }
 }
@@ -280,7 +280,7 @@ export component PickerButton {
           role: .dialog,
           label: "Color picker",
         ) {
-          Palette(title: title, value: value, of_background: of_background, on change(next) => change(next))
+          Palette(title: title, value: value, of_background: of_background, on change)
         }
       }
     }

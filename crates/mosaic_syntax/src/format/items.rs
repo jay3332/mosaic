@@ -39,7 +39,9 @@ impl<'a> Walker<'a> {
                 self.space();
                 self.any();
                 self.type_note(Some(&inner.ty));
-                self.equals(&inner.default);
+                if let Some(default) = &inner.default {
+                    self.equals(default);
+                }
             }
             ItemKind::Service(inner) => self.service(inner),
             ItemKind::Layout(inner) | ItemKind::Draw(inner) => self.primitive(inner),

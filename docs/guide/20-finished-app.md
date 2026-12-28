@@ -33,7 +33,7 @@ export func is_finished(book: Book) -> bool = book.page >= book.pages
 /// All books, kept on this computer.
 export service library {
   consume storage, random
-  state books: List<Book> = json.decode<List<Book>>(storage.get("books") ?? "[]").or([])
+  state books: List<Book> = storage.load("books") ?? []
 
   /// Puts a book at the top of the list.
   func add(title: string, author: string, pages: int) {
@@ -57,7 +57,7 @@ export service library {
   /// Brings back a list that `remove` gave.
   func restore(before: List<Book>) { books = before }
 
-  watch books { storage.set("books", json.encode(books)) }
+  watch books { storage.save("books", books) }
 }
 ```
 

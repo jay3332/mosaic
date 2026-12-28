@@ -884,7 +884,7 @@ fn typing() {
         .unwrap();
     screen.hands().type_text("c d").unwrap();
     assert_eq!(screen.typed(many), "a\nc d");
-    screen.hands().shortcut("Z").unwrap();
+    screen.hands().shortcut("z", false).unwrap();
     assert_ne!(screen.typed(many), "a\nc d", "undone");
 
     // Tab goes on, and Space clicks a button.

@@ -157,7 +157,7 @@ func f(xs: List<int>) -> int { let g = double; return xs.map(double).count }
 >> lend.parameter 2:27 `mutating`: a function of a trait can't change what it is given
 >>   note: only a function without `async` that is called by its name can have a `mutating` parameter
 >>   fix (likely): remove `mutating`: 2:27 `mutating ` -> ``
->> trait.missing_function 3:27 `apply`: `x` can't be `mutating`: a function of a trait changes only what it is called on
+>> trait.missing_member 3:27 `apply`: `x` can't be `mutating`: a function of a trait changes only what it is called on
 >>   2:21 `apply`: `Filter.apply` is declared here
 >> lend.parameter 4:27 `mutating`: a function of a service can't change what it is given
 >>   note: only a function without `async` that is called by its name can have a `mutating` parameter

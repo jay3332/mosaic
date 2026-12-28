@@ -61,6 +61,7 @@ export const focusTo = (o, id) => {
   now._focus = () => {
     const el = Array.from(document.querySelectorAll('#' + CSS.escape(id))).find(el => (el._by === o || el._of?.includes(o)) && isHere(el));
     if (el) giveFocus(el);
+    if (!el) console.warn(`focus.no_view: \`focus.to("${id}")\` finds nothing: no view that this component writes has the \`id\``);   //?DEV
     return el;
   };
 };

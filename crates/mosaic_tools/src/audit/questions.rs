@@ -7,6 +7,8 @@ pub(super) enum About {
     All,
     /// The places that use one of these from the library. Without one, there is nothing to ask.
     Uses(&'static [&'static str]),
+    /// The places that use one of the first from the library, or have a property with one of the second names.
+    UsesOrWords(&'static [&'static str], &'static [&'static str]),
     /// The places that listen to one of these events, or have a property with this name.
     Words(&'static [&'static str]),
     /// Programs in Mosaic can't have it.
@@ -75,7 +77,7 @@ pub(super) const QUESTIONS: &[Question] = &[
     ask("2.4.1", "Is there a way past what every page repeats, such as headings, or `Page` with its parts?", About::Uses(&["Router", "NavItem", "SidebarLayout"])),
     ask("2.4.2", "Does the title of every page and window say what it is about?", About::All),
     ask("2.4.3", "Does Tab go through everything in an order that makes sense, also after something has opened or closed?", About::All),
-    ask("2.4.4", "Does every link say where it goes, by itself or with the text around it?", About::Uses(&["Link", "NavItem", "Breadcrumbs"])),
+    ask("2.4.4", "Does every link say where it goes, by itself or with the text around it?", About::UsesOrWords(&["Link", "NavItem", "Breadcrumbs"], &["href"])),
     ask("2.4.5", "Is there more than one way to every page, such as a menu and a search?", About::Uses(&["Router"])),
     ask("2.4.6", "Do headings and labels say what follows?", About::All),
     ask("2.4.11", "Is what has the focus never hidden behind something else?", About::All),
@@ -130,7 +132,7 @@ mod tests {
         workspace.set_modules(&[("main.mos", "export component App { Text(\"a\") }\n")]);
         let index = &workspace.checked().index;
         for question in QUESTIONS {
-            let About::Uses(names) = question.about else {
+            let (About::Uses(names) | About::UsesOrWords(names, _)) = question.about else {
                 continue;
             };
             for name in names {

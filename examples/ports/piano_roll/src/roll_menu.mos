@@ -18,7 +18,7 @@ export component NotesMenu {
 
   computed is_empty: bool = editor.picked.is_empty
 
-  PointMenu(at: at, label: "Notes", on close => close()) {
+  PointMenu(at: at, label: "Notes", on close) {
     MenuItem(text: "Cut", keys: Shortcut("x"), disabled: is_empty, on click => commands.cut())
     MenuItem(text: "Copy", keys: Shortcut("c"), disabled: is_empty, on click => commands.copy())
     MenuItem(text: "Paste", keys: Shortcut("v"), on click => commands.paste())
@@ -54,7 +54,7 @@ export component KeyMenu {
   event close()
   consume desk
 
-  PointMenu(at: at, label: "Keys", on close => close()) {
+  PointMenu(at: at, label: "Keys", on close) {
     MenuItem(text: if desk.scale == none { "Show Scale…" } else { "Change Scale…" }, on click => show_scale())
     MenuItem(text: "Hide Scale", disabled: desk.scale == none, on click => desk.set_scale(none))
   }

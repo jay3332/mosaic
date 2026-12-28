@@ -205,7 +205,7 @@ export component IconButton {
     when active == true && hovered && !disabled { set background = color.accent_soft.covered(color.hover) },
     when active == true && pressed && !disabled { set background = color.accent_soft.covered(color.press) },
     when disabled { set opacity = 50%; set cursor = .not_allowed },
-    on click => click(),
+    on click,
   ) {
     Icon(icon, size: icon_size)
     Tooltip(label)

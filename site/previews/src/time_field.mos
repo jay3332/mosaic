@@ -1,4 +1,4 @@
-//! paint 330 370 --click Opens
+//! paint 330 370 --click button:Opens
 
 import std.time.{Time}
 import std.ui.{TimeField}

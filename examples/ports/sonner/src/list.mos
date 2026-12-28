@@ -73,7 +73,7 @@ export component ToastList {
       width: width,
       height: 0px,
       align_self: align,
-      on hover(inside) => hover(inside),
+      on hover,
       on click(p) => if p.kind is .touch { touch() },
     ) {
       // The gaps between the toasts belong to the stack too, or it would close under the pointer on the way.

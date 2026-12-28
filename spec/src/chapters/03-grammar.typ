@@ -137,7 +137,7 @@ ImportName  = name ("as" name)?
 Path        = name ("." <same-line> name)*
 
 Const       = "const" <same-line> name TypeNote? "=" Expr
-Context     = "context" <same-line> name TypeNote "=" Expr
+Context     = "context" <same-line> name TypeNote ("=" Expr)?
 TypeNote    = ":" <joined> Type
 Default     = "=" Expr
 ```
@@ -146,7 +146,7 @@ A module is a list of items.
 Statements and views can't stand at the top level.
 
 #error-rule("syntax.misplaced")[A statement or a view is at the top level of a module, or a declaration is in a block. For `let` and `var` at the top level it is `syntax.keyword`, which suggests `const`.]
-#error-rule("syntax.missing_value")[A constant, state, computed value, context or token has no `=` with a value, and isn't left open in a service.]
+#error-rule("syntax.missing_value")[A constant, state, computed value or token has no `=` with a value, and isn't left open in a service.]
 #error-rule("syntax.missing_type")[A property, a parameter of a function, a context, or a computed value of a type has no written type.]
 
 == Annotations <grammar-annotations>
@@ -236,7 +236,7 @@ FuncPart    = (name ":")? Type
 TupleType   = "(" Type (("," Type)+ ","?)? ")"
 NamedType   = Path TypeArgs?
 TypeArgs    = <same-line> "<" TypeArg ("," TypeArg)* ">"
-TypeArg     = Type | name "=" Type | name ":" Type ("+" Type)*
+TypeArg     = name "=" Type | name ":" Type ("+" Type)* | Type
 ```
 
 The names in a function type, as in `(row: int, column: int) -> string`, say what the values are for. They have no other meaning: a function with other names for its parameters has the same type.
@@ -595,12 +595,15 @@ Raw         = "raw" <value-follows> !(string | string-start) Expr
 Lent        = "&" &word Expr
 Handler     = "on" <same-line> name
                 (&("," | ")") | (<same-line> "(" (HandlerParam ("," HandlerParam)* ","?)? ")")?
-                (Arrow | Block))
+                HandlerIf? (Arrow | Block))
+HandlerIf   = <same-line> "if" <head> HandlerCond ("," HandlerCond)*
+HandlerCond = "let" Pattern "=" Guard | Guard
 HandlerParam = name | "_"
 ArgWhen     = "when" <value-follows> <head> Expr StyleBlock
 ```
 
 A name before `:` is always the label of an argument, also `on`, `use` and `when`.
+The condition after a handler's `if` is written as after any `if` (#sec("input-keys")). As in the guard of an arm, `=>` never makes a lambda of what is before it.
 A #nt("Handler") that is only a name, as in `DayCell(day: day, on open)`, passes the event on (#sec("components-events")).
 `raw` directly before a string is a #nt("RawText"), also in an argument: in `title: raw "Mosaic " + version` it belongs to the string alone. Before anything else, it belongs to the whole argument.
 

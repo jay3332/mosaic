@@ -260,15 +260,24 @@ func nothing() -> Pos {
   let all = forall x in [1] { x < k }
   return if all { k } else { k + 1 }
 }
+>> effect.not_pure 4:42 `k`: this changes `k`, which pure code can't do
+>>   3:7 `k`: the variable is outside of the `forall` or `exists`
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 >> refine.unproved 5:19 `k`: nothing here shows that this is a `Pos`, which is only for `self > 0`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(k)` gives a `Pos?`, which is `none` for other values
+>> effect.not_pure 11:48 `k`: this changes `k`, which pure code can't do
+>>   9:7 `k`: the variable is outside of the `forall` or `exists`
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 >> refine.unproved 12:21 `k`: nothing here shows that this is a `Pos`, which is only for `self > 0`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(k)` gives a `Pos?`, which is `none` for other values
 >> refine.unproved 18:52 `k`: nothing here shows that this is a `Pos`, which is only for `self > 0`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(k)` gives a `Pos?`, which is `none` for other values
+>> effect.not_pure 18:64 `k`: this changes `k`, which pure code can't do
+>>   17:7 `k`: the variable is outside of the `forall` or `exists`
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 
 ## what `?` returns for a type with a condition
 type Present = int? where self != none
@@ -876,3 +885,16 @@ func outside(given: Stock) {
     }
   }
 }
+>> refine.unproved 15:20 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 33:20 `size.width`: 0 isn't a `Pos`, which is only for `self >= 1`
+>> refine.unproved 35:20 `size.height`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(size.height)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 41:20 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 56:20 `stock.left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(stock.left)` gives a `Pos?`, which is `none` for other values

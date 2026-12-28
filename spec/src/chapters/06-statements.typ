@@ -252,7 +252,7 @@ Postfix `?` (#sec("expressions-optionals")) does the same with the value that it
 
 On the way out, the `defer`s of each block that is left run, from the innermost block to the outermost.
 
-#error-rule("statement.return")[`return` has a value of another type than `void` where the result is `void`, or none where it isn't.]
+#error-rule("statement.return")[`return` has a value of another type than `void` where the result is `void`, or none where it isn't. Or it has a value in a handler whose condition has said already that the key is used (#sec("input-keys")).]
 
 If the program stops, nothing runs any more, not even a `defer`.
 

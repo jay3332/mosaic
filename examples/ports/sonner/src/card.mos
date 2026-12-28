@@ -81,7 +81,7 @@ export component ToastCard {
           item: item,
           settings: settings,
           contents: place.contents,
-          on measured(height) => measured(height),
+          on measured,
           on close => toast.remove(item.id, .dismissed),
           on answer => toast.remove(item.id, .answered),
         )

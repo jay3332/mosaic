@@ -188,7 +188,6 @@ pub(super) const TYPES: &[Foreign] = &[
     same("Ord", "Comparable"),
     same("PartialOrd", "Comparable"),
     same("Hash", "Hashable"),
-    gone("Add", SIGN),
     gone("Sub", SIGN),
     gone("Mul", SIGN),
     gone("Div", SIGN),

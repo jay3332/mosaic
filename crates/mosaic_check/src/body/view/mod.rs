@@ -17,6 +17,7 @@ mod conditions;
 mod dead;
 mod fit;
 mod gesture;
+mod guard;
 mod handler;
 mod limits;
 mod literal;
@@ -42,6 +43,7 @@ use mosaic_syntax::ast::Ident;
 
 pub(super) use app::InRoute;
 pub(super) use dead::Written;
+pub(crate) use handler::Handling;
 pub(crate) use routes::{Found, Shows};
 pub(crate) use sheet::Styling;
 pub(super) use sheet::moved;

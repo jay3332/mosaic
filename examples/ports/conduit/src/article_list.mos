@@ -29,7 +29,7 @@ export component ArticleList {
       shown,
       opacity: if page is .loading { 60% } else { 100% },
       animate: motion.settle,
-      on turn(n) => turn(n),
+      on turn,
     ),
   )
 }

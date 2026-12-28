@@ -23,7 +23,7 @@ export component LaneMenu {
       ?? []).first?.value
     ?? 0.0
 
-  PointMenu(at: at, label: "Values", on close => close()) {
+  PointMenu(at: at, label: "Values", on close) {
     MenuItem(text: "Cut", keys: Shortcut("x"), disabled: is_empty, on click => commands.cut())
     MenuItem(text: "Copy", keys: Shortcut("c"), disabled: is_empty, on click => commands.copy())
     MenuItem(text: "Paste", keys: Shortcut("v"), on click => commands.paste())

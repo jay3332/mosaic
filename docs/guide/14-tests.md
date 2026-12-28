@@ -237,18 +237,18 @@ struct Book { title: string }
 
 export component Shelf {
   consume storage
-  state books = json.decode<List<Book>>(storage.get("books") ?? "[]").or([])
+  state books: List<Book> = storage.load("books") ?? []
 
   Column(pad: space.xl, gap: space.md) {
     for book in books { Text(book.title) }
     Button(disabled: books.is_empty, on click => books = []) { "Remove all" }
   }
 
-  watch books { storage.set("books", json.encode(books)) }
+  watch books { storage.save("books", books) }
 }
 
 test "still has the books of yesterday" {
-  storage.set("books", json.encode([Book(title: "Emma")]))
+  storage.save("books", [Book(title: "Emma")])
   let view = render Shelf()
   expect view.text.contains("Emma")
   view.find(.button, "Remove all").click()

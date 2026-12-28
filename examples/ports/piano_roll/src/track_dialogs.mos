@@ -114,7 +114,7 @@ component Swatch {
     label: name,
     cursor: .pointer,
     when hovered { set scale = 1.08 },
-    on click => click(),
+    on click,
   ) {
     if is_on { Icon(.check, size: control.icon) }
   }

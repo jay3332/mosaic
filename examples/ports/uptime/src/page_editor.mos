@@ -242,13 +242,7 @@ component EntryEditor {
       IconButton(icon: .x, label: "${texts.remove} $name", on click => remove())
     }
     if is_open {
-      EntryDialog(
-        entry,
-        name: name,
-        own_url: own_url,
-        on entry_change(entry) => entry_change(entry),
-        on close => is_open = false,
-      )
+      EntryDialog(entry, name: name, own_url: own_url, on entry_change, on close => is_open = false)
     }
   }
 }
@@ -270,7 +264,7 @@ component EntryDialog {
         close()
       },
     ) { texts.save },
-    on close => close(),
+    on close,
   ) {
     Checkbox(label: texts.link_to_url, hint: texts.link_hint, value: bind draft.is_linked)
     if draft.is_linked {

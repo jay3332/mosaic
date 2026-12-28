@@ -11,7 +11,7 @@ export component PointMenu {
   event close()
 
   Box(width: 1px, height: 1px, offset_x: at.x, offset_y: at.y) {
-    ModalMenu(label: label, on close => close()) { children }
+    ModalMenu(label: label, on close) { children }
   }
 }
 
@@ -38,7 +38,7 @@ component ModalMenu {
 
   Layer(modal: true, anchor: .below, on dismiss => close()) {
     Box(width: 240px) {
-      Menu(label: label, width: 240px, on close => close()) { children }
+      Menu(label: label, width: 240px, on close) { children }
     }
   }
 }

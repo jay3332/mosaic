@@ -154,7 +154,7 @@ component Queue {
   event close()
   consume deck
 
-  Sheet(title: "What comes next", on close => close()) {
+  Sheet(title: "What comes next", on close) {
     RowList(
       items: deck.queue.enumerated(),
       key: e => e.1.track.id,

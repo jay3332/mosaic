@@ -63,7 +63,7 @@ component AddTags {
     actions: Button(use Primary, disabled: staged.is_empty && check is .error(_), on click => finish()) {
       texts.done
     },
-    on close => close(),
+    on close,
   ) {
     if !staged.is_empty {
       Flow(gap: space.xs) {

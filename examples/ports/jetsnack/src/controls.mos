@@ -57,7 +57,7 @@ export component RingButton {
     on pointer_down => held = true,
     on pointer_up => held = false,
     on pointer_cancel => held = false,
-    on click => click(),
+    on click,
   ) {
     Box(size: 100%, radius: radius.full, background: color.surface, clip: true, align: .center) {
       if held {

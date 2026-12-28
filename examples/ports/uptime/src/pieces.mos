@@ -109,7 +109,7 @@ export component Confirm {
     } else {
       Button(use Primary, on click => done()) { action }
     },
-    on close => close(),
+    on close,
   ) {
     if text != "" { Text(text) }
     children
@@ -127,7 +127,7 @@ export component FormDialog {
   property actions: View
   property children: View
   event close()
-  Dialog(title: title, actions: actions, on close => close()) {
+  Dialog(title: title, actions: actions, on close) {
     Column(gap: space.lg, color: color.text) { children }
   }
 }

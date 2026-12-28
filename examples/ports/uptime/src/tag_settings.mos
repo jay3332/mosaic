@@ -89,7 +89,7 @@ component TagDialog {
   FormDialog(
     title: if tag.id == 0 { texts.add_tag } else { texts.edit_tag },
     actions: Button(use Primary, on click => finish()) { texts.save },
-    on close => close(),
+    on close,
   ) {
     TextField(label: texts.tag_name, value: bind name, error: error, autofocus: true, on submit => finish())
     ColorField(label: texts.tag_color, value: tint, on change(new) => tint = new)

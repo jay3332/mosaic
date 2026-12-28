@@ -22,7 +22,7 @@ export component MeetingCard {
   ) {
     MeetingHeader(time: time, tint: tint)
     SpeakerCircle(name: name, time: time, tint: tint, fill: true)
-    MeetingFooter(time: time, tint: tint, on next => next())
+    MeetingFooter(time: time, tint: tint, on next)
   }
 
   spec {

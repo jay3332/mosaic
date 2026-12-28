@@ -1,5 +1,6 @@
 //! A program for browsers: a page, a script, a style sheet, and the files of the program.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use mosaic_base::json::Json;
@@ -206,6 +207,9 @@ pub fn page(
         };
         files.push((format!("assets/{}", asset.name), read(&from)?));
     }
+    if let Some(found) = taken(&files, &program) {
+        return Ok(Err(vec![found].into()));
+    }
     let notes = output.empty.iter().map(|(place, why)| {
         format!("The first screen of `{place}` appears only when the script runs, because it needs {why}.")
     });
@@ -249,6 +253,46 @@ fn broken_link(link: &mosaic_js::Broken) -> Diagnostic {
         Some(near) => wrong.note(format!("`{near}` is there")),
         None => wrong,
     }
+}
+
+/// A route with the name of a file or a folder that the build writes for something else. One of both would be lost.
+fn taken(files: &[(String, Vec<u8>)], program: &Program) -> Option<Diagnostic> {
+    let app = program.app.as_ref()?;
+    let mut names: HashMap<&str, usize> = HashMap::new();
+    let mut folders = HashSet::new();
+    for (path, _) in files {
+        *names.entry(path).or_default() += 1;
+        folders.extend(path.match_indices('/').map(move |(at, _)| &path[..at]));
+    }
+    for file in &app.files {
+        for place in &file.places {
+            let name = place.trim_start_matches('/');
+            let is_twice = names.get(name).is_some_and(|count| *count > 1);
+            if is_twice || folders.contains(name) {
+                let what = if is_twice { "file" } else { "folder" };
+                let message = format!("the build writes another {what} with the address `{place}`");
+                return Some(Diagnostic::error("route.duplicate", file.span, message));
+            }
+        }
+    }
+    for route in &app.routes {
+        for place in &route.places {
+            let name = place.trim_start_matches('/');
+            if !name.is_empty() && names.contains_key(name) {
+                let at = program.comps[route.comp].span;
+                let message = format!("the build writes a file with the address `{place}`");
+                let found = Diagnostic::error("route.duplicate", at, message);
+                return Some(match name {
+                    "404.html" => found.note("what this page shows is that of `route \"/*rest\"`"),
+                    "robots.txt" | "sitemap.xml" => found.note(format!(
+                        "`route \"{place}\" => \"…\"` writes it another way"
+                    )),
+                    _ => found,
+                });
+            }
+        }
+    }
+    None
 }
 
 /// How much work what is in one route of files can be: far more than a constant in the script, because nobody waits for it but the build.
