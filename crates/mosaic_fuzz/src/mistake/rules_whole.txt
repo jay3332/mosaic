@@ -281,3 +281,14 @@ export component Bravo { Alpha(title: «"Photos"») }
 export func alpha() -> Words = "Save"
 --- languages/‹de¦german›.toml
 «»"Save" = "Sichern"
+=== app.run
+app Alpha { run = «main» }
+func main(args: List<string>) -> ‹int¦string› needs { } = ‹0¦"a"›
+=== app.run
+app Alpha { run = «main» }
+func main(‹args: List<string>¦n: int›) -> int needs { } = 0
+=== cli.options
+import std.cli.{cli}
+app Alpha { run = main }
+struct Bravo { a: ‹int¦Map<int, int>› }
+func main(args: List<string>) -> int needs { cli } = match cli.«parse»<Bravo>(args) { case ok(bravo) => bravo.a‹¦.count›, case error(code) => code }

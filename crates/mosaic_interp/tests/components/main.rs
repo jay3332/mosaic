@@ -143,6 +143,12 @@ fn show(project: &Project, is_wanted: &dyn Fn(&str) -> bool) -> (usize, Vec<Stri
                 {
                     break;
                 }
+                // A program for the command line, which shows nothing: it needs its `main`.
+                Err(why)
+                    if path == "std/core/cli.mos" && why.0.contains("needs a value for `run`") =>
+                {
+                    break;
+                }
                 Err(why) => {
                     wrong.push(format!("{name}: {why}"));
                     break;

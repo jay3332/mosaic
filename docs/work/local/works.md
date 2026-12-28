@@ -1,6 +1,6 @@
 # Works in the background on real threads
 Status: working
-Updated: 2026-12-28 09:55 UTC
+Updated: 2026-12-28 11:59 UTC
 Paths: crates/mosaic_c, crates/mosaic_rt/src/{foreign,stop}.rs, crates/mosaic_fuzz/src/{print/case,compare/native}.rs, crates/mosaic_js/src/explain.rs
 
 By the eighth machine, on top of `local/threads`. It contains `local/background-3`, which was finished and never joined (`in_background` in web and native programs, in place). **Taken from the list:** step 9 of [low-level.md 10](../../design/low-level.md#10-order-of-building), for native programs.
@@ -32,7 +32,8 @@ The way in for 1.2 million rows (3.6 million blocks) takes 29 ms of the window's
 - `tests/tasks.rs`, `works_on_threads`: 11 cases in `tests/threads.mos` that share, change, drop and give back values while the window goes on, compared with the interpreter, also cancelled at once, with every block counted. 20 rounds with Clang and GCC at several levels. On GitHub also with the sanitizers for addresses and for races.
 - `tests/later.rs`, `works_call_functions_in_c`: four works with one handle of a library that loses numbers when two use it at once, handles in structs, made and closed in works, two that belong together (the window waits before it closes one while a work has the other), also cancelled.
 - `tests/whole.rs`, `works_run_beside_the_window`: a program with the real library.
-- Random programs, each as a whole in a work: the new part `c-apart` of `mosaic-fuzz`. NUMBER of them do the same as in the interpreter.
+- Random programs, each as a whole in a work: the new part `c-apart` of `mosaic-fuzz`. 1,165 of them ran that way, and 1,984 others as they are with GCC. (Three quarters of the programs that it makes use services with state, which this part leaves out: its last lines say how many really ran.) They found the next one.
+- **A block that was freed twice**, in optimized programs since long before this branch: the last use of a list in a guard or a condition behind another test, as in `case "a" | _ if all.fold(…) => …`. When that test failed, what came next freed the list again. `tests/std.rs`, `values_that_a_later_test_uses_up`, fails without the repair.
 - `runtime/tests/threads.c` under the sanitizer for races finds none in the core (GitHub, run 52266000902). One program there only needed an option, because it asks for more memory than there is on purpose.
 
 ## To do
