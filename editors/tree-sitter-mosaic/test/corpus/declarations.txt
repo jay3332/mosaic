@@ -786,7 +786,6 @@ component B {
 
 (source_file
   (annotation
-    (identifier)
     (warning_name)
     (string
       (string_content)))
@@ -798,12 +797,10 @@ component B {
     (type_identifier)
     (component_body
       (annotation
-        (identifier)
         (warning_name)
         (string
           (string_content)))
       (annotation
-        (identifier)
         (warning_name)
         (string
           (string_content)))

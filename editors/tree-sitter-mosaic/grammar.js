@@ -104,7 +104,7 @@ export default grammar({
     /** `@allow(layout.overflow, "why")`, in front of what `lines` has. */
     annotation: $ => seq(
       '@',
-      field('name', alias(token.immediate('allow'), $.identifier)),
+      token.immediate('allow'),
       token.immediate('('),
       commaSep(choice($.warning_name, $.string)),
       ')',

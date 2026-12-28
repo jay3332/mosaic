@@ -510,8 +510,8 @@ const repository = {
     patterns: [
       {
         name: 'meta.annotation.mosaic',
-        begin: re`(@allow)(\()`,
-        beginCaptures: captures('keyword.other.annotation', 'punctuation.section.parens.begin'),
+        begin: re`(@)(allow)(\()`,
+        beginCaptures: captures('punctuation.definition.annotation', 'keyword.other.annotation', 'punctuation.section.parens.begin'),
         end: re`\)`,
         endCaptures: { 0: { name: 'punctuation.section.parens.end.mosaic' } },
         patterns: [
