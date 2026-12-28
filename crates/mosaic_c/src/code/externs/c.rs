@@ -33,6 +33,9 @@ pub(crate) enum Wire {
     Struct(StructId),
 }
 
+/// The types in the header that an `out` parameter can have, when the function in it gives the type of what it points to.
+type OutTypes<'a> = &'a dyn Fn(&Wire, &dyn Fn(&Wire, bool) -> String) -> Vec<String>;
+
 /// One foreign function.
 pub(super) struct Foreign<'p> {
     library: ExternId,
@@ -668,7 +671,7 @@ impl<'p> Cx<'p> {
         let is_handle = |(wire, _): &(Wire, String)| matches!(wire, Wire::Handle { .. });
         let mut gives = Vec::new();
         let mut given = Vec::new();
-        for (_, wire) in &foreign.ret {
+        if let Some((_, wire)) = &foreign.ret {
             self.inside(wire, "", &mut gives);
         }
         for (name, ty, wire, is_out) in &foreign.params {
@@ -815,11 +818,7 @@ impl<'p> Cx<'p> {
     }
 
     /// The types that a function can have in the header when `out` gives those of an `out` parameter, of which any can be there.
-    fn types_in_header(
-        &self,
-        foreign: &Foreign,
-        out: &dyn Fn(&Wire, &dyn Fn(&Wire, bool) -> String) -> Vec<String>,
-    ) -> Vec<String> {
+    fn types_in_header(&self, foreign: &Foreign, out: OutTypes<'_>) -> Vec<String> {
         // A count has any type of at least 32 bits.
         const COUNTS: [&str; 6] = [
             "int",
@@ -856,7 +855,7 @@ impl<'p> Cx<'p> {
                         .iter()
                         .flat_map(|before: &Vec<String>| {
                             next.iter()
-                                .map(|next| [&before[..], &[next.clone()]].concat())
+                                .map(|next| [&before[..], std::slice::from_ref(next)].concat())
                         })
                         .collect();
                 }
