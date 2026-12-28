@@ -49,7 +49,7 @@ class Build:
 
 
 def builds(scratch):
-    sanitizers = {"ASAN_OPTIONS": f"detect_leaks={int(sys.platform == 'linux')}:allocator_may_return_null=1:detect_stack_use_after_return=1", "UBSAN_OPTIONS": "print_stacktrace=1"}
+    sanitizers = {"ASAN_OPTIONS": f"detect_leaks={int(sys.platform == 'linux')}:allocator_may_return_null=1:detect_stack_use_after_return=1", "UBSAN_OPTIONS": "print_stacktrace=1", "TSAN_OPTIONS": "allocator_may_return_null=1"}
     cache = {"ZIG_GLOBAL_CACHE_DIR": f"{scratch}/zig", "ZIG_LOCAL_CACHE_DIR": f"{scratch}/zig"}
     cache.update({name: os.environ[name] for name in cache if name in os.environ})
     wine = {"WINEPREFIX": os.environ.get("WINEPREFIX", f"{scratch}/wine"), "WINEDEBUG": "-all"}
@@ -64,7 +64,7 @@ def builds(scratch):
     yield Build("clang -O2 threads", ["clang"], ["-O2", *THREADS])
     yield Build("gcc -O2 threads", ["gcc"], ["-O2", *THREADS])
     yield Build("clang -O1 checked threads", ["clang"], [*CHECKED, *THREADS], env=sanitizers)
-    yield Build("clang -O1 races of threads", ["clang"], RACES)
+    yield Build("clang -O1 races of threads", ["clang"], RACES, env=sanitizers)
     yield Build("aarch64 threads", ["aarch64-linux-gnu-gcc"], ["-O2", "-static", *THREADS], ["qemu-aarch64"])
     yield Build("aarch64", ["aarch64-linux-gnu-gcc"], ["-O2", "-static"], ["qemu-aarch64"])
     yield Build("armv7", ["arm-linux-gnueabihf-gcc"], ["-O2", "-static"], ["qemu-arm"])

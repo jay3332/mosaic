@@ -68,7 +68,7 @@ bool mos_case_wait(mos_task *call, void *result) {
 int main(int argc, char **argv) {
   if (argc != 3 && argc != 4) return 2;
   if (argc == 4) cancel_at = atof(argv[3]);
-#if !defined(__SANITIZE_ADDRESS__) && !defined(CHECKED)
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) && !defined(CHECKED)
   // Programs that want too much must stop, and not the computer.
   setrlimit(RLIMIT_AS, &(struct rlimit){(rlim_t)1 << 30, (rlim_t)1 << 30});
 #endif
