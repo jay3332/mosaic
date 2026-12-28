@@ -65,25 +65,12 @@ pub(crate) fn link(address: &str, text: &str) -> String {
 const MOST: usize = 50_000;
 
 /// `sitemap.xml` with the pages that search engines may list, and `robots.txt`, which says where it is. Both need to know where the site is.
-pub(crate) fn about_the_site(
-    places: &Places<'_>,
-    pages: &[Shown<'_>],
-    program: &Program,
-) -> Vec<(String, String)> {
+pub(crate) fn about_the_site(places: &Places<'_>, pages: &[Shown<'_>]) -> Vec<(String, String)> {
     let Some(site) = places.site else {
         return Vec::new();
     };
-    let routes = program.app.iter().flat_map(|app| &app.routes);
-    // Without a route for it, the first page is there for the script only.
-    let has_home = places.fixed.len() == 1
-        || routes
-            .clone()
-            .any(|route| address::fits(&route.pattern, "/"))
-        || routes
-            .flat_map(|route| &route.places)
-            .any(|place| place == "/");
     let listed = pages.iter().filter(|page| {
-        page.said.is_listed && page.goes_to.is_none() && (has_home || page.place != "/")
+        page.said.is_listed && page.goes_to.is_none() && places.is_there(page.place)
     });
     let listed: Vec<String> = listed
         .map(|page| format!("{site}{}", address::of_page(page.place)))

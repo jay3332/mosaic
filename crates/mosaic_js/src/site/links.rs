@@ -43,7 +43,9 @@ pub(crate) fn broken(
     if routes.all(|route| route.pattern.starts_with("/*")) {
         return Vec::new();
     }
-    let by_path = pages.iter().map(|page| (address::plain(page.place), page));
+    // Without a route for it, there is only an empty page at `/`.
+    let there = pages.iter().filter(|page| places.is_there(page.place));
+    let by_path = there.map(|page| (address::plain(page.place), page));
     let by_path: ByPath<'_> = by_path.collect();
     let mut wrong: BTreeMap<(String, bool), Vec<String>> = BTreeMap::new();
     for page in pages.iter().chain(elsewhere) {
@@ -191,6 +193,10 @@ fn place_of(
         alike: Vec::new(),
     };
     walk::walk_program(&mut find, program);
+    let routes = program.app.iter().flat_map(|app| &app.routes);
+    let written: Vec<Span> = routes.map(|route| program.comps[route.comp].span).collect();
+    // The address of a route looks the same and is no link.
+    find.alike.retain(|at| !written.contains(at));
     if find.found.is_empty() {
         find.found = find.alike;
     }

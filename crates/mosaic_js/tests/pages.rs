@@ -516,6 +516,28 @@ app Restaurant {
     );
 }
 
+/// Then its page is empty.
+#[test]
+fn a_site_without_a_first_page_does_not_lead_there() {
+    let output = build(
+        "component Home { Text(\"rice\", href: \"/\") }
+app Restaurant {
+  site = \"https://ana.example\"
+  title = \"Restaurant\"
+  route \"/rice\" => Home()
+}",
+    );
+    let first = page(&output, "index.html");
+    assert!(
+        first.contains("content=noindex") && !first.contains("canonical"),
+        "{first}"
+    );
+    let lost = page(&output, "404.html");
+    assert!(lost.contains("<h1>404</h1>Restaurant"), "{lost}");
+    let found: Vec<&str> = output.broken.iter().map(|link| &*link.address).collect();
+    assert_eq!(found, ["/"]);
+}
+
 /// Servers give `404.html` for the address that a redirect in it leads to, so nobody would get anywhere.
 #[test]
 fn the_page_for_other_places_leads_to_places_too() {
