@@ -43,11 +43,14 @@ impl Gen {
 
     /// A type that the program declares, with arguments.
     pub(crate) fn named_type(&mut self, depth: u32) -> Option<Type> {
-        let count = self.p.types.len() - LIBRARY;
-        if count == 0 {
+        // Lists with a fixed count are only for fields.
+        let all: Vec<usize> = (LIBRARY..self.p.types.len())
+            .filter(|def| self.p.types[*def].shape.fixed_list().is_none())
+            .collect();
+        if all.is_empty() {
             return None;
         }
-        let def = LIBRARY + self.rng.below(count);
+        let def = *self.rng.pick(&all);
         let args = (0..self.p.types[def].params.len())
             .map(|_| self.random_type(depth))
             .collect();
@@ -509,6 +512,11 @@ impl Gen {
                     },
                     ty.clone(),
                 ))
+            }
+            Shape::Refined(..) if let Some((item, count)) = self.fixed_list_of(def) => {
+                let items = (0..count).map(|_| self.simple(&item, depth.saturating_sub(1)));
+                let items = items.collect::<Option<Vec<Expr>>>()?;
+                Some(Expr::new(Kind::List(items), item.list()).converted(ty.clone()))
             }
             Shape::Refined(base, ..) => {
                 for _ in 0..20 {

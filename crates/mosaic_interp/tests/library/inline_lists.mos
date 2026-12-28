@@ -36,15 +36,15 @@ struct Tree { ways: int[2], below: List<Tree> }
 struct Small { two: int16[2] }
 struct Odd { small: uint8[3], wide: float, last: uint8[1] }
 
-func made(n: int) -> Matrix = Matrix(at: [n.to_float32(), 1, 2, 3], name: n)
+func made(n: int) -> Matrix = Matrix(at: [float(n).to_float32(), 1, 2, 3], name: n)
 func total(xs: List<int>) -> int { var sum = 0; for x in xs { sum += x }; return sum }
 func turned(row: int[2]) -> int[2] = [row[1], row[0]]
 func raise(mutating xs: int[2], by: int) -> int { xs[0] += by; return xs[1] }
 func first(m: Matrix) -> float32 = m.at[0]
 func next(mutating n: int) -> int { n += 1; return n - 1 }
 
-const START = Matrix(at: [1, 2, 3, 4], name: 5)
-const BOARDS = [Board(rows: [[1, 2], [3, 4], [5, 6]]), Board(rows: [[0, 0], [0, 0], [0, 1]])]
+const start = Matrix(at: [1, 2, 3, 4], name: 5)
+const boards = [Board(rows: [[1, 2], [3, 4], [5, 6]]), Board(rows: [[0, 0], [0, 0], [0, 1]])]
 
 test "copies are their own" {
   var a = Matrix(at: [1, 2, 3, 4])
@@ -134,7 +134,7 @@ test "lists of lists" {
   a.rows[2][1] = 0
   expect rows[2][1] == 6
   a.rows = rows
-  expect a.rows == rows && a.rows != BOARDS[0].rows
+  expect a.rows == rows && a.rows != boards[0].rows
 }
 
 test "an index is worked out once" {
@@ -209,7 +209,7 @@ test "in a type that has itself in it" {
 }
 
 test "as a key, and in order" {
-  var seen: Set<Small> = Set()
+  var seen: Set<Small> = []
   seen.insert(Small(two: [1, 2]))
   seen.insert(Small(two: [2, 1]))
   seen.insert(Small(two: [1, 2]))
@@ -222,7 +222,7 @@ test "as a key, and in order" {
 
 test "in lists, optionals and results" {
   var all = [made(1), made(2)]
-  all.push(START)
+  all.push(start)
   all[0].at[3] = all[2].at[0]
   all[1] = Matrix(at: all[0].at, name: 3)
   expect all.map(m => m.at[3]) == [1, 1, 4]
@@ -231,10 +231,10 @@ test "in lists, optionals and results" {
   expect maybe == none
   maybe = all[2]
   expect (maybe?.at ?? [0, 0, 0, 0])[1] == 2
-  if let m = maybe { expect m.at == START.at && m == START }
+  if let m = maybe { expect m.at == start.at && m == start }
   let tuple = (all[0], 5)
   expect tuple.0.at[1] == 1
-  expect START.at[2] == 3 && BOARDS[1].rows[2][1] == 1 && BOARDS[0].tones[1] == .high
+  expect start.at[2] == 3 && boards[1].rows[2][1] == 1 && boards[0].tones[1] == .high
 }
 
 test "floats that aren't themselves" {

@@ -140,6 +140,10 @@ impl<'p> Printer<'p> {
                 self.put("type ");
                 self.name(def.name);
                 self.put(" = ");
+                if let Some((item, count)) = def.shape.fixed_list() {
+                    self.ty(item);
+                    return self.put(&format!("[{count}]"));
+                }
                 self.ty(base);
                 self.put(" where ");
                 self.expr(cond, 1);
