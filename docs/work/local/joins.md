@@ -1,7 +1,7 @@
 # Everything that waited to be joined
 
 Status: working
-Updated: 2026-12-28 07:16 UTC
+Updated: 2026-12-28 09:01 UTC
 Paths: wherever these branches changed something
 
 The table in [mac-stopped.md](mac-stopped.md), from the top. `local/joins` has all but the last, on top of `local/red`. `local/joins-syntax` has the last one too, and is the one to join.
@@ -24,7 +24,13 @@ Not joined: `attack-2-3-check-rest`, a draft that was never compiled, and `space
 
 ## How it was tested
 
-Not finished yet.
+Try 52253511958 (`mosaic_c mosaic_js mosaic_check` and others) and 52257045721 (`local/foreign`, which has this branch in it) failed in the same places. Grammar 52246062107 passed. What they found, all corrected here, and not yet confirmed by a run:
+
+- A lambda that is given to a function that changes a value in place saw the changes on the web. In C this was corrected in `red`.
+- A context of the program with the name of a setting of the window, such as `dark`, was taken for the setting by C and the web. `Context::setting` tells them apart.
+- The value of a rule only runs while its condition holds, but buttons then asked while running whether a color of the theme is there. So every page with a `Button` needed a script. The optimizer takes the question away again when the value is a constant or a token.
+- An empty optional of a struct is written `{.has = false}`, because gcc wants more braces around `{0}` in a struct in a struct.
+- `computed_paths` stopped as too deep in the browser alone, at 7957 calls inside each other. Up to three such calls are left out of the comparison now.
 
 ## Questions
 

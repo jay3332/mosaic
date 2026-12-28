@@ -80,8 +80,10 @@ impl<'c, 'p> Views<'c, 'p> {
     /// The facts that were given about a window.
     fn look(&self, contexts: &[(ContextId, Expr)], vals: &[Val]) -> String {
         let of = |fact: &str| {
-            let name = |id: ContextId| self.cx.program.contexts[id].name.as_str();
-            let at = contexts.iter().position(|(id, _)| name(*id) == fact)?;
+            let name = |id: ContextId| self.cx.program.contexts[id].setting();
+            let at = contexts
+                .iter()
+                .position(|(id, _)| name(*id) == Some(fact))?;
             vals.get(at)
         };
         let [dark, reduced, direction, can_hover, motion, theme] =

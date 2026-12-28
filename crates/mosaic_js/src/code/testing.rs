@@ -8,16 +8,6 @@ use crate::js;
 use crate::js::Stmt;
 use crate::js::tree::{Prop, StmtKind};
 
-/// Contexts that stand for settings of the window.
-const SETTINGS: [&str; 6] = [
-    "dark",
-    "motion",
-    "reduced_motion",
-    "can_hover",
-    "direction",
-    "theme",
-];
-
 impl<'p> Gen<'p> {
     /// Exports the tests as a list of `[name, function, with]`, and what runs one: `runTest(test[1], test[2])`.
     pub fn tests(&mut self) {
@@ -67,9 +57,8 @@ impl<'p> Gen<'p> {
                 g.out.push(Stmt::expr(call));
             }
             for (id, value) in contexts {
-                let name = g.program.contexts[id].name;
-                let call = if SETTINGS.contains(&name.as_str()) {
-                    g.setting(name.as_str(), value)
+                let call = if let Some(name) = g.program.contexts[id].setting() {
+                    g.setting(name, value)
                 } else {
                     let name = js::Expr::Str(g.context_name(id).text);
                     g.call("provide", vec![up.into(), name, value], test.span)
