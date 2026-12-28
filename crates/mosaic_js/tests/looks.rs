@@ -14,8 +14,9 @@ use mosaic_scene::Size;
 const BASE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 /// How far a color may be off where nothing meets anything else, because each rounds in its own way.
 const ROUNDED: u8 = 3;
-/// How far it may be outside of the colors around it, where an edge goes through the pixel.
-const CUT: u8 = 48;
+/// How far it may be outside of the colors around it, where an edge goes through the pixel. Browsers paint the two sides of an edge one after the
+/// other. Each covers half of such a pixel, so a quarter of what is behind them is still seen.
+const CUT: u8 = 64 + ROUNDED;
 
 fn from_base64(text: &str) -> Vec<u8> {
     let digit = |b: u8| BASE.iter().position(|x| *x == b);

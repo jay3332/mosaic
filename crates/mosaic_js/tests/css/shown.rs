@@ -16,7 +16,7 @@ use mosaic_ir::{
 };
 use mosaic_js::css::{Count, Css, Leaf, Meaning, Sheet, Static, Target, ViewCss, ViewId, What};
 
-use super::program::{Made, number};
+use super::program::{Made, WORDS, number};
 
 /// One of the styles of an element.
 #[derive(Clone)]
@@ -622,7 +622,7 @@ pub fn script(views: &IndexVec<ViewId, ViewCss>) -> String {
 
 const fn content(kind: NodeKind) -> &'static str {
     match kind {
-        NodeKind::Text => "Some words that can be on more than one line.",
+        NodeKind::Text => WORDS,
         NodeKind::Image => {
             "src=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='40'/%3E\""
         }

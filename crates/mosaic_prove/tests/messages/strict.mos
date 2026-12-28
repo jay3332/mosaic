@@ -34,3 +34,15 @@ component Narrow {
   property name: string
   Row(width: 200px, gap: 8px) { Box(width: 120px, height: 20px); Text(name) }
 }
+
+// Whoever uses it decides whether the text may be cut, and is asked about it.
+component Title {
+  property text: string
+  property overflow: Overflow = .wrap
+  Text(text, overflow: overflow)
+}
+
+component Cut {
+  property name: string
+  Title(text: name, overflow: .clip)
+}

@@ -15,6 +15,10 @@ use crate::term::{BoolVar, Term, Var};
 use crate::vars::{Definition, Vars};
 use crate::verify::verify;
 
+/// How many facts are tried first, and for how many steps, before more are read.
+const FIRST_FACTS: usize = 400;
+const FIRST_STEPS: u64 = 1_000;
+
 /// A variable of either kind.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Any {
@@ -89,8 +93,9 @@ fn each_number(term: &Term, see: &mut impl FnMut(Any)) {
 struct Needed {
     numbers: Vec<bool>,
     bools: Vec<bool>,
-    /// Those that weren't looked at yet.
-    open: Vec<Any>,
+    /// All of them, and how many were looked at. The ones closest to the goal come first.
+    all: Vec<Any>,
+    seen: usize,
 }
 
 impl Needed {
@@ -98,7 +103,8 @@ impl Needed {
         Self {
             numbers: vec![false; vars.numbers().len()],
             bools: vec![false; vars.bools().len()],
-            open: Vec::new(),
+            all: Vec::new(),
+            seen: 0,
         }
     }
 
@@ -108,8 +114,19 @@ impl Needed {
             Any::Bool(var) => &mut self.bools[var.index()],
         };
         if !std::mem::replace(seen, true) {
-            self.open.push(var);
+            self.all.push(var);
         }
+    }
+
+    /// The next one to look at.
+    fn next(&mut self) -> Option<Any> {
+        let next = self.all.get(self.seen).copied();
+        self.seen += usize::from(next.is_some());
+        next
+    }
+
+    fn is_done(&self) -> bool {
+        self.seen == self.all.len()
     }
 
     /// Whether it is a number that is needed. Conditions are in facts about anything.
@@ -152,7 +169,7 @@ impl Solver {
     pub fn prove_beside(&mut self, goal: &Formula, steps: u64) -> Option<Proof> {
         let mut about = Needed::new(&self.vars);
         each_var(goal, &mut |var| about.need(var));
-        while let Some(var) = about.open.pop() {
+        while let Some(var) = about.next() {
             about.need_definition(&self.vars, var);
         }
         let mut needed = Needed::new(&self.vars);
@@ -174,7 +191,7 @@ impl Solver {
         self.near.update(&self.vars, &self.facts);
         let mut needed = Needed::new(&self.vars);
         each_number(term, &mut |var| needed.need(var));
-        while let Some(var) = needed.open.pop() {
+        while let Some(var) = needed.next() {
             if var == Any::Number(of) {
                 return true;
             }
@@ -191,39 +208,59 @@ impl Solver {
     }
 
     /// Looks for a proof with these facts, and with those from which the variables were made that they and the goal are about.
+    ///
+    /// Most proofs only need the facts closest to the goal, so these are tried first. Reading a fact takes longer than a step, so no more of
+    /// them are read than the question may take steps.
     fn prove_with(
         &mut self,
         goal: &Formula,
         mut needed: Needed,
-        mut chosen: Vec<u32>,
+        beside: Vec<u32>,
         steps: u64,
     ) -> Option<Proof> {
         self.near.update(&self.vars, &self.facts);
-        while let Some(var) = needed.open.pop() {
-            needed.need_definition(&self.vars, var);
-            for &fact in self.near.facts.get(&var).into_iter().flatten() {
-                chosen.push(fact);
-                each_var(&self.facts[fact as usize], &mut |var| needed.need(var));
-            }
-        }
-        chosen.sort_unstable();
-        chosen.dedup();
-        if chosen.len() > self.fact_limit {
-            return None;
-        }
-        let count = chosen.len() as u64;
-        self.facts_read += count;
         let mut engine = Engine::default();
-        for fact in chosen {
-            engine.assert(&self.vars, Fact(fact), &self.facts[fact as usize]);
-        }
         let opposite = !goal;
         engine.assert(&self.vars, Fact(self.facts.len() as u32), &opposite);
-        let status = engine.solve(&self.vars, engine.work() + steps);
-        self.steps_taken += engine.work() + count;
-        let Status::Unsat(step) = status else {
-            return None;
-        };
+        let most = self
+            .fact_limit
+            .min(usize::try_from(steps).unwrap_or(usize::MAX));
+        let (mut chosen, mut count) = (beside.clone(), beside.len());
+        let mut found = None;
+        for (room, few) in [(FIRST_FACTS, FIRST_STEPS), (most, steps)] {
+            while count < room.min(most) {
+                let Some(var) = needed.next() else {
+                    break;
+                };
+                needed.need_definition(&self.vars, var);
+                for &fact in self.near.facts.get(&var).into_iter().flatten() {
+                    each_var(&self.facts[fact as usize], &mut |var| needed.need(var));
+                    if beside.binary_search(&fact).is_err() {
+                        chosen.push(fact);
+                        count += 1;
+                    }
+                }
+            }
+            if count >= self.fact_limit {
+                break;
+            }
+            chosen.sort_unstable();
+            for fact in chosen.drain(..) {
+                engine.assert(&self.vars, Fact(fact), &self.facts[fact as usize]);
+            }
+            let is_all = needed.is_done();
+            let limit = if is_all { steps } else { few.min(steps) };
+            let status = engine.solve(&self.vars, engine.work() + limit);
+            if let Status::Unsat(step) = status {
+                found = Some(step);
+            }
+            if is_all || found.is_some() {
+                break;
+            }
+        }
+        self.facts_read += count as u64;
+        self.steps_taken += engine.work() + count as u64;
+        let step = found?;
         let proof = engine.proof(step);
         if self.checks_proofs || cfg!(debug_assertions) {
             self.facts.push(opposite);
@@ -294,6 +331,26 @@ mod tests {
             let more = (Term::from(start) + 37).le(all);
             assert!(solver.prove_beside(&more, 1000).is_none());
         }
+    }
+
+    /// A long line of boxes, of which the last ones are enough. A question reads no more facts than it may take steps.
+    #[test]
+    fn the_closest_facts_come_first() {
+        let mut solver = Solver::new();
+        let mut last = solver.real("start");
+        for _ in 0..3000 {
+            let next = solver.real("next");
+            solver.assert(next.ge(last));
+            last = next;
+        }
+        let end = solver.real("end");
+        solver.assert(end.ge(Term::from(last) + 1));
+        let read = solver.facts_read();
+        assert!(solver.prove_near(&last.le(end), 100_000).is_some());
+        assert_eq!(solver.facts_read() - read, FIRST_FACTS as u64);
+        let read = solver.facts_read();
+        assert!(solver.prove_near(&end.le(last), 1000).is_none());
+        assert_eq!(solver.facts_read() - read, 1000);
     }
 
     #[test]

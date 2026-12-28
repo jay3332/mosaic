@@ -231,7 +231,10 @@ component Done {
       // In a terminal the border is `[]`, and the sign takes its place.
       border: Border(if done { .clear } else { style.ink ?? color.line_strong }),
     ) {
-      if done { Icon(.check, size: size * 0.75, stroke_width: 3.0) }
+      // Beside very small words the border needs most of the room.
+      if done {
+        Icon(.check, size: min(size * 0.75, max(size - 2px, 0px)), stroke_width: 3.0)
+      }
     }
   }
 }
@@ -259,8 +262,7 @@ component Cells {
   /// A small table isn't pulled apart in a wide window.
   computed widest = around(widths) * 1.25
 
-  func around(widths: List<px>) -> px =
-    widths.fold(space.md * 2 - space.lg, (sum, width) => sum + width + space.lg)
+  func around(widths: List<px>) -> px = widths.sum() + space.lg * max(widths.count - 1, 0) + space.md * 2
 
   func line(cells: List<List<Piece>>, is_head: bool) -> View {
     for (i, cell) in cells.enumerated() key i {
