@@ -27,7 +27,7 @@ UNITS = {"px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "b", "kb", "mb", "g
 SYMBOLS = [
     "..<",
     "..", "?.", "??", "=>", "==", "!=", "<=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "&&", "||",
-    "(", ")", "{", "}", "[", "]", ",", ";", ":", ".", "?", "=", "!", "<", ">", "+", "-", "*", "/", "%", "&", "|", "^",
+    "(", ")", "{", "}", "[", "]", ",", ";", ":", ".", "?", "=", "!", "<", ">", "+", "-", "*", "/", "%", "&", "|", "^", "@",
 ]  # fmt: skip
 
 
@@ -683,7 +683,13 @@ WRONG = [
     ("syntax.number", "const a = 1e999"),
     ("syntax.color", "const a = #fff"),
     ("syntax.color", "const a = #12345g"),
-    ("syntax.character", "const a = 1 @ 2"),
+    ("syntax", "const a = 1 @ 2"),
+    ("syntax", "@ allow(a.b, \"c\") const d = 1"),
+    ("syntax", "@allow (a.b, \"c\") const d = 1"),
+    ("syntax", "export @allow(a.b, \"c\") const d = 1"),
+    ("syntax", "@allow(a.b, \"c\") import d"),
+    ("syntax", "func a() { @allow(b.c, \"d\") }"),
+    ("syntax", "@inline func a() { }"),
     ("syntax.character", "const a = b \\ c"),
     ("syntax.character", "const a\u00a0= 1"),
     ("syntax.quotes", "const a = 'ab'"),
@@ -907,6 +913,11 @@ RIGHT = [
     "theme A { b { c = 1, d: int = f(1, 2), e = (g, h) => g, } func i() -> int = 1 }",
     "theme A {\n  b {\n    c = 1,\n    d = 2,\n  }\n}",
     "theme A { b { c = () => let d = 1, e = 2 } }",
+    "/// a\n@allow(b.c, \"d\") @allow(extern.for, \"e\",)\nexport func f() {\n  @allow(g.h, \"i\") let j = 1\n  @allow(g.h, \"i\")\n  k()\n}",
+    "component A { @allow(b.c, \"d\") state e = 1; @allow(f.g, \"h\") Row { @allow(i.j, \"k\") Text(\"l\") } }",
+    "struct A { @allow(b.c, \"d\") e: int, @allow(b.c, \"d\") private f: int }\nenum G { @allow(b.c, \"d\") case h, case i }",
+    "theme A { @allow(b.c, \"d\") e { @allow(f.g, \"h\") i = 1, j = 2 } }\ntemplate B for C { @allow(d.e, \"f\") set g = 1 }",
+    "func allow(allow: int) -> int = allow",
     "func f() { match a { case b => let c = 1, case d => return, case e => return f, } }",
     "extern c \"a.h\" link \"a\" { type B = \"b*\" close: b_close  func b(out c: int, out: int) -> int }",
     "component A { watch a => B { }\n  watch c needs { d } { } }",

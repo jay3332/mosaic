@@ -126,7 +126,7 @@ There are no blocks on their own: a statement can't start with `{`.
 
 ```grammar
 Module      = (";" | Item)*
-Item        = Import | Test | Explore | App | "export"? Exported
+Item        = Import | Annotation* (Test | Explore | App | "export"? Exported)
 Exported    = Const | Func | IntrinsicType | TypeAlias | Struct | Enum | Trait
             | Extend | Component | Service | Context | Template | Theme | Layout
             | Draw | Gesture | Platform | Extern | Kernel
@@ -148,6 +148,17 @@ Statements and views can't stand at the top level.
 #error-rule("syntax.misplaced")[A statement or a view is at the top level of a module, or a declaration is in a block. For `let` and `var` at the top level it is `syntax.keyword`, which suggests `const`.]
 #error-rule("syntax.missing_value")[A constant, state, computed value, context or token has no `=` with a value, and isn't left open in a service.]
 #error-rule("syntax.missing_type")[A property, a parameter of a function, a context, or a computed value of a type has no written type.]
+
+== Annotations <grammar-annotations>
+
+```grammar
+Annotation  = "@" <touching> "allow"
+                (<touching> "(" (AnnotationPart ("," AnnotationPart)* ","?)? ")")?
+AnnotationPart = word ("." word)* | string
+```
+
+An annotation stands in front of a declaration, a member, a statement or a view, of a `///` text or behind it, and in front of `export` and `private`. `mosaic fmt` puts each on a line of its own.
+What it says is the matter of #sec("declarations-annotations"), and so is what it takes. `allow` is a name everywhere else.
 
 == Functions <grammar-functions>
 
@@ -182,19 +193,19 @@ Modifiers may have any order. `const` is one only if `func` and a name follow, w
 
 ```grammar
 Struct      = "struct" <same-line> name Generics? "{"
-                (";" | Field ","? | TypeMember)* "}"
+                (";" | Annotation* (Field ","? | TypeMember))* "}"
 Field       = Private? name TypeNote Default?
 Enum        = "enum" <same-line> name Generics? "{"
-                (";" | Case ","? | TypeMember)* "}"
+                (";" | Annotation* (Case ","? | TypeMember))* "}"
 Case        = "case" <same-line> name
                 (<same-line> "(" (Payload ("," Payload)* ","?)? ")")?
 Payload     = (name ":")? Type Default?
 TypeMember  = Private? (Const | TypeComputed | Func)
 TypeComputed = "intrinsic" <same-line> "computed" <same-line> name TypeNote
             | "computed" <same-line> name TypeNote "=" Expr
-Trait       = "trait" <same-line> name Generics? "{" (";" | Func)* "}"
+Trait       = "trait" <same-line> name Generics? "{" (";" | Annotation* Func)* "}"
 Extend      = "extend" Generics? <same-line> Type (":" <joined> Type)? "{"
-                (";" | TypeMember)* "}"
+                (";" | Annotation* TypeMember)* "}"
 TypeAlias   = "type" <same-line> name Generics? "=" Type ("where" Expr)?
 IntrinsicType = "intrinsic" <same-line> "type" <same-line> name Generics?
 ```
@@ -231,8 +242,8 @@ A function type takes everything to its right, so `(int) -> int?` returns an opt
 Component   = ("intrinsic" <same-line>)? "component" <same-line> name
                 Generics? "{" Members "}"
 Members     = (";" | Member (End | &Member) | !Member Stmt End)*
-Member      = Property | Event | State | Computed | Consume | Watch | Mount
-            | Semantics | Page | Spec | Func
+Member      = Annotation* (Property | Event | State | Computed | Consume | Watch
+                | Mount | Semantics | Page | Spec | Func)
 Property    = "property" <same-line> name TypeNote Default?
 Event       = "event" <same-line> name "?"? <same-line> Params
 State       = "state" <same-line> name TypeNote? "=" Expr
@@ -245,12 +256,12 @@ Semantics   = "semantics" <same-line> Args
 Page        = "page" <same-line> Args
 
 Service     = "service" <same-line> name ("for" Path)? "{"
-                (";" | ServiceMember)* "}"
+                (";" | Annotation* ServiceMember)* "}"
 ServiceMember = Private? (Property | State | Computed | Open | Func)
               | Consume | Watch | Mount
 Open        = ("state" | "computed") <same-line> name TypeNote
 
-Spec        = "spec" "{" (";" | Given | Assert | Budget)* "}"
+Spec        = "spec" "{" (";" | Annotation* (Given | Assert | Budget))* "}"
 Given       = "given" Expr
 Assert      = "assert" Expr
 Budget      = "budget" Expr ("on" Expr)?
@@ -269,14 +280,14 @@ A value is #nt("Open") only in a service without `for` that also has a function 
 ```grammar
 Template    = "template" <same-line> name (<same-line> Params)?
                 "for" Type StyleBlock
-StyleBlock  = "{" (";" | Set | Use | When)* "}"
+StyleBlock  = "{" (";" | Annotation* (Set | Use | When))* "}"
 Set         = "set" <same-line> name "=" (Raw | Expr)
 Use         = "use" <same-line> Path (<same-line> Args)?
 When        = "when" <head> Expr StyleBlock
 
 Theme       = "theme" <same-line> name (":" Path)? "{"
-                (";" | Func | ThemeUse | TokenGroup)* "}"
-TokenGroup  = name <same-line> "{" (";" | Token ","?)* "}"
+                (";" | Annotation* (Func | ThemeUse | TokenGroup))* "}"
+TokenGroup  = name <same-line> "{" (";" | Annotation* Token ","?)* "}"
 Token       = name TypeNote? "=" Expr
 ThemeUse    = Use "for" Type
 ```
@@ -289,16 +300,16 @@ A token always stands in a group, and a group can't hold another one.
 
 ```grammar
 Layout      = "layout" <same-line> name (<same-line> Params)? "{"
-                (";" | Func | Spec)* "}"
+                (";" | Annotation* (Func | Spec))* "}"
 Draw        = "draw" <same-line> name (<same-line> Params)? "{"
-                (";" | Func | Spec)* "}"
+                (";" | Annotation* (Func | Spec))* "}"
 
 Gesture     = "gesture" <same-line> name (<same-line> Params)? "{"
-                (";" | Event | State | Computed | Consume | Func | Phase)* "}"
-Phase       = "when" <same-line> name "{" (";" | Handler)* "}"
+                (";" | Annotation* (Event | State | Computed | Consume | Func | Phase))* "}"
+Phase       = "when" <same-line> name "{" (";" | Annotation* Handler)* "}"
 
 Platform    = "platform" <same-line> name "{"
-                (";" | Property | Event | PlatformImpl)* "}"
+                (";" | Annotation* (Property | Event | PlatformImpl))* "}"
 PlatformImpl = "impl" <same-line> name string
 ```
 
@@ -306,7 +317,7 @@ PlatformImpl = "impl" <same-line> name string
 
 ```grammar
 Extern      = "extern" <same-line> name string ExternOption* "{"
-                (";" | ExternType | ExternConst | ExternFunc | Struct)* "}"
+                (";" | Annotation* (ExternType | ExternConst | ExternFunc | Struct))* "}"
 ExternOption = name (string | number | "true" | "false")
 ExternType  = "type" <same-line> name ("=" string)? (<same-line> "close" ":" name)?
 ExternConst = "const" <same-line> name TypeNote
@@ -316,7 +327,7 @@ ExternParams = "(" (ExternParam ("," ExternParam)* ","?)? ")"
 ExternParam = ("out" &name)? Param
 
 Kernel      = "kernel" <same-line> name <same-line> Params Result "{"
-                (";" | Reference | Impl | Verify | Keep)* "}"
+                (";" | Annotation* (Reference | Impl | Verify | Keep))* "}"
 Reference   = "reference" Body
 Impl        = "impl" <same-line> name Body
 Verify      = "verify" Expr
@@ -332,12 +343,13 @@ A kernel has exactly one `reference`, and at most one `verify`, one `keep` and o
 
 ```grammar
 Test        = "test" <same-line> string With? Block
-Explore     = "explore" <same-line> Path "{" (";" | Vary | Judge)* "}"
+Explore     = "explore" <same-line> Path "{" (";" | Annotation* (Vary | Judge))* "}"
 Vary        = ("vary" | "across") Range "in" Expr
 Judge       = "judge" Expr
 
 App         = "app" <same-line> name "{"
-                (";" | Setting | Targets | Route | AppProvide | Window | Handler)* "}"
+                (";" | Annotation* (Setting | Targets | Route | AppProvide | Window
+                | Handler))* "}"
 Setting     = name "=" Expr
 Targets     = "targets" "{" (name ("," name)* ","?)? "}"
 Route       = "route" string "=>" Expr
@@ -349,7 +361,7 @@ Window      = "window" <same-line> name (<same-line> Args)? Block
 
 ```grammar
 Block       = "{" (";" | Stmt End)* "}"
-Stmt        = If | Match | Provide | SimpleStmt
+Stmt        = Annotation* (If | Match | Provide | SimpleStmt)
 SimpleStmt  = Let | Return | "break" | "continue" | While | For | Defer | Expect
             | Go | Raw | Assignment | Expr
 Arrow       = "=>" (Block | SimpleStmt)

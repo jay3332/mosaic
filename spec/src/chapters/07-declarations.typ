@@ -240,6 +240,25 @@ Constants can use each other in any order and across modules, but not in a circl
 
 #error-rule("const.type")[The type of a constant contains `View` or an action (#sec("types-functions")), or is `void` or `never`. Or the result of a `const` function (#sec("expressions-const-calls")) contains `View` or an action.]
 
+== Annotations <declarations-annotations>
+
+*`@allow(code, "why")`* leaves out a warning that is right in general and wrong in one place. `code` is the name of the warning, and the text says why it is wrong there.
+
+```mosaic
+func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "new $name" }
+
+@allow(call.unnamed, "every call in this file overwrites")
+func again() -> string = save("notes", true)
+```
+
+It is about what follows it, up to the end of the declaration, member, statement or view. It is not about what stands there between `{` and `}`, so one line in front of a component doesn't hide everything in it. What stands in `${…}` isn't between braces in this sense.
+
+An annotation changes nothing else: a program does the same without it.
+
+#error-rule("annotation.argument")[`@allow` has something else than the name of one warning and a text that isn't empty, or names an error or a warning that doesn't exist.]
+#error-rule("annotation.place")[An annotation stands in front of an `import`.]
+#error-rule("annotation.unused", severity: "warning")[What an `@allow` is about doesn't give its warning. This isn't said as long as the program has an error, and not for `layout.overflow`, which `mosaic prove` can give too.]
+
 == Languages <declarations-languages>
 A package speaks the language that `language` in its `mosaic.toml` names, and each one for which there is a file `languages/<tag>.toml` next to `mosaic.toml`. `<tag>` is a language tag of BCP 47 without extensions.
 

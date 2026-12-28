@@ -347,7 +347,7 @@ The pairs are red, green, blue and opacity, from 0 to 255 in base 16. Without th
 symbol        = "..<" | ".." | "?." | "??" | "=>" | "==" | "!=" | "<=" | "<<" | "->"
               | "+=" | "-=" | "*=" | "/=" | "%=" | "&&" | "||" | "(" | ")" | "{"
               | "}" | "[" | "]" | "," | ";" | ":" | "." | "?" | "=" | "!" | "<"
-              | ">" | "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
+              | ">" | "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "@"
 ```
 
 The longest symbol that fits is taken, because the alternatives are in that order.
@@ -356,4 +356,4 @@ The longest symbol that fits is taken, because the alternatives are in that orde
 This lets `List<List<int>>` and `let a: List<int>= []` end their type arguments.
 
 #error-rule("syntax.operator")[An operator of another language is used, such as `===`, `...`, `++` or `and`.]
-#error-rule("syntax.attribute")[`@` or `#[` starts an attribute. There are none.]
+#error-rule("syntax.attribute")[`@` or `#[` starts an attribute of another language, or a space stands behind the `@` or the name of an annotation (#sec("grammar-annotations")).]
