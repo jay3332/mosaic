@@ -157,8 +157,8 @@ fn look(
     let mut found: Vec<(&'static str, String, Option<NodeId>)> = Vec::new();
     let window = stage.session().scene().root();
     for problem in stage.session().problems(false) {
-        // A component alone in a window that is as large as it is has no room for a ring, and gets it where it is used.
-        let is_alone = matches!(subject, Subject::Component { .. });
+        // A component alone in a window has no room for a ring, and gets it where it is used.
+        let is_alone = !matches!(subject, Subject::App(_));
         if is_alone && problem.kind == ProblemKind::FocusRing && problem.other == Some(window) {
             continue;
         }
@@ -267,12 +267,20 @@ fn walk(stage: &mut Stage, found: &mut Vec<(&'static str, String, Option<Span>)>
             return;
         }
         met.push(node);
-        if stage.session().scene().is_covered(node) {
+        if stage.session().scene().is_covered(node) && is_covered_later(stage, node) {
             let at = place(stage, now);
             let message = "nothing can be seen of this while it has the focus";
             found.push(("2.4.11", message.to_owned(), at));
         }
     }
+}
+
+/// The same after everything has had the time to come to rest, such as what scrolls to the focus.
+fn is_covered_later(stage: &mut Stage, node: NodeId) -> bool {
+    let session = stage.session();
+    session.act(&Action::Wait(1000.0)).is_ok()
+        && session.scene().focused() == Some(node)
+        && session.scene().is_covered(node)
 }
 
 fn tab(is_back: bool) -> Action {
