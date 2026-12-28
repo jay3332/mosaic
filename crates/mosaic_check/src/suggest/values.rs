@@ -849,6 +849,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     near("drawLine", "line(from, to, stroke)", ""),
     near("drawArc", "arc(center, radius, start, sweep, stroke)", ""),
     near("drawImage", "image(source, rect)", ""),
+    near("drawSprite", "sprites(sheet, list)", ""),
     // Anchors
     gone("window_bottom_start", BOTTOM_CORNER),
     gone("window_bottom_left", BOTTOM_CORNER),

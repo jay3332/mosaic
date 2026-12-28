@@ -267,7 +267,7 @@ canvas.sprites(spark, sparks.map(s => Sprite(s.box, opacity: s.left, tint: color
 
 **Left out:** other ways to mix colors, corners that are moved one by one, and a sheet for each entry. Two sheets are two calls.
 
-**How it is painted.** Each part of a sheet becomes a picture of its own, which stays with the sheet. So the processor paints a sprite exactly as a picture, and a graphics card finds all parts up to 128 pixels in the same texture: one draw call for a list, whatever is in it. In browsers it is the 2D canvas; parts are cut out there where a browser would mix in their neighbors, or where they have a tint.
+**How it is painted.** Each part of a sheet becomes a picture of its own, which stays with the sheet. So the processor paints a sprite exactly as a picture, and a graphics card finds all parts up to 128 pixels in the same texture: one draw call for a list, whatever is in it. Hard pixels need a second texture, so lists with and without them are two calls. In browsers it is the 2D canvas; parts are cut out there where a browser would mix in their neighbors, or where they have a tint.
 
 ### What only Mosaic can do here
 
