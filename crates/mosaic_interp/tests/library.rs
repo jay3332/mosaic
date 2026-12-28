@@ -1176,6 +1176,11 @@ fn members_for_bits() {
 }
 
 #[test]
+fn signs_of_types() {
+    check_functions("signs.mos", include_str!("library/signs.mos"), "");
+}
+
+#[test]
 fn bits_of_literals() {
     check_functions("bits.mos", include_str!("library/bits.mos"), "");
 }

@@ -1,0 +1,279 @@
+## a type has the signs that it declares
+struct Money {
+  cents: int64
+  func +(other: Money) -> Money = Money(cents + other.cents)
+  func -(other: Money) -> Money = Money(cents - other.cents)
+  func -() -> Money = Money(-cents)
+  func *(count: int64) -> Money = Money(cents * count)
+  func /(other: Money) -> float = cents.to_float() / other.cents.to_float()
+}
+func a(x: Money, y: Money, n: int64) -> Money = -x + y * 2 - 3 * x * n
+func b(x: Money, y: Money) -> float = x / y
+func c(x: Money) -> Money {
+  var sum = x
+  sum += x
+  sum *= 2
+  return sum
+}
+const d: Money = Money(1) + Money(2)
+
+## flags
+struct Open {
+  bits: uint32
+  const write: Open = Open(1)
+  const append: Open = Open(1024)
+  func |(other: Open) -> Open = Open(bits | other.bits)
+  func &(other: Open) -> Open = Open(bits & other.bits)
+  func !() -> Open = Open(!bits)
+}
+func a(how: Open) -> Open = how & !.append | .write
+func b(how: Open) -> int {
+  if !how { return 1 }
+  return 2
+}
+func c(how: Open) -> Open {
+  var how = how
+  how |= .append
+  how |= 4
+  return how
+}
+
+## what a type doesn't have
+struct Meters {
+  number: float
+  func +(other: Meters) -> Meters = Meters(number + other.number)
+  func *(by: float) -> Meters = Meters(number * by)
+  func /(other: Meters) -> float = number / other.number
+  func /(time: Duration) -> float = number / (time / 1s)
+}
+func a(x: Meters) -> Meters = x * x
+func b(x: Meters) -> Meters = x + 2
+func c(x: Meters) -> Meters = 2 / x
+func d(x: Meters) -> Meters = x - x
+func e(x: Meters) -> Meters = -x
+func f(x: Meters) -> string = x + " m"
+func g(x: Meters?) -> Meters = x + Meters(1)
+func h(x: Meters) -> Meters {
+  var y = x
+  y -= x
+  y += 1
+  return y
+}
+
+## a number in front
+struct Complex {
+  re: float
+  im: float
+  func +(other: Complex) -> Complex = Complex(re + other.re, im + other.im)
+  func +(real: float) -> Complex = Complex(re + real, im)
+  func -() -> Complex = Complex(-re, -im)
+  func *(by: float) -> Complex = Complex(re * by, im * by)
+}
+func a(z: Complex) -> Complex = 1 + 2 * z
+func b(z: Complex) -> Complex = 1 - z
+func c(z: Complex, x: float) -> Complex = x - z
+func d(z: Complex, n: int) -> Complex = n * z + n
+func e(z: Complex, n: int64) -> Complex = z * n
+func f(z: Complex, a: int, b: int) -> Complex = z * (a / b)
+func g(z: Complex) -> Complex = 2 - z * 2
+func h(z: Complex) -> Complex = z * 50%
+
+## the number that a literal becomes
+struct Steps {
+  count: int64
+  func *(by: int64) -> Steps = Steps(count * by)
+}
+struct Small {
+  part: float32
+  func *(by: float32) -> Small = Small(part * by)
+}
+func a(x: Steps) -> Steps = x * 3
+func b(x: Steps) -> Steps = x * 0.5
+func c(x: Small) -> Small = x * 0.5 * 2
+func d(x: Small) -> Small = 0.5 * x
+
+## the shape of a function with a sign
+struct Money {
+  cents: int
+  func +() -> Money = self
+  func *(a: int, b: int) -> Money = self
+  func !(other: Money) -> Money = self
+  func -(other: Money = Money(1)) -> Money = self
+  func %(other: Money) { }
+}
+struct Other {
+  cents: int
+  mutating func +(other: Other) -> Other = other
+  private func *(by: int) -> Other = self
+  static func %(by: int) -> Other = Other(by)
+  async func /(by: int) -> Other = self
+  func -(other: Other) -> Other needs { clock } = self
+  const func -() -> Other = self
+}
+
+## what can stand beside a sign
+struct Money {
+  cents: int
+  func +(other: string) -> Money = self
+  func -(other: List<Money>) -> Money = self
+  func *(other: Money?) -> Money = self
+  func /(other: int) -> string = ""
+  func %(other: int) -> float = 1.0
+  func &(other: Money) -> int64 = 1
+  func -() -> int = cents
+}
+func a(m: Money) -> Money = m + "a"
+
+## a sign outside of a type
+struct Money { cents: int }
+func +(a: Money, b: Money) -> Money = a
+struct Other {
+  cents: int
+  static func +(a: Other, b: Other) -> Other = Other(a.cents + b.cents)
+}
+func a(x: Other) -> Other = x + x
+
+## a sign for one operand is there once
+struct Money {
+  cents: int
+  func +(other: Money) -> Money = self
+  func +(second: Money) -> Money = second
+  func *(by: int) -> Money = self
+  func *(by: float) -> Money = self
+  func -() -> Money = self
+  func -() -> Money = self
+  func -(other: Money) -> Money = self
+}
+extend Money {
+  func -(other: Money) -> Money = self
+}
+struct Vector<T> {
+  items: List<T>
+  func *(by: T) -> Vector<T> = self
+  func *(other: Vector<T>) -> Vector<T> = self
+  func *(by: float) -> Vector<T> = self
+}
+trait Both {
+  func +(other: Self) -> Self
+  func +(second: Self) -> Self
+  func +(by: int) -> Self
+}
+
+## signs stand beside their type
+struct Vector {
+  x: float
+  func *(by: float) -> Vector = Vector(x * by)
+}
+extend float {
+  func *(vector: Vector) -> Vector = vector * self
+}
+extend Point {
+  func %(other: Point) -> Point = self
+}
+type Percent = int where self >= 0
+extend Percent {
+  func +(other: Percent) -> int = 1
+}
+
+## enums
+enum Style { case bold; case italic }
+enum Turn {
+  case left
+  case right
+  func +(other: Turn) -> Turn = if self == other { .left } else { .right }
+}
+func a() -> Style = Style.bold | .italic
+func b(x: Style, y: Style) -> Style = x & y
+func c(x: Turn) -> Turn = x + .left
+func d(x: Turn) -> Turn = x | .left
+
+## a trait asks for a sign
+trait Sum {
+  static func zero() -> Self
+  func +(other: Self) -> Self
+}
+trait Scaled { func *(by: float) -> Self }
+struct Money {
+  cents: int
+  func +(other: Money) -> Money = Money(cents + other.cents)
+}
+struct Meters {
+  number: float
+}
+extend Money: Sum { static func zero() -> Money = Money(0) }
+extend float: Sum { static func zero() -> float = 0 }
+extend float: Scaled { }
+extend px: Scaled { }
+extend Meters: Scaled {
+  func *(by: float) -> Meters = Meters(number * by)
+}
+func total<T: Sum>(items: List<T>) -> T {
+  var sum = T.zero()
+  for x in items { sum += x }
+  return sum
+}
+func average<T: Sum + Scaled>(items: List<T>) -> T = total(items) * (1.0 / float(items.count))
+func a() -> Money = total([Money(1), Money(2)])
+func b(x: Meters) -> Meters = 2 * x
+func c<T: Scaled>(x: T) -> T = 2 * x * 0.5
+
+## a trait asks for a sign that isn't there
+trait Sum { func +(other: Self) -> Self }
+trait Scaled { func *(by: float) -> Self }
+struct Money {
+  cents: int
+  func *(by: float) -> float = by
+}
+extend Money: Sum { }
+extend Money: Scaled { }
+extend int: Scaled { }
+extend string: Sum { }
+struct Other { cents: int }
+extend Other: Scaled {
+  func *(by: int) -> Other = self
+}
+
+## a trait with a sign that is there twice
+trait Sum { func +(other: Self) -> Self }
+struct Money {
+  cents: int
+  func +(other: Money) -> Money = self
+}
+extend Money: Sum {
+  func +(other: Money) -> Money = other
+}
+
+## a type parameter without a bound
+trait Sum { func +(other: Self) -> Self }
+func a<T>(x: T, y: T) -> T = x + y
+func b<T: Equatable>(x: T, y: T) -> T = x + y
+func c<T>(x: T, y: T) -> T = x - y
+func d<T: Sum>(x: T) -> T = x - x
+func e<T: Sum>(x: T) -> T = x + 1
+
+## a sign is known without an export
+// file: main.mos
+import money.{Money}
+func a(x: Money) -> Money = x + x
+// file: money.mos
+export struct Money { cents: int }
+extend Money {
+  func +(other: Money) -> Money = Money(cents + other.cents)
+}
+
+## a sign has no effects
+struct Money {
+  cents: int
+  func +(other: Money) -> Money {
+    print("sum")
+    clock.now()
+    return self
+  }
+}
+
+## the names of other languages
+struct Money {
+  cents: int
+  func __add__(other: Money) -> Money = Money(cents + other.cents)
+}
+func a(x: Money) -> Money = x + x
