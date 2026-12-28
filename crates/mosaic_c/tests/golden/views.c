@@ -492,9 +492,14 @@ typedef struct Motion {
       double mass;
       double delay;
     } spring;
+    struct {
+      int32_t count;
+      double duration;
+      double delay;
+    } steps;
   } as;
 } Motion;
-enum { MOTION_INSTANT, MOTION_CURVE, MOTION_SPRING };
+enum { MOTION_INSTANT, MOTION_CURVE, MOTION_SPRING, MOTION_STEPS };
 static const Font c_0 = {…};
 MOS_SAME_LAYOUT(Font, mos_font);
 static const Motion c_1 = {…};
