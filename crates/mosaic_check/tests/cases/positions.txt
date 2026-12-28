@@ -111,7 +111,7 @@ func main() {
 struct Row { cells: List<int>, name: string }
 func a(xs: List<int>, i: int64) -> List<int> = xs[i..<i + 2]
 func b(rows: List<Row>) -> int = rows[1..2][0].cells[0..<3].count
-func c(xs: List<int>?) -> List<int>? = xs?[1..<3]
+func c(row: Row?) -> List<int>? = row?.cells[1..<3]
 func d(xs: List<int>?) -> List<int>? = xs[1..<3]
 func e(m: Map<string, int>) -> int? = m[1..<3]
 func f(xs: List<int>) -> List<string> = xs[0..<1]
@@ -143,11 +143,11 @@ func a(xs: List<int>) {
   ys[0..<1] = [3]
   ys[0..<1][0] += 3
 }
-struct Doc { rows: List<int>? }
-func b(doc: Doc) -> Doc {
+struct Doc { rows: List<int> }
+func b(doc: Doc?) -> Doc? {
   var new = doc
-  new.rows?[0..<2] = [1, 2]
-  new.rows?[0..<2].swap(0, 1)
+  new?.rows[0..<2] = [1, 2]
+  new?.rows[0..<2].swap(0, 1)
   return new
 }
 func c() -> List<int> {

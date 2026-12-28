@@ -258,8 +258,19 @@ impl<'a> Body<'_, 'a> {
         span: Span,
     ) -> Vec<Stmt> {
         let mut out = Vec::new();
+        let is_whole = self.is_part(&read);
         let parts = self.copies_of_parts(&mut read, target.span, Use::Change, &mut out);
+        let reported = self.c.diagnostics.len();
         let whole = self.binary_with(op, read.clone(), target, value, span);
+        if is_whole {
+            // What adds to a list would stop here.
+            for diagnostic in &mut self.c.diagnostics[reported..] {
+                diagnostic.fixes.clear();
+                diagnostic
+                    .notes
+                    .push("a part of a list keeps its count; `insert_all` and `append` add items to the list".into());
+            }
+        }
         let value = self.convert(whole, read.ty, span);
         let Some(parts) = parts else {
             return Vec::new();
