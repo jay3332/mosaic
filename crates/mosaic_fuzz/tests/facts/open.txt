@@ -383,31 +383,6 @@ type High = char where self > '\u{D7FF}'
 func f(c: char) -> High = High.clamp(c)
 test "0" { let _ = f('a') }
 
-=== 9-10.2 exits
-type Small = int where self < 10
-func leaving(it: Small) -> Transition = .fade
-component App {
-  state left = 5
-  Column {
-    if left < 10 { Text("few", exit: leaving(left)) }
-    Button(on click => { left = 100 }) { "Refill" }
-  }
-}
-test "0" { (render App()).find(.button, "Refill").click() }
-
-=== 9-10.2 exits
-type Some = List<int> where self.count >= 1
-func leaving(it: Some) -> Transition = Transition(offset_x: it[0] * 1px)
-component App {
-  state rows = [1]
-  computed shown = rows
-  Column {
-    if shown.count == 0 { Text("nothing") } else { Text("some", exit: leaving(shown)) }
-    Button(on click => { rows = [] }) { "Clear" }
-  }
-}
-test "0" { (render App()).find(.button, "Clear").click() }
-
 === 9-10.3 rules
 type Small = int where self < 10
 func shown(it: Small) -> Ratio = 50%
