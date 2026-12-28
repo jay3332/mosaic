@@ -295,7 +295,8 @@ impl Small {
                 let ret = self.find_ty(ret)?;
                 self.b.func_ty(&params?, ret)
             }
-            ast::TypeKind::Error => return None,
+            // The small library has no fixed lists.
+            ast::TypeKind::Fixed(_) | ast::TypeKind::Error => return None,
         })
     }
 
