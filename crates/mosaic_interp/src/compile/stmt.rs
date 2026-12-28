@@ -410,7 +410,7 @@ impl<'p> Compiler<'p> {
     /// Whether a function is `list.all`, or `list.any`, of the standard library.
     fn goes_through(&self, func: FuncId, list: TyId) -> Option<bool> {
         let func = &self.program.funcs[func];
-        let is_all = match func.name.as_str() {
+        let is_all = match func.name.as_str().split('<').next()? {
             "List.all" => true,
             "List.any" => false,
             _ => return None,
