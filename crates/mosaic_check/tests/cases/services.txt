@@ -1295,6 +1295,7 @@ test "keeps" {
   kept.save("n", 5)
   expect kept.load<int>("n") == 5
 }
+import std.test.{TestStorage}
 >> type.unknown_member 3:8 `save`: `TestStorage` has no member `save`
 >>   note: `storage.save` belongs to the service and not to what implements it: components that get this one from a `with` can call it
 >> type.unknown_member 4:15 `load`: `TestStorage` has no member `load`

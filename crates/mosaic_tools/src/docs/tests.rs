@@ -1016,6 +1016,8 @@ fn names_of(project: &Project, path: &str) -> Vec<String> {
 fn a_component_says_what_it_needs_around_it() {
     let folder = TestFolder::package(
         "\
+import std.ui.{Button}
+
 context chosen: string
 context usual: int = 1
 service store { func save(text: string) }

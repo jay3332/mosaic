@@ -1732,5 +1732,6 @@ component App {
     Text({ Text("j") Text("k") })
   }
 }
+import std.ui.{Button}
 >> syntax.block_value 14:18 `{`: a block is not a value here
 >>   fix (likely): write the value without braces: 14:18 `{ "h" }` -> `"h"`

@@ -8,9 +8,9 @@ import std.time.{Date, Time}
 import std.ui.{
   Avatar, Badge, Bar, Breadcrumbs, Button, Calendar, Card, CardButton, Chart, Checkbox, Code, Combobox,
   CommandPalette, Countdown, DateField, DetailLayout, Dialog, Disclosure, DropZone, Field, Heading, ListBox,
-  ListRow, Menu, MenuButton, MenuItem, MenuLine, NavItem, NumberField, Page, Pagination, Photo, PhotoViewer,
-  Popover, Progress, Rating, Redirect, RowList, SelectionBar, Series, SidebarLayout, SplitPane, Steps, Table,
-  TableColumn, Tabs, TextField, TileList, TimeField, Tree, TreeItem,
+  ListRow, Menu, MenuButton, MenuItem, MenuLine, NavItem, NumberField, Page, PageScroll, Pagination, Photo,
+  PhotoViewer, Popover, Progress, Rating, Redirect, RowList, SelectionBar, Series, SidebarLayout, SplitPane,
+  Steps, Table, TableColumn, Tabs, TextField, TileList, TimeField, Tree, TreeItem,
 }
 
 struct Person {
