@@ -364,13 +364,14 @@ component Hold {
     }
     // The second one answers for itself, and nobody else.
     assert_eq!(may(&mut shown, 1, true), free);
-    assert_eq!(may(&mut shown, 0, true).0, false);
+    assert!(!may(&mut shown, 0, true).0);
     shown.printed();
     shown.click(0, 50.0, 50.0);
     assert_eq!(may(&mut shown, 1, false), (false, "second is asked".into()));
+    // In the order in which they began to wait.
     assert_eq!(
         may(&mut shown, 0, false),
-        (false, "second is asked; first is asked".into())
+        (false, "first is asked; second is asked".into())
     );
     // What is gone holds nothing.
     shown.click(1, 50.0, 50.0);

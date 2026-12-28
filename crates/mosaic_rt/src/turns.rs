@@ -324,6 +324,7 @@ pub(crate) fn storage_problem() {
 /// a turn for each. With the first window all others close too, so those count as well.
 ///
 /// `by_program` is for `window.close()`: the program doesn't ask itself about the window that it closes.
+#[cfg(any(feature = "desktop", feature = "terminal", feature = "headless"))]
 pub(crate) fn may_close(window: usize, by_program: bool) -> bool {
     let is_last = window == 0
         || with(|rt| {
@@ -334,6 +335,12 @@ pub(crate) fn may_close(window: usize, by_program: bool) -> bool {
 }
 
 /// Lets go on what waits with `window.closing()` in some of the windows. True if nothing did.
+#[cfg(any(
+    feature = "desktop",
+    feature = "terminal",
+    feature = "headless",
+    feature = "test"
+))]
 pub(crate) fn tell_closing(is_meant: impl Fn(usize) -> bool) -> bool {
     let told = with(|rt| rt.ops.take_closing(is_meant));
     let is_free = told.is_empty();

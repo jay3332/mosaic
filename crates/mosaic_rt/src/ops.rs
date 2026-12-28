@@ -310,6 +310,12 @@ impl Ops {
     }
 
     /// Takes the calls of `window.closing()` in some of the windows, to answer them.
+    #[cfg(any(
+        feature = "desktop",
+        feature = "terminal",
+        feature = "headless",
+        feature = "test"
+    ))]
     pub fn take_closing(&mut self, is_meant: impl Fn(usize) -> bool) -> Vec<Ticket> {
         let all = std::mem::take(&mut self.closing);
         let (told, others): (Vec<_>, Vec<_>) =
