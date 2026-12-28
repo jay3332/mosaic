@@ -195,8 +195,9 @@ component Bravo { Alpha(width: 20px, height: 20px) }
 === layout.no_component
 layout Alpha { func arrange(children: Children, limits: Limits) -> Size = Size(«‹limits¦self›.width», 10px) }
 component Bravo { Alpha { "a" } }
-=== style.none warning view
-Text("a", when hovered { set «max_lines» = ‹2¦none› })
+=== style.none warning
+template Alpha for Text { set max_lines = 1 }
+component Bravo { Text("a", use Alpha, max_lines: «‹2¦none›») }
 === style.limit view
 Row(min_width: ‹50%¦«.fill»›) { "a" }
 === layout.overflow warning prove

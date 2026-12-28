@@ -267,26 +267,6 @@ fn an_extend_changes_nothing_in_the_packages_below() {
     );
 }
 
-/// Two packages give a type the same name. The one that uses the other is told, because the other one can't know.
-#[test]
-fn a_clash_is_told_to_the_package_that_uses_the_other() {
-    let mut project = Project::new();
-    let main = project.add_package("main", "main/");
-    let charts = project.add_package("charts", "charts/");
-    project.add_dependency(main, "charts", charts);
-    let steps =
-        "trait Steps { func step() -> int }\nextend int: Steps { func step() -> int = self + 1 }\n";
-    // Whichever is read first.
-    project.add_file(main, "main.mos", format!("import charts\n{steps}"));
-    project.add_file(charts, "charts.mos", steps);
-    let found = check_all(&project).diagnostics;
-    let errors = found.iter().filter(|d| d.is_error());
-    let places: Vec<String> = errors
-        .map(|d| format!("{} in {}", d.code, project.sources().file(d.span.file).path))
-        .collect();
-    assert_eq!(places, ["extend.clash in main/main.mos"]);
-}
-
 /// Something that can't be made is wrong once it is used. Until then, a program that needs all type arguments, such as the one of `sorted` in a
 /// constant, is checked as if it weren't there, whether it belongs to the program or to a package that this uses.
 #[test]
@@ -309,14 +289,8 @@ fn what_nobody_uses_may_be_impossible() {
         let main = project.add_package("main", "main/");
         let charts = project.add_package("charts", "charts/");
         project.add_dependency(main, "charts", charts);
-        // What an `extend` with a trait gives is known in both, so only one of them may have it.
-        let below = if own.starts_with("import") {
-            better
-        } else {
-            ""
-        };
         project.add_file(main, "main.mos", own);
-        project.add_file(charts, "charts.mos", below);
+        project.add_file(charts, "charts.mos", better);
         let found = check_all(&project).diagnostics;
         let errors = found.iter().filter(|d| d.is_error());
         errors
@@ -329,16 +303,19 @@ fn what_nobody_uses_may_be_impossible() {
         errors(import.to_owned() + &program("charts.Level(at: 0.5)")),
         nothing
     );
+    // What `charts` gives to `int` can be seen here too, so the program needs another name.
     assert_eq!(
         errors(better.to_owned() + &program("Level(at: 0.5)")),
-        nothing
+        ["extend.clash in main/main.mos"]
     );
+    let better = better.replace("step()", "stride()");
+    assert_eq!(errors(better.clone() + &program("Level(at: 0.5)")), nothing);
     assert_eq!(
         errors(import.to_owned() + &program("charts.Better()")),
         ["generic.missing in charts/charts.mos"]
     );
     assert_eq!(
-        errors(better.to_owned() + &program("Better()")),
+        errors(better + &program("Better()")),
         ["generic.missing in main/main.mos"]
     );
 }

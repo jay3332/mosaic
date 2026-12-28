@@ -254,10 +254,10 @@ impl Writer {
         }
     }
 
-    /// A quantifier goes through a list until the answer is known, so nothing in it may change anything.
+    /// A quantifier goes through a list until the answer is known. So nothing in it may change anything.
     fn quantified(&mut self, depth: u32) -> Condition {
         let (before, here, ask) = (self.facts.clone(), self.here.clone(), self.asks.len());
-        self.here.is_pure = true;
+        self.here.may_change = Some(None);
         let (kind, name) = (*self.rng.pick(&["forall", "exists"]), self.fresh("q"));
         let mut head = format!("{kind} {name} in [1, 2]");
         if self.rng.chance(30) {

@@ -153,6 +153,10 @@ fn gives(name: &str) -> Option<Gives> {
     Some(match name {
         "encode" | "json.encode" => Gives::Json,
         "color.hex" => Gives::These("#0123456789abcdef"),
+        // Its path is in the program already. What a target adds is a folder, a number that stands for the content, or letters written as `%C3`.
+        "asset_address" => Gives::These(
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~:/?#[]@!$&'()*+,;=%",
+        ),
         "date_iso" | "decimal" | "float.fixed" | "instant_iso" | "read_number" | "time_iso" => {
             Gives::These("0123456789-+.:TZInfinityNaN")
         }
@@ -192,12 +196,7 @@ fn gives(name: &str) -> Option<Gives> {
         | "string.split"
         | "string.trim"
         | "string.upper" => Gives::Same,
-        // The first four are what a file has in it, or its name. The compiler puts that in the place of the call, so nothing asks for them here.
-        "asset_address"
-        | "names"
-        | "text"
-        | "value"
-        | "char.from_code"
+        "char.from_code"
         | "clipboard.read_text"
         | "decode"
         | "files.choose"
@@ -826,7 +825,12 @@ mod tests {
         let mut found = 0;
         let mut unknown = Vec::new();
         for entry in std::fs::read_dir(core).expect("the library") {
-            let source = std::fs::read_to_string(entry.expect("a file").path()).expect("a text");
+            let path = entry.expect("a file").path();
+            let source = std::fs::read_to_string(&path).expect("a text");
+            // The checker puts what a file has in the place of these.
+            let is_read_before = |name: &str| {
+                path.ends_with("asset.mos") && matches!(name, "bytes" | "names" | "text" | "value")
+            };
             let mut owner = String::new();
             let mut at = 0;
             for line in source.split_inclusive('\n') {
@@ -858,7 +862,7 @@ mod tests {
                 let name = format!("{owner}{}", name_at(rest));
                 // Nothing in a finished program can call these.
                 let of_tests = ["TestView.", "Found.", "TestClock.", "TestRandom."];
-                if of_tests.contains(&&*owner) {
+                if of_tests.contains(&&*owner) || is_read_before(&name) {
                     continue;
                 }
                 found += 1;

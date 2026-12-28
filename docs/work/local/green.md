@@ -1,20 +1,33 @@
 # The tests of `Whole` that fail
 Status: working
-Updated: 2026-12-28 07:06 UTC
+Updated: 2026-12-28 07:12 UTC
 Paths: the tests under *Tests that fail* in `docs/work/next.md`, and what they show to be wrong
 
-The eighth machine is back, with less of it than before (6 threads, a fifth of the card). It begins with the list in `next.md`: first the tests that fail, then the repairs 1, 2, 3, 5 and 6. Repair 4 stays with `claude/tender-archimedes-xxqk4s`.
+The eighth machine is back, with less of it than before (6 threads, a fifth of the card). It begins with the list in `next.md`: first the tests that fail, then the repairs. Repair 4 stays with `claude/tender-archimedes-xxqk4s`.
 
-**Who has what, for the other agent that works now.** I take these, each on a branch of its own or on this one:
-
-1. The tests of *Whole* that fail (this branch).
-2. The corrections that wait in the table of [`mac-stopped.md`](mac-stopped.md), rows 3 to 8 and 10: `attack-2-3-check`, `attack-fix-syntax`, `attack-7-8-fixes-5`, `attack-9-10-fixes-2`, `attack-12-13-fixes-2`, `constants-4`, `attack-fix-2`. They go onto `local/join-checker`.
-3. The repairs 1, 2, 3, 5 and 6 of `next.md`.
-4. What needs a card of NVIDIA.
-
-I leave to you, unless you write otherwise into a report: `foreign`, `space` with `space-3d`, `background-3`, `moments-2`, `multiply-add`, `live-2`, `race-web` with `hard.patch`, `race-editor-2`, `watch.patch`, `prelude-base`, the site, and everything new. If you have begun one of mine already, say so in the report of a branch that you push: I look at all new branches every half hour, and stop with it.
+**Who has what**, as `red.md` of the ninth machine proposes it: it has repair 1 and everything that waits to be joined. I have the prover (`local/green-prover`), the web, `edges_do_the_same`, `features_appear_often`, and the repairs 2, 3, 5 and 6. `local/red` is in here. Where both had corrected the same thing, its version stays.
 
 ## Done
+
+| Test | What it was |
+| --- | --- |
+| `what_nobody_uses_may_be_impossible` | After the correction of `red` one half was still wrong: `check` accepted a function that a refined type can't have (finding 4.9), and only `build` and `test` refused it, without a place. The constant with `sorted` in the test had hidden that. `check` tries such programs with all types put in now, if a trait of the program has a mutating function |
+| `parts` | When a change turned back halfway, the browser took less time for the way back, by the rule of CSS, and the scene all of it. **A decision:** chapter 9 has the rule of CSS now, for curves. It looks as expected, and pages need no script for it. Springs keep their speed as before |
+| `edges` | Chrome paints the two colors of a corner one after the other, each with half of the pixel, so a quarter of what is behind is seen. That is up to 64 of 255, and the test allowed 48 |
+| `features_appear_often` | `rows: [` was in 2 of 400 programs. A grid has it in 80 of 100 now, not in 40 |
+
+## To do
+
+`states_look_as_if_written_down`, `edges_do_the_same`, the prover.
+
 ## How it was tested
+
+Not finished yet.
+
 ## Questions
+
+None.
+
 ## For others
+
+None.

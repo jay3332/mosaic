@@ -173,7 +173,11 @@ impl Motion {
             } => Self::Curve {
                 duration: (f64::from(duration) * share) as f32,
                 points,
-                delay: if delay < 0.0 { (f64::from(delay) * share) as f32 } else { delay },
+                delay: if delay < 0.0 {
+                    (f64::from(delay) * share) as f32
+                } else {
+                    delay
+                },
             },
             _ => *self,
         }

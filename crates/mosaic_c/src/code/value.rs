@@ -247,6 +247,17 @@ impl Val {
             self.text.clone()
         }
     }
+    /// `x` for `!x`, without the parentheses of `!(a == b)`. Clang takes `if ((a == b))` for an assignment that somebody has silenced.
+    pub fn without_not(&self) -> Option<Self> {
+        let inner = self.text.strip_prefix('!')?;
+        if self.prec != prec::UNARY {
+            return None;
+        }
+        Some(match in_parentheses(inner) {
+            Some(whole) => Self::new(whole, prec::COND, self.fx),
+            None => Self::new(inner, prec::UNARY, self.fx),
+        })
+    }
     /// `x.name` or `x->name`: a part of this one.
     pub fn member(&self, name: &str) -> String {
         if self.prec < prec::ONE && !self.text.starts_with('*') {
@@ -268,6 +279,23 @@ impl Val {
     pub fn reads_memory(&self) -> bool {
         reads_memory(&self.text)
     }
+}
+
+/// What is in the parentheses that are around a whole text. A text with quotes isn't looked at, because any sign can be in there.
+fn in_parentheses(text: &str) -> Option<&str> {
+    let inner = text.strip_prefix('(')?.strip_suffix(')')?;
+    if inner.contains(['"', '\'']) {
+        return None;
+    }
+    let mut open = 0u32;
+    for c in inner.chars() {
+        match c {
+            '(' => open += 1,
+            ')' => open = open.checked_sub(1)?,
+            _ => {}
+        }
+    }
+    (open == 0).then_some(inner)
 }
 
 /// Whether a text calls something, or follows a pointer. Casts and multiplications don't.
@@ -339,7 +367,21 @@ pub fn bit(local: mosaic_ir::LocalId) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{in_macro, reads_memory};
+    use super::{Fx, Val, in_macro, prec, reads_memory};
+
+    #[test]
+    fn a_negation_goes_with_its_parentheses() {
+        let inner = |text: &str| {
+            let not = Val::new(text, prec::UNARY, Fx::NONE).without_not()?;
+            Some((not.text, not.prec))
+        };
+        let of = |text: &str, prec| Some((text.to_owned(), prec));
+        assert_eq!(inner("!(a == b)"), of("a == b", prec::COND));
+        assert_eq!(inner("!f(a)"), of("f(a)", prec::UNARY));
+        assert_eq!(inner("!(a)->b(c)"), of("(a)->b(c)", prec::UNARY));
+        assert_eq!(inner("!(a == ')')"), of("(a == ')')", prec::UNARY));
+        assert_eq!(inner("-a"), None);
+    }
 
     #[test]
     fn members_of_what_a_pointer_leads_to() {
