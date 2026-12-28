@@ -589,6 +589,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     if self.is_instance() {
                         t.line(&format!("{field}.in = &self->inst;"));
                         t.line(&format!("{field}.get = {get};"));
+                        // It is a piece of the views like any other, also if nobody reads it.
+                        t.line(&format!("{get}(&self->inst);"));
                     }
                 });
                 if !self.is_instance() {
