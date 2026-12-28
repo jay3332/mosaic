@@ -91,7 +91,7 @@ impl<'a> Checker<'a> {
         value: &'a ast::Expr,
     ) -> Option<CompId> {
         let func = self.func_to_run(value, module);
-        let is_async = match (&value.kind, func) {
+        let mut is_async = match (&value.kind, func) {
             (ast::ExprKind::Lambda(lambda), _) => lambda.is_async,
             (_, Some(func)) => self.sig(func).is_async,
             _ => true,
@@ -127,13 +127,28 @@ impl<'a> Checker<'a> {
         }
         let ty = self.ty(Ty::Func {
             is_async,
-            params,
+            params: params.clone(),
             ret: TypeTable::INT,
         });
         let mut body = self.comp_body(comp, module);
         body.role = Some(CodeRole::View);
-        let run = body.code(|b| b.check(value, ty));
+        let mut run = body.code(|b| b.check(value, ty));
         body.end_names(0);
+        // A function that needs services has effects, which only the types of async functions allow. What calls it here can be one, whether it
+        // waits or not.
+        if let ExprKind::Closure(caller, _) = run.expr.kind
+            && !is_async
+            && func.is_some_and(|func| func != caller)
+        {
+            is_async = true;
+            self.program.funcs[caller].is_async = true;
+            run.expr.ty = self.ty(Ty::Func {
+                is_async,
+                params,
+                ret: TypeTable::INT,
+            });
+            self.passed.retain(|passed| passed.span != value.span);
+        }
         let name = if is_async { "Program" } else { "PlainProgram" };
         let runner = {
             let mut comps = self.comps.iter_enumerated();

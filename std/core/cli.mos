@@ -25,7 +25,7 @@
 //! }
 //! ```
 
-import core.cli_options.{Shape, Stop, nearest, read, written}
+import core.cli_options.{Shape, Stop, read, written}
 
 /// Colors that every terminal has. Which red it is, the person has chosen.
 export enum Ink {
@@ -90,7 +90,9 @@ export service cli {
   /// `NO_COLOR` is set. For `complain`, write `for_complaint: true`, because its lines may go elsewhere.
   func styled(text: string, ink: Ink? = none, bold: bool = false, for_complaint: bool = false) -> string {
     let codes = (if bold { ["1"] } else { [] }).concat(if let ink = ink { [code_of(ink)] } else { [] })
-    if codes.is_empty || !fact(if for_complaint { .errors_have_colors } else { .output_has_colors }) { return text }
+    if codes.is_empty || !fact(if for_complaint { .errors_have_colors } else { .output_has_colors }) {
+      return text
+    }
     return "\u{1b}[${codes.join(";")}m$text\u{1b}[0m"
   }
 
@@ -100,7 +102,9 @@ export service cli {
   computed complaints: string = ""
 
   /// Ends the program with this code when `main` has given it. A program doesn't call it.
-  func end(code: int) { finish(if code >= 0 && code <= 255 { code } else { 1 }) }
+  func end(code: int) {
+    finish(if code >= 0 && code <= 255 { code } else { 1 })
+  }
 
   /// What was read and not given out yet.
   private state lines: List<string> = []
@@ -227,12 +231,16 @@ export service TestCli for cli {
   func given() -> List<string> = ["program"].concat(called_with)
   func fact(about: Fact) -> bool = at_terminal
   func put(text: string, is_complaint: bool) {
-    if is_complaint { complaints = "$complaints$text" } else { written = "$written$text" }
+    if is_complaint {
+      complaints = "$complaints$text"
+    } else {
+      written = "$written$text"
+    }
   }
   async func chunk() -> string? {
     if is_read || reads == "" { return none }
     is_read = true
     return reads
   }
-  func finish(code: int) { }
+  func finish(code: int) {}
 }
