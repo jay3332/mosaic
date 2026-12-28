@@ -506,10 +506,11 @@ impl<'p> Gen<'p> {
                 } else {
                     self.computed_early(stmts, value, bits)
                 };
-                let value = if is_some {
-                    js::Expr::binary(Binary::Ne, value, js::Expr::Undefined)
-                } else {
-                    value
+                let value = match value {
+                    // What is made in this place is there. Its parts aren't computed once more only to ask.
+                    js::Expr::Object(_) if is_some => js::Expr::Bool(true),
+                    value if is_some => js::Expr::binary(Binary::Ne, value, js::Expr::Undefined),
+                    value => value,
                 };
                 (value, bits)
             }
