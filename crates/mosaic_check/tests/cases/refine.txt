@@ -946,3 +946,96 @@ func outside(given: Stock) {
 >> refine.unproved 56:20 `stock.left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(stock.left)` gives a `Pos?`, which is `none` for other values
+
+## calls that only read keep what is known about states
+type Pos = int where self >= 1
+func need(it: Pos) -> int = it
+func twice(n: int) -> int = n * 2
+struct Box { rows: List<int> }
+component App {
+  state left = 5
+  state rows = [1, 2]
+  state box = Box([1])
+  func half() -> int = left / 2
+  func most() -> int {
+    var most = 0
+    for row in rows { most = max(most, row) }
+    return most + deeper(1)
+  }
+  func deeper(n: int) -> int = if n > 3 { n } else { half() + box.rows.map(row => row + left).count + twice(n) }
+  func calls() {
+    if left < 1 { return }
+    let a = half() + most()
+    let b = need(left)
+    let c = rows.map(row => row * 2).filter(row => row > half()).count
+    print("${a + b + c + need(left)}")
+  }
+  func same() -> int = if half() >= 1 { need(half()) } else { 0 }
+  func loops(names: List<string>, is_right: (int) -> bool) -> int {
+    if left < 1 { return 0 }
+    for name in names {
+      var sum = 0
+      for row in rows { sum += row + most() }
+      box.rows.push(sum)
+      rows = [sum]
+      if names.contains(name) && is_right(sum) { return need(left) }
+    }
+    return need(left)
+  }
+  func order() -> int = if left >= 1 { [need(left), half(), need(left)].count } else { 0 }
+  Text("${same() + loops(["a"], n => n > 1) + order()}", on click => calls())
+}
+
+## calls that may change a state end what is known about it
+type Pos = int where self >= 1
+func need(it: Pos) -> int = it
+service store { func size() -> int = 1 }
+component App {
+  consume store
+  event done()
+  property act: () -> void = () => {}
+  state left = 5
+  state other = 5
+  func set() { left = 0 }
+  func run(act: () -> void) { act() }
+  func through() { run(set) }
+  func held() { let f = () => { left = 0 }; run(f) }
+  func tells() { done() }
+  func acts() { act() }
+  func reads() -> int = store.size()
+  func circle(n: int) -> int { if n > 0 { set() }; return circle(n - 1) }
+  func calls() {
+    if left < 1 { return }
+    through()
+    let _ = need(left)
+    if left < 1 { return }
+    held()
+    let _ = need(left)
+    if left < 1 { return }
+    tells()
+    let _ = need(left)
+    if left < 1 { return }
+    acts()
+    let _ = need(left)
+    if left < 1 { return }
+    let _ = reads()
+    let _ = need(left)
+    if left < 1 { return }
+    let _ = circle(3)
+    let _ = need(left)
+  }
+  func loops() {
+    if left < 1 || other < 1 { return }
+    for _ in 0..3 {
+      let _ = need(left)
+      let _ = need(other)
+      left = 0
+    }
+    if left < 1 { return }
+    for _ in 0..3 {
+      let _ = need(left)
+      through()
+    }
+  }
+  Button("a", on click { calls(); loops() })
+}

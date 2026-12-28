@@ -323,13 +323,17 @@ impl Writer {
                 place.is_computed = true;
                 self.readers.push((name, place.vars.clone()));
             }
-            // In a component, the checker takes every call of a function for one that can change the states (4.41).
-            8..18 if is_own && self.home == Home::Field => {
+            8..18 if is_own && self.home != Home::Local => {
                 let name = self.fresh("size");
                 let base = ty.base_type();
                 let member = format!("  func {name}() -> {base} = {}\n", place.text);
                 self.members.push_str(&member);
                 place = place.read_by(|_| format!("{name}()"));
+                if self.home == Home::State {
+                    // For the checker, such a function may read any state.
+                    place.vars = self.all_at(Home::State);
+                    place.is_computed = true;
+                }
                 self.readers.push((name, place.vars.clone()));
             }
             // For the checker, a computed value may read any state.
@@ -451,59 +455,6 @@ impl Writer {
             is_early: false,
         });
         format!("{mark}{text}{BEHIND}")
-    }
-
-    /// Where the next line begins.
-    pub fn line_start(&self) -> usize {
-        self.lines.len()
-    }
-
-    /// What was written since then.
-    pub fn written_since(&self, start: usize) -> &str {
-        &self.lines[start..]
-    }
-
-    /// A loop ends here. Its text and the values that are asked for in it began there. In a loop the checker of today takes the call of a
-    /// function value, and of any function on something with a name, for one that may change every state. It takes an assignment to a
-    /// variable of the body for one to a state or field, and one to a state for one to all of them. So it may refuse what is known
-    /// (`tests/facts/refused.txt`).
-    pub fn may_refuse_in_loop(&mut self, line: usize, ask: usize) {
-        let text = self.written_since(line).to_string();
-        self.may_refuse_in(&text, ask);
-    }
-
-    /// The same for the text of a quantifier, which is a loop too.
-    pub fn may_refuse_in(&mut self, text: &str, ask: usize) {
-        let is_word = |c: char| c.is_alphanumeric() || c == '_';
-        let is_known = |name: &str| {
-            self.vars.iter().any(|var| var.name == name)
-                || self.foci.iter().any(|focus| focus.place.text == name)
-                || self.readers.iter().any(|(reader, _)| reader == name)
-        };
-        let has_call = text.match_indices('(').any(|(at, _)| {
-            let start_of = |text: &str| text.trim_end_matches(is_word).len();
-            let called = &text[..at];
-            // What stands before the dot, if there is one.
-            let name = called[..start_of(called)].strip_suffix('.');
-            let name = name.unwrap_or(called);
-            let start = start_of(name);
-            !name[..start].ends_with('.') && is_known(&name[start..])
-        });
-        let has_var = text.contains("var ");
-        // Only here something is assigned that isn't one of the variables.
-        let has_kept = text.contains("kept");
-        for home in [Home::State, Home::Field] {
-            if !has_var && !((has_call || has_kept) && home == Home::State) {
-                continue;
-            }
-            for asked in &mut self.asks[ask..] {
-                let mut vars = asked.vars.iter();
-                if vars.any(|var| self.vars[*var].home == home) {
-                    asked.doubt = asked.doubt.or(Some(Ways::NONE));
-                }
-            }
-            self.may_refuse(home);
-        }
     }
 
     /// The function that all values of a kind have for this program. Extensions are seen in all files, so its name has the seed.

@@ -256,7 +256,7 @@ impl Writer {
 
     /// A quantifier goes through a list until the answer is known. So nothing in it may change anything.
     fn quantified(&mut self, depth: u32) -> Condition {
-        let (before, here, ask) = (self.facts.clone(), self.here.clone(), self.asks.len());
+        let (before, here) = (self.facts.clone(), self.here.clone());
         self.here.may_change = Some(None);
         let (kind, name) = (*self.rng.pick(&["forall", "exists"]), self.fresh("q"));
         let mut head = format!("{kind} {name} in [1, 2]");
@@ -269,7 +269,6 @@ impl Writer {
         self.here = here;
         self.facts = before;
         let text = format!("({head} {{ {body} }})");
-        self.may_refuse_in(&text, ask);
         self.neutral(text)
     }
 
@@ -484,7 +483,6 @@ impl Writer {
         let written = self.alone(write);
         self.here = here;
         self.facts = facts;
-        self.may_refuse(Home::State);
         written
     }
 
@@ -493,22 +491,6 @@ impl Writer {
         self.calls += 1;
         let homes: Vec<Home> = self.vars.iter().map(|var| var.home).collect();
         self.forget(|var| homes[var] == home, Ways::NONE);
-    }
-
-    /// The checker of today may think here that a call has changed them all. The specification says that they are still known
-    /// (`tests/facts/refused.txt`).
-    pub fn may_refuse(&mut self, home: Home) {
-        let facts = self.facts.clone();
-        self.forget_all_at(home);
-        // But no wrong value comes from that.
-        for (now, before) in self.facts.iter_mut().zip(facts) {
-            if *now != before {
-                *now = match before {
-                    Known::Yes { .. } => Known::Perhaps(Doubt::default()),
-                    before => before,
-                };
-            }
-        }
     }
 
     /// The values that something may have changed in one of the ways, as long as some may still be asked for.
