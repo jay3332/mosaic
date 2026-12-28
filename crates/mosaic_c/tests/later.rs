@@ -732,7 +732,7 @@ static void has_value(mos_work *own, mos_op *op) {
 }
 void mos_js_start(const mos_js_function *f, const uint8_t *args, size_t count, mos_op *op, mos_work *work, mos_answer *answer) {
   promise *p = malloc(sizeof *p);
-  *p = (promise){{nothing, has_value, NULL, 0}, work};
+  *p = (promise){{nothing, has_value, NULL, 0, NULL}, work};
   mos_js_call(f, args, count, answer);
   mos_work_start(op, &p->own);
 }

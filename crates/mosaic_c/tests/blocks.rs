@@ -407,6 +407,14 @@ async func case_cancelled() -> string needs {} {
   let n = await first(async () => await hub_wait(hub), async () => await hub_slow(2))
   return "$n ${hub_stops(hub)}"
 }
+
+async func case_cancelled_while_it_waits() -> string needs {} {
+  let hub = hub_open("waits")
+  let wait = async () => await hub_wait(hub)
+  // The second call has the same handle, so it can't begin before the first one ends.
+  let n = await first(wait, wait, async () => await hub_slow(4))
+  return "$n ${hub_stops(hub) > 0}"
+}
 "#;
     let (project, program) = build("hubs", source, ("hubs.h", HUBS_H));
     let ran = |printed: &[&str], end: End| Ran {
@@ -432,6 +440,7 @@ async func case_cancelled() -> string needs {} {
         ),
         ran(&["0!!", "1!!"], value("2")),
         ran(&[], value("2 1")),
+        ran(&[], value("4 true")),
     ];
     let library = [File {
         name: "hubs.c".into(),
@@ -522,9 +531,9 @@ extern rust "./gates.rs" {
 }
 
 async func case_cancelled() -> string needs {} {
-  let gate = gate()
-  let n = await first(async () => await wait(gate), async () => await slow(2))
-  return "$n ${stops(gate)}"
+  let own = gate()
+  let n = await first(async () => await wait(own), async () => await slow(2))
+  return "$n ${stops(own)}"
 }
 "#;
     let (project, program) = build("gates", source, ("gates.rs", GATES));
