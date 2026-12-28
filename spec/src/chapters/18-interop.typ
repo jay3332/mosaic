@@ -88,7 +88,7 @@ A foreign function is called like any other. Its arguments are evaluated from le
 - `pure` is a promise of the author: for identical arguments the results are identical, and nothing else can be observed. An implementation may call such a function again, or leave out a call. Proofs use nothing else about it.
 - `out x: T` is a parameter of the foreign function that points to a place for a `T`. In Mosaic it isn't a parameter but a part of the result: with a result type $R$ and `out` parameters of the types $T_1 … T_n$, the call has the type `(R, T1, …, Tn)`, without $R$ if this is `void`. A single part isn't a tuple. The place holds zeros before the call.
 
-#error-rule("extern.out")[`out` is used in a language other than `c`, or for a type that isn't a number, a dimension, `bool`, `char`, `Color`, a handle, an optional handle, a struct of the block, or one that is copied (#sec("interop-memory")).]
+#error-rule("extern.out")[`out` is used in a language other than `c`, or for a type that isn't a number, a dimension, `bool`, `char`, `Color`, a handle, an optional handle, a struct or an enum of the block, an optional enum of it, or one that is copied (#sec("interop-memory")).]
 
 `const` declares a value of the library. It is read once, at its first use, and never changes for the program.
 
@@ -130,9 +130,9 @@ In `js`, a function can also give a function, on its own, in `T?` or in `Result<
   [`Map<K, V>` `Set<T>`], [no], [`Map` `Set`], [no],
   [tuple], [no], [array], [tuple],
   [struct], [a struct of the block], [object with the names of the fields], [a struct of the block],
-  [enum without payloads], [no], [string with the name of the case], [no],
+  [enum without payloads], [an enum of the block], [string with the name of the case], [no],
   [other enums], [no], [no], [no],
-  [`T?`], [for handles and `string`: null], [`undefined` or `null`], [`Option`],
+  [`T?`], [for handles and `string`: null; for an enum as a result: a number that no case has], [`undefined` or `null`], [`Option`],
   [`Result<T, string>`], [no], [an exception, for the error], [`Result`, whose error can be shown],
   [function], [no], [function; also as a result], [`impl Fn`],
   [handle], [the type in quotes], [any value but `undefined` and `null`], [the type in quotes],
@@ -144,10 +144,12 @@ In `js`, a function can also give a function, on its own, in `T?` or in `Result<
 - A refinement type crosses like its base.
 - Swift and Kotlin have the types of these languages that correspond to the ones of Rust. `wasm` has numbers, dimensions and `bool`, but no handles; its `string` and `Bytes` are an address and a count, in memory that is given by the exported function `alloc(count)` and freed by the foreign code.
 - A `struct` in an extern block has the name, the fields and the order of fields of the foreign one. Its fields have types from this table. In Mosaic it is like any other struct. It has no type parameters, and a struct with type arguments can't cross the border.
+- An `enum` in a block for `c` gives names to numbers of the header. `enum Answer = "int" { case ok = "SQLITE_OK" }` crosses as an `int`, and `ok` is the value of the constant expression `SQLITE_OK` there, which can be a macro. Without a text in quotes, the name in Mosaic is the one in the header. If two cases have the same number, a result with this number is the first of them. In Mosaic it is like any other enum without payloads, but it has no `number` and no `from`. It has nothing but cases, and `extend` can add functions to it.
+- A result, an `out` value or a field from C that has a number which no case has is `none` if its type is an optional, and otherwise not a value of the type (#sec("interop-checks")). An optional enum is only for results and `out` values.
 - A function value is a parameter or a result, as #sec("interop-threads") says, and not a part of a list, a struct or another function type. A `Result` is only the result of a function.
 
 #error-rule("extern.type")[A signature, constant or field in an extern block, or a property or event of a platform view, has a type that can't cross the border to the other language, or a function that isn't `pure` gives one that would have to be. Functions in an extern block have no type parameters.]
-#error-rule("extern.mismatch")[The signature doesn't agree with the library. For `c`, the header is asked, with the C compiler of the target: the number of parameters is the same, each type is the one in the table or another name for the same type, a number may also have another type of the same kind, size and sign, any pointer to characters does for a text, and fields have the same names, types and order. `const` may differ. For `rust` and `swift`, the compiler of that language decides. For `js`, `kotlin` and `wasm`, the check may be left out.]
+#error-rule("extern.mismatch")[The signature doesn't agree with the library. For `c`, the header is asked, with the C compiler of the target: the number of parameters is the same, each type is the one in the table or another name for the same type, a number may also have another type of the same kind, size and sign, any pointer to characters does for a text, fields have the same names, types and order, and the names of the cases of an enum are constants there. `const` may differ. For `rust` and `swift`, the compiler of that language decides. For `js`, `kotlin` and `wasm`, the check may be left out.]
 
 *Ownership.* No side ever changes a value of the other one, or keeps it after the call:
 

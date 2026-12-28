@@ -318,10 +318,12 @@ PlatformImpl = "impl" <same-line> name string
 
 ```grammar
 Extern      = "extern" <same-line> name string ExternOption* "{"
-                (";" | Annotation* (ExternType | ExternConst | ExternFunc | Struct))* "}"
+                (";" | Annotation* (ExternType | ExternConst | ExternFunc | ExternEnum | Struct))* "}"
 ExternOption = name (string | number | "true" | "false")
 ExternType  = "type" <same-line> name ("=" string)? (<same-line> "close" ":" name)?
 ExternConst = "const" <same-line> name TypeNote
+ExternEnum  = "enum" <same-line> name ("=" string)? "{" ForeignCase (","? ForeignCase)* ","? "}"
+ForeignCase = "case" <same-line> name (<same-line> "=" string)?
 ExternFunc  = Modifier* "func" <same-line> word <same-line> ExternParams (Result ExternGiven*)?
                 Needs? ("=" string)?
 ExternParams = "(" (ExternParam ("," ExternParam)* ","?)? ")"

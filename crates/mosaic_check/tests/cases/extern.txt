@@ -787,3 +787,41 @@ func open() -> int {
 >>   fix (likely): let `open` have effects: 5:19 `` -> ` needs { }`
 >> type.unknown_member 8:17 `code`: `(int, Database)` has no member `code`
 >>   note: the parts of a tuple have numbers, from `.0` to `.1`, and `let (a, b) = …` gives them names
+
+## enums of a header
+extern c "sqlite3.h" link "sqlite3" {
+  type Database = "sqlite3*" close: sqlite3_close
+  enum Answer = "int" { case ok = "SQLITE_OK", case busy = "SQLITE_BUSY" }
+  enum mode_t { case MODE_READ, case MODE_WRITE }
+  struct Opened { how: mode_t; n: int }
+  func sqlite3_close(db: Database) -> int
+  func sqlite3_busy_timeout(db: Database, ms: int) -> Answer? needs { files }
+  func open(how: mode_t, out answer: Answer?) -> Opened
+}
+extend Answer { computed is_fine: bool = self is .ok }
+func a(db: Database) -> string needs { files } = match sqlite3_busy_timeout(db, 10) {
+  case ok => "fine"
+  case busy => "busy"
+  case none => "?"
+}
+func b() -> mode_t needs {} {
+  let (opened, _) = open(.MODE_READ)
+  return opened.how
+}
+func c(answer: Answer) -> int = answer.number
+
+## enums that aren't those of a header
+enum Way { case left, case right }
+extern c "ways.h" {
+  enum Answer = "int" { case ok = 0, case busy }
+  enum Found { case nothing, case some(at: int) }
+  enum Empty {}
+  enum Kind: uint8 { case a, case b }
+  enum Mode { case read; func shown() -> string = "read" }
+  func turn(way: Way)
+  func find(found: Mode?)
+}
+extern js "./ways.js" {
+  enum Side { case left, case right }
+  func side(way: Way) -> Way
+}
