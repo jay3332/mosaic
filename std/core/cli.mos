@@ -76,7 +76,7 @@ export service cli {
     next += 1
     return lines[next - 1].trim_suffix("\r")
   }
-  /// All of the input that wasn't read yet. Bytes that aren't UTF-8 become `�`.
+  /// All of the input that wasn't read yet. Bytes that aren't UTF-8 become U+FFFD.
   async func input() -> string {
     var parts: List<string> = []
     if next < lines.count { parts.push("${lines.drop(next).join("\n")}\n") }

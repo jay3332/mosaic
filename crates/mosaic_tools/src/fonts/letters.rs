@@ -829,9 +829,10 @@ mod tests {
         for entry in std::fs::read_dir(core).expect("the library") {
             let path = entry.expect("a file").path();
             let source = std::fs::read_to_string(&path).expect("a text");
-            // The checker puts what a file has in the place of these.
+            // The checker puts what a file has in the place of these, and the compiler a constant in that of `shape_of`.
             let is_read_before = |name: &str| {
                 path.ends_with("asset.mos") && matches!(name, "bytes" | "names" | "text" | "value")
+                    || name == mosaic_ir::shape::SHAPE_OF
             };
             let mut owner = String::new();
             let mut at = 0;
