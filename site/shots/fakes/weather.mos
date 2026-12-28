@@ -1,3 +1,6 @@
+import std.http.{HttpError, Request, Response}
+import std.json
+
 struct Town { id: int, name: string, latitude: float, longitude: float, country: string, admin1: string }
 
 const lisbon =

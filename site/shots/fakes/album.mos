@@ -1,5 +1,7 @@
 //! A server that knows one album. Every other address is out of reach.
 
+import std.http.{HttpError, Request, Response}
+
 export service Server for http {
   async func send(request: Request) -> Result<Response, HttpError> = if request.url.ends_with("/1/tracks") {
     .ok(Response(
