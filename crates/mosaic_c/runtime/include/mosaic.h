@@ -440,6 +440,7 @@ typedef struct mos_work {
   uint32_t line_count;
 } mos_work;
 void mos_work_start(mos_op *op, mos_work *work);
+void mos_background_start(mos_op *op, mos_work *work); // for work of the program itself: as many at once as there are processors but one, in their order
 void mos_work_wait(uint64_t line); // until none of those that were started has this number
 void mos_work_post(mos_work *work); // from every thread: only calls `done` here later, with null for `op`
 

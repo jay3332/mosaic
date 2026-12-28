@@ -233,7 +233,11 @@ impl<'p> Fun<'_, 'p> {
             "print" => {
                 let vals = self.looked(args);
                 self.call_of(
-                    "mos_print",
+                    if self.cx.apart.is_empty() {
+                        "mos_print"
+                    } else {
+                        "mos_say"
+                    },
                     &vals,
                     "",
                     e.ty,

@@ -287,8 +287,22 @@ impl<'p> Fun<'_, 'p> {
         self.need(Item::Work(function));
         let kind = format!("{}_work_kind", self.cx.layouts.name(function));
         let host = self.host;
+        let mut mark = None;
+        if let mosaic_ir::ExprKind::Closure(func, _) = &work.kind
+            && self.cx.apart.contains(func)
+        {
+            mark = Some(if self.cx.program.funcs[*func].captures == 0 {
+                "NULL".to_owned()
+            } else {
+                self.need(Item::WorkMark(*func));
+                format!("{}_mark", self.cx.funcs[*func])
+            });
+        }
         let start = if !self.cx.options.tests {
-            "mos_background(".to_owned()
+            match &mark {
+                Some(_) => "mos_background_apart(".to_owned(),
+                None => "mos_background(".to_owned(),
+            }
         } else if let Some(owner) = host.task_owner(self, e) {
             format!("mos_test_work({owner}, ")
         } else {
@@ -298,7 +312,11 @@ impl<'p> Fun<'_, 'p> {
         let fx = (val.fx.and(self.cx.value_fx(function)))
             .and(STOPS)
             .and(ACTS);
-        Some((format!("{start}&{kind}, (mos_fn *){})", val.at(14)), fx))
+        let mark = mark.map_or_else(String::new, |mark| format!(", {mark}"));
+        Some((
+            format!("{start}&{kind}, (mos_fn *){}{mark})", val.at(14)),
+            fx,
+        ))
     }
 
     /// Starts an async function of the library.

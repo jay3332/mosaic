@@ -22,7 +22,11 @@ const SHELF: &str = include_str!("whole/shelf.mos");
 const SCRIPT: &str = "tree\nclick The longest first\nclick One more\ntree\npicture picture.png\n";
 
 fn shelf() -> (Project, Program) {
-    let project = Project::single("shelf.mos", SHELF);
+    checked("shelf.mos", SHELF)
+}
+
+fn checked(name: &str, text: &str) -> (Project, Program) {
+    let project = Project::single(name, text);
     let checked = check(&project);
     let all: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
     assert!(checked.is_ok(), "{all:?}");
@@ -30,7 +34,15 @@ fn shelf() -> (Project, Program) {
 }
 
 fn build(name: &str, options: &Options, link: &[String]) -> Result<PathBuf, Error> {
-    let (project, program) = shelf();
+    build_of(shelf(), name, options, link)
+}
+
+fn build_of(
+    (project, program): (Project, Program),
+    name: &str,
+    options: &Options,
+    link: &[String],
+) -> Result<PathBuf, Error> {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("whole_{name}"));
     std::fs::create_dir_all(&folder).expect("a folder");
     let file = folder.join("shelf.exe");
@@ -86,6 +98,35 @@ fn play(program: &Path, runner: &[&str]) -> (String, Pixmap) {
     );
     let picture = std::fs::read(folder.join("picture.png")).expect("the script writes a picture");
     (said, png::decode(&picture).expect("a picture"))
+}
+
+/// Works in the background with the real library: on threads of their own, while the window goes on.
+#[test]
+#[ignore = "builds the library with the windows, which takes minutes"]
+fn works_run_beside_the_window() {
+    for (name, options) in [
+        ("works", Options::release(Target::host(), Optimize::Speed)),
+        ("works_develop", Options::develop(Target::host())),
+    ] {
+        let program = checked("works.mos", include_str!("whole/works.mos"));
+        let file = build_of(program, name, &options, &[]).expect("it is built");
+        let folder = file.parent().expect("a folder");
+        std::fs::write(folder.join("script.txt"), "click Start\nwait 3000\ntree\n").unwrap();
+        for _ in 0..5 {
+            let done = Command::new(&file)
+                .current_dir(folder)
+                .env("MOSAIC_SCRIPT", "script.txt")
+                .env("MOSAIC_SIZE", "320x240@1")
+                .output()
+                .expect("it runs");
+            let said = String::from_utf8_lossy(&done.stdout);
+            let errors = String::from_utf8_lossy(&done.stderr);
+            assert!(done.status.success(), "{}\n{said}\n{errors}", done.status);
+            for wanted in ["from a work", "sum 499500", "sorted 1999", "shown 4950"] {
+                assert!(said.contains(wanted), "{wanted}: {said}\n{errors}");
+            }
+        }
+    }
 }
 
 /// Every level makes another program, which does and shows the same.

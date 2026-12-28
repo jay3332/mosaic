@@ -163,7 +163,7 @@ impl<'p> Cx<'p> {
     }
 
     /// The names of the captures in the struct of a function value.
-    pub(super) fn capture_names(&self, func: FuncId) -> Vec<String> {
+    pub(crate) fn capture_names(&self, func: FuncId) -> Vec<String> {
         let f = &self.program.funcs[func];
         let of = |i: u32| f.locals[LocalId(i)].name.as_str();
         let named: Vec<&str> = ["fn"]

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::ptr;
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::abi::Op;
 use crate::ops::{Arrival, Ticket, arrive};
@@ -137,6 +137,70 @@ pub unsafe extern "C" fn mos_work_start(op: *mut Op, work: *mut Work) {
         begin(call);
     } else {
         calls.waiting.push(call);
+    }
+}
+
+/// Works of the program that wait for a thread, and how many threads there are.
+struct Works {
+    waiting: VecDeque<(Ticket, Block)>,
+    threads: usize,
+}
+
+static WORKS: Mutex<Works> = Mutex::new(Works {
+    waiting: VecDeque::new(),
+    threads: 0,
+});
+
+fn works() -> MutexGuard<'static, Works> {
+    WORKS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How many works run at once: one processor is left for the window.
+fn most_works() -> usize {
+    static MOST: OnceLock<usize> = OnceLock::new();
+    *MOST.get_or_init(|| {
+        let all = std::thread::available_parallelism().map_or(1, usize::from);
+        (all - 1).clamp(2, 64)
+    })
+}
+
+/// Does what waits, one after the other, until nothing is left.
+fn do_works() {
+    loop {
+        let mut works = works();
+        let Some((ticket, Block(work))) = works.waiting.pop_front() else {
+            works.threads -= 1;
+            return;
+        };
+        drop(works);
+        // SAFETY: the program gave this block, and nothing else uses it until it arrives.
+        unsafe { ((*work).run)(work) };
+        arrive(Arrival::Called(ticket, Block(work)));
+    }
+}
+
+/// Starts a work of the program itself. They begin in their order.
+///
+/// # Safety
+/// As for [`mos_work_start`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_background_start(op: *mut Op, work: *mut Work) {
+    let ticket = with(|rt| rt.ops.add(op));
+    let mut works = works();
+    works.waiting.push_back((ticket, Block(work)));
+    if works.threads == most_works() {
+        return;
+    }
+    works.threads += 1;
+    drop(works);
+    let is_there = crate::ops::work_with("background", FOREIGN_STACK, || {
+        crate::stop::behind_the_window();
+        // SAFETY: only this thread reads it.
+        unsafe { crate::core::mos_stack_ends(crate::stop::stack_end_of(FOREIGN_STACK)) };
+        do_works();
+    });
+    if !is_there {
+        do_works();
     }
 }
 

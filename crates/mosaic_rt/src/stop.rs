@@ -106,6 +106,23 @@ pub(crate) fn warn_here(code: &str, message: &str) {
     }
 }
 
+/// The same as [`stack_end`] for a thread that was just made with so many bytes.
+pub(crate) fn stack_end_of(size: usize) -> *const c_char {
+    let local = 0u8;
+    let here = std::ptr::from_ref(&local) as usize;
+    here.saturating_sub(size.saturating_sub(256 << 10)) as *const c_char
+}
+
+/// Lets a thread run only when the window has nothing to do, if there aren't enough processors.
+pub(crate) fn behind_the_window() {
+    // On Linux and Android this is about the thread alone, and elsewhere about the whole program.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    // SAFETY: changes nothing but the order in which threads get a processor.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 5);
+    }
+}
+
 /// The lowest address of the stack that programs may use, with room left for this library. Null if it isn't known.
 pub(crate) fn stack_end() -> *const c_char {
     /// For the library's own functions, and those of the system that draw a window or load a font.
