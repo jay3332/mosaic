@@ -199,6 +199,7 @@ impl<'p> Fun<'_, 'p> {
             id,
             &index.text,
             (!self.cx.proofs.is_index_safe(e)).then(|| self.cx.at(e.span)),
+            e,
         )
     }
 

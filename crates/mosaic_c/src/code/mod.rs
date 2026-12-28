@@ -36,6 +36,7 @@ mod opened;
 mod pattern;
 mod place;
 mod platform;
+mod sure;
 pub mod task;
 pub(crate) mod testing;
 mod text;
@@ -189,6 +190,8 @@ pub struct Fun<'c, 'p> {
     borrowed: Vec<(String, Vec<Val>, Vec<TyId>)>,
     /// Lists that a loop around this opened.
     opened: Vec<opened::Opened>,
+    /// Operations whose checks may be done before the loop that is being written: see `sure.rs`.
+    sure: Option<std::collections::HashSet<*const Expr>>,
     has_defer: bool,
     /// Inside of a `defer`, where a `return` isn't allowed and the scopes around it are being ended.
     ending: bool,
@@ -234,6 +237,7 @@ impl<'c, 'p> Fun<'c, 'p> {
             on_stack: None,
             borrowed: Vec::new(),
             opened: Vec::new(),
+            sure: None,
             has_defer,
             ending: false,
         }

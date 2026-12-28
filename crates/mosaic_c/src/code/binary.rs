@@ -364,9 +364,10 @@ impl<'p> Fun<'_, 'p> {
                     BinaryOp::Shl => ("shl", fx.and(self.stop("int.shift", whole))),
                     _ => ("shr", fx.and(self.stop("int.shift", whole))),
                 };
+                let sure = if self.is_sure(whole) { "sure_" } else { "" };
                 Val::one(
                     format!(
-                        "mos_{function}_{}({}, {}, {})",
+                        "mos_{sure}{function}_{}({}, {}, {})",
                         int_suffix(ty),
                         a.text,
                         b.text,

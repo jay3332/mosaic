@@ -216,7 +216,7 @@ impl<'p> Fun<'_, 'p> {
         if waits {
             self.waits += 1;
         }
-        let opened = self.open(&[cond, body], waits);
+        let opened = self.open(&[cond, body], waits, &[]);
         self.while_opened(cond, body, tests, is_plain, waits);
         self.close(opened);
         self.is_dead = endless;
@@ -336,59 +336,71 @@ impl<'p> Fun<'_, 'p> {
         if waits {
             self.learned.framed.extend([key, limit.1]);
         }
-        let opened = self.open(&[body], waits);
-        if exclusive || greatest < int.range().1 {
-            let (place, head) = self.declare(&name, key, c_type);
-            let (end, start) = self.limit(&limit, c_type, to, is_fixed);
-            self.set_loop_var(local, &place);
-            let aside = self.loop_body(waits, |_| {}, |f| f.eval_to(body, &Dest::None));
-            self.fx = self.fx.and(fx);
-            let less = if exclusive { "<" } else { "<=" };
-            self.braces_of_loop(
-                &format!(
-                    "for ({head}{place} = {}{start}; {place} {less} {end}; {place}++)",
-                    from.text
-                ),
-                &aside,
-            );
-        } else if int.bits() < 64 {
-            // The counter goes one beyond the greatest number.
-            let counter = self.temp();
-            if waits {
-                self.learned.framed.insert(counter.1);
-            }
-            let (count, head) = self.declare(&counter.0, counter.1, "int64_t");
-            let (end, start) = self.limit(&limit, "int64_t", to, is_fixed);
-            let (place, own_head) = self.declare(&name, key, c_type);
-            self.set_loop_var(local, &place);
-            let set = |f: &mut Self| {
-                if local.is_some() {
-                    f.declared += 1;
-                    f.line(&format!("{own_head}{place} = ({c_type}){count};"));
-                }
-            };
-            let aside = self.loop_body(waits, set, |f| f.eval_to(body, &Dest::None));
-            self.fx = self.fx.and(fx);
-            self.braces_of_loop(
-                &format!(
-                    "for ({head}{count} = {}{start}; {count} <= {end}; {count}++)",
-                    from.text
-                ),
-                &aside,
-            );
+        let plan = if waits {
+            None
         } else {
-            let goes_on = self.temp();
-            if waits {
-                self.learned.framed.insert(goes_on.1);
+            self.plan(local, [start, end], exclusive, body)
+        };
+        let wanted = plan.as_ref().map_or(Vec::new(), super::sure::Plan::lists);
+        let opened = self.open(&[body], waits, &wanted);
+        let write = |f: &mut Self| {
+            if exclusive || greatest < int.range().1 {
+                let (place, head) = f.declare(&name, key, c_type);
+                let (end, start) = f.limit(&limit, c_type, to, is_fixed);
+                f.set_loop_var(local, &place);
+                let aside = f.loop_body(waits, |_| {}, |f: &mut Self| f.eval_to(body, &Dest::None));
+                f.fx = f.fx.and(fx);
+                let less = if exclusive { "<" } else { "<=" };
+                f.braces_of_loop(
+                    &format!(
+                        "for ({head}{place} = {}{start}; {place} {less} {end}; {place}++)",
+                        from.text
+                    ),
+                    &aside,
+                );
+            } else if int.bits() < 64 {
+                // The counter goes one beyond the greatest number.
+                let counter = f.temp();
+                if waits {
+                    f.learned.framed.insert(counter.1);
+                }
+                let (count, head) = f.declare(&counter.0, counter.1, "int64_t");
+                let (end, start) = f.limit(&limit, "int64_t", to, is_fixed);
+                let (place, own_head) = f.declare(&name, key, c_type);
+                f.set_loop_var(local, &place);
+                let set = |f: &mut Self| {
+                    if local.is_some() {
+                        f.declared += 1;
+                        f.line(&format!("{own_head}{place} = ({c_type}){count};"));
+                    }
+                };
+                let aside = f.loop_body(waits, set, |f: &mut Self| f.eval_to(body, &Dest::None));
+                f.fx = f.fx.and(fx);
+                f.braces_of_loop(
+                    &format!(
+                        "for ({head}{count} = {}{start}; {count} <= {end}; {count}++)",
+                        from.text
+                    ),
+                    &aside,
+                );
+            } else {
+                let goes_on = f.temp();
+                if waits {
+                    f.learned.framed.insert(goes_on.1);
+                }
+                let (place, head) = f.declare(&name, key, c_type);
+                let (end, start) = f.limit(&limit, c_type, to, is_fixed);
+                let (more, _) = f.declare(&goes_on.0, goes_on.1, "bool");
+                f.set_loop_var(local, &place);
+                f.stmt(&format!("{head}{place} = {}{start}", from.text), fx);
+                let aside = f.loop_body(waits, |_| {}, |f: &mut Self| f.eval_to(body, &Dest::None));
+                let head = if more.starts_with("f->") { "" } else { "bool " };
+                f.braces_of_loop(&format!("for ({head}{more} = {place} <= {end}; {more}; {more} = {place} < {end}, {place} += {more})"), &aside);
             }
-            let (place, head) = self.declare(&name, key, c_type);
-            let (end, start) = self.limit(&limit, c_type, to, is_fixed);
-            let (more, _) = self.declare(&goes_on.0, goes_on.1, "bool");
-            self.set_loop_var(local, &place);
-            self.stmt(&format!("{head}{place} = {}{start}", from.text), fx);
-            let aside = self.loop_body(waits, |_| {}, |f| f.eval_to(body, &Dest::None));
-            let head = if more.starts_with("f->") { "" } else { "bool " };
-            self.braces_of_loop(&format!("for ({head}{more} = {place} <= {end}; {more}; {more} = {place} < {end}, {place} += {more})"), &aside);
+        };
+        match plan {
+            Some(plan) => self.with_plan(plan, write),
+            None => write(self),
         }
         self.close(opened);
         self.leave();
@@ -443,7 +455,7 @@ impl<'p> Fun<'_, 'p> {
         let keeps = waits || self.can_change(&val, of, body);
         let source = self.source(val, of.ty, keeps, waits);
         let layout = self.cx.layouts.get(of.ty);
-        let opened = self.open(&[body], waits);
+        let opened = self.open(&[body], waits, &[]);
         let (names, run) = (Names::Of(pattern), |f: &mut Self| {
             f.eval_to(body, &Dest::None)
         });

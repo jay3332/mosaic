@@ -58,7 +58,11 @@ struct Search<'a, 'p> {
 }
 
 /// Whether this calls an intrinsic with a local as the first argument, and which one.
-fn asks<'e>(program: &Program, e: &'e Expr, name: &str) -> Option<(LocalId, &'e [Expr])> {
+pub(super) fn asks<'e>(
+    program: &Program,
+    e: &'e Expr,
+    name: &str,
+) -> Option<(LocalId, &'e [Expr])> {
     let ExprKind::Call(func, _, args) = &e.kind else {
         return None;
     };
@@ -150,7 +154,8 @@ impl Visitor for Search<'_, '_> {
 
 impl<'p> Fun<'_, 'p> {
     /// Opens lists for a loop with these parts. Gives how many were open before, for [`Fun::close`].
-    pub(crate) fn open(&mut self, parts: &[&'p Expr], waits: bool) -> usize {
+    /// `wanted`: lists whose number of items has to be there.
+    pub(crate) fn open(&mut self, parts: &[&'p Expr], waits: bool, wanted: &[LocalId]) -> usize {
         let before = self.opened.len();
         // What a `defer` does with a list is written wherever the code leaves.
         if waits || self.has_defer || self.is_dead {
@@ -173,7 +178,7 @@ impl<'p> Fun<'_, 'p> {
         found.sort_by_key(|(id, _)| *id);
         let is_open = |f: &Found| f.changes_items && f.is_often && !f.is_whole;
         if before == 0 && !found.iter().any(|(_, f)| is_open(f)) {
-            return before;
+            found.retain(|(id, _)| wanted.contains(id));
         }
         for (id, f) in found {
             if f.changes_items && !is_open(&f) {
@@ -234,6 +239,11 @@ impl<'p> Fun<'_, 'p> {
         self.opened.iter().find(|o| o.id == id)
     }
 
+    /// The same for a local.
+    pub(super) fn count_of(&self, id: LocalId) -> Option<&str> {
+        self.opened(id)?.count.as_deref()
+    }
+
     /// The number of items of an open list, when it is known.
     pub(crate) fn open_count(&self, list: &Expr) -> Option<&str> {
         let ExprKind::Local(id) = list.kind else {
@@ -248,6 +258,7 @@ impl<'p> Fun<'_, 'p> {
         id: LocalId,
         index: &str,
         at: Option<String>,
+        access: &Expr,
     ) -> Option<(String, Fx)> {
         let Opened {
             at: items, count, ..
@@ -261,7 +272,11 @@ impl<'p> Fun<'_, 'p> {
         Some(match (at, count) {
             (None, _) => (format!("{items}[{index}]"), Fx::RELIES),
             (Some(at), Some(count)) => (
-                format!("{items}[mos_index({index}, {count}, {at})]"),
+                if self.is_sure(access) {
+                    format!("{items}[mos_sure_index({index}, {count}, {at})]")
+                } else {
+                    format!("{items}[mos_index({index}, {count}, {at})]")
+                },
                 Fx {
                     stops: Stops::Any,
                     ..Fx::NONE

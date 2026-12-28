@@ -26,6 +26,12 @@ mos_list *mos_list_repeat(const void *item, int32_t count, const mos_type *type)
 void *mos_list_open(mos_list **xs, int32_t index, const mos_type *type, mos_at at);          // makes a gap for one item
 void mos_list_close(mos_list *xs, uint32_t index, uint32_t item_size); // closes the gap of an item that was moved out
 
+// An index that all of a loop was checked for before it began: see `mos_span`.
+MOS_INLINE ptrdiff_t mos_sure_index(int32_t index, uint32_t count, mos_at at) {
+  (void)count, (void)at;
+  return index;
+}
+
 // An index that was checked: `xs->at[mos_index(i, xs->head.count, at)]`.
 MOS_INLINE uint32_t mos_index(int32_t index, uint32_t count, mos_at at) {
   if (MOS_UNLIKELY((uint32_t)index >= count)) mos_stop_index(index, count, at);

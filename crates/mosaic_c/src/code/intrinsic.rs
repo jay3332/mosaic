@@ -273,7 +273,7 @@ impl<'p> Fun<'_, 'p> {
         let is_safe = self.cx.proofs.is_safe(e);
         if let ExprKind::Local(id) = args[0].kind
             && let Some((item, item_fx)) =
-                self.open_item(id, &index.text, (!is_safe).then(|| self.cx.at(e.span)))
+                self.open_item(id, &index.text, (!is_safe).then(|| self.cx.at(e.span)), e)
         {
             return Val::place(item, own, fx.and(item_fx));
         }

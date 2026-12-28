@@ -1,0 +1,124 @@
+//! Loops whose accesses are checked once before them, and what they do when that says no.
+
+func smoothed(given: List<uint8>, width: int, height: int) -> List<uint8> {
+  var out = given
+  for y in 1..<height - 1 {
+    for x in 1..<width - 1 {
+      var sum = 0
+      for dy in -1..1 {
+        for dx in -1..1 { sum += int(given[(y + dy) * width + x + dx]) }
+      }
+      out[y * width + x] = uint8.from(sum / 9) ?? 0
+    }
+  }
+  return out
+}
+
+func bytes(count: int) -> List<uint8> = (0..<count).map(i => uint8.from(i * 37 % 251) ?? 0)
+
+test "a loop that was checked before" {
+  let all = smoothed(bytes(20 * 18), 20, 18)
+  print(all.map(b => int(b)).sum())
+  print(int(all[21]))
+}
+
+test "a loop without rounds" {
+  print(smoothed([], 0, 0).count)
+  print(smoothed([], -2147483647, 5).count)
+  print(smoothed([1], 2147483647, 1).count)
+}
+
+test "a list that is too short stops in the round that needs more" {
+  print(smoothed(bytes(20 * 18 - 25), 20, 18).count)
+}
+
+func shifted(given: List<int>, by: int, count: int) -> List<int> {
+  var out = given
+  for i in 0..<count {
+    print(i)
+    out[i] = given[i + by]
+  }
+  return out
+}
+
+test "what comes before a wrong index has happened" {
+  print(shifted((0..<20).map(i => i), 3, 17).sum())
+  print(shifted((0..<20).map(i => i), 3, 19).sum())
+}
+
+test "a position below 0" {
+  print(shifted((0..<20).map(i => i), -1, 20).sum())
+}
+
+test "a position that is no int" {
+  var sum = 0
+  let xs = (0..<40).map(i => i)
+  let far = xs.count * 53687091
+  for i in 0..<xs.count { sum += xs[i * far] }
+  print(sum)
+}
+
+test "a position with a large product that stays in the list" {
+  var sum = 0
+  let xs = (0..<40).map(i => i)
+  let far = xs.count * 53687091
+  for i in 0..<xs.count { sum += xs[(far - i) - (far - 2 * i) - i + i / 2] }
+  print(sum)
+}
+
+test "leaving a loop before a wrong index" {
+  let xs = (0..<40).map(i => i)
+  var found = -1
+  for i in 0..<100 {
+    if i == 30 { break }
+    let next = i + 1
+    if xs[next] > 25 && found < 0 { found = next }
+  }
+  print(found)
+}
+
+test "a condition in front of an index" {
+  let xs = (0..<40).map(i => i)
+  var out = xs
+  for i in 0..<xs.count {
+    if i > 0 { out[i] = xs[i - 1] + xs[i] }
+    out[i] += xs[xs.count - 1 - i]
+  }
+  print(out.sum())
+}
+
+test "numbers that change in a loop" {
+  var xs = (0..<40).map(i => i)
+  var at = 0
+  for i in 0..<xs.count {
+    xs[at] = i + xs[at]
+    at = at + 2
+  }
+  print(xs.sum())
+}
+
+test "a list that gets shorter in a loop" {
+  var xs = (0..<40).map(i => i)
+  var sum = 0
+  for i in 0..<30 {
+    sum += xs[i]
+    print(sum)
+    _ = xs.pop()
+  }
+}
+
+test "the last number of a range" {
+  let xs = (0..<40).map(i => i)
+  var sum = 0
+  for i in 0..xs.count - 1 { sum += xs[i] * xs[xs.count - i - 1] }
+  print(sum)
+  for i in 0..xs.count { sum += xs[i] }
+  print(sum)
+}
+
+test "words of the program that are called like what the generator writes" {
+  let xs = (0..<40).map(i => i)
+  var mos_sure_words = [""]
+  for i in 0..<xs.count { if xs[i] == 7 { mos_sure_words.push("mos_sure_add_i32") } }
+  print(mos_sure_words)
+}
