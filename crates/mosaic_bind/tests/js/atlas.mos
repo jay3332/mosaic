@@ -1,5 +1,7 @@
 //! A map for the tests, with the shapes of those that people use.
 
+import std.binary.{Bytes}
+
 export extern js "atlas" version "5" {
   /// A place on the globe.
   type LngLat = "LngLat"
