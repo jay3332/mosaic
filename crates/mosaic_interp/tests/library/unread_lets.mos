@@ -7,7 +7,12 @@ component Share {
   Column {
     let next = n + 1
     let share = 10 / (n - 3)
-    Button(on click => { n += 1; said = "$next" }) { "Next" }
+    Button(
+      on click {
+        n += 1
+        said = "$next"
+      },
+    ) { "Next" }
     Text("$n, said $said.")
     if n != 3 { Text("share $share") }
   }

@@ -9,8 +9,19 @@ component Refill {
     if left < 10 {
       let few: Small = left
       let next = few + 1
-      Button(on click => { left = 100; said = "$few $next $left" }) { "Refill" }
-      Button(on click => { left += 1; left += 1; said = "$few $next $left" }) { "More" }
+      Button(
+        on click {
+          left = 100
+          said = "$few $next $left"
+        },
+      ) { "Refill" }
+      Button(
+        on click {
+          left += 1
+          left += 1
+          said = "$few $next $left"
+        },
+      ) { "More" }
     }
     Text("said $said.")
   }
@@ -29,7 +40,12 @@ test "a handler reads what its views showed" {
 component Asks {
   property change: () -> void
   property ask: () -> void
-  Button(on click => { change(); ask() }) { "Ask" }
+  Button(
+    on click {
+      change()
+      ask()
+    },
+  ) { "Ask" }
 }
 
 component Parent {
@@ -59,8 +75,18 @@ component Holds {
     let double = n * 2
     let give = () => double
     let sum = (more: int) => double + n + more
-    Button(on click => { n = 10; said = give() }) { "Give" }
-    Button(on click => { n = 20; said = sum(100) }) { "Sum" }
+    Button(
+      on click {
+        n = 10
+        said = give()
+      },
+    ) { "Give" }
+    Button(
+      on click {
+        n = 20
+        said = sum(100)
+      },
+    ) { "Sum" }
     Text("$double ${give()} ${sum(0)}, said $said.")
   }
 }
@@ -81,14 +107,16 @@ component Waits {
   state said = ""
   Column {
     let shown = n * 10
-    Button(on click => {
-      n += 1
-      let before = shown
-      await clock.sleep(1s)
-      let after = shown
-      n += 1
-      said = "$before $after $shown $n"
-    }) { "Wait" }
+    Button(
+      on click {
+        n += 1
+        let before = shown
+        await clock.sleep(1s)
+        let after = shown
+        n += 1
+        said = "$before $after $shown $n"
+      },
+    ) { "Wait" }
     Button(on click => n += 5) { "More" }
     Text("$shown, said $said.")
   }
@@ -111,7 +139,13 @@ component Items {
     for (i, item) in items.enumerated() {
       let double = item * 2
       let place = i + 1
-      Button(on click => { items[i] = 50; items.push(items.count * 3); said = "$place: $item $double" }) { "item $item" }
+      Button(
+        on click {
+          items[i] = 50
+          items.push(items.count * 3)
+          said = "$place: $item $double"
+        },
+      ) { "item $item" }
     }
     Text("said $said.")
   }
@@ -135,8 +169,20 @@ component Leaves {
     if left < 10 {
       let few: Small = left
       Text("few $few", on disappear => said += "gone $few, ")
-      Button(on click => { left += 1; await clock.sleep(1s); said += "later $few, " }) { "One" }
-      Button(on click => { left = 100; await clock.sleep(1s); said += "later $few, " }) { "Many" }
+      Button(
+        on click {
+          left += 1
+          await clock.sleep(1s)
+          said += "later $few, "
+        },
+      ) { "One" }
+      Button(
+        on click {
+          left = 100
+          await clock.sleep(1s)
+          said += "later $few, "
+        },
+      ) { "Many" }
     }
     Text("said $said.")
   }
@@ -161,7 +207,12 @@ component Chain {
     let a = n + 1
     let b = a * 10
     let (c, d) = (b + 1, b + 2)
-    Button(on click => { n += 1; said = "$b $d" }) { "Next" }
+    Button(
+      on click {
+        n += 1
+        said = "$b $d"
+      },
+    ) { "Next" }
     Text("$c, said $said.")
   }
 }
