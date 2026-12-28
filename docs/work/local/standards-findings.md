@@ -1,7 +1,7 @@
 # The ten findings about standards
 
-Status: working
-Updated: 2026-12-28 10:51 UTC
+Status: working, only runs of `mosaic_fuzz` and `mosaic_c` are missing
+Updated: 2026-12-28 10:58 UTC
 Paths: crates/mosaic_js, crates/mosaic_check, crates/mosaic_interp/src/testing, crates/mosaic_scene/src/access, crates/mosaic_prove/src/spec/meaning.rs, crates/mosaic_fuzz/src/mistake, crates/mosaic_cli, crates/mosaic_tools/src/docs, std/ui/lists.mos, std/ui/navigation.mos, std/core/style.mos, examples/mail, examples/todo.mos, site/previews, skills, spec, docs
 
 The findings are the table in section 1 of [standards.md](../../design/standards.md), in its order.
@@ -28,8 +28,9 @@ Newest code commit: 43c5d3745. Runs of *Try*:
 | 52268207925 | `mosaic_js mosaic_check mosaic_cli` | 43c5d3745 | Only known tests fail: `edges`, `parts`, `states_look_as_if_written_down`, `what_nobody_uses_may_be_impossible`. Format and Clippy pass |
 | 52251858485 | those, and `mosaic_interp mosaic_scene mosaic_prove mosaic_tools` | 1ef4b7f6d | In the last four only known tests fail, three of the prover and `every_function_of_the_library_is_known`. Four tests of the first three failed and were corrected after it |
 | 52257800380 | `mosaic_js mosaic_check mosaic_cli mosaic_c mosaic_fuzz` | 43c5d3745 | Stopped after 60 minutes, without a log |
+| 52272259665 | `mosaic_fuzz` | 43c5d3745 | GitHub lost the machine after 51 minutes, without a log |
 
-Not tested: `mosaic_c`, which has the changed lists of the library in its programs, and a real screen reader.
+Not tested: `mosaic_c`, which has the changed lists of the library in its programs; `mosaic_fuzz`, whose tables have three new mistakes, for `access.no_label`, `access.other_name` and `access.only_drag`; and a real screen reader.
 
 ## Questions
 
