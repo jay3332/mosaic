@@ -118,7 +118,9 @@ Paths for `files` begin in the folder in which the program was started.
 
 A program can show a component between two of its lines, and wait for an answer:
 
-```mosaic
+```mosaic src/pick.mos
+import std.cli.{cli}
+
 component Picker {
   property names: List<string>
   event choose(name: string)
@@ -127,7 +129,7 @@ component Picker {
   }
 }
 
-async func pick(names: List<string>) -> string? needs { cli } =
+export async func pick(names: List<string>) -> string? needs { cli } =
   await cli.show<string>(answer => Picker(names, on choose(name) => answer(name)))
 ```
 
@@ -137,7 +139,10 @@ The view doesn't get into the result: in `cd "$(pick)"`, the list is in the term
 
 In a test, `render CliView()` is what is shown at the moment. `TestCli(at_terminal: true)` is a command line where somebody can answer:
 
-```mosaic
+```mosaic src/pick_test.mos
+import pick.{pick}
+import std.cli.{CliView, TestCli, cli}
+
 test "the second one" with { cli: TestCli(at_terminal: true) } {
   let view = render CliView()
   let name = spawn pick(["Ada", "Bob"])

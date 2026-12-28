@@ -31,7 +31,7 @@ component Picker {
 async func pick(names: List<string>) -> string? needs { cli } =
   await cli.show<string>(answer => Picker(names, on choose(name) => answer(name)))
 
-async func main() -> int needs { cli } {
+async func main(args: List<string>) -> int needs { cli } {
   cli.print("Before")
   defer { cli.print("Done") }
   let first = await pick(["Ada", "Bob"]) else { return 3 }
