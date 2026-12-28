@@ -239,7 +239,16 @@ impl<'a> Checker<'a> {
         };
         let generics = self.program.traits[id].generics.clone();
         let mut methods: Vec<FuncId> = Vec::new();
-        for ast in &place.ast.funcs {
+        for member in &place.ast.members {
+            let ast = match member {
+                ast::TraitMember::Func(ast) => ast,
+                ast::TraitMember::Const(ast) => {
+                    let func = self.trait_const(id, ast, &scope, &generics);
+                    self.trait_member(id, &mut methods, func, ast.name);
+                    continue;
+                }
+                ast::TraitMember::Type(_) => continue,
+            };
             let def = self.index.define(
                 ast.name.name,
                 DefinitionKind::Func,
@@ -272,13 +281,27 @@ impl<'a> Checker<'a> {
                 self.duplicate_member(ast.name, first);
                 continue;
             }
-            self.trait_methods
-                .entry(ast.name.name)
-                .or_default()
-                .push((id, methods.len() as u32));
-            methods.push(func);
+            self.trait_method(id, &mut methods, func, ast.name.name);
         }
         self.program.traits[id].methods = methods;
+    }
+
+    /// Adds something with a name of its own to a trait.
+    fn trait_member(&mut self, of: TraitId, methods: &mut Vec<FuncId>, func: FuncId, name: Ident) {
+        let same = methods.iter().find(|m| self.sig(**m).name == name.name);
+        match same {
+            Some(same) => {
+                let first = self.program.funcs[*same].span;
+                self.duplicate_member(name, first);
+            }
+            None => self.trait_method(of, methods, func, name.name),
+        }
+    }
+
+    fn trait_method(&mut self, of: TraitId, methods: &mut Vec<FuncId>, func: FuncId, name: Symbol) {
+        let place = (of, methods.len() as u32);
+        self.trait_methods.entry(name).or_default().push(place);
+        methods.push(func);
     }
 
     pub fn duplicate_member(&mut self, name: Ident, first: Span) {

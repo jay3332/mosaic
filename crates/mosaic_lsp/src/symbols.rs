@@ -123,7 +123,10 @@ fn symbols_of(item: &Item) -> Vec<Symbol> {
             one(kind::ENUM, parts)
         }
         ItemKind::Alias(_) | ItemKind::IntrinsicType(..) => one(kind::STRUCT, Vec::new()),
-        ItemKind::Trait(it) => one(kind::INTERFACE, it.members.iter().map(trait_member).collect()),
+        ItemKind::Trait(it) => one(
+            kind::INTERFACE,
+            it.members.iter().map(trait_member).collect(),
+        ),
         ItemKind::Extend(it) => {
             let parts = it.members.iter().map(type_member).collect();
             // It has no name of its own.

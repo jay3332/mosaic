@@ -68,7 +68,7 @@ impl<'a> Checker<'a> {
             }
         }
         self.const_funcs();
-        if self.circles(&generic) {
+        if self.circles(&generic) | self.circles_in_traits() {
             // They would call each other without end.
             generic.clear();
         }
@@ -203,6 +203,14 @@ impl<'a> Checker<'a> {
     /// Types that constants can't have.
     pub fn const_type(&mut self, id: GlobalId, ty: TyId) {
         let ast = self.globals[id].ast;
+        let at = ast.ty.as_ref().map_or(ast.name.span, |t| t.span);
+        if let Some(diagnostic) = self.no_const_type(ty, at) {
+            self.report(diagnostic);
+        }
+    }
+
+    /// Why a constant can't have a type.
+    pub fn no_const_type(&mut self, ty: TyId, at: Span) -> Option<Diagnostic> {
         let what = match ty {
             TypeTable::VOID => "has no value".to_string(),
             TypeTable::NEVER => "never gets a value".to_string(),
@@ -217,13 +225,13 @@ impl<'a> Checker<'a> {
                         let shown = self.show(action);
                         format!("holds a `{shown}`, which can have effects")
                     }
-                    None => return,
+                    None => return None,
                 }
             }
         };
-        self.report(Diagnostic::error(
+        Some(Diagnostic::error(
             "const.type",
-            ast.ty.as_ref().map_or(ast.name.span, |t| t.span),
+            at,
             format!(
                 "a constant can't have the type `{}`: it {what}",
                 self.show(ty)

@@ -145,7 +145,7 @@ impl<'a> Checker<'a> {
             self.homeless.extend(ast.members.iter().map(|m| match m {
                 TypeMember::Func(func) => func.name.name,
                 TypeMember::Const { decl: of, .. } => of.name.name,
-                TypeMember::Computed { name, .. } => name.name,
+                TypeMember::Computed { name, .. } | TypeMember::Type { name, .. } => name.name,
             }));
             return;
         }
@@ -387,7 +387,9 @@ impl<'a> Checker<'a> {
                         docs.as_deref(),
                         parent,
                     );
-                    if generics.is_empty() {
+                    let of_trait = self.extends[block].ast;
+                    let of_trait = of_trait.is_some_and(|ast| ast.implements.is_some());
+                    if generics.is_empty() && !of_trait {
                         let id = self.new_global(
                             Symbol::new(&type_name),
                             GlobalInfo {
@@ -406,6 +408,7 @@ impl<'a> Checker<'a> {
                     // The IR has no constants with type parameters, but functions with them.
                     let ret = match &ast.ty {
                         Some(ty) => self.written(ty, &scope),
+                        None if of_trait => self.type_from_trait(block, ast.name.name),
                         None => {
                             self.report(
                                 Diagnostic::error(
@@ -437,6 +440,7 @@ impl<'a> Checker<'a> {
                         *is_private,
                     );
                 }
+                TypeMember::Type { .. } => {}
             }
         }
     }

@@ -8,7 +8,7 @@ use mosaic_syntax::ast::{self, is_sign};
 
 use crate::checker::Checker;
 use crate::decl::{
-    ExtendId, FuncInfo, Head, MemberId, MemberKind, Owner, ParamSig, Sig, TypeParams,
+    ExtendId, FuncInfo, Head, MemberId, MemberKind, Owner, ParamSig, Sig, Source, TypeParams,
 };
 use crate::hash::Set;
 use crate::index::DefinitionId;
@@ -453,8 +453,12 @@ impl<'a> Checker<'a> {
                 self.program.impls[left.index].methods[i] = func;
                 continue;
             }
-            let ast = self.funcs[method].source.func();
-            if ast.is_none_or(|f| f.body.is_none()) && !self.wrong_signs.contains(&method) {
+            let is_there = match self.funcs[method].source {
+                Source::Func(ast) => ast.body.is_some(),
+                Source::Value(_) => true,
+                _ => false,
+            };
+            if !is_there && !self.wrong_signs.contains(&method) {
                 missing.push(method);
             }
         }

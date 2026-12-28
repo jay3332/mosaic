@@ -105,6 +105,7 @@ impl PartKind {
             Self::Case => "case",
             Self::State => "state",
             Self::Computed => "computed",
+            Self::Type => "type",
             Self::Const => "const",
             Self::Func => "func",
             Self::Token => "token",

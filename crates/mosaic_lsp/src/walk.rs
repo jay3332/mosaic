@@ -6,8 +6,8 @@ use mosaic_syntax::ast::{
     Explore, Expr, ExprKind, Extend, Extern, ExternItem, Func, FuncBody, Generic, Gesture, Handler,
     Ident, If, Import, Item, ItemKind, Kernel, Lambda, Match, Member, MemberKind, Module, Param,
     Path, Pattern, PatternKind, Platform, Primitive, Service, Spec, SpecClauseKind, Stmt, StmtKind,
-    StrPart, Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait, TraitMember, Type, TypeKind,
-    TypeMember, Use,
+    StrPart, Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait, TraitMember, Type,
+    TypeKind, TypeMember, Use,
 };
 
 /// A part of a syntax tree.

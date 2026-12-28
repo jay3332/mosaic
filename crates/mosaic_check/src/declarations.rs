@@ -128,7 +128,14 @@ impl<'a> Checker<'a> {
                     own.and_then(|m| self.members[m].kind.func())
                 }
             };
+            let is_const = self.is_const_of_trait(*method);
             match own {
+                // A constant for a function, or the other way around, which is reported below.
+                Some(func) if is_const != self.is_constant(func) => chosen.push(*method),
+                Some(func) if is_const => match self.same_constant(block, &args, *method, func) {
+                    true => chosen.push(func),
+                    false => chosen.push(*method),
+                },
                 Some(func) => {
                     // What is wrong with a sign itself is reported.
                     let is_wrong = [*method, func].iter().any(|f| self.wrong_signs.contains(f));
@@ -150,17 +157,45 @@ impl<'a> Checker<'a> {
                 TypeMember::Func(f) => f.name,
                 TypeMember::Const { decl: c, .. } => c.name,
                 TypeMember::Computed { name, .. } => *name,
+                TypeMember::Type { .. } => continue,
             };
             // `-a` and `a - b` are two functions.
             let operands = match member {
                 TypeMember::Func(f) if is_sign(f.name.name.as_str()) => Some(f.params.len()),
                 _ => None,
             };
-            let known = methods.iter().any(|m| {
+            let known = methods.iter().copied().find(|m| {
                 let sig = self.sig(*m);
                 sig.name == name.name && operands.is_none_or(|count| count == sig.params.len())
             });
-            if !known || !matches!(member, TypeMember::Func(_)) {
+            let is_const = known.map(|m| self.is_const_of_trait(m));
+            let fits = match member {
+                TypeMember::Func(_) => is_const == Some(false),
+                TypeMember::Const { .. } => is_const == Some(true),
+                _ => false,
+            };
+            if let (false, Some(asked)) = (fits, known) {
+                let what = match is_const {
+                    Some(true) => "a constant",
+                    _ => "a function",
+                };
+                let first = self.program.funcs[asked].span;
+                self.report(
+                    Diagnostic::error(
+                        "trait.missing_function",
+                        name.span,
+                        format!(
+                            "the trait `{trait_name}` asks for `{}` as {what}",
+                            name.name
+                        ),
+                    )
+                    .label(first, "asked for here"),
+                );
+            } else if !fits {
+                let what = match member {
+                    TypeMember::Const { .. } => "constant",
+                    _ => "function",
+                };
                 let names = match methods.is_empty() {
                     true => "no functions".to_owned(),
                     false => list_of_names(methods.iter().map(|m| self.sig(*m).name)),
@@ -169,7 +204,7 @@ impl<'a> Checker<'a> {
                     Diagnostic::error(
                         "trait.missing_function",
                         name.span,
-                        format!("the trait `{trait_name}` has no function `{}`", name.name),
+                        format!("the trait `{trait_name}` has no {what} `{}`", name.name),
                     )
                     .note(format!(
                         "it has {names}; other members go into an `extend {shown}` without a trait"
@@ -280,6 +315,7 @@ impl<'a> Checker<'a> {
                 TypeMember::Computed { ty, value, .. } => {
                     value.as_ref().map_or(ty.span.end, |v| v.span.end)
                 }
+                TypeMember::Type { ty, .. } => ty.span.end,
             })
             .max()
             .unwrap_or(extend.implements.as_ref()?.span.end);
@@ -287,6 +323,16 @@ impl<'a> Checker<'a> {
         let mut out = String::new();
         for func in missing {
             let sig = self.sig(*func);
+            if self.is_const_of_trait(*func) {
+                let ty = self.subst(sig.ret, args, Some(this));
+                let value = self.first_value(ty)?;
+                out.push_str(&format!(
+                    "\n  const {}: {} = {value}",
+                    sig.name,
+                    self.show(ty)
+                ));
+                continue;
+            }
             let ast = self.funcs[*func].source.func()?;
             let mut params = Vec::new();
             for param in &sig.params {

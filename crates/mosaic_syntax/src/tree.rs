@@ -15,8 +15,8 @@ use crate::ast::{
     Field, Func, FuncBody, Generic, Gesture, Given, Handler, Ident, Import, Item, ItemKind, Kernel,
     Lambda, Match, Member, MemberKind, Module, Number, NumberValue, Param, Path, Pattern,
     PatternKind, Platform, Primitive, Quantifier, Render, Service, Spec, SpecClauseKind, Stmt,
-    StmtKind, StrLit, StrPart, Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait, TraitMember,
-    Type, TypeKind, TypeMember, UnaryOp, Use,
+    StmtKind, StrLit, StrPart, Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait,
+    TraitMember, Type, TypeKind, TypeMember, UnaryOp, Use,
 };
 
 /// A node: a label, where it is, and what is in it.
@@ -339,10 +339,9 @@ impl From<&TypeMember> for Tree {
                 .with(ty)
                 .group("=", value),
             TypeMember::Func(f) => f.into(),
-            TypeMember::Type { docs, name, ty } => Tree::new("type")
-                .with(name)
-                .docs(docs.as_ref())
-                .with(ty),
+            TypeMember::Type { docs, name, ty } => {
+                Tree::new("type").with(name).docs(docs.as_ref()).with(ty)
+            }
         }
     }
 }

@@ -239,13 +239,10 @@ impl Parser<'_> {
 
     /// `<A, B>`, starting at `<`.
     pub(super) fn type_args(&mut self) -> Vec<Type> {
-        self.angle_list(
-            "a type",
-            |p| {
-                let part = p.type_of_trait();
-                part.or_else(|| p.starts_type().then(|| p.ty()))
-            },
-        )
+        self.angle_list("a type", |p| {
+            let part = p.type_of_trait();
+            part.or_else(|| p.starts_type().then(|| p.ty()))
+        })
     }
 
     /// `<T: A + B, U>` if there is one.

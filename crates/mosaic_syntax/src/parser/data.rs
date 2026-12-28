@@ -6,7 +6,8 @@ use super::Parser;
 use super::func::{Hiding, Modifiers};
 use super::naming::Case;
 use crate::ast::{
-    Case as EnumCase, CasePart, Enum, Extend, Field, Ident, Struct, Trait, TraitConst, TraitMember, TraitType, TypeMember,
+    Case as EnumCase, CasePart, Enum, Extend, Field, Ident, Struct, Trait, TraitConst, TraitMember,
+    TraitType, TypeMember,
 };
 use crate::token::TokenKind as T;
 
