@@ -11,8 +11,18 @@ const KINDS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data:";
 const WAYS = {
   plain: {}, deep: { place: 'deep/place' }, policy: { policy: POLICY }, forbidden: { policy: POLICY + "; worker-src 'none'" }, missing: { without: true },
-  other: { change: text => text.replace(/work\.js\?\w{12}/g, 'work.js?000000000000') }, old: { early: 'delete globalThis.Worker' },
+  other: { change: text => text.replace(/work\.js\?\w{12}/g, 'work.js?000000000000') }, old: { early: 'delete globalThis.Worker;' },
 };
+// What the page prints, its errors and how many workers it has, for all engines.
+const WATCH = `{
+  const watched = globalThis.watched = { printed: [], errors: [], workers: 0 };
+  console.log = text => { watched.printed.push(text) };
+  addEventListener('error', e => { if (e.error) watched.errors.push(e.error.message) });
+  if (globalThis.Worker) globalThis.Worker = class extends Worker {
+    constructor(address) { super(address), watched.workers++ }
+    terminate() { super.terminate(), watched.workers-- }
+  };
+}`;
 const HEAVY = 60000000;
 /** The same in JavaScript. */
 const busy = n => { let h = 7; for (let i = 0; i < n; i++) h = (h * 31 + i) % 1000003; return h };
@@ -34,20 +44,22 @@ for (const [way, { place = '', policy, without, change, early }] of Object.entri
     if (!request.url.startsWith(base) || !existsSync(file) || without && path === 'work.js') return answer.writeHead(404).end();
     let text = readFileSync(file, 'utf8');
     if (path === 'work.js' && change) text = change(text);
-    if (early) text = text.replace('<meta', `<script>${early}</script><meta`);
+    text = text.replace('<meta', `<script>${WATCH}${early ?? ''}</script><meta`);
     answer.writeHead(200, { 'content-type': KINDS[extname(file)], ...policy && { 'content-security-policy': policy } }).end(text);
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
-  const address = `http://127.0.0.1:${server.address().port}`, page = await browser.newPage(), errors = [], printed = [];
-  page.on('pageerror', error => errors.push(String(error.message)));
-  page.on('console', message => { if (message.type() === 'log') printed.push(message.text()) });
+  const address = `http://127.0.0.1:${server.address().port}`, page = await browser.newPage({ viewport: { width: 900, height: 700 } });
   await page.goto(address + base + place);
   // What the page says in a line that begins like this, as soon as it is what `is` wants.
-  const line = (start, is) => page.waitForFunction(([start, is]) => {
-    const found = document.body.innerText.split('\n').find(line => line.startsWith(start));
-    return found !== undefined && (is === null || found === is) && found;
-  }, [start, is], { timeout: 30000 }).then(found => found.jsonValue(), async () => `${await page.evaluate(() => document.body.innerText)}, and not ${is}`);
-  const press = name => page.getByRole('button', { name, exact: true }).click(), seen = [];
+  const line = async (start, is) => {
+    for (let end = Date.now() + 30000; ;) {
+      const lines = await page.evaluate(() => document.body.innerText.split('\n')), found = lines.find(line => line.startsWith(start));
+      if (found === is) return found;
+      if (Date.now() > end) return `${lines.join('; ')}, and not ${is}`;
+      await page.waitForTimeout(20);
+    }
+  };
+  const press = name => page.evaluate(name => { [...document.querySelectorAll('button, a')].find(el => el.innerText === name).click() }, name), seen = [];
   const see = async (start, is) => { const found = await line(start, is); seen.push(found === is ? 'right' : found) };
 
   await see('found', `found ${sum(rows)} of ${count('row 1')}`);
@@ -66,14 +78,15 @@ for (const [way, { place = '', policy, without, change, early }] of Object.entri
   await press('Heavy'), await see('computed', `computed ${busy(HEAVY) + rows.length}, sorted 19999 20001`);
   const time = Date.now() - start, longest = await page.evaluate(() => { clearInterval(watching); return longest });
   // Nobody waits for a work of something that is gone.
-  await press('Heavy'), await page.getByRole('link', { name: 'Away' }).click();
+  await press('Heavy'), await press('Away');
   await see('Away', 'Away from');
-  await page.goBack(), rows = fresh();
+  await page.evaluate(() => history.back()), rows = fresh();
   await see('found', `found ${sum(rows)} of ${count('row 1')}`);
   await press('Stop');
-  for (let i = 0; i < 500 && !errors.length; i++) await page.waitForTimeout(10);
+  for (let i = 0; i < 500 && !await page.evaluate(() => watched.errors.length); i++) await page.waitForTimeout(10);
   await see('nothing', 'nothing yet, sorted -1 0');
-  print([way, seen, printed, errors, asked, page.workers().length, Math.round(longest), time]);
+  const { printed, errors, workers } = await page.evaluate(() => watched);
+  print([way, seen, printed, errors, asked, workers, Math.round(longest), time]);
   await page.close(), server.close();
 }
 await browser.close();
