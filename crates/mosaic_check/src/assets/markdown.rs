@@ -1,5 +1,5 @@
-//! What the checker itself looks for in a text in Markdown: its pictures, which the program has to come with, where its first heading ends, and which parts
-//! can have an address that changes.
+//! What the checker itself looks for in a text in Markdown: its pictures, which the program has to come with, where its first heading ends, which parts
+//! can have an address that changes, its tags, and HTML, which Markdown shows as text here.
 //!
 //! `markdown.mos` reads Markdown, and this only finds places. What it takes for a picture by mistake is packed and never shown. What it doesn't find
 //! keeps the address that the text has.
@@ -376,6 +376,165 @@ pub(crate) fn empty_lines(text: &str) -> usize {
     lines.take_while(|line| is_blank(line)).map(str::len).sum()
 }
 
+/// Names of HTML that people write in Markdown, in the order of the alphabet. A sign such as `<T>` is none.
+const HTML: [&str; 51] = [
+    "a",
+    "abbr",
+    "audio",
+    "b",
+    "big",
+    "blockquote",
+    "br",
+    "button",
+    "center",
+    "cite",
+    "code",
+    "dd",
+    "del",
+    "details",
+    "div",
+    "dl",
+    "dt",
+    "em",
+    "figcaption",
+    "figure",
+    "font",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "hr",
+    "i",
+    "iframe",
+    "img",
+    "input",
+    "ins",
+    "kbd",
+    "li",
+    "mark",
+    "ol",
+    "p",
+    "pre",
+    "script",
+    "small",
+    "span",
+    "strong",
+    "style",
+    "sub",
+    "summary",
+    "sup",
+    "svg",
+    "table",
+    "ul",
+    "video",
+];
+
+/// What stands in a text and isn't Markdown alone.
+#[derive(Default, PartialEq, Eq, Debug)]
+pub(crate) struct Others {
+    /// The names of tags, such as `forecast` in `::forecast{city="Oslo"}`.
+    pub tags: Vec<Range<usize>>,
+    /// HTML, from `<` to `>`.
+    pub html: Vec<Range<usize>>,
+}
+
+/// Finds tags and HTML outside of programs.
+pub(crate) fn others(text: &str) -> Others {
+    let mut found = Others::default();
+    let mut fence: Option<Fence> = None;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let start = at;
+        at += line.len();
+        let (inside, is_item) = inside(line);
+        let is_quote = line.trim_start().starts_with('>');
+        if let Some(before) = &fence {
+            let is_over = before.is_quote && !is_quote;
+            if is_over || !is_item && before.ends_with(inside) {
+                fence = None;
+            }
+            if !is_over {
+                continue;
+            }
+        }
+        fence = Fence::new(inside, is_quote);
+        // A program without signs around it is indented.
+        let is_program = !is_item && !is_quote && line.starts_with(['\t', ' ']) && {
+            let spaces = &line[..line.len() - inside.len()];
+            spaces.contains('\t') || spaces.len() >= 4
+        };
+        if fence.is_some() || is_program {
+            continue;
+        }
+        let start = start + (line.len() - inside.len());
+        if let Some(name) = tag_in(inside) {
+            found.tags.push(start + name.start..start + name.end);
+        } else {
+            html_in(inside, start, &mut found.html);
+        }
+    }
+    found
+}
+
+/// The name in `::name{…}` or `:::name{…}`, if that is all of the line.
+fn tag_in(line: &str) -> Option<Range<usize>> {
+    let rest = line.trim_start_matches(':');
+    let start = line.len() - rest.len();
+    let is_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    let behind = rest.trim_start_matches(is_name);
+    let name = &rest[..rest.len() - behind.len()];
+    let has_values = behind.starts_with('{') && behind.trim_end().ends_with('}');
+    let is_tag = start >= 2
+        && name.starts_with(|c: char| !c.is_ascii_digit())
+        && (is_blank(behind) || has_values);
+    is_tag.then_some(start..start + name.len())
+}
+
+/// Finds `<br>`, `</b>` and `<!-- … -->` in a line, but not in code.
+fn html_in(line: &str, start: usize, found: &mut Vec<Range<usize>>) {
+    let bytes = line.as_bytes();
+    let last = last_signs(bytes, 0);
+    // So nobody looks for an end that isn't there again and again.
+    let last_end = line.rfind('>');
+    let mut at = 0;
+    while let Some(byte) = bytes.get(at) {
+        match byte {
+            b'\\' => at += 2,
+            b'`' => {
+                let count = same(bytes, at);
+                at += count;
+                if last.get(&count).is_some_and(|last| *last >= at) {
+                    at = end_of_code(bytes, at, count).unwrap_or(at);
+                }
+            }
+            b'<' => {
+                let rest = &line[at..];
+                let end = if rest.starts_with("<!--") {
+                    Some(
+                        rest.find("-->")
+                            .map_or(rest.trim_end().len(), |end| end + 3),
+                    )
+                } else {
+                    let name = rest[1..].strip_prefix('/').unwrap_or(&rest[1..]);
+                    let behind = name.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
+                    let is_apart = behind.starts_with(['>', '/', ' ', '\t']);
+                    let name = name[..name.len() - behind.len()].to_ascii_lowercase();
+                    let is_html = is_apart && HTML.binary_search(&&*name).is_ok();
+                    let has_end = is_html && last_end.is_some_and(|end| end > at);
+                    has_end.then(|| rest.find('>')).flatten().map(|end| end + 1)
+                };
+                if let Some(end) = end {
+                    found.push(start + at..start + at + end);
+                }
+                at += end.unwrap_or(1);
+            }
+            _ => at += 1,
+        }
+    }
+}
+
 /// A text in parts, of which only the second, the fourth and so on can have an address that changes. `markdown.mos` reads those and no others, so a long
 /// text costs little.
 pub(crate) fn parts(text: &str, has_pictures: bool) -> Vec<&str> {
@@ -542,6 +701,51 @@ mod tests {
     }
 
     #[test]
+    fn tags_and_html() {
+        assert!(HTML.is_sorted());
+        let found = |text: &str| {
+            let Others { tags, html } = others(text);
+            let all = tags.into_iter().chain(html);
+            all.map(|place| text[place].to_owned()).collect::<Vec<_>>()
+        };
+        for (text, all) in [
+            ("::forecast{city=\"Oslo\"}\na", &["forecast"][..]),
+            (
+                ":::box\nWash <b class=x>it</b>\n:::\n",
+                &["box", "<b class=x>", "</b>"],
+            ),
+            ("> - ::a-b_1 \n", &["a-b_1"]),
+            (
+                "a<br/>b <!-- c --> <IMG src=a.png>",
+                &["<br/>", "<!-- c -->", "<IMG src=a.png>"],
+            ),
+            ("<!-- a\nb -->", &["<!-- a"]),
+            ("`a <b>` ``<i>", &["<i>"]),
+            ("```\n<b>\n::a\n```\n<hr>", &["<hr>"]),
+        ] {
+            assert_eq!(found(text), all, "{text}");
+        }
+        for text in [
+            "",
+            ":a",
+            "::",
+            ":::",
+            "::1a",
+            "::a b",
+            "::a{b",
+            "a ::b",
+            "    ::a",
+            "\t<b>",
+            "~~~\n<b>\n::a",
+            "`<b>`",
+            "\\<b>",
+            "List<T> <https://a.b> <a@b.c> <bold> a < b > c <b",
+        ] {
+            assert_eq!(found(text), Vec::<String>::new(), "{text}");
+        }
+    }
+
+    #[test]
     fn anything_can_stand_there() {
         let signs = [
             "[", "]", "(", ")", "!", "`", "```", "~~~", "\\", "<", ">", "\n", " ", "é", "a.png",
@@ -559,14 +763,21 @@ mod tests {
                 _ = path_of(&address.text);
             }
             _ = &text[after_heading(&text)..];
+            let Others { tags, html } = others(&text);
+            for place in tags.into_iter().chain(html) {
+                _ = &text[place];
+            }
             for has_pictures in [true, false] {
                 assert_eq!(parts(&text, has_pictures).concat(), text);
             }
         }
         // Nor may it take much longer than the text is long.
-        for part in ["`", "![", "`a``b", "![a](", "[a]:", "\\", "(", "> "] {
+        for part in [
+            "`", "![", "`a``b", "![a](", "[a]:", "\\", "(", "> ", "<a ", "<!--",
+        ] {
             _ = pictures(&part.repeat(100_000));
             _ = parts(&part.repeat(100_000), false);
+            _ = others(&part.repeat(100_000));
         }
         let more: String = (1..1_000).map(|count| "`".repeat(count) + " ").collect();
         assert!(pictures(&more).is_empty());

@@ -232,6 +232,8 @@ pub(crate) struct Extra {
     pub opacity: f32,
     /// Moved to the right and down, in px.
     pub offset: Point,
+    /// The same as parts of its own width and height, which are added.
+    pub offset_part: Point,
     /// Times its size when painted.
     pub scale: f32,
     /// Turned, in degrees.
@@ -248,6 +250,7 @@ impl Default for Extra {
         Self {
             opacity: 1.0,
             offset: Point::default(),
+            offset_part: Point::default(),
             scale: 1.0,
             rotate: 0.0,
             room: 1.0,
@@ -471,6 +474,13 @@ impl Node {
 
     pub fn extra(&self) -> Option<&Extra> {
         self.own.as_ref()?.extra.as_deref()
+    }
+
+    /// Whether it is moved by a part of its own size, so that everything in it moves when that changes.
+    pub fn follows_size(&self) -> bool {
+        let is_moved = |by: Point| by != Point::default();
+        let extra = self.extra();
+        is_moved(self.look.offset_part) || extra.is_some_and(|extra| is_moved(extra.offset_part))
     }
 
     /// What the style says about layout, without what the scene adds to it.

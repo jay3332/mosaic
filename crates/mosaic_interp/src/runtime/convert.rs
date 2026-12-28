@@ -89,10 +89,14 @@ pub(crate) fn wants_motion(value: &Value) -> bool {
 fn transition(value: &Value, usual: Option<Motion>) -> Transition {
     let parts = value.as_struct();
     let part = |i: usize| number(&parts[i]);
+    // An `Offset` is a length and a part.
+    let offset = |i: usize, of: usize| number(&parts[i].as_struct()[of]);
     Transition {
         opacity: part(0),
-        offset_x: part(1),
-        offset_y: part(2),
+        offset_x: offset(1, 0),
+        offset_y: offset(2, 0),
+        offset_x_part: offset(1, 1),
+        offset_y_part: offset(2, 1),
         scale: part(3),
         rotate: part(4),
         collapse: parts[5].as_bool(),
@@ -265,11 +269,12 @@ mod tests {
 
     #[test]
     fn transitions_take_the_motion_of_the_theme() {
+        let offset = |length, part| Value::structure([Value::Float(length), Value::Float(part)]);
         let with = |motion: Value| {
             Value::structure([
                 0.5.into(),
-                Value::Float(1.0),
-                Value::Float(2.0),
+                offset(1.0, 0.25),
+                offset(2.0, -1.0),
                 Value::Float(1.0),
                 Value::Float(0.0),
                 Value::Bool(true),
@@ -303,6 +308,7 @@ mod tests {
             (usual.into(), Repeat::BackAndForth, true)
         );
         assert_eq!((made.opacity, made.offset_y, made.delay), (0.5, 2.0, 30.0));
+        assert_eq!((made.offset_x_part, made.offset_y_part), (0.25, -1.0));
         let motions = |all: Value, place: Value| {
             with(Value::structure([
                 all,

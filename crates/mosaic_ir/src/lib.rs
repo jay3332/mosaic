@@ -37,6 +37,7 @@ pub mod json;
 pub mod locale;
 pub mod math;
 pub mod mono;
+pub mod offsets;
 pub mod opt;
 pub mod outside;
 pub mod print;

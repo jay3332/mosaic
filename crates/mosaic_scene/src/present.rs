@@ -155,7 +155,7 @@ impl Scene {
         if node.was_placed() == node.cache.is_hidden() {
             return true;
         }
-        before != after && (node.clips() || self.paints_itself(ix))
+        before != after && (node.clips() || node.follows_size() || self.paints_itself(ix))
     }
 
     /// Whether a node is repainted because of something around it. Counts the nodes it looks at.
@@ -175,7 +175,7 @@ impl Scene {
             if node.any(Flags::MOVED.and(Flags::FRESH))
                 || node.was_placed() == node.cache.is_hidden()
                 || (before.x, before.y) != (after.x, after.y)
-                || (before != after && node.clips())
+                || (before != after && (node.clips() || node.follows_size()))
             {
                 return true;
             }

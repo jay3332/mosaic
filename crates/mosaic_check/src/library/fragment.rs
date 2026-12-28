@@ -112,11 +112,11 @@ fn words(code: &str) -> Vec<Word<'_>> {
     };
     let mut words = Vec::new();
     let mut in_import = false;
-    for i in 0..tokens.len() {
+    for (i, token) in tokens.iter().enumerate() {
         in_import = match kind(i) {
             T::Import => true,
             T::RBrace => false,
-            _ => in_import && !(tokens[i].newline_before && kind(i - 1).is_name()),
+            _ => in_import && !(token.newline_before && kind(i - 1).is_name()),
         };
         let before = i.checked_sub(1).map_or(T::Eof, kind);
         let is_behind_dot = matches!(before, T::Dot | T::QuestionDot);

@@ -489,18 +489,25 @@ pub(crate) fn needs_helper(kind: NodeKind, state: &State<'_, '_>) -> bool {
     goes && longer(kind, state) == Longer::Asked
 }
 
+/// A length and a percentage together, of which `0` is none. `mirrored` is for one along the lines where a page can run from right to left.
+pub(super) fn distance(length: &str, part: &str, mirrored: bool) -> String {
+    match (length, part) {
+        ("0", "0") => "0".into(),
+        ("0", one) | (one, "0") if mirrored => format!("calc({one}*var(--dir,1))"),
+        ("0", one) | (one, "0") => one.into(),
+        _ if mirrored => format!("calc(({length} + {part})*var(--dir,1))"),
+        _ => format!("calc({length} + {part})"),
+    }
+}
+
 fn offset(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
-    let text = |prop| {
-        state
-            .text(prop, Format::SignedPx)
-            .unwrap_or_else(|| "0".into())
+    let text = |prop, format| state.text(prop, format).unwrap_or_else(|| "0".into());
+    let sum = |length, part, mirrored| {
+        let length = text(length, Format::SignedPx);
+        distance(&length, &text(part, Format::SignedPercent), mirrored)
     };
-    let (x, y) = (text(PropId::OffsetX), text(PropId::OffsetY));
-    let x = if setting.can_mirror && x != "0" {
-        format!("calc({x}*var(--dir,1))")
-    } else {
-        x
-    };
+    let x = sum(PropId::OffsetX, PropId::OffsetXPart, setting.can_mirror);
+    let y = sum(PropId::OffsetY, PropId::OffsetYPart, false);
     if x != "0" || y != "0" {
         look.set("translate", if y == "0" { x } else { format!("{x} {y}") });
     }
@@ -586,7 +593,7 @@ pub(crate) const fn moved(prop: PropId) -> &'static [&'static str] {
         P::MaxWidth => &["max-width"],
         P::MinHeight => &["min-height"],
         P::MaxHeight => &["max-height"],
-        P::OffsetX | P::OffsetY => &["translate"],
+        P::OffsetX | P::OffsetY | P::OffsetXPart | P::OffsetYPart => &["translate"],
         P::PadTop | P::PadEnd | P::PadBottom | P::PadStart => &["padding"],
         P::Gap | P::LineGap => &["gap"],
         P::Background => &["background"],

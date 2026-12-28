@@ -168,6 +168,8 @@ fn look_value(look: &Look, prop: PropId) -> Value {
         P::Rotate => look.rotate,
         P::OffsetX => look.offset.x,
         P::OffsetY => look.offset.y,
+        P::OffsetXPart => look.offset_part.x,
+        P::OffsetYPart => look.offset_part.y,
         _ => f32::NAN,
     })
 }

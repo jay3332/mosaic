@@ -10,7 +10,7 @@ use super::browser;
 use super::style::{structure, value, variant};
 use super::trees::Rng;
 
-/// Numbers of a transition, in the order of its fields.
+/// Numbers of a transition, in the order of its fields. Of the offsets only the lengths.
 type Far = [f64; 5];
 
 /// One of these, but often the first.
@@ -78,7 +78,18 @@ fn views_come_and_go_as_the_specification_says() {
         let (case, numbers) = motion(&mut rng);
         let (delay, repeats) = (any(&mut rng, &[0.0, 50.0]), rng.below(3) as u32);
         let floats = |list: &[f64]| list.iter().copied().map(float).collect::<Vec<Expr>>();
-        let mut parts = floats(&far);
+        // Parts of its own size. Of a view that is turned, only the ends are as the specification says.
+        let share = match own[4] {
+            0.0 => [
+                any(&mut rng, &[0.0, 1.0, -0.5]),
+                any(&mut rng, &[0.0, -1.0]),
+            ],
+            _ => [0.0, 0.0],
+        };
+        let [opacity, x, y, scale, rotate] = far;
+        let offset = |length, part| structure(floats(&[length, part]));
+        let mut parts = vec![float(opacity), offset(x, share[0]), offset(y, share[1])];
+        parts.extend(floats(&[scale, rotate]));
         parts.extend([
             boolean(false),
             variant(case, floats(&numbers)),
@@ -125,7 +136,7 @@ fn views_come_and_go_as_the_specification_says() {
         }
         let repeats = if is_enter { repeats } else { 0 };
         facts.push(format!(
-            "{own:?},{far:?},[{case},{numbers:?}],{delay:?},{repeats},{is_enter}"
+            "{own:?},{far:?},[{case},{numbers:?}],{delay:?},{repeats},{is_enter},{share:?}"
         ));
     }
     let sheet = css.finish();

@@ -104,8 +104,11 @@ MOS_OPTIONAL(mos_opt_motion, mos_motion);
 typedef struct mos_motions { mos_opt_motion all, place, size, color, opacity; } mos_motions; // `Motions`; a part without one has that for `all`
 MOS_OPTIONAL(mos_opt_motions, mos_motions);
 
+typedef struct mos_offset { double length, part; } mos_offset; // `Offset`; the part is one of the view's own size
 typedef struct mos_transition {
-  double opacity, offset_x, offset_y, scale, rotate;
+  double opacity;
+  mos_offset offset_x, offset_y;
+  double scale, rotate;
   bool collapse;
   mos_opt_motions motion; // parts without one, when there is none for `all`, have that of the theme
   double delay;

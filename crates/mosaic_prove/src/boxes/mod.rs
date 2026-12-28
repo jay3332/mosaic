@@ -454,6 +454,32 @@ impl Geometry {
         self.known.get(&(id, metric)).cloned()
     }
 
+    /// How far to the right or down a node is from where layout puts it: a length, and a part of its own size.
+    pub(super) fn moved(&mut self, id: NodeId, sideways: bool) -> Term {
+        let style = self.style(id);
+        let (length, part) = if sideways {
+            (&style.offset_x, &style.offset_x_part)
+        } else {
+            (&style.offset_y, &style.offset_y_part)
+        };
+        let is_none = part.as_constant().is_some_and(|part| part.is_zero());
+        let moved = if is_none {
+            length.clone()
+        } else {
+            let size = if sideways {
+                self.width(id)
+            } else {
+                self.height(id)
+            };
+            length + self.cx.mul(part, &size)
+        };
+        if !sideways {
+            return moved;
+        }
+        let turned = self.turned(id);
+        self.cx.ite(&turned, -&moved, moved.clone())
+    }
+
     fn find_edge(&mut self, id: NodeId, sideways: bool) -> Term {
         if self.node(id).kind == NodeKind::Layer {
             return self.layer_edge(id, sideways);
@@ -470,11 +496,9 @@ impl Geometry {
                 let back = self.width(parent) - &at - self.width(id);
                 at = self.cx.ite(&turned, back, at);
             }
-            let turned = self.turned(id);
-            let offset = (self.cx).ite(&turned, -&style.offset_x, style.offset_x.clone());
-            self.left(parent) + at + offset
+            self.left(parent) + at + self.moved(id, true)
         } else {
-            let at = self.top(parent) + self.y(id) + &style.offset_y + stuck;
+            let at = self.top(parent) + self.y(id) + self.moved(id, false) + stuck;
             at - self.scrolled(parent, false)
         }
     }

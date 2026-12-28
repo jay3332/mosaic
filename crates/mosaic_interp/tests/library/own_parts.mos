@@ -1,0 +1,106 @@
+//! Offsets in parts of the view's own size: where a view is, what is hit there, and that it stays right when the size changes.
+
+const steady: Motion = linear(100ms)
+
+component Parts {
+  state wide = false
+  state plain = false
+  state clicks = 0
+  property by: Offset = Offset(8px, -50%)
+  Column(align: .start) {
+    Box(width: 400px, height: 200px, align: .top_start) {
+      Box(id: "half", width: 40px, height: 20px, offset_x: 50%, offset_y: 100%)
+      Box(id: "back", width: 40px, height: 20px, offset_x: -100%, offset_y: -25%)
+      Box(id: "sum", width: if wide { 100px } else { 60px }, height: 20px, offset_x: Offset(200px, -50%)) {
+        Box(id: "inner", size: 10px)
+      }
+      Box(id: "given", width: 80px, height: 10px, offset_x: by)
+      // A length alone takes the place of all that was said before.
+      Box(id: "rule", width: 40px, height: 20px, offset_x: 200%, when plain { set offset_x = 4px })
+      Button(
+        id: "button",
+        width: 100px,
+        height: 40px,
+        offset_x: 200%,
+        offset_y: 300%,
+        on click => clicks += 1,
+      ) { "Clicks $clicks" }
+    }
+    Button(id: "wide", on click => wide = !wide) { "Wide" }
+    Button(id: "plain", on click => plain = !plain) { "Plain" }
+  }
+}
+
+component Ways {
+  Row(id: "row", width: 200px, height: 40px) { Box(id: "a", width: 40px, height: 20px, offset_x: 50%) }
+}
+
+/// A sheet that is as high as what is in it.
+component Sheet {
+  state open = false
+  computed out = Transition(offset_x: Offset(10px, 100%), offset_y: -100%, motion: steady)
+  Column(width: 200px, align: .start) {
+    Button(id: "toggle", on click => open = !open) { "Sheet" }
+    if open {
+      Column(id: "sheet", width: 100px, height: 50px, enter: out, exit: out) { Text("Inside") }
+    }
+  }
+}
+
+func is_near(a: px, b: px) -> bool = ((a - b) / 1px).abs() < 0.01
+
+test "parts of its own size" {
+  let view = render Parts() at (500px, 400px)
+  let start = view.by_id("half").bounds
+  let (x, y) = (start.x - 20px, start.y - 20px)
+  expect start.width == 40px
+  expect view.by_id("back").bounds.x == x - 40px && view.by_id("back").bounds.y == y - 5px
+  expect view.by_id("sum").bounds.x == x + 170px
+  expect view.by_id("given").bounds.x == x - 32px
+  expect view.by_id("rule").bounds.x == x + 80px
+}
+
+test "it follows its size" {
+  let view = render Parts() at (500px, 400px)
+  let (sum, inner) = (view.by_id("sum"), view.by_id("inner"))
+  let start = sum.bounds.x
+  view.by_id("wide").click()
+  expect sum.bounds.x == start - 20px
+  expect inner.bounds.x == start - 20px
+}
+
+test "a length in a rule ends the part" {
+  let view = render Parts() at (500px, 400px)
+  let start = view.by_id("rule").bounds.x
+  view.by_id("plain").click()
+  expect view.by_id("rule").bounds.x == start - 76px
+  view.by_id("plain").click()
+  expect view.by_id("rule").bounds.x == start
+}
+
+test "it is hit where it is seen" {
+  let view = render Parts() at (500px, 400px)
+  view.by_id("button").click()
+  expect view.text.contains("Clicks 1")
+}
+
+test "toward the end is to the left from right to left" with { direction: .right_to_left } {
+  let view = render Ways() at (300px, 100px)
+  let (row, a) = (view.by_id("row").bounds, view.by_id("a").bounds)
+  expect a.right == row.right - 20px
+}
+
+test "in and out by its own size" {
+  let clock = TestClock()
+  let view = render Sheet() with { clock, motion: true } at (400px, 400px)
+  view.by_id("toggle").click()
+  view.settle()
+  let sheet = view.by_id("sheet")
+  let there = sheet.shown.box
+  view.by_id("toggle").click()
+  clock.advance(50ms)
+  expect is_near(sheet.shown.box.x, there.x + 55px)
+  expect is_near(sheet.shown.box.y, there.y - 25px)
+  view.settle()
+  expect !view.text.contains("Inside")
+}

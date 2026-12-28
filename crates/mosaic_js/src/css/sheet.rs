@@ -556,7 +556,7 @@ pub(crate) fn symbol_of(
 pub(crate) fn with_unit(text: String, format: &Format) -> String {
     match format {
         Format::Px | Format::SignedPx | Format::Limit if text == "0" => "0px".into(),
-        Format::Percent if text == "0" => "0%".into(),
+        Format::Percent | Format::SignedPercent if text == "0" => "0%".into(),
         _ => text,
     }
 }

@@ -29,6 +29,8 @@ CORNERS = ["top_start", "top_end", "bottom_end", "bottom_start"]
 # Arguments that stand for several properties of the ABI.
 SEVERAL = {
     "size": ["width", "height"],
+    "offset_x": ["offset_x", "offset_x_part"],
+    "offset_y": ["offset_y", "offset_y_part"],
     "pad": [f"pad_{e}" for e in EDGES],
     "pad_x": ["pad_start", "pad_end"],
     "pad_y": ["pad_top", "pad_bottom"],

@@ -89,6 +89,11 @@ impl Looker<'_> {
                 continue;
             }
             let mut reason = self.reason(node, layers, *prop);
+            // Every offset has a length and a part, and most parts are nothing.
+            let is_share = matches!(prop, PropId::OffsetXPart | PropId::OffsetYPart);
+            if is_share && matches!(&*reason.value, "none" | "0%") {
+                continue;
+            }
             if let Some(side) = PropId::BORDER_WIDTHS.iter().position(|width| width == prop) {
                 reason.value = self.border(node, side, reason.value);
             }
@@ -216,7 +221,7 @@ impl Looker<'_> {
                 .iter()
                 .map(|prop| comp.cells[prop.cell].name.as_str())
         });
-        let every = PropId::ALL.iter().map(|prop| prop.name());
+        let every = PropId::ALL.iter().map(|prop| names::plain(*prop));
         let near = closest(name, own.chain(every).chain(names::VAGUE.iter().copied()));
         let of = layers.first().map_or("a view", |layer| layer.name.as_str());
         let failure = Failure::usage(format!("{of} has no property `{name}`"));

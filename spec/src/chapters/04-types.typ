@@ -1001,6 +1001,7 @@ $Gamma tack A arrow.r.squiggly B$ is decided by the first of these steps that ap
   [`int`, `List<Extent>`], [`Tracks`], [`.count(v)` #h(0.4em) `.list(v)`],
   [`int`], [`ColumnSpan`], [`.count(v)`],
   [`px`], [`Insets`, `Corners`], [`.all(v)`],
+  [`px` #h(0.4em) `Ratio`], [`Offset`], [`Offset(length: v)` #h(0.4em) `Offset(part: v)`],
   [`Color`], [`Paint`, `Border`], [`.solid(v)` #h(0.4em) `Border(v)`, which is 1px wide],
   [`Motion`], [`Motions`], [`Motions(v)`, the same for all parts],
   [`bool`], [`Tristate`], [`.on` or `.off`],

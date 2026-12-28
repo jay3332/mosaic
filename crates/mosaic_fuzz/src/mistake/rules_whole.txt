@@ -283,6 +283,19 @@ app Alpha { ‹site = "https://a.example"; ¦›window Main() { Text(url.«full�
 === zone.unknown warning
 import std.facts
 func alpha(a: List<facts.Hours>, b: Instant) -> bool = facts.is_open(a, zone: «"‹Europe/¦›Vienna"», at: b)
+=== markdown.html package warning
+--- main.mos
+import markdown
+export const alpha = markdown.files<Map<string, string>>("bravo")
+--- bravo/charlie.md
+Delta ‹**echo**¦«<b>»echo</b>›
+=== markdown.unknown package warning
+--- main.mos
+import markdown
+export const alpha = markdown.files<Map<string, string>>("bravo")
+export const charlie = "delta"
+--- bravo/echo.md
+::«‹delta¦foxtrot›»
 === route.none
 component Bravo { "bravo" }
 app Alpha { ‹route "/" => Bravo(); ¦›window Main() { «Router()» } }
