@@ -1,7 +1,7 @@
 # Carrying views
 
 Status: working
-Updated: 2026-12-28 17:50 UTC
+Updated: 2026-12-28 19:25 UTC
 Paths: `docs/design/additions.md` (section 12), `std/core/{views,collections,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_abi`, `crates/mosaic_syntax`, `crates/mosaic_check`, `crates/mosaic_ir/src/carry.rs`, `crates/mosaic_scene/src/input/carry.rs`, `crates/mosaic_interp/src/runtime/carry.rs`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_js`, `crates/mosaic_fuzz`, and the specification
 
 The work has four steps. The first two are built: the checker, the scene and the interpreter are complete. JavaScript, C and the terminal come next.
@@ -51,10 +51,11 @@ The work has four steps. The first two are built: the checker, the scene and the
 
 ## How it was tested
 
-- Step 1 compiles (Tool 52348333168). With its command, all programs in `mosaic_interp/tests/library` pass that need no other module, `carrying.mos` with 8 tests among them. The Rust tests of the scene and the cases of the checker haven't run.
-- Step 2 compiles (Tool 52352035299). With its command, all other library programs passed. Two tests of `carrying.mos` failed and showed three faults, which are corrected: `found.focus()` didn't know that a grip can have the focus, items of a lazy column were found by the key of another one, and a lazy column jumped when an item went far away.
-- The new tests of the scene (`tests/input/kept.rs`) haven't run.
-- `spec/check_grammar.py` accepts all 654 files and found no problems.
+- The whole branch compiles with both-next in it (Tool 52366143371). With its command, all programs in `mosaic_interp/tests/library` pass that need no other module, among them `carrying.mos` with 11 tests and `pressed_at.mos` with 4.
+- The first run of the Rust tests (Try 52352650031: `mosaic_abi`, `mosaic_scene`, `mosaic_check`) had 8 failures in the scene. Five came from one mistake: a big movement that picked something up forgot where the pointer was. One was a repaint that was missing, where the still picture had been. Two tests were wrong themselves, one of which was only understood after the second run.
+- The second run (Try 52362320109: `mosaic_scene`, `mosaic_check`, `mosaic_interp`) had 597 right tests of the scene and 2 failures: that test, which pressed beside its view, and a second finger that could pick something up while the mouse carried another thing. Both are corrected. Clippy and the format were right for these three.
+- `spec/check_grammar.py` found no problems before both-next was taken in.
+- Programs with `click(at:)`, `context_menu` and `press_text` haven't run in JavaScript and C yet.
 
 To run: `mosaic_syntax`, `mosaic_check` (cases `carrying` and `events`: the order of the messages was written by hand, so look at them after `UPDATE=1`), `mosaic_ir`, `mosaic_scene`, `mosaic_interp` (library), `mosaic_js` (states in CSS, `event.page.js`), `mosaic_c` (`std`), `mosaic_rt`, `mosaic_fuzz`, `mosaic_tui`, the examples in the specification, and `mosaic fmt --check` on `std` and `carrying.mos`.
 
