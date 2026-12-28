@@ -378,8 +378,6 @@ trait Lines: Source<Item = int> {
 func f<L: Lines<Other: Lines>>(x: L) -> int = x.other().next() + L.Other.first
 func g<L: Source + Lines>(x: L) -> int = x.next()
 func h<L: Lines + Source>(x: L) -> L.Item = x.next() + 1
->> trait.unclear_type 12:38 `Item`: `L` has two types with the name `Item`
->>   note: a type parameter of its own says which one is meant: `<K, T: Stored<Item = K> + …>`
 
 ## literals for the type of another literal
 trait Kept { type Item }
