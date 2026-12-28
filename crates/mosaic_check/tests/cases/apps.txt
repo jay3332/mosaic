@@ -350,6 +350,10 @@ const nobody: List<string> = []
 app Blog {
   route "/a.txt" => nobody[0]
 }
+>> syntax.reserved 1:7 `none`: `none` is a keyword and can't be a name
+>>   fix (likely): write `none_`: 1:11 `` -> `_`
+>> type.unknown 3:21 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
 
 ## names of a for that nothing uses
 component Page { "page" }
