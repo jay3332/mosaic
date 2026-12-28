@@ -3,6 +3,7 @@
 mod common;
 
 use common::{ROOT, sample, text_node};
+use mosaic_abi::EventId;
 use mosaic_base::{Idx, Span};
 use mosaic_ir::{
     builder::*,
@@ -228,6 +229,70 @@ fn a_component_that_is_a_value_waits_as_a_whole() {
     }
 }
 
+/// The names of the `let`s that a component keeps.
+fn kept(comp: &Component) -> Vec<&str> {
+    let kept = comp.kept.iter().map(|i| comp.cells[CellId::new(i)].name);
+    kept.map(|name| name.as_str()).collect()
+}
+
+/// Four `let`s of a block: a handler names `few` where that never runs, `few` is computed from `half`, a view shows `shown`, and another handler
+/// names `many`. `few` can stop the program, so it stays even when nothing reads it anymore.
+#[test]
+fn a_let_that_a_function_names_is_kept_on_every_level() {
+    let mut b = Builder::new();
+    let page = b.component("Page");
+    let debug = b.state(page, "debug", boolean(false));
+    let left = b.state(page, "left", int(5));
+    let then = b.block(page, ROOT);
+    let whole = |id: CellId| cell(id, T::INT);
+    let name = |b: &mut Builder, name: &str, value: Expr| {
+        let value = b.code(|_| value);
+        b.block_cell(page, then, name, T::INT, CellKind::Let(value))
+    };
+    let half = name(&mut b, "half", binary(BinaryOp::Div, int(100), whole(left)));
+    let few = name(&mut b, "few", binary(BinaryOp::Div, int(10), whole(half)));
+    let shown = name(&mut b, "shown", add(whole(left), int(1)));
+    let many = name(&mut b, "many", add(whole(left), int(2)));
+    let refill = b.method(page, then, "refill", &[], T::VOID, |_| {
+        let never = steps(vec![assign_cell(left, whole(few))]);
+        steps(vec![
+            discard(if_only(cell(debug, T::BOOL), never)),
+            assign_cell(left, int(100)),
+        ])
+    });
+    let more = b.method(page, then, "more", &[], T::VOID, |_| {
+        steps(vec![assign_cell(left, whole(many))])
+    });
+    let words = b.code(|_| convert(Conversion::ToString, whole(shown), T::STR));
+    let mut button = text_node(words);
+    for func in [refill, more] {
+        button.handlers.push(Handler {
+            event: HandlerEvent::Scene(EventId::Click),
+            func,
+            span: Span::default(),
+        });
+    }
+    b.view(page, then, View::Node(Box::new(button)));
+    let view = View::If {
+        cond: Code::constant(lt(whole(left), int(10))),
+        then,
+        or_else: None,
+        span: Span::default(),
+    };
+    b.view(page, ROOT, view);
+    let program = mono(b.finish()).expect("nothing is generic");
+    assert_eq!(kept(comp(&program, "Page")), ["few", "many"]);
+    for level in [OptLevel::None, OptLevel::Dev, OptLevel::Release] {
+        let options = OptOptions {
+            level,
+            ..OptOptions::default()
+        };
+        let after = mono(opt(program.clone(), &options)).expect("nothing is generic");
+        assert_valid(&after, Stage::Mono);
+        assert_eq!(kept(comp(&after, "Page")), ["few", "many"], "{level:?}");
+    }
+}
+
 /// Damages the sample after `mono` and expects a message.
 #[track_caller]
 fn broken(message: &str, damage: impl FnOnce(&mut Component)) {
@@ -268,6 +333,7 @@ fn the_validator_misses_what_is_not_written_down() {
         c.watches[0].value = Code::constant(cell(width.expect("a width"), T::PX));
     });
     broken("are recorded", |c| text_of(c).inputs.clear());
+    broken("isn't one", |c| _ = c.kept.insert(0));
     broken("is written by its call", |c| {
         let text = text_of(c);
         text.written = text.inputs.iter().map(|cell| cell.index()).collect();

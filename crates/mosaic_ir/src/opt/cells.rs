@@ -203,6 +203,8 @@ pub(super) fn constant_cells(program: &Program) -> IndexVec<CompId, Vec<Option<V
 /// Finds what a component uses, starting from what it can't do without.
 struct Live<'a> {
     comp: &'a Component,
+    /// The `let`s that are computed whether somebody reads them or not, where this could be noticed.
+    noticed: &'a BitSet,
     /// Functions that run in each block.
     funcs: &'a [Vec<&'a Func>],
     blocks: BitSet,
@@ -249,6 +251,11 @@ impl Live<'_> {
                     if let Some(parent) = &block.parent {
                         self.block_id(parent);
                     }
+                    for cell in &block.lets {
+                        if self.noticed.contains(cell.index()) {
+                            self.cell(cell);
+                        }
+                    }
                     for view in &block.views {
                         self.view(id, view);
                     }
@@ -289,8 +296,10 @@ pub(super) fn remove_unused(program: &mut Program, facts: &Facts) {
     }
     let mut renamed: IndexVec<CompId, Option<Renamed>> = IndexVec::new();
     for (id, comp) in program.comps.iter_enumerated() {
+        let noticed = facts.noticed_lets(program, id, comp);
         let mut live = Live {
             comp,
+            noticed: &noticed,
             funcs: &by_block[id],
             blocks: BitSet::new(),
             cells: BitSet::new(),
