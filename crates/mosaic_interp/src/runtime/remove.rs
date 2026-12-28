@@ -1,4 +1,7 @@
 //! Removing instances, blocks and nodes.
+//!
+//! What is removed is gone at once, and code of the program runs because of it only when the views are up to date: the ends of tasks, handlers
+//! of `disappear`, and what `mount`s have left. So nothing changes while views are updated.
 
 use std::rc::Rc;
 
@@ -13,6 +16,14 @@ use crate::task::{Body, Task};
 use crate::views::{Item, NodeView, Root, Shown, add_scopes_in, nodes_of};
 use crate::{Code, Trap, Value};
 
+/// Something that was removed and whose code hasn't run yet.
+#[derive(Debug)]
+pub(crate) struct Removed {
+    scope: Rc<Scope>,
+    /// The nodes in it that listen to `disappear`, from last to first.
+    hearing: Vec<Rc<NodeView>>,
+}
+
 impl Runtime {
     /// Removes what some items show while the program goes on without it. How it leaves depends on what is so now.
     pub(super) fn let_go(&mut self, items: &[Item], window: u32) -> Result<(), Trap> {
@@ -22,7 +33,8 @@ impl Runtime {
             .try_for_each(|item| self.exits_again(item, None, window));
         self.theme_now = theme;
         done?;
-        self.remove_items(items, window)
+        self.remove_items(items, window);
+        Ok(())
     }
 
     /// Works out once more how each view in an item goes away. `level` is that of what the item is in, if that isn't the one of its block.
@@ -88,39 +100,36 @@ impl Runtime {
     }
 
     /// Removes what some items show, from last to first, and takes their nodes out of the scene.
-    pub(super) fn remove_items(&mut self, items: &[Item], window: u32) -> Result<(), Trap> {
+    pub(super) fn remove_items(&mut self, items: &[Item], window: u32) {
         let mut nodes = Vec::new();
         nodes_of(items, &mut |node| nodes.push(node));
         for item in items.iter().rev() {
-            self.remove_item(item, window)?;
+            self.remove_item(item, window);
         }
         let scene = self.scene_of(window);
         nodes.into_iter().for_each(|node| scene.remove(node));
-        Ok(())
     }
 
-    fn remove_item(&mut self, item: &Item, window: u32) -> Result<(), Trap> {
+    fn remove_item(&mut self, item: &Item, window: u32) {
         match item {
             Item::Node(node) | Item::StandIn(node) | Item::Slot(Shown::Text(node)) => {
                 // These are removed alone only if they are text or a box in place of something.
                 self.forget_node(window, node);
-                Ok(())
             }
             other => {
                 let mut scopes = Vec::new();
                 other.scopes(&mut |scope| scopes.push(scope.clone()));
-                scopes
-                    .iter()
-                    .rev()
-                    .try_for_each(|scope| self.remove_scope(scope))
+                for scope in scopes.iter().rev() {
+                    self.remove_scope(scope);
+                }
             }
         }
     }
 
     /// Removes an instance or block instance with everything in it, except for the nodes of the scene.
-    pub(super) fn remove_scope(&mut self, scope: &Rc<Scope>) -> Result<(), Trap> {
+    pub(super) fn remove_scope(&mut self, scope: &Rc<Scope>) {
         if scope.gone.replace(true) {
-            return Ok(());
+            return;
         }
         if self.is_traced() && scope.inst.is_some() {
             self.trace_removed(scope);
@@ -130,17 +139,7 @@ impl Runtime {
         while self.going.0.len() > before
             && let Some(inner) = self.going.0.pop()
         {
-            if let Err(trap) = self.remove_scope(&inner) {
-                self.going.0.truncate(before);
-                return Err(trap);
-            }
-        }
-        if let Some(inst) = &scope.inst {
-            loop {
-                let last = inst.tasks.borrow().last().cloned();
-                let Some(task) = last else { break };
-                self.cancel(&task)?;
-            }
+            self.remove_scope(&inner);
         }
         let window = scope.inst().window;
         let items = scope.contents.take();
@@ -148,27 +147,14 @@ impl Runtime {
         items
             .iter()
             .for_each(|item| own_nodes(item, &mut self.going.1));
-        let result = self.remove_nodes(scope, first, window);
-        self.going.1.truncate(first);
-        result
-    }
-
-    /// The second half of this, for the nodes from the one at `first` on that were found in the scope.
-    fn remove_nodes(&mut self, scope: &Rc<Scope>, first: usize, window: u32) -> Result<(), Trap> {
-        for at in (first..self.going.1.len()).rev() {
-            let node = &self.going.1[at];
-            // Whoever didn't hear that it is there doesn't hear that it is gone.
-            if !node.is_fresh.get() && node.listens(EventId::Disappear) {
-                let node = node.clone();
-                self.tell(&node, EventId::Disappear, &mut [])?;
-            }
-        }
+        // Whoever didn't hear that it is there doesn't hear that it is gone.
+        let hearing: Vec<_> = (self.going.1[first..].iter().rev())
+            .filter(|node| !node.is_fresh.get() && node.listens(EventId::Disappear))
+            .cloned()
+            .collect();
+        let mut has_code = !hearing.is_empty();
         if let Some(inst) = &scope.inst {
-            loop {
-                let last = inst.mounted.borrow_mut().pop();
-                let Some(task) = last else { break };
-                self.run_kept(&task)?;
-            }
+            has_code |= !inst.tasks.borrow().is_empty() || !inst.mounted.borrow().is_empty();
             // What ran for these belongs to the instance, which would keep itself.
             inst.watches.take();
             for load in inst.loads.take() {
@@ -180,13 +166,43 @@ impl Runtime {
             scope.leave();
         }
         self.removed.push(Rc::downgrade(scope));
-        for at in first..self.going.1.len() {
-            let node = self.going.1[at].clone();
+        while self.going.1.len() > first
+            && let Some(node) = self.going.1.pop()
+        {
             self.forget_node(window, &node);
             node.sized.take();
             node.asking.take();
         }
-        Ok(())
+        if has_code {
+            let scope = scope.clone();
+            self.ending.push_back(Removed { scope, hearing });
+        }
+    }
+
+    /// Runs the code of what was removed, in the order in which it was removed. False if there is none.
+    pub(super) fn end_removed(&mut self) -> Result<bool, Trap> {
+        let mut has_run = false;
+        while let Some(Removed { scope, hearing }) = self.ending.pop_front() {
+            has_run = true;
+            if let Some(inst) = &scope.inst {
+                loop {
+                    let last = inst.tasks.borrow().last().cloned();
+                    let Some(task) = last else { break };
+                    self.cancel(&task)?;
+                }
+            }
+            for node in hearing {
+                self.tell(&node, EventId::Disappear, &mut [])?;
+            }
+            if let Some(inst) = &scope.inst {
+                loop {
+                    let last = inst.mounted.borrow_mut().pop();
+                    let Some(task) = last else { break };
+                    self.run_kept(&task)?;
+                }
+            }
+        }
+        Ok(has_run)
     }
 
     /// Runs the `defer`s that a `mount` has left.

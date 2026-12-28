@@ -132,6 +132,7 @@ impl Runtime {
 
     fn nothing_goes_on(&mut self) {
         self.ready.clear();
+        self.ending.clear();
         self.ready_outside.clear();
         self.held.clear();
         self.timers.clear();
@@ -167,7 +168,7 @@ impl Runtime {
         Ok(())
     }
 
-    /// Runs tasks, watches, `async computed` and views until nothing is out of date.
+    /// Ends what was removed, and runs tasks, watches, `async computed` and views until nothing is out of date.
     fn settle(&mut self) -> Result<(), Trap> {
         self.rounds_left = ROUNDS;
         self.let_go = 0;
@@ -192,6 +193,9 @@ impl Runtime {
 
     fn round(&mut self) -> Result<(), Trap> {
         self.now.begin_code();
+        if self.end_removed()? {
+            self.work()?;
+        }
         loop {
             while let Some(task) = self.ready.pop_front() {
                 self.work()?;
@@ -209,7 +213,9 @@ impl Runtime {
 
     /// Whether something may be left to do.
     pub(super) fn is_unsettled(&self) -> bool {
-        !self.ready.is_empty() || self.tops().iter().any(|top| top.flags.get().has(LEFT))
+        !self.ready.is_empty()
+            || !self.ending.is_empty()
+            || self.tops().iter().any(|top| top.flags.get().has(LEFT))
     }
 
     /// The instances that aren't in others: services of the program, then what windows show.

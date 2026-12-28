@@ -411,8 +411,10 @@ impl Runtime {
     fn load_is_due(&mut self, scope: &Rc<Scope>, at: usize) -> Result<bool, Trap> {
         let plan = scope.plan.clone();
         let old = match scope.inst().loads.borrow().get(at) {
-            // It hasn't been started, because it needs the size.
-            Some(load) if load.inputs.is_none() => return Ok(scope.inst().is_sized.get()),
+            // It is new, or waits for the size.
+            Some(load) if load.inputs.is_none() => {
+                return Ok(!plan.loads[at].waits || scope.inst().is_sized.get());
+            }
             Some(load) if load.asked => return Ok(true),
             Some(load) => load.inputs.clone().unwrap_or_default(),
             None => return Ok(false),
