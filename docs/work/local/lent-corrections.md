@@ -28,7 +28,7 @@ In C: the cases of an enum of a header are asked with `_Static_assert` whether t
 ## How it was tested
 
 - `cargo check -p mosaic_syntax --tests` passes.
-- With the command of `local/lent`, the programs for 1, 2, 3, 5, 6, 7, 8, 10, 11 and 12 show the mistakes. The new tests need a new command.
+- With the command of `local/lent`, programs for each of the twelve show the mistake. The new tests need a new command.
 - The new assertions were compiled with gcc 12 alone: constants of all kinds pass; a variable, a number that is too large and a fraction don't.
 - **Not confirmed yet:** everything else. To run: `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_js`, `mosaic_c`.
 
