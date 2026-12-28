@@ -4275,6 +4275,7 @@ async func f() { let x = withTimeout(5s) { load(1) } }
 
 === select in Rust
 async func f() { tokio::select! { x = g(1) => h(x), _ = g(2) => h(0) } }
+---
 
 === a shift without a sign
 func f(x: int) -> int = x >>> 3 | 1
