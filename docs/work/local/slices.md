@@ -19,6 +19,7 @@ By the ninth machine, on top of `local/expect-items`. **Taken from the list:** s
 - `parts.mos` with six tests: values, new items, mutating functions, fields and `self`, the order of evaluation, texts. The same file runs in the interpreter, in JavaScript and in C.
 - `arguments_that_stop` has ten calls more, inside and outside of the list and with a wrong count.
 - `positions.txt` has the messages.
+- 150 random programs with 900 steps on parts give the same as slices in Python (interpreter only).
 - RUNS
 
 ## Questions
