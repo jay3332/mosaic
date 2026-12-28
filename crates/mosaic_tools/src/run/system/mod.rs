@@ -287,7 +287,16 @@ impl System {
         let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
         let (folder, path) = (self.files_in.clone(), path.to_string());
         let watch = self.watch.clone();
+        // Only folders among the program's own things are for nobody else.
+        let is_for_others = !folder.starts_with(&self.folder);
         let job: Job = Box::new(move || {
+            if is_for_others
+                && matches!(work, Work::Write { .. })
+                && let Some(parent) = folder.join(&path).parent()
+            {
+                // If it can't be made, writing says why.
+                let _ = std::fs::create_dir_all(parent);
+            }
             let done = watch.work(&folder, &path, work);
             if to_here.send((Some(id), Found::File(done))).is_ok() {
                 wake();

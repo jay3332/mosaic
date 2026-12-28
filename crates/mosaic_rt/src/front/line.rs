@@ -193,10 +193,17 @@ pub(super) fn run(app: &'static App, given: Vec<String>) -> c_int {
 
 /// There is no window that could do what windows do.
 fn wishes() {
-    for wish in services::wishes() {
-        if let Wish::OpenUrl(url) = &wish {
-            mosaic_tui::open_url(url);
+    loop {
+        // An answer can lead to the next one.
+        let all = services::wishes();
+        if all.is_empty() {
+            return;
         }
-        services::refuse(&wish);
+        for wish in all {
+            if let Wish::OpenUrl(url) = &wish {
+                mosaic_tui::open_url(url);
+            }
+            services::refuse(&wish);
+        }
     }
 }

@@ -28,6 +28,9 @@ use crate::world::{self, Place};
 const STACK_LIMIT: usize = 32 << 20;
 const STACK: usize = 64 << 20;
 
+/// ms from one picture to the next, for what waits for one although there are none.
+const FRAME: f64 = 1000.0 / 60.0;
+
 /// Runs a program until it has given its code, or somebody ends it.
 pub fn run(show: Show, source: Source) -> Result<Exit, Failure> {
     let thread = thread::Builder::new()
@@ -69,6 +72,7 @@ fn run_here(show: &Show, source: Source) -> Result<Exit, Failure> {
     let given = std::iter::once(name).chain(show.run.arguments.iter().cloned());
     let given = given.map(|word| Str::new(&word)).collect();
     let mut program = Program::start(loaded, show, bell, given)?;
+    let mut last_frame = 0.0;
     loop {
         program.pass(now());
         if let Some(code) = program.end() {
@@ -79,7 +83,18 @@ fn run_here(show: &Show, source: Source) -> Result<Exit, Failure> {
         if streams::ended_by().is_some() {
             continue;
         }
-        let waited = match program.session.next() {
+        let runtime = program.session.runtime();
+        let frame = runtime.waits_for_frame().then_some(last_frame + FRAME);
+        if let Some(at) = frame
+            && at <= now()
+        {
+            last_frame = now();
+            let window = program.session.window();
+            program.session.runtime().frame(window, last_frame);
+            continue;
+        }
+        let next = runtime.wake_without_frame_at();
+        let waited = match next.into_iter().chain(frame).reduce(f64::min) {
             Some(at) => {
                 let ms = (at - now()).clamp(0.0, 3_600_000.0);
                 wakes.recv_timeout(Duration::from_secs_f64(ms / 1000.0))

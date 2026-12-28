@@ -64,9 +64,14 @@ export service cli {
   /// ```
   async func line() -> string? {
     while next >= lines.count {
-      let more = await chunk() else { return none }
-      lines = more.trim_suffix("\n").split("\n")
-      next = 0
+      let more = await chunk()
+      // Meanwhile somebody else may have got one, or left some.
+      if let more = more {
+        lines = lines.drop(next).concat(more.trim_suffix("\n").split("\n"))
+        next = 0
+      } else if next >= lines.count {
+        return none
+      }
     }
     next += 1
     return lines[next - 1].trim_suffix("\r")
