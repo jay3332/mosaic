@@ -1016,3 +1016,9 @@ func f() {
 2:19 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
     fix (Likely): use braces
 2:33 error syntax.expected at ``: expected an expression, but the line ends
+
+=== a body that begins with a sign
+func f() { for (a,) ||=
+}
+---
+?
