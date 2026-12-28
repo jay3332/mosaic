@@ -256,3 +256,277 @@ async func case_waits() -> string needs {} = "${await slow(14)}"
     ];
     run(&project, &program, ends, &[], 2);
 }
+
+const HUBS_H: &str = r#"
+#include <stddef.h>
+#include <stdint.h>
+#define HUB_ON 5
+#define HUB_OFF 9
+typedef struct hub hub;
+typedef void hub_changed(void *with, int mode, const unsigned char *name, long long rows, hub *same);
+hub *hub_open(const char *name);
+void hub_close(hub *h);
+const char *hub_name(const hub *h);
+void hub_load(hub *h, const uint8_t *data, int64_t size);
+int hub_byte(hub *h, int at);
+void *hub_on_change(hub *h, hub_changed *f, void *with);
+void hub_change(hub *h, int mode, const char *name);
+int hub_each(int n, int (*f)(int i, void *with), void *with);
+int hub_pick(hub *(*f)(void *with), void *with);
+void hub_bytes(void (*f)(void *with, const void *data, size_t size), void *with);
+void hub_save(void (*f)(void *with), void *with);
+void hub_call_saved(void);
+int hub_slow(int n);
+int hub_far(int n, void (*f)(void *with, int i), void *with);
+int hub_wait(hub *h);
+void hub_stop(hub *h);
+int hub_stops(hub *h);
+void hub_once(int (*f)(void));
+void hub_twice(void (*f)(void *a, void *b), void *with);
+"#;
+
+const HUBS_C: &str = r#"
+#include "hubs/hubs.h"
+#include <stdlib.h>
+#include <string.h>
+struct hub { const char *name; const uint8_t *data; hub_changed *f; void *with; int stops; };
+hub *hub_open(const char *name) {
+  hub *h = calloc(1, sizeof *h);
+  h->name = name;
+  return h;
+}
+void hub_close(hub *h) { free(h); }
+const char *hub_name(const hub *h) { return h->name; }
+void hub_load(hub *h, const uint8_t *data, int64_t size) { h->data = size ? data : NULL; }
+int hub_byte(hub *h, int at) { return h->data[at]; }
+void *hub_on_change(hub *h, hub_changed *f, void *with) {
+  h->f = f, h->with = with;
+  return NULL;
+}
+void hub_change(hub *h, int mode, const char *name) {
+  if (h->f) h->f(h->with, mode, (const unsigned char *)name, 1LL << 40, h);
+}
+int hub_each(int n, int (*f)(int i, void *with), void *with) {
+  int sum = 0;
+  for (int i = 0; i < n; i++) sum += f(i, with);
+  return sum;
+}
+int hub_pick(hub *(*f)(void *with), void *with) {
+  hub *h = f(with);
+  return h ? (int)strlen(h->name) : -1;
+}
+void hub_bytes(void (*f)(void *with, const void *data, size_t size), void *with) { f(with, "\1\2\3", 3); }
+static void (*saved)(void *with);
+static void *saved_with;
+void hub_save(void (*f)(void *with), void *with) { saved = f, saved_with = with; }
+void hub_call_saved(void) { saved(saved_with); }
+int hub_slow(int n) { return n; }
+int hub_far(int n, void (*f)(void *with, int i), void *with) {
+  for (int i = 0; i < n; i++) f(with, i);
+  return n;
+}
+int hub_wait(hub *h) {
+  while (!__atomic_load_n(&h->stops, __ATOMIC_ACQUIRE)) {}
+  return -1;
+}
+void hub_stop(hub *h) { __atomic_fetch_add(&h->stops, 1, __ATOMIC_RELEASE); }
+int hub_stops(hub *h) { return h->stops; }
+void hub_once(int (*f)(void)) { f(); }
+void hub_twice(void (*f)(void *a, void *b), void *with) { f(with, with); }
+"#;
+
+/// `keep`, functions for C, and `cancel:`.
+#[test]
+fn a_block_of_c_that_keeps_and_calls() {
+    let source = r#"
+import std.tasks.{first}
+
+extern c "./hubs.h" {
+  type Hub = "hub *" close: hub_close cancel: hub_stop
+  enum Mode = "int" {
+    case on = "HUB_ON"
+    case off = "HUB_OFF"
+  }
+  func hub_open(keep name: string) -> Hub
+  func hub_close(hub: Hub)
+  func hub_name(hub: Hub) -> string
+  func hub_load(hub: Hub, keep data: Bytes)
+  func hub_byte(hub: Hub, at: int) -> int
+  func hub_on_change(hub: Hub, keep changed: (Mode?, string?, int64, Hub) -> void)
+  func hub_change(hub: Hub, mode: int, name: string?)
+  func hub_each(n: int, f: (int) -> int) -> int
+  func hub_pick(f: () -> Hub?) -> int
+  func hub_bytes(f: (Bytes) -> void)
+  func hub_save(f: () -> void)
+  func hub_call_saved()
+  async func hub_slow(n: int) -> int
+  async func hub_far(n: int, f: (int) -> void) -> int
+  async func hub_wait(hub: Hub) -> int
+  func hub_stop(hub: Hub)
+  func hub_stops(hub: Hub) -> int
+}
+
+async func case_kept() -> string needs {} {
+  let more = "!".repeated(2)
+  let hub = hub_open("hub$more")
+  var data: Bytes = [1, 2]
+  data.push(3)
+  hub_load(hub, data)
+  data[2] = 4
+  hub_on_change(hub, (mode, name, rows, same) => {
+    print("${if (mode ?? .off) == .on { "on" } else { "other" }} ${name ?? "none"} $rows ${hub_name(same)}$more")
+  })
+  hub_change(hub, 5, "a")
+  hub_change(hub, 6, none)
+  print("first")
+  let n = await hub_slow(3)
+  return "$n ${hub_byte(hub, 2)} ${data[2]}"
+}
+
+func case_at_once() -> string needs {} {
+  let by = "ab".count
+  hub_bytes(data => print("${data.count} ${data[2]}"))
+  let picked = hub_pick(() => hub_open("a".repeated(by)))
+  return "${hub_each(4, i => i * by)} $picked ${hub_pick(() => none)}"
+}
+
+func case_too_late() -> string needs {} {
+  let more = "!".repeated(2)
+  hub_save(() => print(more))
+  hub_call_saved()
+  return ""
+}
+
+async func case_from_another_thread() -> string needs {} {
+  let more = "!".repeated(2)
+  return "${await hub_far(2, i => print("$i$more"))}"
+}
+
+async func case_cancelled() -> string needs {} {
+  let hub = hub_open("waits")
+  let n = await first(async () => await hub_wait(hub), async () => await hub_slow(2))
+  return "$n ${hub_stops(hub)}"
+}
+"#;
+    let (project, program) = build("hubs", source, ("hubs.h", HUBS_H));
+    let ran = |printed: &[&str], end: End| Ran {
+        printed: printed.iter().map(|line| (*line).to_owned()).collect(),
+        end,
+    };
+    let right = [
+        ran(
+            &[
+                "first",
+                "on a 1099511627776 hub!!!!",
+                "other none 1099511627776 hub!!!!",
+            ],
+            value("3 3 4"),
+        ),
+        ran(&["3 3"], value("12 2 -1")),
+        ran(
+            &[],
+            stop(
+                "extern.callback",
+                "`f` was called after `hub_save` had ended",
+            ),
+        ),
+        ran(&["0!!", "1!!"], value("2")),
+        ran(&[], value("2 1")),
+    ];
+    let library = [File {
+        name: "hubs.c".into(),
+        text: HUBS_C.replace(
+            "hubs/hubs.h",
+            &format!("{}/hubs/hubs.h", env!("CARGO_TARGET_TMPDIR")),
+        ),
+    }];
+    let funcs = cases(&program);
+    compare(&program, project.sources(), &funcs, &right, &library, 4);
+}
+
+/// Without the `void *`, or with two, nobody knows which function is meant. The C compiler finds it.
+#[test]
+fn functions_for_c_need_a_context() {
+    let wrong = [
+        (
+            "func hub_once(f: () -> int)",
+            "hub_once(() => 1)",
+            "has no `void *` behind the function",
+        ),
+        (
+            "type Any = \"void *\"\n  func hub_twice(f: (Any) -> void)",
+            "hub_twice(_ => print(\"a\"))",
+            "gets a `void *` as the first and as the last argument",
+        ),
+        (
+            "func hub_each(n: int, f: (string) -> int) -> int",
+            "print(\"${hub_each(1, _ => 1)}\")",
+            "",
+        ),
+    ];
+    let library = [File {
+        name: "hubs.c".into(),
+        text: HUBS_C.replace(
+            "hubs/hubs.h",
+            &format!("{}/wrong_hubs/hubs.h", env!("CARGO_TARGET_TMPDIR")),
+        ),
+    }];
+    for (declared, call, wanted) in wrong {
+        let source = format!(
+            "extern c \"./hubs.h\" {{\n  {declared}\n}}\nfunc case_wrong() needs {{}} {{\n  {call}\n}}\n"
+        );
+        let (project, program) = build("wrong_hubs", &source, ("hubs.h", HUBS_H));
+        let result = common::run_with(
+            &program,
+            project.sources(),
+            &cases(&program),
+            &common::WAYS[0],
+            &[f64::INFINITY],
+            &library,
+            &[],
+        );
+        let Err(message) = result else {
+            panic!("`{declared}` is accepted")
+        };
+        assert!(
+            message.starts_with("the C library") && message.contains(wanted),
+            "`{declared}`: {message}"
+        );
+    }
+}
+
+const GATES: &str = r#"
+use std::sync::atomic::{AtomicI32, Ordering};
+pub struct Gate(AtomicI32);
+pub fn gate() -> Gate { Gate(AtomicI32::new(0)) }
+pub fn stop(gate: &Gate) { gate.0.fetch_add(1, Ordering::Release); }
+pub fn stops(gate: &Gate) -> i32 { gate.0.load(Ordering::Acquire) }
+pub fn wait(gate: &Gate) -> i32 {
+    while gate.0.load(Ordering::Acquire) == 0 { std::hint::spin_loop(); }
+    -1
+}
+"#;
+
+#[test]
+fn a_call_of_rust_is_cancelled() {
+    let source = r#"
+import std.tasks.{first}
+
+extern rust "./gates.rs" {
+  type Gate cancel: stop
+  func gate() -> Gate
+  func stop(gate: Gate)
+  func stops(gate: Gate) -> int
+  async func wait(gate: Gate) -> int
+  async func slow(n: int) -> int = "|n| n * 3"
+}
+
+async func case_cancelled() -> string needs {} {
+  let gate = gate()
+  let n = await first(async () => await wait(gate), async () => await slow(2))
+  return "$n ${stops(gate)}"
+}
+"#;
+    let (project, program) = build("gates", source, ("gates.rs", GATES));
+    run(&project, &program, vec![value("6 1")], &[], 2);
+}

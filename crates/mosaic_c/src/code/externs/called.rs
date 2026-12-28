@@ -31,7 +31,7 @@ struct Shape {
     count: Option<usize>,
 }
 
-impl<'p> Cx<'p> {
+impl Cx<'_> {
     /// How a function value crosses the border to C.
     pub(super) fn called_wire(&self, ty: TyId) -> Option<Wire> {
         let (params, ret) = self.function_parts(ty)?;
@@ -419,9 +419,9 @@ impl<'p> Cx<'p> {
                 }
                 Wire::Case { of, optional } => {
                     heads.push(format!("{} {name}", self.case_ty(*of)));
-                    _ = write!(
+                    _ = writeln!(
                         before,
-                        "  int32_t {name}_case = mos_case{}_from({name});\n",
+                        "  int32_t {name}_case = mos_case{}_from({name});",
                         of.0
                     );
                     (value, size, what) = (format!("&{name}_case"), "4".into(), "CASE");
@@ -462,7 +462,7 @@ impl<'p> Cx<'p> {
         let f = &self.program.funcs[foreign.func];
         let at = self
             .line(f.span)
-            .map_or(0, |(file, line)| file << 20 | line);
+            .map_or(0, |(file, line)| (file << 20) | line);
         let (first, last) = (named(start, "first", count), named(start, "last", count));
         let with = "void *with".to_owned();
         let of_first: Vec<_> = [&with].into_iter().chain(&heads).cloned().collect();
@@ -529,7 +529,7 @@ fn all_of(mut lists: Vec<Vec<String>>, most: usize) -> Vec<Vec<String>> {
     all
 }
 
-/// What the message says when a library has no `void *`. `mosaic build` knows `extern.context` by it.
+/// What the compiler says when a library has no `void *`: the program that asks for a build knows `extern.context` by it.
 pub const NO_CONTEXT: &str = "has no `void *` behind the function";
 
 /// What these functions need of the runtime, whose headers aren't there.
