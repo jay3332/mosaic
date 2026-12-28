@@ -174,7 +174,7 @@ impl Checker<'_> {
             lang.own_text = module.func(Symbol::new("own_text"));
             lang.own_bytes = module.func(Symbol::new("own_bytes"));
         }
-        let mut members = self.modules.iter_enumerated();
+        members = self.modules.iter_enumerated();
         if let Some((id, module)) = members.find(|(_, module)| module.is_std && module.path == CLI)
         {
             lang.cli = Some(id);

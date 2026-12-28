@@ -183,7 +183,10 @@ impl<'a> Checker<'a> {
     /// Reports what a program for the command line, which has nothing on the screen, can't have.
     fn is_alone(&mut self, ast: &ast::App, run: Span) {
         let window = ast.windows.first().map(|w| ("a window", w.name.span));
-        let route = ast.routes.first().map(|r| ("a route", r.0.span));
+        let route = ast.routes.first().map(|route| match route {
+            ast::AppRoute::One(route) => ("a route", route.pattern.span),
+            ast::AppRoute::Each(routes) => ("routes", routes.span),
+        });
         if let Some((what, span)) = window.or(route) {
             self.report(
                 Diagnostic::error(

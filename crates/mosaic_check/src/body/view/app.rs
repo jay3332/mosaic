@@ -12,7 +12,7 @@ use mosaic_syntax::ast::{self, Ident};
 use super::super::members::Target;
 use super::super::{Body, Ret};
 use crate::checker::Checker;
-use crate::comps::Sort;
+use crate::comps::{CodeRole, Sort};
 use crate::decl::{Def, ModuleId, TypeParams};
 use crate::members::Env;
 use crate::text::similar;

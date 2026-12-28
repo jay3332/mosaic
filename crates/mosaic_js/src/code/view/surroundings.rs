@@ -143,7 +143,7 @@ impl<'p> Gen<'p> {
     }
 
     /// `window.visible` and `window.active`: of the window that a component is in, and for a service of any window.
-    fn declare_sight(&mut self, comp: CompId) {
+    pub(in crate::code) fn declare_sight(&mut self, comp: CompId) {
         let of = &self.program.comps[comp];
         let (mut mask, mut bit) = (0, 0);
         let mut found = Vec::new();
