@@ -266,10 +266,14 @@ impl Reader<'_, '_> {
                 self.unknown("value", &[a], ty)
             }
             ExprKind::Call(func, type_args, args) => {
-                if self.c.may_change_state(*func) || self.c.asks_foreign(*func) {
+                if self.c.call_changes(*func) || self.c.asks_foreign(*func) {
                     return self.fresh(ty);
                 }
-                let args = self.all(args);
+                let mut args = self.all(args);
+                if self.c.may_change_state(*func) {
+                    // It reads states of its component without naming them.
+                    args.push(self.c.terms.states());
+                }
                 self.call(*func, type_args, &args, ty)
             }
             ExprKind::CallTrait {
