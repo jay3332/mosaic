@@ -1,6 +1,7 @@
 //! Input: who hears of what, in which order, and what it does.
 
 mod bars;
+mod carrying;
 mod claims;
 mod focus;
 mod hits;
@@ -237,6 +238,10 @@ impl Stage {
             let more = match data {
                 EventData::Hover(on) => format!(" {on}"),
                 EventData::Drag(drag) => format!(" {:?}", drag.phase),
+                EventData::Carried(carried) => {
+                    let before = carried.before.map_or("the end", |node| self.name(node));
+                    format!(" {} before {before}", self.name(carried.from))
+                }
                 EventData::Pointer(p) if p.clicks > 1 => format!(" {}", p.clicks),
                 EventData::Pointer(p) if p.id > 0 => format!(" #{}", p.id),
                 _ => String::new(),

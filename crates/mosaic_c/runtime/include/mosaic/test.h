@@ -114,7 +114,8 @@ void mos_found_double_click(mos_found of, mos_at at);
 void mos_found_hover(mos_found of, mos_at at);
 void mos_found_focus(mos_found of, mos_at at);
 void mos_found_type(mos_found of, mos_str text, mos_at at);
-void mos_found_drag(mos_found of, double x, double y, double over, mos_at at);
+void mos_found_drag(mos_found of, double x, double y, double over, mos_opt_u32 to, mos_at at);
+void mos_found_drop(mos_found of, const mos_list *items, mos_at at); // of `mos_drop_item`
 void mos_found_scroll(mos_found of, double x, double y, mos_at at);
 mos_found mos_found_find(mos_found of, uint32_t role, mos_str label, mos_at at);
 mos_list *mos_found_find_all(mos_found of, uint32_t role, mos_at at);

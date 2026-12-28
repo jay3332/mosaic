@@ -2,8 +2,8 @@
 
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_scene::{
-    Button, Host, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction, PointerKind,
-    Scene, Size, Str, Value,
+    Button, DropItem, Host, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction,
+    PointerKind, Scene, Size, Str, Value,
 };
 
 use super::tree::{has_place, visible_part};
@@ -241,10 +241,32 @@ impl<'w> Hands<'w> {
         Ok(Point::new(if is_mirrored { -by.x } else { by.x }, by.y))
     }
 
-    /// Drags a view. This takes `over` ms in even steps, the last of them when the time is over.
-    pub fn drag(&mut self, node: NodeId, by: Point, over: f64) -> Result<(), Trap> {
+    /// Drags a view by a distance, or to another view and then on by the distance. This takes `over` ms in even steps, the last of
+    /// them when the time is over.
+    pub fn drag(
+        &mut self,
+        node: NodeId,
+        by: Point,
+        to: Option<NodeId>,
+        over: f64,
+    ) -> Result<(), Trap> {
+        if let Some(to) = to {
+            reveal(self.window, to)?;
+        }
         let from = self.hover(node)?;
-        let by = self.movement(node, by)?;
+        let mut by = self.movement(node, by)?;
+        if let Some(to) = to {
+            let scene = self.window.scene()?;
+            let Some((at, size)) = visible_part(scene, to) else {
+                return Err(gone(
+                    scene,
+                    to,
+                    "can't be seen, so nothing can be dragged there",
+                ));
+            };
+            by.x += at.x + size.width * 0.5 - from.x;
+            by.y += at.y + size.height * 0.5 - from.y;
+        }
         self.mouse(PointerAction::Down, from)?;
         let takes_time = over > 0.0;
         let steps = match takes_time {
@@ -261,6 +283,18 @@ impl<'w> Hands<'w> {
             self.mouse(PointerAction::Move, at)?;
         }
         self.mouse(PointerAction::Up, at)
+    }
+
+    /// Drops something from another program onto a view.
+    pub fn drop(&mut self, node: NodeId, items: &[DropItem]) -> Result<(), Trap> {
+        let position = self.hover(node)?;
+        self.window.act(&mut |scene, host, _| {
+            scene.input(Input::DragOver(Some(position)), host);
+        })?;
+        self.window.act(&mut |scene, host, _| {
+            let items = items.to_vec();
+            scene.input(Input::Drop { position, items }, host);
+        })
     }
 
     /// Turns the wheel over a view.

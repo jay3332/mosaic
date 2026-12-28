@@ -839,7 +839,7 @@ fn drags() {
     let handle = screen.id("handle");
     screen
         .hands()
-        .drag(handle, Point::new(100.0, 50.0), 0.0)
+        .drag(handle, Point::new(100.0, 50.0), None, 0.0)
         .unwrap();
     let heard = screen.heard();
     let offsets = heard

@@ -540,14 +540,15 @@ export const clickTimes = (el, times) => {
 };
 export const clickOn = el => clickTimes(el, 1);
 export const doubleClickOn = el => clickTimes(el, 2);
-/** With `ms`, this takes as long, with a step for each frame. */
-export const dragBy = (el, by, ms) => {
-  const from = hoverOver(el), sign = isMirrored(el) ? -1 : 1, steps = ms > 0 ? Math.min(Math.ceil(ms / 16), 65535) : 10;
+/** With `ms`, this takes as long, with a step for each frame. With `to`, it goes to the middle of that, and then on by `by`. */
+export const dragBy = (el, by, ms, to) => {
+  const goal = to && reach(to), from = hoverOver(el), sign = isMirrored(el) ? -1 : 1, steps = ms > 0 ? Math.min(Math.ceil(ms / 16), 65535) : 10;
+  const dx = by.$x * sign + (goal ? goal[0] - from[0] : 0), dy = by.$y + (goal ? goal[1] - from[1] : 0);
   let at = from;
   pressAt(from);
   for (let i = 1; i <= steps; i++) {
     if (ms > 0) passTime(ms / steps);
-    const x = from[0] + by.$x * sign * i / steps, y = from[1] + by.$y * i / steps;
+    const x = from[0] + dx * i / steps, y = from[1] + dy * i / steps;
     at = [x, y, elementAt(x, y, from[2])];
     moveTo(at, { buttons: 1 });
   }

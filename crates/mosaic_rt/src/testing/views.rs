@@ -5,7 +5,9 @@ use std::path::Path;
 
 use mosaic_abi::{Interaction, NodeKind, Role, Tristate};
 use mosaic_paint::{Pixmap, Renderer};
-use mosaic_scene::{Host, Input, Modifiers, NamedKey, NodeId, Point, Scene, Size, System};
+use mosaic_scene::{
+    DropItem, Host, Input, Modifiers, NamedKey, NodeId, Point, Scene, Size, Str, System,
+};
 
 use super::hands::{self, Act, Hands, Window};
 use super::text::{spoken, text};
@@ -13,7 +15,7 @@ use super::tree::{self, describe};
 use super::{
     At, Code, Look, Shown, Trap, busy, do_what_is_left, follow_test, leave_test, state, time,
 };
-use crate::abi::{Frame, List, Surroundings, TextRef, c_text};
+use crate::abi::{self, Frame, List, Opt, Surroundings, TextRef, c_text};
 use crate::core::{borrow, give_list, give_new};
 use crate::host::Program;
 use crate::runtime::{at_work, with};
@@ -641,8 +643,34 @@ pub(crate) unsafe extern "C" fn mos_found_type(of: u32, text: TextRef, at: At) {
 
 /// `found.drag(…)`
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn mos_found_drag(of: u32, x: f64, y: f64, over: f64, at: At) {
-    touch(of, at, |hands, node| hands.drag(node, point(x, y), over));
+pub(crate) extern "C" fn mos_found_drag(of: u32, x: f64, y: f64, over: f64, to: Opt<u32>, at: At) {
+    let to = to.get().map(|to| found(*to, at).1);
+    touch(of, at, |hands, node| {
+        hands.drag(node, point(x, y), to, over)
+    });
+}
+
+/// `found.drop(…)`
+///
+/// # Safety
+/// `items` is a list of the program with the `DropItem`s of the library.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_found_drop(of: u32, items: *const List<abi::DropItem>, at: At) {
+    // SAFETY: the caller promises it.
+    let items: Vec<_> = unsafe { List::items(items) }
+        .iter()
+        .map(|item| match item.tag {
+            // SAFETY: the parts of an item are strings and lists of the program too.
+            0 => DropItem::Text(Str::new(unsafe { borrow(item.text) })),
+            _ => DropItem::File {
+                // SAFETY: as above.
+                name: Str::new(unsafe { borrow(item.text) }),
+                // SAFETY: as above.
+                data: unsafe { List::items(item.data) }.into(),
+            },
+        })
+        .collect();
+    touch(of, at, |hands, node| hands.drop(node, &items));
 }
 
 /// `found.scroll(…)`
