@@ -31,7 +31,13 @@ pub(super) struct Part {
 
 impl<'a> Body<'_, 'a> {
     /// `xs[a..<b]` and `xs[a..b]`, where `of` is a list.
-    pub(super) fn part(&mut self, of: Expr, item: TyId, range: &'a ast::Expr, span: Span) -> Expr {
+    pub(super) fn part_of_list(
+        &mut self,
+        of: Expr,
+        item: TyId,
+        range: &'a ast::Expr,
+        span: Span,
+    ) -> Expr {
         let ast::ExprKind::Range {
             exclusive,
             start,
@@ -44,7 +50,7 @@ impl<'a> Body<'_, 'a> {
         let mut to = self.position(end);
         if !exclusive {
             to = match to.kind {
-                ExprKind::Const(Const::Int(last)) if last < i64::from(i32::MAX) => {
+                ExprKind::Const(Const::Int(last)) if last < i32::MAX.into() => {
                     Expr::new(ExprKind::Const(Const::Int(last + 1)), to.ty, to.span)
                 }
                 _ => {

@@ -17,7 +17,7 @@ impl<'a> Body<'_, 'a> {
         let of = self.without_refinement(of);
         if let ast::ExprKind::Range { .. } = index.kind {
             match *self.c.kind(of.ty) {
-                Ty::List(item) => return self.part(of, item, index, span),
+                Ty::List(item) => return self.part_of_list(of, item, index, span),
                 Ty::Str => {
                     self.part_of_text(of.span, index, span);
                     return self.error(span);
