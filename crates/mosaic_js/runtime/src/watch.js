@@ -28,10 +28,15 @@ export const runWatches = o => o._watches?.forEach(w => {
 /**
  * An `async computed`. `inputs` gives the cells that `call` depends on, as a list or as one value, for `same`. `_v` is the `Load`, `_last` the last ready value.
  * `bit` is the cell's own, `fallible` tells that the function gives a `Result`. It starts with `startLoads(o)`, when all of the instance are there, since one
- * can read another.
+ * can read another. One that only computes has `late`, which calls a function when a run has been outdated for as long as it may, and gives one that drops
+ * that: such a run may arrive until then. `wraps` tells that the last value can be `none`, so that it needs something around it.
  */
-export const load = (o, bit, fallible, inputs, call, same = Object.is) => {
+export const load = (o, bit, fallible, inputs, call, same = Object.is, late, wraps) => {
   const a = { _v: loading, _last: undefined, _inputs: inputs, _call: call, _same: same, _seen: undefined, _task: undefined, _bit: bit, _fallible: fallible, _again: false };
+  if (wraps) a._wraps = wraps;
+  a._late = late;                                 //?LATE
+  a._drop = undefined;                            //?LATE
+  a._isLate = false;                              //?LATE
   (o._asyncs ||= []).push(a);
   return a;
 };
@@ -44,10 +49,30 @@ export const loading = { _tag: 0 };
 export const runLoad = (o, a) => {
   a._seen = a._inputs();
   a._task = start(o, function* () {
-    const value = yield* a._call();
-    a._v = a._fallible && value._tag ? { _tag: 1, _0: value._0 } : { _tag: 2, _0: a._last = a._fallible ? value._0 : value };
+    const value = yield* a._call(), failed = a._fallible && value._tag, got = a._fallible ? value._0 : value;
+    if (!failed) a._last = a._wraps ? { _v: got } : got;
+    isCurrent(a);                                 //?LATE
+    // One that is outdated is still loading, for what its inputs are now.
+    if (!a._late || !a._again && a._same(a._seen, a._inputs()))   //?LATE
+    a._v = { _tag: failed ? 1 : 2, _0: got };
     mark(o, a._bit);
   }());
+};
+/** Its run isn't outdated, or there is none any more. */
+export const isCurrent = a => {
+  a._drop?.();
+  a._drop = undefined;
+  a._isLate = false;
+};
+/** Whether a run that is outdated goes on. The time counts from when it has become so. */
+export const mayGoOn = (o, a) => {
+  if (!a._late || a._again || !a._task || a._task._over || a._isLate) return false;
+  a._drop ||= a._late(() => {
+    a._drop = undefined;
+    a._isLate = true;
+    mark(o, 0);
+  });
+  return true;
 };
 export const runAsyncs = o => o._asyncs?.forEach(a => {
   const inputs = a._inputs();
@@ -56,12 +81,15 @@ export const runAsyncs = o => o._asyncs?.forEach(a => {
     || a._seen === unknown                        //?SIZE
     || !a._same(a._seen, inputs)
   ) {
+    if (mayGoOn(o, a)) return;                    //?LATE
+    isCurrent(a);                                 //?LATE
     a._again = false;
     now._starts++;
     a._task && cancel(a._task);
     if (a._v !== loading) a._v = loading, mark(o, a._bit);
     runLoad(o, a);
   }
+  else isCurrent(a);                              //?LATE
 });
 /** `x.reload()`. It takes effect when the turn gets to starting async computeds. */
 export const reload = (o, a) => {

@@ -106,6 +106,16 @@ impl<'p> Gen<'p> {
     }
 
     fn function_value(&mut self, e: &'p Expr, id: FuncId, captures: &'p [Expr]) -> js::Expr {
+        let outlives = self.body.uses.as_ref().is_none_or(|uses| uses.outlives(e));
+        self.function_with(id, captures, outlives)
+    }
+
+    /// A function value that somebody keeps for later.
+    pub(super) fn kept_function(&mut self, id: FuncId, captures: &'p [Expr]) -> js::Expr {
+        self.function_with(id, captures, true)
+    }
+
+    fn function_with(&mut self, id: FuncId, captures: &'p [Expr], outlives: bool) -> js::Expr {
         let func = &self.program.funcs[id];
         let needs_owner = self.tasks.needs_owner(id);
         if self.reads_block(id) {
@@ -119,7 +129,6 @@ impl<'p> Gen<'p> {
             let owner = Some(self.owner());
             return self.function(id, &slots, owner).into();
         }
-        let outlives = self.body.uses.as_ref().is_none_or(|uses| uses.outlives(e));
         if captures.is_empty() {
             if !needs_owner && matches!(func.body, FuncBody::Expr(_)) {
                 return match outlives && self.reads_changing(id) {

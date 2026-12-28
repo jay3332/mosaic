@@ -383,6 +383,7 @@ static mos_node List_at(mos_frame *f, uint32_t pos, uint32_t index) {
     case 1: {
       mos_node node = mos_each_at(&self->for_34, index);
       if (node) return node;
+      index = 0; // of another list
       MOS_FALLTHROUGH;
     }
     case 2:
