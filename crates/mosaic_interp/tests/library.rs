@@ -1240,6 +1240,15 @@ fn states_that_are_lent() {
 }
 
 #[test]
+fn lent_places_in_difficult_positions() {
+    check(
+        "lent_places.mos",
+        include_str!("library/lent_places.mos"),
+        "",
+    );
+}
+
+#[test]
 fn guarded() {
     check(
         "guarded.mos",
