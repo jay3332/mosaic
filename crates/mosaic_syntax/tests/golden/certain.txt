@@ -2887,3 +2887,14 @@ struct D {
 }
 12:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
     fix (Likely): use braces
+
+=== a second statement behind the comma or semicolon of an arm, which is no arm
+func f(n: int) {
+  match n { case 1 => a = 1, b = 2, case 2 => c }
+}
+func g(n: int) {
+  match n { case 1 => a(); b(), case 2 => c }
+}
+---
+2:30 error syntax.expected at `b`: expected `case` or `}`, but found `b`
+5:28 error syntax.expected at `b`: expected `case` or `}`, but found `b`
