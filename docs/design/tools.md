@@ -220,7 +220,7 @@ Dot: 1 proved
 
 | | When |
 | --- | --- |
-| broken | A message of the compiler or the prover belongs to it, something was found in the running program, or a person has said no |
+| broken | A message of the compiler belongs to it, something was found in the running program, or a person has said no |
 | held | Whoever decides it has looked: the compiler, the library, the running program, or a person who has said yes |
 | for a person | There is a question with the places that it is about |
 | about nothing here | The program has nothing like it: without a picture, nobody has to describe one |
