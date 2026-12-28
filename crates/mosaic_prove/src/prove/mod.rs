@@ -446,14 +446,18 @@ impl<'p> Prover<'p> {
             machine.reset_steps();
             let (holds, issues) = machine
                 .isolated(|m| m.judge_given(&slack_of_givens(), |m| m.code(given, Some(&scope))));
-            for issue in issues {
-                match issue.kind {
-                    // A condition that stops isn't met.
-                    IssueKind::Stop(_) => machine.g.cx.fact(!issue.when),
-                    IssueKind::Outside(_) => machine.scene.outside.push(issue),
-                }
+            let (stops, outside): (Vec<_>, Vec<_>) = issues
+                .into_iter()
+                .partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
+            machine.scene.outside.extend(outside);
+            for issue in stops {
+                // A condition that stops isn't met.
+                let fact = machine.doesnt_stop(&issue.when, &[]);
+                machine.g.cx.fact(fact);
             }
-            machine.g.cx.fact(holds);
+            // Where a condition isn't followed, it may be met in other cases.
+            let outside = Formula::or(machine.scene.outside.iter().map(|issue| issue.when.clone()));
+            machine.g.cx.fact(holds | outside);
         }
         Case { machine, scope }
     }

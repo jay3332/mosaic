@@ -434,13 +434,14 @@ impl<'p> Machine<'p> {
     /// Treats what went wrong in code that runs before anything is painted: it didn't stop, or there is nothing to say something about.
     /// The other issues stay.
     pub fn assume_no_stop(&mut self) {
-        let issues = std::mem::take(&mut self.issues);
-        for issue in issues {
-            match issue.kind {
-                IssueKind::Stop(_) => self.g.cx.fact(!issue.when),
-                IssueKind::Outside(_) => self.issues.push(issue),
-            }
+        let (stops, outside): (Vec<_>, Vec<_>) = std::mem::take(&mut self.issues)
+            .into_iter()
+            .partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
+        for issue in stops {
+            let fact = self.doesnt_stop(&issue.when, &outside);
+            self.g.cx.fact(fact);
         }
+        self.issues = outside;
     }
 
     /// Any value of a type, where the model doesn't follow the program.

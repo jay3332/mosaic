@@ -248,22 +248,34 @@ impl Machine<'_> {
         self.reset_steps();
         let theme = at.around.theme.clone();
         let (value, issues) = self.isolated(|m| m.under(&at.there, |m| m.with_theme(theme, f)));
-        for issue in issues {
-            match issue.kind {
-                IssueKind::Stop(_) => {
-                    if !self.scene.may_stop {
-                        self.g.cx.fact(!&issue.when);
-                    }
-                    self.scene.stops.push(issue.when);
-                }
-                IssueKind::Outside(_) => {
-                    // It may decide what is there.
-                    self.scene.hidden.push(issue.clone());
-                    self.scene.outside.push(issue);
-                }
+        let (stops, outside): (Vec<_>, Vec<_>) = issues
+            .into_iter()
+            .partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
+        for issue in outside {
+            // It may decide what is there.
+            self.scene.hidden.push(issue.clone());
+            self.scene.outside.push(issue);
+        }
+        for issue in stops {
+            if !self.scene.may_stop {
+                let fact = self.doesnt_stop(&issue.when, &[]);
+                self.g.cx.fact(fact);
             }
+            self.scene.stops.push(issue.when);
         }
         value
+    }
+
+    /// That code on the screen, or a condition that is met, doesn't stop. Where something before it wasn't followed, its values can be others
+    /// than those of the program, so a stop there says nothing. As a fact it could contradict the others, and then everything would be proved.
+    pub(crate) fn doesnt_stop(&self, stops: &Formula, outside: &[Issue]) -> Formula {
+        let mut outside = self.scene.outside.iter().chain(outside);
+        // Saying where it does say something would be more, but takes the solver long.
+        if outside.any(|issue| !is_false(&issue.when)) {
+            Formula::TRUE
+        } else {
+            !stops
+        }
     }
 
     /// Something is on the screen that the model can't follow at all.
