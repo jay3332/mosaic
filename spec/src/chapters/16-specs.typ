@@ -264,7 +264,7 @@ These are checked in every component, without a spec:
 
 The last six are reported where the code decides it for every size of the window and every theme. What depends on more is found when a window is painted.
 
-`mosaic check --strict` adds `given self.width in 320px..7680px` and `assert fits(self)` to each component that has no `given` for its width. The codes are then #code-ref("spec.refuted") and #code-ref("spec.unknown").
+`mosaic check --strict` adds `given self.width in 320px..7680px` and `assert fits(self)` to each component that has no `given` for its width. A text may be cut without a sign there if a property of the component of the type `Overflow` is `.clip`: then the component that gives it that value is asked about the text. The codes are then #code-ref("spec.refuted") and #code-ref("spec.unknown").
 
 == Budgets <specs-budgets>
 

@@ -279,7 +279,7 @@ Where `Motions` are expected, a `Motion` $m$ becomes `Motions(`$m$`)`, which is 
 
 It doesn't apply to what is inside the view, except that inherited values move with it. A size that changes because the content did changes at once.
 
-If a new change comes while a motion runs, the new motion starts from the value shown at that moment. If it is a spring, each number keeps its speed. A motion that runs goes on as it began when `animate` changes. The new one counts for everything that changes from then on, in the same frame too.
+If a new change comes while a motion runs, the new motion starts from the value shown at that moment. If it is a spring, each number keeps its speed. If it is a curve and the value goes back to where the running motion came from, it takes only a part of its duration: as large a part as the running one has done of its way. With $s$ for the part of its duration that the running motion takes, which is 1 if it didn't turn back itself, and $p$ for the part of its way that it has done, this is $|p s + 1 - s|$, and at most 1. A motion that runs goes on as it began when `animate` changes. The new one counts for everything that changes from then on, in the same frame too.
 
 #example[While the finger holds the knob, it follows without delay. When the finger lets go, `animate` and `offset_x` change together, so the knob glides back.
 ```mosaic
