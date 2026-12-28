@@ -420,5 +420,9 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("when", "active hover focus pseudo effect style"),
     ("while", "loop repeat"),
+    (
+        "window",
+        "active background blur document focus foreground hidden inactive lifecycle minimized pause resume suspend tab visibility visible",
+    ),
     ("window.open_url", "tab browser external link"),
 ];
