@@ -207,7 +207,7 @@ impl Gen {
             };
             is_open = columns.starts_with('.');
             args.push(format!("columns: {columns}"));
-            if self.chance(40) {
+            if self.chance(80) {
                 args.push(format!("rows: [{}, {}]", self.extent(), self.extent()));
             }
         }

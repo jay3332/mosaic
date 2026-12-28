@@ -28,6 +28,9 @@ pub(crate) struct Track {
     flight: Flight,
     /// It goes to a size that only layout knows.
     open: bool,
+    /// Where it would turn back to, and how much of the usual time it takes.
+    back: Value,
+    share: f64,
 }
 
 impl Track {
@@ -35,6 +38,16 @@ impl Track {
         let moment = self.flight.moment(now);
         let numbers = self.legs.iter().map(|leg| self.number(leg, &moment));
         join(self.prop, &self.like, numbers)
+    }
+
+    /// How much of the usual time a motion to `goal` takes that starts now in place of this one. One that turns back has less of the
+    /// way before it, so it takes less time, as transitions of CSS do. A spring has its speed instead.
+    fn share_back(&self, goal: &Value, now: f64) -> f64 {
+        if self.open || self.back != *goal {
+            return 1.0;
+        }
+        let gone = 1.0 - self.flight.moment(now).left;
+        (gone * self.share + 1.0 - self.share).abs().min(1.0)
     }
 
     fn number(&self, leg: &Leg, moment: &Moment) -> f32 {
@@ -302,6 +315,11 @@ fn start(
             };
         }
     }
+    let (back, share) = match before.map(|before| (before, before.share_back(&goal, now))) {
+        Some((before, share)) if share < 1.0 => (before.goal.clone(), share),
+        _ => (shown, 1.0),
+    };
+    let motion = &motion.shortened(share);
     let flight = if open {
         // How long it takes isn't known, but whether it takes any time is.
         let flight = Flight::new(motion, 0.0, now, &mut [Leg::new(0.0, 1.0, 0.0)]);
@@ -324,6 +342,8 @@ fn start(
         legs,
         flight,
         open,
+        back,
+        share,
     })
 }
 

@@ -274,7 +274,8 @@ fn a_clash_is_told_to_the_package_that_uses_the_other() {
     let main = project.add_package("main", "main/");
     let charts = project.add_package("charts", "charts/");
     project.add_dependency(main, "charts", charts);
-    let steps = "trait Steps { func step() -> int }\nextend int: Steps { func step() -> int = self + 1 }\n";
+    let steps =
+        "trait Steps { func step() -> int }\nextend int: Steps { func step() -> int = self + 1 }\n";
     // Whichever is read first.
     project.add_file(main, "main.mos", format!("import charts\n{steps}"));
     project.add_file(charts, "charts.mos", steps);
@@ -309,7 +310,11 @@ fn what_nobody_uses_may_be_impossible() {
         let charts = project.add_package("charts", "charts/");
         project.add_dependency(main, "charts", charts);
         // What an `extend` with a trait gives is known in both, so only one of them may have it.
-        let below = if own.starts_with("import") { better } else { "" };
+        let below = if own.starts_with("import") {
+            better
+        } else {
+            ""
+        };
         project.add_file(main, "main.mos", own);
         project.add_file(charts, "charts.mos", below);
         let found = check_all(&project).diagnostics;

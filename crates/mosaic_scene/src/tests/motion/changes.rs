@@ -456,6 +456,34 @@ fn interruptions() {
     }
 }
 
+/// What turns back halfway has less way before it, and takes less time. What goes elsewhere takes all of it.
+#[test]
+fn turning_back_takes_less_time() {
+    let mut world = World::new(200.0, 100.0);
+    let node = world.add(
+        block(50.0, 20.0, RED)
+            .slot(PropId::Opacity, 0)
+            .animate(linear(160.0)),
+    );
+    world.set(node, 0, Value::F32(0.0));
+    world.check();
+    let mut to = |goal: f32, frames: &[f32]| {
+        world.set(node, 0, Value::F32(goal));
+        for (at, wanted) in frames.iter().enumerate() {
+            world.check();
+            let shown = world.opacity(node);
+            assert!((shown - wanted).abs() < 1e-5, "{shown} at {at} to {goal}");
+        }
+    };
+    to(1.0, &[0.0, 0.1, 0.2, 0.3, 0.4]);
+    // It has done half of its way when this frame comes, so there are 80 ms left.
+    to(0.0, &[0.5, 0.4, 0.3]);
+    // 0.6 of this way is done, and it has half of the usual time: 0.6 * 0.5 + 1 - 0.5 = 0.8 of 160 ms.
+    to(1.0, &[0.2, 0.3, 0.4]);
+    // Somewhere else, so it takes 160 ms.
+    to(0.5, &[0.5, 0.5, 0.5]);
+}
+
 /// A spring goes exactly where the formula says, whatever frames come.
 #[test]
 fn springs_follow_the_formula() {
