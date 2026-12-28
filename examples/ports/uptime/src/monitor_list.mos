@@ -51,7 +51,7 @@ export component MonitorList {
   func show_here() {
     if let .monitor(id) = Place.of(router.path) {
       let closed = config.tree.above(id).filter(g => !config.settings.open_groups.contains(g))
-      if !closed.is_empty { config.open_groups(closed, true) }
+      if !closed.is_empty { config.open_groups(closed, is_open: true) }
     }
   }
 
@@ -106,7 +106,7 @@ export component MonitorList {
     target = none
     if config.tree.get(id)?.parent == group { return }
     if config.move_monitor(id, into: group) {
-      config.open_groups([group], true)
+      config.open_groups([group], is_open: true)
       toasts.show(texts.saved, tone: .success)
     } else {
       toasts.show(texts.no_own_subgroup, tone: .danger)

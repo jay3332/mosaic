@@ -78,9 +78,9 @@ test "keys as the games see them" {
 }
 
 test "keys as the frame sees them" {
-  expect command_of(typed("u"), true) == .undo
-  expect command_of(typed("u"), false) == none
-  expect command_of(typed("#"), false) == .redo
+  expect command_of(typed("u"), with_letters: true) == .undo
+  expect command_of(typed("u"), with_letters: false) == none
+  expect command_of(typed("#"), with_letters: false) == .redo
   expect shortcut(Key(named: .character, text: "z", command: true)) == .undo
   expect shortcut(Key(named: .character, text: "z", modifiers: Modifiers(shift: true), command: true))
     == .redo

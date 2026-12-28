@@ -186,6 +186,8 @@ func h(o: int?) -> bool {
   return v == 1 && w == 2
 }
 func i(o: int?) -> int? = flat(o, f: _ => none)
+>> warning call.unnamed 11:32 `true`: nobody sees here that `true` is `c`
+>>   fix (certain): name them `c` and `x`: 11:32 `` -> `c: `, 11:38 `` -> `x: `
 
 ## a set and a map need keys
 struct Key { a: int, b: string }

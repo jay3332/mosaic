@@ -71,9 +71,9 @@ test "a note is where its tick and its key are" {
 
 test "the upper one of two notes is pressed" {
   let over = sample.with(id: 2, tick: 1200)
-  expect note_at([sample, over], Point(130px, 165px), usual, false)?.id == 2
-  expect note_at([sample, over], Point(100px, 165px), usual, false)?.id == 1
-  expect note_at([sample, over], Point(100px, 180px), usual, false) == none
+  expect note_at([sample, over], Point(130px, 165px), usual, is_drum: false)?.id == 2
+  expect note_at([sample, over], Point(100px, 165px), usual, is_drum: false)?.id == 1
+  expect note_at([sample, over], Point(100px, 180px), usual, is_drum: false) == none
 }
 
 test "a line for each beat" {

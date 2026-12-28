@@ -123,8 +123,8 @@ test "dragging a point" {
   // It is where it was dragged to, so nothing moves on the screen.
   let next = start.after("P0:70,80/64") ?? panic("a move")
   let after = start.let_go(dropped, next)
-  expect start.motion(after, next, true) == 0s
-  expect start.motion(next.let_go(after, start), next, true) == 130ms
+  expect start.motion(after, next, forward: true) == 0s
+  expect start.motion(next.let_go(after, start), next, forward: true) == 130ms
 }
 
 test "the grid for points stays within the numbers that can be counted with" {
@@ -162,7 +162,7 @@ test "a drag that ends outside is no move" {
   let start = square()
   for spot in [at(-1, 5), at(5, -1), at(start.size * 64, 5), at(5, start.size * 64)] {
     let (_, reply) = start.press(
-      UntangleHand(dragged: 0, target: start.target(spot.x, spot.y, 64, false)),
+      UntangleHand(dragged: 0, target: start.target(spot.x, spot.y, 64, snaps: false)),
       .release(.primary, spot),
     )
     expect reply == .hand
@@ -173,8 +173,8 @@ test "a grid holds the dragged points" {
   let start = square()
   // Four points, so a grid of three by three on a side of three tiles.
   expect start.size == 3
-  expect start.target(10, 100, 64, true) == Place(x: 3, y: 9, d: 6)
-  expect start.target(191, 191, 64, true) == Place(x: 15, y: 15, d: 6)
+  expect start.target(10, 100, 64, snaps: true) == Place(x: 3, y: 9, d: 6)
+  expect start.target(191, 191, 64, snaps: true) == Place(x: 15, y: 15, d: 6)
 }
 
 test "the keys go from point to point" {

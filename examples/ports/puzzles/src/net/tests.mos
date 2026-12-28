@@ -39,28 +39,45 @@ const third_note: string =
 
 test "the seeds in the notes of the original make its networks" {
   let field = Field(w: 13, h: 11)
-  expect network(field, true, false, 0.0, Random.from("12300")).desc == first_note
-  expect network(field, true, false, 0.0, Random.from("507896411361192")).desc == second_note
+  expect network(field, wrapping: true, is_unique: false, share: 0.0, random: Random.from("12300")).desc
+    == first_note
+  expect network(
+    field,
+    wrapping: true,
+    is_unique: false,
+    share: 0.0,
+    random: Random.from("507896411361192"),
+  ).desc
+    == second_note
 }
 
 test "a network of 1200 tiles comes out the same, too" {
   let big = Field(w: 48, h: 25)
-  expect network(big, true, false, 0.0, Random.from("820543338195187")).desc == third_note
+  expect network(
+    big,
+    wrapping: true,
+    is_unique: false,
+    share: 0.0,
+    random: Random.from("820543338195187"),
+  ).desc
+    == third_note
 }
 
 test "networks that were changed until one solution was left are those of the original, too" {
   // Worked out from the C code. The first field is given up once, and a new one grows.
-  let small = network(Field(w: 5, h: 5), true, true, 0.0, Random.from("2"))
+  let small =
+    network(Field(w: 5, h: 5), wrapping: true, is_unique: true, share: 0.0, random: Random.from("2"))
   expect small.desc == "834c99286d43beb4ecb1472d1"
   expect small.solution == "8349c6816b43dd71d6b41e174"
-  let middle = network(Field(w: 7, h: 7), false, true, 0.0, Random.from("0"))
+  let middle =
+    network(Field(w: 7, h: 7), wrapping: false, is_unique: true, share: 0.0, random: Random.from("0"))
   expect middle.desc == "83c27a369d4e8541bdb826ee774123c1566d63ad7122d127c"
   expect middle.solution == "89c1d5c36b4b4a88bd74237ebd488962a96b6957e82174176"
 }
 
 test "the solver leaves open what the notes call ambiguous" {
   let start = Net.start(NetParams(w: 13, h: 11, wrapping: true), first_note)
-  let (verdict, tiles) = solved(start.field, start.tiles, [], true)
+  let (verdict, tiles) = solved(start.field, start.tiles, [], wrapping: true)
   expect verdict == .open
   let open = tiles.count_where(t => t & locked == 0)
   expect open > 0 && open < 30
@@ -70,11 +87,11 @@ test "every preset gives networks with one solution, found without guessing" {
   for p in NetParams.presets() {
     let field = Field(w: p.w, h: p.h)
     for seed in 0..<(if p.w < 9 { 12 } else { 4 }) {
-      let made = network(field, p.wrapping, true, 0.0, Random.from("$seed"))
+      let made = network(field, p.wrapping, is_unique: true, share: 0.0, random: Random.from("$seed"))
       expect Net.desc_fault(p, made.desc) == none
       let start = Net.start(p, made.desc)
       expect !start.is_connected()
-      expect loops(field, start.tiles, start.barriers, false).all(l => l == 0)
+      expect loops(field, start.tiles, start.barriers, sure_only: false).all(l => l == 0)
       expect start.tiles.all(t => wires(t) > 0 && wires(t) < 4)
       // It isn't told the solution, and finds the same one.
       let (verdict, tiles) = solved(field, start.tiles, start.barriers, start.wrapping)
@@ -89,7 +106,16 @@ test "every preset gives networks with one solution, found without guessing" {
 test "more barriers on the same seed are the same puzzle with more hints" {
   let start = (share: float) => {
     let p = NetParams(w: 7, h: 7, barriers: share)
-    return Net.start(p, network(Field(w: 7, h: 7), false, true, share, Random.from("hint")).desc)
+    return Net.start(
+      p,
+      network(
+        Field(w: 7, h: 7),
+        wrapping: false,
+        is_unique: true,
+        share: share,
+        random: Random.from("hint"),
+      ).desc,
+    )
   }
   let few = start(0.1)
   let many = start(0.5)
@@ -149,8 +175,8 @@ test "a turn solves it" {
   expect next.status(next.hand("")) == ""
   expect !next.was_helped()
   expect start.flash(next) == 490ms
-  expect start.motion(start.hand(""), next, true) == 130ms
-  expect next.motion(start.hand(""), start, false) == 130ms
+  expect start.motion(start.hand(""), next, forward: true) == 130ms
+  expect next.motion(start.hand(""), start, forward: false) == 130ms
   // Once it is done, it stays done, but the line counts again.
   let worse = next.after("C2,0") ?? panic("a move")
   expect worse.is_solved()
