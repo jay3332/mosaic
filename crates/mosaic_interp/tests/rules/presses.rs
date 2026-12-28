@@ -6,7 +6,7 @@ use mosaic_scene::PointerAction::{Down, Move, Up};
 const LIST: &str = r#"
 component App {
   state chosen = -1
-  Scroll(width: 200px, height: 100px, on scroll(at) => print("scroll ${at.offset.y > 0px}")) {
+  Scroll(width: 200px, height: 100px, on change(at) => print("scroll ${at.offset.y > 0px}")) {
     Column {
       for i in 0..<10 {
         Box(

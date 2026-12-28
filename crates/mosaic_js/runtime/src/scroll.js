@@ -10,8 +10,22 @@ export const scrollPosition = el => ({
   $offset: { $x: Math.abs(el.scrollLeft), $y: el.scrollTop },
   $viewport: { $width: el.clientWidth, $height: el.clientHeight },
   $content: { $width: el.scrollWidth, $height: el.scrollHeight },
+  $goal: 0, $name: '', $align: 0,
 });
-export const onScroll = (el, f) => el.addEventListener('scroll', () => turn(f, scrollPosition(el)), { passive: true });
+export const onScroll = (el, f) => el.addEventListener('scroll', () => {
+  const place = scrollPosition(el), known = el._quiet;
+  el._told = place, el._quiet = undefined;
+  // The program has given this place, which another `Scroll` has told.
+  if (known !== el.scrollLeft + ' ' + el.scrollTop) turn(f, place);
+}, { passive: true });
+/** Calls `f` when an element that scrolls, or something directly in it, has another size. Where the content scrolls itself, there can be new children. Gives a function that ends it. */
+const onGrowth = (el, f) => {
+  const sizes = new ResizeObserver(f), each = (nodes, how) => nodes.forEach(n => { if (n.nodeType === 1) sizes[how](n) });
+  each([el, ...el.children], 'observe');
+  const list = new MutationObserver(list => list.forEach(r => (each(r.removedNodes, 'unobserve'), each(r.addedNodes, 'observe'))));
+  list.observe(el, { childList: true });
+  return () => { sizes.disconnect(), list.disconnect() };
+};
 /** `stick_to_end`. `el` is the element that scrolls. Gives a function that says whether it does so, for a value that changes. */
 export const stickToEnd = (el, sticks = true) => {
   let end = true;
@@ -23,17 +37,101 @@ export const stickToEnd = (el, sticks = true) => {
     const [x, y] = far();
     el.scrollTo(isMirrored(el) ? -x : x, y);
   };
-  el.addEventListener('scroll', () => {
+  const look = el._look = () => {
     const [x, y] = far();
     end = Math.abs(el.scrollLeft) >= x - 1 && el.scrollTop >= y - 1;
-  }, { passive: true });
-  const sizes = new ResizeObserver(follow), each = (nodes, how) => nodes.forEach(n => { if (n.nodeType === 1) sizes[how](n) });
-  each([el, ...el.children], 'observe');
-  // Where the content scrolls itself, any of its children can grow, and there can be new ones.
-  new MutationObserver(list => list.forEach(r => (each(r.removedNodes, 'unobserve'), each(r.addedNodes, 'observe')))).observe(el, { childList: true });
+  };
+  el.addEventListener('scroll', look, { passive: true });
+  onGrowth(el, follow);
   return is => {
     sticks = is;
     follow();
+  };
+};
+/** The offset closest to `now` at which something is visible: all of it, or where it starts if it is too large. */
+const leastMove = (now, view, from, size, mirrored) => {
+  const to = from + size, start = mirrored ? to : from;
+  if (size > view + 0.01) return start >= now && start <= now + view ? now : mirrored ? to - view : from;
+  return from < now - 0.01 ? from : to > now + view + 0.01 ? to - view : now;
+};
+/** Where `el` has to be scrolled to, as `[scrollLeft, scrollTop]`, to show an element in it. `align` is the std's `ScrollAlign`. */
+export const offsetFor = (el, item, align) => {
+  const a = item.getBoundingClientRect(), b = el.getBoundingClientRect(), page = el === document.scrollingElement, mirrored = isMirrored(el);
+  // What stays at the top while the item is scrolled to covers it.
+  let covered = 0;
+  for (let n = item; n && n !== el; n = n.parentElement) {
+    for (const other of n.parentElement?.children || []) {
+      const { position, top, height } = other === n ? {} : getComputedStyle(other);
+      if (position === 'sticky' && top !== 'auto') covered = Math.max(covered, parseFloat(height) || 0);
+    }
+  }
+  const to = (now, view, from, size, back) => align === 0 ? leastMove(now, view, from, size, back)
+    : align === 2 && size <= view ? from + (size - view) / 2
+    : align === 3 === !back ? from + size - view : from;
+  return [
+    to(el.scrollLeft, el.clientWidth, a.left - (page ? 0 : b.left + el.clientLeft) + el.scrollLeft, a.width, mirrored),
+    to(el.scrollTop + covered, el.clientHeight - covered, a.top - (page ? 0 : b.top + el.clientTop) + el.scrollTop, a.height) - covered,
+  ];
+};
+/**
+ * The `position` of a `Scroll`. Gives a function for its values, `[goal, x, y, name, align]` as in the std's `ScrollPosition`. Only a new one does something, and
+ * not one that the element has told. What isn't there yet is waited for, until it is there or somebody scrolls.
+ */
+export const placeScroll = el => {
+  let given, wish, at, end, moved;
+  const sideways = el.classList.contains('Sx'), upright = el.classList.contains('Sy');
+  const stop = () => { wish = undefined, end?.(), end = undefined };
+  const sizes = () => [el.scrollWidth, el.scrollHeight, el.clientWidth, el.clientHeight].join();
+  // Where it leads, and whether that is there.
+  const find = () => {
+    const [goal, x, y, name, align] = wish, left = el.scrollLeft, top = el.scrollTop, sign = isMirrored(el) ? -1 : 1;
+    const far = [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight], along = to => sideways ? [to * sign, top] : [left, to];
+    if (goal === 1) return [along(0), true];
+    // Something that fits has no end yet: what it is waiting for may still come.
+    if (goal === 2) return [along(far[+!sideways]), far[+!sideways] > 1];
+    if (goal === 4) {
+      const item = [...el.querySelectorAll('[id]')].find(n => n.id === name && layerOf(n) === layerOf(el));
+      if (!item) return;
+      const to = offsetFor(el, item, align);
+      return [[upright ? left : to[0], sideways ? top : to[1]], true];
+    }
+    return [[upright ? left : x * sign, sideways ? top : y], (upright || x <= far[0] + 1) && (sideways || y <= far[1] + 1)];
+  };
+  const go = () => {
+    if (!wish) return;
+    const before = el.scrollLeft + ' ' + el.scrollTop;
+    let found;
+    // The items that a lazy column has there can be higher than it thought.
+    for (let round = 0, old; round < 9 && (found = wish && find()) && old !== (old = sizes() + found[0]); round++) {
+      el.scrollTo({ left: found[0][0], top: found[0][1], behavior: 'instant' });
+      el._lazies?.forEach(r => r._lazy._scroller && fillLazy(r, 0));
+    }
+    at = [el.scrollLeft, el.scrollTop, sizes()];
+    el._look?.();
+    const now = at[0] + ' ' + at[1];
+    if (now !== before) moved = true, el._quiet = wish && !wish[0] ? now : undefined;
+    if (found?.[1]) stop();
+    else end ||= onGrowth(el, () => turnInFrame(go));
+  };
+  el.addEventListener('scroll', () => {
+    moved = false;
+    if (wish && at && at[2] === sizes() && Math.abs(el.scrollLeft - at[0]) + Math.abs(el.scrollTop - at[1]) > 2) stop();
+  }, { passive: true });
+  // Tests don't wait for the browser to tell about sizes, nor that something was scrolled.
+  const before = el._follow;
+  el._follow = () => {
+    before?.();
+    if (wish) turn(go);
+    return moved;
+  };
+  return value => {
+    if (String(value) === String(given)) return;
+    given = value;
+    const told = (el._told || scrollPosition(el)).$offset;
+    if (!value[0] && Math.abs(value[1] - told.$x) <= 1 && Math.abs(value[2] - told.$y) <= 1) return;
+    stop(), wish = value;
+    // After lazy columns that are new too have found out what scrolls them.
+    now._first.push([0, () => { now._first.push([0, go]) }]);
   };
 };
 
@@ -150,12 +248,14 @@ export const eachLazy = (r, items, d) => {
       const l = r._lazy, style = getComputedStyle(el), scroller = l._scroller = scrollerOf(el), all = scroller === document.scrollingElement ? globalThis : scroller, again = e => {
         if (el.isConnected) return (e.type ? turn : turnInFrame)(fillLazy, r, 0);
         observer.disconnect();
+        scroller._lazies.delete(r);
         all.removeEventListener('scroll', again);
         all.removeEventListener('resize', again);
       }, observer = new ResizeObserver(again);
       l._bottom = parseFloat(style.paddingBottom);
       l._gap = parseFloat(style.rowGap) || 0;
       l._usual = 40 + l._gap;
+      (scroller._lazies ||= new Set).add(r);
       scroller.style.overflowAnchor = 'none';
       all.addEventListener('scroll', again, { passive: true });
       all.addEventListener('resize', again);

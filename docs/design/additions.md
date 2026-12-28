@@ -15,7 +15,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | built, but for one message | 1 | small |
 | [7](#7-a-key-for-one-view) | `key room.id { … }` | built | 1 | small |
 | [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | built, but for one proposal | 1 | small |
-| [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | not built | 2 | large |
+| [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | the first is built, the second isn't | 2 | large |
 | [10](#10-storage-keeps-values) | `storage` keeps values, not only text | built, as `load` and `save` | 2 | small |
 | [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | built, but for the tools that show one component by itself | 2 | medium |
 | [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | not built | 3 | large |
@@ -304,6 +304,19 @@ component Thread {
   }
 }
 ```
+
+**What is built.** `position`, `change` in place of `scroll`, the wishes `.start`, `.end`, `.at` and `.item`, reports, and waiting, for the scene, for C and for the web. The work was large on paper because of four things that `position` doesn't need: holding on (rule 8), `names` and `past`, items by their `key`, and motion. They are still missing, and each can come by itself. What is built differs from the text below in this:
+
+- `ScrollPosition` is an ordinary struct of the library, not an intrinsic one. Besides `offset`, `viewport` and `content` it has `goal`, `name` and `align`, and what makes wishes are two constants and two functions. So comparing, storing and `with` need nothing of their own, and a wish differs from a report by its `goal`, which is `.nowhere` for a report.
+- There is no new `ValueKind`. The checker takes a position apart into five properties, `scroll_goal`, `scroll_x`, `scroll_y`, `scroll_name` and `scroll_align`, as it does with `border`. Targets that carry numbers, texts and cases to the scene carry it already.
+- `position` isn't optional. Whoever leaves it out leaves the place to others; its default is only what a new `Scroll` without `stick_to_end` does.
+- `align` is a `ScrollAlign` with the cases `.nearest`, `.start`, `.center` and `.end`, and so the message `scroll.align` isn't needed.
+- `.item` finds the `id` of a view, not a `key`, and nothing that a lazy column hasn't made: the scene doesn't know the keys, and a `Host` that is asked for them needs a part in the list code of C. Until then `.item` waits for such an item, and `.at` leads there if all rows have the same height.
+- A report that is given back leads to its `offset`. Without `names`, a text whose lines break elsewhere is a little off.
+- A wish has come true when the scroll is there and nothing changes in this frame anymore, not when its item was seen. So a lazy column that learns how high its items are doesn't lose it.
+- `position.progress` is still that from the top to the bottom, also with `axis: .horizontal`.
+
+Missing as well: `by_person`, `axis`, `Found.in_sight`, the messages `scroll.unbound`, `scroll.no_item` and `scroll.compare`, and what is under *In the library* for `Combobox`, `CommandPalette` and `Tabs`.
 
 **Written.** `Scroll` gets `property position: ScrollPosition? = none`. Its event is `event change?(position: ScrollPosition)` in place of `scroll`, so `bind` works by the rule that exists. `ScrollPosition` is an intrinsic struct:
 

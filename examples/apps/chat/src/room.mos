@@ -141,7 +141,7 @@ export component RoomView {
       stick_to_end: true,
       role: .region,
       label: "Messages",
-      on scroll(position) {
+      on change(position) {
         if position.offset.y < 400px { await load_older() }
       },
     ) {
