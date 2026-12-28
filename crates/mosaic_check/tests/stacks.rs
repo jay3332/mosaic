@@ -281,3 +281,33 @@ fn tables() {
     }
     assert!(colors > 30, "{colors}");
 }
+
+/// The usual themes and the services that the compiler itself asks for are those of the library, whatever the program calls so.
+#[test]
+fn own_names_are_not_those_of_the_library() {
+    let own = "theme Base { look { density = 0.5 } }\n\
+        theme BaseDark { look { density = 0.6 } }\n\
+        service router { state places = 0; func push(path: string) { places += 1 } }\n\
+        component Page {\n  \
+          consume router\n  \
+          Column {\n    \
+            Text(\"${router.places}\", theme: Base)\n    \
+            Text(\"b\", theme: BaseDark, on click => router.push(\"/\"))\n  \
+          }\n\
+        }\n";
+    let program = program(own);
+    let named = |id: ThemeId| program.themes[id].name.as_str();
+    let usual = program.usual;
+    let names = [usual.light, usual.dark, usual.terminal, usual.terminal_dark].map(named);
+    let expected = ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"];
+    assert_eq!(names, expected);
+    // The library is first, and so are its themes.
+    for (id, name) in [(usual.light, "Base"), (usual.dark, "BaseDark")] {
+        let all = program.themes.iter_enumerated();
+        let mut called = all.filter(|(_, theme)| theme.name == name);
+        assert_eq!(called.next().map(|(first, _)| first), Some(id), "{name}");
+        assert!(called.next().is_some(), "the own `{name}`");
+    }
+    assert!(program.services.iter().any(|s| s.name == "router"));
+    assert!(program.library_service("router").is_none());
+}
