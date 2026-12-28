@@ -36,11 +36,19 @@ impl<'a> Checker<'a> {
         let found = self.find_module(module, &import.path, tree);
         let target = match found {
             Some(Inside::Module(id)) if id == module => {
-                self.report(Diagnostic::error(
+                let mut diagnostic = Diagnostic::error(
                     "import.unknown_module",
                     whole,
                     "a module can't import itself",
-                ));
+                );
+                // It has the name that one of the library had before.
+                if self.is_strict() {
+                    diagnostic = match self.meant_public(item, import, whole, diagnostic) {
+                        Ok(done) => done,
+                        Err(diagnostic) => *diagnostic,
+                    };
+                }
+                self.report(diagnostic);
                 None
             }
             Some(inside) => {

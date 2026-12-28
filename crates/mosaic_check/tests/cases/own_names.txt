@@ -76,3 +76,12 @@ test "greets" {
 }
 >> test.with 3:33 `clock`: `clock` alone is short for `clock: clock`, and nothing here has this name
 >>   fix (likely): give the one for tests: 3:38 `` -> `: TestClock()`, 1:1 `` -> `import std.test.{TestClock}\n\n`
+
+## a file with the name that a module of the library had before
+// file: markdown.mos
+import markdown.{summary}
+
+export func first(text: string) -> string = summary(text)
+>> import.unknown_module markdown.mos:1:8 `markdown`: a module can't import itself
+>>   note: the one of the library is `std.markdown`
+>>   fix (certain): import `std.markdown`: markdown.mos:1:8 `markdown` -> `std.markdown`
