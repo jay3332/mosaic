@@ -113,10 +113,12 @@ impl Foreign<'_> {
         })
     }
 
-    /// Whether the call has the other type with 64 bits in it.
+    /// Whether the call has the other type with 64 bits in it. Where C gets a function, all types are compared with those in the header.
     fn names_64_bits(&self) -> bool {
+        let mut params = self.params.iter();
+        let is_called = params.any(|(_, _, wire, _)| matches!(wire, Wire::Called(_)));
         let gives = matches!(self.ret, Some((_, Wire::Copied { item, .. })) if other_64_bits(item).is_some());
-        gives || self.points_to_64_bits() || self.writes_addresses()
+        gives || is_called || self.points_to_64_bits() || self.writes_addresses()
     }
 
     /// Whether C writes an address of memory to a place that it gets.
