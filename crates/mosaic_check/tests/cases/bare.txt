@@ -109,3 +109,13 @@ import std.ui.{Base}
 
 component Page { Text("Hi") }
 explore Page { across theme.look.hue in [20.0, 140.0] }
+
+## a theme for the dark that doesn't say so
+import std.ui.{Base}
+
+theme Night: Base { look { hue = 200.0 } }
+app Hello { dark_theme = Night; window Main() { Column { "Hi" } } }
+>> warning theme.not_dark 4:26 `Night`: nothing in `Night` says that it is dark, so it is a light theme
+>>   3:7 `Night`: declared here
+>>   note: `dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Night` doesn't set
+>>   fix (likely): say that it is dark: 3:27 `` -> ` dark = true,`
