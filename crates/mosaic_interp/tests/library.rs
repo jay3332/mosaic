@@ -1001,6 +1001,11 @@ fn stand_ins_and_restarts() {
 }
 
 #[test]
+fn routes_of_lists_and_files() {
+    check("routes.mos", include_str!("library/routes.mos"), "");
+}
+
+#[test]
 fn titles_of_pages() {
     check("titles.mos", include_str!("library/titles.mos"), "");
 }

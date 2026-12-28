@@ -245,6 +245,29 @@ app Alpha { route "/a/:b" => Bravo(a: «route.‹b¦c›»); window Main() { Rou
 === route.unreachable warning
 component Bravo { "bravo" }
 app Alpha { route "/*a" => Bravo()‹¦; route "/b" => Bravo()›; window Main() { Router() } }
+=== route.constant
+component Bravo { "bravo" }
+func charlie() -> string { print("charlie"); return "a" }
+app Alpha { for delta in [‹"a"¦«charlie»()›] { route "/$delta" => Bravo() }; window Main() { Router() } }
+=== route.duplicate
+component Bravo { "bravo" }
+app Alpha { for delta in ["a", ‹"b"¦"a"›] { route «"/$delta"» => Bravo() }; window Main() { Router() } }
+=== route.address
+component Bravo { "bravo" }
+app Alpha { for delta in [‹"a"¦"a?"›] { route «"/$delta"» => Bravo() }; window Main() { Router() } }
+=== route.kind
+component Bravo { "bravo" }
+app Alpha { route "/a" => «‹"a"¦2›»; route "/" => Bravo(); window Main() { Router() } }
+=== route.file_name
+component Bravo { "bravo" }
+app Alpha { route «"/‹a¦:a›"» => "a"; route "/" => Bravo(); window Main() { Router() } }
+=== route.circle
+component Bravo { "bravo" }
+app Alpha { route «"/a"» => Redirect(to: ‹"/b"¦"/a"›); route "/b" => Bravo(); window Main() { Router() } }
+=== site.address
+app Alpha { site = «‹"https://a.example"¦"a.example"›»; window Main() { "alpha" } }
+=== site.missing
+app Alpha { ‹site = "https://a.example"; ¦›window Main() { Text(url.«full»("/a")) } }
 === route.none
 component Bravo { "bravo" }
 app Alpha { ‹route "/" => Bravo(); ¦›window Main() { «Router()» } }

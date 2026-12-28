@@ -296,8 +296,8 @@ impl<'p> Finder<'p> {
                     }
                     // What `Router()` shows: the page of any route.
                     FuncBody::Intrinsic(_) => {
-                        for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {
-                            self.step(at, self.comps[*comp]);
+                        for route in program.app.iter().flat_map(|app| &app.routes) {
+                            self.step(at, self.comps[route.comp]);
                         }
                     }
                     _ => {}

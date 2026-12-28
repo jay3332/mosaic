@@ -12,11 +12,12 @@ use crate::members::Env;
 use crate::types::Wanted;
 
 /// The settings of an app.
-const SETTINGS: [&str; 10] = [
+const SETTINGS: [&str; 11] = [
     "id",
     "title",
     "version",
     "icon",
+    "site",
     "theme",
     "dark_theme",
     "terminal_theme",
@@ -26,13 +27,16 @@ const SETTINGS: [&str; 10] = [
 ];
 
 /// Names that are given to settings elsewhere.
-const OTHER_SETTINGS: [(&str, &str); 7] = [
+const OTHER_SETTINGS: [(&str, &str); 10] = [
     ("name", "title"),
     ("identifier", "id"),
     ("bundle_id", "id"),
     ("package", "id"),
     ("logo", "icon"),
     ("dark", "dark_theme"),
+    ("url", "site"),
+    ("homepage", "site"),
+    ("base_url", "site"),
     ("light_theme", "theme"),
 ];
 
@@ -96,6 +100,9 @@ impl<'a> Checker<'a> {
             optimize: Optimize::default(),
             windows: Vec::new(),
             routes: Vec::new(),
+            files: Vec::new(),
+            own_answer: None,
+            site: None,
             provides: Vec::new(),
             on_stop: None,
             span: ast.name.span,
@@ -190,7 +197,7 @@ impl<'a> Checker<'a> {
     /// The type of a setting.
     fn setting_type(&mut self, name: &str) -> Option<TyId> {
         match name {
-            "id" | "title" | "version" | "icon" => Some(TypeTable::STR),
+            "id" | "title" | "version" | "icon" | "site" => Some(TypeTable::STR),
             "theme" | "dark_theme" | "terminal_theme" | "terminal_dark_theme" => self.theme_ty(),
             "fidelity" => self.enum_called("Fidelity"),
             "optimize" => self.enum_called("Optimize"),

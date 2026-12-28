@@ -896,6 +896,30 @@ service Player for media.audio {
   mount { a() }
 }
 
+=== routes for each item of a list
+app Blog {
+  route  "/"  =>  Home()
+  for post  in posts.filter(post=>!post.draft) {route "/${post.name}"=>PostPage(post:post) }
+  for (old,now) in moved {
+    route "$old"=>Redirect(to:now)
+  }
+  for doc in docs { route "${doc.path}"=>DocPage(doc:doc); for part in doc.parts { route "${doc.path}/${part}/:tab"=>Part(part:part,tab:route.tab) } }
+  for x in [] {}
+}
+---
+app Blog {
+  route "/" => Home()
+  for post in posts.filter(post => !post.draft) { route "/${post.name}" => PostPage(post: post) }
+  for (old, now) in moved {
+    route "$old" => Redirect(to: now)
+  }
+  for doc in docs {
+    route "${doc.path}" => DocPage(doc: doc)
+    for part in doc.parts { route "${doc.path}/${part}/:tab" => Part(part: part, tab: route.tab) }
+  }
+  for x in [] {}
+}
+
 === layouts, drawings and views of the platform
 layout Stack(gap:px=0px){ func arrange(children:Children,limits:Limits)->Size{ return limits.max } }
 draw Line(tint:Color) { func paint(canvas:Canvas,size:Size) { canvas.line(a,b) } }

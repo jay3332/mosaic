@@ -98,7 +98,7 @@ const USES: &[Use] = {
         Use {
             name: "places",
             word: "`Router`",
-            parts: &[ROUTER],
+            parts: &[ROUTER, FILES],
             modules: &["router"],
             ..NO_USE
         },

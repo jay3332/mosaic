@@ -386,3 +386,5 @@ trait A { static const func +(b: Self) -> Self func - () -> Self }
 ---
 struct A { x: int } @allow(name.unused, "b") struct B { x: int }
 @allow(name.unused, "c") const c = 1 @allow(name.unused, "d") @allow(name.case, "d") const d = 2
+---
+app A { for x in xs { route "/$x" => B(x); for (a, b) in x.c { route "/${a}/:id" => D(id: route.id) } }; for x in y {} }
