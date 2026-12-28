@@ -1,6 +1,6 @@
 //! What goes in and out: raw input from a window, and events for the program.
 
-use crate::Str;
+use crate::{NodeId, Str};
 
 /// A point or a movement in px.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]

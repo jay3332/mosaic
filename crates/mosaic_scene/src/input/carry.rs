@@ -9,14 +9,14 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{Align, EventId, Interaction, NodeKind};
-use mosaic_layout::{Extent, LayoutStyle, Rect};
+use mosaic_abi::{Align, EventId, Extent, Interaction, NodeKind};
+use mosaic_layout::{LayoutStyle, Rect};
 use mosaic_paint::{Affine, IRect, Point as PxPoint};
 
 use super::{distance, minus, plus};
 use crate::geometry::{Geometry, Located, When};
 use crate::look::origin_of;
-use crate::node::{Flags, Lift, NIL, Order};
+use crate::node::{Flags, Lift, Order};
 use crate::place::to_px;
 use crate::{
     Carried, EventData, Host, Items, NodeId, Point, PointerKind, Scene, Takes, access, motion,
