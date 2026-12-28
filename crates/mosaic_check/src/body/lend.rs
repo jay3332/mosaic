@@ -183,6 +183,8 @@ impl<'a> Body<'_, 'a> {
             others.push(self.name_value(value, &mut before));
         }
         self.add_contexts(func, &mut others, span);
+        // They were read in the order of the call.
+        called.lent.sort_by_key(|(param, _)| *param);
         for (_, lent) in called.lent {
             let Some(lent) = lent else {
                 return Expr::new(ExprKind::Error, ret, span);
