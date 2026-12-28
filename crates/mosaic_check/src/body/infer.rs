@@ -9,7 +9,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
-use super::flexible::{is_flexible, is_float_literal};
+use super::flexible::{is_adaptable, is_flexible, is_float_literal};
 use super::order::Parts;
 use super::raw::RAW_ELSEWHERE;
 use super::unnamed::Matched;
@@ -631,6 +631,7 @@ impl<'a> Body<'_, 'a> {
         parts: &mut Parts,
     ) {
         let mut notes: Vec<Vec<Part>> = vec![Vec::new(); known.len()];
+        let following = self.can_follow(sig);
         // Float literals come after the others, because they could be `float32`s.
         let mut order: Vec<usize> = (0..args.len()).collect();
         order.sort_by_key(|i| is_float_literal(args[*i].value));
@@ -668,6 +669,14 @@ impl<'a> Body<'_, 'a> {
             if found.is_none() && self.lacks_type(arg.value, Some(ty)) {
                 arg.class = Class::Flexible;
                 continue;
+            }
+            // `[1.5]` for a `T.Item` is a set if that is one, and `T` says so.
+            if found.is_none() && is_open && is_adaptable(value) {
+                let unknowns = self.c.unknowns(ty);
+                if unknowns.iter().any(|i| following[*i]) {
+                    arg.class = Class::Flexible;
+                    continue;
+                }
             }
             self.passing = Some(Passing {
                 must_be_pure: must_be_pure(self.c, sig, param),
@@ -809,8 +818,27 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Those that have a type by themselves come first. The others follow as soon as they have one, with what is known by then.
-    /// Sets the literals aside whose type is one that belongs to another, as in `Shelf(3, [])` with a `T` and a `List<T.Item>`. What `T` is may
+    /// Which type parameters can follow from the trait of another, as the types of `T` do, and `X` in `T: Kept<Item = X>`.
+    fn can_follow(&mut self, sig: &Sig) -> Vec<bool> {
+        let count = sig.generics.len();
+        let mut following = vec![false; count];
+        if count < 2 {
+            return following;
+        }
+        let unknowns: Vec<TyId> = (0..count).map(|i| self.c.ty(Ty::Infer(i as u32))).collect();
+        for (i, param) in sig.generics.iter().enumerate() {
+            for (_, args) in &param.bounds {
+                for arg in self.c.subst_all(args, &unknowns, None) {
+                    for at in self.c.unknowns(arg) {
+                        following[at] |= at != i;
+                    }
+                }
+            }
+        }
+        following
+    }
+
+    /// Sets the literals aside whose type can follow from another, as in `Shelf(3, [])` with a `T` and a `List<T.Item>`. What `T` is may
     /// only be known after the other literals.
     fn behind_others(
         &mut self,
@@ -819,8 +847,8 @@ impl<'a> Body<'_, 'a> {
         types: &[TyId],
         known: &[Option<TyId>],
     ) -> Vec<usize> {
-        let is_behind =
-            |at: usize| known[at].is_none() && sig.generics[at].name.as_str().contains('.');
+        let following = self.can_follow(sig);
+        let is_behind = |at: usize| known[at].is_none() && following[at];
         if !(0..known.len()).any(is_behind) {
             return Vec::new();
         }
@@ -842,6 +870,7 @@ impl<'a> Body<'_, 'a> {
         behind
     }
 
+    /// Those that have a type by themselves come first. The others follow as soon as they have one, with what is known by then.
     fn flexible_arguments(
         &mut self,
         sig: &Sig,

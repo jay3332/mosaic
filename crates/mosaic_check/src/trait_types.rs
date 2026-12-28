@@ -1366,13 +1366,12 @@ impl<'a> Checker<'a> {
                     "`{trait_name}` asks for the trait `{name}`, and `{shown}` doesn't have it"
                 ),
             );
-            let line =
-                match ast.generics.is_empty() && self.has_all_of(this, above, &above_args, env) {
-                    true => {
-                        self.extend_beside(ast, above, format!("extend {shown}: {name} {{}}"), env)
-                    }
-                    false => None,
-                };
+            let line = match ast.generics.is_empty()
+                && self.has_all_of(this, above, &above_args, env)
+            {
+                true => self.extend_beside(ast, above, format!("extend {shown}: {name} {{}}"), env),
+                false => None,
+            };
             self.report(match line {
                 Some((line, edits)) => {
                     diagnostic.fix_edits(FixStatus::Certain, format!("write `{line}`"), edits)

@@ -316,16 +316,39 @@ extend Name: Add { }
 func f<T: Add>(x: T) -> T = x + x
 const a = f("a")
 const b = [Money(1)].sum()
+>> generic.bound 8:15 `Summable`: `Summable` asks for the trait `Add`, and `Money` doesn't have it
+>>   fix (certain): write `extend Money: Add {}`: 8:49 `` -> `\nextend Money: Add {}`
+>> trait.missing_member 10:8 `Money`: `/` of a `Money` gives a `float`, and with `Divide` it must be a `Money`
+>>   6:8 `/`: the sign is declared here
+>>   fix (certain): write `type Output = float`: 10:23 `` -> ` type Output = float`
+>> trait.missing_member 12:8 `Name`: `Name` lacks `+` for the trait `Add`
+>>   num.mos `+`: asked for here
+>>   fix (likely): add what is missing, to be written: 12:19 ` ` -> `\n  func +(other: Name) -> Name { panic("+ isn't written yet") }\n`
+>> generic.bound 14:11 `f`: `f` needs a type with the trait `Add` for `T`, and `string` doesn't have it
+>>   note: neither `string` nor `Add` is declared in this package, so it can't give one to the other; a struct of your own around `string` can have the trait
+>> generic.missing 15:22 `sum`: `sum` needs the trait `Add`, which `Money` doesn't have
+>>   note: `extend Money: Add { … }` gives it
+>>   note: `map(x => x.cents).sum()` adds up one part of each
 
 ## a trait for signs that isn't imported
 struct Money { cents: int; func +(other: Money) -> Money = Money(cents + other.cents) }
 extend Money: Summable { const zero = Money(0) }
 func f<T: Add>(x: T) -> T = x + x
 func g<T>(x: List<T>) -> T = x.sum()
+>> name.unknown 2:15 `Summable`: there is no trait `Summable` here
+>>   note: the module `std.num` of the library exports it
+>>   fix (likely): import it from `std.num`: 1:1 `` -> `import std.num.{Summable}\n\n`
+>> name.unknown 3:11 `Add`: there is no trait `Add` here
+>>   note: the module `std.num` of the library exports it
+>>   fix (likely): import it from `std.num`: 1:1 `` -> `import std.num.{Add}\n\n`
 
 ## a sign that the bounds don't ask for
 func twice<T>(x: T) -> T = x + x
 func scaled<T>(x: T, by: float) -> T = x * by
+>> type.operator 1:28 `x + x`: `+` doesn't work on a `T`
+>>   fix (likely): ask for it with the bound `T: Add`: 1:13 `` -> `: Add`, 1:1 `` -> `import std.num.{Add}\n\n`
+>> type.operator 2:40 `x * by`: `*` doesn't work between a `T` and a `float`
+>>   fix (likely): ask for it with the bound `T: Multiply<float, Output = T>`: 2:14 `` -> `: Multiply<float, Output = T>`, 1:1 `` -> `import std.num.{Multiply}\n\n`
 
 ## a constant of an extension knows the traits of its type parameters
 trait Shelter {
@@ -355,6 +378,8 @@ trait Lines: Source<Item = int> {
 func f<L: Lines<Other: Lines>>(x: L) -> int = x.other().next() + L.Other.first
 func g<L: Source + Lines>(x: L) -> int = x.next()
 func h<L: Lines + Source>(x: L) -> L.Item = x.next() + 1
+>> trait.unclear_type 12:38 `Item`: `L` has two types with the name `Item`
+>>   note: a type parameter of its own says which one is meant: `<K, T: Stored<Item = K> + …>`
 
 ## literals for the type of another literal
 trait Kept { type Item }
@@ -367,3 +392,27 @@ const c = Shelf(last: 4, all: [1, 2], first: "x")
 const d = Shelf(3, [1], none)
 func f<T: Kept>(all: List<T.Item>, of: T) -> int = all.count
 const e = f([], 1)
+>> type.mismatch 8:21 `1`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 8:21 `1` -> `"1"`
+
+## what is written out takes on the type that follows
+trait Kept { type Item }
+extend string: Kept { type Item = Set<float> }
+extend bool: Kept { type Item = float32 }
+extend char: Kept { type Item = (float32, Set<string>) }
+extend int: Kept { type Item = List<float32> }
+func one<T: Kept>(of: T, item: T.Item) -> T.Item = item
+func two<X, T: Kept<Item = X>>(item: X, of: T) -> X = item
+const a = one("a", [1.4, 2.0])
+const b = one(true, 1.5)
+const c = one('a', (1.5, ["a", "b"]))
+const d = one(3, [1.5, 2.5])
+const e = one("x", if a.count > 2 { [1.5] } else { [2.5] })
+const f = two([1.4, 2.0], "a")
+const g = two([1.4, 2.0], 3)
+const h = one<string>("a", [1.4])
+const i = one("a", ["b"])
+const j = two(1.5, "a")
+>> type.mismatch 16:21 `"b"`: this is a `string`, and a `float` is expected
+>>   note: `float.parse("b")` reads a number, and gives `none` for other texts
+>> type.mismatch 17:15 `1.5`: this is a `float`, and a `Set<float>` is expected
