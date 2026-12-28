@@ -202,7 +202,7 @@ A call with such arguments runs like this:
 
 + Evaluate the operands in the order in which they are written. For a place after `&`, and for the one that a `mutating` function is called on, these are the indexes in its path, and the ends of ranges.
 + Read the value of each of these places, as it is now, and run the body with them as the parameters.
-+ When the body has ended, by itself, with `return` or with `?`, give each place the value that its parameter has now, in the order of the parameters, with `self` first. A part of a list needs to have as many items as before, or the program stops (`list.part_count`).
++ When the body has ended, by itself, with `return` or with `?`, give each place the value that its parameter has now, in the order of the parameters, with `self` first. A part of a list needs to have as many items as before, or the program stops with `panic`.
 
 So the same place as a plain argument of the same call gives its old value.
 
