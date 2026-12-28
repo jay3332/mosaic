@@ -30,22 +30,19 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Callout", "alert banner notice information warning"),
     ("Canvas", "paint graphics context"),
     ("Card", "panel tile surface container"),
+    ("Carousel", "slider slideshow swiper gallery pager pageview"),
     ("Chart", "graph plot bar line visualization"),
     ("Checkbox", "tick toggle boolean"),
-    ("Codable", "serializable serialize deserialize save"),
-    ("Code", "monospace pre snippet"),
-    (
-        "Column",
-        "vertical vstack stack flex div below lazyvstack lazycolumn listview listviewbuilder",
-    ),
     (
         "ChipField",
         "tags tag input token multiselect multiple select chips labels recipients",
     ),
-    ("Carousel", "slider slideshow swiper gallery pager pageview"),
+    ("Codable", "serializable serialize deserialize save"),
+    ("Code", "monospace pre snippet"),
+    ("ColorField", "colorpicker color input swatch palette"),
     (
-        "ColorField",
-        "colorpicker color picker input swatch palette",
+        "Column",
+        "vertical vstack stack flex div below lazyvstack lazycolumn listview listviewbuilder",
     ),
     ("Column.align", "alignitems crossaxisalignment alignment"),
     ("Column.gap", "margin sizedbox space spacing items"),
@@ -70,7 +67,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("DateRange", "period span days between"),
     (
         "DateRangeField",
-        "daterangepicker date range picker period from to calendar",
+        "daterangepicker date range period from to calendar",
     ),
     (
         "Dialog",
