@@ -858,9 +858,17 @@ struct Home {
   }
 }
 >> refine.unproved 11:20 `size()`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(size())` gives a `Pos?`, which is `none` for other values
 >> refine.unproved 15:20 `rest`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(rest)` gives a `Pos?`, which is `none` for other values
 >> refine.unproved 29:20 `size()`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(size())` gives a `Pos?`, which is `none` for other values
 >> refine.unproved 33:20 `stock.size()`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(stock.size())` gives a `Pos?`, which is `none` for other values
 
 ## a field that gets a value keeps what is known about others
 type Pos = int where self >= 1
@@ -933,6 +941,8 @@ func outside(given: Stock) {
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
 >> refine.unproved 51:18 `stock.total()`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(stock.total())` gives a `Pos?`, which is `none` for other values
 >> refine.unproved 56:20 `stock.left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(stock.left)` gives a `Pos?`, which is `none` for other values
