@@ -44,7 +44,7 @@ heard by gesture second handler outer
   /1/y/2 isn't /:a/x/:b
   /notes/caf%C3%A9%20au%2Flait is /notes/:id [café au/lait]
   /notes/%FF%4 is /notes/:id [%FF%4]
-  /a%20b isn't /a%20b
+  /a%20b is /a%20b
   /a%20b is /a b
   /files/a//b%20c/d/?x is /files/*rest [a/b c/d]
   /files is /files/*rest []

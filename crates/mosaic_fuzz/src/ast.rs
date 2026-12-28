@@ -670,6 +670,22 @@ pub enum Shape {
     Refined(Type, Id, Expr),
 }
 
+impl Shape {
+    /// The item and the count of a list with a fixed count, which is written as `T[4]`.
+    pub fn fixed_list(&self) -> Option<(&Type, usize)> {
+        let Self::Refined(Type::List(item), _, cond) = self else {
+            return None;
+        };
+        let Kind::Binary(Op::Eq, _, count) = &cond.kind else {
+            return None;
+        };
+        match &count.kind {
+            Kind::Lit(Value::Int(_, count), _) => Some((&**item, usize::try_from(*count).ok()?)),
+            _ => None,
+        }
+    }
+}
+
 /// A type that the program or the library declares.
 #[derive(Clone, Debug)]
 pub struct TypeDef {

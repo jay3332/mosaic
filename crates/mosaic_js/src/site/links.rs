@@ -143,16 +143,31 @@ fn similar(
     Some(format!("{near}{rest}"))
 }
 
-/// Where the program has an address. If it puts it together, the component whose page has it.
+/// Where the program has an address, or else a text such as `"/menu/$name"` that can become it, or the route whose page has it.
 fn place_of(program: &Program, sources: Option<&SourceMap>, address: &str, on: &[String]) -> Span {
     struct Find {
         text: Symbol,
         found: Vec<Span>,
+        /// Texts with values in them that begin and end like the address.
+        alike: Vec<Span>,
+    }
+    fn is_like(parts: &[Expr], address: &str) -> bool {
+        let text = |part: Option<&Expr>| match part.map(|part| &part.kind) {
+            Some(ExprKind::Const(Const::Str(text))) => *text,
+            _ => Symbol::EMPTY,
+        };
+        let (start, end) = (text(parts.first()), text(parts.last()));
+        start.as_str().len() > 1
+            && address.starts_with(start.as_str())
+            && address.ends_with(end.as_str())
     }
     impl Visitor for Find {
         fn expr(&mut self, e: &Expr) {
             if matches!(&e.kind, ExprKind::Const(Const::Str(text)) if *text == self.text) {
                 self.found.push(e.span);
+            }
+            if matches!(&e.kind, ExprKind::Concat(parts) if is_like(parts, self.text.as_str())) {
+                self.alike.push(e.span);
             }
             walk::walk_expr(self, e);
         }
@@ -160,8 +175,12 @@ fn place_of(program: &Program, sources: Option<&SourceMap>, address: &str, on: &
     let mut find = Find {
         text: Symbol::new(address),
         found: Vec::new(),
+        alike: Vec::new(),
     };
     walk::walk_program(&mut find, program);
+    if find.found.is_empty() {
+        find.found = find.alike;
+    }
     let mut routes = program.app.iter().flat_map(|app| &app.routes);
     let route = routes.find(|route| on.iter().any(|place| route.places.contains(place)));
     let windows = program.app.iter().flat_map(|app| &app.windows);

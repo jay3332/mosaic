@@ -249,6 +249,7 @@ impl Gen {
 
     fn for_stmt(&mut self, d: u32) -> Stmt {
         let inner = d.saturating_sub(1);
+        let fixed = self.fixed_lists();
         let (over, item) = if self.chance(45) {
             let low = self.rng.range(-2, 3);
             let high = low + self.rng.range(-1, 5);
@@ -258,6 +259,9 @@ impl Gen {
                 self.chance(60),
             );
             (Expr::new(range, INT.list()), INT)
+        } else if !fixed.is_empty() && self.chance(20) {
+            let (ty, item) = self.rng.pick(&fixed).clone();
+            (self.fixed_of(&ty, d), item)
         } else {
             let ty = self.matching_type(|_, t| {
                 matches!(t, Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Str)
@@ -393,6 +397,10 @@ impl Gen {
                         let at = self.rng.below(parts.len());
                         path.push(Step::Part(at));
                         parts[at].clone()
+                    }
+                    Type::Named(def, _) if let Some((item, count)) = self.fixed_list_of(def) => {
+                        path.push(Step::Index(self.position_in(count, d)));
+                        item
                     }
                     Type::Named(def, args) => {
                         let of = &self.p.types[def];

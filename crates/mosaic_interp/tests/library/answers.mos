@@ -63,7 +63,7 @@ test "values in the address of a request" {
   expect await address("http://a.example/?", ["b": "2"]) == "http://a.example/?b=2"
   expect await address("http://a.example/?a&", ["b": "2"]) == "http://a.example/?a&b=2"
   expect await address("http://a.example/#top", ["b": ""]) == "http://a.example/?b=#top"
-  let answer = (await http.post("/a", "text", ["x": "y"], ["b": "2"])).value
-  expect answer?.url == "/a?b=2"
+  let answer = (await http.post("http://a.example/a", "text", ["x": "y"], ["b": "2"])).value
+  expect answer?.url == "http://a.example/a?b=2"
   expect answer?.body == "post x=y text"
 }

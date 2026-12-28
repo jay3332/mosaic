@@ -1,7 +1,7 @@
 struct Page { title: string, size: int }
 
 async func load(url: string) -> Result<Page, string> needs { http } {
-  let answer = await http.get(url)
+  let answer = await http.send(Request(url))
   return match answer {
     case ok(r) => .ok(Page(url, r.body.count))
     case error(_) => .error("no $url")

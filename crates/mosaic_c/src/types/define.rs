@@ -31,6 +31,9 @@ impl Cx<'_> {
             _ if is_known(layout) => return,
             _ => {}
         }
+        if let Repr::Fixed { of, item, .. } = layout.repr {
+            return self.define_fixed(out, ty, of, item);
+        }
         if let Some(circle) = self.layouts.circle(ty) {
             if out.start_circle(circle) {
                 self.define_circle(out, circle);
@@ -57,14 +60,12 @@ impl Cx<'_> {
 
     /// The types that have to be declared before a type.
     fn parts(&self, ty: TyId) -> Vec<TyId> {
-        match self.program.types.get(ty) {
+        match self.program.types.get(self.layouts.listed(ty)) {
             Ty::Optional(of) | Ty::List(of) | Ty::Set(of) => vec![*of],
             Ty::Map(k, v) => vec![*k, *v],
             Ty::Tuple(parts) => parts.clone(),
-            Ty::Struct(id, _) => self.program.structs[*id]
-                .fields
-                .iter()
-                .map(|f| f.ty)
+            Ty::Struct(id, _) => (0..self.program.structs[*id].fields.len())
+                .map(|i| self.layouts.field_ty(*id, i as u32))
                 .collect(),
             Ty::Enum(id, _) => self.program.enums[*id]
                 .cases
@@ -233,9 +234,9 @@ impl Cx<'_> {
         match &layout.repr {
             Repr::Struct(id) => {
                 _ = writeln!(out, "typedef struct {name} {{");
-                let fields = &self.program.structs[*id].fields;
                 for &i in self.layouts.order(*id) {
-                    field(out, fields[i].ty, self.layouts.field_name(*id, i as u32));
+                    let ty = self.layouts.field_ty(*id, i as u32);
+                    field(out, ty, self.layouts.field_name(*id, i as u32));
                 }
                 if self.program.structs[*id].fields.is_empty() {
                     out.push_str("  uint8_t empty;\n");
@@ -376,13 +377,13 @@ impl Cx<'_> {
     pub(crate) fn places(&self, ty: TyId) -> Places {
         match &self.layouts.get(ty).repr {
             Repr::Struct(id) => {
-                let fields = self.program.structs[*id].fields.iter().enumerate();
+                let fields = 0..self.program.structs[*id].fields.len() as u32;
                 Places::All(
                     fields
-                        .map(|(i, f)| {
+                        .map(|i| {
                             (
-                                f.ty,
-                                format!("x->{}", self.layouts.field_name(*id, i as u32)),
+                                self.layouts.field_ty(*id, i),
+                                format!("x->{}", self.layouts.field_name(*id, i)),
                             )
                         })
                         .collect(),

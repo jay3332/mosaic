@@ -84,6 +84,15 @@ pub enum Repr {
     OptView,
     /// `struct { T value; bool has; }`
     Opt(TyId),
+    /// `struct { T at[4]; }`: a list `T[4]` that lies in a struct. Only fields have it, see [`Layouts::field_ty`].
+    Fixed {
+        /// The type of the field in the program, whose other values are lists.
+        of: TyId,
+        /// The items. Lists of lists are held in each other.
+        item: TyId,
+        /// How many there are.
+        count: u32,
+    },
 
     /// Never a value of a running program: types of specs and tests, and what was reported as wrong.
     Nothing,
@@ -114,6 +123,7 @@ impl Layout {
                 | Repr::View
                 | Repr::OptView
                 | Repr::Opt(_)
+                | Repr::Fixed { .. }
         )
     }
     /// One pointer to a counted block, never null.
@@ -136,7 +146,10 @@ impl Layout {
     }
 }
 
-/// The layouts of every type of a program.
+/// The most bytes of a list that lies in a struct.
+const MOST_HELD: u32 = 1024;
+
+/// The layouts of every type of a program, and behind them those of lists that lie in structs.
 pub struct Layouts {
     of: IndexVec<TyId, Option<Layout>>,
     /// The base of refinement types, and otherwise the type itself.
@@ -154,6 +167,8 @@ pub struct Layouts {
     members: IndexVec<StructId, Vec<String>>,
     /// The order of the fields in memory.
     orders: IndexVec<StructId, Vec<usize>>,
+    /// The types of the fields, as they lie in the struct.
+    fields: IndexVec<StructId, Vec<TyId>>,
     /// Types that look the same as an earlier one in C, such as `Color?` and `char?`: the earlier one, and a name of their own.
     twins: HashMap<TyId, (TyId, String)>,
     /// Names for the functions of refinement types, which are the same types as what they refine.
@@ -164,7 +179,7 @@ impl Layouts {
     /// Looks at every type of a program that went through [`mosaic_ir::mono`].
     pub fn new(program: &Program, sources: &SourceMap, names: &mut Names) -> Self {
         let types = &program.types;
-        let base: IndexVec<TyId, TyId> = types
+        let mut base: IndexVec<TyId, TyId> = types
             .iter()
             .map(|(mut id, _)| {
                 while let Ty::Refined(refined) = types.get(id) {
@@ -180,18 +195,29 @@ impl Layouts {
             handles: handles(program),
             base: &base,
             by_value: Vec::new(),
+            recursive: Vec::new(),
+            held: HashMap::default(),
             boxes: Vec::new(),
             of: types.iter().map(|_| None).collect(),
         };
         maker.by_value = maker.groups(Parts::Inside);
+        maker.recursive = maker.groups(Parts::Values);
         for (id, _) in types.iter() {
             maker.layout(id);
         }
         let twins = maker.twins();
-        let (recursive, circles) = (maker.groups(Parts::Values), maker.groups(Parts::All));
+        let mut circles = maker.groups(Parts::All);
         let boxed = maker.boxed_parts();
         let orders = program.structs.iter().map(|s| maker.order(s)).collect();
-        let (mut of, mut boxes) = (maker.of, maker.boxes);
+        let fields = (program.structs.iter())
+            .map(|s| maker.field_types(s))
+            .collect();
+        let (mut of, mut boxes, mut recursive) = (maker.of, maker.boxes, maker.recursive);
+        for id in base.len()..of.len() {
+            base.push(TyId(id as u32));
+        }
+        recursive.resize(of.len(), 0);
+        circles.resize(of.len(), 0);
         boxes.sort();
         boxes.dedup();
         let mut named = HashMap::default();
@@ -249,6 +275,7 @@ impl Layouts {
             enums,
             members,
             orders,
+            fields,
             twins,
             refined,
         }
@@ -318,6 +345,21 @@ impl Layouts {
     /// The order of the fields of a struct in memory: see [`ordered`].
     pub fn order(&self, of: StructId) -> &[usize] {
         &self.orders[of]
+    }
+    /// The type of a field as it lies in the struct: that of the program, or one with [`Repr::Fixed`], which only this module knows.
+    pub fn field_ty(&self, of: StructId, field: u32) -> TyId {
+        self.fields[of][field as usize]
+    }
+    /// The type in the program: itself, or the list that a [`Repr::Fixed`] stands for.
+    pub fn listed(&self, id: TyId) -> TyId {
+        match self.get(id).repr {
+            Repr::Fixed { of, .. } => self.base(of),
+            _ => id,
+        }
+    }
+    /// Whether values of a type lie in a struct as [`Repr::Fixed`].
+    pub fn is_held(&self, id: TyId) -> bool {
+        matches!(self.get(id).repr, Repr::Fixed { .. })
     }
     /// The name of a field.
     pub fn field_name(&self, of: StructId, field: u32) -> &str {
@@ -451,6 +493,10 @@ struct Maker<'a> {
     base: &'a IndexVec<TyId, TyId>,
     /// For each type, the number of the group of types that contain each other by value; 0 for those that don't contain themselves.
     by_value: Vec<u32>,
+    /// The same, when what is in lists and maps counts too.
+    recursive: Vec<u32>,
+    /// For the types of fields, the one that lies in the struct, if it is another.
+    held: HashMap<TyId, Option<TyId>>,
     boxes: Vec<TyId>,
     of: IndexVec<TyId, Option<Layout>>,
 }
@@ -526,13 +572,96 @@ impl Maker<'_> {
     }
 
     fn layout(&mut self, id: TyId) -> Layout {
-        let id = self.base[id];
+        // Behind the types of the program are those that are held.
+        let id = *self.base.get(id).unwrap_or(&id);
         if let Some(done) = &self.of[id] {
             return done.clone();
         }
         let made = self.make(id);
         self.of[id] = Some(made.clone());
         made
+    }
+
+    /// The type that a list `T[4]` has where it lies in a struct, if it can.
+    fn held(&mut self, ty: TyId) -> Option<TyId> {
+        if let Some(known) = self.held.get(&ty) {
+            return *known;
+        }
+        let held = self.make_held(ty);
+        self.held.insert(ty, held);
+        held
+    }
+
+    fn make_held(&mut self, ty: TyId) -> Option<TyId> {
+        let count = self.fixed_count(ty).filter(|count| *count > 0)?;
+        let list = self.base[ty];
+        let Ty::List(written) = *self.program.types.get(list) else {
+            return None;
+        };
+        // An item with a list of such items would have itself in it.
+        if self.recursive[list.index()] != 0 {
+            return None;
+        }
+        let item = self.held(written).unwrap_or(written);
+        let inner = self.layout(item);
+        let is_plain = match inner.repr {
+            Repr::Case { .. } => matches!(self.program.types.get(self.base[item]), Ty::Enum(..)),
+            Repr::Bool
+            | Repr::Int(_)
+            | Repr::F32
+            | Repr::F64
+            | Repr::Char
+            | Repr::Color
+            | Repr::OptBool
+            | Repr::OptCase { .. }
+            | Repr::Struct(_)
+            | Repr::Tuple(_)
+            | Repr::Enum(_)
+            | Repr::Opt(_)
+            | Repr::Fixed { .. } => !inner.counted,
+            _ => false,
+        };
+        let size = (inner.size.checked_mul(count)).filter(|size| *size <= MOST_HELD)?;
+        if !is_plain {
+            return None;
+        }
+        let mut name = String::from("Fixed_");
+        self.spell(written, &mut name);
+        let name = self.names.unique(names::plain(&format!("{name}_{count}")));
+        Some(self.of.push(Some(Layout {
+            name,
+            repr: Repr::Fixed {
+                of: ty,
+                item,
+                count,
+            },
+            counted: false,
+            size,
+            align: inner.align,
+        })))
+    }
+
+    /// How many items every value of a type has, also when a type with more conditions refines `T[4]`.
+    fn fixed_count(&self, mut ty: TyId) -> Option<u32> {
+        while let Ty::Refined(id) = self.program.types.get(ty) {
+            let refined = &self.program.refined[*id];
+            if refined.count.is_some() {
+                return refined.count;
+            }
+            ty = refined.base;
+        }
+        None
+    }
+
+    /// The types of the fields of a struct, as they lie in it.
+    fn field_types(&mut self, of: &Struct) -> Vec<TyId> {
+        let is_free = self.is_free(of);
+        let mut types = Vec::with_capacity(of.fields.len());
+        for field in &of.fields {
+            let held = if is_free { self.held(field.ty) } else { None };
+            types.push(held.unwrap_or(field.ty));
+        }
+        types
     }
 
     fn make(&mut self, id: TyId) -> Layout {
@@ -622,8 +751,7 @@ impl Maker<'_> {
                 let name = self
                     .names
                     .unique(names::plain(self.program.structs[*of].name.as_str()));
-                let fields = &self.program.structs[*of].fields;
-                let fields: Vec<TyId> = fields.iter().map(|f| f.ty).collect();
+                let fields = self.field_types(&self.program.structs[*of]);
                 let (declared, align, counted) = self.fields(&fields);
                 let size = if self.is_free(&self.program.structs[*of]) {
                     let (_, end) = ordered(self.sizes(&fields).into_iter());
@@ -886,7 +1014,7 @@ impl Maker<'_> {
         if !self.is_free(of) {
             return (0..of.fields.len()).collect();
         }
-        let fields: Vec<TyId> = of.fields.iter().map(|f| f.ty).collect();
+        let fields = self.field_types(of);
         ordered(self.sizes(&fields).into_iter()).0
     }
 

@@ -454,9 +454,18 @@ impl<'p> Fun<'_, 'p> {
         let waits = self.flow.awaits(body);
         let known = self.lent_part(of);
         let cut = if waits { None } else { self.cut(of) };
+        let held = if waits { None } else { self.held_flat(of) };
         let mut part = None;
         let source = if let Some(known) = known {
             part.insert(known).from.clone()
+        } else if let Some(ty) = held {
+            let val = self.held_place(of);
+            if self.is_dead {
+                self.leave();
+                return;
+            }
+            let keeps = self.can_change(&val, of, body);
+            part.insert(self.held_part(val, ty, keeps)).from.clone()
         } else {
             let vals = match &cut {
                 Some(cut) => self.cut_values(cut),
@@ -514,21 +523,35 @@ impl<'p> Fun<'_, 'p> {
     /// `forall x in xs where c { p }` and `exists`. They are pure, so nothing changes while they run.
     pub(crate) fn quantifier(&mut self, q: &'p Quantifier) -> Val {
         self.enter();
-        let val = self.expr(&q.domain);
+        let held = self.held_flat(&q.domain);
+        let val = match held {
+            Some(_) => self.held_place(&q.domain),
+            None => self.expr(&q.domain),
+        };
         if self.is_dead {
             self.leave();
             return val;
         }
-        let source = self.source(val, q.domain.ty, false, false);
+        let mut part = None;
+        let source = match held {
+            Some(ty) => part.insert(self.held_part(val, ty, false)).from.clone(),
+            None => self.source(val, q.domain.ty, false, false),
+        };
         let (found, _) = self.temp();
         self.declared += 1;
         self.line(&format!("bool {found} = {};", !q.exists));
-        self.rounds(q, &q.names, &source, &found);
+        self.rounds(q, &q.names, (&source, part.as_ref()), &found);
         self.settle(Val::place(found, Own::Plain, Fx::NONE), TypeTable::BOOL)
     }
 
     /// One loop for each name, the first outside.
-    fn rounds(&mut self, q: &'p Quantifier, names: &'p [LocalId], source: &Val, found: &str) {
+    fn rounds(
+        &mut self,
+        q: &'p Quantifier,
+        names: &'p [LocalId],
+        (source, part): (&Val, Option<&Part>),
+        found: &str,
+    ) {
         let Some((name, inner)) = names.split_first() else {
             return;
         };
@@ -539,7 +562,7 @@ impl<'p> Fun<'_, 'p> {
         };
         let run = |f: &mut Self| {
             if !inner.is_empty() {
-                f.rounds(q, inner, source, found);
+                f.rounds(q, inner, (source, part), found);
                 f.line(&format!("if ({is_known}) break;"));
                 return;
             }
@@ -566,7 +589,7 @@ impl<'p> Fun<'_, 'p> {
         };
         match self.cx.layouts.get(q.domain.ty).repr {
             Repr::List(item) => {
-                self.each_item(Names::One(*name), (source, None), item, run, false);
+                self.each_item(Names::One(*name), (source, part), item, run, false);
             }
             Repr::Set(item) => self.each_entry(
                 Names::One(*name),

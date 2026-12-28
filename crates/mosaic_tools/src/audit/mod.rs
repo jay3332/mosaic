@@ -408,7 +408,7 @@ impl Audit<'_> {
     }
 
     /// What is wrong, what wasn't tried, and how many criteria are how.
-    pub fn findings(&self, style: Style) -> String {
+    pub fn overview(&self, style: Style) -> String {
         let mut out = String::new();
         for row in &self.rows {
             if row.outcome != Outcome::Broken {
@@ -454,7 +454,7 @@ impl Audit<'_> {
 
 impl Answer for Audit<'_> {
     fn text(&self, style: Style) -> String {
-        let mut out = self.findings(style);
+        let mut out = self.overview(style);
         if self.count(Outcome::Open) > 0 && place(self.workspace).is_some() {
             let _ = writeln!(
                 out,
