@@ -193,7 +193,7 @@ Press on the left half of the third star, and the words say "2.5 of 5 stars".
 
 ## Slide, and use keys
 
-A finger covers the star that it presses. It should be able to slide until the words are right, and only then let go. So `drag` takes the place of `click`. Change `StarField`:
+A finger covers the star that it presses. It should be able to slide until the words are right, and only then let go. So `drag` takes the place of `click`. Change `StarField`. The editor or `mosaic fix` writes the `import` for `Drag` and `Key`, as for every new name of the library in the next steps:
 
 ```mos
 /// Asks for a rating in steps of a half. Slide to the start, or press Home, to take it back.

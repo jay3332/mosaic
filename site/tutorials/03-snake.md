@@ -56,6 +56,8 @@ Now somebody should see it. Replace what is in `src/main.mos` with this:
 //! What one sees of Snake, and how it is steered.
 
 import game.{Cell, Game, cells}
+import std.drawing.{Canvas, Point, Rect, Size, Stroke}
+import std.ui.{Base}
 
 export component App {
   state game = Game()
@@ -123,7 +125,7 @@ Back to the rules, in `src/game.mos`. A step needs to know which cell is beside 
   }
 ```
 
-`Direction` is an enum of the library with these four cases. How far a game is gets an enum of our own, above `Game`:
+`Direction` is an enum of the library with these four cases. The editor or `mosaic fix` writes the `import` for it at the top, as for every new name of the library in the next steps. How far a game is gets an enum of our own, above `Game`:
 
 ```mos
 /// How far a game is.
@@ -294,6 +296,9 @@ version = "0.1.0"
 ```mosaic src/game.mos
 //! The rules of Snake. Nothing in here knows about a screen, a key or a clock.
 
+import std.input.{Direction}
+import std.test.{TestRandom}
+
 /// How many cells the field has in each direction.
 export const cells = 16
 
@@ -415,6 +420,9 @@ test "a patient player fills the field" {
 //! What one sees of Snake, and how it is steered.
 
 import game.{Cell, Game, cells}
+import std.drawing.{Canvas, Point, Rect, Size, Stroke}
+import std.input.{Direction, Key}
+import std.ui.{Base}
 
 export component App {
   consume random

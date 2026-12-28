@@ -145,7 +145,7 @@ mosaic test
 ```
 
 - `render App()` shows the component on a screen that nobody sees. `find` looks for a button by its name, and `expect` says what must be true.
-- `TestClock` is a clock that stands still until you move it. `with { clock }` gives it to the component in place of the real one.
+- `TestClock` is a clock that stands still until you move it. `with { clock }` gives it to the component in place of the real one. It needs an `import`: write the name, and the editor or `mosaic fix` puts `import std.test.{TestClock}` at the top. It is the same for every new name of the library in the next steps.
 - `clock.advance(10min)` lets ten minutes pass with everything that happens in them, but you don't wait for them.
 
 This works because the program can get the time only from the service `clock`. There is more in [Tests](../../docs/guide/14-tests.md).
