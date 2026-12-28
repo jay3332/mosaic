@@ -267,7 +267,7 @@ contexts:
           scope: punctuation.separator.mosaic
 
   declarations:
-    - match: '(?<![\w.$])(func)[ \t]+([\p{L}_]\w*)(?=\s*[<(])'
+    - match: '(?<![\w.$])(func)[ \t]+([\p{L}_]\w*|[-+*/%&|^!])(?=\s*[<(])'
       captures:
         1: storage.type.function.mosaic
         2: entity.name.function.mosaic

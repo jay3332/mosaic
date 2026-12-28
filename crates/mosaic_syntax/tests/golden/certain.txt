@@ -2888,6 +2888,54 @@ struct D {
 12:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
     fix (Likely): use braces
 
+=== signs from Swift
+struct A {
+  x: int
+  static func + (lhs: A, rhs: A) -> A { return A(x: lhs.x + rhs.x) }
+  static func -(a: A, b: A) -> A = A(a.x - b.x)
+  static func - (a: A) -> A = A(-a.x)
+  static func *(a: A, other: A) -> A = a.times(other, "$a")
+  static func /(a: A, b: A) -> A {
+    let other = b.x
+    return A(a.x / other)
+  }
+}
+---
+3:15 error operator.shape at `+`: `+` has one operand behind the sign; the one before it is `self`
+    fix (Certain): write `func +` with one parameter
+4:15 error operator.shape at `-`: `-` has one operand behind the sign; the one before it is `self`
+    fix (Certain): write `func -` with one parameter
+5:15 error operator.shape at `-`: `-` in front of a value has no parameter, because the value is `self`
+    fix (Certain): write `func -()`
+6:15 error operator.shape at `*`: `*` has one operand behind the sign; the one before it is `self`
+    fix (Certain): write `func *` with one parameter
+7:15 error operator.shape at `/`: `/` has one operand behind the sign; the one before it is `self`
+    fix (Certain): write `func /` with one parameter
+---
+struct A {
+  x: int
+  func + (other: A) -> A { return A(x: self.x + other.x) }
+  func -(other: A) -> A = A(self.x - other.x)
+  func - () -> A = A(-self.x)
+  func *(other: A) -> A = self.times(other, "$self")
+  func /(b: A) -> A {
+    let other = b.x
+    return A(self.x / other)
+  }
+}
+
+=== signs from Swift with a name that means two things
+struct A {
+  x: int
+  static func +(a: A, b: A) -> A {
+    let a = b.x
+    return A(a)
+  }
+}
+---
+3:15 error operator.shape at `+`: `+` has one operand behind the sign; the one before it is `self`
+    fix (Likely): write `func +` with one parameter
+
 === a second statement behind the comma or semicolon of an arm, which is no arm
 func f(n: int) {
   match n { case 1 => a = 1, b = 2, case 2 => c }

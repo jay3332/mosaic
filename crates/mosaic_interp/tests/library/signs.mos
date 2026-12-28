@@ -1,0 +1,196 @@
+/// An amount of one currency, in its smallest unit.
+struct Money {
+  cents: int64
+  currency: string = "EUR"
+
+  /// Both together. Stops if the currencies differ.
+  func +(other: Money) -> Money = same(other, cents + other.cents)
+  func -(other: Money) -> Money = same(other, cents - other.cents)
+  func -() -> Money = Money(-cents, currency)
+  func *(count: int64) -> Money = Money(cents * count, currency)
+  /// How many times `other` fits in.
+  func /(other: Money) -> float = same(other, cents).cents.to_float() / other.cents.to_float()
+
+  private func same(other: Money, cents: int64) -> Money {
+    if currency != other.currency { panic("$currency and ${other.currency} don't add up") }
+    return Money(cents, currency)
+  }
+}
+
+struct Line { name: string, price: Money, count: int64 }
+
+func total(lines: List<Line>, shipping: Money) -> Money {
+  var sum = shipping
+  for line in lines { sum += line.price * line.count }
+  return sum
+}
+
+test "money" {
+  let lines = [Line("tea", Money(450), 2), Line("cup", Money(1200), 1)]
+  expect total(lines, shipping: Money(490)) == Money(2590)
+  expect 2 * Money(5) == Money(10) && Money(5) * 2 == Money(10)
+  expect -Money(5) - Money(1) == Money(-6)
+  expect Money(5) / Money(2) == 2.5
+  expect lines.fold(Money(0), (sum, line) => sum + line.price) == Money(1650)
+}
+
+const fee: Money = Money(100) + Money(20) * 2
+test "money in a constant" {
+  expect fee == Money(140)
+}
+
+/// How a file is opened, with the numbers of `fcntl.h`.
+struct Open {
+  bits: uint32
+
+  const write: Open = Open(1)
+  const create: Open = Open(64)
+  const append: Open = Open(1024)
+
+  func |(other: Open) -> Open = Open(bits | other.bits)
+  func &(other: Open) -> Open = Open(bits & other.bits)
+  func !() -> Open = Open(!bits)
+  func has(all: Open) -> bool = self & all == all
+}
+
+func log_mode(is_new: bool) -> Open {
+  var how = Open.write | .append
+  if is_new { how |= .create }
+  return how
+}
+
+test "flags" {
+  expect log_mode(is_new: true).bits == 1089
+  expect log_mode(is_new: true) & !Open.create == log_mode(is_new: false)
+  expect log_mode(is_new: true) & !.create == log_mode(is_new: false)
+  expect log_mode(is_new: true).has(.create) && !log_mode(is_new: false).has(.create)
+}
+
+struct Vector {
+  items: List<float>
+
+  func +(other: Vector) -> Vector = Vector(items.zip(other.items).map(p => p.0 + p.1))
+  func *(by: float) -> Vector = Vector(items.map(x => x * by))
+}
+
+struct Matrix {
+  rows: List<Vector>
+
+  /// Every number, times `by`.
+  func *(by: float) -> Matrix = Matrix(rows.map(row => row * by))
+  /// The vector, turned and stretched.
+  func *(vector: Vector) -> Vector =
+    Vector(rows.map(row => row.items.zip(vector.items).map(p => p.0 * p.1).sum()))
+}
+
+test "matrix" {
+  let turn = Matrix([Vector([0, -1]), Vector([1, 0])])
+  expect 2 * turn * Vector([1, 0]) == Vector([0, 2])
+  expect turn * (Vector([1, 0]) + Vector([0, 1]) * 0.5) == Vector([-0.5, 1])
+}
+
+struct Speed { per_second: float }
+
+/// A length in the world, which isn't one on the screen.
+struct Meters {
+  number: float
+
+  func +(other: Meters) -> Meters = Meters(number + other.number)
+  func *(by: float) -> Meters = Meters(number * by)
+  func /(other: Meters) -> float = number / other.number
+  func /(time: Duration) -> Speed = Speed(number / (time / 1s))
+}
+
+test "meters" {
+  expect (Meters(80) + 2 * Meters(10)) / 10s == Speed(10)
+  expect Meters(3) / Meters(2) == 1.5
+}
+
+struct Complex {
+  re: float
+  im: float
+  const i: Complex = Complex(0, 1)
+
+  func +(other: Complex) -> Complex = Complex(re + other.re, im + other.im)
+  func +(real: float) -> Complex = Complex(re + real, im)
+  func -() -> Complex = Complex(-re, -im)
+  func *(other: Complex) -> Complex = Complex(re * other.re - im * other.im, re * other.im + im * other.re)
+  func *(by: float) -> Complex = Complex(re * by, im * by)
+}
+
+test "complex" {
+  let count = 3
+  expect 3 + 2 * Complex.i == Complex(3, 2)
+  expect -Complex.i + 1 == Complex(1, -1)
+  expect Complex.i * count == Complex(0, 3) && count * Complex.i == Complex(0, 3)
+}
+
+struct Pair<T> {
+  a: T
+  b: T
+}
+extend<T: Sum> Pair<T> {
+  func +(other: Pair<T>) -> Pair<T> = Pair(a + other.a, b + other.b)
+}
+
+trait Sum {
+  static func nothing() -> Self
+  func +(other: Self) -> Self
+}
+
+trait Scaled {
+  func *(by: float) -> Self
+  /// Half of it.
+  func half() -> Self = self * 0.5
+}
+
+extend float: Sum { static func nothing() -> float = 0 }
+extend px: Sum { static func nothing() -> px = 0px }
+extend Meters: Sum { static func nothing() -> Meters = Meters(0) }
+extend<T: Sum> Pair<T>: Sum { static func nothing() -> Pair<T> = Pair(T.nothing(), T.nothing()) }
+extend float: Scaled { }
+extend px: Scaled { }
+extend Meters: Scaled { }
+
+func average<T: Sum + Scaled>(items: List<T>) -> T {
+  var sum = T.nothing()
+  for x in items { sum += x }
+  return sum * (1.0 / float(max(items.count, 1)))
+}
+
+func sum_of<T: Sum>(items: List<T>) -> T {
+  var sum = T.nothing()
+  for x in items { sum += x }
+  return sum
+}
+
+test "signs of a trait" {
+  expect average([1.0, 2.0, 6.0]) == 3
+  expect average([10px, 20px]) == 15px
+  expect average([Meters(1), Meters(2)]) == Meters(1.5)
+  expect sum_of([Pair(1.0, 2.0), Pair(3.0, 4.0)]) == Pair(4.0, 6.0)
+  expect Meters(3).half() == Meters(1.5) && (5px).half() == 2.5px
+}
+
+trait Difference {
+  func +(other: Self) -> Self
+  func -() -> Self
+  func -(other: Self) -> Self = self + -other
+}
+extend Complex: Difference { }
+extend Money: Difference { }
+
+func between<T: Difference>(a: T, b: T) -> T = b - a
+
+test "a sign that a trait gives" {
+  expect Complex(3, 1) - Complex(1, 1) == Complex(2, 0)
+  expect between(Complex(1, 1), Complex(3, 1)) == Complex(2, 0)
+  expect between(Money(5), Money(7)) == Money(2)
+}
+
+test "a place is found once" {
+  var amounts = [Money(1), Money(2)]
+  amounts[amounts.count - 1] += Money(3)
+  amounts[0] *= 4
+  expect amounts == [Money(4), Money(5)]
+}

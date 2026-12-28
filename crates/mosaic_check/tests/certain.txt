@@ -58,6 +58,7 @@ name.unused: use `…` where a value isn't needed
 needs.missing: add `…` to `…`
 needs.missing: let `…` use `…`
 needs.unused: remove `…`
+operator.shape: write `…` with one parameter
 shortcut.text: write `…`
 statement.key: remove it
 style.condition: leave out `…`

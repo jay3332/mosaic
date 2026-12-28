@@ -407,3 +407,16 @@ func f() { f(&1) }
 func f() { let a = &b }
 ---
 let f = (mutating a) => a
+---
+struct A { func +=(b: A) -> A = b }
+---
+struct A { func ==(b: A) -> bool = true }
+---
+struct A { func <<(b: int) -> A = self }
+---
+struct A { func [](b: int) -> A = self }
+---
+struct A { func +<T>(b: T) -> A = self }
+---
+struct A { func
+  +(b: A) -> A = b }

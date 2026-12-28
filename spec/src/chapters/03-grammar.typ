@@ -163,8 +163,9 @@ What it says is the matter of #sec("declarations-annotations"), and so is what i
 == Functions <grammar-functions>
 
 ```grammar
-Func        = Modifier* "func" <same-line> word Generics? <same-line> Params
+Func        = Modifier* "func" <same-line> (word Generics? | Sign) <same-line> Params
                 Result? Needs? Body?
+Sign        = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "!"
 Modifier    = ("async" | "static" | "const" | "mutating" | "pure" | "intrinsic")
                 <same-line> &word
 Private     = "private" <same-line> &word
@@ -179,6 +180,8 @@ Body        = "=" Expr | Block
 
 After `func` every word is a name, also a hard keyword.
 Such a function can only be called after a `.`, as in `key.is(.enter)`.
+
+A #nt("Sign") is the name of a function of a type, which an expression calls with the sign itself: `func +(other: Money) -> Money` is `a + b`. #Sec("declarations-signs") has the rules.
 
 Modifiers may have any order. `const` is one only if `func` and a name follow, with nothing but other modifiers in front of it; otherwise it begins a constant. #Sec("statements-functions") says which of them go together, and which functions must have a body.
 

@@ -67,6 +67,8 @@ pub(super) struct State {
     pub(super) let_again: Option<(usize, bool)>,
     /// The first and the last token of one line that should have been on a line of their own.
     pub(super) crowded: Option<(usize, usize)>,
+    /// Where the name after `operator fun` starts, which is a sign here.
+    pub(super) operator: Option<u32>,
     /// The last `,` after which a line ended that was read as a statement.
     pub(super) comma: Option<usize>,
     /// What follows at the top level is the rest of a list or map whose `[` is missing, which was said at its first entry.

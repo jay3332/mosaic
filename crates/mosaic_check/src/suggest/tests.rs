@@ -173,6 +173,7 @@ fn is_mosaic(code: &str) -> bool {
         format!("{code}\n"),
         format!("component C {{\n  {code}\n  Text(\"\")\n}}\n"),
         format!("service C {{ {code} }}\n"),
+        format!("trait C {{ {code} }}\n"),
         format!("template T for View {{ {code} }}\n"),
         format!("app C {{ {code} }}\n"),
         format!("test \"a\" {{\n  {code}\n}}\n"),

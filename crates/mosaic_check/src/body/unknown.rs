@@ -96,6 +96,16 @@ impl<'a> Body<'_, 'a> {
         }
         if let Some(func) = self.func
             && let Some(ast) = self.c.funcs[func].source.func()
+            && ast::is_sign(ast.name.name.as_str())
+        {
+            self.report(diagnostic.note(format!(
+                "`{}` can't have `needs`, because nobody would see them where it is used; a function with a name can",
+                ast.name.name
+            )));
+            return;
+        }
+        if let Some(func) = self.func
+            && let Some(ast) = self.c.funcs[func].source.func()
             && ast.is_mutating
         {
             let why = "a `mutating` function only changes its value, so it can't have `needs`";

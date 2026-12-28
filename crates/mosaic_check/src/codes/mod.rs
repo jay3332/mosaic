@@ -15,6 +15,7 @@ mod gpu;
 mod items;
 mod languages;
 mod lending;
+mod operators;
 mod packages;
 mod statements;
 mod stops;
@@ -57,6 +58,7 @@ const AREAS: &[&[Entry]] = &[
     items::ENTRIES,
     lending::ENTRIES,
     languages::ENTRIES,
+    operators::ENTRIES,
     packages::ENTRIES,
     statements::ENTRIES,
     style::ENTRIES,

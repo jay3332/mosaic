@@ -671,8 +671,8 @@ fn foreign_handler(name: Span, written: &str, event: &str, value: &Expr) -> Diag
             ];
             written_with_on(name, event, FixStatus::Likely, edits)
         }
-        // `@click="save()"`, from Vue: what is in the quotes is meant.
-        ExprKind::Str(_) => {
+        // `@click="save()"`, from Vue: what is in the quotes is meant. One that never ends can be a single `"`.
+        ExprKind::Str(_) if end - value.span.start > 1 => {
             let edits = vec![
                 edit(start, value.span.start + 1, format!("on {event} => ")),
                 edit(end - 1, end, String::new()),

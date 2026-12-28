@@ -112,10 +112,14 @@
         'type') + '[ \\t]+)' + UPPER,
       { lookbehind: true, alias: 'class-name' }
     ),
-    'function-declaration': pattern(
-      '(' + START + '(?:func|kernel|(?:event|on)(?=[ \\t]+' + NOT_INFIX + '[\\p{L}_]))[ \\t]+)' + NAME,
-      { lookbehind: true, alias: 'function' }
-    ),
+    'function-declaration': [
+      pattern(
+        '(' + START + '(?:func|kernel|(?:event|on)(?=[ \\t]+' + NOT_INFIX + '[\\p{L}_]))[ \\t]+)' + NAME,
+        { lookbehind: true, alias: 'function' }
+      ),
+      // `func +(other: Money)`
+      pattern('(' + START + 'func[ \\t]+)[-+*/%&|^!](?=[ \\t]*\\()', { lookbehind: true, alias: 'function' })
+    ],
     // Two words that are keywords before the same brackets elsewhere.
     'case-name': pattern('(' + START + 'case[ \\t]+)(?:page|semantics)(?=\\()', { lookbehind: true, alias: 'function' }),
     keyword: pattern(START + '(?:' + keywords.join('|') + ')'),

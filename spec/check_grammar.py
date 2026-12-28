@@ -670,6 +670,12 @@ class Letters(Grammar):
 
 # Whole files that are wrong: (code or None for any, text).
 WRONG = [
+    # A sign that a function can't have as its name, or one with type parameters.
+    ("", "struct A { func +=(b: A) -> A = b }"),
+    ("", "struct A { func ==(b: A) -> bool = true }"),
+    ("", "struct A { func <<(b: int) -> A = self }"),
+    ("", "struct A { func +<T>(b: T) -> A = self }"),
+    ("", "struct A { func\n+(b: A) -> A = b }"),
     # Lexical
     ("syntax.unit", "const a = 1.5em"),
     ("syntax.number", "const a = 1__0"),
@@ -845,6 +851,8 @@ WRONG = [
 
 # Right programs that are easy to get wrong.
 RIGHT = [
+    "struct A { func +(b: A) -> A = b func -() -> A = self; func |(b: A) -> A = b func /(b: A) -> A = b }",
+    "trait A { static const func *(b: Self) -> Self func ! () -> Self }",
     "const a = - 5 % 3 + b%c",
     "const a = b<c && d > e",
     "const a = f(b < c, d > e)",

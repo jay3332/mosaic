@@ -178,6 +178,8 @@ pub(crate) struct Checker<'a> {
     pub impl_blocks: Vec<ExtendId>,
     /// Traits that have a function with a name, with its place among their functions.
     pub trait_methods: Map<Symbol, Vec<(TraitId, u32)>>,
+    /// Functions with a sign as their name that are reported.
+    pub wrong_signs: Set<FuncId>,
 
     pub struct_names: IndexVec<StructId, TypeParams>,
     pub enum_names: IndexVec<EnumId, TypeParams>,
@@ -351,6 +353,7 @@ impl<'a> Checker<'a> {
             obligations: Vec::new(),
             impl_blocks: Vec::new(),
             trait_methods: Map::default(),
+            wrong_signs: Set::default(),
             struct_names: IndexVec::new(),
             enum_names: IndexVec::new(),
             trait_names: IndexVec::new(),

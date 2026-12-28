@@ -350,6 +350,13 @@ fn text() {
     check("text", &Project::single("text.mos", source));
 }
 
+/// Operators that types declare, whose functions have a sign as their name.
+#[test]
+fn signs() {
+    let source = functions_of_tests(include_str!(library!("signs.mos")));
+    check("signs", &Project::single("signs.mos", source));
+}
+
 /// Files that are read when the program is compiled, with everything in a text that a string of the made code could stumble over.
 #[test]
 fn files_of_the_package() {

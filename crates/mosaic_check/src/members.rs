@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{EnumId, FuncId, GenericParam, StructId, TraitId, Ty, TyId, TypeTable};
-use mosaic_syntax::ast::Ident;
+use mosaic_syntax::ast::{Ident, is_sign};
 
 use crate::checker::Checker;
 use crate::decl::{Head, Member, MemberId, MemberKind, ModuleId, TypeDef, Visibility};
@@ -201,7 +201,8 @@ impl<'a> Checker<'a> {
             Written::Dotted => extend.seen,
             Written::Alone => extend.seen_alone,
         };
-        if !self.is_visible(seen, env.module) {
+        // A sign means the same in every file.
+        if !self.is_visible(seen, env.module) && !is_sign(member.name.as_str()) {
             return Err(Unfit::Hidden);
         }
         if member.is_private && extend.module != env.module {
@@ -268,7 +269,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether code can see that a type has a trait, if it has it. By a bound or built in, it always can.
-    fn is_trait_known(&self, ty: TyId, of: TraitId, written: Written, env: &Env) -> bool {
+    pub fn is_trait_known(&self, ty: TyId, of: TraitId, written: Written, env: &Env) -> bool {
         if matches!(self.kind(ty), Ty::Param(..) | Ty::SelfTy) {
             return true;
         }
@@ -310,7 +311,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The type arguments with which a type has a trait: none if it doesn't have it.
-    fn trait_args(&mut self, ty: TyId, of: TraitId, env: &Env) -> Vec<Vec<TyId>> {
+    pub fn trait_args(&mut self, ty: TyId, of: TraitId, env: &Env) -> Vec<Vec<TyId>> {
         match *self.kind(ty) {
             Ty::Param(i, _) => {
                 let bounds = env.generics.get(i as usize).map(|g| &g.bounds[..]);
@@ -460,7 +461,10 @@ impl<'a> Checker<'a> {
             if let Some(head) = self.head(at) {
                 for id in self.by_head.get(&head).cloned().unwrap_or_default() {
                     let member = self.members[id];
-                    if member.kind.is_for_values() != values || Some(member.span.file) == file {
+                    if member.kind.is_for_values() != values
+                        || Some(member.span.file) == file
+                        || is_sign(member.name.as_str())
+                    {
                         continue;
                     }
                     let is_for = match self.applies(&member, Some(at), written, env) {
@@ -488,7 +492,7 @@ impl<'a> Checker<'a> {
                     for (of, _) in bounds.filter(|(of, _)| Some(*of) != inside) {
                         for func in self.program.traits[of].methods.clone() {
                             let sig = self.sig(func);
-                            if sig.this.is_some() == values {
+                            if sig.this.is_some() == values && !is_sign(sig.name.as_str()) {
                                 names.push(sig.name);
                             }
                         }

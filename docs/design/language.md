@@ -121,7 +121,14 @@ it as a number of radians.
 **Several numbers at once.** `Point`, `float2`, `float3` and `float4` have `a + b`, `a - b` and `-a`, and `*` and `/` with a `float` on the right, for
 `*` also on the left: `(a + b) * 0.5`. Each works on the parts one by one. Two `float2`, `float3` or `float4` also multiply part by part; two
 points don't, because the product of two lengths is no length. `dot`, `length`, `normalized` and `mix` are members of `float2`, `float3` and
-`float4`. No other struct has operators, and none can be declared: whoever reads `a + b` knows what it does.
+`float4`.
+
+**Operators for types of one's own.** A struct or an enum has an operator if it has a function with the sign as its name:
+`func +(other: Money) -> Money`. What stands before the sign is `self`. The signs are `+ - * / % & | ^`, and `-` and `!` in front. `a += b` stays
+`a = a + b`, `==` compares the parts, and `<` comes from `Comparable`. Such a function has no effects, and stands in the package of its type.
+`+`, `%`, `&`, `|` and `^` give one of the two types beside them. A type can have several functions for one sign with different operands, one of them
+for a number: beside `price`, `2` becomes what that one takes. `n * v` means `v * n`, and `n + v` means `v + n`. A trait can ask for a sign, and an
+`extend` leaves out one that the type has already. The rules are in [operators.md](operators.md#3-rules).
 
 **Implicit conversions** (the complete list, applied only where a type is expected):
 `T → T?`; integer → wider integer; `int` and smaller integers → `float`; `Ratio → float`; a refinement type → its base;

@@ -193,6 +193,39 @@ No import is needed. Two members with the same name for one type are an error if
 #error-rule("extend.clash")[An `extend` adds a member that the type already has where the `extend` can be seen.]
 #error-rule("extend.type")[`extend` is used on a type parameter, a function type, a tuple, `View`, `void`, `never` or an alias of one.]
 
+=== Operators of a type <declarations-signs>
+
+A function whose name is a sign says what an operator does with a type (#sec("expressions-arithmetic")). It is declared in a struct, an enum, a trait, or an `extend` of a struct or an enum:
+
+- It has one parameter without a default, for what stands behind the sign. What stands before it is `self`. With `-` it can also have none, and with `!` it has none; then the sign stands in front of `self`.
+- It has a result. It has no type parameters of its own, no `needs`, and nothing in front of `func`. So it has no effects.
+- The parameter and the result are number types, dimensions, structs, enums or type parameters.
+- The result of `+`, `%`, `&`, `|`, `^`, and of a sign in front, has the type of `self` or of the parameter. `-`, `*` and `/` can give another one.
+- It is in the package that declares the type. It is known wherever the type is, also from an `extend` without `export`.
+
+`a += b` is always `a = a + b`, with the place evaluated once, and so are the others (#sec("statements-assignment")). `==` and `<` can't be declared: see #sec("expressions-equality") and `Comparable` in #sec("types-traits").
+
+A type can have several functions with one sign if no operand fits two of them. Two parameters that are both number types always fit one operand. A type parameter fits every type except those that it is a part of. The rule for other functions with the same name in #sec("types-traits") doesn't apply.
+
+An `extend` with a trait that asks for a sign leaves it out if the type has it already, by the language or by another declaration, with the same parameter and result. The implementation then does what the operator does.
+
+#example[
+```mosaic
+trait Scaled { func *(by: float) -> Self }
+struct Meters {
+  number: float
+  func *(by: float) -> Meters = Meters(number * by)
+}
+extend Meters: Scaled { }
+extend float: Scaled { }
+func half<T: Scaled>(x: T) -> T = x * 0.5
+```]
+
+#error-rule("operator.shape")[A function with a sign is declared outside of a type, or has another form than the one above.]
+#error-rule("operator.sign")[A function has a sign as its name that isn't one of `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^` and `!`.]
+#error-rule("operator.twice")[A type or a trait has two functions with the same sign that one operand fits.]
+#error-rule("operator.foreign")[An `extend` gives a sign to a type that its package doesn't declare.]
+
 == Name lookup <declarations-lookup>
 
 A name that doesn't stand after a `.` is looked up in these places, in this order. The first place that has it decides.

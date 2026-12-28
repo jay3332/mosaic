@@ -22,6 +22,7 @@ mod pools;
 mod postfix;
 mod primary;
 pub(crate) mod recover;
+mod sign;
 mod stmt;
 mod style;
 mod system;
@@ -150,6 +151,8 @@ struct Parser<'a> {
     ctx: Ctx,
     /// In the block of a `test`.
     in_test: bool,
+    /// In the braces of a struct, an enum, a trait or an `extend`.
+    in_type: bool,
     /// Levels of nesting around the current position.
     depth: u32,
     /// Levels of nesting inside what the current function has parsed so far.
@@ -192,6 +195,7 @@ impl<'a> Parser<'a> {
             has_fixed: false,
             kept_docs: None,
             in_test: false,
+            in_type: false,
             ctx: Ctx::BLOCK,
             depth: 0,
             height: 0,

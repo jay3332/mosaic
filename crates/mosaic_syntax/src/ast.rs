@@ -186,6 +186,11 @@ pub struct Generic {
     pub bounds: Vec<Type>,
 }
 
+/// Whether a function of a type can have this sign as its name, as in `func +(other: Money) -> Money`.
+pub fn is_sign(name: &str) -> bool {
+    matches!(name, "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "!")
+}
+
 /// Parameters, result, effects and body of a function.
 #[derive(Clone, Debug)]
 pub struct Func {
@@ -207,7 +212,7 @@ pub struct Func {
     pub is_pure: bool,
     /// `intrinsic func`, in the standard library.
     pub is_intrinsic: bool,
-    /// Its name.
+    /// Its name, or its sign: see [`is_sign`].
     pub name: Ident,
     /// `<T: Comparable>`
     pub generics: Vec<Generic>,

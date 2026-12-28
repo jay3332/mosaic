@@ -828,3 +828,59 @@ component B {
       (call_expression
         (type_identifier)
         (arguments)))))
+
+================================================================================
+Signs as names of functions
+================================================================================
+
+struct A {
+  func +(b: A) -> A = b
+  func - () -> A = self
+  private func |(b: A) -> A { return b }
+}
+trait B { func %(b: Self) -> Self func !() -> Self }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (struct_declaration
+    (type_identifier)
+    (struct_body
+      (function_declaration
+        (operator_name)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (type_identifier)
+        (identifier))
+      (function_declaration
+        (operator_name)
+        (parameters)
+        (type_identifier)
+        (self))
+      (function_declaration
+        (modifiers)
+        (operator_name)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (type_identifier)
+        (block
+          (return_statement
+            (identifier))))))
+  (trait_declaration
+    (type_identifier)
+    (declaration_body
+      (function_declaration
+        (operator_name)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (type_identifier))
+      (function_declaration
+        (operator_name)
+        (parameters)
+        (type_identifier)))))

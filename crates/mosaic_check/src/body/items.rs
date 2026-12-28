@@ -93,7 +93,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    pub(super) fn env_of(&self, func: FuncId, generics: Arc<[GenericParam]>) -> Env {
+    pub(crate) fn env_of(&self, func: FuncId, generics: Arc<[GenericParam]>) -> Env {
         let info = &self.funcs[func];
         Env {
             module: info.module,
@@ -106,7 +106,7 @@ impl<'a> Checker<'a> {
     }
 
     /// `Self` for the code of a function.
-    pub(super) fn this_of(&mut self, owner: Owner) -> Option<TyId> {
+    pub(crate) fn this_of(&mut self, owner: Owner) -> Option<TyId> {
         match owner {
             Owner::Extend(id) => Some(self.extends[id].ty),
             Owner::Trait(_) => Some(self.ty(Ty::SelfTy)),

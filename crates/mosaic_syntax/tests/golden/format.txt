@@ -1382,3 +1382,23 @@ template A for Box {
   when a { use B; set c = d?.e }
   when a { use B(1); when b.c { set d = e?.f? } }
 }
+
+=== signs as names of functions
+struct A{ func+(other:A)->A=other
+ func - ( )->A=self
+private  func  | (b:A)->A{return b}
+ func !()->A=a & !b
+}
+trait B { func %(b:Self)->Self
+func/(b:Self)->Self }
+---
+struct A {
+  func +(other: A) -> A = other
+  func -() -> A = self
+  private func |(b: A) -> A { return b }
+  func !() -> A = a & !b
+}
+trait B {
+  func %(b: Self) -> Self
+  func /(b: Self) -> Self
+}

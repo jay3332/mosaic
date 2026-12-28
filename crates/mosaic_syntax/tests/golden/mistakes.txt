@@ -4343,6 +4343,87 @@ async func f() { tokio::select! { x = g(1) => h(x), _ = g(2) => h(0) } }
 1:25 error syntax.keyword at `select!`: `first` waits for the first of several works, and is a function
     note: With `import std.tasks.{first}`: `await first(() => a(), () => b())` ends the other one. If they give different things, let them give the cases of an `enum`.
 
+=== signs from Kotlin and Python
+struct A {
+  x: int
+  operator fun plus(other: A): A = A(x + other.x)
+  func __mul__(other: A) -> A = A(x * other.x)
+  operator func %(other: A) -> A = A(x % other.x)
+}
+---
+3:3 error syntax.expected at `operator fun plus`: an operator is a function with the sign as its name: `func +(other: Money) -> Money`
+    fix (Certain): write `func +`
+3:30 error syntax.operator at `:`: the result type follows `->`
+    fix (Certain): write `->`
+4:8 error syntax.expected at `__mul__`: an operator is a function with the sign as its name: `func +(other: Money) -> Money`
+    fix (Certain): write `func *`
+5:3 error syntax.expected at `operator`: an operator is a function with the sign as its name: `func +(other: Money) -> Money`
+    fix (Certain): remove `operator`
+---
+struct A {
+  x: int
+  func +(other: A) -> A = A(x + other.x)
+  func *(other: A) -> A = A(x * other.x)
+  func %(other: A) -> A = A(x % other.x)
+}
+
+=== operator in front of another function
+struct A { operator fun get(i: int) -> int = i }
+---
+1:12 error syntax.expected at `operator`: an operator is a function with the sign as its name: `func +(other: Money) -> Money`
+    fix (Likely): remove `operator`
+---
+struct A { func get(i: int) -> int = i }
+
+=== signs that nobody can define
+struct A {
+  func +=(other: A) -> A = other
+  func ==(other: A) -> bool = true
+  func <(other: A) -> bool = true
+  func <<(n: int) -> A = self
+  func >>(n: int) -> A = self
+  func [](n: int) -> int = n
+  func **(n: int) -> int = n
+  func &&(other: A) -> bool = true
+  func __eq__(other: A) -> bool = true
+}
+---
+2:8 error operator.sign at `+=`: `+=` can't be defined, because it follows from `+`
+    note: `a += b` is `a = a + b`.
+3:8 error operator.sign at `==`: `==` can't be defined: two values are equal if all their parts are
+    note: Keep each value in one form, such as 1.50 as 15 with one place, and `==` is right.
+4:8 error operator.sign at `<`: `<` can't be defined: it comes from the trait `Comparable`
+    note: `extend Money: Comparable { func compare(other: Money) -> Order = … }` gives a `Money` all of `<`, `<=`, `>` and `>=`.
+5:8 error operator.sign at `<<`: `<<` can't be defined
+    note: Give the function a name.
+6:8 error operator.sign at `>>`: `>>` can't be defined
+    note: Give the function a name.
+7:8 error operator.sign at `[]`: `[]` can't be defined
+    note: Give the function a name.
+8:8 error operator.sign at `**`: `**` can't be defined
+    note: Give the function a name.
+9:8 error operator.sign at `&&`: `&&` can't be defined
+    note: Give the function a name.
+10:8 error operator.sign at `__eq__`: `==` can't be defined: two values are equal if all their parts are
+    note: Keep each value in one form, such as 1.50 as 15 with one place, and `==` is right.
+
+=== a sign outside of a type
+func +(a: A, b: A) -> A = a
+component B {
+  func -(a: A) -> A = a
+  "b"
+}
+---
+1:6 error operator.shape at `+`: `+` belongs to a type, so it stands in a struct, an enum, a trait or an `extend`
+    note: In `extend A { … }`, what stands before the sign is `self`.
+3:8 error operator.shape at `-`: `-` belongs to a type, so it stands in a struct, an enum, a trait or an `extend`
+    note: In `extend A { … }`, what stands before the sign is `self`.
+
+=== a sign with type parameters
+struct A { func +<T>(b: T) -> A = self }
+---
+1:19 error operator.shape at `T`: `+` has no type parameters of its own, only those of its type
+
 === a shift without a sign
 func f(x: int) -> int = x >>> 3 | 1
 ---
