@@ -3,16 +3,17 @@
 //! The checker takes the condition of `when all != 0 { set width = 1px * (100 / all) }` as a proof for the code in the braces, so that code
 //! can't run without it. But backends run every code of a view whenever it is out of date: whether a rule holds is often known only to the
 //! scene. So [`crate::mono`] puts the condition into the value, as in `if all != 0 { 1px * (100 / all) } else { none }`, which changes nothing
-//! because the rule doesn't count then. Only values that somebody could notice get this: those that can stop the program or do something. The
-//! same goes for a condition behind another one.
+//! because the rule doesn't count then. Only values that somebody could notice get this: those that can stop the program or do something, and
+//! those in which something becomes a value of a refinement type, because the condition may be its proof. The same goes for a condition behind
+//! another one.
 //!
 //! What only the scene knows, such as `hovered`, proves nothing and stays out of it.
 
 use mosaic_base::{BitSet, Idx};
 
 use crate::{
-    Attr, Code, CompId, CompUse, Component, Expr, ExprKind, LocalId, Node, Program, Rule,
-    StyleCond, Ty, TypeTable, UnaryOp, mono,
+    Attr, Code, CompId, CompUse, Component, Conversion, Expr, ExprKind, LocalId, Node, Program,
+    Rule, StyleCond, Ty, TypeTable, UnaryOp, mono,
     opt::facts::Facts,
     visit::{
         read,
@@ -142,9 +143,21 @@ impl Pass<'_> {
         self.changed = true;
     }
 
-    /// Whether anybody can notice that an expression runs, other than by its value.
+    /// Whether anybody can notice that an expression runs, other than by its value, or whether it needs the condition as a proof.
     fn is_noticed(&self, e: &Expr) -> bool {
-        !self.facts.droppable(self.program, Some(self.comp), e)
+        let mut proved = Proved(false);
+        read::Visitor::expr(&mut proved, e);
+        proved.0 || !self.facts.droppable(self.program, Some(self.comp), e)
+    }
+}
+
+/// Whether something becomes a value of a refinement type without a test.
+struct Proved(bool);
+
+impl read::Visitor for Proved {
+    fn expr(&mut self, e: &Expr) {
+        self.0 |= matches!(e.kind, ExprKind::Convert(Conversion::Refine, _));
+        read::walk_expr(self, e);
     }
 }
 
