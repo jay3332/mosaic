@@ -152,6 +152,8 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`I.wrapping(n)`], [`I`], [for every integer type `I` and an `int64` $n$: the number of `I` that differs from $n$ by a multiple of $2^w$, for a type with $w$ bits],
   [`n.to_bits()`], [`uint8` to `uint64`], [for a signed integer: the number without a sign that has the same bits in two's complement],
   [`I.from_bits(b)`], [`I`], [for a signed integer type `I`: the number for which `to_bits()` gives $b$],
+  [`x.to_bits()`], [`uint64`, `uint32`], [for a `float` and a `float32`: its encoding in binary64 and binary32 of IEEE 754. For NaN it is always `0x7ff8000000000000` and `0x7fc00000`],
+  [`F.from_bits(b)`], [`F`], [for `F` = `float` or `float32`: the number with this encoding. Every encoding of a NaN gives NaN],
   [`n.count_ones()`], [`int`], [for every integer: how many of its bits are 1],
   [`n.leading_zeros()` `n.trailing_zeros()`], [`int`], [for every integer: how many bits stand above the highest and below the lowest that is 1; for 0 all bits of its type],
   [`n.rotate_left(k)` `n.rotate_right(k)`], [`I`], [for every integer and an `int` $k$: each bit $k mod w$ places higher or lower, and those that leave come in at the other end],
@@ -678,6 +680,15 @@ For the types in the table, `compare` agrees with `<` of #sec("expressions-opera
 A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A map whose keys have the type of a type parameter isn't `Codable`, whatever bounds the parameter has, because it can stand for a type that isn't among the keys above. A refinement type has every trait of its base, and may have its own `Describable`.
 
 `extend T: Comparable` should describe a total order that agrees with `==`. Nothing checks this. `sorted_with` and the others give the result that their source defines, whatever `compare` does.
+
+*Bytes.* The trait `Binary` of `std.binary` holds for what takes the same number of bytes for every value, and `encode(v, order: o)` gives these bytes:
+- an integer: as many as its type has bits, divided by 8, in two's complement; `float` and `float32`: the bits that `to_bits()` gives. With the order `.little` the lowest byte comes first, with `.big` the highest;
+- `bool`: one byte, 1 for `true` and 0 for `false`;
+- an enum with numbers: its `number`;
+- a tuple with at least one part, and a struct with at least one field and none that is `private`: its parts or fields, in the order of the declaration, with nothing between them.
+
+No other type has it, also no refinement type, and no `extend` outside of the standard library can give it to one: that is the error #code-ref("trait.overlap"). `decode<T>(b, order: o)` gives `ok` with the value for which `encode` gives $b$, and an `error` if there is none. The numbers of the bytes of a NaN are the exception: all of them give NaN.
+#error-rule("binary.type")[A type without a fixed size in bytes is used where a type parameter needs `Binary`.]
 
 *JSON.* `json.encode(v)` gives this text, and `json.decode<T>(s)` reads it:
 
