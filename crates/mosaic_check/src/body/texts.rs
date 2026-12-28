@@ -3,6 +3,8 @@
 //! The checker makes a constant with what only it knows: what is in the folder, the heads as values with their mistakes at their places, and the
 //! pictures that come with the program. The function `made` of `markdown.mos` makes titles, addresses and links out of it, like any other code.
 
+use std::ops::Range;
+
 use mosaic_base::{Diagnostic, FileId, Severity, Span, Symbol};
 use mosaic_ir::json::{JsonForm, JsonForms};
 use mosaic_ir::{Expr, ExprKind, FuncId, Ty, TyId, TypeTable};
@@ -15,6 +17,7 @@ use crate::assets::data::{self, Data, Format, Kind};
 use crate::assets::markdown::{self, Address};
 use crate::assets::{Wanted, Written, head, path_in};
 use crate::checker::Mention;
+use crate::tags::Tag;
 
 /// The name of the field, and in heads, that `File.title` is taken from.
 const TITLE: &str = "title";
@@ -35,12 +38,17 @@ pub(super) fn path_argument(args: &[ast::Arg]) -> Option<&ast::Expr> {
     paths.next().map(|(_, value)| value)
 }
 
+/// How many texts of a folder are named that have HTML in them.
+const MOST_WITH_HTML: usize = 20;
+
 /// What is wrong with the pictures of a folder.
 #[derive(Default)]
 struct Missing {
     problems: Vec<Diagnostic>,
     /// How many more there are.
     more: usize,
+    /// How many texts have HTML in them.
+    with_html: usize,
 }
 
 impl<'a> Body<'_, 'a> {
@@ -165,6 +173,7 @@ impl<'a> Body<'_, 'a> {
         let text = &whole[split.text..];
         let start = split.text + markdown::empty_lines(text);
         let pictures = self.pictures_of(file, id, start, &whole[start..], missing);
+        self.others_in(id, start, &whole[start..], call, missing);
         let text = &whole[start..];
         let mut data = match data::read(Format::Head, id, whole) {
             Ok(data) => data,
@@ -286,6 +295,44 @@ impl<'a> Body<'_, 'a> {
             known.push(text);
         }
         found
+    }
+
+    /// Warns about HTML in a text, once, and keeps its tags for [`crate::checker::Checker::unknown_tags`].
+    fn others_in(
+        &mut self,
+        id: FileId,
+        start: usize,
+        text: &str,
+        call: Span,
+        missing: &mut Missing,
+    ) {
+        let markdown::Others { tags, html } = markdown::others(text);
+        let at = |place: &Range<usize>| {
+            let [first, last] = [place.start, place.end].map(|at| (start + at) as u32);
+            Span::new(id, first, last)
+        };
+        for place in &tags {
+            let name = text[place.clone()].to_owned();
+            let place = at(place);
+            self.c.tags.push(Tag { name, place, call });
+        }
+        let Some(first) = html.first() else {
+            return;
+        };
+        missing.with_html += 1;
+        if missing.with_html > MOST_WITH_HTML {
+            return;
+        }
+        let message = "HTML in Markdown is shown as text";
+        let mut warning = Diagnostic::warning("markdown.html", at(first), message)
+            .label(call, "this text is read here")
+            .note("a tag, `::name{…}`, can be any component: `show` of `Markdown` says which");
+        match html.len() - 1 {
+            0 => {}
+            1 => warning = warning.note("there is one more in this text"),
+            more => warning = warning.note(format!("there are {more} more in this text")),
+        }
+        self.report(warning);
     }
 
     /// Whether a file has a picture beside it.
