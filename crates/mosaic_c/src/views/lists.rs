@@ -401,14 +401,17 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 f.stmt(&format!("{} = {}", site.place(cell), val.text), val.fx);
             }
         });
-        if let Some(key) = kept_key(cx.program, plan, self.at) {
-            let val = t.value(&site, key, "key");
-            t.line(&format!("{var}->{KEY} = {};", val.text));
-        }
+        let key = kept_key(cx.program, plan, self.at).map_or(String::new(), |key| {
+            t.aside(0, |t| {
+                let val = t.value(&site, key, "key");
+                t.line(&format!("{var}->{KEY} = {};", val.text));
+            })
+        });
         let made = make.out.replace("(parent, ", "(c->parent, ");
         // A node with an `id` is told which component it belongs to.
-        let around = plan.frames_around(&mut t.needs, self.at, &made);
+        let around = plan.frames_around(&mut t.needs, self.at, &format!("{key}{made}"));
         t.out.push_str(&around);
+        t.out.push_str(&key);
         self.fill(&mut t, &made, has_show);
         t.line("return f;");
         t.needs.extend(&make.needs);
@@ -449,12 +452,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         );
         // Another value for one that stays.
         let mut t = Text::new(views);
-        t.line(&format!("{name} *{var} = ({name} *)item;"));
-        let mut sets = false;
         t.code(&site, each.iter, &mut |f| {
-            sets = false;
             for (cell, val, ty) in views.item_cells(f, &site, each) {
-                sets = true;
                 let place = site.place(cell);
                 let val = f.settled(val, ty);
                 let same = cx.op(&mut f.needs, Op::Same, ty, &place, &val.text);
@@ -486,7 +485,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         } else {
             "  MOS_UNUSED(i);\n"
         };
-        let start = format!("{cast}{unused}");
+        let item = match crate::code::function::mentions(&t.out, var) {
+            true => format!("  {name} *{var} = ({name} *)item;\n"),
+            // `key e { … }` has one item, which is never another.
+            false => String::new(),
+        };
+        let start = format!("{cast}{unused}{item}");
         self.add(
             &format!("static void {name}_set(void *cx, uint32_t i, mos_frame *item)"),
             &start,
