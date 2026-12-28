@@ -274,6 +274,41 @@ impl<'a> Body<'_, 'a> {
         kept.map(Named::Instance)
     }
 
+    /// What `name` and `module.name` stand for, if that is an item of a module or a function of the component around the code,
+    /// and how many of its type parameters are those of this component.
+    pub(super) fn item(&mut self, e: &ast::Expr) -> Option<(Def, usize)> {
+        let (first, name) = match &e.kind {
+            ast::ExprKind::Name(name) => (*name, None),
+            ast::ExprKind::Member {
+                object,
+                name,
+                optional: false,
+            } => match &object.kind {
+                ast::ExprKind::Name(module) => (*module, Some(name.name)),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        match (self.find(first)?, name) {
+            (Named::Entry(entry), None) => Some((entry.def, 0)),
+            (Named::Entry(entry), Some(name)) => {
+                let Def::Module(module) = entry.def else {
+                    return None;
+                };
+                let entry = self.c.modules[module].names.get(&name)?;
+                entry.import.is_none().then_some((entry.def, 0))
+            }
+            (Named::Instance(member), None) => {
+                let InstanceKind::Func(func) = member.kind else {
+                    return None;
+                };
+                let comp = self.comp()?;
+                Some((Def::Func(func), self.c.comps[comp].env.generics.len()))
+            }
+            _ => None,
+        }
+    }
+
     /// Whether `group.name` is a token, also if a member of the component has the name of the group. A service has no tokens, so its own members are meant.
     pub(super) fn names_token(&mut self, group: Symbol, name: Symbol) -> bool {
         let tokens = self.c.tokens.groups.get(&group);
@@ -627,7 +662,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// A type by its name. One with type parameters stays without them.
-    fn type_named(&mut self, def: TypeDef) -> TypeOrName {
+    pub(super) fn type_named(&mut self, def: TypeDef) -> TypeOrName {
         if self.c.type_params(def).is_empty() {
             TypeOrName::Type(self.c.applied(def, Vec::new()))
         } else {

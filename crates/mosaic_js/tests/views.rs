@@ -124,6 +124,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/guarded.mos",
     "crates/mosaic_interp/tests/library/presses.mos",
     "crates/mosaic_interp/tests/library/key_up.mos",
+    "crates/mosaic_interp/tests/library/waiting.mos",
     "crates/mosaic_c/tests/programs/blocks.mos",
 ];
 /// These ask where something is, which needs a browser.
@@ -221,6 +222,38 @@ fn test_blocks_in_node() {
             .any(|name| wrong.contains(&format!("{name:?}")))
     });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The message of an `expect` that asks for `none` has both sides, as in the interpreter.
+#[test]
+fn a_failure_says_what_is_there_instead_of_none() {
+    let app = build(
+        "crates/mosaic_c/tests/programs/blocks.mos",
+        &Entry::Tests,
+        true,
+    );
+    let found = run_tests_in_node(&[app]).remove(0);
+    for (name, wanted) in [
+        (
+            "a text is there",
+            "the left side is \"item 2\", the right side is none",
+        ),
+        (
+            "an entry is there",
+            "the left side is [1, 2], the right side is none",
+        ),
+        (
+            "a value of a variable is there",
+            "the left side is (3, \"three\"), the right side is none",
+        ),
+    ] {
+        let test = found.iter().find(|test| test.name == name);
+        let error = test.and_then(|test| test.error.as_deref());
+        assert!(
+            error.is_some_and(|error| error.contains(wanted)),
+            "{name}: {error:?}"
+        );
+    }
 }
 
 /// Any other program, or all in a folder, to look into something: `FILE=…`.
