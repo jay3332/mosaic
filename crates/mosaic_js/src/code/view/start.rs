@@ -1,7 +1,7 @@
 //! How a program starts: what the page listens to, themes and services that are there from the start, and the page itself, by section 1 of the runtime's
 //! README.
 
-use mosaic_base::{Span, Symbol};
+use mosaic_base::Span;
 use mosaic_ir::locale::Directions;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, Program, TyId};
@@ -310,7 +310,6 @@ impl Visitor for Asks<'_> {
     }
     /// What a test sets.
     fn context_id(&mut self, id: &mosaic_ir::ContextId) {
-        let name = self.program.contexts[*id].name;
-        self.sets_dark |= name == Symbol::new("dark");
+        self.sets_dark |= self.program.contexts[*id].setting() == Some("dark");
     }
 }

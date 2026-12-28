@@ -25,6 +25,21 @@ impl Cx<'_> {
             Repr::OptPointer(_) | Repr::OptBox(_) => "NULL".into(),
             Repr::OptBool => "MOS_NO_BOOL".into(),
             Repr::OptCase { wide } => (if *wide { "UINT16_MAX" } else { "MOS_NO_CASE" }).into(),
+            // In a struct in a struct, gcc would like more braces around the 0.
+            Repr::Opt(inner)
+                if !matches!(
+                    self.layouts.get(*inner).repr,
+                    Repr::Bool
+                        | Repr::Int(_)
+                        | Repr::F32
+                        | Repr::F64
+                        | Repr::Char
+                        | Repr::Color
+                        | Repr::Case { .. }
+                ) =>
+            {
+                format!("({}){{.has = false}}", layout.name)
+            }
             _ => format!("({}){{0}}", layout.name),
         }
     }
