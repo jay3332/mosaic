@@ -111,6 +111,37 @@ fn no_lines_between_tiles() {
 }
 
 #[test]
+fn places_that_are_no_numbers() {
+    let world = drawn(1.0, |canvas| {
+        let odd = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY];
+        let list = odd.into_iter().flat_map(|odd| {
+            [
+                Rect::new(odd, 0.0, 10.0, 10.0),
+                Rect::new(0.0, odd, 10.0, 10.0),
+                Rect::new(0.0, 60.0, odd, 10.0),
+                Rect::new(60.0, 0.0, 10.0, odd),
+            ]
+        });
+        canvas.sprites(SHEET, list.map(Sprite::new).collect(), false);
+        // What can't be turned by an angle stays as it is.
+        canvas.sprites(
+            SHEET,
+            vec![Sprite {
+                part: part(5),
+                rotate: f32::NAN,
+                ..Sprite::new(Rect::new(20.0, 20.0, 8.0, 8.0))
+            }],
+            false,
+        );
+    });
+    for (x, y) in (0..100 * 100).map(|at| (at % 100, at / 100)) {
+        let is = world.pixels.get(x, y);
+        let is_there = (20..28).contains(&x) && (20..28).contains(&y);
+        assert_eq!(is != 0xffff_ffff, is_there, "{x} {y}");
+    }
+}
+
+#[test]
 fn mirrored_and_turned() {
     let world = drawn(1.0, |canvas| {
         let at = |n: u32, mirrored, rotate| Sprite {
