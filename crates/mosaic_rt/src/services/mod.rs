@@ -261,6 +261,12 @@ pub extern "C" fn mos_focus_or(inside: Number, instance: Cx) {
     });
 }
 
+/// `focus.back`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_focus_back(inside: Number) {
+    with(|rt| rt.focus = Some(Focus::Back(inside)));
+}
+
 /// `focus.clear`
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_focus_clear() {

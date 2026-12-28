@@ -49,7 +49,8 @@ impl AsksFocus {
         impl Look<'_> {
             fn called(&mut self, id: FuncId) {
                 if let FuncBody::Intrinsic(name) = &self.0.funcs[id].body {
-                    self.1 |= mosaic_ir::intrinsics::normalized(name.as_str()) == "focus.to";
+                    let name = mosaic_ir::intrinsics::normalized(name.as_str());
+                    self.1 |= matches!(name, "focus.back" | "focus.to");
                 }
             }
         }

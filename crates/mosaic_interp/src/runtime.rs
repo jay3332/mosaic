@@ -58,6 +58,7 @@ use crate::{Trap, Value};
 pub(crate) use self::changes::Changes;
 pub(crate) use self::convert::wants_motion;
 pub(crate) use self::drive::Usual;
+pub(crate) use self::events::FocusWish;
 pub use self::keep::{CellRole, CellState, InstanceState, Lost, Restored, Snapshot};
 pub use self::trace::{Change, Ran, Seen, Sent, Turn, Updated, Writer};
 pub use self::windows::{Look, WindowInfo};
@@ -166,7 +167,7 @@ pub struct Runtime {
     held: Vec<Rc<Task>>,
     /// How many of them have gone on since the turn began to settle.
     let_go: u32,
-    wanted_focus: Option<(Option<Str>, Option<Rc<Scope>>)>,
+    wanted_focus: Option<(FocusWish, Option<Rc<Scope>>)>,
 
     // Time and operations
     /// What the clock of the platform shows during this turn, in ms.

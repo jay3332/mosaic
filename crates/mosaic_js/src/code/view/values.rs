@@ -538,7 +538,7 @@ impl<'p> Gen<'p> {
                     None => self.missing("`claim()` outside of a gesture"),
                 }
             }
-            "focus.to" => {
+            "focus.back" | "focus.to" => {
                 self.uses(crate::runtime::Part::FOCUS);
                 let listener = super::events::Listener::MouseDown;
                 self.hears(listener);
@@ -548,6 +548,9 @@ impl<'p> Gen<'p> {
                 if comp.is_some_and(|comp| matches!(comp.kind, CompKind::Gesture { .. })) {
                     // It looks in the component that attaches the gesture. What is around the instance can be a block.
                     owner = owner.member("_for");
+                }
+                if name == "focus.back" {
+                    return self.call("focusBack", vec![owner], at);
                 }
                 self.call("focusTo", vec![owner, next()], at)
             }

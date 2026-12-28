@@ -31,7 +31,7 @@ export const runTest = async (test, given) => {
   }
   // What the last lines of the test have changed is followed before everything goes, and no view hears of that.
   turn(idle);
-  focusing._nodes = [], focusing._around = [];
+  focusing._nodes = [], focusing._around = [], focusing._past = [];
   typed._v = false;                                                          //?TYPING
   turn(kill, o);
   top._in.splice(top._in.indexOf(o), 1);

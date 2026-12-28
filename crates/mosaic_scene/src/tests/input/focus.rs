@@ -347,6 +347,36 @@ fn removing_what_has_the_focus() {
     assert_eq!(stage.log(), ["f focus", "e focus", "a focus"]);
 }
 
+/// `focus_back` goes to what had the focus before it came into a view.
+#[test]
+fn going_back() {
+    let inner = column().with([stop(), stop()]);
+    let mut stage = Stage::new(column().with([stop(), stop(), inner, stop()]));
+    let [b, c, d, e] = ["b", "c", "d", "e"].map(|name| stage.node(name));
+    for node in [b, c, e] {
+        stage.scene.focus(Some(node), false);
+    }
+    // It is outside of this one.
+    stage.scene.focus_back(Some(b));
+    assert_eq!(stage.focused(), "e");
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.focused(), "f");
+    stage.scene.focus_back(Some(d));
+    assert_eq!(stage.focused(), "c");
+    stage.scene.focus(Some(e), false);
+    stage.remove("c");
+    stage.scene.focus_back(Some(d));
+    assert_eq!(
+        stage.focused(),
+        "b",
+        "what had it before the one that is gone"
+    );
+    stage.scene.focus(Some(e), false);
+    stage.remove("d");
+    stage.scene.focus_back(Some(d));
+    assert_eq!(stage.focused(), "b");
+}
+
 /// A view that is moved in the tree keeps the focus. Only those hear of it that are around it no longer, or now.
 #[test]
 fn moving_what_has_the_focus() {

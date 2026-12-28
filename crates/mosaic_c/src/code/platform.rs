@@ -219,6 +219,9 @@ impl<'p> Fun<'_, 'p> {
             let call = format!("mos_focus_to(0, 0, {})", id.text);
             return self.called(call, e.ty, id.fx.and(ACTS));
         }
+        if name == "focus.back" {
+            return self.called("mos_focus_back(0)".to_owned(), e.ty, ACTS);
+        }
         if name == "window.close" {
             return self.called("mos_window_close(0)".into(), e.ty, ACTS);
         }

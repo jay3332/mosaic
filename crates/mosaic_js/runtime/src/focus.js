@@ -6,9 +6,9 @@ import { frontLayer, dismissTop, isBehind, layerOf, placing, tabAround } from '.
 
 /**
  * `_nodes`: the element that has the focus and those around it. `_around`: those that were around one that has lost it because it went away. `_asked`: what the program gave the focus to since a pointer went down, or `null`
- * for nothing.
+ * for nothing. `_past`: what had it lately, the last one at the end.
  */
-export const focusing = { _nodes: [], _around: [], _asked: undefined };
+export const focusing = { _nodes: [], _around: [], _asked: undefined, _past: [] };
 /** The cell of `focus.is_typing`. */
 export const typed = { _v: false, _subs: undefined };
 export const typingHere = () => typed;
@@ -21,6 +21,7 @@ export const setFocused = (target, isGone) => {
   if (!target && !was[0]) return;
   const old = was[0] ? was : around, nodes = focusing._nodes = chain(target);
   focusing._around = isGone ? was.slice(1) : [];
+  if (target) focusing._past = [...focusing._past.slice(-31), target];                                                 //?BACK
   const types = !!target?.matches('input,textarea');                                                                  //?TYPING
   if (types !== typed._v) turn(() => setContext(typed, types));                                                       //?TYPING
   heldKeys._waits = true;                                                                                             //?RELEASE
@@ -88,6 +89,22 @@ export const focusTo = (o, id) => {
 };
 /** The same where the generator can see which node it is. */
 export const focusOn = el => { now._focus = () => (giveFocus(el), true) };
+/** `focus.back()` in the component `o`: to what had it last outside of its root, if something in there has it, or nothing does. */
+export const focusBack = o => {
+  now._focus = () => {
+    const isInside = el => {
+      for (let n = o._n; n; n = n === o._e ? null : n.nextSibling) {
+        if (n.contains(el)) return true;
+        if (!o._e) break;
+      }
+    };
+    if (focusing._nodes[0] && !isInside(focusing._nodes[0])) return true;
+    const el = focusing._past.findLast(el => isHere(el) && !isInside(el) && focusables([el])[0] === el);
+    el?.focus();
+    if (el) focusing._asked = el;
+    return !!el;
+  };
+};
 /** `focus.clear()` */
 export const clearFocus = () => {
   now._focus = () => {

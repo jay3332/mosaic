@@ -834,6 +834,7 @@ void mos_focus_to(mos_node inside, const void *instance, mos_str id) {
   printf("  focus to %.*s in %u\n", FAKE_TEXT(id), inside);
 }
 void mos_focus_or(mos_node inside, const void *instance) { MOS_UNUSED(inside), MOS_UNUSED(instance); }
+void mos_focus_back(mos_node inside) { MOS_UNUSED(inside), printf("  focus back\n"); }
 void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }

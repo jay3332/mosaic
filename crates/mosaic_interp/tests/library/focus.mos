@@ -135,3 +135,50 @@ test "whether somebody types" {
   expect !view.has(.text_field, "Name")
   expect view.has(.text, "keys")
 }
+
+component Finder {
+  property closes: bool = false
+  event close()
+  consume focus
+  Row {
+    TextInput(
+      id: "wanted",
+      label: "Find",
+      value: "",
+      on change(v) => print(v),
+      on key(k) {
+        if !k.is(.escape) { return false }
+        if closes { close() }
+        focus.back()
+        return true
+      },
+    )
+    Button(on click => focus.to("wanted")) { "Again" }
+  }
+}
+
+component Library {
+  state closes = false
+  state has_finder = true
+  Column {
+    Button(on click => closes = true) { "First" }
+    Button(on click => print("second")) { "Second" }
+    if has_finder { Finder(closes: closes, on close => has_finder = false) }
+  }
+}
+
+/// It goes back to what had it outside of the component, whatever had it inside, and also if the component goes away.
+test "back to where the focus was" {
+  let view = render Library()
+  view.find(.button, "Second").focus()
+  view.find(.text_field, "Find").focus()
+  view.find(.button, "Again").click()
+  expect view.find(.text_field, "Find").focused
+  view.press(.escape)
+  expect view.find(.button, "Second").focused
+  view.find(.button, "First").click()
+  view.find(.text_field, "Find").focus()
+  view.press(.escape)
+  expect !view.has(.text_field, "Find")
+  expect view.find(.button, "First").focused
+}

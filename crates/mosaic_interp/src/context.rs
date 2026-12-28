@@ -11,6 +11,7 @@ use mosaic_scene::{ArrangeCx, Canvas, Host, Scene, Size, Str};
 use crate::drawing::Images;
 use crate::instance::Scope;
 use crate::platform::Platform;
+use crate::runtime::FocusWish;
 use crate::value::{Image, same_image};
 use crate::{Closure, Code, Runtime, Trap, Value};
 
@@ -147,9 +148,9 @@ impl Cx<'_> {
         self.runtime.part_default(id, case, part)
     }
 
-    /// `focus.to` and, without an id, `focus.clear`: acts when the turn is over. The last call in a turn wins.
-    pub fn focus(&mut self, id: Option<Str>) {
-        self.runtime.request_focus(id);
+    /// `focus.to`, `focus.back` and `focus.clear`: acts when the turn is over. The last call in a turn wins.
+    pub(crate) fn focus(&mut self, wish: FocusWish) {
+        self.runtime.request_focus(wish);
     }
 
     /// The window that `window.close` is about.

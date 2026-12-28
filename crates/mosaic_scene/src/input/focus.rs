@@ -9,6 +9,9 @@ use crate::look::yes;
 use crate::node::{Flags, dirty};
 use crate::{EventData, NodeId, Scene, edit};
 
+/// How many views are remembered for [`Scene::focus_back`].
+const MOST_PAST: usize = 32;
+
 #[derive(Default)]
 pub(super) struct Focus {
     /// The view with the focus and those around it in its chain, from the inside out.
@@ -29,6 +32,8 @@ pub(super) struct Focus {
     known: Vec<NodeId>,
     /// Which item of a focus group had the focus last.
     pub last: Vec<(NodeId, NodeId)>,
+    /// What had it lately, the last one at the end.
+    past: Vec<NodeId>,
     /// Has to be scrolled into view.
     pub reveal: Option<NodeId>,
     /// The window doesn't have the keyboard.
@@ -73,6 +78,23 @@ impl Scene {
         }
         self.give_focus(to, visible || !self.input.by_press);
         self.input.focus.reveal = self.input.focus.first();
+    }
+
+    /// Gives the focus back to what had it last outside of a view, if that view or something in it has it now, or nothing has. The view can be gone.
+    pub fn focus_back(&mut self, from: Option<NodeId>) {
+        let around = from.and_then(|id| self.there(id));
+        let is_inside =
+            |ix: u32| around.is_some_and(|around| ix == around || self.contains(around, ix));
+        if !self.focused_ix().is_none_or(is_inside) {
+            return;
+        }
+        let past = self.input.focus.past.iter().rev();
+        let before = past
+            .filter_map(|&id| self.there(id))
+            .find(|&ix| !is_inside(ix) && self.can_focus(ix));
+        if let Some(ix) = before {
+            self.focus(Some(self.nodes.id(ix)), false);
+        }
     }
 
     /// The node that has the keyboard focus.
@@ -166,6 +188,11 @@ impl Scene {
             edit::focused(self, ix, false);
         }
         if let Some(ix) = to {
+            let past = &mut self.input.focus.past;
+            past.extend(is);
+            if past.len() > MOST_PAST {
+                past.remove(0);
+            }
             self.input.focus.place = None;
             self.remember_item(ix);
             if self.is_text_input(ix) {

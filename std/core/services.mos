@@ -530,6 +530,9 @@ export service focus {
   /// Gives the keyboard to the first view with this `id` that the calling component has written, or else to that of the nearest component around it that
   /// has one. If that view can't have it, the first one inside of it that can gets it.
   intrinsic func to(id: string)
+  /// Gives the keyboard back to what had it before it came into the calling component, as Escape does in a search field above a list. If that is
+  /// gone, to what had it before that. Nothing happens if the keyboard is outside of the component.
+  intrinsic func back()
   /// Takes the keyboard away from whatever has it.
   intrinsic func clear()
   /// Whether the keyboard is in a field, where a letter is typed and is no shortcut. It is false again when the field goes away, and a view can read it:

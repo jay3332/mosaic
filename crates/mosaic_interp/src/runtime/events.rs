@@ -13,7 +13,7 @@ use crate::context::Outside;
 use crate::instance::Scope;
 use crate::plan::LayerPlan;
 use crate::value::{Fields, List};
-use crate::views::{Item, NodeView, Press, Shown};
+use crate::views::{Item, NodeView, Press, Shown, nodes_of};
 use crate::{Trap, Value};
 
 fn point(point: Point) -> Value {
@@ -113,6 +113,15 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
         EventData::Text(text) => Value::Str(text.clone()),
     };
     vec![one]
+}
+
+/// What the program wants of the focus when the turn is over.
+pub(crate) enum FocusWish {
+    /// To the view with this `id`.
+    To(Str),
+    Clear,
+    /// To what had it before it came into the component that calls.
+    Back,
 }
 
 impl Runtime {
@@ -349,15 +358,15 @@ impl Runtime {
 
     // The focus
 
-    /// `focus.to` and `focus.clear`: remembered until the turn is over, with the component that called.
-    pub(crate) fn request_focus(&mut self, id: Option<Str>) {
+    /// `focus.to`, `focus.back` and `focus.clear`: remembered until the turn is over, with the component that called.
+    pub(crate) fn request_focus(&mut self, wish: FocusWish) {
         let mut caller = self.caller().cloned();
         // For a gesture, the component that attaches it: it has no views itself.
         while let Some(gesture) = caller.as_ref().filter(|scope| scope.plan.gesture.is_some()) {
             let around = gesture.inst().handler_scope.as_ref();
             caller = around.map(|scope| scope.instance().clone());
         }
-        self.wanted_focus = Some((id, caller));
+        self.wanted_focus = Some((wish, caller));
     }
 
     /// The window that `window.close` is about: that of the component that called, or the first one without any.
@@ -376,16 +385,36 @@ impl Runtime {
 
     /// Gives the focus to where the turn wanted it.
     pub(super) fn move_focus(&mut self) {
-        let Some((id, caller)) = self.wanted_focus.take() else {
+        let Some((wish, caller)) = self.wanted_focus.take() else {
             return;
         };
-        let Some(id) = id else {
-            for window in 0..self.windows.len() {
-                if self.windows[window].top.is_some() {
-                    self.scene_of(window as u32).focus(None, false);
+        let id = match wish {
+            FocusWish::Clear => {
+                for window in 0..self.windows.len() {
+                    if self.windows[window].top.is_some() {
+                        self.scene_of(window as u32).focus(None, false);
+                    }
                 }
+                return;
             }
-            return;
+            FocusWish::Back => {
+                let window = caller.as_ref().map_or(0, |caller| caller.inst().window);
+                let mut root = None;
+                if let Some(caller) = caller.filter(|caller| !caller.gone.get()) {
+                    nodes_of(&caller.contents.borrow(), &mut |node| {
+                        root.get_or_insert(node);
+                    });
+                }
+                if self
+                    .windows
+                    .get(window as usize)
+                    .is_some_and(|window| window.top.is_some())
+                {
+                    self.scene_of(window).focus_back(root);
+                }
+                return;
+            }
+            FocusWish::To(id) => id,
         };
         let Some(caller) = caller.filter(|caller| !caller.gone.get()) else {
             return;
@@ -414,7 +443,7 @@ impl Runtime {
             return;
         };
         if let Some(target) = first_focusable(scene, found) {
-            scene.focus(Some(target), true);
+            scene.focus(Some(target), false);
         }
     }
 

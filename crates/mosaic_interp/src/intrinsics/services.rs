@@ -3,6 +3,7 @@
 use super::Intrinsic::{Later, Now};
 use super::{Finish, Table, Wait};
 use crate::platform::{Answer, FileFailure, HttpFailure, HttpResponse, Request};
+use crate::runtime::FocusWish;
 use crate::{Cx, Map, Str, Trap, Value};
 
 type Result<T = Value> = std::result::Result<T, Trap>;
@@ -76,10 +77,11 @@ pub(super) const TABLE: &Table = &[
         Later(|_, a| write(a, a[1].as_str().as_bytes().to_vec())),
     ),
     ("files.write_bytes", Later(|_, a| write(a, bytes(&a[1])))),
-    ("focus.clear", act!(|cx, _a| cx.focus(None))),
+    ("focus.back", act!(|cx, _a| cx.focus(FocusWish::Back))),
+    ("focus.clear", act!(|cx, _a| cx.focus(FocusWish::Clear))),
     (
         "focus.to",
-        act!(|cx, a| cx.focus(Some(a[0].as_str().clone()))),
+        act!(|cx, a| cx.focus(FocusWish::To(a[0].as_str().clone()))),
     ),
     ("http.send", Later(send)),
     (

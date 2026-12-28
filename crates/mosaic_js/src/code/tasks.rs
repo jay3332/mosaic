@@ -27,7 +27,7 @@ pub(super) struct Facts {
 type Direct = HashSet<(ServiceId, u32)>;
 
 /// Intrinsics that get the instance.
-const FOR_AN_INSTANCE: &[&str] = &["first_of", "focus.to", "list.map_async"];
+const FOR_AN_INSTANCE: &[&str] = &["first_of", "focus.back", "focus.to", "list.map_async"];
 
 impl Facts {
     pub(super) fn of(program: &Program, defaults: &Defaults) -> Self {
