@@ -272,6 +272,12 @@ component Gallery {
       )
     }
 
+    // PageScroll
+    Column(height: 100%) {
+      Bar { Heading("Trips") }
+      PageScroll(fill: true, role: .main) { Router() }
+    }
+
     // Redirect
     if name == "start" { Redirect(to: "/") }
 

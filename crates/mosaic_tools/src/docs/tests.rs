@@ -396,7 +396,15 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("font-size", &["Font.size"]),
     ("opacity", &["View.opacity"]),
     ("z-index", &["View.z"]),
-    ("position", &["View.align_self", "View.offset_x"]),
+    (
+        "position",
+        &[
+            "Scroll.position",
+            "router.position",
+            "View.align_self",
+            "View.offset_x",
+        ],
+    ),
     (
         "overflow",
         &["Scroll", "Overflow", "Text.overflow", "View.clip"],
