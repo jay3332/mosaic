@@ -1,7 +1,7 @@
 //! Imports: which module a path leads to, which of its names a file takes, and which it never uses.
 
 use crate::checker::Checker;
-use crate::collect::ModuleTree;
+use crate::collect::{ModuleTree, is_reserved};
 use crate::decl::{Def, Entry, Imported, Inside, ModuleId};
 use crate::library::{EVERYTHING, LIBRARY, formerly, imported_formerly};
 use crate::project::PackageId;
@@ -383,6 +383,17 @@ impl<'a> Checker<'a> {
         self.report(diagnostic);
     }
 
+    /// Whether an import only says what a name means anyway, as `import std.num.{float2}` does without the small prelude.
+    fn is_built_in(&self, name: Symbol, def: Def, from: Option<Inside>) -> bool {
+        let Some(Inside::Public(from)) = from else {
+            return false;
+        };
+        let itself = self.publics[from].names.get(&name);
+        !self.is_strict()
+            && is_reserved(name, false)
+            && itself.is_some_and(|entry| entry.def == def)
+    }
+
     fn bind_import(
         &mut self,
         module: ModuleId,
@@ -392,7 +403,7 @@ impl<'a> Checker<'a> {
         item: &Item,
         alone: bool,
     ) {
-        if self.check_reserved(name) {
+        if self.is_built_in(name.name, def, from) || self.check_reserved(name) {
             return;
         }
         let place = self.modules[module].imports.len() as u32;
