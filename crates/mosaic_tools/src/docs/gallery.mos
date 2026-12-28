@@ -136,6 +136,11 @@ component Gallery {
     // ChipField
     ChipField(label: "Guests", name: g => g, make: text => text, value: bind invited)
 
+    // SwipeRow
+    SwipeRow("Invoice", actions: [SwipeAction("Delete", icon: .trash, act: () => {}, danger: true)]) {
+      ListRow("Invoice")
+    }
+
     // Carousel
     Carousel("Rooms", item_width: 160px) {
       for room in ["Kitchen", "Hall", "Attic", "Cellar"] { Card { Text(room) } }

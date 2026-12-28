@@ -195,6 +195,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("SplitPane", "resizable splitter divider panels"),
     ("Stat", "metric kpi number figure"),
     ("Steps", "stepper wizard progress"),
+    (
+        "SwipeRow",
+        "dismissible swipeactions swipeable swipetodelete",
+    ),
     ("Switch", "toggle on off"),
     ("Table", "grid data spreadsheet"),
     ("Tabs", "tab bar view"),

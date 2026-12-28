@@ -822,6 +822,187 @@ export component ListRow {
     }
 }
 
+/// Something that can be done with a row in a `SwipeRow`.
+export struct SwipeAction {
+  /// What it does, beginning with a verb.
+  name: Words
+  icon: IconData
+  act: () -> void
+  /// It destroys something, and is red.
+  danger: bool = false
+}
+
+/// A row that can be swiped to the side, so that a finger reaches what else can be done with it: `SwipeRow("Lunch with Mia", actions:
+/// [SwipeAction("Archive", icon: .archive, act: () => archive(mail)), SwipeAction("Delete", icon: .trash, act: () => remove(mail), danger:
+/// true)]) { ListRow(mail.title) }`.
+///
+/// A short swipe toward the start of the line shows the actions as buttons. A long one does the last of them, so give that one a way
+/// back, such as "Undo" in a message. Not everybody can swipe: a menu at the end of the row has the same actions.
+export component SwipeRow {
+  /// What the row is about, for the name of its menu.
+  property label: Words
+  /// What can be done, from first to last. More than three have no room.
+  property actions: List<SwipeAction>
+  /// The row, usually a `ListRow`.
+  property children: View
+  /// Leaves the menu out. Only where the same can be done in another way that doesn't need a finger, such as on the page of the row.
+  property hide_menu: bool = false
+  state offset = 0px
+  state held = false
+
+  computed all = space.group * 2.0 * float(actions.count)
+  /// So far, the last action is done.
+  computed far = max(self.width * 0.6, all + space.group)
+
+  func act(action: SwipeAction) {
+    offset = 0px
+    action.act()
+  }
+
+  Box(
+    width: .fill,
+    height: .hug,
+    // The ring of the focus needs the room outside.
+    clip: offset != 0px,
+    use Sideways(
+      from: offset,
+      on move(to) {
+        held = true
+        offset = if actions.is_empty { 0px } else { to.clamp(-self.width, 0px) }
+      },
+      on end(to, speed) {
+        held = false
+        if to < -far {
+          offset = 0px
+          if let last = actions.last { last.act() }
+        } else {
+          offset = if speed < -300px || speed <= 300px && to < -min(all / 2.0, 48px) { -all } else { 0px }
+        }
+      },
+      on cancel {
+        held = false
+        offset = 0px
+      },
+    ),
+  ) {
+    if offset != 0px {
+      Row(width: .fill, height: .fill, justify: .end) {
+        for (i, action) in actions.enumerated() key i {
+          let is_last = i == actions.count - 1
+          Column(
+            role: .button,
+            label: action.name,
+            width: if is_last && offset < -all {
+              all / float(actions.count) - offset - all
+            } else {
+              all / float(actions.count)
+            },
+            height: .fill,
+            align: .center,
+            justify: .center,
+            gap: space.xxs,
+            pad_x: space.xs,
+            font: font.caption,
+            cursor: .pointer,
+            background: if action.danger { color.danger } else { color.fill },
+            color: if action.danger { color.on_danger } else { color.text },
+            on click => act(action),
+          ) {
+            Icon(action.icon, size: control.icon)
+            Text(action.name, overflow: .ellipsis)
+          }
+        }
+      }
+    }
+    Row(
+      width: .fill,
+      offset_x: offset,
+      background: if offset != 0px { color.surface } else { .clear },
+      animate: if held { .instant } else { motion.settle },
+    ) {
+      Box(fill: true, min_width: 0px) { children }
+      if !hide_menu && !actions.is_empty {
+        MenuButton(label: "More: $label", icon: .ellipsis, hide_label: true) {
+          for (i, action) in actions.enumerated() key i {
+            MenuItem(action.name, icon: action.icon, danger: action.danger, on click => act(action))
+          }
+        }
+      }
+    }
+    // A press on the row that was pushed away brings it back, and does nothing else.
+    if offset != 0px && !held {
+      Box(
+        width: .fill,
+        height: .fill,
+        offset_x: offset,
+        role: .button,
+        label: "Close",
+        on click => offset = 0px,
+      )
+    }
+  }
+}
+
+/// A push along the line. `on drag` would also take the finger that only wants to scroll the list.
+/// `from` is where the row is when it begins.
+gesture Sideways(from: px) {
+  event move(offset: px)
+  event end(offset: px, speed: px)
+  event cancel()
+  consume clock
+  state start: Point = .zero
+  state base = 0px
+  /// Where the finger was in the last tenth of a second.
+  state track: List<(Instant, px)> = []
+
+  func add(x: px) {
+    let now = clock.now()
+    track.push((now, x))
+    track.remove_where(p => now - p.0 > 100ms)
+  }
+  /// In px per second. A finger that rested before it was lifted isn't fast any more.
+  func speed() -> px {
+    let first = track.first else { return 0px }
+    let last = track.last else { return 0px }
+    let time = last.0 - first.0
+    return if time > 0s { (last.1 - first.1) / (time / 1s) } else { 0px }
+  }
+
+  when idle {
+    on pointer_down(p) {
+      start = p.position
+      base = from
+      track = []
+      go pressed
+    }
+  }
+  when pressed {
+    on pointer_move(p) {
+      let way = p.position - start
+      if way.x.abs() > 10px && way.x.abs() > way.y.abs() {
+        claim()
+        go pushing
+      }
+    }
+    on pointer_up => go idle
+  }
+  when pushing {
+    on pointer_move(p) {
+      add(p.position.x)
+      move(base + p.position.x - start.x)
+    }
+    on pointer_up(p) {
+      add(p.position.x)
+      end(base + p.position.x - start.x, speed())
+      go idle
+    }
+    on pointer_cancel {
+      cancel()
+      go idle
+    }
+  }
+}
+
 /// What is at the start, the words, and what is at the end.
 ///
 /// The end is as wide as it wants to be, and the words get the rest. Where both don't fit, a short title stays whole, and a long one
@@ -2056,4 +2237,53 @@ test "the arrow keys lead from a box that was pressed back to the tiles" {
   view.press(.right, Modifiers(shift: true))
   expect view.find(.table_row, "c").focused
   expect view.text.contains("chosen: b c\n")
+}
+
+component Mails {
+  state mails = ["Lunch with Mia", "Invoice", "Holidays"]
+  state done = ""
+  Column(pad_y: space.lg, width: 100%) {
+    for mail in mails key mail {
+      SwipeRow(
+        mail,
+        actions: [
+          SwipeAction("Archive", icon: .archive, act: () => done = "archived $mail"),
+          SwipeAction("Delete", icon: .trash, act: () => mails.remove_where(m => m == mail), danger: true),
+        ],
+      ) { ListRow(mail, text: "Some words of it") }
+    }
+    Text(done)
+  }
+}
+
+test "a short swipe shows the actions, and a long one does the last" {
+  let view = render Mails()
+  view.resize(width: 400px, height: 400px)
+  view.find(.text, "Invoice").drag(by: Point(-70px, 0px), over: 400ms)
+  expect view.has(.text, "Invoice")
+  view.find(.button, "Archive").click()
+  expect view.has(.text, "archived Invoice")
+  expect !view.has(.button, "Archive")
+  view.find(.text, "Invoice").drag(by: Point(-330px, 0px), over: 400ms)
+  expect !view.has(.text, "Invoice")
+}
+
+test "a press on an opened row only closes it" {
+  let view = render Mails()
+  view.resize(width: 400px, height: 400px)
+  view.find(.text, "Invoice").drag(by: Point(-70px, 0px), over: 400ms)
+  expect view.has(.button, "Archive")
+  view.find(.button, "Close").click()
+  expect !view.has(.button, "Archive")
+  expect !view.has(.menu_item, "Delete")
+}
+
+test "a small push does nothing, and the menu has all" {
+  let view = render Mails()
+  view.resize(width: 400px, height: 400px)
+  view.find(.text, "Invoice").drag(by: Point(-20px, 0px), over: 400ms)
+  expect !view.has(.button, "Delete")
+  view.find(.button, "More: Invoice").click()
+  view.find(.menu_item, "Delete").click()
+  expect !view.has(.text, "Invoice")
 }

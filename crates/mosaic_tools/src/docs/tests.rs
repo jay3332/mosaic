@@ -66,6 +66,7 @@ fn questions_find_what_they_mean() {
         ("submenu", "Submenu"),
         ("color picker", "ColorField"),
         ("slideshow", "Carousel"),
+        ("dismissible", "SwipeRow"),
         ("hstack", "Row"),
         ("vertical stack", "Column"),
         ("accordion", "Disclosure"),
