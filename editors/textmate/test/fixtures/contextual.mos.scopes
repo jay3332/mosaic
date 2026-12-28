@@ -116,6 +116,44 @@ func t(state: int, on: bool, raw: A) -> int {
     on  variable.other.enummember
     {  punctuation.section.block.begin
     }  punctuation.section.block.end
+  for type in types { type.name }
+    for  keyword.control.loop
+    type  variable.other.readwrite
+    in  keyword.operator.expression
+    types  variable.other.readwrite
+    {  punctuation.section.block.begin
+    type  variable.other.readwrite
+    .  punctuation.accessor
+    name  variable.other.property
+    }  punctuation.section.block.end
+  if type is .bank { "a" }
+    if  keyword.control.conditional
+    type  variable.other.readwrite
+    is  keyword.operator.expression
+    .  variable.other.enummember
+    bank  variable.other.enummember
+    {  punctuation.section.block.begin
+    "  string.quoted.double punctuation.definition.string.begin
+    a  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    }  punctuation.section.block.end
+  for service in services { service.name }
+    for  keyword.control.loop
+    service  variable.other.readwrite
+    in  keyword.operator.expression
+    services  variable.other.readwrite
+    {  punctuation.section.block.begin
+    service  variable.other.readwrite
+    .  punctuation.accessor
+    name  variable.other.property
+    }  punctuation.section.block.end
+  let as = a + as
+    let  storage.type.variable
+    as  variable.other.readwrite
+    =  keyword.operator.assignment
+    a  variable.other.readwrite
+    +  keyword.operator.arithmetic
+    as  variable.other.readwrite
   let d = bind
     let  storage.type.variable
     d  variable.other.readwrite

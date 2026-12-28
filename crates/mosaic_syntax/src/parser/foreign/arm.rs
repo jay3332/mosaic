@@ -14,15 +14,19 @@ impl Parser<'_> {
         let span = self.tok.span;
         let any = self.at(T::Else) || (self.at(T::Ident) && self.word() == "default");
         if any && matches!(self.nth(1), T::FatArrow | T::Colon | T::Arrow | T::LBrace) {
-            let word = self.word();
-            self.report(
-                Diagnostic::error("syntax.arm", span, format!("`{word}` is written `case _`")).fix(
-                    FixStatus::Certain,
-                    "write `case _`",
-                    span,
-                    "case _",
-                ),
-            );
+            // `case else`
+            let has_case = self.prev.kind == T::Case && self.same_line();
+            let (word, better) = match has_case {
+                true => ("case else", "_"),
+                false => (self.word(), "case _"),
+            };
+            let message = format!("`{word}` is written `case _`");
+            self.report(Diagnostic::error("syntax.arm", span, message).fix(
+                FixStatus::Certain,
+                "write `case _`",
+                span,
+                better,
+            ));
             self.bump();
             return Some(Pattern {
                 span,
@@ -100,6 +104,56 @@ impl Parser<'_> {
         Pattern {
             span: self.span_from(start),
             kind: PatternKind::Or(all),
+        }
+    }
+
+    /// `case 1:` with nothing below it, from C, at the `:`: what comes below the next `case` is for this one, too.
+    #[cold]
+    pub(in super::super) fn cases_in_a_row(&mut self, first: Pattern) -> Pattern {
+        let start = first.span.start;
+        let group = self.pos;
+        let mut all = vec![first];
+        while self.at(T::Colon) {
+            let next = self.nth(1);
+            let is_other = next == T::Else || self.nth_word(1) == "default";
+            if !(next == T::Case || is_other && self.nth(2) == T::Colon) {
+                break;
+            }
+            let from = self.prev.span.end;
+            let colon = self.tok.span;
+            self.bump();
+            let word = self.tok.span;
+            let text = if is_other { " | _" } else { " |" };
+            let edit = self.edit(from, word.end, text);
+            // In Go nothing happens for such a case.
+            self.grouped(
+                group,
+                Diagnostic::error(
+                    "syntax.arm",
+                    colon,
+                    "patterns with the same arm are joined with `|`",
+                )
+                .fix_edits(FixStatus::Likely, "write `|`", vec![edit]),
+            );
+            self.bump();
+            all.push(if is_other {
+                Pattern {
+                    span: word,
+                    kind: PatternKind::Any,
+                }
+            } else if self.starts_pattern() {
+                self.pattern()
+            } else {
+                self.expected("a pattern after `case`");
+                self.missing_pattern()
+            });
+        }
+        match all.len() {
+            1 => all.remove(0),
+            _ => Pattern {
+                span: self.span_from(start),
+                kind: PatternKind::Or(all),
+            },
         }
     }
 

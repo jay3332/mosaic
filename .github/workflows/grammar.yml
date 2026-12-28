@@ -1,0 +1,41 @@
+name: Grammar
+
+# The grammar for tree-sitter: makes `src/parser.c` from `grammar.js`, tests it, and says whether the files in the repository are those of the
+# grammar. The new ones are in the artifact `grammar`, for machines without Node.
+on:
+  push:
+    branches: [main, "claude/**", "local/**"]
+    paths: [editors/tree-sitter-mosaic/**, .github/workflows/grammar.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: grammar-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  grammar:
+    name: For tree-sitter
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: editors/tree-sitter-mosaic
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-package-lock
+      - run: npm run generate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grammar
+          path: editors/tree-sitter-mosaic/src
+          retention-days: 3
+      - run: npm test
+      - name: The files in the repository are those of the grammar
+        if: always()
+        run: git diff --stat --exit-code -- src

@@ -9,6 +9,36 @@ use crate::ast::{CasePart, Func};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
+    /// `if let x: int = a`, `for x: int in b` and `case x: int => c`, at the `:`, where `next` is what comes after the
+    /// type.
+    #[inline]
+    pub(in super::super) fn type_in_pattern(&mut self, next: T) {
+        if self.at(T::Colon) {
+            self.drop_type(next);
+        }
+    }
+
+    #[cold]
+    fn drop_type(&mut self, next: T) {
+        let end = self.scan_type(self.pos + 1, 0);
+        let Some(end) = end.filter(|end| self.tokens[*end].kind == next) else {
+            return;
+        };
+        let span = self.tok.span.to(self.tokens[end - 1].span);
+        self.report(
+            Diagnostic::error(
+                "syntax.type",
+                span,
+                "a name in a pattern has the type of what it stands for, so none is written",
+            )
+            // C++ and Scala convert the value or ask for its type there.
+            .fix(FixStatus::Likely, "remove the type", span, ""),
+        );
+        while self.pos < end {
+            self.bump();
+        }
+    }
+
     /// `enum class E`, at `class`.
     pub(in super::super) fn enum_class(&mut self) {
         if self.word_in(&["class", "struct"]) && self.same_line_name(1) {
@@ -42,6 +72,19 @@ impl Parser<'_> {
                 text,
             ),
         );
+    }
+
+    /// `indirect case node(Tree)`, from Swift.
+    #[cold]
+    pub(in super::super) fn indirect_case(&mut self) {
+        let message = "there is no `indirect`; every enum can hold itself".to_owned();
+        self.drop_word("syntax.modifier", message, None);
+    }
+
+    /// At a name in an enum: false for `size: int` and `final int size`, which declare something else.
+    pub(in super::super) fn ends_case_name(&self) -> bool {
+        let next = self.nth_token(1);
+        !matches!(next.kind, T::Colon | T::Dot) && (next.newline_before || !next.kind.is_word())
     }
 
     /// `circle { radius: float }`, from Rust, at `{`.

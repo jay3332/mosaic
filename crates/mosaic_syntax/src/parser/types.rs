@@ -44,11 +44,13 @@ impl Parser<'_> {
     }
 
     fn ty_here(&mut self) -> Type {
-        if self.at(T::Ident) && self.nth(1).is_name() {
+        let mut with_trait = None;
+        if matches!(self.tok.kind, T::Ident | T::Impl) && self.nth(1).is_name() {
+            with_trait = self.type_with_trait();
             self.type_words();
         }
         let start = self.tok.span.start;
-        let mut ty = self.primary_type();
+        let mut ty = with_trait.unwrap_or_else(|| self.primary_type());
         // A type that is missing stands before the current token.
         let start = start.min(ty.span.start);
         loop {
@@ -181,9 +183,12 @@ impl Parser<'_> {
             let name = p.ident();
             p.declare(name, Case::Upper, "type parameter");
             let mut bounds = Vec::new();
+            if p.word_in(&["extends", "implements"]) {
+                p.bounds_word();
+            }
             if p.eat(T::Colon) {
                 bounds.push(p.ty_after("`:`"));
-                while p.eat(T::Plus) {
+                while p.eat(T::Plus) || p.at(T::Amp) && p.and_between_bounds() {
                     bounds.push(p.ty_next("`+`"));
                 }
             }
@@ -253,6 +258,7 @@ impl Parser<'_> {
 
     /// `(A, B)`, `(A)`, `(A, B) -> R`, `(a: A, b: B) -> R`
     fn paren_type(&mut self, start: u32, is_async: bool) -> Type {
+        let is_empty = self.nth(1) == T::RParen;
         let mut names = Vec::new();
         let mut parts = self.list("a type", |p| {
             let is_named = p.nth(1) == T::Colon && p.tok.kind.is_word();
@@ -307,7 +313,7 @@ impl Parser<'_> {
             match parts.len() {
                 0 => {
                     let span = self.span_from(start);
-                    if !self.quiet() {
+                    if is_empty && !self.quiet() {
                         self.report(
                             Diagnostic::error(
                                 "syntax.type",
@@ -577,7 +583,7 @@ impl Parser<'_> {
         Some(i)
     }
 
-    /// If `<A, B>` starts at token `at`, the index after it.
+    /// If `<A, B>` starts at token `at`, the index after it: that of the `>=` in `List<int>= …`, whose `=` comes after it.
     pub(super) fn scan_type_args(&self, at: usize, depth: u32) -> Option<usize> {
         let mut i = at + 1;
         loop {
@@ -585,6 +591,7 @@ impl Parser<'_> {
             match self.tokens.get(i)?.kind {
                 T::Comma => i += 1,
                 T::Gt => return Some(i + 1),
+                T::Ge => return Some(i),
                 _ => return None,
             }
         }

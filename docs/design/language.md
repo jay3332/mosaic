@@ -38,8 +38,9 @@ back before it ends, and a `//` comment can't hold a carriage return, U+0085, U+
 
 **Identifiers.** `[A-Za-z_][A-Za-z0-9_]*`, plus Unicode XID. Types, traits, enums, components, themes,
 templates and layouts are `UpperCamelCase`; everything else is `snake_case`. Case matters to the parser in
-exactly one place: a name starting with an upper-case letter may be followed by a children block, except
-behind `self.`, because `self.Card` is a view that somebody gave and not a component.
+two places: a name starting with an upper-case letter may be followed by a children block, except
+behind `self.`, because `self.Card` is a view that somebody gave and not a component, and may begin a
+second statement on a line.
 
 **Hard keywords** (never identifiers): `let var func return if else match case for in while break continue
 import export struct enum trait extend const true false none async await defer is spawn`. Directly after `func`, `.` and `?.` any word is a name, as in `key.is(.enter)`.
@@ -148,7 +149,7 @@ struct Track {
 }
 ```
 
-Fields on one line are separated by commas: `struct Person { name: string, photo: image? = none }`. Construct with `Track(id: 1, title: "Intro")`. Arguments may be positional in declaration order, but names are
+Fields on one line need nothing between them, and the formatter writes a comma: `struct Person { name: string, photo: image? = none }`. Construct with `Track(id: 1, title: "Intro")`. Arguments may be positional in declaration order, but names are
 idiomatic. `track.with(title: "Outro")` returns a changed copy.
 `private` in front of a field, constant, `computed` or function means that only the module of the declaration knows it (`export.private_member`); its tests and templates do, too. It stands before all other words: `private static func`.
 A struct with a private field that has no default is made only in its module, which has a function for others: `static func new(…)`. If all have one, others make it without them. It is `Codable` only if its module says so with `extend Token: Codable { }`, because JSON shows every field. `==` still compares all fields. An enum's cases and what belongs to a trait can't be private. In a method, fields and other methods can be used without `self.`.

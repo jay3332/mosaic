@@ -320,3 +320,75 @@ let c = "$selfish and $eventual"
       (string_content)
       (interpolation
         (identifier)))))
+
+================================================================================
+Characters and comments in an interpolation
+================================================================================
+
+const a = "x ${b.split('"')} y" // c
+const b = "x ${'}'} \${a}"
+const c = "x ${/* } */ 1} y" // c
+const d = "x ${it's} y" // c
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    (identifier)
+    (string
+      (string_content)
+      (interpolation
+        (call_expression
+          (member_expression
+            (identifier)
+            (identifier))
+          (arguments
+            (character
+              (character_content)))))
+      (string_content)))
+  (line_comment)
+  (const_declaration
+    (identifier)
+    (string
+      (string_content)
+      (interpolation
+        (character
+          (character_content)))
+      (string_content)
+      (escape_sequence)
+      (string_content)))
+  (const_declaration
+    (identifier)
+    (string
+      (string_content)
+      (interpolation
+        (block_comment)
+        (integer))
+      (string_content)))
+  (line_comment)
+  (const_declaration
+    (identifier)
+    (string
+      (string_content)
+      (string_content)
+      (string_content)))
+  (line_comment))
+
+================================================================================
+A dollar sign in front of what is no letter
+================================================================================
+
+const a = "5$。"
+const b = "5$–6$"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    (identifier)
+    (string
+      (string_content)))
+  (const_declaration
+    (identifier)
+    (string
+      (string_content))))

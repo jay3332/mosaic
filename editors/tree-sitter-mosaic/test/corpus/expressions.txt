@@ -546,3 +546,101 @@ let d = render App at (1px, 2px) with { net }
       (with_clause
         (with_entry
           (identifier))))))
+
+================================================================================
+What waits comes before the question mark
+================================================================================
+
+func f() {
+  let a = await f()?
+  let b = await a.b()[1]?
+  let c = !await spawn f()?
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_statement
+        (identifier)
+        (try_expression
+          (await_expression
+            (call_expression
+              (identifier)
+              (arguments)))))
+      (let_statement
+        (identifier)
+        (try_expression
+          (await_expression
+            (index_expression
+              (call_expression
+                (member_expression
+                  (identifier)
+                  (identifier))
+                (arguments))
+              (integer)))))
+      (let_statement
+        (identifier)
+        (unary_expression
+          (try_expression
+            (await_expression
+              (spawn_expression
+                (call_expression
+                  (identifier)
+                  (arguments))))))))))
+
+================================================================================
+Only the text behind raw is raw
+================================================================================
+
+component A {
+  Text(raw "a" + b)
+  Text(raw 4px + b)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    (type_identifier)
+    (component_body
+      (call_expression
+        (type_identifier)
+        (arguments
+          (binary_expression
+            (raw_expression
+              (string
+                (string_content)))
+            (identifier))))
+      (call_expression
+        (type_identifier)
+        (arguments
+          (raw_expression
+            (binary_expression
+              (quantity
+                (integer)
+                (unit))
+              (identifier))))))))
+
+================================================================================
+Letters of any script
+================================================================================
+
+func größe() -> int = a.über(b)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (call_expression
+      (member_expression
+        (identifier)
+        (identifier))
+      (arguments
+        (identifier)))))

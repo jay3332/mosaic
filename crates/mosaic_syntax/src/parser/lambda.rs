@@ -8,7 +8,7 @@ use crate::ast::{Block, Expr, ExprKind, Lambda, Param, Quantifier, StmtKind};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
-    /// At `(`: true when it starts `(a, b: T) =>`.
+    /// At `(`: true when it starts `(a, b: T) =>`, or this with an arrow or a result type from another language.
     pub(super) fn at_lambda(&self) -> bool {
         if self.ctx.guard {
             return false;
@@ -17,9 +17,11 @@ impl Parser<'_> {
         let mut i = self.pos + 1;
         loop {
             if kind(i) == T::RParen {
-                return kind(i + 1) == T::FatArrow;
+                return kind(i + 1) == T::FatArrow || self.at_odd_arrow(i + 1);
             }
-            if !(kind(i).is_name() || kind(i) == T::Underscore) {
+            let is_reserved =
+                kind(i).is_keyword() && matches!(kind(i + 1), T::Colon | T::Comma | T::RParen);
+            if !(kind(i).is_name() || kind(i) == T::Underscore || is_reserved) {
                 return false;
             }
             i += 1;
@@ -40,6 +42,53 @@ impl Parser<'_> {
                 _ => return false,
             }
         }
+    }
+
+    /// Whether token `i` is the `->` of `(a) -> a + 1`, or the `:` of `(a: int): int => a + 1`.
+    fn at_odd_arrow(&self, i: usize) -> bool {
+        let Some(sign) = self.tokens.get(i).filter(|t| !t.newline_before) else {
+            return false;
+        };
+        match sign.kind {
+            T::Arrow => true,
+            // `[(a): b => c]` is a map.
+            T::Colon if !self.ctx.key => self
+                .scan_type(i + 1, 0)
+                .is_some_and(|end| self.tokens[end].kind == T::FatArrow),
+            _ => false,
+        }
+    }
+
+    /// The same behind the parameters.
+    #[cold]
+    fn odd_arrow(&mut self) {
+        let sign = self.tok.span;
+        let end = self.scan_type(self.pos + 1, 0);
+        if let Some(end) = end.filter(|end| self.tokens[*end].kind == T::FatArrow) {
+            let span = sign.to(self.tokens[end - 1].span);
+            let edit = self.edit(self.prev.span.end, span.end, "");
+            self.report(
+                Diagnostic::error(
+                    "syntax.lambda",
+                    span,
+                    "the result type of a function without a name comes from its body, and isn't written",
+                )
+                .fix_edits(FixStatus::Likely, "remove it", vec![edit]),
+            );
+            while self.pos < end {
+                self.bump();
+            }
+        } else if self.at(T::Arrow) {
+            let message = "functions are written with `=>`; `->` is for types";
+            self.report(Diagnostic::error("syntax.operator", sign, message).fix(
+                FixStatus::Certain,
+                "write `=>`",
+                sign,
+                "=>",
+            ));
+            self.tok.kind = T::FatArrow;
+        }
+        self.expect(T::FatArrow);
     }
 
     /// The token after a default value that starts at token `i`: a `,` or `)`.
@@ -109,7 +158,12 @@ impl Parser<'_> {
         let start = self.tok.span.start;
         let params = if self.at(T::LParen) {
             self.list("a parameter", |p| {
-                let name = p.binding_name()?;
+                let is_reserved =
+                    p.tok.kind.is_keyword() && matches!(p.nth(1), T::Colon | T::Comma | T::RParen);
+                let name = match is_reserved {
+                    true => p.reserved_name(),
+                    false => p.binding_name()?,
+                };
                 let ty = p.eat(T::Colon).then(|| p.ty_after("`:`"));
                 if p.at(T::Eq) {
                     p.lambda_default();
@@ -131,7 +185,9 @@ impl Parser<'_> {
                 default: None,
             }]
         };
-        self.expect(T::FatArrow);
+        if !self.eat(T::FatArrow) {
+            self.odd_arrow();
+        }
         let body = self.lambda_body_deeper();
         Expr {
             span: self.span_from(start),

@@ -5,11 +5,12 @@ use mosaic_base::{Diagnostic, FixStatus};
 use super::super::Parser;
 use super::super::expr::{COMPARISON, RANGE, starts_operand};
 use super::super::recover::is_closer;
+use super::loops::POSTFIX;
 use crate::ast::{
     BinaryOp, Block, Condition, ConditionPart, Expr, ExprKind, FuncBody, If, Lambda, Pattern,
-    PatternKind, Stmt, StmtKind, UnaryOp,
+    PatternKind, Stmt, StmtKind, Type, TypeKind, UnaryOp,
 };
-use crate::token::TokenKind as T;
+use crate::token::{Token, TokenKind as T};
 
 /// Type names that start a declaration in C, Java and Dart.
 const C_TYPES: &[&str] = &[
@@ -38,10 +39,29 @@ impl Parser<'_> {
             return None;
         }
         let word = self.word();
-        let word_follows = next.kind.is_word() || next.kind == T::Underscore;
+        // `val in xs` and `val is .a` ask something about `val`.
+        let word_follows = next.kind.is_word() && !matches!(next.kind, T::In | T::Is)
+            || next.kind == T::Underscore;
         match word {
-            "mut" | "val" | "auto" if word_follows => {
+            // `val (a, b) = pair`, from Kotlin
+            "mut" | "val" | "auto"
+                if word_follows
+                    || next.kind == T::LParen
+                        && self
+                            .pair(self.pos + 1)
+                            .is_some_and(|close| self.tokens[close + 1].kind == T::Eq) =>
+            {
                 self.read_as(if word == "mut" { T::Var } else { T::Let });
+                Some(self.add(Self::let_stmt))
+            }
+            // `final int x = 1`, from Java and Dart
+            "final" if next.kind.is_name() && self.nth(2).is_name() && self.nth(3) == T::Eq => {
+                let message = "`let` says that a value never changes, so there is no `final`";
+                self.drop_word("syntax.keyword", message.to_owned(), None);
+                Some(self.add(Self::c_declaration))
+            }
+            "final" if next.kind.is_name() && matches!(self.nth(2), T::Eq | T::Colon) => {
+                self.read_as(T::Let);
                 Some(self.add(Self::let_stmt))
             }
             "elif" | "elseif" | "elsif" if !self.is_own(word) => {
@@ -72,26 +92,15 @@ impl Parser<'_> {
                 Some(self.add_kind(Self::do_while))
             }
             "try" | "do" if next.kind == T::LBrace => {
-                self.report(
-                    Diagnostic::error(
-                        "syntax.try",
-                        self.tok.span,
-                        format!(
-                            "there is no `{word}`; a function that can fail returns a `Result`"
-                        ),
-                    )
-                    .note("Use `match` on the result, or pass the error on with postfix `?`."),
-                );
+                self.no_exceptions();
                 self.bump();
                 self.beside(Self::block);
-                while matches!(self.word(), "catch" | "except" | "finally") {
-                    while !(self.at(T::LBrace) || is_closer(self.tok.kind)) {
-                        self.skip_one();
-                    }
-                    if self.at(T::LBrace) {
-                        self.beside(Self::block);
-                    }
-                }
+                self.skip_catches();
+                Some(false)
+            }
+            "catch" | "except" if word_follows => {
+                self.no_exceptions();
+                self.skip_catches();
                 Some(false)
             }
             "throw" | "raise" if starts_operand(next.kind) && !self.is_own(word) => {
@@ -103,6 +112,9 @@ impl Parser<'_> {
             "foreach" if (word_follows || next.kind == T::LParen) && !self.is_own(word) => {
                 self.read_as(T::For);
                 Some(self.stmt())
+            }
+            "unless" if (word_follows || starts_operand(next.kind)) && !self.is_own(word) => {
+                Some(self.add_kind(Self::unless))
             }
             "fn" | "def" | "function" | "fun" if word_follows && next.kind.is_name() => {
                 self.read_as(T::Func);
@@ -117,6 +129,67 @@ impl Parser<'_> {
             }
             _ if next.kind.is_name() && self.misspelled(STATEMENTS) => Some(self.stmt()),
             _ => None,
+        }
+    }
+
+    /// `unless a { … }`, from Ruby.
+    #[cold]
+    fn unless(&mut self) -> StmtKind {
+        let word = self.tok.span;
+        self.bump();
+        let start = self.tok.span.start;
+        let cond = self.head(|p| p.beside(|p| p.expr_after("`unless`")));
+        let is_alone = matches!(cond.kind, ExprKind::Paren(_))
+            || !self.operand(&cond, POSTFIX).starts_with('(');
+        let mut edits = vec![self.edit(word.start, start, if is_alone { "if !" } else { "if !(" })];
+        if !is_alone {
+            edits.push(self.edit(cond.span.end, cond.span.end, ")"));
+        }
+        self.report(
+            Diagnostic::error("syntax.keyword", word, "`unless` is written `if !`").fix_edits(
+                FixStatus::Certain,
+                "write `if !`",
+                edits,
+            ),
+        );
+        let then = self.beside(Self::block);
+        let or_else = self.eat(T::Else).then(|| self.beside(Self::block));
+        let cond = Expr {
+            span: cond.span,
+            kind: ExprKind::Unary(UnaryOp::Not, Box::new(cond)),
+        };
+        StmtKind::Expr(Expr {
+            span: self.span_from(word.start),
+            kind: ExprKind::If(Box::new(If {
+                cond: Condition {
+                    parts: vec![ConditionPart::Expr(cond)],
+                },
+                then,
+                or_else,
+            })),
+        })
+    }
+
+    /// At `try` and `catch`.
+    #[cold]
+    fn no_exceptions(&mut self) {
+        let word = self.word();
+        let message = format!("there is no `{word}`; a function that can fail returns a `Result`");
+        self.report(
+            Diagnostic::error("syntax.try", self.tok.span, message)
+                .note("Use `match` on the result, or pass the error on with postfix `?`."),
+        );
+    }
+
+    /// `catch e { … }` and the like.
+    fn skip_catches(&mut self) {
+        while matches!(self.word(), "catch" | "except" | "finally") {
+            while !(self.at(T::LBrace) || is_closer(self.tok.kind)) {
+                self.skip_one();
+            }
+            if self.at(T::LBrace) {
+                self.beside(Self::block);
+            }
         }
     }
 
@@ -511,25 +584,40 @@ impl Parser<'_> {
             let params: Vec<String> = func
                 .params
                 .iter()
-                .map(|p| {
-                    let ty = p.ty.as_ref().map_or("", |t| self.slice(t.span));
-                    format!("{}: {ty}", p.name.name)
+                .map(|p| match &p.ty {
+                    Some(ty) => format!("{}: {}", p.name.name, self.slice(ty.span)),
+                    None => p.name.name.to_string(),
                 })
                 .collect();
             let word = if func.is_async { "async " } else { "" };
-            let text = format!("let {} = {word}({}) => ", func.name.name, params.join(", "));
-            let edit = self.edit(start.start, body_start, text);
+            let first = self.tokens.partition_point(|t| t.span.start < body_start);
+            let inside = &self.tokens[first..self.pos];
             // A value isn't known inside of itself.
-            let tokens = self.tokens[..self.pos].iter().rev();
-            let mut inside = tokens.take_while(|t| t.span.start >= body_start);
-            let calls_itself =
-                inside.any(|t| t.kind.is_name() && self.slice(t.span) == func.name.name.as_str());
-            let status = if calls_itself {
-                FixStatus::Likely
-            } else {
-                FixStatus::Certain
+            let calls_itself = inside
+                .iter()
+                .any(|t| t.kind.is_name() && self.slice(t.span) == func.name.name.as_str());
+            let is_plain = calls_itself || func.params.iter().any(|p| p.is_out || p.ty.is_none());
+            let has_default = func.params.iter().any(|p| p.default.is_some());
+            let status = match is_plain || has_default {
+                true => FixStatus::Likely,
+                false => FixStatus::Certain,
             };
+            let ty = match &func.ret {
+                Some(ret) if self.says_type(ret, inside) => {
+                    let types: Vec<&str> = (func.params.iter())
+                        .filter_map(|p| p.ty.as_ref().map(|ty| self.slice(ty.span)))
+                        .collect();
+                    format!(": {word}({}) -> {}", types.join(", "), self.slice(ret.span))
+                }
+                _ => String::new(),
+            };
+            let name = func.name.name;
+            let text = format!("let {name}{ty} = {word}({}) => ", params.join(", "));
+            let edit = self.edit(start.start, body_start, text);
             diagnostic = diagnostic.fix_edits(status, "make it a value", vec![edit]);
+            if has_default {
+                diagnostic = diagnostic.note("Its parameters have no default values then.");
+            }
         }
         self.report(diagnostic);
         let body = match body {
@@ -562,6 +650,21 @@ impl Parser<'_> {
                 or_else: None,
             },
         })
+    }
+
+    /// Whether the result type of a function says more than its body, whose tokens are `inside`: `none`, `.a`, `[]` and
+    /// `1` take their type from what is around them.
+    fn says_type(&self, ret: &Type, inside: &[Token]) -> bool {
+        let is_open = |kind: T| match kind {
+            T::None | T::Dot | T::LBracket => true,
+            T::Number => self.slice(ret.span) == "float",
+            _ => false,
+        };
+        matches!(ret.kind, TypeKind::Optional(_))
+            || inside.first().is_some_and(|t| is_open(t.kind))
+            || inside
+                .windows(2)
+                .any(|w| w[0].kind == T::Return && is_open(w[1].kind))
     }
 
     /// `_ = f()`

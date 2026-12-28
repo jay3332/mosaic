@@ -8,7 +8,7 @@ The judgments and the conversions are those of #sec("types").
 == Constant expressions <expressions-constants>
 
 A #term[constant expression] is what stands after `=` in a `const`, or anything else that #sec("types-refinements") evaluates while compiling.
-It has the same value as anywhere else. It must be pure and can't use `print`. It can use other constants, pure functions, and pure foreign functions.
+It has the same value as anywhere else. It must be pure and can't use `print`. It can use other constants and pure functions, but no foreign ones.
 
 Constants are evaluated while compiling, also those that nothing uses, with three exceptions:
 
@@ -17,7 +17,7 @@ Constants are evaluated while compiling, also those that nothing uses, with thre
 - A constant of a type with type parameters whose value depends on them has a value for each type, and that is evaluated when the program uses it.
 
 #error-rule("const.stops")[A constant expression, or a call of a `const` function (#sec("expressions-const-calls")), that is evaluated while compiling stops, for example by an overflow or by `panic`.]
-#error-rule("const.not_pure")[A constant expression or the body of a `const` function has an effect, or uses a state, a property, a service, a context, a token of a theme, or `print`.]
+#error-rule("const.not_pure")[A constant expression or the body of a `const` function has an effect, or uses a state, a property, a service, a context, or `print`. For a token of a theme it is `token.no_theme`.]
 #error-rule("const.cycle")[A constant needs its own value: its expression, a function that this calls, the default of an argument that this leaves out, or the condition of a refinement type for which `from` tests a value, mentions it directly or through others. The compiler follows every use in the text, also one that would never run.]
 #error-rule("const.too_much", severity: "warning")[A constant, or a call of a `const` function that would be evaluated while compiling, needs more work than an implementation does for one constant expression, so it is evaluated when the program gets there. There is one warning for each constant, and one for each function that is called.]
 
@@ -504,7 +504,7 @@ In words: a lambda fits a function type if its body gives the result type when t
 - If no function type is expected, every parameter needs a written type, and the result type is found from the body.
 - After `=>`, an expression is the result. A block gives its result with `return`, like the body of a function. If the result type is `View`, a block is a view block (#sec("views-blocks")).
 - If the result type is known to be `void`, the body can have any type, and its value is dropped: `() => count += 1` and `() => list.pop()` both fit `() -> void`.
-- If no result type is known, it is that of the expression after `=>`, or the join of the types after `return` in the block, or `void` if it has none.
+- If no result type is known, it is that of the expression after `=>`, or the join of the types after `return` in the block, or `void` if it has none. If the body has a postfix `?` on an optional, outside of inner lambdas, and this type isn't an optional, it becomes one. For `void`, this `?` is the error `try.type`.
 - `async` in front makes an `async` function value. A lambda fits an `async` type only with it, and other types only without. There is one short form: where an `async` type is expected, a lambda without `async` whose body is a call of an async function, as in `i => load(i)`, means `async i => await load(i)`.
 
 #error-rule("type.parameters")[A lambda has another number of parameters than the function type that is expected.]
@@ -699,7 +699,7 @@ A string with interpolations is evaluated from left to right. Each `$name` and `
   [structs and enums with `Describable`], [what `describe()` gives],
 )
 
-*A `float`.* NaN is `NaN`, the infinities are `Infinity` and `-Infinity`, and both zeros are `0`. Otherwise, let $d$ be the shortest sequence of decimal digits, and $n$ the whole number, for which $0.d times 10^n$ is nearer to $|x|$ than to any other `float`; of several with the same length, the one nearest to $|x|$, and of two that are as near, the one whose last digit is even. Let $k$ be the number of digits. The text is `-` if $x < 0$, and then:
+*A `float`.* NaN is `NaN`, the infinities are `Infinity` and `-Infinity`, and both zeros are `0`. Otherwise, let $d$ be the shortest sequence of decimal digits, and $n$ the whole number, for which $0.d times 10^n$, read as a literal, is $|x|$; of several with the same length, the one nearest to $|x|$, and of two that are as near, the one whose last digit is even. Let $k$ be the number of digits. The text is `-` if $x < 0$, and then:
 
 #table(
   columns: (auto, 1fr, auto),
