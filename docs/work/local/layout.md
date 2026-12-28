@@ -1,6 +1,6 @@
 # Native code: smaller structs, and parts that are lent
 Status: working
-Updated: 2026-12-28 09:35 UTC
+Updated: 2026-12-28 08:41 UTC
 Paths: crates/mosaic_c/src/types, crates/mosaic_c/src/code/constant.rs, later crates/mosaic_ir/src/uses
 
 By the eighth machine, on top of `local/repairs`. **Taken from the list:** steps 4 and 5 of [low-level.md 10](../../design/low-level.md#10-order-of-building).
