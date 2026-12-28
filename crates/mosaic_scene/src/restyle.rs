@@ -17,7 +17,7 @@ const MOST_ROUNDS: usize = 4;
 
 /// What the conditions of one node's rules look at.
 struct NodeFacts<'a> {
-    state: u8,
+    state: u16,
     dark: bool,
     reduced_motion: bool,
     can_hover: bool,

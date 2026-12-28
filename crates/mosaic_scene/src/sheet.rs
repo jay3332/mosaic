@@ -152,7 +152,7 @@ impl Holding {
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub(crate) struct Asks {
     /// Bits of [`mosaic_abi::Interaction`].
-    pub state: u8,
+    pub state: u16,
     pub dark: bool,
     pub reduced_motion: bool,
     pub can_hover: bool,

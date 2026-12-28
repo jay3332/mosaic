@@ -194,7 +194,7 @@ impl Scene {
 
     /// The bits of `state` that input is responsible for, by what is known here. For tests.
     #[cfg(test)]
-    pub(crate) fn expected_state(&self, ix: u32) -> u8 {
+    pub(crate) fn expected_state(&self, ix: u32) -> u16 {
         use crate::node::bit;
         let id = self.nodes.id(ix);
         let mut state = 0;

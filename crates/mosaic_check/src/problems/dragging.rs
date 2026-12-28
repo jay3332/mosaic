@@ -139,15 +139,15 @@ impl Visitor for Handlers<'_> {
 }
 
 /// What a handler does besides changing the state around it.
-struct Does<'p> {
+pub(super) struct Does<'p> {
     program: &'p Program,
     seen: Set<FuncId>,
     /// It tells others, or does something for a press that doesn't move.
-    is_more: bool,
+    pub is_more: bool,
 }
 
 impl<'p> Does<'p> {
-    fn of(program: &'p Program, func: FuncId) -> Self {
+    pub fn of(program: &'p Program, func: FuncId) -> Self {
         let mut does = Self {
             program,
             seen: Set::default(),

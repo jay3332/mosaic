@@ -1,0 +1,282 @@
+## views that are carried
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  state files = 0
+  state is_full = false
+  computed first = tasks.get(0)
+  Column(
+    when targeted { set background = color.accent_soft },
+    on drop(task: Task, before: Task?) if !is_full, task.id > 0 => tasks.place(task, before: before, by: t => t.id),
+    on drop(task: Task, before: Task?) { print("${task.title} ${before?.title ?? "end"}") },
+    on drop(items: List<DropItem>) if !is_full => files += items.count,
+  ) {
+    Heading("$files", level: 2)
+    for task in tasks key task.id {
+      Column {
+        Row(carry: if is_full { none } else { task }, when carried { set shadow = shadow.lg }) {
+          Icon(.grip_vertical, label: "Move", grip: true)
+          Text(task.title)
+        }
+      }
+    }
+    Box(carry: first) { "The first" }
+  }
+}
+
+## what a drop takes
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write")]
+  Column {
+    Box(on drop => print("a")) { "a" }
+    Box(on drop(items) => print("b")) { "b" }
+    Box(on drop(some: List<Task>) => print("c")) { "c" }
+    Box(on drop(items: List<DropItem>, before: Task?) => print("d")) { "d" }
+    Column(on drop(task: Task, before: Task) => print("e")) {
+      for task in tasks key task.id { Row(carry: task) { task.title } }
+    }
+    Box(on drop(task: Task, before: Task?, more: int) => print("f")) { "f" }
+    Box(on click(p: Pointer) => print("g")) { "g" }
+  }
+}
+>> drop.type 9:12 `drop`: `drop` takes what the type says, and here is none
+>>   note: `on drop(task: Task) => …` takes a view with `carry: task`, and `on drop(items: List<DropItem>) => …` files and text from other programs
+>>   fix (likely): take files and text from other programs: 9:16 `` -> `(_: List<DropItem>)`
+>> drop.type 10:17 `items`: `drop` takes what the type says, and here is none
+>>   note: `on drop(task: Task) => …` takes a view with `carry: task`, and `on drop(items: List<DropItem>) => …` files and text from other programs
+>>   fix (likely): take files and text from other programs: 10:22 `` -> `: List<DropItem>`
+>> drop.type 11:23 `List<Task>`: only one thing is carried at a time, never a list of them
+>>   fix (likely): take one `Task`: 11:23 `List<Task>` -> `Task`
+>> event.parameters 12:40 `before`: what comes from another program goes to the whole view, not to a place between its items
+>> drop.place 13:40 `Task`: behind the last item there is no item, so this can be `none`
+>>   fix (certain): add `?`: 13:44 `` -> `?`
+>> event.parameters 16:44 `more`: `drop` only brings what was carried and the item behind its new place
+>> syntax.handler 17:19 `: Pointer`: handler parameters have no types; the event declares them
+>>   fix (certain): remove the type: 17:19 `: Pointer` -> ``
+
+## conditions of drops
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write")]
+  Column(
+    on drop(task: Task, before: Task?) if before == none => tasks.place(task, before: before, by: t => t.id),
+    on drop(items: List<DropItem>) if items.count > 1 => print("files"),
+    on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id),
+    on drop(task: Task, before: Task?) if task.id > 1 => tasks.place(task, before: before, by: t => t.id),
+  ) {
+    for task in tasks key task.id { Row(carry: task) { task.title } }
+  }
+}
+>> event.guard 9:43 `before == none`: the condition can't ask about `before`
+>>   note: the place is only looked for once something takes it
+>>   note: ask in the handler, which can do nothing then
+>> event.guard 10:39 `items.count > 1`: the condition can't ask about `items`
+>>   note: other programs only say what they bring when it is let go
+>>   note: ask in the handler, which can do nothing then
+>> event.duplicate 12:8 `drop`: each `Task` goes to the `drop` before this one
+>>   11:8 `drop`: this one has no condition
+>>   note: the one without a condition comes last
+
+## what can be carried
+struct Step {
+  name: string
+  run: () -> void
+}
+
+component Steps {
+  property steps: List<Step>
+  Column(on drop(step: Step) => print(step.name)) {
+    for step in steps key step.name {
+      Row(carry: step) { step.name }
+      Row(carry: step.name, on drag(d) => print(d.offset.x)) { step.name }
+    }
+    Box(on drop(name: string) => print(name)) { "name" }
+  }
+}
+>> carry.type 8:24 `Step`: a `Step` can't be carried, because nobody could tell two of them apart
+>>   note: it holds a `() -> void`: carry something without it, such as its `id`
+>> carry.type 11:18 `step`: a `Step` can't be carried, because nobody could tell two of them apart
+>>   note: it holds a `() -> void`: carry something without it, such as its `id`
+>> carry.drag 11:32 `drag`: `carry` and `on drag` stand on one view, and both want the same movement
+>>   11:18 `step.name`: it carries this
+>>   note: put one of them on a view inside of it, which wins where it is
+
+## places that a drop has
+struct Task {
+  id: int
+  title: string
+}
+
+component Handle {
+  Icon(.grip_vertical, label: "Move", grip: true)
+}
+
+component Rows {
+  property tasks: List<Task>
+  property row: (Task) -> View
+  Column {
+    for task in tasks key task.id { row(task) }
+  }
+}
+
+component Board {
+  state tasks = [Task(1, "Write")]
+  state other = [Task(2, "Send")]
+  Column {
+    Rows(tasks: tasks, on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) task => Row(carry: task) { Handle(); task.title }
+    Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
+      for task in tasks key task.id { task.title }
+    }
+    Column(on drop(task: Task, before: Task?) => print("two")) {
+      for task in tasks key task.id { Row(carry: task) { task.title } }
+      for task in other key task.id { Row(carry: task) { task.title } }
+    }
+    Column(on drop(task: Task, before: Task?) => print("several")) {
+      for task in tasks key task.id {
+        Row(carry: task) { task.title }
+        Text("below")
+      }
+    }
+    Box(on drop(task: Task, before: Task?) => print("box")) {
+      for task in tasks key task.id { Row(carry: task) { task.title } }
+    }
+  }
+}
+>> drop.items 23:12 `on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)`: there are no places here: no `for` in this view carries a `Task`
+>>   note: write `carry: …` on the view of each item, or leave out the second parameter to take it as a whole
+>> drop.items 26:12 `on drop(task: Task, before: Task?) => print("two")`: two lists of `Task` are in this view, and only one can have the places
+>>   27:7 `for task in tasks key task.id { Row(carry: task) { task.title } }`: this is one of them
+>>   28:7 `for task in other key task.id { Row(carry: task) { task.title } }`: this is another one
+>>   note: write `on drop` on the view around each of them
+>> drop.items 30:12 `on drop(task: Task, before: Task?) => print("several")`: the places are between views, and this `for` makes several for an item
+>>   31:7 `for task in tasks key task.id {…`: put them into a `Column` or `Row`
+>> drop.items 36:9 `on drop(task: Task, before: Task?) => print("box")`: the items stand in a `Box`, which has no places between them
+>>   37:7 `for task in tasks key task.id { Row(carry: task) { task.title } }`: put them into a `Column`, `Row`, `Flow` or `Grid`
+
+## grips without a view that is carried
+struct Task {
+  id: int
+  title: string
+}
+
+component Handle {
+  Icon(.grip_vertical, label: "Move", grip: true)
+}
+
+export component Knob {
+  Icon(.grip_vertical, label: "Move", grip: true)
+}
+
+component Board {
+  state task = Task(1, "Write")
+  Column(on drop(other: Task) => task = other) {
+    Row(carry: task) { Knob(); task.title }
+    Row { Knob(); Handle(); Box(grip: true) { "here" } }
+  }
+}
+>> grip.alone 7:45 `true`: there is nothing to pick up: no view around this one has `carry`
+>>   note: write `carry: …` on the view that goes on its way, with this one in it
+>> grip.alone 18:11 `Knob()`: there is nothing to pick up: no view around this one has `carry`
+>>   note: write `carry: …` on the view that goes on its way, with this one in it
+>> grip.alone 18:39 `true`: there is nothing to pick up: no view around this one has `carry`
+>>   note: write `carry: …` on the view that goes on its way, with this one in it
+
+## views that are carried and nobody takes
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state task = Task(1, "Write")
+  state name = "Ada"
+  Column {
+    Row(carry: task) { task.title }
+    Row(carry: task.title) { task.title }
+    Row(carry: name) { name }
+    Box(on drop(title: string) => name = title) { "a" }
+    Box(on drop(number: int) => print(number)) { "b" }
+  }
+}
+>> warning carry.nowhere 10:16 `task`: nothing in the program takes a `Task`
+>>   note: there are targets for `string` and `int`
+>> warning carry.plain 12:16 `name`: every `string` that is carried goes to the same places
+>>   11:16 `task.title`: this is a `string`, too
+>>   note: carry the thing itself, or give its `id` a type of its own
+>> warning drop.nothing 14:9 `on drop(number: int) => print(number)`: nothing in the program carries an `int`
+>>   note: views carry `Task` and `string`
+
+## an item that ends up in two lists
+struct Task {
+  id: int
+  title: string
+}
+
+component Tasks {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id { Row(carry: task) { task.title } }
+  }
+}
+
+component Main {
+  Column {
+    Tasks()
+    Tasks()
+  }
+}
+>> warning drop.copies 8:10 `on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)`: a `Task` from another `Tasks` can be let go here, and stays there too
+>>   note: take only what is in the list: `on drop(item: …, before: …) if items.contains(item) => …`
+>>   note: or keep all lists in one place, such as a `service`
+
+## an item that stays in its list
+struct Task {
+  id: int
+  title: string
+}
+
+component Tasks {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task?) if tasks.contains(task) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id { Row(carry: task) { task.title } }
+  }
+}
+
+component Main {
+  Column {
+    Tasks()
+    Tasks()
+  }
+}
+
+## conditions that change something
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state count = 0
+  state task = Task(1, "Write")
+  func asks() -> bool { count += 1; return true }
+  Column {
+    Row(carry: task) { task.title }
+    Box(on drop(other: Task) if asks() => task = other) { "$count" }
+  }
+}
+>> effect.not_pure 12:33 `asks`: `asks` has effects, so it can't be called in pure code
+>>   note: `asks` changes a state
+>>   note: the condition is asked again and again while something is carried over the view

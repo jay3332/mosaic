@@ -175,7 +175,9 @@ A program that never changes such an attribute writes it into the HTML. If it do
 
 | Condition | Selector for the view with the class `d` |
 |---|---|
-| `hovered` | `@media(hover:hover){.d:hover{…}}`; with a handler for `drop` also `.d[data-over]` |
+| `hovered` | `@media(hover:hover){.d:hover{…}}` |
+| `targeted` | `.d[data-targeted]`, which the runtime sets while something is over a view that takes it |
+| `carried` | `.d[data-carried]` |
 | `pressed` | `.d:active` |
 | `focused` | `.d:focus-within`, or `.d:focus` if nothing inside can have the focus |
 | `focus_visible` | `.d:focus-visible` |

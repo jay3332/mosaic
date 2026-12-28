@@ -137,7 +137,7 @@ pub(crate) mod dirty {
 }
 
 /// The bit of an [`Interaction`] in [`Node::state`].
-pub(crate) const fn bit(what: Interaction) -> u8 {
+pub(crate) const fn bit(what: Interaction) -> u16 {
     1 << what as u8
 }
 
@@ -384,7 +384,7 @@ pub(crate) struct Node {
     pub rules: u32,
     pub kind: NodeKind,
     /// One bit per [`Interaction`].
-    pub state: u8,
+    pub state: u16,
     /// See [`dirty`].
     pub dirty: u8,
     /// Whose tokens it uses, in `Scene::themes`.

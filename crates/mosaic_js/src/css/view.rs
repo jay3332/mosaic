@@ -33,8 +33,6 @@ pub struct Meaning {
     pub disabled_around: bool,
     /// Something inside can have the focus.
     pub focus_inside: bool,
-    /// Something can be dropped on it, so the runtime sets `data-over`.
-    pub takes_drops: bool,
     /// People click, drag or press it, and it isn't a `<button>`, so its text can't be selected.
     pub is_pressed: bool,
     /// It has a `theme`, so its element has `data-theme`.
@@ -53,7 +51,6 @@ impl Default for Meaning {
             has_disabled: false,
             disabled_around: false,
             focus_inside: true,
-            takes_drops: false,
             is_pressed: false,
             has_theme: false,
             has_leaving: false,
@@ -319,11 +316,11 @@ pub(crate) struct Blocks<'a, 'p> {
 
 impl Blocks<'_, '_> {
     /// The blocks of what a view has by itself, or of what a call adds. `owner` has the slots.
-    pub fn of(&self, owner: ViewId, own: &Own, takes_drops: bool) -> Vec<Block> {
+    pub fn of(&self, owner: ViewId, own: &Own) -> Vec<Block> {
         let mut out = Vec::new();
         self.add(None, &own.style.base, owner, own, &mut out);
         for rule in &own.style.rules {
-            let when = self.when(&rule.cond, owner, own, takes_drops);
+            let when = self.when(&rule.cond, owner, own);
             if !when.is_never() {
                 self.add(Some(when), &rule.values, owner, own, &mut out);
             }
@@ -424,17 +421,12 @@ impl Blocks<'_, '_> {
         out.extend(more);
     }
 
-    fn when(&self, cond: &Cond, owner: ViewId, own: &Own, takes_drops: bool) -> When {
-        let inner = |cond: &Cond| self.when(cond, owner, own, takes_drops);
+    fn when(&self, cond: &Cond, owner: ViewId, own: &Own) -> When {
+        let inner = |cond: &Cond| self.when(cond, owner, own);
         match cond {
             Cond::Interaction(Interaction::Hovered) => {
                 let hovered = When::fact(Fact::State(Interaction::Hovered));
-                let hovered = When::fact(Fact::CanHover).and(&hovered);
-                if takes_drops {
-                    hovered.or(When::fact(Fact::Attribute("[data-over]")))
-                } else {
-                    hovered
-                }
+                When::fact(Fact::CanHover).and(&hovered)
             }
             Cond::Interaction(what) => When::fact(Fact::State(*what)),
             Cond::Dark => self.read.themes.dark(),

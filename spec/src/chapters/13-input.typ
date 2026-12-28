@@ -71,7 +71,7 @@ This is checked when the pointer moves, before `pointer_move`, and after every f
 
 *Inert views.* `inert: true` takes a view, everything in it and the layers attached to it out of all that a person can do: it is never hit, never has the focus, and isn't in the tree for assistive technology. It is still laid out and painted, and `when disabled` doesn't hold in it. What is behind it can be hit through it, unless it is a modal layer: that one keeps everybody from what is behind it.
 
-While something is dragged over a window, the innermost view of the chain that has a handler for `drop` is `hovered`, if it would get the `drop`. It gets no `hover` for this.
+While something is dragged over a window from another program, the view that would get it is `targeted` (#sec("input-carry")). It isn't `hovered` for this, and gets no `hover`.
 
 A `Layer` with `hover_only` is shown while the innermost view around the pointer or the focus that such a layer is attached to is the one that it is attached to: 400ms after the pointer has come, or at once when the view gets the focus by a key. It goes away when the pointer or the focus leaves, and on any press.
 
@@ -89,7 +89,7 @@ When a press starts:
 When the pointer has moved during a press:
 
 + `pointer_move` is offered to all.
-+ If nothing has claimed the press, and the pointer is more than 3px away from the start, or 10px for a finger or a pen, go through the chain from the inside out. The first view that takes part in the drag, that is a `TextInput` or a `selectable` text in which a mouse or a pen selects, or that is a `Scroll` that can move in this direction, claims the press. A `Scroll` only claims those of fingers. "This direction" is the axis along which the pointer is farther away.
++ If nothing has claimed the press, and the pointer is more than 3px away from the start, or 10px for a finger or a pen, go through the chain from the inside out. The first view that takes part in the drag, that has a `carry` (#sec("input-carry")), that is a `TextInput` or a `selectable` text in which a mouse or a pen selects, or that is a `Scroll` that can move in this direction, claims the press. A `Scroll` only claims those of fingers. "This direction" is the axis along which the pointer is farther away.
 + The view that takes part in the drag gets `drag` with the phase `.moved`.
 
 Several things can want the same press: a scroll, a drag, a gesture, a click. One of them can #term[claim] it, and only once: a view as above, a gesture with `claim()` (#sec("input-claim-call")), or the system at any time, for example to switch to another window. What isn't claimed at the end can be a click. When a press is claimed:
@@ -165,6 +165,100 @@ How a scroll goes on after the finger is lifted, or bounces at its ends, is up t
 
 #choice[Whether there are scroll bars is up to the platform. A press of the mouse on one moves it and reaches no view.]
 
+== Carrying views <input-carry>
+
+A view with `carry: value` can be taken to another place, and brings the value there. A view with a handler for `drop` takes things. The handler says with the type of its first parameter what it takes, and nothing happens in the program before the view is let go.
+
+#example[A list whose rows people put in another order:
+```mosaic
+struct Song {
+  id: int
+  title: string
+}
+
+component Queue {
+  state songs: List<Song> = [Song(1, "Blue"), Song(2, "Green")]
+  Column(gap: space.xs, on drop(song: Song, before: Song?) => songs.place(song, before: before, by: s => s.id)) {
+    for song in songs key song.id {
+      Row(carry: song, pad: space.sm, when carried { set shadow = shadow.lg }) { song.title }
+    }
+  }
+}
+```]
+
+*What is carried.* The value of `carry` has a type that is `Equatable`. With `none`, the view can't be carried now. A `List` is never carried.
+
+*What is taken.*
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Written][Takes],
+  [`on drop(task: Task)`], [a view that carries a `Task`, onto the view as a whole],
+  [`on drop(task: Task, before: Task?)`], [the same, at a place between its items. `before` is the item behind the place, and `none` if it is the last place. It can have another type than what is carried],
+  [`on drop(items: List<DropItem>)`], [files and text from other programs],
+)
+
+Only this very type counts: a `Task?` as the value of `carry` is a `Task`, and nothing else is converted.
+The handler can have a condition, as those for `key` (#sec("input-keys")): `on drop(task: Task) if !is_full => …`. It has no effects, and can use the first parameter, but not `before`, nor the items from other programs, which are only known once they are let go (#code-ref("event.guard")).
+A call can have any number of these handlers. The first one that takes the type and whose condition holds gets the view. The handlers of a component's own outermost view come before those of its call.
+
+*Picking up.* A press on a view with `carry` picks it up and claims the press (#sec("input-claims")) once the pointer is more than 3px away from the start, or 10px for a pen. A finger picks it up when it has rested for 500ms. If the finger is then let go within 10px of the start, nothing has moved, and the innermost view with a handler for `long_press` gets that, or else the one for `context_menu`; on a view with `carry`, both always wait for the end of the press.
+`grip: true` on a view is a handle: there, a finger picks up after 10px. It picks up the innermost view around it that has a `carry`, also out of a layer. A `disabled` view isn't picked up.
+At most one view in a window is carried. While it is, it is `carried` (#sec("style-conditions")).
+
+If the view stands in an item of a list whose target takes it (see below), the whole item is on its way: all that the block of the `for` makes for it.
+
+*On the way.* The view itself moves with the pointer: in front of everything else, not cut by what is around it, and with the size that it had. It isn't hit. If no target around it takes its value, its picture stays in its old place too.
+
+The _target_ is the innermost view of the chain under the pointer that has a handler which takes the value. It isn't in the carried view, nor `disabled`. It is `targeted`.
+The _items_ of a handler with `before` are those of the one `for` in the target whose items carry the type of `before`, at any depth, but not in another target with a handler for the same types. The view in which these items stand is a `Column`, `Row`, `Flow` or `Grid`.
+The _place_ is found so: leave out the carried item. The corner of a place is the start corner of the item behind it, and for the last place the corner where one more item would begin. The corner of the place where the carried item comes from is the one that it had. The place with the corner that is closest to the start corner of the carried view counts, and the first of several.
+
+Both are looked for in the _resting layout_: the one with the carried view in its old place, no room for it anywhere, no view `targeted`, and without motion. So what is shown on the way never changes where the view would go.
+At the place, the list has room as large as the carried view, and its other items move there with their `animate`, or else with `motion.settle`.
+
+*Letting go.* When the press ends, the target and the place are found once more. The handler runs, as one turn, with the value that `carry` has now. Without a target, and at the place where the view comes from, nothing runs. Then the view moves from where it is to its box. If the program shows another view for it, that is the item of the target with the same `key`, which takes over. If there is none, it fades out.
+Nothing runs either when it is cancelled: by Escape, by the system that takes the pointer away, or because the view was removed, was disabled or has no `carry` any more.
+
+#example[A folder takes notes that aren't in it yet, and files from other programs:
+```mosaic
+struct Note {
+  id: int
+  folder: string
+}
+
+component Folder {
+  property name: string
+  event put(note: Note)
+  event read(files: List<DropItem>)
+  Row(
+    pad: space.md,
+    when targeted { set background = color.accent_soft },
+    on drop(note: Note) if note.folder != name => put(note),
+    on drop(files: List<DropItem>) => read(files),
+  ) { name }
+}
+
+component Shelf {
+  state note = Note(1, "Mail")
+  Column {
+    Box(carry: note) { "A note" }
+    Folder(name: "Old", on put(n) => note = n.with(folder: "Old"), on read(files) => print(files.count))
+  }
+}
+```]
+
+#error-rule("carry.type")[The value of `carry`, or the type of what a `drop` takes, isn't `Equatable`.]
+#error-rule("carry.drag")[A call has `carry` and a handler for `drag`.]
+#error-rule("drop.type")[A handler for `drop` doesn't say the type of what it takes, or takes a `List` of something else than `DropItem`.]
+#error-rule("drop.place")[The second parameter of a handler for `drop` isn't optional.]
+#error-rule("drop.items")[A handler for `drop` has a second parameter, and the text shows that there are no places for it: no `for` in the view has items that carry its type, there are several such `for`s, the block of the `for` makes several views for an item, or the items stand in something else than a `Column`, `Row`, `Flow` or `Grid`.]
+#error-rule("grip.alone")[A view has `grip`, and the text shows that no view around it has a `carry`. In an exported component, this is asked where the component is used.]
+#error-rule("carry.nowhere", severity: "warning")[A view carries something for which the program has no `drop`.]
+#error-rule("drop.nothing", severity: "warning")[A `drop` takes something that no view of the program carries.]
+#error-rule("carry.plain", severity: "warning")[Two places of the program carry the same type, and it is a number, a `bool`, a `char`, a `string` or a `Color`. All of them go to the same targets.]
+#error-rule("drop.copies", severity: "warning")[A `drop` with places and without a condition only changes a `List` in a `state` of its own component, of which there can be several. An item of another one can then be put here, and stays there as well.]
+
 == Keyboard <input-keyboard>
 
 A key goes to the chain of the view that has the focus. If none has it, it goes to the layer in front that is modal or has a handler for `dismiss`, or if there is none, to the outermost view of the window. So keys never go to a tooltip.
@@ -198,7 +292,7 @@ A handler for `key` can have a condition: `on key(k) if k.is(.escape) => close()
 - The body gives no value. `return` leaves it, and `return e` is an error (#code-ref("statement.return")). If it contains `await` or `spawn`, all of it is a task that starts with the key. In a phase of a gesture nothing can wait, there as elsewhere (#code-ref("gesture.handler")).
 - A call of a view, or a phase of a gesture, can have any number of these handlers, and after them one without a condition, which gives a value as above. They are asked in the order in which they are written.
 
-Other events have no conditions, because nobody else would get them if one were false (#code-ref("event.guard")).
+Handlers for `drop` can have a condition too (#sec("input-carry")). Other events have none, because nobody else would get them if one were false (#code-ref("event.guard")).
 
 #example[
 ```mosaic

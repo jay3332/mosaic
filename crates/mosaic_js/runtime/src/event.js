@@ -332,13 +332,12 @@ export const canScroll = (n, x, y) => {
     /auto|scroll/.test(overflowX) && moves(Math.abs(n.scrollLeft), n.scrollWidth - n.clientWidth, x * (isMirrored(n) ? -1 : 1));
 };
 
-/** `drop`, for the nodes that listen, which are `hovered` while something is over them. */
+/** `drop`, for the nodes that listen, which are `targeted` while something is over them. */
 export const onDrop = (el, f) => {
   let depth = 0;
   const over = by => {
     depth = by ? Math.max(depth + by, 0) : 0;
-    el.toggleAttribute('data-over', depth > 0);
-    lookForStates();                                            //?STATE
+    el.toggleAttribute('data-targeted', depth > 0);
   };
   el.addEventListener('dragenter', e => { isDisabled(el) || (over(1), e.preventDefault(), e.stopPropagation()) });
   el.addEventListener('dragover', e => { isDisabled(el) || (e.preventDefault(), e.stopPropagation()) });

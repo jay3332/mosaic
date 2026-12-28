@@ -80,7 +80,7 @@ function apply(k) {
   if (scene.dark === null) delete document.documentElement.dataset.dark; else document.documentElement.dataset.dark = scene.dark;
   for (const name of ['disabled', 'selected', 'checked']) all.forEach((el, i) => el.setAttribute('aria-' + name, scene[name].includes(i)));
   disable(scene.disabled);
-  for (const [name, id] of [['over', scene.over], ['held', scene.held]]) all.forEach((el, i) => { if (i === id) el.dataset[name] = ''; else delete el.dataset[name]; });
+  for (const [name, id] of [['targeted', scene.targeted], ['held', scene.held]]) all.forEach((el, i) => { if (i === id) el.dataset[name] = ''; else delete el.dataset[name]; });
   all.forEach((el, i) => elements[i].forEach(([view], j) => {
     const slots = scene.slots[i][j];
     for (const [name, slot, test, leaves] of views[view].toggles) {
@@ -131,11 +131,10 @@ function settle(k, properties) {
   // Chromium also gives the focus to an element that scrolls and is only a part of a view. The view doesn't have it then.
   const isView = active === view || active.matches('input, textarea');
   const visible = isView && active.matches('body :focus-visible') ? [+view.dataset.v] : [], focused = isView ? around('body :focus') : [];
-  // A gesture leaves the press to the view that has it, and what is dragged is over one view only.
-  const held = document.querySelector('[data-held]'), over = document.querySelector('[data-over]'), hovered = around(':hover');
+  // A gesture leaves the press to the view that has it.
+  const held = document.querySelector('[data-held]'), targeted = [...document.querySelectorAll('[data-targeted]')].map(el => +el.dataset.v), hovered = around(':hover');
   const pressed = around(':active').filter(i => !held || all[i] === held || !all[i].contains(held) && !held.contains(all[i]));
-  if (over && !hovered.includes(+over.dataset.v)) hovered.push(+over.dataset.v);
-  const facts = { isSettled: !changes, hovered, pressed, focused, visible, widths: all.map(el => el.getBoundingClientRect().width) };
+  const facts = { isSettled: !changes, hovered, pressed, focused, visible, targeted, widths: all.map(el => el.getBoundingClientRect().width) };
   return { facts, look: look(properties) };
 }
 

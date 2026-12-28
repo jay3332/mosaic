@@ -252,7 +252,7 @@ export component Main {
     font: font.code,
     background: color.surface,
     on resize(size) => measured(size),
-    on drop(items) => await take(items),
+    on drop(items: List<DropItem>) => await take(items),
   ) {
     if let draft = session.draft {
       EditorPage(draft: draft, on save(text) => await save(draft, text), on close => session.draft = none)

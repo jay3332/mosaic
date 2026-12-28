@@ -274,6 +274,140 @@ component Name {
 "#,
     ),
     error(
+        "carry.drag",
+        "The view is carried and dragged",
+        "`carry` lets people take the view to another place, and `on drag` tells the program how the pointer moves. Both want the same movement. Put one of them on a view inside of the other: there the inner one wins.",
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id {
+      Row(carry: task, on drag(d) => print(d.offset.x)) { task.title }
+    }
+  }
+}
+"#,
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id {
+      Row(carry: task) { task.title }
+    }
+  }
+}
+"#,
+    ),
+    warning(
+        "carry.nowhere",
+        "Nothing takes what is carried",
+        "People could pick this view up, but there is no place for it. A `drop` takes exactly the type that it names, so carrying an `id` where a `Task` is taken goes nowhere either.",
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id {
+      Row(carry: task) { Box(carry: task.title) { task.title } }
+    }
+  }
+}
+"#,
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id {
+      Row(carry: task) { task.title }
+    }
+  }
+}
+"#,
+    ),
+    warning(
+        "carry.plain",
+        "Different things are carried as the same plain type",
+        "Where a view goes is decided by the type that it carries. Two that carry a `string` go to the same targets, whatever the strings mean. Carry the thing itself, such as the `Task`, or give its `id` a type of its own.",
+        r#"
+component Desk {
+  state pen = "blue"
+  state paper = "white"
+  Column {
+    Box(carry: pen) { "Pen" }
+    Box(carry: paper) { "Paper" }
+    Box(on drop(color: string) => pen = color) { "Color of the pen" }
+  }
+}
+"#,
+        r#"
+struct Pen {
+  color: string
+}
+
+component Desk {
+  state pen = Pen("blue")
+  Column {
+    Box(carry: pen) { "Pen" }
+    Box(on drop(other: Pen) => pen = other) { "The pen" }
+  }
+}
+"#,
+    ),
+    error(
+        "carry.type",
+        "This can't be carried",
+        "The view is compared with the others to find its place, so what it carries is `Equatable`: no function and no `View`, and nothing that holds one. Carry something without it, such as its `id`.",
+        r#"
+struct Step {
+  name: string
+  run: () -> void
+}
+
+component Steps {
+  property steps: List<Step>
+  Column(on drop(step: string) => print(step)) {
+    for step in steps key step.name {
+      Row(carry: step) { step.name }
+    }
+  }
+}
+"#,
+        r#"
+struct Step {
+  name: string
+  run: () -> void
+}
+
+component Steps {
+  property steps: List<Step>
+  Column(on drop(step: string) => print(step)) {
+    for step in steps key step.name {
+      Row(carry: step.name) { step.name }
+    }
+  }
+}
+"#,
+    ),
+    error(
         "component.assign_property",
         "A property belongs to the parent",
         "The parent decides the value of a property, so the component can't change it. Tell the parent with an event, or keep a value of your own in a `state`.",
@@ -606,10 +740,188 @@ component Note {
 }
 "#,
     ),
+    warning(
+        "drop.copies",
+        "An item can end up in two lists",
+        "The handler puts the item into the list of its own component. If there are several of this component, an item of one can be let go in another, and the first list keeps it as well. Take only items of the own list, or keep all lists in one place, which takes the item out of the others.",
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Tasks {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id {
+      Row(carry: task) { task.title }
+    }
+  }
+}
+
+component Day {
+  Column {
+    Tasks()
+    Tasks()
+  }
+}
+"#,
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Tasks {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task?) if tasks.contains(task) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id {
+      Row(carry: task) { task.title }
+    }
+  }
+}
+
+component Day {
+  Column {
+    Tasks()
+    Tasks()
+  }
+}
+"#,
+    ),
+    error(
+        "drop.items",
+        "There are no places between items here",
+        "A `drop` with a second parameter puts something between the items of a list: the views of the one `for` in it that carry the type of the second parameter. Each item is one view, and they stand in a `Column`, `Row`, `Flow` or `Grid`. To take something as a whole, leave out the second parameter.",
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id {
+      Text(task.title)
+    }
+  }
+}
+
+component Page {
+  Column {
+    Board()
+    Box(carry: Task(3, "Rest")) { "Rest" }
+  }
+}
+"#,
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id {
+      Row(carry: task) { task.title }
+    }
+  }
+}
+"#,
+    ),
+    warning(
+        "drop.nothing",
+        "Nothing brings what is taken",
+        "No view of the program has a `carry` of this type, so the handler never runs. It takes exactly the type that it names.",
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(title: string) => print(title)) {
+    for task in tasks key task.id {
+      Row { task.title }
+    }
+  }
+}
+"#,
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(title: string) => print(title)) {
+    for task in tasks key task.id {
+      Row(carry: task.title) { task.title }
+    }
+  }
+}
+"#,
+    ),
+    error(
+        "drop.place",
+        "The last place has no item behind it",
+        "The second parameter of a `drop` is the item behind the new place. At the end of the list there is none, so its type is an optional.",
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id {
+      Row(carry: task) { task.title }
+    }
+  }
+}
+"#,
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id {
+      Row(carry: task) { task.title }
+    }
+  }
+}
+"#,
+    ),
+    error(
+        "drop.type",
+        "`drop` says what it takes",
+        "Many things can be let go on a view: what the program carries itself, and files and text from other programs. The type of the parameter decides which of them the view takes. One thing is carried at a time, so a list is only taken from other programs, as `List<DropItem>`.",
+        r#"
+component Files {
+  state count = 0
+  Box(on drop(items) => count += items.count) { "$count files" }
+}
+"#,
+        r#"
+component Files {
+  state count = 0
+  Box(on drop(items: List<DropItem>) => count += items.count) { "$count files" }
+}
+"#,
+    ),
     error(
         "event.duplicate",
         "The event has two handlers",
-        "Put both into one handler: `on click { save(); close() }`. Only `key` can have several, each with a condition, and at most one without comes last: `on key(k) if k.is(.escape) => close()`.",
+        "Put both into one handler: `on click { save(); close() }`. Only `key` can have several, each with a condition, and at most one without comes last: `on key(k) if k.is(.escape) => close()`. The same goes for the `drop`s of a view that take the same type.",
         r#"
 component Save {
   event save()
@@ -643,8 +955,8 @@ component Editor {
     ),
     error(
         "event.guard",
-        "Only a handler for `key` has a condition",
-        "A key goes on to the next handler if the condition is false. Every other event arrives in any case, so ask in the handler: `on click { if ready { … } }`.",
+        "Only handlers for `key` and `drop` have a condition",
+        "A key goes on to the next handler if the condition is false, and a view that is carried to the next target. Every other event arrives in any case, so ask in the handler: `on click { if ready { … } }`. The condition of a `drop` is asked while the view is still on its way: what other programs bring, and `before`, are known only when it is let go.",
         r#"
 component Save {
   event save()
@@ -755,6 +1067,41 @@ component Search {
   Column {
     Box(id: "query", focusable: true) { "Search" }
     Button(on click => focus.to("query")) { "Look for something" }
+  }
+}
+"#,
+    ),
+    error(
+        "grip.alone",
+        "There is nothing to pick up",
+        "A view with `grip: true` is the handle of the innermost view around it that has a `carry`. Without one, holding it does nothing.",
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id {
+      Row { Box(carry: task) { task.title }; Icon(.grip_vertical, label: "Move", grip: true) }
+    }
+  }
+}
+"#,
+        r#"
+struct Task {
+  id: int
+  title: string
+}
+
+component Board {
+  state tasks = [Task(1, "Write"), Task(2, "Send")]
+  Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
+    for task in tasks key task.id {
+      Row(carry: task) { Text(task.title); Icon(.grip_vertical, label: "Move", grip: true) }
+    }
   }
 }
 "#,

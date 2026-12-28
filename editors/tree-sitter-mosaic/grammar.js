@@ -788,7 +788,7 @@ export default grammar({
       // `on open` alone passes the event on.
       optional($._arrow_body),
     )),
-    handler_parameters: $ => seq('(', commaSep(choice($._lower_name, $.wildcard)), ')'),
+    handler_parameters: $ => seq('(', commaSep(seq(choice($._lower_name, $.wildcard), optional($._type_annotation))), ')'),
 
     /** `=> statement`, `=> { … }` or `{ … }` */
     _arrow_body: $ => choice(

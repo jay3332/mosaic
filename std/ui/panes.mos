@@ -1352,8 +1352,6 @@ export component DropZone {
   property children: View? = none
   /// Files were dropped or chosen, with all that is in them. Text that was dropped comes here, too.
   event files(items: List<DropItem>)
-  /// The pointer is over it without files. Nothing happens then, but the view is `hovered`.
-  state idle = false
   Column(
     role: .region,
     label: title,
@@ -1363,7 +1361,7 @@ export component DropZone {
     radius: radius.lg,
     animate: motion.quick,
     border: Border(color.line_strong, 1px, style: .dashed),
-    when hovered && !idle && !disabled {
+    when targeted {
       set background = color.accent_soft
       set border = Border(color.accent, 1px, style: .dashed)
     },
@@ -1371,8 +1369,7 @@ export component DropZone {
       set border = Border(color.line_strong.faded(50%), 1px, style: .dashed)
       set cursor = .not_allowed
     },
-    on hover(inside) => idle = inside,
-    on drop(items) => files(items),
+    on drop(items: List<DropItem>) => files(items),
   ) {
     // The button below fades by itself.
     Column(align: .center, align_self: .stretch, gap: space.xs, when disabled { set opacity = 50% }) {
