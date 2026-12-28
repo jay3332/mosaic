@@ -115,7 +115,8 @@ export func full(address: string) -> string =
 /// between two words. Two texts can give the same, and one without letters and digits gives `""`.
 export func slug(text: string) -> string {
   let kept = text.lower().chars().filter(c => !"'’".contains("$c"))
-  let signs = kept.map(c => if c.is_letter() || c.is_digit() || c.code >= 0x300 && c.code < 0x370 { c } else { ' ' })
+  let signs =
+    kept.map(c => if c.is_letter() || c.is_digit() || c.code >= 0x300 && c.code < 0x370 { c } else { ' ' })
   return string.from_chars(signs).split(" ").filter(word => word != "").join("-")
 }
 

@@ -57,12 +57,12 @@ export component Names {
         "While a call runs, C can ask a function of the program for a number, `bool`, `char` or a handle with `?`. A function that C keeps, or that an `async` call gets, is called at any time or on another thread, where the program can't answer. When the function stops, C gets a 0.",
         r#"
 extern c "sorting.h" {
-  func sort(items: List<int32>, compare: (int32, int32) -> string)
+  func sort(items: List<int>, compare: (int, int) -> string)
 }
 "#,
         r#"
 extern c "sorting.h" {
-  func sort(items: List<int32>, compare: (int32, int32) -> int32)
+  func sort(items: List<int>, compare: (int, int) -> int)
 }
 "#,
     ),

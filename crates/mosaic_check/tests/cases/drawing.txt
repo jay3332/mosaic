@@ -409,7 +409,7 @@ test "in a test" { let page = render Show(x: image.pixels([0, 0, 0, 255], width:
 >>   2:55 `self.value(0.1, 0.2)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 
-## a picture through a trait beside something that can't be made, and that nobody calls
+## a picture through a trait beside a function for a refinement type that nobody calls
 trait Bright { func bright() -> float }
 extend image: Bright { func bright() -> float = float(self.value(0.1, 0.2)) }
 func any<T: Bright>(x: T) -> float = x.bright()
@@ -420,7 +420,7 @@ export trait Steps { mutating func step() }
 extend int: Steps { mutating func step() { self += 1 } }
 func twice<T: Steps>(x: T) -> T { var next = x; next.step(); next.step(); return next }
 /// Two more.
-export func better(stars: Stars) -> Stars = twice(stars)
+export func better(stars: Stars) -> int = twice(stars)
 component Page { property sky: image; Text("${any(sky)}") }
 >> gpu.unsupported 12:47 `any(sky)`: pictures can only be read in `pixel`
 >>   2:55 `self.value(0.1, 0.2)`: a picture is read here

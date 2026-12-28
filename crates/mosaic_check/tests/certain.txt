@@ -82,6 +82,7 @@ syntax.parens: remove them
 syntax.pattern: remove `…`
 syntax.separator: put one inside the other
 syntax.type: remove the name
+syntax.type: write `…`
 syntax.unexpected: write `…`
 template.property: use `…`
 template.unknown: import it from `…`
