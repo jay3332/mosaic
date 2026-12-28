@@ -506,11 +506,7 @@ impl<'p> Gen<'p> {
                 } else {
                     self.computed_early(stmts, value, bits)
                 };
-                let value = if is_some {
-                    js::Expr::binary(Binary::Ne, value, js::Expr::Undefined)
-                } else {
-                    value
-                };
+                let value = if is_some { is_there(value) } else { value };
                 (value, bits)
             }
             Cond::SelfWidth(widths) => {
@@ -694,6 +690,19 @@ impl Found {
             Self::Constant(value) => (Vec::new(), value, 0),
             Self::Computed { stmts, value, bits } => (stmts, value, bits),
         }
+    }
+}
+
+/// Whether a value isn't `none`. What is made in this place is there, so its parts aren't computed once more only to ask.
+fn is_there(value: js::Expr) -> js::Expr {
+    match value {
+        js::Expr::Object(_) => js::Expr::Bool(true),
+        js::Expr::Undefined => js::Expr::Bool(false),
+        js::Expr::Cond(parts) => {
+            let (test, then, or_else) = *parts;
+            js::Expr::cond(test, is_there(then), is_there(or_else))
+        }
+        value => js::Expr::binary(Binary::Ne, value, js::Expr::Undefined),
     }
 }
 

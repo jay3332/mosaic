@@ -219,3 +219,5 @@ draw Alpha() { func pixel(at: Point, size: Size, behind: Layer) -> Color { let c
 component Bravo { Alpha(width: 20px, height: 20px) }
 === asset.constant
 component Alpha { property alpha: string; property bravo: image; Image(‹bravo¦asset(«alpha»)›, label: alpha) }
+=== view.lazy warning
+component Alpha { Scroll { Column(lazy: «true») { for a in 1..3 key a { Text("$a")‹¦; Divider()› } } } }
