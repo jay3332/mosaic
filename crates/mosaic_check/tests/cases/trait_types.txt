@@ -461,3 +461,13 @@ func b<Q: Plain2>(h: Q) -> int = maple<List<Ember<Q>>>([]).count
 func c<Q: Cabin<Gable = int>>(h: Q) -> int = maple<List<Ember<Q>>>([]).count
 func d<Q: Dune2>(h: Q) -> Ember<Q> = Ember(h)
 func e<Q: Dune2>(h: List<Ember<Q>>) -> int { let x: List<Ember<Q>> = []; return x.count }
+
+## a trait above has a type that the one below has set
+trait Base { type Kiln; func f() -> int }
+trait Upper: Base<Kiln = char> { }
+trait Highest: Upper { }
+struct Urn<A: Base> { a: A }
+extend<A: Base> Urn<A>: Base { type Kiln = List<A.Kiln>; func f() -> int = 3 }
+func a<G: Upper>(g: Urn<G>) -> G.Kiln = 'a'
+func b<G: Highest>(g: G) -> Urn<G> = Urn(g)
+func c<G: Upper>(g: G) -> int = Urn<Urn<G>>(Urn(g)).f()

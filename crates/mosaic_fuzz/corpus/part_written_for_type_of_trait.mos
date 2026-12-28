@@ -7,9 +7,8 @@ extend int: Kept { type Item = List<float32> }
 func one<T: Kept>(of: T, item: T.Item) -> T.Item = item
 func two<X, T: Kept<Item = X>>(item: X, of: T) -> X = item
 
-component App { Text("") }
 
-test "script" {
+func main() {
   print("${one("a", [1.4, 2.0, 1.4]).count}")
   // prints "2"
   print("${one(true, 1.5)}")
