@@ -1,8 +1,8 @@
 //! Writing a whole program.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::expr::{Flag, Gives, Route};
+use super::expr::{Changing, Flag, Gives, Route};
 use super::known::{Facts, Known};
 use super::places::{Base, Home, Kind, Place, Refined, SAFE, Var, read};
 use super::{Ask, Ways, Written};
@@ -87,7 +87,9 @@ pub(super) struct Writer {
     pub returns: Option<usize>,
     // What is declared around the function because something uses it.
     pub changers: BTreeSet<(Kind, Gives)>,
-    pub setters: BTreeSet<(usize, Gives, bool)>,
+    pub setters: BTreeMap<(usize, Gives, bool), Changing>,
+    /// The variables that a function without parameters and result changes.
+    pub clears: BTreeSet<usize>,
     pub boxes: BTreeSet<usize>,
     pub kept: BTreeSet<usize>,
     pub grows: bool,
@@ -98,6 +100,8 @@ pub(super) struct Writer {
     names: u32,
     pub indent: usize,
     pub top: usize,
+    /// The first lines of the function, which are written at any time.
+    heads: String,
     lines: String,
 }
 
@@ -137,6 +141,14 @@ const SHARED: &[(&str, &str)] = &[
     (
         "ran(",
         "func ran(act: () -> void) -> int? needs { } { act(); return none }\n",
+    ),
+    (
+        "Acts(",
+        "struct Acts {\n  act: () -> void\n  func done() -> int needs { } { act(); return 1 }\n}\ntrait Does { func does() -> int needs { } }\nextend Acts: Does { func does() -> int needs { } { act(); return 1 } }\n",
+    ),
+    (
+        "doing(",
+        "func doing<D: Does>(it: D) -> int needs { } = it.does()\n",
     ),
     (
         "Leaves(",
@@ -201,7 +213,8 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         shadows: Vec::new(),
         returns: None,
         changers: BTreeSet::new(),
-        setters: BTreeSet::new(),
+        setters: BTreeMap::new(),
+        clears: BTreeSet::new(),
         boxes: BTreeSet::new(),
         kept: BTreeSet::new(),
         grows: false,
@@ -212,6 +225,7 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         names: 0,
         indent: if home == Home::Local { 0 } else { 1 },
         top: if home == Home::Local { 1 } else { 2 },
+        heads: String::new(),
         lines: String::new(),
         rng,
     };
@@ -314,14 +328,10 @@ impl Writer {
         match self.rng.below(100) {
             // A lambda keeps the values that variables have now, but reads states when it is called.
             roll if !states.is_empty() && (roll < 8 || (roll >= 75 && has_state)) => {
-                let name = self.fresh("read");
-                let head = format!("let {name} = () => {}\n", place.text);
-                self.declared_in_head(&head);
-                place = place.read_by(|_| format!("{name}()"));
+                place = self.read_by_value(place, ty.base_type(), is_own);
                 place.vars = states;
                 place.is_function_value = true;
                 place.is_computed = true;
-                self.readers.push((name, place.vars.clone()));
             }
             8..18 if is_own && self.home != Home::Local => {
                 let name = self.fresh("size");
@@ -368,6 +378,53 @@ impl Writer {
             false => Known::No,
         };
         self.facts.push(known);
+    }
+
+    /// A function value that reads a place, and the call that gives its value.
+    fn read_by_value(&mut self, place: Place, ty: &str, is_own: bool) -> Place {
+        let states = self.all_at(Home::State);
+        let name = self.fresh("read");
+        self.readers.push((name.clone(), states.clone()));
+        let form = self.rng.weighted([6, 3, 3, 3, 3, 1, 2]);
+        let params = if form == 6 { "_: int" } else { "" };
+        if is_own && form != 6 && self.rng.chance(25) {
+            let size = self.fresh("size");
+            (self.members).push_str(&format!("  func {size}() -> {ty} = {}\n", place.text));
+            self.readers.push((size.clone(), states));
+            self.head(&format!("let {name} = {size}"));
+        } else {
+            self.head(&format!("let {name} = ({params}) => {}", place.text));
+        }
+        let word = place.base.word();
+        if form == 1 {
+            self.declare_once(format!(
+                "func called{word}(get: () -> {ty}) -> {ty} = get()\n"
+            ));
+        }
+        let mut held = String::new();
+        if matches!(form, 2..6) {
+            self.declare_once(format!(
+                "struct Held{word} {{\n  get: () -> {ty}\n  func held() -> {ty} = get()\n}}\ntrait Gives{word} {{ func given() -> {ty} }}\nextend Held{word}: Gives{word} {{ func given() -> {ty} = get() }}\nfunc given{word}<G: Gives{word}>(it: G) -> {ty} = it.given()\n"
+            ));
+            held = self.fresh("held");
+            self.head(&format!("let {held} = Held{word}({name})"));
+            let states = self.all_at(Home::State);
+            self.readers.push((held.clone(), states));
+        }
+        let text = match form {
+            0 => format!("{name}()"),
+            1 => format!("called{word}({name})"),
+            2 => format!("{held}.held()"),
+            3 => format!("{held}.given()"),
+            4 => format!("given{word}({held})"),
+            5 => format!("{held}.get()"),
+            _ => format!("[1].map({name})[0]"),
+        };
+        let mut place = place.read_by(|_| text);
+        place.is_handed_on = form != 0;
+        // The library calls it.
+        place.is_unsure = form == 6;
+        place
     }
 
     /// Whether the place of a value has a type of its own that fits already, so that nothing ends what is known.
@@ -419,9 +476,10 @@ impl Writer {
         self.lines.push('\n');
     }
 
-    fn declared_in_head(&mut self, line: &str) {
-        self.lines.push_str(&"  ".repeat(self.indent + 1));
-        self.lines.push_str(line);
+    /// Writes a line at the begin of the function.
+    pub fn head(&mut self, text: &str) {
+        let indent = "  ".repeat(self.top);
+        self.heads.push_str(&format!("{indent}{text}\n"));
     }
 
     /// Declares something beside the function.
@@ -655,22 +713,34 @@ impl Writer {
             }
         }
         outer.push_str(&self.members);
-        for (var, gives, is_later) in self.setters.clone() {
+        for ((var, gives, is_later), changing) in self.setters.clone() {
             let Var {
                 name, kind, home, ..
             } = self.vars[var].clone();
             let (function, result, end) = gives.function();
-            let value = self.spoil(kind);
+            let set = match changing {
+                Changing::Plain => format!("{name} = {}", self.spoil(kind)),
+                Changing::Lambda => {
+                    format!("let act = () => {{ {name} = {} }}; act()", self.spoil(kind))
+                }
+                Changing::Named => format!("let act = clear_{name}; act()"),
+                Changing::Handed => format!("let _ = run(clear_{name})"),
+            };
             let (start, later, wait) = match (home, is_later) {
                 (Home::Field, _) => ("mutating ", "", ""),
                 (_, true) => ("async ", "_later", "await clock.sleep(1ms); "),
                 _ => ("", "", ""),
             };
             outer.push_str(&format!(
-                "  {start}func {function}_{name}{later}() -> {result} {{ {wait}{name} = {value}; {end} }}\n"
+                "  {start}func {function}_{name}{later}() -> {result} {{ {wait}{set}; {end} }}\n"
             ));
         }
-        let lines = self.lines.clone();
+        for var in self.clears.clone() {
+            let Var { name, kind, .. } = self.vars[var].clone();
+            let value = self.spoil(kind);
+            outer.push_str(&format!("  func clear_{name}() {{ {name} = {value} }}\n"));
+        }
+        let lines = format!("{}{}", self.heads, self.lines);
         let (start, call) = if is_async {
             ("async ", "await ")
         } else {

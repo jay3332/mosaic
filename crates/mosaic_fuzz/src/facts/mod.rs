@@ -105,6 +105,11 @@ ways! {
     own_index,
     /// A function value is called twice, and reads a state that has changed in between.
     function_values,
+    /// The same, but the function value is handed to a function, or is in a struct whose own function or function of a trait calls it. Or a
+    /// function that changes a state is handed on in one of these ways.
+    handed_on,
+    /// A function of the component changes a state by another function under another name: `let act = clear; act()`.
+    other_names,
     /// Another function with the same name is called: `n.pick(x: 1)` and `n.pick(y: 1)`.
     same_names,
     /// A function of a trait, which the base type has, gives a `Self`.

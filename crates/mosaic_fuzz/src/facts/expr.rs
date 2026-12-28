@@ -91,6 +91,19 @@ impl Gives {
     }
 }
 
+/// How a function of the component changes a variable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Changing {
+    /// It assigns it.
+    Plain,
+    /// It calls a lambda by a name.
+    Lambda,
+    /// It gives another function of the component a name, and calls it by that.
+    Named,
+    /// It hands another function of the component to one of the module.
+    Handed,
+}
+
 /// How an expression changes a variable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Route {
@@ -104,6 +117,8 @@ pub(super) enum Route {
     Service,
     /// A function of the library runs a lambda that calls a function of the component.
     Library,
+    /// A struct has a function that assigns it, and a function of the struct or of a trait calls that.
+    Held,
     /// A function of the component waits, and assigns it then.
     Later,
 }
@@ -526,6 +541,7 @@ impl Writer {
         let mut vars = place.vars;
         let doubt = match &self.facts[focus] {
             Known::No => Some(Ways::NONE),
+            Known::Yes { .. } if place.is_unsure => Some(Ways::NONE),
             Known::Yes { vars: tested, .. } => {
                 vars.extend(tested);
                 None
@@ -584,8 +600,10 @@ impl Writer {
         };
         let function = gives.function().0;
         let member = format!("{function}_{name}()");
+        let mut ways = Ways::NONE;
         if matches!(route, Route::Member | Route::Library | Route::Later) {
-            self.setters.insert((var, gives, route == Route::Later));
+            let changing = self.changing(var, gives, route == Route::Later);
+            ways.other_names = changing != Changing::Plain;
         }
         let text = match route {
             Route::Direct if gives == Gives::Maybe && kind == Kind::List => {
@@ -600,16 +618,29 @@ impl Writer {
                 format!("{name}{part}.{}()", self.changer(kind, gives))
             }
             Route::Member => member,
-            Route::Lambda => format!(
-                "{}(() => {{ {name} = {} }})",
-                gives.runner(),
-                self.spoil(kind)
-            ),
-            Route::Service => format!(
-                "{}(() => {{ {name} = {} }})",
-                gives.seller(),
-                self.spoil(kind)
-            ),
+            Route::Lambda | Route::Service => {
+                let (act, is_named) = self.acting(var);
+                ways.handed_on = is_named;
+                let runner = match route {
+                    Route::Lambda => gives.runner(),
+                    _ => gives.seller(),
+                };
+                format!("{runner}({act})")
+            }
+            Route::Held => {
+                let (act, _) = self.acting(var);
+                ways.handed_on = true;
+                let call = match self.rng.below(3) {
+                    0 => format!("Acts({act}).done()"),
+                    1 => format!("Acts({act}).does()"),
+                    _ => format!("doing(Acts({act}))"),
+                };
+                match gives {
+                    Gives::Int => call,
+                    Gives::Bool => format!("({call} == 1)"),
+                    Gives::Maybe => format!("some({call} - 1)"),
+                }
+            }
             Route::Library => match gives {
                 Gives::Int => format!("[1].map(_ => {member}).count"),
                 Gives::Bool => format!("[1].all(_ => {member})"),
@@ -617,18 +648,59 @@ impl Writer {
             },
             Route::Later => format!("(await {function}_{name}_later())"),
         };
-        self.effect(var, Ways::NONE);
+        self.effect(var, ways);
         Some(text)
+    }
+
+    /// How a function of the component or struct changes a variable, which it does everywhere in the same way.
+    fn changing(&mut self, var: usize, gives: Gives, is_later: bool) -> Changing {
+        if let Some(changing) = self.setters.get(&(var, gives, is_later)) {
+            return *changing;
+        }
+        let others = if self.vars[var].home == Home::State {
+            1
+        } else {
+            0
+        };
+        let changing = match self.rng.weighted([3, others, others, others]) {
+            0 => Changing::Plain,
+            1 => Changing::Lambda,
+            2 => Changing::Named,
+            _ => Changing::Handed,
+        };
+        if matches!(changing, Changing::Named | Changing::Handed) {
+            self.clears.insert(var);
+        }
+        self.setters.insert((var, gives, is_later), changing);
+        changing
+    }
+
+    /// A function value that changes a state, and whether it is given by a name.
+    fn acting(&mut self, var: usize) -> (String, bool) {
+        let Var { name, kind, .. } = self.vars[var].clone();
+        let roll = self.rng.below(5);
+        if roll == 0 {
+            self.clears.insert(var);
+            return (format!("clear_{name}"), true);
+        }
+        let lambda = format!("() => {{ {name} = {} }}", self.spoil(kind));
+        if roll > 1 {
+            return (lambda, false);
+        }
+        let act = self.fresh("act");
+        self.head(&format!("let {act} = {lambda}"));
+        (act, true)
     }
 
     /// A way to change a state whose text assigns nothing.
     pub fn hidden_route(&mut self) -> Route {
         let later = u32::from(self.here.is_async);
-        match self.rng.weighted([2, 1, 3, 3, later]) {
+        match self.rng.weighted([2, 1, 3, 3, 3, later]) {
             0 => Route::Member,
             1 => Route::Lambda,
             2 => Route::Service,
             3 => Route::Library,
+            4 => Route::Held,
             _ => Route::Later,
         }
     }

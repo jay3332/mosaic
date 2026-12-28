@@ -15,6 +15,17 @@ pub(super) enum Base {
 }
 
 impl Base {
+    /// Its name as a part of other names.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Int => "Int",
+            Self::Float => "Float",
+            Self::Char => "Char",
+            Self::List => "List",
+            Self::Stock => "Stock",
+        }
+    }
+
     /// A number as it is written. For a `float` they count halves, and for a `char` they are codes.
     pub fn literal(self, n: i64) -> String {
         match self {
@@ -283,10 +294,14 @@ pub(super) struct Place {
     /// Whether an assignment to it can change where it is.
     pub is_own_index: bool,
     pub is_function_value: bool,
+    /// Whether somebody else calls that function value.
+    pub is_handed_on: bool,
     /// For the checker of today it may read any state.
     pub is_computed: bool,
     /// Whether the checker sees that it is the same value twice.
     pub is_same: bool,
+    /// Whether it may not see that, though the value is the same. Then the program doesn't count on it.
+    pub is_unsure: bool,
     /// A call of another function with the same name.
     pub twin: Option<String>,
 }
@@ -301,8 +316,10 @@ impl Place {
             is_target: true,
             is_own_index: false,
             is_function_value: false,
+            is_handed_on: false,
             is_computed: false,
             is_same: true,
+            is_unsure: false,
             twin: None,
         }
     }

@@ -172,7 +172,9 @@ impl Writer {
         if self.is_certain(focus) {
             return;
         }
-        ways.function_values |= self.foci[focus].place.is_function_value;
+        let place = &self.foci[focus].place;
+        ways.function_values |= place.is_function_value && !place.is_handed_on;
+        ways.handed_on |= place.is_handed_on;
         let mut doubt = match &self.facts[focus] {
             Known::No => return,
             Known::Yes { expression, .. } if *expression == self.expression => {
