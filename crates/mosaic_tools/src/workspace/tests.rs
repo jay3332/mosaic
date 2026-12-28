@@ -192,7 +192,9 @@ fn a_package_in_memory() {
 
 #[test]
 fn files_with_translations() {
-    let folder = TestFolder::package("export func f(name: string) -> Words = \"Hello $name\"\n");
+    let folder = TestFolder::package(
+        "import std.locale.{Words}\n\nexport func f(name: string) -> Words = \"Hello $name\"\n",
+    );
     let mut workspace = Workspace::open(folder.path()).unwrap();
     let mut watcher = crate::watch::Watcher::for_sources(workspace.watched());
     folder.write("languages/de.toml", "\"Hello $name\" = \"Hallo $nmae\"\n");
@@ -224,7 +226,9 @@ fn files_with_translations() {
 
 #[test]
 fn translations_are_fixed() {
-    let folder = TestFolder::package("export func f(name: string) -> Words = \"Hello $name\"\n");
+    let folder = TestFolder::package(
+        "import std.locale.{Words}\n\nexport func f(name: string) -> Words = \"Hello $name\"\n",
+    );
     folder.write(
         "languages/ja.toml",
         "# Greetings\n\"Hello $name\" = \"$nameさん\"\n",

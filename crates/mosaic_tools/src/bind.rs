@@ -9,7 +9,6 @@ use std::path::{Component, Path, PathBuf, absolute};
 use mosaic_base::json::Json;
 use mosaic_base::obj;
 use mosaic_bind::{Args, Bound, Problem};
-use mosaic_check::Project;
 
 use crate::answer::{Answer, Failure};
 use crate::files::{describe, shown};

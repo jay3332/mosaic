@@ -120,7 +120,7 @@ fn icons_that_a_program_has() {
         let script = compile("icons.mos", source, false);
         paths.iter().filter(|path| script.contains(**path)).count()
     };
-    let button = "func main() -> IconData = .a_arrow_down";
+    let button = "import std.style.{IconData}\n\nfunc main() -> IconData = .a_arrow_down";
     assert_eq!(drawn(button), 1);
     let mut project = Project::single("icons.mos", button);
     let list = project.find("std/icons/all.mos").expect("a list");
