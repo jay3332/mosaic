@@ -72,10 +72,28 @@ impl<'a> Body<'_, 'a> {
         let Some(at) = self.c.diagnostics.iter().rposition(is_it) else {
             return;
         };
-        let mut instead = self.signed(object, op, value);
-        if !self.stands_free(given.span) {
-            instead = format!("({instead})");
-        }
+        // A moment that is `-3h` later is one that is `3h` earlier.
+        let later = self.c.underlying(argument) == TypeTable::DURATION && self.is_moment(ty);
+        let (op, right) = match self.c.text(value.span).strip_prefix('-') {
+            Some(rest) if op == Op::Add && later && is_below_zero(value) => {
+                (Op::Sub, rest.trim_start().to_owned())
+            }
+            _ => (op, self.beside(value, op, true)),
+        };
+        let (place, instead) = match self.set_again(object, given.span) {
+            Some(place) => {
+                let left = self.c.text(object.span);
+                (place, format!("{left} {}= {right}", op.text()))
+            }
+            None => {
+                let left = self.beside(object, op, false);
+                let whole = format!("{left} {} {right}", op.text());
+                match self.stands_free(given.span, op) {
+                    true => (given.span, whole),
+                    false => (given.span, format!("({whole})")),
+                }
+            }
+        };
         let title = match instead.len() {
             ..=LONGEST => format!("write `{instead}`"),
             _ => format!("write it with `{}`", op.text()),
@@ -84,7 +102,7 @@ impl<'a> Body<'_, 'a> {
         let message = self.c.diagnostics[at].message.clone();
         self.c.diagnostics[at] = Diagnostic::error("type.unknown_member", name.span, message)
             .note(format!("a `{}` has `{}`", self.show(ty), op.text()))
-            .fix(status, title, given.span, instead);
+            .fix(status, title, place, instead);
     }
 
     /// Whether `a ∘ b` is right for two types, one of the language or a function of the first.
@@ -108,14 +126,34 @@ impl<'a> Body<'_, 'a> {
     /// The type of `a ∘ b` for two types.
     pub(super) fn with_sign(&mut self, a: TyId, op: Op, b: TyId, at: Span) -> Option<TyId> {
         let one = |ty: TyId| Expr::new(ExprKind::Error, ty, at);
+        // A type with a condition has the signs of its base.
+        let (a, b) = (self.c.underlying(a), self.c.underlying(b));
         let value = self.operate(op, one(a), one(b), at, true).ok()?;
         (value.ty != TypeTable::ERROR).then_some(value.ty)
     }
 
     /// `a ∘ b` as it is written, with parentheses around what binds less than the sign.
     pub(super) fn signed(&self, a: &ast::Expr, op: Op, b: &ast::Expr) -> String {
-        let is_inner = |e: &ast::Expr, least: u8| match &e.kind {
-            ast::ExprKind::Binary(of, ..) => of.precedence() >= least,
+        let (left, right) = (self.beside(a, op, false), self.beside(b, op, true));
+        format!("{left} {} {right}", op.text())
+    }
+
+    /// One side of a sign, in parentheses if it needs them.
+    fn beside(&self, side: &ast::Expr, op: Op, is_right: bool) -> String {
+        let inside: &ast::Expr = match &side.kind {
+            ast::ExprKind::Paren(inside) => inside,
+            _ => side,
+        };
+        let text = self.c.text(inside.span);
+        let is_sum = op.precedence() == Op::Add.precedence();
+        // `a - b - c` is `(a - b) - c`.
+        let least = op.precedence() + u8::from(is_right);
+        let is_inner = match &inside.kind {
+            // `a + -b * c` is right, and hard to read.
+            ast::ExprKind::Binary(of, ..) => {
+                of.precedence() >= least && !(is_right && is_sum && text.starts_with('-'))
+            }
+            ast::ExprKind::Unary(..) => is_right && !is_sum,
             ast::ExprKind::Name(_)
             | ast::ExprKind::SelfValue
             | ast::ExprKind::Implied(_)
@@ -125,30 +163,38 @@ impl<'a> Body<'_, 'a> {
             | ast::ExprKind::Call(_) => true,
             _ => false,
         };
-        let part = |e: &ast::Expr, least: u8| {
-            let inside: &ast::Expr = match &e.kind {
-                ast::ExprKind::Paren(inside) => inside,
-                _ => e,
-            };
-            let text = self.c.text(inside.span);
-            if is_inner(inside, least) {
-                text.to_owned()
-            } else {
-                format!("({text})")
-            }
-        };
-        // `a - b - c` is `(a - b) - c`.
-        let strength = op.precedence();
-        format!(
-            "{} {} {}",
-            part(a, strength),
-            op.text(),
-            part(b, strength + 1)
-        )
+        match is_inner {
+            true => text.to_owned(),
+            false => format!("({text})"),
+        }
+    }
+
+    /// For `x = x.plus(y)`, which is `x += y`: everything from the first `x`. If in doubt there is nothing.
+    fn set_again(&self, object: &ast::Expr, call: Span) -> Option<Span> {
+        if !is_place(object) {
+            return None;
+        }
+        let text = &*self.c.project.sources.file(call.file).text;
+        let (before, after) = (&text[..call.start as usize], &text[call.end as usize..]);
+        let place = self.c.text(object.span);
+        let before = before.strip_suffix(" = ")?.strip_suffix(place)?;
+        let line = before.rfind('\n').map_or(0, |at| at + 1);
+        let line = before[line..].trim_end();
+        let is_statement = line.is_empty() || line.ends_with(['{', ';']) || line.ends_with("=>");
+        let next = after.trim_start();
+        let goes_on = next.starts_with([
+            '.', '?', '(', '[', '+', '-', '*', '/', '%', '&', '|', '^', '!', '<', '>', '=',
+        ]);
+        let is_end = next.is_empty()
+            || after
+                .trim_start_matches(' ')
+                .starts_with(['\n', '\r', '}', ')', ',', ';']);
+        let start = before.len() as u32;
+        (is_statement && is_end && !goes_on).then(|| Span::new(call.file, start, call.end))
     }
 
     /// Whether `a ∘ b` can stand at a place without parentheses, as far as the text around it says. If in doubt it can't.
-    fn stands_free(&self, span: Span) -> bool {
+    fn stands_free(&self, span: Span, op: Op) -> bool {
         let text = &*self.c.project.sources.file(span.file).text;
         let (before, after) = (&text[..span.start as usize], &text[span.end as usize..]);
         let line = before.rfind('\n').map_or(0, |at| at + 1);
@@ -162,15 +208,22 @@ impl<'a> Body<'_, 'a> {
             || ["&&", "||", "=>", " <", " >", "..", "..<"]
                 .iter()
                 .any(|end| before.ends_with(end))
-            || matches!(
-                word,
-                Some("expect" | "return" | "if" | "while" | "in" | "else" | "match")
-            )
+            || word.is_some_and(is_before_value)
             || is_first
                 && !before.ends_with([
                     '+', '-', '*', '/', '%', '&', '|', '^', '!', '<', '>', '?', '~', '.',
                 ]);
-        if !is_begun {
+        // `a + b * c` needs none. A `-` without a value before it belongs to `b` alone.
+        let is_product = op.precedence() == Op::Mul.precedence();
+        let is_summand = before.strip_suffix(['+', '-']).is_some_and(|left| {
+            let left = left.trim_end_matches(' ');
+            let word = left
+                .rsplit(|c: char| !c.is_alphanumeric() && c != '_')
+                .next();
+            left.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | ')' | ']'))
+                && !word.is_some_and(is_before_value)
+        });
+        if !is_begun && !(is_product && is_summand) {
             return false;
         }
         let after = after.trim_start();
@@ -181,5 +234,38 @@ impl<'a> Body<'_, 'a> {
         is_same
             || !after.starts_with(['.', '?', '[', '(', '*', '/', '%', '&', '|', '^', '!'])
                 && !["<<", ">>"].into_iter().any(goes_on)
+    }
+}
+
+/// Words that a value follows.
+fn is_before_value(word: &str) -> bool {
+    matches!(
+        word,
+        "expect" | "return" | "if" | "while" | "in" | "else" | "match"
+    )
+}
+
+/// `-a`, `-a * b`, `-a / b`: without the first sign it is the same amount in the other direction.
+fn is_below_zero(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ast::ExprKind::Unary(ast::UnaryOp::Neg, _) => true,
+        ast::ExprKind::Binary(Op::Mul | Op::Div, first, _) => is_below_zero(first),
+        _ => false,
+    }
+}
+
+/// A name, a part of one, or one of a list, which nothing has to be done for to find it.
+fn is_place(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ast::ExprKind::Name(_) | ast::ExprKind::SelfValue => true,
+        ast::ExprKind::Member {
+            object,
+            optional: false,
+            ..
+        } => is_place(object),
+        ast::ExprKind::Index(list, at) => {
+            is_place(list) && matches!(at.kind, ast::ExprKind::Name(_) | ast::ExprKind::Number(_))
+        }
+        _ => false,
     }
 }
