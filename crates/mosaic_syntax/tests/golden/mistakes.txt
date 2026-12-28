@@ -4237,7 +4237,7 @@ func f() {
   @allow(name.unused, "a")
 }
 ---
-3:1 error syntax.expected at `}`: expected a statement, but found `}`
+2:27 error syntax.expected at ``: expected a statement, but the line ends
 
 === an annotation in front of an import
 @allow(import.unused, "a")
@@ -4246,6 +4246,8 @@ import a
 1:1 error annotation.place at `@allow(import.unused, "a")`: nothing can stand in front of an `import`
     note: `mosaic fmt` sorts the imports, and joins those of one module.
     fix (Likely): remove it
+---
+import a
 
 === signs from Kotlin and Python
 struct A {

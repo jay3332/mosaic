@@ -216,7 +216,7 @@ fn separators(text: &str, tokens: &[Token]) -> Result<(), String> {
             Semi => second == Dot || is_same_line && is_rule,
             Comma if is_same_line => !matches!(second, RParen | RBracket | RBrace),
             Comma => second != Case,
-            _ if is_same_line && second == Case => first == LBrace,
+            _ if is_same_line && second == Case => matches!(first, LBrace | Dot),
             _ => true,
         };
         if !is_right {

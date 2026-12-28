@@ -535,10 +535,8 @@ fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
         at,
         call: Some(call),
     };
-    for i in 0..part {
-        let mut root = std::mem::take(&mut program.parts[i].root);
-        put.walk_views(&mut root);
-        program.parts[i].root = root;
+    for part in &mut program.parts[..part] {
+        put.walk_views(&mut part.root);
     }
     put.call.is_none()
 }

@@ -22,6 +22,14 @@ mod level {
 }
 use level::*;
 
+/// A `true` or `false` of which nobody sees what it says, also where it becomes an optional value.
+fn is_bare(e: &Expr) -> bool {
+    match &e.kind {
+        Kind::Convert(inner) => is_bare(inner),
+        kind => matches!(kind, Kind::Lit(Value::Bool(_), _)),
+    }
+}
+
 fn level_of(op: Op) -> u8 {
     match op {
         Op::Add | Op::Sub => SUM,
@@ -192,8 +200,8 @@ impl<'p> Printer<'p> {
     pub(super) fn args(&mut self, args: &'p [Arg], params: &[Field]) {
         // A bare `true` or `false` beside other arguments gets a warning, so it has its name, and
         // then those behind it need theirs.
-        let is_bare = |arg: &Arg| matches!(arg.value.kind, Kind::Lit(Value::Bool(_), _));
-        let bare = args.iter().position(is_bare).unwrap_or(args.len());
+        let bare = args.iter().position(|arg| is_bare(&arg.value));
+        let bare = bare.unwrap_or(args.len());
         let can_have = |arg: &Arg| params[arg.param].name.is_some();
         let is_missed = args.len() > 1 && args[bare..].iter().all(can_have);
         self.put("(");
@@ -534,8 +542,21 @@ impl<'p> Printer<'p> {
             }
             Kind::Emit(event, args) => {
                 self.member(*event);
+                let program = self.program;
+                let mut events = program.parts.iter().flat_map(|part| &part.events);
+                let params = events.find(|e| e.name == *event).map(|e| &e.params[..]);
+                let params = params.unwrap_or_default();
+                let bare = args.iter().position(is_bare).filter(|_| args.len() > 1);
                 self.put("(");
-                self.list(args, |p, e| p.expr(e, 0));
+                self.list(args.iter().enumerate(), |p, (i, e)| {
+                    if bare.is_some_and(|bare| i >= bare)
+                        && let Some((name, _)) = params.get(i)
+                    {
+                        p.name(*name);
+                        p.put(": ");
+                    }
+                    p.expr(e, 0);
+                });
                 self.put(")");
             }
             Kind::Await(a) => {

@@ -16,7 +16,8 @@ fn collect(folder: &Path, found: &mut BTreeSet<String>) {
             for part in text.split('"') {
                 let name = part
                     .strip_prefix("syntax.")
-                    .or_else(|| part.strip_prefix("naming."));
+                    .or_else(|| part.strip_prefix("naming."))
+                    .or_else(|| part.strip_prefix("annotation."));
                 if name.is_some_and(|n| n.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')) {
                     found.insert(part.to_owned());
                 }
