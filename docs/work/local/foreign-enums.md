@@ -1,7 +1,7 @@
 # Enums of C headers
 
 Status: working
-Updated: 2026-12-28 10:36 UTC
+Updated: 2026-12-28 11:13 UTC
 Paths: crates/mosaic_syntax (`parser/system.rs`, `parser/data.rs`), crates/mosaic_check/src/externs, crates/mosaic_c/src/code/externs/c.rs, crates/mosaic_bind, spec chapters 3 and 18
 
 By the ninth machine, on top of `local/hash` and `local/foreign`. **Taken from the list:** step 4 of [annotations.md 11](../../design/annotations.md#11-order-of-building).
@@ -16,7 +16,8 @@ Written, not compiled yet:
 
 ## How it was tested
 
-Not yet.
+- Tool 52280535901 compiled it as a part of `local/lent`, without its tests.
+- **Not confirmed yet:** everything else. Clippy found one line in `enums.rs` (Try 52281213423), corrected.
 
 ## Questions
 
