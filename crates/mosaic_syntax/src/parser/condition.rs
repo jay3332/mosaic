@@ -9,17 +9,9 @@ use crate::token::TokenKind as T;
 impl Parser<'_> {
     /// The condition of `if` or `while`.
     pub(super) fn condition(&mut self, after: &str) -> Condition {
-        let mut parts = Vec::with_capacity(1);
         let first = self.tok;
         let open = self.pos;
-        self.head(|p| {
-            loop {
-                parts.push(p.beside(|p| p.condition_part(after)));
-                if !p.eat(T::Comma) {
-                    break;
-                }
-            }
-        });
+        let parts = self.head(|p| p.condition_parts(after));
         if parts.len() == 1
             && first.kind == T::LParen
             && self.at(T::LBrace)
@@ -34,6 +26,27 @@ impl Parser<'_> {
             self.redundant_parens(open, "a condition");
         }
         Condition { parts }
+    }
+
+    /// The condition of a handler, where `=>` starts what it does and never a lambda.
+    pub(super) fn guard_condition(&mut self, after: &str) -> Condition {
+        let ctx = super::Ctx {
+            head: true,
+            guard: true,
+            ..super::Ctx::BLOCK
+        };
+        let parts = self.within(ctx, |p| p.condition_parts(after));
+        Condition { parts }
+    }
+
+    fn condition_parts(&mut self, after: &str) -> Vec<ConditionPart> {
+        let mut parts = Vec::with_capacity(1);
+        loop {
+            parts.push(self.beside(|p| p.condition_part(after)));
+            if !self.eat(T::Comma) {
+                return parts;
+            }
+        }
     }
 
     fn condition_part(&mut self, after: &str) -> ConditionPart {

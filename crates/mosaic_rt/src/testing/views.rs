@@ -520,10 +520,10 @@ pub(crate) extern "C" fn mos_test_show(view: u32, at: At) {
 /// # Safety
 /// `text` is a string of the program.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn mos_test_shortcut(view: u32, text: TextRef, at: At) {
+pub(crate) unsafe extern "C" fn mos_test_shortcut(view: u32, text: TextRef, shift: bool, at: At) {
     // SAFETY: the caller promises it.
     let text = unsafe { borrow(text) };
-    Rendered::hands(window_of(view), at, |hands| hands.shortcut(text));
+    Rendered::hands(window_of(view), at, |hands| hands.shortcut(text, shift));
 }
 
 /// `view.type(…)`

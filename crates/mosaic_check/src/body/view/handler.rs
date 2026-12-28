@@ -14,27 +14,38 @@ use crate::decl::{FuncInfo, Owner};
 use crate::syms::sym;
 use crate::text::has_word;
 
+/// The handlers that one event has in a call or a phase.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Handling<'s, 'a> {
+    /// Those with a condition, which only `key` can have, in the order in which they are asked.
+    pub guarded: &'s [&'a ast::Handler],
+    /// The one without.
+    pub last: Option<&'a ast::Handler>,
+}
+
 impl<'a> Body<'_, 'a> {
     /// The function that an event calls: first it stores what `bind` asks for, and then it runs the handler.
     ///
-    /// `types` are those of the parameters of the event. The function has all of them, whatever the handler leaves out.
+    /// `types` are those of the parameters of the event. The function has all of them, whatever the handler leaves out. Handlers with a
+    /// condition become a part of the same function, in front of the one without.
     pub(super) fn handler(
         &mut self,
         event: &EventSig,
         types: &[TyId],
         is_key: bool,
         bound: Option<&Bound<'a>>,
-        ast: Option<&'a ast::Handler>,
+        Handling { guarded, last: ast }: Handling<'_, 'a>,
     ) -> FuncId {
         let (comp, block) = self.here();
         let name = event.sig.name;
-        let span = ast.map_or_else(
+        let first = guarded.first().copied().or(ast);
+        let span = first.map_or_else(
             || bound.map_or(Span::default(), |b| b.span),
             |h| h.event.span,
         );
         let waits = ast.map(|h| Waits::of(&h.body)).unwrap_or_default();
         let can_wait = waits.waits || waits.spawns;
-        let gives = is_key && (!can_wait || waits.returns);
+        let gives = is_key && (!can_wait || waits.returns || !guarded.is_empty());
         let id = self.new_handler(comp, name, span);
         let ret = if gives {
             TypeTable::BOOL
@@ -56,12 +67,15 @@ impl<'a> Body<'_, 'a> {
         let needs_wrong = std::mem::take(&mut self.needs_wrong);
         self.enter(Ret::Known(ret), is_async);
         let frame = self.frame();
-        frame.must_wait = waits.waits;
+        frame.must_wait = waits.waits && guarded.is_empty();
         frame.params = types.len() as u32;
-        frame.handler = Some(brings(event, types, ast));
+        frame.handler = Some(brings(event, types, first));
         self.states_changed();
         let code = self.apart(|b| {
             b.scoped(|b| {
+                if !guarded.is_empty() {
+                    return b.first_that_uses(event, types, guarded, ast, span);
+                }
                 b.handler_params(event, types, ast);
                 let mut stmts = Vec::new();
                 if let Some(bound) = bound {
@@ -118,6 +132,17 @@ impl<'a> Body<'_, 'a> {
                 }
             }
         }
+        self.too_many_params(event, types, ast);
+    }
+
+    /// Reports names for more than an event brings.
+    pub(super) fn too_many_params(
+        &mut self,
+        event: &EventSig,
+        types: &[TyId],
+        ast: Option<&'a ast::Handler>,
+    ) {
+        let written: &[Ident] = ast.map_or(&[], |h| &h.params);
         let Some(extra) = written.get(types.len()..).filter(|e| !e.is_empty()) else {
             return;
         };
@@ -175,7 +200,7 @@ impl<'a> Body<'_, 'a> {
         })
     }
 
-    fn handler_code(
+    pub(super) fn handler_code(
         &mut self,
         ast: &'a ast::Handler,
         is_key: bool,
@@ -230,7 +255,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Statements, and then a value.
-    fn sequence(&mut self, stmts: Vec<Stmt>, last: Option<Expr>, span: Span) -> Expr {
+    pub(super) fn sequence(&mut self, stmts: Vec<Stmt>, last: Option<Expr>, span: Span) -> Expr {
         let last = last.filter(|l| !matches!(l.kind, ExprKind::Const(Const::Void)));
         match last {
             Some(last) if stmts.is_empty() => last,
@@ -260,7 +285,7 @@ fn value_after_arrow(ast: &ast::Handler) -> Option<&ast::Expr> {
 }
 
 /// What a handler gets, by the names that it has for it, or else by those in the declaration of the event.
-fn brings(event: &EventSig, types: &[TyId], ast: Option<&ast::Handler>) -> Brings {
+pub(super) fn brings(event: &EventSig, types: &[TyId], ast: Option<&ast::Handler>) -> Brings {
     let written = ast.map_or(&[][..], |handler| &handler.params);
     let is_named = !written.is_empty();
     Brings {

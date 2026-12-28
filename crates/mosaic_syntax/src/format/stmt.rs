@@ -230,7 +230,7 @@ impl<'a> Walker<'a> {
     }
 
     /// What stands between `if` or `while` and the block.
-    fn condition(&mut self, condition: &'a Condition) {
+    pub fn condition(&mut self, condition: &'a Condition) {
         let group = self.open();
         self.doc.indent(2);
         for (i, part) in condition.parts.iter().enumerate() {

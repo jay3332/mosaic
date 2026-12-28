@@ -32,7 +32,7 @@ export component Loaded<T> {
     if let known = value, !failed {
       view(known)
     } else {
-      Waiting(failed: failed, what: what, rows: rows, on retry => retry())
+      Waiting(failed: failed, what: what, rows: rows, on retry)
     }
   }
 }
@@ -46,7 +46,7 @@ export component Waiting {
 
   Box(width: .fill) {
     if failed {
-      ErrorNote(message: "Error loading $what.", on retry => retry())
+      ErrorNote(message: "Error loading $what.", on retry)
     } else {
       Slowly { Skeleton(rows: rows) }
     }

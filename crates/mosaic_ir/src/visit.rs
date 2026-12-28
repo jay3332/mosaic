@@ -709,6 +709,10 @@ macro_rules! visitor {
                         v.service_id(service);
                         v.provided(provided);
                     }
+                    for (context, value) in &$($m)? app.contexts {
+                        v.context_id(context);
+                        v.code(value);
+                    }
                     if let Some(func) = &$($m)? app.on_stop { v.func_id(func, None) }
                 }
             }

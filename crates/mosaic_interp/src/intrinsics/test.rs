@@ -106,7 +106,11 @@ pub(super) const TABLE: &Table = &[
     ),
     (
         "testview.shortcut",
-        Now(|cx, a| keys(cx, a, |hands, a| hands.shortcut(a[1].as_str()))),
+        Now(|cx, a| {
+            keys(cx, a, |hands, a| {
+                hands.shortcut(a[1].as_str(), a[2].as_bool())
+            })
+        }),
     ),
     (
         "testview.show",

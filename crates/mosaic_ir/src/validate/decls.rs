@@ -575,6 +575,9 @@ impl<'a> Validator<'a> {
         for (service, provided) in &app.provides {
             self.provided(At::NOWHERE, *service, provided);
         }
+        for (context, code) in &app.contexts {
+            self.code(At::NOWHERE, code, program.contexts[*context].ty);
+        }
     }
 
     fn is_view(&mut self, comp: CompId) {

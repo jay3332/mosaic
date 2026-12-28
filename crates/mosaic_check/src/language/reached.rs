@@ -88,6 +88,10 @@ impl Reached {
             self.service_id(service);
             self.provided(provided);
         }
+        for (context, value) in &app.contexts {
+            self.context_id(context);
+            self.code(value);
+        }
         if let Some(func) = &app.on_stop {
             self.func_id(func, None);
         }

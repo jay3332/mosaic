@@ -135,7 +135,7 @@ component Line {
     gap: space.sm,
     background: if here { color.accent_soft } else { .clear },
     color: if marked { color.text_accent } else { color.text },
-    on click => click(),
+    on click,
   ) {
     Text(if marked { "*" } else { "" }, width: 8px)
     Text(

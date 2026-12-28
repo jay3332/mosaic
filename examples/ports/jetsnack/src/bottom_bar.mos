@@ -57,7 +57,7 @@ component SectionTab {
     color: if chosen { color.on_brand } else { color.quiet_on_brand },
     cursor: .pointer,
     animate: motion.settle,
-    on click => click(),
+    on click,
   ) {
     Icon(section.icon, size: 24px)
     if chosen {

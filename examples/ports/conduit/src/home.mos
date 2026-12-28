@@ -77,7 +77,7 @@ component PopularTags {
       failed: failed,
       what: "tags",
       rows: 3,
-      on retry => retry(),
+      on retry,
       view: tags => Flow(gap: space.sm) {
         for tag in tags key tag {
           Button(use Small, label: "Articles about $tag", on click => choose(tag)) {

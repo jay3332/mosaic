@@ -96,7 +96,7 @@ export component Link {
     when hovered && !disabled { set underline = true },
     when pressed && !disabled { set opacity = 70% },
     when disabled { set opacity = 50%; set cursor = .not_allowed },
-    on click => click(),
+    on click,
   )
 }
 
@@ -485,7 +485,7 @@ export component CardButton {
       set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 1px, color: color.accent)])
     },
     when disabled { set opacity = 50%; set shadow = .off; set cursor = .not_allowed },
-    on click => click(),
+    on click,
   ) { children }
 }
 

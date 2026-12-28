@@ -435,6 +435,7 @@ impl<'a> Checker<'a> {
             let args = app.windows.iter().flat_map(|window| &window.args);
             args.for_each(|(_, value)| reads.expr(value));
             app.provides.iter().for_each(|(_, of)| reads.provided(of));
+            app.contexts.iter().for_each(|(_, code)| reads.code(code));
             app.on_stop
                 .iter()
                 .for_each(|func| reads.func_id(func, None));

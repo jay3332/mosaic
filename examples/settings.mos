@@ -25,10 +25,10 @@ const languages: List<string> = ["English", "Deutsch", "Español", "Français", 
 
 service settings {
   consume storage
-  state saved: Settings = json.decode<Settings>(storage.get("settings") ?? "{}").or(Settings())
+  state saved: Settings = storage.load("settings") ?? Settings()
   func save(next: Settings) {
     saved = next
-    storage.set("settings", json.encode(next))
+    storage.save("settings", next)
   }
 }
 

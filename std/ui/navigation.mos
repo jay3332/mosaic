@@ -451,13 +451,7 @@ export component DetailLayout {
           exit: Transition(collapse: true, motion: motion.exit),
         ) {
           Box(width: 0px, height: 100%) {
-            DetailPanel(
-              title: title,
-              details: details,
-              actions: actions,
-              is_wide: is_wide,
-              on close => close(),
-            )
+            DetailPanel(title: title, details: details, actions: actions, is_wide: is_wide, on close)
           }
         }
       }

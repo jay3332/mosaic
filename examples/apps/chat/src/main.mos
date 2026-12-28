@@ -101,7 +101,7 @@ component RoomRow {
     cursor: .pointer,
     background: if chosen { color.accent_soft } else { .clear },
     when hovered && !chosen { set background = color.hover },
-    on click => click(),
+    on click,
   ) {
     Avatar(name: room.title, diameter: 40px)
     Column(fill: true) {
