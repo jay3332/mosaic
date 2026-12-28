@@ -425,19 +425,18 @@ impl Runtime {
             let base = &styles.list()[layer.style].base;
             base.iter().any(|(prop, _)| *prop == PropId::Id)
         };
-        let scene = self.scene_of(window);
-        let named =
-            |node: &NodeId| scene.prop(*node, PropId::Id) == mosaic_scene::Value::Str(id.clone());
-        // The component itself, and then those around it, one after the other.
+        // Those of the component itself, and then of the ones around it, one after the other.
+        let mut nodes = Vec::new();
         let mut around = Some(caller);
-        let mut found = None;
-        while let Some(comp) = around.filter(|comp| found.is_none() && !comp.gone.get()) {
-            let mut nodes = Vec::new();
+        while let Some(comp) = around.filter(|comp| !comp.gone.get()) {
             nodes_named_by(&comp, &comp, &gives_id, &mut nodes);
-            found = nodes.into_iter().find(named);
             let site = comp.inst().handler_scope.as_ref();
             around = site.map(|site| site.instance().clone());
         }
+        let scene = self.scene_of(window);
+        let wanted = mosaic_scene::Value::Str(id.clone());
+        let mut nodes = nodes.into_iter();
+        let found = nodes.find(|node| scene.prop(*node, PropId::Id) == wanted);
         let Some(found) = found else {
             self.focus_finds_nothing(&id);
             return;

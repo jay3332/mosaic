@@ -315,7 +315,7 @@ fn disabling_what_has_the_focus() {
 
 /// If the view with the focus goes away, those around it hear of it when the focus goes somewhere else.
 #[test]
-fn removing_what_has_the_focus() {
+fn blur_after_the_view_with_the_focus_is_gone() {
     let list = |inside: [Spec; 2]| hears(row().size(50.0, 20.0), &FOCUS).with(inside);
     let inner = || hears(stop(), &FOCUS);
     let lists = [list([inner(), inner()]), list([inner(), stop()])];
