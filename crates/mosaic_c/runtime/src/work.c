@@ -140,7 +140,7 @@ mos_task *mos_background_apart(const mos_work_kind *kind, mos_fn *given, void (*
   uint32_t size = (uint32_t)sizeof(mos_apart) + kind->task.result_size;
   mos_apart *a = mos_alloc(size);
   memset(a, 0, size);
-  a->work.run = run_apart, a->work.done = apart_done;
+  a->work.run = run_apart, a->work.done = apart_done, a->work.cancel = NULL;
   a->kind = kind, a->fn = given, a->size = size, a->printed = (mos_strs)&mos_no_items;
   a->lines = to_wait;
   if (to_wait.at == to_wait.first) a->lines.at = a->lines.first;
