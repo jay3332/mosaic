@@ -201,7 +201,7 @@ impl<'a> Checker<'a> {
         let name = ast.name;
         let tokens = &mut self.themes.infos[theme].tokens;
         if let Some(first) = tokens.get(&id).map(|t| t.name.span) {
-            let shown = self.program.tokens[id].name;
+            let shown = self.token_name(id);
             let line = self.whole_lines(name.span.to(ast.value.span));
             self.report(
                 Diagnostic::error(

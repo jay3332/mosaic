@@ -621,7 +621,7 @@ impl<'a> Body<'_, 'a> {
                 None
             }
             ExprKind::Token(token) => {
-                let name = self.c.program.tokens[token].name.as_str();
+                let name = self.c.token_name(token).as_str();
                 let (group, name) = name.split_once('.').unwrap_or(("color", name));
                 self.report(
                     Diagnostic::error(

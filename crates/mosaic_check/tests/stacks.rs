@@ -311,3 +311,28 @@ fn own_names_are_not_those_of_the_library() {
     assert!(program.services.iter().any(|s| s.name == "router"));
     assert!(program.library_service("router").is_none());
 }
+
+/// With the small prelude, a package without `Base` can have a token with a name of the library. Both are in the program.
+#[test]
+fn a_token_beside_that_of_the_library() {
+    let own = "theme Ink { space { md: Ratio = 50% } }\n\
+        component Page { Text(\"Hi\", opacity: space.md, theme: Ink) }\n";
+    let mut project = project(own);
+    project.use_small_prelude();
+    let checked = check_all(&project);
+    let messages: Vec<&str> = checked
+        .diagnostics
+        .iter()
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(messages, [""; 0]);
+    let program = checked.program;
+    let tokens = program.tokens.iter();
+    let all: Vec<_> = tokens.filter(|t| t.written() == "space.md").collect();
+    let [library, own] = all[..] else {
+        panic!("{} tokens are called `space.md`", all.len());
+    };
+    assert_eq!(library.name, "space.md");
+    assert!(own.name.as_str().ends_with("/space.md"), "{}", own.name);
+    assert_ne!(library.ty, own.ty);
+}

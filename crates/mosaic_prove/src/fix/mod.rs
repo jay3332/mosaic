@@ -501,8 +501,14 @@ impl Search<'_> {
             name.split_once('.').map(|(family, _)| family.to_owned())
         };
         let current = size(now)?;
+        // Some packages have a token of their own beside one of the library, and which of them a file means isn't known here.
+        let is_clear = |id: TokenId| {
+            let name = self.program.tokens[id].written();
+            let mut tokens = self.program.tokens.iter();
+            tokens.all(|token| token.written() != name || token.name == name)
+        };
         let others = self.program.tokens.indices().filter_map(|id| {
-            let is_smaller = family(id) == family(now) && size(id)? < current;
+            let is_smaller = family(id) == family(now) && size(id)? < current && is_clear(id);
             is_smaller.then_some((id, size(id)?))
         });
         let (next, _) = others.max_by(|a, b| a.1.total_cmp(&b.1))?;

@@ -28,6 +28,8 @@ pub(crate) const BASE: &str = "Base";
 pub(crate) struct Tokens<'a> {
     /// The tokens of each group.
     pub groups: Map<Symbol, Map<Symbol, TokenId>>,
+    /// Those that a package has apart from the ones of `Base` with the same group and name, because its themes don't extend `Base`.
+    pub own: Map<(Symbol, Symbol), Vec<TokenId>>,
     /// The themes with a group, and where it stands.
     origins: Map<Symbol, Vec<(ThemeId, Span)>>,
     /// The themes of each package, and all that they extend.
@@ -98,15 +100,65 @@ impl<'a> Checker<'a> {
 
     /// The token `group.name`, if a module knows it.
     pub fn known_token(&self, module: ModuleId, group: Symbol, name: Symbol) -> Option<TokenId> {
+        if let Some(own) = self.own_token(module, group, name) {
+            return Some(own);
+        }
         let id = *self.tokens.groups.get(&group)?.get(&name)?;
         self.knows_token(module, id).then_some(id)
     }
 
+    /// The token that the package of a module, or one that it uses, has apart from the one of `Base` with this name.
+    fn own_token(&self, module: ModuleId, group: Symbol, name: Symbol) -> Option<TokenId> {
+        let all = self.tokens.own.get(&(group, name))?;
+        let package = self.modules[module].package;
+        let package_of = |id: TokenId| self.modules[self.tokens.infos[id].module].package;
+        let own = all.iter().find(|id| package_of(**id) == package);
+        let used = || {
+            let mut all = all.iter();
+            all.find(|id| self.project.depends_on(package, package_of(**id)))
+        };
+        own.or_else(used).copied()
+    }
+
+    /// The token that a theme gives a value with a name. `None` for a new one.
+    fn token_given(&self, theme: ThemeId, group: Symbol, ast: &ast::ThemeToken) -> Option<TokenId> {
+        let name = ast.name.name;
+        let known = self.tokens.groups.get(&group)?.get(&name).copied();
+        let module = self.themes.infos[theme].module;
+        let base = self.base_theme();
+        let is_apart = self.is_strict()
+            && !self.modules[module].is_std
+            && self.is_of_base(group, Some(name))
+            && !self.theme_chain(theme).any(|of| Some(of) == base);
+        if !is_apart {
+            return known;
+        }
+        let own = self.own_token(module, group, name);
+        // Without its type, it is meant as the one of `Base`, which is reported.
+        own.or(known.filter(|_| ast.ty.is_none()))
+    }
+
+    /// `kit/space.md`, what a token of a package is called in the program beside `space.md` of the library.
+    fn name_apart(&self, module: ModuleId, group: Symbol, name: Symbol) -> Symbol {
+        let package = &self.project.packages[self.modules[module].package].name;
+        let mut whole = Symbol::new(&format!("{package}/{group}.{name}"));
+        let mut number = 2;
+        // Two versions of a package have the same name.
+        while self.program.tokens.iter().any(|token| token.name == whole) {
+            whole = Symbol::new(&format!("{package}_{number}/{group}.{name}"));
+            number += 1;
+        }
+        whole
+    }
+
     /// The tokens of a group that a module knows, in the order in which they are declared: scales go from small to large.
     pub fn known_tokens(&self, module: ModuleId, group: Symbol) -> Vec<(Symbol, TokenId)> {
-        let tokens = self.tokens.groups.get(&group).into_iter().flatten();
-        let known = tokens.filter(|(_, id)| self.knows_token(module, **id));
-        let mut known: Vec<_> = known.map(|(name, id)| (*name, *id)).collect();
+        let names = self.tokens.groups.get(&group).into_iter().flatten();
+        let known = names.filter_map(|(name, _)| {
+            let id = self.known_token(module, group, *name)?;
+            Some((*name, id))
+        });
+        let mut known: Vec<_> = known.collect();
         known.sort_unstable_by_key(|(_, id)| *id);
         known
     }
@@ -205,7 +257,7 @@ impl<'a> Checker<'a> {
         parent: DefinitionId,
     ) -> TokenId {
         let name = ast.name;
-        if let Some(id) = self.tokens.groups[&group.name].get(&name.name).copied() {
+        if let Some(id) = self.token_given(theme, group.name, ast) {
             if ast.ty.is_some() {
                 self.tokens.infos[id].declared_by.push(theme);
             }
@@ -225,8 +277,13 @@ impl<'a> Checker<'a> {
             Some(parent),
         );
         self.index.definitions[def].meaning = Meaning::Type(ty);
+        let is_apart = self.tokens.groups[&group.name].contains_key(&name.name);
+        let whole = match is_apart {
+            true => self.name_apart(module, group.name, name.name),
+            false => Symbol::new(&format!("{}.{}", group.name, name.name)),
+        };
         let id = self.program.tokens.push(Token {
-            name: Symbol::new(&format!("{}.{}", group.name, name.name)),
+            name: whole,
             ty,
             derived: None,
         });
@@ -238,7 +295,10 @@ impl<'a> Checker<'a> {
             def,
             is_open: false,
         });
-        if let Some(group) = self.tokens.groups.get_mut(&group.name) {
+        if is_apart {
+            let own = self.tokens.own.entry((group.name, name.name));
+            own.or_default().push(id);
+        } else if let Some(group) = self.tokens.groups.get_mut(&group.name) {
             group.insert(name.name, id);
         }
         id

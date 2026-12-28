@@ -566,6 +566,11 @@ impl List<'_> {
             let name = project.sources().slice(call.name);
             Some(Symbol::new(name.rsplit('.').next().unwrap_or(name)))
         });
+        // The library's templates are known together with the component, if both are in the same module.
+        let beside = of.and_then(|of| {
+            let component = component_called(&project, own, of)?;
+            project.import_path(of.as_str(), component.span.file, own)
+        });
         let mut known = std::collections::HashSet::new();
         for file in project
             .files()
@@ -573,9 +578,16 @@ impl List<'_> {
         {
             for item in &project.parsed(file).module.items {
                 if (file == own || item.exported)
-                    && let Some(entry) = used(&project, item, of, is_argument, 0)
+                    && let Some(mut entry) = used(&project, item, of, is_argument, 0)
+                    && let Some(name) = name_of(item)
                 {
-                    known.extend(name_of(item).map(|name| name.name));
+                    known.insert(name.name);
+                    if project.has_small_prelude() && project.is_std(file) {
+                        let path = project.import_path(name.name.as_str(), file, own);
+                        if let Some(path) = path.filter(|path| Some(path) != beside.as_ref()) {
+                            entry = self.imported(entry, name.name, path);
+                        }
+                    }
                     self.entries.push(entry);
                 }
             }
@@ -586,19 +598,25 @@ impl List<'_> {
             let Some(entry) = used(&project, one.item, of, is_argument, 5) else {
                 continue;
             };
-            let imported = document.module.items.iter().any(|item| match &item.kind {
-                ItemKind::Import(import) => {
-                    let mut names = import.names.iter().flatten();
-                    names.any(|name| name.name.name == one.name.name)
-                }
-                _ => false,
-            });
+            let imported = imports::has_imported(document, one.name.name);
             let import = imports::with_import(document, text, one, own).import;
             self.entries.push(Entry {
                 import: import.filter(|_| !imported),
                 ..entry
             });
         }
+    }
+
+    /// An entry with the import that it needs, after those that need none. The same entry if the file has the import.
+    fn imported(&self, mut entry: Entry, name: Symbol, path: String) -> Entry {
+        let (text, document) = (self.question.text(), self.question.parsed());
+        if !imports::has_imported(document, name) {
+            let own = self.question.file();
+            let edit = add_import(text, document, own, &path, name.as_str());
+            entry.rank += 5;
+            entry.import = Some((edit.span, edit.text, path));
+        }
+        entry
     }
 }
 

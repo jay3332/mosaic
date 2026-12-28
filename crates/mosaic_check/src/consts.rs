@@ -165,7 +165,7 @@ impl<'a> Checker<'a> {
             return None;
         }
         let (token, at) = self.token_in(func, &mut Set::default())?;
-        let token = self.program.tokens[token].name;
+        let token = self.token_name(token);
         let message = match effect.kind {
             EffectKind::Call(_) => {
                 let name = self.func_name(func);

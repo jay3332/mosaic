@@ -224,6 +224,17 @@ pub fn elsewhere<'a>(
     found
 }
 
+/// Whether an import of a file names something.
+pub fn has_imported(document: &Parsed, name: Symbol) -> bool {
+    document.module.items.iter().any(|item| match &item.kind {
+        ItemKind::Import(import) => {
+            let mut names = import.names.iter().flatten();
+            names.any(|one| one.name.name == name)
+        }
+        _ => false,
+    })
+}
+
 /// An entry that also imports what it names.
 pub fn with_import(document: &Parsed, text: &str, found: &Found, file: FileId) -> Entry {
     let mut entry = Entry::new(found.name.name.as_str(), kind_of(found.item), 60);

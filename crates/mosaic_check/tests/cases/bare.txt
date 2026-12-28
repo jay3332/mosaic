@@ -48,3 +48,24 @@ component Page { Text("Hi", color: color.text) }
 component Page {
   Box(background: color.surface, pad: 8px) { Text("Hi", color: color.text, font: font.body) }
 }
+
+## a token of its own with a name of the library
+theme Ink { space { md: Ratio = 50% } }
+
+component Page { Text("Hi", opacity: space.md, theme: Ink) }
+
+## a color of its own that can't be read
+theme Ink {
+  color {
+    accent: Color = #ffffff
+    on_accent: Color = #eeeeee
+  }
+}
+
+component Page {
+  Box(background: color.accent, theme: Ink) { Text("Hi", color: color.on_accent) }
+}
+>> theme.contrast 4:24 `#eeeeee`: `color.on_accent` can't be read well on `color.accent`: the contrast is 1.16, and it needs 4.5
+>>   3:21 `#ffffff`: the color behind it is here
+>>   note: the nearest color for `color.on_accent` with the same hue and enough contrast is `#767676`
+>>   fix (likely): use `#767676`: 4:24 `#eeeeee` -> `#767676`

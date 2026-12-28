@@ -92,7 +92,7 @@ impl<'a> Checker<'a> {
             let module = self.themes.infos[theme].module;
             let again = self.written(written, &TypeScope::module(module));
             if again != ty && ty != TypeTable::ERROR && again != TypeTable::ERROR {
-                let (shown, token) = (self.show(ty), self.program.tokens[id].name);
+                let (shown, token) = (self.show(ty), self.token_name(id));
                 self.report(
                     Diagnostic::error(
                         "type.mismatch",
@@ -265,7 +265,7 @@ impl<'a> Checker<'a> {
 
     /// The types of values and the functions that they use, for the message about something wrong with a token.
     pub fn token_name(&self, token: TokenId) -> Symbol {
-        self.program.tokens[token].name
+        Symbol::new(self.program.tokens[token].written())
     }
 }
 

@@ -354,12 +354,20 @@ impl Context {
 /// A theme token, or a pure expression over tokens such as `color.accent.lighter(0.05)`.
 #[derive(Clone, Debug)]
 pub struct Token {
-    /// `color.accent`; derived ones have a made-up unique name.
+    /// `color.accent`; derived ones have a made-up unique name. `kit/color.accent` is one that a package has beside that of the library.
     pub name: Symbol,
     /// Its type.
     pub ty: TyId,
     /// The expression, for derived tokens.
     pub derived: Option<Expr>,
+}
+
+impl Token {
+    /// Its name as code writes it, without the package.
+    pub fn written(&self) -> &'static str {
+        let name = self.name.as_str();
+        name.split_once('/').map_or(name, |(_, name)| name)
+    }
 }
 
 /// A theme.
