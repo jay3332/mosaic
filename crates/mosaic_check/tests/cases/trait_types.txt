@@ -412,7 +412,13 @@ const f = two([1.4, 2.0], "a")
 const g = two([1.4, 2.0], 3)
 const h = one<string>("a", [1.4])
 const i = one("a", ["b"])
+func small(x: float) -> float32 = x.to_float32()
+func all<T: Kept>(of: T, items: List<T.Item>) -> int = items.count
+extend px: Kept { type Item = float }
+const k = all<px>(1px, [1.5, 2].map(x => small(x)))
+const l = all(1px, [1.5, 2].map(x => small(x)))
+const m = all(items: [1.5, 2].map(x => small(x)), of: 1px)
 const j = two(1.5, "a")
 >> type.mismatch 16:21 `"b"`: this is a `string`, and a `float` is expected
 >>   note: `float.parse("b")` reads a number, and gives `none` for other texts
->> type.mismatch 17:15 `1.5`: this is a `float`, and a `Set<float>` is expected
+>> type.mismatch 23:15 `1.5`: this is a `float`, and a `Set<float>` is expected

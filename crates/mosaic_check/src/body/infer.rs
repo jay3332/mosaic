@@ -9,7 +9,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
-use super::flexible::{is_adaptable, is_flexible, is_float_literal};
+use super::flexible::{is_flexible, is_float_literal};
 use super::order::Parts;
 use super::raw::RAW_ELSEWHERE;
 use super::unnamed::Matched;
@@ -266,6 +266,8 @@ impl<'a> Body<'_, 'a> {
 
         let marks = self.c.diagnostics.len();
         let from_want = self.use_expected(ret, want, &mut known);
+        // A written `T` says what `T.Item` is.
+        self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
         let mut parts = self.parts_begin();
         self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed, &mut parts);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
@@ -670,8 +672,8 @@ impl<'a> Body<'_, 'a> {
                 arg.class = Class::Flexible;
                 continue;
             }
-            // `[1.5]` for a `T.Item` is a set if that is one, and `T` says so.
-            if found.is_none() && is_open && is_adaptable(value) {
+            // `[1.5]` for a `T.Item` is a set if that is one, and only `T` says so.
+            if found.is_none() && is_open {
                 let unknowns = self.c.unknowns(ty);
                 if unknowns.iter().any(|i| following[*i]) {
                     arg.class = Class::Flexible;

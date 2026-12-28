@@ -581,10 +581,10 @@ What the type of its place says already doesn't count as missing: `.some(3)` has
 #algorithm("Infer a call", takes: [a function with the type parameters $X_1 … X_n$, arguments, and perhaps an expected type $E$], gives: [types for $X_1 … X_n$ and the result type])[
   + Match the arguments to the parameters (#sec("expressions-calls")).
   + If $E$ is known, take away its `?` if the result type isn't an optional, and take the base of a refinement type. If the result type isn't just one of the $X_i$, and has the same head as $E$, unify the two. If that fails, forget what it found.
-  + Go through the arguments from first to last, leaving out lambdas and flexible ones. Let $P$ be the type of the parameter, with what is known put in.
+  + Go through the arguments from first to last, leaving out lambdas and flexible ones. Let $P$ be the type of the parameter, with what is known put in, and what follows from it by traits.
     + If $P$ has no unknowns, check $e arrow.l.double P$.
     + If $P$ is an unknown $X$, find $e => A$ and note $A$ for $X$. Float literals wait until all others are noted, and are flexible if those are `float32`s (#sec("types-join")).
-    + What is written out, a list, a map, a tuple, a float literal, or an `if`, `match` or block with such a value, is flexible here if $P$ has an unknown that can follow from the trait of another type parameter.
+    + If $P$ has an unknown that can follow from the trait of another type parameter, the argument waits with the flexible ones.
     + Otherwise find $e => A$. Unify $P$ and $A$. If $P$ is an optional and $A$ isn't, unify what is below the `?` instead. If $A$ is a refinement type and that fails, try its base.
   + For each $X$ with notes, $X$ is the join of the noted types (#sec("types-join")). Find what follows from traits.
   + If $E$ is known and the result type is one of the $X_i$, still unknown, then $X_i$ is what step 2 has left of $E$.

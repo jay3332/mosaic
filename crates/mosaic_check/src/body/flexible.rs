@@ -79,19 +79,6 @@ pub(super) fn is_written(e: &ast::Expr) -> bool {
     }
 }
 
-/// What is written out and can take on another type than the one it has by itself: `1.5`, `[1.5]`, and an `if` with such branches.
-pub(super) fn is_adaptable(e: &ast::Expr) -> bool {
-    use ast::ExprKind as K;
-    let in_block = |block: &ast::Block| value_of(block).is_some_and(is_adaptable);
-    match &e.kind {
-        K::Paren(a) => is_adaptable(a),
-        K::If(i) => in_block(&i.then) || i.or_else.as_ref().is_some_and(in_block),
-        K::Match(m) => m.arms.iter().any(|a| in_block(&a.body)),
-        K::Block(block) => in_block(block),
-        _ => is_written(e) || is_float_literal(e) || is_flexible(e),
-    }
-}
-
 /// `.a`, `.a.b`, `.a(x).b`
 fn is_chain_flexible(e: &ast::Expr) -> bool {
     use ast::ExprKind as K;

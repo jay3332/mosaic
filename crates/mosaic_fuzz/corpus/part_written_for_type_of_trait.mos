@@ -14,8 +14,8 @@ test "script" {
   // prints "2"
   print("${one(true, 1.5)}")
   // prints "1.5"
-  print("${one(3, [1.5, 2.5])}")
-  // prints "[1.5, 2.5]"
+  print("${one(3, [1.5, 2.5])[1]}")
+  // prints "2.5"
   print("${two([1.4, 1.4], "a").count}")
   // prints "1"
 }
