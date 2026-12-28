@@ -392,6 +392,14 @@ impl Lower {
         {
             return make(ExprKind::Convert(Conversion::Wrap, Box::new(made)), want);
         }
+        // A length where an `Offset` is wanted
+        if want.is_some()
+            && want == self.types.get(&"Offset".into()).copied()
+            && want != Some(made.ty)
+        {
+            let part = make(ExprKind::Const(Const::Float(0.0)), self.named("Ratio"));
+            return make(ExprKind::Struct(vec![made, part]), self.named("Offset"));
+        }
         made
     }
 

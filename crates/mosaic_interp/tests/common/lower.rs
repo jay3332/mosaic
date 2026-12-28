@@ -797,7 +797,17 @@ impl Lower {
 
     /// A handler. Its parameters are those of the event of the component, or what the runtime tells about a built-in event.
     pub fn handler(&mut self, around: &Env, handler: &ast::Handler, of: Option<CompId>) -> Handler {
-        let name = handler.event.name;
+        self.handler_of(around, handler, of, handler.event.name)
+    }
+
+    /// The same for an event with another name.
+    pub fn handler_of(
+        &mut self,
+        around: &Env,
+        handler: &ast::Handler,
+        of: Option<CompId>,
+        name: Symbol,
+    ) -> Handler {
         let own = of.and_then(|comp| {
             self.b.program.comps[comp]
                 .events
