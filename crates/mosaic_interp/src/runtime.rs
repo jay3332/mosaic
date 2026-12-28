@@ -19,6 +19,7 @@ mod pixels;
 mod remove;
 mod routes;
 mod services;
+mod spent;
 mod tasks;
 mod tests;
 mod theme;
@@ -59,6 +60,8 @@ pub(crate) use self::changes::Changes;
 pub(crate) use self::convert::wants_motion;
 pub(crate) use self::drive::Usual;
 pub use self::keep::{CellRole, CellState, InstanceState, Lost, Restored, Snapshot};
+pub(crate) use self::spent::Counter;
+pub use self::spent::{IsOwn, Spent, Took};
 pub use self::trace::{Change, Ran, Seen, Sent, Turn, Updated, Writer};
 pub use self::windows::{Look, WindowInfo};
 
@@ -89,6 +92,8 @@ pub struct Runtime {
     pub(crate) ticks: u32,
     pub(crate) steps: u64,
     pub(crate) step_limit: Option<u64>,
+    /// Counts where steps are taken, if somebody wants to know. Then each one is a tick.
+    pub(crate) counter: Option<Box<Counter>>,
     pub(crate) cancel: Arc<AtomicBool>,
     pub(crate) most_calls: usize,
     /// Where the native stack was when the runtime was entered, and how much of it may be used.
@@ -239,6 +244,8 @@ pub struct Options {
     pub fonts: Rc<dyn Fn() -> FontDb>,
     /// The program stops after about so many steps of its code, for running programs that may never end.
     pub step_limit: Option<u64>,
+    /// Counts the steps, for [`Runtime::take_spent`]. The function says which places are in the program and not in the library.
+    pub counts: Option<IsOwn>,
     /// Another thread can set this to stop the program.
     pub cancel: Arc<AtomicBool>,
     /// How many calls may be active at the same time.
@@ -269,6 +276,7 @@ impl Default for Options {
             places: None,
             fonts: Rc::new(FontDb::bundled),
             step_limit: None,
+            counts: None,
             cancel: Arc::default(),
             most_calls: 10_000,
             stack_limit: 1 << 20,
@@ -344,10 +352,11 @@ impl Runtime {
             mounts: HashMap::new(),
             fonts: options.fonts,
             stack: Stack::default(),
-            ticks: TICKS,
+            ticks: if options.counts.is_some() { 1 } else { TICKS },
             steps: 0,
             joined: String::new(),
             step_limit: options.step_limit,
+            counter: options.counts.map(|is_own| Box::new(Counter::new(is_own))),
             cancel: options.cancel,
             most_calls: options.most_calls,
             stack_start: None,
@@ -491,7 +500,12 @@ impl Runtime {
 
     /// About how many steps the code of the program took so far.
     pub fn steps(&self) -> u64 {
-        self.steps + u64::from(TICKS - self.ticks)
+        self.steps + u64::from(self.round() - self.ticks)
+    }
+
+    /// How many steps there are from one tick to the next.
+    pub(crate) fn round(&self) -> u32 {
+        if self.counter.is_some() { 1 } else { TICKS }
     }
 
     /// Calls a function that is outside of any component, without a turn around it: for tools and measurements. An `async` one gives a

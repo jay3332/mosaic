@@ -114,7 +114,8 @@ impl Updates {
 }
 
 impl Update {
-    fn add(&mut self, turn: &Turn) {
+    /// What a turn has changed and updated.
+    pub(crate) fn add(&mut self, turn: &Turn) {
         for change in &turn.changes {
             let name = format!("{}.{}", change.path, change.cell);
             let by = change.by.iter().map(|by| (by.function.clone(), by.span));

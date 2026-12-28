@@ -329,7 +329,7 @@ A list that Jay found good, with what is there today and what it takes. It is ne
 | 10 | Playground | On the site | Links to what somebody wrote |
 | 11 | Templates | Six: program, phone with sign-in, dashboard, terminal, library, site | A command-line tool, a game |
 | 12 | A part of an existing program | `mosaic build --lib`, components for the web | A guide for each: React, SwiftUI, Android, Qt |
-| 13 | Profiler | Measurements in [bench](../../bench) only | A command. What each frame spent, and which state caused it. The compiler knows both |
+| 13 | Profiler | `mosaic profile` counts the steps of each action by line and function, and `mosaic why --updates` says which state caused an update | What layout and painting take, apart from each other. The same for a program that is built |
 | 14–19 | 3D, compute, sound, pads, physics, games | Renderer and compute exist | Section 5. Not needed for a first release |
 
 ## 8 Order

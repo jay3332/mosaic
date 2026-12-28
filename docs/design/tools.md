@@ -27,6 +27,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic explore <what>` | Variants side by side, ranked |
 | `mosaic prove [path]` | Specs: proved, refuted with an example, or unknown |
 | `mosaic audit [path]` | Each criterion of WCAG: broken, held, or a question for a person in `audit.md` |
+| `mosaic profile <what> <actions>` | How many steps the start and each action take, in which lines and functions, and what runs again for nothing |
 | `mosaic states <component>` | Which states a component can be in, and what leads from one to another |
 | `mosaic bench [path]` | Budgets, kernels and frame times |
 | `mosaic docs [words]` | Finds and shows documentation of the library and the package |

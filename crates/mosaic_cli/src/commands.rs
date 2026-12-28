@@ -13,6 +13,7 @@ mod languages;
 mod live;
 mod lsp;
 mod package;
+mod profile;
 mod prove;
 mod render;
 mod run;
@@ -69,12 +70,7 @@ const STATE: [Opt; 1 + seeing::AROUND] = seeing::options([seeing::LIVE]);
 
 const TRY: [Opt; 6 + seeing::AROUND] = seeing::options([
     seeing::LIVE,
-    Opt {
-        name: "from",
-        letter: Some('f'),
-        about: "Reads actions from a file, one in a line, or from standard input for `-`",
-        value: Some(Value::Path),
-    },
+    FROM,
     Opt {
         name: "go-on",
         letter: None,
@@ -98,6 +94,23 @@ const TRY: [Opt; 6 + seeing::AROUND] = seeing::options([
         letter: Some('o'),
         about: "Where pictures go: a PNG file, or a folder for one file for each. Usually into the folder `.mosaic` of the package",
         value: Some(Value::Path),
+    },
+]);
+
+const FROM: Opt = Opt {
+    name: "from",
+    letter: Some('f'),
+    about: "Reads actions from a file, one in a line, or from standard input for `-`",
+    value: Some(Value::Path),
+};
+
+const PROFILE: [Opt; 2 + seeing::AROUND] = seeing::options([
+    FROM,
+    Opt {
+        name: "all",
+        letter: Some('a'),
+        about: "Lists each place and each function, and not only those with a large part",
+        value: None,
     },
 ]);
 
@@ -513,6 +526,34 @@ pub const COMMANDS: &[Command] = &[
         options: &WHY,
         example: "mosaic why examples/todo.mos 'button \"Add\"' background",
         run: why::why,
+    },
+    Command {
+        name: "profile",
+        about: "Says what the start and each action cost, and where",
+        details: "A step is a call or one more round of a loop. Steps are the same each time and on each computer, so that you can compare \
+                  them before and after a change. The times are only for comparing things with each other: a program that is built is \
+                  many times faster than one that runs in a tool.\n\n\
+                  For each place it says how much of the time it took, with what the library did for it, and how many steps. It also \
+                  lists what ran again in views and gave the same as before. Which state caused an update is in `mosaic why --updates`.",
+        arguments: &[
+            Argument {
+                name: "what",
+                about: "A file, a component or `file.mos:Component`, or an address of the app such as `/users/1`. Without it, the app",
+                value: Value::PathOr("what", complete::components),
+                needed: false,
+                many: false,
+            },
+            Argument {
+                name: "actions",
+                about: "What to do, as in `mosaic try`. Without it, only the start",
+                value: Value::Word("actions", Vec::new),
+                needed: false,
+                many: true,
+            },
+        ],
+        options: &PROFILE,
+        example: "mosaic profile examples/todo.mos 'type \"New item\" \"Buy milk\"; press enter'",
+        run: profile::profile,
     },
     Command {
         name: "diff",

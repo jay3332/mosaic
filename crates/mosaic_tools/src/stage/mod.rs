@@ -83,7 +83,7 @@ mod trying;
 
 use mosaic_base::Span;
 use mosaic_interp::data::Data;
-use mosaic_interp::tools::{Action, Restored, Session, sample};
+use mosaic_interp::tools::{Action, IsOwn, Restored, Session, sample};
 use mosaic_interp::{Code, Look, Options};
 use mosaic_live::{Act, Lost, Moment, Pixels, Program, Question, Refused, Stop, Until, Wait};
 use mosaic_paint::Pixmap;
@@ -735,8 +735,13 @@ fn start(play: &Play) -> Result<Session, Failure> {
     let mut platform = Box::new(Offstage::new(&play.around));
     platform.assets = play.places.clone();
     let usual = Options::default();
+    let counts = play.counts.then(|| -> IsOwn {
+        let sources = play.sources.clone();
+        Rc::new(move |place| !sources.file(place.file).path.starts_with("std/"))
+    });
     let options = Options {
         step_limit: Some(STEPS),
+        counts,
         stack_limit: STACK_LIMIT,
         fonts: OwnFonts::among(&play.places).with(usual.fonts.clone()),
         ..usual

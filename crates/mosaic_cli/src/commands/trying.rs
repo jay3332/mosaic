@@ -13,7 +13,8 @@ use super::seeing;
 use crate::arguments::Call;
 use crate::output::Output;
 
-pub fn try_out(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+/// What is meant and what somebody does with it, from the words and `--from`.
+pub fn told(call: &Call) -> Result<(Option<String>, Steps), Failure> {
     let mut words = call.names();
     let what = match words.first() {
         Some(first) if !is_action(first) => Some(words.remove(0)),
@@ -31,13 +32,17 @@ pub fn try_out(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
             word.clone()
         });
     }
+    Ok((what, Steps::read(text.trim_start_matches('\n'))?))
+}
+
+pub fn try_out(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     let each = call.value("render").is_some_and(|when| when == "each");
     let out = call.value("out").map(|out| Out::read(&out)).transpose()?;
     if matches!(out, Some(Out::Standard)) {
         let failure = Failure::usage("the answer goes to standard output, so a picture can't");
         return Err(failure.hint("Name a file for the picture: `--out out.png`."));
     }
-    let steps = Steps::read(text.trim_start_matches('\n'))?;
+    let (what, steps) = told(call)?;
     let around = seeing::one(call)?;
     let what = live::open(what.as_deref(), call.has("live"))?;
     let pictures = Pictures {

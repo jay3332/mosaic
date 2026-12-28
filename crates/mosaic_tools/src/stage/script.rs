@@ -112,6 +112,8 @@ pub struct Play {
     pub around: Surroundings,
     /// Whether it was made with [`Play::quickly`].
     is_quick: bool,
+    /// Whether the steps of its code are counted, for [`mosaic_interp::Runtime::take_spent`].
+    pub counts: bool,
     /// The texts that places in the program are in.
     pub sources: Rc<SourceMap>,
     /// Files that have errors, or import one that has. The program runs without them, because the subject doesn't need them.
@@ -244,6 +246,7 @@ impl Play {
             subject: subject.clone(),
             around: around.clone(),
             is_quick,
+            counts: false,
             sources: Rc::new(workspace.sources().clone()),
             left_out,
             places: Rc::new(

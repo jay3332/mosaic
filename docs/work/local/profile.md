@@ -1,0 +1,19 @@
+# What a program costs, and where
+
+Status: working
+Updated: 2026-12-28 20:09 UTC
+Paths: crates/mosaic_interp/src/runtime/spent.rs, crates/mosaic_tools/src/profile, crates/mosaic_cli/src/commands/profile.rs, docs/guide/19-shipping.md
+
+By the ninth machine: row 13 of [reach.md, section 7](../../design/reach.md#7-what-a-first-release-needs).
+
+## Done
+
+- `mosaic profile App 'click button "Add"'`: for the start and each action the time, the steps of the code by line, the functions with all that they call, and what ran again in views and gave the same as before. `--json` has the same, `--all` everything.
+- A step is a call or one more round of a loop. The interpreter has taken a tick for each of them all along, so nothing is slower without the command. Steps of the library count for the line that called it.
+- The guide named `mosaic bench`, which doesn't exist.
+
+## How it was tested
+
+## Questions
+
+## For others
