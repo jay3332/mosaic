@@ -122,7 +122,11 @@ component Gallery {
     DateField(label: "Arrival", value: bind day)
 
     // DateRangeField
-    DateRangeField(label: "Journey", value: bind days, presets: [("May", DateRange.month(of: Date(2026, 5, 1)))])
+    DateRangeField(
+      label: "Journey",
+      value: bind days,
+      presets: [("May", DateRange.month(of: Date(2026, 5, 1)))],
+    )
 
     // Calendar
     Calendar(value: bind day, earliest: Date(2026, 5, 1))
@@ -143,7 +147,9 @@ component Gallery {
 
     // Carousel
     Carousel("Rooms", item_width: 160px) {
-      for room in ["Kitchen", "Hall", "Attic", "Cellar"] { Card { Text(room) } }
+      for room in ["Kitchen", "Hall", "Attic", "Cellar"] {
+        Card { Text(room) }
+      }
     }
 
     // ColorField

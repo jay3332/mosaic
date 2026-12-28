@@ -795,7 +795,7 @@ export component ChipField<T: Equatable> {
       },
     ) {
       for (i, option) in value.enumerated() key i {
-        Chip(
+        PickedChip(
           id: "chip $i",
           text: name(option),
           on remove => remove(i),
@@ -887,7 +887,7 @@ export component ChipField<T: Equatable> {
 }
 
 /// One of the things in a `ChipField`. It has the keyboard itself, and Backspace takes it away.
-component Chip {
+component PickedChip {
   property text: Words
   event remove()
   /// An arrow key leads to the one before or after it.

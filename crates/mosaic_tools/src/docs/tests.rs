@@ -169,7 +169,7 @@ fn questions_find_what_they_mean() {
         ("close on escape", "Layer.dismiss"),
         ("click outside", "Layer.dismiss"),
         ("right click", "Menu"),
-        ("swipe to delete", "gesture"),
+        ("swipe to delete", "SwipeRow"),
         ("drag and drop", "DropZone"),
         ("upload a file", "DropZone"),
         ("download a file", "files.save_as"),
