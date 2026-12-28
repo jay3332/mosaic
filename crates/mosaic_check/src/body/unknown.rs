@@ -2,8 +2,7 @@
 
 use mosaic_abi::Interaction;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::ServiceId;
-use mosaic_ir::TypeTable;
+use mosaic_ir::{ServiceId, TypeTable};
 use mosaic_syntax::ast::{self, Ident};
 
 use super::Body;

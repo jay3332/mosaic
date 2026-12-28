@@ -3,7 +3,7 @@
 use crate::checker::Checker;
 use crate::collect::ModuleTree;
 use crate::decl::{Def, Entry, Imported, Inside, ModuleId};
-use crate::library::{EVERYTHING, LIBRARY, formerly};
+use crate::library::{EVERYTHING, LIBRARY, formerly, imported_formerly};
 use crate::project::PackageId;
 use crate::tokens::BASE;
 use mosaic_base::diagnostic::Edit;
@@ -152,7 +152,7 @@ impl<'a> Checker<'a> {
     ) {
         let text = self.text(whole).to_string();
         let package = self.modules[module].package;
-        if import.path[0].name == LIBRARY && !self.has_own_std(module, tree) {
+        if import.path[0].name == LIBRARY && self.is_strict() {
             self.unknown_public(item, import, whole);
             return;
         }
@@ -210,6 +210,14 @@ impl<'a> Checker<'a> {
                     crate::text::list_of_names(inside.iter())
                 ));
             }
+        }
+        let first = import.path[0].name;
+        if first == LIBRARY && !tree.tops.contains(&(package, first)) {
+            self.report(diagnostic.note(format!(
+                "of the standard library only {} are imported; everything else is known without an import",
+                crate::text::list_of_names(imported_formerly())
+            )));
+            return;
         }
         if !is_folder && self.is_strict() {
             diagnostic = match self.meant_public(item, import, whole, diagnostic) {

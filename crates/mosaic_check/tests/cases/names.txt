@@ -626,7 +626,7 @@ const count = all.icons.count
 import std.icons.all.{icon}
 import std.icons.lucide
 import std.core.asset.{text}
-import std.ui.{Button}
+import std.ui.buttons.{Button}
 import std
 const count = icons.count
 >> import.unknown_item 1:23 `icon`: the module `std.icons.all` has no item `icon`
@@ -635,11 +635,23 @@ const count = icons.count
 >>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.paths` and `std.tasks` are imported; everything else is known without an import
 >> import.unknown_module 3:8 `std.core.asset`: there is no module `std.core.asset`
 >>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.paths` and `std.tasks` are imported; everything else is known without an import
->> import.unknown_module 4:8 `std.ui`: there is no module `std.ui`
+>> import.unknown_module 4:8 `std.ui.buttons`: there is no module `std.ui.buttons`
 >>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.paths` and `std.tasks` are imported; everything else is known without an import
 >> import.unknown_module 5:8 `std`: there is no module `std`
 >>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.paths` and `std.tasks` are imported; everything else is known without an import
 >> name.unknown 6:15 `icons`: there is no name `icons` here
+
+## a public module of the library
+import std.ui.{Button, Card as Sheet}
+import std.num
+import std.markdown.{Document}
+import std.hash.{Hashed, sha256}
+component Page {
+  property at: float
+  Sheet { Button("${num.clamp(at, 0.0, 1.0)}", on click => {}) }
+}
+func title(post: Document<string>) -> string = post.title
+func seal<T: Hashed>(text: string, value: T) -> string = "${value.hash()} ${sha256(text.to_bytes()).hex()}"
 
 ## a module of the program with the name `std`
 // file: main.mos
@@ -724,7 +736,7 @@ const count = all.icons.count
 import std.icons.all.{icon}
 import std.icons.lucide
 import std.core.asset.{text}
-import std.ui.{Button}
+import std.ui.buttons.{Button}
 import std
 const count = icons.count
 >> import.unknown_item 1:23 `icon`: the module `std.icons.all` has no item `icon`
@@ -733,7 +745,7 @@ const count = icons.count
 >>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.paths` and `std.tasks` are imported; everything else is known without an import
 >> import.unknown_module 3:8 `std.core.asset`: there is no module `std.core.asset`
 >>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.paths` and `std.tasks` are imported; everything else is known without an import
->> import.unknown_module 4:8 `std.ui`: there is no module `std.ui`
+>> import.unknown_module 4:8 `std.ui.buttons`: there is no module `std.ui.buttons`
 >>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.paths` and `std.tasks` are imported; everything else is known without an import
 >> import.unknown_module 5:8 `std`: there is no module `std`
 >>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.paths` and `std.tasks` are imported; everything else is known without an import

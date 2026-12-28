@@ -388,6 +388,7 @@ impl<'a> Body<'_, 'a> {
             let mut names: Vec<&str> = names.map(|(name, _)| name.as_str()).collect();
             names.extend(SETTINGS);
             names.sort_unstable();
+            names.dedup();
             if let Some(better) = similar(name.name.as_str(), names) {
                 meant = Some(Symbol::new(better));
                 let given = is_alone && !self.is_near(Symbol::new(better));

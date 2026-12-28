@@ -562,6 +562,12 @@ pub(crate) fn main_of(file: &str) -> Option<&'static str> {
         .map(|module| module.name)
 }
 
+/// The names in imports of all modules that needed one.
+pub(crate) fn imported_formerly() -> impl Iterator<Item = &'static str> {
+    let former = FORMER.iter().map(|(before, _)| *before);
+    former.filter(|before| !["json", "url"].contains(before))
+}
+
 /// The module that a word means which isn't the name of one, such as `math`.
 pub(crate) fn meant_module(word: &str) -> Option<&'static str> {
     let mut words = OTHER_WORDS.iter();

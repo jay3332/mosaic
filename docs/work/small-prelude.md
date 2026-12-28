@@ -1,11 +1,9 @@
 # The small prelude: where this branch stands
 
-**Unfinished.** This branch holds most of step 1 of the plan below. It isn't for `main` as it is.
+**Unfinished.** Step 1 of the plan below is in the source, and nobody has run its tests in this state. What is done, what is missing and what differs from the plan is in [local/prelude.md](local/prelude.md).
 
-- **There:** the modules of `std` can be imported beside the names of today. The environment variable `MOSAIC_PRELUDE=small` turns the old names off, and a missing one is offered with its import. Without the variable, everything is meant to work as before.
-- **Tested:** the last full run of the tests of `mosaic_check` passed 300 and failed 1. That was before the second commit of this branch, which was checked by the compiler's front end at most and not tested.
-- **To do in step 1:** find the test that failed, run all tests of the workspace, and compare pages and C of the examples with the old command, which must be the same byte by byte without the variable.
-- **Then:** steps 0b, 0c and 2 to 4 of the plan. Two other changes touch the same files and come first on `main`: commas between things on one line, and warnings about arguments.
+- **There:** the modules of `std` can be imported beside the names of today. The environment variable `MOSAIC_PRELUDE=small` turns the old names off, and a missing one is offered with its import. Without the variable, everything stays as it was.
+- **One table:** `crates/mosaic_check/src/library.rs` says which file belongs to which module. The modules that needed an import already (`std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.paths`, `std.tasks`) are in it like all others.
 
 # The plan: a small prelude and a library in modules: the contract for builders
 
@@ -50,27 +48,33 @@ Doubtful ones, decided: `Describable`, `ByteSize`, `asset` and `Spacer` were att
 
 `clock` `random` `http` `storage` `files` `notifications` `share` `clipboard` `router` `window` `focus` `system` `log`, and the context `locale`.
 
-### 2.2 The 20 modules that are made now, and `std.prelude`
+### 2.2 The 26 modules that are made now, and `std.prelude`
 
 | Module | One sentence (for `mosaic docs`, hover, completion) | Names |
 |---|---|---|
-| `std.ui` (99) | Components with a design, and the theme that they share | Avatar Badge Bar BarEdge Base BaseDark Breadcrumbs Button Calendar Callout Card card_pad CardButton Chart ChartKind Checkbox Code Combobox CommandPalette Countdown Danger DateField Density DetailLayout Dialog Disclosure Divider Donut Dot DropZone EmptyState ErrorNote Field Heading Hue IconButton in_row_group Keys Large Link ListBox ListRow Menu MenuButton MenuItem MenuLine NavItem nice_step NumberField Outline Page Pagination Photo PhotoViewer Popover Primary Progress Quiet RadioGroup Rating RowGroup RowList SearchField Section Segments Select SelectionBar Series Sheet SidebarLayout Skeleton Slider Small Sparkline Spinner SplitKeep SplitPane Stat Steppable Steps Strength Switch Table TableColumn Tabs TerminalTheme TextArea TextField TileList TimeField Timeline TimelineItem Toast toasts Toasts Tone Tooltip Tree TreeItem |
-| `std.style` (43) | Values for arguments and themes | Align Anchor Axis Blend ColumnSpan Corners Cursor curve ease ease_in_out ease_out Extent Fit gradient IconData InputKind Insets Justify Label linear LineStyle Live Motion oklch Overflow Paint palette Plain Repeat rgb Role Shadow ShadowLayer spring Sticky Stop TextAlign TextDirection TextSize TextWrap Theme Tracks Tristate |
-| `std.drawing` (14) | Drawing by hand, and layouts of your own | Canvas Child Children ClipShape FillRule Limits LineCap LineJoin Path PathCommand Point Rect Size Stroke |
+| `std.ui` (100) | Components with a design, and the theme that they share | Avatar Badge Bar BarEdge Base BaseDark Breadcrumbs Button Calendar Callout Card card_pad CardButton Chart ChartKind Checkbox Code Combobox CommandPalette Countdown Danger DateField Density DetailLayout Dialog Disclosure Divider Donut Dot DropZone EmptyState ErrorNote Field Heading Hue IconButton in_row_group Keys Large Link ListBox ListRow Menu MenuButton MenuItem MenuLine NavItem nice_step NumberField Outline Page Pagination Photo PhotoViewer Popover Primary Progress Quiet RadioGroup Rating Redirect RowGroup RowList SearchField Section Segments Select SelectionBar Series Sheet SidebarLayout Skeleton Slider Small Sparkline Spinner SplitKeep SplitPane Stat Steppable Steps Strength Switch Table TableColumn Tabs TerminalTheme TextArea TextField TileList TimeField Timeline TimelineItem Toast Toasts toasts Tone Tooltip Tree TreeItem |
+| `std.style` (45) | Values for arguments and themes | Align Anchor Axis Blend ColumnSpan Corners Cursor curve ease ease_in_out ease_out Extent Fit gradient IconData InputKind Insets Justify Label linear LineStyle Live Motion Motions oklch Overflow Paint palette Plain Repeat rgb Role Shadow ShadowLayer spring steps Sticky Stop TextAlign TextDirection TextSize TextWrap Theme Tracks Tristate |
+| `std.drawing` (15) | Drawing by hand, and layouts of your own | Canvas Child Children ClipShape FillRule Limits LineCap LineJoin Path PathCommand Point Rect Size Sprite Stroke |
 | `std.input` (18) | Keys, pointers, dragging, editing text | claim Command Direction Drag DragPhase DropItem EditedText History Key Modifiers NamedKey Pointer PointerButton PointerKind ScrollPosition Shortcut TextRange Wheel |
 | `std.time` (6) | Days, times and moments | ago Date DateStyle Instant Time Weekday |
 | `std.text` (2) | Searching in texts | match_score search |
-| `std.num` (7) | More kinds of numbers | clamp float2 float3 float4 Lanes Random Summable |
-| `std.binary` (1) | Bytes | Bytes |
+| `std.num` (8) | More kinds of numbers | clamp float2 float3 float4 Lanes NumberBase Random Summable |
+| `std.binary` (9) | Bytes | Binary BinaryError ByteOrder Bytes decode encode encode_items Reader size |
 | `std.files` (2) | Answers of the service `files` and of `storage` | FileError StorageProblem |
+| `std.paths` (10) | Paths of files as texts | between clean ending folder inside is_from_top join name stem with_ending |
 | `std.http` (4) | Requests and their answers | HttpError Method Request Response |
 | `std.app` (4) | What the program itself can say and hear | Fidelity Optimize Problem ShareResult |
 | `std.threads` (1) | Work beside the interface | in_background |
+| `std.tasks` (3) | Waiting for several things, or not for too long | first until within |
 | `std.regex` (4) | Patterns in texts | Regex RegexError RegexGroup RegexMatch |
 | `std.json` (5) | JSON | decode encode Json JsonError Names |
-| `std.url` (4) | Addresses | decode encode Url UrlQuery |
+| `std.csv` (4) | Tables as text | CsvError decode encode records |
+| `std.url` (6) | Addresses | decode encode full slug Url UrlQuery |
+| `std.hash` (6) | Numbers and fingerprints that stand for values and bytes | crc32 Hashed hmac_sha256 is_same sha1 sha256 |
+| `std.compression` (4) | Packing and unpacking gzip, zlib and deflate | pack PackError PackFormat unpack |
 | `std.locale` (5) | Languages and their ways to write | Listing Locale Measure TextLength Words |
 | `std.test` (14) | Stand-ins and checks for tests | accessible Component fits Found no_dead_ends Shown TestClipboard TestClock TestLog TestNotifications TestRandom TestStorage TestView ViewFacts |
+| `std.cli` (4) | Programs for the command line | cli Ink parse TestCli |
 | `std.code` (4) | Programs as text in colors | CodeKind CodePart language_name parts |
 | `std.markdown` (13) | Texts in Markdown | Block Document files Item Markdown notes parse Part parts Pictures Piece summary with_links |
 | `std.icons` (1) | The list of all icons | icons |
@@ -78,7 +82,9 @@ Doubtful ones, decided: `Describable`, `ByteSize`, `asset` and `Spacer` were att
 
 **Gone:** RegexPlan RegexPlain RegexScan RegexStep RegexPlace. They lose `export`, the field `plan` of `Regex` becomes `private`, and so `Regex` is no longer `Codable`.
 **Renamed:** `markdown.File` becomes `Document`, because a file or folder of `files` will be `std.files.File` (`docs/design/cores.md` part 9), and one name shouldn't mean two types.
-**New:** `Plain` (section 6). **Check of the count** (script `final/homes2.py`): the 307 names of today are each in one place: 58 + 14 + 228 in modules, 5 gone, and the two words `json` and `url`, which become modules.
+**New:** `Plain` (section 6). **Check:** the tests in `mosaic_check/src/library/tests.rs` say that everything that the library exports has exactly one home.
+
+Until step 3, the files keep what programs of today can use: the five names above are still exported, `ui.markdown` still calls its struct `File`, and only `std.markdown` calls it `Document`.
 
 ### 2.3 Decisions about modules, one line each
 
@@ -100,18 +106,14 @@ They aren't created. The table is there so that nothing of today stands in their
 | Later | What will be in it | What of today is near, and stays where it is |
 |---|---|---|
 | `std.collections` | Deque, Heap, SortedMap | `List`, `Map`, `Set` stay in the prelude. `Summable` is in `std.num` |
-| `std.hash` | Fast sums such as xxhash, CRC-32 | The trait `Hashable` stays in the prelude |
-| `std.crypto` | SHA-256, signatures, random bytes that nobody can guess | `Random` (repeatable) stays in `std.num`; the service `random` stays behind words |
-| `std.compress` | gzip, zstd | Works on `std.binary.Bytes` |
-| `std.csv` | Tables as text | – |
-| `std.path` | Functions on paths of files | It must not export a type `Path`, which is `std.drawing`'s: call it `FilePath` |
-| `std.process` | Arguments, environment, other programs, for the command line | No type `Command`, which is `std.input`'s: call it `Process` |
+| `std.crypto` | Random bytes that nobody can guess, keys | `sha256`, `hmac_sha256` and `is_same` are in `std.hash`. `Random` (repeatable) stays in `std.num`; the service `random` stays behind words |
+| `std.process` | Other programs | No type `Command`, which is `std.input`'s: call it `Process`. Arguments are in `std.cli` |
 | `std.net` | Sockets: `Socket`, `Connection`, their service | `cores.md` part 11 says where it reads "in the prelude": it becomes an import |
 | `std.os` | System calls. The one module with parts, one for each system: `std.os.linux` | – |
 | `std.raw` | Memory by hand | `raw` as a word in front of a value stays (tried: it can be part of a path) |
 | `std.audio` | Sound from samples | – |
 
-**Later into modules of today:** `File` into `std.files`; `Body` and `Transfer` into `std.http`; comparing texts into `std.text`; readers and writers of bytes into `std.binary`; big and decimal numbers and matrices into `std.num`; threads, locks, channels, `Atomic`, `Ring` and `Latest` into `std.threads`.
+**Later into modules of today:** `File` into `std.files`; `Body` and `Transfer` into `std.http`; comparing texts into `std.text`; big and decimal numbers and matrices into `std.num`; threads, locks, channels, `Atomic`, `Ring` and `Latest` into `std.threads`.
 
 **Rule, with a test:** the name of a type belongs to at most one public module. Functions in lower case may repeat (`encode`, `parts`). So a list for graphs can't be called `Table`, which is `std.ui`'s.
 
@@ -140,14 +142,14 @@ Titles in the first column, `code` in front. "Certain" fixes are written by `mos
 | `json.encode(x)` without the import | `name.unknown`: there is no name `json` here | certain: `import std.json` |
 | `import ui.{Button, Row}`, no own `ui` | `import.unknown_module`: there is no module `ui`. Note: `Button` is in `std.ui`, `Row` is known without an import * | certain: `import std.ui.{Button}` |
 | `import markdown`, `import code.{parts}`, `import json`, `import url`, `import std.icons.all.{icons}` | `import.unknown_module`: there is no module `markdown`. Note: the one of the library is `std.markdown` * | certain |
-| `import std.markdown.{File}` | `import.unknown_item`: `std.markdown` has no `File`. Note: it is called `Document` now * | certain, also where the name is used: `{Document as File}` |
+| `import std.markdown.{File}` | `import.unknown_item`: the module `std.markdown` has no item `File`. Note: it is called `Document` now * | certain, also where the name is used: `{Document as File}` |
 | `import std.{Button}` | `import.unknown_item`: `std` has no names of its own. Note: `Button` is in `std.ui` * | certain, one line for each module |
 | `import std` | `import.unknown_module`: `std` is all of the standard library, and has no names of its own. Note: its modules are `std.app`, … * | none |
-| `import std.math.{clamp}`, `import std.math` | `import.unknown_module`: the standard library has no module `math`. Note: `clamp` is in `std.num`; without names the 20 modules are listed * | certain with known names; likely for a module with another word (table below) |
-| `import std.ui.{Point}` | `import.unknown_item`: `std.ui` has no `Point`. Note: it is in `std.drawing` * | certain |
-| `import std.ui.{Row}` | `import.unknown_item`: `std.ui` has no `Row`. Note: `Row` is known without an import * | certain: remove it. With `as`: `import std.prelude.{Row as …}` |
+| `import std.math.{clamp}`, `import std.math` | `import.unknown_module`: the standard library has no module `math`. Note: `clamp` is in `std.num`; without names the modules are listed * | certain with known names; likely for a module with another word (table below) |
+| `import std.ui.{Point}` | `import.unknown_item`: the module `std.ui` has no item `Point`. Note: it is in `std.drawing` * | certain |
+| `import std.ui.{Row}` | `import.unknown_item`: the module `std.ui` has no item `Row`. Note: `Row` is known without an import * | certain: remove it. With `as`: `import std.prelude.{Row as …}` |
 | `import std.prelude.{Row}` without `as` | `import.unused`: `Row` is known without an import * | certain: remove it |
-| `import std.http.{http}` | `import.unknown_item`: `std.http` has no `http`. Note: it is a service, found behind `consume` and `needs` * | certain: remove it |
+| `import std.http.{http}` | `import.unknown_item`: the module `std.http` has no item `http`. Note: it is a service, found behind `consume` and `needs` * | certain: remove it |
 | `import std.ui.*` | `syntax.import`: an import names what it takes * | certain: remove the line. The next round writes the names |
 | `import std.http: get_json`, `use std::ui::Button`, `from std.ui import Button`, `import { Button } from "std/ui"` | `syntax.import` as today | certain, since the path begins with `std`: `import std.http.{get_json}` and so on. Today the first gives `import std.http. get_json` (tried) |
 | `import { Button } from "react"` and the other frameworks | `syntax.import`: this is a library of JavaScript. Note: a component of the standard library needs `import std.ui.{…}`, and a plain view such as `Row` nothing * | certain: remove it. The next round writes the names |
@@ -156,7 +158,7 @@ Titles in the first column, `code` in front. "Certain" fixes are written by `mos
 
 A single file `std.mos` that is a program by itself stays right, since nothing can import it.
 
-**Other words for modules** (likely fix): math, numbers, int, float → num; sync, thread, task, concurrency, atomic → threads; fs, file, io → files; date, datetime → time; bytes, buffer → binary; string, strings → text; regexp, re → regex; net.http, fetch → http; canvas, graphics, geometry → drawing; components, widgets, controls → ui; theme, css, color → style; events, keyboard → input; testing → test; intl, i18n → locale; icon → icons; uri → url. A word whose module exists later leaves the table.
+**Other words for modules** (likely fix): math, numbers, int, float → num; sync, thread, concurrency, atomic → threads; task, async → tasks; fs, file, io → files; path → paths; date, datetime → time; bytes, buffer → binary; gzip, zlib → compression; crypto → hash; args → cli; string, strings → text; regexp, re → regex; net.http, fetch → http; canvas, graphics, geometry → drawing; components, widgets, controls → ui; theme, css, color → style; events, keyboard → input; testing → test; intl, i18n → locale; icon → icons; uri → url. A word whose module exists later leaves the table.
 
 **Notes that become wrong and go:** "only … of the standard library are imported; everything else is known without an import", and "views and everything else in the prelude need no import".
 
