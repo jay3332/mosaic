@@ -18,10 +18,7 @@ use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, Span, obj};
 use mosaic_check::DefinitionId;
 use mosaic_check::codes::wcag::{By, CRITERIA, Criterion, criteria};
-use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_package::Wcag;
-use mosaic_prove::check::{Checker, Options};
-use mosaic_prove::prove::Prover;
 use mosaic_syntax::lexer::lex;
 
 use crate::answer::{Answer, Exit, Failure};
@@ -162,8 +159,7 @@ pub fn audit<'a>(
     }
     let standard = workspace.project().standards().wcag.unwrap_or(Wcag::V22);
     let exceptions = exceptions(workspace);
-    let mut problems: Vec<Diagnostic> = workspace.diagnostics().cloned().collect();
-    problems.extend(crowded(workspace)?);
+    let problems: Vec<Diagnostic> = workspace.diagnostics().cloned().collect();
     let has_errors = problems.iter().any(Diagnostic::is_error);
     let ran = match has_errors {
         true => Ran::not("it has errors, and runs again without them"),
@@ -219,42 +215,6 @@ fn is_allowed(workspace: &Workspace, codes: &[&str], at: Span) -> bool {
         let code = annotation.allowed().map(|(code, _)| code.name);
         code.is_some_and(|code| codes.contains(&code.as_str())) && annotation.is_about(at)
     })
-}
-
-/// Lines that have no room in a window of 320 px, which only the prover knows.
-fn crowded(workspace: &Workspace) -> Result<Vec<Diagnostic>, Failure> {
-    let checked = workspace.checked();
-    if checked.diagnostics.iter().any(Diagnostic::is_error) {
-        return Ok(Vec::new());
-    }
-    let options = MonoOptions {
-        keep_all: true,
-        ..MonoOptions::default()
-    };
-    let program = mono_with(checked.program.clone(), &options)
-        .map_err(|wrong| Failure::tool(wrong.message.clone()))?;
-    let prover = Prover::new(&program);
-    let options = Options {
-        fixes: false,
-        ..Options::default()
-    };
-    let checker = Checker::new(&prover, workspace.sources(), options);
-    let files: Vec<_> = workspace.files().collect();
-    let mut all = Vec::new();
-    for (id, comp) in program.comps.iter_enumerated() {
-        if !files.contains(&comp.span.file) {
-            continue;
-        }
-        for found in checker.component(id) {
-            let codes = [found.code];
-            let is_meant = criteria(found.code).next().is_some();
-            // A generic component is there once for each of its types.
-            if is_meant && !is_allowed(workspace, &codes, found.span) && !all.contains(&found) {
-                all.push(found);
-            }
-        }
-    }
-    Ok(all)
 }
 
 fn row(

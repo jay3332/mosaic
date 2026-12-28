@@ -1,7 +1,7 @@
 # `mosaic audit`
 
 Status: working
-Updated: 2026-12-28 13:00 UTC
+Updated: 2026-12-28 13:18 UTC
 Paths: `crates/mosaic_tools/src/audit`, `crates/mosaic_cli/src/commands/audit.rs`, `crates/mosaic_scene/src/input`, `docs/guide/19-shipping.md`, `docs/design/tools.md`
 
 Step 4 of [standards.md](../../design/standards.md#6-steps), without what needs a browser.
@@ -9,7 +9,7 @@ Step 4 of [standards.md](../../design/standards.md#6-steps), without what needs 
 ## Done
 
 - `mosaic audit` has a line for each of the 55 criteria: broken, held, for a person, or about nothing in this program.
-- It takes what the compiler and the prover say, and tries the program as it starts and at the end of each test: 1280 px in light and dark, 320 px, text at 200%, and the way of Tab.
+- It takes what the compiler says, and tries the program as it starts and at the end of each test: 1280 px in light and dark, 320 px, text at 200%, and the way of Tab.
 - `audit.md` has the questions, each with its places. An answer has a name and a day, and counts until the declarations around these places change. `audit.json` is for programs. `--complete` fails while a question is open.
 - `@allow` counts here too, and all exceptions are listed with their reasons.
 - `Scene::tab_stops` and `Scene::is_covered`.
