@@ -57,7 +57,7 @@ static void note_position(mos_map *m, uint32_t position, uint32_t hash, uint32_t
 
 mos_map *mos_map_own(mos_map *m, uint32_t more, const mos_type *type) {
   uint32_t size = type->size;
-  bool only = m->owners == 1;
+  bool only = mos_is_only(m);
   if (only && m->used + more <= m->room) return m;
   if (m->count + more == 0) return m;
   uint32_t room = m->room;
@@ -85,7 +85,7 @@ mos_map *mos_map_own(mos_map *m, uint32_t more, const mos_type *type) {
     mos_free(m, block_size(m->room, m->mask, size));
   } else {
     type->keep(entry_at(copy, 0, size), copy->used);
-    if (mos_left(m)) MOS_UNREACHABLE();
+    mos_others_have(m, type, mos_map_free);
   }
   return copy;
 }

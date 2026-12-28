@@ -70,7 +70,7 @@ MOS_INLINE uint32_t mos_index(int32_t index, uint32_t count, mos_at at) {
   MOS_INLINE Name Name##_new(uint32_t room) { return (Name)mos_list_new(room, sizeof(T)); } \
   /* The items, after making the slot their only owner. */ \
   MOS_INLINE T *Name##_own(Name *slot) { \
-    if (MOS_UNLIKELY((*slot)->head.owners != 1)) *slot = (Name)mos_list_own((mos_list *)*slot, 0, &Type); \
+    if (MOS_UNLIKELY(!mos_is_only(*slot))) *slot = (Name)mos_list_own((mos_list *)*slot, 0, &Type); \
     return (*slot)->at; \
   } \
   /* The item at an index, to look at. */ \
@@ -85,7 +85,7 @@ MOS_INLINE uint32_t mos_index(int32_t index, uint32_t count, mos_at at) {
   } \
   MOS_INLINE void Name##_push(Name *slot, T given) { \
     Name xs = *slot; \
-    if (MOS_UNLIKELY(xs->head.owners != 1 || xs->head.count == xs->head.room)) *slot = xs = (Name)mos_list_own((mos_list *)xs, 1, &Type); \
+    if (MOS_UNLIKELY(!mos_is_only(xs) || xs->head.count == xs->head.room)) *slot = xs = (Name)mos_list_own((mos_list *)xs, 1, &Type); \
     xs->at[xs->head.count++] = given; \
   } \
   MOS_INLINE void Name##_insert(Name *slot, T given, int32_t index, mos_at at) { \

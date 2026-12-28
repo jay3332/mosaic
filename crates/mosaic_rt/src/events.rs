@@ -7,7 +7,7 @@ use mosaic_abi::EventId;
 use mosaic_scene::{DropItem, EventData, Modifiers, Point, PointerKind, Size};
 
 use crate::abi::{self, List, TextRef};
-use crate::core::{give, give_bytes, give_list, mos_free, mos_handles, take};
+use crate::core::{give, give_bytes, give_list, left, mos_free, mos_handles, take};
 use crate::nodes::{Cx, Listener, Number, Press};
 use crate::runtime::with;
 
@@ -55,28 +55,14 @@ pub(crate) fn drop_items(items: &[DropItem]) -> *mut List<abi::DropItem> {
 /// # Safety
 /// The caller owns the list.
 unsafe fn free_drop_items(list: *mut List<abi::DropItem>) {
-    /// Takes an owner away. True if it was the last one.
-    unsafe fn left(owners: *mut u32) -> bool {
-        // SAFETY: counted blocks start with the number of their owners.
-        unsafe {
-            match *owners {
-                abi::STATIC => false,
-                1 => true,
-                n => {
-                    *owners = n - 1;
-                    false
-                }
-            }
-        }
-    }
     // SAFETY: made by `drop_items`; sizes are those that the core uses for lists.
     unsafe {
-        if !left(list.cast()) {
+        if !left(list) {
             return;
         }
         for item in List::items(list) {
             drop(take(item.text));
-            if !item.data.is_null() && left(item.data.cast()) {
+            if !item.data.is_null() && left(item.data) {
                 let size = size_of::<List<u8>>() + (*item.data).room as usize;
                 mos_free(item.data.cast(), size);
             }

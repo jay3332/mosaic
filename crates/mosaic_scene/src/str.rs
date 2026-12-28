@@ -1,7 +1,6 @@
 //! The text type shared by programs and the scene.
 
 use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
-use std::cell::Cell;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
@@ -9,20 +8,49 @@ use std::mem::size_of;
 use std::ops::Deref;
 use std::ptr::NonNull;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// What precedes the bytes of a [`Str`]. Compiled programs read it directly, so its layout is part of the C interface.
 #[repr(C)]
 pub struct StrHeader {
-    /// How many owners there are. [`STATIC`] is never counted or freed.
-    count: Cell<u32>,
+    /// How many owners there are: see [`keep`].
+    count: AtomicU32,
     /// Length in bytes.
     bytes: u32,
     /// Length in characters (Unicode scalar values).
     chars: u32,
 }
 
-/// The count of text that lives as long as the program.
+/// The count of text that lives as long as the program, which is never counted or freed.
 pub const STATIC: u32 = u32::MAX;
+
+/// The bit in the count of a block that several threads know. The others belong to one thread, which counts without waiting for anybody.
+pub const MARKED: u32 = 1 << 31;
+
+/// Adds an owner to a counted block of a program or of the scene: `mos_keep`.
+pub fn keep(count: &AtomicU32) {
+    match count.load(Ordering::Relaxed) {
+        STATIC => {}
+        n if n < MARKED => count.store(n + 1, Ordering::Relaxed),
+        _ => {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Takes an owner away: `mos_left`. True when it was the last one, and the caller must free the block.
+pub fn left(count: &AtomicU32) -> bool {
+    match count.load(Ordering::Relaxed) {
+        STATIC => false,
+        1 => true,
+        n if n < MARKED => {
+            count.store(n - 1, Ordering::Relaxed);
+            false
+        }
+        // What other threads did with it is over before it is freed.
+        _ => count.fetch_sub(1, Ordering::AcqRel) == MARKED | 1,
+    }
+}
 
 /// Who allocates the blocks of [`Str`]s: see [`Str::set_memory`].
 #[derive(Clone, Copy, Debug)]
@@ -49,10 +77,8 @@ pub struct Str {
 
 /// `StrHeader`s with no bytes after them are all alike.
 struct Empty(StrHeader);
-// SAFETY: a static header is never written: `count` stays `STATIC`, see `Clone` and `Drop`.
-unsafe impl Sync for Empty {}
 static EMPTY: Empty = Empty(StrHeader {
-    count: Cell::new(STATIC),
+    count: AtomicU32::new(STATIC),
     bytes: 0,
     chars: 0,
 });
@@ -80,7 +106,7 @@ impl Str {
         // SAFETY: header and bytes are written before anything reads them, and the bytes start right after the header, inside the block.
         unsafe {
             header.write(StrHeader {
-                count: Cell::new(1),
+                count: AtomicU32::new(1),
                 bytes,
                 chars,
             });
@@ -175,12 +201,7 @@ impl Str {
 
 impl Clone for Str {
     fn clone(&self) -> Self {
-        let count = &self.header().count;
-        match count.get() {
-            STATIC => {}
-            // A leaked count can't wrap around: it stays at the top, as if static.
-            n => count.set(n + 1),
-        }
+        keep(&self.header().count);
         Self {
             header: self.header,
             not_send: PhantomData,
@@ -190,18 +211,16 @@ impl Clone for Str {
 
 impl Drop for Str {
     fn drop(&mut self) {
-        let count = self.header().count.get();
-        match count {
-            STATIC => {}
-            // SAFETY: this was the last owner, and `new` or the program took the block from the same place, for as many bytes.
-            1 => unsafe {
-                let bytes = self.header().bytes;
-                match MEMORY.get() {
-                    Some(memory) => (memory.give_back)(self.header, bytes),
-                    None => dealloc(self.header.as_ptr().cast(), Self::layout(bytes)),
-                }
-            },
-            n => self.header().count.set(n - 1),
+        if !left(&self.header().count) {
+            return;
+        }
+        let bytes = self.header().bytes;
+        // SAFETY: this was the last owner, and `new` or the program took the block from the same place, for as many bytes.
+        unsafe {
+            match MEMORY.get() {
+                Some(memory) => (memory.give_back)(self.header, bytes),
+                None => dealloc(self.header.as_ptr().cast(), Self::layout(bytes)),
+            }
         }
     }
 }
@@ -279,9 +298,9 @@ mod tests {
         let a = Str::new("shared");
         let b = a.clone();
         assert!(a.same(&b));
-        assert_eq!(a.header().count.get(), 2);
+        assert_eq!(a.header().count.load(Ordering::Relaxed), 2);
         drop(a);
-        assert_eq!(b.header().count.get(), 1);
+        assert_eq!(b.header().count.load(Ordering::Relaxed), 1);
         assert_eq!(&*b, "shared");
     }
 
@@ -290,7 +309,10 @@ mod tests {
         let all: Vec<Str> = (0..10).map(|_| Str::default()).collect();
         assert!(all.iter().all(|s| s.same(&Str::new(""))));
         drop(all);
-        assert_eq!(Str::default().header().count.get(), STATIC);
+        assert_eq!(
+            Str::default().header().count.load(Ordering::Relaxed),
+            STATIC
+        );
     }
 
     #[test]
@@ -300,6 +322,34 @@ mod tests {
         // SAFETY: the pointer comes from `into_raw` right here.
         let c = unsafe { Str::from_raw(a.into_raw()) };
         assert!(b.same(&c));
-        assert_eq!(b.header().count.get(), 2);
+        assert_eq!(b.header().count.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn several_threads_count_marked_blocks() {
+        let count = AtomicU32::new(1);
+        assert!(left(&count));
+        count.store(MARKED | 1, Ordering::Relaxed);
+        let last = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..4)
+                .map(|_| {
+                    keep(&count);
+                    scope.spawn(|| {
+                        for _ in 0..10_000 {
+                            keep(&count);
+                            assert!(!left(&count));
+                        }
+                        left(&count)
+                    })
+                })
+                .collect();
+            let ends = threads.into_iter().map(|thread| thread.join().unwrap());
+            ends.filter(|was_last| *was_last).count()
+        });
+        assert_eq!((last, count.load(Ordering::Relaxed)), (0, MARKED | 1));
+        assert!(left(&count));
+        let forever = AtomicU32::new(STATIC);
+        keep(&forever);
+        assert!(!left(&forever) && forever.load(Ordering::Relaxed) == STATIC);
     }
 }

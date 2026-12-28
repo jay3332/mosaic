@@ -23,6 +23,10 @@ typedef mos_text *mos_str;
   } name = {MOS_STATIC, bytes_, chars_, value}
 #define MOS_STR(name) ((mos_str) & (name))
 
+#if defined(MOS_THREADS)
+bool mos_str_mark(mos_str s); // as `mos_mark`
+#endif
+
 extern const mos_text mos_no_text;
 #define MOS_EMPTY ((mos_str) & mos_no_text)
 

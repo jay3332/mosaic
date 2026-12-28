@@ -21,6 +21,25 @@ mos_str mos_str_alloc(uint32_t bytes, uint32_t chars) {
 }
 
 // Strings of one ASCII character are made once and never freed, because taking text apart makes many of them.
+#if defined(MOS_THREADS)
+// They are there from the start, so that no thread sees one that is half made.
+#define ONE(c) {MOS_STATIC, 1, 1, {c}}
+#define FOUR(c) ONE(c), ONE(c + 1), ONE(c + 2), ONE(c + 3)
+#define SIXTEEN(c) FOUR(c), FOUR(c + 4), FOUR(c + 8), FOUR(c + 12)
+static mos_str one_character(char c) {
+  static const struct {
+    uint32_t owners, bytes, chars;
+    char text[4];
+  } all[128] = {SIXTEEN(0), SIXTEEN(16), SIXTEEN(32), SIXTEEN(48), SIXTEEN(64), SIXTEEN(80), SIXTEEN(96), SIXTEEN(112)};
+  return MOS_STR(all[(unsigned char)c]);
+}
+
+bool mos_str_mark(mos_str s) {
+  if (!mos_mark(s)) return false;
+  s->text[s->bytes] = 0; // for `mos_foreign_text`, which can't write it any more
+  return true;
+}
+#else
 static mos_str one_character(char c) {
   static uint32_t all[128][sizeof(mos_text) / 4 + 1];
   mos_str s = (mos_str)(void *)all[(unsigned char)c];
@@ -32,6 +51,7 @@ static mos_str one_character(char c) {
   }
   return s;
 }
+#endif
 
 // Copies text with a known number of characters.
 static mos_str copy_of(const char *text, uint32_t bytes, uint32_t chars) {
@@ -232,7 +252,7 @@ void mos_str_extend(mos_str *slot, const mos_part *parts, uint32_t count) {
   uint32_t before = s->bytes;
   measure(parts, count, &bytes, &chars, &kept);
   if (bytes == before) return;
-  bool in_place = s->owners == 1;
+  bool in_place = mos_is_only(s);
   for (uint32_t i = 0; i < count; i++) in_place &= parts[i].kind != MOS_PART_STR || parts[i].as.s != s;
   if (in_place) {
     size_t old_size = mos_str_size(before), size = mos_str_size((uint32_t)bytes);
@@ -257,7 +277,7 @@ static MOS_COLD void append_slowly(mos_str *slot, mos_str part) {
     return;
   }
   check_length((uint64_t)before + more, chars);
-  if (s->owners == 1 && s != part) {
+  if (mos_is_only(s) && s != part) {
     *slot = s = mos_realloc(s, mos_str_size(before), mos_str_size(before + more));
     s->bytes = before + more, s->chars = chars;
     memcpy(s->text + before, part->text, more);
@@ -274,7 +294,7 @@ void mos_str_append(mos_str *slot, mos_str part) {
   mos_str s = *slot;
   uint32_t before = s->bytes, more = part->bytes, chars = s->chars + part->chars;
   // Most texts fit where the string is.
-  if (MOS_LIKELY(s->owners == 1 && s != part && more < mos_str_size(before) - sizeof *s - before && chars <= INT32_MAX)) {
+  if (MOS_LIKELY(mos_is_only(s) && s != part && more < mos_str_size(before) - sizeof *s - before && chars <= INT32_MAX)) {
     s->bytes = before + more, s->chars = chars;
     memcpy(s->text + before, part->text, more);
   } else {
@@ -437,7 +457,7 @@ static mos_str ascii_case(mos_str s, char first) {
   while (i < s->bytes && (unsigned char)(s->text[i] - first) >= 26) i++;
   if (i == s->bytes) return mos_str_keep(s);
   mos_str r = copy_of(s->text, s->bytes, s->chars);
-  if (r->owners == MOS_STATIC) return one_character((char)(s->text[0] ^ 32));
+  if (mos_owners(r) == MOS_STATIC) return one_character((char)(s->text[0] ^ 32));
   for (; i < r->bytes; i++)
     if ((unsigned char)(r->text[i] - first) < 26) r->text[i] ^= 32;
   return r;

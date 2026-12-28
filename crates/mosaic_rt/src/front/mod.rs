@@ -35,7 +35,7 @@ use std::ffi::{c_char, c_int};
 use mosaic_scene::Scene;
 
 use crate::abi::{App, INTERFACE};
-use crate::core::{mos_stack_end, mos_start, share_text};
+use crate::core::{mos_stack_ends, mos_start, share_text};
 use crate::runtime::{self, Main, with};
 
 /// The front that runs.
@@ -277,7 +277,7 @@ fn begin(app: &'static App, language: String) {
     }
     share_text();
     // SAFETY: nothing of the program runs yet.
-    unsafe { mos_stack_end = crate::stop::stack_end() };
+    unsafe { mos_stack_ends(crate::stop::stack_end()) };
     runtime::start(app);
     with(|rt| rt.language = language);
     // SAFETY: this is the first call.

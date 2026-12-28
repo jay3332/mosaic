@@ -107,7 +107,7 @@ pub use pixels::{PixelFunction, Pixels, ShaderTexts};
 pub use ruler::{Room, Ruler, TextSize};
 pub use scene::Scene;
 pub use sheet::StyleId;
-pub use str::{STATIC, Str, StrHeader, StrMemory};
+pub use str::{MARKED, STATIC, Str, StrHeader, StrMemory, keep, left};
 pub use style::*;
 pub use theme::ThemeId;
 pub use value::*;

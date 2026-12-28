@@ -46,7 +46,7 @@ static uint32_t roomy(uint32_t room, uint32_t count, uint32_t item_size) {
 mos_list *mos_list_own(mos_list *xs, uint32_t more, const mos_type *type) {
   uint32_t count = xs->count + more;
   if (MOS_UNLIKELY(count > INT32_MAX)) too_long();
-  if (xs->owners == 1) {
+  if (mos_is_only(xs)) {
     if (count <= xs->room) return xs;
     uint32_t room = roomy(xs->room, count, type->size);
     check_room(room, type->size);
@@ -59,7 +59,7 @@ mos_list *mos_list_own(mos_list *xs, uint32_t more, const mos_type *type) {
   copy->count = xs->count;
   memcpy(items_of(copy), items_of(xs), (size_t)xs->count * type->size);
   if (type->keep) type->keep(items_of(xs), xs->count);
-  if (mos_left(xs)) MOS_UNREACHABLE();
+  mos_others_have(xs, type, mos_list_free);
   return copy;
 }
 
@@ -97,7 +97,7 @@ mos_list *mos_list_slice(mos_list *xs, int32_t start, int32_t end, const mos_typ
   }
   char *items = items_of(xs) + (size_t)from * size;
   // Changes a list that nobody else has in place, unless that would keep much memory for little.
-  if (xs->owners == 1 && to - from >= xs->room / 4) {
+  if (mos_is_only(xs) && to - from >= xs->room / 4) {
     if (type->drop) {
       type->drop(items_of(xs), from);
       type->drop(items_of(xs) + (size_t)to * size, count - to);

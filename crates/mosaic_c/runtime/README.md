@@ -64,6 +64,8 @@ MOS_TYPE(Todo)                       // Todo_type
 MOS_LIST(List_Todo, Todo, Todo_type) // List_Todo, a pointer
 ```
 
+**With `MOS_THREADS`** a block can be known to several threads. `mos_mark(block)`, before another thread gets it, sets the highest bit of its count. From then on everybody counts it with atomics, `mos_is_only` is false for good, and so every change copies. What a marked block reaches is marked or static. So code asks `mos_is_only(block)` and never `owners == 1`, and whoever gives up an owner has to be ready to be the last one. The last call of a thread is `mos_thread_ends()`.
+
 ## 3. Values
 
 | Mosaic | C |
