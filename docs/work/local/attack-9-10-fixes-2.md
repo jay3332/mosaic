@@ -9,7 +9,7 @@ It goes on from [`attack-9-10-fixes.md`](attack-9-10-fixes.md): the serious find
 
 | Finding | What changed |
 | --- | --- |
-| 9-10.2 | If the code of `exit` stops when it runs once more, the program goes on, and the view leaves with the value from before. Not yet on pages and in C, see below. Conditions around the view prove nothing in this code, so `part(count)` is `refine.unproved` there, with a note that says why and to ask in the code itself. Names that a `for`, `if let` or `match` binds keep what is known about them |
+| 9-10.2 | If the code of `exit` stops when it runs once more, the program goes on, and the view leaves with the value from before. Conditions around the view prove nothing in this code, so `part(count)` is `refine.unproved` there, with a note that says why and to ask in the code itself. Names that a `for`, `if let` or `match` binds keep what is known about them |
 | 9-10.3 | The value of a `set` is worked out only while its condition holds. `mono` writes the condition into the value (`mosaic_ir/src/guards.rs`), so all backends have it. Only values that can stop the program or do something get this, and also a condition behind another one, as in `when a { when b { … } }` |
 | 9-10.10 | Views that are arguments count for `view.key`: a view, a list of them, and a function that gives one |
 | 9-10.11 | So does a gesture with a `state`, at a view and at a call |
@@ -50,6 +50,4 @@ Before that, on the state that this branch began from: `mosaic check` says the s
 
 ## For others
 
-- `mosaic_c`: the `leave` functions run the code of `exit` again. If it stops, the value from before has to count (9-10.2). `MOS_TRY` in `base.h` does so for refinement types. The program still ends there.
 - `mosaic_prove`: one line in `replay/tree.rs`, because `LayoutStyle` has the new field `loose` (commit "Give the prover's layout the new field of a style").
-- `mosaic_js`: `lastExit` in `runtime/src/motion.js` runs the code of `exit` again, and a stop there still ends the program (9-10.2). I had a correction and took it back: commit "Let a view leave a page with the value from before …" has it, with a case in `tests/leaving.rs`. Its helper `goesAgain` has to begin with `export const`, because `mosaic_js/src/runtime.rs` reads nothing else at the top level. As it was, six tests of `diff` in `mosaic_tools` stopped at that.
