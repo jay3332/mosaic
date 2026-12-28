@@ -55,7 +55,11 @@ await compare();
 for (const name of buttons) {
   if (name === 'wheel') {
     const { x, y } = await page.evaluate(() => { const { x, y } = [...document.querySelectorAll('canvas')].at(-1).getBoundingClientRect(); return { x, y } });
-    await page.mouse.move(x + 20, y + 20), await page.mouse.wheel(0, 130);
+    await page.mouse.move(x + 20, y + 20);
+    // `wheel` doesn't wait until something scrolls, which can take longer on a busy computer than `compare` looks for a change.
+    await page.evaluate(() => { window.scrolled = new Promise(done => addEventListener('scroll', done, { capture: true, once: true })).then(() => true) });
+    await page.mouse.wheel(0, 130);
+    await page.evaluate(() => window.scrolled);
   } else if (name.startsWith('types ')) {
     const [, label, text] = /^types (.*?): (.*)$/.exec(name);
     await page.getByLabel(label).focus(), await page.keyboard.press('End'), await page.keyboard.type(text);
