@@ -149,6 +149,12 @@ impl<'a> Body<'_, 'a> {
         let refinement = self.c.refinement_of(ty);
         let term = self.c.terms.declare(name, kind, stability, refinement);
         self.flow.cells.insert(cell, term);
+        if change == Change::Derived
+            && let Some(comp) = self.comp()
+            && let Some(states) = self.c.states_read_by(comp, cell)
+        {
+            self.c.terms.made_of(term, states);
+        }
     }
 
     /// The same for the cell by which a component follows a cell of a service: it stands for what functions outside of components read.

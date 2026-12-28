@@ -15,6 +15,9 @@ component Gallery {
   state guests = 2
   state wants_plan = false
   state day: Date? = none
+  state days: DateRange? = none
+  state tint: Color? = #2563eb
+  state invited: List<string> = ["Ana"]
   state time: Time? = none
   state city: string? = none
   state tab = "Days"
@@ -118,6 +121,9 @@ component Gallery {
     // DateField
     DateField(label: "Arrival", value: bind day)
 
+    // DateRangeField
+    DateRangeField(label: "Journey", value: bind days, presets: [("May", DateRange.month(of: Date(2026, 5, 1)))])
+
     // Calendar
     Calendar(value: bind day, earliest: Date(2026, 5, 1))
 
@@ -126,6 +132,12 @@ component Gallery {
 
     // Combobox
     Combobox(label: "City", options: ["Lisbon", "Oslo", "Rome"], name: c => c, value: bind city)
+
+    // ChipField
+    ChipField(label: "Guests", name: g => g, make: text => text, value: bind invited)
+
+    // ColorField
+    ColorField(label: "Cover", value: bind tint, swatches: [("Red", #dc2626), ("Blue", #2563eb)])
 
     // ListBox
     ListBox(label: "City", items: ["Lisbon", "Oslo", "Rome"], name: c => c, value: bind city)
@@ -220,6 +232,14 @@ component Gallery {
       "Details"
       if is_open {
         Popover(on close => is_open = false) { "Three days, two people" }
+      }
+    }
+
+    // Submenu
+    MenuButton(label: "Photo") {
+      MenuItem("Rename", on click => is_asking = true)
+      Submenu("Move to", icon: .folder) {
+        for name in ["Family", "Work"] { MenuItem(name, on click => chosen = name) }
       }
     }
 

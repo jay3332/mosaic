@@ -1100,3 +1100,38 @@ component App {
   mount { let _ = twice() + changed() + given() + given_later() }
   Text("$page")
 }
+
+## an assignment to a state ends what is known about values that are computed from it
+type Small = int where self < 10
+component App {
+  state left = 5
+  state page = 0
+  state get: () -> int = () => 1
+  computed half = left / 2
+  computed quarter = half / 2
+  computed got = get()
+  func third() -> int = left / 3
+  computed ninth = third() / 3
+  func other() -> Small {
+    if quarter + ninth >= 10 { return 1 }
+    page = 100
+    return quarter + ninth
+  }
+  func same() -> Small {
+    if quarter >= 10 { return 1 }
+    left = 100
+    return quarter
+  }
+  func by_function() -> Small {
+    if ninth >= 10 { return 1 }
+    left = 100
+    return ninth
+  }
+  func by_value() -> Small {
+    if got >= 10 { return 1 }
+    page = 100
+    return got
+  }
+  mount { let _ = other() + same() + by_function() + by_value() }
+  Text("$page")
+}

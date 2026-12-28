@@ -73,6 +73,8 @@ export component Tabs<T: Equatable> {
 
 /// Whether what is drawn is in the side panel of a `SidebarLayout`.
 context in_side_panel: bool = false
+/// Whether it is in the bar at the bottom that a `SidebarLayout` has on phones.
+context in_bottom_bar: bool = false
 
 /// An entry of a `SidebarLayout`. Highlighted while the app is at `href` or below it, and `href: "/"` only at the start itself.
 export component NavItem {
@@ -87,40 +89,120 @@ export component NavItem {
   property lead: View? = none
   /// Such as the number of unread messages.
   property count: int = 0
-  consume router
+  consume router, in_bottom_bar
   computed here = router.path == href || (href != "/" && router.path.starts_with("$href/"))
   computed number = if count > 99 { "99+" } else { "$count" }
 
-  Row(
+  if in_bottom_bar {
+    BottomItem(
+      text,
+      href: href,
+      icon: icon,
+      lead: lead,
+      here: here,
+      number: if count > 0 { number } else { "" },
+    )
+  } else {
+    Row(
+      role: .link,
+      // What is written on it, without the name of a picture: who speaks to the computer says what they read.
+      label: if count > 0 { "$text $number" } else { text },
+      href: href,
+      selected: here,
+      height: control.height,
+      pad_x: space.lg,
+      gap: space.md,
+      radius: radius.md,
+      focus_ring: color.focus_edge,
+      font: font.label,
+      cursor: .pointer,
+      color: if here { color.text } else { color.text_muted },
+      background: if here { color.press } else { .clear },
+      animate: motion.quick,
+      when window.width < 800px { set height = control.large },
+      when hovered && !here && !disabled { set background = color.hover; set color = color.text },
+      when pressed && !here && !disabled { set background = color.press; set color = color.text },
+      when disabled { set opacity = 50%; set cursor = .not_allowed },
+      when focus_visible { set shadow = shadow.focus },
+    ) {
+      if let mark = icon { Icon(mark, size: control.icon) }
+      if let start = lead {
+        LeadPlace(most: control.height, width: control.icon) { start }
+      }
+      Text(text, overflow: .ellipsis)
+      if count > 0 {
+        Text(number, fill: true, text_align: .end, font: font.caption.medium.numeric, color: color.text_muted)
+      }
+    }
+  }
+}
+
+/// A `NavItem` in the bar at the bottom: its icon above its name.
+component BottomItem {
+  property text: Words
+  property href: string
+  property icon: IconData?
+  property lead: View?
+  property here: bool
+  property number: string
+  Column(
     role: .link,
-    // What is written on it, without the name of a picture: who speaks to the computer says what they read.
-    label: if count > 0 { "$text $number" } else { text },
+    label: if number == "" { text } else { "$text $number" },
     href: href,
     selected: here,
-    height: control.height,
-    pad_x: space.lg,
-    gap: space.md,
+    fill: true,
+    min_width: 0px,
+    height: control.bar,
+    justify: .center,
+    align: .center,
+    gap: space.xxs,
     radius: radius.md,
     focus_ring: color.focus_edge,
-    font: font.label,
+    font: font.caption.medium,
     cursor: .pointer,
-    color: if here { color.text } else { color.text_muted },
-    background: if here { color.press } else { .clear },
+    color: if here { color.text_accent } else { color.text_muted },
     animate: motion.quick,
-    when window.width < 800px { set height = control.large },
-    when hovered && !here && !disabled { set background = color.hover; set color = color.text },
-    when pressed && !here && !disabled { set background = color.press; set color = color.text },
+    when hovered && !here && !disabled { set color = color.text },
+    when pressed && !disabled { set background = color.press },
     when disabled { set opacity = 50%; set cursor = .not_allowed },
     when focus_visible { set shadow = shadow.focus },
   ) {
-    if let mark = icon { Icon(mark, size: control.icon) }
-    if let start = lead {
-      LeadPlace(most: control.height, width: control.icon) { start }
+    AtCorner {
+      if let start = lead {
+        LeadPlace(most: control.icon, width: control.icon) { start }
+      } else {
+        Box(size: control.icon) {
+          if let mark = icon { Icon(mark, size: control.icon) }
+        }
+      }
+      if number != "" {
+        Text(
+          number,
+          font: font.caption.medium.numeric,
+          color: color.on_accent,
+          background: color.accent,
+          radius: radius.full,
+          pad_x: space.xs,
+        )
+      }
     }
     Text(text, overflow: .ellipsis)
-    if count > 0 {
-      Text(number, fill: true, text_align: .end, font: font.caption.medium.numeric, color: color.text_muted)
+  }
+}
+
+/// An icon, and a number at its upper corner. There is as much room on the other side, so that the icon stays in the middle.
+layout AtCorner {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let icon = children[0].measure()
+    let wide = if children.count > 1 { children[1].natural_width } else { 0px }
+    let beside = max(wide - icon.width * 0.4, 0px)
+    // Icons without a number stand as high as those with one.
+    let above = icon.height * 0.3
+    children[0].place(x: beside, y: above)
+    if children.count > 1 {
+      children[1].place(x: beside + icon.width * 0.6, y: 0px, width: wide)
     }
+    return Size(icon.width + 2 * beside, icon.height + above)
   }
 }
 
@@ -350,6 +432,9 @@ export component SidebarLayout {
   property navigation: View
   /// Below the places, such as the signed-in person.
   property footer: View? = none
+  /// On narrow screens, the three to five `NavItem`s that are needed most stand in a bar at the bottom, within reach of a thumb. The button
+  /// at the top still opens all of them.
+  property main_places: View? = none
   /// The page that is shown, usually a `Router()`.
   property children: View
   state open = false
@@ -379,6 +464,11 @@ export component SidebarLayout {
       }
       PageScroll(fill: true, role: .main) {
         provide in_pane = true { children }
+      }
+      if let places = main_places, !is_wide {
+        Row(role: .navigation, label: title, pad_x: space.xs, border_top: color.line) {
+          provide in_bottom_bar = true { places }
+        }
       }
       if open && !is_wide {
         Layer(
@@ -852,4 +942,37 @@ layout DisclosureLine(by: px) {
     children[0].place(x: -by, y: 0px, width: width)
     return Size(width - by * 2, children[0].height)
   }
+}
+
+component Places {
+  Column(height: 100%) {
+    SidebarLayout(
+      "Mail",
+      navigation: Column {
+        NavItem("Inbox", href: "/", icon: .inbox, count: 120)
+        NavItem("Sent", href: "/sent", icon: .send)
+        NavItem("Settings", href: "/settings", icon: .settings)
+      },
+      main_places: Row {
+        NavItem("Inbox", href: "/", icon: .inbox, count: 120)
+        NavItem("Sent", href: "/sent", icon: .send)
+        NavItem("Search", href: "/search", icon: .search)
+      },
+    ) {
+      Page(title: "Inbox") { Text("No mail") }
+    }
+  }
+}
+
+test "the main places are in a bar at the bottom of a narrow window" {
+  let view = render Places()
+  view.resize(width: 1000px, height: 700px)
+  expect view.has(.link, "Settings") && !view.has(.link, "Search")
+  view.resize(width: 390px, height: 700px)
+  expect !view.has(.link, "Settings") && view.has(.link, "Search")
+  let bar = view.find(.link, "Search").bounds
+  expect bar.y + bar.height == 700px
+  expect view.has(.link, "Inbox 99+")
+  view.find(.button, "Menu").click()
+  expect view.has(.link, "Settings")
 }

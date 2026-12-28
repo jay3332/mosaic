@@ -38,10 +38,13 @@ const FIELDS: &[&str] = &[
     "SearchField",
     "NumberField",
     "DateField",
+    "DateRangeField",
     "TimeField",
     "TextInput",
     "Select",
     "Combobox",
+    "ChipField",
+    "ColorField",
     "Checkbox",
     "RadioGroup",
 ];

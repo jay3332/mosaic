@@ -17,10 +17,14 @@
 | A setting that acts at once | `Switch` | A switch that needs "Save" |
 | One of 2 to 5 short choices | `Segments`, or `RadioGroup` when they need explaining: `row:` shows a view for each | `Select` |
 | One of up to about 15, one of many | `Select`, `Combobox`. In each row of a table `Select(use Quiet, use Small, hide_label: true, …)` | `Select` with 200 entries |
+| Several of many, or several that people type, such as labels and addresses | `ChipField(label, options: all, name: l => l.name, value: bind chosen)`. `make: text => …` takes new ones | A `Checkbox` for each of 50 |
 | One of many, always in sight, beside its details | `ListBox` | |
 | A date, a time of day | `DateField`, `Calendar`, `TimeField`, which also takes "930" or "9:30 pm" from the keyboard. `clear: () => due = none` lets people take it away, `allowed: d => …` leaves days out | Number fields |
+| From one day to another | `DateRangeField("Period", value: bind period)` with a `DateRange?`; `presets:` for "Last 7 days" | Two `DateField`s that can contradict each other |
+| A color | `ColorField("Label", value: bind tint, swatches: [("Red", #dc2626), …])`; `only_swatches: true` for a fixed choice | A `TextField` for the code alone |
 | An amount where the exact number doesn't matter | `Slider`, for an `int`, a `float`, a `px` or a `Duration` | |
 | Several actions behind one button | `MenuButton(icon: .ellipsis, label: "More", hide_label: true)` with `MenuItem`s; `shows:` for something else than the label | |
+| Actions for what is under the pointer | `on context_menu => open = true` and `if open { Menu(at_pointer: true, on close => open = false) { … } }`; `Submenu("Move to") { … }` in it. Offer the same in a `MenuButton` | |
 | Something needs an answer first | `Dialog` | |
 | A longer side task | `Sheet`, which comes from below on a phone, where a `Dialog` stays in the middle | A dialog that scrolls |
 | Details of something in the content: a thread, an invoice | `DetailLayout(title: …, open: …, details: …, on close => …) { … }` | A column on wide windows and a `Sheet` on narrow ones, by hand |
@@ -47,7 +51,7 @@
 | A program, a command, a file | `Code(text, block: true, language: "sh")` with colors, `Code("ls")` between words | `font.code` and spans by hand |
 | A frame around related things | `Card` | Cards in cards |
 | Where somebody is in a task of several steps | `Steps(titles: …, current: at)` above a form, with `numbered: true` on a page of its own, and `on select(i)` to go back | "Step 2 of 4" alone |
-| The page itself | `SidebarLayout`, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
+| The page itself | `SidebarLayout`, with `main_places: Row { NavItem(…) … }` for a bar at the bottom on phones, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
 | Text with headings, lists and links in it: the answer in a chat, a note, a page of help | `Markdown(answer)` after `import markdown.{Markdown}`, see below | A parser by hand |
 | A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom) { … }` | A `Row` with a height and a border |
 
