@@ -159,7 +159,6 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("preview", "run"),
     ("rm", "remove"),
     ("screenshot", "render"),
-    ("search", "docs"),
     ("serve", "run"),
     ("snapshot", "tree"),
     ("start", "run"),

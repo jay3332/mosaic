@@ -624,6 +624,12 @@ impl Work {
     }
 }
 
+impl Work {
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+}
+
 impl Drop for Work {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.folder);
@@ -715,7 +721,7 @@ pub fn same_repository(url: &str) -> String {
 
 /// The last part of an address, for people, and a hash of all of it. The hash is so long that nobody finds another address
 /// with the same one: whoever did could put files into the place of a repository that others trust.
-fn folder_name(url: &str) -> String {
+pub(crate) fn folder_name(url: &str) -> String {
     let url = same_repository(url);
     let name = url.rsplit(['/', ':']).next().unwrap_or_default();
     let is_plain = |c: &char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
