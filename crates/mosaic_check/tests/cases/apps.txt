@@ -543,6 +543,7 @@ explore Card {
 }
 explore Text { vary dark in [true] }
 explore Unknown { vary dark in [true] }
+import std.ui.{Base}
 >> explore.target 4:15 `depth`: `self.depth` can't be set from outside
 >>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, an input of the look as in `theme.look.hue`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion`, `can_hover` or `theme`
 >> explore.target 5:8 `titel`: `Card` has no property `titel`

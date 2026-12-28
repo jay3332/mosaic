@@ -3,7 +3,7 @@
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::const_intrinsics::{chroma, color_hex, hue, lightness};
 use mosaic_ir::opt::evaluate::Evaluator;
-use mosaic_ir::{Const, Conversion, Expr, ExprKind, Program, Ty, TyId, TypeTable};
+use mosaic_ir::{Const, Conversion, Expr, ExprKind, Program, ThemeId, Ty, TyId, TypeTable};
 
 use crate::checker::Checker;
 use crate::consts::STEPS;
@@ -117,10 +117,14 @@ impl Checker<'_> {
         }
         let mut reports = Vec::new();
         {
-            let base = self.usual_theme();
-            let theme = self.themes.app.map(|app| app.light).or(base);
             // Without all themes, their values aren't known.
-            let theme = theme.filter(|id| !self.program.themes[*id].values.is_empty());
+            let is_known = |id: &ThemeId| !self.program.themes[*id].values.is_empty();
+            // Without an app, `Base` has a value for each token that could be meant.
+            let theme = match self.themes.app {
+                Some(app) => Some(app.light).filter(is_known),
+                None => (self.std_theme("Base").filter(is_known))
+                    .or_else(|| self.usual_theme().filter(is_known)),
+            };
             let mut evaluator = Evaluator::new(&self.program, STEPS);
             let values = theme.map(|theme| {
                 let of = &self.program.themes[theme].values;
