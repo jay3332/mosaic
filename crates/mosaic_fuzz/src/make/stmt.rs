@@ -145,7 +145,7 @@ impl Gen {
             10 => self.mutate_own(d).into_iter().collect(),
             11 => self.leave(d).into_iter().collect(),
             12 => self.part_stmt(d),
-            13 => self.lend(d).into_iter().collect(),
+            13 => self.lend(d),
             _ => vec![self.let_stmt(d)],
         }
     }
@@ -350,7 +350,7 @@ impl Gen {
     }
 
     /// Variables that can be changed here.
-    fn variables(&self) -> Vec<Local> {
+    pub(super) fn variables(&self) -> Vec<Local> {
         self.locals()
             .filter(|l| l.is_var && self.lambdas == 0 && (self.effects || !l.is_member))
             .cloned()

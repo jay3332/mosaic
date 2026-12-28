@@ -561,7 +561,8 @@ impl<'a> Body<'_, 'a> {
         let known = known.filter(|range| range.low.is_some() || range.high.is_some());
         let message = match (&known, misfit.verdict) {
             (Some(known), Verdict::Never) if is_same => {
-                format!("{known}{unit} isn't a `{name}`, which is only for `{condition}`")
+                let sign = if misfit.is_minus_zero { "-" } else { "" };
+                format!("{sign}{known}{unit} isn't a `{name}`, which is only for `{condition}`")
             }
             (Some(known), Verdict::Never) => {
                 format!(

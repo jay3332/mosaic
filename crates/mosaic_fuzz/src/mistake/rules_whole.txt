@@ -264,6 +264,10 @@ app Alpha { route «"/‹a¦:a›"» => "a"; route "/" => Bravo(); window Main()
 === route.circle
 component Bravo { "bravo" }
 app Alpha { route «"/a"» => Redirect(to: ‹"/b"¦"/a"›); route "/b" => Bravo(); window Main() { Router() } }
+=== link.broken warning
+component Bravo { Link("a", href: «"/‹delta¦echo›"») }
+component Charlie { "charlie" }
+app Alpha { route "/" => Bravo(); route "/delta" => Charlie(); window Main() { Router() } }
 === site.address
 app Alpha { site = «‹"https://a.example"¦"a.example"›»; window Main() { "alpha" } }
 === site.missing

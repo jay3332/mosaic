@@ -406,10 +406,9 @@ impl Audit<'_> {
         let parts = parts.map(|(outcome, words)| format!("{} {words}", self.count(outcome)));
         parts.join(", ")
     }
-}
 
-impl Answer for Audit<'_> {
-    fn text(&self, style: Style) -> String {
+    /// What is wrong, what wasn't tried, and how many criteria are how.
+    pub fn findings(&self, style: Style) -> String {
         let mut out = String::new();
         for row in &self.rows {
             if row.outcome != Outcome::Broken {
@@ -449,6 +448,13 @@ impl Answer for Audit<'_> {
             count(self.states, "state"),
             self.time.as_secs_f64()
         );
+        out
+    }
+}
+
+impl Answer for Audit<'_> {
+    fn text(&self, style: Style) -> String {
+        let mut out = self.findings(style);
         if self.count(Outcome::Open) > 0 && place(self.workspace).is_some() {
             let _ = writeln!(
                 out,

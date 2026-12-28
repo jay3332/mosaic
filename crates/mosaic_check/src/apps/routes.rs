@@ -110,7 +110,7 @@ impl<'p> Address<'p> {
 
 /// An address that is known.
 #[derive(Clone, Debug, Default)]
-struct Place {
+pub(super) struct Place {
     /// For people, and as the name of a file.
     shown: String,
     /// The same for [`mosaic_ir::Route::places`].
@@ -161,6 +161,19 @@ impl Place {
             Some(part) => Some(format!("`{part}` stands for a folder there")),
             None => None,
         }
+    }
+
+    /// Whether it is `/*rest`.
+    pub fn is_for_all(&self) -> bool {
+        matches!(split(&self.pattern)[..], [Part::Rest(_)])
+    }
+
+    /// The address, if it has no names in it.
+    pub fn whole(&self) -> Option<&str> {
+        let is_fixed = split(&self.pattern)
+            .iter()
+            .all(|part| part.name().is_none());
+        is_fixed.then_some(&*self.shown)
     }
 
     /// What is the same for two addresses that lead to one place. Names count as any others in their place.
@@ -299,6 +312,7 @@ impl<'a> Checker<'a> {
         self.stopping_files(&found);
         self.same_addresses(&found, &all);
         self.circles_of_redirects(&found, &all);
+        self.links_to_places(&all);
         self.put_places(&found, all);
     }
 
@@ -575,6 +589,28 @@ fn texts_in(value: &Expr) -> Option<Vec<Vec<String>>> {
 fn split(pattern: &str) -> Vec<Part<'_>> {
     let parts = pattern.split('/').filter(|part| !part.is_empty());
     parts.map(part).collect()
+}
+
+/// Whether a path without `%` leads to a place.
+pub(super) fn fits(place: &Place, path: &str) -> bool {
+    let path = path.trim_end_matches('/');
+    if place.whole().is_some() {
+        return place.shown.trim_end_matches('/') == path;
+    }
+    let wanted = split(&place.pattern);
+    let parts: Vec<&str> = path.split('/').skip(1).collect();
+    let has_rest = matches!(wanted.last(), Some(Part::Rest(_)));
+    let count = wanted.len() - usize::from(has_rest);
+    let is_long_enough = match has_rest {
+        true => parts.len() >= count,
+        false => parts.len() == count,
+    };
+    let mut pairs = wanted[..count].iter().zip(&parts);
+    is_long_enough
+        && pairs.all(|(wanted, part)| match wanted {
+            Part::Fixed(text) => text == part || text.contains('%'),
+            _ => !part.is_empty(),
+        })
 }
 
 /// Whether a pattern that ends with `*rest` fits everything that begins as another one does.
