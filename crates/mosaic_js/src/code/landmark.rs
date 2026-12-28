@@ -147,6 +147,10 @@ impl<'p> Search<'p> {
     }
 
     fn inside(&mut self, comp: CompId) {
+        if self.is_router(comp) {
+            let routes = self.program.app.iter().flat_map(|app| &app.routes);
+            return routes.for_each(|(_, comp)| self.inside(*comp));
+        }
         let of = &self.program.comps[comp];
         if !of.blocks.is_empty() && self.seen.insert(comp) {
             self.block(comp, ROOT);
@@ -181,10 +185,8 @@ impl<'p> Search<'p> {
             View::Node(node) => self.among(comp, block, &path, &node.children),
             View::Comp(usage) => {
                 *self.taken.entry(usage.comp).or_default() += 1;
-                if self.is_router(usage.comp) {
-                    let routes = self.program.app.iter().flat_map(|app| &app.routes);
-                    routes.for_each(|(_, comp)| self.inside(*comp));
-                } else if is_whole
+                if is_whole
+                    && !self.is_router(usage.comp)
                     && self.calls.get(&usage.comp).is_some_and(|count| *count > 1)
                     && self.takes_role(usage, &mut Vec::new())
                 {

@@ -4,7 +4,7 @@ use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::{
     Attr, BlockId, CellId, CellKind, Code, CompUse, Component, Const, Expr, ExprKind, Node,
-    Program, View,
+    Pattern, Program, View,
 };
 
 use super::silent::{given, takes_texts};
@@ -285,6 +285,17 @@ impl Read<'_> {
                 all.extend(self.values(scope, or_else)?);
                 Some(all)
             }
+            // A `Label` that has to be worked out is taken apart like this: the text in its first case.
+            ExprKind::Match(value, arms) => match &arms[..] {
+                [text, other]
+                    if matches!(text.pattern, Pattern::Variant(0, _))
+                        && matches!(&text.body.kind, ExprKind::Some(it) if matches!(it.kind, ExprKind::Local(_)))
+                        && matches!(other.body.kind, ExprKind::None) =>
+                {
+                    self.values(scope, value)
+                }
+                _ => None,
+            },
             ExprKind::Cell(cell) => {
                 scope.follow(*cell, |scope, code| self.values(scope, &code.expr))
             }
