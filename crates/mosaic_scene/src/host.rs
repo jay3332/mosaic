@@ -34,6 +34,9 @@ pub trait Host {
     /// by [`Scene::is`]. It is called before the events that belong to it.
     fn state_changed(&mut self, _scene: &mut Scene, _node: NodeId) {}
 
+    /// The focus has come to a `TextInput` or has left them all: see [`Scene::is_typing`]. It is called before the events that belong to it.
+    fn typing_changed(&mut self, _scene: &mut Scene, _is_typing: bool) {}
+
     /// Makes exactly these items of a lazy container exist, each as one child, in order: keeps those that are there
     /// already, makes the others before, between or after them, and removes the rest.
     ///

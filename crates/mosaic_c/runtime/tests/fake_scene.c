@@ -833,6 +833,8 @@ void mos_focus_to(mos_node inside, const void *instance, mos_str id) {
   MOS_UNUSED(instance);
   printf("  focus to %.*s in %u\n", FAKE_TEXT(id), inside);
 }
+void mos_focus_or(mos_node inside, const void *instance) { MOS_UNUSED(inside), MOS_UNUSED(instance); }
+void mos_focus_back(mos_node inside) { MOS_UNUSED(inside), printf("  focus back\n"); }
 void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
@@ -1003,7 +1005,7 @@ void mos_stopped(const char *code, const char *message, size_t bytes, const char
 
 // Turns ---------------------------------------------------------------------------------------------------------------
 
-static mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true};
+static mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false};
 
 // Everything is as large as it says, or as what it is in without its padding.
 static double number_of_prop(mos_node n, uint32_t prop) {

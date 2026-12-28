@@ -128,6 +128,7 @@ impl Scene {
         let waiting = !self.is_settled()
             || !self.raised.is_empty()
             || !self.changed.is_empty()
+            || self.news_of_typing().is_some()
             || !self.unsure.is_empty()
             || !self.resized.is_empty()
             || !self.redraw.is_empty()
@@ -466,8 +467,13 @@ impl Scene {
     pub(crate) fn deliver(&mut self, host: &mut dyn Host) -> bool {
         let mut any = false;
         for _ in 0..MOST_TURNS {
-            if self.raised.is_empty() && self.changed.is_empty() {
+            let typing = self.tell_typing();
+            if self.raised.is_empty() && self.changed.is_empty() && typing.is_none() {
                 break;
+            }
+            if let Some(is_typing) = typing {
+                host.typing_changed(self, is_typing);
+                any = true;
             }
             for node in std::mem::take(&mut self.changed) {
                 if self.there(node).is_some() {

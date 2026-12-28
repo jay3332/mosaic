@@ -616,6 +616,7 @@ pub(crate) enum Environment {
     Locale,
     Fonts,
     StorageProblem,
+    Typing,
 }
 
 impl Environment {
@@ -632,6 +633,7 @@ impl Environment {
             "locale" => Self::Locale,
             "fonts" => Self::Fonts,
             "storage_problem" => Self::StorageProblem,
+            "typing" => Self::Typing,
             _ => return None,
         })
     }

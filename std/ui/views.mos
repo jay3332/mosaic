@@ -186,7 +186,7 @@ export intrinsic component View {
   /// `tel:` or `sms:`. Any other leads nowhere. An `on click` runs before.
   property href: string = ""
   // Focus
-  /// It can have the keyboard focus. With `on click` or `href` it can anyway.
+  /// It can have the keyboard focus. With `on click` or `href` it can anyway, and then `false` leaves it out for Tab and for the arrow keys of a group.
   property focusable: bool = false
   /// Takes the keyboard focus when it is made. If several are made at once, the first has it.
   property autofocus: bool = false

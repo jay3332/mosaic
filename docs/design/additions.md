@@ -672,7 +672,7 @@ In this order, each after two real programs have used what comes before it.
 
 ## 17 What five translated programs asked for
 
-*Missing* of the small additions: `focus.back()` (43), and in tests `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40). `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. Lambdas that take a tuple apart (32), `{ … }` for any `View` (68), tokens of libraries (27), the two corners of `Anchor` (50), `Motions` (28) and `watch` of a part of a struct (60) are built.
+*Missing* of the small additions: in tests `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40). `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. Lambdas that take a tuple apart (32), `{ … }` for any `View` (68), tokens of libraries (27), the two corners of `Anchor` (50), `Motions` (28) and `watch` of a part of a struct (60) are built.
 
 Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`local/ports.md`](../work/local/ports.md), entries 1 to 71 with the smallest example of each). What is a plain mistake is on the board. These are the decisions about the language. A number in brackets is the entry there.
 
@@ -776,7 +776,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 
 ## 19 What the web site and a second look at the library asked for
 
-*Missing* of the rules: `blur` of what is around (76), `focusable: false` in a `focus_group` (L 8), `focus.to` in the components around (66), `drag_axis` (35), `#part` in a scene (39), `min_height` in a `Scroll` (60), weights in a row as wide as its content (L 12), and `gap` below 0 (44). Of the language: `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41, 43 and 46.
+*Missing* of the rules: `drag_axis` (35), `#part` in a scene (39), `min_height` in a `Scroll` (60), weights in a row as wide as its content (L 12), and `gap` below 0 (44). Of the language: `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41 and 46.
 
 One program is now the web site of Mosaic itself, with 77 previews and five tutorials ([`local/site.md`](../work/local/site.md), entries 1 to 79, here with their number alone). And all 75 components were redrawn by somebody who looked at each of them as a designer ([`local/look.md`](../work/local/look.md), entries L 1 to L 27). What is a plain mistake is on the board. Entries that 17 and 18 have decided aren't repeated.
 
@@ -853,7 +853,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 
 ## 20 What four more programs asked for
 
-*Missing* of the rules: what can be hit (146), and `blur` before the view with the focus goes and `focus.is_typing` (169). Of the events: everything for `Wheel` but `modifiers` (170), all for `Drag`, and the `Pointer` of a `Button` (171). Of the library: `sounds.play` (166), `rest` (167). Not shown by a program: the speed (178, 179) and what `mosaic docs` says (177, 180).
+*Missing* of the rules: what can be hit (146), and `blur` before the view with the focus goes (169). Of the events: everything for `Wheel` but `modifiers` (170), all for `Drag`, and the `Pointer` of a `Button` (171). Of the library: `sounds.play` (166), `rest` (167). Not shown by a program: the speed (178, 179) and what `mosaic docs` says (177, 180).
 
 A simulation of smoke, an editor for music, a drawing board and a program that watches servers ([`local/ports-4.md`](../work/local/ports-4.md), entries 146 to 180). They are larger than the programs before them, and three of them are editors, so most of this is about surfaces that one works on.
 
@@ -984,8 +984,8 @@ Ten more screens and all pictures of the site, painted with the new library ([`l
 | Limits in percent (L 30) | `min_width`, `max_width`, `min_height` and `max_height` take what `width` and `height` take: `max_width: 50%` | It was refused for no reason |
 | `max_lines: 0` (L 29) | Means "as many as needed", also with `overflow: .ellipsis` | It says so |
 | Where a layer stands (L 30) | `Layer(gap: -8px)` lays it 8px over its view, in all runtimes. The `gap` of what lays out children can't be negative | The web did it, the scene took it as 0 |
-| Arrow keys in a grid (L 32) | `focus_group: .both` goes to what is next in the direction of the arrow, by where things are on the screen, and not by their order | A calendar, a plan of seats, a grid of tiles |
-| Who has the last word about the focus (L 54) | A layer that closes gives the focus back, unless the program has moved it since the layer began to close: then `focus.to` counts | It worked only from a `watch` |
+| Arrow keys in a grid (L 32) | `focus_group: .both` goes to what is next in the direction of the arrow, by where things are on the screen, and not by their order. Built | A calendar, a plan of seats, a grid of tiles |
+| Who has the last word about the focus (L 54) | A layer that closes gives the focus back, unless the program has moved it since the layer began to close: then `focus.to` counts. So it is, and tested | It worked only from a `watch` |
 | `href: "#part"` (L 45) | Goes to the view with `id: "part"` in the same page and scrolls to it, as on the web. `scroll.to("part")` does it from code (L 41). A name that no view has is an error where the checker sees all of them, as for routes | Lists of contents are in every long page |
 
 **Added:**

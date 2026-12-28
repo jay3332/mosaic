@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TITLE STATE LATE RELEASE DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING BACK TITLE STATE LATE RELEASE DEV
 }
 
 /// Parts that follow from others.
@@ -48,6 +48,8 @@ const FOLLOW: &[(Part, &[Part])] = {
         (DEEP, &[EXIT]),
         (THEME, &[SCOPE]),
         (PROBLEM, &[SCOPE]),
+        (TYPING, &[SCOPE, FOCUS]),
+        (BACK, &[FOCUS]),
         (PLACES, &[ENTER, AFTER, STAGE]),
         (LAYER, &[FIRST, UNDO, AFTER, SHOW]),
         (SHARED, &[UNDO, AFTER, SHOW]),
@@ -98,6 +100,8 @@ const NEEDS: &[(&str, Part)] = {
         ("localeHere", SCOPE),
         ("fontsHere", SCOPE),
         ("storageHere", PROBLEM),
+        ("typingHere", TYPING),
+        ("focusBack", BACK),
         ("pointer", KIND),
         ("startThemes", THEME),
         ("turnTime", TIME),

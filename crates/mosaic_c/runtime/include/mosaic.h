@@ -377,6 +377,10 @@ void mos_window_open_url(mos_str url);
 // Looks inside this node, the root of the calling instance, for the first one with this `id` among those given to mos_node_named with the instance. 0 is
 // the whole window, and null means every node.
 void mos_focus_to(mos_node inside, const void *instance, mos_str id);
+// If the call before finds nothing, this is asked: the component around that one.
+void mos_focus_or(mos_node inside, const void *instance);
+// Gives it back to what had it last outside of this node, the root of the calling instance, if that is still there.
+void mos_focus_back(mos_node inside);
 void mos_focus_clear(void);
 mos_str mos_system_platform(void);
 mos_str mos_system_language(void);
@@ -553,6 +557,7 @@ typedef struct mos_surroundings {
   uint8_t storage_problem; // why the last mos_storage_set or mos_storage_remove didn't work, as `StorageProblem?`: 0 no room, 1 not allowed, or MOS_NO_CASE
   bool visible; // the window isn't minimized, and in no tab or program in the background
   bool active; // and it has the keyboard
+  bool typing; // a field in it has the focus
 } mos_surroundings;
 
 void mos_start(const mos_app *app);                    // before anything else

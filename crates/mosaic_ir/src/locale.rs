@@ -21,6 +21,7 @@
 //! - **The fonts of a window** are a number that is another one after a font has arrived. Every size of a text depends on them, and
 //!   `text_size` of the library passes [`FONTS`] on to say so.
 //! - **Whether `storage` can write** is [`STORAGE_PROBLEM`], for `storage.problem`.
+//! - **Whether a field has the focus** is [`TYPING`], for `focus.is_typing`.
 
 mod words;
 
@@ -46,6 +47,9 @@ pub const FONTS: &str = "fonts_now";
 
 /// The intrinsic that says why `storage` can't write, an optional enum. There is none after [`crate::mono`] either.
 pub const STORAGE_PROBLEM: &str = "storage_problem";
+
+/// The intrinsic that says whether a field has the focus, a `bool`. There is none after [`crate::mono`] either.
+pub const TYPING: &str = "typing_now";
 
 /// The language of a program that doesn't say which one it is written in, as in [`Program::languages`].
 pub const DEFAULT_LANGUAGE: &str = "en";
@@ -103,7 +107,7 @@ struct Fact {
     own: fn(&Program) -> ExprKind,
 }
 
-const FACTS: [Fact; 3] = [
+const FACTS: [Fact; 4] = [
     Fact {
         current: CURRENT,
         name: "locale",
@@ -122,6 +126,12 @@ const FACTS: [Fact; 3] = [
         has_context: false,
         own: |_| ExprKind::None,
     },
+    Fact {
+        current: TYPING,
+        name: "typing",
+        has_context: false,
+        own: |_| ExprKind::Const(Const::Bool(false)),
+    },
 ];
 
 /// The program's own language, as a `Locale`.
@@ -132,7 +142,7 @@ fn own_language(program: &Program) -> ExprKind {
     ExprKind::Struct(vec![Expr::new(tag, TypeTable::STR, Span::default())])
 }
 
-/// Replaces every call of [`CURRENT`], [`FONTS`] and [`STORAGE_PROBLEM`]. With `keep_ids` a function that somebody has the id of keeps its
+/// Replaces every call of [`CURRENT`], [`FONTS`], [`STORAGE_PROBLEM`] and [`TYPING`]. With `keep_ids` a function that somebody has the id of keeps its
 /// parameters.
 pub(crate) fn resolve(program: &mut Program, keep_ids: bool) {
     for fact in &FACTS {

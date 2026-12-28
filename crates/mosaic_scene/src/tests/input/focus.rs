@@ -172,6 +172,74 @@ fn focus_groups_are_one_stop() {
     assert_eq!(tabs(&mut stage, 3, false), "gbd");
 }
 
+/// Down and Up go through the lines, and Left and Right through a line and then on in the order.
+#[test]
+fn arrows_go_where_they_point() {
+    let line = |count: usize| row().with((0..count).map(|_| stop()));
+    // c d e
+    // g h i
+    // k l
+    let mut stage = Stage::new(group(2).with([line(3), line(3), line(2)]));
+    let first = stage.node("c");
+    stage.scene.focus(Some(first), false);
+    for (key, to) in [
+        (NamedKey::Down, "g"),
+        (NamedKey::Down, "k"),
+        (NamedKey::Down, "c"),
+        (NamedKey::Up, "k"),
+        (NamedKey::Right, "l"),
+        (NamedKey::Up, "h"),
+        (NamedKey::Right, "i"),
+        // The last line is shorter.
+        (NamedKey::Down, "l"),
+        (NamedKey::Right, "c"),
+        (NamedKey::Right, "d"),
+        (NamedKey::Right, "e"),
+        (NamedKey::Right, "g"),
+        (NamedKey::Left, "e"),
+        (NamedKey::End, "l"),
+        (NamedKey::Home, "c"),
+    ] {
+        stage.key(key);
+        assert_eq!(stage.focused(), to, "{key:?}");
+    }
+    stage.scene.set_rtl(true);
+    stage.check();
+    for (key, to) in [
+        (NamedKey::Left, "d"),
+        (NamedKey::Down, "h"),
+        (NamedKey::Right, "g"),
+        (NamedKey::Right, "e"),
+    ] {
+        stage.key(key);
+        assert_eq!(stage.focused(), to, "{key:?} from right to left");
+    }
+}
+
+/// A tile over two lines is beside both of them.
+#[test]
+fn arrows_around_a_tall_tile() {
+    let tall = || block(20.0, 40.0, RED).p(PropId::Focusable, yes());
+    // b | d
+    // b | e
+    let mut stage = Stage::new(
+        row()
+            .p(PropId::FocusGroup, Value::Enum(2))
+            .with([tall(), column().with([stop(), stop()])]),
+    );
+    let first = stage.node("e");
+    stage.scene.focus(Some(first), false);
+    for (key, to) in [
+        (NamedKey::Left, "b"),
+        (NamedKey::Right, "d"),
+        (NamedKey::Down, "e"),
+        (NamedKey::Down, "d"),
+    ] {
+        stage.key(key);
+        assert_eq!(stage.focused(), to, "{key:?}");
+    }
+}
+
 #[test]
 fn a_chosen_item_is_the_stop_of_its_group() {
     let chosen = |slot: PropId| stop().slot(slot, 0);
@@ -283,7 +351,8 @@ fn removing_what_has_the_focus() {
     stage.remove("e");
     stage.check();
     assert_eq!(stage.focused(), "");
-    assert_eq!(stage.log(), ["a blur"]);
+    // The place is still in there.
+    assert!(stage.log().is_empty());
     assert_eq!(stage.those(Interaction::Focused), "");
     // Tab goes on from where it was, in both directions.
     assert_eq!(tabs(&mut stage, 1, false), "i");
@@ -310,6 +379,70 @@ fn disabling_what_has_the_focus() {
     assert_eq!(tabs(&mut stage, 1, false), "d");
     stage.set(node, 0, Value::Bool(false));
     assert_eq!(tabs(&mut stage, 1, true), "c");
+}
+
+/// If the view with the focus goes away, those around it hear of it when the focus goes somewhere else.
+#[test]
+fn blur_after_the_view_with_the_focus_is_gone() {
+    let list = |inside: [Spec; 2]| hears(row().size(50.0, 20.0), &FOCUS).with(inside);
+    let inner = || hears(stop(), &FOCUS);
+    let lists = [list([inner(), inner()]), list([inner(), stop()])];
+    let mut stage = Stage::new(hears(column(), &FOCUS).with(lists));
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.log(), ["c focus", "b focus", "a focus"]);
+    stage.remove("c");
+    stage.check();
+    assert_eq!(stage.focused(), "");
+    assert!(stage.log().is_empty());
+    // Nothing had the focus, so this takes it from nobody.
+    stage.scene.focus(None, false);
+    stage.check();
+    assert!(stage.log().is_empty());
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.focused(), "d");
+    assert_eq!(stage.log(), ["d focus"]);
+    stage.remove("d");
+    stage.check();
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.focused(), "f");
+    assert_eq!(stage.log(), ["b blur", "f focus", "e focus"]);
+    let node = stage.node("f");
+    stage.scene.focus(None, false);
+    stage.check();
+    assert_eq!(stage.log(), ["f blur", "e blur", "a blur"]);
+    stage.scene.focus(Some(node), false);
+    stage.check();
+    assert_eq!(stage.log(), ["f focus", "e focus", "a focus"]);
+}
+
+/// `focus_back` goes to what had the focus before it came into a view.
+#[test]
+fn going_back() {
+    let inner = column().with([stop(), stop()]);
+    let mut stage = Stage::new(column().with([stop(), stop(), inner, stop()]));
+    let [b, c, d, e] = ["b", "c", "d", "e"].map(|name| stage.node(name));
+    for node in [b, c, e] {
+        stage.scene.focus(Some(node), false);
+    }
+    // It is outside of this one.
+    stage.scene.focus_back(Some(b));
+    assert_eq!(stage.focused(), "e");
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.focused(), "f");
+    stage.scene.focus_back(Some(d));
+    assert_eq!(stage.focused(), "c");
+    stage.scene.focus(Some(e), false);
+    stage.remove("c");
+    stage.scene.focus_back(Some(d));
+    assert_eq!(
+        stage.focused(),
+        "b",
+        "what had it before the one that is gone"
+    );
+    stage.scene.focus(Some(e), false);
+    stage.remove("d");
+    stage.scene.focus_back(Some(d));
+    assert_eq!(stage.focused(), "b");
 }
 
 /// A view that is moved in the tree keeps the focus. Only those hear of it that are around it no longer, or now.

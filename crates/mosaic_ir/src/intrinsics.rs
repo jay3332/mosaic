@@ -243,6 +243,7 @@ const TOTAL: &[&str] = &[
     "time_parse",
     "time_text",
     "times_text",
+    "typing_now",
     "uint16.from",
     "uint32.from",
     "uint64.from",

@@ -241,7 +241,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "contexts, services and themes",
-            parts: &[SCOPE, THEME, WAYS, DIRECTION, PROBLEM],
+            parts: &[SCOPE, THEME, WAYS, DIRECTION, PROBLEM, TYPING],
             modules: &["env"],
             ..NO_USE
         },

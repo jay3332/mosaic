@@ -64,9 +64,11 @@ pub(crate) struct Window {
 
 /// What `focus.to` and `focus.clear` want when the turn is over.
 pub(crate) enum Focus {
-    /// Inside of this node, among those that this instance has named. All, if it is null.
-    To(Number, Cx, mosaic_scene::Str),
+    /// Inside of the first of these nodes, among those that its instance has named, or else of the next one. All, if the instance is null.
+    To(Vec<(Number, Cx)>, mosaic_scene::Str),
     Clear,
+    /// To what had it last outside of this node, which can be gone.
+    Back(Number),
 }
 
 pub(crate) struct Runtime {
@@ -377,44 +379,62 @@ impl Runtime {
                 let scenes = self.windows.iter_mut().filter_map(Window::scene);
                 scenes.for_each(|scene| scene.focus(None, false));
             }
-            Some(Focus::To(inside, instance, id)) => {
-                let inside = if inside == 0 {
-                    let open = self.windows.iter().find(|window| window.is_open());
-                    open.map_or(0, |window| window.root)
-                } else {
-                    inside
+            Some(Focus::Back(inside)) => {
+                let entry = self.nodes.get(inside);
+                let found = entry.and_then(|entry| Some((usize::from(entry.window), entry.node?)));
+                let window = match found {
+                    Some((window, _)) => self.windows.get_mut(window),
+                    None => self.windows.iter_mut().find(|window| window.is_open()),
                 };
-                let Some((window, node)) = self
-                    .nodes
-                    .get(inside)
-                    .and_then(|entry| Some((entry.window, entry.node?)))
-                else {
-                    return;
-                };
-                let nodes = &self.nodes;
-                let Some(scene) = self.windows[usize::from(window)].scene() else {
-                    return;
-                };
-                let is_named = |node: NodeId| {
-                    let entry = nodes
-                        .number(window, node)
-                        .and_then(|number| nodes.get(number));
-                    let mut named = entry.iter().filter_map(|entry| entry.more.as_ref());
-                    instance.is_null() || named.any(|more| more.named.contains(&instance))
-                };
+                if let Some(scene) = window.and_then(Window::scene) {
+                    scene.focus_back(found.map(|(_, node)| node));
+                }
+            }
+            Some(Focus::To(places, id)) => {
                 let id = mosaic_scene::Value::Str(id);
-                let mut work = vec![node];
-                while let Some(node) = work.pop() {
-                    if scene.prop(node, mosaic_abi::PropId::Id) == id && is_named(node) {
-                        // The first one in it that can have it, if it can't itself.
-                        scene.focus(Some(node), true);
+                for (inside, instance) in places {
+                    if self.focus_in(inside, instance, &id) {
                         return;
                     }
-                    let start = work.len();
-                    work.extend(scene.children(node));
-                    work[start..].reverse();
                 }
             }
         }
+    }
+
+    /// Gives the focus to the first node with this `id` that an instance has named, or the first one in it that can have it. Whether there is one.
+    fn focus_in(&mut self, inside: Number, instance: Cx, id: &mosaic_scene::Value) -> bool {
+        let inside = if inside == 0 {
+            let open = self.windows.iter().find(|window| window.is_open());
+            open.map_or(0, |window| window.root)
+        } else {
+            inside
+        };
+        let Some((window, node)) =
+            (self.nodes.get(inside)).and_then(|entry| Some((entry.window, entry.node?)))
+        else {
+            return false;
+        };
+        let nodes = &self.nodes;
+        let Some(scene) = self.windows[usize::from(window)].scene() else {
+            return false;
+        };
+        let is_named = |node: NodeId| {
+            let entry = nodes
+                .number(window, node)
+                .and_then(|number| nodes.get(number));
+            let mut named = entry.iter().filter_map(|entry| entry.more.as_ref());
+            instance.is_null() || named.any(|more| more.named.contains(&instance))
+        };
+        let mut work = vec![node];
+        while let Some(node) = work.pop() {
+            if scene.prop(node, mosaic_abi::PropId::Id) == *id && is_named(node) {
+                scene.focus(Some(node), false);
+                return true;
+            }
+            let start = work.len();
+            work.extend(scene.children(node));
+            work[start..].reverse();
+        }
+        false
     }
 }

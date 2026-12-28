@@ -9,10 +9,15 @@ use crate::look::yes;
 use crate::node::{Flags, dirty};
 use crate::{EventData, NodeId, Scene, edit};
 
+/// How many views are remembered for [`Scene::focus_back`].
+const MOST_PAST: usize = 32;
+
 #[derive(Default)]
 pub(super) struct Focus {
     /// The view with the focus and those around it in its chain, from the inside out.
     pub chain: Vec<NodeId>,
+    /// Those that were around a view that has lost the focus because it went away. They hear of it when the focus goes somewhere else.
+    around: Vec<NodeId>,
     /// It is `focus_visible`: no press was the last thing that somebody did when it moved.
     pub visible: bool,
     /// The program has moved the focus since somebody set this to false.
@@ -27,10 +32,14 @@ pub(super) struct Focus {
     known: Vec<NodeId>,
     /// Which item of a focus group had the focus last.
     pub last: Vec<(NodeId, NodeId)>,
+    /// What had it lately, the last one at the end.
+    past: Vec<NodeId>,
     /// Has to be scrolled into view.
     pub reveal: Option<NodeId>,
     /// The window doesn't have the keyboard.
     pub(super) away: bool,
+    /// What the program knows of [`Scene::is_typing`].
+    told_typing: bool,
 }
 
 /// A layer that the focus has gone into.
@@ -71,9 +80,44 @@ impl Scene {
         self.input.focus.reveal = self.input.focus.first();
     }
 
+    /// Gives the focus back to what had it last outside of a view, if that view or something in it has it now, or nothing has. The view can be gone.
+    pub fn focus_back(&mut self, from: Option<NodeId>) {
+        let around = from.and_then(|id| self.there(id));
+        let is_inside =
+            |ix: u32| around.is_some_and(|around| ix == around || self.contains(around, ix));
+        if !self.focused_ix().is_none_or(is_inside) {
+            return;
+        }
+        let past = self.input.focus.past.iter().rev();
+        let before = past
+            .filter_map(|&id| self.there(id))
+            .find(|&ix| !is_inside(ix) && self.can_focus(ix));
+        if let Some(ix) = before {
+            self.focus(Some(self.nodes.id(ix)), false);
+        }
+    }
+
     /// The node that has the keyboard focus.
     pub fn focused(&self) -> Option<NodeId> {
         self.focused_ix().map(|ix| self.nodes.id(ix))
+    }
+
+    /// Whether a `TextInput` has the focus, also while the window doesn't have the keyboard.
+    pub fn is_typing(&self) -> bool {
+        self.text_input().is_some()
+    }
+
+    /// The same, if the program doesn't know it yet.
+    pub(crate) fn news_of_typing(&self) -> Option<bool> {
+        let now = self.is_typing();
+        (now != self.input.focus.told_typing).then_some(now)
+    }
+
+    /// The program is about to hear of it.
+    pub(crate) fn tell_typing(&mut self) -> Option<bool> {
+        let news = self.news_of_typing()?;
+        self.input.focus.told_typing = news;
+        Some(news)
     }
 
     pub(super) fn focused_ix(&self) -> Option<u32> {
@@ -87,13 +131,17 @@ impl Scene {
 
     /// Moves the focus to a view that can have it, or takes it away. Raises `blur` and `focus`.
     pub(super) fn give_focus(&mut self, to: Option<u32>, visible: bool) {
+        if to.is_none() && self.input.focus.chain.is_empty() {
+            return;
+        }
         let new: Vec<NodeId> = to
             .into_iter()
             .flat_map(|ix| self.chain(ix))
             .map(|ix| self.nodes.id(ix))
             .collect();
-        let old = std::mem::take(&mut self.input.focus.chain);
+        let mut old = std::mem::take(&mut self.input.focus.chain);
         let (was, is) = (old.first().copied(), new.first().copied());
+        old.append(&mut self.input.focus.around);
         if let Some(ix) = to {
             self.note_entering(ix, was);
         }
@@ -140,12 +188,40 @@ impl Scene {
             edit::focused(self, ix, false);
         }
         if let Some(ix) = to {
+            let past = &mut self.input.focus.past;
+            past.extend(is);
+            if past.len() > MOST_PAST {
+                past.remove(0);
+            }
             self.input.focus.place = None;
             self.remember_item(ix);
             if self.is_text_input(ix) {
                 edit::focused(self, ix, !self.input.focus.away);
             }
         }
+    }
+
+    /// The view with the focus is gone or can't have it any longer. The place stays, so what was around it gets no `blur` yet.
+    fn lose_focus(&mut self) {
+        let old = std::mem::take(&mut self.input.focus.chain);
+        self.input.focus.visible = false;
+        for (at, &id) in old.iter().enumerate() {
+            let Some(ix) = self.nodes.find(id) else {
+                continue;
+            };
+            self.set_state(ix, Interaction::Focused, false);
+            if at > 0 {
+                continue;
+            }
+            self.set_state(ix, Interaction::FocusVisible, false);
+            if self.there(id).is_some() {
+                self.raise(ix, EventId::Blur, EventData::None);
+            }
+            if self.is_text_input(ix) {
+                edit::focused(self, ix, false);
+            }
+        }
+        self.input.focus.around = old.into_iter().skip(1).collect();
     }
 
     /// Notes what had the focus before it went into layers.
@@ -318,7 +394,7 @@ impl Scene {
                 self.note_modals_over(ix);
             }
             self.note_place();
-            return self.give_focus(None, false);
+            return self.lose_focus();
         };
         self.input.focus.place = None;
         let mut old = self.input.focus.chain.iter();
