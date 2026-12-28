@@ -599,7 +599,7 @@ In a `Row` and a `Column` only the part of these names that is across the axis c
 **Pictures.** An `Image` is as large as its picture, and an `Icon` as its `size`. Padding comes on top of that: `size`, `width` and `height` of an `Icon` in px are those of the drawing. An `Image` keeps its ratio like a view with `aspect` and shrinks when there is less room; an `Icon` doesn't shrink. An `Image` with a height in `%` or that fills covers the place it is given and asks for none.
 
 **Scroll** gives its content unlimited space along `axis` and the available space across it. Its padding is part of what scrolls. Children that fill along the axis share the visible part, but none is smaller than its natural size.
-With `stick_to_end: true` it follows new content while it is scrolled to the end.
+With `stick_to_end: true` it follows new content while it is scrolled to the end. `position: bind place` tells where it is and moves it: `place = .end`, `.at(y: 400px)` or `.item("part", align: .start)` for the view with this `id`. What isn't there yet is waited for until somebody scrolls.
 
 **Sticky.** `sticky: .top` keeps a view at that edge of the nearest `Scroll` around it while its place is scrolled out, but never moves it out of its parent. Nothing happens if that `Scroll` doesn't scroll along the axis. The other views don't move.
 
@@ -677,7 +677,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `key_up` | `(k: Key)`, for the view whose `key` handler has used the key, once, when it is let go. It comes earlier if the window loses the keyboard, the focus leaves the view or the view is `disabled`, so nothing stays held. Without an `on key` beside it, it never runs (`key_up.unused`). Many terminals don't tell when a key is let go: there it comes right after `key` |
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
-| `scroll` | `(position: ScrollPosition)` (on `Scroll`) |
+| `change` | `(position: ScrollPosition)` (on `Scroll`) |
 | `drop` | `(items: List<DropItem>)`. While something is dragged over it, a view that listens to `drop` is hovered |
 
 - Pointer events go to the topmost view under the pointer, also when it doesn't listen, and then outward. A `click` is handled by the innermost view with an `on click`.

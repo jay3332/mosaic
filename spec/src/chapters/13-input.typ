@@ -38,7 +38,7 @@ If a view in the chain, or one around the layer, is `disabled` or became `inert`
   [`increment`, `decrement`], [the view], [assistive technology asks for the next or the previous value, or see #sec("input-keyboard")],
 )
 
-`appear`, `disappear` and `resize` follow from the tree and its layout (#sec("views-updating"), #sec("execution-layout")), and `scroll` from #sec("input-wheel"). `change` and `submit` are defined in #sec("text-editing").
+`appear`, `disappear` and `resize` follow from the tree and its layout (#sec("views-updating"), #sec("execution-layout")), and `change` of a `Scroll` from #sec("input-wheel"). `change` and `submit` of fields are defined in #sec("text-editing").
 
 Positions in `Pointer` and `Drag` are in the coordinates of the view that gets the event, from its top start corner, with its transforms undone. `x` grows toward the end. `offset`, `delta` and `velocity` of a `Drag` are in the coordinates of the view around it, so that a view whose `offset_x` and `offset_y` follow them stays under the pointer.
 `clicks` counts presses with the same button that follow each other within 500ms and 10px, or within what the user has set in the system. It starts at 1.
@@ -159,8 +159,8 @@ A wheel or trackpad goes to the chain of the view that is hit. From the inside o
 If a view in the chain is `disabled`, handlers for `wheel` don't count, and a `Scroll` still moves.
 `delta` is in `px`. A wheel that counts lines moves by 100px for three of them, and one that counts pages by the height of the window.
 
-A `Scroll` that has moved, or whose content or visible part has another size than before, calls `scroll` with its position, once a frame at most, before the frame is painted. This is also so if it moved because its content became smaller, or through `focus`.
-A `Scroll` whose position is 0 after its first layout hasn't moved. One that starts elsewhere, because of `stick_to_end` or a position that was kept, calls `scroll` after it.
+A `Scroll` that has moved, or whose content or visible part has another size than before, calls `change` with its position, once a frame at most, before the frame is painted. This is also so if it moved because its content became smaller, or through `focus` or `position` (#sec("layout-scroll")). `x` counts from the start side. What it gives has the goal `.nowhere`.
+A `Scroll` whose position is 0 after its first layout hasn't moved. One that starts elsewhere, because of `position`, `stick_to_end` or a position that was kept, calls `change` after it.
 How a scroll goes on after the finger is lifted, or bounces at its ends, is up to the platform. A `TextInput` with more text than room does the same, but never bounces. `position` is always between the limits of #sec("layout-scroll").
 
 #choice[Whether there are scroll bars is up to the platform. A press of the mouse on one moves it and reaches no view.]
