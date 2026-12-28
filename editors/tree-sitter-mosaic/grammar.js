@@ -787,7 +787,7 @@ export default grammar({
       // `on open` alone passes the event on. Behind a condition something has to stand: the comma behind it could end the argument.
       optional(seq(optional(seq('if', $._conditions)), $._arrow_body)),
     )),
-    handler_parameters: $ => seq('(', commaSep(choice($._lower_name, $.wildcard)), ')'),
+    handler_parameters: $ => seq('(', commaSep(seq(choice($._lower_name, $.wildcard), optional($._type_annotation))), ')'),
 
     /** `=> statement`, `=> { … }` or `{ … }` */
     _arrow_body: $ => choice(
