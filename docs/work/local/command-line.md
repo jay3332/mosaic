@@ -1,5 +1,5 @@
 # Programs for the command line
-Status: ready
+Status: working
 Updated: 2026-12-28 11:13 UTC
 Paths: std/core/cli.mos, std/core/cli_options.mos, `run` in `app` (mosaic_check, mosaic_ir, mosaic_interp, mosaic_c, mosaic_rt, mosaic_preview, mosaic_tools, mosaic_cli), examples/command_line, docs/guide/21-command-line.md, the chapter on apps in `spec`
 
