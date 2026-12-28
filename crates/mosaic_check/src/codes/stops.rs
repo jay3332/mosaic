@@ -27,7 +27,7 @@ test "a name without a zero" {
     error(
         "extern.callback",
         "Foreign code calls a function too late",
-        "A function that gives a result can only be called while the call that got it is still running, and on the same thread: the program can't answer in the middle of something else. A function without a result can be called at any time and from any thread. Its call waits until the program has time for it.",
+        "A function that gives a result can only be called while the call that got it is still running, and on the same thread: the program can't answer in the middle of something else. A function without a result can be called at any time and from any thread. Its call waits until the program has time for it. C can only do that with a function that has `keep` in front of it, until the handle is closed that the call gave.",
         r#"
 extern js "./timer.js" {
   func every_second(ask: () -> bool)

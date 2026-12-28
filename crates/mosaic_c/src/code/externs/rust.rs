@@ -262,6 +262,15 @@ impl Cx<'_> {
                 text,
                 "\n#[unsafe(no_mangle)]\nextern \"C\" fn {name}(mos_handle: *mut ::std::ffi::c_void) {{\n    // SAFETY: the program calls this once for each handle.\n    unsafe {{ crate::border::close::<{ty}, _>(mos_handle, {run}) }}\n}}\n"
             );
+            if let Some((_, index, name)) = self.cancel_name(of) {
+                let entry = &library.funcs[index as usize];
+                let own = self.program.funcs[entry.func].name.as_str();
+                let run = entry.foreign.as_deref().unwrap_or(own);
+                _ = write!(
+                    text,
+                    "\n#[unsafe(no_mangle)]\nextern \"C\" fn {name}(mos_handle: *mut ::std::ffi::c_void) {{\n    // SAFETY: the program calls this while a call has the handle.\n    unsafe {{ crate::border::cancel::<{ty}, _>(mos_handle, {run}) }}\n}}\n"
+                );
+            }
         }
         self.library_with(
             id,

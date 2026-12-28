@@ -747,6 +747,7 @@ impl<'a> Checker<'a> {
             name,
             foreign: self.opaque_decls[decl].foreign.clone(),
             close: None,
+            cancel: None,
         });
         self.opaques.push((decl, args.clone()));
         self.opaque_ids.insert((decl, args), id);

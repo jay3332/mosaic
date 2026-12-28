@@ -950,6 +950,33 @@ extern c "pack.h" {
         (param count (: int)))
       (-> int))))
 
+=== what C keeps, and what ends a call
+extern c "sqlite3.h" {
+  type Database = "sqlite3*" close: shut cancel: interrupt
+  type Plain cancel: stop
+  func load(db: Database, keep file: Bytes, keep: int)
+  func on_change(db: Database, keep changed: (int, string) -> void, out keep: int)
+}
+---
+(module
+  (extern
+    c
+    "sqlite3.h"
+    (type Database (= "sqlite3*") (close shut) (cancel interrupt))
+    (type Plain (cancel stop))
+    (func
+      load
+      (params
+        (param db (: Database))
+        (param keep file (: Bytes))
+        (param keep (: int))))
+    (func
+      on_change
+      (params
+        (param db (: Database))
+        (param keep changed (: (-> int string void)))
+        (param out keep (: int))))))
+
 === intrinsics
 intrinsic func a(x: int) -> int
 async intrinsic func b()

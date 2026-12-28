@@ -216,6 +216,7 @@ impl<'a> Body<'_, 'a> {
             }
         }
         for (i, param) in l.params.iter().enumerate() {
+            self.c.no_lending(param, "a lambda");
             let wanted = wanted.as_ref().map(|w| w[i]);
             let closed = wanted.filter(|w| !self.c.is_open(*w));
             let ty = match (&param.ty, closed) {

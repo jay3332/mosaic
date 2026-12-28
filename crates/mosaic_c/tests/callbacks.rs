@@ -187,7 +187,7 @@ static void goes_on(mos_work *own, mos_op *op) {
 }
 void mos_js_start(const mos_js_function *f, const uint8_t *args, size_t count, mos_op *op, mos_work *work, mos_answer *answer) {
   promise *p = calloc(1, sizeof *p);
-  *p = (promise){{nothing, goes_on, NULL, 0}, work, f, answer, NULL, 0};
+  *p = (promise){{nothing, goes_on, NULL, 0, NULL}, work, f, answer, NULL, 0};
   bool has_n = *f->signature == 'i';
   if (has_n) memcpy(&p->n, args, sizeof p->n);
   if (strchr(f->signature, '&')) memcpy(&p->callback, args + (has_n ? sizeof p->n : 0), sizeof p->callback);

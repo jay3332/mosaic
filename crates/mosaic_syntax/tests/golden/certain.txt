@@ -2960,3 +2960,32 @@ func g(n: int) {
 ---
 2:30 error syntax.expected at `b`: expected `case` or `}`, but found `b`
 5:28 error syntax.expected at `b`: expected `case` or `}`, but found `b`
+
+=== `self` that a function lends
+struct A { x: int; func f(mutating self) { self.x += 1 }  func g(mutating self, by: int) { self.x += by } }
+struct B { x: int; mutating func f(inout self, by: int) { self.x += by }  func g(mutating &self) {} }
+---
+1:27 error syntax.parameter at `mutating self`: functions in a type have `self` without declaring it
+    note: A function that changes it is a `mutating func`.
+    fix (Certain): write `mutating func`
+1:66 error syntax.parameter at `mutating self`: functions in a type have `self` without declaring it
+    note: A function that changes it is a `mutating func`.
+    fix (Certain): write `mutating func`
+2:36 error syntax.parameter at `inout self`: functions in a type have `self` without declaring it
+    note: A function that changes it is a `mutating func`.
+    fix (Certain): remove it
+2:82 error syntax.parameter at `mutating &self`: functions in a type have `self` without declaring it
+    note: A function that changes it is a `mutating func`.
+    fix (Certain): write `mutating func`
+---
+struct A { x: int; mutating func f() { self.x += 1 }  mutating func g(by: int) { self.x += by } }
+struct B { x: int; mutating func f(by: int) { self.x += by }  mutating func g() {} }
+
+=== a lambda that changes what it is given
+func f() { let g = (a: int, inout b: int) => a }
+---
+1:29 error syntax.parameter at `inout`: a parameter that changes what the caller has is written `mutating b`
+    note: The call says it too: `sort(&names)`.
+    fix (Certain): write `mutating`
+---
+func f() { let g = (a: int, mutating b: int) => a }

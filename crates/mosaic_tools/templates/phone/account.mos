@@ -1,0 +1,44 @@
+//! Who is signed in.
+
+/// Somebody who has signed in.
+export struct Person {
+  name: string
+  email: string
+  /// What the server knows them by from now on.
+  token: string
+}
+
+/// Asks the server. This one lets everybody in who knows the password "mosaic", so that you can try the program. Yours sends a request
+/// here, with `http.post`.
+async func ask(email: string, password: string) -> Result<Person, string> needs { clock } {
+  await clock.sleep(400ms)
+  if password != "mosaic" {
+    return .error("This email and password don't belong together.")
+  }
+  let name = email.split("@").first ?? email
+  return .ok(Person(name: name.capitalized(), email: email, token: "demo"))
+}
+
+export service account {
+  consume storage, clock
+  /// Stays when the program is closed. The password is never kept.
+  state person: Person? = json.decode<Person>(storage.get("person") ?? "").value
+
+  /// Gives what went wrong, or `none`.
+  async func sign_in(email: string, password: string) -> string? {
+    match await ask(email, password: password) {
+      case ok(found) => person = found
+      case error(why) => return why
+    }
+    return none
+  }
+  func sign_out() { person = none }
+
+  watch person {
+    if let known = person {
+      storage.set("person", json.encode(known))
+    } else {
+      storage.remove("person")
+    }
+  }
+}

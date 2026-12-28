@@ -754,7 +754,12 @@ impl Source<'_> {
     }
 
     fn param(&self, param: &Param) -> String {
-        let mut out = if param.is_out { "out " } else { "" }.to_owned();
+        let mut out = match (param.is_out, param.is_kept) {
+            (true, _) => "out ",
+            (_, true) => "keep ",
+            _ => "",
+        }
+        .to_owned();
         out.push_str(&param.name.name.to_string());
         if let Some(ty) = &param.ty {
             out.push_str(&format!(": {}", self.text(ty.span)));

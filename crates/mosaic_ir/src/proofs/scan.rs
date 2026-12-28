@@ -159,6 +159,7 @@ impl<'p> Scan<'p> {
         let mut open = Vec::new();
         open.extend(program.refined.iter().map(|r| r.condition));
         open.extend(program.opaques.iter().filter_map(|o| o.close));
+        open.extend(program.opaques.iter().filter_map(|o| o.cancel));
         open.extend(program.traits.iter().flat_map(|t| &t.methods));
         open.extend(program.impls.iter().flat_map(|i| &i.methods));
         open.extend(program.services.iter().flat_map(|s| &s.methods));

@@ -497,3 +497,17 @@ struct First { x: int; y: int; func +(other: First) -> First = First(x + other.x
 >>   note: compare them first, or give the function a name that says what happens
 >> warning operator.lost_part 13:37 `+`: `+` never looks at `y` of `other`, so the result silently has that of the left side
 >>   note: compare them first, or give the function a name that says what happens
+
+## names on both sides of an operator
+struct Money { cents: int
+  func +(b: Money) -> Money = Money(cents: cents + b.cents)
+  const one: Money = Money(cents: 1)
+}
+const two: Money = .one + .one
+const right: Money = Money.one + .one
+const zero: int = .zero + .zero
+component App { Text("${two.cents} ${right.cents} $zero") }
+>> type.unknown 5:21 `one`: nothing here says which type `.one` belongs to
+>>   note: beside an operator, a name takes the type of the other side: write the type in front of one of them
+>> type.unknown 5:28 `one`: nothing here says which type `.one` belongs to
+>>   note: beside an operator, a name takes the type of the other side: write the type in front of one of them
