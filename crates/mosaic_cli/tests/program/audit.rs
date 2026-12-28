@@ -44,3 +44,11 @@ fn a_page_of_somebody_else_stays() {
     assert!(text.contains("hasn't written it"), "{text}");
     assert_eq!(folder.read("audit.md"), "# Our own notes\n");
 }
+
+#[test]
+fn a_file_alone_gets_no_page() {
+    let folder = Folder::new(&[("hello.mos", MAIN)]);
+    let text = folder.run(&["audit", "hello.mos"]).ended(0);
+    assert!(text.contains(" for hello, 1 state tried, "), "{text}");
+    assert!(!folder.path().join("audit.md").exists());
+}

@@ -185,6 +185,12 @@ pub fn audit<'a>(
     })
 }
 
+/// Where `audit.md` belongs, or nothing for a file that belongs to no package.
+pub fn place(workspace: &Workspace) -> Option<PathBuf> {
+    let package = workspace.package();
+    package.version.as_ref().map(|_| package.folder.join(PAGE))
+}
+
 /// What the program leaves out of what this is about.
 fn exceptions(workspace: &Workspace) -> Vec<Exception> {
     let mut all = Vec::new();
@@ -416,12 +422,6 @@ impl Audit<'_> {
         rows.filter(|row| row.outcome == outcome).count()
     }
 
-    /// Where the files belong, or nothing for a program that isn't in a package.
-    pub fn place(&self) -> Option<PathBuf> {
-        let package = self.workspace.package();
-        (!package.name.is_empty()).then(|| package.folder.join(PAGE))
-    }
-
     /// The two files, each with its name and what is in it.
     pub fn files(&self) -> [(&'static str, String); 2] {
         [(PAGE, self.page()), (DATA, self.json().pretty() + "\n")]
@@ -484,7 +484,7 @@ impl Answer for Audit<'_> {
             count(self.states, "state"),
             self.time.as_secs_f64()
         );
-        if self.count(Outcome::Open) > 0 && self.place().is_some() {
+        if self.count(Outcome::Open) > 0 && place(self.workspace).is_some() {
             let _ = writeln!(
                 out,
                 "The questions for a person are in {}",

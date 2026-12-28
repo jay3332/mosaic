@@ -155,7 +155,13 @@ fn look(
     ran: &mut Ran,
 ) {
     let mut found: Vec<(&'static str, String, Option<NodeId>)> = Vec::new();
+    let window = stage.session().scene().root();
     for problem in stage.session().problems(false) {
+        // A component alone in a window that is as large as it is has no room for a ring, and gets it where it is used.
+        let is_alone = matches!(subject, Subject::Component { .. });
+        if is_alone && problem.kind == ProblemKind::FocusRing && problem.other == Some(window) {
+            continue;
+        }
         if let Some(number) = criterion_of(problem.kind, around) {
             found.push((number, problem.message, Some(problem.node)));
         }
@@ -194,10 +200,17 @@ fn look(
     }
 }
 
-/// Where the program makes a view: the innermost place that isn't in the library.
+/// Where the program makes a view, or for one inside of the library, what is around it.
 fn place(stage: &mut Stage, node: Option<NodeId>) -> Option<Span> {
-    let places = stage.session().sources_of(node?);
-    places.into_iter().find(|span| stage.is_own(*span))
+    let mut at = node;
+    while let Some(node) = at {
+        let places = stage.session().sources_of(node);
+        if let Some(own) = places.into_iter().find(|span| stage.is_own(*span)) {
+            return Some(own);
+        }
+        at = stage.session().scene().parent(node);
+    }
+    None
 }
 
 /// What a problem breaks.
