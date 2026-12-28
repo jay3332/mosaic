@@ -6,6 +6,8 @@ import light.{Light}
 
 /// How fast the smoke moves, in cells of its own grid per second. `y` goes up.
 export struct Velocity {
+  const zero: Velocity = Velocity(0.0, 0.0)
+
   x: float
   y: float
 
@@ -14,7 +16,6 @@ export struct Velocity {
   func *(factor: float) -> Velocity = Velocity(x * factor, y * factor)
 }
 
-extend Velocity: Summable { const zero = Velocity(0.0, 0.0) }
 export extend Velocity: Amount { }
 
 /// How much of a splat arrives this far from its middle.

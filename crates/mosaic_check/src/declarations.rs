@@ -27,7 +27,6 @@ impl<'a> Checker<'a> {
         self.signs();
         let mut wrong: Set<ExtendId> = Set::default();
         let mut left: Vec<Left> = Vec::new();
-        self.traits_by_signs();
         for id in (0..self.extends.len()).map(|i| ExtendId(i as u32)) {
             if self.extends[id].implements.is_some() && !self.implementation(id, &mut left) {
                 wrong.insert(id);

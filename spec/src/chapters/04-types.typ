@@ -764,19 +764,27 @@ The library itself writes some of the rows above as `extend`s, for example `exte
 For the types in the table, `compare` agrees with `<` of #sec("expressions-operators"). For `float`, `float32` and dimensions it also orders NaN: it is equal to itself and greater than everything else. `false` is less than `true`.
 A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A map whose keys have the type of a type parameter isn't `Codable`, whatever bounds the parameter has, because it can stand for a type that isn't among the keys above. A refinement type has every trait of its base, and may have its own `Describable`.
 
-*Signs.* The module `std.num` has a trait for each of four signs, for generic code that asks for them. A type of a program has them by itself as soon as it has the sign (#sec("declarations-signs")), and may also give them with an `extend` that has the function. For the types of the library, the traits say what #sec("expressions-operators") says about two values of this type, about a dimension or a vector and a `float`, and about a dimension and a `Ratio`.
+*Signs.* The module `std.num` has a trait for each of four signs, for generic code that asks for them, and one for sums. A type has them when an `extend` says so. As with every trait, that `extend` leaves out a sign that the type has (#sec("declarations-signs")). For the types of the library, the traits say what #sec("expressions-operators") says about two values of this type, about a dimension or a vector and a `float`, and about a dimension and a `Ratio`.
 
 #table(
   columns: (auto, 1fr),
-  table.header[Trait][A type $T$ has it if],
-  [`Add`], [$T + T$ is a $T$],
-  [`Subtract`], [$T - T$ is a $T$],
-  [`Multiply<By>`], [$T *$ `By` exists for a function of $T$; `Output` is the type of the product],
-  [`Divide<By>`], [$T \/$ `By` exists for a function of $T$; `Output` is the type of the quotient],
+  table.header[Trait][What it asks of a type $T$],
+  [`Add`], [`func +(other: Self) -> Self`],
+  [`Subtract`], [`func -(other: Self) -> Self`],
+  [`Multiply<By = Self>`], [`func *(by: By) -> Output`, with `type Output = Self`],
+  [`Divide<By = Self>`], [`func /(by: By) -> Output`, with `type Output = Self`],
+  [`Summable`], [`Add`, and `const zero: Self`, the sum of nothing],
 )
 
 ```mosaic
 import std.num.{Add, Multiply, Subtract}
+
+struct Velocity {
+  x: float
+  y: float
+  func +(other: Velocity) -> Velocity = Velocity(x + other.x, y + other.y)
+}
+extend Velocity: Add { }
 
 /// `by` is the part of the way from `a` to `b`.
 func mixed<T: Add + Subtract + Multiply<float, Output = T>>(a: T, b: T, by: float) -> T = a + (b - a) * by

@@ -1,6 +1,6 @@
 //! Lists, maps and sets. All are values: changing one never affects a copy.
 
-import core.num.{Add}
+import core.num.{Summable}
 
 export extend<T> List<T> {
   /// Number of items.
@@ -300,28 +300,6 @@ export extend<T: Comparable> List<T> {
   /// Smallest first.
   func sorted() -> List<T> = sorted_with((a, b) => a.compare(b))
 }
-
-/// Values that can be added up.
-export trait Summable: Add {
-  /// Adding this one changes nothing. It is the sum of an empty list.
-  const zero: Self
-}
-extend int: Summable { const zero = 0 }
-extend int8: Summable { const zero = 0 }
-extend int16: Summable { const zero = 0 }
-extend int64: Summable { const zero = 0 }
-extend uint8: Summable { const zero = 0 }
-extend uint16: Summable { const zero = 0 }
-extend uint32: Summable { const zero = 0 }
-extend uint64: Summable { const zero = 0 }
-extend float: Summable { const zero = 0.0 }
-extend float32: Summable { const zero = 0.0 }
-extend px: Summable { const zero = 0px }
-extend fr: Summable { const zero = 0fr }
-extend deg: Summable { const zero = 0deg }
-extend Duration: Summable { const zero = 0s }
-extend Ratio: Summable { const zero = 0% }
-extend ByteSize: Summable { const zero = 0b }
 
 export extend<T: Summable> List<T> {
   /// All items added up.

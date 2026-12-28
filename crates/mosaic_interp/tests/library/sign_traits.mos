@@ -1,10 +1,11 @@
-//! `std.num`: generic code that asks for signs, and types that have them by themselves.
+//! `std.num`: generic code that asks for signs, and types that have them.
 
-import std.num.{Add, Divide, Multiply, Subtract}
+import std.num.{Add, Divide, Multiply, Subtract, Summable}
 
 func mixed<T: Add + Subtract + Multiply<float, Output = T>>(a: T, b: T, by: float) -> T = a + (b - a) * by
 func scaled<By, T: Multiply<By>>(items: List<T>, by: By) -> List<T.Output> = items.map(x => x * by)
 func shares<T: Add + Divide<T, Output = float>>(items: List<T>, all: T) -> List<float> = items.map(x => x / all)
+func squared<T: Multiply>(x: T) -> T.Output = x * x
 func twice<T: Add>(x: T) -> T = x + x
 
 struct Velocity {
@@ -18,18 +19,21 @@ struct Velocity {
   func *(by: Velocity) -> float = x * by.x + y * by.y
 }
 
+extend Velocity: Add { }
+extend Velocity: Subtract { }
+extend Velocity: Multiply<float> { }
+extend Velocity: Multiply { type Output = float }
+
 struct Money { cents: int64 }
 extend Money: Add { func +(other: Money) -> Money = Money(cents + other.cents) }
-extend Money: Multiply<int64> {
-  type Output = Money
-  func *(by: int64) -> Money = Money(cents * by)
-}
+extend Money: Multiply<int64> { func *(by: int64) -> Money = Money(cents * by) }
 extend Money: Summable { const zero = Money(0) }
 
 struct Pair<A, B> { a: A; b: B }
 extend<A: Add, B: Add> Pair<A, B> {
   func +(other: Pair<A, B>) -> Pair<A, B> = Pair(a + other.a, b + other.b)
 }
+extend<A: Add, B: Add> Pair<A, B>: Add { }
 
 /// All that `mixed` needs, under one name.
 trait Amount: Add + Subtract + Multiply<float, Output = Self> {
@@ -45,6 +49,8 @@ test "types of the library" {
   expect mixed(float2(0.0, 2.0), float2(1.0, 4.0), by: 0.5) == float2(0.5, 3.0)
   expect shares([1s, 3s], all: 4s) == [0.25, 0.75]
   expect twice(4) == 8
+  expect squared(3) == 9
+  expect [1.5, 2.5].sum() == 4.0
   expect scaled([1, 2], by: 3) == [3, 6]
 }
 
@@ -54,6 +60,7 @@ test "a type with the signs" {
   expect scaled([a, b], by: 2.0) == [Velocity(2.0, 4.0), Velocity(6.0, 12.0)]
   expect scaled([a, b], by: a) == [5.0, 15.0]
   expect twice(a) == Velocity(2.0, 4.0)
+  expect squared(a) == 5.0
 }
 
 test "a type that says it" {

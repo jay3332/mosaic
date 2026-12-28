@@ -1381,35 +1381,45 @@ impl<'a> Checker<'a> {
         );
         if let Some(found) = self.said_by_functions(of, param, args, this) {
             let found = self.show(found);
-            // Behind the brace that opens the block.
-            let file = ast.ty.span.file;
-            let from = ast
-                .implements
-                .as_ref()
-                .map_or(ast.ty.span.end, |t| t.span.end);
-            let text = &self.project.sources.file(file).text;
-            if let Some(brace) = text[from as usize..].find('{') {
-                let at = from + brace as u32 + 1;
-                let rest = text[at as usize..]
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .trim();
-                let line = match rest {
-                    "" => format!("\n  type {} = {found}", ty.path),
-                    "}" => format!(" type {} = {found}", ty.path),
-                    _ if rest.starts_with("//") => format!("\n  type {} = {found}\n ", ty.path),
-                    _ => format!(" type {} = {found};", ty.path),
-                };
-                diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
-                    format!("write `type {} = {found}`", ty.path),
-                    Span::new(file, at, at),
-                    line,
-                );
-            }
+            diagnostic = self.with_given(diagnostic, FixStatus::Certain, ast, ty.path, &found);
         }
         self.report(diagnostic);
+    }
+
+    /// Offers `type Item = int` in an `extend`, behind the brace that opens it.
+    pub fn with_given(
+        &self,
+        diagnostic: Diagnostic,
+        status: FixStatus,
+        ast: &ast::Extend,
+        name: Symbol,
+        found: &str,
+    ) -> Diagnostic {
+        let file = ast.ty.span.file;
+        let from = ast
+            .implements
+            .as_ref()
+            .map_or(ast.ty.span.end, |t| t.span.end);
+        let text = &self.project.sources.file(file).text;
+        let Some(brace) = text[from as usize..].find('{') else {
+            return diagnostic;
+        };
+        let at = from + brace as u32 + 1;
+        let rest = text[at as usize..].lines().next();
+        let rest = rest.unwrap_or_default().trim();
+        let given = format!("type {name} = {found}");
+        let line = match rest {
+            "" => format!("\n  {given}"),
+            "}" => format!(" {given}"),
+            _ if rest.starts_with("//") => format!("\n  {given}\n "),
+            _ => format!(" {given};"),
+        };
+        diagnostic.fix(
+            status,
+            format!("write `{given}`"),
+            Span::new(file, at, at),
+            line,
+        )
     }
 
     /// What the functions of a type say that a type of the trait is.

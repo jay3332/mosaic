@@ -24,8 +24,6 @@ pub(crate) struct Lang {
     /// `std.binary.Binary`
     pub binary: Option<TraitId>,
     pub describable: Option<TraitId>,
-    /// The traits of `std.num` with their signs, which a type has as soon as it has the sign.
-    pub of_signs: Vec<(TraitId, Symbol)>,
     pub image: Option<OpaqueDeclId>,
     /// `Lanes<T>`, what most versions of kernels work on.
     pub lanes: Option<OpaqueDeclId>,
@@ -131,15 +129,6 @@ impl Checker<'_> {
         };
         lang.binary = one_of("Binary", "core.binary");
         lang.hashed = one_of("Hashed", "core.keys");
-        for (name, sign) in [
-            ("Add", "+"),
-            ("Subtract", "-"),
-            ("Multiply", "*"),
-            ("Divide", "/"),
-        ] {
-            let found = one_of(name, "core.num").map(|id| (id, Symbol::new(sign)));
-            lang.of_signs.extend(found);
-        }
         lang.layer = opaque("Layer");
         lang.canvas = opaque("Canvas");
         let mut library = self.modules.iter().filter(|module| module.is_std);

@@ -1,15 +1,14 @@
 //! What generic code can ask of numbers, and of types with signs of their own.
 //!
-//! A type of a program has these as soon as it has the sign: nobody writes an `extend` for them. For `%`, `&` and signs in front, a
-//! program declares a trait of its own, `trait Rest { func %(by: Self) -> Self }`.
+//! A type has these when it says so. Its sign can stand in the type or in the `extend`: with `func +` in `Money`, `extend Money: Add { }`
+//! is all. For `%`, `&` and signs in front, a program declares a trait of its own, `trait Rest { func %(by: Self) -> Self }`.
 
 /// Has `a + b`, where both and the sum are of this type.
 ///
 /// ```mosaic
-/// import std.num.{Add, Multiply, Subtract}
+/// import std.num.{Add}
 ///
-/// /// `by` is the part of the way from `a` to `b`.
-/// func mixed<T: Add + Subtract + Multiply<float, Output = T>>(a: T, b: T, by: float) -> T = a + (b - a) * by
+/// func total<T: Add>(items: List<T>, start: T) -> T = items.fold(start, (sum, x) => sum + x)
 /// ```
 export trait Add {
   func +(other: Self) -> Self
@@ -21,135 +20,164 @@ export trait Subtract {
 }
 
 /// Has `a * by`. A type can have it for several types of `by`.
-export trait Multiply<By> {
+///
+/// ```mosaic
+/// import std.num.{Add, Multiply, Subtract}
+///
+/// /// `by` is the part of the way from `a` to `b`.
+/// func mixed<T: Add + Subtract + Multiply<float, Output = T>>(a: T, b: T, by: float) -> T = a + (b - a) * by
+/// ```
+export trait Multiply<By = Self> {
   /// What the product is.
-  type Output
+  type Output = Self
   func *(by: By) -> Output
 }
 
 /// Has `a / by`. A type can have it for several types of `by`.
-export trait Divide<By> {
+export trait Divide<By = Self> {
   /// What the quotient is.
-  type Output
+  type Output = Self
   func /(by: By) -> Output
+}
+
+/// Has a sum, also for no values at all. `List.sum` asks for it.
+export trait Summable: Add {
+  /// Adding this one changes nothing. It is the sum of an empty list.
+  const zero: Self
 }
 
 extend int: Add { }
 extend int: Subtract { }
-extend int: Multiply<int> { type Output = int }
-extend int: Divide<int> { type Output = int }
+extend int: Multiply { }
+extend int: Divide { }
+extend int: Summable { const zero = 0 }
 
 extend int8: Add { }
 extend int8: Subtract { }
-extend int8: Multiply<int8> { type Output = int8 }
-extend int8: Divide<int8> { type Output = int8 }
+extend int8: Multiply { }
+extend int8: Divide { }
+extend int8: Summable { const zero = 0 }
 
 extend int16: Add { }
 extend int16: Subtract { }
-extend int16: Multiply<int16> { type Output = int16 }
-extend int16: Divide<int16> { type Output = int16 }
+extend int16: Multiply { }
+extend int16: Divide { }
+extend int16: Summable { const zero = 0 }
 
 extend int64: Add { }
 extend int64: Subtract { }
-extend int64: Multiply<int64> { type Output = int64 }
-extend int64: Divide<int64> { type Output = int64 }
+extend int64: Multiply { }
+extend int64: Divide { }
+extend int64: Summable { const zero = 0 }
 
 extend uint8: Add { }
 extend uint8: Subtract { }
-extend uint8: Multiply<uint8> { type Output = uint8 }
-extend uint8: Divide<uint8> { type Output = uint8 }
+extend uint8: Multiply { }
+extend uint8: Divide { }
+extend uint8: Summable { const zero = 0 }
 
 extend uint16: Add { }
 extend uint16: Subtract { }
-extend uint16: Multiply<uint16> { type Output = uint16 }
-extend uint16: Divide<uint16> { type Output = uint16 }
+extend uint16: Multiply { }
+extend uint16: Divide { }
+extend uint16: Summable { const zero = 0 }
 
 extend uint32: Add { }
 extend uint32: Subtract { }
-extend uint32: Multiply<uint32> { type Output = uint32 }
-extend uint32: Divide<uint32> { type Output = uint32 }
+extend uint32: Multiply { }
+extend uint32: Divide { }
+extend uint32: Summable { const zero = 0 }
 
 extend uint64: Add { }
 extend uint64: Subtract { }
-extend uint64: Multiply<uint64> { type Output = uint64 }
-extend uint64: Divide<uint64> { type Output = uint64 }
+extend uint64: Multiply { }
+extend uint64: Divide { }
+extend uint64: Summable { const zero = 0 }
 
 extend float: Add { }
 extend float: Subtract { }
-extend float: Multiply<float> { type Output = float }
-extend float: Divide<float> { type Output = float }
+extend float: Multiply { }
+extend float: Divide { }
+extend float: Summable { const zero = 0.0 }
 
 extend float32: Add { }
 extend float32: Subtract { }
-extend float32: Multiply<float32> { type Output = float32 }
-extend float32: Divide<float32> { type Output = float32 }
+extend float32: Multiply { }
+extend float32: Divide { }
+extend float32: Summable { const zero = 0.0 }
 
 extend px: Add { }
 extend px: Subtract { }
-extend px: Multiply<float> { type Output = px }
-extend px: Multiply<Ratio> { type Output = px }
-extend px: Divide<float> { type Output = px }
-extend px: Divide<Ratio> { type Output = px }
-extend px: Divide<px> { type Output = float }
+extend px: Multiply<float> { }
+extend px: Multiply<Ratio> { }
+extend px: Divide<float> { }
+extend px: Divide<Ratio> { }
+extend px: Divide { type Output = float }
+extend px: Summable { const zero = 0px }
 
 extend fr: Add { }
 extend fr: Subtract { }
-extend fr: Multiply<float> { type Output = fr }
-extend fr: Multiply<Ratio> { type Output = fr }
-extend fr: Divide<float> { type Output = fr }
-extend fr: Divide<Ratio> { type Output = fr }
-extend fr: Divide<fr> { type Output = float }
+extend fr: Multiply<float> { }
+extend fr: Multiply<Ratio> { }
+extend fr: Divide<float> { }
+extend fr: Divide<Ratio> { }
+extend fr: Divide { type Output = float }
+extend fr: Summable { const zero = 0fr }
 
 extend deg: Add { }
 extend deg: Subtract { }
-extend deg: Multiply<float> { type Output = deg }
-extend deg: Multiply<Ratio> { type Output = deg }
-extend deg: Divide<float> { type Output = deg }
-extend deg: Divide<Ratio> { type Output = deg }
-extend deg: Divide<deg> { type Output = float }
+extend deg: Multiply<float> { }
+extend deg: Multiply<Ratio> { }
+extend deg: Divide<float> { }
+extend deg: Divide<Ratio> { }
+extend deg: Divide { type Output = float }
+extend deg: Summable { const zero = 0deg }
 
 extend Duration: Add { }
 extend Duration: Subtract { }
-extend Duration: Multiply<float> { type Output = Duration }
-extend Duration: Multiply<Ratio> { type Output = Duration }
-extend Duration: Divide<float> { type Output = Duration }
-extend Duration: Divide<Ratio> { type Output = Duration }
-extend Duration: Divide<Duration> { type Output = float }
+extend Duration: Multiply<float> { }
+extend Duration: Multiply<Ratio> { }
+extend Duration: Divide<float> { }
+extend Duration: Divide<Ratio> { }
+extend Duration: Divide { type Output = float }
+extend Duration: Summable { const zero = 0s }
 
 extend Ratio: Add { }
 extend Ratio: Subtract { }
-extend Ratio: Multiply<float> { type Output = Ratio }
-extend Ratio: Multiply<Ratio> { type Output = Ratio }
-extend Ratio: Divide<float> { type Output = Ratio }
-extend Ratio: Divide<Ratio> { type Output = float }
+extend Ratio: Multiply<float> { }
+extend Ratio: Multiply { }
+extend Ratio: Divide<float> { }
+extend Ratio: Divide { type Output = float }
+extend Ratio: Summable { const zero = 0% }
 
 extend ByteSize: Add { }
 extend ByteSize: Subtract { }
-extend ByteSize: Multiply<float> { type Output = ByteSize }
-extend ByteSize: Multiply<Ratio> { type Output = ByteSize }
-extend ByteSize: Divide<float> { type Output = ByteSize }
-extend ByteSize: Divide<Ratio> { type Output = ByteSize }
-extend ByteSize: Divide<ByteSize> { type Output = float }
+extend ByteSize: Multiply<float> { }
+extend ByteSize: Multiply<Ratio> { }
+extend ByteSize: Divide<float> { }
+extend ByteSize: Divide<Ratio> { }
+extend ByteSize: Divide { type Output = float }
+extend ByteSize: Summable { const zero = 0b }
 
 extend Point: Add { }
 extend Point: Subtract { }
-extend Point: Multiply<float> { type Output = Point }
-extend Point: Divide<float> { type Output = Point }
+extend Point: Multiply<float> { }
+extend Point: Divide<float> { }
 
 extend float2: Add { }
 extend float2: Subtract { }
-extend float2: Multiply<float> { type Output = float2 }
-extend float2: Multiply<float2> { type Output = float2 }
-extend float2: Divide<float> { type Output = float2 }
+extend float2: Multiply<float> { }
+extend float2: Multiply { }
+extend float2: Divide<float> { }
 
 extend float3: Add { }
 extend float3: Subtract { }
-extend float3: Multiply<float> { type Output = float3 }
-extend float3: Multiply<float3> { type Output = float3 }
-extend float3: Divide<float> { type Output = float3 }
+extend float3: Multiply<float> { }
+extend float3: Multiply { }
+extend float3: Divide<float> { }
 
 extend float4: Add { }
 extend float4: Subtract { }
-extend float4: Multiply<float> { type Output = float4 }
-extend float4: Multiply<float4> { type Output = float4 }
-extend float4: Divide<float> { type Output = float4 }
+extend float4: Multiply<float> { }
+extend float4: Multiply { }
+extend float4: Divide<float> { }
