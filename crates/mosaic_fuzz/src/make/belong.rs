@@ -122,6 +122,14 @@ impl Gen {
         asks.iter().map(one).collect()
     }
 
+    /// Whether the types that were found for type parameters have what those ask for.
+    pub(super) fn may_stand(&self, found: &[(Id, Type)]) -> bool {
+        found.iter().all(|(id, ty)| {
+            let asks = self.asks_with(&self.p.asked(*id), found);
+            self.has_asks(ty, &asks)
+        })
+    }
+
     /// Some type with these bounds, in which `given` stands for type parameters.
     pub(crate) fn type_that_has(
         &mut self,

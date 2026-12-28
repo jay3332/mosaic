@@ -200,7 +200,9 @@ impl Gen {
             match f.owner {
                 Owner::Type(def) if self.p.types[def].members.contains(&func) => {
                     let mut found = Vec::new();
-                    if unify(&f.result, ty, &self.p.types[def].params, &mut found) {
+                    if unify(&f.result, ty, &self.p.types[def].params, &mut found)
+                        && self.may_stand(&found)
+                    {
                         fitting.push((func, def, found, None));
                     }
                 }
