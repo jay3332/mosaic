@@ -26,12 +26,9 @@ impl FromOutside {
     /// The service and the number of the function in it, if the program uses the service.
     pub fn find(self, program: &Program) -> Option<(ServiceId, u32)> {
         let (service, func) = self.names();
-        let mut services = program.services.iter_enumerated();
-        services.find_map(|(id, of)| {
-            let mut methods = of.methods.iter();
-            let is_it = |method: &crate::FuncId| program.funcs[*method].name == func;
-            let at = (of.name == service).then(|| methods.position(is_it))??;
-            Some((id, at as u32))
-        })
+        let (id, of) = program.library_service(service)?;
+        let mut methods = of.methods.iter();
+        let at = methods.position(|method| program.funcs[*method].name == func)?;
+        Some((id, at as u32))
     }
 }

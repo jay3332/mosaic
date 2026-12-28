@@ -207,6 +207,7 @@ fn clock(b: &mut Builder) -> ServiceId {
     let service = b.program.services.push(Service {
         name: "clock".into(),
         span: Span::default(),
+        is_library: true,
         methods: vec![interface],
         cells: Vec::new(),
         default: Some(comp),
@@ -467,6 +468,7 @@ impl Make<'_> {
         self.b.program.services.push(Service {
             name: "shared".into(),
             span: Span::default(),
+            is_library: false,
             methods,
             cells: vec![
                 ("count".into(), T::INT),

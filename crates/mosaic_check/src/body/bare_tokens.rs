@@ -46,10 +46,10 @@ impl Body<'_, '_> {
             return None;
         }
         let (group, is_sure) = self.group_of(ty)?;
-        let tokens = self.c.tokens.groups.get(&Symbol::new(group))?;
+        let (module, of) = (self.env.module, Symbol::new(group));
         let has = |name: &str| {
-            let token = tokens.get(&Symbol::new(name));
-            token.is_some_and(|id| Some(*id) != self.c.tokens.made)
+            let token = self.c.known_token(module, of, Symbol::new(name));
+            token.is_some_and(|id| Some(id) != self.c.tokens.made)
         };
         if has(word) {
             let status = match is_sure {

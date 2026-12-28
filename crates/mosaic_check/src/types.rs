@@ -6,7 +6,7 @@ use mosaic_syntax::ast::{self, Ident, TypeKind};
 
 use crate::checker::Checker;
 use crate::decl::{
-    AliasId, AliasState, Def, Entry, FuncInfo, ModuleId, Owner, Place, Structural, TypeDef,
+    AliasId, AliasState, Def, Entry, FuncInfo, Inside, ModuleId, Owner, Place, Structural, TypeDef,
     TypeParams,
 };
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
@@ -582,7 +582,12 @@ impl<'a> Checker<'a> {
         if wanted != Wanted::Type || !rest.is_empty() {
             self.names_here(first.span, module, wanted);
         }
-        let Some(mut entry) = self.lookup(module, first.name) else {
+        let found = match wanted {
+            Wanted::Need => self.need(module, first.name),
+            Wanted::Type if rest.is_empty() => self.lookup_type(module, first.name),
+            _ => self.lookup(module, first.name),
+        };
+        let Some(mut entry) = found else {
             self.unknown_name(*first, module, wanted, &[]);
             return None;
         };
@@ -598,7 +603,7 @@ impl<'a> Checker<'a> {
                 entry.def = Def::Type(TypeDef::Enum(events));
                 continue;
             }
-            let Def::Module(inside) = entry.def else {
+            let Some(inside) = entry.def.inside() else {
                 if entry.def == Def::Error {
                     return None;
                 }
@@ -620,30 +625,26 @@ impl<'a> Checker<'a> {
     }
 
     /// `module.item`, reported if it doesn't exist or isn't exported.
-    pub fn module_item(&mut self, inside: ModuleId, name: Ident, from: ModuleId) -> Option<Entry> {
+    pub fn module_item(&mut self, inside: Inside, name: Ident, from: ModuleId) -> Option<Entry> {
         self.items_here(inside, name.span, from);
-        let found = self.modules[inside].names.get(&name.name).copied();
-        let Some(entry) = found.filter(|e| e.import.is_none()) else {
-            let path = self.modules[inside].written_path();
+        let found = self.item_in(inside, name.name);
+        let found = found.or_else(|| self.renamed_item(inside, name.name));
+        let Some(entry) = found else {
+            let path = self.path_of(inside);
             let mut diagnostic = Diagnostic::error(
                 "import.unknown_item",
                 name.span,
                 format!("the module `{path}` has no item `{}`", name.name),
             );
-            let names = self.modules[inside].names.iter();
-            let mut names: Vec<&str> = names
-                .filter(|(_, e)| e.exported && e.import.is_none())
-                .map(|(n, _)| n.as_str())
-                .collect();
-            names.sort_unstable();
-            // `paths.basename(p)` is `paths.name(p)`.
-            let elsewhere = foreign(name.name.as_str(), Use::Value).and_then(|found| {
-                let (_, write) = found.write.split_once('.').unwrap_or(("", found.write));
-                let called = write.split('(').next()?;
-                names.iter().copied().find(|name| *name == called)
-            });
-            let better = similar(name.name.as_str(), names.iter().copied()).or(elsewhere);
-            if let Some(better) = better {
+            if let Inside::Public(_) = inside
+                && let Some((note, now)) = self.known_as_now(inside, name.name)
+            {
+                diagnostic = diagnostic.note(note);
+                if let Some(now) = now {
+                    let title = format!("use `{now}`");
+                    diagnostic = diagnostic.fix(FixStatus::Certain, title, name.span, now);
+                }
+            } else if let Some(better) = self.meant_item(inside, name.name.as_str()) {
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
                     format!("use `{better}`"),
@@ -654,23 +655,79 @@ impl<'a> Checker<'a> {
             self.report(diagnostic);
             return None;
         };
-        if !entry.exported && inside != from {
-            self.not_exported(name, inside, entry);
+        if let Inside::Module(owner) = inside
+            && owner != from
+            && !entry.exported
+        {
+            self.not_exported(name, owner, entry);
         } else if let Some(def) = self.definition_of(entry.def) {
             self.index.refer(name.span, def);
         }
         Some(entry)
     }
 
-    /// Looks up a name in a module and the prelude. An import with this name counts as used.
+    /// The item of a module that is meant by a name which none of them has.
+    fn meant_item(&self, inside: Inside, name: &str) -> Option<&'static str> {
+        let names = self.exported_names(inside);
+        // `paths.basename(p)` is `paths.name(p)`.
+        let elsewhere = foreign(name, Use::Value).and_then(|found| {
+            let (_, write) = found.write.split_once('.').unwrap_or(("", found.write));
+            let called = write.split('(').next()?;
+            names.iter().copied().find(|name| *name == called)
+        });
+        similar(name, names.iter().copied()).or(elsewhere)
+    }
+
+    /// The service or context that a name means where one has to stand: one that the module has, or else one of the library. Other things
+    /// with this name only count if there is none.
+    pub fn need(&mut self, module: ModuleId, name: Symbol) -> Option<Entry> {
+        if !self.is_strict() {
+            return self.lookup(module, name);
+        }
+        let is_need = |def: Def| matches!(def, Def::Service(_) | Def::Context(_));
+        let library = self.behind_words.get(&name).copied();
+        let library = library.or_else(|| self.known_in(module).get(&name).copied());
+        self.lookup_what(module, name, library, is_need)
+    }
+
+    /// The same for a type.
+    fn lookup_type(&mut self, module: ModuleId, name: Symbol) -> Option<Entry> {
+        if !self.is_strict() {
+            return self.lookup(module, name);
+        }
+        let library = self.known_in(module).get(&name).copied();
+        self.lookup_what(module, name, library, |def| matches!(def, Def::Type(_)))
+    }
+
+    /// Looks up a name, but takes `library` if only that is what is wanted.
+    fn lookup_what(
+        &mut self,
+        module: ModuleId,
+        name: Symbol,
+        library: Option<Entry>,
+        is_it: impl Fn(Def) -> bool,
+    ) -> Option<Entry> {
+        let own = self.modules[module].names.get(&name);
+        let is_own = own.is_none_or(|own| is_it(own.def) || own.def == Def::Error);
+        let library = library.filter(|library| is_it(library.def));
+        match library.filter(|_| !is_own) {
+            Some(library) => Some(library),
+            None => {
+                let found = self.lookup(module, name);
+                found.or(library)
+            }
+        }
+    }
+
+    /// Looks up a name in a module, and then among those that it knows without an import. An import with this name counts as used.
     pub fn lookup(&mut self, module: ModuleId, name: Symbol) -> Option<Entry> {
         let own = self.lookup_own(module, name);
-        own.or_else(|| self.prelude.get(&name).copied())
+        own.or_else(|| self.known_in(module).get(&name).copied())
     }
 
     /// Looks up a name among what a module declares and imports.
     pub fn lookup_own(&mut self, module: ModuleId, name: Symbol) -> Option<Entry> {
-        if crate::collect::is_reserved(name) {
+        if crate::collect::is_reserved(name, self.is_strict()) {
             return None;
         }
         let entry = self.modules[module].names.get(&name).copied()?;
@@ -689,7 +746,7 @@ impl<'a> Checker<'a> {
             Def::Func(id) if self.is_foreign_const(id) => "a constant",
             Def::Func(_) => "a function",
             Def::Const(_) => "a constant",
-            Def::Module(_) => "a module",
+            Def::Module(_) | Def::Public(_) => "a module",
             Def::Service(_) => "a service",
             Def::Context(_) => "a context",
             Def::Other(id) => self.others[id].what(),
@@ -905,6 +962,9 @@ pub(crate) enum Wanted {
     Type,
     Trait,
     Value,
+    /// Something to show: a component, or a function that gives one.
+    View,
+    Theme,
     /// A service or context.
     Need,
     /// A template or gesture.

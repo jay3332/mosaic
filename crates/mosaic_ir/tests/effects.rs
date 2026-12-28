@@ -177,6 +177,7 @@ fn services() {
     b.program.services.push(Service {
         name: "cart".into(),
         span: Span::default(),
+        is_library: false,
         methods: interface.to_vec(),
         cells: vec![("other".into(), T::INT), ("items".into(), T::INT)],
         default: Some(CompId(0)),

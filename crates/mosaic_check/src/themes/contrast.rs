@@ -4,10 +4,10 @@
 //! furthest from `Base` among those that say something about it. What it says there is reported once, however many pairs
 //! and themes it is wrong for, with the nearest color that is right for all of them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mosaic_base::diagnostic::Edit;
-use mosaic_base::{Diagnostic, FixStatus, Idx, IndexVec, Span};
+use mosaic_base::{Diagnostic, FixStatus, Idx, IndexVec, Span, Symbol};
 use mosaic_ir::const_intrinsics::{chroma, color_hex, contrast, covered, hue, lightness, oklch};
 use mosaic_ir::opt::evaluate::{Evaluator, TokenValues};
 use mosaic_ir::stacks::{PileId, Stacks};
@@ -124,13 +124,36 @@ pub(crate) fn shown_contrast(contrast: f64) -> String {
 impl<'a> Checker<'a> {
     /// The pairs that every theme must make readable.
     fn pairs(&self) -> Vec<Pair> {
-        let Some(group) = self.tokens.groups.get(&mosaic_base::Symbol::new("color")) else {
+        let color = Symbol::new("color");
+        let Some(group) = self.tokens.groups.get(&color) else {
             return Vec::new();
         };
-        let mut colors: Vec<(&str, TokenId)> = group
-            .iter()
-            .filter(|(_, id)| self.program.tokens[**id].ty == TypeTable::COLOR)
-            .map(|(name, id)| (name.as_str(), *id))
+        let mut pairs = self.pairs_of(group.iter().map(|(name, id)| (*name, *id)), true);
+        // A package that has some of them apart sees those together with the others.
+        let of_color = self.tokens.own.iter().filter(|((of, _), _)| *of == color);
+        let apart: BTreeSet<TokenId> = of_color.flat_map(|(_, ids)| ids).copied().collect();
+        let modules = apart.iter().map(|id| self.tokens.infos[*id].module);
+        let modules: BTreeMap<_, _> = modules
+            .map(|module| (self.modules[module].package, module))
+            .collect();
+        for module in modules.into_values() {
+            let known = self.known_tokens(module, color);
+            let mut own = self.pairs_of(known.into_iter(), false);
+            own.retain(|pair| apart.contains(&pair.front) || apart.contains(&pair.behind));
+            pairs.extend(own);
+        }
+        pairs
+    }
+
+    /// The pairs among some colors, and with those of code.
+    fn pairs_of(
+        &self,
+        colors: impl Iterator<Item = (Symbol, TokenId)>,
+        with_code: bool,
+    ) -> Vec<Pair> {
+        let mut colors: Vec<(&str, TokenId)> = colors
+            .filter(|(_, id)| self.program.tokens[*id].ty == TypeTable::COLOR)
+            .map(|(name, id)| (name.as_str(), id))
             .collect();
         colors.sort_unstable_by_key(|(_, id)| *id);
         let is_of = |name: &str, first: &str| {
@@ -163,7 +186,11 @@ impl<'a> Checker<'a> {
                 }));
             }
         }
-        for front in self.colors_of_code() {
+        let of_code = match with_code {
+            true => self.colors_of_code(),
+            false => Vec::new(),
+        };
+        for front in of_code {
             pairs.extend(surfaces.iter().map(|behind| Pair {
                 front,
                 behind: *behind,
@@ -175,7 +202,7 @@ impl<'a> Checker<'a> {
 
     /// The colors of the words in a program that is shown. What a theme adds to them can be anything, also a ground.
     fn colors_of_code(&self) -> Vec<TokenId> {
-        let group = self.tokens.groups.get(&mosaic_base::Symbol::new("code"));
+        let group = self.tokens.groups.get(&Symbol::new("code"));
         let (Some(group), Some(base)) = (group, self.std_theme("Base")) else {
             return Vec::new();
         };
@@ -715,7 +742,7 @@ impl Checker<'_> {
 
     /// Reports colors for text on a color that isn't there.
     pub(super) fn lonely_colors(&mut self) {
-        let Some(group) = self.tokens.groups.get(&mosaic_base::Symbol::new("color")) else {
+        let Some(group) = self.tokens.groups.get(&Symbol::new("color")) else {
             return;
         };
         let mut lonely: Vec<(TokenId, String)> = group

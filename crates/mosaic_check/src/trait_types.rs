@@ -140,10 +140,7 @@ impl<'a> Checker<'a> {
         let (first, rest) = path.parts.split_first()?;
         let mut def = self.lookup(module, first.name)?.def;
         for part in rest {
-            let Def::Module(inside) = def else {
-                return None;
-            };
-            def = self.modules[inside].names.get(&part.name)?.def;
+            def = self.names_in(def.inside()?).get(&part.name)?.def;
         }
         match def {
             Def::Trait(id) => Some(id),

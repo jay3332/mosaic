@@ -29,8 +29,8 @@ fn edit(start: u32, end: u32, text: &str) -> Edit {
 fn which_edits_fit_together() {
     let clash = |a: (u32, u32, &str), b: (u32, u32, &str)| {
         let (a, b) = (edit(a.0, a.1, a.2), edit(b.0, b.1, b.2));
-        assert_eq!(super::clash(&a, &b), super::clash(&b, &a));
-        super::clash(&a, &b)
+        assert_eq!(super::clash(&a, &b, true), super::clash(&b, &a, true));
+        super::clash(&a, &b, true)
     };
     assert!(clash((0, 5, "x"), (4, 6, "y")));
     assert!(clash((0, 9, "x"), (4, 6, "y")));
@@ -40,16 +40,65 @@ fn which_edits_fit_together() {
     assert!(clash((3, 3, "x"), (3, 3, "y")));
     assert!(!clash((3, 3, "x\n"), (3, 3, "y\n")));
     assert!(!clash((3, 3, "x"), (4, 4, "y")));
+    assert!(!clash((3, 3, "\nimport a"), (3, 3, "\nimport b.{C}")));
+    assert!(clash((3, 3, "\nimport a"), (3, 3, "x")));
+    assert!(!clash((3, 3, ", A"), (3, 3, ", B")));
+    assert!(clash((3, 3, ", A"), (3, 3, ", B: 3")));
+    let imports = [edit(3, 3, "\nimport a"), edit(3, 3, "\nimport b")];
+    assert!(super::clash(&imports[0], &imports[1], false));
 
     let taken = [edit(3, 3, "import a\n")];
-    assert_eq!(fits(&taken, &[edit(3, 3, "import a\n")]), Some(vec![]));
     assert_eq!(
-        fits(&taken, &[edit(3, 3, "import a\n"), edit(9, 9, "x")]),
+        fits(&taken, &[edit(3, 3, "import a\n")], true),
+        Some(vec![])
+    );
+    assert_eq!(
+        fits(&taken, &[edit(3, 3, "import a\n"), edit(9, 9, "x")], true),
         None
     );
     assert_eq!(
-        fits(&taken, &[edit(9, 9, "x")]),
+        fits(&taken, &[edit(9, 9, "x")], true),
         Some(vec![edit(9, 9, "x")])
+    );
+}
+
+#[test]
+fn imports_at_one_place_are_joined() {
+    let edits = [
+        edit(3, 3, "\nimport b.{D}\n\n"),
+        edit(9, 9, "x"),
+        edit(3, 3, "\nimport b.{C}\n\n"),
+        edit(3, 3, "\nimport a\n\n"),
+    ];
+    let joined = [
+        edit(3, 3, "\nimport a\nimport b.{C, D}\n\n"),
+        edit(9, 9, "x"),
+    ];
+    assert_eq!(with_joined_imports(&edits), joined);
+}
+
+#[test]
+fn all_imports_of_a_file_in_one_round() {
+    let files = [
+        ("mosaic.toml", "name = \"small\"\nversion = \"1.0.0\"\n"),
+        (
+            "src/a.mos",
+            "export const one = 1\nexport struct Two { x: int }\n",
+        ),
+        ("src/b.mos", "export func three() -> int = 3\n"),
+        (
+            "src/main.mos",
+            "// Mine.\n\n//! Some.\n\nconst c = one + three()\nconst d = Two(3)\n",
+        ),
+    ];
+    let folder = TestFolder::new(&files);
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    workspace.use_small_prelude();
+    let fixes = fix(&mut workspace, false).unwrap();
+    assert_eq!(fixes.applied.len(), 3);
+    assert_eq!(
+        folder.read("src/main.mos"),
+        "// Mine.\n\n//! Some.\n\nimport a.{Two, one}\nimport b.{three}\n\nconst c = one + three()\nconst d = Two(3)\n"
     );
 }
 

@@ -107,8 +107,8 @@ pub fn prepare(program: &mut Program) -> Tests {
 /// Tests have a clock that they move, and random numbers that are the same every time.
 fn stand_in(program: &mut Program, tests: &mut Tests) {
     for (service, comp) in STAND_INS {
-        let named = program.services.iter().position(|s| s.name == service);
-        let Some(id) = named.map(ServiceId::new) else {
+        let named = program.library_service(service);
+        let Some(id) = named.map(|(id, _)| id) else {
             continue;
         };
         let implements =

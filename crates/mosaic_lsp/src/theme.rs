@@ -60,7 +60,10 @@ impl<'a> Look<'a> {
                 }
             }
         }
-        let base = Symbol::new("Base");
+        let base = Symbol::new(match project.has_small_prelude() {
+            true => "Plain",
+            false => "Base",
+        });
         let mut chain = Vec::new();
         let mut next = Some(used.unwrap_or(base));
         while let Some(&(theme, file)) = next.and_then(|name| themes.get(&name)) {

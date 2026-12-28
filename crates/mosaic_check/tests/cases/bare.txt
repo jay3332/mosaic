@@ -1,0 +1,71 @@
+# small prelude
+
+## a counter with nothing imported
+app Counter {
+  title = "Counter"
+  window Main(width: 480px, height: 560px) { App() }
+}
+
+export component App {
+  state count = 0
+
+  Column(pad: 24px, gap: 12px, align: .start) {
+    Text("Pressed $count times")
+    Box(
+      role: .button,
+      pad: 8px,
+      border: Border(color.text, 1px),
+      radius: 6px,
+      when hovered { set opacity = 70% },
+      on click => count += 1,
+    ) { "Press" }
+  }
+}
+
+test "counts" {
+  let view = render App()
+  view.find(.button, "Press").click()
+  expect view.text.contains("Pressed 1 times")
+}
+
+## a theme of its own
+theme Ink {
+  color {
+    surface = #fffbe6
+    text = #1c1a14
+    focus = #1d4ed8
+  }
+}
+
+app Notes {
+  theme = Ink
+  window Main { Page() }
+}
+
+component Page { Text("Hi", color: color.text) }
+
+## the tokens that every program has
+component Page {
+  Box(background: color.surface, pad: 8px) { Text("Hi", color: color.text, font: font.body) }
+}
+
+## a token of its own with a name of the library
+theme Ink { space { md: Ratio = 50% } }
+
+component Page { Text("Hi", opacity: space.md, theme: Ink) }
+
+## a color of its own that can't be read
+theme Ink {
+  color {
+    accent: Color = #ffffff
+    on_accent: Color = #eeeeee
+  }
+}
+
+component Page {
+  Box(background: color.accent, theme: Ink) { Text("Hi", color: color.on_accent) }
+}
+>> theme.contrast 4:24 `#eeeeee`: `color.on_accent` can't be read well on `color.accent`: the contrast is 1.16, and it needs 4.5
+>>   3:21 `#ffffff`: the color behind it is here
+>>   note: the nearest color for `color.on_accent` with the same hue and enough contrast is `#767676`
+>>   fix (likely): use `#767676`: 4:24 `#eeeeee` -> `#767676`

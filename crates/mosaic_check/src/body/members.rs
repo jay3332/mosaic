@@ -112,26 +112,41 @@ impl<'a> Body<'_, 'a> {
             return prefix;
         };
         let here = self.env.module;
-        let tokens = self.c.tokens.groups.get(group);
-        let is_token = tokens.is_some_and(|tokens| tokens.contains_key(&name));
+        let is_token = self.c.known_token(here, *group, name).is_some();
+        let of = Ident {
+            name: *group,
+            span: object.span,
+        };
         match prefix {
-            None if is_token && self.names_token(*group, name) => Some(Prefix::Group(*group)),
+            None if is_token && self.names_token(of, name) => Some(Prefix::Group(*group)),
+            // `space.lg` in a file that doesn't know this group is a token all the same.
+            None if !self.is_known(*group) && self.c.is_of_base(*group, None) => {
+                Some(Prefix::Group(*group))
+            }
             Some(Prefix::Group(_)) if !is_token => {
-                match self.c.lookup(here, *group).map(|entry| entry.def) {
-                    Some(Def::Module(module))
-                        if self.c.modules[module].names.contains_key(&name) =>
-                    {
-                        Some(Prefix::Module(module))
+                let inside = self.c.lookup(here, *group);
+                match inside.and_then(|entry| entry.def.inside()) {
+                    Some(inside) if self.c.names_in(inside).contains_key(&name) => {
+                        Some(Prefix::Module(inside))
                     }
                     _ => prefix,
                 }
             }
-            Some(Prefix::Module(module))
+            Some(Prefix::Module(inside))
                 if is_token
                     && self.c.knows_group(here, *group)
-                    && !self.c.modules[module].names.contains_key(&name) =>
+                    && !self.c.names_in(inside).contains_key(&name) =>
             {
                 Some(Prefix::Group(*group))
+            }
+            // `http.HttpError` beside `consume http`, after `import std.http`.
+            Some(Prefix::Service(id))
+                if self.c.is_strict() && !self.c.services[id].members.contains_key(&name) =>
+            {
+                let own = self.c.lookup_own(here, *group);
+                let inside = own.and_then(|entry| entry.def.inside());
+                let inside = inside.filter(|of| self.c.names_in(*of).contains_key(&name));
+                inside.map(Prefix::Module).or(prefix)
             }
             _ => prefix,
         }
@@ -174,7 +189,13 @@ impl<'a> Body<'_, 'a> {
             }
             Some(Prefix::Type(of)) => return self.type_member(of, name),
             Some(Prefix::Service(id)) => return self.service_member(id, object.span, name),
-            Some(Prefix::Group(group)) => return self.token(group, name),
+            Some(Prefix::Group(name_of)) => {
+                let group = Ident {
+                    name: name_of,
+                    span: object.span,
+                };
+                return self.token(group, name);
+            }
             Some(Prefix::Window) => {
                 self.window_here(name.span);
                 let fact = match name.name.as_str() {
@@ -270,7 +291,7 @@ impl<'a> Body<'_, 'a> {
         {
             return;
         }
-        if let Some(better) = self.c.token_like(group, name.name.as_str())
+        if let Some(better) = (self.c).token_like(self.env.module, group, name.name.as_str())
             && let Some(error) = self.c.diagnostics.pop()
         {
             let title = format!("use the token `{group}.{better}`");

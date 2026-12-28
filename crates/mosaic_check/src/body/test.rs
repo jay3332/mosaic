@@ -147,7 +147,7 @@ impl<'a> Checker<'a> {
                 (self.enum_type(id), ExprKind::Variant(0, Vec::new()))
             }
             "theme" => {
-                let base = self.std_theme("Base").map_or(0, |id| id.0);
+                let base = self.usual_theme().map_or(0, |id| id.0);
                 let number = ExprKind::Const(Const::Int(i128::from(base)));
                 (self.theme_ty()?, number)
             }
@@ -326,7 +326,7 @@ impl<'a> Body<'_, 'a> {
             entry,
             written: Some(name.name),
         };
-        let found = self.c.lookup(self.env.module, name.name).map(|e| e.def);
+        let found = self.c.need(self.env.module, name.name).map(|e| e.def);
         let entry = match found {
             Some(def @ (Def::Service(_) | Def::Context(_))) => {
                 return as_written(self.need_of(def, name.span));
@@ -380,11 +380,15 @@ impl<'a> Body<'_, 'a> {
                     service.as_str(),
                 );
         } else {
-            let names = self.c.modules[module].names.iter().chain(&self.c.prelude);
+            let names = self.c.modules[module].names.iter();
+            let names = names
+                .chain(self.c.known_in(module))
+                .chain(&self.c.behind_words);
             let names = names.filter(|(_, e)| matches!(e.def, Def::Service(_) | Def::Context(_)));
             let mut names: Vec<&str> = names.map(|(name, _)| name.as_str()).collect();
             names.extend(SETTINGS);
             names.sort_unstable();
+            names.dedup();
             if let Some(better) = similar(name.name.as_str(), names) {
                 meant = Some(Symbol::new(better));
                 let given = is_alone && !self.is_near(Symbol::new(better));

@@ -719,6 +719,8 @@ fn programs_with_errors() {
     let text = fixed.text(Default::default());
     let left_out = "\nnot compared: One, Two and the specs, because the older version has errors\n";
     assert!(text.contains(left_out), "{text}");
+    let error = "src/main.mos:1:22: there is no name `name` here\nnothing was compared\n";
+    assert!(text.ends_with(error), "{text}");
     folder.write("src/main.mos", "component One { Text(name) }\n");
     assert!(matches!(
         diff_with(&folder, &Options::default()),

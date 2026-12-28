@@ -66,10 +66,9 @@ impl Body<'_, '_> {
 
     /// `color.line`, if the theme has it.
     fn token_text(&self, group: &str, name: &str) -> Option<String> {
-        let tokens = self.c.tokens.groups.get(&Symbol::new(group))?;
-        tokens
-            .contains_key(&Symbol::new(name))
-            .then(|| format!("{group}.{name}"))
+        let (of, token) = (Symbol::new(group), Symbol::new(name));
+        self.c.known_token(self.env.module, of, token)?;
+        Some(format!("{group}.{name}"))
     }
 
     /// For `true`, `false` and other conditions.
@@ -248,11 +247,10 @@ impl Body<'_, '_> {
 
     /// `a shadow comes from the theme: …`
     fn tokens_of(&self, group: &str, what: &str) -> String {
-        let Some(tokens) = self.c.tokens.groups.get(&Symbol::new(group)) else {
+        let all = (self.c).known_tokens(self.env.module, Symbol::new(group));
+        if all.is_empty() {
             return what.into();
-        };
-        let mut all: Vec<_> = tokens.iter().collect();
-        all.sort_by_key(|(_, id)| **id);
+        }
         let names: Vec<String> = all
             .iter()
             .map(|(name, _)| format!("`{group}.{name}`"))

@@ -1,0 +1,46 @@
+# small prelude
+
+## a template is known with its component
+import std.ui.{Button}
+
+component Page { Button("Save", use Primary, on click => print("saved")) }
+
+## a template for everything of the library on a component of the prelude
+import std.ui.{Outline}
+
+component Page { Box(use Outline, pad: space.sm) { Text("Hi") } }
+
+## an own template for everything does not hide the one for a button
+import std.ui.{Button}
+
+template Small for View { set opacity = 50% }
+
+component Page {
+  Column {
+    Button("Save", use Small, on click => print("saved"))
+    Text("Hi", use Small)
+  }
+}
+
+## an own template for a button is nearer
+import std.ui.{Button}
+
+template Primary for Button { set opacity = 50% }
+
+component Page { Button("Save", use Primary, on click => print("saved")) }
+
+## a template of the module that has the component
+// file: main.mos
+import badges.{Badge}
+component Page { Badge("New", use Loud) }
+// file: badges.mos
+export component Badge {
+  property text: string
+  Text(text)
+}
+export template Loud for Badge { set opacity = 90% }
+
+## a template for something else
+component Page { Box(use Primary) { Text("Hi") } }
+>> template.unknown 1:26 `Primary`: there is no template `Primary` for `Box`
+>>   note: `Primary` is a template for `Button` and `MenuButton`, and this is a `Box`

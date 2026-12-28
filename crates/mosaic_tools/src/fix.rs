@@ -213,15 +213,21 @@ impl State {
         if chosen.is_empty() {
             return Vec::new();
         }
+        // With the small prelude, a file can lack many imports at once.
+        let joins = workspace.project().has_small_prelude();
+        let join = |edits: &[Edit]| match joins {
+            true => with_joined_imports(edits),
+            false => edits.to_vec(),
+        };
         let mut taken: Vec<Chosen> = Vec::new();
         let mut edits: Vec<Edit> = Vec::new();
         for candidate in chosen {
-            if let Some(new) = fits(&edits, &candidate.fix.edits) {
+            if let Some(new) = fits(&edits, &candidate.fix.edits, joins) {
                 edits.extend(new);
                 taken.push(candidate);
             }
         }
-        let texts = match self.texts(workspace, &edits) {
+        let texts = match self.texts(workspace, &join(&edits)) {
             Some(texts) => texts,
             // One of them breaks a file. Find out which.
             None => {
@@ -229,8 +235,8 @@ impl State {
                 let mut good = Vec::new();
                 for candidate in taken {
                     let mut with = edits.clone();
-                    with.extend(fits(&edits, &candidate.fix.edits).unwrap_or_default());
-                    if self.texts(workspace, &with).is_some() {
+                    with.extend(fits(&edits, &candidate.fix.edits, joins).unwrap_or_default());
+                    if self.texts(workspace, &join(&with)).is_some() {
                         edits = with;
                         good.push(candidate);
                     } else {
@@ -238,9 +244,10 @@ impl State {
                     }
                 }
                 taken = good;
-                self.texts(workspace, &edits).unwrap_or_default()
+                self.texts(workspace, &join(&edits)).unwrap_or_default()
             }
         };
+        let edits = join(&edits);
         let applied = taken.iter().map(|chosen| {
             let file = workspace.sources().file(chosen.span.file);
             let at = line_col(file, chosen.span.start);
@@ -541,31 +548,91 @@ fn moved(edits: &[Edit], file: FileId, at: u32) -> u32 {
 }
 
 /// The edits of a fix that are new, if all of them can be made together with those that are `taken`. Two fixes often want the
-/// same thing, such as one import for two names.
-fn fits(taken: &[Edit], new: &[Edit]) -> Option<Vec<Edit>> {
+/// same thing, such as one import for two names. `joins` says whether imports at one place are put together.
+fn fits(taken: &[Edit], new: &[Edit], joins: bool) -> Option<Vec<Edit>> {
     let added: Vec<Edit> = new
         .iter()
         .filter(|edit| !taken.contains(edit))
         .cloned()
         .collect();
-    let is_free = |edit: &Edit| !taken.iter().any(|other| clash(other, edit));
+    let is_free = |edit: &Edit| !taken.iter().any(|other| clash(other, edit, joins));
     // One of two equal edits isn't enough for the other fix, if that wants more.
     let is_partly_done = !added.is_empty() && added.len() < new.len();
     (!is_partly_done && added.iter().all(is_free)).then_some(added)
 }
 
 /// Whether the result would depend on which of two edits comes first.
-fn clash(a: &Edit, b: &Edit) -> bool {
+fn clash(a: &Edit, b: &Edit, joins: bool) -> bool {
     if a.span.file != b.span.file {
         return false;
     }
     let (from, to) = (a.span.start.max(b.span.start), a.span.end.min(b.span.end));
+    // Whole lines can be added in any order, and so can imports and more names for one.
+    let is_line = |edit: &Edit| edit.text.ends_with('\n') || joins && added_import(edit).is_some();
+    let is_name = |edit: &Edit| joins && edit.text.strip_prefix(", ").is_some_and(is_word);
     match (a.span.is_empty(), b.span.is_empty()) {
         (false, false) => from < to,
-        // Whole lines can be added in any order.
-        (true, true) => from == to && !(a.text.ends_with('\n') && b.text.ends_with('\n')),
+        (true, true) => from == to && !(is_line(a) && is_line(b) || is_name(a) && is_name(b)),
         _ => from <= to,
     }
+}
+
+fn is_word(text: &str) -> bool {
+    text.chars().all(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// The import that an edit adds, without the lines around it.
+fn added_import(edit: &Edit) -> Option<&str> {
+    let import = edit.text.trim();
+    let is_import = edit.span.is_empty() && import.starts_with("import ") && !import.contains('\n');
+    is_import.then_some(import)
+}
+
+/// The same edits with all imports that are added at one place in a single one: a line for each module.
+fn with_joined_imports(edits: &[Edit]) -> Vec<Edit> {
+    let mut joined: Vec<Edit> = Vec::new();
+    let mut imports: BTreeMap<(FileId, u32), BTreeMap<&str, Vec<&str>>> = BTreeMap::new();
+    for edit in edits {
+        let Some(import) = added_import(edit) else {
+            joined.push(edit.clone());
+            continue;
+        };
+        let place = (edit.span.file, edit.span.start);
+        let modules = imports.entry(place).or_insert_with(|| {
+            joined.push(edit.clone());
+            BTreeMap::new()
+        });
+        let (module, names) = match import.split_once(".{") {
+            Some((module, names)) => (module, names.trim_end_matches('}')),
+            None => (import, ""),
+        };
+        modules.entry(module).or_default().push(names);
+    }
+    for edit in &mut joined {
+        let place = (edit.span.file, edit.span.start);
+        if added_import(edit).is_none() {
+            continue;
+        }
+        let Some(modules) = imports.get(&place) else {
+            continue;
+        };
+        let mut lines = Vec::new();
+        for (module, names) in modules {
+            // As a whole, and names out of it.
+            if names.contains(&"") {
+                lines.push((*module).to_owned());
+            }
+            let mut names: Vec<&str> = names.iter().copied().filter(|n| !n.is_empty()).collect();
+            names.sort_unstable();
+            if !names.is_empty() {
+                lines.push(format!("{module}.{{{}}}", names.join(", ")));
+            }
+        }
+        let start = edit.text.len() - edit.text.trim_start().len();
+        let end = edit.text.trim_end().len();
+        edit.text.replace_range(start..end, &lines.join("\n"));
+    }
+    joined
 }
 
 /// What `mosaic fix` says: what was done, and what is left.

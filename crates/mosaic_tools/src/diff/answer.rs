@@ -11,6 +11,8 @@ use crate::style::{Style, printable};
 
 /// As many differences of one thing are written as text. Who asks for one component gets all of them, and programs always do.
 const LISTED: usize = 10;
+/// As many errors of the older version. The rest follows from them more often than not.
+const ERRORS: usize = 3;
 
 impl Answer for Diff {
     fn text(&self, style: Style) -> String {
@@ -116,7 +118,18 @@ impl Answer for Diff {
                 printable(&format!("{names}, because {why}"))
             ));
         }
-        match (self.things.is_empty() && self.weaker.is_empty(), self.same) {
+        for error in self.errors.iter().take(ERRORS) {
+            end.push_str(&format!("  {}\n", printable(error)));
+        }
+        if let Some(more @ 1..) = self.errors.len().checked_sub(ERRORS) {
+            end.push_str(&format!("  and {}\n", count(more, "more error")));
+        }
+        let is_nothing_told =
+            self.things.is_empty() && self.weaker.is_empty() && self.errors.is_empty();
+        match (is_nothing_told, self.same) {
+            (false, 0) if self.things.is_empty() && self.weaker.is_empty() => {
+                end.push_str("nothing was compared\n");
+            }
             (true, 0) => end.push_str("nothing behaves differently\n"),
             (true, same) => {
                 end.push_str(&format!(
@@ -173,6 +186,9 @@ impl Answer for Diff {
             ("same".to_owned(), (self.same as u32).into()),
             ("not_compared".to_owned(), Json::Arr(left_out.collect())),
         ];
+        if !self.errors.is_empty() {
+            fields.push(("errors_before".to_owned(), texts(&self.errors)));
+        }
         if let Some((was, is)) = self.size {
             fields.push((
                 "bytes".to_owned(),

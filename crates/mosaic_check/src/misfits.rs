@@ -169,7 +169,8 @@ impl<'a> Checker<'a> {
             .filter(|n| !n.is_empty());
         names.all(|name| {
             let name = Symbol::new(name);
-            self.modules[module].names.contains_key(&name) || self.prelude.contains_key(&name)
+            self.modules[module].names.contains_key(&name)
+                || self.known_in(module).contains_key(&name)
         })
     }
 }

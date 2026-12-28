@@ -251,6 +251,13 @@ impl Workspace {
         &self.loaded.project
     }
 
+    /// Lets files know only a small part of the library without an import, whatever the environment says.
+    #[cfg(test)]
+    pub(crate) fn use_small_prelude(&mut self) {
+        self.loaded.project.use_small_prelude();
+        self.found = Found::default();
+    }
+
     /// The texts of all files.
     pub fn sources(&self) -> &SourceMap {
         self.loaded.project.sources()

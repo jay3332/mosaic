@@ -10,7 +10,8 @@ use crate::{Entry, js};
 pub(super) fn test_clock(program: &Program) -> Option<(ServiceId, CompId)> {
     program.comps.iter_enumerated().find_map(|(id, comp)| {
         let service = comp.implements.as_ref()?.service;
-        let is_it = comp.name == "TestClock" && program.services[service].name == "clock";
+        let (clock, _) = program.library_service("clock")?;
+        let is_it = comp.name == "TestClock" && service == clock;
         is_it.then_some((service, id))
     })
 }

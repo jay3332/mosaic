@@ -24,7 +24,7 @@ use crate::members::Env;
 use crate::text::similar;
 
 /// Facts that any code of a component can name.
-pub(super) const FACTS: [&str; 4] = ["dark", "reduced_motion", "can_hover", "direction"];
+pub(crate) const FACTS: [&str; 4] = ["dark", "reduced_motion", "can_hover", "direction"];
 
 /// The fix for something that is loading, whose value is needed.
 const LAST: &str = "take what was loaded last, or `none`";

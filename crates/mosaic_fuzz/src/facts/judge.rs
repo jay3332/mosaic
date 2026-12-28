@@ -16,6 +16,7 @@ use mosaic_ir::mono::mono;
 
 use super::{Ask, Written};
 use crate::compare::Finding;
+use crate::compare::check::with_imports;
 use crate::compare::parts::panicked;
 use crate::shrink::{Limits, text};
 
@@ -114,11 +115,12 @@ impl Judge {
 
     fn together(&mut self, programs: &[Written]) -> Vec<Judged> {
         for (i, program) in programs.iter().enumerate() {
+            let text = with_imports(&self.project, &program.text);
             match self.files.get(i) {
-                Some(file) => self.project.set_file(*file, program.text.as_str()),
+                Some(file) => self.project.set_file(*file, text),
                 None => {
                     let package = self.project.root().expect("there is a package");
-                    let (path, text) = (format!("p{i}.mos"), program.text.as_str());
+                    let path = format!("p{i}.mos");
                     self.files.push(self.project.add_file(package, &path, text));
                 }
             }

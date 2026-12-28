@@ -543,8 +543,8 @@ fn first_value(m: &mut Machine<'_>, cell: &Own) -> Value {
 
 /// `clock` passes time by itself.
 pub(super) fn is_clock(program: &Program, method: mosaic_ir::FuncId) -> bool {
-    let mut services = program.services.iter();
-    services.any(|service| service.name == "clock" && service.methods.contains(&method))
+    let clock = program.library_service("clock");
+    clock.is_some_and(|(_, service)| service.methods.contains(&method))
 }
 
 /// Something from outside that code has looked at.
