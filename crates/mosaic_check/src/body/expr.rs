@@ -653,7 +653,7 @@ impl<'a> Body<'_, 'a> {
     /// Their join, where `place` is what is known of the type that is expected. Only those without a type of their own look
     /// at it.
     pub(super) fn joined_in(&mut self, values: &[&'a ast::Expr], place: Want) -> (Vec<Expr>, TyId) {
-        let mut parts = self.parts();
+        let mut parts = self.parts_begin();
         let joined = self.joined_parts(values, place, &mut parts);
         self.parts_end(&parts);
         joined
@@ -674,7 +674,7 @@ impl<'a> Body<'_, 'a> {
                 continue;
             }
             let want = place.filter(|_| self.lacks_type(value, None));
-            let expr = self.part(order, value.span, |b| b.value(value, want));
+            let expr = self.ordered(order, value.span, |b| b.value(value, want));
             parts.push(Part {
                 ty: expr.ty,
                 span: value.span,
@@ -684,7 +684,7 @@ impl<'a> Body<'_, 'a> {
         if !self.is_all_float32(&parts) {
             for (value, found) in values.iter().zip(&mut found) {
                 if is_float_literal(value) {
-                    let expr = self.part(order, value.span, |b| b.value(value, None));
+                    let expr = self.ordered(order, value.span, |b| b.value(value, None));
                     parts.push(Part {
                         ty: expr.ty,
                         span: value.span,
@@ -718,7 +718,7 @@ impl<'a> Body<'_, 'a> {
             let own = left.clone().find(|i| !self.lacks_type(values[*i], place));
             if let Some(i) = own.or_else(|| left.find(|i| !is_only_none(values[*i]))) {
                 let want = place.filter(|_| self.lacks_type(values[i], None));
-                let expr = self.part(order, values[i].span, |b| b.value(values[i], want));
+                let expr = self.ordered(order, values[i].span, |b| b.value(values[i], want));
                 ty = expr.ty;
                 found[i] = Some(expr);
             }
@@ -740,7 +740,7 @@ impl<'a> Body<'_, 'a> {
                 b.convert(expr, ty, value.span)
             }),
             None if ty == TypeTable::ERROR => self.error(value.span),
-            None => self.part(order, value.span, |b| b.check(value, ty)),
+            None => self.ordered(order, value.span, |b| b.check(value, ty)),
         });
         (result.collect(), ty)
     }

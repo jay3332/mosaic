@@ -478,10 +478,10 @@ impl<'a> Body<'_, 'a> {
                 (left, right)
             }
             (true, false) => {
-                let mut parts = self.parts();
-                let right = self.part(&mut parts, b.span, |s| s.value(b, None));
+                let mut parts = self.parts_begin();
+                let right = self.ordered(&mut parts, b.span, |s| s.value(b, None));
                 let ty = self.type_beside(op, right.ty, a.ast, true);
-                let left = self.part(&mut parts, a.ast.span, |s| left(s, ty));
+                let left = self.ordered(&mut parts, a.ast.span, |s| left(s, ty));
                 self.parts_end(&parts);
                 (left, right)
             }

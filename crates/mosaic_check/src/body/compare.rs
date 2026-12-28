@@ -23,17 +23,17 @@ impl<'a> Body<'_, 'a> {
     ) -> Option<(Expr, Expr)> {
         let a_flexible = self.is_flexible(a) || self.lacks_type(a, None);
         let b_flexible = self.is_flexible(b) || self.lacks_type(b, None);
-        let mut parts = self.parts();
+        let mut parts = self.parts_begin();
         let (left, right) = match (a_flexible, b_flexible) {
             (true, false) => {
-                let right = self.part(&mut parts, b.span, |s| s.value(b, None));
-                let left = self.part(&mut parts, a.span, |s| s.beside(a, right.ty));
+                let right = self.ordered(&mut parts, b.span, |s| s.value(b, None));
+                let left = self.ordered(&mut parts, a.span, |s| s.beside(a, right.ty));
                 (left, right)
             }
             (false, true) => {
-                let left = self.part(&mut parts, a.span, |s| s.value(a, None));
+                let left = self.ordered(&mut parts, a.span, |s| s.value(a, None));
                 let reported = self.c.diagnostics.len();
-                let right = self.part(&mut parts, b.span, |s| s.beside(b, left.ty));
+                let right = self.ordered(&mut parts, b.span, |s| s.beside(b, left.ty));
                 self.is_named_key(op, (left.ty, a), b, reported);
                 (left, right)
             }
@@ -47,23 +47,23 @@ impl<'a> Body<'_, 'a> {
             }
             // `(x, y) == point` and `["a"] == names`
             (false, false) if is_written(a) && !is_written(b) => {
-                let right = self.part(&mut parts, b.span, |s| s.value(b, None));
+                let right = self.ordered(&mut parts, b.span, |s| s.value(b, None));
                 let want = self.c.shape_of(a, right.ty).then_some(right.ty);
-                let left = self.part(&mut parts, a.span, |s| s.value(a, want));
+                let left = self.ordered(&mut parts, a.span, |s| s.value(a, want));
                 (left, right)
             }
             (false, false) if is_written(b) => {
-                let left = self.part(&mut parts, a.span, |s| s.value(a, None));
+                let left = self.ordered(&mut parts, a.span, |s| s.value(a, None));
                 let want = self.c.shape_of(b, left.ty).then_some(left.ty);
-                let right = self.part(&mut parts, b.span, |s| s.value(b, want));
+                let right = self.ordered(&mut parts, b.span, |s| s.value(b, want));
                 (left, right)
             }
             (false, false) => {
-                let left = self.part(&mut parts, a.span, |s| s.value(a, None));
+                let left = self.ordered(&mut parts, a.span, |s| s.value(a, None));
                 let is_narrow =
                     is_float_literal(b) && self.c.underlying(left.ty) == TypeTable::FLOAT32;
                 let want = is_narrow.then_some(TypeTable::FLOAT32);
-                let right = self.part(&mut parts, b.span, |s| s.value(b, want));
+                let right = self.ordered(&mut parts, b.span, |s| s.value(b, want));
                 (left, right)
             }
         };
