@@ -295,7 +295,12 @@ impl Parser<'_> {
                     ExprKind::Binary(op, Box::new(left), Box::new(right))
                 }
                 Op::Range { exclusive } => {
-                    let right = self.right_operand(strength, if exclusive { "..<" } else { ".." });
+                    let sign = if exclusive { "..<" } else { ".." };
+                    let right = if self.at(T::RBracket) {
+                        self.range_without_end(&left, sign)
+                    } else {
+                        self.right_operand(strength, sign)
+                    };
                     if !self.wrap() {
                         continue;
                     }

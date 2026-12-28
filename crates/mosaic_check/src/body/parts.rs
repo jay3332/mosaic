@@ -52,8 +52,8 @@ impl<'a> Body<'_, 'a> {
         else {
             return self.error(span);
         };
-        let from = self.position(start);
-        let mut to = self.position(end);
+        let from = self.position(start, Some(of.span));
+        let mut to = self.position(end, Some(of.span));
         if !exclusive {
             to = match to.kind {
                 ExprKind::Const(Const::Int(last)) if last < i32::MAX.into() => {

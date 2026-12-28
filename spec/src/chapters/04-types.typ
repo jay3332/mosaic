@@ -437,6 +437,8 @@ A number that no `int` holds is outside of every list, like any other that is to
 
 #stop-rule("list.index")[`xs[i]`, `insert` or `remove` is used with a position that the list doesn't have. For `insert` the count is allowed too.]
 
+#error-rule("list.negative", severity: "warning")[A position is a negative literal, as in `xs[-1]`. No list and no text has it.]
+
 The other functions of these types are written in Mosaic.
 
 *Ranges.* `a..b` and `a..<b` on integers are lists: the whole numbers from $a$ to $b$ in order, without $b$ for `..<`. They are empty if $a > b$. After `in` they are something else: a test, or a loop that doesn't need a list (#sec("expressions-operators"), #sec("statements-loops")).

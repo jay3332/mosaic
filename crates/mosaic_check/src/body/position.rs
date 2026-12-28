@@ -8,6 +8,7 @@ use mosaic_syntax::ast;
 
 use super::Body;
 use super::call::after;
+use super::ops::written_number;
 use crate::decl::Sig;
 use crate::text::is_inside;
 
@@ -49,7 +50,7 @@ impl<'a> Body<'_, 'a> {
         }
         match *self.c.kind(of.ty) {
             Ty::List(item) => {
-                let index = self.position(index);
+                let index = self.position(index, Some(of.span));
                 let Some(func) = self.c.lang.list_at else {
                     return self.error(span);
                 };
@@ -150,10 +151,16 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Checks a position, and gives it as an `int`. One that no `int` holds becomes the nearest `int`, which is outside of
-    /// every list as well.
-    pub(super) fn position(&mut self, e: &'a ast::Expr) -> Expr {
+    /// every list as well. `of` is where the list stands, if that is known.
+    pub(super) fn position(&mut self, e: &'a ast::Expr, of: Option<Span>) -> Expr {
         let value = self.value(e, Some(TypeTable::INT));
         let value = self.without_refinement(value);
+        if let ast::ExprKind::Unary(ast::UnaryOp::Neg, distance) = &e.kind
+            && matches!(distance.kind, ast::ExprKind::Number(_))
+            && let Some(at @ ..=-1) = written_number(&value)
+        {
+            self.counted_from_the_end(e.span, distance.span, at, of);
+        }
         let Ty::Int(from) = *self.c.kind(value.ty) else {
             return self.convert(value, TypeTable::INT, e.span);
         };
@@ -192,6 +199,34 @@ impl<'a> Body<'_, 'a> {
         after(before, position)
     }
 
+    /// `xs[-1]`, which is the last item in Python.
+    fn counted_from_the_end(&mut self, span: Span, distance: Span, at: i128, of: Option<Span>) {
+        let mut diagnostic = Diagnostic::warning(
+            "list.negative",
+            span,
+            format!("positions are counted from 0 at the beginning, so nothing is at `{at}`"),
+        );
+        // What stands in front is written a second time, so it has to be short, and without a call.
+        let list = of.map(|of| self.c.text(of)).filter(|text| {
+            let is_plain = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.');
+            text.len() <= 40 && text.chars().all(is_plain)
+        });
+        match list {
+            Some(list) => {
+                let position = format!("{list}.count - {}", self.c.text(distance));
+                diagnostic =
+                    diagnostic.fix(FixStatus::Likely, "count from the end", span, position);
+            }
+            None => {
+                diagnostic = diagnostic.note("the last one is at `count - 1`");
+            }
+        }
+        if at == -1 {
+            diagnostic = diagnostic.note("`last` gives the last one, or `none` if there is none");
+        }
+        self.report(diagnostic);
+    }
+
     /// Checks an argument whose parameter has the type `ty`.
     pub(super) fn check_argument(
         &mut self,
@@ -201,7 +236,7 @@ impl<'a> Body<'_, 'a> {
         ty: TyId,
     ) -> Expr {
         if self.is_position(sig, param) {
-            self.position(e)
+            self.position(e, None)
         } else {
             self.check(e, ty)
         }
