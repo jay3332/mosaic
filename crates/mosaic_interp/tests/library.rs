@@ -1304,7 +1304,7 @@ fn guarded() {
     check(
         "guarded.mos",
         include_str!("library/guarded.mos"),
-        "part of 2\npart of 50",
+        "part of 2\npart of 50\npart 5\npart 7",
     );
 }
 
