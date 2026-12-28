@@ -8,7 +8,7 @@ use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::{FuncId, Optimize};
 
 const SOURCE: &str = r#"
-struct Matrix { at: float32[4], turns: int[2][3], name: string }
+struct Matrix { at: float32[4], turns: int[3][2], name: string }
 struct Large { many: int[300] }
 struct Texts { all: string[2] }
 
