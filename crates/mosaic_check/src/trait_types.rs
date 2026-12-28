@@ -16,6 +16,7 @@ use crate::checker::{Checker, each_part};
 use crate::decl::{Def, ExtendId, ModuleId, TypeParams};
 use crate::hash::Set;
 use crate::index::{DefinitionId, DefinitionKind};
+use crate::look::{Choice, ChoiceKind};
 use crate::members::Env;
 use crate::text::list_of_names;
 use crate::types::{Obligation, TypeScope};
@@ -1092,6 +1093,12 @@ impl<'a> Checker<'a> {
 
     /// The type that a type has under a name. Reports it if there is none, or more than one.
     fn one_type_named(&mut self, ty: TyId, name: Ident, scope: &TypeScope) -> Option<TyId> {
+        if self.is_here(name.span) {
+            self.types_behind_here(ty, scope);
+        }
+        if name.name == Symbol::EMPTY {
+            return None;
+        }
         let found = self.types_named(ty, name.name, scope);
         if let Some((found, def)) = found.first().copied() {
             if let Some(def) = def {
@@ -1138,6 +1145,23 @@ impl<'a> Checker<'a> {
         }
         self.report(diagnostic);
         None
+    }
+
+    /// The types behind a type, when an editor asks what can follow its dot.
+    fn types_behind_here(&mut self, ty: TyId, scope: &TypeScope) {
+        let mut choices = Vec::new();
+        for name in self.type_names(ty, scope) {
+            if let Some((found, definition)) = self.types_named(ty, name, scope).first().copied() {
+                choices.push(Choice {
+                    name,
+                    kind: ChoiceKind::Type,
+                    ty: Some(found),
+                    definition,
+                    origin: crate::look::Origin::Member,
+                });
+            }
+        }
+        self.found_here(None, choices);
     }
 
     /// The names of the types that a type has by its traits.

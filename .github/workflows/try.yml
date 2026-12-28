@@ -38,9 +38,9 @@ jobs:
     name: Test what was asked for
     if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test ') }}
     runs-on: ${{ inputs.system || 'ubuntu-latest' }}
-    # For the job, so that a push that asks for nothing doesn't end a run of the one before.
+    # For the job, so that a push that asks for nothing doesn't end a run of the one before. Runs for other crates go on beside it.
     concurrency:
-      group: try-${{ github.ref }}-${{ inputs.system }}
+      group: try-${{ github.ref }}-${{ inputs.system }}-${{ inputs.crates }}
       cancel-in-progress: true
     timeout-minutes: 60
     defaults:
