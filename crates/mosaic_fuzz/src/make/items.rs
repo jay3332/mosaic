@@ -25,7 +25,6 @@ impl Gen {
     }
 
     pub(crate) fn field(&mut self, ty: Type) -> Field {
-        lent: false,
         Field {
             lent: false,
             name: Some(self.name()),
