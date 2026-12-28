@@ -254,6 +254,8 @@ pub(in crate::code) struct Element {
     pub level: Option<i64>,
     /// It has `tabindex=0`, because it wouldn't take the focus by itself.
     pub is_stop: bool,
+    /// Something in the program lets it have the focus. Others don't get it, whatever their `tab_index` says.
+    takes_focus: bool,
     /// The program sets the role.
     pub sets_role: bool,
     /// As a table, it is one to use, which ARIA calls a grid. Screen readers leave the arrow keys to the program there.
@@ -315,6 +317,11 @@ impl Element {
         words.collect()
     }
 
+    /// Whether it can ever have the focus.
+    pub fn can_have_focus(&self) -> bool {
+        self.takes_focus || self.is_stop || matches!(self.tag, "a" | "button")
+    }
+
     pub(super) fn new(facts: &Facts, inside: &Inside) -> Self {
         use Role as R;
         let has_click = facts.clicks;
@@ -323,6 +330,7 @@ impl Element {
             plain: "div",
             takes_drops: facts.events.contains(EventId::Drop),
             is_pressed: facts.is_pressed(),
+            takes_focus: facts.takes_focus,
             can_be_empty: facts.can_be_empty,
             is_multiline: facts.is_multiline,
             sets_role: facts.role_changes,

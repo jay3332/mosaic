@@ -18,15 +18,54 @@ impl Gen {
         (range, count as usize)
     }
 
-    /// A call of a function that changes some of its parameters.
-    pub(super) fn lend(&mut self, d: u32) -> Option<Stmt> {
+    /// A call of a function that changes some of its parameters. A variable with just the type of one is rare, so most calls get new ones.
+    pub(super) fn lend(&mut self, d: u32) -> Vec<Stmt> {
         let funcs: Vec<usize> = (self.lending.iter().copied())
             .filter(|func| self.effects || self.p.funcs[*func].needs.is_none())
             .collect();
         if funcs.is_empty() {
-            return None;
+            return Vec::new();
         }
         let func = *self.rng.pick(&funcs);
+        let mut stmts = Vec::new();
+        if self.chance(75) {
+            for ty in self.lent_types(func) {
+                stmts.push(self.new_variable(ty, d));
+            }
+        }
+        stmts.extend(self.lend_to(func, d));
+        stmts
+    }
+
+    /// The types of the parameters that a function changes, with something in the place of its type parameters.
+    fn lent_types(&mut self, func: usize) -> Vec<Type> {
+        let def = &self.p.funcs[func];
+        let lent = def.params.iter().filter(|field| field.lent);
+        let types: Vec<Type> = lent.map(|field| field.ty.clone()).collect();
+        let mut given = Vec::new();
+        for (id, bound) in def.generics.clone() {
+            let Some(ty) = self.type_with(bound) else {
+                return Vec::new();
+            };
+            given.push((id, ty));
+        }
+        types.iter().map(|ty| ty.with(&given)).collect()
+    }
+
+    fn new_variable(&mut self, ty: Type, d: u32) -> Stmt {
+        let value = self.expr(&ty, d);
+        let id = self.name();
+        self.bind(id, ty.clone(), true);
+        Stmt::Let {
+            mutable: true,
+            pat: Pat::Name(id),
+            ty: Some(ty),
+            value,
+            other: None,
+        }
+    }
+
+    fn lend_to(&mut self, func: usize, d: u32) -> Option<Stmt> {
         let def = &self.p.funcs[func];
         let (generics, params) = (def.generics.clone(), def.params.clone());
         let (result, is_pure) = (def.result.clone(), def.needs.is_none());
@@ -127,20 +166,39 @@ impl Gen {
         for (param, field) in params.iter().enumerate().filter(|(_, field)| field.lent) {
             let known = found.clone();
             let fits = |_: &Self, ty: &Type| unify(&field.ty, ty, generics, &mut known.clone());
-            let place = self.place(d, &fits, false)?;
-            if !is_pure && matches!(place.root, Root::State(_)) {
-                return None;
-            }
-            let mut others = with
-                .into_iter()
-                .chain(places.iter().map(|(_, place)| place));
-            if others.any(|other| meet(other, &place)) {
-                return None;
-            }
+            let is_free = |place: &Place| {
+                let mut others = (with.into_iter()).chain(places.iter().map(|(_, place)| place));
+                (is_pure || !matches!(place.root, Root::State(_)))
+                    && !others.any(|other| meet(other, place))
+            };
+            let place = (self.place(d, &fits, false))
+                .filter(is_free)
+                .or_else(|| self.whole_variable(&fits, &is_free))?;
             unify(&field.ty, &place.ty, generics, found);
             places.push((param, place));
         }
         Some(places)
+    }
+
+    /// The newest variable that fits and is free.
+    fn whole_variable(
+        &self,
+        fits: &dyn Fn(&Self, &Type) -> bool,
+        is_free: &dyn Fn(&Place) -> bool,
+    ) -> Option<Place> {
+        let all = self.variables();
+        let mut fitting = all.into_iter().rev().filter(|local| fits(self, &local.ty));
+        fitting.find_map(|local| {
+            let place = Place {
+                root: match local.is_member {
+                    true => Root::State(local.id),
+                    false => Root::Local(local.id),
+                },
+                path: Vec::new(),
+                ty: local.ty,
+            };
+            is_free(&place).then_some(place)
+        })
     }
 }
 

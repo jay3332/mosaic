@@ -96,7 +96,11 @@ pub fn page(
     let wanted = mosaic_js::Options {
         optimize,
         maps: options.develop,
-        base_path: options.base.clone().unwrap_or_else(|| "/".to_owned()),
+        base_path: options.base.clone().unwrap_or_else(|| {
+            let site = app.and_then(|app| app.site.as_deref());
+            site.filter(|_| !options.develop)
+                .map_or_else(|| "/".to_owned(), path_of_site)
+        }),
         fidelity: if is_exact {
             mosaic_js::Fidelity::Exact
         } else {
@@ -122,6 +126,10 @@ pub fn page(
             return Ok(Err(found.collect::<Vec<_>>().into()));
         }
     };
+    if !output.broken.is_empty() {
+        let broken = output.broken.iter().map(broken_link);
+        return Ok(Err(broken.collect::<Vec<_>>().into()));
+    }
     let left = output.packages.iter().map(|name| name.as_str());
     let (shipped, paths) = imports.ship(left).map_err(failure)?;
     let mut files = Vec::new();
@@ -209,6 +217,38 @@ pub fn page(
         parts,
         script: about,
     }))
+}
+
+/// Where the pages of a site are on its server: `/docs/` for `https://ana.example/docs`.
+fn path_of_site(site: &str) -> String {
+    let host = site.split_once("://").map_or(site, |(_, rest)| rest);
+    let path = host.split_once('/').map_or("", |(_, path)| path);
+    match path.trim_end_matches('/') {
+        "" => "/".to_owned(),
+        path => format!("/{path}/"),
+    }
+}
+
+/// What is wrong with a link that leads to nothing.
+fn broken_link(link: &mosaic_js::Broken) -> Diagnostic {
+    let address = &link.address;
+    let message = match link.is_part {
+        true => format!("no view on the page has the `id` that `{address}` ends with"),
+        false => format!("no page of the program has the address `{address}`"),
+    };
+    let on = match &link.pages[..] {
+        [] => String::new(),
+        [page] => format!("the link is on the page `{page}`"),
+        [page, ..] => format!(
+            "the link is on {} pages, such as `{page}`",
+            link.pages.len()
+        ),
+    };
+    let wrong = Diagnostic::error("link.broken", link.at, message).note(on);
+    match &link.near {
+        Some(near) => wrong.note(format!("`{near}` is there")),
+        None => wrong,
+    }
 }
 
 /// How much work what is in one route of files can be: far more than a constant in the script, because nobody waits for it but the build.
@@ -299,4 +339,20 @@ fn read(place: &Path) -> Result<Vec<u8>, Failure> {
             describe(&error)
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::path_of_site;
+
+    #[test]
+    fn where_a_site_is_on_its_server() {
+        for (site, path) in [
+            ("https://ana.example", "/"),
+            ("https://ana.example/docs", "/docs/"),
+            ("https://ana.example/a/b/", "/a/b/"),
+        ] {
+            assert_eq!(path_of_site(site), path);
+        }
+    }
 }

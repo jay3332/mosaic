@@ -338,6 +338,8 @@ pub(crate) struct Body<'c, 'a> {
     in_text: bool,
     /// The code is the condition of a rule.
     in_rule: bool,
+    /// The code is in a `forall` or `exists`, which changes none of the variables before this one.
+    quantified_from: VarId,
     /// The rules around the code, and those beside them.
     written: view::Written,
     /// Names in patterns after `is`, which can't give them to anything.
@@ -439,6 +441,7 @@ impl<'c, 'a> Body<'c, 'a> {
             shown: Vec::new(),
             in_text: false,
             in_rule: false,
+            quantified_from: VarId(0),
             written: view::Written::default(),
             not_bound: Vec::new(),
             binding: None,

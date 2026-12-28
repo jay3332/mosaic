@@ -1,0 +1,12 @@
+// HTML can't have a U+0000, so a text with one came out as U+FFFD in a page.
+
+component App {
+  "a${char.from_code(0) ?? 'x'}b"
+}
+test "script" {
+  let view = render App()
+  print("${view.text == "a\0b"} ${view.text.count}")
+}
+
+// prints "true 3"
+// ends

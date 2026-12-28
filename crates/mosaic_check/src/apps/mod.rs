@@ -8,6 +8,7 @@ mod app;
 mod constants;
 mod explore;
 mod exports;
+mod links;
 mod reach;
 mod router;
 mod routes;
@@ -26,6 +27,7 @@ use crate::hash::Map;
 use crate::index::DefinitionId;
 
 pub use exports::{Exports, exports};
+pub(crate) use links::Link;
 pub(crate) use router::ROUTER;
 pub(crate) use routes::Address;
 pub use start::start;
@@ -44,6 +46,8 @@ pub(crate) struct Apps<'a> {
     constants: Vec<constants::Constant>,
     /// The routes, until their addresses are known.
     routes: Vec<crate::body::Found<'a>>,
+    /// Links to places in the program, until these are known.
+    pub links: Vec<Link>,
 }
 
 impl<'a> Checker<'a> {

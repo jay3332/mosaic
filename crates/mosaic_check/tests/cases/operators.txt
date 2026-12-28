@@ -511,3 +511,4 @@ component App { Text("${two.cents} ${right.cents} $zero") }
 >>   note: beside an operator, a name takes the type of the other side: write the type in front of one of them
 >> type.unknown 5:28 `one`: nothing here says which type `.one` belongs to
 >>   note: beside an operator, a name takes the type of the other side: write the type in front of one of them
+>> type.operator 7:19 `.zero + .zero`: `+` doesn't work on a `() -> int`
