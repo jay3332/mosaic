@@ -693,3 +693,14 @@ component Main {
 >>   note: nothing cancels a task from outside: it ends with the instance that it belongs to, or with the `watch` that started it. So change the state that such a `watch` follows
 >> async.task_value 9:76 `t`: a task can only be named, awaited or left alone, not used as a value
 >>   fix (likely): wait for its result, a `Work`: 9:76 `` -> `(await `, 9:77 `` -> `)`
+
+## a quantifier changes nothing around it
+func bump(mutating n: int) -> int { n += 1; return n }
+func f(xs: List<int>) -> bool {
+  var n = 0
+  var log = [1]
+  let a = forall x in xs { bump(&n) > x }
+  let b = exists x in xs where log.pop() == x { x > 0 }
+  let c = forall x in xs { [x].map(y => { var own = y; return bump(&own) }).sum() > 0 }
+  return a && b && c && xs.all(x => bump(&n) > x)
+}

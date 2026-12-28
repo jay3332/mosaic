@@ -52,10 +52,11 @@ func i(x: (Album, int)) -> Bytes = encode(x, order: .big)
 >>   note: write the number of its bytes and then `text.to_bytes()`, as most formats do
 
 ## a refinement type needs a check
-import std.binary.{encode}
+import std.binary.{encode, decode, BinaryError}
 type Percent = int where self >= 0 && self <= 100
 func a(x: Percent) -> Bytes = encode(x, order: .big)
->> binary.type 3:31 `encode`: a `Percent` has no fixed size in bytes
+func b(data: Bytes) -> Result<Percent, BinaryError> = decode<Percent>(data, order: .big)
+>> binary.type 5:55 `decode`: a `Percent` has no fixed size in bytes
 >>   note: bytes can hold any `int`: read that, and check it with `Percent.from`
 
 ## a private field

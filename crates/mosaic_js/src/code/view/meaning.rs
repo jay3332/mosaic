@@ -89,6 +89,8 @@ impl<'p> Gen<'p> {
             }
             self.once(stmts);
         }
+        // Whether it can have the focus, if that changes and it has a `tab_index`, which comes last.
+        let mut focusable = None;
         for prop in [
             P::Id,
             P::Role,
@@ -110,9 +112,40 @@ impl<'p> Gen<'p> {
             {
                 continue;
             }
-            let Some(found) = self.found(style, layer, prop) else {
+            if prop == P::TabIndex && !host.element.can_have_focus() {
+                continue;
+            }
+            let Some(mut found) = self.found(style, layer, prop) else {
                 continue;
             };
+            // Both are one attribute, so what changes whether it can have the focus also says where it comes.
+            if prop == P::Focusable && element::has(style, P::TabIndex) {
+                if matches!(found, Found::Computed { .. }) {
+                    focusable = Some(found);
+                }
+                continue;
+            }
+            if let Some(Found::Computed {
+                mut stmts,
+                value: can,
+                mut bits,
+            }) = focusable.take()
+            {
+                let at = match found {
+                    Found::Constant(at) => at,
+                    Found::Computed {
+                        stmts: more,
+                        value,
+                        bits: others,
+                    } => {
+                        stmts.extend(more);
+                        bits |= others;
+                        js::Expr::binary(Binary::Else, value, js::Expr::int(0))
+                    }
+                };
+                let value = js::Expr::cond(can, at, js::Expr::int(-1));
+                found = Found::Computed { stmts, value, bits };
+            }
             let ty = self.type_of(style, layer, prop);
             let is_bool = ty.is_some_and(|ty| matches!(self.types.get(ty), Ty::Bool));
             let element = &host.element;

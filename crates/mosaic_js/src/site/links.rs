@@ -1,0 +1,173 @@
+//! Whether the links on the pages lead to something.
+
+use std::collections::{BTreeMap, HashMap};
+
+use mosaic_base::diagnostic::closest;
+use mosaic_base::{SourceMap, Span, Symbol};
+use mosaic_ir::visit::Visitor;
+use mosaic_ir::visit::read as walk;
+use mosaic_ir::{Const, Expr, ExprKind, Program};
+
+use super::address;
+use super::pages::{Places, Shown};
+use crate::code::needs::nearest;
+
+/// An address on some pages that leads to nothing.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Broken {
+    /// The address as the program has it.
+    pub address: String,
+    /// The program has the page, but nothing on it has the `id` behind the `#`.
+    pub is_part: bool,
+    /// Where the program has the address, or the component whose page has it.
+    pub at: Span,
+    /// The places whose pages have it.
+    pub pages: Vec<String>,
+    /// An address that leads to something and is much like it.
+    pub near: Option<String>,
+}
+
+/// The pages by their paths, as [`address::plain`] has them.
+type ByPath<'a> = HashMap<String, &'a Shown<'a>>;
+
+/// Looks at every address on the pages.
+pub(crate) fn broken(
+    program: &Program,
+    sources: Option<&SourceMap>,
+    places: &Places<'_>,
+    pages: &[Shown<'_>],
+) -> Vec<Broken> {
+    // A program that has only `/*rest` decides itself what is there.
+    let mut routes = program.app.iter().flat_map(|app| &app.routes);
+    if routes.all(|route| route.pattern.starts_with("/*")) {
+        return Vec::new();
+    }
+    let by_path = pages.iter().map(|page| (address::plain(page.place), page));
+    let by_path: ByPath<'_> = by_path.collect();
+    let mut wrong: BTreeMap<(String, bool), Vec<String>> = BTreeMap::new();
+    for page in pages {
+        let Ok(screen) = &page.screen else {
+            continue;
+        };
+        // What a page shows that sends people on is what is there.
+        let links = match &page.goes_to {
+            Some(to) => std::slice::from_ref(to),
+            None => &screen.links[..],
+        };
+        for link in links {
+            let Some((own, is_part)) = leads_nowhere(link, places, &by_path) else {
+                continue;
+            };
+            let on = wrong.entry((own, is_part)).or_default();
+            if on.last().is_none_or(|last| last != page.place) {
+                on.push(page.place.to_owned());
+            }
+        }
+    }
+    let found = wrong.into_iter().map(|((address, is_part), on)| Broken {
+        at: place_of(program, sources, &address, &on),
+        near: similar(&address, is_part, places, pages),
+        address,
+        is_part,
+        pages: on,
+    });
+    found.collect()
+}
+
+/// The address as the program has it, if it leads to nothing, and whether only its part behind the `#` is wrong. One that leads out of the program isn't looked
+/// at.
+fn leads_nowhere(link: &str, places: &Places<'_>, pages: &ByPath<'_>) -> Option<(String, bool)> {
+    let is_end = |rest: &str| rest.is_empty() || rest.starts_with(['/', '?', '#']);
+    let from_site = places.site.and_then(|site| link.strip_prefix(site));
+    let own = match from_site.filter(|rest| is_end(rest)) {
+        Some(rest) => rest,
+        None => link
+            .strip_prefix(&*places.home)
+            .filter(|_| link.starts_with('/'))?,
+    };
+    // Pictures and other files of the program.
+    if !is_end(own) || own.starts_with("/assets/") {
+        return None;
+    }
+    let (way, part) = own.split_once('#').unwrap_or((own, ""));
+    let way = way.split('?').next().unwrap_or(way);
+    let nowhere = |is_part| Some((own.to_owned(), is_part));
+    let Some(path) = address::decoded(way) else {
+        return nowhere(false);
+    };
+    let path = path.trim_end_matches('/');
+    let Some(page) = pages.get(path) else {
+        let is_named = places.named.iter().any(|route| {
+            let path = if path.is_empty() { "/" } else { path };
+            address::fits(&route.pattern, path)
+        });
+        return if is_named || places.files.iter().any(|file| *file == path) {
+            None
+        } else {
+            nowhere(false)
+        };
+    };
+    // Browsers take the name along to where a redirect leads, and something that only they add could have it.
+    let screen = page.screen.as_ref().ok()?;
+    if page.goes_to.is_some() || screen.still.is_none() {
+        return None;
+    }
+    let part = address::decoded(part).unwrap_or_else(|| part.to_owned());
+    if part.is_empty() || part == "top" || screen.parts.contains(&part) {
+        return None;
+    }
+    nowhere(true)
+}
+
+fn similar(
+    address: &str,
+    is_part: bool,
+    places: &Places<'_>,
+    pages: &[Shown<'_>],
+) -> Option<String> {
+    let shown = |page: &Shown<'_>| address::shown(page.place);
+    if is_part {
+        let (way, part) = address.split_once('#')?;
+        let path = way.split('?').next().unwrap_or(way).trim_end_matches('/');
+        let page = pages
+            .iter()
+            .find(|page| shown(page).trim_end_matches('/') == path)?;
+        let parts = page.screen.as_ref().ok()?.parts.iter().map(|part| &**part);
+        return closest(part, parts).map(|part| format!("{way}#{part}"));
+    }
+    let end = address.find(['?', '#']).unwrap_or(address.len());
+    let (way, rest) = address.split_at(end);
+    let all: Vec<String> = pages.iter().map(shown).collect();
+    let all = all.iter().map(|place| &**place);
+    let near = closest(way, all.chain(places.files.iter().copied()))?;
+    Some(format!("{near}{rest}"))
+}
+
+/// Where the program has an address. If it puts it together, the component whose page has it.
+fn place_of(program: &Program, sources: Option<&SourceMap>, address: &str, on: &[String]) -> Span {
+    struct Find {
+        text: Symbol,
+        found: Vec<Span>,
+    }
+    impl Visitor for Find {
+        fn expr(&mut self, e: &Expr) {
+            if matches!(&e.kind, ExprKind::Const(Const::Str(text)) if *text == self.text) {
+                self.found.push(e.span);
+            }
+            walk::walk_expr(self, e);
+        }
+    }
+    let mut find = Find {
+        text: Symbol::new(address),
+        found: Vec::new(),
+    };
+    walk::walk_program(&mut find, program);
+    let mut routes = program.app.iter().flat_map(|app| &app.routes);
+    let route = routes.find(|route| on.iter().any(|place| route.places.contains(place)));
+    let windows = program.app.iter().flat_map(|app| &app.windows);
+    let comps = route.map(|route| route.comp).into_iter();
+    let comps = comps.chain(windows.map(|window| window.comp));
+    find.found
+        .extend(comps.map(|comp| program.comps[comp].span));
+    nearest(&find.found, sources)
+}
