@@ -53,6 +53,7 @@ impl Way {
         options.sanitize = self == Self::Checked;
         options.check_core = true;
         options.show_results = true;
+        options.cut_all = self == Self::Apart;
         options.exports = mains.to_vec();
         options
     }
@@ -77,8 +78,13 @@ impl C {
     /// If the compiler isn't there.
     pub fn new(way: Way) -> Result<Self, String> {
         let command = if way == Way::Release { "gcc" } else { "clang" };
-        let compiler = Compiler::at(vec![command.to_owned()], Target::host())
-            .ok_or_else(|| format!("there is no {command}"))?;
+        let mut words = vec![command.to_owned()];
+        if way == Way::Apart {
+            // Several threads do every loop that can be cut, however short it is.
+            words.push("-DMOS_CUT_ALL".to_owned());
+        }
+        let compiler =
+            Compiler::at(words, Target::host()).ok_or_else(|| format!("there is no {command}"))?;
         let folder = Folder::new(&way.name().replace('-', "_"))?;
         for (name, text) in SCENE {
             folder.write(name, text)?;

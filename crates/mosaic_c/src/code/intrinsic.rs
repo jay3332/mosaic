@@ -136,7 +136,7 @@ impl<'p> Fun<'_, 'p> {
         if !self.cx.pieces.contains(piece) {
             // Behind a `false`.
             let ty = self.cx.ty(&mut self.needs, e.ty).to_owned();
-            return Val::constant(&format!("({ty})&mos_no_items"), Own::Plain);
+            return Val::constant(format!("({ty})&mos_no_items"), Own::Plain);
         }
         let vals = self.operands(&[
             (&args[0], Want::Lent),
@@ -311,6 +311,23 @@ impl<'p> Fun<'_, 'p> {
             }
             "kernel.over" => self.over(args, e),
             crate::pieces::DO => self.in_pieces(args, e),
+            crate::sorts::SORT => {
+                let vals = self.operands(&[(&args[0], Want::Own), (&args[1], Want::Lent)]);
+                let layouts = &self.cx.layouts;
+                let (list, order) = (layouts.base(args[0].ty), layouts.base(args[1].ty));
+                self.need(Item::Sort(list, order));
+                let list = layouts.name(list);
+                let text = format!(
+                    "{list}_by_{}({}, {})",
+                    layouts.name(order),
+                    vals[0].text,
+                    vals[1].text
+                );
+                let fx = (vals.iter())
+                    .fold(self.cx.value_fx(order), |fx, v| v.fx.and(fx))
+                    .and(STOPS);
+                self.called(text, e.ty, fx)
+            }
             _ if let Some(number) = name.strip_prefix(crate::pieces::MAY) => {
                 let piece = FuncId(number.parse().expect("the pass wrote it"));
                 self.may_split(piece, args, e)
@@ -702,6 +719,10 @@ impl<'p> Fun<'_, 'p> {
     }
 }
 
+fn is_true(e: &Expr) -> bool {
+    matches!(e.kind, ExprKind::Const(mosaic_ir::Const::Bool(true)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -722,8 +743,4 @@ mod tests {
             assert!(intrinsics::info(name).stops, "{name}");
         }
     }
-}
-
-fn is_true(e: &Expr) -> bool {
-    matches!(e.kind, ExprKind::Const(mosaic_ir::Const::Bool(true)))
 }

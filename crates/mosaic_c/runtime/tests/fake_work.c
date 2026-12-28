@@ -155,7 +155,7 @@ void mos_help_end(mos_help *help) {
 #include <time.h>
 uint64_t mos_help_time(void) {
   struct timespec now;
-  clock_gettime(CLOCK_MONOTONIC, &now);
+  timespec_get(&now, TIME_UTC); // in C11, unlike others
   return (uint64_t)now.tv_sec * 1000000000 + (uint64_t)now.tv_nsec;
 }
 #else

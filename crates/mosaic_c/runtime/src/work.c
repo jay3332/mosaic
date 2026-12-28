@@ -88,6 +88,14 @@ void mos_mark_foreign(mos_foreign f) {
   mos_mark_all(f, mark_above);
 }
 
+bool mos_mark_fn(const void *fn) {
+  const mos_fn *f = fn;
+  if (mos_owners(f) == MOS_STATIC) return true; // it has no captures
+  if (!f->kind || !f->kind->mark || !f->kind->mark(f)) return false;
+  mos_mark(f);
+  return true;
+}
+
 static void mark_rest(void) {
   while (mark_count) {
     struct to_mark next = to_mark[--mark_count];
@@ -137,7 +145,7 @@ void mos_apart_cancel(mos_task *task) {
   mos_op_dropped(task);
 }
 
-mos_task *mos_background_apart(const mos_work_kind *kind, mos_fn *given, void (*mark)(const void *fn)) {
+mos_task *mos_background_apart(const mos_work_kind *kind, mos_fn *given, bool (*mark)(const void *fn)) {
   mos_pack_start(&to_wait);
   if (mark) mark(given);
   mark_rest();
@@ -177,6 +185,7 @@ typedef struct part {
 } part;
 typedef struct split {
   mos_help help;
+  void (*work)(struct split *s, uint32_t n); // does the piece `n`
   mos_pieces *of;
   mos_fn *fn;
   int64_t first, last;
@@ -209,8 +218,7 @@ static __attribute__((noinline)) void do_piece(split *s, uint32_t n) {
   uint64_t start = mos_help_time();
   prints = &p->printed, mos_stop_keeps = &kept, mos_trying = NULL;
   if (setjmp(kept.goal) == 0) {
-    int64_t first = s->first + (int64_t)n * s->size, last = first + s->size - 1;
-    p->made = s->of->call(s->fn, (int32_t)first, (int32_t)(last < s->last ? last : s->last));
+    s->work(s, n);
   } else {
     p->code = kept.code, p->message = kept.message, p->bytes = kept.bytes, p->at = kept.at;
     uint32_t known = __atomic_load_n(&s->stopped, __ATOMIC_RELAXED);
@@ -218,6 +226,10 @@ static __attribute__((noinline)) void do_piece(split *s, uint32_t n) {
   }
   prints = before, mos_stop_keeps = outer, mos_trying = trying;
   __atomic_fetch_add(&s->time, mos_help_time() - start, __ATOMIC_RELAXED);
+}
+static void loop_piece(split *s, uint32_t n) {
+  int64_t first = s->first + (int64_t)n * s->size, last = first + s->size - 1;
+  s->parts[n].made = s->of->call(s->fn, (int32_t)first, (int32_t)(last < s->last ? last : s->last));
 }
 // False when it goes for somebody else.
 static bool do_pieces(split *s, bool is_help) {
@@ -232,6 +244,22 @@ static bool help_with_pieces(mos_help *help) {
   bool is_done = do_pieces((split *)(void *)help, true);
   mos_thread_ends();
   return is_done;
+}
+
+// Marks what was put aside, and gives back what that took, because this thread may end soon.
+static void mark_all(void) {
+  mark_rest();
+  if (to_mark) mos_free(to_mark, mark_room * sizeof *to_mark), to_mark = NULL, mark_room = 0;
+}
+// Does all `count` pieces, on several threads if there are some.
+static void run_split(split *s, uint32_t count) {
+  s->help.run = help_with_pieces;
+  s->count = s->stopped = count, s->next = 0;
+  s->parts = mos_alloc(count * sizeof *s->parts);
+  for (uint32_t n = 0; n < count; n++) s->parts[n] = (part){.printed = (mos_strs)&mos_no_items};
+  if (count > 1) mos_help_start(&s->help, count - 1);
+  do_pieces(s, false);
+  if (count > 1) mos_help_end(&s->help);
 }
 
 // Says what the pieces before a stop have said, and stops.
@@ -281,19 +309,11 @@ mos_list *mos_in_pieces(mos_pieces *p, int64_t first, int64_t last, mos_fn *give
   }
   uint64_t left = (uint64_t)(last - first) + 1, size = PIECE / each + 1;
   if (size < left / MOST_PIECES + 1) size = left / MOST_PIECES + 1;
-  split s = {.help = {help_with_pieces}, .of = p, .fn = given, .first = first, .last = last};
-  s.size = (uint32_t)(size < left ? size : left);
-  s.count = s.stopped = (uint32_t)((left + s.size - 1) / s.size);
-  s.parts = mos_alloc(s.count * sizeof *s.parts);
-  for (uint32_t n = 0; n < s.count; n++) s.parts[n] = (part){.printed = (mos_strs)&mos_no_items};
-  if (s.count > 1) {
-    if (p->mark) p->mark(given), mark_rest();
-    // This thread may end soon.
-    if (to_mark) mos_free(to_mark, mark_room * sizeof *to_mark), to_mark = NULL, mark_room = 0;
-    mos_help_start(&s.help, s.count - 1);
-  }
-  do_pieces(&s, false);
-  if (s.count > 1) mos_help_end(&s.help);
+  split s = {.work = loop_piece, .of = p, .fn = given, .first = first, .last = last};
+  bool can = !p->mark || p->mark(given); // not if a function value among the captures can't
+  mark_all();
+  s.size = (uint32_t)(can && size < left ? size : left);
+  run_split(&s, (uint32_t)((left + s.size - 1) / s.size));
   if (s.stopped < s.count) {
     if (mos_left(made)) mos_list_free(made, type);
     stop_as(&s);
@@ -312,6 +332,79 @@ mos_list *mos_in_pieces(mos_pieces *p, int64_t first, int64_t last, mos_fn *give
   mos_free(lists, (s.count + 1) * sizeof *lists);
   mos_free(s.parts, s.count * sizeof *s.parts);
   return all;
+}
+
+// Sorting: first blocks of items by themselves, and then level after level, a merge of two runs being a piece. The last levels have few pieces.
+typedef struct sort {
+  split all;
+  mos_sort_level *level;
+  const void *cx;
+  char *from, *to;
+  uint32_t n, width, block; // the runs that are there, and how long they are to be
+} sort;
+static void sort_piece(split *of, uint32_t piece) {
+  sort *s = (sort *)(void *)of;
+  uint32_t start = piece * s->block, end = s->n - start > s->block ? start + s->block : s->n;
+  char *from = s->from, *to = s->to;
+  for (uint32_t width = s->width; width < s->block; width *= 2) {
+    s->level(s->cx, from, to, width, start, end);
+    char *done = to;
+    to = from, from = done;
+  }
+}
+// Makes the runs as long as a block. False if a comparison stopped.
+static bool sort_blocks(sort *s, uint32_t block) {
+  s->block = block;
+  run_split(&s->all, (s->n - 1) / block + 1);
+  bool is_done = s->all.stopped == s->all.count;
+  for (uint32_t i = 0; i < s->all.count; i++) free(s->all.parts[i].message);
+  mos_free(s->all.parts, s->all.count * sizeof *s->all.parts);
+  for (; s->width < block; s->width *= 2) {
+    char *done = s->to;
+    s->to = s->from, s->from = done;
+  }
+  return is_done;
+}
+
+#if defined(MOS_CUT_ALL)
+enum { FEW_ITEMS = 3 };
+#else
+enum { FEW_ITEMS = 1000 };
+#endif
+mos_list *mos_sort_apart(mos_list *given, const mos_type *type, mos_sort_level *level, const void *cx, mos_fn *order, void (*mark)(const void *list)) {
+  uint32_t n = given->count;
+  if (!prints || n < FEW_ITEMS || n > INT32_MAX / 2) return mos_list_sort(given, type, level, cx);
+  given = mos_list_own(given, 0, type);
+  size_t size = (size_t)n * type->size;
+  char *items = (char *)(given + 1), *spare = mos_alloc(size);
+  // The first level is always done here, and tells how long the others take: about twice as long each.
+  uint64_t start = mos_help_time();
+  level(cx, items, spare, 1, 0, n);
+  uint32_t levels = 0;
+  while ((uint64_t)2 << levels < n) levels++;
+  uint64_t rest = (mos_help_time() - start) * 2 * levels;
+  sort s = {.all = {.work = sort_piece}, .level = level, .cx = cx, .from = spare, .to = items, .n = n, .width = 2};
+  if (rest >= 3 * (uint64_t)PIECE && mos_mark_fn(order)) {
+    if (mark) mark(given); // the marks are in what the items own, wherever they are
+    mark_all();
+    char *before = mos_alloc(size); // if a comparison stops, it is done again, one after the other, up to the first that does
+    memcpy(before, spare, size);
+    uint64_t pieces = PIECE ? rest / PIECE : n;
+    uint32_t block = 4;
+    while (block < n && (n - 1) / block + 1 > (pieces < 256 ? pieces : 256)) block *= 2;
+    bool is_done = sort_blocks(&s, block);
+    while (is_done && s.width < n) is_done = sort_blocks(&s, s.width * 2);
+    if (!is_done) memcpy(spare, before, size), s.from = spare, s.to = items, s.width = 2;
+    mos_free(before, size);
+  }
+  for (; s.width < n; s.width *= 2) {
+    level(cx, s.from, s.to, s.width, 0, n);
+    char *done = s.to;
+    s.to = s.from, s.from = done;
+  }
+  if (s.from == spare) memcpy(items, spare, size);
+  mos_free(spare, size);
+  return given;
 }
 #endif
 

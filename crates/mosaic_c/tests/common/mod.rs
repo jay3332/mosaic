@@ -256,6 +256,7 @@ pub fn generate(
     options.sanitize = way.sanitize;
     options.check_core = true;
     options.show_results = true;
+    options.cut_all = way.command.contains("MOS_CUT_ALL");
     options.exports = funcs.to_vec();
     let output = mosaic_c::generate(program, sources, &options);
     (options, output)

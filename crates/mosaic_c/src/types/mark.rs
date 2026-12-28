@@ -254,14 +254,16 @@ impl Cx<'_> {
         self.mark(needs, part.ty, &part.place)
     }
 
-    /// `f_mark`: marks what the function value of a work has captured.
+    /// `f_mark`: marks what the function value of a work, or one in a work, has captured. False if another function value in it can't be shared.
     pub(crate) fn define_work_mark(&self, out: &mut Pieces, func: FuncId) {
         let mut needs = Needs::default();
         let (name, f) = (&self.funcs[func], &self.program.funcs[func]);
         let mut marks = String::new();
         for (i, field) in self.capture_names(func).iter().enumerate() {
             let ty = f.locals[LocalId(i as u32)].ty;
-            if let Some(mark) = self.mark(&mut needs, ty, &format!("c->{field}")) {
+            if self.layouts.is_function(ty) {
+                _ = writeln!(marks, "  if (!mos_mark_fn(c->{field})) return false;");
+            } else if let Some(mark) = self.mark(&mut needs, ty, &format!("c->{field}")) {
                 _ = writeln!(marks, "  {mark};");
             }
         }
@@ -279,7 +281,7 @@ impl Cx<'_> {
         };
         out.need_all(self, &needs);
         out.push(&format!(
-            "static void {name}_mark(const void *fn) {{\n{captured}{calls}{marks}}}\n"
+            "static bool {name}_mark(const void *fn) {{\n{captured}{calls}{marks}  return true;\n}}\n"
         ));
     }
 }

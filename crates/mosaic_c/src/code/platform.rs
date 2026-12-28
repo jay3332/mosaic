@@ -147,6 +147,67 @@ impl Cx<'_> {
         ));
     }
 
+    /// Whether threads can sort such a list together: comparing only gives the order, and the items are data. A stop is taken care of.
+    fn sorts_apart(&self, list: TyId, order: TyId) -> bool {
+        let fx = self.value_fx(order);
+        !self.apart.is_empty()
+            && self.apart.values().all(|apart| *apart == Apart::Computes)
+            && self.is_data(list)
+            && !(fx.acts || fx.sees || fx.changes)
+    }
+
+    /// `List_T_by_F`: sorts with a function value.
+    pub(crate) fn define_sort(&self, out: &mut Pieces, list: TyId, order: TyId) {
+        let Repr::List(item) = self.layouts.get(list).repr else {
+            unreachable!("only lists are sorted");
+        };
+        let Repr::Fn { ret, .. } = &self.layouts.get(order).repr else {
+            unreachable!("a function says the order");
+        };
+        let mosaic_ir::Ty::Enum(of, _) = *self.program.types.get(*ret) else {
+            unreachable!("it gives an `Order`");
+        };
+        let cases = &self.program.enums[of].cases;
+        let greater = (cases.iter()).position(|case| case.name.as_str() == "greater");
+        let greater = self
+            .layouts
+            .case_name(of, greater.expect("a case of `Order`") as u32);
+        let mut needs = Needs::default();
+        let name = self.ty(&mut needs, list).to_owned();
+        let fn_name = self.ty(&mut needs, order).to_owned();
+        let item_name = self.ty(&mut needs, item).to_owned();
+        self.ty(&mut needs, *ret);
+        let given = if self.layouts.get(item).by_pointer() {
+            ""
+        } else {
+            "*"
+        };
+        let kind = self.kind(&mut needs, item);
+        let sort = if self.sorts_apart(list, order) {
+            let mark = if self.layouts.get(item).counted {
+                needs.add(Item::Op(list, Op::Mark));
+                self.op_name(list, Op::Mark)
+            } else {
+                "NULL".to_owned()
+            };
+            format!(
+                "MOS_SORT_LEVEL({name}_by_{fn_name}_level, {item_name}, {fn_name}, {fn_name}_after)\n\
+                 MOS_INLINE {name} {name}_by_{fn_name}({name} given, {fn_name} order) {{\n  \
+                 return ({name})mos_sort_apart((mos_list *)given, &{kind}, {name}_by_{fn_name}_level, &order, (mos_fn *)order, {mark});\n}}\n"
+            )
+        } else {
+            format!(
+                "MOS_LIST_SORT({name}, {item_name}, {kind}, by_{fn_name}, {fn_name}, {fn_name}_after)\n"
+            )
+        };
+        out.need_all(self, &needs);
+        out.push(&format!(
+            "MOS_INLINE bool {fn_name}_after({fn_name} order, const {item_name} *a, const {item_name} *b) {{\n  \
+             return order->call(order, {given}a, {given}b) == {greater};\n}}\n\
+             {sort}"
+        ));
+    }
+
     /// `f_pieces`: how several threads do a loop.
     pub(crate) fn define_pieces(&self, out: &mut Pieces, func: FuncId) {
         let f = &self.program.funcs[func];

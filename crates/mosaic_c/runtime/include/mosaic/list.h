@@ -153,35 +153,32 @@ MOS_INLINE mos_cut mos_cut_in(mos_cut whole, int32_t start, int32_t end) {
 
 // `sorted_with`: `Name_fn(given, cx)`. AFTER(cx, a, b) says that `a` must come after `b`, for two pointers to items. Merges runs of 1, 2, 4, … items, and
 // compares the same items in the same order as the library's source does, which counts when the comparison isn't a pure function.
-#define MOS_LIST_SORT(Name, T, fn, Cx, AFTER) \
-  MOS_LOCAL Name Name##_##fn(Name given, Cx cx) { \
-    uint32_t n = given->head.count; \
+//
+// A level merges the runs of `width` items from the item `start`, which begins two of them, to the item `end`, and puts them into `to`.
+typedef void mos_sort_level(const void *cx, const void *from, void *to, uint32_t width, uint32_t start, uint32_t end);
+mos_list *mos_list_sort(mos_list *given, const mos_type *type, mos_sort_level *level, const void *cx);
+#define MOS_SORT_LEVEL(fn, T, Cx, AFTER) \
+  static void fn(const void *cx_at, const void *from_at, void *to_at, uint32_t width, uint32_t start, uint32_t n) { \
+    Cx cx = *(const Cx *)cx_at; \
+    const T *from = (const T *)from_at; \
     MOS_UNUSED(cx); \
-    if (n < 2) return given; \
-    Name##_own(&given); \
-    size_t size = (size_t)n * sizeof(T); \
-    T *spare = (T *)mos_alloc(size), *from = given->at, *to = spare; \
-    for (uint32_t width = 1; width < n; width *= 2) { \
-      for (uint32_t start = 0; start < n;) { \
-        uint32_t middle = n - start > width ? start + width : n, end = n - middle > width ? middle + width : n; \
-        const T *a = from + start, *a_end = from + middle, *b = a_end, *b_end = from + end; \
-        T *out = to + start; \
-        while (a < a_end && b < b_end) { \
-          bool second = AFTER(cx, a, b); \
-          *out++ = *(second ? b : a); \
-          a += !second, b += second; \
-        } \
-        memcpy(out, a, (size_t)(a_end - a) * sizeof(T)); \
-        memcpy(out + (a_end - a), b, (size_t)(b_end - b) * sizeof(T)); \
-        start = end; \
+    while (start < n) { \
+      uint32_t middle = n - start > width ? start + width : n, end = n - middle > width ? middle + width : n; \
+      const T *a = from + start, *a_end = from + middle, *b = a_end, *b_end = from + end; \
+      T *out = (T *)to_at + start; \
+      while (a < a_end && b < b_end) { \
+        bool second = AFTER(cx, a, b); \
+        *out++ = *(second ? b : a); \
+        a += !second, b += second; \
       } \
-      T *done = to; \
-      to = from, from = done; \
+      memcpy(out, a, (size_t)(a_end - a) * sizeof(T)); \
+      memcpy(out + (a_end - a), b, (size_t)(b_end - b) * sizeof(T)); \
+      start = end; \
     } \
-    if (from == spare) memcpy(given->at, spare, size); \
-    mos_free(spare, size); \
-    return given; \
   }
+#define MOS_LIST_SORT(Name, T, Type, fn, Cx, AFTER) \
+  MOS_SORT_LEVEL(Name##_##fn##_level, T, Cx, AFTER) \
+  MOS_INLINE Name Name##_##fn(Name given, Cx cx) { return (Name)mos_list_sort((mos_list *)given, &Type, Name##_##fn##_level, &cx); }
 
 // Types of plain items, by size.
 extern const mos_type mos_plain1, mos_plain2, mos_plain4, mos_plain8, mos_plain16, mos_strings;

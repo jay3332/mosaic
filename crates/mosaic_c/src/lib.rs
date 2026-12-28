@@ -20,6 +20,7 @@ mod names;
 mod parallel;
 mod pieces;
 pub mod services;
+mod sorts;
 pub mod target;
 pub mod testing;
 pub mod types;
@@ -93,7 +94,10 @@ pub fn generate_program(
             .filter(|func| !program.funcs[*func].is_async)
             .filter(|func| !code::task::lasting(program, *func).is_empty())
             .collect();
-        let mut program = early::lower(background::lower(Cow::Borrowed(program), options));
+        let mut program = early::lower(background::lower(
+            sorts::lower(Cow::Borrowed(program)),
+            options,
+        ));
         for func in stay {
             program.to_mut().funcs[func].is_async = true;
         }
@@ -132,7 +136,10 @@ pub fn generate_with(
     roots: impl FnOnce(&Cx) -> (Vec<FuncId>, Vec<Item>) + Send,
 ) -> Output {
     parallel::with_stack(|| {
-        let program = early::lower(background::lower(Cow::Borrowed(program), options));
+        let program = early::lower(background::lower(
+            sorts::lower(Cow::Borrowed(program)),
+            options,
+        ));
         let cx = Cx::new(&program, sources, options);
         let (funcs, items) = roots(&cx);
         let mut output = file::assemble(&cx, host, &funcs, &items);

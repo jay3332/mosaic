@@ -251,6 +251,57 @@ async func case15() needs { } {
   print("done")
 }
 
+// Sorts: with keys that are made, with what the order takes along, of few items, and with an order that contradicts itself.
+async func case16() needs { } {
+  let all = rows(500)
+  let weights = (0..<40).map(i => heavy(i))
+  let (a, b, c, d) = await (
+    in_background(() => all.sorted(by: r => heavy(r.name.count * 7 + r.tags.count) % 50)),
+    in_background(() => all.sorted_with((a, b) => (weights[a.name.count] * b.tags.count).compare(weights[b.name.count] * 2))),
+    in_background(() => (0..12).flat_map(n => all.take(n).map(r => r.name).sorted(by: s => "$n${s.count}${s}"))),
+    in_background(() => (0..<3000).map(i => heavy(i)).sorted_with((a, b) => if (a + b) % 3 == 0 { .less } else { .greater })),
+  )
+  print("${a[0].name} ${a[250].name} ${a[499].name} ${a.map(told).join("").count}")
+  print("${b[0].name} ${b[499].tags.join("+")} ${c.join("+")}")
+  print("${d.fold(0, (h, x) => (h * 31 + x) % 1000003)} ${all[3].name}")
+  print("done")
+}
+
+// An order that stops: at the comparison at which it would without threads.
+async func case17() needs { } {
+  let xs = (0..<900).map(i => (i * 7919) % 900)
+  let out = await in_background(() => xs.sorted_with((a, b) => if a + b == 1200 { panic("$a and $b") } else { a.compare(b) }))
+  print("${out.count} never")
+}
+
+// Orders that say something do it one after the other.
+async func case18() needs { } {
+  let out = await in_background(() => [5, 3, 9, 1, 7].sorted_with((a, b) => { print("$a?$b"); return a.compare(b) }))
+  print("${out[0]}")
+  print("done")
+}
+
+// Functions in variables, which take other functions along.
+func twice(change: (int) -> int) -> (int) -> int = x => change(change(x))
+func all_of(xs: List<int>, change: (int) -> int) -> List<int> {
+  var out: List<int> = []
+  for x in xs { out.push(change(x)) }
+  return out
+}
+
+async func case19() needs { } {
+  let all = rows(70)
+  let out = await in_background(() => {
+    let words = all.map(r => r.name)
+    let longer = (x: int) => heavy(x) + words[x % 70].count
+    let more = twice(longer)
+    let texts = all.map(r => { let extra = [r.name, "x"]; return (n: int) => "$n${extra.join("-")}" })
+    return "${all_of((0..<300).map(i => i), more).sorted()[7]} ${all_of(all_of([1, 2, 3], longer), twice(more))[2]} ${texts.map(f => f(3)).join("").count}"
+  })
+  print(out)
+  print("done")
+}
+
 export component Run0 { mount { await case0() } }
 export component Run1 { mount { await case1() } }
 export component Run2 { mount { await case2() } }
@@ -267,3 +318,7 @@ export component Run12 { mount { await case12() } }
 export component Run13 { mount { await case13() } }
 export component Run14 { mount { await case14() } }
 export component Run15 { mount { await case15() } }
+export component Run16 { mount { await case16() } }
+export component Run17 { mount { await case17() } }
+export component Run18 { mount { await case18() } }
+export component Run19 { mount { await case19() } }

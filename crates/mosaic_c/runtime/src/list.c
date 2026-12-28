@@ -67,6 +67,22 @@ static void leave(mos_list *xs, const mos_type *type) {
   if (mos_left(xs)) mos_list_free(xs, type);
 }
 
+mos_list *mos_list_sort(mos_list *given, const mos_type *type, mos_sort_level *level, const void *cx) {
+  uint32_t n = given->count;
+  if (n < 2) return given;
+  given = mos_list_own(given, 0, type);
+  size_t size = (size_t)n * type->size;
+  void *spare = mos_alloc(size), *from = items_of(given), *to = spare;
+  for (uint32_t width = 1; width < n; width *= 2) {
+    level(cx, from, to, width, 0, n);
+    void *done = to;
+    to = from, from = done;
+  }
+  if (from == spare) memcpy(items_of(given), spare, size);
+  mos_free(spare, size);
+  return given;
+}
+
 mos_list *mos_list_join(mos_list **lists, uint32_t n, const mos_type *type) {
   uint64_t count = 0;
   for (uint32_t i = 0; i < n; i++) count += lists[i]->count;

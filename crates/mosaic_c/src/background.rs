@@ -47,7 +47,7 @@ pub(crate) fn lower<'p>(program: Cow<'p, Program>, options: &Options) -> Cow<'p,
     }
     write::walk_program(&mut Lower(funcs), &mut program);
     if has_threads(options) {
-        crate::pieces::cut(&mut program, works);
+        crate::pieces::cut(&mut program, works, options.cut_all);
     }
     Cow::Owned(program)
 }
@@ -121,9 +121,11 @@ fn has_threads(options: &Options) -> bool {
 
 /// The works that run on another thread, by the functions that do them: what goes in and comes out is data, and everything that they reach is made for
 /// several threads. Tests run them in place, so that they are the same each time.
-pub(crate) fn apart(cx: &Cx) -> HashMap<FuncId, Apart> {
+/// Also gives all functions that they reach.
+pub(crate) fn apart(cx: &Cx) -> (HashMap<FuncId, Apart>, HashSet<FuncId>) {
+    let (mut all, mut reached) = (HashMap::default(), HashSet::default());
     if !has_threads(cx.options) {
-        return HashMap::default();
+        return (all, reached);
     }
     let mut works = Works {
         program: cx.program,
@@ -131,9 +133,18 @@ pub(crate) fn apart(cx: &Cx) -> HashMap<FuncId, Apart> {
         found: Vec::new(),
     };
     read::walk_program(&mut works, cx.program);
-    (works.found.into_iter())
-        .filter_map(|func| Some((func, can_be_apart(cx, func)?)))
-        .collect()
+    for func in works.found {
+        let f = &cx.program.funcs[func];
+        let mut captures = f.locals.iter().take(f.captures as usize);
+        if cx.can_come_out(f.ret)
+            && captures.all(|local| cx.can_go_in(local.ty))
+            && let Some((apart, funcs)) = can_be_apart(cx, func)
+        {
+            all.insert(func, apart);
+            reached.extend(funcs);
+        }
+    }
+    (all, reached)
 }
 
 /// The loops that several threads do together, by the functions that do a piece: those that only compute, with nothing but data.
@@ -147,14 +158,25 @@ pub(crate) fn pieces(cx: &Cx) -> HashSet<FuncId> {
         found: Vec::new(),
     };
     read::walk_program(&mut pieces, cx.program);
-    let is_data = |func: FuncId| {
-        let f = &cx.program.funcs[func];
-        let mut captures = f.locals.iter().take(f.captures as usize);
-        cx.is_data(f.ret) && captures.all(|local| cx.is_data(local.ty))
-    };
     (pieces.found.into_iter())
-        .filter(|func| is_data(*func) && can_be_apart(cx, *func) == Some(Apart::Computes))
+        .filter(|func| {
+            cx.is_data(cx.program.funcs[*func].ret)
+                && can_be_shared(cx, *func)
+                && can_be_apart(cx, *func).is_some_and(|(apart, _)| apart == Apart::Computes)
+        })
         .collect()
+}
+
+/// Whether several threads can call a function value at the same time, by what it captures. Other function values say it when the program runs.
+/// Everything that a work calls is made for threads, except that a handle only does one thing at a time.
+pub(crate) fn can_be_shared(cx: &Cx, func: FuncId) -> bool {
+    let f = &cx.program.funcs[func];
+    let calls = cx.apart.values().any(|apart| *apart == Apart::Calls);
+    let mut captures = f.locals.iter().take(f.captures as usize);
+    cx.in_works.contains(&func)
+        && !f.is_async
+        && !cx.has_instance(func)
+        && captures.all(|local| cx.is_data(local.ty) || !calls && cx.layouts.is_function(local.ty))
 }
 
 /// How a work runs on another thread.
@@ -186,13 +208,9 @@ impl Visitor for Works<'_> {
     }
 }
 
-fn can_be_apart(cx: &Cx, work: FuncId) -> Option<Apart> {
-    let f = &cx.program.funcs[work];
-    let mut captures = f.locals.iter().take(f.captures as usize);
-    if cx.has_instance(work)
-        || !cx.can_come_out(f.ret)
-        || !captures.all(|local| cx.can_go_in(local.ty))
-    {
+/// By what it reaches, which this gives too.
+fn can_be_apart(cx: &Cx, work: FuncId) -> Option<(Apart, HashSet<FuncId>)> {
+    if cx.has_instance(work) {
         return None;
     }
     let mut reach = Reach {
@@ -211,11 +229,12 @@ fn can_be_apart(cx: &Cx, work: FuncId) -> Option<Apart> {
             return None;
         }
     }
-    Some(if reach.calls {
+    let apart = if reach.calls {
         Apart::Calls
     } else {
         Apart::Computes
-    })
+    };
+    Some((apart, reach.funcs))
 }
 
 /// Everything that a work can call.

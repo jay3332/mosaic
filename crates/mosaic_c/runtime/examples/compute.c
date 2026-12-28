@@ -156,7 +156,7 @@ static mos_str f_text(int32_t count) {
 
 #line 52 "examples/compute.mos"
 #define COUNTED_AFTER(cx, a, b) ((a)->count == (b)->count ? mos_str_compare((a)->text, (b)->text) > 0 : (b)->count > (a)->count)
-MOS_LIST_SORT(List_Word, Word, counted, int, COUNTED_AFTER)
+MOS_LIST_SORT(List_Word, Word, Word_type, counted, int, COUNTED_AFTER)
 static List_Word f_counted(mos_strs words) {
   Map_string_int counts = Map_string_int_new(0);
   MOS_EACH(mos_str, word, words) {

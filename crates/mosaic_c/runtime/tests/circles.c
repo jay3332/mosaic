@@ -36,7 +36,7 @@ static void keeps_visit(const void *fn, mos_visitor *v) {
   for (int i = 0; i < KEPT; i++) mos_see(v, ((const keeps *)fn)->kept[i], mos_frame_visit);
   mos_see(v, ((const keeps *)fn)->part, mos_frame_visit);
 }
-static const mos_fn_kind keeps_kind = {sizeof(keeps), keeps_drop, keeps_visit};
+static const mos_fn_kind keeps_kind = {sizeof(keeps), keeps_drop, keeps_visit MOS_FN_MARK(NULL)};
 
 static void Thing_drop(mos_frame *f) {
   Thing *t = (Thing *)f;

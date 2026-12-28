@@ -51,6 +51,8 @@ pub struct Options {
     pub reserved: Vec<String>,
     /// Makes `T_show` for the results of the exported functions, for the tests of this crate.
     pub show_results: bool,
+    /// Lets threads do every loop in pieces that can be cut, however little it does, for the same tests.
+    pub cut_all: bool,
 }
 
 /// What a program with a window is painted with: `renderer` in `mosaic.toml`.
@@ -82,6 +84,7 @@ impl Options {
             renderer: Renderer::Auto,
             reserved: Vec::new(),
             show_results: false,
+            cut_all: false,
         }
     }
     /// For a program that is being written.
@@ -143,6 +146,8 @@ pub struct Cx<'p> {
     pub(crate) apart: HashMap<FuncId, crate::background::Apart>,
     /// The loops that several threads do together. See [`crate::background::pieces`].
     pub(crate) pieces: HashSet<FuncId>,
+    /// What the works call that run on other threads.
+    pub(crate) in_works: HashSet<FuncId>,
     /// Services that are only functions.
     pub services: Services,
     /// Values that can refer to themselves.
@@ -329,6 +334,7 @@ impl<'p> Cx<'p> {
             analysis,
             apart: HashMap::default(),
             pieces: HashSet::default(),
+            in_works: HashSet::default(),
             services,
             circles,
             wrappers,
@@ -337,7 +343,7 @@ impl<'p> Cx<'p> {
             language_calls: Mutex::default(),
         };
         cx.values_fx = closure::values_fx(&cx);
-        cx.apart = crate::background::apart(&cx);
+        (cx.apart, cx.in_works) = crate::background::apart(&cx);
         cx.pieces = crate::background::pieces(&cx);
         if program.kernels.iter().any(|k| !k.impls.is_empty()) {
             cx.lane_names = program

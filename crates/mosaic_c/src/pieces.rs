@@ -25,8 +25,8 @@ pub(crate) const DO: &str = "pieces.do";
 /// So many loops inside of each other are cut. Each is there twice.
 const DEEPEST: u32 = 2;
 
-/// Cuts the loops of everything that `works` can call.
-pub(crate) fn cut(program: &mut Program, works: Vec<FuncId>) {
+/// Cuts the loops of everything that `works` can call. `all`: also those that do little for each item.
+pub(crate) fn cut(program: &mut Program, works: Vec<FuncId>, all: bool) {
     let mut library = Library::default();
     // How many loops around a function for a piece were cut. The others aren't here.
     let mut depths: HashMap<FuncId, u32> = HashMap::default();
@@ -47,6 +47,7 @@ pub(crate) fn cut(program: &mut Program, works: Vec<FuncId>) {
         let mut cutter = Cutter {
             program,
             library: &mut library,
+            all,
             locals,
             depth: depths.get(&func).copied().unwrap_or(0),
             made: Vec::new(),
@@ -141,6 +142,7 @@ fn function(
 struct Cutter<'a> {
     program: &'a mut Program,
     library: &'a mut Library,
+    all: bool,
     /// Those of the function.
     locals: IndexVec<LocalId, Local>,
     /// How many loops around this were cut.
@@ -189,7 +191,7 @@ impl Cutter<'_> {
             used: Vec::new(),
             out: None,
             is_fine: true,
-            is_long: false,
+            is_long: self.all,
             names: false,
             loops: 0,
         };

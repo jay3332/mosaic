@@ -229,13 +229,18 @@ impl<'c, 'p> Views<'c, 'p> {
         } else {
             (String::new(), "NULL".to_owned())
         };
+        let mark = if cx.apart.is_empty() {
+            ""
+        } else {
+            " MOS_FN_MARK(NULL)"
+        };
         format!(
             "typedef struct {name}_data {{\n  struct {fn_ty}_data fn;\n  {own};\n}} {name}_data;
 static mos_view {name}_call({}) {{
   {shown};
 }}
 static void {name}_drop_fn(void *fn) {{ mos_frame_drop(&(({name}_data *)fn)->{var}->{}); }}
-{visit}static const mos_fn_kind {name}_fn = {{sizeof({name}_data), {name}_drop_fn, {visit_name}}};
+{visit}static const mos_fn_kind {name}_fn = {{sizeof({name}_data), {name}_drop_fn, {visit_name}{mark}}};
 MOS_LOCAL {fn_ty} {name}_function({own}) {{
   {name}_data t = {{{{MOS_FN_OWNED(&{name}_fn), {name}_call}}, {keep}}};
   return ({fn_ty})mos_fn_new(&t.fn.head);
