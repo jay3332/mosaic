@@ -11,14 +11,16 @@ mod level {
     pub const AND: u8 = 3;
     pub const COMPARE: u8 = 4;
     pub const RANGE: u8 = 5;
-    pub const BITS: u8 = 6;
-    pub const SHIFT: u8 = 7;
-    pub const SUM: u8 = 8;
-    pub const PRODUCT: u8 = 9;
-    pub const UNARY: u8 = 10;
+    pub const BIT_OR: u8 = 6;
+    pub const BIT_XOR: u8 = 7;
+    pub const BIT_AND: u8 = 8;
+    pub const SHIFT: u8 = 9;
+    pub const SUM: u8 = 10;
+    pub const PRODUCT: u8 = 11;
+    pub const UNARY: u8 = 12;
     /// `a?.b`, to which everything that follows belongs.
-    pub const CHAIN: u8 = 11;
-    pub const POSTFIX: u8 = 12;
+    pub const CHAIN: u8 = 13;
+    pub const POSTFIX: u8 = 14;
 }
 use level::*;
 
@@ -34,7 +36,9 @@ fn level_of(op: Op) -> u8 {
     match op {
         Op::Add | Op::Sub => SUM,
         Op::Mul | Op::Div | Op::Rem => PRODUCT,
-        Op::And | Op::Or | Op::Xor => BITS,
+        Op::Or => BIT_OR,
+        Op::Xor => BIT_XOR,
+        Op::And => BIT_AND,
         Op::Shl | Op::Shr => SHIFT,
         Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => COMPARE,
     }
