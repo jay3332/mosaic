@@ -35,6 +35,8 @@ pub(super) struct Here {
     pub can_leave: bool,
     /// How many loops are around it in the same function.
     pub loops: u32,
+    /// How many tests there were before the body of the innermost loop or quantifier around it, if there is one.
+    pub begun: Option<u32>,
     /// In a `defer`: how many of the values are from around it.
     pub outside: usize,
     /// The statement that leaves the function.
@@ -235,6 +237,7 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
             is_async,
             can_leave: true,
             loops: 0,
+            begun: None,
             outside: 0,
             leave: "return 0".to_string(),
         },
@@ -399,8 +402,8 @@ impl Writer {
                 place.is_function_value = true;
                 place.is_computed = true;
             }
-            // If it reads a service, the checker takes each call for one that may change something.
-            8..18 if is_own && self.layout != Layout::Depot => {
+            // If it reads a service or a state with functions, the checker takes each call for one that may change something.
+            8..18 if is_own && self.is_read_by_calls(&place) => {
                 let name = self.fresh("size");
                 let base = ty.base_type();
                 let member = format!("  func {name}() -> {base} = {}\n", place.text);
@@ -410,6 +413,9 @@ impl Writer {
                     // For the checker, such a function may read any state.
                     place.vars = self.all_at(Home::State);
                     place.is_computed = true;
+                } else {
+                    // It mentions the struct as a whole.
+                    place.vars = self.all_at(Home::Field);
                 }
                 self.readers.push((name, place.vars.clone()));
             }
@@ -454,14 +460,20 @@ impl Writer {
         self.readers.push((name.clone(), states.clone()));
         let form = self.rng.weighted([6, 3, 3, 3, 3, 1, 2]);
         let params = if form == 6 { "_: int" } else { "" };
-        if is_own && self.layout != Layout::Depot && form != 6 && self.rng.chance(25) {
+        if is_own && self.is_read_by_calls(&place) && form != 6 && self.rng.chance(25) {
             let size = self.fresh("size");
             self.members
                 .push_str(&format!("  func {size}() -> {ty} = {}\n", place.text));
             self.readers.push((size.clone(), states));
             self.head(&format!("let {name} = {size}"));
         } else {
-            self.head(&format!("let {name} = ({params}) => {}", place.text));
+            // A part with a type of its own would give the lambda that type.
+            let of = match (place.within, form) {
+                (None, _) => String::new(),
+                (Some(_), 6) => format!(": (int) -> {ty}"),
+                (Some(_), _) => format!(": () -> {ty}"),
+            };
+            self.head(&format!("let {name}{of} = ({params}) => {}", place.text));
         }
         let word = place.base.word();
         let small = word.to_lowercase();
@@ -494,6 +506,23 @@ impl Writer {
         // The library calls it.
         place.is_unsure = form == 6;
         place
+    }
+
+    /// Whether a function of the component or struct can read a place without counting as one that may change states.
+    fn is_read_by_calls(&self, place: &Place) -> bool {
+        let holds_functions = |var: &usize| self.vars[*var].kind == Kind::Tabs;
+        self.home != Home::State
+            || self.layout != Layout::Depot && !place.vars.iter().any(holds_functions)
+    }
+
+    /// Whether something in the program holds functions and has a name. In a loop or quantifier, the checker takes each `name.member` of
+    /// it for a call that may change something, wherever it stands.
+    pub fn has_holders(&self) -> bool {
+        self.vars.iter().any(|var| var.kind == Kind::Tabs)
+            || self
+                .readers
+                .iter()
+                .any(|(name, _)| name.starts_with("held"))
     }
 
     /// Whether the place of a value has a type of its own that fits already, so that nothing ends what is known.

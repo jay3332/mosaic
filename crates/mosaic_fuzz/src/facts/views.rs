@@ -102,7 +102,8 @@ impl Writer {
     /// A rule of a style that asks for the type of a value.
     fn rule(&mut self, focus: usize, test: &str) -> String {
         let Focus { place, ty, .. } = self.foci[focus].clone();
-        let ask = self.marked(&place.text, place.vars, None);
+        let doubt = place.is_unsure.then_some(Ways::NONE);
+        let ask = self.marked(&place.text, place.vars, doubt);
         self.declare_once(format!("func shown{ty}(it: T{ty}) -> Ratio = 50%\n"));
         format!("    Text(\"\", when {test} {{ set opacity = shown{ty}({ask}) }})\n")
     }
@@ -232,7 +233,7 @@ impl Writer {
         let whole = if is_in_mount {
             Some(self.mounted(it, set))
         } else {
-            self.block_of(it, set, form == 3)
+            self.block_of(it, set, form)
                 .map(|block| self.whole(it, &block, form))
         };
         self.foci.pop();
@@ -296,7 +297,8 @@ impl Writer {
     }
 
     /// Views that ask for the type of `it` where its condition holds, if the program may have them.
-    fn block_of(&mut self, it: usize, set: &str, is_component: bool) -> Option<String> {
+    fn block_of(&mut self, it: usize, set: &str, form: usize) -> Option<String> {
+        let is_component = form == 3;
         let ty = self.foci[it].ty;
         let kind = self.rng.weighted([1, 2, 3, 4, 1]);
         let ways = Ways {
@@ -306,8 +308,9 @@ impl Writer {
             waits: kind == 3,
             ..Ways::NONE
         };
-        // A view gets what its condition says.
-        let doubt = (kind != 0).then_some(ways);
+        // A view gets what its condition says, but the checker doesn't see it for the parameter of a lambda (see `refused.txt`).
+        let ways = if kind == 0 { Ways::NONE } else { ways };
+        let doubt = (kind != 0 || form == 2).then_some(ways);
         if doubt.is_some_and(|ways| !self.ways.has(ways)) {
             return None;
         }

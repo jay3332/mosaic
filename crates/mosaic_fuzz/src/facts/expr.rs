@@ -48,8 +48,8 @@ pub(super) struct Flag {
     name: String,
     yes: Facts,
     no: Facts,
-    /// How often its variables had changed then.
-    changes: u32,
+    /// How often its variables had changed then, if it is pure. The name of any other says nothing.
+    changes: Option<u32>,
 }
 
 /// The type that a change gives, so that it fits where it stands.
@@ -327,6 +327,7 @@ impl Writer {
     fn quantified(&mut self, depth: u32) -> Condition {
         let (before, here) = (self.facts.clone(), self.here.clone());
         self.here.may_change = Some(None);
+        self.here.begun = Some(self.tests);
         let (kind, name) = (*self.rng.pick(&["forall", "exists"]), self.fresh("q"));
         let mut head = format!("{kind} {name} in [1, 2]");
         if self.rng.chance(30) {
@@ -438,7 +439,7 @@ impl Writer {
     fn flagged(&mut self) -> Condition {
         let flag = &self.flags[self.rng.below(self.flags.len())];
         let vars = self.read_in(&flag.name);
-        let is_same = flag.changes == self.changes_in(&vars);
+        let is_same = flag.changes == Some(self.changes_in(&vars));
         let is_in = |all: &[usize]| all.iter().all(|var| vars.contains(var));
         let [yes, no] = [&flag.yes, &flag.no].map(|said| {
             let both = said.iter().zip(&self.facts).zip(&self.foci);
@@ -476,10 +477,10 @@ impl Writer {
         }
     }
 
-    /// Gives a condition a name.
-    pub fn named(&mut self, name: String, condition: Condition) {
+    /// Gives a condition a name. It is pure if nothing in it changes anything.
+    pub fn named(&mut self, name: String, condition: Condition, is_pure: bool) {
         let vars = self.read_in(&condition.text);
-        let changes = self.changes_in(&vars);
+        let changes = is_pure.then(|| self.changes_in(&vars));
         self.readers.push((name.clone(), vars));
         self.facts = joined(&condition.yes, &condition.no);
         self.flags.push(Flag {
@@ -598,6 +599,13 @@ impl Writer {
         let doubt = match &self.facts[focus] {
             Known::No => Some(Ways::NONE),
             Known::Yes { .. } if place.is_unsure => Some(Ways::NONE),
+            Known::Yes { test, .. }
+                if self.here.begun.is_some_and(|begun| *test <= begun)
+                    && vars.iter().any(|var| self.vars[*var].home == Home::State)
+                    && self.has_holders() =>
+            {
+                Some(Ways::NONE)
+            }
             Known::Yes { vars: tested, .. } => {
                 vars.extend(tested);
                 None

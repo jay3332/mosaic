@@ -3,7 +3,7 @@
 use super::Ways;
 use super::expr::{Gives, Route};
 use super::known::{Doubt, Facts, Known, joined};
-use super::places::{Base, Home, Kind, Place, Refined, SAFE, Var};
+use super::places::{Base, DEPOT, Home, Kind, Place, Refined, SAFE, Var};
 use super::write::{Focus, Layout, Writer};
 
 /// How a block was left: whether its end is never reached, and what is known there.
@@ -84,10 +84,13 @@ impl Writer {
             3 => self.assign_good(),
             4 => self.name_value(),
             5 => {
+                let all: Vec<usize> = (0..self.vars.len()).collect();
+                let before = self.changes_in(&all);
                 let condition = self.condition(2);
+                let is_pure = before == self.changes_in(&all);
                 let name = self.fresh("ok");
                 self.line(&format!("let {name} = {}", condition.text));
-                self.named(name, condition);
+                self.named(name, condition, is_pure);
             }
             6 => {
                 let text = self.int(3);
@@ -181,14 +184,17 @@ impl Writer {
         false
     }
 
-    /// A state got a value that isn't one of the variables, which ends what is known about computed values.
+    /// A state got a value that isn't one of the variables, which ends what is known about computed values. The checker takes what a service
+    /// has for one of them.
     fn kept_changed(&mut self) {
         if self.home != Home::State {
             return;
         }
         self.calls += 1;
         for (known, focus) in self.facts.iter_mut().zip(&self.foci) {
-            if focus.place.is_computed && matches!(known, Known::Yes { .. }) {
+            let is_told = |var: &usize| self.vars[*var].name.starts_with(DEPOT);
+            let is_computed = focus.place.is_computed || focus.place.vars.iter().any(is_told);
+            if is_computed && matches!(known, Known::Yes { .. }) {
                 *known = Known::Perhaps(Doubt::default());
             }
         }
@@ -434,6 +440,7 @@ impl Writer {
             self.apart(|w| w.effect(var, ways));
         }
         let mut after = self.facts.clone();
+        self.here.begun = Some(self.tests);
         match rounds {
             Some((head, foci)) => {
                 self.line(&head);
@@ -441,6 +448,8 @@ impl Writer {
                     self.foci.push(focus);
                     self.facts.push(known);
                 }
+                // What the head says counts as something from before.
+                self.here.begun = Some(self.tests);
             }
             None => {
                 let count = self.fresh("round");
