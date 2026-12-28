@@ -8,7 +8,7 @@ component Panel {
   Column {
     Row { title; actions }
     children
-    if let foot { foot } else { "no foot" }
+    if let foot = foot { foot } else { "no foot" }
   }
 }
 
