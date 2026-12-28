@@ -784,6 +784,7 @@ export default grammar({
       'on',
       field('event', $._lower_name),
       optional(field('parameters', $.handler_parameters)),
+      optional(seq('if', $._conditions)),
       // `on open` alone passes the event on.
       optional($._arrow_body),
     )),

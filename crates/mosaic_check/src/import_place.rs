@@ -32,7 +32,7 @@ impl ImportPlace {
 /// let text = "// Copyright 2026.\n\n//! A clock.\n\nconst a = 1\n";
 /// let parsed = mosaic_syntax::parse(Default::default(), text);
 /// let edit = import_place(text, &parsed).edit(Default::default(), "import std.time.{Date}");
-/// assert_eq!((edit.span.start, &*edit.text), (32, "\nimport std.time.{Date}\n"));
+/// assert_eq!((edit.span.start, &*edit.text), (33, "\nimport std.time.{Date}\n"));
 /// ```
 pub fn import_place(text: &str, parsed: &Parsed) -> ImportPlace {
     let mut items = parsed.module.items.iter().rev();

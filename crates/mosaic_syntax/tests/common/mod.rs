@@ -246,7 +246,9 @@ pub fn check_invariants(text: &str, parsed: &Parsed) -> Result<(), String> {
                 .diagnostics
                 .iter()
                 .filter(|d| d.code == "syntax.unexpected");
-            told.any(|d| d.span.start <= at && span.start <= d.span.end)
+            let from = at + (gap.len() - gap.trim_start().len()) as u32;
+            let to = at + gap.trim_end().len() as u32;
+            told.any(|d| d.span.start <= from && to <= d.span.end)
         };
         if !gap.chars().all(|c| c.is_whitespace() || c == '\u{feff}') && !is_told() {
             return Err(format!("no token covers {gap:?} at {at}"));

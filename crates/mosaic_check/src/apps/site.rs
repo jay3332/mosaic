@@ -60,26 +60,28 @@ impl Checker<'_> {
         }
     }
 
-    /// Reports `url.full` in an app that doesn't say where it is.
+    /// Reports `url.full` and `feed.write` in an app that doesn't say where it is.
     fn missing_site(&mut self) {
-        let (Some(func), Some(app), Some(root)) =
-            (self.lang.url_full, self.apps.ast, self.project.root())
-        else {
+        let (Some(app), Some(root)) = (self.apps.ast, self.project.root()) else {
             return;
         };
-        let def = self.funcs[func].def;
-        let uses = self.index.references.iter().filter(|(span, to)| {
-            Some(*to) == def && self.project.files[FileIx(span.file.0)].package == root
+        let of = |func: Option<FuncId>| func.and_then(|func| self.funcs[func].def);
+        let wanting = [
+            (of(self.lang.url_full), "url.full"),
+            (of(self.lang.feed_write), "feed.write"),
+        ];
+        let uses = self.index.references.iter().filter_map(|(span, to)| {
+            let (_, name) = wanting.iter().find(|(def, _)| *def == Some(*to))?;
+            let is_own = self.project.files[FileIx(span.file.0)].package == root;
+            is_own.then_some((*span, *name))
         });
-        let first = uses
-            .map(|(span, _)| *span)
-            .min_by_key(|s| (s.file, s.start));
-        if let Some(first) = first {
+        let first = uses.min_by_key(|(span, _)| (span.file, span.start));
+        if let Some((first, name)) = first {
             self.report(
                 Diagnostic::error(
                     "site.missing",
                     first,
-                    "`url.full` needs to know where the site is",
+                    format!("`{name}` needs to know where the site is"),
                 )
                 .label(app.name.span, "`site = \"https://…\"` is missing here"),
             );

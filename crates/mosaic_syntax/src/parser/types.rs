@@ -275,9 +275,36 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
+        if !args.is_empty() && self.at(T::Dot) && self.touching() && self.nth(1).is_name() {
+            return self.type_behind_args(start);
+        }
         Type {
             span: self.span_from(start),
             kind: TypeKind::Named(path, args),
+        }
+    }
+
+    /// `Pairs<A, B>.Item`: only a name has types behind it.
+    #[cold]
+    fn type_behind_args(&mut self, start: u32) -> Type {
+        let from = self.tok.span.start;
+        while self.eat(T::Dot) {
+            self.path_part();
+        }
+        let behind = self.span_from(from);
+        let shown = self.slice(behind);
+        let diagnostic = Diagnostic::error(
+            "syntax.type",
+            behind,
+            format!("`{shown}` can stand behind a name, but not behind type arguments"),
+        )
+        .note(format!(
+            "write the type that it is; generic code asks for it with a type parameter, as in `<S: Source>` and `S{shown}`"
+        ));
+        self.report(diagnostic);
+        Type {
+            span: self.span_from(start),
+            kind: TypeKind::Error,
         }
     }
 

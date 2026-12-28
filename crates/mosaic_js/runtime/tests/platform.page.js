@@ -150,6 +150,8 @@ test('draw: many parts of one picture', async () => {
     m.drawSprites(c, sheet, [sprite(box(30, 20, 20, 20), { $mirrored: true }), sprite(box(60, 20, 20, 20), { $rotate: 90 }), sprite(box(0, 60, 20, 20), { $rotate: -90, $mirrored: true })], false);
     c.save(), m.moveBy(c, p(50, 60)), m.turnBy(c, 90), m.clipTo(c, box(0, 0, 10, 20), 0), m.drawSprites(c, sheet, [sprite(box(0, 0, 20, 20))], false), c.restore();
     m.drawSprites(c, sheet, [sprite(box(70, 60, 20, 20), { $part: part(0), $rotate: 45 })], true), m.drawSprites(c, sheet, [], true);
+    // An angle that is no number turns nothing, and a place that is none has nothing.
+    m.drawSprites(c, sheet, [sprite(box(90, 0, 10, 10), { $part: part(0), $rotate: NaN }), sprite(box(NaN, 90, 10, 10)), sprite(box(0, 90, Infinity, 10))], false);
   });
   // No color of a neighbor at the edges, though it is enlarged.
   same([0, 19, 20, 39, 40, 59, 60, 79, 81].map(x => at(x, 5)), [red, red, blue, blue, green, green, white, white, none]);
@@ -158,6 +160,7 @@ test('draw: many parts of one picture', async () => {
   // Mirrored first and then turned; and turned with the canvas, which cuts off the lower half.
   same([corners(0, 60), corners(30, 60)], [[red, green, blue, white], [green, red, none, none]]);
   same([at(80, 70), at(80, 57), at(71, 61), at(88, 78)], [red, red, none, none]);
+  same([at(91, 1), at(98, 8), at(0, 95), at(50, 95)], [red, red, none, none]);
   // One color with half of its opacity shows where two overlap, and where there is a gap.
   for (const smooth of [true, false]) {
     ({ at } = await drawn(c => { m.moveBy(c, p(-3.3, -2.9)), m.scaleBy(c, 2.7), m.drawSprites(c, sheet, Array.from({ length: 1600 }, (_, n) => sprite(box(n % 40, Math.floor(n / 40), 1, 1), { $part: part(0), $opacity: .5 })), smooth) }));
@@ -451,6 +454,13 @@ test('the title of the page', () => {
 test('small things of the system', () => {
   same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000 + 0, m.utcOffset(NaN), m.utcOffset(1e18), m.randomFloat() < 1], ['web', 'string', 0, 0, 0, true]);
   same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
+});
+test('clocks of other places', () => {
+  const winter = Date.UTC(2026, 0, 15), summer = Date.UTC(2026, 6, 15), hours = (zone, at) => m.zoneOffset(zone, at) / 36e5;
+  same([hours('Europe/Vienna', winter), hours('Europe/Vienna', summer), hours('America/New_York', summer), hours('Asia/Kolkata', winter)], [1, 2, -4, 5.5]);
+  same([hours('UTC', winter), hours('Europe/London', winter), hours('Europe/London', summer)], [0, 0, 1]);
+  same(['Europe/Nowhere', '', '+01:00', '../UTC'].map(zone => m.zoneOffset(zone, winter)), [NaN, NaN, NaN, NaN]);
+  same([m.zoneOffset('UTC', NaN), m.zoneOffset('UTC', 1e18)], [NaN, NaN]);
 });
 test('pictures from numbers', async () => {
   const colors = [255, 0, 0, 255, 0, 0, 255, 128, 9, 9, 9, 0, 0, 255, 0, 255], make = (width = 2, bytes = colors) => m.pixelsOf(bytes, width), p = make();

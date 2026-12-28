@@ -307,7 +307,7 @@ component DeleteQuestion {
     title: if monitor.kind is .group { texts.ask_delete_group } else { texts.ask_delete },
     action: texts.delete,
     on answer => answer(with_children),
-    on close => close(),
+    on close,
   ) {
     Text(monitor.name, font: font.label, color: color.text)
     if children > 0 {

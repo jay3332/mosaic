@@ -43,6 +43,10 @@ pub(crate) struct Lang {
     /// `url.full`, and what the checker writes for it.
     pub url_full: Option<FuncId>,
     pub own_site: Option<FuncId>,
+    /// `feed.write`, whose addresses are those of `url.full`.
+    pub feed_write: Option<FuncId>,
+    /// `facts.is_open`, which wants the name of a time zone.
+    pub facts_is_open: Option<FuncId>,
     /// The files that the program has at addresses of its own, and what is in them.
     pub own_files: Option<FuncId>,
     pub own_answer: Option<FuncId>,
@@ -55,6 +59,8 @@ pub(crate) struct Lang {
     /// The module of programs for the command line, and its function that reads their arguments.
     pub cli: Option<ModuleId>,
     pub cli_parse: Option<FuncId>,
+    pub storage_save: Option<FuncId>,
+    pub storage_load: Option<FuncId>,
     /// What is behind an effect. It has the name of a component, so only the library itself finds it by its name.
     pub layer: Option<OpaqueDeclId>,
     /// `Canvas`, on which a `draw` paints.
@@ -167,8 +173,18 @@ impl Checker<'_> {
             lang.own_site = module.func(Symbol::new("own_site"));
         }
         let mut modules = self.modules.iter();
+        if let Some(module) = modules.find(|module| module.is_std && module.path == "core.feed") {
+            lang.feed_write = module.func(Symbol::new("write"));
+        }
+        let mut modules = self.modules.iter();
+        if let Some(module) = modules.find(|module| module.is_std && module.path == "core.facts") {
+            lang.facts_is_open = module.func(Symbol::new("is_open"));
+        }
+        let mut modules = self.modules.iter();
         if let Some(module) = modules.find(|module| module.is_std && module.path == "core.services")
         {
+            lang.storage_save = module.func(Symbol::new("save"));
+            lang.storage_load = module.func(Symbol::new("load"));
             lang.own_files = module.func(Symbol::new("own_files"));
             lang.own_answer = module.func(Symbol::new("own_answer"));
             lang.own_text = module.func(Symbol::new("own_text"));

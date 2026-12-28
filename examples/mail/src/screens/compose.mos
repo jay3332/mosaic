@@ -16,7 +16,7 @@ export component Compose {
 
   Sheet(
     title: "New message",
-    on close => close(),
+    on close,
     actions: Button(use Primary, icon: .send, disabled: !ready, on click => send()) { "Send" },
   ) {
     TextField(label: "To", value: bind to, input: .email, autofocus: true)

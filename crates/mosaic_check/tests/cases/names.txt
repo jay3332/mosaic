@@ -632,13 +632,13 @@ const count = icons.count
 >> import.unknown_item 1:23 `icon`: the module `std.icons.all` has no item `icon`
 >>   fix (likely): import `icons`: 1:23 `icon` -> `icons`
 >> import.unknown_module 2:8 `std.icons.lucide`: there is no module `std.icons.lucide`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
 >> import.unknown_module 3:8 `std.core.asset`: there is no module `std.core.asset`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
 >> import.unknown_module 4:8 `std.ui.buttons`: there is no module `std.ui.buttons`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
 >> import.unknown_module 5:8 `std`: there is no module `std`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
 >> name.unknown 6:15 `icons`: there is no name `icons` here
 
 ## a public module of the library
@@ -742,13 +742,13 @@ const count = icons.count
 >> import.unknown_item 1:23 `icon`: the module `std.icons.all` has no item `icon`
 >>   fix (likely): import `icons`: 1:23 `icon` -> `icons`
 >> import.unknown_module 2:8 `std.icons.lucide`: there is no module `std.icons.lucide`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
 >> import.unknown_module 3:8 `std.core.asset`: there is no module `std.core.asset`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
 >> import.unknown_module 4:8 `std.ui.buttons`: there is no module `std.ui.buttons`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
 >> import.unknown_module 5:8 `std`: there is no module `std`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
 >> name.unknown 6:15 `icons`: there is no name `icons` here
 
 ## a module of the program with the name `std`
@@ -925,3 +925,15 @@ import std.paths
 func f(path: string) -> string = paths.basename(path)
 >> import.unknown_item 2:40 `basename`: the module `paths` has no item `basename`
 >>   fix (likely): use `name`: 2:40 `basename` -> `name`
+
+## an import of the design that themes extend anyway
+import std.ui.{Base}
+
+theme Night { look { dark = true } }
+
+component Page { Text("Hi", pad: space.md, theme: Night) }
+
+## an import of vectors, which are built in
+import std.num.{clamp, float2}
+
+const corner = float2(clamp(3.0, 0.0, 1.0), 2.0)

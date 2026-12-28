@@ -1,0 +1,55 @@
+//! Values that `storage` keeps with `save` and `load`.
+
+struct Todo {
+  name: string
+  done: bool = false
+}
+
+component Todos {
+  consume storage
+  state items: List<Todo> = storage.load("todos") ?? []
+  watch items { storage.save("todos", items) }
+  Column {
+    for item in items key item.name { Text(item.name) }
+    Button(on click => items.push(Todo("Milk"))) { "Add" }
+  }
+}
+
+func kept(text: string?) -> List<Todo> = json.decode<List<Todo>>(text ?? "").or([])
+
+test "values are there again after a restart" {
+  let view = render Todos()
+  expect storage.get("todos") == none
+  view.find(.button, "Add").click()
+  expect storage.load<List<Todo>>("todos") == [Todo("Milk")]
+  view.restart()
+  expect view.has(.text, "Milk")
+}
+
+test "an implementation needs only texts" {
+  let storage = TestStorage()
+  // From a version without `done`, and with something that is gone.
+  storage.set("todos", "[{\"name\": \"Tea\", \"color\": 3}]")
+  let view = render Todos() with { storage }
+  view.find(.button, "Add").click()
+  expect kept(storage.get("todos")) == [Todo("Tea"), Todo("Milk")]
+  expect !("todos.old" in storage.values)
+}
+
+test "what doesn't fit is kept beside" {
+  let storage = TestStorage()
+  let before = "[{\"title\": \"Tea\"}]"
+  storage.set("todos", before)
+  let view = render Todos() with { storage }
+  expect !view.has(.text, "Tea")
+  view.find(.button, "Add").click()
+  expect kept(storage.get("todos")) == [Todo("Milk")] && storage.get("todos.old") == before
+}
+
+test "any plain value" {
+  storage.save("count", 3)
+  storage.save("name", "Ada")
+  let count: int = storage.load("count") ?? 0
+  expect count == 3 && storage.load<string>("name") == "Ada" && storage.get("name") == "\"Ada\""
+  expect storage.load<int>("nothing") == none
+}

@@ -93,6 +93,7 @@ mod variables;
 mod vectors;
 mod view;
 mod writable;
+mod zone;
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
@@ -110,7 +111,7 @@ pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::{Default as DefaultValue, is_literal};
 pub(crate) use spec::is_fact;
-pub(crate) use view::{ALL_COLUMNS, AllSized, Found, Shows, Styling};
+pub(crate) use view::{ALL_COLUMNS, AllSized, Found, Handling, Shows, Styling};
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;
@@ -227,6 +228,8 @@ struct Frame {
     lambda: Option<Span>,
     /// What the event brings, if this is a handler.
     handler: Option<Brings>,
+    /// This is code of a handler whose condition has said that the key is used.
+    uses_key: bool,
     /// The type that is expected for the lambda isn't `async`.
     sync_wanted: bool,
     /// The lambda runs in the background.
@@ -499,6 +502,7 @@ impl<'c, 'a> Body<'c, 'a> {
             must_wait: is_async,
             lambda: None,
             handler: None,
+            uses_key: false,
             sync_wanted: false,
             is_work: false,
             is_wrong: false,

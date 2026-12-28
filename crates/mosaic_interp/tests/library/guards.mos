@@ -1,0 +1,96 @@
+//! Handlers for keys with a condition.
+
+component Game {
+  consume clock
+  state at = 5
+  state log = ""
+  func way(k: Key) -> int? = if k.is(.right) { 1 } else if k.is(.left) { -1 } else { none }
+  async func rest() { await clock.sleep(1s) }
+
+  Column(on key(k) => around(k)) {
+    Row(
+      id: "game",
+      focusable: true,
+      on key(k) if let step = way(k), at + step >= 4 => at += step,
+      on key(e) if e.is(.enter) {
+        if at == 5 { return }
+        log += "enter "
+      },
+      on key(k) if k.is(.delete) {
+        log += "wait "
+        await rest()
+        log += "over "
+      },
+      on key(k) => k.is(.space),
+    ) { Text("$at", id: "at") }
+    Text(log, id: "log")
+  }
+
+  func around(k: Key) -> bool {
+    log += "${k.named.name} "
+    return false
+  }
+}
+
+test "a condition that holds uses the key" {
+  let view = render Game()
+  view.by_id("game").focus()
+  view.press(.right)
+  view.press(.right)
+  expect view.by_id("at").text == "7"
+  expect view.by_id("log").text == ""
+}
+
+test "one that doesn't hold leaves the key to the others" {
+  let view = render Game()
+  view.by_id("game").focus()
+  view.press(.left)
+  view.press(.left)
+  expect view.by_id("at").text == "4"
+  expect view.by_id("log").text == "left "
+  view.press(.space)
+  view.press(.escape)
+  expect view.by_id("log").text == "left escape "
+}
+
+test "a handler that is left early has used the key too" {
+  let view = render Game()
+  view.by_id("game").focus()
+  view.press(.enter)
+  expect view.by_id("log").text == ""
+  view.press(.right)
+  view.press(.enter)
+  expect view.by_id("log").text == "enter "
+}
+
+test "a handler can wait" {
+  let clock = TestClock()
+  let view = render Game() with { clock }
+  view.by_id("game").focus()
+  view.press(.delete)
+  expect view.by_id("log").text == "wait "
+  view.press(.right)
+  clock.advance(1s)
+  expect view.by_id("log").text == "wait over "
+  expect view.by_id("at").text == "6"
+}
+
+component Draft {
+  state text = "a"
+  Column(
+    on key(k) if k.shortcut("z") => text = "",
+    on key(k) if k.shortcut("z", shift: true) => text = "again",
+  ) { Text(text, id: "text") }
+}
+
+test "Shift makes it another shortcut" {
+  let view = render Draft()
+  view.shortcut("z")
+  expect view.by_id("text").text == ""
+  view.shortcut("z", shift: true)
+  expect view.by_id("text").text == "again"
+  let k = Key(named: .character, text: "Z", base: "z", modifiers: Modifiers(control: true, shift: true), command: true)
+  expect k.shortcut("z", shift: true) && !k.shortcut("z")
+  let more = Key(named: .character, text: ">", base: ".", modifiers: Modifiers(control: true, shift: true), command: true)
+  expect more.shortcut(">") && !more.shortcut(".")
+}

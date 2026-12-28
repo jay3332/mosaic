@@ -529,6 +529,38 @@ component Now {
 "#,
     ),
     error(
+        "context.missing",
+        "Nobody provides the context",
+        "A context that is declared without a value has to be provided on the way to every component that consumes it: around the views, `provide today = … { … }`, in the `app` for all of them, or in a test after `with`. Give the context a value, `context today: Date = …`, if one is right everywhere else.",
+        r#"
+context currency: string
+
+component Price {
+  property amount: int
+  consume currency
+  Text("$amount $currency")
+}
+
+app Shop {
+  window Main(title: "Shop") { Price(amount: 3) }
+}
+"#,
+        r#"
+context currency: string
+
+component Price {
+  property amount: int
+  consume currency
+  Text("$amount $currency")
+}
+
+app Shop {
+  provide currency = "EUR"
+  window Main(title: "Shop") { Price(amount: 3) }
+}
+"#,
+    ),
+    error(
         "context.type",
         "The value doesn't fit the context",
         "A context has one type everywhere, the one that it is declared with.",
@@ -547,10 +579,37 @@ component Page {
 }
 "#,
     ),
+    warning(
+        "provide.outer",
+        "This isn't the value that is provided here",
+        "`provide` is for the components inside of its block. The code of the component that writes the block still has the value from around it, also in the block. A component of its own, which consumes the name, gets the new one.",
+        r#"
+context size: string = "normal"
+
+component Card {
+  consume size
+  provide size = "small" {
+    Text("This is $size")
+  }
+}
+"#,
+        r#"
+context size: string = "normal"
+
+component Card {
+  provide size = "small" { Note() }
+}
+
+component Note {
+  consume size
+  Text("This is $size")
+}
+"#,
+    ),
     error(
         "event.duplicate",
         "The event has two handlers",
-        "Put both into one handler: `on click { save(); close() }`.",
+        "Put both into one handler: `on click { save(); close() }`. Only `key` can have several, each with a condition, and at most one without comes last: `on key(k) if k.is(.escape) => close()`.",
         r#"
 component Save {
   event save()
@@ -579,6 +638,25 @@ component Editor {
 component Editor {
   event click()
   Button(on click) { "Save" }
+}
+"#,
+    ),
+    error(
+        "event.guard",
+        "Only a handler for `key` has a condition",
+        "A key goes on to the next handler if the condition is false. Every other event arrives in any case, so ask in the handler: `on click { if ready { … } }`.",
+        r#"
+component Save {
+  event save()
+  state ready = false
+  Button(on click if ready => save()) { "Save" }
+}
+"#,
+        r#"
+component Save {
+  event save()
+  state ready = false
+  Button(on click => if ready { save() }) { "Save" }
 }
 "#,
     ),

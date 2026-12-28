@@ -1,12 +1,12 @@
 //! A small site: a list of articles, and a page for each one with an address of its own.
 
-import articles.{articles}
+import articles.{Article, articles}
 
 app __Name__ {
   title = "__title__"
   targets { web }
   route "/" => Start()
-  route "/articles/:id" => Reader(id: route.id)
+  for article in articles { route "/articles/${article.id}" => Reader(article: article) }
   route "/*rest" => Lost()
   window Main { Site() }
 }
@@ -35,16 +35,12 @@ component Start {
 }
 
 component Reader {
-  property id: string
-  computed article = articles.find(a => a.id == id)
+  property article: Article
+  page(title: article.title, description: article.summary)
 
-  if let found = article {
-    Page(title: found.title, subtitle: found.summary) {
-      for paragraph in found.text { Text(paragraph, max_width: 640px) }
-      Link("All articles", href: "/")
-    }
-  } else {
-    Lost()
+  Page(title: article.title, subtitle: article.summary) {
+    for paragraph in article.text { Text(paragraph, max_width: 640px) }
+    Link("All articles", href: "/")
   }
 }
 
@@ -57,12 +53,12 @@ component Lost {
 
 test "every article has a page" {
   for article in articles {
-    let page = render Reader(id: article.id)
+    let page = render Reader(article: article)
     expect page.has(.heading, article.title)
   }
 }
 
 test "a wrong address says so" {
-  let page = render Reader(id: "nothing")
+  let page = render Lost()
   expect page.text.contains("There is nothing here")
 }

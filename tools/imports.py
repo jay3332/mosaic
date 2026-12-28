@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SMALL = {**os.environ, "MOSAIC_PRELUDE": "small"}
 # What the titles of the fixes begin with that are about the library.
-WANTED = re.compile(r"import .*`std\.|import it from `std\.|import `Document`|use `Document`|write `theme \w+: Base`|write `\w+\.\w+`")
+WANTED = re.compile(r"import .*`std\.|import it from `std\.|import `Document`|use `Document`|write `theme \w+: Base`|write `(?!self\.)\w+\.\w+`")
 IMPORT = re.compile(r"(\s*)import (std\.\w+)(?:\.\{(.*)\})?(\s*)", re.S)
 ITEM = re.compile(
     r"^\s*(export )?(app|component|const|context|draw|enum|explore|extend|func|gesture|import|kernel|layout|service|struct|template|test|theme"
@@ -218,20 +218,25 @@ def wanted(diagnostics, options):
 def in_place(path, options):
     """A package or a file on its own, which is changed where it is."""
     count, found = 0, checked(path, options)
+    # Whether a file was formatted before. Others are left as they are.
+    was_formatted = {}
     for _ in range(100):
         edits = {} if options.list else wanted(found, options)
         edits = {file: change for file, change in edits.items() if file.is_relative_to(path)}
         if not edits:
             break
         for file, (changes, lines) in edits.items():
+            if file not in was_formatted:
+                was_formatted[file] = not options.last_line and formatted(file, options, "--check")
             text = Text.plain(file.read_text(encoding="utf-8"))
             text.change(changes)
             if lines:
                 text.add_last_lines(lines)
             file.write_text(text.written(), encoding="utf-8")
             count += 1
-        if not options.last_line:
-            subprocess.run([options.mosaic, "fmt", *map(str, edits)], capture_output=True, check=False)
+        for file in edits:
+            if was_formatted[file]:
+                formatted(file, options)
         found = checked(path, options)
     return count, of_names(found)
 

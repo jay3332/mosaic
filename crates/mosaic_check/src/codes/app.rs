@@ -47,27 +47,27 @@ export component App { Greeting(name: "Ana") }
     ),
     error(
         "app.provide",
-        "Only services are provided here",
-        "`provide` in an `app` chooses the implementation of a service for the whole app. The value of a context is given around the views that need it.",
+        "This can't be provided",
+        "`provide` in an `app` gives the whole app an implementation of a service, or a value for a context. Each is there once.",
         r#"
-context locale: string = "en"
-
 component Hello { Text("Hello") }
 
 app Greeter {
-  provide locale = "de"
+  provide Hello = "de"
   window Main(title: "Hello") { Hello() }
 }
 "#,
         r#"
 context locale: string = "en"
 
-component Hello { Text("Hello") }
+component Hello {
+  consume locale
+  Text(if locale == "de" { "Hallo" } else { "Hello" })
+}
 
 app Greeter {
-  window Main(title: "Hello") {
-    provide locale = "de" { Hello() }
-  }
+  provide locale = "de"
+  window Main(title: "Hello") { Hello() }
 }
 "#,
     ),
@@ -381,7 +381,7 @@ app Notes {
     error(
         "site.missing",
         "Nobody has said where the site is",
-        "`url.full(\"/menu\")` puts the address of the site before `/menu`. The `app` says it with `site = \"https://…\"`.",
+        "`url.full(\"/menu\")` puts the address of the site before `/menu`, and `feed.write` does that with all of its addresses. The `app` says it with `site = \"https://…\"`.",
         r#"
 component Page { Text(url.full("/menu")) }
 
@@ -396,6 +396,23 @@ app Notes {
   site = "https://ana.example"
   route "/" => Page()
 }
+"#,
+    ),
+    warning(
+        "zone.unknown",
+        "This is no time zone",
+        "`facts.is_open` asks the system which time it is where the place is, and systems know such places by the names of the time zone database: a continent and a large city with the same clocks, such as `Europe/Vienna` or `America/New_York`. Nothing is open where nobody knows the time. `CET` or `+01:00` say nothing about summer.",
+        r#"
+import std.facts
+
+func is_open(hours: List<facts.Hours>, now: Instant) -> bool =
+  facts.is_open(hours, zone: "Vienna", at: now)
+"#,
+        r#"
+import std.facts
+
+func is_open(hours: List<facts.Hours>, now: Instant) -> bool =
+  facts.is_open(hours, zone: "Europe/Vienna", at: now)
 "#,
     ),
     error(
@@ -478,7 +495,7 @@ app Notes {
     error(
         "route.duplicate",
         "Two pages have one address",
-        "Two items of a `for` give the same address, or one that another route has. Only one of them could be shown. Addresses that differ only in upper and lower case are one file on many systems, and a file can't be a folder with others in it.",
+        "Two items of a `for` give the same address, or one that another route has. Only one of them could be shown. Addresses that differ only in upper and lower case are one file on many systems, and a file can't be a folder with others in it. A build for the web has files of its own too, such as `/app.js`.",
         r#"
 component Page { property name: string; Text(name) }
 

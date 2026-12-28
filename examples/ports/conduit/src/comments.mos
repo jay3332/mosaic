@@ -22,7 +22,7 @@ export component Comments {
       failed: failed,
       what: "comments",
       rows: 4,
-      on retry => retry(),
+      on retry,
       view: list => CommentList(slug, loaded: list),
     )
   }

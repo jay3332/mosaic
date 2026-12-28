@@ -1037,6 +1037,11 @@ fn stand_ins_and_restarts() {
 }
 
 #[test]
+fn feeds_and_facts_of_a_site() {
+    check("site_files.mos", include_str!("library/site_files.mos"), "");
+}
+
+#[test]
 fn routes_of_lists_and_files() {
     check("routes.mos", include_str!("library/routes.mos"), "");
 }
@@ -1304,7 +1309,7 @@ fn guarded() {
     check(
         "guarded.mos",
         include_str!("library/guarded.mos"),
-        "part of 2\npart of 50",
+        "part of 2\npart of 50\npart 5\npart 7",
     );
 }
 
@@ -1363,6 +1368,11 @@ fn what_changes_meanwhile() {
 #[test]
 fn contexts_of_function_values() {
     check("contexts.mos", include_str!("library/contexts.mos"), "");
+}
+
+#[test]
+fn contexts_without_a_value() {
+    check("options.mos", include_str!("library/options.mos"), "");
 }
 
 #[test]
@@ -1521,7 +1531,13 @@ fn presses_that_end_early() {
 
 #[test]
 fn views_with_a_key() {
-    check("keyed.mos", include_str!("library/keyed.mos"), "");
+    let printed = "-a\n-b\n-b";
+    check("keyed.mos", include_str!("library/keyed.mos"), printed);
+}
+
+#[test]
+fn the_date_of_today() {
+    check("today.mos", include_str!("library/today.mos"), "");
 }
 
 #[test]
@@ -1532,6 +1548,16 @@ fn events_that_are_passed_on() {
 #[test]
 fn keys_that_are_let_go() {
     check("key_up.mos", include_str!("library/key_up.mos"), "");
+}
+
+#[test]
+fn values_in_storage() {
+    check("keeping.mos", include_str!("library/keeping.mos"), "");
+}
+
+#[test]
+fn keys_with_conditions() {
+    check("guards.mos", include_str!("library/guards.mos"), "");
 }
 
 #[test]

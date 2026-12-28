@@ -391,7 +391,7 @@ component Greeting {
     error(
         "syntax.missing_value",
         "The value is missing",
-        "Constants, states, contexts and tokens start with a value. If there is none yet, use an optional: `state chosen: string? = none`. Only a service can leave a value to its implementations, if it leaves them a function, too.",
+        "Constants, states and tokens start with a value. If there is none yet, use an optional: `state chosen: string? = none`. Only a service can leave a value to its implementations, if it leaves them a function, too.",
         r#"
 component Counter {
   state count: int

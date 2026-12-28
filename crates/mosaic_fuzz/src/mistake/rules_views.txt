@@ -59,6 +59,10 @@ component Bravo { Alpha(on pick => {}‹¦, on nothing => {}›) }
 Button("alpha", on ‹click¦clicks› => {})
 === event.duplicate view
 Button("alpha", on click => {}‹¦, on click => {}›)
+=== event.duplicate view
+Box("alpha", on key(k) => k.is(.up)‹¦, on key(k) if k.is(.down) => {}›)
+=== event.guard view
+Button("alpha", on click ‹¦if 1 < 2 ›=> {})
 === event.parameters
 component Alpha { event pick(n: int); Button("alpha", on click => pick(1)) }
 component Bravo { Alpha(on pick‹(n)¦(n, m)› => {}) }
@@ -103,6 +107,10 @@ func bravo()‹ needs { alpha }¦› { «alpha».up() }
 context alpha: int = 1
 component Charlie { consume alpha; "$alpha" }
 component Bravo { provide alpha = ‹2¦"b"› { Charlie() } }
+=== provide.outer warning
+context alpha: int = 1
+component Charlie { consume alpha; "$alpha" }
+component Bravo { consume alpha; provide alpha = alpha + 1 { Column { Charlie()‹¦; Text("${«alpha»}")› } } }
 === watch.type
 component Alpha { state a = 1; state f: List<() -> int> = [() => 1]; watch «‹a¦f›» { print("a") }; "$a ${f.count}" }
 === watch.never_starts warning

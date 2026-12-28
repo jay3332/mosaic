@@ -55,6 +55,7 @@ pub fn start(project: &Project, checked: &mut Checked) -> Result<(), Box<Diagnos
         on_stop: None,
         is_command: false,
         provides: Vec::new(),
+        contexts: Vec::new(),
         span: shown.span,
     });
     Ok(())

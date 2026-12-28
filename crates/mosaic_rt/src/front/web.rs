@@ -37,6 +37,8 @@ unsafe extern "C" {
     fn now() -> f64;
     fn epoch() -> f64;
     fn offset(at: f64) -> f64;
+    /// The same for the clocks of a place, or NaN.
+    fn offset_in(zone: *const u8, length: usize, at: f64) -> f64;
     /// Width, height, pixels per px, dark, less motion.
     fn surroundings(to: *mut f64);
     fn ask_frame();
@@ -162,6 +164,10 @@ pub(crate) fn since_1970() -> f64 {
 
 pub(crate) fn utc_offset(at: f64) -> f64 {
     page!(offset(at))
+}
+
+pub(crate) fn zone_offset(zone: &str, at: f64) -> f64 {
+    page!(offset_in(zone.as_ptr(), zone.len(), at))
 }
 
 pub(crate) fn storage_get(key: &str) -> Option<String> {

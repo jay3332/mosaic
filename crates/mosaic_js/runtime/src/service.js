@@ -271,14 +271,28 @@ export const language = () => navigator.language;
 export const platform = () => 'web';
 /** `zone_offset`, in ms, for a moment in ms since 1970: 0 for one that no calendar has. */
 export const utcOffset = ms => 0 - (new Date(ms).getTimezoneOffset() || 0) * 60000;
+/** `zone_offset_in`: the same for the clocks of a place, `Europe/Vienna`. Not a number where nobody knows it. */
+export const zoneOffset = (zone, ms) => {
+  try {
+    // `12/28/2026, GMT+01:00`, and `GMT` alone for 0. Browsers also take `+01:00` as a place, and the tables of other systems don't.
+    const [, sign, h, m, s] = /GMT(?:(.)(\d+):(\d+):?(\d*))?$/.exec(new Intl.DateTimeFormat('en', { timeZone: /^[a-z]/i.test(zone) ? zone : '-', timeZoneName: 'longOffset' }).format(ms));
+    return sign ? (sign === '+' ? 1000 : -1000) * (h * 3600 + m * 60 + +s) : 0;
+  } catch { return NaN }
+};
 /**
- * Calls `travelled` in a turn when this place has other clocks, as after a journey. Browsers don't tell, so this looks when somebody comes back to the page.
- * How far the clocks are from UTC in winter and in summer tells time zones apart.
+ * Calls `travelled` in a turn when this place has other clocks, as after a journey, or another day. Browsers don't tell, so this looks when somebody comes
+ * back to the page, and at midnight. How far the clocks are from UTC in winter and in summer tells time zones apart.
  */
 export const followClocks = travelled => {
-  const start = Date.now(), clocks = () => utcOffset(start) + ' ' + utcOffset(start + 182 * 864e5);
-  let known = clocks();
-  for (const what of ['focus', 'visibilitychange']) addEventListener(what, () => { if (known !== (known = clocks())) turn(travelled) });
+  const start = Date.now(), clocks = () => utcOffset(start) + ' ' + utcOffset(start + 182 * 864e5) + new Date().toDateString();
+  let known = clocks(), timer;
+  const look = () => {
+    clearTimeout(timer);
+    timer = setTimeout(look, new Date().setHours(24, 0, 0, 0) - Date.now());
+    if (known !== (known = clocks())) turn(travelled);
+  };
+  for (const what of ['focus', 'visibilitychange']) addEventListener(what, look);
+  look();
 };
 /**
  * `page(title: …)` of the components that are there. `_own` is the title that the page has without them, `_said` the one it has, and `_look` tells that

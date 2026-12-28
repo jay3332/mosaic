@@ -39,12 +39,12 @@ Settings have the form `name = e`, with a constant expression:
   [`run`], [a function], [windows], [The program is this function, for the command line: see #sec("apps-run")],
 )
 
-`provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")).
+`provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")), or a value for the context `s` (#sec("components-contexts")).
 `on stop(p) { … }` runs when the program has stopped (#sec("execution-last-moment")).
 
 #error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have. A value of another type is a `type.mismatch`.]
 #error-rule("app.duplicate")[The package that is built has more than one `app`. Those of dependencies don't count.]
-#error-rule("app.provide")[`provide` in an `app` names something that isn't a service, or a service that was given before.]
+#error-rule("app.provide")[`provide` in an `app` names something that is neither a service nor a context, or something that was given before, or the `locale`.]
 
 *Without an `app`,* the program consists of one component $C$, with the defaults of all settings, and one window that shows `C()`:
 
@@ -81,7 +81,7 @@ The built-in component `Router` shows the view of the current route. It has no r
 
 #error-rule("route.pattern")[A pattern doesn't start with `/`, has an empty part, ends with `/`, has `?`, `#` or `%`, has a `:` in another place than at the start of a part or a `*` in another place than at the start of the last one, or has a name twice. The pattern `/` is allowed.]
 #error-rule("route.value")[`route.x` is used for a name that the pattern doesn't have, or `route` outside of a route.]
-#error-rule("route.unreachable", severity: "warning")[An earlier pattern matches every place that this one matches.]
+#error-rule("route.unreachable", severity: "warning")[An earlier pattern matches every place that this one matches, or in a `for` every place of all items. This isn't said of files, which are there at their addresses whatever `Router` shows.]
 #error-rule("route.none")[`Router` is used, and the app has no route.]
 
 *Routes for each item of a list* stand in a `for`, which can stand in another one: `for p in e { route … }`. The list and the values in the patterns, such as `route "/${post.name}" => …`, are constant expressions. They can use the names of the loops around them, and so can the expression after `=>`.
@@ -92,17 +92,17 @@ The built-in component `Router` shows the view of the current route. It has no r
 
 #error-rule("route.constant")[The list of a `for` around routes, or a value in a pattern, isn't a constant expression or can't be computed by the compiler. This is also the error for what is in a file.]
 #error-rule("route.address")[With its values, a pattern isn't an address: it doesn't begin with `/`, has nothing between two `/` or behind the last one, has a part `.` or `..`, or has a `?`, a `#`, a `\` or a control character.]
-#error-rule("route.duplicate")[A route in a `for` gives an address that it or another route has given, or one that differs from such an address only in upper and lower case. Or a route has an address inside of that of a file, as `/a/b` is inside of `/a`.]
+#error-rule("route.duplicate")[A route in a `for` gives an address that it or another route has given, or one that differs from such an address only in upper and lower case. A file has the address of another route. Or a route has an address inside of that of a file, as `/a/b` is inside of `/a`. In a build for the web, this is also the error for a route with the name of a file or a folder that the build writes itself, such as `/app.js`.]
 
 *`Redirect(to: p)`* of the library is a view that calls `router.replace(p)` when it is made and shows nothing. `for (old, now) in moved { route "$old" => Redirect(to: now) }` keeps old addresses alive.
 
-#error-rule("route.circle")[Routes that show only a `Redirect`, with addresses that are written out, lead to each other in a circle.]
+#error-rule("route.circle")[Routes that show only a `Redirect`, with addresses that are written out, lead to each other in a circle. What stands behind a `?` or a `#` and a `/` at the end make no difference.]
 
 *Links.* An address that begins with `/`, up to the first `?` or `#`, is _there_ if it is that of a file (see below), or if a route matches it whose pattern isn't only `*` and a name. So `/*rest` shows something for places that aren't there.
 
-#error-rule("link.broken", severity: "warning")[The app has a route whose pattern is more than `*` and a name, and an `href` with a written-out address that begins with `/` isn't there.]
+#error-rule("link.broken", severity: "warning")[The app has a route whose pattern is more than `*` and a name, and an `href` or the `to` of a `Redirect` is a written-out address that begins with `/` and isn't there.]
 
-A build for release on the web looks at every address on the pages that it writes, and at those that a `Redirect` leads to, also if the program puts them together or writes them with the `site` in front. One that isn't there is an error of the build, with the same code. So is an address with a `#` and a name behind it if no view on that page has this `id`, as long as the page needs no script.
+A build for release on the web looks at every address on the pages that it writes, `404.html` among them, and at those that a `Redirect` leads to, also if the program puts them together or writes them with the `site` in front. One that isn't there is an error of the build, with the same code. So is an address with a `#` and a name behind it if no view on that page has this `id`, as long as the page needs no script.
 
 *On the web* the place is the part of the address after the host. The program starts at the place that was opened. Each entry of `router.history` is one in the history of the browser. If the user goes back or forward there, this is a cause that sets `router.history`.
 *Elsewhere* the program starts at `/`, or at the place that a link to the app gives it.
@@ -138,10 +138,24 @@ app Blog {
 
 `url.full(p)` is the setting `site` without a `/` at its end, followed by $p$, if $p$ begins with a single `/`, and otherwise $p$. For an address that begins with `/` and is that of no file, `http.get` and `http.post` ask the server that the page came from on the web, and elsewhere `url.full` of the address. Without `site`, the answer elsewhere is the error `status` with 404.
 
+`url.join(f, l)` is the address of the link $l$ on the page $f$, by the rules of the URL standard for an address with a base. If $f$ begins with a single `/`, so does the result, unless $l$ has a host of its own.
+
 #error-rule("route.kind")[The expression of a route is neither a view nor a `string` or `Bytes`.]
 #error-rule("route.file_name")[The pattern of a file has a part with `:` or `*`.]
 #error-rule("site.address")[`site` doesn't begin with `https://` or `http://` and the name of a host, or has a `?`, a `#` or white space.]
-#error-rule("site.missing")[The package uses `url.full`, and its `app` has no `site`.]
+#error-rule("site.missing")[The package uses `url.full` or `feed.write`, and its `app` has no `site`.]
+
+=== Feeds and facts <apps-feeds>
+
+`feed.write` of `std.feed` gives a feed in Atom (RFC 4287), with an element `entry` for each item of `entries`, in their order. The address $a$ of an entry, or of the feed, is `url.full(a)`, with a `/` at the end of its path if $a$ begins with a single `/`: that is where the page has its file (#sec("apps-first-screen")). It is the `id` and the `link`. `updated` is midnight in UTC of the day of an entry, and for the feed that of the latest one. `feed.escape(s)` writes `&`, `<`, `>`, `"` and `'` as entities, and leaves out the characters that XML 1.0 doesn't allow.
+
+The other functions of `std.facts` give `Json` in the words of schema.org, for `about` in #sec("components-page"). A text that is empty and a value that is `none` have no field.
+
+`facts.is_open(hours, zone: z, at: t)` is `true` if one of the `hours` holds at the day $d$ and the time $u$ that clocks in the time zone $z$ show at $t$. An `Hours` with `from < to` holds if `days` contains the weekday of $d$ and `from <= u && u < to`. Any other goes on into the next day: it holds if `days` contains the weekday of $d$ and `from <= u`, or that of the day before and `u < to`.
+
+$z$ is a name of the time zone database, such as `Europe/Vienna`, and the system says how far its clocks are from UTC at $t$. If it doesn't know the name, the result is `false`. #choice[Systems have different versions of that database, so the result can differ for a time zone whose rules have changed.]
+
+#error-rule("zone.unknown", severity: "warning")[The argument `zone` of `facts.is_open` is a literal that is no name of the time zone database.]
 
 == Windows <apps-windows>
 

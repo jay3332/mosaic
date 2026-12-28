@@ -2,7 +2,8 @@
 
 use std::fmt::Write as _;
 
-use mosaic_ir::{CompId, Program, Route, View};
+use mosaic_base::Span;
+use mosaic_ir::{CompId, CompUse, Program, Route, View};
 
 use super::address;
 use super::pages::{Places, Shown};
@@ -13,29 +14,34 @@ const REDIRECT: &str = "ui.basics.Redirect";
 
 /// Whether a route shows nothing but `Redirect`. Another component may do more before it leads on.
 pub(crate) fn only_redirects(program: &Program, route: &Route) -> bool {
+    way_to_redirect(program, route).is_some()
+}
+
+/// Where the components stand that a route shows, from the page to `Redirect`, if it shows nothing else.
+pub(crate) fn way_to_redirect(program: &Program, route: &Route) -> Option<Vec<Span>> {
     let mut comp = route.comp;
+    let mut way = Vec::new();
     // The page of a route, one of its item, and `Redirect`.
     for _ in 0..4 {
         if program.comps[comp].path.as_str() == REDIRECT {
-            return true;
+            return Some(way);
         }
-        match only_view(program, comp) {
-            Some(inner) => comp = inner,
-            None => return false,
-        }
+        let inner = only_view(program, comp)?;
+        way.push(inner.span);
+        comp = inner.comp;
     }
-    false
+    None
 }
 
 /// The component that is the only thing in another one, which does nothing itself.
-fn only_view(program: &Program, comp: CompId) -> Option<CompId> {
+fn only_view(program: &Program, comp: CompId) -> Option<&CompUse> {
     let of = &program.comps[comp];
     if !(of.mounts.is_empty() && of.watches.is_empty() && of.page.is_empty()) {
         return None;
     }
     let mut views = of.blocks.iter().flat_map(|block| &block.views);
     match (views.next(), views.next()) {
-        (Some(View::Comp(usage)), None) => Some(usage.comp),
+        (Some(View::Comp(usage)), None) => Some(usage),
         _ => None,
     }
 }
@@ -59,25 +65,12 @@ pub(crate) fn link(address: &str, text: &str) -> String {
 const MOST: usize = 50_000;
 
 /// `sitemap.xml` with the pages that search engines may list, and `robots.txt`, which says where it is. Both need to know where the site is.
-pub(crate) fn about_the_site(
-    places: &Places<'_>,
-    pages: &[Shown<'_>],
-    program: &Program,
-) -> Vec<(String, String)> {
+pub(crate) fn about_the_site(places: &Places<'_>, pages: &[Shown<'_>]) -> Vec<(String, String)> {
     let Some(site) = places.site else {
         return Vec::new();
     };
-    let routes = program.app.iter().flat_map(|app| &app.routes);
-    // Without a route for it, the first page is there for the script only.
-    let has_home = places.fixed.len() == 1
-        || routes
-            .clone()
-            .any(|route| address::fits(&route.pattern, "/"))
-        || routes
-            .flat_map(|route| &route.places)
-            .any(|place| place == "/");
     let listed = pages.iter().filter(|page| {
-        page.said.is_listed && page.goes_to.is_none() && (has_home || page.place != "/")
+        page.said.is_listed && page.goes_to.is_none() && places.is_there(page.place)
     });
     let listed: Vec<String> = listed
         .map(|page| format!("{site}{}", address::of_page(page.place)))

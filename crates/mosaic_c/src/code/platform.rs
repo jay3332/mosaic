@@ -39,7 +39,9 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("system.language", "mos_system_language", SEES),
     ("system.platform", "mos_system_platform", SEES),
     ("window.open_url", "mos_window_open_url", ACTS),
+    ("zone_now", "mos_clock_now", SEES),
     ("zone_offset", "mos_clock_utc_offset", SEES),
+    ("zone_offset_in", "mos_zone_offset", SEES),
 ];
 
 /// Functions that give it later, to a `mos_op`, with the type that the library gives.
@@ -229,7 +231,7 @@ impl<'p> Fun<'_, 'p> {
         let vals = self.operands(&wants);
         let fx = vals.iter().fold(fx, |fx, v| v.fx.and(fx));
         match name {
-            "clock.now" => {
+            "clock.now" | "zone_now" => {
                 let ty = self.cx.ty(&mut self.needs, e.ty).to_owned();
                 Val {
                     is_place: true,

@@ -577,7 +577,14 @@ impl<'a> Body<'_, 'a> {
                 return;
             }
         };
+        let used = Expr::new(ExprKind::Const(Const::Bool(true)), TypeTable::BOOL, word);
         let result = match value {
+            None if self.frame().uses_key => Some(used),
+            Some(e) if self.frame().uses_key => {
+                self.run(e);
+                self.says_it_twice(word, e);
+                Some(used)
+            }
             None if matches!(ret, TypeTable::VOID | TypeTable::ERROR) => None,
             // Only handlers of keys have a result, and then the key wasn't used.
             None if self.frame().handler.is_some() && ret == TypeTable::BOOL => {
@@ -610,6 +617,19 @@ impl<'a> Body<'_, 'a> {
         out.push(Stmt {
             kind: StmtKind::Return(result),
             span,
+        });
+    }
+
+    /// `return true` in `on key(k) if … { … }`
+    fn says_it_twice(&mut self, word: Span, e: &ast::Expr) {
+        let message = "this handler gives no value: its condition has said that it uses the key";
+        let diagnostic = Diagnostic::error("statement.return", e.span, message);
+        let rest = Span::new(word.file, word.end, e.span.end);
+        self.report(match e.kind {
+            ast::ExprKind::Bool(true) => {
+                diagnostic.fix(FixStatus::Certain, "remove the value", rest, "")
+            }
+            _ => diagnostic.note("what decides whether the key is used belongs into the condition"),
         });
     }
 

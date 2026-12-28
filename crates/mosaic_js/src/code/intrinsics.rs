@@ -350,7 +350,7 @@ impl<'p> Gen<'p> {
                 let (text, names) = (next(), next());
                 self.decode(text, ret, Some(names), at)
             }
-            "clock.now" => {
+            "clock.now" | "zone_now" => {
                 let now = self.call("turnTime", Vec::new(), at);
                 self.struct_of(ret, vec![now])
             }
@@ -360,6 +360,10 @@ impl<'p> Gen<'p> {
                 let moment = self.part(moment, types[0], 0);
                 self.call("utcOffset", vec![moment], at)
             }
+            "zone_offset_in" => {
+                let args = vec![next(), next()];
+                self.call("zoneOffset", args, at)
+            }
             "files.save_as" => {
                 let args = vec![next(), next()];
                 let saved = self.call("saveFile", args, at);
@@ -367,7 +371,7 @@ impl<'p> Gen<'p> {
             }
             // Those of `TestClock` and `TestRandom`, whose first property says where they begin.
             "testrandom.float" | "testclock.now" | "testclock.sleep" | "testclock.frame"
-            | "testclock.advance" | "testclock.skip" => {
+            | "testclock.pass" | "testclock.leap" => {
                 let of = self.owner();
                 let start = self.cells().read(CellId(0));
                 if name == "testrandom.float" {
@@ -387,7 +391,7 @@ impl<'p> Gen<'p> {
                         args.push(next());
                         let function = match name {
                             "testclock.sleep" => "testSleep",
-                            "testclock.skip" => "skip",
+                            "testclock.leap" => "skip",
                             _ => "advance",
                         };
                         self.call(function, args, at)

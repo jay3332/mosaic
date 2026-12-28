@@ -378,8 +378,6 @@ trait Lines: Source<Item = int> {
 func f<L: Lines<Other: Lines>>(x: L) -> int = x.other().next() + L.Other.first
 func g<L: Source + Lines>(x: L) -> int = x.next()
 func h<L: Lines + Source>(x: L) -> L.Item = x.next() + 1
->> trait.unclear_type 12:38 `Item`: `L` has two types with the name `Item`
->>   note: a type parameter of its own says which one is meant: `<K, T: Stored<Item = K> + …>`
 
 ## literals for the type of another literal
 trait Kept { type Item }
@@ -394,6 +392,34 @@ func f<T: Kept>(all: List<T.Item>, of: T) -> int = all.count
 const e = f([], 1)
 >> type.mismatch 8:21 `1`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 8:21 `1` -> `"1"`
+
+## types with one name from several bounds
+trait Source { type Item; func next() -> Item }
+trait Drain { type Item; func take(x: Item) }
+trait Lines: Source<Item = int> { }
+trait Words: Source<Item = string> { }
+func a<L: Source<Item = int> + Drain<Item = string>>(x: L) -> L.Item = x.next()
+func b<L: Source<Item = int> + Drain<Item = int>>(x: L) -> L.Item = x.next()
+func c<L: Lines + Source<Item = int> + Source>(x: L) -> L.Item = x.next() + 1
+func d<L: Lines + Words>(x: L) -> L.Item = x.next()
+>> trait.unclear_type 5:65 `Item`: `L` has two types with the name `Item`
+>>   note: a type parameter of its own says which one is meant: `<K, T: Stored<Item = K> + …>`
+>> trait.unclear_type 8:37 `Item`: `L` has two types with the name `Item`
+>>   note: a type parameter of its own says which one is meant: `<K, T: Stored<Item = K> + …>`
+
+## literals with a type of their own for the type of another argument
+trait Kept { type Item }
+struct Letters { n: int }
+extend Letters: Kept { type Item = Set<char> }
+extend bool: Kept { type Item = float32 }
+struct Shelf<T: Kept> { of: T, all: List<T.Item> }
+func count<T: Kept>(all: List<T.Item>, of: T) -> int = all.count
+const a = count([['a'], [], ['b', 'c']], Letters(1))
+const b = Shelf(Letters(1), [['a'], ['b']]).with(all: [['c'], []])
+const c = Shelf(all: [0.5, 1], of: true)
+const names = ["a"]
+const d = count(names, Letters(1))
+const e = count(all: [['a']], of: false)
 
 ## what is written out takes on the type that follows
 trait Kept { type Item }
@@ -432,3 +458,16 @@ extend<A: Base> Urn<A>: Base { type Kiln = List<A.Kiln>; func f() -> int = 3 }
 func a<G: Upper>(g: Urn<G>) -> G.Kiln = 'a'
 func b<G: Highest>(g: G) -> Urn<G> = Urn(g)
 func c<G: Upper>(g: G) -> int = Urn<Urn<G>>(Urn(g)).f()
+
+## a trait that says what a type of the trait above is
+trait Cabin { type Gable; func reed() -> Self.Gable }
+trait Dune2: Cabin<Gable = int> { func more() -> Self? }
+trait Plain2: Cabin { func less() -> int }
+struct Ember<Quarry: Cabin> { vine: Quarry }
+extend string: Cabin { type Gable = int; func reed() -> int = 1 }
+func maple<T>(x: T) -> T = x
+func a<Q: Dune2>(h: Q) -> int = maple<List<Ember<Q>>>([]).count
+func b<Q: Plain2>(h: Q) -> int = maple<List<Ember<Q>>>([]).count
+func c<Q: Cabin<Gable = int>>(h: Q) -> int = maple<List<Ember<Q>>>([]).count
+func d<Q: Dune2>(h: Q) -> Ember<Q> = Ember(h)
+func e<Q: Dune2>(h: List<Ember<Q>>) -> int { let x: List<Ember<Q>> = []; return x.count }

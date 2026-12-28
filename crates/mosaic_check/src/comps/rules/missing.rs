@@ -1,18 +1,21 @@
-//! Services that the app and the tests need, and that nobody gives them: only one with a body for everything is there by
-//! itself.
+//! Services and contexts that the app and the tests need, and that nobody gives them: only a service with a body for
+//! everything and a context with a value are there by themselves.
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::visit::{Visitor, read::walk_expr};
-use mosaic_ir::{CompId, Component, Expr, ExprKind, FuncBody, FuncId, ServiceId};
+use mosaic_ir::{
+    CellKind, CompId, Component, ContextId, Expr, ExprKind, FuncBody, FuncId, ServiceId, View,
+};
 
 use mosaic_syntax::ast::ItemKind;
 
+use super::walk::{Part, each_in_block, provides_of};
 use crate::checker::Checker;
 use crate::comps::{CompInfo, Sort};
 use crate::decl::Needed;
 use crate::hash::Set;
-use crate::services::{Level, Needs, Start};
+use crate::services::{Level, Missing, Need, Needs, Start};
 use crate::text::list_of_names;
 
 /// What is shown or made, and where the program says so.
@@ -26,6 +29,11 @@ struct Place {
 }
 
 impl Checker<'_> {
+    /// Whether a context has no value of its own, so that something has to provide it.
+    pub(crate) fn is_required(&self, id: ContextId) -> bool {
+        (self.contexts.get(id)).is_some_and(|place| place.ast.default.is_none())
+    }
+
     /// Several functions of a component that use the same service without saying so are one mistake: it lacks a `consume`.
     pub(crate) fn consume_for_all(&mut self) {
         let comps = self.comps.iter_enumerated();
@@ -67,15 +75,23 @@ impl Checker<'_> {
             levels.push(Level {
                 span: app.span,
                 entries: entries.collect(),
-                around: self.apps.unclear.clone(),
+                around: self
+                    .apps
+                    .unclear
+                    .iter()
+                    .copied()
+                    .map(Need::Service)
+                    .collect(),
             });
-            let given: Vec<_> = app.provides.iter().map(|(service, _)| *service).collect();
-            let unclear = &self.apps.unclear;
+            let services = app.provides.iter().map(|(id, _)| Need::Service(*id));
+            let contexts = app.contexts.iter().map(|(id, _)| Need::Context(*id));
+            let given: Vec<Need> = services.chain(contexts).collect();
+            let unclear = self.apps.unclear.iter().copied().map(Need::Service);
             let place = |comp, own| Place {
                 start: Start {
                     comp,
                     props: None,
-                    provided: given.iter().chain(unclear).copied().collect(),
+                    provided: given.iter().copied().chain(unclear.clone()).collect(),
                     own,
                 },
                 span: app.span,
@@ -106,9 +122,12 @@ impl Checker<'_> {
             }
         }
         for test in &self.program.tests {
+            let contexts = test.contexts.iter().map(|(id, _)| Need::Context(*id));
+            let around: Vec<Need> = contexts.collect();
+            let services = test.services.iter().map(|(id, _)| Need::Service(*id));
             let mut code = TestCode {
                 checker: self,
-                given: test.services.iter().map(|(service, _)| *service).collect(),
+                given: services.chain(around.iter().copied()).collect(),
                 is_unclear: self.unclear_with.contains(&test.span),
                 places: &mut places,
                 levels: &mut levels,
@@ -118,36 +137,109 @@ impl Checker<'_> {
             };
             code.func(test.func);
             let entries = test.services.iter().map(|(of, value)| (*of, &value.expr));
-            code.entries(&entries.collect::<Vec<_>>(), Vec::new(), test.span);
+            code.entries(&entries.collect::<Vec<_>>(), around, test.span);
             found.append(&mut code.missing);
         }
         self.service_circles(&levels);
         for (service, span) in found {
             self.report(self.nobody_provides(service, span, None, false));
         }
+        let contexts = (0..self.contexts.len()).map(|i| ContextId(i as u32));
+        let required: Vec<ContextId> = contexts.filter(|id| self.is_required(*id)).collect();
         let services = &self.program.services;
-        if services.iter().all(|service| service.default.is_some()) {
+        if required.is_empty() && services.iter().all(|service| service.default.is_some()) {
             return;
         }
         let mut problems = Vec::new();
-        let mut needs = Needs::new(&self.program);
+        let mut needs = Needs::new(&self.program, required);
         let mut seen = Set::default();
         for place in &places {
             for missing in needs.missing(&place.start) {
                 // The first user of each is enough.
-                if seen.insert((place.of, missing.service)) {
+                if seen.insert((place.of, missing.what)) {
                     problems.push((missing, place.span, place.is_app));
                 }
             }
         }
         for (service, span, app) in in_app {
-            if seen.insert((app, service)) {
+            if seen.insert((app, Need::Service(service))) {
                 self.report(self.nobody_provides(service, span, None, true));
             }
         }
-        for (missing, span, is_app) in problems {
-            self.report(self.nobody_provides(missing.service, span, Some(missing.user), is_app));
+        for (Missing { what, user }, span, is_app) in problems {
+            self.report(match what {
+                Need::Service(id) => self.nobody_provides(id, span, Some(user), is_app),
+                Need::Context(id) => self.context_missing(id, span, Some(user), is_app),
+            });
         }
+    }
+
+    /// The diagnostic about a context without a value that nothing provides. `user` is the component that needs it.
+    pub(crate) fn context_missing(
+        &self,
+        id: ContextId,
+        span: Span,
+        user: Option<CompId>,
+        is_app: bool,
+    ) -> Diagnostic {
+        let name = self.program.contexts[id].name;
+        let by = user.map(|comp| self.comps[comp].name);
+        let needs = by.map_or_else(|| "this needs".to_owned(), |by| format!("`{by}` needs"));
+        let message = format!("{needs} the context `{name}`, and nothing provides it");
+        let mut diagnostic = Diagnostic::error("context.missing", span, message);
+        let consumed = user.and_then(|comp| {
+            let mut consumed = self.comps[comp].consumed.iter();
+            consumed.find(|c| c.what == Needed::Context(id))
+        });
+        if let Some(consumed) = consumed.filter(|c| !self.project.is_std(c.name.span.file)) {
+            diagnostic = diagnostic.label(consumed.name.span, "it is needed here");
+        }
+        let givers = self.givers_of(id);
+        if let Some(by) = by.filter(|_| !givers.is_empty()) {
+            let (provide, inside) = match givers.len() {
+                1 => ("provides", "it"),
+                _ => ("provide", "one of them"),
+            };
+            return diagnostic.note(format!(
+                "{} {provide} it for what is inside: put `{by}` into {inside}",
+                list_of_names(givers.iter())
+            ));
+        }
+        let services = &self.program.services;
+        let is_shown = user.is_some_and(|comp| {
+            let of = self.program.comps[comp].implements.as_ref();
+            of.is_none_or(|of| services[of.service].default != Some(comp))
+        });
+        diagnostic.note(match (is_app, is_shown) {
+            (true, true) => format!(
+                "provide it around the views that need it, `provide {name} = … {{ … }}`, or in the app for all of them, `provide {name} = …`"
+            ),
+            (true, false) => format!("provide it in the app: `provide {name} = …`"),
+            (false, _) => format!("give it one: `with {{ {name}: … }}`"),
+        })
+    }
+
+    /// The components that provide a context for the views that they are given.
+    fn givers_of(&self, id: ContextId) -> Vec<Symbol> {
+        let program = &self.program;
+        let mut givers = Vec::new();
+        for (comp, of) in program.comps.iter_enumerated() {
+            let mut gives = false;
+            let provides = provides_of(of).into_iter();
+            for (_, body) in provides.filter(|(what, _)| *what == Need::Context(id)) {
+                each_in_block(program, comp, body, &mut |part| {
+                    if let Part::View(View::Slot { value, .. }) = part
+                        && let ExprKind::Cell(cell) = value.expr.kind
+                    {
+                        gives |= matches!(of.cells[cell].kind, CellKind::Prop);
+                    }
+                });
+            }
+            if gives {
+                givers.push(of.name);
+            }
+        }
+        givers
     }
 
     fn nobody_provides(
@@ -310,7 +402,7 @@ fn capital(name: &str) -> String {
 /// Goes through what a test does itself.
 struct TestCode<'t, 'a> {
     checker: &'t Checker<'a>,
-    given: Vec<ServiceId>,
+    given: Vec<Need>,
     /// What it is given isn't known.
     is_unclear: bool,
     places: &'t mut Vec<Place>,
@@ -346,9 +438,9 @@ impl TestCode<'_, '_> {
         }
     }
 
-    /// The entries of a `with`, with the services that are provided around it. They see each other, and an implementation
+    /// The entries of a `with` for services, with what is provided around them. They see each other, and an implementation
     /// that uses its own service gets the one around it.
-    fn entries(&mut self, entries: &[(ServiceId, &Expr)], around: Vec<ServiceId>, of: Span) {
+    fn entries(&mut self, entries: &[(ServiceId, &Expr)], around: Vec<Need>, of: Span) {
         let mut level = Vec::new();
         for (service, value) in entries {
             let ExprKind::MakeService(comp, _) = &value.kind else {
@@ -357,12 +449,12 @@ impl TestCode<'_, '_> {
                 continue;
             };
             level.push((*service, Some(*comp)));
-            let given = entries.iter().map(|(other, _)| other).chain(&around);
+            let given = entries.iter().map(|(other, _)| Need::Service(*other));
             let start = Start {
                 comp: *comp,
                 props: None,
-                provided: given.copied().collect(),
-                own: Some(*service).filter(|service| !around.contains(service)),
+                provided: given.chain(around.iter().copied()).collect(),
+                own: Some(*service).filter(|id| !around.contains(&Need::Service(*id))),
             };
             self.place(start, value.span, of);
             walk_expr(self, value);
@@ -377,7 +469,7 @@ impl TestCode<'_, '_> {
     }
 
     fn needs(&mut self, service: ServiceId, span: Span) {
-        let is_there = self.given.contains(&service)
+        let is_there = self.given.contains(&Need::Service(service))
             || self.is_unclear
             || self.checker.program.services[service].default.is_some();
         // The entry after `with` is one mistake, however often the service is used.
@@ -425,16 +517,18 @@ impl Visitor for TestCode<'_, '_> {
                 for (_, value) in &render.contexts {
                     self.expr(value);
                 }
-                let own = render.services.iter().map(|(service, _)| service);
+                let contexts = render.contexts.iter().map(|(id, _)| Need::Context(*id));
+                let around: Vec<Need> = self.given.iter().copied().chain(contexts).collect();
+                let own = render.services.iter().map(|(id, _)| Need::Service(*id));
                 let start = Start {
                     comp: render.comp,
                     props: Some((self.at, render.props.clone())),
-                    provided: self.given.iter().chain(own).copied().collect(),
+                    provided: around.iter().copied().chain(own).collect(),
                     own: None,
                 };
                 self.place(start, e.span, e.span);
                 let entries = render.services.iter().map(|(of, value)| (*of, value));
-                self.entries(&entries.collect::<Vec<_>>(), self.given.clone(), e.span);
+                self.entries(&entries.collect::<Vec<_>>(), around, e.span);
                 return;
             }
             _ => {}

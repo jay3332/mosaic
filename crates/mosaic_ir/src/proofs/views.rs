@@ -113,6 +113,9 @@ pub(super) fn each_code<'p>(program: &'p Program, f: Found<'_, 'p>) {
     for (id, comp) in program.comps.iter_enumerated() {
         component(id, comp, f);
     }
+    for (_, value) in program.app.iter().flat_map(|app| &app.contexts) {
+        f(None, value, Goes::Nowhere);
+    }
     for (_, provided) in program.app.iter().flat_map(|app| &app.provides) {
         service(None, provided, f);
     }

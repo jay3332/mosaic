@@ -8,7 +8,9 @@ use crate::program::{LOAD, LOADING, READY};
 use crate::ui::*;
 use crate::value::Value;
 
-/// Names of keys that do nothing here but move the focus.
+/// Keys that no control uses.
+const KEYS: &[&str] = &["f2", "f3", "f4", "f8"];
+/// What is typed.
 const TEXTS: &[&str] = &["", "a", "hi", "x1", "one two", "é", "12", "\"", "ä🙂"];
 
 impl Gen {
@@ -83,6 +85,7 @@ impl Gen {
                 let handler = Handler {
                     event: EventName::Library("click"),
                     params: Vec::new(),
+                    key: None,
                     body,
                 };
                 let children = Some(vec![View::Text(label)]);
@@ -280,9 +283,33 @@ impl Gen {
             Handler {
                 event: EventName::Library("change"),
                 params: vec![Some(id)],
+                key: None,
                 body,
             }
         })
+    }
+
+    /// Handlers for keys: any number with a condition. Each is asked if those before it leave the key.
+    pub(super) fn key_handlers(&mut self) -> Vec<Handler> {
+        let count = self.rng.below(4) + 1;
+        let handler = |g: &mut Self| {
+            let id = g.name();
+            let named = g.chance(85).then(|| *g.rng.pick(KEYS));
+            // A condition can be asked for a key that another handler uses in the end.
+            let effects = std::mem::replace(&mut g.effects, false);
+            let conds = match named.is_none() || g.chance(60) {
+                true => g.conds(2),
+                false => Vec::new(),
+            };
+            g.effects = effects;
+            Handler {
+                event: EventName::Library("key"),
+                params: vec![named.map(|_| id)],
+                key: Some(OfKey { named, conds }),
+                body: g.reaction(2, true),
+            }
+        };
+        (0..count).map(|_| self.scoped(handler)).collect()
     }
 
     fn use_of(&mut self, part: usize, depth: u32) -> View {
@@ -339,6 +366,7 @@ impl Gen {
                 Handler {
                     event: EventName::Own(i),
                     params: params[..count].to_vec(),
+                    key: None,
                     body,
                 }
             }));
@@ -606,10 +634,15 @@ impl Gen {
                 Action::ClickAt(role, at)
             })
         };
-        match self
-            .rng
-            .weighted([12, 3, 3, 5, if has_timers { 8 } else { 0 }, 1])
-        {
+        match self.rng.weighted([
+            12,
+            3,
+            3,
+            5,
+            if has_timers { 8 } else { 0 },
+            1,
+            if self.has.keys { 7 } else { 0 },
+        ]) {
             0 => click(self, "button"),
             1 => click(self, "checkbox"),
             2 => click(self, "switch"),
@@ -635,6 +668,7 @@ impl Gen {
                     0.0, 1.0, 5.0, 10.0, 15.0, 20.0, 50.0, 100.0, 1000.0,
                 ])))
             }
+            6 => Some(Action::Press(*self.rng.pick(KEYS))),
             _ => {
                 let width = f64::from(self.rng.below(12) as u32 * 100 + 200);
                 Some(Action::Resize(width, 700.0))

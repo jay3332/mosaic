@@ -36,6 +36,24 @@ fn the_page_keeps_the_answers() {
     folder.run(&["audit", "--complete"]).ended(1);
 }
 
+/// Otherwise both files change with the folder in which somebody runs the command.
+#[test]
+fn places_are_seen_from_the_package() {
+    let folder = Folder::new(&[
+        ("shop/mosaic.toml", "name = \"shop\"\nversion = \"0.1.0\"\n"),
+        (
+            "shop/src/main.mos",
+            "export component App {\n  Column(pad: 16px) { Text(\"More\", href: \"https://ana.example\") }\n}\n",
+        ),
+    ]);
+    folder.run(&["audit", "shop"]).ended(0);
+    for name in ["shop/audit.md", "shop/audit.json"] {
+        let text = folder.read(name);
+        assert!(text.contains("src/main.mos:2:"), "{text}");
+        assert!(!text.contains("shop/src"), "{text}");
+    }
+}
+
 #[test]
 fn a_page_of_somebody_else_stays() {
     let folder = Folder::package(MAIN);

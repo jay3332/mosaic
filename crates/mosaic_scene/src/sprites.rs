@@ -122,6 +122,10 @@ impl Brush<'_> {
             self.m.then_inner(&Affine::rotate(sprite.rotate))
         };
         let (center, half) = self.place(&area, &turn);
+        // Somewhere that isn't a place, or without an end. It would cover a pixel at the start.
+        if !center.iter().chain(&half).all(|v| v.is_finite()) {
+            return;
+        }
         let covered = PxRect {
             left: (center[0] - half[0]) as f32,
             top: (center[1] - half[1]) as f32,

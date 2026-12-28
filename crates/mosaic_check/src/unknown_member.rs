@@ -5,7 +5,6 @@ use crate::checker::Checker;
 use crate::decl::{Def, MemberId, MemberKind, Source};
 use crate::members::{Candidate, Env, Unfit, Written};
 use crate::suggest::{OWN_THEME, Use, foreign, foreign_where};
-use crate::syms::sym;
 use crate::text::{list_of_names, similar};
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{TraitId, Ty, TyId, TypeTable};

@@ -54,7 +54,7 @@ component NotFound {
 - `Router()` is where the place of the moment is shown. Around it goes what is always there, such as a bar.
 - `:id` stands for any one part of the address, and `route.id` is what it was. `*rest` stands for whatever is left. The first route that fits is taken, so this one comes last.
 - In a browser these are real addresses: people can go back, and send them to each other. On a computer or a phone they work inside of the program.
-- `page(title: …)` is the title of the window and of the tab, for as long as the component is there. Other components keep the title of the window. It follows the state like everything else, as in `page(title: "$unread new letters")`. `description` says in a sentence what it is about: search engines show it below the title. Give the outermost component one, too, for places that have none. `picture` is for links that others share, and isn't built yet.
+- `page(title: …)` is the title of the window and of the tab, for as long as the component is there. Other components keep the title of the window. It follows the state like everything else, as in `page(title: "$unread new letters")`. `description` says in a sentence what it is about: search engines show it below the title. Give the outermost component one, too, for places that have none. `picture` is shown where people share a link to the page, if the app says where it is with `site = "https://…"`.
 - `Link` goes to a place. From a handler, use the service: `consume router`, then `router.push("/books/emma")`, and `router.back()`. After something is done, `router.back(to: "/books")` goes back to the list, however many pages came after it.
 
 With many places, the link, the address and the page of one of them easily get apart. A function is a value, so a list can keep the three together:
@@ -157,7 +157,27 @@ component CakePage {
 }
 ```
 
-`listed: false` keeps a page out of search engines, `also: ["/feed.xml"]` names other forms of it, and `about` takes structured data as `Json`.
+`listed: false` keeps a page out of search engines, and `also: ["/feed.xml"]` names other forms of it. `about` says what the page is about in a form that search engines read, and `std.facts` writes it: `about: facts.article(published: post.day, author: "Ana")`. It also has `product`, `restaurant`, `shop`, `event` and `questions`.
+
+People can follow a site with a feed. It is a file like any other:
+
+```mosaic
+import std.feed
+
+struct Post { title: string, address: string, day: Date }
+const posts = [Post("Lemon cake", "/lemon-cake", Date(2026, 11, 2))]
+
+app Kitchen {
+  site = "https://ana.example"
+  route "/" => Text("Ana cooks")
+  route "/feed.xml" => feed.write(
+    title: "Ana cooks",
+    entries: posts.map(post => feed.Entry(title: post.title, address: post.address, day: post.day)),
+  )
+}
+```
+
+For a place with opening hours, `facts.is_open(hours, zone: "Europe/Vienna", at: now)` knows whether it is open, wherever the person is. The time comes from `mount { now = clock.now() }`, with `state now: Instant? = none`, because a view can't ask the clock itself.
 
 `mosaic build` makes a file for each place that it knows, and more around them:
 
