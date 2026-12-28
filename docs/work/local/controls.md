@@ -1,7 +1,7 @@
 # More controls
 
 Status: working
-Updated: 2026-12-28 21:25 UTC
+Updated: 2026-12-28 21:54 UTC
 Paths: std/ui/{pickers,dates,overlays,navigation}.mos, std/core/dates.mos, site/previews/src/{chip_field,date_range_field}.mos
 
 By the ninth machine: a part of entry 21 in [additions.md](../../design/additions.md#what-is-still-missing).
