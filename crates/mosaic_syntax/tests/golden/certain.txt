@@ -2797,7 +2797,8 @@ func h(xs: List<int>) = xs.each(x => { a(x), b(x) })
     fix (Likely): use brackets
 10:32 error syntax.map at `{`: lists and sets are written with brackets: `[a, b]`
     fix (Certain): use brackets
-11:44 error syntax.same_line at `,`: expected an operator or a new line, but found `,`
+11:44 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): write `;`
 ---
 const a: Set<int> = [1, 2]
 const b = [f(1, 2), "x${1}"]
@@ -2809,7 +2810,7 @@ const d = { a, b }
 const e = {1: "a", 2: "b"}
 const f = {'a': 1}
 func g() -> List<int> { return [n + 1, 2] }
-func h(xs: List<int>) = xs.each(x => { a(x), b(x) })
+func h(xs: List<int>) = xs.each(x => { a(x); b(x) })
 7:11 error syntax.map at `{`: lists and sets are written with brackets: `[a, b]`
     fix (Likely): use brackets
 8:11 error syntax.map at `{`: maps are written with brackets: `[key: value]`
@@ -2818,7 +2819,6 @@ func h(xs: List<int>) = xs.each(x => { a(x), b(x) })
 9:11 error syntax.map at `{`: maps are written with brackets: `[key: value]`
     note: A struct is made with `Name(field: value)`.
     fix (Likely): use brackets
-11:44 error syntax.same_line at `,`: expected an operator or a new line, but found `,`
 
 === types that a trait describes, from Rust and Swift
 func f(a: impl A) -> int = a.one()
