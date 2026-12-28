@@ -1,7 +1,7 @@
 # Lists of a fixed length: `T[4]`
 
 Status: working
-Updated: 2026-12-28 10:08 UTC
+Updated: 2026-12-28 11:13 UTC
 Paths: crates/mosaic_syntax (types), crates/mosaic_check (`types.rs`, `body/place.rs`, `body/position.rs`, `refine/term.rs`), crates/mosaic_ir/src/mono/binary.rs, std/core/binary.mos
 
 By the ninth machine, on top of `local/enum-numbers`. **Taken from the list:** `T[n]` of [low-level.md 10](../../design/low-level.md#10-order-of-building), step 13.
@@ -20,7 +20,9 @@ Not done: a constant as the count, items of a type parameter, and native code th
 
 ## How it was tested
 
-Only `spec/check_grammar.py` so far: no problems.
+- `spec/check_grammar.py`: no problems.
+- With the command of Tool 52280535901, built from `local/lent`, which has this branch in it: the tests of `fixed_lists.mos` (8) and `selfs.mos` (2) pass in the interpreter.
+- **Not confirmed yet:** native code and JavaScript, the messages, format and clippy.
 
 ## Questions
 
