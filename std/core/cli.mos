@@ -212,6 +212,8 @@ component PlainProgram {
 /// A command line for tests, which has an input and remembers what is written:
 ///
 /// ```mosaic
+/// import std.cli.{TestCli, cli}
+///
 /// test "counts lines" with { cli: TestCli(reads: "a\n\nb\n") } {
 ///   expect await main(["--filled"]) == 0
 ///   expect cli.written == "2\n"

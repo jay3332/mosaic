@@ -138,6 +138,8 @@ After `render`, and after each function in this chapter that does something, the
 
 #example[
 ```mosaic
+import std.test.{TestClock}
+
 component Search {
   consume clock
   state query = ""

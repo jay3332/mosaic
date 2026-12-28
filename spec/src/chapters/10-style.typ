@@ -54,7 +54,9 @@ In words: under the theme $T$, a token has the value of its nearest definition, 
 
 #example[
 ```mosaic
-theme Orchard { look { hue = 140.0 } }
+import std.ui.{Base}
+
+theme Orchard: Base { look { hue = 140.0 } }
 
 theme Night: Orchard {
   look { dark = true }
@@ -82,6 +84,8 @@ At every place, one theme is #term("theme in force")[in force]. It is the progra
 
 #example[The name of the song is painted in the colors of `Night`, also when the app is light. The line around it has the color of the app's theme, because `line` is a value of `Player`.
 ```mosaic
+import std.ui.{Base}
+
 theme Night { look { dark = true } }
 
 component Player {
@@ -105,6 +109,8 @@ component Player {
 
 #example[The quotation begins at the right, with its line at the right of it. `Heart` asks which way it runs, and gets `.right_to_left`.
 ```mosaic
+import std.ui.{Base}
+
 component Heart {
   Text(if direction == .right_to_left { "right" } else { "left" })
 }
@@ -193,6 +199,8 @@ They can be combined with `&&`, `||`, `!` and parentheses, among themselves and 
 `self.hovered`, `self.pressed` and `self.focused` are ordinary values too, of the type `bool`. They say what `hovered`, `pressed` and `focused` are for the root view of the component, so they ask whether the pointer, a press or the focus is somewhere in it. While the component has no root view, they are `false`. A text can change with the card that it stands in:
 
 ```mosaic
+import std.ui.{Base}
+
 component Card {
   property title: string
   Column(pad: space.md, background: color.surface) {
@@ -215,6 +223,8 @@ A name is looked up in this order: a parameter, `let` or bound name, then a prop
 
 #example[`self.width` is the width of `Toolbar`, not that of the `Row`.
 ```mosaic
+import std.ui.{Base}
+
 component Toolbar {
   property busy: bool = false
   Row(
@@ -284,6 +294,8 @@ A `focus_ring` that can't be seen isn't inherited (#sec("input-focus")).
 
 #example[
 ```mosaic
+import std.ui.{Button}
+
 template Quiet for Button {
   set background = .clear
   when hovered { set background = color.hover }

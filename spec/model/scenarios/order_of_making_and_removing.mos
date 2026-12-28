@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// Everything that happens when things are made and removed.
 component App {
   state open = true

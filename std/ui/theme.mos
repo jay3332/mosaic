@@ -3,7 +3,9 @@
 //! Every token follows from the few values in `look`, so a new visual direction is one line:
 //!
 //! ```mosaic
-//! theme Orchard { look { hue = 140.0, roundness = 1.6 } }
+//! import std.ui.{Base}
+//!
+//! theme Orchard: Base { look { hue = 140.0, roundness = 1.6 } }
 //! ```
 //!
 //! Any hue gives readable text in light and dark. Single tokens can still be replaced, and whatever is made from them follows.

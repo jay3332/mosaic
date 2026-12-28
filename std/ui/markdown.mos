@@ -63,6 +63,9 @@ export enum Pictures {
 /// Shows the notes of GitHub, such as `> [!TIP]`, as a `Callout`, and all else as usual. This is what a `Markdown` without a `show` does.
 ///
 /// ```mosaic
+/// import std.markdown
+/// import std.markdown.{Block}
+///
 /// func own(block: Block, usual: View) -> View = match block {
 ///   case tag("forecast", values, _) => Forecast(city: values["city"] ?? "")
 ///   case _ => markdown.notes(block, usual)

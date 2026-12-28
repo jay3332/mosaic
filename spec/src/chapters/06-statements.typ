@@ -408,6 +408,9 @@ Neither #code-ref("effect.hidden") nor #code-ref("lambda.stale") is given for th
 
 #example[
 ```mosaic
+import std.threads.{in_background}
+import std.ui.{Button}
+
 component Report {
   state rows: List<float> = []
   state shown = ""

@@ -119,6 +119,9 @@ route "/*rest" => NotFound()
 If the expression after `=>` is no call of a component, the route is a #term[file] of the program: a constant expression with a `string` or `Bytes`. In a `for` there is one for each item.
 
 ```mosaic
+import std.json
+import std.url
+
 struct Post { name: string, title: string, text: string }
 const posts = [Post("rice", "Rice", "Wash it first.")]
 component PostPage { property post: Post; Text(post.text) }

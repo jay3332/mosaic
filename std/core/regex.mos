@@ -18,6 +18,8 @@
 /// A pattern for texts.
 ///
 /// ```mosaic
+/// import std.regex.{Regex}
+///
 /// const day: Regex = Regex.of("(?<year>\\d{4})-(?<month>\\d\\d)")
 ///
 /// func year(text: string) -> string? = day.find(text)?.named("year")
@@ -131,6 +133,8 @@ export struct Regex {
   /// The text with `change(match)` in the place of every match.
   ///
   /// ```mosaic
+  /// import std.regex.{Regex}
+  ///
   /// const name: Regex = Regex.of("(\\w+), (\\w+)")
   ///
   /// func turned(text: string) -> string = name.replace_each(text, m => "${m.group(2)} ${m.group(1)}")

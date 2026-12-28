@@ -273,6 +273,8 @@ Positions follow from `justify` (#sec("layout-justify")). The default of `align`
 
 #example[A `Row` that is 320 wide, with `pad: 16px` and `gap: 12px`. Its content box is 288 wide, and 264 are left without the two gaps.
 ```mosaic
+import std.ui.{Avatar, Button}
+
 component InviteRow {
   property name: string
   event invite()
@@ -384,6 +386,8 @@ Each child is then placed in its cell as in a `Box`, and moved down by $z(c)$.
 
 #example[A page with a head, a part that takes the rest, and a foot. The scroll is as high as what the other two leave.
 ```mosaic
+import std.ui.{Button, Heading}
+
 component Letter {
   property text: string
   Grid(columns: 1, rows: [.hug, 1fr, .hug], gap: space.md, height: .fill) {
@@ -661,6 +665,8 @@ Other functions of a `layout` or `draw` are for itself. One that nothing in it u
 
 #example[Columns of equal width. Each child goes into the lowest one.
 ```mosaic
+import std.drawing.{Children, Limits, Size}
+
 layout Masonry(columns: int, gap: px) {
   func arrange(children: Children, limits: Limits) -> Size {
     let column = (limits.width - gap * (columns - 1)) / columns
@@ -678,6 +684,8 @@ With an unlimited width it returns that width, so its natural width is that of i
 
 #example[Everything behind it seen through waves.
 ```mosaic
+import std.drawing.{Point, Size}
+
 draw Water(time: Duration, height: px = 4px) {
   func pixel(at: Point, size: Size, behind: Layer) -> Color {
     let push = height * (at.y / 12px + time / 300ms).sin()

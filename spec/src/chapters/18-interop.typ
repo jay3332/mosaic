@@ -170,6 +170,8 @@ In `js`, a function can also give a function, on its own, in `T?` or in `Result<
 A `string`, `Bytes` or a list of numbers that C gives, as its result or through an `out` parameter, is an address. What is there is copied right after the call. Behind the type stands what the address doesn't say (#nt("ExternGiven")):
 
 ```mosaic
+import std.binary.{Bytes}
+
 extern c "pack.h" {
   type Row = "row *"
   func pack(data: Bytes, out size: int) -> Bytes count: size free: "pack_free"
@@ -190,6 +192,8 @@ If the count is negative or doesn't fit into 64 bits, or the address is null, th
 *What C keeps.* `keep` in front of a parameter of a function in `c` says that C goes on using the memory, or the function, after the call (#nt("ExternParam")):
 
 ```mosaic
+import std.binary.{Bytes}
+
 extern c "sqlite3.h" link "sqlite3" {
   type Database = "sqlite3*" close: sqlite3_close cancel: sqlite3_interrupt
   func sqlite3_close(db: Database) -> int

@@ -141,6 +141,8 @@ The click then happens as usual. A press with the secondary button, or one that 
 
 #example[The inner button is clicked alone.
 ```mosaic
+import std.ui.{Button}
+
 component Mail {
   property subject: string
   event open()
@@ -369,6 +371,9 @@ If `claim()` is called while an event is being offered, the event goes no furthe
 
 #example[A press that moves far enough sideways. If a finger scrolls the list around it instead, the list claims the press, and the gesture is `idle` again.
 ```mosaic
+import std.drawing.{Point}
+import std.input.{Direction, claim}
+
 gesture Swipe(threshold: px = 48px) {
   event end(direction: Direction)
   state origin: Point = .zero

@@ -1,3 +1,5 @@
+import std.test.{TestClock}
+
 /// At the end of a test, what it rendered is removed like a window that is closed, and then the services.
 component App {
   consume store, clock

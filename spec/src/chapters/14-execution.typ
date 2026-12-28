@@ -89,6 +89,8 @@ The result of an operation that was dropped does nothing either.
 
 #example[One click is one turn. `total` is 2 when `print` reads it, and the screen changes once.
 ```mosaic
+import std.ui.{Button}
+
 component Twice {
   state count = 0
   computed total = count * 2
@@ -138,6 +140,8 @@ In words: the cell has the new value afterwards. It counts as a change only if t
 
 #example[The click takes the last name away. To find out whether the text is out of date, `people[1]` is evaluated and would stop the program. But the text is removed in the same update, so nothing reads `person` any more, and the program goes on.
 ```mosaic
+import std.ui.{Button}
+
 component Names {
   state people = ["Ana", "Ben"]
   Column {
@@ -270,6 +274,8 @@ Handlers of `disappear`, `defer`s, and async functions that are started in a pas
 
 #example[`old` is removed first, and its handler sets `n`. But the piece `n > 0` wasn't noted when the update of `Later` started. So `second` is made in this round, and `first` in the next one. Both are there before anything is painted.
 ```mosaic
+import std.ui.{Button}
+
 component Later {
   state open = true
   state n = 0
@@ -347,6 +353,8 @@ Too many active calls and full memory are stops like the others (#sec("statement
 An `app` can have a block `on stop(p) { … }`. It isn't a way back: the program has stopped, and stays so. It can save what would be lost, and note what has happened.
 
 ```mosaic
+import std.ui.{TextArea}
+
 service drafts {
   state text = ""
   func write(new: string) { text = new }

@@ -1,3 +1,6 @@
+import std.test.{TestClock}
+import std.ui.{Button}
+
 /// Bank uses the clock that stands after it, and so does a service that the test doesn't name.
 component App {
   consume payments, ticker

@@ -183,6 +183,8 @@ export service TestLog {
 /// everything that `random` has: `test "…" with { random: TestRandom(seed: 7) } { … }`. A function can get its numbers from one, too:
 ///
 /// ```mosaic
+/// import std.test.{TestRandom}
+///
 /// test "a die has six sides" {
 ///   let random = TestRandom(seed: 7)
 ///   for _ in 1..100 { expect random.int(1, 6) <= 6 }
@@ -199,6 +201,8 @@ export service TestRandom for random {
 /// A `storage` that is empty at first, for tests of a program that can't keep something.
 ///
 /// ```mosaic
+/// import std.test.{TestStorage}
+///
 /// test "says that nothing is saved" {
 ///   let storage = TestStorage(fails: .full)
 ///   let view = render Notes() with { storage }
@@ -245,6 +249,8 @@ export service TestClipboard for clipboard {
 /// Remembers messages in place of showing them.
 ///
 /// ```mosaic
+/// import std.test.{TestClock, TestNotifications}
+///
 /// test "says when it can't tell" {
 ///   let clock = TestClock()
 ///   let view = render Timer() with { clock, notifications: TestNotifications(allowed: false) }

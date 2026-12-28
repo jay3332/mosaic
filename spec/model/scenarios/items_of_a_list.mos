@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// Items that are gone are removed from the last to the first, then the new ones are made, then the others get their new values.
 component App {
   state names = ["a", "b", "c", "d"]

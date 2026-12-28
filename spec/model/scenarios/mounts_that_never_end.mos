@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 /// Each item that is mounted makes the next one, all before the frame can be painted.
 component App {
   state n = 0

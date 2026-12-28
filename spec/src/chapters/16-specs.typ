@@ -29,6 +29,8 @@ The expressions after `given` and `assert` have the type `bool` and are pure. Th
 
 #example[
 ```mosaic
+import std.ui.{Base}
+
 component PriceTag {
   property label: string
   property cents: int
@@ -179,6 +181,8 @@ A #term[transition] `t` is one turn, from one state to the next:
 
 #example[In `paying`, the service may answer with an error or never. It can also answer with `.ok`, so `.paid` is reachable. If the button for another try were missing, the state `failed` would refute the first assertion.
 ```mosaic
+import std.ui.{Button}
+
 enum Step { case review, case paying, case failed(string), case paid }
 
 service payments {
