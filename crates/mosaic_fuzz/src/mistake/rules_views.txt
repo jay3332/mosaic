@@ -170,6 +170,8 @@ component Alpha { state ‹alpha¦hovered› = false; Row(when «hovered» { set
 === style.rule_property
 component Alpha { property a: int = 1; "$a" }
 component Bravo { Alpha(when hovered { set ‹opacity = 50%¦a = 2› }) }
+=== view.lazy warning view
+«Column(lazy: true) { for i in 0..<9 { Text("$i")‹¦; Divider()› } }»
 === style.literal warning view
 Row(gap: ‹raw ¦›3px) { "alpha" }
 === style.literal warning view
