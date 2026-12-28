@@ -81,11 +81,7 @@ impl Facts {
 
     /// Something with effects was called, or the code has waited: every state may have changed.
     pub fn effect(&mut self, terms: &Terms) {
-        self.end(|term| {
-            terms.mentions(term, |name| {
-                matches!(terms.stability(name), Stability::State | Stability::Derived)
-            })
-        });
+        self.end(|term| terms.mentions(term, |name| terms.stability(name).follows_states()));
     }
 
     /// Ends the facts that `old` has too and that are about one of these parts, or about a state if `states`. Gives the name in the
@@ -115,6 +111,11 @@ impl Facts {
         gone
     }
 
+    /// For code that runs later in the same function, when every variable and state may have another value.
+    pub fn fixed(&mut self, terms: &Terms) {
+        self.end(|term| terms.mentions(term, |name| terms.stability(name) != Stability::Fixed));
+    }
+
     /// Whether nothing is known.
     pub fn is_empty(&self) -> bool {
         self.list.is_empty()
@@ -125,8 +126,7 @@ impl Facts {
         let keeps: Vec<u32> = keeps.iter().filter_map(|t| terms.variable(*t)).collect();
         self.end(|term| {
             terms.mentions(term, |name| {
-                matches!(terms.stability(name), Stability::State | Stability::Derived)
-                    && !keeps.contains(&name)
+                terms.stability(name).follows_states() && !keeps.contains(&name)
             })
         });
     }

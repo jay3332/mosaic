@@ -3,8 +3,8 @@
 use std::fmt::{Debug, Display};
 
 use mosaic_ir::{
-    BinaryOp, CellId, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, LocalId, Pattern,
-    PatternVar, RefinedId, StmtKind, Ty, TyId, TypeTable, UnaryOp,
+    Arm, BinaryOp, CellId, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, LocalId, Pattern,
+    PatternVar, Quantifier, RefinedId, StmtKind, Ty, TyId, TypeTable, UnaryOp,
 };
 
 use super::proof::{has_errors, is_never};
@@ -223,6 +223,8 @@ impl Reader<'_, '_> {
                 let (c, a, b) = (self.term(c), self.term(a), self.term(b));
                 self.c.terms.choose(c, a, b)
             }
+            ExprKind::Match(value, arms) if kind != Kind::Other => self.arms(value, arms, ty),
+            ExprKind::Quantifier(q) => self.quantifier(q, ty),
             ExprKind::Is(value, pattern) => {
                 let subject = Subject {
                     expr: Some(value),
@@ -318,6 +320,76 @@ impl Reader<'_, '_> {
             }
             _ => self.fresh(ty),
         }
+    }
+
+    /// The same `forall` about the same values is the same condition, whatever its names are. What it says about each item isn't known here.
+    fn quantifier(&mut self, q: &Quantifier, ty: TyId) -> Term {
+        let domain = self.term(&q.domain);
+        // The names of an inner one are others than those around it.
+        let mut inside = 0;
+        let mut count = |e: &Expr| {
+            mosaic_ir::visit::each_expr(e, &mut |e| {
+                inside += u32::from(matches!(e.kind, ExprKind::Quantifier(_)));
+            });
+        };
+        count(&q.body);
+        q.filter.iter().for_each(&mut count);
+        let item = match self.c.kind(self.c.underlying(q.domain.ty)) {
+            Ty::List(item) | Ty::Set(item) => *item,
+            _ => return self.fresh(ty),
+        };
+        let kind = self.c.kind_of(item);
+        let before: Vec<Option<Term>> = (q.names.iter().enumerate())
+            .map(|(i, name)| {
+                let shown = named("", (inside, i, item));
+                let term = self.c.terms.unknown(shown.as_str(), &[], kind, None);
+                self.locals.insert(*name, term)
+            })
+            .collect();
+        let mut parts = vec![domain];
+        parts.extend(q.filter.as_ref().map(|filter| self.term(filter)));
+        parts.push(self.term(&q.body));
+        for (name, term) in q.names.iter().zip(before) {
+            match term {
+                Some(term) => self.locals.insert(*name, term),
+                None => self.locals.remove(name),
+            };
+        }
+        let word = if q.exists { "exists" } else { "forall" };
+        self.unknown(&named(word, q.names.len()), &parts, ty)
+    }
+
+    /// The value of a `match`, or of `a ?? b`, which is one: that of the first arm whose pattern matches.
+    fn arms(&mut self, value: &Expr, arms: &[Arm], ty: TyId) -> Term {
+        // With more of them, a proof would have too many cases.
+        const MOST: usize = 8;
+        let is_plain = |arm: &Arm| arm.guard.is_none() && !is_never(&arm.body);
+        if arms.is_empty() || arms.len() > MOST || !arms.iter().all(is_plain) {
+            return self.fresh(ty);
+        }
+        let of = self.term(value);
+        let mut found = Vec::new();
+        for arm in arms {
+            let subject = Subject {
+                expr: Some(value),
+                term: of,
+                ty: value.ty,
+            };
+            let mut bound = Vec::new();
+            let matches = self.pattern(subject, &arm.pattern, &mut bound);
+            for (var, term) in bound {
+                if let PatternVar::Local(local) = var {
+                    self.locals.insert(local, term);
+                }
+            }
+            found.push((matches, self.term(&arm.body)));
+        }
+        // Some arm matches always, so the last one does if no other has.
+        let (_, last) = found.pop().expect("there is an arm");
+        let arms = found.into_iter().rev();
+        arms.fold(last, |other, (matches, body)| {
+            self.c.terms.choose(matches, body, other)
+        })
     }
 
     fn binary(&mut self, op: BinaryOp, a: Term, b: Term, side: TyId, ty: TyId) -> Term {

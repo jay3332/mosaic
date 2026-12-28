@@ -336,14 +336,11 @@ impl Writer {
                 }
                 self.readers.push((name, place.vars.clone()));
             }
-            // For the checker, a computed value may read any state.
             18..26 if is_own && self.home == Home::State => {
                 let name = self.fresh("whole");
                 let member = format!("  computed {name} = {}\n", place.text);
                 self.members.push_str(&member);
                 place = place.read_by(|_| name.clone());
-                place.vars = self.all_at(Home::State);
-                place.is_computed = true;
                 self.readers.push((name, place.vars.clone()));
             }
             26..36 if place.base == Base::Int => {
