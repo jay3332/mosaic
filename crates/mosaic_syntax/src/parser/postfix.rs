@@ -173,7 +173,14 @@ impl Parser<'_> {
     #[inline(never)]
     fn index(&mut self, object: Expr) -> Expr {
         let open = self.pos;
-        let mut parts = self.list("an index", |p| p.starts_operand().then(|| p.expr()));
+        let list = object.span;
+        let mut parts = self.list("an index", |p| {
+            let index = p.starts_operand().then(|| p.expr());
+            if p.at_foreign_slice() {
+                return p.foreign_slice(list, open, index);
+            }
+            index
+        });
         if parts.len() == 1 {
             self.lonely_comma("an index is a single value, without a comma");
         }
