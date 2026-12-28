@@ -17,7 +17,7 @@ use mosaic_solver::{Formula, Rational, Term};
 
 use super::{Environment, IssueKind, Limits, Machine, Rounded, WorkedOut};
 use crate::boxes::{Answer, Answers, Arrange, Arranged, Geometry, Measured, NodeId, Spot};
-use crate::math::{Cx, Range, is_false};
+use crate::math::{Cx, Range, is_false, is_true};
 use crate::scene::At;
 use crate::scope::{Instance, Scope};
 use crate::value::{List, Value};
@@ -65,6 +65,8 @@ pub(crate) struct Layout<'p> {
     shown: Option<CompId>,
     theme: super::InForce,
     scope: Scope,
+    /// When a property has a value that isn't known at all.
+    wrong: Formula,
     func: FuncId,
     uses_height: bool,
 }
@@ -109,11 +111,24 @@ impl<'p> Machine<'p> {
                 })
             })
         });
-        // Where it stops, nothing is known.
-        if issues.iter().any(|issue| !is_false(&issue.when)) {
+        is_fine?;
+        let (stops, outside): (Vec<_>, Vec<_>) = issues
+            .into_iter()
+            .partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
+        let mut wrong = Formula::or(outside.iter().map(|issue| issue.when.clone()));
+        let stops = Formula::or(stops.into_iter().map(|issue| issue.when));
+        if self.scene.may_stop {
+            wrong = wrong | stops;
+        } else {
+            let fact = self.doesnt_stop(&stops, &outside);
+            if matches!(fact, Formula::Const(true)) {
+                wrong = wrong | stops;
+            }
+            self.g.cx.fact(fact);
+        }
+        if is_true(&wrong) {
             return None;
         }
-        is_fine?;
         // The themes are the same for all.
         self.themes();
         let layout = Layout {
@@ -126,6 +141,7 @@ impl<'p> Machine<'p> {
             shown: self.shown,
             theme,
             scope: inner,
+            wrong,
             func,
             uses_height: looks_at_height(program, func),
         };
@@ -422,7 +438,7 @@ impl<'p> Arrange<'p> for Layout<'p> {
             m.is_from_layout(limit);
         }
         let mut runs: Vec<(Formula, [Term; 2])> = Vec::new();
-        let mut wrong = Vec::new();
+        let mut wrong = vec![self.wrong.clone()];
         for there in 0..1usize << unsure.len() {
             let is_there = |id: NodeId| {
                 let at = unsure.iter().position(|(other, _)| *other == id);
@@ -503,13 +519,16 @@ impl<'p> Arrange<'p> for Layout<'p> {
             given: Some((naturals.to_vec(), answers.clone())),
             ..Arranging::default()
         };
+        let not_followed = || Err("the code of a `layout` isn't followed".to_owned());
+        if !is_false(&self.wrong) {
+            return not_followed();
+        }
         let mut m = self.machine(Geometry::new(Cx::new()), arranging);
         let size = self.run(&mut m, children, limits.clone().map(Term::from));
         let arranging = m.arranging.take().expect("given above");
         if let Some((child, width)) = arranging.missing {
             return Ok(Answer::Asks(child, width));
         }
-        let not_followed = || Err("the code of a `layout` isn't followed".to_owned());
         if arranging.is_lost || m.skips_rounds || m.issues.iter().any(|i| !is_false(&i.when)) {
             return not_followed();
         }

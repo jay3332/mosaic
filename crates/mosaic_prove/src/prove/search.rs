@@ -3,6 +3,9 @@
 //! The solver knows cases in which it doesn't. Some of them are only possible because the model says less than the program does. So the search
 //! asks for simple ones, in a state in which the component starts, turns them into examples, and runs these. Only a run counts.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use mosaic_abi::Interaction;
 use mosaic_ir::{CellKind, Code, CompId, ExprKind};
 use mosaic_solver::{Formula, Minimum, Model, Outcome, Rational, Term};
@@ -17,6 +20,7 @@ use crate::exec::{IssueKind, Limits};
 use crate::math::{is_false, is_true};
 use crate::replay::{Example, Replay};
 use crate::text::Kind;
+use crate::value::{Later, Value};
 
 /// The most views of which it matters that only one can be pointed at.
 const MOST_POINTED_AT: usize = 48;
@@ -141,7 +145,7 @@ impl<'p> Prover<'p> {
     ) -> Option<Verdict> {
         case.look_at_items();
         let start = case.start();
-        let person = case.one_person();
+        let person = case.one_person() & case.same_answers();
         let has_states = !case.machine.changing.is_empty();
         for from_start in [true, false] {
             if !from_start && !has_states {
@@ -195,7 +199,7 @@ impl<'p> Prover<'p> {
             let issues = strict.outside.iter().chain(&case.machine.scene.outside);
             let outside = Formula::or(issues.map(|issue| issue.when.clone()));
             let mut known = known.to_vec();
-            known.extend([case.one_person(), !outside]);
+            known.extend([case.one_person(), case.same_answers(), !outside]);
             known.extend(case.machine.g.scroll_offsets().iter().map(|s| s.eq(0)));
             let mut run = |case: &Case<'p>, model: &Model, tried: &mut Tried| {
                 let mut example = case.example(model, Round::Not);
@@ -384,6 +388,40 @@ impl<'p> Case<'p> {
         Formula::and(all)
     }
 
+    /// In an example, a function from outside always gives the same answer. The model has another one for each call.
+    fn same_answers(&mut self) -> Formula {
+        let m = &mut self.machine;
+        let mut first: HashMap<Rc<str>, Rc<Later>> = HashMap::new();
+        let mut all = Vec::new();
+        for later in m.seen.clone() {
+            if later.loose.is_some() || !later.path.contains("()") {
+                continue;
+            }
+            let Some(before) = first.get(&later.path) else {
+                first.insert(later.path.clone(), later);
+                continue;
+            };
+            let (Some(a), Some(b)) = (before.value.get(), later.value.get()) else {
+                continue;
+            };
+            let same = match (a, b) {
+                (Value::Bool(a), Value::Bool(b)) => {
+                    a.clone().implies(b.clone()) & b.clone().implies(a.clone())
+                }
+                (Value::Num(a), Value::Num(b)) => a.eq(b),
+                (Value::Str(a), Value::Str(b)) => m.texts.look_alike(&mut m.g.cx, a, b),
+                (Value::Cases(a), Value::Cases(b)) => Formula::and(a.iter().map(|case| {
+                    let other = b.iter().find(|other| other.tag == case.tag);
+                    let other = other.map_or(Formula::FALSE, |other| other.when.clone());
+                    case.when.clone().implies(other)
+                })),
+                _ => continue,
+            };
+            all.push((before.exists.clone() & &later.exists).implies(same));
+        }
+        Formula::and(all)
+    }
+
     fn goals(&mut self) -> Goals {
         let m = &mut self.machine;
         let mut items = Term::zero();
@@ -396,7 +434,6 @@ impl<'p> Case<'p> {
         }
         let mut sizes = Vec::new();
         for later in m.seen.clone() {
-            use crate::value::Value;
             match later.value.get() {
                 Some(Value::Bool(holds)) => special.push(holds.clone()),
                 Some(Value::Cases(cases)) => special.extend(
