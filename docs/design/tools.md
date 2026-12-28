@@ -71,10 +71,10 @@ Where there are several of something, there is one picture or tree for each comb
 **While it works.** What takes longer than 0.3 seconds shows on standard error what it is doing: `build`, `check`, `fix`, `test`, `prove`, `audit` and `diff`. A build has a line for checking and one for each target:
 
 ```
-  checking  0.3 s  214 files, 61,240 lines, 200,000 lines a second
-  web       0.3 s  optimizing 0.21 s, generating 0.12 s
-  linux     2.1 s  ━━━━━━━━━───────  compiling C, 31 of 52 files
-  terminal         waiting
+  checking  0.31 s  214 files, 61,240 lines, 200,000 lines a second
+  web       0.34 s  optimizing 0.21 s, generating 0.12 s
+  linux      2.1 s  ━━━━━━━━━───────  compiling C, 31 of 52 files
+  terminal          waiting
 ```
 
 Every number was counted or measured, so there is no percentage of the whole and no guess when it ends. The lines go before the answer comes, and after the answer of a build stands how long each step took. The lines of the library count, because a build checks them, too. All this is only for people at a terminal: pipes, `--json`, `TERM=dumb` and machines that set `CI` get nothing that moves the cursor. `mosaic build --json` has the same numbers as `steps`: `name`, `target` if it belongs to one, `seconds`, and where they are known `files`, `packages`, `lines` and `from_cache`.

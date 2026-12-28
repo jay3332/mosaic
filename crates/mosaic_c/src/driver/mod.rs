@@ -202,6 +202,11 @@ impl Build<'_> {
         let rust = rust::build(self, &cache)?;
         let step = progress::begin(What::Linking);
         let linked = self.link(compiler, &cache, &core, &objects, &rust)?;
+        if linked {
+            step.done()
+        } else {
+            step.kept()
+        }
         drop(step);
         cache.clean();
         Ok(Built {

@@ -6,20 +6,23 @@ use super::common::{Folder, MOSAIC};
 use super::play::examples;
 use super::session::Session;
 
-/// Two tests, one of which computes for some seconds.
-const SLOW: &str = "test \"quick\" {
-  expect 1 + 1 == 2
+/// Two tests, one of which computes for a second or more.
+const SLOW: &str = "func fib(n: int) -> int {
+  if n < 2 { return n }
+  return fib(n - 1) + fib(n - 2)
+}
+
+test \"quick\" {
+  expect fib(2) == 1
 }
 
 test \"slow\" {
-  var n = 0
-  while n < 12000000 { n += 1 }
-  expect n == 12000000
+  expect fib(36) == 14930352
 }
 ";
 
 /// What moves the cursor up.
-const UP: &str = "A\x1b[J";
+const UP: &str = "\r\x1b[";
 
 fn start(folder: &Folder, words: &[&str], variables: &[(&str, &str)]) -> Session {
     Session::start_with(MOSAIC, words, (80, 24), true, |command| {

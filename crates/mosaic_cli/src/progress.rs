@@ -178,7 +178,7 @@ impl Screen {
             out.push_str(line);
             out.push_str("\x1b[K\n");
         }
-        if drawn.lines.len() > lines.len() {
+        if drawn.lines.len() > lines.len() && columns == drawn.columns {
             out.push_str("\x1b[J");
         }
         out
@@ -208,10 +208,13 @@ fn live(parts: &[Part], (columns, height): (usize, usize), style: Style) -> Vec<
     // The cursor needs a line, too. What is finished goes first.
     let hidden = rows.len().saturating_sub(height.saturating_sub(1));
     let rows = &rows[hidden..];
-    let times: Vec<String> = rows
-        .iter()
-        .map(|row| row.time.map_or_else(String::new, short))
-        .collect();
+    // A time that doesn't change any more fits to those of its steps.
+    let times = rows.iter().map(|row| match row.time {
+        Some(time) if row.state == State::Done => exact(time),
+        Some(time) => short(time),
+        None => String::new(),
+    });
+    let times: Vec<String> = times.collect();
     let names = rows.iter().map(|row| row.name.len()).max().unwrap_or(0);
     let longest = times.iter().map(String::len).max().unwrap_or(0);
     // In the last column, some terminals begin a new line.
@@ -228,11 +231,15 @@ fn live(parts: &[Part], (columns, height): (usize, usize), style: Style) -> Vec<
             bar = style.info(&"━".repeat(full)) + &style.dim(&"─".repeat(BAR - full)) + "  ";
             left -= BAR + 2;
         }
-        let start = style::cut(&start, room).into_owned();
+        // A window without room for more has only the beginning of that.
+        let start = match left {
+            0 => style::cut(&start, room).into_owned(),
+            _ => start + "  ",
+        };
         let details = style::cut(&row.details, left);
         let line = match row.state {
-            State::Running => format!("{start}  {bar}{details}"),
-            _ => style.dim(&format!("{start}  {details}")),
+            State::Running => format!("{start}{bar}{details}"),
+            _ => style.dim(&format!("{start}{details}")),
         };
         // Nobody sees spaces at the end, but they would be copied.
         if style.color {
@@ -294,7 +301,12 @@ fn rows(part: &Part) -> Vec<Row> {
         (State::Done, _) => {
             let steps = part.steps.iter().filter(|step| is_worth_a_word(step));
             let steps = steps.map(|step| {
-                let text = format!("{} {}", step.what.name(), exact(step.time));
+                let name = step.what.name();
+                let text = match step.time {
+                    // Everything was in the cache.
+                    time if time < SHORTEST => name.to_owned(),
+                    time => format!("{name} {}", exact(time)),
+                };
                 match counts(step) {
                     counts if counts.is_empty() || step.what == What::Generating => text,
                     counts => format!("{text} ({counts})"),
@@ -327,7 +339,7 @@ fn row_of_step(step: &Taken) -> Row {
 }
 
 fn is_worth_a_word(step: &Taken) -> bool {
-    step.is_running || step.time >= SHORTEST
+    step.is_running || step.time >= SHORTEST || step.kept > 0
 }
 
 fn bar_of(step: &Taken) -> Option<(usize, usize)> {
@@ -349,6 +361,10 @@ fn counts(step: &Taken) -> String {
     let unit = step.what.unit();
     if step.is_running && step.total > 0 {
         return format!("{} of {}", thousands(step.done), count(step.total, unit));
+    }
+    if step.what == What::Linking {
+        let is_kept = step.done > 0 && step.kept == step.done;
+        return if is_kept { "from the cache" } else { "" }.to_owned();
     }
     if step.done == 0 || (step.is_running && step.what == What::Packing) {
         return String::new();

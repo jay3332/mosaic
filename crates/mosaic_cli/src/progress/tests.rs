@@ -87,10 +87,10 @@ fn what_is_being_done() {
     assert_eq!(
         lines,
         [
-            "  checking  0.3 s  214 files, 61,240 lines, 200,000 lines a second",
-            "  web       0.3 s  optimizing 0.21 s, generating 0.12 s",
-            "  linux     2.1 s  ━━━━━━━━━───────  compiling C, 31 of 52 files",
-            "  terminal         waiting",
+            "  checking  0.31 s  214 files, 61,240 lines, 200,000 lines a second",
+            "  web       0.34 s  optimizing 0.21 s, generating 0.12 s",
+            "  linux      2.1 s  ━━━━━━━━━───────  compiling C, 31 of 52 files",
+            "  terminal          waiting",
         ]
     );
 }
@@ -110,7 +110,7 @@ fn narrow_windows_have_the_beginning_of_each_line() {
     }
     // There is no room for a bar.
     let lines = live(&building(), (40, 24), PLAIN);
-    assert_eq!(lines[2], "  linux     2.1 s  compiling C, 31 of 5…");
+    assert_eq!(lines[2], "  linux      2.1 s  compiling C, 31 of…");
     // The cursor stands below them.
     let lines = live(&building(), (100, 3), PLAIN);
     assert_eq!(lines.len(), 2);
@@ -167,9 +167,17 @@ fn how_long_each_step_took() {
            linux     3.25 s  optimizing 0.40 s, compiling C 2.10 s (52 files, 20 from the cache), linking\n                    \
                              0.61 s, packing 0.09 s (2 packages)\n"
     );
+    // Nothing has changed since the last build.
     let mut all = built();
-    all[1].steps[1].kept = 52;
-    assert!(summary(&all, PLAIN).contains("(52 files, all from the cache)"));
+    let [_, compiling, linking, _] = &mut all[1].steps[..] else {
+        panic!("{all:?}");
+    };
+    (compiling.kept, compiling.time) = (52, ms(1));
+    (linking.kept, linking.done, linking.time) = (1, 1, ms(70));
+    let text = summary(&all, PLAIN);
+    let words = "compiling C (52 files, all from the cache), linking 0.07 s (from the cache)";
+    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(one_line.contains(words), "{text}");
 }
 
 #[test]
