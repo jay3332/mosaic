@@ -1466,3 +1466,25 @@ func f() {
   (annotation allow call.unnamed "two")
   (const a 1)
   (func f (block (call g ()))))
+
+=== bits bind as in C
+const a = 1 | 2 & 3 ^ 4 << 5 + 6
+const b = 1 & 2 | 3 & 4 == 5
+func f() {
+  a |= 1
+  a[0] &= b | c
+  a.b ^= 2
+  a <<= 3
+  a >>= 4 + 1
+}
+---
+(module
+  (const a (| 1 (^ (& 2 3) (<< 4 (+ 5 6)))))
+  (const b (== (| (& 1 2) (& 3 4)) 5))
+  (func f
+    (block
+      (|= a 1)
+      (&= (index a 0) (| b c))
+      (^= (. a b) 2)
+      (<<= a 3)
+      (>>= a (+ 4 1)))))

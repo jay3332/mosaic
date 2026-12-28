@@ -190,12 +190,14 @@ Precedence, loosest first. All binary operators are left-associative except comp
 | 4 | `&&` |
 | 5 | `== != < > <= >= is in` |
 | 6 | `..` (inclusive) `..<` (excludes the end) |
-| 7 | `\| ^ &` on integers |
-| 8 | `<< >>` |
-| 9 | `+ -` |
-| 10 | `* / %` |
-| 11 | prefix `- ! await spawn` |
-| 12 | postfix `f(x)` `a.b` `a?.b` `a[i]` `e?` |
+| 7 | `\|` on integers |
+| 8 | `^` |
+| 9 | `&` |
+| 10 | `<< >>` |
+| 11 | `+ -` |
+| 12 | `* / %` |
+| 13 | prefix `- ! await spawn` |
+| 14 | postfix `f(x)` `a.b` `a?.b` `a[i]` `e?` |
 
 - `if` and `match` are expressions: `let tint = if on { color.accent } else { color.line }`. The value of a braced
   branch is its last expression. An `if` without `else` has type `void`.
@@ -251,7 +253,7 @@ async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
 
 - `let` binds, `var` makes a slot. A type is optional when there is an initializer. `let (a, b) = pair` destructures.
   `let user = session.user else { return }` leaves early when an optional is `none`.
-- Assignment targets are slots and paths into them: `x = 1`, `items[0].done = true`, `+= -= *= /= %=`. Indexes are evaluated once, from left to right, then the right side; the rest of the slot keeps what that changed.
+- Assignment targets are slots and paths into them: `x = 1`, `items[0].done = true`, `+= -= *= /= %= &= |= ^= <<= >>=`. Indexes are evaluated once, from left to right, then the right side; the rest of the slot keeps what that changed.
 - `page?.count = 3`, `page?.count += 1` and `page?.press()` change what is in an optional, and do nothing if it is `none`: then the right side and the arguments aren't evaluated either. The same goes for an entry of a map, `pages["a"]?.count = 3`.
   If the value is gone when the right side or the arguments are there, nothing changes. `page?.pop()` gives an optional, as `page?.count` does. `bind page?.title` isn't possible, since a new value could have nowhere to go.
 - `for x in xs { … }` over lists, sets, ranges, strings (chars) and maps (`for (k, v) in m`); `xs.enumerated()` gives `(index, item)`.

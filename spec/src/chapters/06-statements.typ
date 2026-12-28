@@ -104,7 +104,7 @@ The variable is a `var` of the same function, a state of the same component or s
 
 For `m[k] = e` on a `Map<K, V>`, $T$ is `V`. The entry is added or replaced (#sec("types-collections")).
 
-`t += e` means `t = t + e`, except that the path is evaluated only once, and the same goes for `-=`, `*=`, `/=` and `%=`. The type of `t + e` must fit $T$.
+`t += e` means `t = t + e`, except that the path is evaluated only once, and the same goes for `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=` and `>>=`. The type of `t + e` must fit $T$.
 
 #algorithm("Assign", takes: [a place $x.pi$ with a variable $x$ and steps $pi$, a value `e`, and perhaps an operator $plus.o$])[
   + Evaluate the indexes and keys in $pi$ from left to right, once.

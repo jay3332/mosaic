@@ -136,7 +136,7 @@
         '(?![ \\t]*[:.(])', { alias: 'builtin' })
     ],
     function: pattern('(?<![\\p{L}\\p{N}_$])' + LOWER + '(?=' + ARGUMENTS + '\\()'),
-    operator: /=>|->|\.\.<?|\?\?|&&|\|\||<<|>>|[-+*/%=!<>]=?|[&|^?]/,
+    operator: /=>|->|\.\.<?|\?\?|&&|\|\||<<=?|>>=?|[-+*/%=!<>&|^]=?|\?/,
     punctuation: /[{}[\]();,.:]/
   };
   interpolation.inside.rest = mosaic;

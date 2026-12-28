@@ -344,15 +344,15 @@ The pairs are red, green, blue and opacity, from 0 to 255 in base 16. Without th
 == Symbols <lexical-symbols>
 
 ```lexical
-symbol        = "..<" | ".." | "?." | "??" | "=>" | "==" | "!=" | "<=" | "<<" | "->"
-              | "+=" | "-=" | "*=" | "/=" | "%=" | "&&" | "||" | "(" | ")" | "{"
+symbol        = "..<" | "<<=" | ".." | "?." | "??" | "=>" | "==" | "!=" | "<=" | "<<" | "->"
+              | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "&&" | "||" | "(" | ")" | "{"
               | "}" | "[" | "]" | "," | ";" | ":" | "." | "?" | "=" | "!" | "<"
               | ">" | "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "@"
 ```
 
 The longest symbol that fits is taken, because the alternatives are in that order.
 
-`>=` and `>>` are not tokens. They are two tokens that touch, which #sec("grammar-expressions") reads as one operator.
+`>=`, `>>` and `>>=` are not tokens. They are two or three tokens that touch, which #sec("grammar-expressions") reads as one operator.
 This lets `List<List<int>>` and `let a: List<int>= []` end their type arguments.
 
 #error-rule("syntax.operator")[An operator of another language is used, such as `===`, `...`, `++` or `and`.]

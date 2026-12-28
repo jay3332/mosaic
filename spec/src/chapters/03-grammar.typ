@@ -375,7 +375,8 @@ Defer       = "defer" (Block | SimpleStmt)
 Expect      = "expect" <same-line> (&"(" | <value-follows>) Expr
 Go          = "go" <same-line> name
 Assignment  = Postfix <same-line> AssignSign Expr
-AssignSign  = "=" | "+=" | "-=" | "*=" | "/=" | "%="
+AssignSign  = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^="
+            | "<<=" | ">" <touching> ">" <touching> "="
 ```
 
 `if` and `match` at the start of a statement are the whole statement: an operator or a `.` after the last `}` doesn't continue them.
@@ -414,7 +415,9 @@ And         = Comparison ("&&" Comparison)*
 Comparison  = Range (CompareSign Range | "in" Range | "is" Pattern)?
 CompareSign = "==" | "!=" | "<=" | "<" | ">" <touching> "=" | ">"
 Range       = Bits ((".." | "..<") Bits)?
-Bits        = Shift (("|" | "^" | "&") Shift)*
+Bits        = BitXor ("|" BitXor)*
+BitXor      = BitAnd ("^" BitAnd)*
+BitAnd      = Shift ("&" Shift)*
 Shift       = Sum (("<<" | ">" <touching> ">") Sum)*
 Sum         = Product (("+" | <joined> "-") Product)*
 Product     = Unary (("*" | "/" | "%") Unary)*
@@ -435,7 +438,9 @@ From loosest to tightest:
   nt("And"), [`&&`], [from the left],
   nt("Comparison"), [`== != < > <= >= in is`], [an error],
   nt("Range"), [`..` #h(0.5em) `..<`], [an error],
-  nt("Bits"), [`|` #h(0.5em) `^` #h(0.5em) `&`], [from the left, all three alike],
+  nt("Bits"), [`|`], [from the left],
+  nt("BitXor"), [`^`], [from the left],
+  nt("BitAnd"), [`&`], [from the left],
   nt("Shift"), [`<<` #h(0.5em) `>>`], [from the left],
   nt("Sum"), [`+` #h(0.5em) `-`], [from the left],
   nt("Product"), [`*` #h(0.5em) `/` #h(0.5em) `%`], [from the left],
@@ -457,6 +462,7 @@ Some readings that follow from the productions:
   [`x is .a | .b && y`], [`(x is (.a | .b)) && y`], [`is` takes a whole pattern],
   [`a ?? b || c`], [`a ?? (b || c)`], [`??` is the loosest operator],
   [`a & b == c`], [`(a & b) == c`], [bits bind tighter than comparisons],
+  [`a | b & c`], [`a | (b & c)`], [`&` binds tighter than `^`, and that tighter than `|`],
   [`await f()?`], [`(await f())?`], [see below],
 )
 

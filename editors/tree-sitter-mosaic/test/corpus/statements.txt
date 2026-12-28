@@ -41,6 +41,8 @@ a[0] -= 3
 a.b[c].d *= 4
 a /= 5
 a %= 6
+a |= 7
+a >>= 8
 a = b => c
 
 --------------------------------------------------------------------------------
@@ -67,6 +69,12 @@ a = b => c
           (identifier))
         (identifier))
       (identifier))
+    (integer))
+  (assignment
+    (identifier)
+    (integer))
+  (assignment
+    (identifier)
     (integer))
   (assignment
     (identifier)

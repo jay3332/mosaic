@@ -666,6 +666,7 @@ const repository = {
       [re`&&|\|\||!(?!=)`, 'keyword.operator.logical'],
       ['==|!=|<=|>=', 'keyword.operator.comparison'],
       [re`\.\.<?`, 'keyword.operator.range'],
+      ['(?:<<|>>|[&|^])=', 'keyword.operator.assignment.compound'],
       ['<<|>>|[&|^]', 'keyword.operator.bitwise'],
       ['[<>]', 'keyword.operator.comparison'],
       [re`[+\-*/%]=`, 'keyword.operator.assignment.compound'],

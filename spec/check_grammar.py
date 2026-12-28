@@ -25,8 +25,8 @@ HARD = set(
 )
 UNITS = {"px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "b", "kb", "mb", "gb"}
 SYMBOLS = [
-    "..<",
-    "..", "?.", "??", "=>", "==", "!=", "<=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "&&", "||",
+    "..<", "<<=",
+    "..", "?.", "??", "=>", "==", "!=", "<=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "&&", "||",
     "(", ")", "{", "}", "[", "]", ",", ";", ":", ".", "?", "=", "!", "<", ">", "+", "-", "*", "/", "%", "&", "|", "^", "@",
 ]  # fmt: skip
 
@@ -918,6 +918,7 @@ RIGHT = [
     "struct A { @allow(b.c, \"d\") e: int, @allow(b.c, \"d\") private f: int }\nenum G { @allow(b.c, \"d\") case h, case i }",
     "theme A { @allow(b.c, \"d\") e { @allow(f.g, \"h\") i = 1, j = 2 } }\ntemplate B for C { @allow(d.e, \"f\") set g = 1 }",
     "func allow(allow: int) -> int = allow",
+    "func f() { a |= 1; a[0] &= b | c; a.b ^= 2 }\nfunc g() { a <<= 1; a >>= 2\n  let b: List<List<int>>= [] }",
     "func f() { match a { case b => let c = 1, case d => return, case e => return f, } }",
     "extern c \"a.h\" link \"a\" { type B = \"b*\" close: b_close  func b(out c: int, out: int) -> int }",
     "component A { watch a => B { }\n  watch c needs { d } { } }",

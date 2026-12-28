@@ -1347,3 +1347,14 @@ theme D {
 
 @allow(name.unused, "g")
 test "t" {}
+
+=== assignments of bits
+func f() { a|=1; a [0]&=b|c&d; a.b^=2; a<<=3;a>>=4 }
+---
+func f() {
+  a |= 1
+  a[0] &= b | c & d
+  a.b ^= 2
+  a <<= 3
+  a >>= 4
+}
