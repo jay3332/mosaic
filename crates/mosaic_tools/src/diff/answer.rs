@@ -72,6 +72,20 @@ impl Answer for Diff {
                 out.push_str(&format!("    {}  {}\n", printable(what), style.dim(place)));
             }
         }
+        if !self.allowed.is_empty() {
+            out.push_str(&format!(
+                "\n{}\n",
+                style.bold("warnings that are allowed now")
+            ));
+        }
+        for one in &self.allowed {
+            let reason = printable(&one.reason);
+            out.push_str(&format!(
+                "  {}  {reason}  {}\n",
+                one.code,
+                style.dim(&one.place)
+            ));
+        }
         let mut end = String::new();
         if let Some((was, is)) = self.size {
             let more = is as i64 - was as i64;
@@ -131,6 +145,13 @@ impl Answer for Diff {
                 "approved" => weaker.is_approved,
             }
         });
+        let allowed = self.allowed.iter().map(|one| {
+            obj! {
+                "code" => one.code.as_str(),
+                "reason" => one.reason.as_str(),
+                "source" => one.place.as_str(),
+            }
+        });
         let left_out = self.left_out.iter();
         let left_out =
             left_out.map(|(name, why)| obj! { "name" => name.as_str(), "why" => why.as_str() });
@@ -147,6 +168,7 @@ impl Answer for Diff {
             ),
             ("different".to_owned(), Json::Arr(things.collect())),
             ("weaker_specs".to_owned(), Json::Arr(weaker.collect())),
+            ("allowed_warnings".to_owned(), Json::Arr(allowed.collect())),
             ("also_changed".to_owned(), texts(&self.others)),
             ("same".to_owned(), (self.same as u32).into()),
             ("not_compared".to_owned(), Json::Arr(left_out.collect())),

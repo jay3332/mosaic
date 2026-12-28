@@ -1,7 +1,6 @@
 //! `@allow(code, "why")`: a warning that is right in general and wrong in one place.
 
 use mosaic_base::{Diagnostic, FixStatus, Severity, Span, Symbol};
-use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::{Annotation, AnnotationPart, Ident};
 
 use crate::checker::Checker;
@@ -16,30 +15,6 @@ struct Allowed<'a> {
     at: &'a Annotation,
     code: Symbol,
     is_used: bool,
-}
-
-/// The code in an annotation, if there is a reason for it.
-fn code(annotation: &Annotation) -> Option<Ident> {
-    match &annotation.parts[..] {
-        [AnnotationPart::Name(code), AnnotationPart::Text(reason)] => {
-            (!reason.value.trim().is_empty()).then_some(*code)
-        }
-        _ => None,
-    }
-}
-
-fn covers(annotation: &Annotation, at: Span) -> bool {
-    let mut covers = annotation.covers.iter();
-    covers.any(|part| part.start <= at.start && at.start <= part.end)
-}
-
-/// Whether the program allows a warning at its place, for warnings that come from elsewhere than the checker.
-pub fn is_allowed(parsed: &Parsed, warning: &Diagnostic) -> bool {
-    warning.severity == Severity::Warning
-        && parsed.module.annotations.iter().any(|annotation| {
-            covers(annotation, warning.span)
-                && code(annotation).is_some_and(|code| code.name == warning.code)
-        })
 }
 
 impl Checker<'_> {
@@ -58,8 +33,8 @@ impl Checker<'_> {
             let text = &self.project.sources.file(module.file).text;
             let mut allowed: Vec<Allowed<'_>> = Vec::new();
             for annotation in &parsed.module.annotations {
-                match code(annotation) {
-                    Some(code) => match wrong_code(code) {
+                match annotation.allowed() {
+                    Some((code, _)) => match wrong_code(code) {
                         Some(problem) => problems.push(problem),
                         None => allowed.push(Allowed {
                             at: annotation,
@@ -77,7 +52,8 @@ impl Checker<'_> {
                     return true;
                 }
                 let mut is_shown = true;
-                let of_this = |one: &&mut Allowed<'_>| one.code == d.code && covers(one.at, d.span);
+                let of_this =
+                    |one: &&mut Allowed<'_>| one.code == d.code && one.at.is_about(d.span);
                 for one in allowed.iter_mut().filter(of_this) {
                     one.is_used = true;
                     is_shown = false;

@@ -31,6 +31,15 @@ pub struct Module {
     pub annotations: Vec<Annotation>,
 }
 
+impl Module {
+    /// Whether the program allows a warning at its place.
+    pub fn is_allowed(&self, code: &str, at: Span) -> bool {
+        self.annotations.iter().any(|annotation| {
+            annotation.is_about(at) && annotation.allowed().is_some_and(|(of, _)| of.name == *code)
+        })
+    }
+}
+
 /// `@allow(layout.overflow, "why")` in front of a declaration, a member, a statement or a view.
 #[derive(Clone, Debug)]
 pub struct Annotation {
@@ -42,6 +51,25 @@ pub struct Annotation {
     pub parts: Vec<AnnotationPart>,
     /// What it is about: what follows, up to each `{` and from each `}`, without what is between these.
     pub covers: Vec<Span>,
+}
+
+impl Annotation {
+    /// The code and the reason, if there are both and nothing else.
+    pub fn allowed(&self) -> Option<(Ident, &str)> {
+        match &self.parts[..] {
+            [AnnotationPart::Name(code), AnnotationPart::Text(reason)] => {
+                let reason = reason.value.trim();
+                (!reason.is_empty()).then_some((*code, reason))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether it is about something that begins there.
+    pub fn is_about(&self, at: Span) -> bool {
+        let mut covers = self.covers.iter();
+        covers.any(|part| part.start <= at.start && at.start <= part.end)
+    }
 }
 
 /// One part of an annotation.

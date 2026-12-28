@@ -493,6 +493,34 @@ component Price {
 }
 
 #[test]
+fn a_warning_that_is_allowed_now() {
+    let main = "\
+func save(name: string, overwrite: bool) -> string = if overwrite { name } else { \"new $name\" }
+component Page {
+  @allow(call.unnamed, \"was here\")
+  Text(save(\"a\", true))
+}
+";
+    let folder = repository(main);
+    let more = "  @allow(call.unnamed, \"is new\")\n  Text(save(\"b\", true))\n}\n";
+    folder.write(
+        "src/main.mos",
+        format!("// Moved.\n{}{more}", main.trim_end().trim_end_matches('}')),
+    );
+    let diff = diff(&folder);
+    let [one] = &diff.allowed[..] else {
+        panic!("{:?}", diff.allowed)
+    };
+    assert_eq!(
+        (&*one.code, &*one.reason, &*one.place),
+        ("call.unnamed", "is new", "src/main.mos:6:3")
+    );
+    assert_eq!(diff.exit(), Exit::Fine);
+    let text = diff.text(Default::default());
+    assert!(text.contains("warnings that are allowed now\n"), "{text}");
+}
+
+#[test]
 fn another_text_that_does_the_same() {
     let folder = repository(CARDS);
     folder.write(

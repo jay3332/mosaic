@@ -351,7 +351,17 @@ impl<'p> Look<'_, '_, 'p> {
             said.code = "layout.overflow";
             said.severity = Severity::Warning;
         }
+        all.retain(|said| !self.is_allowed(said));
         all
+    }
+
+    /// Whether the program says at this place that the warning is wrong there. The checker has looked at what it says.
+    fn is_allowed(&self, said: &Diagnostic) -> bool {
+        let text = &self.checker.sources.file(said.span.file).text;
+        text.contains("@allow(")
+            && mosaic_syntax::parse(said.span.file, text)
+                .module
+                .is_allowed(said.code, said.span)
     }
 }
 

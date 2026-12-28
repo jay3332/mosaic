@@ -97,6 +97,8 @@ pub struct Diff {
     pub same: usize,
     /// Specs that say less.
     pub weaker: Vec<Weaker>,
+    /// Warnings that the program allows and didn't before.
+    pub allowed: Vec<Allowed>,
     /// Bytes of the program for the web before and now, without pictures and fonts, if the package has an app and it is another one.
     pub size: Option<(usize, usize)>,
     /// What couldn't be compared, and why: `Card` and `the older version has errors`.
@@ -192,6 +194,35 @@ pub struct Weaker {
     pub lost: Vec<(String, String)>,
     /// Somebody has accepted that: see `mosaic approve`.
     pub is_approved: bool,
+}
+
+/// A new `@allow`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Allowed {
+    /// The name of the warning.
+    pub code: String,
+    /// Why it is wrong there.
+    pub reason: String,
+    /// Where it is.
+    pub place: String,
+}
+
+/// Every `@allow` in the files of a package itself: code, reason and place.
+fn all_allowed(workspace: &Workspace) -> Vec<(String, String, mosaic_base::Span)> {
+    let sources = workspace.sources();
+    let mut all = Vec::new();
+    for file in workspace.files() {
+        let text = &sources.file(file).text;
+        if !text.contains("@allow(") {
+            continue;
+        }
+        let module = mosaic_syntax::parse(file, text).module;
+        all.extend(module.annotations.iter().filter_map(|annotation| {
+            let (code, reason) = annotation.allowed()?;
+            Some((code.name.to_string(), reason.to_owned(), annotation.span))
+        }));
+    }
+    all
 }
 
 impl When {
@@ -363,6 +394,7 @@ impl<'a> Comparison<'a> {
             others: Vec::new(),
             same: 0,
             weaker: Vec::new(),
+            allowed: Vec::new(),
             size: None,
             left_out: Vec::new(),
         };
@@ -407,6 +439,9 @@ impl<'a> Comparison<'a> {
         }
         self.tell_once(&mut shown);
         self.collect(shown, &mut diff);
+        if self.only.is_none() {
+            diff.allowed = self.allowed();
+        }
         if is_other && self.only.is_none() {
             self.specs(&mut diff);
             diff.size = self.size();
@@ -693,6 +728,22 @@ impl<'a> Comparison<'a> {
             within: None,
             seen,
         }
+    }
+
+    /// Each `@allow` that the older version doesn't have, wherever it stood there.
+    fn allowed(&self) -> Vec<Allowed> {
+        let mut old = all_allowed(&self.before.workspace);
+        let mut new = all_allowed(self.new);
+        new.retain(|(code, reason, _)| {
+            let was = old.iter().position(|(c, r, _)| c == code && r == reason);
+            was.map(|at| old.swap_remove(at)).is_none()
+        });
+        let place = |(code, reason, span)| Allowed {
+            code,
+            reason,
+            place: self.locate(At::New(span)),
+        };
+        new.into_iter().map(place).collect()
     }
 
     /// Specs that say less than before.
