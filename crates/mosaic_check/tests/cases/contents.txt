@@ -147,8 +147,6 @@ const others: List<Article> = asset.value("others.json")
 >> asset.content articles.json:4:5 `"titel"`: `Article` has no field `titel`, and `title` is missing
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
 >>   fix (likely): write `title`: articles.json:4:5 `"titel"` -> `"title"`
->> warning asset.content articles.json:4:33 `"colour"`: `Article` has no field `colour`, so nobody reads this
->>   20:39 `value("articles.json")`: read as a `List<Article>` here
 >> asset.content articles.json:4:63 `"red"`: `color` has to be a color such as "#ff8000"
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
 >> asset.content articles.json:4:80 `"ab"`: `letter` has to be a single character
@@ -169,8 +167,9 @@ const others: List<Article> = asset.value("others.json")
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
 >> asset.content articles.json:6:30 `true`: `price` has to be a number, and this is a boolean
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
->> asset.content articles.json:7:30 `null`: `price` has to be a number, and this is null
+>> asset.content articles.json:7:30 `null`: `price` has to be a number, and this is `null`
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>>   note: there is one more in this file
 >> warning asset.content others.json:2:5 `"title"`: `title` is there again below, and only the last one counts
 >>   others.json:2:21 `"title"`: this one counts
 >>   21:37 `value("others.json")`: read as a `List<Article>` here

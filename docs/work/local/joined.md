@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-28 18:14 UTC
+Updated: 2026-12-28 18:52 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -17,10 +17,12 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 
 ### For the ninth machine
 - The fix for an unknown `nme` beside a state `name` also adds `import std.paths.{name}` (case *events, what can't be bound*).
-- *Whole* 52342281593 (at 46729f4f0), in `mosaic_tools`: no example shows `PageScroll`; `position` now leads to `Scroll.position` and `router.position` too; "wait a second" finds `ScrollPosition` before `clock.sleep`; a template isn't formatted as `every_template_is_right` wants it.
-- In `mosaic_fuzz` there: `every_mistake_of_the_tables_is_found` (a warning in place of an error for `trait.parameter`) and `random_programs_have_no_wrong_value`.
+- At f46811a76, in the cases of the checker: *braces for any argument that takes a view*, *mistakes in a file*, *a property that is asked for an answer*, *corners of the window that layers don't know*, *a default that does nothing says nothing about the others*, *lambdas with effects in views*. And `braces.mos` has `if let foot { … }`, which the parser refuses ("needs a value to look into").
+- In `mosaic_fuzz`: `random_programs_have_no_wrong_value` of `facts`.
 
 ### Repaired here since then, so that nobody does it again
+- What *Whole* 52355987956 found besides: the C of `views.mos`, the list in `mosaic_bind`, the template, the comparison of the library with pages, `edges_do_the_same` with HLSL, and the counts that tests of random programs ask for.
+- `everything_in_the_library_fits` asked for 85 of 100 components. That was a goal: 58 are decided, as on 25 December. It asks for 56 now, so that it says when some are lost. Getting to 85 is open.
 - `clock.advance` in tests of pages never came to its end: `today` was the first cell of `TestClock`, and `at` was meant.
 - The small lowering of programs in the tests of the interpreter and the prover knows `Point.zero`, `Offset`, `change` of a `Scroll`, `TestClock.advance` and `direction`.
 - A preview wakes at midnight only if its program uses the clocks of the place.

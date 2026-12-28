@@ -152,6 +152,17 @@ pub(crate) struct Place {
     pub moved: Rc<Cell<bool>>,
 }
 
+impl Place {
+    /// Whether the view here is all that a window shows, which nothing in the program has called.
+    pub(crate) fn is_all_of_a_window(&self) -> bool {
+        let mut root = self.root.as_ref();
+        while let Some(next) = root.and_then(|root| root.next.as_ref()) {
+            root = Some(next);
+        }
+        root.is_some_and(|root| root.usage.is_none())
+    }
+}
+
 impl Root {
     pub(crate) fn new(
         usage: Option<Rc<UsePlan>>,

@@ -75,7 +75,12 @@ impl<'a> Checker<'a> {
     fn view_in_text(&mut self, module: ModuleId, e: &'a ast::Expr) -> Option<bool> {
         match &e.kind {
             ast::ExprKind::Paren(inner) => self.view_in_text(module, inner),
-            ast::ExprKind::Str(_) | ast::ExprKind::Raw(_) | ast::ExprKind::Error => None,
+            // A name can be a string. What it is otherwise is reported where it stands.
+            ast::ExprKind::Str(_)
+            | ast::ExprKind::Raw(_)
+            | ast::ExprKind::Name(_)
+            | ast::ExprKind::Member { .. }
+            | ast::ExprKind::Error => None,
             ast::ExprKind::Block(block) => self.block_in_text(module, block),
             ast::ExprKind::If(i) => {
                 let then = self.block_in_text(module, &i.then);
