@@ -209,7 +209,7 @@ typedef struct {
   bool rests;                               // for the `defer`s that its `mount`s have left
 } ending;
 static ending *endings;
-static uint32_t ending_count, ending_room;
+static uint32_t ending_at, ending_count, ending_room; // the next one that runs, how many there are, and for how many there is room
 
 static void add_ending(mos_frame *f, bool (*call)(void *cx, const void *data), bool rests) {
   if (ending_count == ending_room) {
@@ -223,9 +223,9 @@ void mos_ending(mos_frame *f, bool (*call)(void *cx, const void *data)) { add_en
 
 bool mos_end_removed(void) {
   if (!ending_count) return false;
-  // The code can remove more: a service at the end of a test.
-  for (uint32_t i = 0; i < ending_count; i++) {
-    ending e = endings[i];
+  // The code can remove more, and come back here: a service at the end of a test.
+  while (ending_at < ending_count) {
+    ending e = endings[ending_at++];
     if (e.call) {
       e.call(e.frame, NULL);
     } else {
@@ -234,7 +234,7 @@ bool mos_end_removed(void) {
     }
     mos_frame_drop(e.frame);
   }
-  ending_count = 0;
+  ending_at = ending_count = 0;
   return true;
 }
 
