@@ -10,7 +10,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | partly: guards and `k.types`; the order is missing | 1 | medium |
 | [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | built | 1 | small |
 | [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | built | 1 | small |
-| [4](#4-offsets-in-parts-of-the-view) | `offset_x: 50%` | not built, and larger than it looks | 1 | medium |
+| [4](#4-offsets-in-parts-of-the-view) | `offset_x: 50%` | written, not compiled yet | 1 | medium |
 | [5](#5-the-date-of-today) | `clock.today` | built | 1 | small |
 | [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | built, but for one message | 1 | small |
 | [7](#7-a-key-for-one-view) | `key room.id { … }` | built | 1 | small |

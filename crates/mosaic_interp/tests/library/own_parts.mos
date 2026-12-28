@@ -17,7 +17,14 @@ component Parts {
       Box(id: "given", width: 80px, height: 10px, offset_x: by)
       // A length alone takes the place of all that was said before.
       Box(id: "rule", width: 40px, height: 20px, offset_x: 200%, when plain { set offset_x = 4px })
-      Button(id: "button", width: 100px, height: 40px, offset_x: 200%, offset_y: 300%, on click => clicks += 1) { "Clicks $clicks" }
+      Button(
+        id: "button",
+        width: 100px,
+        height: 40px,
+        offset_x: 200%,
+        offset_y: 300%,
+        on click => clicks += 1,
+      ) { "Clicks $clicks" }
     }
     Button(id: "wide", on click => wide = !wide) { "Wide" }
     Button(id: "plain", on click => plain = !plain) { "Plain" }
@@ -25,9 +32,7 @@ component Parts {
 }
 
 component Ways {
-  Row(id: "row", width: 200px, height: 40px) {
-    Box(id: "a", width: 40px, height: 20px, offset_x: 50%)
-  }
+  Row(id: "row", width: 200px, height: 40px) { Box(id: "a", width: 40px, height: 20px, offset_x: 50%) }
 }
 
 /// A sheet that is as high as what is in it.
