@@ -616,12 +616,14 @@ Routes      = "for" Pattern "in" <head> Expr "{" (";" | Route | Routes)* "}"
 **A route that gives a text is a file.** `route "/llms.txt" => overview()` writes `llms.txt`. So does one that gives `Bytes`. That is the whole rule, and with it a program writes its feed, its search index, its pages for agents, and whatever its host asks for:
 
 ```mosaic
-route "/feed.xml" => feed.write(title: "Ana cooks", entries: posts.map(entry))
-route "/search.json" => json.encode(found)
-for name in asset.names("public") { route "/$name" => asset.bytes("public/$name") }
+app Blog {
+  route "/feed.xml" => feed.write(title: "Ana cooks", entries: posts.map(entry))
+  route "/search.json" => json.encode(found)
+  for name in asset.names("public") { route "/$name" => asset.bytes("public/$name") }
+}
 ```
 
-The last line copies a folder as it is: `CNAME`, `_redirects`, `.well-known/security.txt`, a menu as PDF. There is no folder with a special name.
+The `for` copies a folder as it is: `CNAME`, `_redirects`, `.well-known/security.txt`, a menu as PDF. There is no folder with a special name.
 
 - The value is a constant expression of the type `string`, `Bytes` or `View`. Anything else is `route.kind`.
 - Its pattern has no names (`route.file_name`). It needs no ending, and the text can be empty: `route "/.nojekyll" => ""`. The server and the runtime tell from the ending what it is.
