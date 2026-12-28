@@ -685,11 +685,14 @@ export component ChipField<T: Equatable> {
   }
   computed offers: List<Offer<T>> = found
     .map(option => Offer.found(option))
-    .concat(if open && make != none && typed.trim() != "" && !is_known(typed) {
+    .concat(if open && make != none && !is_known(typed) && meant(typed) != none {
       [Offer.made(typed.trim())]
     } else {
       []
     })
+
+  /// Something was typed that none of the options has. Where there are none at all, `make` may still be waiting for the end of it.
+  computed is_unknown = open && !options.is_empty && offers.is_empty && typed.trim() != "" && !is_known(typed)
 
   func is_known(text: string) -> bool {
     let words = text.trim().lower()
@@ -759,7 +762,11 @@ export component ChipField<T: Equatable> {
       pad_y: space.xs,
       gap: space.xs,
       on resize(size) => field_width = size.width,
-      on pointer_down => focus.to("text"),
+      on pointer_down {
+        // After Escape, the text still has the keyboard.
+        open = true
+        focus.to("text")
+      },
       // What a chip doesn't take comes here, too.
       on key(k) {
         if k.is(.down) {
@@ -814,12 +821,13 @@ export component ChipField<T: Equatable> {
         fill: true,
         min_width: 80px,
         height: control.height - 2 * space.xs - 2px,
-        pad_x: space.xs,
-        expanded: open && !offers.is_empty,
+        // Without chips, the words begin where they do in other fields.
+        pad_x: if value.is_empty { space.sm } else { space.xs },
+        expanded: open && (!offers.is_empty || is_unknown),
         on focus => open = true,
         on change(text) => type_text(text),
       )
-      if open && !offers.is_empty {
+      if open && (!offers.is_empty || is_unknown) {
         Layer(
           anchor: .below,
           gap: space.xs,
@@ -841,6 +849,11 @@ export component ChipField<T: Equatable> {
               focus_group: .vertical,
               on resize(size) => list_height = size.height,
             ) {
+              if is_unknown {
+                Row(use Entry, cursor: .auto, color: color.text_muted, live: .polite) {
+                  Text("Nothing found")
+                }
+              }
               for (i, offer) in offers.enumerated() key i {
                 Row(
                   use Entry(marked: i == at),
@@ -1452,6 +1465,39 @@ test "new ones are made, also several at once" {
   field.type("eve@example.com, nobody, bob@example.com,")
   expect view.has(.button, "Remove eve@example.com") && view.has(.button, "Remove bob@example.com")
   expect !view.has(.button, "Remove nobody")
+}
+
+component Recipients {
+  state to: List<string> = []
+  Column(pad: space.xl, gap: space.lg, width: 320px) {
+    ChipField(
+      label: "To",
+      options: ["Ana", "Jonas"],
+      name: p => p,
+      make: text => if text.contains("@") { text } else { none },
+      value: bind to,
+      placeholder: "Names",
+    )
+    TextField(label: "Subject", value: "", placeholder: "Words", on change(_) {})
+  }
+}
+
+test "only what `make` takes is offered" {
+  let view = render Recipients()
+  view.find(.text_field, "To").type("mia")
+  expect !view.has(.option) && view.text.contains("Nothing found")
+  view.find(.text_field, "To").type("mia@example.com")
+  view.find(.option, "Add “mia@example.com”").click()
+  expect view.has(.button, "Remove mia@example.com")
+}
+
+test "a press in the field shows the options again after Escape" {
+  let view = render Recipients()
+  view.find(.text_field, "To").click()
+  view.press(.escape)
+  expect !view.has(.option, "Ana") && view.find(.text_field, "To").focused
+  view.find(.text_field, "To").click()
+  expect view.has(.option, "Ana")
 }
 
 test "chips are reached with arrow keys" {
