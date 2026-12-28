@@ -152,11 +152,13 @@ impl Parser<'_> {
                 },
                 ty: Some(named(self.names.get("int64"), from_at)),
                 default: None,
+                given: None,
             }],
             ret: Some(Type {
                 span: from_at,
                 kind: TypeKind::Optional(Box::new(this)),
             }),
+            given: None,
             needs: Vec::new(),
             needs_span: None,
             body: Some(FuncBody::Expr(matched(
