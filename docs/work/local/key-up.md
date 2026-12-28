@@ -1,6 +1,6 @@
 # Keys that are let go, and whether anybody is looking
 
-Status: ready
+Status: working
 Updated: 2026-12-28 12:31 UTC
 Paths: `crates/mosaic_scene/src/input`, `crates/mosaic_interp/src/runtime/windows.rs`, `crates/mosaic_js/runtime/src/{focus,env,hands}.js`, `crates/mosaic_js/src/code/view/surroundings.rs`, `crates/mosaic_c/runtime/src/inst.c`, `crates/mosaic_rt/src/turns.rs`, `crates/mosaic_rt/src/front`, `crates/mosaic_shell/src/event.rs`, `crates/mosaic_preview/src/shown.rs`, `crates/mosaic_prove/src/exec/cells.rs`, `std/core/test.mos`
 
