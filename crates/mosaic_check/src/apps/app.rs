@@ -140,6 +140,18 @@ impl<'a> Checker<'a> {
                 titles: Vec::new(),
             };
             windows = comp.map(window).into_iter().collect();
+            if self.apps.shows_below
+                && let Some(comp) = self.of_cli("Shown")
+            {
+                // It opens when the program shows something below the prompt.
+                self.uses_comp(comp);
+                windows.push(Window {
+                    name: setting.name,
+                    comp,
+                    args: Vec::new(),
+                    titles: Vec::new(),
+                });
+            }
         }
         let on_stop = match is_shown {
             true => self.on_stop(module, ast),

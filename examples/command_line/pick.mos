@@ -1,0 +1,83 @@
+//! Picks one of the lines that it reads, as `fzf` does. The list is in the terminal, and the line that was picked goes to the output:
+//!
+//!     ls | mosaic run examples/command_line/pick.mos
+//!     cd "$(ls -d */ | pick --title "Where to?")"
+
+import std.cli.{TestCli, cli}
+
+app Pick {
+  run = main
+}
+
+/// Shows the lines that it reads, and writes the one that you pick.
+struct Options {
+  /// What stands above the list
+  title: string = "Pick one"
+  /// How many lines are shown at once
+  rows: int = 10
+}
+
+/// Whether all letters of `wanted` are in the line, in their order.
+func fits(line: string, wanted: string) -> bool {
+  var rest = line.lower()
+  for letter in wanted.lower().chars {
+    let at = rest.find("$letter") else { return false }
+    rest = rest.slice(at + 1)
+  }
+  return true
+}
+
+component Picker {
+  property options: Options
+  property lines: List<string>
+  event pick(line: string)
+  state wanted = ""
+  state at = 0
+  state picked: string? = none
+  computed found = lines.filter(line => fits(line, wanted))
+  computed shown = found.slice((at - options.rows + 1).max(0)).take(options.rows)
+
+  if let picked = picked {
+    Text("${options.title}: $picked", color: color.muted)
+  } else {
+    Column(on key(k) => {
+      if k.is(.arrow_down) {
+        at = (at + 1).min((found.count - 1).max(0))
+      } else if k.is(.arrow_up) {
+        at = (at - 1).max(0)
+      } else {
+        return false
+      }
+      return true
+    }) {
+      TextField(
+        label: options.title,
+        value: wanted,
+        on change(text) => {
+          wanted = text
+          at = 0
+        },
+        on submit => {
+          let line = found.get(at) else { return }
+          picked = line
+          pick(line)
+        },
+      )
+      for line in shown {
+        Text(line, font: if line == found.get(at) { font.body.bold } else { font.body }, lines: 1)
+      }
+      Text("${found.count} of ${lines.count}", color: color.muted)
+    }
+  }
+}
+
+async func main(args: List<string>) -> int needs { cli } {
+  let options = match cli.parse<Options>(args) {
+    case ok(options) => options
+    case error(code) => return code
+  }
+  let lines = (await cli.input()).trim_suffix("\n").split("\n")
+  let line = await cli.show<string>(answer => Picker(options, lines, on pick(line) => answer(line))) else { return 1 }
+  cli.print(line)
+  return 0
+}

@@ -275,6 +275,7 @@ impl Platform for Memory {
             }),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
             Request::ReadInput => Answer::Text(None),
+            Request::ShowAtPrompt => Answer::Agreed(false),
             Request::Foreign {
                 function,
                 arguments,

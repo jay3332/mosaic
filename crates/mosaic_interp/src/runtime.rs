@@ -398,7 +398,9 @@ impl Runtime {
             exit_token: token("motion.exit"),
             settle_token: token("motion.settle"),
             outermost: theme::Outermost::new(token),
-            is_terminal: platform.name() == "terminal",
+            // What a program for the command line shows is in a terminal, too.
+            is_terminal: platform.name() == "terminal"
+                || program.app.as_ref().is_some_and(|app| app.is_command),
             is_in_turn: false,
             rounds_left: turns::ROUNDS,
             begun: None,

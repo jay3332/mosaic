@@ -26,6 +26,7 @@
 //! ```
 
 import core.cli_options.{Shape, Stop, read, written}
+import core.tasks.{until}
 
 /// Colors that every terminal has. Which red it is, the person has chosen.
 export enum Ink {
@@ -117,6 +118,27 @@ export service cli {
   /// The next part of the input. It ends with a line break, unless it is the last one. `none` at the end.
   private async intrinsic func chunk() -> string?
   private intrinsic func finish(code: int)
+
+  /// What `show` shows at the moment, and what that has answered, as JSON.
+  private state shown: (() -> View)? = none
+  private state answer: string? = none
+
+  private func begin(view: () -> View) {
+    shown = view
+    answer = none
+  }
+  /// Only the first answer counts.
+  private func take(text: string) {
+    if answer == none {
+      answer = text
+      leave()
+    }
+  }
+  private func forget() { shown = none }
+
+  /// Shows [Shown] below the prompt until `leave`. Its last picture stays there. Says whether there was somewhere to show it.
+  private async intrinsic func screen() -> bool
+  private intrinsic func leave()
 }
 
 /// What can be known of the surroundings. (abi)
@@ -125,6 +147,8 @@ enum Fact {
   case output_is_terminal
   case output_has_colors
   case errors_have_colors
+  /// Something can be shown to somebody, who can answer: with the output or the complaints in a terminal.
+  case can_show
 }
 
 func code_of(ink: Ink) -> string = match ink {
@@ -195,6 +219,50 @@ func meant(problem: JsonError, shape: Shape) -> string {
   return "`${if option { "--${written(name)}" } else { "<${written(name)}>" }}`: ${problem.message}"
 }
 
+/// Shows a view below the prompt until it has an answer. It takes as many lines as it needs, and stays there as it was at the end.
+///
+/// ```mosaic
+/// component Picker {
+///   property names: List<string>
+///   event choose(name: string)
+///   Column(focus_group: .vertical) {
+///     for name in names { Button(name, on click => choose(name)) }
+///   }
+/// }
+///
+/// async func pick(names: List<string>) -> string? needs { cli } =
+///   await cli.show<string>(answer => Picker(names, on choose(name) => answer(name)))
+/// ```
+///
+/// `none` when somebody presses Escape, and at once where nobody can be asked: neither the output nor the complaints go to a terminal, as in a
+/// script that runs at night. So a tool has to say what happens then. With the output in a pipe, as in `cd $(pick)`, the view is where the
+/// complaints go.
+///
+/// One view is shown at a time, and others wait for it. What the program writes meanwhile comes after it.
+export async func show<T: Codable>(view: ((T) -> void) -> View) -> T? needs { cli } {
+  if !cli.fact(.can_show) { return none }
+  await until(() => cli.shown == none)
+  cli.begin(() => view(value => cli.take(json.encode(value))))
+  defer { cli.forget() }
+  if !await cli.screen() { return none }
+  let answer = cli.answer else { return none }
+  return json.decode<T>(answer).value
+}
+
+/// What `show` shows at the moment. A program doesn't need it, but its tests can show it: `render cli.Shown()`.
+export component Shown {
+  consume cli
+  Column(on key(k) => {
+    if !k.is(.escape) { return false }
+    cli.leave()
+    return true
+  }) {
+    if let shown = cli.shown {
+      Column(autofocus: true) { shown() }
+    }
+  }
+}
+
 /// What `run = main` shows in place of a window: it calls the function, and ends the program with what comes back.
 component Program {
   property run: async (List<string>) -> int
@@ -217,10 +285,21 @@ component PlainProgram {
 ///   expect cli.written == "2\n"
 /// }
 /// ```
+///
+/// What the program asks with `show` is there for a test in [Shown]:
+///
+/// ```mosaic
+/// test "picks a name" with { cli: TestCli(at_terminal: true) } {
+///   let view = render cli.Shown()
+///   let picked = pick(["Ada", "Bob"])
+///   view.find(.button, "Bob").click()
+///   expect await picked == "Bob"
+/// }
+/// ```
 export service TestCli for cli {
   /// What the program reads.
   property reads: string = ""
-  /// Whether somebody seems to sit there. Then texts have colors too.
+  /// Whether somebody seems to sit there. Then texts have colors too, and `show` shows something.
   property at_terminal: bool = false
   /// What the program was called with, for `cli.arguments`.
   property called_with: List<string> = []
@@ -228,6 +307,7 @@ export service TestCli for cli {
   state written: string = ""
   state complaints: string = ""
   state is_read: bool = false
+  state is_asking: bool = false
   func given() -> List<string> = ["program"].concat(called_with)
   func fact(about: Fact) -> bool = at_terminal
   func put(text: string, is_complaint: bool) {
@@ -243,4 +323,10 @@ export service TestCli for cli {
     return reads
   }
   func finish(code: int) {}
+  async func screen() -> bool {
+    is_asking = true
+    await until(() => !is_asking)
+    return true
+  }
+  func leave() { is_asking = false }
 }

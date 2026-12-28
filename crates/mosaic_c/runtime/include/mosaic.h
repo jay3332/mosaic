@@ -388,6 +388,8 @@ mos_strs mos_cli_given(void);                // the name that the program was ca
 bool mos_cli_fact(uint8_t about);
 void mos_cli_put(mos_str text, bool is_complaint);
 void mos_cli_chunk(mos_op *op);              // result: mos_str, null is the end
+void mos_cli_screen(mos_op *op);             // result: bool. Shows the second window of the app below the prompt until mos_cli_leave
+void mos_cli_leave(void);
 void mos_cli_finish(int32_t code);           // ends the program when the turn is over
 
 // Texts in the language of somebody: the intrinsics of std/core/locale.mos and dates.mos. `languages` is a text of the program with the tables
