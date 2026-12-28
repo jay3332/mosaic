@@ -13,7 +13,8 @@ use super::{
 use crate::{Project, check};
 
 /// Names that the checker makes, and no file declares.
-const MADE: [&str; 38] = [
+const MADE: [&str; 39] = [
+    "TextPart",
     "bool",
     "char",
     "string",

@@ -427,13 +427,13 @@ component Paragraph { property children: TextPart; property view: View; Text { c
 component Lost { property children: TextPart; property end: TextPart = "."; Column { children } }
 component Page {
   property parts: List<TextPart> = []
-  state part = { "a" }
   Column {
     Text { "a "; Boxed("b"); Term("c", pad: 4px) }
     Paragraph(children: "text", view: "x")
     Paragraph(view: "x") { Row { "x" } }
   }
 }
+component Kept { state part = { "a" }; Text(part) }
 func count(part: TextPart) -> int = 0
 
 ## provide

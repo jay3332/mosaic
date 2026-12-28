@@ -1291,4 +1291,5 @@ component App {
   computed b = sounds.count()
   Column(on click { sounds.play("click"); sounds.next() }, label: "Play") { "$a $b" }
 }
->> effect.not_pure 8:16 `sounds.next()`: `sounds.next` has effects, which a `computed` can't have
+>> effect.not_pure 8:23 `next`: `sounds.next` has effects, so it can't be called in pure code
+>>   note: a `state` can keep the result, set by `mount`, `watch` or a handler
