@@ -34,12 +34,36 @@ pub const PROGRAM: &str = "// The program";
 
 /// Writes a script.
 pub fn write(script: &Script, style: Style) -> Text {
-    let names = if style.is_readable {
+    write_with(script, style, &names_of(script, style))
+}
+
+/// Writes a script and that for its workers, if it has one. They give the same names to properties, because they send values to each other.
+pub fn write_both(script: &Script, style: Style) -> (Text, Option<Text>) {
+    let names = names_of(script, style);
+    let text = write_with(script, style, &names);
+    let worker = script.worker.as_ref().map(|worker| {
+        let own = match style.shortens_properties && !style.is_readable {
+            true => names.short_beside(worker),
+            false => names_of(worker, style),
+        };
+        let mut text = write_with(worker, Style { maps: false, ..style }, &own);
+        // Modules have this by themselves, and this isn't one: not all browsers have workers that are.
+        text.code.insert_str(0, "'use strict';");
+        text
+    });
+    (text, worker)
+}
+
+fn names_of(script: &Script, style: Style) -> Names {
+    if style.is_readable {
         Names::readable(script)
     } else {
         Names::short(script, style.shortens_properties)
-    };
-    let mut p = Printer::new(&names, style.is_readable, style.maps);
+    }
+}
+
+fn write_with(script: &Script, style: Style, names: &Names) -> Text {
+    let mut p = Printer::new(names, style.is_readable, style.maps);
     for (var, from) in &script.imports {
         p.raw("import");
         p.raw(if style.is_readable { " * as " } else { "*as " });

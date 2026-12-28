@@ -1,8 +1,11 @@
 //! What goes in and what comes out.
 
+use std::collections::HashSet;
+
 use mosaic_base::{SourceMap, Span, Symbol};
 use mosaic_ir::{FuncId, Optimize, Program};
 
+use crate::code::apart;
 use crate::code::given::follow_defaults;
 use crate::code::landmark::with_main;
 use crate::code::levels::one_for_each_level;
@@ -56,6 +59,8 @@ pub struct Options {
     pub base_path: String,
     /// Makes a source map too, if the sources are there.
     pub maps: bool,
+    /// Works in the background may run in workers. Whoever wants this has to put the file `work.js` beside the script.
+    pub workers: bool,
     /// What is generated.
     pub entry: Entry,
 }
@@ -72,6 +77,7 @@ impl Options {
             tells_facts: false,
             base_path: "/".to_owned(),
             maps: true,
+            workers: false,
             entry,
         }
     }
@@ -229,6 +235,7 @@ pub(crate) fn generated<T>(
     program: &Program,
     sources: Option<&SourceMap>,
     options: &Options,
+    stays: &HashSet<FuncId>,
     then: impl FnOnce(Gen<'_>) -> T,
 ) -> T {
     let mut program = one_for_each_level(follow_defaults(program));
@@ -238,6 +245,7 @@ pub(crate) fn generated<T>(
     let facts = Facts::of(&program, options);
     let mut g = Gen::new(&facts, options);
     g.sources = sources;
+    g.stays.clone_from(stays);
     match &options.entry {
         Entry::App => g.app(),
         Entry::Tests => g.tests(),
@@ -257,16 +265,35 @@ pub(crate) fn script(
     sources: Option<&SourceMap>,
     options: &Options,
 ) -> Result<Made, Vec<Missing>> {
-    generated(program, sources, options, |mut g| {
+    let mut stays = HashSet::new();
+    loop {
+        let (made, unfit) = script_without(program, sources, options, &stays)?;
+        if unfit.is_empty() {
+            return Ok(made);
+        }
+        stays.extend(unfit);
+    }
+}
+
+/// `stays` are works that can't run in a worker. Gives also those that turn out to be such ones too.
+fn script_without(
+    program: &Program,
+    sources: Option<&SourceMap>,
+    options: &Options,
+    stays: &HashSet<FuncId>,
+) -> Result<(Made, Vec<FuncId>), Vec<Missing>> {
+    generated(program, sources, options, stays, |mut g| {
         // Tests show views too, and all of them can run in a browser.
         let is_page = !matches!(options.entry, Entry::Functions(_)) || g.has_views();
         let page = is_page.then(|| g.page());
         let needs = g.needs();
-        Ok(Made {
-            script: g.linked()?,
+        let (script, unfit) = g.linked_or_unfit()?;
+        let made = Made {
+            script,
             page,
             needs,
-        })
+        };
+        Ok((made, unfit))
     })
 }
 
@@ -276,25 +303,33 @@ pub(crate) fn make_small(script: &mut Script, options: &Options) {
     }
 }
 
-/// The script as it is written, with what a source map needs if there will be one.
-fn written(script: &Script, options: &Options, maps: bool) -> write::Text {
-    let style = Style {
+/// How a script is written, with what a source map needs if there will be one.
+const fn style(options: &Options, maps: bool) -> Style {
+    Style {
         is_readable: options.is_dev,
         shortens_properties: options.is_release(),
         maps,
-    };
-    write::write(script, style)
+    }
 }
 
 /// The script as it is in a file without a source map.
 pub(crate) fn text_of(script: &Script, options: &Options) -> String {
-    written(script, options, false).code
+    write::write(script, style(options, false)).code
+}
+
+/// The files of a script that somebody else has put together: `app.js`, and `work.js` if works of it run in workers.
+pub fn files_of_script(script: &Script, options: &Options) -> Vec<File> {
+    files_of(script, None, options).files
 }
 
 /// The files of a script that is finished.
 pub(crate) fn files_of(script: &Script, sources: Option<&SourceMap>, options: &Options) -> Output {
     let sources = sources.filter(|_| options.maps);
-    let mut text = written(script, options, sources.is_some());
+    let (mut text, worker) = write::write_both(script, style(options, sources.is_some()));
+    let mut worker = worker.map(|worker| worker.code);
+    if let Some(worker) = &mut worker {
+        apart::finished(&mut text.code, worker);
+    }
     let map = sources.map(|sources| write::source_map(&text, "app.js", sources));
     if map.is_some() && options.is_dev {
         text.code.push_str("//# sourceMappingURL=app.js.map\n");
@@ -306,6 +341,10 @@ pub(crate) fn files_of(script: &Script, sources: Option<&SourceMap>, options: &O
     files.extend(map.map(|map| File {
         path: "app.js.map".to_owned(),
         text: map,
+    }));
+    files.extend(worker.map(|text| File {
+        path: apart::WORKER.to_owned(),
+        text,
     }));
     Output {
         files,

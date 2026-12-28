@@ -150,6 +150,28 @@ impl Names {
         }
     }
 
+    /// Short names for another script that sees the same objects: properties have the names that they have here.
+    #[must_use]
+    pub fn short_beside(&self, script: &Script) -> Self {
+        let mut names = Self::short(script, true);
+        let taken: HashSet<&str> = self.properties.values().map(|name| &**name).collect();
+        let is_free = |name: &String| {
+            !ELEMENT_NAMES.contains(&&**name) && !taken.contains(name.as_str())
+        };
+        let mut free = Short::default().filter(is_free);
+        let mut own: Vec<Symbol> = names.properties.keys().copied().collect();
+        own.sort_by_key(|name| name.as_str());
+        for name in own {
+            let known = self.properties.get(&name).cloned();
+            let short = known.unwrap_or_else(|| {
+                let next = free.next().expect("there is always one more");
+                next.into_boxed_str()
+            });
+            names.properties.insert(name, short);
+        }
+        names
+    }
+
     /// The names that were wished for, with a number behind them where they would mean something else.
     pub fn readable(script: &Script) -> Self {
         let mut found = Found::new(&script.vars, false);
