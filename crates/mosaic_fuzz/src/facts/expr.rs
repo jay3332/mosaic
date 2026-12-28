@@ -250,26 +250,14 @@ impl Writer {
                 }
             }),
             6 => self.condition(deeper).negated(),
-            _ => {
-                let may = self.changeable().filter(|_| self.rng.chance(70));
-                self.quantified(deeper, may)
-            }
+            _ => self.quantified(deeper),
         }
     }
 
-    /// A quantifier goes through a list until the answer is known. What one round changes has changed in the next one, and behind it.
-    pub fn quantified(&mut self, depth: u32, may: Option<usize>) -> Condition {
-        let ways = Ways {
-            quantifiers: true,
-            ..Ways::NONE
-        };
+    /// A quantifier goes through a list until the answer is known, so nothing in it may change anything.
+    fn quantified(&mut self, depth: u32) -> Condition {
         let (before, here, ask) = (self.facts.clone(), self.here.clone(), self.asks.len());
-        self.here.may_change = Some(may);
-        if let Some(var) = may {
-            self.alone(|w| w.effect(var, ways));
-        }
-        let changes = |w: &Self| may.map(|var| w.vars[var].changes);
-        let start = changes(self);
+        self.here.is_pure = true;
         let (kind, name) = (*self.rng.pick(&["forall", "exists"]), self.fresh("q"));
         let mut head = format!("{kind} {name} in [1, 2]");
         if self.rng.chance(30) {
@@ -277,22 +265,9 @@ impl Writer {
             self.facts = condition.yes;
             head.push_str(&format!(" where {}", condition.text));
         }
-        let body = self.part(|w| {
-            let body = w.boolean(depth);
-            if may.is_some()
-                && start == changes(w)
-                && let Some(change) = w.change(Gives::Bool)
-            {
-                format!("({body}) == {change}")
-            } else {
-                body
-            }
-        });
+        let body = self.part(|w| w.boolean(depth));
         self.here = here;
         self.facts = before;
-        if let Some(var) = may {
-            self.effect(var, ways);
-        }
         let text = format!("({head} {{ {body} }})");
         self.may_refuse_in(&text, ask);
         self.neutral(text)

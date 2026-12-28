@@ -592,8 +592,11 @@ impl<'a> Checker<'a> {
             if !own_a && !own_b && a.of != b.of && self.can_tell_apart(&a, &b) {
                 continue;
             }
-            // The later one is reported, or the one that isn't in the type itself.
-            let (first, second) = if own_b && !own_a { (b, a) } else { (a, b) };
+            // The later one is reported, or the one that isn't in the type itself, or the one in the package that knows of the other.
+            let package = |m: &Member| self.modules[self.extends[m.of].module].package;
+            let (of_a, of_b) = (package(&a), package(&b));
+            let is_below = of_a != of_b && self.project.depends_on(of_a, of_b);
+            let (first, second) = if own_b && !own_a || own_a == own_b && is_below { (b, a) } else { (a, b) };
             if !reported.insert(second.def) {
                 continue;
             }

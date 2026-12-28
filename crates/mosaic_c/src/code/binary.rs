@@ -54,6 +54,17 @@ pub(crate) fn join(a: &Val, op: BinaryOp, b: &Val) -> Val {
     )
 }
 
+/// What is in the parentheses, if one pair is around the whole text. A text with quotes in it could have others in these.
+fn in_parentheses(text: &str) -> Option<&str> {
+    let inside = text.strip_prefix('(')?.strip_suffix(')')?;
+    let mut open = 0;
+    let is_closed_inside = inside.bytes().any(|byte| {
+        open += i32::from(byte == b'(') - i32::from(byte == b')');
+        open < 0
+    });
+    (!is_closed_inside && !inside.contains(['"', '\''])).then_some(inside)
+}
+
 /// The type without a sign that has the same size.
 const fn unsigned(ty: IntTy) -> IntTy {
     match ty {
@@ -75,7 +86,11 @@ impl<'p> Fun<'_, 'p> {
         let at_line = self.cx.at(whole.span);
         match (op, &self.cx.layouts.get(a.ty).repr) {
             (UnaryOp::Not, Repr::Bool) => match val.text.strip_prefix('!') {
-                Some(inner) if val.prec == prec::UNARY => Val::new(inner, prec::UNARY, val.fx),
+                // `!(a == b)` is `a == b`, or Clang asks in `if ((a == b))` whether `=` was meant.
+                Some(inner) if val.prec == prec::UNARY => match in_parentheses(inner) {
+                    Some(inside) => Val::new(inside, prec::COND, val.fx),
+                    None => Val::new(inner, prec::UNARY, val.fx),
+                },
                 _ => Val::new(format!("!{}", val.at(prec::UNARY)), prec::UNARY, val.fx),
             },
             (UnaryOp::Not, Repr::Int(ty)) => {

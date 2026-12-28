@@ -192,7 +192,12 @@ fn gives(name: &str) -> Option<Gives> {
         | "string.split"
         | "string.trim"
         | "string.upper" => Gives::Same,
-        "char.from_code"
+        // The first four are what a file has in it, or its name. The compiler puts that in the place of the call, so nothing asks for them here.
+        "asset_address"
+        | "names"
+        | "text"
+        | "value"
+        | "char.from_code"
         | "clipboard.read_text"
         | "decode"
         | "files.choose"
@@ -791,6 +796,8 @@ mod tests {
         "Set",
         "ShareResult",
         "Size",
+        "StorageProblem",
+        "TextSize",
         "Theme",
         "bool",
         "deg",
