@@ -1,0 +1,30 @@
+// A context without a value of its own has no other place for one: it is what the views around provide.
+
+context day: Date
+
+component Inner {
+  consume day
+  computed year = day.year
+  mount { print("$year") }
+  Text("$year")
+}
+
+component App {
+  state n = 1
+  provide day = Date(2024 + n, 2, 3) {
+    Column {
+      Inner()
+      Button(on click => { n += 1; print("clicked") }) { "Later" }
+    }
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "Later").click()
+  view.find(.text, "2026").click()
+}
+
+// prints "2025"
+// prints "clicked"
+// ends

@@ -7,6 +7,7 @@ use mosaic_ir::{CompId, ContextId, FuncId, LocalId, ServiceId, TokenId};
 use super::plan::{How, LinkTo, Piece, Plan};
 use super::text::Text;
 use super::{Views, declared};
+use crate::code::Dest;
 use crate::file::Pieces;
 use crate::items::{Item, Needs};
 use crate::types::owners::address;
@@ -43,8 +44,16 @@ impl<'c, 'p> Views<'c, 'p> {
         } else {
             ""
         };
-        let value = t.value_in(self, None, &of.default, &of.default.expr, "value");
-        t.line(&format!("c->value = {};", value.text));
+        let default = &of.default;
+        if cx.is_unit(default.expr.ty) {
+            // Without a value of its own, it stops the program.
+            t.code_in(self, None, default, &mut |f| {
+                f.eval_to(&default.expr, &Dest::None)
+            });
+        } else {
+            let value = t.value_in(self, None, default, &default.expr, "value");
+            t.line(&format!("c->value = {};", value.text));
+        }
         let ask = match self.number(LinkTo::Context(id)) {
             Some(number) => format!(
                 "  const void *found = mos_provided(up, pos, {number});\n  if (found) {{\n    {name} *c = (void *)(uintptr_t)found;\n    mos_keep(c->owner);\n    return c;\n  }}\n"

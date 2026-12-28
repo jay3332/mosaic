@@ -14,7 +14,8 @@ ENUMS = r"named_enum! \{(?:\s*///[^\n]*)*\s*pub enum (\w+) \{(.*?)\n    \}\n\}"
 
 
 def constant(name):
-    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).upper()
+    # As in crates/mosaic_c/src/views/nodes.rs: `OFFSET_X_PART`.
+    return re.sub(r"(?<=.)(?=[A-Z])", "_", name).upper()
 
 
 def enums(source):
