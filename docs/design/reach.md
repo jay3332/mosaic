@@ -290,7 +290,7 @@ A list that Jay found good, with what is there today and what it takes. It is ne
 | 4 | Benchmarks that anyone can repeat | Folder [bench](../../bench), with SwiftUI and others | One command, and a page with date, machine and versions |
 | 5 | Proofs with useful examples | Works, but [refutes right claims about maps, and proves something wrong](../work/next.md) | Those two before anything else here. A proof that is wrong once isn't believed again |
 | 6 | Tools for agents | MCP, skills, `tree`, `render`, `try`, `fix` | `forall` (3). `mosaic fix` must not hide mistakes |
-| 6b | Standards on request: WCAG 2.2 AA, search and answer engines, Lighthouse | 96 to 100 for accessibility in three examples, 99 to 100 for speed, 90 for search | [standards.md](standards.md): nine findings, `page(…)`, and `mosaic audit` |
+| 6b | Standards on request: WCAG 2.2 AA, search and answer engines, Lighthouse | 96 to 100 for accessibility in three examples, 99 to 100 for speed, 90 for search | [standards.md](standards.md): ten findings, `page(…)`, and `mosaic audit` |
 | 7 | Finding packages | Packages come from Git | No server: a list in a repository, changed by pull request, that the site and `mosaic add` search. A server when there are 200 |
 | 8 | Official packages for what programs need | Few | Database, sign-in, camera, payments (6) |
 | 9 | Promises about versions | None | From 1.0 on: what compiles today compiles tomorrow. `language = "2027"` in `mosaic.toml`, and `mosaic fix` moves a program on |
