@@ -249,7 +249,7 @@ In a program without `run`, there are no arguments and no input, `is_terminal` a
 - One view is shown at a time. Another call waits until it has ended.
 - What the program writes meanwhile is written afterwards, in its order.
 
-In a test, `render cli.Shown()` renders what is shown at the moment.
+In a test, `render CliView()` renders what is shown at the moment.
 
 #error-rule("cli.options")[`T` isn't such a type, or a field has a type that can't be written as one word, comes after an argument that takes all others, or is an option whose name is taken.]
 

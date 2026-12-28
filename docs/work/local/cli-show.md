@@ -7,7 +7,7 @@ Paths: std/core/cli.mos, crates/mosaic_preview/src/{line,prompt}.rs, crates/mosa
 ## Done
 
 - `await cli.show<T>(answer => View(…))` shows a view between two lines of a program for the command line, as `reach.md` section 2 describes. Specification, guide and `examples/command_line/pick.mos` (picks a line, as `fzf`) are there.
-- An app with `run` that uses it has a second window, `cli.Shown`. Tests render it.
+- An app with `run` that uses it has a second window, `CliView`. Tests render it.
 - Compiled programs that use it are linked with a library of their own, `libmosaic_rt_asks.a`. Others stay as small as they were.
 
 ## How it was tested

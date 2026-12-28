@@ -1,7 +1,7 @@
 //! __title__, a program for the command line. `mosaic run -- Mina --times 2` gives it arguments, and `mosaic build` makes a file that runs
 //! by itself.
 
-import std.cli.{TestCli, cli}
+import std.cli.{CliView, TestCli, cli}
 
 app __Name__ {
   title = "__title__"
@@ -58,7 +58,7 @@ test "greets" with { cli: TestCli() } {
 }
 
 test "asks for the name" with { cli: TestCli(at_terminal: true) } {
-  let view = render cli.Shown()
+  let view = render CliView()
   let code = spawn main([])
   view.find(.text_field).type("Ada")
   view.press(.enter)

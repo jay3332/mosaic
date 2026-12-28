@@ -135,11 +135,11 @@ It takes as many lines as it needs, not the whole window, and stays there when t
 
 The view doesn't get into the result: in `cd "$(pick)"`, the list is in the terminal and only the name goes to `cd`. [`pick.mos`](../../examples/command_line/pick.mos) picks one of the lines that it reads.
 
-In a test, `render cli.Shown()` is what is shown at the moment. `TestCli(at_terminal: true)` is a command line where somebody can answer:
+In a test, `render CliView()` is what is shown at the moment. `TestCli(at_terminal: true)` is a command line where somebody can answer:
 
 ```mosaic
 test "the second one" with { cli: TestCli(at_terminal: true) } {
-  let view = render cli.Shown()
+  let view = render CliView()
   let name = spawn pick(["Ada", "Bob"])
   view.find(.button, "Bob").click()
   expect await name == "Bob"

@@ -1,6 +1,6 @@
 //! `cli.show`: views below the prompt of a program for the command line.
 
-import std.cli.{TestCli, cli}
+import std.cli.{CliView, TestCli, cli}
 
 app Main {
   run = main
@@ -55,7 +55,7 @@ async func main(args: List<string>) -> int needs { cli } {
 }
 
 test "it asks, one after the other" with { cli: TestCli(at_terminal: true) } {
-  let view = render cli.Shown()
+  let view = render CliView()
   let code = spawn main(["Ada", "Bob"])
   expect view.text == "Ada\nBob"
   view.find(.button, "Bob").click()
@@ -69,7 +69,7 @@ test "it asks, one after the other" with { cli: TestCli(at_terminal: true) } {
 }
 
 test "the first control has the focus" with { cli: TestCli(at_terminal: true) } {
-  let view = render cli.Shown()
+  let view = render CliView()
   let name = spawn pick(["Ada", "Bob"])
   view.press(.down)
   view.press(.enter)
@@ -77,7 +77,7 @@ test "the first control has the focus" with { cli: TestCli(at_terminal: true) } 
 }
 
 test "Escape gives nothing" with { cli: TestCli(at_terminal: true) } {
-  let view = render cli.Shown()
+  let view = render CliView()
   let code = spawn main(["Ada", "Bob"])
   view.press(.escape)
   expect await code == 1

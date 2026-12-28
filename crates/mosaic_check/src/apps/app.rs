@@ -141,7 +141,7 @@ impl<'a> Checker<'a> {
             };
             windows = comp.map(window).into_iter().collect();
             if self.apps.shows_below
-                && let Some(comp) = self.of_cli("Shown")
+                && let Some(comp) = self.of_cli("CliView")
             {
                 // It opens when the program shows something below the prompt.
                 self.uses_comp(comp);

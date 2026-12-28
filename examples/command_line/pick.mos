@@ -3,7 +3,7 @@
 //!     ls | mosaic run examples/command_line/pick.mos
 //!     cd "$(ls -d */ | pick --title "Where to?")"
 
-import std.cli.{TestCli, cli}
+import std.cli.{CliView, TestCli, cli}
 
 app Pick {
   run = main
@@ -93,7 +93,7 @@ test "finds letters in their order" {
 }
 
 test "picks a line" with { cli: TestCli(reads: "apple\nbanana\ncherry\n", at_terminal: true) } {
-  let view = render cli.Shown()
+  let view = render CliView()
   let code = spawn main([])
   view.find(.text_field).type("a")
   expect view.text.contains("2 of 3")

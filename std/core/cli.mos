@@ -136,7 +136,7 @@ export service cli {
   }
   private func forget() { shown = none }
 
-  /// Shows [Shown] below the prompt until `leave`. Its last picture stays there. Says whether there was somewhere to show it.
+  /// Shows [CliView] below the prompt until `leave`. Its last picture stays there. Says whether there was somewhere to show it.
   private async intrinsic func screen() -> bool
   private intrinsic func leave()
 }
@@ -249,8 +249,8 @@ export async func show<T: Codable>(view: ((T) -> void) -> View) -> T? needs { cl
   return json.decode<T>(answer).value
 }
 
-/// What `show` shows at the moment. A program doesn't need it, but its tests can show it: `render cli.Shown()`.
-export component Shown {
+/// What `show` shows at the moment. A program doesn't need it, but its tests can show it: `render CliView()`.
+export component CliView {
   consume cli
   Column(
     on key(k) {
@@ -288,11 +288,11 @@ component PlainProgram {
 /// }
 /// ```
 ///
-/// What the program asks with `show` is there for a test in [Shown]:
+/// What the program asks with `show` is there for a test in [CliView]:
 ///
 /// ```mosaic
 /// test "picks a name" with { cli: TestCli(at_terminal: true) } {
-///   let view = render cli.Shown()
+///   let view = render CliView()
 ///   let picked = spawn pick(["Ada", "Bob"])
 ///   view.find(.button, "Bob").click()
 ///   expect await picked == "Bob"
