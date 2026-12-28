@@ -5,7 +5,7 @@ import std.binary.{BinaryError, Reader, decode, encode, encode_items, size}
 struct Matrix {
   at: float[4]
 
-  func times(other: Matrix) -> Matrix {
+  func *(other: Matrix) -> Matrix {
     var out = Matrix(at: List.filled(4, 0.0))
     for row in 0..<2 {
       for column in 0..<2 {
@@ -69,7 +69,7 @@ test "a list of any length has to be asked" {
 
 test "in a struct" {
   let turn = Matrix(at: [0, 1, -1, 0])
-  let twice = turn.times(turn)
+  let twice = turn * turn
   expect twice.at == [-1, 0, 0, -1]
   expect turn.at == [0, 1, -1, 0]
 }

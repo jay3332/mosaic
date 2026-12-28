@@ -469,6 +469,7 @@ func f(at: Instant) -> Instant = at.plus(-3h - 5min)
 func g(from: Instant) -> Instant {
   var at = from
   at = at.plus(1s)
+  at = at.plus(1h + 2s)
   return at
 }
 >> type.unknown_member 8:38 `divided`: `Vec` has no member `divided`
@@ -492,6 +493,9 @@ func g(from: Instant) -> Instant {
 >> type.unknown_member 16:11 `plus`: `Instant` has no member `plus`
 >>   note: an `Instant` has `+`
 >>   fix (certain): write `at += 1s`: 16:3 `at = at.plus(1s)` -> `at += 1s`
+>> type.unknown_member 17:11 `plus`: `Instant` has no member `plus`
+>>   note: an `Instant` has `+`
+>>   fix (certain): write `at += 1h + 2s`: 17:3 `at = at.plus(1h + 2s)` -> `at += 1h + 2s`
 
 ## types of the library and traits of the library
 func newest(all: List<Instant>) -> Instant? = all.max()

@@ -109,7 +109,7 @@ So don't count seconds. Find out at which moment the time will be over, and then
   }
 ```
 
-- `clock.now()` is a moment. `plus` gives a later one, and `since` says how much time is between two of them.
+- `clock.now()` is a moment. With `+` and a time you get a later one, and `-` says how much time is between two of them.
 - We look at the clock five times a second, so that the screen doesn't leave out a second. `remaining / 1s` is a number, and `ceil()` rounds it up. So `left` has a new value only once a second, and only then something is drawn again.
 - After a long sleep, `end` can be long ago. `max(…, 0s)` makes 0 of anything below.
 - The loop doesn't ask any more whether the clock is running. When `is_running` changes, `watch` stops its last run before it begins a new one. After "Pause", the new run goes back right away. After "Continue", it calculates a new `end` from what is left.

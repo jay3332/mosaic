@@ -120,7 +120,7 @@ It adds three things to what `extern c` and `std.binary` do: a struct can be rea
 struct Matrix {
   at: float32[16]
 
-  func times(other: Matrix) -> Matrix {
+  func *(other: Matrix) -> Matrix {
     var out = Matrix(at: List.filled(16, 0.0))
     for row in 0..<4 {
       for column in 0..<4 {

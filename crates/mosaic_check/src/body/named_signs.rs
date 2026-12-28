@@ -72,15 +72,22 @@ impl<'a> Body<'_, 'a> {
         let Some(at) = self.c.diagnostics.iter().rposition(is_it) else {
             return;
         };
+        let again = self.set_again(object, given.span);
+        let is_arithmetic = match &value.kind {
+            ast::ExprKind::Binary(of, ..) => of.precedence() >= Op::Add.precedence(),
+            _ => false,
+        };
         // A moment that is `-3h` later is one that is `3h` earlier.
         let later = self.c.underlying(argument) == TypeTable::DURATION && self.is_moment(ty);
         let (op, right) = match self.c.text(value.span).strip_prefix('-') {
             Some(rest) if op == Op::Add && later && is_below_zero(value) => {
                 (Op::Sub, rest.trim_start().to_owned())
             }
+            // `a *= b + c` needs no parentheses.
+            _ if again.is_some() && is_arithmetic => (op, self.c.text(value.span).to_owned()),
             _ => (op, self.beside(value, op, true)),
         };
-        let (place, instead) = match self.set_again(object, given.span) {
+        let (place, instead) = match again {
             Some(place) => {
                 let left = self.c.text(object.span);
                 (place, format!("{left} {}= {right}", op.text()))
