@@ -22,6 +22,9 @@ pub(super) fn outer_uses(program: &Program, id: CompId) -> Vec<Diagnostic> {
                     ExprKind::CallService(of, ..) | ExprKind::ServiceCell(of, _),
                     Need::Service(service),
                 ) => *of == service,
+                (ExprKind::Cell(cell), Need::Service(service)) => {
+                    matches!(comp.cells[*cell].kind, CellKind::Service(of, _) if of == service)
+                }
                 _ => false,
             };
             if is_it && first.is_none_or(|at| e.span.start < at.start) {

@@ -34,7 +34,7 @@ use crate::{
     Expr, ExprKind, Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global,
     GlobalId, JsonOp, Kernel, KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId,
     Service, ServiceId, Struct, StructId, Test, Token, Ty, TyId, TypeTable, background, direction,
-    effects, guards, locale, shape, text, visit::write,
+    effects, guards, locale, offsets, shape, text, visit::write,
 };
 use rewrite::Rewrite;
 
@@ -127,6 +127,8 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
     let first: BitSet = first.map(|(id, _)| id.index()).collect();
     text::record(&mut new);
     background::lift(&mut new);
+    // The program had them for something in the library that it doesn't use.
+    offsets::drop_idle(&mut new);
     effects::compute(&mut new);
     if guards::add(&mut new, &first) {
         effects::compute(&mut new);
