@@ -1,0 +1,165 @@
+//! A ship among falling rocks. Numbers are pixels of the world, and pixels in a step.
+
+import game.{Input, Playable, mixed}
+import game.shapes.{Circle, around, kept_inside, touches}
+
+export enum Move {
+  case left
+  case right
+  case up
+  case down
+  case fire
+}
+
+/// What can be seen, and all that there is.
+export const area: Rect = Rect(0px, 0px, 240px, 320px)
+
+export const full_health = 3
+const ship_size = Size(14px, 16px)
+const ship_speed = 2.4px
+const shot_speed = Point(0px, -6px)
+/// Steps between two shots, and steps after a hit in which nothing else hurts.
+const reload = 10
+const recovery = 90
+
+/// Something that goes on evenly.
+export struct Thing {
+  at: Point
+  speed: Point = .zero
+  radius: px = 2px
+
+  computed shape: Circle = Circle(center: at, radius: radius)
+  /// Where it is in a picture between two steps. It goes on evenly, so it doesn't have to be found in the world before.
+  func seen(part: float) -> Point = at - speed * (1.0 - part)
+}
+
+export struct World {
+  random: Random
+  ship: Point = Point(120px, 280px)
+  shots: List<Thing> = []
+  rocks: List<Thing> = []
+  /// What flies off when a rock breaks. It only looks good.
+  sparks: List<Thing> = []
+  score: int = 0
+  health: int = full_health
+  time: int = 0
+  /// Steps until it can shoot again, and until it can be hurt again.
+  loading: int = 0
+  safe: int = 0
+
+  computed is_over: bool = health == 0
+  computed ship_box: Rect = around(ship, ship_size)
+
+  static func new(seed: int) -> World = World(random: Random(seed: seed))
+
+  mutating func steer(input: Input<Move>) {
+    var by = Point(ship_speed * input.way(.left, .right), ship_speed * input.way(.up, .down))
+    // Across both ways it isn't faster than along one.
+    if by.x != 0px && by.y != 0px { by = by * 0.7071 }
+    ship = kept_inside(around(ship + by, ship_size), area).center
+    loading = max(loading - 1, 0)
+    if input.holds(.fire) && loading == 0 {
+      shots.push(Thing(at: ship + Point(0px, -10px), speed: shot_speed))
+      loading = reload
+    }
+  }
+
+  /// A new rock now and then, and more often as time goes by.
+  mutating func bring_rocks() {
+    let pause = max(45 - time / 300, 12)
+    if time % pause != 0 { return }
+    rocks.push(Thing(
+      at: Point(1px * random.int(10, 230), -16px),
+      speed: Point(0.1px * random.int(-6, 6), 0.1px * random.int(8, 18)),
+      radius: 1px * random.int(6, 14),
+    ))
+  }
+
+  mutating func break_rocks() {
+    var left: List<Thing> = []
+    for rock in rocks {
+      let hit = shots.find_index(shot => touches(shot.shape, rock.shape)) else {
+        left.push(rock)
+        continue
+      }
+      let _ = shots.remove(at: hit)
+      score += 1
+      scatter(from: rock.at, count: 6, random: &random, into: &sparks)
+      if rock.radius >= 10px {
+        // A large one becomes two.
+        for x in [-0.8px, 0.8px] {
+          left.push(Thing(
+            at: rock.at,
+            speed: Point(rock.speed.x + x, rock.speed.y),
+            radius: rock.radius * 0.6,
+          ))
+        }
+      }
+    }
+    rocks = left
+  }
+}
+
+/// Adds sparks that fly off in all directions.
+func scatter(from: Point, count: int, mutating random: Random, mutating into: List<Thing>) {
+  for _ in 1..count {
+    let way = 1deg * random.int(0, 359)
+    let speed = 0.1px * random.int(5, 25)
+    into.push(Thing(
+      at: from,
+      speed: Point(speed * way.cos(), speed * way.sin()),
+      radius: 1px * random.int(1, 2),
+    ))
+  }
+}
+
+/// Moves things on, and takes away those that nobody can see any more.
+func move_on(mutating things: List<Thing>) {
+  for i in things.indices { things[i].at += things[i].speed }
+  things.remove_where(t => !touches(t.shape, area.inset(-20px)))
+}
+
+extend World: Playable<Move> {
+  mutating func step(input: Input<Move>) {
+    if is_over { return }
+    time += 1
+    steer(input)
+    move_on(&shots)
+    move_on(&rocks)
+    move_on(&sparks)
+    for i in sparks.indices { sparks[i].radius -= 0.05px }
+    sparks.remove_where(s => s.radius <= 0px)
+    bring_rocks()
+    break_rocks()
+
+    safe = max(safe - 1, 0)
+    if safe == 0 && rocks.any(rock => touches(rock.shape, ship_box)) {
+      health -= 1
+      safe = recovery
+      scatter(from: ship, count: 12, random: &random, into: &sparks)
+    }
+  }
+
+  func draw(canvas: Canvas, before: World, part: float) {
+    canvas.fill_rect(area, color.surface_sunken)
+    for spark in sparks {
+      canvas.fill_circle(spark.seen(part), spark.radius, color.warning)
+    }
+    for shot in shots {
+      canvas.fill_circle(shot.seen(part), shot.radius, color.accent)
+    }
+    for rock in rocks {
+      canvas.fill_circle(rock.seen(part), rock.radius, color.text_muted)
+    }
+    // It blinks while nothing hurts it.
+    if safe / 6 % 2 == 1 { return }
+    let at = mixed(before.ship, ship, part)
+    var path = Path()
+    path.move_to(Point(at.x, at.y - 8px))
+    path.line_to(Point(at.x + 7px, at.y + 8px))
+    path.line_to(Point(at.x, at.y + 4px))
+    path.line_to(Point(at.x - 7px, at.y + 8px))
+    path.close()
+    canvas.fill_path(path, color.accent)
+  }
+}

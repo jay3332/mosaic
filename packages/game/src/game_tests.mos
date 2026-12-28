@@ -1,7 +1,7 @@
 //! A world as small as can be, and what [Game] does with it.
 
 import game.{Game, Input, Playable, TouchButton, mixed, play, script}
-import keys.{Hands, Trigger, pressed_by}
+import keys.{Hands, Trigger, pressed_by, rebound}
 import replay.{Replay}
 import rules.{breaks, shortest}
 
@@ -144,6 +144,14 @@ test "keys of the system stay with the system" {
   expect pressed_by(Key(.up), some_keys) == none
 }
 
+test "players choose their keys" {
+  let keys = rebound(some_keys, .jump, .letter("a"))
+  expect pressed_by(Key(.character, text: "a", base: "a"), keys) == .jump
+  expect pressed_by(Key(.space), keys) == none
+  expect pressed_by(Key(.left), keys) == .left
+  expect json.decode<Map<Move, List<Trigger>>>(json.encode(keys)) == .ok(keys)
+}
+
 test "a key that is sent again stays held" {
   var hands: Hands<Move> = Hands()
   let at = Instant(0.0)
@@ -242,8 +250,7 @@ test "a rule that doesn't hold is found, with few inputs" {
 test "the shortest way is found" {
   let choices = Move.cases.map(m => [Input(pressed: [m])])
   let itself: (Line) -> Line? = line => line
-  let way =
-    shortest(Line(x: 2), choices, alike: itself, goal: line => line.x == 0 && line.jumps == 1) ?? []
+  let way = shortest(Line(x: 2), choices, alike: itself, goal: line => line.x == 0 && line.jumps == 1) ?? []
   expect way.count == 3
   expect play(Line(x: 2), way) == Line(x: 0, jumps: 1)
   // To the left there is nothing new.

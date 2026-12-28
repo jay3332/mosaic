@@ -9,6 +9,12 @@ export enum Trigger {
   /// The key that types this without any other, such as `.letter("a")`.
   case letter(string)
 
+  /// For showing it as the system writes it: `Keys(shortcut: trigger.shortcut)`.
+  computed shortcut: Shortcut = match self {
+    case key(name) => Shortcut.key(name)
+    case letter(text) => Shortcut.types(text)
+  }
+
   /// The one that was just pressed, for a screen on which players choose their keys.
   static func of(k: Key) -> Trigger = if k.named == .character {
     .letter(if k.base == "" { k.text.lower() } else { k.base })
@@ -31,6 +37,18 @@ export func pressed_by<A: Hashable>(k: Key, keys: Map<A, List<Trigger>>) -> A? {
 export enum Holder {
   case key(Trigger)
   case finger(int)
+}
+
+/// The same keys, where this one does nothing but `action` now. For a screen on which players choose their keys.
+export func rebound<A: Hashable>(
+  keys: Map<A, List<Trigger>>,
+  action: A,
+  trigger: Trigger,
+) -> Map<A, List<Trigger>> {
+  var all: Map<A, List<Trigger>> = [:]
+  for (other, triggers) in keys { all[other] = triggers.filter(t => t != trigger) }
+  all[action] = [trigger]
+  return all
 }
 
 struct Hold<A> {

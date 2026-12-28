@@ -1,0 +1,229 @@
+//! A shooter with one screen: break the rocks, and don't let them hit you. Players can choose their keys.
+
+import game.{Game, TouchButton}
+import game.keys.{Trigger, rebound}
+import world.{Move, World, area, full_health}
+
+app Shooter {
+  title = "Shooter"
+  window Main(title: "Shooter", width: 560px, height: 760px) { Start() }
+}
+
+const usual_keys: Map<Move, List<Trigger>> = [
+  .left: [.key(.left), .letter("a")],
+  .right: [.key(.right), .letter("d")],
+  .up: [.key(.up), .letter("w")],
+  .down: [.key(.down), .letter("s")],
+  .fire: [.key(.space)],
+]
+const buttons: List<TouchButton<Move>> = [
+  TouchButton(.left, icon: .arrow_left, label: "Left"),
+  TouchButton(.right, icon: .arrow_right, label: "Right"),
+  TouchButton(.fire, icon: .flame, label: "Fire"),
+]
+
+/// What an action is called.
+func name_of(move: Move) -> string = match move {
+  case left => "Left"
+  case right => "Right"
+  case up => "Up"
+  case down => "Down"
+  case fire => "Fire"
+}
+
+enum Panel {
+  case menu
+  case keys
+  case pause
+}
+
+export component Start {
+  consume storage
+  consume random
+
+  state world: World = World.new(1)
+  /// Goes up with each game, so that a new one begins with nothing of the last.
+  state round: int = 0
+  state panel: Panel? = .menu
+  state best: int = int.parse(storage.get("best") ?? "") ?? 0
+  state keys: Map<Move, List<Trigger>> =
+    json.decode<Map<Move, List<Trigger>>>(storage.get("keys") ?? "").or(usual_keys)
+
+  func begin() {
+    world = World.new(random.int(1, 1_000_000_000))
+    round += 1
+    panel = none
+  }
+
+  watch world.is_over {
+    if world.is_over && world.score > best {
+      best = world.score
+      storage.set("best", "$best")
+    }
+  }
+
+  Box(
+    width: .fill,
+    height: 100%,
+    background: color.surface,
+    on key(k) {
+      if !k.is(.escape) || panel != none || world.is_over { return false }
+      panel = .pause
+      return true
+    },
+  ) {
+    for id in [round] key id {
+      Game(
+        world: bind world,
+        area: Size(area.width, area.height),
+        keys: keys,
+        buttons: if panel == none { buttons } else { [] },
+        paused: panel != none || world.is_over,
+      )
+    }
+    Column(align_self: .top, width: .fill, pad: space.md, gap: space.sm) {
+      Row(gap: space.lg) {
+        Text("${world.score}", font: font.title.numeric, fill: true, label: "Score ${world.score}")
+        Text("Best $best", font: font.label.numeric, color: color.text_muted)
+      }
+      Health(health: world.health)
+    }
+    if panel == .menu {
+      Dialog(
+        title: "Rocks",
+        on close => panel = none,
+        actions: Button(use Primary, on click => begin()) { "Begin" },
+        cancel: "Look around",
+      ) {
+        Text("Break the rocks, and don't let them hit you.")
+        Button(on click => panel = .keys) { "Choose keys" }
+      }
+    } else if panel == .keys {
+      ChooseKeys(
+        keys: keys,
+        on change(next) {
+          keys = next
+          storage.set("keys", json.encode(next))
+        },
+        on close => panel = if round == 0 { .menu } else { .pause },
+      )
+    } else if panel == .pause {
+      Dialog(title: "Paused", on close => panel = none) {
+        Button(use Primary, on click => panel = none) { "Go on" }
+        Button(on click => panel = .keys) { "Choose keys" }
+        Button(on click => begin()) { "Begin again" }
+      }
+    } else if world.is_over {
+      Dialog(
+        title: "The ship is gone",
+        on close => panel = .menu,
+        actions: Button(use Primary, on click => begin()) { "Try again" },
+        cancel: "Menu",
+      ) {
+        Text(if world.score > 0 && world.score == best {
+          "${world.score}, which is your best."
+        } else {
+          "${world.score}. Your best is $best."
+        })
+      }
+    }
+  }
+}
+
+/// How much is left, as squares.
+component Health {
+  property health: int
+
+  Row(gap: space.xs, role: .image, label: "Health $health of $full_health") {
+    for i in 0..<full_health {
+      Box(
+        width: 18px,
+        height: 6px,
+        radius: radius.xs,
+        background: if i < health { color.accent } else { color.track },
+      )
+    }
+  }
+
+  spec {
+    given health in 0..full_health
+    // Nothing moves when health goes.
+    assert self.children.count == full_health
+    assert forall c in self.children { c.width == 18px }
+  }
+}
+
+/// A row for each action. Who chooses one presses the key that it should have.
+component ChooseKeys {
+  property keys: Map<Move, List<Trigger>>
+  event change(keys: Map<Move, List<Trigger>>)
+  event close()
+  state waits_for: Move? = none
+
+  Dialog(title: "Keys", on close => close()) {
+    Column(
+      gap: space.sm,
+      on key(k) {
+        let move = waits_for else { return false }
+        waits_for = none
+        if !k.is(.escape) { change(rebound(keys, move, Trigger.of(k))) }
+        return true
+      },
+    ) {
+      for move in Move.cases key move {
+        Button(on click => waits_for = move) {
+          Text(name_of(move), fill: true)
+          if waits_for == move {
+            Text("Press a key", color: color.text_accent)
+          } else {
+            for trigger in keys[move] ?? [] { Keys(shortcut: trigger.shortcut) }
+          }
+        }
+      }
+    }
+    Button(on click => change(usual_keys)) { "As they were" }
+  }
+}
+
+test "a game begins, is paused and goes on" {
+  let clock = TestClock()
+  let view = render Start() with { clock }
+  clock.advance(1s)
+  view.find(.button, "Begin").click()
+  view.press(.space)
+  clock.advance(2s)
+  expect view.text.contains("Best 0")
+  view.press(.escape)
+  view.find(.dialog, "Paused").find(.button, "Go on").click()
+  clock.advance(100ms)
+  expect !view.has(.dialog)
+}
+
+test "it ends with a result, which stays" {
+  let clock = TestClock()
+  let view = render Start() with { clock }
+  view.find(.button, "Begin").click()
+  for _ in 1..20 {
+    view.press(.space)
+    clock.advance(500ms)
+  }
+  // Then nobody does anything any more.
+  clock.advance(90s)
+  let said = view.find(.dialog, "The ship is gone").text
+  expect said.contains("your best")
+  view.find(.button, "Try again").click()
+  expect view.has(.image, "Health 3 of 3")
+}
+
+test "a player chooses another key" {
+  let clock = TestClock()
+  let view = render Start() with { clock }
+  view.find(.button, "Choose keys").click()
+  view.find(.button, "Fire Space").click()
+  expect view.text.contains("Press a key")
+  view.type("x")
+  expect view.has(.button, "Fire X")
+  view.restart()
+  view.find(.button, "Choose keys").click()
+  expect view.has(.button, "Fire X")
+}
