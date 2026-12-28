@@ -96,10 +96,9 @@ extend int: Filter { func apply(mutating x: int) { x = self } }
 service Store { func save(mutating x: int) }
 const func two(mutating x: int) -> int = 2
 func again(mutating x: int = 3) { x += 1 }
-template Wide(mutating pad: px) { set pad = pad }
+template Wide(mutating pad: px) for Box { set pad = pad }
 extern c "a.h" { func fill(mutating x: int) }
 func double(mutating x: int) { x *= 2 }
-let table = double
 func f(xs: List<int>) -> int { let g = double; return xs.map(double).count }
 
 ## states
