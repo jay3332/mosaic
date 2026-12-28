@@ -144,6 +144,7 @@ impl Terminal {
             place: Place {
                 name: "terminal",
                 language,
+                files_in: None,
                 bell: self.bell.clone(),
             },
             dog,

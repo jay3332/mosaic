@@ -105,7 +105,9 @@ impl Machine<'_> {
                 self.changing.push((home.clone(), id));
                 self.outside_value(&instance.name(cell.name.as_str()), cell.ty)
             }
-            CellKind::Environment(name) if self.program.comps[instance.comp].implements.is_some() => {
+            CellKind::Environment(name)
+                if self.program.comps[instance.comp].implements.is_some() =>
+            {
                 self.environment_of_service(*name, cell.ty)
             }
             CellKind::Environment(name) => self.environment_cell(*name, cell.ty),

@@ -352,7 +352,9 @@ impl<'a> Comparison<'a> {
                     .parts
                     .iter()
                     .filter(|part| part.text.starts_with("route "));
-                for route in routes.filter(|route| route.name != "/") {
+                // Nobody can open one with a value in it, which only the program knows.
+                let routes = routes.filter(|route| route.name != "/" && !route.name.contains('$'));
+                for route in routes {
                     let is_there = was
                         .declared
                         .parts

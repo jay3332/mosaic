@@ -42,7 +42,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The text of a value, as it stands in a string.
-    fn text_of(&mut self, value: Expr, at: Span) -> Expr {
+    pub(super) fn text_of(&mut self, value: Expr, at: Span) -> Expr {
         let span = value.span;
         let mut value = value;
         // A refinement type can have a text of its own.

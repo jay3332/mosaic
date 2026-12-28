@@ -85,3 +85,16 @@ pub fn restore() {
 pub fn utc_offset(at: f64) -> f64 {
     sys::utc_offset(at)
 }
+
+/// Opens an address, as [`Shell::open_url`] does, for a program that has no picture in the terminal.
+pub fn open_url(url: &str) -> bool {
+    let Some(mosaic_abi::Address::Outside(url)) = mosaic_abi::Address::read(url) else {
+        return false;
+    };
+    sys::open_url(&url.replace(' ', "%20"))
+}
+
+/// The language that the person has set for programs in the terminal, such as `en-US`.
+pub fn language() -> String {
+    app::language(sys::var)
+}

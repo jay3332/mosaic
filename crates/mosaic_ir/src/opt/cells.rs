@@ -20,7 +20,7 @@ fn open_comps(program: &Program) -> BitSet {
         .map(|(id, _)| id);
     let routes = program.app.iter().flat_map(|app| &app.routes);
     own.chain(program.explores.iter().map(|x| x.comp))
-        .chain(routes.map(|(_, comp)| *comp))
+        .chain(routes.map(|route| route.comp))
         .map(Idx::index)
         .collect()
 }

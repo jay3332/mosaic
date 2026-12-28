@@ -1,0 +1,127 @@
+# 21 The command line
+
+Not every program needs a window. A tool that counts, renames or converts gets a few words, reads a file or a pipe, writes lines and ends.
+
+## A function instead of a window
+
+```mosaic
+import std.cli.{cli}
+
+app Count {
+  run = main
+}
+
+async func main(args: List<string>) -> int needs { cli } {
+  var count = 0
+  while await cli.line() != none { count += 1 }
+  cli.print("$count")
+  return 0
+}
+```
+
+`run` names the function that is the whole program. It gets the words after the name of the program, and what it gives is the exit code: 0 when everything went well, and another number up to 255 when not. Everything after `--` is for your program:
+
+```sh
+ls | mosaic run src/main.mos
+mosaic run src/main.mos -- --most 5
+```
+
+`mosaic build` makes one small file for the system that you are on. It needs nothing else, and is started like any other command.
+
+## Words with a meaning
+
+Nobody wants to take `--most 5` apart by hand. Write down as a struct what your program wants to know, and `cli.parse` reads it:
+
+```mosaic
+import std.cli.{TestCli, cli}
+
+app Names {
+  run = main
+}
+
+/// Lists what is in a folder.
+struct Options {
+  /// The folder to look in
+  folder: string
+  /// How many names at most
+  most: int = 100
+  /// Also what begins with a dot
+  hidden: bool = false
+}
+
+async func main(args: List<string>) -> int needs { cli, files } {
+  let options = match cli.parse<Options>(args) {
+    case ok(options) => options
+    case error(code) => return code
+  }
+  let names = match await files.list(options.folder) {
+    case ok(names) => names
+    case error(problem) {
+      cli.complain("${options.folder}: ${problem.message}")
+      return 1
+    }
+  }
+  let shown = names.filter(name => options.hidden || !name.starts_with("."))
+  for name in shown.take(options.most) { cli.print(name) }
+  return 0
+}
+
+test "a mistake" with { cli: TestCli() } {
+  expect await main([".", "--mots", "5"]) == 2
+  expect cli.complaints.contains("Is it `--most`?")
+}
+```
+
+- A field without a default has to be there, in its place: `names photos`.
+- A field with a default is an option: `--most 5` or `--most=5`. A `bool` is on with `--hidden` alone, and off with `--no-hidden`.
+- A list takes several words, and a field like `string?` can be missing. `--` alone says that no more options come.
+
+Your comments are the help:
+
+```text
+$ names --help
+Lists what is in a folder.
+
+Usage: names [options] <folder>
+
+Arguments:
+  <folder>  The folder to look in
+
+Options:
+  --most <number>  How many names at most (100 without it)
+  --hidden         Also what begins with a dot
+  --help           Shows this help
+```
+
+If somebody writes something wrong, `cli.parse` has already said so, with the nearest name that exists. Then you only give the code back that it gives you: 2 after a mistake, and 0 after `--help`.
+
+**Several commands in one**, as `git add` and `git commit`, are an enum whose cases have values. [`later.mos`](../../examples/command_line/later.mos) is a list of things to do with `add`, `list` and `done`.
+
+## Lines in and out
+
+| | |
+|---|---|
+| `cli.print(text)`, `cli.write(text)` | To the output, with and without a line break |
+| `cli.complain(text)` | For mistakes, and all that isn't the result. It stays visible when the output goes into a file |
+| `await cli.line()` | The next line of the input, or `none` at the end |
+| `await cli.input()` | All that is left of it |
+| `cli.styled(text, .red, bold: true)` | In a color, but only where somebody sees it: not in a file or a pipe |
+| `cli.is_terminal`, `cli.is_typed` | Whether the output goes to a person, and whether the input comes from one |
+
+`print` without `cli` is for you while you look for a mistake. It writes beside the output, so that it doesn't get into the result.
+
+Paths for `files` begin in the folder in which the program was started.
+
+## The end
+
+When `main` is done, the program ends, also if tasks are still running. If somebody presses Ctrl+C, everything with a `defer` still runs, for at most a second. The same happens when nobody reads the output any more, as in `names . | head -1`.
+
+## Try it
+
+A test gives the program a command line of its own, as above. `TestCli(reads: "a\nb\n")` has an input. `cli.written` and `cli.complaints` are what came out.
+
+[`tally.mos`](../../examples/command_line/tally.mos) counts how often each line comes. Try `mosaic test` on it, and then change something.
+
+---
+
+[A finished app](20-finished-app.md) · [Contents](README.md)

@@ -175,11 +175,7 @@ pub fn scenes() -> Vec<Scene> {
                 p.image(&image, rect(8.0, 65.0, 64.0, 48.0), 0.4);
                 let mut cut = |x, y, radius, opacity| {
                     let shape = round(x, y, 64.0, 48.0, radius);
-                    let paint = ImagePaint {
-                        image: &image,
-                        rect: shape.rect,
-                        opacity,
-                    };
+                    let paint = ImagePaint::new(&image, shape.rect, opacity);
                     p.fill_rrect(&shape, &paint.into());
                 };
                 cut(85.0, 10.0, 16.0, 1.0);

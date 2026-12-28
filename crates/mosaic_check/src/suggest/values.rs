@@ -299,6 +299,9 @@ pub(super) const VALUES: &[Foreign] = &[
     near("uuid", "random.id()", ""),
     near("hashlib", "sha256(bytes)", HASH),
     near("createHash", "sha256(bytes)", HASH),
+    near("md5", "sha256(bytes)", HASH),
+    near("sha1", "sha256(bytes)", HASH),
+    near("sha512", "sha256(bytes)", HASH),
     near("gzip", "pack(bytes)", PACK),
     near("zlib", "pack(bytes, format: .zlib)", PACK),
     near("CompressionStream", "pack(bytes)", PACK),
@@ -848,6 +851,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     near("drawLine", "line(from, to, stroke)", ""),
     near("drawArc", "arc(center, radius, start, sweep, stroke)", ""),
     near("drawImage", "image(source, rect)", ""),
+    near("drawSprite", "sprites(sheet, list)", ""),
     // Anchors
     gone("window_bottom_start", BOTTOM_CORNER),
     gone("window_bottom_left", BOTTOM_CORNER),

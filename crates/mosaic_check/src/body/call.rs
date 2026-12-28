@@ -522,6 +522,9 @@ impl<'a> Body<'_, 'a> {
             let names = names.filter(|_| json.is_none());
             self.must_have_different_names(called.type_args[0], names);
         }
+        if self.c.lang.cli_parse == Some(func) {
+            self.must_be_options(called.type_args[0], given.name);
+        }
         if let Some(op) = json {
             let value = called.values.into_iter().next();
             let value = value.unwrap_or_else(|| self.error(span));

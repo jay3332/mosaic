@@ -612,10 +612,19 @@ Places on a canvas are relative to the content box. What is painted later covers
   [`text(text, at, font, color, align)`], [paints a text with its baseline at `at`. It starts, ends or has its middle there],
   [`measure(text, font)`], [gives the width of a line of text],
   [`image(source, rect)`], [paints a picture that covers a rectangle, as with `.cover`. What sticks out is cut],
+  [`sprites(sheet, list, smooth)`], [paints parts of one picture, in the order of the list],
   [`translate(by)` \ `rotate(by)` \ `scale(by)`], [moves, turns or scales what is painted after this. `Point.zero` stays where it is when something is turned or scaled],
   [`clip(area, radius, fill_rule)`], [cuts what is painted after this at the edge of a rectangle or a path. `clip_rect(rect, radius)` and `clip_path(path, fill_rule)` do the same for one of them],
   [`save()` \ `restore()`], [`restore` takes back what the functions in the two rows above have done since the last `save`. Pairs can be inside of each other],
 )
+
+Each `Sprite` in the list of `sprites` stretches a part of the picture `sheet` to its `rect`:
+
+- `part` is in `px` of the natural size of the picture, and `none` is all of it. It is cut at the edges of the picture, and its edges are rounded to whole pixels of the picture, with at least one pixel in each direction. If nothing is left, nothing is painted. No pixel beside the part has an influence on what is painted.
+- With `mirrored`, left and right change places. Then it is turned clockwise by `rotate`, around the middle of `rect`.
+- Red, green, blue and alpha are multiplied by those of `tint`, as parts of 255, and alpha also by `opacity`.
+- If the sides of the rectangle are upright and level on the screen after that, also after quarter turns, it covers the device pixels whose middle is in it, and at least one in each direction. So two rectangles that share an edge neither overlap nor leave a gap there. Other rectangles have smooth edges, as shapes have.
+- With `smooth: false`, each device pixel gets the color of one pixel of the picture where the part is enlarged. Where it is made smaller, and with `smooth: true`, colors are mixed as for `image`.
 
 A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives each place of the content box its color: a device pixel gets that for its middle, as a place relative to the content box in `px`. `size` is the size of the content box. With a third parameter of the type `Layer`, the `draw` is a _visual effect_, or an effect for short in this section, and `pixel` also gets what is behind it:
 

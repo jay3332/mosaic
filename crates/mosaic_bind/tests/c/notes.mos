@@ -56,16 +56,13 @@ export extern c "./notes.h" link "notes" {
   const NOTES_LAST: int
   const NOTES_FINAL: int
 
-  // `notes_option`
-
-  /// A text: the language.
-  const NOTES_OPT_LANGUAGE: uint32
-  /// A struct notes_list, which belongs to the program.
-  const NOTES_OPT_WORDS: uint32
-  const NOTES_OPT_WIDTH: uint32
-  const NOTES_OPT_TONGUE: uint32
-
-  const NOTES_OPT_SPEECH: uint32
+  enum NotesOption = "notes_option" {
+    /// A text: the language.
+    case language = "NOTES_OPT_LANGUAGE"
+    /// A struct notes_list, which belongs to the program.
+    case words = "NOTES_OPT_WORDS"
+    case width = "NOTES_OPT_WIDTH"
+  }
 
   /// Create a book.
   func notes_book_create(path: string? = none, out book: NotesBook?) -> int needs { files }
@@ -105,10 +102,10 @@ export extern c "./notes.h" link "notes" {
   // Check: Which of the declarations for `notes_setopt` does each `option` need? C can't check the type of
   // `value`, and with a wrong one it reads or writes any memory. A text is only there during the call, so the
   // library has to copy it.
-  func notes_setopt_string(book: NotesBook, option: uint32, value: string) -> int = "notes_setopt"
+  func notes_setopt_string(book: NotesBook, option: NotesOption, value: string) -> int = "notes_setopt"
 
-  func notes_setopt_int64(book: NotesBook, option: uint32, value: int64) -> int = "notes_setopt"
-  func notes_setopt_list(book: NotesBook, option: uint32, value: NotesList) -> int = "notes_setopt"
+  func notes_setopt_int64(book: NotesBook, option: NotesOption, value: int64) -> int = "notes_setopt"
+  func notes_setopt_list(book: NotesBook, option: NotesOption, value: NotesList) -> int = "notes_setopt"
 
   /// Free memory that notes has given.
   func notes_free(text: NotesText)
@@ -206,6 +203,7 @@ export extern c "string.h" {
 //   `notes_page_digest`, `notes_desk_colors`, `notes_fill`
 // - ends a handle that Mosaic closes by itself: `notes_book_destroy_v2`, `notes_tag_free`,
 //   `notes_mark_clear_free`
+// - is another name for a case: `NOTES_OPT_SPEECH`, `NOTES_OPT_TONGUE`
 // - tells how the library was built: `HAVE_NOTES_H`, `SIZEOF_NOTES`
 // - is a macro that takes arguments: `notes_each`, `notes_find_any`
 // - takes a pointer to a value that it reads and changes: `notes_count`, `notes_lock`

@@ -49,6 +49,16 @@ mod ops;
 #[cfg(feature = "runtime")]
 mod pixels;
 #[cfg(feature = "runtime")]
+#[cfg_attr(
+    not(any(
+        feature = "desktop",
+        feature = "headless",
+        feature = "terminal",
+        feature = "embed",
+        target_family = "wasm"
+    )),
+    allow(dead_code)
+)]
 mod runtime;
 #[cfg(feature = "runtime")]
 mod scene_api;
@@ -56,7 +66,19 @@ mod scene_api;
 mod services;
 #[cfg(feature = "runtime")]
 mod stop;
+#[cfg(feature = "command-line")]
+mod streams;
 #[cfg(feature = "runtime")]
+#[cfg_attr(
+    not(any(
+        feature = "desktop",
+        feature = "headless",
+        feature = "terminal",
+        feature = "embed",
+        target_family = "wasm"
+    )),
+    allow(dead_code)
+)]
 mod styles;
 #[cfg(feature = "test-host")]
 mod test_host;
@@ -66,4 +88,14 @@ mod testing;
 #[cfg(feature = "test")]
 use testing::{Code, Trap, intrinsics};
 #[cfg(feature = "runtime")]
+#[cfg_attr(
+    not(any(
+        feature = "desktop",
+        feature = "headless",
+        feature = "terminal",
+        feature = "embed",
+        target_family = "wasm"
+    )),
+    allow(dead_code)
+)]
 mod turns;

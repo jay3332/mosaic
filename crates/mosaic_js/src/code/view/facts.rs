@@ -177,7 +177,8 @@ impl Facts {
             }
         }
         // Routes are shown with new parameters as long as they are the same.
-        for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {
+        let routes = program.app.iter().flat_map(|app| &app.routes);
+        for comp in routes.map(|route| &route.comp) {
             moving.extend(
                 program.comps[*comp]
                     .props

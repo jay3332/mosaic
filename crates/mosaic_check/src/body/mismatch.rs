@@ -637,6 +637,12 @@ impl<'a> Body<'_, 'a> {
             {
                 diagnostic.note(self.how_to_read(base, span))
             }
+            (Ty::Str, Ty::List(item)) if item == TypeTable::UINT8 => replace(
+                diagnostic,
+                FixStatus::Likely,
+                "take its bytes".into(),
+                format!("{object}.to_bytes()"),
+            ),
             (Ty::Str, Ty::Int(_) | Ty::Float) => {
                 let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
                 // `from` converts numbers.

@@ -1,9 +1,11 @@
 // Chapter 5, "Shifts": an amount that is too large stops the program. The optimizer may not leave out what could stop it, also if
 // nobody uses the result.
 
+const many: int = 64
+
 service sizes {
   state one = 1
-  computed far = one << 64
+  computed far = one << many
 }
 
 component App {

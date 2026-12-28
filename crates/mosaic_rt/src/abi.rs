@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 21;
+pub const INTERFACE: u32 = 25;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -666,6 +666,23 @@ pub struct PathCommand {
     pub tag: u8,
     /// As many as it needs.
     pub points: [Point; 3],
+}
+
+/// `mos_sprite`
+#[repr(C)]
+pub struct Sprite {
+    /// Where it goes.
+    pub rect: Rect,
+    /// The part of the sheet, if it isn't all of it.
+    pub part: Opt<Rect>,
+    /// Whether left and right change places.
+    pub mirrored: bool,
+    /// Turned around its middle, in degrees.
+    pub rotate: f64,
+    /// `0.0..=1.0`
+    pub opacity: f64,
+    /// `0xRRGGBBAA`
+    pub tint: u32,
 }
 
 /// `mos_stroke`

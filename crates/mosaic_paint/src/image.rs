@@ -1,8 +1,9 @@
 //! Pictures to paint with.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::fingerprint::unique;
+use crate::geom::IRect;
 use crate::kernels::Kernels;
 use crate::pixmap::Pixmap;
 
@@ -15,6 +16,16 @@ pub struct Image {
     pixmap: Pixmap,
     opaque: bool,
     half: OnceLock<Box<Image>>,
+    parts: Mutex<Parts>,
+}
+
+/// Parts of a picture that were cut out of it.
+#[derive(Debug, Default)]
+struct Parts {
+    /// By left, top, right and bottom, in this order.
+    all: Vec<([i32; 4], Arc<Image>)>,
+    /// How many pixels they have together.
+    pixels: usize,
 }
 
 impl Image {
@@ -26,6 +37,7 @@ impl Image {
             pixmap,
             opaque,
             half: OnceLock::new(),
+            parts: Mutex::default(),
         }
     }
 
@@ -67,11 +79,46 @@ impl Image {
                     pixmap: halve(&image.pixmap),
                     opaque: image.opaque,
                     half: OnceLock::new(),
+                    parts: Mutex::default(),
                 })
             });
             scale *= 2.0;
         }
         image
+    }
+
+    /// A part as a picture of its own, into which nothing around it is ever mixed. It stays with this one, so that renderers recognize it.
+    /// Nothing if there are no pixels in `area`.
+    pub fn part(&self, area: &IRect) -> Option<Arc<Self>> {
+        let all = self.pixmap.bounds();
+        let area = area.intersect(&all);
+        if area.is_empty() {
+            return None;
+        }
+        let key = [area.left, area.top, area.right, area.bottom];
+        // Whoever stopped while holding it has left it whole.
+        let mut parts = self.parts.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = match parts.all.binary_search_by_key(&key, |part| part.0) {
+            Ok(at) => return Some(parts.all[at].1.clone()),
+            Err(at) => at,
+        };
+        let (left, width) = (area.left as usize, area.width());
+        let rows = self.pixmap.pixels().chunks_exact(all.width());
+        let rows = rows.skip(area.top as usize).take(area.height());
+        let mut pixels = Vec::with_capacity(width * area.height());
+        rows.for_each(|row| pixels.extend_from_slice(&row[left..left + width]));
+        let size = pixels.len();
+        let pixmap = Pixmap::from_pixels(width as u32, area.height() as u32, pixels)?;
+        let part = Arc::new(Self::new(pixmap));
+        // All tiles of a sheet fit in, but not every place of a window that moves over it.
+        if parts.pixels + size > 4 * self.pixmap.pixels().len() + (1 << 16) {
+            *parts = Parts::default();
+            parts.all.push((key, part.clone()));
+        } else {
+            parts.all.insert(at, (key, part.clone()));
+        }
+        parts.pixels += size;
+        Some(part)
     }
 }
 
@@ -139,6 +186,33 @@ mod tests {
                 assert!(off.abs() < 0.51, "{w} {h} {off}");
             }
         }
+    }
+
+    #[test]
+    fn parts_are_cut_out_once() {
+        let pixels = Pixmap::from_pixels(5, 3, (0..15).map(|n| 0xff00_0000 | n).collect());
+        let image = Image::new(pixels.unwrap());
+        let part = image.part(&IRect::new(3, 1, 9, 9)).unwrap();
+        assert_eq!((part.width(), part.height()), (2, 2));
+        let colors: Vec<u32> = part.pixmap().pixels().iter().map(|p| p & 255).collect();
+        assert_eq!(colors, [8, 9, 13, 14]);
+        // The same pixels, however they were asked for.
+        assert_eq!(image.part(&IRect::new(3, 1, 2, 2)).unwrap().id(), part.id());
+        assert_ne!(image.part(&IRect::new(3, 1, 2, 1)).unwrap().id(), part.id());
+        assert!(image.part(&IRect::new(5, 0, 2, 2)).is_none());
+        assert!(image.part(&IRect::new(1, 1, 0, 2)).is_none());
+    }
+
+    #[test]
+    fn parts_do_not_pile_up() {
+        let image = Image::new(Pixmap::new(300, 300));
+        for left in 0..100 {
+            image.part(&IRect::new(left, 0, 200, 300)).unwrap();
+        }
+        let parts = image.parts.lock().unwrap();
+        let sum: usize = parts.all.iter().map(|p| p.1.pixmap().pixels().len()).sum();
+        assert_eq!(parts.pixels, sum);
+        assert!(sum <= 4 * 300 * 300 + (1 << 16));
     }
 
     #[test]

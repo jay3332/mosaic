@@ -1479,4 +1479,14 @@ Measured like the table in [section 3](#3-contents), for checker and optimizer t
 
 The links take about 3 million of the 10 million steps. A folder with four times as many of them is computed when the program needs it for the first time. Without the parts, both took more than 9 seconds, and the work was thrown away: 10 million steps weren't enough.
 
-Of the [five programs](#five-programs) at the top, the lists of files work as they are written there. What waits: `for` around `route`, `site`, `page(…)`, `feed`, `facts` and `url`.
+Of the [five programs](#five-programs) at the top, the lists of files work as they are written there. `for` around `route` and `site` came after them, see below. What waits: `page(…)`, `feed`, `facts` and `url`.
+
+**Routes**, step 2. The names stand in [chapter 20 of the specification](../../spec/src/chapters/20-apps.typ). Decided on the way:
+
+- **Nothing is evaluated twice.** The code of all `for`s and addresses is one piece of constant code. It gives lists: the values in the addresses, the items, and what is in the files. A page gets the number of its item, and takes the item out of the list. So there is one component for each written route, however many items there are, and not one for each page as [section 15](#15-inside) had it.
+- **Signs in a value mean themselves.** `route "/$name"` with the name `:a` is the address `/:a`, and no pattern.
+- **View or file** is decided by what is written: the call of a component is a view, and everything else is a file.
+- **`http.get` looks for files of the program first**, also in tests. Only a build for the web leaves them out of the script, because the server has them.
+- **`route.constant`, `route.duplicate`, `route.address`, `route.kind`, `route.file_name`, `route.circle`, `site.address` and `site.missing`** are the messages. A circle is only found between routes that are written out, and not in a `for`.
+
+What waits for step 8 is whatever needs the HTML of a page: the map of the site, `robots.txt`, a page for 404, the check of links, and `Redirect` without a script. `route.language` waits for step 12. `router.push("/feed.xml")` shows what `Router` has for this place, and doesn't open the file: only a link in a browser does.

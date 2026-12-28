@@ -757,8 +757,12 @@ pub fn sample() -> Sample {
             args: vec![("title".into(), string("Demo"))],
         }],
         routes: vec![],
+        files: vec![],
+        own_answer: None,
+        site: None,
         provides: vec![],
         on_stop: None,
+        is_command: false,
         span: s,
     });
     for comp in b.program.comps.iter_mut() {

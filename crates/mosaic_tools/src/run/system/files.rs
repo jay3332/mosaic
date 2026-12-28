@@ -37,12 +37,12 @@ fn failure(error: &io::Error) -> FileFailure {
     }
 }
 
-/// Where a file is. A path without a start is one in the folder of the program.
+/// Where a file is. A path without a start begins in the folder for files.
 fn place(folder: &Path, path: &str) -> Result<PathBuf, FileFailure> {
     if path.contains('\0') {
         return Err(FileFailure::NotFound);
     }
-    Ok(folder.join("files").join(path))
+    Ok(folder.join(path))
 }
 
 fn list(path: &Path, is_root: bool) -> Result<Vec<String>, FileFailure> {
@@ -186,7 +186,7 @@ impl<Id: Copy + PartialEq + Send + 'static> Watch<Id> {
     }
 }
 
-/// Does it. `folder` is that of the program.
+/// Does it. `folder` is where paths begin.
 pub(super) fn work(folder: &Path, path: &str, work: Work) -> Done {
     let place = place(folder, path);
     let of = |error: io::Error| failure(&error);
@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn only_what_others_change_is_told() {
         let folder = TestFolder::new(&[]);
-        let at = folder.path();
+        let at = &folder.join("files");
         let watch = Watch::<u32>::new();
         let (tell, told) = std::sync::mpsc::channel();
         let wait = |path: &str, id| {
@@ -234,11 +234,11 @@ mod tests {
         wait("a.txt", 1);
         watch.work(at, "a.txt", put(b"another", true));
         assert!(told.recv_timeout(long).is_err());
-        fs::write(at.join("files/a.txt"), "by somebody else").unwrap();
+        fs::write(at.join("a.txt"), "by somebody else").unwrap();
         assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(1));
 
         // Between two waits nothing is lost.
-        fs::write(at.join("files/a.txt"), "and again").unwrap();
+        fs::write(at.join("a.txt"), "and again").unwrap();
         wait("a.txt", 2);
         assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(2));
 
@@ -246,14 +246,14 @@ mod tests {
         wait("b.txt", 3);
         wait("c.txt", 4);
         watch.cancel(4);
-        fs::write(at.join("files/c.txt"), "").unwrap();
-        fs::write(at.join("files/b.txt"), "").unwrap();
+        fs::write(at.join("c.txt"), "").unwrap();
+        fs::write(at.join("b.txt"), "").unwrap();
         assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(3));
         assert!(told.recv_timeout(long).is_err());
 
         // Others were faster, and that is news too.
         wait("d.txt", 5);
-        fs::write(at.join("files/d.txt"), "").unwrap();
+        fs::write(at.join("d.txt"), "").unwrap();
         let there = Done::Nothing(Err(FileFailure::AlreadyExists));
         assert_eq!(watch.work(at, "d.txt", put(b"", false)), there);
         assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(5));
@@ -262,7 +262,7 @@ mod tests {
     #[test]
     fn files_of_a_program() {
         let folder = TestFolder::new(&[("outside.txt", "there")]);
-        let at = folder.path();
+        let at = &folder.join("files");
         let names =
             |names: &[&str]| Done::Names(Ok(names.iter().map(|n| (*n).to_owned()).collect()));
         assert_eq!(work(at, "", Work::List), names(&[]));

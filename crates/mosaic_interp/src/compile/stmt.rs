@@ -393,7 +393,9 @@ impl<'p> Compiler<'p> {
                 let (known, end) = (self.label(), self.label());
                 let (list, items) = self.rounds(q, known);
                 if q.exists {
-                    self.fails(Some((list, q.domain.ty)));
+                    // Those that `where` leaves out aren't candidates, and which ones that are isn't kept.
+                    let tried = q.filter.is_none().then_some((list, q.domain.ty));
+                    self.fails(tried);
                     self.place(known);
                 } else {
                     self.jump(end);

@@ -1,0 +1,31 @@
+//! Works in the background beside a window.
+
+app Works {
+  title = "Works"
+  window Main(width: 320px, height: 240px) { Home() }
+}
+
+component Home {
+  state numbers = (0..<1000).map(i => i)
+  state sum = 0
+  state sorted: List<int> = []
+  async computed shown = in_background(() => numbers.take(100).fold(0, (a, b) => a + b))
+
+  async func start() {
+    let first = spawn in_background(() => {
+      print("from a work")
+      return numbers.fold(0, (a, b) => a + b)
+    })
+    let second = spawn in_background(() => (0..<2000).map(i => 1999 - i).sorted())
+    numbers.push(1)
+    sum = await first
+    sorted = await second
+  }
+
+  Column {
+    Button(on click => start()) { "Start" }
+    Text("sum $sum")
+    Text("sorted ${sorted.last ?? 0}")
+    Text("shown ${shown.value ?? 0}")
+  }
+}

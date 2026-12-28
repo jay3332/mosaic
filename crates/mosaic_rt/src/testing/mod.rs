@@ -352,7 +352,7 @@ fn give_answer() -> bool {
             Some(state.arrived.remove(at))
         });
         match came {
-            Some(Arrival::Answer(ticket, answer)) => ops::finish(ticket, &answer),
+            Some(Arrival::Answer(ticket, answer)) => ops::finish(ticket, answer),
             Some(Arrival::Called(ticket, block)) => crate::foreign::finish(ticket, block),
             Some(Arrival::Picture(number, made)) => crate::images::came(number, made),
             Some(Arrival::StorageProblem) => turns::storage_problem(),

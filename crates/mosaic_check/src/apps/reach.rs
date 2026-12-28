@@ -133,8 +133,8 @@ impl<'p> Reach<'p> {
                 reach.expr(value);
             }
         }
-        for (_, comp) in &app.routes {
-            reach.visit(Item::Comp(*comp), app.span);
+        for route in &app.routes {
+            reach.visit(Item::Comp(route.comp), app.span);
         }
         if let Some(func) = app.on_stop {
             reach.visit(Item::Func(func), app.span);

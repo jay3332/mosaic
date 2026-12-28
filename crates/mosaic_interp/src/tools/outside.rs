@@ -26,6 +26,8 @@ pub(super) enum Outside {
     /// Another reason why values can't be stored than before, or none any more, after as many changes.
     StorageProblem(u64, Option<StorageProblem>),
     Copied(bool),
+    Arguments(Vec<Str>),
+    IsSo(bool),
     Name(String),
     Language(String),
     Matches(Result<bool, Trap>),
@@ -156,6 +158,26 @@ impl Platform for Recorder {
         let copied = self.inner.copy_text(text);
         self.note(Outside::Copied(copied));
         copied
+    }
+
+    fn arguments(&self) -> Vec<Str> {
+        let given = self.inner.arguments();
+        self.note(Outside::Arguments(given.clone()));
+        given
+    }
+
+    fn is_so(&self, fact: u32) -> bool {
+        let is_so = self.inner.is_so(fact);
+        self.note(Outside::IsSo(is_so));
+        is_so
+    }
+
+    fn write(&mut self, text: &str, is_complaint: bool) {
+        self.inner.write(text, is_complaint);
+    }
+
+    fn finish(&mut self, code: u8) {
+        self.inner.finish(code);
     }
 
     fn set_title(&mut self, window: u32, title: &str) {
@@ -337,6 +359,14 @@ impl Platform for Player {
 
     fn copy_text(&mut self, _: &str) -> bool {
         answer!(self, "the clipboard", Copied).unwrap_or_default()
+    }
+
+    fn arguments(&self) -> Vec<Str> {
+        answer!(self, "the arguments", Arguments).unwrap_or_default()
+    }
+
+    fn is_so(&self, _: u32) -> bool {
+        answer!(self, "the command line", IsSo).unwrap_or_default()
     }
 
     fn name(&self) -> &str {

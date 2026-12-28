@@ -44,6 +44,55 @@ pub struct ImagePaint<'a> {
     pub rect: Rect,
     /// `0.0..=1.0`
     pub opacity: f32,
+    /// By which its colors are multiplied. White changes nothing.
+    pub tint: Color,
+    /// Whether left and right change places, and top and bottom.
+    pub flipped: [bool; 2],
+    /// Whether its pixels keep their edges where it is enlarged.
+    pub hard: bool,
+}
+
+impl<'a> ImagePaint<'a> {
+    /// The picture as it is.
+    pub const fn new(image: &'a Image, rect: Rect, opacity: f32) -> Self {
+        Self {
+            image,
+            rect,
+            opacity,
+            tint: Color::WHITE,
+            flipped: [false; 2],
+            hard: false,
+        }
+    }
+
+    /// The color that each of its pixels is multiplied by.
+    pub fn factor(&self) -> Color {
+        self.tint.faded(self.opacity)
+    }
+}
+
+/// The middle of a pixel is often exactly between two pixels of an enlarged picture. So much is added to its position, in pixels of the
+/// picture, where these stay hard, or rounding would decide which one it is.
+pub const BESIDE: f64 = 1.0 / 1024.0;
+
+/// Where the pixels of a picture are that is stretched to a rectangle: the corner with the first one, and how many there are for a length
+/// of 1 to the right and down.
+pub fn stretched(
+    rect: &Rect,
+    (width, height): (u32, u32),
+    flipped: [bool; 2],
+) -> (Point, f64, f64) {
+    let side = |low: f32, high: f32, pixels: u32, is_flipped: bool| {
+        let step = f64::from(pixels) / f64::from(high - low);
+        if is_flipped {
+            (high, -step)
+        } else {
+            (low, step)
+        }
+    };
+    let (x, right) = side(rect.left, rect.right, width, flipped[0]);
+    let (y, down) = side(rect.top, rect.bottom, height, flipped[1]);
+    (Point::new(x, y), right, down)
 }
 
 /// A color at a position along a gradient.

@@ -196,7 +196,7 @@ impl<'p> Plan<'p> {
             program
                 .app
                 .iter()
-                .flat_map(|app| app.routes.iter().map(|(_, comp)| *comp)),
+                .flat_map(|app| app.routes.iter().map(|route| route.comp)),
         );
         let mut plan = Self {
             program,

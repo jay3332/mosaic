@@ -77,7 +77,7 @@ impl<'p> Search<'p> {
     fn of(program: &'p Program) -> Vec<Place> {
         let start = outermost(program, &Entry::App).first().copied();
         let routes = program.app.iter().flat_map(|app| &app.routes);
-        let routes: Vec<CompId> = routes.map(|(_, comp)| *comp).collect();
+        let routes: Vec<CompId> = routes.map(|route| route.comp).collect();
         let Some(start) = start else {
             return Vec::new();
         };
@@ -149,7 +149,7 @@ impl<'p> Search<'p> {
     fn inside(&mut self, comp: CompId) {
         if self.is_router(comp) {
             let routes = self.program.app.iter().flat_map(|app| &app.routes);
-            return routes.for_each(|(_, comp)| self.inside(*comp));
+            return routes.for_each(|route| self.inside(route.comp));
         }
         let of = &self.program.comps[comp];
         if !of.blocks.is_empty() && self.seen.insert(comp) {
