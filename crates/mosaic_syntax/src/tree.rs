@@ -238,10 +238,13 @@ fn constant(label: &'static str, c: &Const) -> Tree {
 
 impl From<&Generic> for Tree {
     fn from(generic: &Generic) -> Self {
-        if generic.bounds.is_empty() {
+        if generic.bounds.is_empty() && generic.default.is_none() {
             return (&generic.name).into();
         }
-        Tree::new("bound").with(&generic.name).all(&generic.bounds)
+        Tree::new("bound")
+            .with(&generic.name)
+            .all(&generic.bounds)
+            .group("=", &generic.default)
     }
 }
 

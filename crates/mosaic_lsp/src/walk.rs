@@ -276,6 +276,7 @@ fn generics<'a>(generics: &'a [Generic], v: Visitor<'_, 'a>) {
     for generic in generics {
         v(Node::Ident(&generic.name));
         generic.bounds.iter().for_each(|ty| v(Node::Type(ty)));
+        generic.default.iter().for_each(|ty| v(Node::Type(ty)));
     }
 }
 
