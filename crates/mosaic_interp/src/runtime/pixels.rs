@@ -22,6 +22,9 @@ use crate::{Code, Look, Trap, Value};
 /// What nobody takes for a part of a picture: the color of a pixel whose function stopped.
 const STOPPED: Color = Color::rgb(255, 0, 255);
 
+/// So many colors of a drawing are kept, those of a large window.
+const MOST_COLORS: usize = 1_800_000;
+
 /// The functions for pixels that were needed so far.
 #[derive(Default)]
 pub(super) struct Shaders {
@@ -51,6 +54,9 @@ struct Drawn {
     size: Value,
     pictures: Rc<[Rc<Image>]>,
     is_effect: bool,
+    /// The colors by position. Whoever measures contrasts paints the same window several times. `None` if what is behind the drawing or a
+    /// picture that comes later can change them.
+    known: Option<RefCell<HashMap<[u32; 2], Color>>>,
 }
 
 impl Runtime {
@@ -88,11 +94,13 @@ impl Runtime {
             scope: given,
             tokens: tokens.into(),
             size: Value::structure([side(size.width), side(size.height)]),
+            known: (!func.behind && pictures.is_empty()).then(RefCell::default),
             pictures: pictures.into(),
             is_effect: func.behind,
         };
-        let reference =
-            move |at: Point, behind: &Backdrop| painter.borrow_mut().color(&drawn, at, behind);
+        let reference = move |at: Point, behind: &Backdrop| {
+            drawn.color(at, || painter.borrow_mut().color(&drawn, at, behind))
+        };
         Ok(Some(Pixels {
             key: match values {
                 Some(_) => shader.key,
@@ -210,6 +218,25 @@ impl Runtime {
             message: stop_message(stop.reason.name(), message.as_deref()),
             span: stop.span,
         });
+    }
+}
+
+impl Drawn {
+    /// The color that was computed for a position before, or else the one that `compute` gives.
+    fn color(&self, at: Point, compute: impl FnOnce() -> Color) -> Color {
+        let Some(known) = &self.known else {
+            return compute();
+        };
+        let key = [at.x.to_bits(), at.y.to_bits()];
+        if let Some(color) = known.borrow().get(&key) {
+            return *color;
+        }
+        let color = compute();
+        let mut known = known.borrow_mut();
+        if color != STOPPED && known.len() < MOST_COLORS {
+            known.insert(key, color);
+        }
+        color
     }
 }
 
