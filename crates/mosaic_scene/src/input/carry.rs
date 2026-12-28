@@ -18,9 +18,7 @@ use crate::geometry::{Geometry, Located, When};
 use crate::look::origin_of;
 use crate::node::{Flags, Lift, Order};
 use crate::place::to_px;
-use crate::{
-    Carried, EventData, Host, Items, NodeId, Point, PointerKind, Scene, Takes, access, motion,
-};
+use crate::{Carried, EventData, Host, Items, NodeId, Point, Scene, Takes, access, motion};
 
 #[derive(Default)]
 pub(super) struct Carrying {

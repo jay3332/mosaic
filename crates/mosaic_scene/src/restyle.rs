@@ -234,7 +234,7 @@ impl Scene {
     }
 
     /// Finds out what changes the state of a node, and returns that.
-    fn update_meaning(&mut self, ix: u32) -> u8 {
+    fn update_meaning(&mut self, ix: u32) -> u16 {
         let (mut disabled, mut selected, mut checked, mut animated) = (false, false, false, false);
         let (mut autofocus, mut goes, mut inert) = (false, false, false);
         self.each_value(ix, Group::Meaning, |prop, value| match prop {

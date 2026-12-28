@@ -111,6 +111,7 @@ impl Scene {
     ) {
         let layers: Vec<u32> = self.layers_in_order().collect();
         let lifted = crate::input::lifted(self);
+        let pictured = crate::input::pictured(self).unwrap_or(NIL);
         let clip = area
             .intersect(&painter.clip_bounds())
             .intersect(&self.window.pixels());
@@ -154,7 +155,7 @@ impl Scene {
             clip,
             turned: false,
             instead,
-            pictured: crate::input::pictured(self).unwrap_or(NIL),
+            pictured,
             work: Vec::new(),
             sorted: Vec::new(),
         };
