@@ -55,7 +55,7 @@ const KNOWN: [(&str, &str); 19] = [
     // The arrow keys do the same in the field around it.
     ("StepButton", "Box button listens to `click`"),
     // The arrow keys lead from the field to its chips.
-    ("Chip", "Row button \"Remove The first draft"),
+    ("PickedChip", "Row button \"Remove The first draft"),
     // Only a finger pushes a row aside. The menu in it does the same.
     ("SwipeRow", "Box listens to `pointer_down`"),
     // Drawing by hand needs something to point with.
