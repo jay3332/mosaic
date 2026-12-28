@@ -852,6 +852,12 @@ fn mistakes_in_manifests() {
             Some("dependencies.my_charts = { path = \"../charts\" }"),
         ),
         (
+            "dependencies.std = { path = \"../std\" }",
+            "std",
+            "a dependency can't be called `std`, which is the standard library",
+            None,
+        ),
+        (
             "dependencies.x = { path = \"../x\", git = \"https://a.b/c\" }",
             "\"https://a.b/c\"",
             "`x` has a `path` and a `git`, but it comes from one place",

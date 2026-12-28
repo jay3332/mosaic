@@ -151,6 +151,9 @@ theme Alpha: Base { look { hue = 140.0; ‹tint¦hue› = 0.5 } }
 === theme.contrast
 theme Alpha: Base { color { accent = #003366; on_accent = ‹#ffffff¦#004477› } }
 component Bravo { Box(theme: Alpha) { "a" } }
+=== theme.contrast_used warning
+theme «Alpha» { color { surface = ‹#fffbe6¦#c8c0a0›; text = #1c1a14; focus = #1c1a14 } }
+component Bravo { Box(theme: Alpha) { EmptyState(title: "a", text: "b") } }
 === theme.pair
 theme Alpha { color { ‹extra = #003366; ¦›on_extra = #ffffff } }
 component Bravo { Box(theme: Alpha) { "a" } }

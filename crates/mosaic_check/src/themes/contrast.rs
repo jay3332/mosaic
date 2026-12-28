@@ -26,16 +26,21 @@ const LINE: f64 = 3.0;
 
 /// Two colors, one shown on the other.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-struct Pair {
-    front: TokenId,
-    behind: TokenId,
+pub(super) struct Pair {
+    pub front: TokenId,
+    pub behind: TokenId,
     /// The front is a line, not text.
     is_line: bool,
 }
 
 impl Pair {
-    fn least(self) -> f64 {
+    pub fn least(self) -> f64 {
         if self.is_line { LINE } else { TEXT }
+    }
+
+    /// What somebody does with the front.
+    pub fn verb(self) -> &'static str {
+        if self.is_line { "seen" } else { "read" }
     }
 }
 
@@ -66,7 +71,12 @@ struct Low {
 
 impl Colors {
     /// The contrast of a pair, as if a token had another color.
-    fn contrast(&self, pair: Pair, surface: TokenId, other: Option<(TokenId, u32)>) -> Option<f64> {
+    pub fn contrast(
+        &self,
+        pair: Pair,
+        surface: TokenId,
+        other: Option<(TokenId, u32)>,
+    ) -> Option<f64> {
         let color = |token| match other {
             Some((of, color)) if of == token => Some(color),
             _ => self.values.color(token),
@@ -123,7 +133,7 @@ pub(crate) fn shown_contrast(contrast: f64) -> String {
 
 impl<'a> Checker<'a> {
     /// The pairs that every theme must make readable.
-    fn pairs(&self) -> Vec<Pair> {
+    pub(super) fn pairs(&self) -> Vec<Pair> {
         let color = Symbol::new("color");
         let Some(group) = self.tokens.groups.get(&color) else {
             return Vec::new();
@@ -536,7 +546,7 @@ impl<'a> Contrasts<'_, 'a, '_> {
             c.token_name(worst.pair.front),
             c.token_name(worst.pair.behind),
         );
-        let verb = if worst.pair.is_line { "seen" } else { "read" };
+        let verb = worst.pair.verb();
         let mut diagnostic = Diagnostic::error(
             "theme.contrast",
             at,

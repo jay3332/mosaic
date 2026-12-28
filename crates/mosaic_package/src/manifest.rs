@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 
 use super::edit::after_blanks;
 use super::git::without_password;
-use super::names::{is_module_name, is_package_name, snake_case};
+use super::names::{LIBRARY, is_module_name, is_package_name, snake_case};
 use super::toml::{self, CODE, Entry, Table, Value, quote};
 use super::version::Version;
 
@@ -519,6 +519,13 @@ impl Reader<'_> {
                 );
             }
             self.errors.push(error);
+            return None;
+        }
+        if name == LIBRARY {
+            let message =
+                format!("a dependency can't be called `{name}`, which is the standard library");
+            let error = Diagnostic::error(CODE, entry.span, message);
+            self.errors.push(error.note("give it another name"));
             return None;
         }
         let Some(table) = entry.value.as_table() else {

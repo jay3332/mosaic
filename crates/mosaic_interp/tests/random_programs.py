@@ -533,7 +533,7 @@ class Maker:
             comps.append(comp.to_source())
             comp = comp.inner
         library = LIBRARY.replace('"leaf ${shared.v}"', f'"leaf ${{shared.v}}"{self.height_source}')
-        lines = [library, *comps, f"component App {{ {self.top.name}(p: 0) }}", 'test "random" {', "  let clock = TestClock()"]
+        lines = ["import std.test.{TestClock}", "", library, *comps, f"component App {{ {self.top.name}(p: 0) }}", 'test "random" {', "  let clock = TestClock()"]
         lines += [f"  let view = render App() with {{ clock }} at ({WINDOW[0]}px, {WINDOW[1]}px)", "  print(view.text)"]
         for what, n in self.steps:
             lines.append(f"  click(view.find_all(.button), {n})" if what == "click" else f"  clock.advance({n}ms)")

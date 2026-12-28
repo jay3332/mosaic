@@ -16,7 +16,7 @@ use super::graph::{
 use super::manifest::{
     Dependency, Manifest, Source, has_password, instead, is_address, read_manifest,
 };
-use super::names::is_module_name;
+use super::names::{LIBRARY, is_module_name};
 use super::process::at_once;
 use super::store::same_repository;
 use super::version::Version;
@@ -451,6 +451,10 @@ fn name(
         let message = format!(
             "the package is called `{own}`, which imports can't use, so it needs another name"
         );
+        return Err(NotChanged::Name(message));
+    }
+    if name == LIBRARY {
+        let message = format!("`{name}` is the standard library, so this one needs another name");
         return Err(NotChanged::Name(message));
     }
     if find(manifest, name).is_ok() {

@@ -6,8 +6,10 @@
 //! - `values`: the code of values and functions, and what every theme gives to every token in the end.
 //! - `app`: the themes of the app, and which others the program uses.
 //! - `check`: circles, tokens without a value, and pairs of colors that can't be read.
+//! - `asked`: colors that components of the library use on the ground of a theme that doesn't give them.
 
 mod app;
+mod asked;
 mod check;
 pub(crate) mod contrast;
 mod cycle;

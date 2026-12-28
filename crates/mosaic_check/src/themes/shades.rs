@@ -350,7 +350,7 @@ impl<'a> Checker<'a> {
 }
 
 /// Whether a condition includes a part.
-fn holds(cond: &StyleCond, part: &StyleCond) -> bool {
+pub(super) fn holds(cond: &StyleCond, part: &StyleCond) -> bool {
     match (cond, part) {
         (StyleCond::All(parts), _) => parts.iter().any(|cond| holds(cond, part)),
         (StyleCond::Interaction(a), StyleCond::Interaction(b)) => a == b,

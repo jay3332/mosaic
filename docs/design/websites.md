@@ -675,7 +675,7 @@ A program reads files of its package while it is built. What it reads is a const
 | `asset.names("photos")` | `List<string>`: the files in the folder and in those below it, as `summer/lake.jpg`, sorted. Only what systems put there by themselves is left out: `.DS_Store`, `Thumbs.db`, `desktop.ini`, `._…` | additions 19, exact here |
 | `asset.bytes("a.pdf")` | `Bytes` | new |
 | `asset.value<T>("menu.toml")` | A `T` out of JSON or TOML, by the ending | new |
-| `markdown.files<T>("posts", at: …)` | `List<markdown.File<T>>` | new |
+| `markdown.files<T>("posts", at: …)` | `List<markdown.Document<T>>` | new |
 
 **`asset.value<T>`** reads as `json.decode<T>` does: names of fields, defaults, what is missing. A mistake is an error of the build with its place in the file, `asset.content`. A field that `T` doesn't have is a warning there with the name that is most like it, because these files are written by hand. `T` has to be written or expected.
 
@@ -685,7 +685,7 @@ A program reads files of its package while it is built. What it reads is a const
 
 ```mosaic
 /// A file with Markdown in it. `T` is what stands between the two lines `---` at its top.
-export struct File<T> {
+export struct Document<T> {
   /// Its path in the package: `posts/2026/rice.md`.
   file: string
   /// The path in the folder without the ending: `2026/rice`.

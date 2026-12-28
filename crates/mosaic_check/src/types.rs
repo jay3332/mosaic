@@ -645,6 +645,8 @@ impl<'a> Checker<'a> {
                     name.span,
                     better,
                 );
+            } else {
+                diagnostic = self.with_all_items(diagnostic, inside);
             }
             self.report(diagnostic);
             return None;

@@ -19,6 +19,9 @@ pub fn is_module_name(word: &str) -> bool {
     is_name && tokens.next().is_none()
 }
 
+/// The name in front of every module of the standard library, which no dependency can have.
+pub(crate) const LIBRARY: &str = "std";
+
 /// Lower-case letters, digits and `_`, starting with a letter.
 pub fn is_package_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_lowercase())

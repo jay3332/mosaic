@@ -42,6 +42,43 @@ app Notes {
 
 component Page { Text("Hi", color: color.text) }
 
+## a component of the library on the ground of an own theme
+import std.ui.{EmptyState}
+
+theme Clay {
+  color {
+    surface = #c8c0a0
+    text = #1c1a14
+    focus = #1c1a14
+  }
+}
+
+app Notes {
+  theme = Clay
+  window Main { Page() }
+}
+
+component Page { EmptyState(title: "Nothing yet", text: "Write something") }
+
+## the same with a value for its color
+import std.ui.{EmptyState}
+
+theme Clay {
+  color {
+    surface = #c8c0a0
+    text = #1c1a14
+    text_muted = #3d3a2e
+    focus = #1c1a14
+  }
+}
+
+app Notes {
+  theme = Clay
+  window Main { Page() }
+}
+
+component Page { EmptyState(title: "Nothing yet", text: "Write something") }
+
 ## the tokens that every program has
 component Page {
   Box(background: color.surface, pad: 8px) { Text("Hi", color: color.text, font: font.body) }

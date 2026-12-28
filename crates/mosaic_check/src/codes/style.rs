@@ -329,6 +329,48 @@ theme Sun: Base {
 }
 "#,
     ),
+    warning(
+        "theme.contrast_used",
+        "A color of the library is hard to read on the theme's ground",
+        "A component of the standard library that the program shows uses a color that the theme doesn't give, and it has too little contrast on `surface` of the theme. Such a color is the one of `Base`, which was chosen for another ground. Give it a value, or let the theme extend `Base`, so that it gives all colors that the library uses.",
+        r#"
+import std.ui.{EmptyState}
+
+theme Clay {
+  color {
+    surface = #c8c0a0
+    text = #1c1a14
+    focus = #1c1a14
+  }
+}
+
+component Inbox { EmptyState(title: "No messages", text: "They come in here") }
+
+app Mail {
+  theme = Clay
+  window Main(title: "Mail") { Inbox() }
+}
+"#,
+        r#"
+import std.ui.{EmptyState}
+
+theme Clay {
+  color {
+    surface = #c8c0a0
+    text = #1c1a14
+    text_muted = #3d3a2e
+    focus = #1c1a14
+  }
+}
+
+component Inbox { EmptyState(title: "No messages", text: "They come in here") }
+
+app Mail {
+  theme = Clay
+  window Main(title: "Mail") { Inbox() }
+}
+"#,
+    ),
     error(
         "theme.cycle",
         "The token needs its own value",

@@ -880,7 +880,7 @@ fn a_folder_of_texts() {
     let library = Library::new(&project);
     let page = text(&library, "markdown.files");
     let head =
-        "markdown.files<T>(folder: string, at: ((string) -> string)? = none) -> List<File<T>>";
+        "markdown.files<T>(folder: string, at: ((string) -> string)? = none) -> List<Document<T>>";
     assert!(page.contains(head), "{page}");
     for hidden in ["Source", "found<", "asset_address"] {
         assert!(!page.contains(hidden), "{page}");
