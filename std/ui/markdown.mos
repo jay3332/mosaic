@@ -338,10 +338,10 @@ export struct File<T> {
 ///
 /// ```mosaic
 /// import std.markdown
-/// import std.markdown.{File}
+/// import std.markdown.{Document}
 ///
 /// struct Post { day: Date; tags: List<string> = [] }
-/// const posts: List<File<Post>> = markdown.files("posts", at: name => "/blog/$name")
+/// const posts: List<Document<Post>> = markdown.files("posts", at: name => "/blog/$name")
 ///
 /// for post in posts.sorted(by: post => post.head.day).reversed() key post.name { Link(post.title, href: post.address) }
 /// ```

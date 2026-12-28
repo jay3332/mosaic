@@ -172,7 +172,7 @@ What stands between the two lines `---` is the **head** of a file. Your program 
 
 ```mosaic src/reviews.mos
 import std.markdown
-import std.markdown.{Document as File, Markdown}
+import std.markdown.{Document, Markdown}
 import std.time.{Date}
 import std.ui.{Link, Page}
 
@@ -182,7 +182,7 @@ struct Head {
   stars: int = 3
 }
 
-const reviews: List<File<Head>> = markdown.files("reviews", at: name => "/reviews/$name")
+const reviews: List<Document<Head>> = markdown.files("reviews", at: name => "/reviews/$name")
 
 export component Reviews {
   Page(title: "Reviews") {
