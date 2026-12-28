@@ -386,12 +386,19 @@ export component Carousel {
   }
 
   Column(role: .region, label: label, width: .fill, gap: space.sm) {
-    Scroll(axis: .horizontal, position: bind place) {
-      Slides(width: min(item_width, room), gap: gap, on resize(size) => whole = size.width) { children }
+    WithRing(by: space.xs) {
+      Scroll(id: "strip", axis: .horizontal, position: bind place, pad: space.xs) {
+        Slides(width: min(item_width, room), gap: gap, on resize(size) => whole = size.width) { children }
+      }
     }
     if pages > 1 {
       Row(gap: space.sm, justify: .center) {
-        IconButton(icon: .chevron_back, label: "Back", disabled: page == 0, on click => go(page - 1))
+        IconButton(
+          icon: .chevron_back,
+          label: "Back",
+          disabled: place.offset.x <= 1px,
+          on click => go(page - 1),
+        )
         if pages <= 8 {
           Row(gap: space.xs, role: .image, label: "${page + 1} of $pages") {
             for i in 0..<pages {
@@ -414,6 +421,14 @@ export component Carousel {
         )
       }
     }
+  }
+}
+
+/// Larger than its place by the same on all sides. What scrolls cuts off the ring of what has the keyboard, so it needs this room.
+layout WithRing(by: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[0].place(x: -by, y: -by, width: limits.width + by * 2)
+    return Size(limits.width, max(children[0].height - by * 2, 0px))
   }
 }
 
@@ -1695,6 +1710,34 @@ test "arrows lead through a carousel, and stop at its ends" {
   expect view.find(.button, "Next").disabled
   view.find(.button, "Back").click()
   expect view.has(.image, "2 of 3")
+}
+
+test "the ring around the first thing in a carousel isn't cut off" {
+  let view = render Rooms()
+  view.resize(width: 480px, height: 300px)
+  let rooms = view.find(.region, "Rooms").bounds
+  expect view.by_id("strip").bounds.x == rooms.x - 4px
+  expect view.by_id("strip").bounds.y == rooms.y - 4px
+  expect view.find(.text, "Kitchen").bounds.x == rooms.x + 17px
+}
+
+component Doors {
+  Carousel("Doors", item_width: 200px) {
+    for i in 1..5 {
+      CardButton(on click {}) { "Door $i" }
+    }
+  }
+}
+
+test "after a part of a page, there is a way back" {
+  let view = render Doors()
+  view.resize(width: 380px, height: 300px)
+  view.press(.tab)
+  view.press(.tab)
+  expect view.find(.button, "Door 2").focused
+  expect view.find(.button, "Door 1").bounds.x < 0px
+  view.find(.button, "Back").click()
+  expect view.find(.button, "Door 1").bounds.x == 0px
 }
 
 test "without a width, each thing takes all of it" {

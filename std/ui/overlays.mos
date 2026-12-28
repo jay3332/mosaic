@@ -450,7 +450,8 @@ export component Submenu {
     on focus => menu.marked(text),
     on blur => menu.marked(""),
     on pointer_move(p) {
-      if !disabled && !(p.kind is .touch) && !open {
+      // An open one gets the keyboard back when the pointer was at another entry for a moment.
+      if !disabled && !(p.kind is .touch) && (!open || is_left) {
         menu.pointed()
         focus.to("entry")
         show(by_key: false)
@@ -542,6 +543,18 @@ test "it goes away when the pointer stays at another entry" {
   view.find(.menu_item, "Color").hover()
   clock.advance(300ms)
   expect !view.has(.menu_item, "Inbox") && view.has(.menu_item, "Red")
+}
+
+test "a pointer that comes back keeps the inner menu" {
+  let clock = TestClock()
+  let view = render NestedMenus() with { clock }
+  view.find(.button, "Open").click()
+  view.find(.menu_item, "Move to").hover()
+  view.find(.menu_item, "Rename").hover()
+  clock.advance(100ms)
+  view.find(.menu_item, "Move to").hover()
+  clock.advance(1s)
+  expect view.has(.menu_item, "Inbox")
 }
 
 test "the arrow keys go in and out" {
