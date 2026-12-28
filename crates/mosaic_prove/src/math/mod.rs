@@ -34,6 +34,8 @@ pub struct LooseId(pub u32);
 /// The solver with what is known about its variables.
 #[derive(Default)]
 pub struct Cx {
+    /// Formulas that have a name, by the variable that stands for them.
+    named: HashMap<BoolVar, Formula>,
     /// Decides. Facts are added with [`Cx::fact`], outside of any scope.
     pub solver: Solver,
     ranges: Vec<Range>,
@@ -115,7 +117,18 @@ impl Cx {
     pub fn name(&mut self, formula: &Formula) -> Formula {
         let named = self.boolean("");
         self.fact(named.clone().iff(formula.clone()));
+        if let Formula::Bool(var) = named {
+            self.named.insert(var, formula.clone());
+        }
         named
+    }
+
+    /// What a formula says, if it is a name for another one.
+    pub(crate) fn meaning(&self, named: &Formula) -> Option<&Formula> {
+        match named {
+            Formula::Bool(var) => self.named.get(var),
+            _ => None,
+        }
     }
 
     /// Remembers that something isn't known exactly here.
@@ -307,6 +320,28 @@ impl Cx {
             }
         }
         range
+    }
+
+    /// Whether a constant above a limit is among the numbers that a term is made or chosen from.
+    pub(crate) fn has_constant_above(&self, term: &Term, limit: &Rational) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut left = vec![term];
+        while let Some(term) = left.pop() {
+            if term.constant().abs() > *limit {
+                return true;
+            }
+            for (var, _) in term.parts() {
+                if !seen.insert(*var) {
+                    continue;
+                }
+                match &self.solver.vars().info(*var).definition {
+                    Some(Definition::Ite(_, terms)) => left.extend(terms),
+                    Some(Definition::Max(terms) | Definition::Min(terms)) => left.extend(terms),
+                    None => {}
+                }
+            }
+        }
+        false
     }
 
     /// True when every value of the term is a whole number.

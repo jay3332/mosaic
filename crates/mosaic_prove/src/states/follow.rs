@@ -266,13 +266,16 @@ impl Follow {
             return None;
         };
         // What went wrong on the way there didn't, since the task is there. What the model doesn't follow still isn't followed.
-        for mut issue in m.issues.drain(issues..wrong).collect::<Vec<_>>() {
-            if matches!(issue.kind, IssueKind::Stop(_)) {
-                arrived = arrived & !issue.when;
-            } else {
-                issue.when = issue.when.clone() & &path;
-                m.issues.push(issue);
-            }
+        let (stops, outside): (Vec<_>, Vec<_>) = m
+            .issues
+            .drain(issues..wrong)
+            .partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
+        for issue in stops {
+            arrived = arrived & m.doesnt_stop(&issue.when, &outside);
+        }
+        for mut issue in outside {
+            issue.when = issue.when.clone() & &path;
+            m.issues.push(issue);
         }
         m.path = path;
         Some(arrived)

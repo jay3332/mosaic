@@ -267,6 +267,11 @@ fn place(m: &mut Machine<'_>, example: &Example) -> Result<Vec<ViewBox>, String>
             }
             m.g.know(id, metric, exact(value));
         }
+        if at.is_hidden {
+            m.g.shown_in_run.insert(id, false);
+        } else {
+            m.g.shown_in_run.insert(id, true);
+        }
         indices.insert(id, boxes.len());
         let node = m.g.node(id);
         let seen = &m.scene.nodes[id.0 as usize];

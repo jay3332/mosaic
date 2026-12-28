@@ -90,7 +90,7 @@ impl Track {
 /// The cells of some children in one case: first column, row, and columns covered.
 type Places = Vec<Option<(Term, Term, usize)>>;
 
-impl Geometry {
+impl Geometry<'_> {
     fn grid_columns(&mut self, id: NodeId, space: Option<&Term>) -> Option<Vec<Columns>> {
         let style = self.style(id);
         let mut all = Vec::new();

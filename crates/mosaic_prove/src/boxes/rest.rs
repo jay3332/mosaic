@@ -44,7 +44,7 @@ struct Known {
     all: Term,
 }
 
-impl Geometry {
+impl Geometry<'_> {
     fn value(&mut self, id: NodeId, what: What) -> Term {
         match what {
             What::One => 1.into(),

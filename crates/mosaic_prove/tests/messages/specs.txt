@@ -95,3 +95,11 @@ error[spec.unknown]: it isn't known whether this always holds: it doesn't when `
 98 |     assert forall c in self.controls { c.left >= self.left && c.right <= self.right }
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
   note: if this can't happen, say so with a `given`
+
+error[spec.refuted]: `self.height >= 20px` is false when `self.width` is 320px and `note` is `.none`
+   --> app.mos:109:12
+109 |     assert self.height >= 20px
+    |            ^^^^^^^^^^^^^^^^^^^ 
+   --> app.mos:109:12
+109 |     assert self.height >= 20px
+    |            ^^^^^^^^^^^^^^^^^^^ `self.height` is 0px
