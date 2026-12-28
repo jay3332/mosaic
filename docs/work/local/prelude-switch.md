@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
-Status: working
-Updated: 2026-12-28 00:00 UTC
+Status: ready to be merged; the tests of the crates have not run
+Updated: 2026-12-28 20:45 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
@@ -39,7 +39,25 @@ Not looked at here, because only the tests can make them: `certain.txt`, `lowere
 
 ## How it was tested
 
-TESTED
+With the command of Tool 52378950070, which has all code of this branch:
+
+- `mosaic check` finds nothing in the 29 packages of `examples`, `site` and the tests, and `mosaic test` passes in all of them.
+- `mosaic test` passes for the 16 single examples, and for 94 of the 95 files in `crates/mosaic_interp/tests/library`. `private_user.mos` needs its second file, which only the test of the crate gives it.
+- `mosaic fmt --check`: 689 files of `std`, `examples` and `site/src`.
+- The 96 programs of the guide, 17 of the tutorials, 38 examples of the skills, and `spec/check_grammar.py`: no problems.
+- The examples of all messages: what is left needs several files or a run.
+- The 62 files in `tests/cases`: every difference is in the table above, or belongs to a case of `both-next` that is new.
+
+**Not run:** any test of a crate. No test code has been compiled either, because the workflow builds only the command. In 715 strings of Rust with an import, a script has looked for wrong braces.
+
+**To run**, with `update=true` for the first four:
+
+1. `mosaic_check` (`golden`, `certain`, `lowered`, `examples`, `documents`, `themes`, `stacks`, `library`, `large`, `nesting`, `lib`)
+2. `mosaic_js`, `mosaic_c`: generated code
+3. `mosaic_tools`, `mosaic_cli`: `docs`, `new`, `why`, `diff`
+4. `mosaic_lsp`, `mosaic_bind`, `mosaic_package`
+5. `mosaic_interp`, `mosaic_prove`, `mosaic_play`, `mosaic_fuzz` with the rules about mistakes, `mosaic_syntax`, `mosaic_ir`
+6. The model in `spec/model`, the playground, the editors, `mosaic_mcp`, and the site with its pictures
 
 ## Questions
 
