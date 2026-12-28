@@ -6,6 +6,7 @@ import json_value.{Json}
 import monitor.{Monitor}
 import query.{compare_answer, written}
 import status.{Status}
+import std.http.{HttpError, Request}
 
 /// What came out of one check, before the rules for retries.
 export struct Answer {

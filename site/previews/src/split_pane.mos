@@ -1,6 +1,8 @@
 //! paint 354 360
 //! wide 612 220
 
+import std.ui.{Heading, ListRow, SplitPane}
+
 struct Letter { from: string, about: string, text: string }
 
 const letters = [

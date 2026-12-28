@@ -3,6 +3,7 @@
 import editor.camera.{Camera}
 import editor.signs.{Dot, Edge, Knob, Mooring}
 import elements.handles.{Hold}
+import std.drawing.{Canvas, Path, Point, Size, Stroke}
 import ui.desk.{desk}
 import ui.picture.{point, rect}
 import vec.{Bounds, Vec}

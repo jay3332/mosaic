@@ -13,6 +13,10 @@ import elements.text.{Family}
 import files.reading.{Opened, open_text}
 import files.writing.{Paper, file_text}
 import sloppy.random.{Random}
+import std.drawing.{Size}
+import std.input.{Key, Modifiers, Pointer, Wheel}
+import std.json
+import std.time.{Instant}
 import vec.{Vec}
 
 export enum Shade {

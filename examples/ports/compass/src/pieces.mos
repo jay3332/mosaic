@@ -2,6 +2,8 @@
 
 import languages.{texts}
 import places.{Place, go_up}
+import std.style.{IconData, Paint, Stop}
+import std.ui.{Button, IconButton, Spinner}
 
 /// A window that is narrower than this is laid out like a phone.
 export const narrow = 640px

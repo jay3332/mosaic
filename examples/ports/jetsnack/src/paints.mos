@@ -3,6 +3,8 @@
 
 //! Colors that go over into each other, and parts of such.
 
+import std.style.{Paint, Stop, gradient}
+
 /// From the start to the end.
 export func across(colors: List<Color>) -> Paint = gradient(colors, angle: 90deg)
 

@@ -9,6 +9,7 @@ import roll_menu.{KeyMenu, NotesMenu}
 import ruler.{Ruler, ruler_height}
 import scroll_bars.{ScaleBar, bar_width}
 import stage.{Stage}
+import std.drawing.{Point}
 
 export component RollView {
   consume desk

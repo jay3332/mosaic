@@ -5,6 +5,8 @@ import desk.{Page, desk}
 import editor.{editor}
 import popup.{BarMenu}
 import song_files.{song_files}
+import std.input.{Shortcut}
+import std.ui.{IconButton, MenuItem, MenuLine, Segments}
 
 export component TopBar {
   consume desk

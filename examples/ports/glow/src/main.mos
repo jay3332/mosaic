@@ -11,6 +11,8 @@ import pager_view.{PagerView}
 import pages.{AskPage, EditorPage, ErrorPage}
 import session.{Draft, Session}
 import stash_view.{StashView}
+import std.drawing.{Size}
+import std.input.{DropItem, Wheel}
 
 app GlowApp {
   id = "com.example.glow"

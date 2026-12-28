@@ -1,4 +1,5 @@
 import data.{Letter, mail}
+import std.ui.{Avatar, Button, Dot, EmptyState, Page, RowList, SearchField, SelectionBar, toasts}
 
 export component Inbox {
   property folder: string

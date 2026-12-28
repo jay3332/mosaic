@@ -9,6 +9,7 @@ import filter_screen.{FilterScreen}
 import pictures.{SnackPicture}
 import snack_collection.{SnackCollectionRow}
 import snacks.{collections}
+import std.ui.{Divider, IconButton}
 
 export component Feed {
   /// The page of a snack is in front.

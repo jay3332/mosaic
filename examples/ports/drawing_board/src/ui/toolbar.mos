@@ -2,6 +2,8 @@
 
 import editor.commands_list.{keys_of}
 import editor.style.{Tool}
+import std.style.{IconData, Insets}
+import std.ui.{Divider, IconButton, Tooltip}
 import ui.desk.{desk}
 import ui.parts.{Island}
 

@@ -4,6 +4,7 @@ import documents.{Document}
 import fakes.{FakeFiles, FakeWeb}
 import library.{library}
 import main.{Main}
+import std.test.{TestClipboard, TestClock}
 
 service FakeWindow for window {
   state is_open = true

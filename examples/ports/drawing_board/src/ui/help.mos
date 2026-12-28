@@ -2,6 +2,7 @@
 
 import editor.commands_list.{Command, Stroke, shortcuts}
 import editor.style.{Tool}
+import std.ui.{Divider, Heading, IconButton, Keys}
 
 struct Line {
   label: string

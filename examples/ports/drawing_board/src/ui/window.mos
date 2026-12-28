@@ -3,6 +3,10 @@
 import editor.camera.{Insets}
 import editor.commands_list.{Command}
 import elements.colors.{ink}
+import std.binary.{Bytes}
+import std.input.{Key}
+import std.style.{Theme}
+import std.ui.{Button, Dialog, IconButton, Toasts, toasts}
 import ui.desk.{desk}
 import ui.help.{Help}
 import ui.menus.{MainMenu, PointerMenu}

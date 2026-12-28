@@ -1,5 +1,7 @@
 //! Whose turn it is in a running meeting, and how much time is left.
 
+import std.num.{clamp}
+
 /// What a second has changed.
 export enum Tick {
   case nothing

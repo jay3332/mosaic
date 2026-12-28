@@ -6,6 +6,7 @@ import instruments.{category_of, instrument_name}
 import midi.{pan, volume}
 import patch.{Patch}
 import playback.{playback}
+import std.ui.{Button, IconButton, Slider}
 import tool_picker.{FollowButton, SnapPicker, ToolPicker}
 import track.{Track}
 import track_names.{track_name}

@@ -8,6 +8,7 @@ import layout.{Paper, laid_out, laid_out_code}
 import options.{Options}
 import pieces.{Line}
 import source.{base_of}
+import std.num.{clamp}
 
 /// Cells for the number of a line.
 export const number_width = 4

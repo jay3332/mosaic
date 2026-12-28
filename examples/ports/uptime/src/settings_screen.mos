@@ -7,6 +7,8 @@ import monitoring.{monitoring}
 import pieces.{Confirm, Panel}
 import places.{Place, SettingsPart, go}
 import setup.{BarPlace, BarTimes, Settings, ThemeChoice}
+import std.style.{IconData}
+import std.ui.{Button, Callout, Divider, Heading, Link, RadioGroup, Select, TextField, toasts}
 import tag_settings.{TagSettings}
 import texts
 

@@ -18,6 +18,9 @@ import pieces.{Commands, status_color}
 import places.{Place, go, leave}
 import settings_screen.{SettingsScreen}
 import status.{Status}
+import std.drawing.{Canvas, Rect, Size}
+import std.style.{IconData, Theme}
+import std.ui.{Button, EmptyState, IconButton, MenuItem, NavItem, Toasts}
 import texts
 import theme.{Harbor, HarborDark}
 

@@ -1,6 +1,7 @@
 //! Services for tests.
 
 import dependencies.{Authorization, SpeechError, settings, speech}
+import std.files.{FileError}
 
 /// Identifiers in order: `0`, `1`, `2`.
 export service Counting for random {

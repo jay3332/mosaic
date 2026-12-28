@@ -1,8 +1,9 @@
 //! A board to draw on, whose shapes look as if they were drawn by hand.
 
+import std.ui.{Base}
 import ui.window.{Window}
 
-export theme Chalk {
+export theme Chalk: Base {
   look {
     hue = 285.0
     tint = 0.6

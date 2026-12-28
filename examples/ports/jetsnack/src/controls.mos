@@ -4,6 +4,8 @@
 //! Controls with colors that go over into each other.
 
 import paints.{diagonal, part_of}
+import std.style.{IconData}
+import std.ui.{Button, Heading, IconButton, Tooltip}
 
 /// An icon in the color of the shop, large enough for a finger.
 export template Round for IconButton {

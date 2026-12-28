@@ -2,6 +2,7 @@
 
 import demo_people.{ago}
 import demo_server.{Post}
+import std.time.{Instant}
 
 export func demo_posts(now: Instant) -> List<Post> = [
   Post(

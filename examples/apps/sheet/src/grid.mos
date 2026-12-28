@@ -2,6 +2,7 @@
 
 import formula.{Place, column_name}
 import sheet.{Area, columns, rows, sheet}
+import std.input.{Key}
 
 const line_height = 28px
 const number_width = 48px

@@ -8,6 +8,9 @@ import monitor_rules.{
 }
 import pieces.{Confirm, FormDialog, Panel}
 import places.{leave}
+import std.ui.{
+  Button, Checkbox, Code, Field, Heading, IconButton, Select, Switch, TextArea, TextField, toasts,
+}
 import tag_editor.{TagsField}
 import tags.{Label, labels}
 import texts

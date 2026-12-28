@@ -2,6 +2,8 @@
 //! wide 612 360 --steps 'click button:Invite; click button:Oak table is sold'
 //! window
 
+import std.ui.{Button, Heading, IconButton, ListRow, RowList, Toasts, toasts}
+
 export component Preview {
   consume toasts
   state things = ["Floor lamp", "Record player", "Oak table"]

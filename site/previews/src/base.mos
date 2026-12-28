@@ -1,7 +1,9 @@
 //! paint 306 fit
 //! themes Base Orchard Letterpress Arcade
 
-export theme Orchard {
+import std.ui.{Badge, Base, Button, Checkbox}
+
+export theme Orchard: Base {
   look { hue = 145.0, roundness = 2.0 }
 }
 

@@ -1,7 +1,8 @@
 //! Pages come from the site one by one, as JSON.
 
 import address.{site}
-import json
+import std.http.{HttpError}
+import std.json
 
 /// Why a page can't be shown.
 export enum LoadError {

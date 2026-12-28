@@ -1,5 +1,7 @@
 //! paint 316 fit
 
+import std.ui.{Rating}
+
 export component Preview {
   state stars = 4
   Column(gap: space.md, pad: space.sm) {

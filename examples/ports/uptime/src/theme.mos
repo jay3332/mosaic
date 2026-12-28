@@ -1,6 +1,9 @@
 //! The look of the program: cool grays, green for everything that is well, and the colors of beats.
 
-export theme Harbor {
+import std.style.{oklch}
+import std.ui.{Base}
+
+export theme Harbor: Base {
   look {
     hue = 250.0
     accent_hue = 155.0

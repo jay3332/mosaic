@@ -1,6 +1,7 @@
 //! The settings, and what this is.
 
 import bars.{Words}
+import std.ui.{Heading, TextField}
 
 export component Settings {
   consume storage

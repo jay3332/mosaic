@@ -1,6 +1,8 @@
 //! The look of the app: ink on paper, so that the pictures have the colors, and violet in the titles.
 
-export theme Ink {
+import std.ui.{Base}
+
+export theme Ink: Base {
   look {
     hue = 300.0
     accent_hue = 300.0

@@ -6,6 +6,8 @@
 import fruit_pictures.{apple_chips, apple_juice, apple_pie, apple_sauce, apples, grapes, kiwi, mango}
 import salty_pictures.{almonds, cheese, chips, empty_plate, popcorn, pretzels, smoothie}
 import shapes.{block}
+import std.drawing.{Canvas, Size}
+import std.style.{Stop}
 import sweet_pictures.{
   cookie, cupcake, donut, eclair, froyo, gingerbread, honeycomb, ice_cream_sandwich, jellybean, kulfi,
   lollipop, marshmallow, nougat, pie,

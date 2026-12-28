@@ -1,8 +1,10 @@
 //! A server inside of the app. It answers as the server of the original does, but from the part of the data that lies in the app.
 //! `DemoServer` is plain data, so tests can ask it without a network and without waiting.
 
-import json
 import local_trips.{activities_of, all_continents, all_destinations}
+import std.http.{HttpError, Request, Response}
+import std.json
+import std.time.{Date}
 import wire.{BookingEntry, Pass, from_server, to_server, write_date}
 
 /// The one account that there is.

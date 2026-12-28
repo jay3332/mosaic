@@ -1,6 +1,8 @@
 //! What is on a toast: an icon, a title, a description and buttons.
 
 import look.{Loader, Paints, icon_of, paints_of}
+import std.style.{IconData}
+import std.ui.{Button}
 import toast.{Action, Mark, Settings, Toast}
 
 /// The surface of a toast with its contents. It fills the room that it is given, and tells how much it needs.

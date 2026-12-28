@@ -1,5 +1,7 @@
 //! How Untangle is painted.
 
+import std.drawing.{Canvas, Point, Rect, Size, Stroke}
+
 export enum DotLook {
   case free
   /// Joined with the point that is dragged.

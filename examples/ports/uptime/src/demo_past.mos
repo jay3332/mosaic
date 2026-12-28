@@ -3,6 +3,7 @@
 import demo_world.{Machine, Trouble, noise}
 import record.{Record, Stats, kept_beats}
 import status.{Beat}
+import std.time.{Instant}
 import uptime_calculator.{Bucket, Unit, UptimeCalculator}
 
 /// What was measured of a machine until now.

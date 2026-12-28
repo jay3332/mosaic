@@ -1,5 +1,7 @@
 //! paint 256 fit
 
+import std.ui.{Avatar}
+
 const rowers = ["Mira Lindqvist", "Tomás Rey", "Aiko Mori", "Jonas Weber", "Leila Haddad", "Samir Patel"]
 
 export component Preview {

@@ -9,6 +9,7 @@ import png.{crc32}
 import ppm.{ppm}
 import rtweekend.{Random}
 import scenes.{Scene}
+import std.binary.{Bytes}
 import vec3.{Vec3}
 
 /// A picture, and what is needed to make it better.

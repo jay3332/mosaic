@@ -3,6 +3,7 @@
 import config.{config}
 import inputs.{ColorField}
 import pieces.{FormDialog, TagChip}
+import std.ui.{Button, Field, TextField}
 import tags.{Label, LabelDraft, Tag, check_label, choices}
 import texts
 

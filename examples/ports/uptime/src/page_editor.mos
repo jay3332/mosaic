@@ -5,6 +5,8 @@ import config.{config}
 import inputs.{NumberInput}
 import pieces.{FormDialog}
 import public_page.{Entry, Group, PageTheme, PublicPage}
+import std.input.{Drag, Key}
+import std.ui.{Button, Checkbox, IconButton, Select, Switch, TextField}
 import texts
 
 // Every line has the same height while the page is edited, so the place under the pointer can be worked out

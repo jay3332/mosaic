@@ -5,6 +5,7 @@ import circle_drawer.{CircleDrawer}
 import counter.{Counter}
 import crud.{Crud}
 import flight_booker.{FlightBooker}
+import std.ui.{Card, Heading}
 import temperature.{Temperature}
 import timer.{Timer}
 

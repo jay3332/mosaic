@@ -3,6 +3,7 @@
 import demo_past.{past_of, past_of_group}
 import demo_setup.{demo_setup}
 import demo_world.{machines}
+import std.time.{Instant}
 
 const now: Instant = Instant(1782811800000.0)
 

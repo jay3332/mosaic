@@ -7,6 +7,8 @@ import frame.midend.{Midend, made, seed_of}
 import frame.puzzle.{About, Input, Params, Puzzle}
 import frame.saving.{SaveError, game_from, save_text}
 import frame.settings.{Setting}
+import std.input.{Key}
+import std.ui.{Badge, Button, Heading, IconButton, Menu, MenuButton, MenuItem, MenuLine, Sheet, toasts}
 
 /// Where the games and preferences of a player are kept.
 export func game_key(word: string) -> string = "game/$word"

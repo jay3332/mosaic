@@ -10,6 +10,8 @@ import line_view.{kept}
 import look.{cell_height, cell_width}
 import pager_view.{Logo}
 import stash.{Stash, edges, item_height}
+import std.input.{Key}
+import std.time.{Instant}
 
 export component StashView {
   property stash: Stash

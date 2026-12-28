@@ -6,6 +6,7 @@ import frame.saving.{SaveError, game_from}
 import icons.{net_icon, pattern_icon, tents_icon, untangle_icon}
 import net.net.{Net}
 import pattern.pattern.{Pattern}
+import std.ui.{CardButton, Heading}
 import table.{game_key}
 import tents.tents.{Tents}
 import untangle.untangle.{Untangle}

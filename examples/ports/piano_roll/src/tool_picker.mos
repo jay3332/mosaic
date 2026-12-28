@@ -2,6 +2,7 @@
 
 import desk.{desk}
 import snap.{SnapChoice, parts}
+import std.ui.{Button, Checkbox, IconButton, Popover}
 
 export component ToolPicker {
   consume desk

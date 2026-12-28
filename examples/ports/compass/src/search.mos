@@ -7,6 +7,8 @@ import languages.{texts}
 import pieces.{Loaded, Margins, Page, TopLine, narrow, page, shade}
 import places.{go}
 import scenery.{Picture, scene_of_continent}
+import std.time.{Date}
+import std.ui.{Button, Heading, IconButton}
 import trips.{trips}
 
 export component Search {

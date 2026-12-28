@@ -1,5 +1,8 @@
 //! Menus that keep the press which closes them, and that close with Escape.
 
+import std.drawing.{Point}
+import std.ui.{Button, Menu}
+
 /// A menu at the place of a press.
 export component PointMenu {
   property at: Point

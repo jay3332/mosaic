@@ -11,6 +11,7 @@ import ping_chart.{PingChart}
 import places.{go, leave}
 import push_rules.{Call}
 import record.{Record}
+import std.ui.{Button, Checkbox, Code, Heading, IconButton, Link, MenuItem, Tooltip, toasts}
 import tags.{labels}
 import texts
 import uptime_calculator.{Uptime}

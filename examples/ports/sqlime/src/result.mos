@@ -4,6 +4,8 @@ import bars.{Plain, Words}
 import editor.rows.{Rows as TextRows}
 import playground.{counted, playground}
 import sqlite.{Cell, Rows}
+import std.style.{IconData}
+import std.ui.{Button, Link}
 
 /// How many rows are shown at first, and with each press of the button below them.
 const page = 500

@@ -1,6 +1,9 @@
 //! paint 354 fit
 //! wide 612 fit
 
+import std.input.{DropItem}
+import std.ui.{Button, DropZone, IconButton}
+
 export component Preview {
   consume files
   state photos = ["Kitchen.jpg", "Balcony with sunset.jpg"]

@@ -1,6 +1,8 @@
 //! The name of the database with the commands beside it, and those below the text.
 
 import playground.{playground}
+import std.input.{Shortcut}
+import std.ui.{Button, IconButton, Menu, MenuItem, Tooltip}
 
 /// Blue words that fill up under the pointer. With `border: color.accent` they have a frame.
 export template Plain for Button {

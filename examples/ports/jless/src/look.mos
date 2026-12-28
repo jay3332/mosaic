@@ -1,6 +1,8 @@
 //! Colors for the parts of JSON. The original takes them from the 16 colors of the terminal, and these are close to them.
 
 import pieces.{Look}
+import std.style.{oklch}
+import std.ui.{TerminalTheme}
 
 export const cell_width = 8px
 export const cell_height = 16px

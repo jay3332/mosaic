@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Timeline, TimelineItem}
+
 export component Preview {
   Timeline(
     label: "Parcel to Oslo",

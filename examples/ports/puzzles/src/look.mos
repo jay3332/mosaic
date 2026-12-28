@@ -1,7 +1,10 @@
 //! The look of the collection: calm paper, round letters, and a color for each game.
 
+import std.style.{oklch}
+import std.ui.{Base}
+
 /// The sections with the names of the games hold the colors of their pictures.
-export theme Cabinet {
+export theme Cabinet: Base {
   look {
     hue = 260.0
     accent_hue = 268.0

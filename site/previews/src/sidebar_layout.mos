@@ -2,6 +2,8 @@
 //! wide 800 420
 //! window
 
+import std.ui.{Avatar, ListRow, NavItem, Page, RowList, SidebarLayout}
+
 struct Rehearsal { day: string, plan: string, time: string }
 
 const rehearsals = [

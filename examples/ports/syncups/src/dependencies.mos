@@ -2,6 +2,7 @@
 //! yet, so the defaults do what the original does in its previews. A program for a real device provides its own in `app`.
 
 import models.{lorem_ipsum}
+import std.ui.{toasts}
 
 /// Whether the app may listen.
 export enum Authorization {

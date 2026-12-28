@@ -5,6 +5,9 @@ import desk.{desk}
 import editor.{editor}
 import lanes.{Lane}
 import popup.{PointMenu}
+import std.drawing.{Point}
+import std.input.{Shortcut}
+import std.ui.{MenuItem, MenuLine}
 
 export component LaneMenu {
   property at: Point

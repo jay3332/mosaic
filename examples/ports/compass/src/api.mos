@@ -1,8 +1,9 @@
 //! Questions to the server. An `Ask` is a request and a way to read its answer. It does nothing by itself, so all of them can be tested
 //! without a network. `answer` is what sends one.
 
-import json
 import models.{Activity, Booking, BookingSummary, Destination, Trouble, User}
+import std.http.{HttpError, Method, Request, Response}
+import std.json
 import wire.{
   BookingEntry, Pass, read_activities, read_booking, read_bookings, read_continents, read_destinations,
   read_pass, read_user, to_server, write_date,

@@ -7,6 +7,9 @@ import monitoring.{monitoring}
 import pieces.{TagChip, UptimePill}
 import places.{Place, go}
 import setup.{BarPlace}
+import std.drawing.{Point}
+import std.input.{Key, claim}
+import std.style.{Tristate}
 import tags.{labels}
 import texts
 import tree.{Line}

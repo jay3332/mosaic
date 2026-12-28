@@ -2,6 +2,7 @@
 //! and "light" of Glamour, which draws Markdown for it.
 
 import pieces.{Ink, Style}
+import std.ui.{TerminalTheme}
 
 export const cell_width = 8px
 export const cell_height = 16px

@@ -9,6 +9,8 @@ import playback.{playback}
 import roll_view.{RollView}
 import shortcuts.{Action, Place, action_for}
 import song_files.{song_files}
+import std.input.{DropItem, Key}
+import std.ui.{Toasts}
 import tempo_view.{TempoView}
 import theme.{Studio}
 import toolbar.{Toolbar}

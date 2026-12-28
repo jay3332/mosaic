@@ -7,6 +7,7 @@ import finder.{finder}
 import go.{Go}
 import pieces.{Mark}
 import sizes.{sizes}
+import std.input.{ScrollPosition}
 import theme.{letters}
 
 /// A page from its top to its bottom. What is short goes on to the bottom of the window.

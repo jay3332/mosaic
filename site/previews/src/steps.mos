@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Button, Steps}
+
 export component Preview {
   state at = 1
   computed titles = ["Dates", "Bike", "Payment"]

@@ -7,6 +7,8 @@ import api.{
 import demo_server.{Backend}
 import forms.{Checked, Draft, SettingsForm, SignInForm, SignUpForm, problems_of}
 import models.{Cred, Shelf, Slug, Source, Token, Username}
+import std.http.{HttpError}
+import std.time.{Date, Instant}
 
 const noon: Instant = Date(2019, 11, 8).start() + 12h
 const ines: Username = Username("Inês Duarte")

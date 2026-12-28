@@ -6,6 +6,7 @@ import languages.{texts}
 import models.{Activity, Trouble}
 import pieces.{BackButton, Loaded, Margins, Page, TopLine}
 import places.{go}
+import std.ui.{Button, Heading}
 import trips.{trips}
 
 export component Activities {

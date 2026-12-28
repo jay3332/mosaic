@@ -2,6 +2,8 @@
 
 import editor.code.{Code}
 import editor.rows.{Line, Rows}
+import std.drawing.{Canvas, Point, Rect, Size}
+import std.input.{Key, Pointer}
 
 const row_height = 22px
 /// Between the frame and the text.

@@ -6,6 +6,7 @@ import models.{Comment, Cred, Slug, picture}
 import people.{Byline}
 import places.{Place}
 import session.{session}
+import std.ui.{Avatar, Button, Heading, IconButton, Link, TextArea, toasts}
 import waiting.{Loaded}
 
 export component Comments {

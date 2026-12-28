@@ -1,5 +1,9 @@
 //! What the server knows, and two ways to ask it: over the network, and a made-up one.
 
+import std.http.{HttpError}
+import std.json
+import std.time.{Instant}
+
 export struct Person {
   id: string
   name: string

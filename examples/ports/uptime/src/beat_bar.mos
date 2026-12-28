@@ -3,6 +3,9 @@
 import pieces.{status_color}
 import setup.{BarTimes}
 import status.{Beat, Status}
+import std.drawing.{Canvas, Rect, Size}
+import std.input.{Key}
+import std.time.{Instant}
 import texts
 import wall.{wall}
 import wording.{reach, since_last}

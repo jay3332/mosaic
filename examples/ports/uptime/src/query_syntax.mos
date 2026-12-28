@@ -1,8 +1,8 @@
 //! Reads questions about JSON, such as `$.items[price > 10].name` or `$count(servers[state = "ok"])`.
 //! They are a small part of JSONata, the language of the original: paths, filters, operators and functions. It has much more.
 
-import json
 import json_value.{Json}
+import std.json
 
 export enum Term {
   case value(Json)

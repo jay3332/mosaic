@@ -2,6 +2,7 @@
 
 import midi.{Message, pan, volume}
 import patch.{Patch}
+import std.binary.{Bytes}
 import track.{Note, Track, TrackColor, in_order, is_same_kind, place, tempo_from_bpm}
 
 func controller(number: int, value: int) -> Message = .channel(0, .controller(number: number, value: value))

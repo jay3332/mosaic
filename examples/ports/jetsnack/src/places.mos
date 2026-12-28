@@ -3,6 +3,8 @@
 
 //! Where one can be in the shop, and the addresses of these places.
 
+import std.style.{IconData}
+
 export enum Section {
   case feed
   case search

@@ -2,6 +2,8 @@
 
 import disk.{Entry, MemoryDisk, RealDisk, disk, join, name_of, parent}
 import panel.{Panel, Place, shown}
+import std.input.{Key}
+import std.ui.{Button, Dialog, TextField}
 
 app Commander {
   id = "com.example.commander"

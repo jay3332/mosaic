@@ -3,8 +3,10 @@
 import formula.{Place}
 import grid.{CellGrid}
 import sheet.{Area, Format, columns, rows, sheet}
+import std.input.{Modifiers}
+import std.ui.{Base, Button, IconButton, Segments, TextField, Toasts, toasts}
 
-theme Ledger {
+theme Ledger: Base {
   look {
     hue = 230.0
     accent_hue = 160.0

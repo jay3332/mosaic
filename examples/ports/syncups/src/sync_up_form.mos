@@ -2,6 +2,8 @@
 
 import fakes.{Counting}
 import models.{Attendee, Id, SyncUp}
+import std.time.{Instant}
+import std.ui.{Button, IconButton, Section, Sheet, Slider, TextField}
 import theme_picker.{ThemePicker}
 
 /// What has the keyboard when the form opens.

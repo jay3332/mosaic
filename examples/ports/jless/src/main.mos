@@ -4,6 +4,8 @@ import flatjson.{FlatJson}
 import look.{Plain, PlainInTerminal}
 import parser.{parse}
 import sample.{sample}
+import std.input.{DropItem}
+import std.ui.{Button, TextField}
 import view.{JsonView, reason}
 
 app Jless {

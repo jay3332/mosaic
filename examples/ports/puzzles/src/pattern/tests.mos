@@ -7,6 +7,7 @@ import frame.saving.{SaveError, game_from, save_text}
 import icons.{pattern_icon}
 import pattern.make.{Sheet, completed, nonogram}
 import pattern.pattern.{Pattern, PatternHand, PatternParams}
+import std.input.{PointerButton}
 
 type Game = Midend<Pattern>
 

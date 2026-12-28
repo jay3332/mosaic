@@ -1,6 +1,7 @@
 //! The nine colors. They are data and not a theme, because the command `color:` and theme files change them.
 
 import screen.{Style}
+import std.json
 
 const names = ["background", "f_high", "f_med", "f_low", "f_inv", "b_high", "b_med", "b_low", "b_inv"]
 

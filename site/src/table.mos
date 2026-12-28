@@ -3,6 +3,7 @@
 import content.{Words, plain}
 import floor.{tablet}
 import sizes.{Sizes, sizes}
+import std.drawing.{Children, Limits, Size}
 import words.{Sentence}
 
 /// Shares a width between columns as browsers do it: each gets what its longest word needs, and of the rest the more, the more it can use.

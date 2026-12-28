@@ -1,5 +1,7 @@
 //! paint 354 fit
 
+import std.ui.{Donut}
+
 export component Preview {
   Donut(
     label: "What a loaf costs",

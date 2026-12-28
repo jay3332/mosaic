@@ -1,6 +1,7 @@
 //! A text with a caret and a selection, and what keys do to it. Nothing here knows about pixels.
 
 import editor.rows.{Rows}
+import std.input.{EditedText, History, Key, Modifiers, NamedKey, TextRange}
 
 /// What the Tab key writes.
 const indent = "  "
