@@ -601,10 +601,7 @@ impl Runtime {
 
     /// The service that tells the time, if the program has one.
     pub(super) fn find_clock(program: &mosaic_ir::Program) -> (Option<ServiceId>, Option<CompId>) {
-        let service = program
-            .services
-            .iter_enumerated()
-            .find(|(_, service)| service.name.as_str() == "clock");
+        let service = program.library_service("clock");
         let stand_in = program
             .comps
             .iter_enumerated()

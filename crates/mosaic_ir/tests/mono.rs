@@ -414,6 +414,7 @@ fn tests_keep_what_stands_in_for_the_platform() {
     let service = b.program.services.push(Service {
         name: "clock".into(),
         span: Span::default(),
+        is_library: true,
         methods: vec![],
         cells: vec![],
         default: None,

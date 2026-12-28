@@ -340,6 +340,7 @@ impl<'a> Checker<'a> {
                 self.program.services.push(Service {
                     name: ast.name.name,
                     span: ast.name.span,
+                    is_library: self.modules[module].is_std,
                     methods: Vec::new(),
                     cells: Vec::new(),
                     default: None,

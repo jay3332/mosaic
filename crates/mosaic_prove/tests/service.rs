@@ -29,6 +29,7 @@ fn program(body: impl FnOnce(&mut Body<'_>) -> Expr) -> (Program, FuncId) {
     b.program.services.push(Service {
         name: Symbol::new("Cart"),
         span: Span::default(),
+        is_library: false,
         methods: vec![add],
         cells: vec![(Symbol::new("total"), INT)],
         default: None,
@@ -108,6 +109,7 @@ fn a_call_on_an_implementation_gives_anything() {
     b.program.services.push(Service {
         name: Symbol::new("Clock"),
         span: Span::default(),
+        is_library: true,
         methods: Vec::new(),
         cells: Vec::new(),
         default: None,

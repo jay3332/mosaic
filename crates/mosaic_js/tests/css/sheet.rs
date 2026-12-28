@@ -39,6 +39,7 @@ fn program<const N: usize>(tokens: &[(&str, [Expr; N])]) -> Program {
             span: Default::default(),
         });
     }
+    program.usual.dark = ThemeId(u32::from(N > 1));
     for (name, values) in tokens {
         let (name, ty) = (Symbol::new(name), values[0].ty);
         program.tokens.push(Token {

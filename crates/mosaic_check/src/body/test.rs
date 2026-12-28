@@ -147,7 +147,7 @@ impl<'a> Checker<'a> {
                 (self.enum_type(id), ExprKind::Variant(0, Vec::new()))
             }
             "theme" => {
-                let base = self.std_theme("Base").map_or(0, |id| id.0);
+                let base = self.usual_theme().map_or(0, |id| id.0);
                 let number = ExprKind::Const(Const::Int(i128::from(base)));
                 (self.theme_ty()?, number)
             }

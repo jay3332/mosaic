@@ -244,15 +244,10 @@ impl Visitor for Named {
 
 /// The themes of the page, for light and dark.
 pub(super) fn usual_themes(program: &Program) -> Vec<ThemeId> {
-    let named = |name: &str| {
-        let mut themes = program.themes.iter_enumerated();
-        themes
-            .find(|(_, theme)| theme.name == name)
-            .map(|(id, _)| id)
-    };
     let (light, dark) = match &program.app {
         Some(app) => (Some(app.theme), Some(app.dark_theme)),
-        None => (named("Base"), named("BaseDark")),
+        None if program.themes.is_empty() => (None, None),
+        None => (Some(program.usual.light), Some(program.usual.dark)),
     };
     let mut out: Vec<ThemeId> = light.into_iter().collect();
     out.extend(dark.filter(|id| light != Some(*id)));

@@ -525,9 +525,9 @@ impl<'p> Gen<'p> {
     /// A link that stays in the program goes through its router, if it has one.
     pub(super) fn goes_inside(&mut self, host: &Host) {
         let program = self.program;
-        let mut services = program.services.iter_enumerated();
-        let found = services.find(|(_, service)| service.name.as_str() == "router");
-        let Some((id, service)) = found else { return };
+        let Some((id, service)) = program.library_service("router") else {
+            return;
+        };
         let push = service.methods.iter().position(|method| {
             super::super::short_name(program.funcs[*method].name.as_str()) == "push"
         });

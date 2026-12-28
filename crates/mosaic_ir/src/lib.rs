@@ -136,6 +136,8 @@ pub struct Program {
     pub tokens: IndexVec<TokenId, Token>,
     /// Themes that can be used at run time.
     pub themes: IndexVec<ThemeId, Theme>,
+    /// Those of them that count without an [`App`].
+    pub usual: Usual,
     /// Foreign libraries.
     pub externs: IndexVec<ExternId, Extern>,
     /// Kernels.
@@ -153,6 +155,40 @@ pub struct Program {
     pub languages: Vec<Symbol>,
     /// Comments and defaults, for a program that reads its arguments. Not used after [`mono`].
     pub shown: shape::Sources,
+}
+
+/// The themes of a program without an [`App`]. They are those of the library, whatever themes with the same names the program has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Usual {
+    /// For windows.
+    pub light: ThemeId,
+    /// For windows when dark colors are preferred. The same as `light` if there is none of its own.
+    pub dark: ThemeId,
+    /// For terminals.
+    pub terminal: ThemeId,
+    /// For terminals when dark colors are preferred.
+    pub terminal_dark: ThemeId,
+}
+
+impl Default for Usual {
+    /// The first theme for everything, as in a program with one.
+    fn default() -> Self {
+        let first = ThemeId(0);
+        Self {
+            light: first,
+            dark: first,
+            terminal: first,
+            terminal_dark: first,
+        }
+    }
+}
+
+impl Program {
+    /// The service of the library with a name, which isn't one that the program itself calls so.
+    pub fn library_service(&self, name: &str) -> Option<(ServiceId, &Service)> {
+        let mut services = self.services.iter_enumerated();
+        services.find(|(_, service)| service.is_library && service.name == name)
+    }
 }
 
 /// Well-known declarations of the standard library, by name: `Result`, `Load`, `Font`, `Pointer`, …
@@ -262,6 +298,8 @@ pub struct Service {
     pub name: Symbol,
     /// Where it is declared.
     pub span: Span,
+    /// The library declares it.
+    pub is_library: bool,
     /// Functions callers can use. Bodies are [`FuncBody::None`].
     pub methods: Vec<FuncId>,
     /// `state` and `computed` that consumers can read.

@@ -9,7 +9,7 @@ use mosaic_base::{Span, Symbol};
 use mosaic_ir::builder::{Builder, boolean, color, float, instance, int, make, px, string};
 use mosaic_ir::{
     Attr, CellId, CellKind, Code, CompId, CompUse, Expr, ExprKind, Node, Program, Rule, StyleCond,
-    Theme, Token, TokenId, Ty, TyId, TypeTable, View,
+    Theme, ThemeId, Token, TokenId, Ty, TyId, TypeTable, View,
 };
 
 use super::trees::Rng;
@@ -350,6 +350,7 @@ impl Made {
                 span: Span::default(),
             });
         }
+        b.program.usual.dark = ThemeId(1);
         let is_gallery = rng.chance(30);
         let mut maker = Maker {
             b,

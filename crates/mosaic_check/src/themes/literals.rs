@@ -117,7 +117,7 @@ impl Checker<'_> {
         }
         let mut reports = Vec::new();
         {
-            let base = self.std_theme("Base");
+            let base = self.usual_theme();
             let theme = self.themes.app.map(|app| app.light).or(base);
             // Without all themes, their values aren't known.
             let theme = theme.filter(|id| !self.program.themes[*id].values.is_empty());

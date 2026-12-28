@@ -186,9 +186,7 @@ impl Runtime {
             ))
         };
         let program = self.program.clone();
-        let mut services = program.services.iter_enumerated();
-        let router = services.find(|(_, service)| service.name.as_str() == "router");
-        let Some((router, _)) = router else {
+        let Some((router, _)) = program.library_service("router") else {
             return nowhere("the program doesn't use `router`");
         };
         // A program that never goes back doesn't have the function `back`.
@@ -216,8 +214,7 @@ impl Runtime {
     /// Where the `router` of the library is: `/message/1`. Nothing if the program doesn't use it.
     pub(crate) fn place(&self) -> Option<String> {
         let program = &self.program;
-        let mut services = program.services.iter_enumerated();
-        let (router, _) = services.find(|(_, service)| service.name.as_str() == "router")?;
+        let (router, _) = program.library_service("router")?;
         let is_router = |scope: &&Rc<Scope>| {
             let implements = program.comps[scope.plan.comp].implements.as_ref();
             implements.is_some_and(|implements| implements.service == router)
