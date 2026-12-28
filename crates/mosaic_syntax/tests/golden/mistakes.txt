@@ -3337,6 +3337,13 @@ extern c "a.h" { type Db close free }
 ---
 extern c "a.h" { type Db close: free }
 
+=== close twice, and cancel without a colon
+extern c "a.h" { type Db close: a close: b cancel c }
+---
+1:35 error syntax.duplicate at `close`: `close` is given twice
+1:51 error syntax.extern at `c`: `cancel` is written `cancel: c`
+    fix (Certain): add `:`
+
 === an option with a computed value
 extern c "a.h" version a.b { }
 ---

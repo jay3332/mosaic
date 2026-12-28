@@ -22,14 +22,20 @@ extern js "marked" version "18" {
 }
 
 extern c "sqlite3.h" link "sqlite3" {
-  type Database = "sqlite3*" close: sqlite3_close_v2
+  type Database = "sqlite3*" close: sqlite3_close_v2 cancel: sqlite3_interrupt
   enum Answer = "int" { case ok = "SQLITE_OK", case busy = "SQLITE_BUSY" }
   func sqlite3_open(path: string, out db: Database?) -> int needs { files }
   func sqlite3_close_v2(db: Database) -> int
+  func sqlite3_interrupt(db: Database)
   func sqlite3_busy_timeout(db: Database, ms: int) -> Answer? needs { files }
+  func on_change(db: Database, keep changed: (int, string, string, int64) -> void) = "sqlite3_update_hook"
 }
 ```
 
 The cases of an `enum` in a block for C are constants or macros of the header, which has the numbers. `Answer?` gives `none` for a number that no case has, and `Answer` stops the program. `pure` is for functions without effects. `mosaic check` doesn't compare the declarations with the header, so read it. `platform` embeds a native view, such as a map.
 
-Put foreign code behind a `service` with a few functions and types of your own: tests can replace it, and C isn't there on the web. A text from C that isn't UTF-8 stops the program.
+- `keep` stands in front of a text, `Bytes`, a list of numbers or a function that C still uses after the call. The program holds it until the handle of the call is closed. Forgetting it for a text is an error that nobody notices.
+- A function for C stands for two parameters: the pointer to it, and right behind it the `void *` that C gives back. It may give a number, `bool`, `char` or an optional handle, but not with `keep` or in an `async` call. If the header has no `void *` there, write a small function in C and add it with `sources`.
+- `cancel:` names the function that ends a running `async` call when its task is cancelled. The program can't call it itself.
+
+Put foreign code behind a `service` with a few functions and types of your own: tests can replace it, and C isn't there on the web. Bytes in a text from C that aren't UTF-8 become U+FFFD.

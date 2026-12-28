@@ -123,6 +123,7 @@ impl World {
             foreign: None,
             outs: Vec::new(),
             memory: Vec::new(),
+            keeps: Vec::new(),
             is_const: false,
         });
         func

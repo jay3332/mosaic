@@ -154,42 +154,53 @@ impl Parser<'_> {
                 let foreign = self
                     .eat(T::Eq)
                     .then(|| self.str_lit("the foreign type in quotes"));
-                let close = if self.at(T::Close) && self.same_line() {
-                    self.bump();
-                    if !self.eat(T::Colon) && self.tok.kind.is_name() {
-                        let at = self.missing();
-                        self.report(
-                            Diagnostic::error(
-                                "syntax.extern",
-                                self.tok.span,
-                                format!("`close` is written `close: {}`", self.word()),
-                            )
-                            .fix(
-                                FixStatus::Certain,
-                                "add `:`",
-                                at,
-                                ":",
-                            ),
-                        );
+                let (mut close, mut cancel) = (None, None);
+                while self.same_line() {
+                    let word = self.tok.span;
+                    let (of, wanted) = match self.slice(word) {
+                        "close" => (&mut close, "the function that frees it"),
+                        "cancel" => (&mut cancel, "the function that ends a call with it"),
+                        _ => break,
+                    };
+                    let is_again = of.is_some();
+                    let func = self.handle_function(wanted);
+                    *of = func.or(of.take());
+                    if is_again {
+                        self.twice(word);
                     }
-                    if self.tok.kind.is_name() {
-                        Some(self.ident())
-                    } else {
-                        self.expected("the function that frees it");
-                        None
-                    }
-                } else {
-                    None
-                };
+                }
                 Some(ExternItem::Type {
                     docs,
                     name,
                     foreign,
                     close,
+                    cancel,
                 })
             }
             _ => None,
         }
+    }
+
+    /// `close: f` or `cancel: f`, at the first word.
+    fn handle_function(&mut self, wanted: &str) -> Option<Ident> {
+        let word = self.word();
+        self.bump();
+        if !self.eat(T::Colon) && self.tok.kind.is_name() {
+            let at = self.missing();
+            self.report(
+                Diagnostic::error(
+                    "syntax.extern",
+                    self.tok.span,
+                    format!("`{word}` is written `{word}: {}`", self.word()),
+                )
+                .fix(FixStatus::Certain, "add `:`", at, ":"),
+            );
+        }
+        if self.tok.kind.is_name() {
+            return Some(self.ident());
+        }
+        self.expected(wanted);
+        None
     }
 
     /// Takes the string after `=` out of a foreign function.

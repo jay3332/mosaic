@@ -317,7 +317,7 @@ extern c "words.h" link "words" {
   func a(words: Map<string, int>)
   func b(kind: Kind)
   func c(own: Own)
-  func d(run: () -> void)
+  func d(run: async () -> void)
   func e(foreign: Foreign)
   func f(texts: List<string>)
   func g() -> List<int>
@@ -342,8 +342,8 @@ extern c "words.h" link "words" {
 >>   note: C only knows the enums that are declared in this `extern` block: `enum answer = "int" { case ok = "SQLITE_OK" }`
 >> extern.type 26:15 `Own`: C can't be given an `Own`
 >>   note: C only knows the structs that are declared in this `extern` block
->> extern.type 27:15 `() -> void`: C can't be given a `() -> void`
->>   note: C can't call functions of a Mosaic program
+>> extern.type 27:15 `async () -> void`: C can't be given an `async () -> void`
+>>   note: nothing in C waits for an `async` function
 >> extern.type 28:19 `Foreign`: C can't be given a `Foreign`
 >>   note: it is a handle of a library for JavaScript
 >> extern.type 29:17 `List<string>`: C can't be given a `List<string>`
@@ -670,6 +670,90 @@ func elsewhere() {}
 >>   16:14 `later_e`: declared here
 >>   note: the function takes one `E` and nothing else; it is called when nobody has the handle any more
 >> extern.close 8:17 `LIMIT`: `LIMIT` is a constant, and a handle is closed by a function
+
+## what ends a call
+
+extern c "a.h" {
+  type A close: close_a cancel: stop_a
+  type B cancel: missing
+  type C cancel: stop_a
+  type D cancel: ask_d
+  type E cancel: later_e
+  type F close: close_f cancel: close_f
+  type G cancel: LIMIT
+
+  const LIMIT: int
+  func close_a(a: A)
+  func stop_a(a: A)
+  func ask_d(d: D) -> int
+  async func later_e(e: E)
+  func close_f(f: F)
+}
+
+extern js "b" version "1" {
+  type H cancel: stop_h
+  func stop_h(h: H)
+}
+
+func calls(a: A) {
+  stop_a(a)
+  close_a(a)
+}
+
+func hands_on() -> (A) -> void needs {} = stop_a
+
+## what C keeps
+
+extern c "a.h" {
+  type A close: close_a
+  struct Both { a: A?, count: int }
+  enum Kind = "int" { case one = "ONE" }
+
+  func close_a(a: A)
+  func text(keep words: string) -> A
+  func maybe(keep words: string?, out a: A?) -> int
+  func bytes(keep data: Bytes, a: A)
+  func numbers(keep data: List<float32>) -> Both
+  func hook(a: A, keep run: (string?, int, Bytes, A, A?, Kind, Kind?) -> void)
+
+  func no_handle(keep words: string, size: int) -> int
+  func number(keep size: int, a: A)
+  func handle(keep other: A) -> A
+  func missing(keep other: A?) -> A
+}
+
+extern js "b" version "1" {
+  type B
+  func hook(keep run: () -> void) -> B
+}
+
+func own(keep words: string) -> int = words.count
+
+## functions that C calls
+
+extern c "a.h" {
+  type A
+  struct Pair { a: int, b: int }
+  enum Kind = "int" { case one = "ONE" }
+
+  func each(visit: (int, string) -> void) -> int
+  func sort(items: List<int32>, compare: (int32, int32) -> int32)
+  func find(is_right: (char) -> bool) -> int
+  func open(a: () -> A?)
+  func each_later(tell: (int) -> void)
+
+  func text(a: () -> string)
+  func handle(a: () -> A)
+  func number(a: () -> int?)
+  func kind(a: () -> Kind)
+  func kept(a: A, keep ask: () -> bool)
+  async func later(ask: () -> bool)
+  func pair(a: (Pair) -> void)
+  func inner(a: (() -> void) -> void)
+  func texts(a: (List<string>) -> void)
+  func waits(a: async () -> void)
+  func gives() -> () -> void
+}
 
 ## handles can't be compared or shown
 

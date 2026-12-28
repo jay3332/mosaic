@@ -16,6 +16,7 @@ fn is_later(code: &str) -> bool {
 }
 
 const LATER: &[&str] = &[
+    "extern.context",
     "extern.library",
     "extern.mismatch",
     "kernel.refuted",

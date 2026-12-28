@@ -187,6 +187,7 @@ impl Parser<'_> {
                 }
                 Some(Param {
                     is_out: false,
+                    is_kept: false,
                     is_mutating,
                     name,
                     ty,
@@ -199,6 +200,7 @@ impl Parser<'_> {
             self.declare(name, Case::Snake, "parameter");
             vec![Param {
                 is_out: false,
+                is_kept: false,
                 is_mutating: false,
                 name,
                 ty: None,
@@ -383,6 +385,7 @@ fn lambda_params(expr: &Expr, out: &mut Vec<Param>) -> bool {
         ExprKind::Name(name) => {
             out.push(Param {
                 is_out: false,
+                is_kept: false,
                 is_mutating: false,
                 name: crate::ast::Ident {
                     name: *name,

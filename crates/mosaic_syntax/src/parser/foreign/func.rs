@@ -562,6 +562,7 @@ impl Parser<'_> {
             .then(|| self.beside(|p| p.expr_after("`=`")));
         Param {
             is_out,
+            is_kept: false,
             is_mutating: false,
             name,
             ty: Some(ty),

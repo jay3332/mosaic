@@ -297,6 +297,15 @@ pub unsafe fn close<T, R>(handle: *mut std::ffi::c_void, run: impl FnOnce(T) -> 
     _ = catch_unwind(AssertUnwindSafe(|| _ = run(*value)));
 }
 
+/// Makes a call end that has a handle and runs on another thread. So two threads look at the value at once, which its type has to allow.
+///
+/// # Safety
+/// The address is one that `Handle<T>` gave, and it isn't closed before this is over.
+pub unsafe fn cancel<T: Sync, R>(handle: *mut std::ffi::c_void, run: impl FnOnce(&T) -> R) {
+    let value = unsafe { &*handle.cast::<T>() };
+    _ = catch_unwind(AssertUnwindSafe(|| _ = run(value)));
+}
+
 unsafe extern "C" {
     fn mos_callback_call(callback: *mut std::ffi::c_void, is_here: bool, args: *const u8, count: usize, answer: &mut Answer);
     fn mos_callback_end(callback: *mut std::ffi::c_void, is_here: bool);

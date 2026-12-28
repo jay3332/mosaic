@@ -982,6 +982,15 @@ extern c "pack.h" {
     "pack_name"
 }
 
+=== what C keeps, and what ends a call
+extern c "a.h" { type Db="db*" cancel:stop   close:shut
+ func load(db:Db,keep  data:Bytes,keep f:(int)->void) }
+---
+extern c "a.h" {
+  type Db = "db*" cancel: stop close: shut
+  func load(db: Db, keep data: Bytes, keep f: (int) -> void)
+}
+
 === explore
 explore Card { vary width in [320px,640px]  across theme in [Light, Dark]
   judge title&&balance }
