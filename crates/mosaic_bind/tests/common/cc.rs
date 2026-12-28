@@ -186,6 +186,15 @@ fn code(library: &Library) -> String {
                     "static inline {ty} c_{name}(void) {{ {ty} given = {result}; return given; }}"
                 );
             }
+            ItemKind::Enum(it) => {
+                for case in &it.cases {
+                    _ = writeln!(
+                        out,
+                        "static inline {0} e_{1}_{2}(void) {{ return {3}; }}",
+                        it.foreign, it.name, case.name, case.foreign
+                    );
+                }
+            }
             ItemKind::Func(it) => func(library, it, &mut out),
         }
     }
@@ -289,7 +298,13 @@ fn ours(library: &Library, ty: &Type) -> String {
         Type::Bytes => "uint8_t".into(),
         Type::List(of) => ours(library, of),
         Type::Optional(of) => ours(library, of),
-        Type::Named(name) => handle(library, ty).unwrap_or(name).to_owned(),
+        Type::Named(name) => {
+            let foreign = library.items().find_map(|item| match &item.kind {
+                ItemKind::Enum(it) if it.name == *name => Some(it.foreign.as_str()),
+                _ => None,
+            });
+            (foreign.or(handle(library, ty)).unwrap_or(name)).to_owned()
+        }
         _ => panic!("{ty:?} can't cross the border to C"),
     }
 }

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use super::{Decide, first_line};
 use crate::c::lexer::At;
 use crate::c::said;
-use crate::c::tree::Kind;
+use crate::c::tree::{Constant, Enum, Kind};
 use crate::c::value::Value;
 use crate::docs::Docs;
 use crate::model::{Const, Group, Int, Item, ItemKind, LeftOut, Type};
@@ -85,10 +85,18 @@ impl<'h> Decide<'h> {
         let enums: HashMap<&str, usize> = enums
             .flat_map(|(id, it)| it.constants.iter().map(move |it| (it.name, id)))
             .collect();
-        let same: HashMap<&str, Type> = (tree.macros.iter())
+        let same: HashMap<&str, usize> = (tree.macros.iter())
             .filter_map(|it| Some((it.name, *enums.get(it.value.trim_matches(['(', ')', ' ']))?)))
-            .map(|(name, id)| (name, self.enum_ty(id)))
             .collect();
+        // `#define CURLOPT_URL CURLOPT_URL` is no other name.
+        let is_case = |name: &str| (same.get(name)).is_some_and(|id| self.enums.contains_key(id));
+        let (cases, values): (Vec<_>, Vec<_>) =
+            values.into_iter().partition(|(name, ..)| is_case(name));
+        let others = (cases.iter()).filter(|(name, ..)| !enums.contains_key(name));
+        left_out.extend(others.map(|(name, ..)| LeftOut {
+            name: (*name).to_owned(),
+            reason: "is another name for a case".to_owned(),
+        }));
         // A file that tells how the library was built, as `autoconf` writes it.
         let is_built = |name: &str| {
             ["HAVE_", "SIZEOF_", "STDC_HEADERS"]
@@ -122,7 +130,7 @@ impl<'h> Decide<'h> {
                 }
             }
             let ty = match value {
-                Value::Int { .. } if same.contains_key(name) => same[name].clone(),
+                Value::Int { .. } if same.contains_key(name) => self.enum_ty(same[name]),
                 Value::Int {
                     value,
                     is_unsigned,
@@ -244,6 +252,16 @@ impl<'h> Decide<'h> {
             .find(|(_, (ty, _))| ty.kind == Kind::Enum(id))
             .map(|(name, _)| *name);
         let above = self.sources.before(tree, it.at).to_owned();
+        if self.enums.contains_key(&id) {
+            return Some(Run {
+                at: first.at,
+                title: String::new(),
+                items: self
+                    .declared_enum(id, &above, left_out)
+                    .into_iter()
+                    .collect(),
+            });
+        }
         // `typedef enum { … } name; /* what it is */`
         let title = match (
             named.or(Some(it.tag).filter(|tag| !tag.is_empty())),
@@ -267,18 +285,7 @@ impl<'h> Decide<'h> {
                 });
                 continue;
             }
-            // The comment for the enum is above it, not above the first constant.
-            let mut docs = self.sources.of(tree, constant.at, constant.at).to_owned();
-            // `CURLE_SSH, /* 79 - error from the SSH layer */`
-            if let Some(value) = constant.value
-                && let Some(text) = docs.strip_prefix(&value.to_string())
-                && text.starts_with(' ')
-            {
-                docs = text.trim_start_matches([' ', '-', ':']).to_owned();
-            }
-            if constant.at.line == it.at.line && docs == above {
-                docs.clear();
-            }
+            let docs = self.docs_of(constant, it, &above);
             items.extend(self.constant(constant.name, ty.clone(), &docs));
         }
         Some(Run {
@@ -286,6 +293,28 @@ impl<'h> Decide<'h> {
             title,
             items,
         })
+    }
+
+    /// The comment about a constant of an enum. `above` is the one above the enum.
+    pub(super) fn docs_of(
+        &mut self,
+        constant: &Constant<'_>,
+        it: &Enum<'_>,
+        above: &str,
+    ) -> String {
+        let docs = self.sources.of(self.tree, constant.at, constant.at);
+        // `CURLE_SSH, /* 79 - error from the SSH layer */`
+        if let Some(value) = constant.value
+            && let Some(text) = docs.strip_prefix(&value.to_string())
+            && text.starts_with(' ')
+        {
+            return text.trim_start_matches([' ', '-', ':']).to_owned();
+        }
+        // The comment for the enum is above it, not above the first constant.
+        if constant.at.line == it.at.line && docs == above {
+            return String::new();
+        }
+        docs.to_owned()
     }
 
     /// The type of an enum: compilers other than Visual Studio's take one without a sign if no value needs it.
@@ -369,7 +398,7 @@ impl<'h> Decide<'h> {
 
 /// Whether a comment is a line of a table or a number of a requirement: `3rd ****** 4th ******`, `IMP: R-37514-35566`,
 /// `C J M`.
-fn is_mark(text: &str) -> bool {
+pub(super) fn is_mark(text: &str) -> bool {
     let has = |is: fn(char) -> bool| text.contains(is);
     text.contains("***")
         || text.split_whitespace().all(|word| word.len() == 1)

@@ -32,7 +32,13 @@ typedef enum {
   SHAPES_FAILED, /**< Something else. */
 } shapes_result;
 
-enum shape_kind { SHAPE_NONE = -1, SHAPE_CIRCLE, SHAPE_RECT };
+enum shape_kind { SHAPE_NONE = -1, SHAPE_CIRCLE, SHAPE_RECT, SHAPE_ROUND = SHAPE_CIRCLE };
+#define SHAPE_SQUARE SHAPE_RECT
+
+/** Flags stay numbers, and so does an enum in a struct. */
+typedef enum { SHAPE_BOLD = 1, SHAPE_WIDE = 2, SHAPE_DARK = 4 } shape_style;
+typedef enum { UNIT_CM, UNIT_INCH } shape_unit;
+typedef struct { double length; shape_unit unit; } shape_length;
 
 /** A shape. */
 typedef struct shape shape;
@@ -47,6 +53,12 @@ typedef void (*shape_callback)(shape *it, void *user);
 /** Makes a shape. The caller has to free it. */
 SHAPES_API shape *shape_new(enum shape_kind kind, const char *name);
 SHAPES_API void shape_free(shape *it);
+/** What kind of shape it is. */
+enum shape_kind shape_kind_of(const shape *it);
+void shape_draw(const shape *it, shape_style style);
+/** Gets the last error. */
+int shape_last_error(const shape *it, shapes_result *result);
+void shape_set_length(shape *it, shape_length length, shape_unit shown);
 /** Another shape like this one. */
 shape *shape_copy(const shape *it);
 /** The first one inside. It belongs to `it`. */

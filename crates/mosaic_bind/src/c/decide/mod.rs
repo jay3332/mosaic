@@ -4,6 +4,7 @@
 //! depends on what else is wanted.
 
 mod constants;
+mod enums;
 mod handles;
 mod naming;
 mod signature;
@@ -96,6 +97,8 @@ pub(super) struct Decide<'h> {
     order: Vec<Key<'h>>,
     /// Structs that cross the border by value, or `None` for those that can't.
     structs: BTreeMap<&'h str, Option<Item>>,
+    /// Enums that are one in Mosaic too, by their index: the names in C and in Mosaic.
+    enums: HashMap<usize, (&'h str, String)>,
     /// Functions with `long`.
     with_long: Vec<&'h str>,
 }
@@ -121,6 +124,7 @@ impl<'h> Decide<'h> {
             handles: BTreeMap::new(),
             order: Vec::new(),
             structs: BTreeMap::new(),
+            enums: HashMap::new(),
             with_long: Vec::new(),
         };
         decide.find_made();
@@ -136,6 +140,7 @@ impl<'h> Decide<'h> {
         });
         library.docs = format!("Declarations for `{}`.", self.header);
         let mut left_out: Vec<LeftOut> = Vec::new();
+        self.name_enums();
         // Constants can't get another name, functions can.
         let constants = self.constants(&mut left_out);
         for known in self.known {
@@ -480,6 +485,8 @@ fn types_of(item: &Item, out: &mut BTreeSet<String>) {
             it.params.iter().for_each(|param| param.ty.names(out));
             it.result.names(out);
         }
+        // It is there for the functions that need it.
+        ItemKind::Enum(it) => _ = out.insert(it.name.clone()),
         ItemKind::Handle(_) => {}
     }
 }

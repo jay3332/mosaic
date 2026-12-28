@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use crate::model::{
-    Effect, Enum, Func, Handle, ItemKind, Lang, Library, Origin, Pass, Struct, Type,
+    Effect, Func, Handle, Item, ItemKind, Lang, Library, Origin, Pass, Struct, Type,
 };
 use crate::names;
 
@@ -67,10 +67,17 @@ fn crosses_to_c(ty: &Type, place: Place, named: &dyn Fn(&str) -> Option<Named>) 
         }
         Type::Optional(of) => match &**of {
             Type::String => place != Place::Out,
-            Type::Named(name) => named(name) == Some(Named::Handle),
+            Type::Named(name) => match named(name) {
+                Some(Named::Handle) => true,
+                // For a number that no case has.
+                Some(Named::Enum) => matches!(place, Place::Result | Place::Out),
+                _ => false,
+            },
             _ => false,
         },
-        Type::Named(name) => matches!(named(name), Some(Named::Handle | Named::Struct)),
+        Type::Named(name) => {
+            named(name).is_some_and(|it| it != Named::Enum || place != Place::Const)
+        }
         Type::Map(..) | Type::Set(_) | Type::Tuple(_) | Type::Result(_) | Type::Func(..) => false,
     }
 }
@@ -123,6 +130,7 @@ pub fn names_of(library: &Library) -> BTreeMap<&str, Named> {
     let types = library.items().filter_map(|item| match &item.kind {
         ItemKind::Handle(it) => Some((it.name.as_str(), Named::Handle)),
         ItemKind::Struct(it) => Some((it.name.as_str(), Named::Struct)),
+        ItemKind::Enum(it) => Some((it.name.as_str(), Named::Enum)),
         ItemKind::Const(_) | ItemKind::Func(_) => None,
     });
     enums.chain(types).collect()
@@ -164,10 +172,13 @@ impl Rules<'_> {
         match &library.origin {
             Origin::C { .. } => {
                 let holds = library.enums.is_empty();
-                self.ensure(holds, || "an enum can't cross the border to C".into());
+                self.ensure(holds, || "an enum for C is in the block".into());
             }
             Origin::Js { package, version } => {
                 self.ensure(library.helpers.is_empty(), || "only C has helpers".into());
+                let is_enum = |item: &Item| matches!(item.kind, ItemKind::Enum(_));
+                let holds = !library.items().any(is_enum);
+                self.ensure(holds, || "only C has enums in the block".into());
                 let holds = version.is_some() || package.starts_with("./");
                 self.ensure(holds, || format!("{package:?} has no version"));
             }
@@ -178,12 +189,15 @@ impl Rules<'_> {
             self.name(name, "the block", &mut seen);
         }
         for it in &library.enums {
-            self.cases(it);
+            self.cases(&it.name, it.cases.iter().map(String::as_str));
         }
         for item in library.items() {
             match &item.kind {
                 ItemKind::Handle(it) => self.close(it),
                 ItemKind::Struct(it) => self.fields(it),
+                ItemKind::Enum(it) => {
+                    self.cases(&it.name, it.cases.iter().map(|case| case.name.as_str()));
+                }
                 ItemKind::Const(it) => self.ty(&it.name, &it.ty, Place::Const),
                 ItemKind::Func(it) => self.func(it),
             }
@@ -204,17 +218,15 @@ impl Rules<'_> {
         seen.push(name);
     }
 
-    fn cases(&mut self, it: &Enum) {
-        self.ensure(!it.cases.is_empty(), || {
-            format!("`{}` has no cases", it.name)
-        });
+    fn cases<'n>(&mut self, of: &str, cases: impl Iterator<Item = &'n str>) {
         let mut seen = Vec::new();
-        for case in &it.cases {
+        for case in cases {
             self.ensure(names::is_case(case), || {
-                format!("{}: `{case}` can't be the name of a case", it.name)
+                format!("{of}: `{case}` can't be the name of a case")
             });
-            self.once(case, &it.name, &mut seen);
+            self.once(case, of, &mut seen);
         }
+        self.ensure(!seen.is_empty(), || format!("`{of}` has no cases"));
     }
 
     /// `extern.close`
@@ -358,7 +370,8 @@ mod tests {
             (named_ty("H").optional(), "porfc", "prfc"),
             (named_ty("S"), "porfc", "prfc"),
             (named_ty("S").optional(), "", "prfc"),
-            (named_ty("E"), "", "prfc"),
+            (named_ty("E"), "porf", "prfc"),
+            (named_ty("E").optional(), "or", "prfc"),
             (named_ty("X"), "", ""),
             (callback.clone(), "", "pr"),
             (callback.clone().optional(), "", "pr"),

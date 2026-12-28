@@ -58,6 +58,7 @@ pub fn declarations(library: &Library) -> String {
                 let fields = list(fields.map(|it| format!("[{:?},{}]", it.name, ty(&it.ty))));
                 structs.push(format!("{:?}:[{fields}]", it.name));
             }
+            ItemKind::Enum(_) => unreachable!("only C has enums in the block"),
             ItemKind::Const(it) => consts.push(format!("[{:?},{}]", it.name, ty(&it.ty))),
             ItemKind::Func(it) => {
                 let foreign = it.foreign.as_deref().unwrap_or(&it.name);
@@ -95,6 +96,7 @@ pub fn declarations(library: &Library) -> String {
             ItemKind::Handle(it) => said.extend(words(&it.foreign)),
             ItemKind::Struct(it) => said.extend(it.fields.iter().map(|it| it.name.clone())),
             ItemKind::Func(it) => said.extend(words(it.foreign.as_deref().unwrap_or(&it.name))),
+            ItemKind::Enum(it) => said.push(it.foreign.clone()),
             ItemKind::Const(it) => said.push(it.name.clone()),
         }
     }

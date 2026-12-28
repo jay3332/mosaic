@@ -6,8 +6,8 @@
 use std::fmt::Write as _;
 
 use crate::model::{
-    Doubt, Effect, Enum, Func, Group, Handle, Item, ItemKind, LeftOut, Library, Origin, Param,
-    Pass, Struct, Type,
+    Doubt, Effect, Enum, ForeignEnum, Func, Group, Handle, Item, ItemKind, LeftOut, Library,
+    Origin, Param, Pass, Struct, Type,
 };
 use crate::rules;
 
@@ -186,6 +186,7 @@ impl Writer {
         match &item.kind {
             ItemKind::Handle(it) => self.handle(it),
             ItemKind::Struct(it) => self.structure(it),
+            ItemKind::Enum(it) => self.foreign_enum(it),
             ItemKind::Const(it) => self.line(&format!("const {}: {}", it.name, ty(&it.ty))),
             ItemKind::Func(it) => self.line(&func(it)),
         }
@@ -208,6 +209,26 @@ impl Writer {
             self.comment("///", &field.docs);
             let default = if field.can_leave_out { " = none" } else { "" };
             self.line(&format!("{}: {}{default}", field.name, ty(&field.ty)));
+        }
+        self.indent -= 2;
+        self.line("}");
+    }
+
+    fn foreign_enum(&mut self, it: &ForeignEnum) {
+        let foreign = |name: &str, foreign: &str| {
+            if name == foreign {
+                String::new()
+            } else {
+                format!(" = {}", quoted(foreign))
+            }
+        };
+        let name = &it.name;
+        self.line(&format!("enum {name}{} {{", foreign(name, &it.foreign)));
+        self.indent += 2;
+        for case in &it.cases {
+            self.comment("///", &case.docs);
+            let name = &case.name;
+            self.line(&format!("case {name}{}", foreign(name, &case.foreign)));
         }
         self.indent -= 2;
         self.line("}");
@@ -252,7 +273,7 @@ impl Writer {
 /// Whether a declaration has more than one line, and empty lines around it. Constants with a few words each are a list.
 fn is_large(item: &Item) -> bool {
     match item.kind {
-        ItemKind::Struct(_) => true,
+        ItemKind::Struct(_) | ItemKind::Enum(_) => true,
         ItemKind::Const(_) if item.doubts.is_empty() => {
             item.docs.chars().count() > LINE || item.docs.contains('\n')
         }

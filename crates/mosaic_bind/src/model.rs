@@ -111,7 +111,7 @@ impl Library {
                         .chain([&it.result])
                         .for_each(|ty| ty.names(&mut used));
                 }
-                ItemKind::Handle(_) | ItemKind::Struct(_) => {}
+                ItemKind::Handle(_) | ItemKind::Struct(_) | ItemKind::Enum(_) => {}
             }
         }
         // What the fields of a struct need, until there is nothing new.
@@ -130,8 +130,12 @@ impl Library {
         }
         self.enums.retain(|it| used.contains(&it.name));
         for group in &mut self.groups {
-            let is_type =
-                |item: &Item| matches!(item.kind, ItemKind::Handle(_) | ItemKind::Struct(_));
+            let is_type = |item: &Item| {
+                matches!(
+                    item.kind,
+                    ItemKind::Handle(_) | ItemKind::Struct(_) | ItemKind::Enum(_)
+                )
+            };
             group
                 .items
                 .retain(|item| !is_type(item) || used.contains(item.kind.name()));
@@ -175,6 +179,8 @@ pub enum ItemKind {
     Handle(Handle),
     /// `struct SDL_Point { x: int, y: int }`
     Struct(Struct),
+    /// `enum Answer = "sqlite3_answer" { case ok = "SQLITE_OK" }`, only for C.
+    Enum(ForeignEnum),
     /// `const SQLITE_OK: int`
     Const(Const),
     /// `func sqlite3_open(path: string, out db: Database?) -> int`
@@ -187,6 +193,7 @@ impl ItemKind {
         match self {
             Self::Handle(it) => &it.name,
             Self::Struct(it) => &it.name,
+            Self::Enum(it) => &it.name,
             Self::Const(it) => &it.name,
             Self::Func(it) => &it.name,
         }
@@ -247,6 +254,28 @@ pub struct Field {
     pub ty: Type,
     /// `= none`: it can be left out when the struct is made. Only for optional types.
     pub can_leave_out: bool,
+    /// Its documentation.
+    pub docs: String,
+}
+
+/// An enum of a C header, which has the numbers.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ForeignEnum {
+    /// The name in Mosaic.
+    pub name: String,
+    /// The type in C.
+    pub foreign: String,
+    /// The cases, each with another number.
+    pub cases: Vec<ForeignCase>,
+}
+
+/// A case of a [`ForeignEnum`].
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ForeignCase {
+    /// The name in Mosaic.
+    pub name: String,
+    /// The name of the constant in C.
+    pub foreign: String,
     /// Its documentation.
     pub docs: String,
 }

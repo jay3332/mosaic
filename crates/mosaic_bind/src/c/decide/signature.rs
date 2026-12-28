@@ -134,7 +134,7 @@ impl<'h> Decide<'h> {
         let result = if self.tree.bare(&known.func.sig.result).kind == &Kind::Void {
             None
         } else {
-            self.number(&known.func.sig.result)
+            self.given_value(&known.func.sig.result)
         };
         self.item(known, String::new(), params, result.unwrap_or(Type::Void))
     }
@@ -259,7 +259,7 @@ impl<'h> Decide<'h> {
                 has_count: false,
             })
         };
-        if let Some(ty) = self.number(ty) {
+        if let Some(ty) = self.enum_value(ty).or_else(|| self.number(ty)) {
             return one(ty);
         }
         let can_be_none = known.can_be_none(i);
@@ -473,6 +473,7 @@ impl<'h> Decide<'h> {
                 let Some(number) = self.number(of) else {
                     return Err(UNKNOWN.to_owned());
                 };
+                let case = self.enum_value(of);
                 let name = known.names[i].as_str();
                 // `unsigned long *pixels_return, int npixels`
                 let name = name.strip_suffix("_return").unwrap_or(name);
@@ -503,13 +504,13 @@ impl<'h> Decide<'h> {
                     Some(Way::In) => refused(HOW_MANY),
                     // `unsigned char *md` is memory for a digest, unless something says that it is one number.
                     None if is_byte && !self.is_for_one(known, i) => refused(MEMORY),
-                    _ if !self.is_exactly(of) => refused(OTHER_TYPE),
+                    _ if !self.is_exactly(of) && case.is_none() => refused(OTHER_TYPE),
                     way => {
                         if way.is_none() && !self.is_for_one(known, i) {
                             unsure.outs.push(i);
                         }
                         Ok(Taken {
-                            ty: number,
+                            ty: case.map_or(number, Type::optional),
                             pass: Pass::Out,
                             has_count: false,
                         })
@@ -575,7 +576,7 @@ impl<'h> Decide<'h> {
         if *tree.bare(ty).kind == Kind::Void {
             return Ok(Type::Void);
         }
-        if let Some(ty) = self.number(ty) {
+        if let Some(ty) = self.given_value(ty) {
             return Ok(ty);
         }
         if let Some(name) = self.handle(ty) {
