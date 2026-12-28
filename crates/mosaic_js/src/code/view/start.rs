@@ -34,16 +34,10 @@ pub struct Page {
 }
 
 impl Page {
-    /// The HTML before the script. A place can have a title and a description of its own.
-    pub fn before_script(&self, title: Option<&str>, description: Option<&str>) -> String {
-        let title = super::html::escaped(title.unwrap_or(&self.title), false);
-        let mut html = format!("{}<title>{title}</title>", self.start);
-        if let Some(text) = description.or(self.description.as_deref()) {
-            html.push_str("<meta name=description");
-            super::html::attribute(&mut html, "content", text);
-            html.push('>');
-        }
-        html + &self.head
+    /// The HTML before the script. `tags` is what else is in the head of this page.
+    pub fn before_script(&self, title: &str, description: Option<&str>, tags: &str) -> String {
+        let named = crate::site::head::named(title, description);
+        [self.start.as_str(), &named, tags, &self.head].concat()
     }
 }
 
@@ -313,7 +307,7 @@ impl<'p> Gen<'p> {
             title,
             description: app
                 .and_then(|app| app.windows.first())
-                .and_then(|window| written_description(self.program, window.comp)),
+                .and_then(|window| written_facts(self.program, &[window.comp]).0),
             head: html,
             body: format!("\n<body class={}>", crate::css::WINDOW_CLASS),
             css: plan.sheet.clone(),
@@ -321,13 +315,29 @@ impl<'p> Gen<'p> {
     }
 }
 
-/// What a component says that its page is about, or what it always shows does, if that never changes. The last one in the order of the tree counts.
-pub(crate) fn written_description(program: &Program, comp: CompId) -> Option<String> {
-    let mut seen = Vec::new();
-    said_in(program, comp, &mut seen).filter(|said| !said.is_empty())
+/// What the source says that a page is about, and whether search engines may list it, as far as that never changes. The last component in the order of the tree
+/// counts, among those that `comps` always show, and the first of `comps` in which there is one.
+pub(crate) fn written_facts(program: &Program, comps: &[CompId]) -> (Option<String>, bool) {
+    let find = |fact| {
+        let mut comps = comps.iter();
+        comps.find_map(|comp| said_in(program, *comp, fact, &mut Vec::new()))
+    };
+    let description = find(PageFact::Description).and_then(super::element::text);
+    let is_listed = find(PageFact::Listed).and_then(super::element::boolean);
+    (
+        description
+            .filter(|said| !said.is_empty())
+            .map(str::to_owned),
+        is_listed.unwrap_or(true),
+    )
 }
 
-fn said_in(program: &Program, comp: CompId, seen: &mut Vec<CompId>) -> Option<String> {
+fn said_in<'p>(
+    program: &'p Program,
+    comp: CompId,
+    fact: PageFact,
+    seen: &mut Vec<CompId>,
+) -> Option<&'p Expr> {
     if seen.contains(&comp) {
         return None;
     }
@@ -335,18 +345,22 @@ fn said_in(program: &Program, comp: CompId, seen: &mut Vec<CompId>) -> Option<St
     let of = &program.comps[comp];
     let inside = of.blocks.iter().next();
     inside
-        .and_then(|block| said_by(program, &block.views, seen))
+        .and_then(|block| said_by(program, &block.views, fact, seen))
         .or_else(|| {
-            let mut page = of.page.iter();
-            let (_, said) = page.find(|(fact, _)| *fact == PageFact::Description)?;
-            super::element::text(&said.expr).map(str::to_owned)
+            let (_, said) = of.page.iter().find(|(own, _)| *own == fact)?;
+            Some(&said.expr)
         })
 }
 
-fn said_by(program: &Program, views: &[View], seen: &mut Vec<CompId>) -> Option<String> {
+fn said_by<'p>(
+    program: &'p Program,
+    views: &'p [View],
+    fact: PageFact,
+    seen: &mut Vec<CompId>,
+) -> Option<&'p Expr> {
     views.iter().rev().find_map(|view| match view {
-        View::Node(node) => said_by(program, &node.children, seen),
-        View::Comp(usage) => said_in(program, usage.comp, seen),
+        View::Node(node) => said_by(program, &node.children, fact, seen),
+        View::Comp(usage) => said_in(program, usage.comp, fact, seen),
         // It isn't known yet which of the others are shown.
         _ => None,
     })
