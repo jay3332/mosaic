@@ -141,7 +141,7 @@ impl<'c, 'p> super::Views<'c, 'p> {
             self.set_value(f, node, &place, slot.kind, val, ty);
             return;
         };
-        let val = f.placed(val, ty);
+        let val = f.settled(val, ty);
         let has = f.has_value(&val, ty, true);
         if let Some(some) = slot.some {
             f.stmt(

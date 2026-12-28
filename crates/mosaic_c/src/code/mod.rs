@@ -563,6 +563,17 @@ impl<'c, 'p> Fun<'c, 'p> {
         }
     }
 
+    /// The same for a value that is asked more than once: what chooses or makes it runs only once.
+    pub(crate) fn settled(&mut self, val: Val, ty: TyId) -> Val {
+        let val = self.placed(val, ty);
+        let is_made = [" ? ", "){"].iter().any(|part| val.text.contains(part));
+        if val.pointer.is_none() && (is_made || val.fx.is_active()) {
+            self.spill(val, ty)
+        } else {
+            val
+        }
+    }
+
     // Scopes -------------------------------------------------------------------------------------------------------------
 
     pub(crate) fn enter(&mut self) {

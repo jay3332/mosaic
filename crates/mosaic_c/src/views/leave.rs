@@ -10,6 +10,7 @@ use super::frame::Writer;
 use super::plan::{ChoicePiece, LayerPiece, Piece, Plan, UsePiece, Yield, yield_of};
 use super::site::Site;
 use super::text::Text;
+use crate::analysis::can_stop;
 use crate::maps::HashSet;
 
 /// Which views have an `exit` that code computes.
@@ -208,10 +209,18 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             .filter(|slot| of_exit.contains(&slot.index))
         {
             if let From::Code { code, expr } = slot.source {
+                // What was true while the view was there may no longer be. If the code stops, the value from before counts.
+                let can_stop = can_stop(views.cx, self.plan.id, expr);
+                if can_stop {
+                    t.line("MOS_ATTEMPT_BEGIN");
+                }
                 t.mark(expr.span);
                 t.code(&site, code, &mut |f| {
                     views.set_slot(f, place, number, slot, expr)
                 });
+                if can_stop {
+                    t.line("MOS_ATTEMPT_END");
+                }
             }
         }
     }

@@ -235,6 +235,14 @@ extern jmp_buf *mos_trying; // where a stop goes on; null when it ends the progr
     return is_true; \
   }
 #endif
+// Around code that could stop: then the program goes on behind it, and what the code would have set stays as it was.
+#if defined(__wasm__)
+#define MOS_ATTEMPT_BEGIN {
+#define MOS_ATTEMPT_END }
+#else
+#define MOS_ATTEMPT_BEGIN { jmp_buf attempt, *around = mos_trying; mos_trying = &attempt; if (setjmp(attempt) == 0) {
+#define MOS_ATTEMPT_END } mos_trying = around; }
+#endif
 
 // Optionals of plain values ------------------------------------------------------------------------------------------
 
