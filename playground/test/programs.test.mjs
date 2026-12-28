@@ -27,7 +27,7 @@ test('every icon of the page is there', () => {
   for (const name of used) assert.ok(icons[name], name);
 });
 test('everything that is loaded is there, and the page asks for all of it at once', () => {
-  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8'), named = new Set([...html.matchAll(/(?:href|src)="([^":#]+)"/g)].map(([, path]) => path)), files = sizes().map(({ file }) => file);
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8'), named = new Set([...html.replace(/<a [^>]*>/g, '').matchAll(/(?:href|src)="([^":#]+)"/g)].map(([, path]) => path)), files = sizes().map(({ file }) => file);
   for (const path of named) assert.ok(files.includes(path), `there is no ${path}`);
   // The threads load these, and the page loads the drawings when somebody looks at an icon: they are nearly as large as all the rest.
   const later = ['index.html', 'compiler/worker.js', 'compiler/module.js', 'compiler/player.js', 'made/drawings.js'];
