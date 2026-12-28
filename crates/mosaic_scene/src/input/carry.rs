@@ -1228,6 +1228,12 @@ pub(crate) fn is_being_dropped(scene: &Scene, ix: u32) -> bool {
     })
 }
 
+/// It has arrived, so it can be hit again. The pointer may have waited there.
+fn landed(scene: &mut Scene) {
+    scene.end_landing();
+    scene.update_hover(scene.now);
+}
+
 /// Called in every frame when all boxes are known: moves what was let go on to its place.
 pub(crate) fn land(scene: &mut Scene) {
     let Some(carry) = &scene.input.carrying.now else {
@@ -1247,7 +1253,7 @@ pub(crate) fn land(scene: &mut Scene) {
         node.is_lifted() && node.has(Flags::ATTACHED) && !node.cache.is_hidden()
     });
     let Some(ix) = place else {
-        return scene.end_landing();
+        return landed(scene);
     };
     let home = scene.lift_from(ix);
     let mut is_moving = motion::is_on_its_way(scene, ix);
@@ -1259,7 +1265,7 @@ pub(crate) fn land(scene: &mut Scene) {
         }
     }
     if !is_moving {
-        return scene.end_landing();
+        return landed(scene);
     }
     let was = scene.nodes[ix].lift().map(|lift| (lift.scale, lift.rotate));
     if was != Some((home.scale, home.rotate)) {

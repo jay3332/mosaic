@@ -202,6 +202,18 @@ fn only_what_takes_it() {
 }
 
 #[test]
+fn the_pointer_is_on_what_has_arrived() {
+    let mut stage = board();
+    stage.down(10.0, 10.0);
+    stage.moved(10.0, 30.0);
+    stage.up(10.0, 30.0);
+    rest(&mut stage);
+    assert_eq!(inside(&stage, "b"), "dce");
+    let hovered = stage.those(Interaction::Hovered);
+    assert!(hovered.contains('c'), "{hovered}");
+}
+
+#[test]
 fn a_picture_beside_its_container() {
     let song = block(50.0, 20.0, RED).carry(SONG);
     let from = column()
