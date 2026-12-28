@@ -595,7 +595,7 @@ impl<'p> Prover<'p> {
         let mut is_too_hard = false;
         let mut wrong = None;
         // Many small questions are easier than a large one. Those that need all facts come last, as far as there is time.
-        let mut parts = parts_of(&goal, |_| None);
+        let mut parts = parts_of(cx, &goal);
         let end = cx.solver.facts_read() + FIRST_ROUND;
         parts.retain(|part| {
             let is_in_time = cx.solver.facts_read() < end;
@@ -650,14 +650,14 @@ impl<'p> Prover<'p> {
     }
 }
 
-/// Conditions that all hold if and only if this one does. A name is taken apart as well if `meaning` says what it stands for.
-fn parts_of<'f>(goal: &Formula, meaning: impl Fn(&Formula) -> Option<&'f Formula>) -> Vec<Formula> {
+/// Conditions that all hold if and only if this one does. A name is taken apart as well: a fact says that it is the same as what it means.
+fn parts_of(cx: &Cx, goal: &Formula) -> Vec<Formula> {
     let mut parts = Vec::new();
     let mut left = vec![(Formula::FALSE, goal.clone())];
     // `other | …` is what is left to look at, the first one last.
     while let Some((other, goal)) = left.pop() {
         let is_enough = parts.len() + left.len() >= MOST_PARTS;
-        if let Some(meant) = meaning(&goal)
+        if let Some(meant) = cx.meaning(&goal)
             && !is_enough
         {
             left.push((other, meant.clone()));
@@ -676,7 +676,7 @@ fn parts_of<'f>(goal: &Formula, meaning: impl Fn(&Formula) -> Option<&'f Formula
             }
             Formula::Or(any) if !is_enough => {
                 let is_split = |part: &Formula| match part {
-                    Formula::Bool(_) => matches!(meaning(part), Some(Formula::And(_))),
+                    Formula::Bool(_) => matches!(cx.meaning(part), Some(Formula::And(_))),
                     Formula::And(_) => true,
                     Formula::Not(inner) => matches!(**inner, Formula::Or(_)),
                     _ => false,

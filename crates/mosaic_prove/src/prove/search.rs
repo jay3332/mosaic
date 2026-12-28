@@ -222,7 +222,7 @@ impl<'p> Prover<'p> {
         let issues = strict.outside.iter().chain(&case.machine.scene.outside);
         known.push(!Formula::or(issues.map(|issue| issue.when.clone())));
         let cx = &case.machine.g.cx;
-        let parts = parts_of(&strict.holds, |named| cx.meaning(named));
+        let parts = parts_of(cx, &strict.holds);
         let mut tried = 0;
         for part in parts {
             if tried == MOST_NEAR {

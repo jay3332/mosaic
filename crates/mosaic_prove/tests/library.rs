@@ -19,8 +19,8 @@ use mosaic_ir::{CompId, Program};
 use mosaic_prove::check::{Checker, Options};
 use mosaic_prove::prove::Prover;
 
-/// Of 100 components of the library, for how many the prover at least says whether everything fits. It was 61 on 28 December. The goal is 85.
-const ANSWERED: usize = 60;
+/// Of 100 components of the library, for how many the prover at least says whether everything fits. It was 66 on 28 December. The goal is 85.
+const ANSWERED: usize = 66;
 
 struct Example {
     name: String,
