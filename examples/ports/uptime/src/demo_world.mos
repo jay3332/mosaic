@@ -10,8 +10,8 @@ export struct Trouble {
   status: Status = .down
   message: string = ""
 
-  func start(begin: Instant) -> Instant = begin.plus(-ago)
-  func end(begin: Instant) -> Instant = begin.plus(lasts - ago)
+  func start(begin: Instant) -> Instant = begin - ago
+  func end(begin: Instant) -> Instant = begin - ago + lasts
   func covers(moment: Instant, begin: Instant) -> bool =
     moment.ms >= start(begin).ms && moment.ms < end(begin).ms
 }

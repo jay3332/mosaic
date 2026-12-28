@@ -71,10 +71,10 @@ export component Main {
     storage.set("bpm", "${client.clock.value}")
     var due = clock.now()
     while !client.clock.paused && !client.clock.follows {
-      due = due.plus(client.clock.pace)
+      due += client.clock.pace
       // After a pause of the whole computer, the lost frames aren't made up for.
-      if clock.now().since(due) > 1s { due = clock.now() }
-      await clock.sleep(max(due.since(clock.now()), 0ms))
+      if clock.now() - due > 1s { due = clock.now() }
+      await clock.sleep(max(due - clock.now(), 0ms))
       beats += 1
       client.run()
       deliver()

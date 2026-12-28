@@ -104,5 +104,5 @@ test "the times under a bar" {
 }
 
 test "date and time" {
-  expect date_time(Date(2026, 3, 31).start().plus(8h + 5min + 7s), 1h) == "2026-03-31 09:05:07"
+  expect date_time(Date(2026, 3, 31).start() + 8h + 5min + 7s, 1h) == "2026-03-31 09:05:07"
 }

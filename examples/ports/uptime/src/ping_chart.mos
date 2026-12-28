@@ -355,7 +355,7 @@ component TimeMarks {
   consume wall
   computed marks: List<Instant> =
     time_marks(first, last, offset: wall.offset(last), about: max((self.width / 90px).floor(), 1))
-  computed is_long = last.since(first) > 24h
+  computed is_long = last - first > 24h
 
   func text(at: Instant) -> string {
     let words = wall.text(at)

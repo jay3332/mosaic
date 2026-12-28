@@ -97,7 +97,7 @@ gesture Swipe {
       }
     }
     on pointer_up(p) {
-      let fast = clock.now().since(since) < 250ms
+      let fast = clock.now() - since < 250ms
       if fast && p.position.y - start.y > 80px { move(.drop) }
       go idle
     }

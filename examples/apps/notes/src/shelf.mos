@@ -160,12 +160,12 @@ func welcome(now: Instant) -> List<Note> = [
   Note(
     id: "bread",
     text: "# Rye bread\n\nFor two loaves. #kitchen\n\n- [x] 800 g rye flour\n- [x] 700 ml water\n- [ ] 20 g salt\n\nMix in the evening, bake at 230 degrees for *50 minutes*.",
-    changed: now.plus(-3h),
+    changed: now - 3h,
   ),
   Note(
     id: "porto",
     text: "# Porto in May\n\nInês knows a place near the bridge. #travel\n\n- Train on the 14th, 9:40\n- Ask Kofi about the tent",
-    changed: now.plus(-50h),
+    changed: now - 50h,
   ),
 ]
 
