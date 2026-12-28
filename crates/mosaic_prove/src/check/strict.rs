@@ -74,9 +74,11 @@ impl Asked {
     pub(super) fn of(program: &Program, comp: CompId) -> Option<Self> {
         let this = &program.comps[comp];
         // Conditions and loops around nothing show nothing.
-        let is_shown = |view: &View| match view {
-            View::If { .. } | View::Match { .. } | View::For { .. } => false,
-            _ => true,
+        let is_shown = |view: &View| {
+            !matches!(
+                view,
+                View::If { .. } | View::Match { .. } | View::For { .. }
+            )
         };
         let has_views = (this.blocks.iter()).any(|block| block.views.iter().any(is_shown));
         if !has_views || says_width(this) {
