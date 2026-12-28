@@ -12,11 +12,11 @@ By the ninth machine: row 12 of [reach.md, section 7](../../design/reach.md#7-wh
 - React, SwiftUI and Android show a page of `mosaic build --target web`: in a frame, a `WKWebView` and a `WebView`. Values and events go through a file `host.js` with `extern js "./host.js"`. This is the only way today, because nothing makes web components, and `--lib` makes nothing for phones.
 - Qt uses the library of `--lib`: a `QWidget` that drives an instance by hand, for any component.
 - `crates/mosaic_cli/tests/examples/embedded.py` takes the files out of the guides, builds a program around them and uses it. The job `embedded` in `build.yml` runs it, only when started by hand: `gh workflow run build.yml --ref <branch> -f only=embedded`.
-- **`mosaic build --lib --target android`** (or any other system) made a library for this computer and said nothing. It is refused now, and the message names the guide.
+- **`mosaic build --lib --target android`** (or any other system) would have made a library for this computer without a word: `library.rs` never looked at the target. It is refused now, and the message names the guide.
 
 ## How it was tested
 
-The programs in the guides with `docs/guide/check.py` on the ninth machine: no problems. That includes the other variants that the texts mention: `theme:` by a value from outside, and JSON as a property.
+The programs in the guides with `docs/guide/check.py` on the ninth machine: no problems. With `mosaic check` also the variants that the texts only mention: `theme:` by a value from outside, and JSON as a property.
 
 On GitHub, [run 52401079789](https://github.com/jay3332/mosaic/actions/runs/52401079789), with the files as they stand in the guides, before `local/profile` was taken in once more. In each, the title and two stars go in, a press on the fourth star comes out, and what follows from it goes in again:
 
