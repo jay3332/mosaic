@@ -303,16 +303,19 @@ fn what_nobody_uses_may_be_impossible() {
         errors(import.to_owned() + &program("charts.Level(at: 0.5)")),
         nothing
     );
+    // What `charts` gives to `int` can be seen here too, so the program needs another name.
     assert_eq!(
         errors(better.to_owned() + &program("Level(at: 0.5)")),
-        nothing
+        ["extend.clash in main/main.mos"]
     );
+    let better = better.replace("step()", "stride()");
+    assert_eq!(errors(better.clone() + &program("Level(at: 0.5)")), nothing);
     assert_eq!(
         errors(import.to_owned() + &program("charts.Better()")),
         ["generic.missing in charts/charts.mos"]
     );
     assert_eq!(
-        errors(better.to_owned() + &program("Better()")),
+        errors(better + &program("Better()")),
         ["generic.missing in main/main.mos"]
     );
 }

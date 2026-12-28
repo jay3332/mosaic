@@ -592,8 +592,16 @@ impl<'a> Checker<'a> {
             if !own_a && !own_b && a.of != b.of && self.can_tell_apart(&a, &b) {
                 continue;
             }
-            // The later one is reported, or the one that isn't in the type itself.
-            let (first, second) = if own_b && !own_a { (b, a) } else { (a, b) };
+            // The later one is reported, or the one that isn't in the type itself. A package can't know what those have that use it.
+            let is_below = {
+                let package = |on: &crate::decl::Extend| self.modules[on.module].package;
+                self.project.depends_on(package(on_a), package(on_b))
+            };
+            let (first, second) = if own_b && !own_a || !own_a && is_below {
+                (b, a)
+            } else {
+                (a, b)
+            };
             if !reported.insert(second.def) {
                 continue;
             }
