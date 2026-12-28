@@ -36,7 +36,8 @@ impl Checker<'_> {
         }
         // The innermost part that has none.
         let mut part = ty;
-        let mut field = None;
+        // `best.title`
+        let mut path = String::new();
         let mut private = None;
         while let Ty::Struct(..) | Ty::Tuple(_) = self.kind(part) {
             if let Ty::Struct(id, _) = self.kind(part) {
@@ -51,10 +52,15 @@ impl Checker<'_> {
             let Some(index) = parts.iter().position(wrong) else {
                 break;
             };
-            field = match self.kind(part) {
-                Ty::Struct(id, _) => Some(self.program.structs[*id].fields[index].name),
-                _ => None,
-            };
+            if !path.is_empty() {
+                path.push('.');
+            }
+            match self.kind(part) {
+                Ty::Struct(id, _) => {
+                    path.push_str(self.program.structs[*id].fields[index].name.as_str())
+                }
+                _ => path.push_str(&index.to_string()),
+            }
             part = parts[index];
         }
         if matches!(self.kind(part), Ty::Param(..) | Ty::SelfTy) || self.has_error(part) {
@@ -63,9 +69,10 @@ impl Checker<'_> {
         let (shown, inner) = (self.show(ty), self.show(part));
         let mut message = format!("a `{shown}` has no fixed size in bytes");
         if part != ty {
-            message.push_str(&match field {
-                Some(field) => format!(", because `{field}` is a `{inner}`"),
-                None => format!(", because of the `{inner}` in it"),
+            message.push_str(&if path.starts_with(|c: char| c.is_ascii_digit()) {
+                format!(", because of the `{inner}` in it")
+            } else {
+                format!(", because `{path}` is a `{inner}`")
             });
         }
         if let Some(private) = private {
@@ -81,8 +88,12 @@ impl Checker<'_> {
                     .iter()
                     .all(|c| c.payload.is_empty()) =>
             {
-                format!("its cases need numbers: `enum {inner}: uint8 {{ case a = 0, … }}`")
+                let first = self.program.enums[id].cases.first();
+                let first = first.map_or("a", |case| case.name.as_str());
+                format!("its cases need numbers: `enum {inner}: uint8 {{ case {first} = 0, … }}`")
             }
+            Ty::Enum(..) => "a case that holds something is as long as what it holds: write a number for the case, and then what is in it".to_owned(),
+            Ty::Optional(_) => "write a `bool` that says whether it is there, and then the value if it is".to_owned(),
             Ty::Struct(..) => "it has no fields".to_owned(),
             Ty::Str => {
                 "write the number of its bytes and then `text.to_bytes()`, as most formats do"

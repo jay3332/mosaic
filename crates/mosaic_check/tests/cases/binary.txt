@@ -1,7 +1,7 @@
 Values with a fixed size in bytes: `std.binary`.
 
 ## what has one
-import std.binary.{BinaryError, Reader, encode, decode, size}
+import std.binary.{BinaryError, encode, decode, size}
 enum Kind: uint8 { case a = 1, case b = 2 }
 struct Head { kind: Kind; length: uint16; at: (int, float32); is_last: bool }
 struct Pair<A, B> { first: A; second: B }
@@ -29,11 +29,11 @@ func e(x: (int, string)) -> Bytes = encode(x, order: .big)
 func f(x: Found) -> Bytes = encode(x, order: .big)
 func g(x: Empty) -> Bytes = encode(x, order: .big)
 func h(x: int?) -> Bytes = encode(x, order: .big)
-func i(x: Length) -> Bytes = encode(x, order: .big)
+func i(x: (Album, int)) -> Bytes = encode(x, order: .big)
 
 ## a refinement type needs a check
 import std.binary.{encode}
-type Percent = int where value >= 0 && value <= 100
+type Percent = int where self >= 0 && self <= 100
 func a(x: Percent) -> Bytes = encode(x, order: .big)
 
 ## a private field
