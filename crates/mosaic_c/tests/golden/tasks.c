@@ -142,34 +142,34 @@ static bool f_is_plain(int32_t code) {
   return f_is_letter(code) || (code >= 48 && code <= 57) || code == 45 || code == 46 || code == 95 || code == 126;
 }
 
-static bool f_encode_lambda(const struct Fn_uint8_bool_data *fn, uint8_t byte) {
+static bool f_encode_lambda_2(const struct Fn_uint8_bool_data *fn, uint8_t byte) {
   MOS_UNUSED(fn);
   return f_is_plain((int32_t)byte);
 }
 
-static const struct Fn_uint8_bool_data f_encode_lambda_value = {MOS_FN_STATIC, f_encode_lambda};
+static const struct Fn_uint8_bool_data f_encode_lambda_2_value = {MOS_FN_STATIC, f_encode_lambda_2};
 typedef struct List_all_lambda_uint8_data {
   struct Fn_uint8_bool_data fn;
   Fn_uint8_bool test;
 } List_all_lambda_uint8_data;
 
 static bool List_all_lambda_uint8(const struct Fn_uint8_bool_data *fn, uint8_t x) {
-  MOS_CHECK_DEPTH(MOS_AT(2, 124));
+  MOS_CHECK_DEPTH(MOS_AT(3, 135));
   const List_all_lambda_uint8_data *c = (const List_all_lambda_uint8_data *)fn;
   return !c->test->call(c->test, x);
 }
 
 static mos_opt_i32 List_find_index_uint8(mos_bytes self, Fn_uint8_bool test) {
-  MOS_CHECK_DEPTH(MOS_AT(2, 115));
+  MOS_CHECK_DEPTH(MOS_AT(3, 115));
   for (int32_t i = 0, t1 = (int32_t)self->head.count; i < t1; i++) {
     if (test->call(test, self->at[i])) return (mos_opt_i32){.value = i, .has = true};
   }
   return (mos_opt_i32){0};
 }
 
-static mos_str f_encode(mos_str text) {
+static mos_str f_encode_2(mos_str text) {
   mos_bytes bytes = mos_str_to_bytes(text);
-  List_all_lambda_uint8_data t1 = {{MOS_FN_BORROWED, List_all_lambda_uint8}, ((Fn_uint8_bool)&f_encode_lambda_value)};
+  List_all_lambda_uint8_data t1 = {{MOS_FN_BORROWED, List_all_lambda_uint8}, ((Fn_uint8_bool)&f_encode_lambda_2_value)};
   mos_opt_i32 t2 = List_find_index_uint8(bytes, &t1.fn);
   if (!t2.has) {
     mos_str t3 = text;
@@ -228,8 +228,8 @@ static mos_str f_with_query(mos_str url, mos_dict query) {
   mos_strs out = (mos_strs)&mos_no_items;
   List_Tuple_string_string t5 = pairs;
   MOS_EACH(Tuple_string_string, x, t5) {
-    mos_str t6 = f_encode(mos_str_keep(x->_0));
-    mos_str t7 = f_encode(mos_str_keep(x->_1));
+    mos_str t6 = f_encode_2(mos_str_keep(x->_0));
+    mos_str t7 = f_encode_2(mos_str_keep(x->_1));
     mos_strs_push(&out, MOS_FORMAT(MOS_S(t6), MOS_C('='), MOS_S(t7)));
     mos_str_drop(t7);
     mos_str_drop(t6);
