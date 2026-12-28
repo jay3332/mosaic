@@ -1321,6 +1321,12 @@ impl Parser<'_> {
             let message = "a sign `+` is not needed";
             let diagnostic = Diagnostic::error("syntax.operator", span, message);
             (diagnostic, FixStatus::Certain)
+        } else if sign == T::Amp {
+            let message =
+                "`&` stands only in front of a variable, or a part of one, that a call may change";
+            let diagnostic = Diagnostic::error("syntax.reference", span, message);
+            let note = "there are no references: values are passed and stored without a sign";
+            (diagnostic.note(note), FixStatus::Likely)
         } else {
             let message = "there are no references or pointers";
             let diagnostic = Diagnostic::error("syntax.reference", span, message);

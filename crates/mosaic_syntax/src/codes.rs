@@ -222,7 +222,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.reference",
-        "There are no pointers or references; values are passed as they are.",
+        "There are no pointers or references; values are passed as they are. `&` only lends a variable to a `mutating` parameter.",
     ),
     (
         "syntax.reserved",

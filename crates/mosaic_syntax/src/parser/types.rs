@@ -595,6 +595,11 @@ impl Parser<'_> {
             self.bump();
         }
         let span = self.span_from(start);
+        let note = if self.slice(span).ends_with("mut") {
+            "a parameter that changes what the caller has is written `mutating name: T`"
+        } else {
+            "Every value is passed by value; copies are cheap."
+        };
         let end = self.tok.span.start.max(self.prev.span.end);
         let edit = self.edit(start, end, "");
         // What is behind another one than `&T` can change, or be missing.
@@ -609,7 +614,7 @@ impl Parser<'_> {
                 span,
                 "there are no references or pointers",
             )
-            .note("Every value is passed by value; copies are cheap.")
+            .note(note)
             .fix_edits(status, "remove it", vec![edit]),
         );
         self.ty()
