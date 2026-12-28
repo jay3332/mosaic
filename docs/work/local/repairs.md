@@ -29,7 +29,7 @@ From `local/green`, by the eighth machine. Join `green` first.
 
 ## How it was tested
 
-On Linux: `golden`, `library`, `lowered` of `mosaic_check`, all of `mosaic_interp`, `uses` and `uses_random` (1,500 seeds) of `mosaic_ir`, `golden` and the blocks of `programs` of `mosaic_c` without the address sanitizer. `loops.mos` is new there, with 21 cases: what stops, where, and what was printed before are compared with the interpreter. The sanitizers run on GitHub: `Whole` passed *Native* with repair 5, and runs again with repair 6.
+On Linux: `golden`, `certain`, `library`, `lowered` of `mosaic_check`, all of `mosaic_interp`, `uses` and `uses_random` (1,500 seeds) of `mosaic_ir`, `golden` and the blocks of `programs` of `mosaic_c` without the address sanitizer. `loops.mos` is new there, with 17 cases: what stops, where, and what was printed before are compared with the interpreter. The sanitizers run on GitHub: `Whole` passed *Native* with repair 5, and runs again with repair 6.
 
 ## Questions
 
