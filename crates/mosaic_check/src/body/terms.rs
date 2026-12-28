@@ -342,7 +342,7 @@ impl Reader<'_, '_> {
         let before: Vec<Option<Term>> = (q.names.iter().enumerate())
             .map(|(i, name)| {
                 let shown = named("", (inside, i, item));
-                let term = self.c.terms.unknown(&shown, &[], kind, None);
+                let term = self.c.terms.unknown(shown.as_str(), &[], kind, None);
                 self.locals.insert(*name, term)
             })
             .collect();
