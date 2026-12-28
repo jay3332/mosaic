@@ -74,7 +74,7 @@ impl<'a> Checker<'a> {
     }
 
     /// What a function of the library means in arithmetic, by its name.
-    fn arithmetic(&self, func: FuncId) -> Option<&'static str> {
+    pub(super) fn arithmetic(&self, func: FuncId) -> Option<&'static str> {
         if !self.is_std_func(func) {
             return None;
         }

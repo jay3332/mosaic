@@ -3,7 +3,9 @@
 //! value that is gone.
 
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{CellId, Expr, ExprKind, FuncId, LocalId, Place, PlaceRoot, Ty, TypeTable};
+use mosaic_ir::{
+    CellId, Conversion, Expr, ExprKind, FuncId, LocalId, Place, PlaceRoot, PlaceStep, Ty, TypeTable,
+};
 use mosaic_syntax::ast;
 
 use super::Body;
@@ -22,7 +24,7 @@ pub(super) struct Changes {
 
 impl Changes {
     /// A new value for a variable, or for a part of it.
-    pub fn to(root: PlaceRoot) -> Self {
+    fn to(root: PlaceRoot) -> Self {
         let mut changes = Self::default();
         match root {
             PlaceRoot::Local(local) => changes.locals.push(local),
@@ -49,8 +51,8 @@ struct Finder<'c, 'a> {
 }
 
 impl Finder<'_, '_> {
-    /// Whether a call may change states. Its head doesn't say it of a function of a component, but one that assigns and calls nothing
-    /// only reads them.
+    /// Whether a call may change states. The head of a function of a component doesn't say it, but one that assigns and calls
+    /// nothing only reads them.
     fn may_change(&self, func: FuncId) -> bool {
         if !self.c.may_change_state(func) {
             return false;
@@ -100,7 +102,76 @@ impl Visitor for Finder<'_, '_> {
     }
 }
 
+/// Looks in a position for what is assigned with it.
+struct PositionReads<'p, 'c, 'a> {
+    c: &'c Checker<'a>,
+    place: &'p Place,
+    found: bool,
+}
+
+impl PositionReads<'_, '_, '_> {
+    /// The fields that lead from the variable of the place to what an expression reads.
+    fn fields(&self, mut e: &Expr) -> Option<Vec<u32>> {
+        let mut fields = Vec::new();
+        loop {
+            match &e.kind {
+                ExprKind::Field(of, i) => {
+                    fields.push(*i);
+                    e = of;
+                }
+                ExprKind::Convert(Conversion::Refine, of) => e = of,
+                ExprKind::Local(local) if self.place.root == PlaceRoot::Local(*local) => break,
+                ExprKind::Cell(cell) if self.place.root == PlaceRoot::Cell(*cell) => break,
+                _ => return None,
+            }
+        }
+        fields.reverse();
+        Some(fields)
+    }
+}
+
+impl Visitor for PositionReads<'_, '_, '_> {
+    fn expr(&mut self, e: &Expr) {
+        // A list has as many items as before when one of them is assigned.
+        if let ExprKind::Call(func, _, args) = &e.kind
+            && let [list] = &args[..]
+            && self.c.arithmetic(*func) == Some("count")
+            && let Some(fields) = self.fields(list)
+            && matches!(self.place.path.get(fields.len()), Some(PlaceStep::Index(_)))
+        {
+            return;
+        }
+        if let Some(fields) = self.fields(e) {
+            let mut steps = fields.iter().zip(&self.place.path);
+            self.found |=
+                steps.all(|(field, step)| !matches!(step, PlaceStep::Field(i) if i != field));
+            return;
+        }
+        // Another one can be computed from it.
+        self.found |= matches!(e.kind, ExprKind::Cell(_));
+        read::walk_expr(self, e);
+    }
+}
+
 impl Body<'_, '_> {
+    /// Whether an assignment can change a position in its own place, as in `t[t[0]] = 1`.
+    pub(super) fn moves_itself(&mut self, place: &Place) -> bool {
+        let itself = Changes::to(place.root);
+        let mut positions = place.path.iter().filter_map(|step| match step {
+            PlaceStep::Index(position) => Some(position),
+            _ => None,
+        });
+        positions.any(|position| {
+            let mut reads = PositionReads {
+                c: self.c,
+                place,
+                found: false,
+            };
+            reads.expr(position);
+            reads.found && self.is_changed(position, &itself)
+        })
+    }
+
     pub(super) fn changes_of(&self, e: &Expr) -> Changes {
         let mut finder = Finder {
             c: self.c,

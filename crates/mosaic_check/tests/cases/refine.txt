@@ -593,6 +593,14 @@ component Counter {
   })
 }
 func show(n: Pos) { print("$n") }
+struct Grid { cells: List<int>, at: int }
+func last(from: Grid) -> Pos {
+  var grid = from
+  grid.cells[grid.at] = 1
+  let first: Pos = grid.cells[grid.at]
+  grid.cells[grid.cells.count - 1] = first
+  return grid.cells[grid.cells.count - 1]
+}
 >> refine.unproved 5:10 `t[t[0]]`: nothing here shows that this is a `Pos`, which is only for `self > 0`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(t[t[0]])` gives a `Pos?`, which is `none` for other values
