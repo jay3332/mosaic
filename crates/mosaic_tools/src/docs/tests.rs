@@ -1032,8 +1032,10 @@ export component Group {
 
 export component Pair {
   consume store
-  Option()
-  Button(\"Save\", on click => store.save(\"a\"))
+  Column {
+    Option()
+    Button(\"Save\", on click => store.save(\"a\"))
+  }
 }
 
 export component Done {
