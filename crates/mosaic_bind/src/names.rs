@@ -56,6 +56,7 @@ const LIBRARY: &[&str] = &[
     "Font",
     "Found",
     "Hashable",
+    "Hashed",
     "History",
     "HttpError",
     "IconData",
@@ -491,8 +492,18 @@ mod tests {
         let mut missing = Vec::new();
         for file in std::fs::read_dir(folder).expect("the library") {
             let file = file.expect("a file");
-            // Only who imports `std.cli` has its names, and no file of bindings does.
-            if file.file_name().to_string_lossy().starts_with("cli") {
+            // Only who imports these modules has their names, and no file of bindings does.
+            let imported = [
+                "binary",
+                "cli",
+                "compression",
+                "csv",
+                "hash",
+                "paths",
+                "tasks",
+            ];
+            let name = file.file_name();
+            if (imported.iter()).any(|module| name.to_string_lossy().starts_with(module)) {
                 continue;
             }
             let text = std::fs::read_to_string(file.path()).expect("a text");

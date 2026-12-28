@@ -153,7 +153,7 @@ extern c "alpha.h" ‹link¦colour› "alpha" { func alpha() -> int }
 === extern.version
 extern js "alpha"‹ version "1.0"¦› { func alpha() -> int }
 === extern.out
-extern c "alpha.h" { func alpha(out a: ‹int¦string›) -> int }
+extern c "alpha.h" { func alpha(out a: ‹int¦Map<int, int>›) -> int }
 === extern.out
 extern ‹c "alpha.h"¦js "./alpha.js"› { func alpha(«out a: int») -> int }
 === extern.type
@@ -300,3 +300,44 @@ import std.cli.{cli}
 app Alpha { run = main }
 struct Bravo { a: ‹int¦Map<int, int>› }
 func main(args: List<string>) -> int needs { cli } = match cli.«parse»<Bravo>(args) { case ok(bravo) => bravo.a‹¦.count›, case error(code) => code }
+=== async.until_constant
+import std.tasks.{until}
+component Alpha { state n = 0; mount { «await until(() => ‹n > 2¦true›)»; print("a") }; Button("$n", on click => { n += 1 }) }
+=== binary.type
+import std.binary.{encode}
+struct Alpha { a: int; b: ‹uint8¦string› }
+func bravo(x: Alpha) -> Bytes = «encode»(x, order: .big)
+=== enum.number
+enum Alpha: uint8 { case bravo = 1, case «charlie»‹ = 2¦› }
+=== enum.number
+enum Alpha: uint8 { case bravo = 1, case charlie = «‹2¦1›» }
+=== extern.count
+extern c "alpha.h" { func alpha(n: int) -> «Bytes»‹ count: n¦› }
+=== extern.free
+extern c "alpha.h" { func alpha(n: int) -> Bytes count: n free: «"‹let_go¦let go›"» }
+=== int.shift
+func alpha(a: int) -> int = a << «‹3¦40›»
+=== lend.missing
+func alpha(mutating a: int) { a += 1 }
+func bravo() -> int { var n = 1; alpha(‹&¦›«n»); return n }
+=== lend.needless
+func alpha(a: int) -> int = a + 1
+func bravo(b: int) -> int { var n = b; n += 1; return alpha(«‹¦&›n») }
+=== lend.parameter
+func alpha(‹¦mutating ›a: int = «1») { print("$a") }
+=== lend.place
+func alpha(mutating a: int) { a += 1 }
+func bravo() -> int { ‹var¦let› n = 1; alpha(&«n»); return n }
+=== lend.twice
+func alpha(mutating a: int, mutating b: int) { a += b }
+func bravo() -> int { var n = 1; var m = 2; alpha(&n, &«‹m¦n›»); return n + m }
+=== lend.value
+func alpha(‹¦mutating ›a: int) -> int = a + 1
+func bravo(xs: List<int>) -> List<int> = xs.map(«alpha»)
+=== lend.waits
+‹¦async ›func alpha(mutating «a»: int) { a += 1 }
+=== list.outside
+func alpha(xs: int[3]) -> int = xs[«‹2¦3›»]
+=== type.fixed
+const bravo: int = 3
+func alpha(xs: int[«‹3¦bravo›»]) -> int = xs.count
