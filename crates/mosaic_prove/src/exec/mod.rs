@@ -37,7 +37,7 @@ use mosaic_ir::{
 use mosaic_solver::{Formula, Term};
 
 pub(crate) use locale::all_languages;
-pub(crate) use tasks::Cut;
+pub(crate) use tasks::{Cut, Shown};
 pub use tasks::{Moment, Started, Waits};
 pub(crate) use theme::InForce;
 pub use theme::PartTheme;
@@ -313,6 +313,10 @@ pub struct Machine<'p> {
     waits: Option<Waits>,
     /// What goes wrong in works in the background that nothing has waited for so far. The program stops when they arrive.
     pub(crate) wrong_works: Vec<Issue>,
+    /// What functions read that name a `let` of a view.
+    pub(crate) shown: Shown,
+    /// When a `let` that a function has read would have stopped the program before the turn, which it didn't.
+    pub(crate) never: Vec<Formula>,
     /// The languages of the program, once a function needs them.
     languages: OnceCell<Rc<mosaic_locale::Languages>>,
     /// The places of the languages that somebody may have, among those of the program.
@@ -371,6 +375,8 @@ impl<'p> Machine<'p> {
             awaited_calls: 0,
             waits: None,
             wrong_works: Vec::new(),
+            shown: Shown::Now,
+            never: Vec::new(),
             languages: OnceCell::new(),
             spoken: locale::all_languages(program),
             speech: OnceCell::new(),

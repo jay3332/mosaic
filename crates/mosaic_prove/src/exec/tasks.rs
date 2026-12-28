@@ -60,6 +60,20 @@ pub struct Moment {
     services: u32,
 }
 
+/// What functions read that name a `let` of a view: such a cell is set when views are made and updated.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum Shown {
+    /// No function of the state graph runs, only code of views, and everything is what it is now.
+    #[default]
+    Now,
+    /// The views were updated before the turn began, and the program didn't stop.
+    Before,
+    /// The views were updated last when the cells were like this.
+    Then(Moment),
+    /// Nobody keeps track of it.
+    Sometime,
+}
+
 impl Machine<'_> {
     /// `await task`
     pub(super) fn await_task(&mut self, task: &Expr, ty: TyId, frame: &mut Frame) -> Value {
