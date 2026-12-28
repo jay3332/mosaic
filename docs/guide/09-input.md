@@ -297,6 +297,8 @@ It is a small machine with **phases**. The first one, `idle`, is where it waits.
 
 There is a button with a cross, too. Not everybody can swipe, and nobody can see that it is possible.
 
+This shows how a gesture is made. For the rows of a list there is `SwipeRow`, which shows actions behind the row and has a menu with the same ones.
+
 ---
 
 [Look](08-look.md) · [Contents](README.md) · Next: [Shared state](10-shared-state.md)
