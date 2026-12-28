@@ -123,6 +123,22 @@ One view has the **focus**, and gets what is typed. Tab goes to the next one, in
 
 `on key(k)` gets each key. `k.is(.right)` asks for a key by its name, and `k.shortcut("s")` for Command+S on a Mac and Control+S elsewhere. For the arrow to the next thing in a line, ask `k.leads_on(direction)`: where lines begin on the right, as in Arabic, that is Left. The handler of the view with the focus is asked first, then those of the views around it. The first one that gives `true` has used the key. Only if none has does the key do what it usually does: type a letter, press the button, go to the next field.
 
+A key that is held repeats. If something should go on for as long as a key is down, begin it in `on key` and end it in `on key_up`. The view that used the key gets `key_up` when the key is let go, and also when the window or the view loses the keyboard before that, so nothing goes on forever:
+
+```mosaic
+export component Horn {
+  state is_loud = false
+  Column(focusable: true, on key(k) => blow(k), on key_up(_) => is_loud = false) {
+    if is_loud { "Toot!" } else { "Hold Space" }
+  }
+  func blow(k: Key) -> bool {
+    if !k.is(.space) { return false }
+    is_loud = true
+    return true
+  }
+}
+```
+
 If nothing has the focus, the outermost view of the program gets the keys. So that is the place for shortcuts of the whole program:
 
 ```mosaic

@@ -385,8 +385,10 @@ impl Preview {
 
     /// The same in the words of the scene. Gives whether something had a use for it.
     pub fn input(&mut self, mut input: Input) -> bool {
-        if let Input::Pointer { time, .. } | Input::Wheel { time, .. } | Input::Key { time, .. } =
-            &mut input
+        if let Input::Pointer { time, .. }
+        | Input::Wheel { time, .. }
+        | Input::Key { time, .. }
+        | Input::KeyUp { time, .. } = &mut input
         {
             *time -= self.start;
         }

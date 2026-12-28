@@ -744,10 +744,8 @@ pub(super) const EVENTS: &[Foreign] = &[
     same("key_press", "key"),
     same("key_pressed", "key"),
     same("keyboard", "key"),
-    gone(
-        "key_up",
-        "`on key(k) => …` runs when a key goes down, and again while it is held. Nothing runs when it goes up.",
-    ),
+    same("key_release", "key_up"),
+    same("key_released", "key_up"),
     same("input", "change"),
     same("changed", "change"),
     same("value_change", "change"),

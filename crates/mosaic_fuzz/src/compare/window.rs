@@ -332,9 +332,14 @@ impl Person<'_> {
             command: modifiers.control,
         };
         let time = self.now;
+        let up = key.clone();
         let is_used = self.rt.input(self.window, Input::Key { time, key });
         if !is_used && !text.is_empty() && !modifiers.control {
             self.rt.input(self.window, Input::Text(Str::new(text)));
+        }
+        self.rest()?;
+        if self.scene().holds_keys() {
+            self.rt.input(self.window, Input::KeyUp { time, key: up });
         }
         self.rest()
     }

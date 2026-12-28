@@ -1,0 +1,131 @@
+//! Keys that are let go: by whoever holds them, or because the view that used them doesn't get keys any longer.
+
+component Game {
+  state speed = 0
+  state is_off = false
+  state is_there = true
+  state log: List<string> = []
+  Column(on key(k) => around(k), on key_up(k) => log.push("around ${k.named.name}")) {
+    if is_there {
+      Box(
+        label: "game",
+        size: 40px,
+        role: .group,
+        focusable: true,
+        disabled: is_off,
+        on key(k) => go(k),
+        on key_up(k) => stop(k),
+        on blur => log.push("blur"),
+      )
+    }
+    Button(on click => log.push("click")) { "other" }
+    Text("$speed", id: "speed")
+    Text(log.join(", "), id: "log")
+  }
+
+  func go(k: Key) -> bool {
+    if k.is(.right) {
+      speed += 1
+      return true
+    }
+    if k.is(.delete) { is_there = false }
+    if k.is(.end) { is_off = true }
+    return k.is(.delete) || k.is(.end)
+  }
+
+  func stop(k: Key) {
+    speed = 0
+    log.push("up ${k.named.name}")
+  }
+
+  func around(k: Key) -> bool {
+    if k.is(.home) { is_off = false }
+    return k.is(.home) || k.is(.up)
+  }
+}
+
+test "a key is held until it is let go" {
+  let view = render Game()
+  let log = view.by_id("log")
+  view.find(.group, "game").focus()
+  view.hold(.right)
+  expect view.by_id("speed").text == "1"
+  expect log.text == ""
+  view.release(.left)
+  expect log.text == ""
+  view.release(.right)
+  expect view.by_id("speed").text == "0"
+  expect log.text == "up right"
+  view.release(.right)
+  expect log.text == "up right"
+}
+
+test "pressing a key does both, and nobody hears of a key that nobody used" {
+  let view = render Game()
+  let log = view.by_id("log")
+  view.find(.group, "game").focus()
+  view.press(.right)
+  view.press(.left)
+  expect log.text == "up right"
+}
+
+test "only the view that used the key hears when it is let go" {
+  let view = render Game()
+  let log = view.by_id("log")
+  view.find(.group, "game").focus()
+  view.press(.up)
+  expect log.text == "around up"
+}
+
+test "the focus leaves the view" {
+  let view = render Game()
+  let log = view.by_id("log")
+  view.find(.group, "game").focus()
+  view.hold(.right)
+  view.hold(.up)
+  view.find(.button, "other").focus()
+  expect log.text == "blur, up right"
+  view.release(.right)
+  view.release(.up)
+  expect log.text == "blur, up right, around up"
+}
+
+test "the view is disabled" {
+  let view = render Game()
+  let log = view.by_id("log")
+  view.find(.group, "game").focus()
+  view.hold(.right)
+  view.press(.end)
+  expect log.text == "blur, up right, up end"
+  view.press(.home)
+  view.release(.right)
+  expect log.text == "blur, up right, up end, around home"
+}
+
+test "a view that is removed isn't told" {
+  let view = render Game()
+  let log = view.by_id("log")
+  view.find(.group, "game").focus()
+  view.hold(.right)
+  view.press(.delete)
+  view.release(.right)
+  expect log.text == ""
+  expect view.by_id("speed").text == "1"
+}
+
+component Whole {
+  state log = ""
+  Column(on key(k) => k.shortcut("s") || k.is(.space), on key_up(k) => log += "[${k.text}]") {
+    Text(log, id: "log")
+  }
+}
+
+test "the outermost view gets keys without a focus, and the key is as it was" {
+  let view = render Whole()
+  view.hold(.space)
+  expect view.by_id("log").text == ""
+  view.release(.space)
+  view.shortcut("s")
+  view.type("x")
+  expect view.by_id("log").text == "[ ][s]"
+}

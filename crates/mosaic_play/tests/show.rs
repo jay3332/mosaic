@@ -214,6 +214,22 @@ fn text_that_is_typed() {
 }
 
 #[test]
+fn keys_that_are_let_go() {
+    let mut play = Play::new();
+    let text = "component A {\n  Box(size: 40px, on key(k) => k.text == \"D\", on key_up(k) => print(\"up ${k.text}\"))\n}\n";
+    show(&mut play, text, "");
+    frame(&mut play, 0);
+    let typed = r#"{"do": "input", "events": [
+        {"event": "key", "key": "D", "base": "d", "shift": true, "time": 10},
+        {"event": "key", "key": "e", "time": 11},
+        {"event": "key_up", "key": "e", "time": 12},
+        {"event": "key_up", "key": "d", "time": 13}
+    ]}"#;
+    ask(&mut play, typed);
+    assert_eq!(strings(&frame(&mut play, 20), "printed"), ["up D"]);
+}
+
+#[test]
 fn an_app_has_its_theme_and_its_services() {
     let mut play = Play::new();
     let text = |accent: &str| {

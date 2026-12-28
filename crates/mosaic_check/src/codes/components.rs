@@ -642,6 +642,30 @@ component Save {
 }
 "#,
     ),
+    warning(
+        "key_up.unused",
+        "Nothing here uses a key",
+        "Only the view that used the key hears when it is let go, so `on key_up` needs an `on key` beside it that gives `true`. The views around it and those inside don't count.",
+        r#"
+component Game {
+  state speed = 0
+  Column(focusable: true, on key_up(_) => speed = 0) { "$speed" }
+}
+"#,
+        r#"
+component Game {
+  state speed = 0
+  Column(focusable: true, on key(k) => go(k), on key_up(_) => speed = 0) { "$speed" }
+  func go(k: Key) -> bool {
+    if k.is(.right) {
+      speed = 1
+      return true
+    }
+    return false
+  }
+}
+"#,
+    ),
     error(
         "layout.column_span",
         "Nobody knows whether there are so many columns",

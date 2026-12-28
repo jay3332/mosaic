@@ -103,7 +103,8 @@ program with every component, for looking at them.
   the sides where it has them. Updates of more than 256 bytes are shown at once (mode 2026).
 - **A slow terminal** isn't sent more than it can take: writing never waits, and while something is left, or a connection hasn't answered (`ESC[5n`) after
   1,500 bytes, frames are skipped. What is shown next is what is current then, and keys work meanwhile.
-- **Input** is Kitty's protocol for keys if the terminal has it, else `modifyOtherKeys`, else the old sequences. Where Escape may be a key or a start, it is
+- **Input** is Kitty's protocol for keys if the terminal has it, else `modifyOtherKeys`, else the old sequences. Only the first one tells when a key is
+  let go, and not for Enter, Tab and Backspace. For all others, a key that was used is let go right after it. Where Escape may be a key or a start, it is
   the key after 25 ms (60 ms through SSH). What can't be a key is waited for longer, so that the rest of a sequence isn't typed when a connection pauses.
   Sequences may come in any pieces, and what isn't understood is dropped. Alt with Left, Right, Backspace and Delete, or `ESC b`, `ESC f` and
   `ESC d`, count as the same keys with Control if the program has no use for them: so Option moves by words on a Mac.

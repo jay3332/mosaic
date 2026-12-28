@@ -168,6 +168,7 @@ The value `v` that `render` gives has these members:
   [`v.text`], [All texts, as below],
   [`v.find(r, l)` `v.find_all(r)` `v.has(r, l)` `v.by_id(s)`], [See #sec("tests-finding")],
   [`v.press(k, m)`], [The key `k` with the modifiers `m` goes down and up (#sec("input-keyboard"))],
+  [`v.hold(k, m)`, `v.release(k)`], [The same in two steps. A key that is held doesn't repeat, and one that isn't held can't be let go: then nothing happens],
   [`v.shortcut(s)`], [The same for the key that types `s`, with the shortcut key],
   [`v.type(s)`], [Each grapheme cluster of `s` is typed, one after the other, as with a keyboard. `"\n"` is Enter],
   [`v.resize(w, h)`], [The window gets this size],

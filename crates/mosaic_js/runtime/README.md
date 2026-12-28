@@ -65,6 +65,7 @@ Before the first one, a program with the part `ENTER` (it has `enter`, `exit` or
 | `hover` | `pointerover` `onPointerOver`, `pointerout` `onPointerOut` |
 | `focus`, `blur` | `focusin` `onFocusIn`, `focusout` `onFocusOut` |
 | `key`, `submit`, `focus_group`, layers, `increment`, a `click` on something that isn't a `<button>` | `keydown` `onKeyDown` |
+| `key_up` | `keyup` `onKeyUp`, `focusin` and `focusout` `onKeysMoved`, after those of `focus`, and `addEventListener('blur', onWindowLeft)` |
 | `focus.to`, `focus.clear` | `mousedown` `onMouseDown`, `pointerdown` `onPointerDown` |
 | `TextInput` | `input` `onInput`, `compositionend` `onComposed` |
 | layers with `dismiss` or `.pointer` | `document.addEventListener('pointerdown', onPointed, true)`, `document.addEventListener('click', onClickOutside, true)` |
@@ -395,6 +396,7 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `hover` | `_hover` | `true` or `false` |
 | `focus`, `blur` | `_focus`, `_blur` | |
 | `key` | `_key` | `keyData(e)`. `true` as the result: the key is used |
+| `key_up` | `_release` | the `Key` itself, as it was when the view used it |
 | `change`, `submit` | `_change`, `_submit` | the text |
 | `increment`, `decrement` | `_more`, `_less` | |
 | `wheel` | `onWheel(n0, w => …)` | the `Wheel` |
