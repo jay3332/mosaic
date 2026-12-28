@@ -271,7 +271,7 @@ export const behind = () => {
 };
 export const isShown = el => el.getAttribute('aria-hidden') !== 'true' && !el.inert && (el.checkVisibility?.({ visibilityProperty: true }) ?? true);
 export const isField = el => /^(input|textarea)$/.test(el.localName);
-export const isControl = el => isField(el) || !!el._click || isLink(el) && el.hasAttribute('href');
+export const isControl = el => isField(el) || !!el._click || isLink(el);
 /** The generator marks the elements of `Text`, for tests only. */
 export const isText = el => el.hasAttribute('data-text');
 export const typed = el => el.type === 'password' ? '•'.repeat(count(el.value)) : el.value;

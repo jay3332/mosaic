@@ -4,7 +4,7 @@
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::locale::Directions;
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, Program, TyId};
+use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, PageFact, Program, TyId};
 use mosaic_locale::Locale;
 
 use super::events::Listener;
@@ -23,6 +23,8 @@ pub struct Page {
     pub start: String,
     /// The title without what components say.
     pub title: String,
+    /// What the page is about, as far as the program says it before it runs.
+    pub description: Option<String>,
     /// The HTML between the title and the script.
     pub head: String,
     /// The start of the body, behind the script.
@@ -32,10 +34,16 @@ pub struct Page {
 }
 
 impl Page {
-    /// The HTML before the script. A place can have a title of its own.
-    pub fn before_script(&self, title: Option<&str>) -> String {
+    /// The HTML before the script. A place can have a title and a description of its own.
+    pub fn before_script(&self, title: Option<&str>, description: Option<&str>) -> String {
         let title = super::html::escaped(title.unwrap_or(&self.title), false);
-        format!("{}<title>{title}</title>{}", self.start, self.head)
+        let mut html = format!("{}<title>{title}</title>", self.start);
+        if let Some(text) = description.or(self.description.as_deref()) {
+            html.push_str("<meta name=description");
+            super::html::attribute(&mut html, "content", text);
+            html.push('>');
+        }
+        html + &self.head
     }
 }
 
@@ -272,19 +280,34 @@ impl<'p> Gen<'p> {
             start.push('>');
         }
         let mut html = String::new();
-        if let Some(icon) = app.and_then(|app| app.icon.as_ref()) {
-            html.push_str("<link rel=icon");
-            super::html::attribute(&mut html, "href", &crate::output::asset_address(icon));
-            html.push('>');
-        }
+        // Without a word about it, browsers ask for `/favicon.ico`, which isn't there.
+        let icon = app.and_then(|app| app.icon.as_ref());
+        let icon = icon.map_or_else(
+            || "data:,".to_owned(),
+            |icon| crate::output::asset_address(icon),
+        );
+        html.push_str("<link rel=icon");
+        super::html::attribute(&mut html, "href", &icon);
+        html.push('>');
         Page {
             start,
             title,
+            description: app
+                .and_then(|app| app.windows.first())
+                .and_then(|window| written_description(self.program, window.comp)),
             head: html,
             body: format!("\n<body class={}>", crate::css::WINDOW_CLASS),
             css: plan.sheet.clone(),
         }
     }
+}
+
+/// What a component says that its page is about, if that is always the same.
+pub(crate) fn written_description(program: &Program, comp: CompId) -> Option<String> {
+    let mut page = program.comps[comp].page.iter();
+    let (_, said) = page.find(|(fact, _)| *fact == PageFact::Description)?;
+    let said = super::element::text(&said.expr)?;
+    (!said.is_empty()).then(|| said.to_owned())
 }
 
 /// Looks for what changes the style sheet of the whole program.

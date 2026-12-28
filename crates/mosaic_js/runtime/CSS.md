@@ -46,13 +46,13 @@ The first line that fits decides. The classes of css-mapping.md are the same wha
 |---|---|
 | `TextInput`, `Image`, `Icon`, `draw`, `platform`, `layout` | Those of css-mapping.md |
 | `Layer` | `<dialog>` with `modal`, otherwise `<div popover=manual>`. The runtime makes a popover of the `<dialog>` too |
-| `href` that is constant and not empty, or can be so | `<a href>`; `<div role=link tabindex=0>` if there is another link in it |
+| `href` that is constant and not empty, or can be so | `<a href>`, with `role` where the program computes it or says another one, and with `tabindex=0` where it can be a button instead; `<div role=link tabindex=0>` if there is something in it that can have the focus |
 | the role `.button`; or a handler for `click` and no role, or one of `.checkbox .switch .radio .tab .option .menu_item .combo_box .tree_item` | `<button>`, with `role` for all but the first two. Only if there is nothing in it that can have the focus or be clicked, and no `Layer` except one with `hover_only`; otherwise `<div tabindex=0 role=…>`, which the runtime clicks for Enter and Space |
 | a handler for `click` and any other role | its element from below, with `tabindex=0` |
 | `disabled` that isn't on one of the above, with something inside that can have the focus | `<fieldset disabled>`, with `role` |
-| `role: .heading` | `<h1>` to `<h6>` by a constant `level` (2 if there is none), otherwise `<div role=heading aria-level>` |
+| `role: .heading` | `<h1>` to `<h6>` by a constant `level` (2 if there is none), otherwise `<div role=heading aria-level>`. A component that hands a property on as the level has a copy for each level that a call writes down |
 | `role: .list` whose children all have the role `.list_item`, and those children | `<ul>` and `<li>`, otherwise `role=list` and `role=listitem` |
-| `role: .main`, `.navigation`, `.aside`, `.article`, `.region`, `.search` | `<main>`, `<nav>`, `<aside>`, `<article>`, `<section>`, `<search>` |
+| `role: .main`, `.navigation`, `.aside`, `.article`, `.region`, `.search` | `<main>`, `<nav>`, `<aside>`, `<article>`, `<section>`, `<search>`. In an app without `.main`, the outermost view gets it, or what stands beside its `.banner` and `.footer` |
 | `Text`, inside `<button>`, `<h1>`–`<h6>` or a `<p>` | `<span>` |
 | `Text` | `<p>` |
 | `Span` | `<span>`, or `<a>`, or `<span role=button tabindex=0>` with a handler for `click`; just text if it has no argument besides `text` |

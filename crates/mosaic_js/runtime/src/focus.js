@@ -99,7 +99,7 @@ export const defaultKey = e => {
   if (key === 1 || key === 3) {
     let itself = el.localName === 'button', clicks = el._click && !/^(input|textarea)$/.test(el.localName);
     // Enter follows a link. Space doesn't, it scrolls.
-    if (isLink(el) && el.hasAttribute('href')) clicks = key === 1, itself = clicks && el.localName === 'a';         //?LINK
+    if (isLink(el)) clicks = key === 1, itself = clicks && el.localName === 'a';         //?LINK
     // The browser clicks these itself if the key went down there, and goes on while it is held.
     if (el === e.target && itself) return e.repeat;
     if (clicks) return e.repeat || el.click(), true;

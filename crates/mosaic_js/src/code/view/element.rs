@@ -16,6 +16,8 @@ pub(super) struct Facts {
     /// It can have others.
     role_changes: bool,
     level: Option<i64>,
+    /// Only the running program knows its level.
+    level_changes: bool,
     has_href: bool,
     /// It can always have the focus.
     is_stop: bool,
@@ -187,7 +189,8 @@ impl Facts {
             None
         };
         let role_changes = given > 0 && (role.is_none() || !sure.role);
-        let level = || styles().find_map(|style| constant(style, PropId::Level));
+        let level = styles().find_map(|style| constant(style, PropId::Level));
+        let level = level.and_then(integer);
         let has_href = styles().any(|style| {
             has(style, PropId::Href)
                 && constant(style, PropId::Href).is_none_or(|e| text(e) != Some(""))
@@ -198,7 +201,8 @@ impl Facts {
             kind: node.kind,
             role: role.filter(|role| *role != Role::None && !role_changes),
             role_changes,
-            level: level().and_then(integer),
+            level,
+            level_changes: level.is_none() && styles().any(|style| has(style, PropId::Level)),
             has_href,
             is_stop: is_focusable && sure.focusable,
             clicks: sure.click,
@@ -335,9 +339,11 @@ impl Element {
             return out;
         }
         if facts.has_href {
-            if inside.has_focus || facts.role_changes {
+            if inside.has_focus {
                 (out.role, out.is_stop) = (Some("link"), true);
             } else {
+                // Without an address it is none of the browser's links, but whatever else its role says.
+                out.is_stop = facts.role_changes && other_stop;
                 out.tag = "a";
                 out.plain = "span";
                 out.role = role.filter(|role| *role != R::Link).and_then(known);
@@ -379,6 +385,8 @@ impl Element {
         }
         let is_text = facts.kind == NodeKind::Text;
         match role {
+            // An element can't get another level later.
+            Some(R::Heading) if facts.level_changes => {}
             Some(R::Heading) => match facts.level.unwrap_or(2) {
                 level @ 1..=6 => {
                     out.tag = ["h1", "h2", "h3", "h4", "h5", "h6"][level as usize - 1];

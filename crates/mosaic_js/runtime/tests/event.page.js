@@ -263,6 +263,13 @@ test('links: a button in one is clicked alone, and a handler can change where it
   a._click = () => { a.href = '#elsewhere' }, a.click(), same(await hash(), '#elsewhere');
   a._click = () => { a.setAttribute('href', '/in') }, a._go = place => went.push(place), a.click(), same([went, await hash()], [['/in'], '']);
 });
+test('an <a> without an address is no link: it is a button, or what is around it gets the click', async () => {
+  listen();
+  let a, b;
+  page(`<div><div id=a><a id=b tabindex=0>text</a></div></div>`, (o, find) => { a = find('#a'), b = find('#b'), a._click = say('a') });
+  b.click(), same(taken(), ['a']), b._click = say('b'), b.click(), same(taken(), ['b']);
+  b.focus(), await input('keydown', 'Space'), await input('keyup', 'Space'), await input('keydown', 'Enter'), await input('keyup', 'Enter'), same(taken(), ['b', 'b']);
+});
 test('a link with controls in it is no <a>, and is followed all the same', async () => {
   listen();
   let a, b, went = [];
