@@ -153,7 +153,7 @@ extern c "alpha.h" ‹link¦colour› "alpha" { func alpha() -> int }
 === extern.version
 extern js "alpha"‹ version "1.0"¦› { func alpha() -> int }
 === extern.out
-extern c "alpha.h" { func alpha(out a: ‹int¦Set<int>›) -> int }
+extern c "alpha.h" { func alpha(out a: ‹int¦Map<int, int>›) -> int }
 === extern.out
 extern ‹c "alpha.h"¦js "./alpha.js"› { func alpha(«out a: int») -> int }
 === extern.type
