@@ -289,6 +289,17 @@ impl<'p> Printer<'p> {
             });
             self.put(")");
         }
+        if let Some(of) = &handler.key {
+            self.put(" if ");
+            if let (Some(named), Some(Some(key))) = (of.named, handler.params.first()) {
+                self.name(*key);
+                self.put(".is(.");
+                self.put(named);
+                self.put(")");
+                self.put(if of.conds.is_empty() { "" } else { ", " });
+            }
+            self.conds(&of.conds);
+        }
         match &handler.body[..] {
             [
                 one @ (Stmt::Print(_)

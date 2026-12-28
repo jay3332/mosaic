@@ -1,0 +1,175 @@
+//! What a site says to feed readers and search engines: `std.feed` and `std.facts`.
+
+import std.facts
+import std.feed
+
+app Ana {
+  site = "https://ana.example/kitchen/"
+  route "/feed.xml" =>
+    feed.write(title: "Ana cooks", entries: [feed.Entry("Rice", "/rice", Date(2026, 11, 2))])
+  route "/*rest" => Text("Ana")
+  window Main { Router() }
+}
+
+const kitchen = [
+  facts.Hours(days: [.tuesday, .wednesday, .thursday], from: Time(18), to: Time(23)),
+  facts.Hours(days: [.friday, .saturday], from: Time(18), to: Time(1)),
+]
+
+/// A moment in UTC.
+func moment(text: string) -> Instant = Instant.parse(text) ?? Instant(0.0)
+func is_open(text: string) -> bool = facts.is_open(kitchen, zone: "Europe/Vienna", at: moment(text))
+
+test "a feed" {
+  let entries = [
+    feed.Entry(
+      title: "Salt & pepper",
+      address: "/salt",
+      day: Date(2026, 11, 2),
+      summary: "Less than you think: 1 < 2.",
+    ),
+    feed.Entry(title: "Crème", address: "/crème brûlée", day: Date(2026, 12, 24)),
+    feed.Entry(title: "Elsewhere", address: "https://b.example/a?b=1&c=2", day: Date(2025, 1, 1)),
+  ]
+  let text = feed.write(title: "Ana cooks", entries: entries, about: "Plain food")
+  let expected = """
+    <?xml version="1.0" encoding="utf-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+    <title>Ana cooks</title>
+    <subtitle>Plain food</subtitle>
+    <id>https://ana.example/kitchen/</id>
+    <link href="https://ana.example/kitchen/"/>
+    <updated>2026-12-24T00:00:00Z</updated>
+    <author><name>Ana cooks</name></author>
+    <entry>
+    <title>Salt &amp; pepper</title>
+    <id>https://ana.example/kitchen/salt/</id>
+    <link href="https://ana.example/kitchen/salt/"/>
+    <updated>2026-11-02T00:00:00Z</updated>
+    <summary>Less than you think: 1 &lt; 2.</summary>
+    </entry>
+    <entry>
+    <title>Crème</title>
+    <id>https://ana.example/kitchen/cr%C3%A8me%20br%C3%BBl%C3%A9e/</id>
+    <link href="https://ana.example/kitchen/cr%C3%A8me%20br%C3%BBl%C3%A9e/"/>
+    <updated>2026-12-24T00:00:00Z</updated>
+    </entry>
+    <entry>
+    <title>Elsewhere</title>
+    <id>https://b.example/a?b=1&amp;c=2</id>
+    <link href="https://b.example/a?b=1&amp;c=2"/>
+    <updated>2025-01-01T00:00:00Z</updated>
+    </entry>
+    </feed>
+    """
+  expect text == expected
+}
+
+test "a feed without entries, for a part of a site" {
+  let text = feed.write(title: "News", entries: [], author: "Ana", address: "/news")
+  expect text.contains("<id>https://ana.example/kitchen/news/</id>")
+  expect text.contains("<updated>1970-01-01T00:00:00Z</updated>")
+  expect text.contains("<author><name>Ana</name></author>")
+  expect !text.contains("subtitle")
+  expect !text.contains("<entry>")
+}
+
+test "texts in XML" {
+  expect feed.escape("a < b && \"c\" > 'd'") == "a &lt; b &amp;&amp; &quot;c&quot; &gt; &#39;d&#39;"
+  expect feed.escape("a\0b\u{1f}c\td\n") == "abc\td\n"
+  expect feed.escape("") == ""
+}
+
+test "an article" {
+  let article = facts.article(published: Date(2026, 11, 2), author: "Ana")
+  expect json.encode(article)
+    == "{\"@type\":\"BlogPosting\",\"datePublished\":\"2026-11-02\",\"author\":{\"@type\":\"Person\",\"name\":\"Ana\"}}"
+  let changed = facts.article(published: Date(2026, 11, 2), changed: Date(2026, 12, 1))
+  expect changed.get("dateModified") == .text("2026-12-01")
+  expect changed.get("author") == none
+}
+
+test "a product" {
+  let bowl = facts.product(price: 24.5, currency: "EUR")
+  expect bowl.get("offers")?.get("price") == .number(24.5)
+  expect bowl.get("offers")?.get("priceCurrency") == .text("EUR")
+  expect bowl.get("offers")?.get("availability") == .text("https://schema.org/InStock")
+  expect bowl.get("aggregateRating") == none
+  let cup =
+    facts.product(price: 9.0, currency: "EUR", in_stock: false, brand: "Clay", rating: 4.5, ratings: 12)
+  expect cup.get("offers")?.get("availability") == .text("https://schema.org/OutOfStock")
+  expect cup.get("brand")?.get("name") == .text("Clay")
+  expect cup.get("aggregateRating")?.get("ratingCount") == .number(12.0)
+  expect facts.product(price: 9.0, currency: "EUR", rating: 5.0).get("aggregateRating") == none
+}
+
+test "a restaurant and a shop" {
+  let place = facts.restaurant(
+    street: "Lindengasse 9",
+    postal_code: "1090",
+    city: "Vienna",
+    country: "AT",
+    hours: kitchen,
+    menu: "/menu",
+  )
+  expect place.get("address")?.get("postalCode") == .text("1090")
+  expect place.get("telephone") == none
+  expect place.get("hasMenu") == .text("https://ana.example/kitchen/menu")
+  let friday = place.get("openingHoursSpecification")?.at(1)
+  expect friday?.get("dayOfWeek") == .list([.text("Friday"), .text("Saturday")])
+  expect friday?.get("opens") == .text("18:00")
+  expect friday?.get("closes") == .text("01:00")
+  let always = [facts.Hours(days: Weekday.cases, from: Time(0), to: Time(0))]
+  let shop = facts.shop(street: "Lindengasse 11", city: "Vienna", country: "AT", hours: always)
+  expect shop.get("@type") == .text("Store")
+  expect shop.get("openingHoursSpecification")?.at(0)?.get("closes") == .text("23:59")
+}
+
+test "an event and questions" {
+  let from = moment("2026-12-31T20:00:00+01:00")
+  let party =
+    facts.event(from: from, place: "Zur Linde", city: "Vienna", country: "AT", price: 0.0, currency: "EUR")
+  expect party.get("startDate") == .text("2026-12-31T19:00:00.000Z")
+  expect party.get("endDate") == none
+  expect party.get("location")?.get("name") == .text("Zur Linde")
+  expect party.get("offers")?.get("price") == .number(0.0)
+  let page = facts.questions([("Do you deliver?", "Yes.")])
+  expect page.get("mainEntity")?.at(0)?.get("acceptedAnswer")?.get("text") == .text("Yes.")
+}
+
+test "whether a place is open" {
+  // Thursday, 12 November 2026: from 18:00 to 23:00 in Vienna, which is an hour ahead of UTC.
+  expect !is_open("2026-11-12T16:59:59Z")
+  expect is_open("2026-11-12T17:00:00Z")
+  expect is_open("2026-11-12T21:59:59Z")
+  expect !is_open("2026-11-12T22:00:00Z")
+  // From Friday into Saturday, and from Saturday into Sunday.
+  expect is_open("2026-11-13T23:30:00Z")
+  expect !is_open("2026-11-14T00:00:00Z")
+  expect is_open("2026-11-14T23:59:00Z")
+  expect !is_open("2026-11-15T17:30:00Z")
+  let always = [facts.Hours(days: [.monday], from: Time(0), to: Time(0))]
+  expect facts.is_open(always, zone: "Europe/Vienna", at: moment("2026-11-09T00:00:00Z"))
+  expect !facts.is_open(always, zone: "Europe/Vienna", at: moment("2026-11-09T23:00:00Z"))
+}
+
+test "clocks of other places" {
+  // In summer, the clocks in Vienna are two hours ahead of UTC.
+  expect !is_open("2026-07-02T15:59:00Z")
+  expect is_open("2026-07-02T16:00:00Z")
+  let noon = [facts.Hours(days: Weekday.cases, from: Time(12), to: Time(13))]
+  let is_noon = (zone: string, text: string) => facts.is_open(noon, zone: zone, at: moment(text))
+  expect is_noon("America/New_York", "2026-07-02T16:00:00Z")
+  expect is_noon("Asia/Kolkata", "2026-07-02T06:30:00Z")
+  expect !is_noon("Asia/Kolkata", "2026-07-02T06:29:00Z")
+  expect is_noon("Australia/Sydney", "2026-01-02T01:00:00Z")
+  expect is_noon("UTC", "2026-01-02T12:00:00Z")
+}
+
+test "clocks that nobody knows" {
+  let always = [facts.Hours(days: Weekday.cases, from: Time(0), to: Time(0))]
+  let nowhere = ["Europe", "Nowhere"].join("/")
+  expect !facts.is_open(always, zone: nowhere, at: moment("2026-07-02T16:00:00Z"))
+  expect !facts.is_open(always, zone: "../UTC", at: moment("2026-07-02T16:00:00Z"))
+  expect facts.is_open(always, zone: "UTC", at: moment("2026-07-02T16:00:00Z"))
+}

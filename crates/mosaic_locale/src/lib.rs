@@ -6,7 +6,8 @@
 //!
 //! Numbers come in as decimal text, such as `-1234.5`: the caller has it already, and there is no doubt about rounding.
 
-#![forbid(unsafe_code)]
+// Only the functions of Windows need it.
+#![deny(unsafe_code)]
 
 mod choose;
 mod date;
@@ -16,6 +17,7 @@ mod program;
 mod region;
 mod table;
 mod words;
+pub mod zones;
 
 #[cfg(feature = "data")]
 pub mod compile;

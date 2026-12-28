@@ -72,6 +72,26 @@ fn takes_files_along() {
     );
 }
 
+/// A feed is worked out while building, with the days of its entries.
+#[test]
+fn writes_a_feed() {
+    let folder = Folder::package(
+        "import std.feed\n\nconst teas = [feed.Entry(title: \"Mint & lemon\", address: \"/mint\", day: Date(2026, 12, 24))]\n\n\
+         component Page { \"Tea\" }\n\napp Teas {\n  site = \"https://tea.example/\"\n  route \"/\" => Page()\n  route \"/mint\" => Page()\n  \
+         route \"/feed.xml\" => feed.write(title: \"Teas\", entries: teas)\n}\n",
+    );
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let feed = folder.read("dist/web/feed.xml");
+    for part in [
+        "<title>Mint &amp; lemon</title>",
+        "<id>https://tea.example/mint/</id>",
+        "<updated>2026-12-24T00:00:00Z</updated>",
+    ] {
+        assert!(feed.contains(part), "{part} is missing in {feed}");
+    }
+}
+
 /// The texts of a folder are ready in the program, with the addresses that their pictures have in the browser.
 #[test]
 fn takes_folders_of_texts_along() {

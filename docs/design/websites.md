@@ -2,7 +2,7 @@
 
 How a program in Mosaic becomes a web site: many pages, each of them a file that can be read without a script. This is number 11 of the list in [additions 19](additions.md#19-what-the-web-site-and-a-second-look-at-the-library-asked-for).
 
-**Where it stands.** Contents, routes, `page(…)`, and the files of step 8 are built, and [section 23](#23-what-is-built-and-what-is-different) says how they differ. The rest is designed only. This is how it was when it was designed: The programs below went through today's `mosaic check`, after a small script had put stand-ins in the place of what doesn't exist yet. So the other views, services and functions are right today, and what is new was never run. The CSS that needs a careful browser was tried as small pages in Chromium 159: the switch for light and dark, the bars that stay, a part that asks for its own width, views that wait for the script, and the list of visited pages. Firefox and Safari are still to be tried. Nothing was measured. Numbers with "today" are those of the site that a program in JavaScript makes now (`site/build.mjs`).
+**Where it stands.** Contents, routes, `page(…)`, the wishes of the router, the modules of step 7, and the files of step 8 are built, and [section 23](#23-what-is-built-and-what-is-different) says how they differ. The [table of steps](#21-in-which-order) says what is built of which step. The rest is designed only. This is how it was when it was designed: The programs below went through today's `mosaic check`, after a small script had put stand-ins in the place of what doesn't exist yet. So the other views, services and functions are right today, and what is new was never run. The CSS that needs a careful browser was tried as small pages in Chromium 159: the switch for light and dark, the bars that stay, a part that asks for its own width, views that wait for the script, and the list of visited pages. Firefox and Safari are still to be tried. Nothing was measured. Numbers with "today" are those of the site that a program in JavaScript makes now (`site/build.mjs`).
 
 **What it is, in ten lines**
 
@@ -1426,18 +1426,18 @@ Old addresses like `/guide/state` lead on to `/guide/state/` by themselves on Gi
 
 ## 21 In which order
 
-Each step leaves everything working. Small is under 500 lines with tests, medium up to 1,500, large more.
+Each step leaves everything working. Small is under 500 lines with tests, medium up to 1,500, large more. Steps 1 to 4 and 7 are built, and a part of step 8. Where [section 23](#23-what-is-built-and-what-is-different) says something else than the table, it counts.
 
 | Step | What | Crates and folders | Size | Needs |
 | --- | --- | --- | --- | --- |
-| 1 | **Contents**: `asset.text`, `names`, `bytes`, `value`, computed paths, `[assets]`, `image` as JSON, constants without a limit in the interpreter. **Measure**: 3 MB of Markdown through the parser of `glow` | `mosaic_check`, `mosaic_package`, `mosaic_interp`, `mosaic_ir` (`evaluate.rs`), `std/core` | medium | |
-| 2 | **Routes**: `for` around them, files, `Redirect`, `site`, places in all targets, `http.get("/…")` | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_abi`, `mosaic_c`, `mosaic_rt`, `mosaic_js`, `mosaic_tools`, `std`, `editors` | medium | 1 |
-| 3 | **`page(…)`**, and `window.set_title` goes | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_js`, `mosaic_c`, six examples | small | |
-| 4 | **Wishes of the router** | `std/core/services.mos`, tests | small | |
+| 1 | Built: **Contents**: `asset.text`, `names`, `bytes`, `value`, computed paths, `[assets]`, `image` as JSON, constants without a limit in the interpreter. **Measure**: 3 MB of Markdown through the parser of `glow` | `mosaic_check`, `mosaic_package`, `mosaic_interp`, `mosaic_ir` (`evaluate.rs`), `std/core` | medium | |
+| 2 | Built: **Routes**: `for` around them, files, `Redirect`, `site`, places in all targets, `http.get("/…")` | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_abi`, `mosaic_c`, `mosaic_rt`, `mosaic_js`, `mosaic_tools`, `std`, `editors` | medium | 1 |
+| 3 | Built: **`page(…)`**, and `window.set_title` goes | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_js`, `mosaic_c`, six examples | small | |
+| 4 | Built: **Wishes of the router** | `std/core/services.mos`, tests | small | |
 | 5 | **Scroll of the page**: which one it is, the places when going back, the bars that stay | `mosaic_ir` (which one), `mosaic_js` (`css`), `mosaic_interp`, `mosaic_rt`, `docs/design/css-mapping.md`, `tests/css` | medium | |
 | 6 | **The library without `layout`** in `Bar`, `Disclosure` and lists, `pad` below 0 | `mosaic_layout`, `mosaic_js` (`css`), `mosaic_solver`, `std/ui` | small | |
-| 7 | **`markdown`, `code`, `feed`, `facts`, `url`** | `std`, `mosaic_shell` and `mosaic_js` for zones | medium | 1, tables in texts |
-| 8 | **Pages**: a run with everything unknown that depends on the window, the HTML of it, head, 404, map, check of links. A page without anything live has no script, and any other has the whole one and starts anew, as today | `mosaic_site` (new), `mosaic_interp` (`Made`, unknown), `mosaic_js` (HTML of a page), `mosaic_cli`, `mosaic_tools` | large | 2, 3, 5 |
+| 7 | Built: **`markdown`, `code`, `feed`, `facts`, `url`** | `std`, `mosaic_shell` and `mosaic_js` for zones | medium | 1, tables in texts |
+| 8 | Built in part: **Pages**: a run with everything unknown that depends on the window, the HTML of it, head, 404, map, check of links. A page without anything live has no script, and any other has the whole one and starts anew, as today | `mosaic_site` (new), `mosaic_interp` (`Made`, unknown), `mosaic_js` (HTML of a page), `mosaic_cli`, `mosaic_tools` | large | 2, 3, 5 |
 | 9 | **All forms of a page**: lines, borders, putting together, the switch for `dark`, container queries | `mosaic_interp` (`exec.rs`), `mosaic_site`, `mosaic_js` (`css`) | large | 8 |
 | 10 | **Fixed and live**: values in the page, starting from them, what waits for the script, `<details>`, `draw` as `<svg>` | `mosaic_js` with its runtime, `mosaic_site` | large | 8 |
 | 11 | **From page to page**: the question, speculation rules, `history` of the browser, exchange | `mosaic_js` with `pages.js`, `mosaic_site` | medium | 4, 10 |
@@ -1492,7 +1492,7 @@ Measured like the table in [section 3](#3-contents), for checker and optimizer t
 
 The links take about 3 million of the 10 million steps. A folder with four times as many of them is computed when the program needs it for the first time. Without the parts, both took more than 9 seconds, and the work was thrown away: 10 million steps weren't enough.
 
-Of the [five programs](#five-programs) at the top, the lists of files work as they are written there. `for` around `route` and `site` came after them, see below. What waits: `feed` and `facts`.
+Of the [five programs](#five-programs) at the top, the lists of files work as they are written there. `for` around `route` and `site` came after them, and `feed` and `facts` last, see below.
 
 **Routes**, step 2. The names stand in [chapter 20 of the specification](../../spec/src/chapters/20-apps.typ). Decided on the way:
 
@@ -1517,4 +1517,15 @@ Of the [five programs](#five-programs) at the top, the lists of files work as th
 - **A program whose only route is `/*rest`** decides itself what is at each place, so its links aren't looked at.
 - **`Redirect` is a page without a script** only if the route shows nothing else. A component that does something and then calls `router.replace` keeps the script. Its page says `noindex`, and has the address and the title of where it leads.
 
-What waits: links in the Markdown files that routes write, links between places without the `/` at the end that their files have, sizes of pictures for Open Graph, the two messages about titles and descriptions, `--site`, a map and `404.html` in `mosaic run`, and the module `facts`.
+What waits: links in the Markdown files that routes write, links between places without the `/` at the end that their files have, sizes of pictures for Open Graph, the two messages about titles and descriptions, `--site` and a map and `404.html` in `mosaic run`.
+
+**`feed`, `facts` and `url`**, step 7. Decided on the way:
+
+- **`feed.write`** makes an Atom feed. Next to `title` and the entries it takes `about`, `author`, and the `address` of the page that the feed belongs to. An `Entry` has a `Date`, because that is what the head of a file has. Without `site`, `mosaic check` says `site.missing`, as for a picture.
+- **A feed without entries** has a date in 1970. The time of the build would make another file each time.
+- **`facts`** has `article`, `product`, `restaurant`, `shop`, `event` and `questions`. An `event` begins at an `Instant`, because its place says which clock counts.
+- **`facts.is_open(hours, zone:)`** needs the clock of the place, and not that of the visitor. A browser has the zones, and the runtimes read them from the system. There is no list of zones in the program.
+- **`zone.unknown` is a warning** and no error: new names are added to the list of zones from time to time. It only looks at names that are written out. With a zone that the system doesn't know, nothing is open.
+- **`url.join(from, link)`** says where a link on a page leads. What the design called `url.parts` is `Url.parse`.
+
+What waits: the messages `markdown.unknown` and `markdown.html` of [section 17](#17-messages). In the playground no zone is known.
