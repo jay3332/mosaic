@@ -444,7 +444,19 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
+        let equals = self.tok.span;
         let default = (self.same_line() && self.eat(T::Eq)).then(|| self.ty_next("`=`"));
+        if let Some(default) = &default {
+            let span = equals.to(default.span);
+            self.report(
+                Diagnostic::error(
+                    "syntax.misplaced",
+                    span,
+                    format!("a trait can't say what `{}` is", name.name),
+                )
+                .note("each `extend` with the trait does; `type Item: Hashable` says which traits it must have"),
+            );
+        }
         TraitType {
             docs,
             name,

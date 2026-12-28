@@ -151,6 +151,22 @@ extend Track: Describable {
 "#,
     ),
     error(
+        "trait.cycle",
+        "The trait or the type needs itself",
+        "A trait can't ask for itself, neither with a trait above it nor with a trait of its types, because then nothing could have it. What an `extend` gives for a type of a trait can't need itself either. For values that contain others of their kind, a function that gives a `List<Self>` does.",
+        r#"
+trait Tree {
+  type Child: Tree
+  func children() -> List<Child>
+}
+"#,
+        r#"
+trait Tree {
+  func children() -> List<Self>
+}
+"#,
+    ),
+    error(
         "trait.overlap",
         "The type has the trait twice",
         "A type can have a trait only once, so that it is clear which function is meant. Remove one of the two.",
@@ -171,6 +187,23 @@ struct Track { title: string, year: int }
 extend Track: Describable {
   func describe() -> string = "$title, $year"
 }
+"#,
+    ),
+    error(
+        "trait.unclear_type",
+        "Two traits have a type with this name",
+        "A type parameter with two traits that both have a type `Key` has two of them, so `T.Key` could mean either. A type parameter of its own gives one of them a name, and is found by itself when the function is called.",
+        r#"
+trait Stored { type Key; func stored() -> Key }
+trait Cached { type Key; func cached() -> Key }
+
+func key<T: Stored + Cached>(of: T) -> T.Key = of.stored()
+"#,
+        r#"
+trait Stored { type Key; func stored() -> Key }
+trait Cached { type Key; func cached() -> Key }
+
+func key<K, T: Stored<Key = K> + Cached>(of: T) -> K = of.stored()
 "#,
     ),
     error(

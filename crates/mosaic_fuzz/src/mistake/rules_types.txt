@@ -120,6 +120,12 @@ extend «‹Alpha¦List<int>›: Describable» { func describe() -> string = "al
 trait Alpha { func a() -> int }
 extend int: Alpha { func a() -> int = 1 }
 extend ‹string¦int›: Alpha { func a() -> int = 2 }
+=== trait.cycle
+trait Alpha { type Beta‹¦: Alpha›; func a() -> Beta }
+=== trait.unclear_type
+trait Alpha { type Key; func a() -> Key }
+trait Beta { type ‹Other¦Key›; func b() -> int }
+func gamma<T: Alpha + Beta>(b: T) -> «T.Key» = b.a()
 === generic.bound
 func alpha<T‹: Comparable¦›>(a: T, b: T) -> T = «max(a, b)»
 === type.unknown_member

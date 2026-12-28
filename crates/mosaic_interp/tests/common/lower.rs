@@ -229,7 +229,7 @@ impl Lower {
                 params: params.iter().map(|param| self.ty(param)).collect(),
                 ret: self.ty(ret),
             },
-            TypeKind::Error => panic!("a broken type"),
+            TypeKind::Given(..) | TypeKind::Asked(..) | TypeKind::Error => panic!("a broken type"),
         };
         self.b.ty(made)
     }

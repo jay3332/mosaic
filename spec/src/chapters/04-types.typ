@@ -629,6 +629,8 @@ func net() -> string = shown(Net(width: 5), n => "$n columns")
 The argument gives `S` = `Net`. `Puzzle<int>` is the only `Puzzle` that `Net` has, so `P` is `int`, and the lambda takes an `int`.
 ]
 
+What a trait says about its types is found in this way, too: with `S: Source<Item = T>`, `T` is what the type of `S` gives for `Item`. An argument whose parameter has the type `S.Item` never says what `S` is, because several types can give the same `Item`.
+
 The type arguments of a generic struct, enum or component are found in the same way, with the fields, the payload or the properties as parameters, and so are those of a generic function that is used as a value, from the expected type.
 A type that is written, as in `let g: Game<int, Net>`, lists all its type arguments.
 For a function of a value, the type parameters of its type are known from the value before the dot.
@@ -653,35 +655,81 @@ So `min(x, 0.5)` is a `float32` if `x` is one, as `x * 0.5` is. Nothing else is 
 
 == Traits <types-traits>
 
-A #term[trait] is a set of functions that a type can have.
+A #term[trait] is a set of functions, constants and types that a type can have.
 
 ```mosaic
 trait Shape {
+  const sides: int
   func area() -> float
   func is_larger(than: Self) -> bool = area() > than.area()
 }
 
 struct Square { side: float }
-extend Square: Shape { func area() -> float = side * side }
+extend Square: Shape {
+  const sides = 4
+  func area() -> float = side * side
+}
 ```
 
-- `Self` is the type that has the trait. A function with a body is a default, for types that don't write their own.
-- `extend T: A { … }` gives the type `T` the trait `A`. It has every function of the trait that has no default, with the same parameters, labels, result and `needs`, and nothing else. A sign that the type has already is left out (#sec("declarations-signs")). Its type parameters can't have bounds that those of the trait don't have.
+- `Self` is the type that has the trait, and has the trait itself. A function with a body is a default, for types that don't write their own, and so is a constant with a value.
+- `extend T: A { … }` gives the type `T` the trait `A`. It has every type of the trait, every constant that has no value there, and every function that has no body, with the same parameters, labels, result and `needs`, and nothing else. A sign that the type has already is left out (#sec("declarations-signs")). Its type parameters can't have bounds that those of the trait don't have.
 - `extend<X: B> List<X>: A { … }` gives it to every such type whose arguments have the bounds.
-- A trait has no types of its own. What differs between its implementations is a type parameter of the trait: `trait Puzzle<P>`.
-- A trait isn't a type. It can stand only after `:` in a bound or an `extend`.
-- The functions of a trait are used like others: `square.area()`, and on types and type parameters `T.zero()` for a `static` one.
+- A constant has the type that the trait says, so the `extend` can leave it out. Its value is a constant expression, worked out for each type that it is used with. In a value that the trait gives, `Self` is that type.
+- A trait isn't a type. It can stand only after `:` in a bound, an `extend` or another trait.
+- The members of a trait are used like others: `square.area()`, and on types and type parameters `T.sides` for a constant and `T.zero()` for a `static` function.
+
+*Traits above.* With `trait Ranked: Named`, a type can have `Ranked` only if it has `Named`, which is given apart. A type parameter with the bound `Ranked` has everything of `Named`, too. In `Ranked`, what comes from `Named` is used with `self.` or `Self.` in front.
 
 *Who may.* An `extend T: A` must be in the package that declares `A` or the package that declares `T`. So no two packages can disagree.
 
-#error-rule("trait.missing_function")[An `extend` with a trait lacks a function of the trait, or has one with another signature, or one that the trait doesn't have.]
+#error-rule("trait.missing_function")[An `extend` with a trait lacks a type, a constant or a function of the trait, or has one with another type or signature, or one that the trait doesn't have.]
 #error-rule("trait.foreign")[A package gives a type a trait, and neither is its own.]
 #error-rule("trait.overlap")[Two `extend`s give the same trait, with the same type arguments of its own, to the same type, or could for some type arguments. No type is a part of itself, so `extend<A> P<A, A>: T` and `extend<A> P<A, List<A>>: T` never do.]
 #error-rule("generic.missing")[A type is used where a trait is needed that it doesn't have.]
 
+#error-rule("trait.cycle")[A trait asks for itself, by a trait above it or a bound of one of its types, or what is given for a type of a trait needs itself.]
+
 *Added functions.* `extend T { … }` adds members to a type of any package. They can have the kinds of members that structs have, except fields and cases.
 #Sec("declarations-extend") says where they can be seen.
 A type may have two functions with the same name if two `extend` blocks have added them and no call fits both: the numbers of arguments that they take don't overlap, or a parameter without a default in one has a label that the other doesn't have. Such a function is always called with that label: a call without it is #code-ref("call.arguments"), also where the other function doesn't fit. So a function that is added somewhere else can make a call an error, but it never changes which function is called.
+
+=== Types that belong to a trait <types-of-traits>
+
+`type X` in a trait asks for a type, and `type X: B` for one that has the trait `B`. Every `extend` with the trait says what it is, with `type X = U`.
+
+```mosaic
+/// Something that gives one item after the other.
+trait Source {
+  type Item
+  mutating func next() -> Item?
+}
+
+struct Countdown { from: int }
+extend Countdown: Source {
+  type Item = int
+  mutating func next() -> int? {
+    if from == 0 { return none }
+    from -= 1
+    return from + 1
+  }
+}
+
+func collect<S: Source>(from: S) -> List<S.Item> {
+  var source = from
+  var all: List<S.Item> = []
+  while let item = source.next() { all.push(item) }
+  return all
+}
+```
+
+- `T.X` is a type if `T` is a type parameter, `Self`, a type without type arguments or another `U.Y`, and exactly one trait of `T` has a type `X`. If `T` is a known type, `T.X` is what its `extend` gives. If a bound of `T` says `X = U`, it is `U`. Otherwise it is only the same type as itself, and has the traits that the trait and the bounds of `T` ask for.
+- `X` alone stands for `Self.X` in the trait and in an `extend` with it. In the `U` of `type X = U`, names mean what they mean outside of the block, and the name of a trait in a bound is never that of a type.
+- In a bound, `<S: Source<Item = int>>` asks for a certain type, and `<S: Source<Item: Hashable>>` for one with a trait. They stand behind the type arguments of the trait, if it has any.
+- A trait that has different operands for the same type has a type for each: with `T: Multiply<float> + Multiply<Rate>`, where `Multiply` has an `Output`, `T.Output` would be two types. A name in the bound tells them apart: `Multiply<Rate, Output = R>`.
+
+A type of a trait has no type parameters, and a trait can't say what it is if an `extend` doesn't.
+
+#error-rule("trait.unclear_type")[`T.X` is written, and two traits of `T` have a type `X` that aren't known to be the same.]
 
 === Built-in traits <types-built-in-traits>
 

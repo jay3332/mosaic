@@ -752,6 +752,7 @@ impl<'a> Checker<'a> {
     fn duty(&mut self, obligation: Obligation) {
         let env = Env {
             generics: obligation.generics.into(),
+            this_trait: obligation.this_trait,
             ..Env::module(ModuleId(0))
         };
         match obligation.duty {

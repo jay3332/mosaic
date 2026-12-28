@@ -41,6 +41,8 @@ pub(crate) struct Obligation {
     pub duty: Duty,
     /// The type parameters around it, which say what their traits are.
     pub generics: Vec<GenericParam>,
+    /// The trait around it, which `Self` has.
+    pub this_trait: Option<TraitId>,
 }
 
 pub(crate) enum Duty {
@@ -312,9 +314,11 @@ impl<'a> Checker<'a> {
             }
         };
         if let Some(duty) = duty {
+            let is_self = scope.this.is_some_and(|this| *self.kind(this) == Ty::SelfTy);
             self.obligations.push(Obligation {
                 duty,
                 generics: Vec::new(),
+                this_trait: scope.of.filter(|_| is_self),
             });
         }
         self.applied(def, ids)
