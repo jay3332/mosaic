@@ -246,6 +246,7 @@ component LogView {
     } else {
       Text("${hits.count} lines in the first ${searched.text()}")
       RowList(
+        label: "Lines",
         items: hits,
         key: hit => "${hit.line}",
         lazy: true,

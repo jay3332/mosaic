@@ -590,7 +590,7 @@ component Tile {
 ///     Button(icon: .archive, on click => archive(some)) { "Archive" }
 ///   }
 /// }
-/// RowList(items: letters, key: l => l.id, chosen: bind picked, …)
+/// RowList(label: "Letters", items: letters, key: l => l.id, chosen: bind picked, …)
 /// ```
 ///
 /// In place of a `Bar`: `SelectionBar(…, min_height: control.bar, pad_end: space.lg, border_bottom: color.line)`.
