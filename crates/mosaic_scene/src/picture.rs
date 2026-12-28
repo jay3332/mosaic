@@ -431,7 +431,7 @@ impl Scene {
                 let (width, height) = (rect.width - left - right, rect.height - top - bottom);
                 tell(own.source, own.fit, width, height, scale);
             }
-            Content::Canvas(drawn) => drawn.each_place(&mut |image, size| {
+            Content::Canvas(drawn) => drawn.each_place(&self.pictures, &mut |image, size| {
                 tell(image, Fit::Cover, size.width, size.height, scale);
             }),
             _ => {}

@@ -124,6 +124,7 @@ const LIBRARY: &[&str] = &[
     "Shortcut",
     "Shown",
     "Size",
+    "Sprite",
     "Sticky",
     "Stop",
     "StorageProblem",

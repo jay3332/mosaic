@@ -132,6 +132,32 @@ test('draw: text, and pictures that load later', async () => {
   const n = times;
   again(), again(), await frames(3), same(times, n + 1), c.style.width = '50px', await frames(3), same([times, c.width], [n + 2, 50 * devicePixelRatio]);
 });
+test('draw: many parts of one picture', async () => {
+  // Red and blue, and below them green and white.
+  const sheet = m.pixelsOf([255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 255, 255, 255], 2);
+  const sprite = (rect, more) => ({ $rect: rect, $part: undefined, $mirrored: false, $rotate: 0, $opacity: 1, $tint: 0xffffffff, ...more }), part = n => box(n % 2, n >> 1, 1, 1);
+  const [red, blue, green, white, none] = ['#ff0000ff', '#0000ffff', '#00ff00ff', '#ffffffff', '#00000000'];
+  let { at } = await drawn(c => {
+    m.drawSprites(c, sheet, [0, 1, 2, 3].map(n => sprite(box(n * 20, 0, 20, 10), { $part: part(n) })), true);
+    // Later ones cover earlier ones, and nothing is where the sheet has nothing.
+    m.drawSprites(c, sheet, [sprite(box(0, 20, 20, 20)), sprite(box(10, 20, 10, 20), { $part: part(3), $tint: 0x00ffffff }), sprite(box(0, 20, 20, 20), { $part: box(2, 0, 1, 1) }), sprite(box(0, 20, 20, 20), { $opacity: 0 })], false);
+    m.drawSprites(c, sheet, [sprite(box(30, 20, 20, 20), { $mirrored: true }), sprite(box(60, 20, 20, 20), { $rotate: 90 }), sprite(box(0, 60, 20, 20), { $rotate: -90, $mirrored: true })], false);
+    c.save(), m.moveBy(c, p(50, 60)), m.turnBy(c, 90), m.clipTo(c, box(0, 0, 10, 20), 0), m.drawSprites(c, sheet, [sprite(box(0, 0, 20, 20))], false), c.restore();
+    m.drawSprites(c, sheet, [sprite(box(70, 60, 20, 20), { $part: part(0), $rotate: 45 })], true), m.drawSprites(c, sheet, [], true);
+  });
+  // No color of a neighbor at the edges, though it is enlarged.
+  same([0, 19, 20, 39, 40, 59, 60, 79, 81].map(x => at(x, 5)), [red, red, blue, blue, green, green, white, white, none]);
+  const corners = (x, y) => [at(x + 2, y + 2), at(x + 17, y + 2), at(x + 2, y + 17), at(x + 17, y + 17)];
+  same([corners(0, 20), corners(30, 20), corners(60, 20)], [[red, '#00ffffff', green, '#00ffffff'], [blue, red, white, green], [green, red, white, blue]]);
+  // Mirrored first and then turned; and turned with the canvas, which cuts off the lower half.
+  same([corners(0, 60), corners(30, 60)], [[red, green, blue, white], [green, red, none, none]]);
+  same([at(80, 70), at(80, 57), at(71, 61), at(88, 78)], [red, red, none, none]);
+  // One color with half of its opacity shows where two overlap, and where there is a gap.
+  for (const smooth of [true, false]) {
+    ({ at } = await drawn(c => { m.moveBy(c, p(-3.3, -2.9)), m.scaleBy(c, 2.7), m.drawSprites(c, sheet, Array.from({ length: 1600 }, (_, n) => sprite(box(n % 40, Math.floor(n / 40), 1, 1), { $part: part(0), $opacity: .5 })), smooth) }));
+    same(new Set(Array.from({ length: 900 }, (_, n) => at(n % 30, Math.floor(n / 30)))).size, 1);
+  }
+});
 test('draw: text without ligatures', () => {
   const drawn = (text, align, ligatures) => {
     const out = [], c = { canvas: document.body, measureText: t => ({ width: t.length * 10 }), fillText: (t, x) => out.push(t, x) }, font = { $family: 'system_mono', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: ligatures };

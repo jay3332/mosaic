@@ -1,10 +1,11 @@
 //! Putting coverage and colors together on a surface.
 
+use crate::color::Color;
 use crate::geom::{Affine, IRect, Point};
 use crate::glyph::PlacedGlyph;
 use crate::kernels::{Blend, Kernels, Ramp, Texture, add_px, div255, scale_px};
 use crate::mask::{Clipped, Mask, RowBuf};
-use crate::paint::{GradientShape, ImagePaint};
+use crate::paint::{BESIDE, GradientShape, ImagePaint, stretched};
 use crate::raster::{Cover, Run, Sink};
 use crate::target::Order;
 
@@ -141,6 +142,8 @@ pub(crate) struct Shader<'a> {
     swapped: bool,
     /// `0..=255`
     opacity: u8,
+    /// A premultiplied color by which those of a picture are multiplied, in the order of what is painted on.
+    tint: Option<u32>,
 }
 
 enum Kind<'a> {
@@ -153,6 +156,15 @@ enum Kind<'a> {
     /// A texture; positions in 32.32 fixed point for the pixel at the origin, and their changes per column and row.
     Texture {
         texture: Texture<'a>,
+        origin: [i64; 2],
+        column: [i64; 2],
+        row: [i64; 2],
+    },
+    /// Pixels that keep their edges, with positions as for a texture.
+    Hard {
+        pixels: &'a [u32],
+        /// Width and height.
+        size: [usize; 2],
         origin: [i64; 2],
         column: [i64; 2],
         row: [i64; 2],
@@ -173,6 +185,7 @@ impl<'a> Shader<'a> {
             replaces: false,
             swapped: false,
             opacity: 255,
+            tint: None,
         }
     }
 
@@ -184,6 +197,7 @@ impl<'a> Shader<'a> {
             replaces: false,
             swapped: false,
             opacity,
+            tint: None,
         }
     }
 
@@ -243,27 +257,29 @@ impl<'a> Shader<'a> {
             replaces: false,
             swapped: false,
             opacity: 255,
+            tint: None,
         })
     }
 
     /// A picture seen through a transform, for painting inside `area`. Nothing if it can't be seen.
     pub fn image(paint: &ImagePaint<'a>, m: &Affine, area: &IRect, order: Order) -> Option<Self> {
         const ONE: f64 = 4_294_967_296.0;
-        let opacity = (paint.opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        let color = paint.factor();
+        let tint = (paint.tint != Color::WHITE).then(|| order.pixel(color));
+        // The tint has it already.
+        let opacity = if tint.is_some() { 255 } else { color.a };
         let (width, height) = (paint.rect.width(), paint.rect.height());
         let image = paint.image;
-        if opacity == 0 || paint.rect.is_empty() || image.width() == 0 || image.height() == 0 {
+        if color.a == 0 || paint.rect.is_empty() || image.width() == 0 || image.height() == 0 {
             return None;
         }
         let texels = f64::from(image.width()) * f64::from(image.height());
         let det = f64::from(m.a) * f64::from(m.d) - f64::from(m.b) * f64::from(m.c);
         let scale = (det.abs() * f64::from(width) * f64::from(height) / texels).sqrt();
         let image = image.for_scale(scale);
-        let map = Map::inverse(m)?.then(
-            Point::new(paint.rect.left, paint.rect.top),
-            f64::from(image.width()) / f64::from(width),
-            f64::from(image.height()) / f64::from(height),
-        );
+        let size = (image.width(), image.height());
+        let (corner, right, down) = stretched(&paint.rect, size, paint.flipped);
+        let map = Map::inverse(m)?.then(corner, right, down);
         // At the center of a pixel, and with whole numbers at the centers of the texture's pixels.
         let fixed = |v: f64| (v * ONE + 0.5).floor() as i64;
         let column = [fixed(map.a), fixed(map.b)];
@@ -273,7 +289,7 @@ impl<'a> Shader<'a> {
             fixed((map.b + map.d) * 0.5 + map.f - 0.5),
         ];
         let pixmap = image.pixmap();
-        let opaque = image.is_opaque() && opacity == 255;
+        let opaque = image.is_opaque() && color.a == 255;
         // Positions are used with 8 bits after the point, rounded.
         let origin = origin.map(|v| v.saturating_add(1 << 23));
         let whole = origin.map(|v| ((v >> 24) & 255 == 0).then_some(v >> 32));
@@ -297,6 +313,7 @@ impl<'a> Shader<'a> {
                 if bounds.contains(area) {
                     return Some(Self {
                         swapped: order != Order::Rgba,
+                        tint,
                         ..Self::pixels(pixmap.pixels(), bounds, opaque, opacity)
                     });
                 }
@@ -307,6 +324,16 @@ impl<'a> Shader<'a> {
                     row,
                 }
             }
+            _ if paint.hard && scale >= 1.0 => Kind::Hard {
+                pixels: pixmap.pixels(),
+                size: [image.width() as usize, image.height() as usize],
+                origin: [
+                    fixed((map.a + map.c) * 0.5 + map.e + BESIDE),
+                    fixed((map.b + map.d) * 0.5 + map.f + BESIDE),
+                ],
+                column,
+                row,
+            },
             _ => Kind::Texture {
                 texture,
                 origin,
@@ -320,6 +347,7 @@ impl<'a> Shader<'a> {
             replaces: false,
             swapped: order != Order::Rgba,
             opacity,
+            tint,
         })
     }
 
@@ -360,7 +388,8 @@ impl<'a> Shader<'a> {
         };
         let at = (y - bounds.top) as usize * bounds.width() + (x0 - bounds.left) as usize;
         let as_they_are = self.opacity == 255 || self.replaces;
-        (as_they_are && !self.swapped).then(|| &pixels[at..at + (x1 - x0) as usize])
+        (as_they_are && !self.swapped && self.tint.is_none())
+            .then(|| &pixels[at..at + (x1 - x0) as usize])
     }
 
     /// Computes the colors of part of a row.
@@ -386,12 +415,21 @@ impl<'a> Shader<'a> {
                 column,
                 row,
             } => {
-                let at = std::array::from_fn(|i| {
-                    origin[i]
-                        .wrapping_add(column[i].wrapping_mul(x0.into()))
-                        .wrapping_add(row[i].wrapping_mul(y.into()))
-                });
-                k.bilinear(out, texture, at, *column);
+                k.bilinear(out, texture, position(origin, column, row, x0, y), *column);
+            }
+            Kind::Hard {
+                pixels,
+                size: [width, height],
+                origin,
+                column,
+                row,
+            } => {
+                let mut at = position(origin, column, row, x0, y);
+                let on = |v: i64, size: usize| (v >> 32).clamp(0, size as i64 - 1) as usize;
+                for to in out.iter_mut() {
+                    *to = pixels[on(at[1], *height) * width + on(at[0], *width)];
+                    at = [0, 1].map(|i| at[i].wrapping_add(column[i]));
+                }
             }
             Kind::Pixels { pixels, bounds } => {
                 let at = (y - bounds.top) as usize * bounds.width() + (x0 - bounds.left) as usize;
@@ -404,7 +442,24 @@ impl<'a> Shader<'a> {
         if self.opacity != 255 {
             k.scale(out, self.opacity);
         }
+        if let Some(tint) = self.tint {
+            let tint = tint.to_le_bytes().map(u32::from);
+            for to in out.iter_mut() {
+                let [a, b, c, d] = to.to_le_bytes().map(u32::from);
+                let all = [a * tint[0], b * tint[1], c * tint[2], d * tint[3]];
+                *to = u32::from_le_bytes(all.map(|v| div255(v) as u8));
+            }
+        }
     }
+}
+
+/// Where a pixel of the picture is in a texture.
+fn position(origin: &[i64; 2], column: &[i64; 2], row: &[i64; 2], x: i32, y: i32) -> [i64; 2] {
+    [0, 1].map(|i| {
+        origin[i]
+            .wrapping_add(column[i].wrapping_mul(x.into()))
+            .wrapping_add(row[i].wrapping_mul(y.into()))
+    })
 }
 
 /// Memory for rows of pixels, kept from one shape to the next.

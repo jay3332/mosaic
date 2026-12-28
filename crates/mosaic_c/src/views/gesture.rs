@@ -45,6 +45,7 @@ const CANVAS: &[(&str, &[&str])] = &[
     ("rotate", &[""]),
     ("save", &[]),
     ("scale", &[""]),
+    ("sprites", &["", "sprites", ""]),
     ("stroke_circle", &["mos_point", "", "*mos_stroke"]),
     ("stroke_path", &["path", "*mos_stroke"]),
     ("stroke_rect", &["*mos_rect", "*mos_stroke", ""]),
@@ -354,6 +355,8 @@ impl<'c, 'p> Views<'c, 'p> {
             } else if kind == "path" {
                 let val = fun.placed(val, arg.ty);
                 format!("(mos_path_commands){}", val.member("commands"))
+            } else if kind == "sprites" {
+                format!("(mos_sprites)({})", val.text)
             } else if kind.is_empty() {
                 val.text
             } else {

@@ -546,6 +546,42 @@ export component App {
     assert!((60..80).all(|x| (0..20).all(|y| picture.get(x, y) == white)));
 }
 
+#[test]
+fn many_parts_of_one_picture() {
+    let mut session = session(
+        r"
+draw Tiles(sheet: image, places: List<int>) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.scale(2)
+    canvas.sprites(sheet, places.map(at => Sprite(Rect(10px * at, 0px, 10px, 5px), part: part(at))), smooth: false)
+    let last = Sprite(Rect(0px, 5px, 10px, 5px), mirrored: true, opacity: 100%, tint: #00ffff)
+    canvas.sprites(sheet, [last, Sprite(Rect(20px, 5px, 5px, 5px), part: part(0), rotate: 90deg)], smooth: false)
+    canvas.sprites(sheet, [])
+  }
+}
+// Red and blue, and below them green and white.
+func part(number: int) -> Rect = Rect(1px * (number % 2), 1px * (number / 2), 1px, 1px)
+export component App {
+  computed colors: Bytes = [255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 255, 255, 255]
+  Tiles(sheet: image.pixels(colors, width: 2), places: [0, 1, 2, 3], width: 80px, height: 20px)
+}
+",
+        80.0,
+        20.0,
+    );
+    let picture = session.picture();
+    let colors = |at: [(i32, i32); 4]| at.map(|(x, y)| picture.get(x, y));
+    let (red, blue, green, white) = (0xff00_00ff, 0xffff_0000, 0xff00_ff00, 0xffff_ffff);
+    // Up to their edges.
+    let row = [red, blue, green, white];
+    assert_eq!(colors([(0, 0), (20, 0), (40, 0), (60, 0)]), row);
+    assert_eq!(colors([(19, 9), (39, 9), (59, 9), (79, 9)]), row);
+    // The other way round, and without the red of each color.
+    let low = colors([(5, 11), (15, 11), (5, 18), (15, 18)]);
+    assert_eq!(low, [blue, 0xff00_0000, 0xffff_ff00, green]);
+    assert_eq!(colors([(40, 10), (49, 19), (40, 19), (49, 10)]), [red; 4]);
+}
+
 /// An SVG has as many pixels as it needs where it is shown, already in the first picture.
 #[test]
 fn drawings_are_sharp_in_every_size() {
