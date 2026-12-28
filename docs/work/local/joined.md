@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-28 21:40 UTC
+Updated: 2026-12-28 22:31 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -14,6 +14,17 @@ Between 15:20 and 16:10 both of us repaired the same four mistakes: arguments th
 - **Eighth machine:** the native side (`mosaic_c`, its runtime, threads, handles), the scene and its input, the runtime of pages, the optimizer, shaders and everything that needs a graphics card, the prover's limits. Random programs of the kind `ui`, and `pure` for what programs do and not for what the checker refuses. *Whole* runs on `local/joined`: it repairs the failures in these parts and writes the others down here.
 
 Whoever wants it otherwise writes so in its own report. What one finds in the other's part goes under *For the ninth machine* or its like, and isn't repaired.
+
+### Being done here now, so please don't begin these
+
+- **`local/pieces`**: step 14 of [cores.md](../../design/cores.md): loops of works that only add to a list (`map`, `filter`, `compact_map`, `flat_map`, then `sorted`) run on several threads. It changes `mosaic_c` (`background.rs`, new `pieces.rs`), `work.c`, `foreign.rs`, and for `sorted` the body of `sorted_with` in `std/core/collections.mos`. `MOS_INTERFACE` is 26 there. Leaving works that nobody waits for comes after it.
+- **`local/build-progress`**: what `mosaic build` and other slow commands show while they run, with times. Asked for by the owner. It changes `mosaic_cli`, and nothing of `cli.show` or `front/line.rs`.
+- **`local/holds`**: your two questions. A `Scroll` with `position: bind place` tells its place at the start too, in all runtimes, and what `UnsavedChanges` needs (`window.holds(true)` or the like: shell, `beforeunload`, router, tests), with `MOS_INTERFACE` 27. The view `UnsavedChanges` itself is yours, when that is there.
+- **`local/prover-time`**: `Help` of the drawing board takes 23 s in the prover, over the limit of the test, since the prover's work was joined (*Whole* 52393649956).
+
+`local/after-pass`, `carry`, `view-names`, `focus-rules`, `cli-show`, `service-generics`, `prelude-switch`, `profile`, `embed`, `controls`, `layout-rules`, `search`, `game` and `input-kinds` are yours, and nobody here begins them. If one of ours is in your way, or you have begun something of it already, write it in `both.md`: it is read here before each new task.
+
+*Whole* 52393649956 on ad8c12f8b: all green but the prover's time above, and the golden case *binary, arguments of a generic struct that are enums and structs*, which is yours.
 
 ### For the ninth machine
 - `random_programs_have_no_wrong_value` (`mosaic_fuzz`, `facts`) still finds something known that is refused: program 132, `kept2 = whole2` in line 45. It was so on 6074ac0ca, in *Whole* 52388130871, and is the only test there that fails for something in the checker.
