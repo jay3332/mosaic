@@ -3,6 +3,7 @@
 #ifndef MOSAIC_WORK_H
 #define MOSAIC_WORK_H
 
+#include "foreign.h"
 #include "inst.h"
 
 // `in_background(work)`: `kind` is that of the result, and `run` calls the function value.
@@ -52,6 +53,10 @@ MOS_INLINE void mos_mark_text(mos_str s) {
   if (s) mos_str_mark(s);
 }
 
+// Also for them: this work can call foreign functions, and gets this handle, which can be null.
+void mos_mark_calls(void);
+void mos_mark_foreign(mos_foreign f);
+
 // `print`: on another thread the line is kept until the work arrives.
 void mos_say(mos_str line);
 #else
@@ -62,6 +67,8 @@ MOS_INLINE mos_task *mos_background_apart(const mos_work_kind *kind, mos_fn *giv
 }
 MOS_INLINE void mos_mark_all(const void *block, void (*inside)(const void *block)) { MOS_UNUSED(block), MOS_UNUSED(inside); }
 MOS_INLINE void mos_mark_text(mos_str s) { MOS_UNUSED(s); }
+MOS_INLINE void mos_mark_calls(void) {}
+MOS_INLINE void mos_mark_foreign(mos_foreign f) { MOS_UNUSED(f); }
 MOS_INLINE void mos_say(mos_str line) { mos_print(line); }
 #endif
 

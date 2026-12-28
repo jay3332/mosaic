@@ -6,20 +6,39 @@ static mos_foreign mos_newest;
 // `mos_work_wait`, from the first async call on: programs without any don't need this part of the library.
 static void (*mos_foreign_wait)(uint64_t line);
 
+static uint64_t mos_last_line;
+
+// The list of open handles.
+#if defined(MOS_THREADS)
+MOS_PER_THREAD uint64_t mos_work_line;
+static bool list_is_busy;
+static void lock_list(void) {
+  while (__atomic_test_and_set(&list_is_busy, __ATOMIC_ACQUIRE)) {} // for a few instructions
+}
+static void leave_list(void) { __atomic_clear(&list_is_busy, __ATOMIC_RELEASE); }
+#define MOS_WORK_LINE mos_work_line
+#else
+#define lock_list() ((void)0)
+#define leave_list() ((void)0)
+#define MOS_WORK_LINE 0
+#endif
+
 mos_foreign mos_foreign_new(void *handle, void (*close)(void *handle)) {
   mos_foreign f = (mos_foreign)mos_alloc(sizeof *f);
   f->owners = 1;
-  f->line = 0;
+  f->line = MOS_WORK_LINE;
   f->handle = handle;
   f->close = close;
   f->newer = NULL;
+  lock_list();
   f->older = mos_newest;
   if (mos_newest) mos_newest->newer = f;
   mos_newest = f;
+  leave_list();
   return f;
 }
 
-static void *mos_foreign_unlink(mos_foreign f) {
+static void *mos_foreign_unlink(mos_foreign f) { // with the list
   void *handle = f->handle;
   if (!handle) return NULL;
   f->handle = NULL;
@@ -29,31 +48,53 @@ static void *mos_foreign_unlink(mos_foreign f) {
   return handle;
 }
 
+// Until no other thread has it. A work has the lines of all its handles.
+static void wait_for_line(uint64_t line) {
+  if (line && !MOS_WORK_LINE) mos_foreign_wait(line);
+}
+
 void mos_foreign_free(mos_foreign f) {
   void (*close)(void *) = f->close;
+  lock_list();
   void *handle = mos_foreign_unlink(f);
+  leave_list();
   mos_free(f, sizeof *f);
   if (handle && close) close(handle);
 }
 
 void *mos_foreign_get(mos_foreign f, mos_at at) {
+  wait_for_line(f->line); // before the look: another thread can have closed it
   if (MOS_UNLIKELY(!f->handle)) mos_stop_text("extern.closed", "a closed handle was given to a foreign function", at);
-  if (f->line) mos_foreign_wait(f->line);
   return f->handle;
 }
 
 void *mos_foreign_take(mos_foreign f, mos_at at) {
   mos_foreign_get(f, at);
-  return mos_foreign_unlink(f);
+  lock_list();
+  void *handle = mos_foreign_unlink(f);
+  leave_list();
+  return handle;
 }
 
 void mos_foreign_end(void) {
-  while (mos_newest) {
+  uint64_t waited = 0;
+  for (;;) {
+    lock_list();
     mos_foreign f = mos_newest;
-    if (f->line) mos_foreign_wait(f->line);
+    if (!f) break;
+    uint64_t line = f->line;
+    if (line != waited) {
+      leave_list();
+      wait_for_line(line);
+      waited = line;
+      continue; // the thread that had it can have closed and freed it, or made others
+    }
+    void (*close)(void *) = f->close;
     void *handle = mos_foreign_unlink(f);
-    if (f->close) f->close(handle);
+    leave_list();
+    if (close) close(handle);
   }
+  leave_list();
 }
 
 const char *mos_foreign_text(mos_str s, mos_at at) {
@@ -185,13 +226,23 @@ mos_foreign_call *mos_foreign_call_new(uint32_t size, void (*run)(mos_work *work
 }
 
 void *mos_foreign_lend(mos_foreign f, mos_foreign_call *call, mos_at at) {
-  static uint64_t last;
   if (MOS_UNLIKELY(!f->handle)) mos_stop_text("extern.closed", "a closed handle was given to a foreign function", at);
-  if (!f->line) f->line = ++last;
+  if (!f->line) f->line = ++mos_last_line;
   mos_foreign_wait = mos_work_wait;
   MOS_PACK(&call->lines, f->line);
   return f->handle;
 }
+
+#if defined(MOS_THREADS)
+uint64_t mos_foreign_new_line(void) {
+  mos_foreign_wait = mos_work_wait;
+  return ++mos_last_line;
+}
+uint64_t mos_foreign_line(mos_foreign f) {
+  if (!f->line) f->line = mos_foreign_new_line();
+  return f->line;
+}
+#endif
 
 mos_task *mos_foreign_call_start(mos_foreign_call *call, const mos_task_kind *kind) {
   mos_task *op = mos_op_new(kind);

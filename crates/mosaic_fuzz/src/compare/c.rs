@@ -4,10 +4,10 @@ use std::process::Command;
 use std::rc::Rc;
 use std::time::Duration;
 
-use mosaic_base::SourceMap;
+use mosaic_base::{IndexVec, SourceMap, Symbol};
 use mosaic_c::driver::{Build, Compiler, Links};
 use mosaic_c::{File, Options, Target};
-use mosaic_ir::{FuncId, Optimize, Program};
+use mosaic_ir::{Expr, ExprKind, Func, FuncBody, FuncId, Optimize, Program, Ty, TypeTable};
 
 use super::batch::{self, Batch, Unbuilt};
 use super::check::{Accepted, Checker};
@@ -24,11 +24,13 @@ pub enum Way {
     Release,
     /// What clang makes for people who write the program.
     Dev,
+    /// A release by clang that does everything as a work in the background, on another thread.
+    Apart,
 }
 
 impl Way {
     /// All of them.
-    pub const ALL: [Self; 3] = [Self::Checked, Self::Release, Self::Dev];
+    pub const ALL: [Self; 4] = [Self::Checked, Self::Release, Self::Dev, Self::Apart];
 
     /// What findings are called.
     pub fn name(self) -> &'static str {
@@ -36,6 +38,7 @@ impl Way {
             Self::Checked => "c",
             Self::Release => "c-gcc",
             Self::Dev => "c-dev",
+            Self::Apart => "c-apart",
         }
     }
 
@@ -43,7 +46,9 @@ impl Way {
         let target = Target::host();
         let mut options = match self {
             Self::Dev => Options::develop(target),
-            Self::Checked | Self::Release => Options::release(target, Optimize::Balanced),
+            Self::Checked | Self::Release | Self::Apart => {
+                Options::release(target, Optimize::Balanced)
+            }
         };
         options.sanitize = self == Self::Checked;
         options.check_core = true;
@@ -139,10 +144,39 @@ const SCENE: [(&str, &str); 4] = [
     ),
 ];
 
+/// A program in which each of these functions runs in the background, in a new function that waits for it.
+fn in_works(program: &Program, mains: &[FuncId]) -> (Program, Vec<FuncId>) {
+    let mut program = program.clone();
+    let task = program.types.intern(Ty::Task(TypeTable::VOID));
+    let mains = (mains.iter())
+        .map(|main| {
+            let of = program.funcs[*main].clone();
+            let work = Expr::new(ExprKind::Background(*main, Vec::new()), task, of.span);
+            let body = Expr::new(ExprKind::Await(Box::new(work)), TypeTable::VOID, of.span);
+            program.funcs.push(Func {
+                name: Symbol::new(&format!("{}_apart", of.name)),
+                locals: IndexVec::default(),
+                is_async: true,
+                is_pure: false,
+                body: FuncBody::Expr(body),
+                ..of
+            })
+        })
+        .collect();
+    (program, mains)
+}
+
 impl Batch for C {
     fn build(&mut self, program: &Rc<Program>, mains: &[FuncId]) -> Result<(), Unbuilt> {
         self.clean();
         self.count = mains.len();
+        let mut apart = None;
+        let (program, mains) = if self.way == Way::Apart {
+            let (program, mains) = apart.insert(in_works(program, mains));
+            (&*program, &mains[..])
+        } else {
+            (&**program, mains)
+        };
         let options = self.way.options(mains);
         let output = mosaic_c::generate(program, &SourceMap::default(), &options);
         // Services, tasks and the like belong to a component, which the generator of views makes.

@@ -45,14 +45,15 @@ struct mos_apart {
   uint8_t state;      // written by the thread, and read here when it has arrived
   bool is_cancelled;  // written here, and read by the thread before it begins
   mos_stop_kept stop;
-  mos_strs lines;
+  mos_strs printed;
+  mos_pack lines; // the first is its own, and the others are those of its handles; none if it calls no foreign functions
   double result[]; // aligned for everything
 };
 
 static MOS_PER_THREAD mos_apart *now; // what this thread works on
 
 void mos_say(mos_str line) {
-  if (now) mos_strs_push(&now->lines, mos_str_keep(line));
+  if (now) mos_strs_push(&now->printed, mos_str_keep(line));
   else mos_print(line);
 }
 
@@ -61,6 +62,7 @@ static MOS_PER_THREAD struct to_mark {
   void (*inside)(const void *block);
 } *to_mark;
 static MOS_PER_THREAD uint32_t mark_count, mark_room;
+static mos_pack to_wait; // `lines` of the work that is being started
 
 void mos_mark_all(const void *block, void (*inside)(const void *block)) {
   if (!block || !mos_mark(block) || !inside) return;
@@ -70,6 +72,17 @@ void mos_mark_all(const void *block, void (*inside)(const void *block)) {
     mark_room = room;
   }
   to_mark[mark_count++] = (struct to_mark){block, inside};
+}
+
+void mos_mark_calls(void) {
+  uint64_t line = mos_foreign_new_line();
+  MOS_PACK(&to_wait, line);
+}
+void mos_mark_foreign(mos_foreign f) {
+  if (!f) return;
+  uint64_t line = mos_foreign_line(f);
+  MOS_PACK(&to_wait, line);
+  mos_mark(f);
 }
 
 static void drop_fn(mos_apart *a) {
@@ -82,6 +95,7 @@ static void run_apart(mos_work *work) {
   mos_apart *before = now; // there is one if the system gave no thread and this runs in place
   mos_stop_kept *outer = mos_stop_keeps;
   now = a, mos_stop_keeps = &a->stop;
+  if (a->work.line_count) mos_work_line = a->work.lines[0];
   if (setjmp(a->stop.goal) == 0) {
     a->kind->run(a->fn, a->result);
     drop_fn(a);
@@ -90,14 +104,15 @@ static void run_apart(mos_work *work) {
     // What it had made stays behind: nobody knows who has it. The program stops too, unless nobody waits any more.
     a->state = HAS_STOPPED;
   }
-  now = before, mos_stop_keeps = outer;
+  now = before, mos_stop_keeps = outer, mos_work_line = 0;
   if (!mos_is_main) mos_thread_ends();
 }
 
 static void apart_done(mos_work *work, mos_op *op) {
   mos_apart *a = (mos_apart *)(void *)work;
-  if (op) MOS_EACH(mos_str, line, a->lines) mos_print(*line);
-  mos_strs_drop(a->lines);
+  if (op) MOS_EACH(mos_str, line, a->printed) mos_print(*line);
+  mos_strs_drop(a->printed);
+  mos_pack_end(&a->lines);
   if (a->state == WAITS) drop_fn(a);
   if (op && a->state == HAS_STOPPED) mos_stop(a->stop.code, a->stop.message, a->stop.bytes, a->stop.at);
   if (a->state == HAS_STOPPED) free(a->stop.message);
@@ -112,6 +127,7 @@ void mos_apart_cancel(mos_task *task) {
 }
 
 mos_task *mos_background_apart(const mos_work_kind *kind, mos_fn *given, void (*mark)(const void *fn)) {
+  mos_pack_start(&to_wait);
   if (mark) mark(given);
   while (mark_count) {
     struct to_mark next = to_mark[--mark_count];
@@ -121,10 +137,15 @@ mos_task *mos_background_apart(const mos_work_kind *kind, mos_fn *given, void (*
   mos_apart *a = mos_alloc(size);
   memset(a, 0, size);
   a->work.run = run_apart, a->work.done = apart_done;
-  a->kind = kind, a->fn = given, a->size = size, a->lines = (mos_strs)&mos_no_items;
+  a->kind = kind, a->fn = given, a->size = size, a->printed = (mos_strs)&mos_no_items;
+  a->lines = to_wait;
+  if (to_wait.at == to_wait.first) a->lines.at = a->lines.first;
+  a->work.lines = (const uint64_t *)(const void *)a->lines.at, a->work.line_count = (uint32_t)(a->lines.count / sizeof(uint64_t));
   mos_apart_task *t = (mos_apart_task *)mos_op_new(&kind->apart);
   t->apart = a;
-  mos_background_start(&t->task, &a->work);
+  // Those with lines run when nobody else has them, and all others when a processor is free.
+  if (a->work.line_count) mos_work_start(&t->task, &a->work);
+  else mos_background_start(&t->task, &a->work);
   return &t->task;
 }
 #endif

@@ -11,7 +11,7 @@ use mosaic_ir::visit::{Visitor, VisitorMut, read, write};
 use mosaic_ir::{Expr, ExprKind, Func, FuncBody, FuncId, GlobalId, Local, Program, Ty, TyId};
 
 use crate::context::Cx;
-use crate::maps::HashSet;
+use crate::maps::{HashMap, HashSet};
 use crate::target::System;
 
 /// The function: `async func in_background<T>(work: () -> T) -> T`.
@@ -106,11 +106,11 @@ impl VisitorMut for Lower {
 
 /// The works that run on another thread, by the functions that do them: what goes in and comes out is data, and everything that they reach is made for
 /// several threads. Tests run them in place, so that they are the same each time.
-pub(crate) fn apart(cx: &Cx) -> HashSet<FuncId> {
+pub(crate) fn apart(cx: &Cx) -> HashMap<FuncId, Apart> {
     let options = cx.options;
     let is_web = options.page || options.target.system == System::Wasm;
     if options.tests || is_web || options.library.is_some() {
-        return HashSet::default();
+        return HashMap::default();
     }
     let mut works = Works {
         program: cx.program,
@@ -118,8 +118,17 @@ pub(crate) fn apart(cx: &Cx) -> HashSet<FuncId> {
     };
     read::walk_program(&mut works, cx.program);
     (works.found.into_iter())
-        .filter(|func| can_be_apart(cx, *func))
+        .filter_map(|func| Some((func, can_be_apart(cx, func)?)))
         .collect()
+}
+
+/// How a work runs on another thread.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Apart {
+    /// It only computes.
+    Computes,
+    /// It can call functions of C.
+    Calls,
 }
 
 /// The functions that are given to [`WORK`].
@@ -141,14 +150,14 @@ impl Visitor for Works<'_> {
     }
 }
 
-fn can_be_apart(cx: &Cx, work: FuncId) -> bool {
+fn can_be_apart(cx: &Cx, work: FuncId) -> Option<Apart> {
     let f = &cx.program.funcs[work];
     let mut captures = f.locals.iter().take(f.captures as usize);
     if cx.has_instance(work)
-        || !cx.can_cross(f.ret)
-        || !captures.all(|local| cx.can_cross(local.ty))
+        || !cx.can_come_out(f.ret)
+        || !captures.all(|local| cx.can_go_in(local.ty))
     {
-        return false;
+        return None;
     }
     let mut reach = Reach {
         cx,
@@ -156,16 +165,21 @@ fn can_be_apart(cx: &Cx, work: FuncId) -> bool {
         funcs: HashSet::default(),
         globals: HashSet::default(),
         is_free: true,
+        calls: false,
     };
     while let Some(func) = reach.waiting.pop() {
         if reach.funcs.insert(func) {
             reach.function(func);
         }
         if !reach.is_free {
-            return false;
+            return None;
         }
     }
-    true
+    Some(if reach.calls {
+        Apart::Calls
+    } else {
+        Apart::Computes
+    })
 }
 
 /// Everything that a work can call.
@@ -175,6 +189,8 @@ struct Reach<'c, 'p> {
     funcs: HashSet<FuncId>,
     globals: HashSet<GlobalId>,
     is_free: bool,
+    /// Foreign functions.
+    calls: bool,
 }
 
 impl Reach<'_, '_> {
@@ -215,7 +231,14 @@ impl Reach<'_, '_> {
                 self.is_free &=
                     name != WORK && !of_window.iter().any(|start| name.starts_with(start));
             }
-            FuncBody::Extern(..) | FuncBody::None => self.is_free = false,
+            // A function that C gets can come back to the thread of the program later.
+            FuncBody::Extern(of, _) => {
+                let gives_functions = (f.locals.iter())
+                    .any(|local| matches!(program.types.get(local.ty), Ty::Func { .. }));
+                self.calls = true;
+                self.is_free &= program.externs[*of].lang.as_str() == "c" && !gives_functions;
+            }
+            FuncBody::None => self.is_free = false,
         }
     }
 }
