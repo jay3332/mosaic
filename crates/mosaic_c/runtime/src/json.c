@@ -546,7 +546,6 @@ bool mos_json_read_bool(mos_reader *r, bool *out) {
 }
 
 bool mos_json_read_f64(mos_reader *r, double *out) {
-  if (first(r) == 'n') return *out = NAN, true;
   if (!is_number(r)) return expected(r, "a number");
   mos_read_f64(r->text + r->now.at, plain_end(r, r->now.at) - r->now.at, out);
   return true;

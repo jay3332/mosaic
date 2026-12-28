@@ -672,7 +672,7 @@ In this order, each after two real programs have used what comes before it.
 
 ## 17 What five translated programs asked for
 
-*Missing* of the rules: tokens of libraries (27). Of the small additions: `focus.back()` (43), and in tests `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40). `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. Lambdas that take a tuple apart (32), `{ … }` for any `View` (68), the two corners of `Anchor` (50), `Motions` (28) and `watch` of a part of a struct (60) are built.
+*Missing* of the small additions: `focus.back()` (43), and in tests `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40). `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. Lambdas that take a tuple apart (32), `{ … }` for any `View` (68), tokens of libraries (27), the two corners of `Anchor` (50), `Motions` (28) and `watch` of a part of a struct (60) are built.
 
 Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`local/ports.md`](../work/local/ports.md), entries 1 to 71 with the smallest example of each). What is a plain mistake is on the board. These are the decisions about the language. A number in brackets is the entry there.
 
@@ -776,7 +776,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 
 ## 19 What the web site and a second look at the library asked for
 
-*Missing* of the rules: `blur` of what is around (76), `focusable: false` in a `focus_group` (L 8), `focus.to` in the components around (66), `drag_axis` (35), `#part` in a scene (39), `min_height` in a `Scroll` (60), weights in a row as wide as its content (L 12), `gap` below 0 (44), and the error for `null` in place of a number (10). Of the language: `TextPart` and components in a text (65), and `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41, 43 and 46.
+*Missing* of the rules: `blur` of what is around (76), `focusable: false` in a `focus_group` (L 8), `focus.to` in the components around (66), `drag_axis` (35), `#part` in a scene (39), `min_height` in a `Scroll` (60), weights in a row as wide as its content (L 12), and `gap` below 0 (44). Of the language: `TextPart` and components in a text (65), and `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41, 43 and 46.
 
 One program is now the web site of Mosaic itself, with 77 previews and five tutorials ([`local/site.md`](../work/local/site.md), entries 1 to 79, here with their number alone). And all 75 components were redrawn by somebody who looked at each of them as a designer ([`local/look.md`](../work/local/look.md), entries L 1 to L 27). What is a plain mistake is on the board. Entries that 17 and 18 have decided aren't repeated.
 
@@ -853,7 +853,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 
 ## 20 What four more programs asked for
 
-*Missing* of the rules: what can be hit (146), and `blur` before the view with the focus goes and `focus.is_typing` (169). Of the events: everything for `Wheel` but `modifiers` (170), all for `Drag`, and the `Pointer` of a `Button` (171). Of the library: `sounds.play` (166), `rest` and `json.decode` of a `Json` (167). Not shown by a program: the speed (178, 179) and what `mosaic docs` says (177, 180).
+*Missing* of the rules: what can be hit (146), and `blur` before the view with the focus goes and `focus.is_typing` (169). Of the events: everything for `Wheel` but `modifiers` (170), all for `Drag`, and the `Pointer` of a `Button` (171). Of the library: `sounds.play` (166), `rest` (167). Not shown by a program: the speed (178, 179) and what `mosaic docs` says (177, 180).
 
 A simulation of smoke, an editor for music, a drawing board and a program that watches servers ([`local/ports-4.md`](../work/local/ports-4.md), entries 146 to 180). They are larger than the programs before them, and three of them are editors, so most of this is about surfaces that one works on.
 
@@ -889,7 +889,7 @@ A simulation of smoke, an editor for music, a drawing board and a program that w
 
 - `font.measure(text, width: 200px)` gives a `TextSize` with `width`, `height` and `lines`, in the same way as a `Text` breaks it (165). It is pure, so it can stand in a `computed`, and is worked out again when a font arrives. `Font` says in its description that widths don't grow evenly with the size.
 - A row of beats begins half a second ahead, because the device may have to be opened first: `sounds.play(tick, at: clock.now() + 500ms)`, and each one after it at its own moment, by the clock of the sound device. It gives a `Playing` with `stop(fade: 20ms)` (166). `background_sound = true` in the `app` lets sounds go on while no window is visible, as `background: true` does for a player: that was open in [15](#15-sound). MIDI is for a package.
-- JSON: a field `rest: Map<string, Json>` with `json.decode(text, rest: "rest")` keeps what the struct doesn't know, and `json.encode` writes it back in its old order (167). `json.decode` also takes a `Json`.
+- JSON: a field `rest: Map<string, Json>` with `json.decode(text, rest: "rest")` keeps what the struct doesn't know, and `json.encode` writes it back in its old order (167). For a `Json`, it is `data.read<Track>()`, and `Json.of(track)` the other way.
 - `storage.problem` says `.full` or `.refused` until a write works again, and the runtime writes a line about it in every build. `clipboard.write_text` is `async` and says whether it worked (168).
 - `Set`: `minus`, `filter`, `any`, `all`, `map` (173). `List.find_last`, `Map.from(pairs)`, `Bytes.base64()` and `hex()` with their way back, `Cursor.resize_diagonal_up` and `_down`, `Stroke(dash_offset:)` (177).
 - `Random(seed: 1)`, a struct with the members of `random`, by the algorithm of chapter 19 (174).
