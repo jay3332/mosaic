@@ -293,7 +293,14 @@ impl<'p> Eval<'p> {
                     };
                 }
                 let value = self.eval(f, on)?;
+                // `map` joins what its function gives only if that is written as an optional, not if a type parameter stands for one.
+                let is_plain = |arg: &LibArg| matches!(&arg.value.ty, Type::Func(_, to) if !matches!(**to, Type::Optional(_)));
+                let wraps = *name == "map" && args.iter().flatten().all(is_plain);
                 let args = self.lib_args(f, args.as_deref().unwrap_or(&[]))?;
+                if let (true, Value::Some(inner)) = (wraps, &value) {
+                    let to = self.apply(library::first(&args), vec![(**inner).clone()])?;
+                    return Ok(Value::optional(Some(to)));
+                }
                 self.pay_first(
                     name,
                     &args,
