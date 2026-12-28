@@ -1,0 +1,9 @@
+// Chapter 7, "Names that are taken": what is wrong is the declaration. After it, `int` still is the type, so nothing else is wrong.
+// `int(…)` was a call of the variable.
+
+func main() {
+  let int = 1
+  print("${int(2.5.round())}")
+}
+
+// error name.reserved in line 5

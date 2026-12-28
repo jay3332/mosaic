@@ -2,7 +2,7 @@
 
 /** Every module. The names that they export are different from each other, so that all can be put into one scope. */
 export const modules = [
-  'stop', 'number', 'text', 'value', 'color', 'json', 'moment', 'tree', 'block', 'task', 'watch', 'env', 'event', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'arrange', 'service', 'outside', 'test', 'hands', 'extern', 'locale',
+  'stop', 'number', 'text', 'value', 'color', 'json', 'moment', 'tree', 'block', 'task', 'watch', 'env', 'event', 'state', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'shader', 'effect', 'ruler', 'arrange', 'service', 'outside', 'test', 'hands', 'extern', 'locale', 'again',
 ];
 
 /**
@@ -17,6 +17,8 @@ export const reserved = 'x y z r d x1 x2 y1 y2 cx cy dx dy rx ry fx fy fr k1 k2 
 export const parts = {
   SCOPE: 'contexts, services, or cells about the surroundings (`provide`, `service`, `follow`)',
   THEME: 'code that reads values of the theme in force (`startThemes`)',
+  WAYS: 'views with a `direction` of their own',
+  DIRECTION: 'texts in several languages, one of which is written from right to left',
   TASKS: 'async functions (`start`)',
   WATCH: '`watch`, or `followHistory`',
   ASYNC: '`async computed`',
@@ -52,9 +54,17 @@ export const parts = {
   HOLD: '`long_press`, `context_menu`',
   TURNED: '`rotate`, `scale`, or a movement with `scale` or `rotate`, together with positions of `Pointer` or `Drag`',
   PRESS: 'DRAG, CLAIM or HOLD',
-  LINK: 'views with `href`',
+  LINK: 'links, in programs where the script has a say in clicks: with ROUTER, OPENS, LAYER, PRESS, `click`, `key` or `disabled`. Browsers follow the others',
+  OPENS: 'links with controls in them, which no browser follows by itself',
   ROUTER: 'links to places in the app',
   ADOPT: 'a first screen that is in the HTML',
   HOME: '`render … with` services, and with that a place of their own',
+  LOOKED: 'tests, which look at a window before the browser has painted it',
+  RESTART: '`view.restart()` in tests',
+  WINDOWS: '`render` in tests',
+  KIND: 'what pressed, in the `Pointer` of a click',
+  PROBLEM: '`storage.problem`',
+  TITLE: '`page` with a `title` (`titled`)',
+  STATE: '`self.hovered`, `self.pressed`, `self.focused` (`statesOf`)',
   DEV: 'development builds',
 };

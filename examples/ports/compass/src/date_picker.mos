@@ -60,13 +60,13 @@ export component DateRangePicker {
         live: .polite,
       )
       IconButton(
-        icon: .chevron_left,
+        icon: .chevron_back,
         label: texts.previous_month,
         disabled: month <= possible.start,
         on click => turn(-1),
       )
       IconButton(
-        icon: .chevron_right,
+        icon: .chevron_forward,
         label: texts.next_month,
         disabled: (months.last ?? month).plus_months(1) > possible.end,
         on click => turn(1),
@@ -123,7 +123,7 @@ export component DateRangePicker {
                   color: color.text,
                   cursor: .pointer,
                   tab_index: if date == cursor { 0 } else { -1 },
-                  when disabled { set opacity = 35%  set cursor = .not_allowed },
+                  when disabled { set opacity = 35%; set cursor = .not_allowed },
                   on click {
                     cursor = date
                     choice = choice.pressed(date)

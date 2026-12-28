@@ -4,7 +4,7 @@ use mosaic_paint::{IRect, Pixmap};
 
 use super::Drawer;
 use super::picture::straight;
-use crate::color::{Depth, OWN, mix};
+use crate::color::{Depth, OWN, ansi, mix, unless_pale};
 use crate::grid::{Cell, attr};
 
 /// Dots in a cell.
@@ -41,6 +41,9 @@ const BLOCKS: [(char, u8); 16] = [
 /// How different the colors of a cell are where nobody would overlook it.
 const EDGE: u32 = 40_000;
 
+/// The same where something with a clear edge begins, such as a dark bar on a black page.
+const CLEAR_EDGE: u32 = 8_000;
+
 /// How different the colors of each dot are on average where a mixture would be another color rather than one between them.
 const APART: u32 = 2_000;
 
@@ -71,7 +74,11 @@ impl Drawer<'_> {
                 return dot;
             }
             let (x, y) = ((x - part.left) * ACROSS, (y - part.top) * DOWN);
-            sharp(dot, areas, x + n as i32 % ACROSS, y + n as i32 / ACROSS)
+            let (color, a) = sharp(dot, areas, x + n as i32 % ACROSS, y + n as i32 / ACROSS);
+            match self.look.depth {
+                Depth::Ansi => (unless_pale(color), a),
+                _ => (color, a),
+            }
         });
         let has_line = line.iter().any(|(_, a)| *a >= SEEN);
         let has_area = area.iter().any(|(_, a)| *a > 0);
@@ -100,8 +107,11 @@ impl Drawer<'_> {
         let dots = area.map(|(color, a)| mix(behind, color, a));
         // The edge of something is more than a line that ends beside it, but not more than one that is in front.
         let is_crossed = (0..8).any(|n| line[n].1 >= SEEN && area[n].1 >= SEEN);
+        // Where every dot is either filled or not, no color is between two others.
+        let is_sharp = area.iter().all(|(_, a)| matches!(a, 0..5 | 251..));
+        let least = if is_sharp { CLEAR_EDGE } else { EDGE };
         let is_edge =
-            area.iter().any(|(_, a)| *a < 128) && error(&dots, 0xff, mean(&dots, 0xff)) > EDGE;
+            area.iter().any(|(_, a)| *a < 128) && error(&dots, 0xff, mean(&dots, 0xff)) > least;
         if has_line && (is_crossed || !is_edge) {
             *cell = match has_area {
                 true => {
@@ -112,8 +122,6 @@ impl Drawer<'_> {
             };
             return;
         }
-        // Where every dot is either filled or not, no color is between two others.
-        let is_sharp = area.iter().all(|(_, a)| matches!(a, 0..5 | 251..));
         let whole = tone(&dots, 0xff, is_sharp);
         let mut best = (error(&dots, 0xff, whole), ' ', 0xff);
         for (letter, filled) in BLOCKS {
@@ -156,14 +164,23 @@ impl Drawer<'_> {
             };
             return;
         }
+        let fg = tone(&dots, filled, is_sharp);
         let bg = if is_empty(!filled) {
             cell.bg
         } else {
             tone(&dots, !filled, is_sharp)
         };
+        if self.look.depth == Depth::Ansi && !is_empty(!filled) && ansi(fg) == ansi(bg) {
+            // Two parts of the same gray aren't a line that has to be told from what is behind it.
+            *cell = Cell {
+                attrs: attr::AREA,
+                ..Cell::blank(bg)
+            };
+            return;
+        }
         *cell = Cell {
             text: letter as u32,
-            fg: tone(&dots, filled, is_sharp),
+            fg,
             attrs: attr::AREA,
             ..Cell::blank(bg)
         };

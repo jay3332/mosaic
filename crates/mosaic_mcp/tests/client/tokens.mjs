@@ -47,6 +47,7 @@ for (const [name, args] of [
   ['icons', { words: 'delete' }],
   ['tree', { component: 'Calendar' }],
   ['render', { component: 'Calendar' }],
+  ['why', { component: 'Calendar', property: 'width' }],
 ]) {
   const { content } = await client.callTool({ name, arguments: args });
   const texts = content.filter((block) => block.type === 'text').map((block) => block.text);

@@ -50,7 +50,7 @@ component Words {
   let width = 340px
   Text(
     text,
-    offset_x: 1px * at.x - width * match across { case start => 0.0  case end => 1.0  case _ => 0.5 },
+    offset_x: 1px * at.x - width * match across { case start => 0.0, case end => 1.0, case _ => 0.5 },
     offset_y: 1px * at.y,
     width: width,
     text_align: across,

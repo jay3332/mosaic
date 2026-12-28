@@ -1,0 +1,92 @@
+//! What went out of a program: requests, files, printed lines and so on.
+
+use std::collections::BTreeMap;
+
+use mosaic_live::Happened;
+
+use super::Offstage;
+use crate::live::request_of;
+
+/// What is known already.
+#[derive(Default)]
+pub(super) struct Known {
+    requests: usize,
+    unanswered: usize,
+    printed: usize,
+    opened: usize,
+    titles: usize,
+    closed: usize,
+    storage: BTreeMap<String, String>,
+    clipboard: Option<String>,
+}
+
+impl Known {
+    /// What is new since the last time.
+    pub fn news(&mut self, outside: &Offstage) -> Vec<Happened> {
+        let mut all = Vec::new();
+        let mut add = |kind: &str, what: String| {
+            all.push(Happened {
+                kind: kind.to_owned(),
+                what,
+            });
+        };
+        let memory = &outside.memory;
+        for request in &memory.requests[self.requests..] {
+            let (kind, what) = request_of(request);
+            add(kind, what);
+        }
+        self.requests = memory.requests.len();
+        for what in &outside.unanswered[self.unanswered..] {
+            // The others are among the requests.
+            if what.starts_with("the file") {
+                add("asked for", what.clone());
+            }
+        }
+        self.unanswered = outside.unanswered.len();
+        for (key, value) in &memory.storage {
+            let value = value.as_str();
+            if self.storage.get(key).map(String::as_str) != Some(value) {
+                add("stored", format!("{key:?} = {value}"));
+                self.storage.insert(key.clone(), value.to_owned());
+            }
+        }
+        self.storage.retain(|key, _| {
+            let stays = memory.storage.contains_key(key);
+            if !stays {
+                add("removed from storage", format!("{key:?}"));
+            }
+            stays
+        });
+        let clipboard = memory
+            .clipboard
+            .as_ref()
+            .map(|text| text.as_str().to_owned());
+        if clipboard != self.clipboard {
+            add(
+                "copied",
+                format!("{:?}", clipboard.as_deref().unwrap_or("")),
+            );
+            self.clipboard = clipboard;
+        }
+        for address in &memory.opened[self.opened..] {
+            add("opened", address.clone());
+        }
+        self.opened = memory.opened.len();
+        for (_, title) in &memory.titles[self.titles..] {
+            add("title", format!("{title:?}"));
+        }
+        self.titles = memory.titles.len();
+        for _ in &memory.closed[self.closed..] {
+            add("closed", "the window".to_owned());
+        }
+        self.closed = memory.closed.len();
+        for line in memory.printed[self.printed..]
+            .iter()
+            .flat_map(|text| text.split('\n'))
+        {
+            add("printed", line.to_owned());
+        }
+        self.printed = memory.printed.len();
+        all
+    }
+}

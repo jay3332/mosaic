@@ -6,7 +6,7 @@ import toaster.{Toaster}
 
 const frame = 16ms
 
-enum Exit { case auto_close  case dismiss  case dismiss_all  case close_button }
+enum Exit { case auto_close, case dismiss, case dismiss_all, case close_button }
 
 /// Shows a toast with the id `job`, lets it go in some way, and shows another one with the same id.
 component Job {

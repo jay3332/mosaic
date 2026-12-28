@@ -1,16 +1,16 @@
 //! paint 306 fit
 //! themes Base Orchard Letterpress Arcade
 
-theme Orchard {
-  look { hue = 145.0  roundness = 2.0 }
+export theme Orchard {
+  look { hue = 145.0, roundness = 2.0 }
 }
 
-theme Letterpress {
-  look { hue = 70.0  accent_hue = 28.0  tint = 4.0  roundness = 0.0  depth = 0.0 }
+export theme Letterpress {
+  look { hue = 70.0, accent_hue = 28.0, tint = 4.0, roundness = 0.0, depth = 0.0 }
 }
 
-theme Arcade {
-  look { hue = 310.0  accent_hue = 340.0  vividness = 1.2  tint = 4.0  dark = true }
+export theme Arcade {
+  look { hue = 310.0, accent_hue = 340.0, vividness = 1.2, tint = 4.0, dark = true }
 }
 
 export component Reminder {

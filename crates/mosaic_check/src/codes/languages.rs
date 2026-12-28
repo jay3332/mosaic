@@ -12,7 +12,7 @@ export struct Person { name: string, age: int }
 export func news(person: Person) -> Words = "${person.name} added a photo".by(person.age)
 "#,
         r#"
-export enum Gender { case female  case male  case other }
+export enum Gender { case female, case male, case other }
 export struct Person { name: string, gender: Gender }
 export func news(person: Person) -> Words = "${person.name} added a photo".by(person.gender)
 "#,

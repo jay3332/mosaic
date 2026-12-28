@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use mosaic_abi::{Axis, Interaction, NodeKind, PropId};
+use mosaic_abi::{Axis, Interaction, NodeKind, PropId, TextDirection};
 use mosaic_text::unicode::{Graphemes, Props};
 use mosaic_text::{Cursor, Rect};
 
@@ -27,6 +27,8 @@ pub(crate) struct InputNode {
     pub multiline: bool,
     /// Shows a dot for every character.
     pub secure: bool,
+    /// Nothing if its letters decide.
+    pub direction: Option<TextDirection>,
     /// `0xRRGGBBAA`, or transparent for the color of the text.
     pub placeholder_color: u32,
     /// The same.
@@ -60,8 +62,11 @@ pub(crate) struct Editor {
 pub(crate) struct Composing {
     /// The text without it.
     pub base: Str,
-    /// What was selected in that. The new text takes its place.
+    /// What was selected in that.
     pub before: Selection,
+    /// The part of that text that the new text takes the place of, in characters: what was selected, or a word that was
+    /// there already.
+    pub over: Range<usize>,
     /// The text on the screen.
     pub shown: Str,
     /// The part of it that is being composed, in characters.
@@ -197,6 +202,15 @@ impl InputNode {
             .caret(self.shown_selection().caret)
     }
 
+    /// How far a field with one line is scrolled up and down: the line stays in the middle of a content box with this
+    /// height.
+    fn to_middle(&self, height: f32) -> f32 {
+        if self.multiline {
+            return 0.0;
+        }
+        (self.block.paragraph.borrow().size().height - height) / 2.0
+    }
+
     /// The most and the least that a field can be scrolled when its content box has a size.
     pub(super) fn limits(&self, width: f32, height: f32) -> (Point, Point) {
         let paragraph = self.block.paragraph.borrow();
@@ -215,25 +229,27 @@ impl InputNode {
             left = left.min(x);
             right = right.max(x);
         }
+        let y = self.to_middle(height);
         if left >= 0.0 && right <= width {
-            return Default::default();
+            return (Point::new(0.0, y), Point::new(0.0, y));
         }
         let most = (right + CARET - width).max(0.0);
-        (Point::new(left, 0.0), Point::new(most, 0.0))
+        (Point::new(left, y), Point::new(most, y))
     }
 
     /// How far it is scrolled when its content box has a size.
     pub fn offset(&self, width: f32, height: f32) -> Point {
-        let Some(editor) = &self.editor else {
-            return Point::default();
+        let offset = match &self.editor {
+            Some(editor) => editor.offset,
+            None => Point::default(),
         };
-        if editor.offset == Point::default() {
-            return editor.offset;
+        if offset.x == 0.0 && (offset.y == 0.0 || !self.multiline) {
+            return Point::new(0.0, self.to_middle(height));
         }
         let (least, most) = self.limits(width, height);
         Point {
-            x: editor.offset.x.clamp(least.x, most.x),
-            y: editor.offset.y.clamp(least.y, most.y),
+            x: offset.x.clamp(least.x, most.x),
+            y: offset.y.clamp(least.y, most.y),
         }
     }
 
@@ -309,9 +325,9 @@ pub(super) fn block_of(node: &Node) -> Option<&Block> {
 /// The content box of a node relative to its corner, in px.
 pub(super) fn content_box(scene: &Scene, ix: u32) -> Rect {
     let node = &scene.nodes[ix];
-    let [top, right, bottom, left] = scene.geometry().insets(&node.layout);
+    let [top, right, bottom, left] = scene.geometry().insets(node);
     // It can be smaller than what is inside while it comes or goes.
-    let rect = node.full_rect(scene.rtl);
+    let rect = node.full_rect();
     Rect {
         x: rect.x - node.rect().x + left,
         y: top,
@@ -502,7 +518,7 @@ pub(super) fn show(scene: &mut Scene, ix: u32, part: Rect) {
         let Some(scroll) = node.scroll() else {
             continue;
         };
-        let [top, _, _, left] = scene.geometry().borders(&node.layout);
+        let [top, _, _, left] = scene.geometry().borders(node);
         let s = scene.window.scale;
         let (left, top) = (left / s, top / s);
         let near = |now: f32, from: f32, size: f32, room: f32| {

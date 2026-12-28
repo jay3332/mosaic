@@ -46,7 +46,7 @@ export struct Bvh {
 
 func in_order(objects: List<Sphere>, axis: Axis) -> List<Sphere> = objects.sorted(by: object => {
   let low = object.bounding_box().low
-  return match axis { case x => low.x  case y => low.y  case z => low.z }
+  return match axis { case x => low.x, case y => low.y, case z => low.z }
 })
 
 extend Bvh: Hittable {

@@ -1,0 +1,24 @@
+//! A `bool?` where a `Tristate` is expected.
+
+struct Line {
+  is_open: bool?
+}
+
+func expanded(line: Line) -> Tristate = line.is_open
+
+func all(of: List<bool?>) -> List<Tristate> = of.map(open => expanded(Line(is_open: open)))
+
+component Group {
+  property is_open: bool?
+  Row(role: .button, label: "Group", expanded: is_open, on click { }) { "Group" }
+}
+
+test "none is unset" {
+  expect all([true, false, none]) == [.on, .off, .unset]
+}
+
+test "a view that can't be opened isn't a closed one" {
+  expect (render Group(is_open: true)).spoken.first == "Group, button, expanded"
+  expect (render Group(is_open: false)).spoken.first == "Group, button, collapsed"
+  expect (render Group(is_open: none)).spoken.first == "Group, button"
+}

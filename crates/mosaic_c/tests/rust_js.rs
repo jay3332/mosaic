@@ -370,7 +370,7 @@ fn a_mistake_in_rust_is_reported() {
 
 /// What a value of each type is after it was packed and unpacked.
 const ECHOES: &str = r#"
-enum Tone { case info  case good  case bad }
+enum Tone { case info, case good, case bad }
 struct Point { x: int8, at: (float, float32), tone: Tone? }
 func e0(x: Map<string, List<int>>) -> Map<string, List<int>> = x
 func e1(x: Set<string>) -> Set<string> = x

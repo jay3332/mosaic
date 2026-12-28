@@ -1,8 +1,8 @@
 # Hunting with random tests
 
-Status: working
-Updated: 2026-12-25 05:39 UTC
-Paths: this report, `crates/mosaic_fuzz`, `crates/mosaic_syntax`, `examples/apps` and `examples/ports` (the order in `render`, and what nothing used in `compass`, `uptime`, `drawing_board` and `piano_roll`), chapters 5 and 7 (the two answers), and single corrections in `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_scene`, `mosaic_c` and `std/core/numbers.mos`
+Status: ready
+Updated: 2026-12-25 12:57 UTC
+Paths: this report, `crates/mosaic_fuzz`, `crates/mosaic_syntax`, `examples/apps` and `examples/ports` (the order in `render`, and what nothing used in `compass`, `uptime`, `drawing_board` and `piano_roll`), chapters 3, 5, 6, 7, 10, 15 and 20 (the answers to the questions), and single corrections in `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_scene`, `mosaic_c` and `std/core/numbers.mos`
 
 On [the third machine](machine-3.md). It uses numbers from 1,000,000 on.
 
@@ -20,15 +20,43 @@ Eleven rounds took their numbers from between 1,000,000 and 2,140,000. Each used
 
 Round 9 still had 430 kinds in 10,000 programs of `mistakes`. After taking in `145ef2eb`: 400 programs of each kind with new numbers have two kinds of findings, one more optional of an optional (`pure` 2100047) and `mistakes` 2100028, where `type.missing_else` comes with a `type.mismatch`.
 
-The tables of mistakes hold 467 rules for the checker. It finds 458 of them as the chapters say, and 9 are marked `open` (question 3).
+Round 12 took its numbers from 2,200,000 on, without optionals of optionals, which hid the rest:
 
-### The two answers
+| | Kinds | What they were |
+| --- | --- | --- |
+| `ui`, 6,000 programs | 5 | Corrected: `key()?:` in a map, a click under a scroll bar, `event.unhandled` for a `bind` |
+| `mistakes`, 5,000 programs | 7 | Corrected: a second message behind `??`, `const.stops` with JSON in a constant. Four are mistakes of the rules themselves (*To go on*) |
+| `grammar`, 20,000 texts | none | |
+| `pure`, 15,000 programs | 4 | All about optionals |
+| `changed`, 2,000 programs | 1 | The same as in `ui` |
+
+The tables of mistakes hold 481 rules for the checker. It finds all of them as the chapters say, and none is `open` any more.
+
+### The answers
 
 - **Names in an `extend`** (147 in [additions 20](../../design/additions.md#20-what-four-more-programs-asked-for)). Without `self.`, a function of a type finds the members of the type itself, what the library adds, what its own module adds, and what an exported `extend` adds. Anything else is an error that says "it needs `self.`", with a certain fix. And what an `extend T: Trait` gives is known in its package and in those that use it, but not below: a trait with `times` on `float` made `3.0.pow(2.5)` 1, and it is 15.588457 again. In `mosaic_check` (`Extend::seen_alone` and `Written` in `members.rs`), with cases, a test with two packages, and chapter 7.
+- **What the checker says and the chapters said otherwise** (question 3). Six chapters name the code that the checker has now. The checker learned the other three:
+  - `let a = load()` in code that waits is `async.forgotten`, with the correction that fits what comes later: `spawn` if `a` is awaited further down, else `await`, and both if nothing uses it. A `let` with a pattern, with a type and in parentheses, too.
+  - A constant that uses a token through a function is `token.no_theme`, at the call, with the way to the token. The nine engineers had built this for constants and services at the same time as I. Theirs is kept, and mine is gone.
+  - `intrinsic` in a program is `syntax.reserved`, for functions, types, views, constants and computed properties.
 - **`-x` for a `uint8`** stays an error. T-Neg in chapter 5 says so now. The random programs don't have it any more, and it is among the mistakes.
+
+### New since `b34ff55`
+
+- **The test that runs all examples in a terminal** called `compass`, `conduit` and `syncups` broken, every time. Its random keys have Ctrl+Z. Then the program is suspended for 250 ms, and the Ctrl+C at the end of the test came in this time. The system itself takes it then, and ends the program without its own way out. The test waits now until the program is back. In `mosaic_cli/tests/terminal/everything.rs`.
+- **`type.mismatch` for a value of a wrong type in a template and in an `app`**, as chapters 10 and 20 say since `b34ff55`. The checker had begun at 09:42 to call it `template.property` and `app.setting`, after the older text of the chapters, and two tests of the fuzzer found it. `corpus/app_setting.mos` came with that change and says `type.mismatch` now. If you like the other codes better, take back this one commit and the two sentences in the chapters.
+- **`ports/fluid` worked on one frame for more than ten seconds** in a window of 140 × 1 cells, because its grid is as much longer as the window. Then the program was stopped with `program.interrupted`, or it noticed Ctrl+C only after half a minute. A window that is more than four times as long as high has fewer cells now, and they are still square.
 
 ### New
 
+- **Programs with a `PhotoViewer` stopped in `mosaic run` and `mosaic test`.** For running, only as much of the library is checked as the program uses, and a gesture that a view of the library uses didn't count. So the states of the gesture `Hand` had no values: "the checker has reported this as wrong". In `mosaic_check` (`body/view/gesture.rs`). The test `components_of_the_library_are_whole` of `mosaic_tools` had found it.
+- **An example that can't be** in `refine.unproved`: "it is -100 when `p` is 100 and `by.sqrt` is -1". The solver takes what a function gives back for any number at all. An example now has numbers only for names, fields and items, and without them there is none. In `mosaic_check` (`Terms::is_given_back`).
+- **What the shared branch of 09:04 left red**, all from the unfinished work that came in at 08:52: twelve golden cases without what the checker says (read and filled in), `` `let even = i * 2 … }` `` in the hint for `stride`, which nobody can write so (`hints_are_written_in_mosaic`), a finding of clippy in `finite.rs`, and `1’234.5` for Switzerland in a test of `mosaic_interp`: CLDR 48 has `1'234.5`, and so has Node with the same version.
+- **A literal in `std/ui/overlays.mos`**: a warning about the library itself made all golden cases of `mosaic_check` fail on the shared branch of 08:19. The space is `raw` now.
+- **Five tests that asked for what the language no longer says**: `Link(to: …)` is `href`, `x is .let_go(speed)` binds nothing, what a test has rendered goes when the test ends (so `moments` prints `gone` three times), `WORDS` of `mosaic docs` was not sorted, and nine codes of `language.…` have rules in the fuzzer now and need no reason. All five failed on the shared branch of 08:19 too.
+- **`statement.lost_change` was silent in all values that aren't functions**: in a `computed`, a property of a view, a `provide` and a constant. `var a = [1]; a.push(2); 4` in there gave no warning. In `mosaic_check` (`lost.rs`). No library and no example has such a place.
+- **A token whose value is wrong and that has no type of its own** gave a message about an unknown type instead of one about the value. In `mosaic_check` (`themes/values.rs`).
+- **Many `_` in a row took time that grows with the square**: 213 ms for 16,000. Since the pattern of `reaches` can have a `_`, the parser went back through the whole file for each. The call tells it now. `repeated_pieces` in `mosaic_syntax` failed because of it when other programs ran.
 - **A component with a theme of its own kept the old values.** With `Card(theme: if on { Wide } else { none })`, what `Card` reads from the theme directly in a view (`width: space.md`) stayed as it was when `on` changed, and what it showed only later had the theme of the window. A `computed` was right, and so were optimized programs. In `mosaic_interp` (`runtime/update.rs`: the place of an instance has the level of the instance), with `corpus/theme_of_a_call.mos`.
 - **What needs a size inside a view that is a value** didn't wait for the size. The recorder in `mosaic_ir/src/text.rs` goes into such views now. Two tests of `mosaic_interp` (`tests/incremental`) failed because of it, also on the shared branch.
 - **`hovered == true`** in a rule was read as `hovered or true`. In `mosaic_check` (`body/view/style.rs`).
@@ -89,7 +117,7 @@ Each has a test that fails without the correction, or a program in `crates/mosai
 | Painter | With `MOSAIC_RANDOM=20000`, 8 of the 14 tests in `exact` find a pixel that is off by more than they allow: a dashed border by 94 (one pixel), dashes along curves by 15 (237 pixels above 5), a conic gradient at its center by 20, strokes of curves by 13, paths by 5.2, turned shadows by 4.2, shadows by 3.1, rectangles by 2.6 | `MOSAIC_RANDOM=20000 cargo test --release -p mosaic_paint --test exact` |
 | Optimizer | After four starts, the `Scale` of a `Column` is -1.0 instead of 0.0, with every level of `release` | `SEEDS=1 FIRST_SEED=1012762 cargo test --release -p mosaic_ir --test opt_random` |
 
-What is in `crates/mosaic_fuzz/corpus/open/`: two change what a program does (`mutating_entry`, `load_default_input`), one refuses a right program (`or_else_double`), one is accepted (`intrinsic_type`). In the others only the message differs from the chapter (question 3).
+What is in `crates/mosaic_fuzz/corpus/open/`: `load_default_input` loads twice, because the default of a property counts as an input although the call gives a value. `or_else_double` and `infer_in_wider` are right programs that are refused. In `reserved_name_after`, a name that is taken makes a second mistake further down. `upper_case_function` is a function that the parser takes for a component.
 
 `local/corrections` has already corrected what rounds 1 to 4 found in these: invalid programs for a `for` over a range of another integer type (`ui` 1000048 and 1300357, `changed` 1000117), the panic at `opt/eval.rs:425` (`pure` 1108122 and 1213833), a block whose names nothing sets (`ui` 1304191 and 1202508), and programs that differ from the model because of sizes that are counted for each direction.
 
@@ -100,25 +128,27 @@ Linux with x86-64, 4 cores, other work running at the same time.
 - Each round: `mosaic-fuzz run <kind> --from N --count M` with the counts in the table, in 97 to 104 s for `mistakes`, 37 s for `grammar`, 246 to 282 s for `ui` and 860 s for `pure`.
 - 10,000 random programs in JavaScript, built with `dev`: 140,077 lines, 298 programs that stop, 99 that it refuses, and none that does something else than the interpreter.
 - 4,000 in C with the sanitizer: one finding, corrected. After it, 40 programs around that number pass. The 4,000 weren't run again.
-- `cargo test` of `mosaic_check` on this branch and on `145ef2eb`: the same tests fail, `examples` (seven of `examples/ports`), `components_become_what_the_ir_says`, and 19 cases of `golden`.
-- The tests of the other crates run now, and their results follow here.
+- `ports/fluid`: its 57 tests pass, and so do 4 of 4 runs in the terminal, in 25 to 27 s each.
+
+From 12:23 to 12:57 on a common state of the shared branch of 12:20 (`6fc7bc77e`), `hunt`, `editing`, `stops`, `messages-5` and `stacks`, on Linux with x86-64 and 4 cores, while others of these tests ran:
+
+| Command | Result |
+| --- | --- |
+| `cargo test -p mosaic_check` | All pass except seven cases of `golden`, which wait for the checker's engineer, as `whole.md` says, and `kernels, over with something else than lists`, where only the place of a fix differs by a character |
+| `cargo test -p mosaic_fuzz` | All pass |
+| `cargo test -p mosaic_ir` | All pass |
+| `cargo test -p mosaic_interp --features check` | All pass, with all examples |
+| `cargo test -p mosaic_cli` | All pass |
+| `cargo test -p mosaic_tools --lib` | All pass except `an_example_is_of_the_thing_itself` |
+| `cargo test -p mosaic_scene -p mosaic_play -p mosaic_preview` | All pass |
+| `cargo clippy … --all-targets --no-deps -- -D warnings` | Nothing, for `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_fuzz`, `mosaic_tools`, `mosaic_interp`, `mosaic_scene`, `mosaic_rt`, `mosaic_play`, `mosaic_preview`, `mosaic_shell`, `mosaic_lsp` and `mosaic_cli` |
+
+What fails there fails on the shared branch alone too, in its own `Whole` of 12:21.
+
 ## Questions
 
-1 and 2 are answered and built.
+None. 1 to 3 are answered and built.
 
-3. For nine mistakes, the checker says something else than the chapter that names the code. They are marked `open` in the fuzzer's tables, so nothing complains about them. Which side should change? Proposal in the last column:
-
-   | Code of the chapter | Program | The checker says | Proposal |
-   | --- | --- | --- | --- |
-   | `assign.target` | `text[0] = "x"` for a text | `type.operator`: `[ ]` gives an item of a list or map | the chapter |
-   | `assign.mutating` | `m[1].push(3)` for a map of lists | `assign.map_entry`, with how to do it | the chapter: this one says more |
-   | `function.modifier` | `mutating func a()` in a module | `syntax.modifier` | the chapter |
-   | `syntax.misplaced` | `let a = 1` in a module | `syntax.keyword`: `let` is written `const` | the chapter: it can be corrected at once |
-   | `async.forgotten` | `let x = load()` in an `async` function, without `await` | `async.task_value`: "a task can only be named, awaited or left alone, not used as a value", at the call | the checker: nothing uses `x` as a value, and `spawn` is missing among the corrections |
-   | `token.no_theme` | a constant calls a function that uses `space.md` | `const.not_pure` | the checker: it should name the token |
-   | `template.property` | `template A for Row { set width = "a" }` | `type.mismatch` | the chapter |
-   | `app.setting` | `title = 2` | `type.mismatch` | the chapter |
-   | `syntax.reserved` | `intrinsic type A` in a program | nothing | the checker |
 ## For others
 
 - **For whoever writes `mosaic_c`: a block that is not freed.** This gives "1 blocks were not freed". It is right without the `defer`, without `a = b`, with the assignment in place of the `defer`, and with lists in place of maps. I changed nothing there.
@@ -136,6 +166,8 @@ Linux with x86-64, 4 cores, other work running at the same time.
 - **Commits outside of my paths**, one correction each, with tests:
   - `crates/mosaic_ir/src/opt`: *Keep the names in the empty block of a view that its condition still sets*, *End a function that a mount calls where it ends*, *Keep what could stop the program also when a service or the default of a context computes it*, *Give a view a new empty block where nothing sets the names of the old one*.
   - `crates/mosaic_interp`: *Update what a component with a theme shows with its own theme, not with the one around it*, *Go through a range of uint64 in a view*, *Read an entry of a map that is null in JSON as none*.
+  - `crates/mosaic_cli/tests/terminal/everything.rs`: *Wait in the test of all examples until a program that Ctrl+Z has stopped is back*.
+  - `examples/ports/fluid/src/field.mos`: *Give the smoke fewer cells in a very long window, …*.
   - `crates/mosaic_c`: *Don't read variables without a value in C code that marks them as unread* (`code/tidy.rs`).
   - `crates/mosaic_check`: *Find what an extend of another module gives only behind self., …* (`members.rs`, `signatures.rs`, `body/names.rs`), *Give optionals of optionals their types* (`infer.rs`, `place.rs`), *Give a ?? b the type of a and b themselves* (`optional.rs`), *Prove the value of a block where it stands* (`control.rs`), *Let an implementation consume what its service consumes* (`comps/signature.rs`, `comps/rules/mod.rs`).
 - **For `corrections`: what [the other report](hunt-arm64.md) says about `mosaic_fuzz` is done here**, that is the functions of services with effects and the "dead" code in constants and behind code that always leaves. Maps with keys like `float` are not.
@@ -143,12 +175,12 @@ Linux with x86-64, 4 cores, other work running at the same time.
 
 ## To go on
 
-Nothing is half done. Every commit compiles, and what it corrects has a test. What is missing is the result of round 12 (numbers from 2,200,000 on, with the shared branch of 05:09 UTC taken in) and of the last run of all tests. Then this is `ready`.
+Nothing is half done. Every commit compiles, and what it corrects has a test.
 
-- **How to run it**: `CARGO_PROFILE_RELEASE_PANIC=unwind cargo build --release -p mosaic_fuzz`, then `mosaic-fuzz run <kind> --from N --count M`, with `ulimit -v 5000000` around it, because some programs grow without end. `mosaic-fuzz shrink <kind> <seed>` makes a finding small, `mosaic-fuzz try <file>` shows what all parts say about a file, and `mosaic-fuzz corpus crates/mosaic_fuzz/corpus` runs what was corrected once. Numbers from 2,300,000 on are free.
+- **How to run it**: `CARGO_PROFILE_RELEASE_PANIC=unwind cargo build --release -p mosaic_fuzz`, then `mosaic-fuzz run <kind> --from N --count M`, with `ulimit -v 5000000` around it, because some programs grow without end. `mosaic-fuzz shrink <kind> <seed>` makes a finding small, `mosaic-fuzz try <file>` shows what all parts say about a file, and `mosaic-fuzz corpus crates/mosaic_fuzz/corpus` runs what was corrected once. Numbers from 2,310,000 on are free.
 - **Next**, by what it brings:
   1. Optionals of optionals. All findings of `pure` that are left are about them. [Additions 20](../../design/additions.md#20-what-four-more-programs-asked-for) say that `map` with a function that gives an optional gives no `int??`, "there is no type `int??` that it could be". If that holds for the whole language, let the random programs make none (`nested_none` in `make::Features`, and `Type::Opt` in an `Opt` in `make`), and the findings are gone.
-  2. The 9 rules that are `open`, by the answers to question 3.
-  3. `load_default_input` and `mutating_entry` in `corpus/open`: the two that change what a program does.
+  2. Four rules of the fuzzer that expect too little: `link.nowhere` in a view that is a link already, `type.missing_else` inside `run(() => if …)`, which is `type.void` there, `gesture.go` as the last statement, which is `statement.unused` too, and `match.pattern_type` for an optional, where the checker says `type.optional`. Each showed once in 5,000 programs.
+  3. `load_default_input` in `corpus/open`, because it changes what a program does.
   4. The scripts of `ui` programs also in JavaScript. `mosaic_js` has an entry for tests, and the fuzzer only compares what a program prints when it starts.
 - **Tried, without success**: `or_else_double` can't be solved by finding the right side of `??` without what is expected, because then `.done` and `[]` on that side have no type. It needs a second try with the other type.

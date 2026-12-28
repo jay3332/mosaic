@@ -159,7 +159,7 @@ export extend Client {
         orca.write_block(column ?? cursor.x, row ?? cursor.y, letters)
       }
     }
-    if by_hand && command is .time | .inject | .write { history.record(orca.cells) }
+    if by_hand && command is .time | .inject | .write { record() }
   }
 
   /// Minutes and seconds since frame 0 at this speed, such as `0130`.

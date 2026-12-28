@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     Attr, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind,
-    Handler, HandlerEvent, Node, Program, Rule, TypeTable, View,
+    FuncId, Handler, HandlerEvent, Node, Program, Rule, TypeTable, View,
 };
 
 use super::walk::{Look, attr, blocks_of, parts};
@@ -13,11 +13,11 @@ use crate::checker::Checker;
 use crate::hash::{Map, Set};
 
 /// Where the name of a control can come from.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, PartialEq, Default, Debug)]
 struct Name {
     /// There is something that is or can be a name.
     has_one: bool,
-    /// Properties of the component that have it.
+    /// Properties of the component that have it, in order.
     props: Vec<CellId>,
 }
 
@@ -28,7 +28,11 @@ impl Name {
     };
     fn add(&mut self, other: Self) {
         self.has_one |= other.has_one;
-        self.props.extend(other.props);
+        for prop in other.props {
+            if let Err(at) = self.props.binary_search(&prop) {
+                self.props.insert(at, prop);
+            }
+        }
     }
     fn is_empty(&self) -> bool {
         !self.has_one && self.props.is_empty()
@@ -38,16 +42,27 @@ impl Name {
 /// What users of a component see of its names.
 #[derive(Clone, Default, Debug)]
 struct Seen {
-    /// The names of controls that can be its root view.
+    /// The different names of controls that can be its root view.
     roots: Vec<Name>,
     /// All text in it.
     text: Name,
+}
+
+/// Adds a name if it isn't there. Components that show the same one in two ways would double the names with each step.
+fn add_new(names: &mut Vec<Name>, name: Name) {
+    if !names.contains(&name) {
+        names.push(name);
+    }
 }
 
 /// The names in all components.
 struct Names<'p> {
     program: &'p Program,
     seen: Map<CompId, Seen>,
+    /// The functions that were followed for the value that is looked at. One in itself adds nothing.
+    followed: Set<FuncId>,
+    /// The defaults around what is looked at. One in itself adds nothing either.
+    defaults: Vec<*const Code>,
 }
 
 /// What a value of a text or label says.
@@ -169,6 +184,9 @@ impl Names<'_> {
         }
         // A component in itself adds nothing.
         self.seen.insert(id, Seen::default());
+        // What it shows doesn't depend on where somebody asked first.
+        let followed = std::mem::take(&mut self.followed);
+        let defaults = std::mem::take(&mut self.defaults);
         let program = self.program;
         let comp = &program.comps[id];
         let mut seen = Seen::default();
@@ -180,16 +198,18 @@ impl Names<'_> {
                 View::Node(node) => {
                     if is_control(Some(node.kind), &node.attrs, &node.rules, &node.handlers) {
                         let name = self.node(comp, node);
-                        seen.roots.push(name);
+                        add_new(&mut seen.roots, name);
                     }
                 }
                 View::Comp(usage) => {
-                    let names = self.controls(comp, usage);
-                    seen.roots.extend(names);
+                    for name in self.controls(comp, usage) {
+                        add_new(&mut seen.roots, name);
+                    }
                 }
                 _ => {}
             }
         }
+        (self.followed, self.defaults) = (followed, defaults);
         self.seen.insert(id, seen.clone());
         seen
     }
@@ -210,10 +230,11 @@ impl Names<'_> {
         }
         let mut names = Vec::new();
         for root in &inner.roots {
-            names.push(match &label {
+            let name = match &label {
                 Some(label) => label.clone(),
                 None => self.given(around, usage, root),
-            });
+            };
+            add_new(&mut names, name);
         }
         if is_one && names.is_empty() {
             names.push(match label {
@@ -242,8 +263,12 @@ impl Names<'_> {
             }
             let of = &program.comps[usage.comp];
             let default = of.props.iter().find(|p| p.cell == *prop);
-            if let Some(code) = default.and_then(|p| p.default.as_ref()) {
+            if let Some(code) = default.and_then(|p| p.default.as_ref())
+                && !self.defaults.contains(&std::ptr::from_ref(code))
+            {
+                self.defaults.push(code);
                 let value = self.value(of, code);
+                self.defaults.pop();
                 found.has_one |= !value.is_empty();
             }
         }
@@ -278,17 +303,22 @@ impl Names<'_> {
                 props: vec![*cell],
             };
         }
-        let mut look = Look::new(self.program);
-        look.view(e);
-        if look.passed {
-            return Name::FOUND;
+        let is_outermost = self.followed.is_empty();
+        let look = Look::onward(self.program, e, &mut self.followed);
+        let mut name = Name {
+            has_one: look.passed,
+            props: Vec::new(),
+        };
+        if !look.passed {
+            for block in look.blocks {
+                name.add(self.block(comp, block));
+            }
+            for usage in &look.comps {
+                name.add(self.usage(comp, usage));
+            }
         }
-        let mut name = Name::default();
-        for block in look.blocks {
-            name.add(self.block(comp, block));
-        }
-        for usage in &look.comps {
-            name.add(self.usage(comp, usage));
+        if is_outermost {
+            self.followed.clear();
         }
         name
     }
@@ -361,6 +391,8 @@ impl Checker<'_> {
         let mut names = Names {
             program,
             seen: Map::default(),
+            followed: Set::default(),
+            defaults: Vec::new(),
         };
         let mut wrong: Vec<Span> = Vec::new();
         // Controls at the root of a component can also get their label where it is used.

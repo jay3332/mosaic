@@ -170,6 +170,43 @@ fn escapes_in_the_source_are_not_obeyed() {
 }
 
 #[test]
+fn a_narrow_terminal() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("a.mos", "Row(width: 320)");
+    let span = Span::new(file, 11, 14);
+    let message = "this is an `int`, and an `Extent` is expected for the width of a view";
+    let title = "give it the unit `px`, which is what a number of points on the screen is";
+    let d = Diagnostic::error("type.mismatch", span, message).fix(
+        FixStatus::Likely,
+        title,
+        span,
+        "320px",
+    );
+    let shown = |width| {
+        let style = Style {
+            color: false,
+            width,
+        };
+        text(&sources, &d, style)
+    };
+    let narrow = shown(Some(50));
+    assert_eq!(
+        narrow.lines().take(3).collect::<Vec<_>>(),
+        [
+            "error[type.mismatch]: this is an `int`, and an",
+            "    `Extent` is expected for the width of a view",
+            " --> a.mos:1:12"
+        ]
+    );
+    assert!(narrow.lines().all(|line| line.len() <= 50), "{narrow}");
+    // A program that reads it gets one line.
+    for width in [None, Some(120)] {
+        assert!(shown(width).contains(message), "{}", shown(width));
+        assert!(shown(width).contains(title), "{}", shown(width));
+    }
+}
+
+#[test]
 fn a_hundred_thousand_columns() {
     let mut sources = SourceMap::new();
     let line = "a + ".repeat(25_000);

@@ -23,11 +23,12 @@ impl<'a> Checker<'a> {
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
             let info = &self.comps[comp];
             // What it takes over from a service in another file belongs to that file.
-            let is_looked_at = self.is_looked_at(info.module)
+            let def = info.def.map(|def| self.index.definitions[def].span);
+            let is_looked_at = self.is_code_looked_at(info.module, def)
                 || info
                     .written
                     .iter()
-                    .any(|w| !w.quiet && self.is_looked_at(w.module));
+                    .any(|w| !w.quiet && self.is_code_looked_at(w.module, Some(w.member.span)));
             let is_other = matches!(self.comps[comp].sort, Sort::Made | Sort::Template(_));
             let waits = self.is_known_right(info.module);
             if !is_other && !waits && is_looked_at && !self.is_stopped() {
@@ -50,6 +51,7 @@ impl<'a> Checker<'a> {
         let mut views = Vec::new();
         let mut semantics: Vec<&'a [ast::Arg]> = Vec::new();
         let mut first_semantics = None;
+        let mut first_page = None;
         for of in &written {
             match &of.member.kind {
                 MemberKind::Watch { value, needs, body } => {
@@ -75,6 +77,22 @@ impl<'a> Checker<'a> {
                         );
                     }
                     semantics.push(args);
+                }
+                MemberKind::Page(args) => {
+                    let word = self.first_word(of);
+                    if let Some(first) = first_page {
+                        self.report(
+                            Diagnostic::error(
+                                "component.page",
+                                word,
+                                "a component has one `page`, which can say everything",
+                            )
+                            .label(first, "the first one is here"),
+                        );
+                        continue;
+                    }
+                    first_page = Some(word);
+                    self.page_facts(comp, of.module, args);
                 }
                 MemberKind::View(stmt) => views.push(stmt),
                 MemberKind::Spec(spec) => self.spec(comp, of.module, spec, of.quiet),

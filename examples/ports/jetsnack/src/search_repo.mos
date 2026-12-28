@@ -61,7 +61,7 @@ export async func search(query: string) -> List<Snack> needs { clock } {
   return matches(query)
 }
 
-export enum SearchDisplay { case categories  case suggestions  case results  case no_results }
+export enum SearchDisplay { case categories, case suggestions, case results, case no_results }
 
 export func display_of(query: string, searching_here: bool, found: List<Snack>) -> SearchDisplay {
   if query == "" {

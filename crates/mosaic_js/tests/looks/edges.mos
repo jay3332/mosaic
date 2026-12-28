@@ -1,0 +1,50 @@
+//! Edges with widths, colors and styles of their own, around corners, from left to right and from right to left. There is no text, so every target
+//! should paint the same.
+
+component Press {
+  property name: string
+  event click()
+  Box(id: name, label: name, width: 30px, height: 24px, on click => click())
+}
+
+const red: Color = #cc0000
+const blue: Color = #0000cc
+const green: Color = #009900
+const gold: Color = #ccaa00
+
+/// Two edges on each side of a round corner, in all ways that a corner can be cut.
+component Corners {
+  property thick: bool
+  property turned: bool
+  Flow(gap: 10px, width: 330px, label: if thick { "thick" } else { "thin" }) {
+    Box(size: 70px, radius: 20px, border: Border(red, 8px), border_start: Border(blue, 8px))
+    Box(size: 70px, radius: 30px, background: #eeeeee, border: Border(red, 4px), border_start: Border(blue, 16px), border_top: Border(green, 10px))
+    // Wider than the corner is round.
+    Box(size: 70px, radius: 6px, border_start: Border(blue, 20px), border_bottom: Border(gold, 12px), background: #dddddd)
+    // An edge without width meets one with it.
+    Box(size: 70px, radius: 24px, border_top: Border(green, 10px), background: #dddddd)
+    Box(size: 70px, radius: 35px, border: Border(red, 10px), border_end: Border(gold, 10px), border_bottom: Border(blue, 10px), when thick { set border_end = Border(green, 24px) })
+    Box(size: 70px, radius: 12px, border: Border(red, 6px), border_start: Border(#0000cc80, 6px), when turned { set border_end = Border(gold, 14px) })
+    // Without a corner, all four of its lines are straight.
+    Box(size: 70px, border_top: Border(red, 20px), border_start: Border(green, 10px), border_bottom: Border(blue, 5px), border_end: Border(gold, 15px))
+    Box(width: 70px, height: 20px, radius: 10px, border_start: Border(blue, 5px), border_end: Border(red, 5px), background: #eeeeee)
+  }
+}
+
+export component App {
+  state turned = false
+  state thick = false
+  Column(gap: 10px, pad: 10px, direction: if turned { .right_to_left } else { .left_to_right }, align: .start) {
+    Row {
+      Press("turn", on click => turned = !turned)
+      Press("thick", on click => thick = !thick)
+    }
+    Corners(thick: thick, turned: turned)
+    // This part goes the other way.
+    Column(direction: .right_to_left) { Corners(thick: !thick, turned: turned) }
+  }
+}
+
+app Edges {
+  window Main(title: "Edges", width: 400px, height: 500px) { App() }
+}

@@ -1,4 +1,4 @@
-// bind: --pure area
+// bind: --pure area --pure js_json
 import type { Elsewhere } from "./elsewhere.js";
 
 /** Where something is. */

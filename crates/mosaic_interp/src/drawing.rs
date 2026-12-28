@@ -7,7 +7,7 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use mosaic_paint::Point as PathPoint;
-use mosaic_scene::{Cap, Font, ImageRef, Paint, Path, Point, Rect, Stop, Stroke};
+use mosaic_scene::{Cap, Font, ImageRef, Join, Paint, Path, Point, Rect, Stop, Stroke};
 
 use crate::Value;
 use crate::value::{Image, float_bits, same_image};
@@ -221,11 +221,17 @@ pub(crate) fn stroke(value: &Value) -> Stroke {
             1 => Cap::Round,
             _ => Cap::Square,
         },
-        dash: parts[3]
+        join: match parts[3].as_case() {
+            0 => Join::Miter,
+            1 => Join::Round,
+            _ => Join::Bevel,
+        },
+        dash: parts[4]
             .as_list()
             .iter()
             .map(|length| number(&length))
             .collect(),
+        dash_offset: number(&parts[5]),
     }
 }
 

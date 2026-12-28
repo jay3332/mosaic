@@ -5,14 +5,14 @@ mod imports;
 mod next;
 mod place;
 mod values;
-mod words;
+pub mod words;
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Span, Symbol, obj};
-use mosaic_check::{DefinitionId, Here};
+use mosaic_check::{DefinitionId, Here, Project};
 use mosaic_syntax::ast::{ArgKind, ItemKind};
 use mosaic_syntax::token::TokenKind;
 
@@ -35,7 +35,18 @@ const MOST: usize = 250;
 #[derive(Default)]
 pub struct Offered {
     number: u64,
-    analysis: Option<Arc<Analysis>>,
+    known: Option<Known>,
+}
+
+/// What checking has found out about a place. Only the word there is another one after the next letter, so this is still right.
+#[derive(Clone)]
+struct Known {
+    /// The files with a name in the place of the word.
+    project: Arc<Project>,
+    /// That name.
+    name: Span,
+    here: Arc<Here>,
+    analysis: Arc<Analysis>,
 }
 
 impl Offered {
@@ -44,8 +55,8 @@ impl Offered {
         let mut item = item.clone();
         let data = item.get("data").and_then(Json::as_arr).unwrap_or_default();
         let numbers: Vec<i64> = data.iter().filter_map(Json::as_i64).collect();
-        let docs = match (numbers.as_slice(), &self.analysis) {
-            ([number, id], Some(analysis)) if *number == self.number as i64 => {
+        let docs = match (numbers.as_slice(), &self.known) {
+            ([number, id], Some(Known { analysis, .. })) if *number == self.number as i64 => {
                 let id = u32::try_from(*id).ok().map(DefinitionId);
                 let id = id.filter(|id| (id.0 as usize) < analysis.index().definitions.len());
                 id.map(|id| hover::about(analysis, id, None))
@@ -63,11 +74,13 @@ impl Offered {
 pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), Problem> {
     let mut offered = Offered {
         number: before.number + 1,
-        analysis: None,
+        known: None,
     };
     let empty = obj! { "isIncomplete" => false, "items" => Json::Arr(Vec::new()) };
     let offset = question.offset()?;
-    let Some(probe) = Probe::new(question, offset) else {
+    let known = before.known.as_ref();
+    let known = known.map(|known| (&known.project, known.name));
+    let Some(probe) = Probe::new(question, offset, known) else {
         return Ok((empty, offered));
     };
     let place = probe.place();
@@ -80,7 +93,7 @@ pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), P
         question,
         probe: &probe,
         place: &place,
-        here: Here::default(),
+        here: Arc::default(),
         analysis: None,
         entries: Vec::new(),
         is_cut: false,
@@ -101,10 +114,23 @@ pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), P
             | Place::Arm
     );
     if needs_checking {
-        let looked = Analysis::here(probe.project.clone(), probe.name, question.stop);
-        let (analysis, here) = looked.ok_or(Problem::Canceled)?;
-        list.here = here;
-        list.analysis = Some(Arc::new(analysis));
+        let is_this = |known: &&Known| Arc::ptr_eq(&known.project, &probe.project);
+        let known = match before.known.as_ref().filter(is_this) {
+            Some(known) => known.clone(),
+            None => {
+                let looked = Analysis::here(probe.project.clone(), probe.name, question.stop);
+                let (analysis, here) = looked.ok_or(Problem::Canceled)?;
+                Known {
+                    project: probe.project.clone(),
+                    name: probe.name,
+                    here: Arc::new(here),
+                    analysis: Arc::new(analysis),
+                }
+            }
+        };
+        list.here = known.here.clone();
+        list.analysis = Some(known.analysis.clone());
+        offered.known = Some(known);
         // A space or colon alone asks for something only where few things fit.
         let is_open = matches!(place, Place::Value | Place::Argument);
         if matches!(trigger, Some(" " | ":" | "(" | "," | "{")) && is_open && !list.is_narrow() {
@@ -113,7 +139,6 @@ pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), P
     }
     list.fill();
     question.go_on()?;
-    offered.analysis = list.analysis.clone();
     Ok((list.json(offered.number), offered))
 }
 
@@ -154,7 +179,7 @@ struct List<'a> {
     question: &'a Question<'a>,
     probe: &'a Probe,
     place: &'a Place,
-    here: Here,
+    here: Arc<Here>,
     analysis: Option<Arc<Analysis>>,
     entries: Vec<Entry>,
     /// There is more than the list has.
@@ -265,7 +290,11 @@ impl List<'_> {
 
     /// Words of the language. Those that begin what usually stands in a place come first there.
     fn words(&mut self) {
+        if self.probe.is_in_text() {
+            return;
+        }
         let wanted = self.wanted_text().unwrap_or_default();
+        let is_bindable = self.is_bindable();
         let is_start = matches!(
             self.place,
             Place::Item { .. } | Place::Member(_) | Place::Arm | Place::Clause | Place::Next(_)
@@ -282,6 +311,12 @@ impl List<'_> {
                 (_, true) => i as i32,
                 // Looks are chosen more often than what they set, so they come before what can be left out.
                 _ if word.text == "use" && self.has_templates() => -21,
+                // It is what the property is for, and where that isn't so, it is a mistake.
+                _ if word.text == "bind" => match is_bindable {
+                    Some(true) => -40,
+                    Some(false) => continue,
+                    None => 23,
+                },
                 // After the arguments of the component itself, before those that every view has.
                 _ if is_of_view => 3,
                 // After variables, but before all that the module has, or the library.
@@ -314,6 +349,7 @@ impl List<'_> {
                 let mut entry = Entry::new(*name, Kind::Property, i as i32 - 20);
                 entry.insert = self.with_equals(name);
                 entry.detail = (*ty).to_owned();
+                entry.docs = words::about_setting(name, false).map(str::to_owned);
                 self.entries.push(entry);
             }
         }
@@ -455,8 +491,11 @@ impl List<'_> {
             };
             let mut entry = Entry::new(*name, kind, i as i32);
             let has_colon = self.probe.around.after.map(|t| t.kind) == Some(TokenKind::Colon);
-            if of == Fixed::WindowArgument && !has_colon {
-                entry.insert = format!("{name}: ");
+            if of == Fixed::WindowArgument {
+                entry.docs = words::about_setting(name, true).map(str::to_owned);
+                if !has_colon {
+                    entry.insert = format!("{name}: ");
+                }
             }
             if *name == "sampled" {
                 entry.insert = "sampled($0)".into();
@@ -520,6 +559,9 @@ impl List<'_> {
             self.is_cut = true;
             return;
         }
+        if self.probe.is_in_text() {
+            return;
+        }
         let mut known: HashSet<Symbol> = self.here.choices.iter().map(|c| c.name).collect();
         let project = self.probe.project.clone();
         let own = self.question.file();
@@ -529,6 +571,8 @@ impl List<'_> {
         for one in &found {
             let mut entry = imports::with_import(document, text, one, own);
             entry.rank -= i32::from(wanted == Wanted::View && entry.kind == Kind::Class) * 10;
+            let is_type = matches!(entry.kind, Kind::Struct | Kind::Enum | Kind::Interface);
+            entry.is_unlikely = wanted == Wanted::View && is_type;
             entry.insert =
                 values::call_of_item(one.item, one.name.name.as_str(), self.probe, self.place);
             self.entries.push(entry);
@@ -550,6 +594,7 @@ impl List<'_> {
                 _ if score >= 500 => 1,
                 _ => 2,
             };
+            let far = far + u8::from(entry.is_unlikely) * 3;
             let quality = if typed.is_empty() { 0 } else { -score };
             found.push(((far, entry.rank, quality), entry));
         }

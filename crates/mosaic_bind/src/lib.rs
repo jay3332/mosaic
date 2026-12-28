@@ -16,6 +16,9 @@ mod args;
 mod c;
 pub mod docs;
 mod js;
+#[cfg(test)]
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 pub mod model;
 pub mod names;
 mod options;
@@ -25,6 +28,7 @@ pub mod write;
 
 pub use args::Args;
 pub use docs::Docs;
+pub use js::{Import, Owner, Shipped, address, ship_js, with_addresses};
 use model::{Doubt, Library};
 pub use options::{COptions, JsOptions, Pattern, Wanted};
 pub use problem::{Place, Problem};

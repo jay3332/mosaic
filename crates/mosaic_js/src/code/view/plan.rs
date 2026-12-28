@@ -3,25 +3,31 @@
 //! Which classes and which element a view gets depends on the views around it and in it, whatever blocks, slots and components are between them. So the
 //! plan goes through the program once, gives everything to [`crate::css`], and remembers what each view became.
 
+mod beside;
 mod elements;
+mod items;
+mod loose;
 mod search;
+mod sizes;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use mosaic_abi::{NodeKind, PropId};
-use mosaic_base::{Idx, IndexVec, define_index};
-use mosaic_ir::style::{Layer, Style, StyleValue, Styles};
-use mosaic_ir::visit::{Visitor, read as walk};
+use mosaic_abi::{EventId, NodeKind, PropId};
+use mosaic_base::{Idx, IndexVec, Span, define_index};
+use mosaic_ir::style::{Layer, Style, Styles};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, CompId, CompKind, CompUse, Expr, ExprKind, FuncBody, Node, Pattern,
-    PatternVar, Program, ThemeId, View,
+    CellId, CompId, CompKind, CompUse, Expr, ExprKind, Node, Pattern, PatternVar, Program, ThemeId,
+    View,
 };
 
-use super::element::Element;
+use super::element::{Element, case, constant, has};
 use crate::Options;
-use crate::css::{self, Count, Css, Meaning, ViewCss, ViewId};
-use search::{asks_size, reachable, readable, values_of_calls};
+use crate::css::{self, Choice, Count, Css, Meaning, ViewCss, ViewId};
+pub(in crate::code) use beside::Beside;
+use items::Item;
+use loose::Loose;
 pub(in crate::code) use search::{is_view, outermost};
+use search::{reachable, readable, values_of_calls};
 
 define_index! {
     /// A node of a component that the program can show.
@@ -59,6 +65,67 @@ pub(in crate::code) struct UsePlan<'p> {
     pub outer: Option<(Layer<'p>, Style)>,
     /// What became of each root, in the order of [`Plan::roots`].
     pub views: Vec<(NodeIx, ViewId)>,
+    /// When each of them is there: a component can be empty, or show one of several things.
+    there: Vec<There>,
+    /// How many choices decide that.
+    choices: u32,
+}
+
+/// How often a view is in what is around it, and in which cases: see [`Item::ways`].
+#[derive(Clone, Debug)]
+struct There {
+    count: Count,
+    ways: Vec<Vec<Choice>>,
+}
+
+/// If a view can be there in more ways than this, only what is around its component counts.
+const MOST_WAYS: usize = 64;
+
+impl There {
+    fn of(item: &Item) -> Self {
+        Self {
+            count: item.count,
+            ways: item.ways.clone(),
+        }
+    }
+
+    /// The same for the root of a component that an item calls, whose own choices get the numbers from `free` on.
+    fn inside(&self, around: &Item, free: u32) -> Self {
+        let count = match (around.count, self.count) {
+            (Count::One, count) | (count, Count::One) => count,
+            (Count::Maybe, Count::Maybe) => Count::Maybe,
+            _ => Count::Many,
+        };
+        // Each of many decides for itself.
+        let is_known = around.count != Count::Many
+            && !self.ways.is_empty()
+            && around.ways.len() * self.ways.len() <= MOST_WAYS;
+        if !is_known {
+            let ways = around.ways.clone();
+            return Self { count, ways };
+        }
+        let own = |way: &Vec<Choice>| -> Vec<Choice> {
+            way.iter()
+                .map(|(choice, case)| (free + choice, *case))
+                .collect()
+        };
+        let own: Vec<_> = self.ways.iter().map(own).collect();
+        let each = |around: &Vec<Choice>| -> Vec<Vec<Choice>> {
+            own.iter()
+                .map(|own| [around.as_slice(), own].concat())
+                .collect()
+        };
+        Self {
+            count,
+            ways: around.ways.iter().flat_map(each).collect(),
+        }
+    }
+}
+
+/// The first number that no choice of these items has.
+fn free_choice(items: &[Item]) -> u32 {
+    let choices = items.iter().flat_map(|item| item.ways.iter().flatten());
+    choices.map(|(choice, _)| choice + 1).max().unwrap_or(0)
 }
 
 /// Something that can be in a place.
@@ -70,11 +137,11 @@ pub(in crate::code) enum What {
     Text,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Item {
-    what: What,
-    /// How often it is in what is around it.
-    count: Count,
+/// What a component uses of its own size. A change of the other side is nothing to it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::code) struct Sides {
+    pub width: bool,
+    pub height: bool,
 }
 
 /// Everything about the views of a program.
@@ -91,15 +158,17 @@ pub(in crate::code) struct Plan<'p> {
     /// Values for properties that are views.
     given: HashMap<(CompId, CellId), Vec<(CompId, &'p Expr)>>,
     /// Views that go through something else than properties, so that they can be anywhere.
-    loose: Vec<What>,
+    loose: Loose,
     /// What names stand for that an `if let` or `match` gives to a view that is there.
     bound: HashMap<(CompId, CellId), &'p Expr>,
     /// The view of a text.
     pub text: Option<ViewId>,
     pub views: IndexVec<ViewId, ViewCss>,
     pub sheet: String,
-    /// Components that ask for their own size.
-    pub sized: HashSet<CompId>,
+    /// Views whose style has more conditions at once than a sheet can say.
+    pub too_much: Vec<Span>,
+    /// Components that ask for their own size, and what they use of it.
+    pub sized: HashMap<CompId, Sides>,
     /// The boxes that stand for the roots of components until their size is known.
     pub stand_ins: HashMap<CompId, ViewId>,
     /// Components that something else than a call shows: windows, routes and `render`.
@@ -138,21 +207,28 @@ impl<'p> Plan<'p> {
             comps,
             roots: HashMap::new(),
             given: HashMap::new(),
-            loose: Vec::new(),
+            loose: Loose::new(),
             bound: HashMap::new(),
             text: None,
             views: IndexVec::new(),
             sheet: String::new(),
-            sized: HashSet::new(),
+            too_much: Vec::new(),
+            sized: HashMap::new(),
             stand_ins: HashMap::new(),
             starts,
         };
-        let mut styles = Styles::new(program);
+        let mut styles = Styles::for_queries(program);
         plan.collect(&mut styles);
-        for comp in &plan.comps {
-            if styles.uses_size(*comp) {
-                plan.sized.insert(*comp);
-            }
+        for comp in program
+            .comps
+            .indices()
+            .filter(|comp| styles.uses_size(*comp))
+        {
+            let sides = Sides {
+                width: styles.uses_width(comp),
+                height: styles.uses_height(comp),
+            };
+            plan.sized.insert(comp, sides);
         }
         plan.connect();
         plan.decide_elements();
@@ -170,6 +246,15 @@ impl<'p> Plan<'p> {
             let name = self.program.comps[usage.comp].name.as_str();
             panic!("the plan knows every call, but not this one of `{name}`")
         })
+    }
+
+    /// Whether a node, or a call that has it as its root, says `shared`.
+    pub fn is_shared(&self, id: NodeIx) -> bool {
+        let of = &self.nodes[id];
+        let calls = of.calls.iter();
+        let calls = calls.filter_map(|call| self.uses[*call].outer.as_ref());
+        let mut styles = calls.map(|(_, style)| style).chain([&of.style]);
+        styles.any(|style| has(style, PropId::Shared))
     }
 
     /// The nodes that can be the root of a component, with the calls between it and them, from the inside out.
@@ -340,6 +425,8 @@ impl<'p> Plan<'p> {
             usage,
             outer,
             views: Vec::new(),
+            there: Vec::new(),
+            choices: 0,
         });
         self.uses_at.insert(address(usage), id);
         for (cell, code) in &usage.props {
@@ -354,7 +441,7 @@ impl<'p> Plan<'p> {
 
     /// Finds out what can be directly in what.
     fn connect(&mut self) {
-        self.loose = self.find_loose();
+        self.loose = loose::find(self);
         for comp in self.comps.clone() {
             if let Some(block) = self.program.comps[comp].blocks.raw.first() {
                 let items = self.items(comp, &block.views, Count::One);
@@ -375,219 +462,8 @@ impl<'p> Plan<'p> {
         }
     }
 
-    /// Views that are values in places where nobody follows them: in a list, a state, the result of a function.
-    fn find_loose(&self) -> Vec<What> {
-        struct Search<'a, 'p> {
-            plan: &'a Plan<'p>,
-            comp: Option<CompId>,
-            found: Vec<(Option<CompId>, ViewSource)>,
-        }
-        impl Visitor for Search<'_, '_> {
-            fn expr(&mut self, e: &Expr) {
-                match &e.kind {
-                    ExprKind::ViewBlock(id) => {
-                        self.found.push((self.comp, ViewSource::Block(*id)));
-                    }
-                    ExprKind::MakeView(usage) => {
-                        if let Some(id) = self.plan.uses_at.get(&address(&**usage)) {
-                            self.found.push((None, ViewSource::Use(*id)));
-                        }
-                    }
-                    _ => {}
-                }
-                walk::walk_expr(self, e);
-            }
-        }
-        let mut search = Search {
-            plan: self,
-            comp: None,
-            found: Vec::new(),
-        };
-        for func in &self.program.funcs {
-            search.comp = func.owner.map(|(comp, _)| comp);
-            if search
-                .comp
-                .is_none_or(|comp| self.comps.contains(&comp) || !self.is_shown(comp))
-            {
-                walk::walk_func(&mut search, func);
-            }
-        }
-        for comp in &self.comps {
-            search.comp = Some(*comp);
-            for cell in &self.program.comps[*comp].cells {
-                search.cell_decl(cell);
-            }
-        }
-        let mut out = Vec::new();
-        for (comp, source) in search.found {
-            match (comp, source) {
-                (_, ViewSource::Use(id)) => out.push(What::Use(id)),
-                (Some(comp), ViewSource::Block(id)) => {
-                    let views = &self.program.comps[comp].blocks[id].views;
-                    out.extend(
-                        self.items(comp, views, Count::Many)
-                            .iter()
-                            .map(|item| item.what),
-                    );
-                }
-                (None, ViewSource::Block(_)) => {}
-            }
-        }
-        out
-    }
-
     fn is_shown(&self, comp: CompId) -> bool {
         matches!(self.program.comps[comp].kind, CompKind::View)
-    }
-
-    /// What can be where these views are written.
-    fn items(&self, comp: CompId, views: &'p [View], count: Count) -> Vec<Item> {
-        let mut out = Vec::new();
-        self.add_items(comp, views, count, &mut HashSet::new(), &mut out);
-        out
-    }
-
-    fn add_items(
-        &self,
-        comp: CompId,
-        views: &'p [View],
-        count: Count,
-        seen: &mut HashSet<(CompId, CellId)>,
-        out: &mut Vec<Item>,
-    ) {
-        let block = |id: BlockId| &self.program.comps[comp].blocks[id].views;
-        for view in views {
-            match view {
-                View::Node(node) => out.push(Item {
-                    what: What::Node(self.node_at(node)),
-                    count,
-                }),
-                View::Comp(usage) => out.push(Item {
-                    what: What::Use(self.use_at(usage)),
-                    count: if usage.props.iter().any(|(_, code)| code.needs_size) {
-                        count.maybe()
-                    } else {
-                        count
-                    },
-                }),
-                View::If { then, or_else, .. } => {
-                    for id in [Some(*then), *or_else].into_iter().flatten() {
-                        self.add_items(comp, block(id), count.maybe(), seen, out);
-                    }
-                }
-                View::Match { arms, .. } => {
-                    for arm in arms {
-                        self.add_items(comp, block(arm.body), count.maybe(), seen, out);
-                    }
-                }
-                View::For { body, .. } => {
-                    self.add_items(comp, block(*body), Count::Many, seen, out);
-                }
-                View::ProvideContext { value, body, .. } => {
-                    let waits = value.needs_size;
-                    let count = if waits { count.maybe() } else { count };
-                    self.add_items(comp, block(*body), count, seen, out);
-                }
-                View::ProvideService { value, body, .. } => {
-                    let waits = value.props.iter().any(|(_, code)| code.needs_size);
-                    let count = if waits { count.maybe() } else { count };
-                    self.add_items(comp, block(*body), count, seen, out);
-                }
-                View::Slot { value, .. } => {
-                    self.add_values(comp, &value.expr, count.maybe(), seen, out)
-                }
-            }
-        }
-    }
-
-    /// What a view value can be.
-    fn add_values(
-        &self,
-        comp: CompId,
-        value: &'p Expr,
-        count: Count,
-        seen: &mut HashSet<(CompId, CellId)>,
-        out: &mut Vec<Item>,
-    ) {
-        let any = |what: &What| Item {
-            what: *what,
-            count: Count::Many,
-        };
-        let one = |what| Item { what, count };
-        match &value.kind {
-            ExprKind::ViewBlock(id) => {
-                let views = &self.program.comps[comp].blocks[*id].views;
-                self.add_items(comp, views, count, seen, out);
-            }
-            ExprKind::MakeView(usage) => {
-                if let Some(id) = self.uses_at.get(&address(&**usage)) {
-                    out.push(one(What::Use(*id)));
-                }
-            }
-            ExprKind::Cell(id) => match &self.program.comps[comp].cells[*id].kind {
-                CellKind::Prop => {
-                    if seen.insert((comp, *id)) {
-                        for (from, value) in self.given.get(&(comp, *id)).into_iter().flatten() {
-                            self.add_values(*from, value, count, seen, out);
-                        }
-                    }
-                }
-                CellKind::Computed(code) | CellKind::Let(code) => {
-                    if seen.insert((comp, *id)) {
-                        self.add_values(comp, &code.expr, count, seen, out);
-                    }
-                }
-                CellKind::Bound if self.bound.contains_key(&(comp, *id)) => {
-                    if seen.insert((comp, *id)) {
-                        self.add_values(comp, self.bound[&(comp, *id)], count, seen, out);
-                    }
-                }
-                _ => out.extend(self.loose.iter().map(any)),
-            },
-            ExprKind::CallValue(callee, _) => self.add_values(comp, callee, count, seen, out),
-            ExprKind::If(_, then, or_else) => {
-                self.add_values(comp, then, count, seen, out);
-                if let Some(or_else) = or_else {
-                    self.add_values(comp, or_else, count, seen, out);
-                }
-            }
-            ExprKind::Match(_, arms) => {
-                for arm in arms {
-                    self.add_values(comp, &arm.body, count, seen, out);
-                }
-            }
-            ExprKind::Some(value) => self.add_values(comp, value, count, seen, out),
-            ExprKind::Convert(mosaic_ir::Conversion::TextView, _) => out.push(one(What::Text)),
-            ExprKind::Convert(_, value) => self.add_values(comp, value, count, seen, out),
-            ExprKind::Block(_, Some(value)) => self.add_values(comp, value, count, seen, out),
-            ExprKind::None => {}
-            ExprKind::Call(id, _, _) if self.is_router(*id) => {
-                let routes = self.program.app.iter().flat_map(|app| &app.routes);
-                for (_, comp) in routes {
-                    for item in self.roots_of_route(*comp) {
-                        out.push(item);
-                    }
-                }
-            }
-            _ => {
-                out.push(one(What::Text));
-                out.extend(self.loose.iter().map(any));
-            }
-        }
-    }
-
-    /// A route is shown without a call of its own.
-    fn roots_of_route(&self, comp: CompId) -> Vec<Item> {
-        let Some(block) = self.program.comps[comp].blocks.raw.first() else {
-            return Vec::new();
-        };
-        self.items(comp, &block.views, Count::Many)
-    }
-
-    /// `router.view`
-    pub fn is_router(&self, id: mosaic_ir::FuncId) -> bool {
-        matches!(&self.program.funcs[id].body, FuncBody::Intrinsic(name)
-            if mosaic_ir::intrinsics::normalized(name.as_str()) == "router.view")
     }
 
     /// The nodes that items stand for.
@@ -644,7 +520,7 @@ impl<'p> Plan<'p> {
             self.text = Some(view);
         }
         for comp in &self.comps {
-            if !self.sized.contains(comp) && !asks_size(program, *comp) {
+            if !self.sized.contains_key(comp) {
                 continue;
             }
             let style = Style {
@@ -667,9 +543,10 @@ impl<'p> Plan<'p> {
         }
         for id in self.nodes.indices() {
             let parent = self.nodes[id].view;
+            let mut free = free_choice(&self.nodes[id].children);
             for item in &self.nodes[id].children {
-                for view in self.views_of(item.what) {
-                    sheet.put(parent, view, item.count);
+                for (view, there) in self.shown(item, &mut free) {
+                    sheet.put_where(parent, view, there.count, &there.ways);
                 }
             }
         }
@@ -692,16 +569,45 @@ impl<'p> Plan<'p> {
             for name in of.element.names(of.node) {
                 sheet.element(name);
             }
+            if of.element.can_be_empty {
+                sheet.element("e");
+            }
+            // What `announce` makes.
+            if constant(&of.style, PropId::Live).and_then(case) > Some(0) {
+                sheet.element("away");
+            }
+            if of.layer.events.contains(EventId::Drag) {
+                sheet.element("drag");
+            }
+        }
+        let mut outer = self.uses.iter().filter_map(|of| of.outer.as_ref());
+        if outer.any(|(layer, _)| layer.events.contains(EventId::Drag)) {
+            sheet.element("drag");
         }
         if wanted.has_text {
             sheet.element("p");
+            sheet.element("e");
         }
         for name in &wanted.elements {
             sheet.element(name);
         }
         let sheet = sheet.finish();
+        self.too_much = (sheet.too_much.iter())
+            .map(|view| self.place_of(*view).unwrap_or_default())
+            .collect();
         self.views = sheet.views;
         self.sheet = sheet.text;
+    }
+
+    /// Where a view is written.
+    fn place_of(&self, view: ViewId) -> Option<Span> {
+        let node = self.nodes.iter().find(|of| of.view == view);
+        let usage = || {
+            let is_it = |of: &&UsePlan<'_>| of.views.iter().any(|(_, own)| *own == view);
+            self.uses.iter().find(is_it)
+        };
+        node.map(|of| of.node.span)
+            .or_else(|| usage().map(|of| of.usage.span))
     }
 
     /// Makes the views of a call, after those of the calls that its component is made of.
@@ -712,12 +618,19 @@ impl<'p> Plan<'p> {
         let comp = self.uses[id].usage.comp;
         let items = self.roots.get(&comp).cloned().unwrap_or_default();
         let mut roots: Vec<(NodeIx, ViewId)> = Vec::new();
+        let (mut there, mut free) = (Vec::new(), free_choice(&items));
         for item in items {
             match item.what {
-                What::Node(node) => roots.push((node, self.nodes[node].view)),
+                What::Node(node) => {
+                    roots.push((node, self.nodes[node].view));
+                    there.push(There::of(&item));
+                }
                 What::Use(inner) if inner != id => {
                     self.view_of_use(inner, sheet);
-                    roots.extend(self.uses[inner].views.iter().copied());
+                    let inner = &self.uses[inner];
+                    roots.extend(inner.views.iter().copied());
+                    there.extend(inner.there.iter().map(|there| there.inside(&item, free)));
+                    free += inner.choices;
                 }
                 What::Use(_) | What::Text => {}
             }
@@ -736,6 +649,25 @@ impl<'p> Plan<'p> {
             }
         }
         self.uses[id].views = roots;
+        self.uses[id].there = there;
+        self.uses[id].choices = free;
+    }
+
+    /// The views that an item can stand for, and when each of them is there. `free` is the first number that no choice around it has.
+    fn shown(&self, item: &Item, free: &mut u32) -> Vec<(ViewId, There)> {
+        let mut out = Vec::new();
+        if let What::Use(id) = item.what {
+            let of = &self.uses[id];
+            let each = of.views.iter().zip(&of.there);
+            out.extend(each.map(|((_, view), there)| (*view, there.inside(item, *free))));
+            *free += of.choices;
+        }
+        for view in self.views_of(item.what) {
+            if !out.iter().any(|(known, _)| *known == view) {
+                out.push((view, There::of(item)));
+            }
+        }
+        out
     }
 
     fn views_of(&self, what: What) -> Vec<ViewId> {
@@ -775,45 +707,12 @@ impl<'p> Plan<'p> {
         }
     }
 
-    /// What all views that can be the root of a component say about their size, if it doesn't depend on the program.
-    fn root_sizes(&self, comp: CompId) -> Vec<(PropId, StyleValue)> {
-        let sizes = |style: &Style| -> Vec<(PropId, StyleValue)> {
-            let known = style.base.iter().filter(|(prop, value)| {
-                SIZES.contains(prop) && !matches!(value, StyleValue::Slot(_))
-            });
-            known.cloned().collect()
-        };
-        let mut found = self.roots(comp).into_iter().map(|(node, calls)| {
-            let mut out = sizes(&self.nodes[node].style);
-            for (_, style) in calls.iter().filter_map(|id| self.uses[*id].outer.as_ref()) {
-                for (prop, value) in sizes(style) {
-                    out.retain(|(other, _)| *other != prop);
-                    out.push((prop, value));
-                }
-            }
-            out
-        });
-        let mut base = found.next().unwrap_or_default();
-        for other in found {
-            base.retain(|entry| other.contains(entry));
-        }
-        base.sort_by_key(|(prop, _)| *prop);
-        base
-    }
-
     /// Whether the root of a component is always the same element.
     pub fn is_fixed(&self, comp: CompId) -> bool {
         let mut comp = comp;
         for _ in 0..self.comps.len() + 1 {
             match self.roots.get(&comp).map(Vec::as_slice) {
-                Some(
-                    [
-                        Item {
-                            what,
-                            count: Count::One,
-                        },
-                    ],
-                ) => match what {
+                Some([item]) if item.count == Count::One => match &item.what {
                     What::Node(_) => return true,
                     What::Use(id) => comp = self.uses[*id].usage.comp,
                     What::Text => return false,
@@ -823,19 +722,4 @@ impl<'p> Plan<'p> {
         }
         false
     }
-}
-
-/// What says how large a view is.
-const SIZES: [PropId; 6] = [
-    PropId::Width,
-    PropId::Height,
-    PropId::MinWidth,
-    PropId::MaxWidth,
-    PropId::MinHeight,
-    PropId::MaxHeight,
-];
-
-enum ViewSource {
-    Block(BlockId),
-    Use(UseIx),
 }

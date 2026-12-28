@@ -69,6 +69,9 @@ impl<A: App> Runner<A> {
             true => key.base.chars().next(),
             false => None,
         };
+        if shortcut == Some('c') {
+            self.shell.waker.has_heard();
+        }
         let is_second =
             shortcut == Some('c') && self.interrupted_at.is_some_and(|at| time < at + TWICE);
         self.interrupted_at = (shortcut == Some('c') && !is_second).then_some(time);

@@ -25,7 +25,7 @@ pub fn project(text: &str) -> Project {
         } else if let Some(tag) = language {
             project.add_translations(package, tag, path, text);
         } else {
-            project.add_asset(package, path);
+            project.add_asset(package, path, text);
         }
     }
     project
@@ -110,13 +110,19 @@ pub fn apply(project: &Project, text: &str, fix: &Fix) -> Option<String> {
     let starts: Vec<(String, usize, usize)> = files
         .map(|(path, part)| {
             let start = part.as_ptr() as usize - text.as_ptr() as usize;
-            (format!("example/{path}"), start, start + part.len())
+            let path = match mosaic_base::source::is_code(path) {
+                true => format!("example/{path}"),
+                false => path.to_owned(),
+            };
+            (path, start, start + part.len())
         })
         .collect();
     let mut edits = Vec::new();
     for edit in &fix.edits {
         let path = &project.sources().file(edit.span.file).path;
-        let (_, first, last) = starts.iter().find(|(name, ..)| name == path)?;
+        // Files that aren't modules are shown without the folder of the package.
+        let is_same = |name: &str| name == path || name.strip_prefix("example/") == Some(path);
+        let (_, first, last) = starts.iter().find(|(name, ..)| is_same(name))?;
         let (start, end) = (
             first + edit.span.start as usize,
             first + edit.span.end as usize,

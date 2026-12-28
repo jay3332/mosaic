@@ -14,7 +14,7 @@ languages.date_text(2026, 12, 24, 2, &tag);              // 24. Dezember 2026
 
 // One locale by itself, with everything that a table can say.
 let locale = languages.locale(&tag);
-locale.number("1234.5");                                 // 1’234.5
+locale.number("1234.5");                                 // 1'234.5
 locale.dates(first, last, DateStyle::Medium);            // 24.–26.12.2026
 locale.ago(-260_000, then, now, Width::Long);            // vor 3 Tagen
 locale.form("5");                                        // Form::Other

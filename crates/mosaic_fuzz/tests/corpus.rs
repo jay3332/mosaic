@@ -15,8 +15,9 @@ fn old_mistakes_stay_away() {
         let mut parts = Parts::default();
         #[cfg(feature = "js")]
         for is_dev in [false, true] {
-            use mosaic_fuzz::compare::js::JavaScript;
+            use mosaic_fuzz::compare::{js::JavaScript, page::Page};
             parts = parts.with(JavaScript::new(is_dev).expect("Node.js is there"));
+            parts = parts.with(Page::new(is_dev).expect("Node.js is there"));
         }
         #[cfg(feature = "c")]
         {
@@ -43,5 +44,9 @@ fn old_mistakes_stay_away() {
 /// others.
 #[test]
 fn known_mistakes_are_written_down() {
-    programs(&folder().join("open")).expect("the files can be read");
+    let open = folder().join("open");
+    // Git has no folder without files, so there is none when nothing is open.
+    if open.is_dir() {
+        programs(&open).expect("the files can be read");
+    }
 }

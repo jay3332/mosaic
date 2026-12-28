@@ -2,7 +2,7 @@
 
 use mosaic_ir::{Const, Expr, ExprKind};
 
-use super::slot::each_result;
+use super::slot::{each_result, icon_degrees};
 use super::text::{number, px, seconds};
 use super::value::{bare, boolean, case, float, parts};
 
@@ -15,6 +15,11 @@ pub fn may_go_with_parent(e: &Expr) -> bool {
     let mut may = false;
     each_result(e, &mut |e| may |= !is_alone(e));
     may
+}
+
+/// Whether the style sheet plays an `enter` that is always the same, because it repeats or runs together with what is around the view.
+pub(crate) fn is_animation(e: &Expr) -> bool {
+    Transition::new(e, None).is_some_and(|transition| transition.is_animation())
 }
 
 /// A `Motion` in the terms of CSS and of the runtime, which has the same calculation for those that a program computes.
@@ -150,6 +155,8 @@ pub(crate) struct Normal {
     pub scale: f64,
     /// In degrees.
     pub rotate: f64,
+    /// It is an icon that may be mirrored.
+    pub flips: bool,
 }
 
 impl Default for Normal {
@@ -158,6 +165,7 @@ impl Default for Normal {
             opacity: Opacity::Always(1.0),
             scale: 1.0,
             rotate: 0.0,
+            flips: false,
         }
     }
 }
@@ -282,7 +290,11 @@ impl Transition {
             text.push(format!("scale({})", number(self.scale)));
         }
         if self.rotate != 0.0 {
-            text.push(format!("rotate({}deg)", number(self.rotate)));
+            let angle = number(self.rotate);
+            text.push(match normal.flips {
+                true => format!("rotate({})", icon_degrees(&angle)),
+                false => format!("rotate({angle}deg)"),
+            });
         }
         (!text.is_empty()).then(|| text.join(" "))
     }
@@ -441,6 +453,7 @@ mod tests {
                 opacity,
                 scale,
                 rotate,
+                flips: false,
             };
             let transform = faint.transform(&normal, true).unwrap_or_default();
             (faint.opacity(&normal).unwrap_or_default(), transform)

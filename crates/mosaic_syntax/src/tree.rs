@@ -232,6 +232,7 @@ impl From<&Func> for Tree {
             .at(func.span)
             .flag(func.is_async, "async")
             .flag(func.is_static, "static")
+            .flag(func.is_const, "const")
             .flag(func.is_mutating, "mutating")
             .flag(func.is_private, "private")
             .flag(func.is_pure, "pure")
@@ -337,9 +338,14 @@ impl From<&Case> for Tree {
         Tree::new("case")
             .with(&case.name)
             .docs(case.docs.as_ref())
-            .all(case.payload.iter().map(|(name, ty)| match name {
-                Some(name) => Tree::new("param").with(name).with(ty),
-                None => ty.into(),
+            .all(case.payload.iter().map(|part| {
+                if part.name.is_none() && part.default.is_none() {
+                    return (&part.ty).into();
+                }
+                Tree::new("param")
+                    .all(&part.name)
+                    .with(&part.ty)
+                    .group("=", &part.default)
             }))
     }
 }
@@ -425,6 +431,7 @@ impl From<&Member> for Tree {
                 Tree::new("mount").group("needs", needs).with(body)
             }
             MemberKind::Semantics(args) => Tree::new("semantics").all(args),
+            MemberKind::Page(args) => Tree::new("page").all(args),
             // The function shows its own comments.
             MemberKind::Func(f) => return f.into(),
             MemberKind::Spec(s) => s.into(),
@@ -665,6 +672,7 @@ impl From<&App> for Tree {
                     .group("args", &w.args)
                     .with(&w.body)
             }))
+            .all(&item.handlers)
     }
 }
 
@@ -678,9 +686,13 @@ impl From<&Type> for Tree {
             TypeKind::Func {
                 is_async,
                 params,
+                names,
                 ret,
             } => Tree::new(if *is_async { "async->" } else { "->" })
-                .all(params)
+                .all(params.iter().enumerate().map(|(i, ty)| match names.get(i) {
+                    Some(Some(name)) => Tree::new("name").with(name).with(ty),
+                    _ => ty.into(),
+                }))
                 .with(&**ret),
             TypeKind::Error => Tree::new("<error>"),
         }
@@ -794,7 +806,7 @@ impl From<&Expr> for Tree {
             ),
             ExprKind::Tuple(parts) => Tree::new("tuple").all(parts),
             ExprKind::Paren(inner) => Tree::new("paren").with(&**inner),
-            ExprKind::Raw(text) => Tree::new("raw").with(&**text),
+            ExprKind::Raw(inner) => Tree::new("raw").with(&**inner),
             ExprKind::Unary(op, inner) => Tree::new(match op {
                 UnaryOp::Not => "!",
                 UnaryOp::Neg => "neg",

@@ -35,7 +35,7 @@ export component Icons {
       )
       if !wanted.is_empty {
         Text(
-          match found.count { case 0 => "No icons"  case 1 => "1 icon"  case n => "$n icons" },
+          match found.count { case 0 => "No icons", case 1 => "1 icon", case n => "$n icons" },
           role: .status,
           font: sizes.body_font,
           color: color.text_muted,

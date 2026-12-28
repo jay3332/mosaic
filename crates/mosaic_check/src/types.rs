@@ -53,6 +53,7 @@ impl<'a> Checker<'a> {
     /// The type that is written, or [`TypeTable::ERROR`] after a report.
     pub fn written(&mut self, ty: &'a ast::Type, scope: &TypeScope) -> TyId {
         let id = self.written_kind(ty, scope);
+        self.report_too_large(ty.span);
         self.notes.written(ty, scope.module, &scope.names);
         id
     }
@@ -88,6 +89,7 @@ impl<'a> Checker<'a> {
                 is_async,
                 params,
                 ret,
+                ..
             } => {
                 let params = params.iter().map(|p| self.written(p, scope)).collect();
                 let ret = self.written(ret, scope);
@@ -461,7 +463,7 @@ impl<'a> Checker<'a> {
         self.items_here(inside, name.span, from);
         let found = self.modules[inside].names.get(&name.name).copied();
         let Some(entry) = found.filter(|e| e.import.is_none()) else {
-            let path = self.modules[inside].path.clone();
+            let path = self.modules[inside].written_path();
             let mut diagnostic = Diagnostic::error(
                 "import.unknown_item",
                 name.span,
@@ -567,10 +569,12 @@ impl<'a> Checker<'a> {
         let from = params.len() - generics.len();
         for (param, ast) in params[from..].iter_mut().zip(generics) {
             for bound in &ast.bounds {
-                if let Some(bound) = self.trait_ref(bound, scope)
-                    && !param.bounds.contains(&bound)
-                {
-                    param.bounds.push(bound);
+                match self.trait_ref(bound, scope) {
+                    Some(bound) if !param.bounds.contains(&bound) => param.bounds.push(bound),
+                    Some(_) => {}
+                    None => {
+                        self.unbound.insert((scope.module, param.name));
+                    }
                 }
             }
         }
@@ -704,4 +708,6 @@ pub(crate) enum Wanted {
     Value,
     /// A service or context.
     Need,
+    /// A template or gesture.
+    Used,
 }

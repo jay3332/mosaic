@@ -11,7 +11,8 @@ pub(crate) fn deflate(data: &[u8]) -> Vec<u8> {
     compress_to_vec(data, LEVEL)
 }
 
-pub(crate) fn zlib(data: &[u8]) -> Vec<u8> {
+/// Packs bytes as zlib does.
+pub fn zlib(data: &[u8]) -> Vec<u8> {
     compress_to_vec_zlib(data, LEVEL)
 }
 

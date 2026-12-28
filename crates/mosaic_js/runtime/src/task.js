@@ -180,6 +180,8 @@ export function* frame() {
   return yield t => {
     const id = requestAnimationFrame(time => turn(() => {
       now._clock = time;
+      now._timed = true;                                                              //?TIME
+      now._time = Math.max(now._time, clock._date() - Math.max(clock._now() - time, 0));   //?TIME
       resume(t, Math.max(time - from, 0));
     }));
     return () => cancelAnimationFrame(id);

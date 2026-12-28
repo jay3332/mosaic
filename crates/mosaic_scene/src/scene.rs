@@ -1,6 +1,7 @@
 //! The scene: what programs call.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use mosaic_abi::{Address, EventId, Interaction, NodeKind, PropId};
 use mosaic_layout::{Layout, NodeCache, Rect};
@@ -16,7 +17,7 @@ use crate::input::InputState;
 use crate::look::whole;
 use crate::motion::MotionState;
 use crate::node::{Content, Flags, NIL, Nodes, Watcher, bit, dirty};
-use crate::picture::Pictures;
+use crate::picture::{Pictures, Shows};
 use crate::place::Grid;
 use crate::sheet::{Sheets, StyleId};
 use crate::theme::Theme;
@@ -62,12 +63,14 @@ pub struct Scene {
     /// The first is that of the window.
     pub(crate) themes: Vec<Theme>,
     pub(crate) reduced_motion: bool,
+    pub(crate) can_hover: bool,
     pub(crate) rtl: bool,
     pub(crate) system: System,
     /// Fills the window behind everything, as `0xRRGGBBAA`, if anything does.
     pub(crate) backdrop: Option<u32>,
-    /// In a cell because text is measured while layout reads the tree.
-    pub(crate) fonts: RefCell<FontDb>,
+    /// In a cell because text is measured while layout reads the tree, and shared with every [`Ruler`](crate::Ruler). Nothing borrows it while
+    /// the program runs.
+    pub(crate) fonts: Rc<RefCell<FontDb>>,
     pub(crate) pictures: Pictures,
     pub(crate) glyphs: Glyphs,
     pub(crate) layout: Layout<u32>,
@@ -79,8 +82,12 @@ pub struct Scene {
     // Nodes in the tree with something special. They may contain nodes that are gone until `sweep` runs.
     /// In the order they are painted in: by `z`, and equal ones as they came.
     pub(crate) layers: Vec<u32>,
-    /// The same layers in the order they came.
-    layers_made: Vec<u32>,
+    /// By what `layers` are sorted: the `z` of each, and a number that is larger for those that came later.
+    layer_order: QuickMap<u32, (i32, u64)>,
+    /// How many of those numbers there are.
+    layers_came: u64,
+    /// The `z` of a layer is another one than `layers` are sorted by.
+    layers_unsorted: bool,
     pub(crate) scrolls: Vec<u32>,
     pub(crate) lazies: Vec<u32>,
     pub(crate) stickies: Vec<u32>,
@@ -110,6 +117,10 @@ pub struct Scene {
     pub(crate) widest_blur: f32,
     /// Events for the program that wait for the next moment when it can run.
     pub(crate) raised: Vec<(NodeId, EventId, EventData)>,
+    /// Nodes with [`Flags::ASKED`] for which something else holds than when the program heard of them last.
+    pub(crate) changed: Vec<NodeId>,
+    /// Such nodes whose states are only right again after the next look at what is under the pointer.
+    pub(crate) unsure: Vec<NodeId>,
     pub(crate) asks: Vec<Ask>,
 
     pub(crate) input: InputState,
@@ -145,17 +156,20 @@ impl Scene {
             sheets: Sheets::default(),
             themes: vec![Theme::default()],
             reduced_motion: false,
+            can_hover: true,
             rtl: false,
             system: System::default(),
             backdrop: Some(0xffff_ffff),
-            fonts: RefCell::new(fonts),
+            fonts: Rc::new(RefCell::new(fonts)),
             pictures: Pictures::default(),
             glyphs: Glyphs::default(),
             layout: Layout::new(),
             now: 0.0,
             in_frame: false,
             layers: Vec::new(),
-            layers_made: Vec::new(),
+            layer_order: QuickMap::default(),
+            layers_came: 0,
+            layers_unsorted: false,
             scrolls: Vec::new(),
             lazies: Vec::new(),
             stickies: Vec::new(),
@@ -176,6 +190,8 @@ impl Scene {
             damage: Damage::everything(),
             widest_blur: 0.0,
             raised: Vec::new(),
+            changed: Vec::new(),
+            unsure: Vec::new(),
             asks: Vec::new(),
             input: InputState::default(),
             edit: EditState::default(),
@@ -221,22 +237,23 @@ impl Scene {
         }
     }
 
+    /// Whether the main pointer can be over something without pressing it. It can unless somebody says that it can't. This is only for conditions: a
+    /// mouse that is there hovers all the same.
+    pub fn set_can_hover(&mut self, can: bool) {
+        if std::mem::replace(&mut self.can_hover, can) != can {
+            self.dirty_stacks(|_, asks| if asks.can_hover { dirty::RULES } else { 0 });
+        }
+    }
+
     /// Whether the language is written from right to left, so that start is on the right.
     pub fn set_rtl(&mut self, rtl: bool) {
         if std::mem::replace(&mut self.rtl, rtl) == rtl {
             return;
         }
+        self.adjust_layout(self.root);
         self.window_changed = true;
-        access::moved(self);
-        self.damage.all();
-        self.texts_changed();
-        for at in 0..self.scrolls.len() {
-            let ix = self.scrolls[at];
-            if let Some(scroll) = self.nodes[ix].scroll_mut() {
-                scroll.offset.x = -scroll.offset.x;
-            }
-        }
-        self.recount();
+        // Views take it over from the root, up to those with a direction of their own.
+        self.dirty(self.root, dirty::INHERITED);
     }
 
     /// The kind of system the program runs on. Shortcuts and handles of selected text go by it.
@@ -338,6 +355,8 @@ impl Scene {
     /// A change of the other side alone is none. For the root node of a component, once for each instance that has it
     /// as its root: their numbers are 0, 1 and so on.
     ///
+    /// What is in the node has no say in that side of it from then on, so that the size comes to rest: see [`mosaic_layout::Tree::uses_width`].
+    ///
     /// `SelfWidth` conditions inside the node are about its width then, if one uses that.
     pub fn watch_size(&mut self, node: NodeId, width: bool, height: bool) {
         self.watch(node, Watcher::new(width, height));
@@ -361,10 +380,24 @@ impl Scene {
         self.watch(node, watcher);
     }
 
+    /// Whether one of the instances of [`watch_size`](Self::watch_size) heard of another size than its first in this frame.
+    pub fn was_told(&self, node: NodeId, watcher: usize) -> bool {
+        let own = self
+            .nodes
+            .find(node)
+            .and_then(|ix| self.nodes[ix].own.as_ref());
+        own.is_some_and(|own| {
+            own.watchers
+                .get(watcher)
+                .is_some_and(|watcher| watcher.told)
+        })
+    }
+
     fn watch(&mut self, node: NodeId, watcher: Watcher) {
         if let Some(ix) = self.nodes.find(node) {
             let width = watcher.width;
             self.nodes[ix].own().watchers.push(watcher);
+            self.mark_layout(ix, true);
             if width && !self.nodes[ix].has(Flags::WATCHED) {
                 // What the conditions were about so far.
                 self.nodes[ix].own().width = self.component_width(ix);
@@ -495,6 +528,7 @@ impl Scene {
         {
             work.extend_from_slice(self.nodes.children(ix));
             self.nodes.free(ix);
+            self.pictures.forget_node(ix);
         }
         self.work = work;
     }
@@ -637,53 +671,82 @@ impl Scene {
         add(&mut self.stickies, sticky);
         add(&mut self.backdrops, backdrop);
         if kind == NodeKind::Layer {
-            self.list_layer(ix, maybe_there);
+            self.list_layer(ix);
         }
     }
 
     /// Puts a layer above all others with its `z`. One that was only moved to another place in the tree stays where it
     /// was among them, unless that is now below the layer it is in.
-    fn list_layer(&mut self, ix: u32, maybe_there: bool) {
-        let at = self.layers_made.iter().position(|&l| l == ix);
-        if maybe_there && let Some(at) = at {
-            let around = self.nodes.parent(ix).and_then(|p| self.layer_of(p));
-            if around.is_none_or(|around| self.layers_made[..at].contains(&around)) {
-                return self.order_layers();
+    fn list_layer(&mut self, ix: u32) {
+        let before = self.layer_order.get(&ix).copied();
+        let around = self.nodes.parent(ix).and_then(|p| self.layer_of(p));
+        let around = around.and_then(|around| self.layer_order.get(&around));
+        let (z, after) = around.copied().unwrap_or((i32::MIN, 0));
+        let came = match before {
+            Some((_, came)) if came > after => came,
+            _ => {
+                self.layers_came += 1;
+                self.layers_came
             }
-            self.layers_made.remove(at);
-        }
-        self.layers_made.push(ix);
-        self.order_layers();
-    }
-
-    /// Sorts the layers of the window again, after one has come or its `z` is another one.
-    pub(crate) fn order_layers(&mut self) {
-        let mut order: Vec<(i32, u32)> = Vec::with_capacity(self.layers_made.len());
-        for &ix in &self.layers_made {
-            order.push((self.z_of_layer(ix), ix));
-        }
-        order.sort_by_key(|&(z, _)| z);
-        let order: Vec<u32> = order.into_iter().map(|(_, ix)| ix).collect();
-        if order == self.layers {
+        };
+        // The one around it may have another `z` by now, and keeps its place until all are sorted.
+        let now = (self.z_of_layer(ix).max(z), came);
+        if before == Some(now) {
             return;
         }
-        let old = std::mem::replace(&mut self.layers, order);
+        let place = |scene: &Self, order: (i32, u64)| {
+            let others = &scene.layer_order;
+            scene.layers.partition_point(|ix| others[ix] < order)
+        };
+        if let Some(before) = before {
+            self.layers.remove(place(self, before));
+            self.layer_moved(ix);
+        }
+        self.layers.insert(place(self, now), ix);
+        self.layer_order.insert(ix, now);
         self.layers_stale = true;
-        let known = self.layers.iter().filter(|ix| old.contains(ix));
-        let moved = known.zip(&old).filter(|(now, before)| now != before);
+    }
+
+    /// Notes that a layer has another `z`. They are sorted again before the next layout, once for all that changed.
+    pub(crate) fn order_layers(&mut self) {
+        self.layers_unsorted = true;
+    }
+
+    /// Sorts the layers of the window again if the `z` of any has changed.
+    pub(crate) fn sort_layers(&mut self) {
+        if !std::mem::take(&mut self.layers_unsorted) {
+            return;
+        }
+        let mut order = Vec::with_capacity(self.layers.len());
+        for &ix in &self.layers {
+            let came = self.layer_order[&ix].1;
+            order.push((self.z_of_layer(ix), came, ix));
+        }
+        order.sort_unstable();
+        for &(z, came, ix) in &order {
+            self.layer_order.insert(ix, (z, came));
+        }
+        let old = std::mem::take(&mut self.layers);
+        self.layers.extend(order.iter().map(|&(_, _, ix)| ix));
+        let moved = self.layers.iter().zip(&old).filter(|(now, old)| now != old);
         let moved: Vec<u32> = moved.map(|(now, _)| *now).collect();
-        // They look different where they are on top of each other.
+        self.layers_stale |= !moved.is_empty();
         for ix in moved {
-            if self.nodes[ix].has(Flags::ATTACHED) {
-                self.remember(ix);
-                self.mark_paint(ix, Flags::MOVED);
-                access::changed(self, ix);
-            }
+            self.layer_moved(ix);
+        }
+    }
+
+    /// A layer looks different where it is on top of others now, or below them.
+    fn layer_moved(&mut self, ix: u32) {
+        if self.nodes[ix].has(Flags::ATTACHED) {
+            self.remember(ix);
+            self.mark_paint(ix, Flags::MOVED);
+            access::changed(self, ix);
         }
     }
 
     /// The `z` that a layer has among all others. One inside of another is never behind that.
-    fn z_of_layer(&self, ix: u32) -> i32 {
+    pub(crate) fn z_of_layer(&self, ix: u32) -> i32 {
         let mut z = i32::MIN;
         let mut at = Some(ix);
         while let Some(layer) = at {
@@ -707,7 +770,7 @@ impl Scene {
         let nodes = &self.nodes;
         let there = |ix: u32| nodes[ix].has(Flags::ATTACHED);
         self.layers.retain(|&ix| there(ix));
-        self.layers_made.retain(|&ix| there(ix));
+        self.layer_order.retain(|&ix, _| there(ix));
         self.scrolls.retain(|&ix| there(ix));
         self.lazies
             .retain(|&ix| there(ix) && nodes[ix].lazy().is_some());
@@ -778,6 +841,7 @@ impl Scene {
             layer: node
                 .layer()
                 .map_or((Point::default(), true), |l| (l.at, l.open)),
+            mirrored: node.is_mirrored(),
         };
         self.old.insert(ix, old);
     }
@@ -789,7 +853,6 @@ impl Scene {
             old: &self.old,
             scale: self.window.scale,
             grid: self.grid,
-            rtl: self.rtl,
         }
     }
 
@@ -823,6 +886,8 @@ impl Scene {
             return;
         }
         node.state ^= bit(what);
+        self.tell_state(ix);
+        let node = &self.nodes[ix];
         self.access.stale |= what == Interaction::Focused;
         let ring = what == Interaction::FocusVisible && node.inherited.focus_ring & 0xff != 0;
         let asks = self.sheets.stack(node.stack).asks.state;
@@ -834,6 +899,25 @@ impl Scene {
         }
     }
 
+    /// Calls [`crate::Host::state_changed`] whenever the pointer, a press or the focus comes to this node or leaves it. If something `held`
+    /// for a node that this one stands in for, also once after the next layout, when it is known what is under the pointer now.
+    pub fn watch_state(&mut self, node: NodeId, held: bool) {
+        if let Some(ix) = self.nodes.find(node) {
+            self.nodes[ix].set(Flags::ASKED);
+            if held {
+                self.unsure.push(node);
+            }
+        }
+    }
+
+    /// Lets the program know at the next moment it can run, if it wants to know.
+    pub(crate) fn tell_state(&mut self, ix: u32) {
+        let id = self.nodes.id(ix);
+        if self.nodes[ix].has(Flags::ASKED) && !self.changed.contains(&id) {
+            self.changed.push(id);
+        }
+    }
+
     /// Raises an event if the program listens to it. It is delivered at the next moment the program can run.
     pub(crate) fn raise(&mut self, ix: u32, event: EventId, data: EventData) {
         if self.nodes[ix].listens(event) {
@@ -841,10 +925,34 @@ impl Scene {
         }
     }
 
+    /// Says that a picture that was [wanted](crate::Host::image_wanted) can't be shown. What was shown before it doesn't stay any longer.
+    pub fn no_image(&mut self, image: ImageRef) {
+        self.pictures.set_broken(image);
+        self.image_came(image);
+    }
+
+    /// Shows what those show now that had another picture until this one is there, or never will be.
+    fn image_came(&mut self, image: ImageRef) {
+        for (ix, place) in self.pictures.came(image) {
+            match place {
+                Shows::Content => self.mark_layout(ix, false),
+                Shows::Background => {}
+                Shows::Scrim => self.damage.all(),
+            }
+            self.mark_paint(ix, Flags::REPAINT);
+        }
+    }
+
+    /// The picture that a host has given for this number.
+    pub fn image(&self, image: ImageRef) -> Option<&Picture> {
+        self.pictures.get(image)
+    }
+
     /// Gives a picture to all views that show it, or takes it away.
     pub fn set_image(&mut self, image: ImageRef, picture: Option<Picture>) {
         let before = self.pictures.size(image);
         self.pictures.set(image, picture);
+        self.image_came(image);
         let resized = before != self.pictures.size(image);
         let nodes: Vec<u32> = self.nodes.alive().collect();
         for ix in nodes {

@@ -90,6 +90,35 @@ test "a failure is a value" {
   expect await task == .error("`maybe` is no number")
 }
 
+async func ticks(sleep: async (Duration) -> float, times: int) -> List<float> needs { } {
+  var found: List<float> = []
+  for _ in 1..times { found.push(await sleep(1min)) }
+  return found
+}
+
+test "the computer has slept" {
+  let test_clock = TestClock()
+  let task = spawn ticks(async d => {
+    await test_clock.sleep(d)
+    return test_clock.now().ms
+  }, 4)
+  test_clock.skip(1h)
+  test_clock.advance(2min)
+  test_clock.skip(59s)
+  test_clock.skip(2s)
+  expect await task == [3600000.0, 3660000.0, 3720000.0, 3781000.0]
+}
+
+test "a frame after a long time" {
+  let test_clock = TestClock()
+  let task = spawn test_clock.frame()
+  test_clock.skip(1s)
+  expect await task == 1s
+  let next = spawn test_clock.frame()
+  test_clock.advance(1s)
+  expect await next == 16ms
+}
+
 test "cancelled on the way" {
   let test_clock = TestClock()
   let task = spawn both(async d => await test_clock.sleep(d))

@@ -60,7 +60,10 @@ fn from_java(name: &str) -> String {
         ("float", "jfloat"),
         ("String", "JString"),
         ("String[]", "[JString]"),
+        ("long[]", "[jlong]"),
         ("CharSequence", "java.lang.CharSequence"),
+        ("Class<?>", "java.lang.Class"),
+        ("Context", "android.content.Context"),
         ("Bundle", "android.os.Bundle"),
         ("View", "android.view.View"),
         ("Surface", "android.view.Surface"),
@@ -75,9 +78,9 @@ fn from_java(name: &str) -> String {
         .map_or_else(|| format!("? {name}"), |k| k.1.into())
 }
 
-/// The methods of the activity: those that Rust implements, and those that Java does.
-fn java_methods() -> [BTreeMap<String, Signature>; 2] {
-    let source = plain(&read("android/java/dev/mosaic/MosaicActivity.java"));
+/// The methods of a class: those that Rust implements, and those that Java does. Either the static ones, or those of objects.
+fn java_methods(class: &str, is_static: bool) -> [BTreeMap<String, Signature>; 2] {
+    let source = plain(&read(&format!("android/java/dev/mosaic/{class}.java")));
     let mut methods = [BTreeMap::new(), BTreeMap::new()];
     // A declaration follows the end of another or of a field.
     for part in source.split_inclusive(['{', '}', ';']) {
@@ -94,7 +97,7 @@ fn java_methods() -> [BTreeMap<String, Signature>; 2] {
         let own: Vec<_> = words.iter().filter(|w| !known.contains(w)).collect();
         let [result, name] = own[..] else { continue };
         let native = words.contains(&"native");
-        if words.contains(&"static")
+        if words.contains(&"static") != is_static
             || !(native || part.ends_with('{'))
             || *result == "new"
             || *result == "else"
@@ -135,20 +138,43 @@ fn camel(name: &str) -> String {
 
 #[test]
 fn rust_implements_what_the_activity_declares() {
-    let [native, _] = java_methods();
-    let source = plain(&read("src/android/natives.rs"));
-    let mut implemented = BTreeMap::new();
-    for part in source.split("native_method! { fn ").skip(1) {
-        let (name, _) = part.split_once('(').unwrap();
-        implemented.insert(camel(name), from_rust(&part[name.len()..]));
-    }
+    let [native, _] = java_methods("MosaicActivity", false);
     assert!(native.len() > 20, "{native:?}");
-    assert_eq!(native, implemented);
+    assert_eq!(native, implemented("src/android/natives.rs", "fn "));
+}
+
+/// The native methods that Rust has there.
+fn implemented(file: &str, start: &str) -> BTreeMap<String, Signature> {
+    let source = plain(&read(file));
+    let start = format!("native_method! {{ {start}");
+    let methods = source.split(&start).skip(1);
+    let method = |part: &str| {
+        let (name, _) = part.split_once('(').unwrap();
+        (camel(name), from_rust(&part[name.len()..]))
+    };
+    methods.map(method).collect()
+}
+
+#[test]
+fn rust_and_the_clipboard_agree() {
+    let [native, java] = java_methods("Clipboard", true);
+    assert_eq!(native.len(), 1);
+    assert_eq!(native, implemented("src/android/forms.rs", "static fn "));
+    let source = plain(&read("src/android/forms.rs"));
+    let mut calls = 0;
+    for part in source.split("jni_sig!(").skip(1) {
+        let signature = from_rust(parentheses(&format!("({part}")).0.trim());
+        let name = part.split_once("jni_str!(\"").unwrap().1;
+        let name = name.split('"').next().unwrap();
+        assert_eq!(java.get(name), Some(&signature), "{name}");
+        calls += 1;
+    }
+    assert_eq!(calls, 5);
 }
 
 #[test]
 fn the_activity_has_what_rust_calls() {
-    let [_, mut java] = java_methods();
+    let [_, mut java] = java_methods("MosaicActivity", false);
     // From `android.app.Activity`.
     let system = [
         ("finish", vec![], "void"),

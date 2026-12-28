@@ -12,7 +12,7 @@ use std::fmt::Write;
 use crate::ast::*;
 use crate::ui::View;
 
-pub use case::{case, script};
+pub use case::{SEEN, case, script};
 pub use expr::{char_literal, literal, string_literal};
 
 /// The text of a program, with a line break at the end.
@@ -112,8 +112,8 @@ impl<'p> Printer<'p> {
         }
     }
 
-    /// `{ … }` with something for each of the items on a line of its own.
-    fn braces<T>(&mut self, items: &'p [T], mut each: impl FnMut(&mut Self, &'p T)) {
+    /// `{ … }` with something for each of the items on a line of its own. On one line, `sign` is between them.
+    fn braces<T>(&mut self, sign: &str, items: &'p [T], mut each: impl FnMut(&mut Self, &'p T)) {
         if items.is_empty() {
             self.put("{}");
             return;
@@ -122,7 +122,8 @@ impl<'p> Printer<'p> {
         self.depth += 1;
         for (i, item) in items.iter().enumerate() {
             if self.is_flat {
-                self.put(if i == 0 { " " } else { "; " });
+                self.put(if i == 0 { "" } else { sign });
+                self.put(" ");
             } else {
                 self.line();
             }

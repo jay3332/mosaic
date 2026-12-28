@@ -16,17 +16,32 @@ export component NotesMenu {
   computed is_empty: bool = editor.picked.is_empty
 
   PointMenu(at: at, label: "Notes", on close => close()) {
-    MenuItem(text: "Cut", keys: "Ctrl+X", disabled: is_empty, on click => commands.cut())
-    MenuItem(text: "Copy", keys: "Ctrl+C", disabled: is_empty, on click => commands.copy())
-    MenuItem(text: "Paste", keys: "Ctrl+V", on click => commands.paste())
-    MenuItem(text: "Duplicate", keys: "Ctrl+D", disabled: is_empty, on click => commands.duplicate())
-    MenuItem(text: "Delete", keys: "Del", disabled: is_empty, on click => commands.delete())
+    MenuItem(text: "Cut", keys: Shortcut("x"), disabled: is_empty, on click => commands.cut())
+    MenuItem(text: "Copy", keys: Shortcut("c"), disabled: is_empty, on click => commands.copy())
+    MenuItem(text: "Paste", keys: Shortcut("v"), on click => commands.paste())
+    MenuItem(text: "Duplicate", keys: Shortcut("d"), disabled: is_empty, on click => commands.duplicate())
+    MenuItem(text: "Delete", keys: Shortcut.key(.delete), disabled: is_empty, on click => commands.delete())
     MenuLine()
-    MenuItem(text: "+1 Oct", keys: "Shift+↑", disabled: is_empty, on click => commands.transpose(12))
-    MenuItem(text: "-1 Oct", keys: "Shift+↓", disabled: is_empty, on click => commands.transpose(-12))
-    MenuItem(text: "Transpose…", keys: "T", disabled: is_empty, on click => desk.ask(.transpose))
+    MenuItem(
+      text: "+1 Oct",
+      keys: Shortcut.key(.up, shift: true),
+      disabled: is_empty,
+      on click => commands.transpose(12),
+    )
+    MenuItem(
+      text: "-1 Oct",
+      keys: Shortcut.key(.down, shift: true),
+      disabled: is_empty,
+      on click => commands.transpose(-12),
+    )
+    MenuItem(
+      text: "Transpose…",
+      keys: Shortcut.types("t"),
+      disabled: is_empty,
+      on click => desk.ask(.transpose),
+    )
     MenuLine()
-    MenuItem(text: "Quantize", keys: "Q", disabled: is_empty, on click => commands.quantize())
+    MenuItem(text: "Quantize", keys: Shortcut.types("q"), disabled: is_empty, on click => commands.quantize())
     MenuItem(text: "Velocity…", disabled: is_empty, on click => desk.ask(.velocity))
   }
 }

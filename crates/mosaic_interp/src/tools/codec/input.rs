@@ -9,7 +9,13 @@ const POINTER_ACTIONS: [PointerAction; 5] = [
     PointerAction::Cancel,
     PointerAction::Leave,
 ];
-const POINTER_KINDS: [PointerKind; 3] = [PointerKind::Mouse, PointerKind::Touch, PointerKind::Pen];
+const POINTER_KINDS: [PointerKind; 5] = [
+    PointerKind::Mouse,
+    PointerKind::Touch,
+    PointerKind::Pen,
+    PointerKind::Keyboard,
+    PointerKind::Assistive,
+];
 const BUTTONS: [Button; 3] = [Button::Primary, Button::Secondary, Button::Middle];
 
 pub(super) fn input(input: &Input) -> Json {
@@ -60,13 +66,27 @@ pub(super) fn input(input: &Input) -> Json {
             (&*key.base).into(),
         ]),
         Input::Text(text) => texts("text", text),
-        Input::Compose { text, selection } => list([
-            "compose".into(),
-            (&**text).into(),
-            match selection {
+        Input::Compose {
+            text,
+            over,
+            selection,
+        } => {
+            let part = |part: &Option<(u32, u32)>| match part {
                 Some((from, to)) => list([(*from).into(), (*to).into()]),
                 None => Json::Null,
-            },
+            };
+            list([
+                "compose".into(),
+                (&**text).into(),
+                part(over),
+                part(selection),
+            ])
+        }
+        Input::Replace { from, to, text } => list([
+            "replace".into(),
+            (*from).into(),
+            (*to).into(),
+            (&**text).into(),
         ]),
         Input::Select(from, to) => list(["select".into(), (*from).into(), (*to).into()]),
         Input::WindowFocus(has) => list(["window_focus".into(), (*has).into()]),
@@ -141,12 +161,21 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
             },
         },
         ("text", [typed]) => Input::Text(text(typed)?),
-        ("compose", [typed, selection]) => Input::Compose {
-            text: text(typed)?,
-            selection: match selection.as_arr() {
+        ("compose", [typed, over, selection]) => {
+            let part = |part: &Json| match part.as_arr() {
                 Some([from, to]) => Some((read_count(from)?, read_count(to)?)),
                 _ => None,
-            },
+            };
+            Input::Compose {
+                text: text(typed)?,
+                over: part(over),
+                selection: part(selection),
+            }
+        }
+        ("replace", [from, to, typed]) => Input::Replace {
+            from: read_count(from)?,
+            to: read_count(to)?,
+            text: text(typed)?,
         },
         ("select", [from, to]) => Input::Select(read_count(from)?, read_count(to)?),
         ("window_focus", [has]) => Input::WindowFocus(has.as_bool()?),

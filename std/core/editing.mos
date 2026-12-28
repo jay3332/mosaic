@@ -1,0 +1,98 @@
+//! Texts that a program edits itself, and a history for everything that can be undone.
+
+/// Characters of a text: from `start` up to `end`, which isn't one of them. If both are the same, it is a caret.
+export struct TextRange {
+  start: int = 0
+  end: int = 0
+  /// The caret is at `start`, because somebody selected backward.
+  caret_first: bool = false
+
+  computed count: int = end - start
+  computed is_empty: bool = start == end
+  computed caret: int = if caret_first { start } else { end }
+  /// The same characters, whichever way they were selected. For comparing, and for what is kept.
+  computed plain: TextRange = TextRange(start, end)
+
+  static func at(place: int) -> TextRange = TextRange(place, place)
+
+  func contains(other: TextRange) -> bool = start <= other.start && end >= other.end
+
+  /// The caret behind `more`, once it is written over these characters.
+  func after(more: string) -> TextRange = TextRange.at(start + more.count)
+
+  /// Where these characters are once `more` is written over `over`. It is empty if all of them are gone.
+  func moved(more: string, over: TextRange) -> TextRange {
+    let by = more.count - over.count
+    let from = if start >= over.end {
+      start + by
+    } else if start <= over.start {
+      start
+    } else {
+      over.start + more.count
+    }
+    let to = if end >= over.end { end + by } else { min(end, over.start) }
+    return TextRange(from, max(from, to), caret_first: caret_first)
+  }
+}
+
+/// A text, and what is selected in it.
+export struct EditedText {
+  text: string = ""
+  selection: TextRange = TextRange()
+
+  computed selected: string = text.slice(selection.start, selection.end)
+
+  /// Writes `more` over some characters, and puts the caret behind it.
+  mutating func write(more: string, over: TextRange) {
+    text = "${text.slice(0, over.start)}$more${text.slice(over.end)}"
+    selection = over.after(more)
+  }
+}
+
+/// A value that can go back to what it was. Call `step` before each change that a person may want to undo.
+export struct History<T> {
+  value: T
+  past: List<T> = []
+  future: List<T> = []
+  /// Where the last letter was typed or deleted.
+  place: int? = none
+  was_space: bool = false
+  was_deleting: bool = false
+
+  computed can_undo: bool = !past.is_empty
+  computed can_redo: bool = !future.is_empty
+
+  /// Remembers what is there now. For typing, tell it what is written over what: then a word is one step, and so are letters
+  /// that are deleted one behind the other.
+  mutating func step(more: string = "", over: TextRange = TextRange()) {
+    let deletes = more == "" && !over.is_empty
+    let is_letter = more != "\n" && more.graphemes().count == 1
+    let goes_on = if deletes {
+      was_deleting && (place == over.end || place == over.start)
+    } else {
+      is_letter && over.is_empty && !was_deleting && place == over.start && (more == " " || !was_space)
+    }
+    if !goes_on {
+      past.push(value)
+      if past.count > 200 { past = past.drop(1) }
+    }
+    future = []
+    place = if deletes || is_letter { over.start + more.count } else { none }
+    was_space = more == " "
+    was_deleting = deletes
+  }
+
+  mutating func undo() {
+    let last = past.pop() else { return }
+    future.push(value)
+    value = last
+    place = none
+  }
+
+  mutating func redo() {
+    let next = future.pop() else { return }
+    past.push(value)
+    value = next
+    place = none
+  }
+}

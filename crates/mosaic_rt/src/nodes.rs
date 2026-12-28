@@ -30,7 +30,7 @@ impl Listener {
     }
 }
 
-/// A press of a pointer on a node with more than one listener.
+/// A press of a pointer on a node with more than one listener, or one that its only listener has claimed.
 pub(crate) struct Press {
     pub pointer: (PointerKind, i32),
     /// Which listener has claimed it, by its `cx`.
@@ -56,17 +56,24 @@ pub(crate) struct More {
     pub presses: Vec<Press>,
     /// The styles after the first one.
     pub layers: Vec<u32>,
-    /// How many of these are gestures, which hear everything before the others.
+    /// How many of the listeners are gestures, which hear everything before the others.
     pub gestures: usize,
     /// Who asks for the size: components whose root it is, and what paints or arranges in it.
     pub watchers: Vec<Cx>,
+    /// Instances that find the node with `focus.to`.
+    pub named: Vec<Cx>,
     pub items: Option<(ItemsFn, Cx)>,
     pub draw: Option<(DrawFn, Cx)>,
     pub arrange: Option<(ArrangeFn, Cx)>,
     /// The theme from here on, as a place in `mos_app.themes`.
     pub theme: Option<u8>,
     pub themed: Vec<(u32, Themed)>,
+    /// The pictures of each slot that has any, and of [`DRAWING`]. The node is an owner of them.
+    pub pictures: Vec<(u32, Vec<u32>)>,
 }
+
+/// Stands for what `draw` has painted, where others are slots.
+pub(crate) const DRAWING: u32 = u32::MAX;
 
 pub(crate) struct Entry {
     /// Nothing while the number is free.
@@ -152,13 +159,14 @@ impl Nodes {
         (self.get(number)?.node == Some(node)).then_some(number)
     }
 
-    /// The program doesn't have it any more.
-    pub fn remove(&mut self, number: Number) {
+    /// The program doesn't have it any more. Gives what its pictures were.
+    #[must_use]
+    pub fn remove(&mut self, number: Number) -> Vec<(u32, Vec<u32>)> {
         let Some(entry) = self.get_mut(number) else {
-            return;
+            return Vec::new();
         };
         let node = entry.node.take();
-        entry.more = None;
+        let more = entry.more.take();
         let window = usize::from(entry.window);
         self.free.push(number);
         if let Some(node) = node
@@ -166,13 +174,16 @@ impl Nodes {
         {
             self.places[window][place(node)] = 0;
         }
+        more.map_or_else(Vec::new, |more| more.pictures)
     }
 
-    /// Forgets all nodes of a window.
+    /// Forgets all nodes of a window, and gives what their pictures were.
     #[cfg(feature = "embed")]
-    pub fn clear(&mut self, window: u16) {
+    #[must_use]
+    pub fn clear(&mut self, window: u16) -> Vec<(u32, Vec<u32>)> {
+        let mut pictures = Vec::new();
         let Some(places) = self.places.get_mut(usize::from(window)) else {
-            return;
+            return pictures;
         };
         for number in std::mem::take(places)
             .into_iter()
@@ -180,9 +191,12 @@ impl Nodes {
         {
             let entry = &mut self.all[number as usize];
             entry.node = None;
-            entry.more = None;
+            if let Some(more) = entry.more.take() {
+                pictures.extend(more.pictures);
+            }
             self.free.push(number);
         }
+        pictures
     }
 
     /// All nodes that are there, with their numbers.

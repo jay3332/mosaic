@@ -8,11 +8,11 @@ use std::ptr;
 use mosaic_abi::EventId;
 use mosaic_scene::{ArrangeCx, Canvas, EventData, Host, ImageRef, NodeId, Scene, Size};
 
-use crate::abi::List;
+use crate::abi::{self, List};
 use crate::canvas;
 use crate::core::{give_list, mos_free, mos_mounted, mos_resized, mos_settle};
 use crate::events::{self, offer};
-use crate::nodes::{Listener, Number};
+use crate::nodes::{DRAWING, Listener, Number};
 use crate::runtime::{Main, lent, with};
 
 /// The program as the host of the scene of one window.
@@ -108,14 +108,19 @@ impl Host for Program {
 
     fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size) {
         let draw = with(|rt| {
-            let node = rt.nodes.number(self.window as u16, node)?;
-            rt.nodes.get(node)?.more.as_ref()?.draw
+            let number = rt.nodes.number(self.window as u16, node)?;
+            Some((number, rt.nodes.get(number)?.more.as_ref()?.draw?))
         });
-        if let Some((draw, data)) = draw {
+        if let Some((number, (draw, data))) = draw {
             canvas::with(canvas, |canvas| {
                 // SAFETY: the program gave the function and `data` together, and uses the canvas only now.
                 unsafe { draw(data, canvas, events::size(size)) }
             });
+            // The program may have given up those that it made for this. They are there until the next turn.
+            let mut pictures = Vec::new();
+            canvas.each_image(&mut |image| pictures.push(image.0));
+            pictures.retain(|number| *number != 0);
+            with(|rt| rt.hold(number, DRAWING, pictures));
         }
     }
 
@@ -126,7 +131,11 @@ impl Host for Program {
             more.watchers.get(watcher).copied()
         });
         if let Some(cx) = cx {
-            with(|rt| rt.is_sizing = true);
+            let is_told = scene.was_told(node, watcher);
+            with(|rt| {
+                rt.is_sizing = true;
+                rt.told.extend(is_told.then_some(cx));
+            });
             // SAFETY: the program gave this pointer for this function. The turn goes on until `settle`.
             lent(self.window, scene, || unsafe {
                 mos_resized(cx, events::size(size));
@@ -134,13 +143,13 @@ impl Host for Program {
         }
     }
 
-    /// A compiled program knows only one range, so what is between two of them exists too.
     fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]) {
-        let from = ranges.first().map_or(0, |range| range.start);
-        let to = ranges.last().map_or(0, |range| range.end);
-        if ranges.len() > 1 {
-            scene.name_items(node, from..to);
-        }
+        let ranges: Vec<_> = (ranges.iter())
+            .map(|range| abi::Items {
+                from: range.start,
+                to: range.end,
+            })
+            .collect();
         let items = with(|rt| {
             let node = rt.nodes.number(self.window as u16, node)?;
             rt.nodes.get(node)?.more.as_ref()?.items
@@ -150,7 +159,7 @@ impl Host for Program {
                 Self::end_sizing();
                 // SAFETY: the program gave the function and `cx` together, and `mos_settle` ends the turn.
                 unsafe {
-                    items(cx, from, to);
+                    items(cx, ranges.as_ptr(), ranges.len() as u32);
                     mos_settle();
                 }
                 turn_is_over();
@@ -183,7 +192,13 @@ impl Host for Program {
         // It may be there already, because another window shows it.
         if let Some(picture) = with(|rt| rt.images.picture(image)) {
             scene.set_image(image, Some(picture));
+        } else if with(|rt| rt.images.is_broken(image)) {
+            scene.no_image(image);
         }
+    }
+
+    fn larger_image_wanted(&mut self, _: &mut Scene, image: ImageRef, width: u32, height: u32) {
+        with(|rt| rt.images.want_larger(image, (width, height)));
     }
 }
 

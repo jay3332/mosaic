@@ -132,6 +132,7 @@ impl<'p> Gen<'p> {
             asks_theme: Cell::default(),
             services: RefCell::default(),
             followed: RefCell::default(),
+            seen: RefCell::default(),
         };
         let body = Body {
             owner: Some(owner.into()),
@@ -280,8 +281,15 @@ impl<'p> Gen<'p> {
                     false => self.apart(|g| g.code(Some(comp), code, Want::Keep)),
                 };
                 self.declare_functions();
-                self.out.extend(stmts);
                 let var = self.changing_var(name);
+                let (stmts, value) = match self.lasting(comp, id) {
+                    Some(shape) => (
+                        Vec::new(),
+                        self.kept_state(name, cell.ty, &shape, var, stmts, value),
+                    ),
+                    None => (stmts, value),
+                };
+                self.out.extend(stmts);
                 self.out.push(Stmt {
                     kind: Stmt::variable(var, Some(value)).kind,
                     at: cell.span,
@@ -355,6 +363,14 @@ impl<'p> Gen<'p> {
                 let value = self.locale_cell(id, cell.ty, name);
                 cells.bind(id, value);
             }
+            CellKind::Environment(fact) if *fact == "fonts" => {
+                let value = self.fonts_cell(id, name);
+                cells.bind(id, value);
+            }
+            CellKind::Environment(fact) if *fact == "storage_problem" => {
+                let value = self.storage_cell(id, name);
+                cells.bind(id, value);
+            }
             CellKind::Prop
             | CellKind::Item
             | CellKind::Bound
@@ -362,6 +378,7 @@ impl<'p> Gen<'p> {
             | CellKind::SlotParam
             | CellKind::SelfWidth
             | CellKind::SelfHeight
+            | CellKind::SelfIs(_)
             | CellKind::Environment(_) => {}
         }
     }
@@ -454,10 +471,18 @@ impl<'p> Gen<'p> {
 
     /// The holder of a context's value for an owner.
     pub(super) fn context(&mut self, owner: js::Expr, id: ContextId) -> js::Expr {
+        // Also where nothing in the program provides it.
+        self.uses(crate::runtime::Part::SCOPE);
         let context = &self.program.contexts[id];
         let name = self.context_name(id);
         let found = js::Expr::Member(Box::new(owner.member("_scope")), name, false);
-        let default = self.outside(|g| g.code(None, &context.default, Want::Keep));
+        let (mut stmts, mut default) =
+            self.outside(|g| g.apart(|g| g.code(None, &context.default, Want::Keep)));
+        if !stmts.is_empty() {
+            stmts.push(Stmt::new(Js::Return(Some(default))));
+            let compute = js::Func::arrow(Vec::new(), stmts).into();
+            default = js::Expr::call(compute, Vec::new(), context.span);
+        }
         let holder = js::Expr::Object(vec![js::tree::Prop::Named(Name::new("_v"), default)]);
         js::Expr::binary(Binary::Or, found, holder)
     }
@@ -544,9 +569,9 @@ impl<'p> Gen<'p> {
         match &self.program.comps[comp].cells[id].kind {
             CellKind::Computed(code) | CellKind::Let(code) => {
                 let read = cells_of(self.program, code);
-                (read.iter().map(CellId::new)).fold(self.bits_of_calls(code), |bits, id| {
-                    bits | self.sources(comp, id, seen)
-                })
+                let own = self.bits_of_calls(code) | self.bits_of_tokens(code, &|_| false);
+                let read = read.iter().map(CellId::new);
+                read.fold(own, |bits, id| bits | self.sources(comp, id, seen))
             }
             CellKind::LastValue(of) => self.sources(comp, *of, seen),
             _ => self.body.cells.bits(id).map_or(0, |(_, bits)| bits),

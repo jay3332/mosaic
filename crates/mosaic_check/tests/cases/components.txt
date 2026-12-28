@@ -40,6 +40,10 @@ component Page {
     Divider()
   }
 }
+>> export.private_type 5:24 `Item`: this is exported, but the type `Item` in it isn't, so others couldn't name it
+>>   1:8 `Item`: `Item` is declared here
+>>   10:21 `Item`: the same here
+>>   fix (likely): export `Item` too: 1:1 `` -> `export `
 
 ## unknown members and names
 component A {
@@ -57,8 +61,37 @@ component A {
   Text("${self.space}", color: self.color, pad: space.sm)
 }
 component B { property color: Color; Text("Hi", color: color) }
->> name.not_a_value 6:56 `color`: `color` is a group of tokens, not a value
->>   fix (certain): use the member with this name: `self.color`: 6:56 `color` -> `self.color`
+component C {
+  property code: string
+  state font = 1
+  computed first: string = code.split("\n").first ?? code
+  func bigger() { font += 1 }
+  // The token, though a number has no `body` that could be meant.
+  Column {
+    Text("$code ${code.count} $font", font: font.body, on click => bigger())
+    Text(first, color: code.word)
+  }
+}
+func faded(color: Color) -> Color = color.faded(50%)
+
+## neither a token nor a member of what is named like a group
+component A {
+  property color: Color = color.accnt
+  state space = 1
+  Text("$space", color: color.accnt, on click { space.md = 3; space.halves(); color = color.text })
+}
+component B { Text("Hi", color: color) }
+>> type.unknown_member 2:33 `accnt`: `Color` has no member `accnt`
+>>   fix (likely): use the token `color.accent`: 2:33 `accnt` -> `accent`
+>> type.unknown_member 4:31 `accnt`: `Color` has no member `accnt`
+>>   fix (likely): use the token `color.accent`: 4:31 `accnt` -> `accent`
+>> assign.target 4:49 `space.md`: `space.md` gets its value from the theme, and nothing else can change it
+>>   note: another theme can have another value, `theme Mine { space { md = … } }`, and `theme: Mine` shows a view with it
+>> type.unknown_member 4:69 `halves`: `int` has no member `halves`
+>> component.assign_property 4:79 `color`: `color` is a property, which only the parent changes
+>>   note: tell the parent with an event, such as `event change(color: Color)`, or keep a value of your own in a `state`
+>> name.not_a_value 6:33 `color`: `color` is a group of tokens, not a value
+>>   note: a token is written as `color.accent`
 
 ## duplicate members
 component A {
@@ -157,7 +190,7 @@ component Page {
 >> type.mismatch 8:14 `5`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 8:14 `5` -> `"5"`
 >> type.mismatch 9:28 `"2"`: this is a `string`, and an `int` is expected
->>   note: `int.parse("2")` reads a number, and gives `none` for other texts
+>>   fix (likely): write it without quotes: 9:28 `"2"` -> `2`
 >> type.mismatch 10:30 `1.0`: this is a `float`, and a `Ratio` is expected
 >>   fix (likely): give it the unit `x`: 10:33 `` -> `x`
 >> type.mismatch 10:42 `"wide"`: this is a `string`, and an `Extent` is expected
@@ -195,7 +228,7 @@ component B {
 >>   note: it has `name`, and the arguments that every view takes, such as `width` and `pad`
 
 ## duplicate arguments
-component A { property name: string  property children: View; Column { name; children } }
+component A { property name: string; property children: View; Column { name; children } }
 component B {
   Column {
     A("x", name: "y")
@@ -235,7 +268,7 @@ component C {
 component A { property children: View; Box { children } }
 component B { property children: View? = none; Box { if let c = children { c } else { "nothing" } } }
 component C {
-  Column { A()  A { }  A { "x" }  B()  B { "x"  "y" }  B(children: none)  B(children: "x") }
+  Column { A(); A { }; A { "x" }; B(); B { "x"; "y" }; B(children: none); B(children: "x") }
 }
 
 ## defaults
@@ -266,7 +299,7 @@ component A {
   property d: string = saved.name
   property e: () -> void = close
   property g: bool = window.width > 500px
-  Column { "$a $b $c $d $g $open $size ${f()}"  Button(on click => e()) { "x" } }
+  Column { "$a $b $c $d $g $open $size ${f()}"; Button(on click => e()) { "x" } }
 }
 >> component.default 8:22 `open`: the default of a property can't use the state `open`
 >>   note: defaults are made from constants, tokens, contexts, pure functions and other properties, before the instance has anything else
@@ -308,20 +341,20 @@ component A { "Hello" }
 component B { let x = 1; Text("$x") }
 component C { state open = true; if open { "yes" } }
 component D { state open = true; if open { "yes" } else { Text("no") } }
-component E { state n = 1; match n { case 1 => "one"  case 2 => { let x = n; Text("$x") }  case _ { } } }
+component E { state n = 1; match n { case 1 => "one", case 2 => { let x = n; Text("$x") }, case _ { } } }
 component F { D() }
 context size: int = 1
 component G { provide size = 2 { F() } }
 
 ## roots that aren't one
 component A { state open = true }
-component B { Text("a")  Text("b") }
-component C { state open = true; if open { "yes"  "no" } }
+component B { Text("a"); Text("b") }
+component C { state open = true; if open { "yes"; "no" } }
 component D { for i in 1..3 { Text("$i") } }
 component E { property children: View; children }
-component F { state n = 1; match n { case 1 => "one"  case _ { "x"  "y" } } }
+component F { state n = 1; match n { case 1 => "one", case _ { "x"; "y" } } }
 component G { let x = 1 }
-func two() -> View = if 1 < 2 { "a"  "b" }
+func two() -> View = if 1 < 2 { "a"; "b" }
 component H { two() }
 >> component.root 1:11 `A`: `A` shows nothing
 >>   note: a component has one view among its members, such as a `Column { … }`
@@ -329,17 +362,17 @@ component H { two() }
 >>   fix (likely): remove it: 1:15 `state open = true` -> ``
 >> component.root 2:26 `Text("b")`: a component has one root view, and this is another one
 >>   2:15 `Text("a")`: the first one is here
->>   fix (likely): put it all into a `Column`: 2:15 `Text("a")  Text("b")` -> `Column { Text("a")  Text("b") }`
+>>   fix (likely): put it all into a `Column`: 2:15 `Text("a"); Text("b")` -> `Column { Text("a"); Text("b") }`
 >> component.root 3:51 `"no"`: a component has one root view, and this is another one
 >>   3:44 `"yes"`: the first one is here
->>   fix (likely): put it all into a `Column`: 3:44 `"yes"  "no"` -> `Column { "yes"  "no" }`
+>>   fix (likely): put it all into a `Column`: 3:44 `"yes"; "no"` -> `Column { "yes"; "no" }`
 >> component.root 4:15 `for`: a loop can show many views or none, and a component has one root view
 >>   fix (likely): put it all into a `Column`: 4:15 `for i in 1..3 { Text("$i") }` -> `Column { for i in 1..3 { Text("$i") } }`
 >> component.root 5:40 `children`: a `View` can hold several views or none, and a component has one root view
 >>   fix (likely): put it all into a `Column`: 5:40 `children` -> `Column { children }`
 >> component.root 6:69 `"y"`: a component has one root view, and this is another one
 >>   6:64 `"x"`: the first one is here
->>   fix (likely): put it all into a `Column`: 6:64 `"x"  "y"` -> `Column { "x"  "y" }`
+>>   fix (likely): put it all into a `Column`: 6:64 `"x"; "y"` -> `Column { "x"; "y" }`
 >> component.root 7:11 `G`: `G` shows nothing
 >>   note: a component has one view among its members, such as a `Column { … }`
 >> warning name.unused 7:19 `x`: nothing uses the name `x`
@@ -376,7 +409,7 @@ component A {
   semantics(label: "x")
   Icon(.star)
 }
-component B { semantics(colour: 1, .image, role: "button")  Icon(.star) }
+component B { semantics(colour: 1, .image, role: "button"); Icon(.star) }
 >> component.semantics 3:3 `semantics`: a component has one `semantics`, which can say everything
 >>   2:3 `semantics`: the first one is here
 >> component.semantics 6:25 `colour`: `colour` says nothing about the meaning of a component
@@ -384,6 +417,49 @@ component B { semantics(colour: 1, .image, role: "button")  Icon(.star) }
 >> component.semantics 6:36 `.image`: `semantics` only takes arguments with a name, such as `role: .slider`
 >> type.mismatch 6:50 `"button"`: this is a `string`, and a `Role` is expected
 >>   fix (certain): use `.button`: 6:50 `"button"` -> `.button`
+
+## what a component says of its page
+struct Post { name: string, cover: image }
+component Letter {
+  property post: Post
+  property page: string = ""
+  state unread = 0
+  page(
+    title: if unread == 0 { post.name } else { "($unread) ${post.name}" },
+    description: "A letter",
+    picture: post.cover,
+    listed: false,
+    about: .object(["name": .text(post.name)]),
+    also: ["/letter.md"],
+  )
+  Text(page, on click => unread += 1)
+}
+component NoPicture { page(picture: none); "x" }
+component Nothing { page(); "x" }
+
+## a page that isn't right
+component A {
+  page(title: "A")
+  page(description: "B")
+  Text("x")
+}
+component B { page(titel: "x", "y", color: 1, listed: 2, listed: true); "x" }
+component C { page(title: "x", titel: "y"); "x" }
+service D { page(title: "x") }
+>> component.page 3:3 `page`: a component has one `page`, which can say everything
+>>   2:3 `page`: the first one is here
+>> component.page 6:20 `titel`: a page says nothing with the name `titel`
+>>   fix (likely): use `title`: 6:20 `titel` -> `title`
+>> component.page 6:32 `"y"`: `page` only takes facts with a name, such as `title: "Our menu"`
+>> component.page 6:37 `color`: a page says nothing with the name `color`
+>>   note: there are `title`, `description`, `picture`, `listed`, `about` and `also`
+>> type.mismatch 6:55 `2`: this is an `int`, and a `bool` is expected
+>> component.duplicate_argument 6:58 `listed`: `listed` is given twice
+>>   6:47 `listed`: the first time here
+>> component.page 7:32 `titel`: a page says nothing with the name `titel`
+>>   note: there are `title`, `description`, `picture`, `listed`, `about` and `also`
+>> syntax.misplaced 8:13 `page`: a service has no place on the screen, so this belongs in a component
+>>   note: A service has `property`, `state`, `computed`, `consume`, `watch`, `mount` and `func`.
 
 ## generic components
 component Choice<T: Equatable> {
@@ -415,12 +491,12 @@ component Page {
 
 ## generic components that nothing decides
 component Empty<T> { property items: List<T> = []; Text("${items.count}") }
-component Page { Column { Empty()  Empty<int>()  Empty(items: ["a"]) } }
+component Page { Column { Empty(); Empty<int>(); Empty(items: ["a"]) } }
 >> type.unknown 2:27 `Empty`: nothing in this call says what `T` is
 >>   note: write it in `< >`, or give the result a type: `let x: … = Empty(…)`
 
 ## bounds of generic components
-component Same<T: Equatable> { property a: T  property b: T; Text(if a == b { "same" } else { "not" }) }
+component Same<T: Equatable> { property a: T; property b: T; Text(if a == b { "same" } else { "not" }) }
 struct Key { f: () -> void }
 component Page { Same(a: Key(f: () => { }), b: Key(f: () => { })) }
 >> generic.bound 3:18 `Same`: `Same` needs a type with the trait `Equatable` for `T`, and `Key` doesn't have it
@@ -458,12 +534,52 @@ component Page {
 struct Node { name: string, parts: List<Node> }
 component Tree { property node: Node; Column { node.name; for p in node.parts key p.name { Tree(p) } } }
 component A { B() }
-component B { Row { Icon(.x)  A() } }
+component B { Row { Icon(.x); A() } }
 component C { property n: int; Row { if n > 0 { C(n - 1) } } }
 component D { property n: int; if n > 0 { D(n - 1) } else { D(n + 1) } }
 >> component.endless 3:15 `B()`: `A` always shows itself, so this never ends
 >>   note: `A` shows `B`, which shows `A`
 >>   note: show it in an `if`, or in a `for` over what is left to show
+
+## functions and defaults that show themselves
+struct Item { name: string, kids: List<Item> = [] }
+component Tree {
+  property item: Item
+  func branch(item: Item) -> View {
+    Column {
+      Text(item.name)
+      for kid in item.kids { branch(kid) }
+    }
+  }
+  branch(item)
+}
+component Turns {
+  func one(n: int) -> View { if n > 0 { two(n - 1) } }
+  func two(n: int) -> View { if n > 0 { one(n - 1) } }
+  Row {
+    Button(on click => print("a")) { one(1) }
+    Button(on click => print("b")) { two(1); "b" }
+  }
+}
+component Card { property content: View; Row { content } }
+component Cards {
+  func cards(n: int) -> View = if n > 0 { Card(content: cards(n - 1)) } else { Card(content: Text("a")) }
+  Column { cards(3) }
+}
+component Left { property content: View = Right(); Row { content } }
+component Right { property content: View = Left(); Row { content } }
+component Page {
+  Column {
+    Tree(Item("a", [Item("b")]))
+    Turns()
+    Cards()
+    Box(on click => print("a")) { Left() }
+  }
+}
+>> access.no_label 16:5 `Button`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> access.no_label 32:5 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
 
 ## the instance isn't a value
 component A {
@@ -548,7 +664,7 @@ func wrong(e: A.Event) -> string = match e { case change(_) => "x" }
 >> warning name.unused 5:38 `n`: nothing uses the parameter `n`
 >>   fix (certain): use `_` where a value isn't needed: 5:38 `n` -> `_`
 >> match.missing 13:36 `match e`: no arm is for `done`
->>   fix (likely): add the arm: 13:67 `` -> `  case done => panic("not written yet")`
+>>   fix (likely): add the arm: 13:67 `` -> `, case done => panic("not written yet")`
 
 ## events with events in them
 component A {
@@ -660,6 +776,7 @@ draw Both { func paint(canvas: Canvas, size: Size) {}; func pixel(at: Point, siz
 draw Turned { func paint(size: Size, canvas: Canvas) {} }
 draw Short { func pixel(at: Point) -> Color = #ffffff }
 layout Large { func arrange(children: Children, limits: Limits) -> px = 3px }
+draw Two { func one() {}; func two() {} }
 >> layout.function 1:6 `Nothing`: `Nothing` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
 >>   note: if `other` is meant, it needs this name and these parameters
 >> layout.function 2:8 `Nowhere`: `Nowhere` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
@@ -672,6 +789,8 @@ layout Large { func arrange(children: Children, limits: Limits) -> px = 3px }
 >> layout.function 5:19 `pixel`: `Short` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
 >>   fix (likely): give it these parameters: 5:34 `` -> `, size: Size`
 >> layout.function 6:21 `arrange`: `Large` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
+>> layout.function 7:6 `Two`: `Two` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
+>>   fix (likely): add it: 7:40 `` -> `; func paint(canvas: Canvas, size: Size) { … }`
 
 ## a drawing with properties
 draw Bars {
@@ -742,8 +861,83 @@ export component A {
   consume clock
   Button(use Low, on click => print("go")) { "Go" }
 }
+>> warning name.unused 1:7 `Quiet`: nothing in this module uses the theme `Quiet`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 1:1 `theme Quiet { radius { md = 2px } }…` -> ``
+>>   fix (likely): export it: 1:1 `` -> `export `
 >> warning needs.unused 6:11 `clock`: the component `A` doesn't use `clock`
 >>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``
+
+## the first property is named, and the value for another one isn't
+component Page {
+  state done = 40%
+  Column {
+    Progress(40%, label: "Bread")
+    Progress(done, label: "Bread")
+    Progress(40%, label: "Bread", value: 50%)
+    Progress("Bread", 40%)
+    Text("a", value: "b")
+  }
+}
+>> component.unknown_argument 4:14 `40%`: only `label` of `Progress` can be given without its name
+>>   fix (certain): name it `value`: 4:14 `` -> `value: `
+>> component.unknown_argument 5:14 `done`: only `label` of `Progress` can be given without its name
+>>   fix (certain): name it `value`: 5:14 `` -> `value: `
+>> type.mismatch 6:14 `40%`: this is a `Ratio`, and a `string` is expected
+>>   fix (likely): put it into a text: 6:14 `40%` -> `"${40%}"`
+>> component.duplicate_argument 6:19 `label: "Bread"`: `label` is given twice
+>>   6:14 `40%`: the first time here
+>> component.unknown_argument 7:23 `40%`: only the first property of `Progress` can be given without its name
+>>   fix (likely): name it `value`: 7:23 `` -> `value: `
+>> component.unknown_argument 8:15 `value`: `Text` has no property `value`
+>>   note: it has `text`, `children`, `overflow`, `max_lines`, `wrap`, `text_direction`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
+
+## what a component of the library has
+component People {
+  Column {
+    Table(label: "People", items: ["Ada"], key: name => name, columns: [TableColumn("Name", text: (name: string) => name)])
+    Checkbox(label: "Name", items: ["Ada"])
+  }
+}
+>> component.unknown_argument 3:28 `items`: `Table` has no property `items`
+>>   fix (certain): use `rows`: 3:28 `items` -> `rows`
+>> component.unknown_argument 4:29 `items`: `Checkbox` has no property `items`
+>>   note: it has `label`, `value`, `hint`, `error`, `mixed`, `hide_label`, and the arguments that every view takes, such as `width` and `pad`
+
+## what a list to choose from has
+component People {
+  state chosen = "Ada"
+  Select(label: "Name", items: ["Ada"], name: name => name, value: bind chosen)
+}
+>> component.unknown_argument 3:25 `items`: `Select` has no property `items`
+>>   fix (certain): use `options`: 3:25 `items` -> `options`
+
+## a name of the library that another module of the package exports
+// file: main.mos
+func cells(resolution: int) -> int {
+  let grid = Grid(resolution, height: 2)
+  return grid.width * grid.height
+}
+component Page {
+  Column {
+    Row(item: "a")
+    Row(item: missing)
+    Row(gp: 3px)
+    "${cells(3)}"
+  }
+}
+// file: field.mos
+export struct Grid { width: int; height: int }
+export component Row { property item: string; Text(item) }
+>> type.mismatch 2:14 `Grid`: this call doesn't fit the `Grid` of the library
+>>   note: the module `field` exports a `Grid`, too, which has to be imported
+>>   fix (likely): import it from `field`: 1:1 `` -> `import field.{Grid}\n\n`
+>> component.unknown_argument 7:5 `Row`: this call doesn't fit the `Row` of the library
+>>   note: the module `field` exports a `Row`, too, which has to be imported
+>>   fix (likely): import it from `field`: 1:1 `` -> `import field.{Row}\n\n`
+>> name.unknown 8:15 `missing`: there is no name `missing` here
+>> component.unknown_argument 9:9 `gp`: `Row` has no property `gp`
+>>   note: it has `children`, `gap`, `align`, `justify`, and the arguments that every view takes, such as `width` and `pad`
 
 ## a view without the value that it shows and changes
 
@@ -780,8 +974,6 @@ component Page {
 >> component.missing_property 11:5 `TextField`: `TextField` also needs `label: string` and `value: string`
 >>   fields.mos `label`: declared here
 >>   note: `value: bind …` passes a `state`, and stores what `change` brings in it
->> type.unknown 12:5 `Slider`: nothing in this call says what `T` is
->>   note: a value with a type for `T` does, or a type for the result: `let x: … = …`
 >> bind.property 12:29 `bind`: `Slider` never says that `checked` has changed, so there is nothing to bind
 >>   note: what it changes is its `value`
 >>   fix (likely): bind `value`: 12:20 `checked` -> `value`
@@ -852,6 +1044,35 @@ component Page { Card(title: "a") { Text("b") } }
 >> component.no_children 6:35 `{`: `Card` has no property `children`, so nothing can stand in it
 >>   note: its views are given by name: `Card(body: Text("…"))`; only a property `children: View` gets what stands in braces
 
+## components that only work in the background
+component Background {
+  consume clock
+  mount { while true { await clock.sleep(1s) } }
+}
+component Watching {
+  property count: int
+  computed twice = count * 2
+  watch twice { print("$twice") }
+}
+component App { Column { Background(); Watching(count: 1, padding: space.md); "a" } }
+>> component.unknown_argument 10:59 `padding`: `Watching` has no property `padding`
+>>   fix (certain): use `pad`: 10:59 `padding` -> `pad`
+
+## a component that works and shows none of its views
+component Other {
+  state count = 0
+  mount { count = 1 }
+  func render() -> View = Text("$count")
+}
+component Two { mount { print("a") }; "a"; "b" }
+>> component.root 1:11 `Other`: `Other` shows nothing
+>>   note: nothing calls `render`: write its view directly among the members
+>> warning name.unused 4:8 `render`: nothing in `Other` uses the function `render`
+>>   fix (likely): remove it: 4:3 `func render() -> View = Text("$count")…` -> ``
+>> component.root 6:44 `"b"`: a component has one root view, and this is another one
+>>   6:39 `"a"`: the first one is here
+>>   fix (likely): put it all into a `Column`: 6:39 `"a"; "b"` -> `Column { "a"; "b" }`
+
 ## several views with something between them
 component A {
   "a"
@@ -865,3 +1086,276 @@ component B {
   let n = 1
   "$n"
 }
+>> component.root 5:3 `"$n"`: a component has one root view, and this is another one
+>>   2:3 `"a"`: the first one is here
+>>   note: a `Column`, `Row` or `Box` around them makes them one
+>> component.root 11:3 `"$n"`: a component has one root view, and this is another one
+>>   8:3 `"a"`: the first one is here
+>>   fix (likely): put it all into a `Column`: 8:3 `"a"…` -> `Column {\n    "a"\n    // the second one\n    let n = 1\n    "$n"\n  }`
+
+## an exported component with types that are not exported
+struct Row2 { id: int }
+enum Kind { case a, case b }
+trait Named { func title() -> string }
+export component Table<T: Named> {
+  property rows: List<Row2>
+  property kind: Kind = .a
+  property own: T
+  property children: (Row2) -> View
+  event pick(row: Row2)
+  state last: Row2? = none
+  Column {
+    "${kind.name} ${own.title()} ${last?.id ?? 0}"
+    for row in rows key row.id { Row(on click { last = row; pick(row) }, label: "Row") { children(row) } }
+  }
+}
+export layout Rows(kind: Kind) {
+  func arrange(children: Children, limits: Limits) -> Size = if kind == .a { Size(limits.width, 1px) } else { Size(1px, 1px) }
+}
+export draw Dot(kind: Kind) {
+  func paint(canvas: Canvas, size: Size) {
+    if kind == .a { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.accent) }
+  }
+}
+>> export.private_type 4:27 `Named`: this is exported, but the trait `Named` in it isn't, so others couldn't name it
+>>   3:7 `Named`: `Named` is declared here
+>>   fix (likely): export `Named` too: 3:1 `` -> `export `
+>> export.private_type 5:23 `Row2`: this is exported, but the type `Row2` in it isn't, so others couldn't name it
+>>   1:8 `Row2`: `Row2` is declared here
+>>   8:23 `Row2`: the same here
+>>   9:19 `Row2`: the same here
+>>   fix (likely): export `Row2` too: 1:1 `` -> `export `
+>> export.private_type 6:18 `Kind`: this is exported, but the type `Kind` in it isn't, so others couldn't name it
+>>   2:6 `Kind`: `Kind` is declared here
+>>   16:26 `Kind`: the same here
+>>   19:23 `Kind`: the same here
+>>   fix (likely): export `Kind` too: 2:1 `` -> `export `
+
+## a type with the name of a component
+struct Grid { width: int = 1 }
+enum Row { case small case large }
+export component Page {
+  property grid: Grid = Grid(width: 2)
+  Column {
+    Grid(columns: 2) { "${grid.width}" }
+    Row(gap: 3px) { "a" }
+    Row.small
+  }
+}
+>> export.private_type 4:18 `Grid`: this is exported, but the type `Grid` in it isn't, so others couldn't name it
+>>   1:8 `Grid`: `Grid` is declared here
+>>   fix (likely): export `Grid` too: 1:1 `` -> `export `
+>> view.type 6:5 `Grid`: this is the type `Grid` of the program, and not the component of the library
+>>   1:8 `Grid`: this hides the component `Grid` of the library
+>>   note: give the type another name to use both
+>> view.type 7:5 `Row`: this is the type `Row` of the program, and not the component of the library
+>>   2:6 `Row`: this hides the component `Row` of the library
+>>   note: give the type another name to use both
+>> view.type 8:5 `Row.small`: this is a `Row`, and only views and texts can be shown
+
+## views for a property
+component Frame { property navigation: View; property children: View; Column { navigation; children } }
+export component Page {
+  property n: int? = none
+  Column {
+    Frame(navigation: if let i = n { Text("$i") }) { "c" }
+    Frame(navigation: if n == 3 { Text("a") } else { if n == 4 { Text("b") } }) { "c" }
+  }
+}
+>> type.missing_else 5:23 `if let i = n { Text("$i") }`: without `else`, this `if` has no value when its condition is false
+>>   note: a function that shows views needs no `else`
+>>   fix (likely): show nothing then: 5:23 `` -> `run(() => { `, 5:50 `` -> ` })`
+>> type.missing_else 6:54 `if n == 4 { Text("b") }`: without `else`, this `if` has no value when its condition is false
+>>   note: a function that shows views needs no `else`
+>>   fix (likely): show nothing then: 6:54 `` -> `run(() => { `, 6:77 `` -> ` })`
+
+## what is too small to press
+component Row1 {
+  property children: View
+  Row(on pointer_down => print("a")) { children }
+}
+component Small {
+  Box(width: 10px, height: 10px, label: "a", on click => print("a"))
+}
+component Given {
+  Box(width: 10px, height: 10px, label: "a", on click => print("a"))
+}
+component Page {
+  property wide: bool
+  Column {
+    Box(size: 16px, label: "a", on click => print("a"))
+    Box(width: 100px, height: space.md, label: "a", on click => print("a"))
+    Box(width: 16px, min_width: 30px, height: 30px, label: "a", on click => print("a"))
+    Box(width: if wide { 30px } else { 10px }, height: 30px, label: "a", on click => print("a"))
+    Box(width: 16px, height: 30px, label: "a", on click => print("a"), when wide { set width = 40px })
+    Box(width: 4px, height: 30px, role: .separator, label: "a", on click => print("a"))
+    Text("a", width: 10px, on click => print("a"))
+    Row1 { Box(size: 16px, label: "a", on click => print("a")) }
+    Row(on pointer_down => print("b")) { Box(size: 16px, label: "a", on click => print("a")) }
+    Given(width: 40px, height: 40px)
+    Small()
+    Box(size: 16px, label: "a", on click => print("a")) { Text("a") }
+    Box(size: 16px, label: "a", on click => print("a")) { Icon(.x) }
+    Box(size: 16px, label: "a", clip: true, on click => print("a")) { Text("a") }
+    Button("a", height: 12px, max_width: 20px, on click => print("a"))
+  }
+}
+>> warning access.small_view 6:14 `10px`: this is only 10px wide, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 6:14 `10px` -> `24px`, 6:28 `10px` -> `24px`
+>> warning access.small_view 14:15 `16px`: this is only 16px wide, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 14:15 `16px` -> `24px`
+>> warning access.small_view 26:15 `16px`: this is only 16px wide, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 26:15 `16px` -> `24px`
+>> warning access.small_view 27:15 `16px`: this is only 16px wide, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 27:15 `16px` -> `24px`
+>> access.small_target 28:25 `12px`: `Button` is only 12px high, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 28:42 `20px` -> `24px`, 28:25 `12px` -> `24px`
+
+## controls in a picture
+component Card { property children: View; Column { children } }
+component Page {
+  state on = false
+  Column {
+    Box(role: .image, label: "a") {
+      Card { Button("b", on click => print("b")) }
+      Box(on click => print("c")) { Button("c", on click => print("c")) }
+      Text("d")
+    }
+    Box(role: if on { .image } else { .group }, label: "a") { Switch("a", value: bind on) }
+  }
+}
+>> warning access.in_picture 6:14 `Button("b", on click => print("b"))`: this can be used, and is inside of a picture, so people who only hear the program never find it
+>>   5:15 `.image`: this makes one picture of all that is inside
+>>   note: a view with several things in it is a `.group`, and only the part that shows something is the picture
+>> warning access.in_picture 7:7 `Box(on click => print("c")) { Button("c", on click => print("c")) }`: this can be used, and is inside of a picture, so people who only hear the program never find it
+>>   5:15 `.image`: this makes one picture of all that is inside
+>>   note: a view with several things in it is a `.group`, and only the part that shows something is the picture
+
+## lines without a length
+component Page {
+  property middle: bool
+  Column {
+    Row { "a"; Divider(); "b" }
+    Row { "a"; if middle { Divider() }; "b" }
+    Row { "a"; Divider(label: "or"); Divider(fill: true); Divider(axis: .vertical); "b" }
+    Flow { "a"; Divider(color: color.accent) }
+    Column { "a"; Divider(); Divider(axis: .vertical); Divider(axis: .vertical, height: 20px) }
+    Column(align: .center) { "a"; Divider(); Divider(width: 100%); Divider(align_self: .stretch) }
+    Column(align: if middle { .center } else { .stretch }) { "a"; Divider() }
+  }
+}
+>> warning layout.no_size 4:16 `Divider()`: nobody sees this line: a `Row` gives it no width, so it is 0px wide
+>>   fix (likely): let it stand between the others: 4:24 `` -> `axis: .vertical`
+>>   fix (likely): let it take the space that is left: 4:24 `` -> `fill: true`
+>> warning layout.no_size 5:28 `Divider()`: nobody sees this line: a `Row` gives it no width, so it is 0px wide
+>>   fix (likely): let it stand between the others: 5:36 `` -> `axis: .vertical`
+>>   fix (likely): let it take the space that is left: 5:36 `` -> `fill: true`
+>> warning layout.no_size 7:17 `Divider(color: color.accent)`: nobody sees this line: a `Flow` gives it no width, so it is 0px wide
+>>   fix (likely): let it stand between the others: 7:25 `` -> `axis: .vertical, `
+>>   fix (likely): let it take the space that is left: 7:25 `` -> `fill: true, `
+>> warning layout.no_size 8:30 `Divider(axis: .vertical)`: nobody sees this line: a `Column` gives it no height, so it is 0px high
+>>   fix (likely): let it lie between the others: 8:44 `.vertical` -> `.horizontal`
+>> warning layout.no_size 9:35 `Divider()`: nobody sees this line: it is only as wide as its content, which is 0px
+>>   9:19 `.center`: with this, the `Column` doesn't stretch what is in it
+>>   fix (likely): stretch it: 9:43 `` -> `align_self: .stretch`
+
+## nothing shows the focus
+component Shows { property children: View; Column(when focused { set border = color.focus }, on focus => print("a")) { children } }
+component Hides { property children: View; Column(focus_ring: .clear) { children } }
+component Page {
+  state n = 0
+  state name = ""
+  Column {
+    Box(width: 40px, height: 40px, label: "a", focus_ring: .clear, on click => n += 1)
+    Box(width: 40px, height: 40px, label: "b", focus_ring: .clear, on click => n += 1, when focus_visible { set background = color.accent })
+    Box(width: 40px, height: 40px, label: "c", focus_ring: .clear, on click => n += 1) {
+      Box(when focused { set background = color.accent })
+    }
+    Row(focus_ring: .clear) {
+      Box(width: 40px, height: 40px, label: "d", on click => n += 1)
+      Box(width: 40px, height: 40px, label: "e", focus_ring: color.focus, on click => n += 1)
+      Box(width: 40px, height: 40px, label: "f", tab_index: -1, on click => n += 1)
+    }
+    Button("g", focus_ring: .clear, on click => n += 1)
+    TextInput(label: "h", value: bind name, focus_ring: .clear)
+    Shows { Box(width: 40px, height: 40px, label: "i", focus_ring: .clear, on click => n += 1) }
+    Hides { Box(width: 40px, height: 40px, label: "j", on click => n += 1) }
+    Box(focusable: true, label: "k", focus_ring: .clear)
+    Box(on click => n += 1, label: "l", focus_ring: if n > 0 { .clear } else { color.focus }) { "$n $name" }
+  }
+}
+>> warning access.focus_ring 7:61 `clear`: with this, nothing shows that it has the keyboard focus
+>>   note: whoever uses the keyboard has to see where it is: change the view `when focus_visible`, or leave the ring
+>> warning access.focus_ring 13:7 `Box(width: 40px, height: 40px, label: "d", on click => n += 1)`: nothing shows that this has the keyboard focus
+>>   12:22 `clear`: this takes the ring from everything inside
+>>   note: whoever uses the keyboard has to see where it is: change the view `when focus_visible`, or leave the ring
+>> warning access.focus_ring 17:30 `clear`: with this, nothing shows that it has the keyboard focus
+>>   note: whoever uses the keyboard has to see where it is: change the view `when focus_visible`, or leave the ring
+
+## texts that nobody can read
+component Card { property children: View; Box(background: raw #ffffff) { children } }
+component Page {
+  state faint = false
+  Column {
+    Text("a", color: raw #777777, background: raw #888888)
+    Box(background: raw #ffffff) { Text("b", color: raw #eeeeee) }
+    Box(background: raw #ffffff, color: raw #eeeeee) { Row { Text("c") } }
+    Box(background: raw #ffffff) { Text("d", color: raw #333333) }
+    Box(background: raw #ffffff) { Text("e", color: color.surface) }
+    Row(background: raw #ffffff) { Text("f", color: raw #eeeeee); Box(background: raw #000000) }
+    Card { Text("g", color: raw #eeeeee) }
+    Text("h", color: raw #8a8a8a, background: raw #ffffff)
+    Text("i", color: raw #8a8a8a, background: raw #ffffff, font: Font(size: 12px))
+    Text("j", color: raw #8a8a8a, background: raw #ffffff, font: Font(size: 32px))
+    Text("k", color: raw if faint { #eeeeee } else { #000000 }, background: raw #ffffff)
+    Text("l", color: raw #eeeeee, background: raw #ffffff, opacity: if faint { 50% } else { 100% })
+  }
+}
+>> warning access.contrast 5:26 `#777777`: this text can't be read well: its contrast is 1.26, and it needs 3
+>>   5:51 `#888888`: this is behind it
+>>   fix (likely): use `#212121`, the nearest color that can be read: 5:26 `#777777` -> `#212121`
+>> warning access.contrast 6:57 `#eeeeee`: this text can't be read well: its contrast is 1.16, and it needs 3
+>>   6:25 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 6:57 `#eeeeee` -> `#767676`
+>> warning access.contrast 7:45 `#eeeeee`: this text can't be read well: its contrast is 1.16, and it needs 3
+>>   7:25 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 7:45 `#eeeeee` -> `#767676`
+>> warning access.contrast 13:26 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
+>>   13:51 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 13:26 `#8a8a8a` -> `#767676`
+>> warning style.literal 13:66 `Font(size: 12px)`: this font is written out, so no theme can change it
+>>   note: the nearest token is `font.caption`
+>>   fix (likely): use `font.caption`: 13:66 `Font(size: 12px)` -> `font.caption`
+>>   fix (likely): say that it is meant to be the same in every theme: 13:66 `` -> `raw `
+>> warning style.literal 14:66 `Font(size: 32px)`: this font is written out, so no theme can change it
+>>   note: the nearest token is `font.title`
+>>   fix (likely): use `font.title`: 14:66 `Font(size: 32px)` -> `font.title`
+>>   fix (likely): say that it is meant to be the same in every theme: 14:66 `` -> `raw `
+
+## words that nobody hears
+component Name { property name: string; Row(label: name) { "a" } }
+component Page {
+  state text = ""
+  Column {
+    Button(on click => text = "a") { Row(label: "b") { "c" } }
+    Button(label: "d", on click => text = "d") { Row(label: "e") { "f" } }
+    Box(width: 40px, height: 40px, on click => text = "g") { Row(label: "h") { "i" } }
+    Box(width: 40px, height: 40px, role: .group, on click => text = "j") { Row(label: "k") { "l" } }
+    Box(width: 40px, height: 40px, on click => text = "m") { Icon(.check, label: "n") }
+    Box(width: 40px, height: 40px, on click => text = "o") { "p"; Button(label: "q", on click => text = "r") { "s" } }
+    Button(on click => text = "t") { Name("u") }
+    Row(label: "v") { "w" }
+    TextInput(value: bind text, label: "x", value_text: "y")
+  }
+}
+>> warning access.no_effect 5:49 `"b"`: nobody hears this label: the control around it is called by the texts in it
+>>   note: write `label` at the control, if it should be called this way
+>> warning access.no_effect 7:73 `"h"`: nobody hears this label: the control around it is called by the texts in it
+>>   note: write `label` at the control, if it should be called this way
+>> warning access.no_effect 13:57 `"y"`: nobody hears this: the value of a field is the text in it
+>>   note: `hint` says more about a field

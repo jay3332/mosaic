@@ -1,13 +1,14 @@
 //! The cells of components and what they are when nothing has set them: contexts, sizes, the window and the theme.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::Symbol;
-use mosaic_ir::{CellId, CellKind, ThemeId, TyId};
+use mosaic_ir::stacks::{PileId, Window};
+use mosaic_ir::{CellId, CellKind, Ty, TyId};
 use mosaic_solver::{Formula, Term};
 
-use super::{Cells, Leaf, Machine, Origin};
+use super::{Cells, Leaf, Machine, Origin, Rounded};
 use crate::math::Range;
 use crate::scope::{Instance, Scope};
 use crate::value::Value;
@@ -90,11 +91,20 @@ impl Machine<'_> {
                 if let Some(value) = instance.around.contexts.get(context) {
                     return value.clone();
                 }
+                let is_direction = self.program.is_direction(*context);
                 let context = &self.program.contexts[*context];
+                if is_direction {
+                    // Nothing around it has a direction of its own. That of the window can be both, so this is about every place.
+                    return self.code(&context.default, None);
+                }
                 self.outside_value(context.name.as_str(), context.ty)
             }
             CellKind::SelfWidth => Value::Num(self.instance_size(&instance, true)),
             CellKind::SelfHeight => Value::Num(self.instance_size(&instance, false)),
+            CellKind::SelfIs(_) => {
+                self.changing.push((home.clone(), id));
+                self.outside_value(&instance.name(cell.name.as_str()), cell.ty)
+            }
             CellKind::Environment(name) => self.environment_cell(*name, cell.ty),
             CellKind::Service(service, index) => self.service_cell(*service, *index),
             CellKind::State(_) | CellKind::Async { .. } | CellKind::LastValue(_) => {
@@ -128,6 +138,10 @@ impl Machine<'_> {
             },
             Origin::Unknown => self.g.cx.real(&name, Range::from(0)),
         };
+        // The one that is looked at gets a size of the window. Those inside can get a seventh of it.
+        if !instance.path.is_empty() && size.as_constant().is_none() {
+            self.computed.insert(size.clone(), Rounded::InLayout);
+        }
         slot.set(size.clone()).expect("not known yet");
         self.size_later(instance, sideways, size.clone());
         size
@@ -148,32 +162,65 @@ impl Machine<'_> {
         value
     }
 
-    /// The themes that may be in use.
-    pub fn themes(&mut self) -> Rc<Vec<(Formula, ThemeId)>> {
+    /// Whether the window runs from right to left.
+    pub(crate) fn window_rtl(&mut self) -> Formula {
+        let program = self.program;
+        let mut contexts = program.contexts.iter_enumerated();
+        let ty = contexts.find_map(|(id, context)| match program.types.get(context.ty) {
+            Ty::Optional(way) if program.is_direction(id) => Some(*way),
+            _ => None,
+        });
+        let Some(ty) = ty else {
+            return Formula::FALSE;
+        };
+        let value = self.environment_cell(Symbol::new("direction"), ty);
+        self.case_of(&value, 1).0
+    }
+
+    /// The themes that a window may have.
+    pub fn themes(&mut self) -> Rc<Vec<(Formula, PileId)>> {
         if self.environment.themes.is_empty() {
-            let mut all: Vec<ThemeId> = match &self.program.app {
-                Some(app) => vec![app.theme, app.dark_theme],
+            let window = |is_dark| self.stacks.window(Window::new(false, is_dark));
+            let mut all: Vec<PileId> = match &self.program.app {
+                Some(app) => {
+                    let is_terminal = app.targets.iter().any(|target| target == "terminal");
+                    let has_terminal = is_terminal && self.has_cells;
+                    let has_window = !has_terminal || app.targets.len() > 1;
+                    let kinds = [(has_window, false), (has_terminal, true)];
+                    let kinds = kinds.into_iter().filter(|(is_there, _)| *is_there);
+                    let windows = kinds.flat_map(|(_, is_terminal)| {
+                        [false, true].map(|is_dark| Window::new(is_terminal, is_dark))
+                    });
+                    let windows = windows.map(|window| self.stacks.window(window));
+                    let around = self.worked_out.themes_around(self.program, self.shown);
+                    let around = around
+                        .into_iter()
+                        .map(|id| self.stacks.on(window(false), id, None));
+                    windows.chain(around).collect()
+                }
                 None => {
                     // Their sizes are cells of a terminal, so only an app for terminals has them.
                     let all = self.program.themes.iter_enumerated();
                     let all = all.filter(|(_, theme)| {
                         theme.name != "TerminalTheme" && theme.name != "TerminalThemeDark"
                     });
-                    all.map(|(id, _)| id).collect()
+                    let pile = |id| self.stacks.on(window(false), id, None);
+                    all.map(|(id, _)| pile(id)).collect()
                 }
             };
-            all.dedup();
+            let mut seen = HashSet::new();
+            all.retain(|pile| seen.insert(*pile));
             let mut left = Formula::TRUE;
             let mut themes = Vec::new();
-            for theme in all.iter().skip(1) {
-                let name = self.program.themes[*theme].name;
+            for pile in all.iter().skip(1) {
+                let name = self.stacks.name(self.program, *pile);
                 let bool = mosaic_ir::TypeTable::BOOL;
                 let value = self.outside_value(&format!("theme {name}"), bool);
                 let this = self.truth(&value);
-                themes.push((left.clone() & &this, *theme));
+                themes.push((left.clone() & &this, *pile));
                 left = left & !this;
             }
-            themes.extend(all.first().map(|theme| (left, *theme)));
+            themes.extend(all.first().map(|pile| (left, *pile)));
             self.environment.themes = Rc::new(themes);
         }
         self.environment.themes.clone()

@@ -118,7 +118,7 @@ pub(crate) fn plan<'p>(
         names,
         frames,
         frame_of,
-        problems,
+        mut problems,
         spots,
         spot_of,
         ..
@@ -157,6 +157,11 @@ pub(crate) fn plan<'p>(
             cells[cell].set = names.unique(format!("{name}_set_{field}"));
         }
     }
+    let asks = |cell: &&mosaic_ir::Cell| matches!(cell.kind, CellKind::SelfIs(_));
+    problems.extend(comp.cells.iter().find(asks).map(|cell| Problem {
+        span: cell.span,
+        text: "`self.hovered`, `self.pressed` and `self.focused` don't work in native programs yet".into(),
+    }));
     let mut plan = Plan {
         id,
         comp,
@@ -222,6 +227,7 @@ const PARTS: &[&str] = &[
     "on",
     "open",
     "paint",
+    "pixel",
     "props",
     "provided",
     "read",
@@ -232,11 +238,13 @@ const PARTS: &[&str] = &[
     "same",
     "seen",
     "set",
+    "shader",
     "show",
     "spread",
     "start",
     "started",
     "tell",
+    "title",
     "told",
     "update",
     "use",
@@ -255,6 +263,12 @@ const PARTS: &[&str] = &[
     "watch",
 ];
 
+/// How many facts about what is around a view the library tells of: those of [`around`], and [`THEME`].
+pub(super) const FACTS: usize = 9;
+
+/// The number of the theme among them.
+pub(super) const THEME: usize = 5;
+
 /// Where a fact about the window is.
 fn around(name: &str) -> How {
     match name {
@@ -262,6 +276,9 @@ fn around(name: &str) -> How {
         "window.height" => How::Around("window_height", 1),
         "dark" => How::Around("dark", 2),
         "reduced_motion" => How::Around("reduced_motion", 3),
+        "can_hover" => How::Around("can_hover", 6),
+        "fonts" => How::Around("fonts", 7),
+        "storage_problem" => How::Around("storage_problem", 8),
         "locale" => How::Locale,
         _ => How::Around("right_to_left", 4),
     }
@@ -328,6 +345,10 @@ fn number(cx: &Cx, plan: &mut Plan) {
     for watch in &plan.comp.watches {
         plan.seen
             .extend(plan.sources(&reads::of(program, id, &watch.value.expr)));
+    }
+    if let Some(title) = plan.title() {
+        plan.seen
+            .extend(plan.sources(&reads::of(program, id, &title.expr)));
     }
     for load in plan.loads.clone() {
         for cell in load.inputs {
@@ -786,15 +807,8 @@ impl<'p> Builder<'_, '_, 'p> {
                 .any(|a| a.prop == PropId::Lazy && is_true(&a.value.expr));
         if let ([Piece::For(piece)], true) = (children.as_mut_slice(), is_lazy) {
             let body = self.frames[piece.frame].views.as_slice();
-            let is_list = matches!(
-                self.cx
-                    .program
-                    .types
-                    .get(self.cx.layouts.base(piece.iter.expr.ty)),
-                mosaic_ir::Ty::List(_)
-            );
-            piece.lazy = (piece.range.is_some() || is_list)
-                && matches!(body, [Piece::Node(_) | Piece::Comp(_)])
+            // The scene counts one view for each item. Without a word from here it lays out all views that are there.
+            piece.lazy = matches!(body, [Piece::Node(_) | Piece::Comp(_)])
                 && self.frames[piece.frame].yields == Yield::One;
         }
         NodePiece {

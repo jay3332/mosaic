@@ -54,13 +54,13 @@ component Home {
 
 ![A page on a warm, light ground with a title in a font with serifs, a card with a bar, and a dark red button](library-theme.png)
 
-- `hue` is the direction of the colors on a circle: 25 is red, 80 yellow, 150 green, 260 blue. `accent_hue` is the same for buttons, links and whatever else should stand out.
+- `hue` is the direction of the colors on a circle: 25 is red, 80 yellow, 150 green, 260 blue. `accent_hue` is the same for buttons, links and whatever else should stand out. If you know the color, write `color { accent = #0a5f7a }`, and the others follow it.
 - `tint` says how much color there is in grounds and grays, `vividness` how strong the accent is.
 - `roundness`, `density` and `depth` change corners, space and shadows. 1 is normal.
 
 `app` describes the program as a whole: its title, its windows, its theme. We didn't need it so far, because a program without it shows the component `App`. `Page` is a column from the library for all of a screen, with a title.
 
-**Dark comes for free.** Whoever has set their computer to dark gets the dark form of your theme. It is calculated from the same settings. If you want to decide more, make a theme that begins with yours, `theme Night: Library { look { dark = true  hue = 260.0 } }`, and give it to the app with `dark_theme = Night`. Without `dark = true` it would be a light one. The argument `theme: Night` at a view gives it to this part of the screen alone.
+**Dark comes for free.** Whoever has set their computer to dark gets the dark form of your theme. It is calculated from the same settings. If you want to decide more, make a theme that begins with yours, `theme Night: Library { look { dark = true, hue = 260.0 } }`, and give it to the app with `dark_theme = Night`. Without `dark = true` it would be a light one. The argument `theme: Night` at a view gives it to this part of the screen alone. A theme that says `look { dark = false }` or `look { dark = true }` itself is always so, whatever the computer is set to.
 
 **A terminal has a theme of its own.** Programs also run [in a terminal](19-shipping.md#in-a-terminal), where a line is as high as 16 pixels and a button is one line. So `theme` changes nothing there. Make one from the library's `TerminalTheme`, `theme InTerminal: TerminalTheme { look { hue = 80.0 } }`, and write `terminal_theme = InTerminal` into the app. A terminal with a dark background takes `terminal_dark_theme`, if you give one.
 
@@ -97,7 +97,19 @@ component Home {
 
 `oklch(lightness, strength, hue)` describes a color the way that people see it: two colors with the same lightness look equally light. `#8a3b2e` works too. If a pair of colors, like `cover` and `on_cover`, is too similar to read, `mosaic check` says so and proposes the nearest color that isn't.
 
-If you write a color, a distance or a font in the middle of a program, `mosaic check` warns you, because no theme can change it there. When you do it on purpose, put `raw` in front: `background: raw #ffd700`.
+If you write a color, a distance or a font in the middle of a program, `mosaic check` warns you, because no theme can change it there. When you do it on purpose, put `raw` in front: `background: raw #ffd700`. In an `if`, it can stand in the branch that needs it: `if gold { raw #ffd700 } else { color.surface }`.
+
+## Your own font
+
+Put the file of a font into a folder `fonts` beside `mosaic.toml`. Its family is then there under its name, in `mosaic run`, on pages and in apps, on every computer:
+
+```mosaic
+theme Library {
+  look { title_font = "Source Sans 3" }
+}
+```
+
+A `.ttf`, `.otf` or `.woff2` works everywhere, and one of them is enough. `mosaic build` leaves out the letters that your program never shows, and says so if it can't know them, because people can type for example: then all of them stay. Look at the license of a font before you give it away with your program: most of them want their text beside it. Put it into the same folder, and pages and programs take it along.
 
 ## Under the pointer
 
@@ -142,6 +154,8 @@ export component App {
 `hovered`, `pressed`, `focused`, `disabled`, `selected` and `checked` are there for every view. You can ask for the width with `self.width < 480px`, for a dark theme with `dark`, and combine all of them with `&&` (and), `||` (or) and `!` (not). When two rules change the same thing, the later one wins.
 
 If your component has a property or a state with one of these names, `when` means that one. For `property selected: bool` that is what you want. But don't call a state `hovered`: then nobody asks for the pointer any more, and `mosaic check` warns you.
+
+To change something *inside* of a card while the pointer is on the card, ask the component: `Text(title, color: if self.hovered { color.accent } else { color.text })`. `self.hovered`, `self.pressed` and `self.focused` are about all of it.
 
 `animate: motion.quick` lets the changes happen softly instead of at once.
 

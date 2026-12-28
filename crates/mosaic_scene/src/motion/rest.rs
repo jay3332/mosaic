@@ -31,6 +31,7 @@ struct Before {
     scrolls: Vec<(u32, Scrolled)>,
     stuck: Vec<(u32, Point)>,
     layers: Vec<(u32, Point, bool, Limits)>,
+    closed: Vec<u32>,
 }
 
 struct Scrolled {
@@ -62,11 +63,13 @@ impl Scrolled {
 type Changed = Vec<(u32, bool)>;
 
 impl Scene {
-    /// Calls `look` with every view where it is without motion: values at their goals, nothing coming or going, scrolls
-    /// where they come to rest, and what repeats at its start. Conditions about widths stay as they are at the moment.
+    /// Calls `look` with every view where it is without motion: values at their goals, nothing coming, what is going gone
+    /// already, scrolls where they come to rest, and what repeats at its start. Conditions about widths stay as they are
+    /// at the moment.
     ///
-    /// Call it between frames. It takes the time of two layouts if something moves.
-    pub fn at_rest<R>(&mut self, host: &mut dyn Host, look: impl FnOnce(&Self) -> R) -> R {
+    /// Call it between frames. It takes the time of two layouts if something moves. `look` may paint, which changes
+    /// nothing that a person sees, and must do nothing else to the scene.
+    pub fn at_rest<R>(&mut self, host: &mut dyn Host, look: impl FnOnce(&mut Self) -> R) -> R {
         if self.motion.active.is_empty() {
             return look(self);
         }
@@ -100,6 +103,12 @@ impl Scene {
             }
             if self.nodes[ix].has(Flags::LEAVING) {
                 self.leave_out(ix, before, &mut changed);
+                let unseen = Extra {
+                    opacity: 0.0,
+                    ..Extra::default()
+                };
+                let was = self.nodes[ix].own().extra.replace(Box::new(unseen));
+                before.extras.push((ix, was));
                 continue;
             }
             let Some(moving) = moving(self, ix) else {
@@ -121,7 +130,7 @@ impl Scene {
             }
             let mut extra = Extra::default();
             if let Some(going) = moving.going.as_ref().filter(|going| going.repeats()) {
-                going.add_to(&mut extra, self.now, self.rtl, true);
+                going.add_to(&mut extra, self.now, node.is_rtl(), true);
             }
             let room = node.room();
             let extra = (extra != Extra::default()).then(|| Box::new(extra));
@@ -140,7 +149,25 @@ impl Scene {
                 before.looks.push((ix, was));
             }
         }
+        self.close_what_goes(before);
         changed
+    }
+
+    /// Closes the layers that are on their way out. They aren't painted with what they are in, so those in something that
+    /// leaves are looked for, too.
+    fn close_what_goes(&mut self, before: &mut Before) {
+        for at in 0..self.layers.len() {
+            let ix = self.layers[at];
+            let is_there = self.nodes[ix].has(Flags::ATTACHED);
+            let closes = || moving(self, ix).is_some_and(|moving| moving.exit.is_some());
+            if !is_there || !(self.nodes[ix].has(Flags::LEAVING) || closes()) {
+                continue;
+            }
+            if let Some(layer) = self.nodes[ix].layer_mut().filter(|layer| layer.open) {
+                layer.open = false;
+                before.closed.push(ix);
+            }
+        }
     }
 
     /// Lets layout go on without the leaving children around a node that leaves.
@@ -193,7 +220,6 @@ impl Scene {
             nodes: &self.nodes,
             fonts: &self.fonts,
             pictures: &self.pictures,
-            rtl: self.rtl,
             host: Some(RefCell::new(host)),
             ran: None,
         };
@@ -208,7 +234,7 @@ impl Scene {
                 continue;
             }
             let (viewport, content) = self.scroll_sizes(ix);
-            let (axis, rtl) = (self.nodes[ix].layout.axis, self.rtl);
+            let (axis, rtl) = (self.nodes[ix].layout.axis, self.nodes[ix].is_rtl());
             let Some(scroll) = self.nodes[ix].scroll_mut() else {
                 continue;
             };
@@ -279,6 +305,11 @@ impl Before {
         for (ix, at, flipped, limits) in self.layers.into_iter().rev() {
             if let Some(layer) = scene.nodes[ix].layer_mut() {
                 (layer.at, layer.flipped, layer.limits) = (at, flipped, limits);
+            }
+        }
+        for ix in self.closed {
+            if let Some(layer) = scene.nodes[ix].layer_mut() {
+                layer.open = true;
             }
         }
         for (ix, stuck) in self.stuck.into_iter().rev() {

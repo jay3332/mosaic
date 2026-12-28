@@ -138,6 +138,7 @@ component Ticket {
       role: .button,
       label: "${booking.name}, ${texts.date_range(booking.dates)}",
       fill: true,
+      min_width: 0px,
       gap: space.lg,
       pad: space.md,
       radius: radius.xl,
@@ -164,7 +165,7 @@ component Ticket {
       }
       Column(fill: true, min_width: 0px, gap: space.xxs) {
         Text(booking.name, font: font.heading, max_lines: 2, overflow: .ellipsis, min_width: 0px)
-        Text(texts.date_range(booking.dates), font: font.small, color: color.text_muted)
+        Text(texts.date_range(booking.dates), font: font.small, color: color.text_muted, min_width: 0px)
       }
     }
     IconButton(icon: .trash, label: texts.delete, on click => asking = true)
@@ -178,7 +179,7 @@ component Ticket {
             asking = false
             delete()
           },
-        ) { texts.delete },
+        ) { Text(texts.delete, overflow: .ellipsis) },
         on close => asking = false,
       ) { texts.date_range(booking.dates) }
     }
@@ -187,6 +188,7 @@ component Ticket {
   spec {
     // However long the name of a place is
     given self.width in 280px..760px
-    assert forall c in self.controls { c.left >= self.left && c.right <= self.right }
+    // The question whether to delete is in the middle of the window.
+    assert asking || (forall c in self.controls { c.left >= self.left && c.right <= self.right })
   }
 }

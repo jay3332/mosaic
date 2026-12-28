@@ -9,7 +9,7 @@ import ui.menus.{MainMenu, PointerMenu}
 import ui.panel.{Commands, Panel}
 import ui.parts.{Island}
 import ui.picker.{PickerButton}
-import ui.ruler.{Ruler}
+import ui.ruler.{strangers_in, widths_with}
 import ui.surface.{Surface}
 import ui.toolbar.{Toolbar, UndoButtons, ZoomButtons}
 
@@ -40,8 +40,12 @@ export component Window {
     Insets(top: 70.0, bottom: 60.0, left: if desk.editor.shows_panel { 242.0 } else { 0.0 })
   }
   computed is_dark: bool = desk.shade == .dark || (desk.shade == .system && dark)
+  computed strangers = strangers_in(desk.board)
+  /// How wide each character is. Worked out again when a font arrives.
+  computed widths = widths_with(strangers)
 
   mount {
+    desk.learn(widths)
     let platform = system.platform()
     is_apple = ["macos", "ios"].contains(platform)
     desk.wake(is_touch: ["ios", "android"].contains(platform))
@@ -50,6 +54,7 @@ export component Window {
     await clock.sleep(300ms)
     desk.keep()
   }
+  watch widths { desk.learn(widths) }
   watch desk.camera {
     await clock.sleep(300ms)
     desk.keep()
@@ -66,12 +71,9 @@ export component Window {
       case theme => desk.set_shade(if is_dark { .light } else { .dark })
       case open => if desk.board.all.is_empty { await open() } else { is_replacing = true }
       case save => await save()
-      case copy => clipboard.write_text(desk.editor.copied_text())
-      case copy_words => clipboard.write_text(desk.editor.copied_words())
-      case cut {
-        clipboard.write_text(desk.editor.copied_text())
-        desk.perform(.delete)
-      }
+      case copy => await copy(desk.editor.copied_text())
+      case copy_words => await copy(desk.editor.copied_words())
+      case cut => if await copy(desk.editor.copied_text()) { desk.perform(.delete) }
       case paste => await paste(plain: false)
       case paste_plain => await paste(plain: true)
       case _ {}
@@ -112,6 +114,15 @@ export component Window {
     }
   }
 
+  /// Says so when it doesn't work, as in a browser that forbids it.
+  async func copy(text: string) -> bool {
+    let is_copied = await clipboard.write_text(text)
+    if !is_copied {
+      toasts.show("The clipboard can't be used here", tone: .danger)
+    }
+    return is_copied
+  }
+
   async func paste(plain: bool) {
     if let text = await clipboard.read_text() { desk.paste(text, plain) }
   }
@@ -131,7 +142,6 @@ export component Window {
       if let .file(_, data) = items.first { drop(data) }
     },
   ) {
-    Ruler()
     Surface(is_apple: is_apple, is_narrow: is_narrow, covered: covered)
     // Each of these stands alone. A box around them would lie on the board and take its presses.
     if is_narrow {

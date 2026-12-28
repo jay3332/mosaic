@@ -6,6 +6,7 @@
 
 pub mod ast;
 pub mod codes;
+mod compose;
 pub mod format;
 pub mod lexer;
 mod parser;

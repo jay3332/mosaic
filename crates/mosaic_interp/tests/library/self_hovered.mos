@@ -1,0 +1,78 @@
+//! `self.hovered`, `self.pressed` and `self.focused`: what happens somewhere in a component.
+
+component Card {
+  property title: string
+  property children: View
+  computed is_near = self.hovered || self.focused
+  state seen = 0
+  watch self.hovered { seen += 1 }
+  Column(id: title, width: 200px, opacity: if self.hovered { 100% } else { 50% }) {
+    Text(if self.hovered { "$title is hovered" } else { title })
+    if self.focused { Text("focused") }
+    if is_near { Text("near $seen") }
+    Button(id: "in $title", on click { }) { "x" }
+    children
+  }
+}
+
+/// Its root is another view while the pointer is there.
+component Outer {
+  if self.hovered { Row(id: "row") { Text("row") } } else { Column(id: "column") { Text("column") } }
+}
+component Swapping {
+  Column {
+    Outer()
+    Text("rest", id: "rest")
+  }
+}
+
+/// Its root is that of another component.
+component Around { Card("deep") { Text(if self.hovered { "all" } else { "none" }) } }
+
+component Two {
+  Column {
+    Card("a") { Text("1") }
+    Card("b") { Card("c") { Text("2") } }
+  }
+}
+
+test "the pointer is in one card, and not in the other" {
+  let view = render Two()
+  expect view.text == "a\nx\n1\nb\nx\nc\nx\n2"
+  view.by_id("in a").hover()
+  expect view.by_id("a").text == "a is hovered\nnear 1\nx\n1"
+  expect view.by_id("b").text == "b\nx\nc\nx\n2"
+  view.by_id("in b").hover()
+  expect view.by_id("a").text == "a\nx\n1"
+  expect view.by_id("c").text == "c\nx\n2"
+}
+
+test "a card in a card" {
+  let view = render Two()
+  view.by_id("in c").hover()
+  expect view.by_id("b").text == "b is hovered\nnear 1\nx\nc is hovered\nnear 1\nx\n2"
+}
+
+test "the focus" {
+  let view = render Two()
+  view.by_id("in c").focus()
+  expect view.by_id("a").text == "a\nx\n1"
+  expect view.by_id("c").text == "c\nfocused\nnear 0\nx\n2"
+}
+
+test "a component that is the root of another one" {
+  let view = render Around()
+  expect view.text == "deep\nx\nnone"
+  view.by_id("in deep").hover()
+  expect view.text == "deep is hovered\nnear 1\nx\nall"
+}
+
+test "a root that is another view then" {
+  let view = render Swapping()
+  view.by_id("column").hover()
+  expect view.text == "row\nrest"
+  view.settle()
+  expect view.text == "row\nrest"
+  view.by_id("rest").hover()
+  expect view.text == "column\nrest"
+}

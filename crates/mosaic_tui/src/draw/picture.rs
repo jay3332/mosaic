@@ -5,7 +5,7 @@ use mosaic_scene::CellsPicture;
 
 use super::{Drawer, common};
 use crate::caps::Graphics;
-use crate::color::{OWN, mix};
+use crate::color::{Depth, OWN, ansi, mix, unless_pale};
 use crate::grid::{Cell, Grid, attr, text};
 use crate::{CELL_HEIGHT, CELL_WIDTH};
 
@@ -236,9 +236,13 @@ impl Drawer<'_> {
     /// Paints a picture with two pixels per cell.
     fn put_halves(&mut self, part: IRect, pixels: &Pixmap) {
         let own = self.look.bg;
+        let has_few = self.look.depth == Depth::Ansi;
         for y in part.top..part.bottom {
             for x in part.left..part.right {
-                let at = |half: i32| straight(pixels.get(x - part.left, (y - part.top) * 2 + half));
+                let at = |half: i32| {
+                    let (color, a) = straight(pixels.get(x - part.left, (y - part.top) * 2 + half));
+                    (if has_few { unless_pale(color) } else { color }, a)
+                };
                 let ((above, a), (below, b)) = (at(0), at(1));
                 if a == 0 && b == 0 {
                     continue;
@@ -248,8 +252,13 @@ impl Drawer<'_> {
                     continue;
                 };
                 let behind = if cell.bg == OWN { own } else { cell.bg };
-                let (above, below) = (mix(behind, above, a), mix(behind, below, b));
-                *cell = if above == below {
+                let (above, mut below) = (mix(behind, above, a), mix(behind, below, b));
+                if has_few && ansi(above) == ansi(below) {
+                    // Two that become the same aren't a line that has to be told from what is behind it.
+                    below = above;
+                }
+                // With 16 colors, what is behind letters gets a darker one, so that they can be read.
+                *cell = if above == below && !has_few {
                     Cell::blank(above)
                 } else {
                     Cell {

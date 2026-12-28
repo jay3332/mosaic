@@ -4,6 +4,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs, thread};
 
@@ -16,7 +17,10 @@ pub(super) struct Folder(PathBuf);
 
 impl Folder {
     pub fn new(name: &str) -> Self {
-        let name = format!("mosaic-store-{}-{name}", std::process::id());
+        // Two tests can take the same word.
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("mosaic-store-{}-{number}-{name}", std::process::id());
         let folder = env::temp_dir().join(name);
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();

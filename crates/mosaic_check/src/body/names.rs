@@ -1,6 +1,5 @@
 //! What a name in code stands for.
 
-use mosaic_abi::Interaction;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{CellId, Expr, ExprKind, FuncId, GlobalId, ServiceId, Ty, TyId};
 use mosaic_syntax::ast::{self, Ident};
@@ -11,10 +10,9 @@ use super::{Body, LocalName, VarId};
 use crate::checker::{GlobalState, Mention};
 use crate::comps::Change;
 use crate::comps::{CodeRole, InstanceKind, InstanceName, Sort};
-use crate::decl::{Def, DefaultOf, Entry, ModuleId, Needed, OtherId, TypeDef};
+use crate::decl::{Def, Entry, ModuleId, Needed, OtherId, TypeDef};
 use crate::effects::EffectKind;
-use crate::members::{Candidate, TypeOrName, Written};
-use crate::types::Wanted;
+use crate::members::{Candidate, TypeOrName};
 
 /// What was found for a name.
 enum Named {
@@ -28,7 +26,7 @@ enum Named {
     Instance(InstanceName),
     /// Something that the component consumes, by its place.
     Consumed(usize),
-    /// `dark`, `reduced_motion`, `direction`
+    /// `dark`, `reduced_motion`, `can_hover`, `direction`
     Fact(&'static str),
     /// `window`
     Window,
@@ -91,6 +89,9 @@ impl<'a> Body<'_, 'a> {
                 })
             }
             ast::ExprKind::Name(symbol) => {
+                if self.names_token(*symbol, name) {
+                    return Some(Root::Other);
+                }
                 let what = match self.find(*symbol)? {
                     Named::Need(i) => self.needs[i].what,
                     Named::Consumed(i) => {
@@ -145,6 +146,21 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// `store()` for a service that leaves functions open: what to say about it isn't that `store` has to be consumed.
+    pub(super) fn open_service(&mut self, name: Ident) -> Option<Target<'a>> {
+        let Some(Named::Entry(entry)) = self.find(name.name) else {
+            return None;
+        };
+        let Def::Service(id) = entry.def else {
+            return None;
+        };
+        if self.c.services[id].made.is_some() {
+            return None;
+        }
+        self.c.index.refer(name.span, self.c.services[id].place.def);
+        Some(Target::NotAValue(entry.def))
+    }
+
     /// Whether a name stands for a service here, or for `window` as a component knows it.
     pub(super) fn stands_for_service(&mut self, name: Symbol) -> bool {
         let need = match self.find(name) {
@@ -163,6 +179,14 @@ impl<'a> Body<'_, 'a> {
     /// Whether a name means something here already.
     pub(super) fn is_known(&mut self, name: Symbol) -> bool {
         self.find(name).is_some()
+    }
+
+    /// The member of the component that a name stands for by itself.
+    pub(super) fn member_here(&mut self, name: Symbol) -> Option<InstanceName> {
+        match self.find(name)? {
+            Named::Instance(member) => Some(member),
+            _ => None,
+        }
     }
 
     /// Looks for a name in all places, from the nearest one.
@@ -201,11 +225,12 @@ impl<'a> Body<'_, 'a> {
             {
                 return Some(Named::Instance(param));
             }
-            if sort != Sort::Made && self.c.knows_group(module, name) {
-                return Some(Named::Group(name));
-            }
+            // It can have the name of a group. `names_token` says when the group is meant.
             if !is_default && let Some(found) = self.instance_name(name) {
                 return Some(Named::Instance(found));
+            }
+            if sort != Sort::Made && self.c.knows_group(module, name) {
+                return Some(Named::Group(name));
             }
             if let Some(i) = self.consumed(name) {
                 return Some(Named::Consumed(i));
@@ -236,10 +261,64 @@ impl<'a> Body<'_, 'a> {
         is_group.then_some(Named::Group(name))
     }
 
+    /// Whether `group.name` is a token, also if a member of the component has the name of the group.
+    pub(super) fn names_token(&mut self, group: Symbol, name: Symbol) -> bool {
+        let tokens = self.c.tokens.groups.get(&group);
+        tokens.is_some_and(|tokens| tokens.contains_key(&name))
+            && self.c.knows_group(self.env.module, group)
+            && matches!(self.find(group), Some(Named::Group(_) | Named::Instance(_)))
+    }
+
     /// Whether the code belongs to something that is shown.
     pub(super) fn has_facts(&self) -> bool {
         self.comp()
             .is_some_and(|c| !matches!(self.c.comps[c].sort, Sort::Service(_) | Sort::Made))
+    }
+
+    /// What a name stands for that is called. `int(2.5)` stays a conversion after `let int = 1`, which is wrong by itself.
+    pub(super) fn named_in_call(&mut self, name: Ident) -> Target<'a> {
+        if crate::collect::is_reserved(name.name)
+            && let Some(Named::Var(var)) = self.find(name.name)
+            && !matches!(self.c.kind(self.vars[var].ty), Ty::Func { .. })
+            && let Some(entry) = self.c.lookup(self.env.module, name.name)
+        {
+            return self.entry(entry, name);
+        }
+        self.named(name)
+    }
+
+    /// The type before the `.` in `int.parse(text)` after `let int = 1`, if only the type has the member.
+    pub(super) fn type_with_taken_name(
+        &mut self,
+        object: &ast::Expr,
+        name: Ident,
+    ) -> Option<TypeOrName> {
+        let ast::ExprKind::Name(symbol) = object.kind else {
+            return None;
+        };
+        if !crate::collect::is_reserved(symbol) {
+            return None;
+        }
+        let Some(Named::Var(var)) = self.find(symbol) else {
+            return None;
+        };
+        let ty = self.vars[var].ty;
+        if !self.c.value_members(ty, name.name, &self.env).is_empty() {
+            return None;
+        }
+        let entry = self.c.lookup(self.env.module, symbol)?;
+        let Def::Type(def) = entry.def else {
+            return None;
+        };
+        let of = self.type_named(def);
+        let found = self.c.type_members(of, name.name, &self.env);
+        if found.is_empty() {
+            return None;
+        }
+        if let Some(def) = self.c.definition_of(entry.def) {
+            self.c.index.refer(object.span, def);
+        }
+        Some(of)
     }
 
     /// What a name by itself stands for.
@@ -358,11 +437,19 @@ impl<'a> Body<'_, 'a> {
             return self.error(span);
         };
         if self.role == Some(CodeRole::Default) && name.starts_with("self.") {
-            self.not_in_default(Symbol::new(name), "the size", span);
+            let what = match name {
+                "self.width" | "self.height" => "the size",
+                _ => "what people do with it,",
+            };
+            self.not_in_default(Symbol::new(name), what, span);
+            return self.error(span);
+        }
+        let is_size = matches!(name, "self.width" | "self.height");
+        if is_size && self.size_comes_otherwise(name, span) {
             return self.error(span);
         }
         let cell = self.c.fact_cell(comp, name);
-        if name.starts_with("self.") {
+        if is_size {
             self.c.comps[comp].sizes.push((Symbol::new(name), span));
         }
         self.effect(EffectKind::Read(Symbol::new(name)), span);
@@ -372,19 +459,15 @@ impl<'a> Body<'_, 'a> {
 
     /// `color` without a token after it.
     fn group_alone(&mut self, group: Symbol, span: Span) {
-        let mut diagnostic = Diagnostic::error(
+        let diagnostic = Diagnostic::error(
             "name.not_a_value",
             span,
             format!("`{group}` is a group of tokens, not a value"),
         );
-        diagnostic = if self.instance_name(group).is_some() {
-            let shown = format!("self.{group}");
-            diagnostic.fix(
-                FixStatus::Certain,
-                format!("use the member with this name: `{shown}`"),
-                span,
-                shown,
-            )
+        let diagnostic = if let Some(hidden) =
+            self.c.modules[self.env.module].names.get(&group).copied()
+        {
+            self.hidden_by_group(group, hidden, span)
         } else {
             let tokens = self.c.tokens.groups[&group].keys();
             match tokens.map(|n| n.as_str()).min() {
@@ -395,6 +478,39 @@ impl<'a> Body<'_, 'a> {
         self.report(diagnostic);
     }
 
+    /// `look(3)` in a component, where the module has a function with the name of a group.
+    fn hidden_by_group(&mut self, group: Symbol, hidden: Entry, span: Span) -> Diagnostic {
+        let what = self.c.what(hidden.def);
+        let what = what.split_once(' ').map_or(what, |(_, what)| what);
+        let mut diagnostic = Diagnostic::error(
+            "name.not_a_value",
+            span,
+            format!("`{group}` is a group of tokens here, not the {what} with this name"),
+        );
+        let def = self.c.definition_of(hidden.def);
+        if let Some(def) = def {
+            // Another name is for all uses, and this is one.
+            self.c.index.refer(span, def);
+            let declared = self.c.index.definitions[def].span;
+            diagnostic = diagnostic.label(declared, format!("the {what} needs another name"));
+        }
+        if let Some(origin) = self.c.origin_of_group(self.env.module, group) {
+            diagnostic = diagnostic.label(origin, "the group is declared here");
+        }
+        // Elsewhere an `import` would have the old name.
+        let new = match hidden.def {
+            Def::Func(_) => format!("{group}_of"),
+            _ => format!("{group}_value"),
+        };
+        let new = Symbol::new(&new);
+        let is_free = !self.c.modules[self.env.module].names.contains_key(&new);
+        if hidden.import.is_none() && !hidden.exported && is_free {
+            let title = format!("give the {what} another name");
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, hidden.span, new.as_str());
+        }
+        diagnostic
+    }
+
     /// `color.accent`
     pub(super) fn token(&mut self, group: Symbol, name: Ident) -> Target<'a> {
         if name.name == Symbol::EMPTY {
@@ -402,7 +518,6 @@ impl<'a> Body<'_, 'a> {
         }
         self.tokens_here(name.span, group);
         let Some(id) = self.c.tokens.groups[&group].get(&name.name).copied() else {
-            // The member that the group hides may be meant.
             self.c.unknown_token(group, name);
             return Target::Error;
         };
@@ -448,8 +563,12 @@ impl<'a> Body<'_, 'a> {
                 Target::Value(Expr::new(ExprKind::Cell(*cell), ty, span))
             }
             InstanceKind::Func(func) => {
-                // It has the type parameters of the component.
-                let own = self.env.generics.iter().enumerate();
+                // It has the type parameters of the component. Those of the function around the call are others.
+                let shared = self
+                    .comp()
+                    .map(|comp| self.c.comps[comp].env.generics.len());
+                let own = self.env.generics.iter().take(shared.unwrap_or(0));
+                let own = own.enumerate();
                 let own: Vec<_> = own
                     .map(|(i, name)| mosaic_ir::Ty::Param(i as u32, name.name))
                     .collect();
@@ -636,6 +755,9 @@ impl<'a> Body<'_, 'a> {
                 self.not_a_value(entry.def, name.span);
                 Prefix::Error
             }
+            Def::Func(func) if self.c.lang.asset == Some(func) => {
+                Prefix::Module(self.c.lang.asset_members?)
+            }
             // The name of a theme is a value.
             Def::Other(id) if self.c.themes.by_item.contains_key(&id) => return None,
             Def::Other(id) => Prefix::Other(id),
@@ -646,323 +768,4 @@ impl<'a> Body<'_, 'a> {
         }
         Some(prefix)
     }
-
-    /// A service or context that is used without saying so.
-    fn not_consumed(&mut self, name: Ident, what: &str) {
-        if !self.unknown.insert(name.name) {
-            return;
-        }
-        if self.role == Some(CodeRole::Default) && what == "service" {
-            self.not_in_default(name.name, "the service", name.span);
-            return;
-        }
-        if self.is_constant {
-            let (of, all) = match self.theme {
-                Some(_) => ("a token", "values of tokens"),
-                None => ("a constant", "constants"),
-            };
-            self.report(
-                Diagnostic::error(
-                    "const.not_pure",
-                    name.span,
-                    format!("{of} can't use the {what} `{}`", name.name),
-                )
-                .note(format!("{all} are evaluated while compiling; a function with `needs`, a component or a service can use it")),
-            );
-            return;
-        }
-        let mut diagnostic = Diagnostic::error(
-            "context.not_consumed",
-            name.span,
-            format!(
-                "the {what} `{}` is used, but nothing here says that it is needed",
-                name.name
-            ),
-        );
-        // Not once more for each function that is called.
-        self.needs_wrong = true;
-        if let Some(func) = self.func
-            && self.default_of.is_none()
-            && !self.c.is_in_drawing(func)
-            && let Some(edit) = self.c.needs_edit(func, &[name.name])
-        {
-            diagnostic = diagnostic
-                .note("`needs` tells callers and tests what a function depends on")
-                .fix_edits(
-                    FixStatus::Certain,
-                    format!("add `{}` to `needs`", name.name),
-                    vec![edit],
-                );
-        } else if let Some(comp) = self.comp()
-            && self.c.comps[comp].sort != Sort::Made
-        {
-            diagnostic = self.c.with_consume(comp, diagnostic, &[name.name]);
-            self.c.comps[comp].missing.insert(name.name);
-        } else {
-            diagnostic =
-                diagnostic.note("only functions with `needs`, components and services can use it");
-        }
-        self.report(diagnostic);
-    }
-
-    // Reports
-
-    /// A default that uses something which only exists in the function or struct itself.
-    pub(super) fn default_uses(&mut self, name: Ident) {
-        if !self.unknown.insert(name.name) {
-            return;
-        }
-        let what = match self.default_of {
-            _ if name.name == "self" => "`self`".to_string(),
-            Some(DefaultOf::Field(..)) => format!("the field `{}`", name.name),
-            _ => format!("the parameter `{}`", name.name),
-        };
-        self.report(
-            Diagnostic::error(
-                "call.default",
-                name.span,
-                format!(
-                    "a default can't use {what}, because it is evaluated before that has a value"
-                ),
-            )
-            .note("make it an optional with the default `none`, and choose the value inside"),
-        );
-    }
-
-    /// Whether a name is one of those that a default can't use.
-    fn is_beside_default(&mut self, name: Symbol) -> bool {
-        match self.default_of {
-            Some(DefaultOf::Param(func, _)) => {
-                let sig = self.c.sig(func);
-                if sig.params.iter().any(|p| p.name == name) {
-                    return true;
-                }
-                match sig.this {
-                    Some(this) => !self.c.members_alone(this, name, &self.env).is_empty(),
-                    None => false,
-                }
-            }
-            Some(DefaultOf::Field(id, _)) => {
-                let fields = &self.c.program.structs[id].fields;
-                fields.iter().any(|f| f.name == name)
-            }
-            None => match self.comp().map(|comp| self.c.comps[comp].sort) {
-                Some(Sort::Template(id)) if self.role == Some(CodeRole::Default) => {
-                    self.c.template_param(id, name).is_some()
-                }
-                _ => false,
-            },
-        }
-    }
-
-    fn unknown(&mut self, name: Ident) {
-        if self.is_beside_default(name.name) {
-            self.default_uses(name);
-            return;
-        }
-        if !self.unknown.insert(name.name) {
-            self.c.fix_again(name);
-            return;
-        }
-        if self.report_meant(name) || self.report_setter(name) {
-            return;
-        }
-        if FACTS.iter().any(|f| name.name == **f) {
-            self.fact_elsewhere(name.span);
-            return;
-        }
-        if self.report_interaction(name, None) {
-            return;
-        }
-        if let Some(this) = self.scope.this {
-            let shown = self.show(this);
-            let of_type = self
-                .c
-                .type_members(TypeOrName::Type(this), name.name, &self.env);
-            if let Some(first) = of_type.first() {
-                let what = match first {
-                    Candidate::Member { id, .. } => self.c.members[*id].kind.what(),
-                    _ => "a member",
-                };
-                let written = if self.c.has_params(this) {
-                    "Self".to_string()
-                } else {
-                    shown
-                };
-                self.report(
-                    Diagnostic::error(
-                        "name.unknown",
-                        name.span,
-                        format!(
-                            "`{}` is {what} of the type, so it needs the type before it",
-                            name.name
-                        ),
-                    )
-                    .fix(
-                        FixStatus::Certain,
-                        format!("use `{written}.{}`", name.name),
-                        name.span.at_start(),
-                        format!("{written}."),
-                    ),
-                );
-                return;
-            }
-            if self.self_var.is_none() {
-                let of_values = self.c.value_members(this, name.name, &self.env);
-                if let Some(first) = of_values.first() {
-                    let what = match first {
-                        Candidate::Member { id, .. } => self.c.members[*id].kind.what(),
-                        _ => "a member",
-                    };
-                    self.report(Diagnostic::error(
-                        "name.unknown",
-                        name.span,
-                        format!(
-                            "`{}` is {what} of a value, and static functions and constants have no `self`",
-                            name.name
-                        ),
-                    ));
-                    return;
-                }
-            }
-        }
-        // The pattern that should have given it a value was reported.
-        if self.not_bound.contains(&name.name) {
-            return;
-        }
-        if self.needs_self(name) {
-            return;
-        }
-        let mut known: Vec<Symbol> = self.names.iter().map(|(n, _)| *n).collect();
-        if let Some(var) = self.self_var {
-            let ty = self.vars[var].ty;
-            known.extend(self.c.member_names(ty, true, Written::Alone, &self.env));
-        }
-        if let Some(comp) = self.comp() {
-            let info = &self.c.comps[comp];
-            known.extend(info.members.keys());
-            known.extend(info.consumed.iter().map(|c| c.name.name));
-            known.extend(self.c.known_groups(self.env.module));
-        }
-        if self.in_rule {
-            known.extend(Interaction::ALL.iter().map(|i| Symbol::new(i.name())));
-        }
-        self.uses_similar(name.name);
-        self.c
-            .unknown_name(name, self.env.module, Wanted::Value, &known);
-        self.has_ended(name);
-    }
-
-    /// Reports a name that is a member of `self` from an `extend` that the module doesn't see.
-    fn needs_self(&mut self, name: Ident) -> bool {
-        let Some(var) = self.self_var.filter(|_| self.default_of.is_none()) else {
-            return false;
-        };
-        let ty = self.vars[var].ty;
-        let found = self.c.value_members(ty, name.name, &self.env);
-        let place = match found.first() {
-            Some(Candidate::Member { id, .. }) => Some(self.c.members[*id].span),
-            Some(Candidate::Trait { .. }) => None,
-            _ => return false,
-        };
-        let word = name.name;
-        let mut diagnostic = Diagnostic::error(
-            "name.unknown",
-            name.span,
-            format!("`{word}` comes from an `extend` of another module, so it needs `self.`"),
-        );
-        if let Some(place) = place {
-            diagnostic = diagnostic.label(place, "it is here");
-        }
-        self.report(diagnostic.fix(
-            FixStatus::Certain,
-            format!("write `self.{word}`"),
-            name.span.at_start(),
-            "self.",
-        ));
-        true
-    }
-
-    /// Says where a name was known that is used after its block.
-    fn has_ended(&mut self, name: Ident) {
-        let before = self.vars.iter().rev().find(|var| {
-            var.span.file == name.span.file
-                && var.span.start < name.span.start
-                && var.name == name.name
-        });
-        let Some(place) = before.map(|var| var.span) else {
-            return;
-        };
-        let about_it = |d: &&mut Diagnostic| d.code == "name.unknown" && d.span == name.span;
-        if let Some(diagnostic) = self.c.diagnostics.last_mut().filter(about_it) {
-            // A similar name isn't meant.
-            let fixes = &mut diagnostic.fixes;
-            fixes.retain(|fix| fix.status == FixStatus::Certain);
-            let message = format!("this `{}` is only known in its block", name.name);
-            *diagnostic = diagnostic.clone().label(place, message);
-        }
-    }
-
-    /// Whether `()` is enough to call a component.
-    pub(super) fn needs_no_arguments(&mut self, view: OtherId) -> bool {
-        let sig = self.c.view_sig(view);
-        sig.is_some_and(|sig| {
-            sig.sig.params.iter().all(|p| p.has_default) && sig.events.iter().all(|e| e.optional)
-        })
-    }
-
-    /// Something with a name that isn't a value.
-    pub(super) fn not_a_value(&mut self, def: Def, span: Span) {
-        let what = self.c.what(def);
-        let text = self.c.text(span);
-        let mut diagnostic = Diagnostic::error(
-            "name.not_a_value",
-            span,
-            format!("`{text}` is {what}, not a value"),
-        );
-        match def {
-            Def::Module(_) => {
-                diagnostic = diagnostic.note(format!("its items are used as `{text}.name`"));
-            }
-            Def::Service(_) => {
-                diagnostic =
-                    diagnostic.note(format!("its functions are called as `{text}.name(…)`"));
-            }
-            Def::Other(id) if self.c.others[id].is_gesture() => {
-                diagnostic = diagnostic.note(attaches(text));
-            }
-            Def::Other(id)
-                if (self.c.others[id].is_view() || self.c.others[id].is_service())
-                    && !self.is_constant =>
-            {
-                diagnostic = match self.needs_no_arguments(id) {
-                    true => diagnostic.fix(FixStatus::Likely, "make one", span.at_end(), "()"),
-                    false => diagnostic.note(format!("`{text}(…)` makes one")),
-                };
-            }
-            Def::Other(id) => match self.c.others[id].item.kind {
-                ast::ItemKind::Gesture(_) => {
-                    diagnostic = diagnostic.note(format!(
-                        "`use {text}(…)` in the arguments of a view attaches it"
-                    ));
-                }
-                ast::ItemKind::Template(_) => {
-                    diagnostic = diagnostic.note(format!(
-                        "`use {text}(…)` in the arguments of a view gives it this look"
-                    ));
-                }
-                ast::ItemKind::Service(_) if !self.is_constant => {
-                    diagnostic = diagnostic.note(format!("`{text}(…)` makes one"));
-                }
-                _ => {}
-            },
-            _ => {}
-        }
-        self.report(diagnostic);
-    }
-}
-
-/// How a gesture is used, for messages.
-pub(super) fn attaches(gesture: &str) -> String {
-    format!("`use {gesture}` among the arguments of a view attaches it")
 }

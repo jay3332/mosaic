@@ -273,6 +273,9 @@ pub(super) struct Types<'a, 'w> {
     files: Cell<usize>,
     /// How often something was too deep. What is found then isn't kept.
     cuts: Cell<u32>,
+    /// Whether somebody only asks if a type is wide, and how often that has kept something from being looked at.
+    is_wide: Cell<bool>,
+    skips: Cell<u32>,
     /// What the generics of a class or an interface are in the hands of a program: what the functions that give one make of
     /// them, with a text for that. Without any if they make different things.
     instances: RefCell<HashMap<Symbol<'a>, (Vec<T<'a>>, String)>>,
@@ -291,6 +294,8 @@ impl<'a, 'w> Types<'a, 'w> {
             bases: RefCell::default(),
             files: Cell::new(0),
             cuts: Cell::new(0),
+            is_wide: Cell::new(false),
+            skips: Cell::new(0),
             instances: RefCell::default(),
         }
     }
@@ -437,6 +442,11 @@ impl<'a, 'w> Types<'a, 'w> {
         Some(out)
     }
 
+    /// What changes when something was left out, so that what is found then isn't kept.
+    fn gaps(&self) -> (u32, u32) {
+        (self.cuts.get(), self.skips.get())
+    }
+
     /// Looks at a type from the outside.
     pub fn see(&self, ty: &T<'a>) -> Seen<'a> {
         match ty {
@@ -446,9 +456,9 @@ impl<'a, 'w> Types<'a, 'w> {
                 if let Some(known) = self.known.borrow().get(&key) {
                     return known.clone();
                 }
-                let cuts = self.cuts.get();
+                let gaps = self.gaps();
                 let seen = self.written_now(ty, env);
-                if cuts == self.cuts.get() {
+                if gaps == self.gaps() {
                     self.known.borrow_mut().insert(key, seen.clone());
                 }
                 seen
@@ -594,11 +604,7 @@ impl<'a, 'w> Types<'a, 'w> {
         };
         let cases = self.cases(symbol)?;
         let (_, value) = cases.into_iter().find(|(name, _)| name == last)?;
-        Some(
-            value
-                .map_or(Head::Named(symbol, Vec::new()), |value| value)
-                .into(),
-        )
+        Some(value.unwrap_or(Head::Named(symbol, Vec::new())).into())
     }
 
     /// The names and the values of an enum. A value that is computed isn't known.
@@ -1131,11 +1137,18 @@ impl<'a, 'w> Types<'a, 'w> {
         }
     }
 
+    /// Whether a type says nothing. For that, nobody has to know what the fields of the fields of `A & B` are, each of which
+    /// can be `A & B` again.
     fn is_wide(&self, ty: &T<'a>) -> bool {
-        matches!(
-            self.see(ty).head,
-            Head::Any | Head::Unknown | Head::Computed
-        )
+        let skips = self.skips.get();
+        if self.is_wide.replace(true) {
+            self.skips.set(skips.wrapping_add(1));
+            return false;
+        }
+        let head = self.see(ty).head;
+        self.is_wide.set(false);
+        self.skips.set(skips);
+        matches!(head, Head::Any | Head::Unknown | Head::Computed)
     }
 
     fn template(&self, texts: &[&'a str], all: &'a [Ty<'a>], env: &Env<'a>) -> Head<'a> {
@@ -1385,6 +1398,7 @@ impl<'a, 'w> Types<'a, 'w> {
         {
             return Some(Rc::clone(known));
         }
+        let skips = self.skips.get();
         let mut out = Object::default();
         let mut bases = Vec::new();
         let mut is_one = false;
@@ -1429,7 +1443,8 @@ impl<'a, 'w> Types<'a, 'w> {
         }
         let out = Rc::new(out);
         // Not what was given up in the middle.
-        if args.is_empty() && self.fuel.get() > 0 && self.depth.get() < DEEPEST / 2 {
+        let is_whole = self.fuel.get() > 0 && self.depth.get() < DEEPEST / 2;
+        if args.is_empty() && is_whole && skips == self.skips.get() {
             self.objects.borrow_mut().insert(symbol, Rc::clone(&out));
         }
         Some(out)
@@ -1440,7 +1455,7 @@ impl<'a, 'w> Types<'a, 'w> {
         if let Some(known) = self.bases.borrow().get(&symbol) {
             return Rc::clone(known);
         }
-        let cuts = self.cuts.get();
+        let gaps = self.gaps();
         let mut out = Vec::new();
         for decl in self.world.decls(symbol) {
             if let Some(it) = object_of(decl) {
@@ -1450,7 +1465,7 @@ impl<'a, 'w> Types<'a, 'w> {
             }
         }
         let out: Rc<[Seen<'a>]> = out.into();
-        if cuts == self.cuts.get() {
+        if gaps == self.gaps() {
             self.bases.borrow_mut().insert(symbol, Rc::clone(&out));
         }
         out

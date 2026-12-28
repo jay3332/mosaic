@@ -1,57 +1,43 @@
-//! What the command says about a program with two mistakes.
+//! What the command says about a program with a habit from another language.
 
 import content.{Words}
-import first.parts.{Paragraph, Say}
-import floor.{Cells, Floor, Tile, tablet}
+import first.parts.{Dark, InCode, Paragraph, Says, Topic}
+import floor.{desk, tablet}
 import sizes.{sizes}
-import theme.{ink}
 import words.{Program}
 
 export component Mistakes {
   property answer: List<Words>
   consume sizes
+  computed is_wide = window.width >= desk
+  computed large = window.width * if is_wide { 2.8% } else if window.width >= tablet { 5% } else { 9.3% }
 
-  Floor(role: .region, label: "Mistakes") {
-    Habit("onClick: save", background: color.surface, color: color.text_muted, use Cells(12, 5, 5))
-    Habit("on click => save()", background: color.green, color: color.on_green, use Cells(12, 7, 7))
-    Tile(justify: .between, use Cells(12, 12, 4)) {
-      Say("Mistakes come with their fix.", max_width: sizes.say * 9)
-      Text(use Paragraph(sizes)) {
-        "Habits from other languages are recognized and translated. What is certain is called "
-        Span("fix", use InCode(sizes.text))
-        ", and "
-        Span("mosaic\u{a0}fix", use InCode(sizes.text))
-        " applies it. What you should look at first is called "
-        Span("maybe", use InCode(sizes.text))
-        "."
+  Topic {
+    Grid(
+      columns: if is_wide { [4fr, 7fr] } else { 1 },
+      gap: max(40px, window.width * 5%),
+      line_gap: raw 24px,
+    ) {
+      Says(title: "Mistakes come with their fix.") {
+        Text(use Paragraph(sizes)) {
+          "Habits from other languages are recognized and translated. What is certain, "
+          Span("mosaic\u{a0}fix", use InCode(sizes))
+          " changes by itself."
+        }
+      }
+      Column(gap: raw 20px) {
+        Column {
+          Text("onClick: save", use Habit(large), color: color.text_muted, strikethrough: true)
+          Text("on click => save()", use Habit(large), color: color.text_string)
+        }
+        Dark { Program(answer) }
       }
     }
-    Program(
-      answer,
-      theme: ink(look.dark),
-      background: color.surface,
-      pad_x: sizes.tile,
-      pad_y: raw 20px,
-      use Cells(12, 12, 8),
-    )
   }
 }
 
-/// A line of code that is as wide as its tile.
-component Habit {
-  property code: string
-  computed size = window.width * if window.width >= tablet { 5% } else { 9.7% }
-  consume sizes
-  Text(
-    code,
-    font: Font(look.code_font, size: size, line: size * 1.1, tracking: size * -0.05),
-    pad_x: sizes.tile,
-    pad_top: size * 1.2,
-    pad_bottom: size * 0.5,
-  )
-}
-
-template InCode(size: px) for Span {
-  set font = Font(look.code_font, size: size * 0.92, line: size * 1.5)
-  set color = color.text
+/// A line of code that is as wide as a phone.
+template Habit(size: px) for Text {
+  set font = Font(look.code_font, size: size, line: size * 1.3, tracking: size * -0.05)
+  set wrap = .off
 }

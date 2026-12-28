@@ -98,7 +98,7 @@ impl<'p> Printer<'p> {
     }
 
     fn views(&mut self, views: &'p [View]) {
-        self.braces(views, Self::view);
+        self.braces(";", views, Self::view);
     }
 
     pub(super) fn view(&mut self, view: &'p View) {
@@ -137,7 +137,7 @@ impl<'p> Printer<'p> {
                 self.put("match ");
                 self.expr(on, 0);
                 self.put(" ");
-                self.braces(arms, |p, (pat, guard, body)| {
+                self.braces(",", arms, |p, (pat, guard, body)| {
                     p.put("case ");
                     p.arm_pat(pat, &on.ty);
                     if let Some(guard) = guard {

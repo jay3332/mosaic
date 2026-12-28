@@ -5,6 +5,7 @@ use mosaic_ir::CompUse;
 
 use super::html::{Hole, NodeRef, Part};
 use super::plan::{UseIx, What};
+use super::special::Around;
 use crate::code::{Gen, Want};
 use crate::js::tree::{Binary, StmtKind as Js};
 use crate::js::{self, Stmt, Var};
@@ -26,16 +27,18 @@ impl<'p> Gen<'p> {
     /// A component in a view.
     pub(super) fn comp_use(&mut self, usage: &'p CompUse, parent: Option<&NodeRef>) -> Part {
         self.frame().is_owner = true;
+        let at = self.views.at.replace(usage.span);
         let plan = self.plan();
         let is_fixed = plan.is_fixed(usage.comp);
         let id = plan.use_at(usage);
+        let around = self.theme_of_use(&usage.outer);
         let owner = self.frame().owner;
         let call = self.use_values(usage);
         let has_outer = plan.uses[id].outer.is_some();
         let mut args = call.args;
         let mut dress_bits = None;
         if !is_fixed {
-            let (dress, bits) = self.dress(id);
+            let (dress, bits) = self.dress(id, around);
             if let Some(dress) = dress {
                 args.push(dress);
             }
@@ -90,8 +93,9 @@ impl<'p> Gen<'p> {
         }
         if is_fixed {
             if has_outer {
-                self.outer_of_fixed(id, c);
+                self.outer_of_fixed(id, c, around);
             }
+            self.go_to(around);
             if self.frame().at_root {
                 self.dress_root(What::Use(id), |_| Self::member(c, "_n"));
             }
@@ -106,6 +110,8 @@ impl<'p> Gen<'p> {
             }));
             self.piece(bits, vec![Stmt::expr(call)]);
         }
+        self.go_to(around);
+        self.views.at = at;
         Part::Hole(hole)
     }
 
@@ -131,7 +137,7 @@ impl<'p> Gen<'p> {
     }
 
     /// `(b, n, i) => { … }`: what is done with each root that a component makes. The second is a function that brings it up to date.
-    fn dress(&mut self, id: UseIx) -> (Option<js::Expr>, Option<(Var, u32)>) {
+    fn dress(&mut self, id: UseIx, outside: Around) -> (Option<js::Expr>, Option<(Var, u32)>) {
         let plan = self.plan();
         let of = &plan.uses[id];
         // A root of this component is one of the component around it too.
@@ -174,7 +180,7 @@ impl<'p> Gen<'p> {
         for at in 0..of.views.len() {
             let (mut frame, ()) = self.in_frame(block, b, next_bit, |g| {
                 g.frame().is_root = false;
-                g.outer(id, at, n.into());
+                g.outer(id, at, n.into(), outside);
             });
             let bits = frame.uses();
             all |= bits;
@@ -239,32 +245,27 @@ impl<'p> Gen<'p> {
             let Some((_, code)) = given else {
                 let value = match &prop.default {
                     Some(default) if !super::super::members::reads_cells(default) => {
-                        let (stmts, value) = self.apart(|g| g.code(None, default, Want::Keep));
-                        self.frame().make.extend(stmts);
-                        value
+                        self.apart(|g| g.code(None, default, Want::Keep))
                     }
-                    _ => js::Expr::Null,
+                    _ => (Vec::new(), js::Expr::Null),
                 };
-                if is_moving {
-                    out.set.push(value.clone());
-                }
-                out.args.push(value);
+                self.add_fixed(
+                    &mut out,
+                    of.cells[prop.cell].name.as_str(),
+                    value,
+                    is_moving,
+                );
                 continue;
             };
             let bits = self.bits_of(code);
             if bits == 0 || !is_moving || out.bits == 0 {
-                let value = self.making(|g| g.code(comp, code, Want::Keep));
-                let value = if is_moving && !self.is_stable(&value) {
-                    let var = self.var(of.cells[prop.cell].name.as_str());
-                    self.make(Stmt::constant(var, value));
-                    var.into()
-                } else {
-                    value
-                };
-                if is_moving {
-                    out.set.push(value.clone());
-                }
-                out.args.push(value);
+                let value = self.apart(|g| g.code(comp, code, Want::Keep));
+                self.add_fixed(
+                    &mut out,
+                    of.cells[prop.cell].name.as_str(),
+                    value,
+                    is_moving,
+                );
                 continue;
             }
             let (stmts, value) = self.apart(|g| g.code(comp, code, Want::Keep));
@@ -305,6 +306,41 @@ impl<'p> Gen<'p> {
             out.bits = 0;
         }
         out
+    }
+
+    /// Adds a value that never changes, with the statements that it needs. Other calls of the component may have others, so if it is `moving`, the
+    /// updates of this one have it too.
+    fn add_fixed(
+        &mut self,
+        out: &mut UseValues,
+        name: &str,
+        (mut stmts, value): (Vec<Stmt>, js::Expr),
+        is_moving: bool,
+    ) {
+        let owner = self.frame().owner;
+        // It can ask its owner for the theme, and the call that comes later is in a block of its own.
+        let is_late = self.frame().late_owners.contains(&owner);
+        let is_named = is_moving && !self.can_repeat(&value) || is_late && !stmts.is_empty();
+        let value = if is_named && is_late {
+            let var = self.changing_var(name);
+            self.make(Stmt::variable(var, None));
+            stmts.push(Stmt::expr(js::Expr::assign(var.into(), value)));
+            self.piece(0, stmts);
+            var.into()
+        } else {
+            self.frame().make.extend(stmts);
+            if is_named {
+                let var = self.var(name);
+                self.make(Stmt::constant(var, value));
+                var.into()
+            } else {
+                value
+            }
+        };
+        if is_moving {
+            out.set.push(value.clone());
+        }
+        out.args.push(value);
     }
 }
 

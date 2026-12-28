@@ -115,9 +115,8 @@ fn run(case: &Case) -> (String, Vec<String>) {
     let found = shown(&project, &checked.diagnostics);
     let mut problems = Vec::new();
     problems.extend(same_with_less(&project, &checked).err());
-    if checked.diagnostics.iter().any(Diagnostic::is_error) {
-        fixes_help(&project, &case.code, &checked.diagnostics, &mut problems);
-    } else {
+    fixes_help(&project, &case.code, &checked.diagnostics, &mut problems);
+    if !checked.diagnostics.iter().any(Diagnostic::is_error) {
         problems.extend(sound(checked.program));
     }
     (found, problems)

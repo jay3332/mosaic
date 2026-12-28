@@ -68,7 +68,7 @@ func d(s: string) -> int = int.parse(s) ?? 0
 
 ## json
 struct Track { title: string, seconds: float, artist: string? = none }
-enum Repeat { case off  case one  case all }
+enum Repeat { case off, case one, case all }
 struct Settings { repeat: Repeat, tracks: List<Track>, volume: Map<string, int> }
 import json
 func save(s: Settings) -> string = json.encode(s, pretty: true)
@@ -106,6 +106,7 @@ func f(ways: Map<string, Way>) -> string = json.encode(ways, names: .camel)
 func f(a: int, b: int) -> int = wrapping_add(a, b)
 >> name.unknown 1:33 `wrapping_add`: there is no name `wrapping_add` here
 >>   note: Whole numbers have it as a member: `a.wrapping_add(b)`.
+>>   fix (likely): call it on the `int`: 1:33 `wrapping_add(a, b)` -> `a.wrapping_add(b)`
 
 ## json of something that has none
 import json

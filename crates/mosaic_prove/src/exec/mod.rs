@@ -30,8 +30,9 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
+use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::{
-    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId, ThemeId, Ty, TyId,
+    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId, Ty, TyId,
 };
 use mosaic_solver::{Formula, Term};
 
@@ -40,11 +41,12 @@ pub(crate) use tasks::Cut;
 pub use tasks::{Moment, Started, Waits};
 pub(crate) use theme::InForce;
 pub use theme::PartTheme;
+pub(crate) use theme::WorkedOut;
 pub(crate) use unknown::optional_name;
 pub use unknown::{Ask, Leaf, Leaves, Origin};
 
 use crate::boxes::Geometry;
-use crate::math::{is_false, is_larger_than};
+use crate::math::{MOST_FACTS, is_false, is_larger_than};
 use crate::scene::Scene;
 use crate::scope::Scope;
 use crate::spec::{Judging, MoreFacts};
@@ -152,6 +154,17 @@ struct State {
     cells: Cells,
 }
 
+/// How a size was rounded on its way.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Rounded {
+    /// By one operation of the program.
+    Once,
+    /// By several.
+    Often,
+    /// By the layout, which computes with 32 bits.
+    InLayout,
+}
+
 /// How much work a [`Machine`] does before it gives up.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -165,6 +178,8 @@ pub struct Limits {
     pub rounds: u32,
     /// Loops have at most this many rounds. That isn't true, so it is only good for finding examples, which are run afterwards.
     pub few_rounds: Option<u32>,
+    /// A size that depends on itself can be anything, instead of what follows from itself: see [`Scene::has_circle`](crate::scene::Scene::has_circle).
+    pub cuts_circles: bool,
     /// Steps of the solver for one question: about a statement, and about whether a round of a loop keeps something.
     pub solver: [u64; 2],
 }
@@ -177,13 +192,14 @@ impl Default for Limits {
             recursion: 4,
             rounds: 32,
             few_rounds: None,
+            cuts_circles: false,
             solver: [2_000_000, 5_000],
         }
     }
 }
 
 /// What isn't followed after [`Limits::steps`].
-const TOO_MANY_STEPS: &str = "code that takes too many steps to follow";
+const TOO_MANY_STEPS: &str = "code that takes too many steps";
 
 /// A fact costs later questions about as much as this many expressions cost now, and more if there are many already: the solver's table has a
 /// row for each fact and a column for each unknown value.
@@ -205,14 +221,29 @@ pub struct Environment {
     pub cells: HashMap<Symbol, Value>,
     /// Tokens, where they were looked at.
     pub tokens: HashMap<u32, Value>,
-    /// Themes that may be in use, each with when it is: the two of the app, or any one of a program without an app.
-    pub themes: Rc<Vec<(Formula, ThemeId)>>,
+    /// Themes that a window may have, each with when it has it: the two of the app, or any one of a program without an app.
+    pub themes: Rc<Vec<(Formula, PileId)>>,
+    /// Each of the themes by itself, with the tokens that were looked at in it.
+    pub(super) alone: HashMap<PileId, Rc<PartTheme>>,
 }
 
 /// Runs code.
 pub struct Machine<'p> {
     /// The program.
     pub program: &'p Program,
+    /// Which themes are in force where, and what tokens are there.
+    pub(crate) stacks: Rc<Stacks>,
+    /// Tokens that are constant in a theme.
+    pub(crate) worked_out: Rc<WorkedOut>,
+    /// Sizes that the program computes, and so rounds.
+    computed: HashMap<Term, Rounded>,
+    /// What [`Machine::order`] has said.
+    orders: HashMap<(Term, Term), (Formula, Formula)>,
+    /// Whether the themes of a terminal are asked about, too. Its sizes are rounded to cells afterwards, so whether everything fits there is
+    /// another question.
+    pub(crate) has_cells: bool,
+    /// The component that is looked at.
+    pub(crate) shown: Option<mosaic_ir::CompId>,
     /// Constraints on everything, and the boxes.
     pub g: Geometry,
     /// Strings.
@@ -280,6 +311,8 @@ pub struct Machine<'p> {
     pub(crate) awaited_calls: usize,
     /// What the call that was made last has to wait for.
     waits: Option<Waits>,
+    /// What goes wrong in works in the background that nothing has waited for so far. The program stops when they arrive.
+    pub(crate) wrong_works: Vec<Issue>,
     /// The languages of the program, once a function needs them.
     languages: OnceCell<Rc<mosaic_locale::Languages>>,
     /// The places of the languages that somebody may have, among those of the program.
@@ -295,6 +328,12 @@ impl<'p> Machine<'p> {
     pub fn new(program: &'p Program, g: Geometry) -> Self {
         Self {
             program,
+            stacks: Rc::new(Stacks::of(program)),
+            worked_out: Rc::default(),
+            computed: HashMap::new(),
+            orders: HashMap::new(),
+            has_cells: true,
+            shown: None,
             g,
             texts: Texts::default(),
             scene: Scene::default(),
@@ -331,6 +370,7 @@ impl<'p> Machine<'p> {
             is_awaited: false,
             awaited_calls: 0,
             waits: None,
+            wrong_works: Vec::new(),
             languages: OnceCell::new(),
             spoken: locale::all_languages(program),
             speech: OnceCell::new(),
@@ -531,7 +571,7 @@ impl<'p> Machine<'p> {
         let (_, path) = same.next()?;
         let is_too_deep = same.count() + 1 >= limits.recursion as usize
             && !crate::value::same_formula(path, &self.path);
-        is_too_deep.then(|| format!("`{name}`, which calls itself too often to follow"))
+        is_too_deep.then(|| format!("`{name}`, which calls itself too often"))
     }
 
     fn param_ty(&self, func: &Func, index: usize) -> TyId {
@@ -662,10 +702,13 @@ impl<'p> Machine<'p> {
         }
         let token = &self.program.tokens[id];
         let in_window = |m: &mut Self| {
+            let themes = m.themes();
+            if let Some(value) = m.known_token(&themes, id) {
+                return value;
+            }
             if let Some(derived) = &token.derived {
                 return m.expr(derived, &mut Frame::default());
             }
-            let themes = m.themes();
             if themes.is_empty() {
                 return m.outside_value(token.name.as_str(), token.ty);
             }
@@ -684,6 +727,10 @@ impl<'p> Machine<'p> {
         self.facts = facts;
         let cost = STEPS_OF_A_FACT * (1 + facts as u64 / MANY_FACTS);
         self.steps += 1 + cost * new as u64;
+        if facts >= MOST_FACTS {
+            // Whoever counts from the start again must not go on either.
+            self.steps = self.steps.max(self.limits.steps);
+        }
         if is_larger_than(&self.path, LARGEST_PATH) {
             // Every condition from here on would repeat it.
             self.path = self.g.cx.name(&self.path);

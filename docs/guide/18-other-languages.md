@@ -2,7 +2,7 @@
 
 There is much code in the world that you don't want to write again. Mosaic can call functions in C, Rust and JavaScript, and programs in these languages can show interfaces written in Mosaic. You can skip this chapter until you need it.
 
-`mosaic run` and `mosaic build` are being written, and nothing here runs without them. `mosaic check` reads the programs of this chapter, but doesn't look into the libraries.
+`mosaic check` reads the programs of this chapter, but doesn't look into the libraries. `mosaic build` does: packages from npm become a part of a page, and libraries in C and Rust a part of a program for the system that you are on. `mosaic bind` writes the declarations for you, from a header or a package. `mosaic build --lib` is for the other direction.
 
 ## Call something
 
@@ -18,14 +18,14 @@ export component App {
 
   Column(pad: space.xl, gap: space.lg) {
     TextArea(label: "Markdown", value: bind text, rows: 5)
-    Code(parse(text), block: true)
+    Code(parse(text), block: true, language: "html")
   }
 }
 ```
 
 ![A field with some text in Markdown, and below it the HTML that was made of it](markdown.png)
 
-`marked` is a package from npm, and its function is one like any other here. In a browser it is called directly. Elsewhere a small engine for JavaScript is built into the program.
+`marked` is a package from npm, and its function is one like any other here. In a browser it is called directly. Programs for other systems can't call JavaScript yet, and `mosaic build` says so.
 
 `pure` is a promise by you: the function only calculates, and always gives the same for the same input. Then it may be used anywhere, also in a `computed`. Leave the word out if the function does something, such as writing a file. Then it can only be called where things may happen, in handlers for instance.
 
@@ -99,16 +99,29 @@ export component App {
 
 ![A map, and below it two numbers](map.png)
 
-There is an `impl` for each system on which it exists. It names a class of yours that stands between the map and Mosaic: for the web one in JavaScript, in a file beside this one, and for iOS one in Swift. It makes the map, takes new values of the properties, and sends the events. For the web, the [specification](../../spec) says which functions it has to have.
+There is an `impl` for each system on which it exists. It names a class of yours that stands between the map and Mosaic: for the web one in JavaScript, in a file beside this one, and for iOS one in Swift. A package brings such a file along for everybody who uses it. It makes the map, takes new values of the properties, and sends the events. For the web, the [specification](../../spec) says which functions it has to have.
 
 On the other systems you see an empty box with its `label`. Show something else there, such as a picture or a list of addresses: with `consume system`, `match system.platform() { … }` chooses.
 
 ## The other way round
 
-You don't have to write a whole program in Mosaic. `mosaic build --lib` turns the components that you `export` into something that others can use:
+You don't have to write a whole program in Mosaic. `mosaic build --lib` turns the components and functions that you `export` into a **library for C**, and so for nearly every language: create the view, set properties, get events. The result in `dist/lib` has a library that the system loads, one that becomes a part of a program, and the header for both. From a package `mail` with a component `Inbox`, a program in C uses it like this:
 
-- a **web component** or a component for **React**, with your properties and events;
-- a **library for C** with a header, and so for nearly every language: create the view, set properties, get events.
+```c
+#include "mail.h"
+
+static void opened(void *context, const char *id) { printf("%s\n", id); }
+
+int main(void) {
+  inbox *it = inbox_new();
+  inbox_set_unread(it, 12);
+  inbox_on_open(it, opened, NULL);
+  mosaic_open_window(inbox_view(it), "Inbox", 0, 0);
+  return mosaic_run();
+}
+```
+
+Instead of opening a window, a program can send input itself and take the picture as pixels. **Web components** and components for **React** will come later.
 
 So one screen of an existing program can be the first one in Mosaic.
 

@@ -17,6 +17,12 @@ bool mo_round(RUN, uint site) {
   return true;
 }
 
+// For rounds that were only added to the others: whether these are too many now, or something else has stopped.
+bool mo_too_long(RUN, uint site) {
+  if (run.rounds > MOST_ROUNDSu) { mo_stop(RUN, site + 7u); }
+  return run.stop != 0u;
+}
+
 // Distance from zero, which for the least `int` is no `int`.
 uint mo_size(int x) {
   if (x < 0) { return 0u - uint(x); }
@@ -165,6 +171,8 @@ uint mo_amount(RUN, int amount, int bits, uint site) {
   return uint(amount);
 }
 
+// This has to stay a branch, and not become `min`: in `xs[p] = b; let t = xs; xs[q] = c; t[r]`, NVIDIA's compiler (580.159.04) forgets the second
+// change if it knows how large `q` and `r` can be, and there was no branch.
 int mo_index(RUN, int i, int count, uint site) {
   if ((i < 0) || (i >= count)) {
     mo_stop(RUN, site + 5u);
@@ -230,6 +238,45 @@ bool mo_is_finite(float x) {
   return (native_as_uint(x) & 2147483647u) < 2139095040u;
 }
 
+// `x` is what comparing `a` with `b` gave. Compilers make `a >= b` of `!(a < b)`, and of a choice such as `if a < b { 0 } else { 1 }`. That is wrong
+// if one of both is NaN, because then neither `a < b` nor `a >= b` is true. A comparison that says itself that it is only true for two numbers
+// can be turned around like that.
+//
+// The helpers in this file compare without this. They have looked for NaN before, or never get it.
+bool mo_compared(bool x, float a, float b) {
+  return (!mo_is_nan(a) && !mo_is_nan(b)) && x;
+}
+
+// `isnan` takes less time than the bits: with a constant on one side, none at all on cards of AMD. Browsers also need to see it: where ANGLE turns
+// WebGL into HLSL or Metal, it asks for the rules of NaN only if a shader has `isnan` in it.
+//
+// NVIDIA's compiler doesn't join it with the comparison. But it leaves a comparison as it is that was a number in between, which takes no time.
+// Without that, it also computes `!(a != b)` with 16 bits, where 1000.1 is equal to 1000.2. No other compiler defines the name below.
+bool mo_compared_glsl(bool x, float a, float b) {
+  #ifdef GL_NV_shader_thread_group
+  return uint(x) != 0u;
+  #else
+  return (!isnan(a) && !isnan(b)) && x;
+  #endif
+}
+
+bool mo_compared_exact(bool x, float a, float b) {
+  return x;
+}
+
+bool mo_less(float a, float b) {
+  return mo_compared(a < b, a, b);
+}
+
+// `a` is at most `b`.
+bool mo_most(float a, float b) {
+  return mo_compared(a <= b, a, b);
+}
+
+bool mo_same(float a, float b) {
+  return mo_compared(a == b, a, b);
+}
+
 // `x` is a whole number, or none at all.
 int mo_whole(RUN, float x, uint site) {
   if (mo_is_nan(x) || ((x < -2147483648.0) || (x >= 2147483648.0))) {
@@ -275,7 +322,7 @@ float mo_rem_float(float a, float b) {
     left = left - some;
   }
   if (xm == 0u) { return mo_float(negative); }
-  for (uint k = 0u; k < 24u; k++) {
+  for (uint n = 0u; n < 24u; n++) {
     if ((xm >= 8388608u) || (ye == 1u)) { break; }
     xm = xm << 1u;
     ye = ye - 1u;
@@ -338,7 +385,7 @@ float mo_pow(float v, float y) {
   if ((x == 0.0) || (x == infinity)) {
     r = infinity;
     if ((x == 0.0) == (y > 0.0)) { r = 0.0; }
-  } else if ((v < 0.0) && !is_whole) {
+  } else if ((v < 0.0) && (is_whole == false)) {
     return mo_float(2143289344u);
   } else if (x != 1.0) {
     if (native_abs(y) == infinity) {
@@ -459,7 +506,7 @@ bool mo_in_range(mo_Lab c) {
 // With less chroma, if the screen can't show the color otherwise.
 uint mo_pack(mo_Lab c, float alpha) {
   mo_Lab light = mo_light(c);
-  if (!mo_in_range(light)) {
+  if (mo_in_range(light) == false) {
     float least = 0.0;
     float most = 1.0;
     for (uint k = 0u; k < 24u; k++) {

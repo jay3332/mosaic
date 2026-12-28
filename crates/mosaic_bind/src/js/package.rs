@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use mosaic_base::json::Json;
 
+use super::ship::for_browsers;
 use crate::options::JsOptions;
 use crate::problem::Problem;
 
@@ -203,6 +204,65 @@ impl Finder {
             }
         }
         None
+    }
+
+    /// The code that `from "name"` loads in a page, seen from a file.
+    pub fn code_of(&self, from: &Place, name: &str) -> Option<Place> {
+        let own = self.folder(&from.root);
+        let place = if name.starts_with('.') {
+            let folder = from.path.parent()?.strip_prefix(&from.root).ok()?;
+            let path = join(folder.to_str()?, name)?;
+            any_code(&from.root, &path)?
+        } else if name.starts_with('#') {
+            let all = own.as_ref()?.json.get("imports")?;
+            let paths = targets_of(
+                all,
+                name,
+                &["browser", "import", "module-sync", "production", "default"],
+            );
+            paths.iter().find_map(|path| inside(&from.root, path))?
+        } else {
+            let (package, entry) = split(name).ok()?;
+            let is_own =
+                |it: &&Rc<Folder>| it.json.get("name").and_then(Json::as_str) == Some(package);
+            let in_own = own
+                .as_ref()
+                .filter(is_own)
+                .and_then(|it| it.code(entry).into_iter().next());
+            in_own.or_else(|| {
+                let mut folders = from.path.ancestors().skip(1);
+                let found =
+                    folders.find_map(|it| self.folder(&it.join("node_modules").join(package)))?;
+                found.code(entry).into_iter().next()
+            })?
+        };
+        let of = self.folder(&place.root);
+        let other = of.and_then(|of| {
+            let path = place.path.strip_prefix(&place.root).ok()?.to_str()?;
+            inside(&of.root, &for_browsers(&of.json, path)?)
+        });
+        Some(other.unwrap_or(place))
+    }
+
+    /// The name and the version of the package in a folder.
+    pub fn about(&self, root: &Path) -> (String, String) {
+        let folder = self.folder(root);
+        let text = |key: &str| {
+            let value = folder.as_ref()?.json.get(key)?.as_str()?;
+            Some(value.to_owned())
+        };
+        // The name becomes a folder.
+        let name = text("name").filter(|name| split(name).is_ok_and(|(_, entry)| entry.is_none()));
+        let last = || {
+            root.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        };
+        (
+            name.unwrap_or_else(last),
+            text("version").unwrap_or_default(),
+        )
     }
 
     fn folder(&self, path: &Path) -> Option<Rc<Folder>> {
@@ -444,7 +504,7 @@ fn targets(exports: &Json, key: &str, first: &str) -> Vec<String> {
         }
     };
     // Who imports it with `import`, and then everybody else.
-    let import = [first, "import", "module-sync", "default"];
+    let import = [first, "import", "module-sync", "production", "default"];
     let others = [
         first,
         "import",
@@ -465,15 +525,25 @@ fn targets(exports: &Json, key: &str, first: &str) -> Vec<String> {
 
 /// The first target of an entry of `imports`.
 fn target(imports: &Json, key: &str) -> Option<String> {
-    let (it, star) = entry_of(imports, key)?;
+    let names = ["types", "import", "require", "browser", "node", "default"];
+    targets_of(imports, key, &names).into_iter().next()
+}
+
+/// The targets of an entry of `imports` under these conditions.
+fn targets_of(imports: &Json, key: &str, names: &[&str]) -> Vec<String> {
     let mut out = Vec::new();
-    condition(
-        it,
-        &["types", "import", "require", "browser", "node", "default"],
-        &mut out,
-        0,
-    );
-    out.first().map(|path| path.replace('*', star))
+    let Some((it, star)) = entry_of(imports, key) else {
+        return out;
+    };
+    condition(it, names, &mut out, 0);
+    out.iter().map(|path| path.replace('*', star)).collect()
+}
+
+/// A script by its path. Those who bundle leave the end away, or name the folder.
+fn any_code(root: &Path, path: &str) -> Option<Place> {
+    let ends = ["", ".js", ".mjs", "/index.js", "/index.mjs"];
+    ends.iter()
+        .find_map(|end| inside(root, &format!("{path}{end}")))
 }
 
 /// What `exports` says about an entry, and what `*` stands for in its path. Of several patterns, the longest one counts.
@@ -609,6 +679,10 @@ mod tests {
             ["./x.js"]
         );
         assert!(targets(&json(r#""./x.js""#), "./y", "types").is_empty());
+        let modes = json(
+            r#"{"import": {"development": "./d.js", "production": "./p.js", "default": "./x.js"}}"#,
+        );
+        assert_eq!(targets(&modes, ".", "browser")[0], "./p.js");
     }
 
     #[test]

@@ -67,7 +67,7 @@ strong it binds (`prec`), who owns the value (`Own`), and what evaluating it doe
 | File | |
 |---|---|
 | `value.rs`, `args.rs`, `flow.rs` | `Val`, evaluating several things in order, and where an `await` or a jump is |
-| `function.rs`, `call.rs`, `closure.rs` | First lines, parameters, thunks and defaults. Calls. Function values |
+| `function.rs`, `call.rs`, `closure.rs`, `func_value.rs` | First lines, parameters and defaults. Calls. Function values, and their structs and constants |
 | `expr.rs`, `binary.rs`, `text.rs`, `constant.rs` | Expressions, operators, putting texts together, static data |
 | `branch.rs`, `looping.rs`, `pattern.rs` | `if`, `match`, `?`, loops, patterns |
 | `opened.rs` | Lists whose items a loop reads or changes: the pointer and the count are taken out of the loop |
@@ -100,9 +100,11 @@ The order in each function is the one of [runtime.md](../../docs/design/runtime.
 | `choice.rs`, `lists.rs`, `made.rs` | `if`, `match` and what waits for a size. `for`, also lazy ones. View values and what `MakeView` gives |
 | `loads.rs`, `gesture.rs`, `themed.rs`, `held.rs` | `async computed`. Gestures, layouts and draws. Views with a theme of their own. What a value of a component keeps |
 | `calls.rs`, `reads.rs`, `site.rs`, `text.rs`, `codes.rs` | Calls of services. What code depends on. Code inside of a component: cells, events, tokens. Writing C around it |
+| `pixel.rs` | `pixel` of a drawing or an effect: the texts for graphics cards, and the same function in C |
+| `leave.rs` | The `exit` of what leaves, computed once more before it goes |
 | `remove.rs` | Removing: tasks, `disappear`, inner scopes last to first |
 | `testing.rs` | `test` blocks: the functions that `mosaic/test.h` calls |
-| `exports.rs` | What a library has around its components, and its header |
+| `exports.rs`, `border.rs` | What a library has around its components. How values go in and out of it, and its header |
 
 Three things that are easy to get wrong:
 
@@ -140,8 +142,9 @@ The block that C holds for an instance is a `mos_guest` ([library.h](runtime/inc
 | `tests/later.rs`, `tests/callbacks.rs` | Async foreign functions, and function values that a library keeps and calls later or from other threads |
 | `tests/compilers.rs` | No warning from clang, GCC, MinGW, and clang in the place of Visual C++ |
 | `tests/driver.rs` | The cache, several builds at once, messages |
-| `tests/programs/` | Whole programs against the interpreter: every example, component of `std`, scenario of `spec/model` and program of `ports`. Trees and pictures after random events, with sanitizers, and all `test` blocks. `main.rs` says how to run a part |
+| `tests/programs/` | Whole programs against the interpreter: every example, component of `std`, scenario of `spec/model` and program of `ports`. Trees and pictures after random events, with sanitizers, and all `test` blocks. `main.rs` says how to run a part. `FILE=… cargo test … a_file -- --ignored` does it for any program, with the events in the file `SCRIPT` if there is one |
 | `tests/library.rs` | A library, used by a program in C |
+| `tests/whole.rs` | One program with every level and for other systems: the same text and the same picture. Nothing in it that isn't used |
 | `runtime/tests/run.py` | The core by itself, on many targets |
 
 `MOSAIC_WAYS="clang checked,gcc -O2"` chooses compilers, `MOSAIC_CASES`, `MOSAIC_PROGRAMS` and `MOSAIC_SEED` make runs longer, and

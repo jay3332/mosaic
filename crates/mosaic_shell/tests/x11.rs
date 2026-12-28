@@ -395,3 +395,137 @@ fn about_an_opaque_window(x: &Desktop) -> String {
         .find(|about| about.contains("Width: 150"))
         .unwrap()
 }
+
+/// The size and the frame of the window of the probe that nobody said a size for, as other programs see them.
+fn usual_window(x: &Desktop, variables: &[(&str, &str)]) -> ([usize; 2], [usize; 2]) {
+    let command = x.command(probe_path(""));
+    let mut probe = Probe::start(command, &[&[("PROBE_SIZE", "usual")], variables].concat());
+    probe.wait_for(&["frame 1 "]);
+    let window = x.window();
+    let numbers = |text: &str| -> Vec<usize> {
+        let words = text.split(|c: char| !c.is_ascii_digit());
+        words.filter_map(|word| word.parse().ok()).collect()
+    };
+    let place = x.hands(&["getwindowgeometry", "--shell", &window]);
+    let line = |name: &str| {
+        let line = place.lines().find(|line| line.starts_with(name));
+        numbers(line.unwrap())[0]
+    };
+    let mut command = x.command("xprop");
+    let frame = output(command.args(["-id", &window, "_NET_FRAME_EXTENTS"]));
+    let frame = match numbers(&frame)[..] {
+        [left, right, top, bottom] => [left + right, top + bottom],
+        _ => [0, 0],
+    };
+    ([line("WIDTH="), line("HEIGHT=")], frame)
+}
+
+#[test]
+fn a_window_without_a_size_fits_on_the_screen() {
+    let _alone = alone();
+    if !installed(&["xprop"]) {
+        return;
+    }
+    let Some(x) = Desktop::with_screen("x-large", true, "1920x1080") else {
+        return;
+    };
+    assert_eq!(usual_window(&x, &[]).0, [1280, 800]);
+    // The screen has only 960 by 540 px then.
+    let ([width, height], [sides, bars]) = usual_window(&x, &[("MOSAIC_SCALE", "2")]);
+    assert!(
+        (1918..=1920).contains(&(width + sides)),
+        "{width} and {sides}"
+    );
+    assert!(
+        (1078..=1080).contains(&(height + bars)),
+        "{height} and {bars}"
+    );
+    drop(x);
+    let Some(x) = Desktop::with_screen("x-small", true, "1024x768") else {
+        return;
+    };
+    let ([width, height], [sides, bars]) = usual_window(&x, &[]);
+    assert!(bars > 0, "openbox has title bars");
+    assert_eq!([width + sides, height + bars], [1024, 768]);
+    assert_eq!(usual_window(&x, &[("PROBE_BARE", "1")]).0, [1024, 768]);
+    // Who says that it can't be resized gets what was asked for.
+    assert_eq!(usual_window(&x, &[("PROBE_FIXED", "1")]).0, [1280, 800]);
+    drop(x);
+    let Some(x) = Desktop::with_screen("x-panel", false, "1024x768") else {
+        return;
+    };
+    assert_eq!(usual_window(&x, &[]).0, [1024, 768]);
+    // Two desktops, and a panel at the top of the second one, where the person is.
+    for (name, value) in [
+        ("_NET_WORKAREA", "0, 0, 1024, 768, 0, 28, 1024, 740"),
+        ("_NET_CURRENT_DESKTOP", "1"),
+    ] {
+        let mut command = x.command("xprop");
+        output(command.args(["-root", "-f", name, "32c", "-set", name, value]));
+    }
+    assert_eq!(usual_window(&x, &[]).0, [1024, 740]);
+}
+
+#[test]
+fn what_is_selected_goes_both_ways() {
+    let _alone = alone();
+    let Some(x) = Desktop::start("x-primary", false).filter(|_| installed(&["xclip"])) else {
+        return;
+    };
+    let read = |selection: &str| {
+        let mut command = x.command("xclip");
+        command.args(["-o", "-selection", selection, "-t", "UTF8_STRING"]);
+        let result = command.output().unwrap();
+        // When nobody has any at first, xclip asks once more for the old type in Latin 1. Somebody may have some by then.
+        let text = String::from_utf8(result.stdout).ok();
+        text.filter(|_| result.status.success())
+    };
+    // Only programs that have said so take part in it.
+    let mut other = x.probe(&[("PROBE_TOLD", "1")]);
+    other.tell("select mine");
+    other.tell("selected");
+    other.wait_for(&["notice Clipboard", "None"]);
+    assert_eq!(read("primary"), None);
+    drop(other);
+    let long = "Größe 1234 ".repeat(60_000);
+    let mut probe = x.probe(&[
+        ("PROBE_TOLD", "1"),
+        ("PROBE_PRIMARY", "1"),
+        ("PROBE_COPY", "copied"),
+    ]);
+    until("the clipboard has the text", || {
+        read("clipboard").as_deref() == Some("copied")
+    });
+    assert_eq!(read("primary"), None);
+    let middle = |probe: &mut Probe| {
+        probe.forget();
+        x.hands(&["mousemove", "150", "150", "click", "2"]);
+        probe.wait_for(&["paste"]);
+        probe.wait_for(&["notice Clipboard"])
+    };
+    assert!(middle(&mut probe).contains("None"));
+    probe.tell(&format!("select {long}"));
+    until("the long text arrives", || {
+        read("primary").as_ref() == Some(&long)
+    });
+    assert!(middle(&mut probe).contains(long.trim_end()));
+    // Nothing selected leaves it there.
+    probe.tell("select ");
+    probe.wait_for(&["done select "]);
+    assert_eq!(read("primary").as_ref(), Some(&long));
+    let file = x.folder.join("text");
+    std::fs::write(&file, format!("other {long}")).unwrap();
+    let mut command = x.command("xclip");
+    command.args(["-i", "-selection", "primary"]).arg(&file);
+    let quiet = command.stdout(Stdio::null()).stderr(Stdio::null());
+    assert!(quiet.status().unwrap().success());
+    let line = middle(&mut probe);
+    assert!(line.contains("other Größe") && line.contains(long.trim_end()));
+    // Both at once, and the clipboard is what it was.
+    probe.forget();
+    probe.tell("selected");
+    probe.tell("v");
+    probe.wait_for(&["notice Clipboard", "Some(\"copied\")"]);
+    probe.wait_for(&["notice Clipboard", "other"]);
+    assert_eq!(read("clipboard").as_deref(), Some("copied"));
+}

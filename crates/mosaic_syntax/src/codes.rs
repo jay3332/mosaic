@@ -48,7 +48,8 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.character",
-        "The character has no meaning in Mosaic outside of strings and comments.",
+        "The character has no meaning in Mosaic outside of strings and comments, or makes the program look like another \
+         one.",
     ),
     (
         "syntax.children",
@@ -168,7 +169,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.mode",
-        "`raw` and `bind` stand right after the name of an argument: `value: bind query`.",
+        "`raw` and `bind` stand in front of a whole value: `value: bind query`, `pad: raw 7px`.",
     ),
     (
         "syntax.modifier",
@@ -229,7 +230,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.separator",
-        "Commas separate what is between parentheses and brackets, new lines what is between braces.",
+        "Commas separate the parts of a list, such as arguments, fields and cases, and `;` or new lines separate statements.",
     ),
     (
         "syntax.set",

@@ -1,0 +1,20 @@
+the first one is wanted: 0 wide, 8 pictures
+it is there: 10 wide, 8 pictures
+another one is wanted: 10 wide, 8 pictures
+it is there: 11 wide, 8 pictures
+the next one: 11 wide, 8 pictures
+and the next one: 11 wide, 8 pictures
+the one before comes: 12 wide, 8 pictures
+and the next one: 12 wide, 8 pictures
+the one before comes: 13 wide, 8 pictures
+and the next one: 13 wide, 8 pictures
+this one comes first: 15 wide, 8 pictures
+the one before comes too late: 15 wide, 8 pictures
+one that can't be shown: 15 wide, 8 pictures
+that is known now: 0 wide, 8 pictures
+one from before: 15 wide, 8 pictures
+again the one that can't be shown: 0 wide, 8 pictures
+one from before: 15 wide, 8 pictures
+only the next one is left: 15 wide, 1 pictures
+it is there: 17 wide, 1 pictures
+the node is gone: 0 pictures

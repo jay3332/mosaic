@@ -1,5 +1,6 @@
 //! What the code of a package exports, as far as that can be read there. Declarations can say more than there is.
 
+use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -8,6 +9,9 @@ use super::package::{Place, inside, join, read};
 /// How many files are read for `export * from "…"`. Beyond that nothing is known.
 const MOST: usize = 2_000;
 
+/// How many files in a row can only name another one.
+const DEEPEST: usize = 8;
+
 /// The file that a page loads.
 pub(super) struct Code {
     /// Whether it has `import` and `export`.
@@ -15,6 +19,10 @@ pub(super) struct Code {
     text: String,
     /// What it exports, if it is a module and nothing comes from other packages.
     names: Option<HashSet<String>>,
+    /// Where `exports` stands in it, if it is no module.
+    exports: Vec<usize>,
+    /// The names in `, name =`, once somebody asks.
+    set_names: OnceCell<HashSet<String>>,
 }
 
 /// Where something is that the declarations export.
@@ -31,7 +39,7 @@ pub(super) enum Found {
 impl Code {
     /// Reads it.
     pub fn new(place: &Place) -> Option<Code> {
-        let text = read(&place.path)?;
+        let (place, text) = &behind(place)?;
         // The field `module` is for files that have them, whatever `type` says.
         let has_export = || {
             let mut lines = text.lines().map(str::trim_start);
@@ -46,11 +54,17 @@ impl Code {
                 || text.contains("}export{")
         };
         let is_module = place.is_module() || has_export();
-        let names = is_module.then(|| all_names(place, &text)).flatten();
+        let names = is_module.then(|| all_names(place, text)).flatten();
+        let exports = match is_module {
+            true => Vec::new(),
+            false => places(text),
+        };
         Some(Code {
             is_module,
-            text,
+            text: text.clone(),
             names,
+            exports,
+            set_names: OnceCell::new(),
         })
     }
 
@@ -66,9 +80,9 @@ impl Code {
         if !self.is_module {
             // Whoever loads a file with `module.exports` only sees the names that can be read there without running it.
             // All of them are in the default export.
-            return if says_export(&self.text, name) {
+            return if says_export(&self.text, &self.exports, name) {
                 Found::Itself
-            } else if says_all(&self.text) {
+            } else if says_all(&self.text, &self.exports) {
                 Found::Nowhere
             } else if self.text.contains("__esModule") {
                 Found::Itself
@@ -78,7 +92,16 @@ impl Code {
         }
         match &self.names {
             None => Found::Itself,
-            Some(names) if names.contains(name) || is_in_list(&self.text, name) => Found::Itself,
+            Some(names) if names.contains(name) => Found::Itself,
+            // In case that `declared` has lost its way.
+            Some(_)
+                if self
+                    .set_names
+                    .get_or_init(|| set_names(&self.text))
+                    .contains(name) =>
+            {
+                Found::Itself
+            }
             Some(names) if !has_default && names.contains("default") => Found::InDefault,
             Some(_) => Found::Nowhere,
         }
@@ -95,13 +118,72 @@ pub(super) fn find(all: &[Code], name: &str, has_default: bool) -> Found {
     let is_in_default = |(code, found): (&Code, &Found)| {
         *found == Found::InDefault || !code.is_module && !code.has_old_default()
     };
-    if found.iter().all(|it| *it == Found::Nowhere) && !found.is_empty() {
+    if found.is_empty() {
+        Found::Itself
+    } else if found.iter().all(|it| *it == Found::Nowhere) {
         Found::Nowhere
-    } else if found.contains(&Found::InDefault) && all.iter().zip(&found).all(is_in_default) {
+    } else if !found.contains(&Found::Itself)
+        || found.contains(&Found::InDefault) && all.iter().zip(&found).all(is_in_default)
+    {
         Found::InDefault
     } else {
         Found::Itself
     }
+}
+
+/// Whether one of the files surely has a name itself. What only the declarations say isn't enough.
+pub(super) fn is_sure(all: &[Code], name: &str) -> bool {
+    all.iter().any(|code| match &code.names {
+        Some(names) => names.contains(name),
+        None => !code.is_module && says_export(&code.text, &code.exports, name),
+    })
+}
+
+/// The file with the code, and its text. Many packages begin with one that only says `module.exports = require("./x.js")`,
+/// or that twice, for development and for production.
+fn behind(place: &Place) -> Option<(Place, String)> {
+    let mut place = place.clone();
+    let mut text = read(&place.path)?;
+    for _ in 0..DEEPEST {
+        let next = repeated(&text).and_then(|from| {
+            let next = near(&place, from)?;
+            let text = read(&next.path)?;
+            Some((next, text))
+        });
+        match next {
+            Some(next) => (place, text) = next,
+            None => break,
+        }
+    }
+    Some((place, text))
+}
+
+/// The last file that code gives in place of itself, if it does nothing else with `exports`.
+fn repeated(text: &str) -> Option<&str> {
+    let mut last = None;
+    for at in places(text) {
+        let rest = text[at + "exports".len()..].trim_start();
+        let rest = rest.strip_prefix('=')?.trim_start();
+        let rest = rest.strip_prefix("require(")?.trim_start();
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let (from, _) = rest[1..].split_once(quote)?;
+        if !text[..at].ends_with("module.") || !from.starts_with('.') {
+            return None;
+        }
+        last = Some(from);
+    }
+    last
+}
+
+/// The file that `"./other"` means in a file.
+fn near(at: &Place, from: &str) -> Option<Place> {
+    let folder = at.path.parent()?.strip_prefix(&at.root).ok()?;
+    let path = from
+        .starts_with('.')
+        .then(|| join(folder.to_str()?, from))??;
+    ["", ".js", ".mjs", "/index.js"]
+        .iter()
+        .find_map(|end| inside(&at.root, &format!("{path}{end}")))
 }
 
 /// What a module and those that it repeats export. `None` if that can't be known.
@@ -113,13 +195,7 @@ fn all_names(place: &Place, text: &str) -> Option<HashSet<String>> {
         .map(|from| (place.clone(), from))
         .collect::<Vec<_>>();
     while let Some((at, from)) = todo.pop() {
-        let folder = at.path.parent()?.strip_prefix(&at.root).ok()?;
-        let path = from
-            .starts_with('.')
-            .then(|| join(folder.to_str()?, &from))??;
-        let next = ["", ".js", ".mjs", "/index.js"]
-            .iter()
-            .find_map(|end| inside(&at.root, &format!("{path}{end}")))?;
+        let next = near(&at, &from)?;
         if !seen.insert(next.path.clone()) {
             continue;
         }
@@ -273,29 +349,34 @@ fn declared(text: &str, names: &mut HashSet<String>) {
     }
 }
 
-/// `, name =`, in case that `declared` has lost its way.
-fn is_in_list(text: &str, name: &str) -> bool {
-    text.match_indices(name).any(|(at, _)| {
-        text[..at].trim_end().ends_with(',')
-            && text[at + name.len()..]
-                .trim_start()
-                .strip_prefix('=')
-                .is_some_and(|rest| !rest.starts_with(['=', '>']))
-    })
+/// All names in `, name =`.
+fn set_names(text: &str) -> HashSet<String> {
+    let names = text.match_indices(',').filter_map(|(at, _)| {
+        let mut rest = text[at + 1..].trim_start();
+        let name = word(&mut rest);
+        let is_set = rest
+            .trim_start()
+            .strip_prefix('=')
+            .is_some_and(|rest| !rest.starts_with(['=', '>']));
+        (is_set && !name.is_empty()).then(|| name.to_owned())
+    });
+    names.collect()
+}
+
+/// Where the word `exports` stands.
+fn places(text: &str) -> Vec<usize> {
+    let all = text.match_indices("exports").map(|(at, _)| at);
+    all.filter(|at| !text[..*at].ends_with(is_part)).collect()
 }
 
 /// Whether code without `export` says that it exports a name, in one of the ways that Node and other tools look for:
 /// `exports.name =`, `exports["name"] =`, `defineProperty(exports, "name"`, and `module.exports = { name, other: value }`.
-fn says_export(text: &str, name: &str) -> bool {
-    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+fn says_export(text: &str, exports: &[usize], name: &str) -> bool {
     let is_set = |rest: &str| {
         let rest = rest.trim_start();
         rest.starts_with('=') && !rest.starts_with("==")
     };
-    for (at, _) in text.match_indices("exports") {
-        if text[..at].ends_with(is_part) {
-            continue;
-        }
+    for &at in exports {
         let rest = &text[at + "exports".len()..];
         let is_there = if let Some(rest) = rest.strip_prefix('.') {
             rest.strip_prefix(name).is_some_and(is_set)
@@ -325,13 +406,10 @@ fn says_export(text: &str, name: &str) -> bool {
 }
 
 /// Whether code without `export` only has things like `exports.name = …`, so that there is nothing else.
-fn says_all(text: &str) -> bool {
+fn says_all(text: &str, exports: &[usize]) -> bool {
     let mut has_any = false;
-    for (at, word) in text.match_indices("exports") {
-        if text[..at].ends_with(is_part) {
-            continue;
-        }
-        let rest = &text[at + word.len()..];
+    for &at in exports {
+        let rest = &text[at + "exports".len()..];
         let is_name = |text: &str| text.starts_with(is_part);
         let is_field = rest.strip_prefix('.').is_some_and(is_name);
         let is_defined = rest.strip_prefix(',').is_some_and(|rest| {
@@ -345,7 +423,8 @@ fn says_all(text: &str) -> bool {
         }
         has_any = true;
     }
-    has_any
+    // A package with types alone can have an empty file.
+    has_any || trimmed(text).is_empty()
 }
 
 /// Whether a name is in `a, b: c, 'd': e }`. What stands behind the first value that isn't a name is never seen.
@@ -428,6 +507,7 @@ mod tests {
 
     #[test]
     fn code_that_says_all() {
+        let says_all = |text: &str| super::says_all(text, &places(text));
         assert!(says_all("exports.a = exports.b = void 0; exports.a = 1"));
         assert!(says_all(
             "Object.defineProperty(exports, '__esModule', {}); exports.a = 1"
@@ -439,12 +519,13 @@ mod tests {
         assert!(!says_all("module.exports = { a }"));
         assert!(!says_all("module.exports.a = 1; add(exports)"));
         assert!(!says_all("let a = 1"));
+        assert!(says_all("// Only types.\n"));
     }
 
     /// What `Object.keys(await import(…))` says in Node.
     #[test]
     fn exports_without_export() {
-        let has = |text: &str, name: &str| says_export(text, name);
+        let has = |text: &str, name: &str| says_export(text, &places(text), name);
         assert!(has("exports.add = add;", "add"));
         assert!(has("module.exports.add=add", "add"));
         assert!(has("exports['add'] = 1", "add"));
@@ -472,5 +553,19 @@ mod tests {
         ));
         assert!(!has("iconv = module.exports; iconv.add = 1", "add"));
         assert!(!has("module.exports = {", "add"));
+    }
+
+    #[test]
+    fn code_in_another_file() {
+        assert_eq!(
+            repeated("module.exports = require('./a.js')"),
+            Some("./a.js")
+        );
+        let both = "if (is) { module.exports = require('./a') } else { module.exports = require(\"./b\") }";
+        assert_eq!(repeated(both), Some("./b"));
+        assert_eq!(repeated("module.exports = require('other')"), None);
+        let more = "module.exports = require('./a'); module.exports.b = 1";
+        assert_eq!(repeated(more), None);
+        assert_eq!(repeated("let a = require('./a')"), None);
     }
 }

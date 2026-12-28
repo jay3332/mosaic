@@ -5,7 +5,7 @@ use mosaic_ir::{Dim, Ty, TyId, TypeTable};
 
 use super::Body;
 use super::meant::is_color_name;
-use crate::suggest::look_token;
+use crate::suggest::{font_weight, look_token};
 
 impl Body<'_, '_> {
     /// The group of tokens that values of a type usually come from, and whether they hardly come from anywhere else.
@@ -40,16 +40,17 @@ impl Body<'_, '_> {
 
     /// `color.accent` for the word `accent` where a color is expected, and how sure it is that it is meant.
     pub(super) fn token_for(&mut self, ty: TyId, word: &str) -> Option<(String, FixStatus)> {
-        let has_none = self.is_constant && self.theme.is_none()
-            || self.is_service()
-            || self.default_of.is_some();
+        let has_none = self.is_constant && self.theme.is_none() || self.is_service();
         let ty = self.c.below_optionals(ty);
         if has_none || self.c.has_error(ty) || self.c.is_open(ty) {
             return None;
         }
         let (group, is_sure) = self.group_of(ty)?;
         let tokens = self.c.tokens.groups.get(&Symbol::new(group))?;
-        let has = |name: &str| tokens.contains_key(&Symbol::new(name));
+        let has = |name: &str| {
+            let token = tokens.get(&Symbol::new(name));
+            token.is_some_and(|id| Some(*id) != self.c.tokens.made)
+        };
         if has(word) {
             let status = match is_sure {
                 true => FixStatus::Certain,
@@ -60,6 +61,17 @@ impl Body<'_, '_> {
         // `red` is a color of its own, and not the one for danger.
         if group == "color" && is_color_name(word) {
             return None;
+        }
+        if group == "font"
+            && self.theme.is_none()
+            && has("body")
+            && let Some(weight) = font_weight(word)
+        {
+            let part = match word {
+                "medium" | "semibold" | "bold" => word.to_owned(),
+                _ => format!("with(weight: {weight})"),
+            };
+            return Some((format!("font.body.{part}"), FixStatus::Likely));
         }
         let like = look_token(word, has)?;
         Some((format!("{group}.{like}"), FixStatus::Likely))

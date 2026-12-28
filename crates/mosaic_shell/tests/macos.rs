@@ -5,7 +5,7 @@
 
 mod support;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -161,6 +161,209 @@ fn the_clipboard_goes_both_ways() {
         .unwrap();
     std::io::Write::write_all(&mut copy.stdin.take().unwrap(), before.as_bytes()).unwrap();
     copy.wait().unwrap();
+}
+
+/// Another program that uses the clipboard, with the parts of the system for that.
+struct Board(Folder);
+
+impl Board {
+    fn run(&self, script: &str) -> Command {
+        let mut command = Command::new("osascript");
+        let start = "ObjC.import('AppKit'); const board = $.NSPasteboard.generalPasteboard; \
+                     const file = name => $.NSData.dataWithContentsOfFile(name);";
+        command.args(["-l", "JavaScript", "-e", &format!("{start} {script}")]);
+        command.current_dir(self.0.join("."));
+        command
+    }
+
+    fn types(&self) -> Vec<String> {
+        let script = "ObjC.deepUnwrap(board.pasteboardItems.valueForKey('types')).join().replace(/,/g, '\\n')";
+        output(&mut self.run(script))
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// What is there in this type.
+    fn paste(&self, kind: &str) -> Vec<u8> {
+        let to = self.0.join("pasted");
+        let _ = std::fs::remove_file(&to);
+        let data = format!("board.dataForType('{kind}').writeToFileAtomically('pasted', false)");
+        output(&mut self.run(&data));
+        std::fs::read(to).unwrap_or_default()
+    }
+
+    fn copy(&self, kind: &str, bytes: &[u8]) {
+        std::fs::write(self.0.join("copied"), bytes).unwrap();
+        let script = format!("board.clearContents; board.setDataForType(file('copied'), '{kind}')");
+        output(&mut self.run(&script));
+    }
+}
+
+/// The number that the probe says for these bytes.
+fn sum(bytes: &[u8]) -> String {
+    let add = |sum: u32, &b: &u8| sum.wrapping_mul(31).wrapping_add(b as i8 as u32);
+    let sum = bytes.iter().fold(1, add);
+    format!("content {} bytes, sum {sum}", bytes.len())
+}
+
+#[test]
+fn many_forms_go_both_ways() {
+    let _alone = alone();
+    let other = Board(Folder::new("board"));
+    let mut probe = probe(&[("PROBE_TOLD", "1")]);
+    let (file, folder) = (other.0.join("a b"), other.0.join("c"));
+    std::fs::write(&file, "one").unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    let (file, folder) = (file.display(), folder.display());
+    probe.tell(&format!(
+        "offer html=<b>Größe</b> 语|later:700:png=64x48|text=Größe 语|files={file};{folder}|application/x-own=1\\02"
+    ));
+    probe.wait_for(&["done offer"]);
+    let mut types = Vec::new();
+    until("it is there", || {
+        types = other.types();
+        types.iter().any(|t| t == "public.png")
+    });
+    let own = types
+        .iter()
+        .find(|t| t.starts_with("dyn."))
+        .expect("own type");
+    assert_eq!(other.paste(own), b"1\x002");
+    let html = other.paste("public.html");
+    assert!(
+        String::from_utf8(html)
+            .unwrap()
+            .ends_with("utf-8\"><b>Größe</b> 语")
+    );
+    assert_eq!(other.paste("public.utf8-plain-text"), "Größe 语".as_bytes());
+    let files = "const all = board.pasteboardItems, lines = []; \
+        for (let i = 0; i < all.count; i++) { \
+            const item = all.objectAtIndex(i); \
+            lines.push(ObjC.deepUnwrap(item.types).join() + ' ' + ObjC.unwrap(item.stringForType('public.file-url'))); \
+        } \
+        lines.join('\\n')";
+    let files = output(&mut other.run(files));
+    let address = |path: &dyn std::fmt::Display| format!(" file://{path}").replace("a b", "a%20b");
+    let mut lines = files.lines();
+    assert!(
+        lines.next().is_some_and(|l| l.ends_with(&address(&file)))
+            && lines
+                .next()
+                .is_some_and(|l| l.trim_end_matches('/').ends_with(&address(&folder))),
+        "{files}"
+    );
+    // Nobody wanted the picture yet, so nobody has made it.
+    let lines = probe.lines().join("\n");
+    assert!(!lines.contains("makes"), "{lines}");
+    let png = other.paste("public.png");
+    println!("{}", probe.wait_for(&["makes png on"]));
+    assert!(png.starts_with(b"\x89PNG") && png.ends_with(b"IEND\xae\x42\x60\x82"));
+    // What we have copied ourselves.
+    for (form, content) in [
+        ("html", r#"Some(Html("<b>Größe</b> 语"))"#),
+        ("text", r#"Some(Text("Größe 语"))"#),
+        ("files", &format!("Some(Files([\"{file}\", \"{folder}\"]))")),
+        ("application/x-own", &sum(b"1\x002")),
+        ("png", &sum(&png)),
+        ("image/jpeg", "None"),
+    ] {
+        probe.tell(&format!("read {form}"));
+        probe.wait_for(&["ontent", content]);
+    }
+    // Text alone goes the same way from now on.
+    probe.tell("copy alone");
+    until("the text", || {
+        other.paste("public.utf8-plain-text") == b"alone"
+    });
+
+    // What others have copied.
+    other.copy("public.html", "<i>é</i>".as_bytes());
+    for (what, answer) in [
+        ("forms", "[Html]"),
+        ("read html", r#"Html("<i>é</i>")"#),
+        ("read png", "None"),
+        ("read files", "None"),
+        ("read text", "None"),
+    ] {
+        probe.tell(what);
+        let notice = if what == "forms" { "Forms" } else { "ontent" };
+        probe.wait_for(&[notice, answer]);
+    }
+    for (kind, form, bytes, content) in [
+        ("public.png", "png", &png[..], &*sum(&png)),
+        // Not what its name says.
+        ("public.png", "png", b"nonsense", "None"),
+        ("public.tiff", "png", b"nonsense", "None"),
+        ("public.jpeg", "image/jpeg", b"\xff\xd8", &sum(b"\xff\xd8")),
+        (own, "application/x-own", b"own", &sum(b"own")),
+    ] {
+        other.copy(kind, bytes);
+        probe.tell(&format!("read {form}"));
+        probe.wait_for(&["ontent", content]);
+    }
+    // As the programs of the system copy pictures and files.
+    std::fs::write(other.0.join("a.png"), &png).unwrap();
+    output(&mut other.run(
+        "const picture = $.NSImage.alloc.initWithContentsOfFile('a.png'); board.clearContents; \
+         board.setDataForType(picture.TIFFRepresentation, 'public.tiff')",
+    ));
+    probe.tell("forms");
+    probe.wait_for(&["ClipboardForms", "[Png]"]);
+    probe.tell("read png");
+    probe.wait_for(&["ClipboardContent", "Some(Png("]);
+    // The system gets all but the first of them when somebody asks, so the other program has to be there.
+    let mut command = other.run(
+        "board.clearContents; board.writeObjects($([$.NSURL.fileURLWithPath('/usr/bin'), $.NSURL.fileURLWithPath('/etc')])); \
+         $.NSFileManager.defaultManager.createFileAtPathContentsAttributes('ready', $(), $()); \
+         $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(60))",
+    );
+    let copies = Running::start(&mut command);
+    until("the files are copied", || other.0.join("ready").exists());
+    probe.tell("read files");
+    probe.wait_for(&[r#"Files(["/usr/bin", "/etc"])"#]);
+    drop(copies);
+
+    // What was still to be made when the program ended.
+    probe.tell("offer later:1200:png=64x48");
+    probe.wait_for(&["done offer"]);
+    probe.tell("q");
+    probe.finish();
+    assert!(other.paste("public.png") == png);
+}
+
+/// Another program that has copied something, and doesn't give it.
+#[test]
+fn nobody_can_hold_the_program_up() {
+    let _alone = alone();
+    let other = Board(Folder::new("board"));
+    let mut probe = probe(&[("PROBE_TOLD", "1")]);
+    let mut command = other.run(
+        "ObjC.registerSubclass({name: 'Owner', methods: {'pasteboard:provideDataForType:': \
+         {types: ['void', ['id', 'id']], implementation: () => {}}}}); \
+         const owner = $.Owner.alloc.init; board.declareTypesOwner($(['public.png']), owner); \
+         $.NSFileManager.defaultManager.createFileAtPathContentsAttributes('ready', $(), $()); \
+         $.NSThread.sleepForTimeInterval(300)",
+    );
+    let owner = Running::start(&mut command);
+    until("it has copied something", || other.0.join("ready").exists());
+    let start = std::time::Instant::now();
+    probe.tell("forms");
+    probe.wait_for(&["ClipboardForms", "[Png]"]);
+    probe.tell("read png");
+    probe.wait_for(&["done read"]);
+    probe.tell("title still there");
+    probe.wait_for(&["done title"]);
+    assert!(start.elapsed() < Duration::from_secs(3));
+    // The system would wait longer.
+    let answer = probe.wait(&["ClipboardContent", "None"], Duration::from_secs(30));
+    assert!(answer.is_some());
+    println!("the answer has come after {:?}", start.elapsed());
+    probe.tell("copy after all");
+    until("it can still copy", || {
+        other.paste("public.utf8-plain-text") == b"after all"
+    });
+    drop(owner);
 }
 
 /// The probe in the usual place, with the focus. None when nobody may type and click.
@@ -577,7 +780,7 @@ fn the_appearance_changes() {
         "true"
     };
     let Some(dark) = mac::Dark::new() else {
-        eprintln!("skipped: the appearance can't be changed");
+        left_out("the appearance can't be changed");
         return;
     };
     probe.wait_for(&["appearance", &format!("dark: {now}")]);
@@ -660,7 +863,7 @@ fn the_accent_color_changes() {
 fn displays_with_many_pixels() {
     let _alone = alone();
     let Some(display) = mac::Display::new(1280, 800, 120.0) else {
-        eprintln!("skipped: no other display is possible");
+        left_out("no other display is possible");
         return;
     };
     std::thread::sleep(Duration::from_secs(3));
@@ -726,13 +929,241 @@ fn the_program_ends_from_its_menu() {
     until("it has ended", || probe.child.try_wait().unwrap().is_some());
 }
 
+#[test]
+fn sleep_and_the_end_of_the_session() {
+    let _alone = alone();
+    // Without being asked, nothing listens.
+    let mut unwatched = probe(&[("PROBE_TOLD", "1")]);
+    unwatched.tell("play sleep");
+    let soon = Duration::from_millis(700);
+    assert_eq!(unwatched.wait(&["notice Sleep"], soon), None);
+    drop(unwatched);
+    let mut probe = probe(&[("PROBE_TOLD", "1"), ("PROBE_SESSION", "300")]);
+    probe.tell("play sleep");
+    probe.wait_for(&["notice Sleep"]);
+    probe.wait_for(&["saved"]);
+    probe.tell("play wake");
+    probe.wait_for(&["notice Wake"]);
+    probe.tell("play logout");
+    probe.wait_for(&["notice Ending"]);
+    probe.wait_for(&["saved"]);
+    until("it has ended", || probe.child.try_wait().unwrap().is_some());
+    let lines = probe.lines();
+    assert_eq!(lines.iter().filter(|l| *l == "notice Ending").count(), 1);
+    assert!(!lines.iter().any(|l| l.contains("CloseRequested")));
+}
+
+/// The probe as a program that is installed, started as from the Finder. The system refuses to show notifications of one that is in a temporary folder.
+struct Installed {
+    probe: Probe,
+    app: PathBuf,
+}
+
+impl Installed {
+    fn new(folder: &Folder) -> Self {
+        // A name of its own for each run, so that the system asks every time.
+        let name = format!("Probe{}", std::process::id());
+        let app = PathBuf::from(format!("/Applications/{name}.app"));
+        let programs = app.join("Contents/MacOS");
+        std::fs::create_dir_all(&programs).unwrap();
+        std::fs::copy(probe_path(""), programs.join("probe")).unwrap();
+        let list = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>org.mosaic.{name}</string>
+  <key>CFBundleExecutable</key><string>probe</string>
+  <key>CFBundleName</key><string>{name}</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+</dict></plist>"#
+        );
+        std::fs::write(app.join("Contents/Info.plist"), list).unwrap();
+        let mut sign = Command::new("codesign");
+        output(sign.args(["--force", "--sign", "-"]).arg(&app));
+        // `open` connects it with two pipes that have names.
+        const SCRIPT: &str = r#"cd "$1" && mkfifo in out || exit 1
+cat out &
+open -n -W --env PROBE_TOLD=1 --stdin "$1/in" --stdout "$1/out" "$2" &
+exec cat > in"#;
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", SCRIPT, "sh"])
+            .arg(folder.join(""))
+            .arg(&app);
+        Self {
+            probe: Probe::run(command),
+            app,
+        }
+    }
+}
+
+impl Drop for Installed {
+    fn drop(&mut self) {
+        // It isn't a child of ours, but nobody else has one in this folder.
+        let program = self.app.join("Contents/MacOS/probe");
+        let found = Command::new("pgrep").arg("-f").arg(program).output();
+        let numbers = String::from_utf8_lossy(&found.unwrap().stdout).into_owned();
+        let _ = Command::new("kill")
+            .args(numbers.split_whitespace())
+            .status();
+        let _ = std::fs::remove_dir_all(&self.app);
+    }
+}
+
+/// The notification center. The machines of GitHub run without it, and there it ends with the test, because it covers the windows of others.
+struct Center {
+    element: mac::Element,
+    ours: bool,
+}
+
+impl Center {
+    const JOB: &str = "com.apple.notificationcenterui.agent";
+
+    fn process() -> Option<u32> {
+        let mut command = Command::new("pgrep");
+        let found = command.args(["-x", "NotificationCenter"]).output().unwrap();
+        String::from_utf8_lossy(&found.stdout).trim().parse().ok()
+    }
+
+    fn launchctl(arguments: &[&str]) {
+        let _ = Command::new("launchctl").args(arguments).status();
+    }
+
+    fn new() -> Self {
+        let ours = Self::process().is_none();
+        if ours {
+            let list = "/System/Library/LaunchAgents/com.apple.notificationcenterui.plist";
+            let user = output(Command::new("id").arg("-u"));
+            let user = format!("gui/{}", user.trim());
+            Self::launchctl(&["enable", &format!("{user}/{}", Self::JOB)]);
+            Self::launchctl(&["bootstrap", &user, list]);
+            Self::launchctl(&["kickstart", &format!("{user}/{}", Self::JOB)]);
+            until("the notification center runs", || Self::process().is_some());
+        }
+        let element = mac::Element::program(Self::process().unwrap());
+        Self { element, ours }
+    }
+
+    fn text(&self) -> String {
+        let windows = self.element.list("AXWindows");
+        windows.iter().map(|w| w.describe(0)).collect()
+    }
+
+    /// Opens or closes the list: somebody clicks the clock.
+    fn click_the_clock(&self) {
+        let windows = self.element.list("AXWindows");
+        let width = windows.iter().map(|w| w.place().1.x).fold(0.0, f64::max);
+        mac::move_to(width - 60.0, 12.0);
+        mac::press(0, width - 60.0, 12.0);
+        mac::release(0, width - 60.0, 12.0);
+        std::thread::sleep(Duration::from_secs(2));
+    }
+
+    /// What is in the list.
+    fn list(&self) -> String {
+        self.click_the_clock();
+        let text = self.text();
+        if let Some(image) = screenshot(&Folder::new("mac-list")) {
+            image.keep("list");
+        }
+        self.click_the_clock();
+        text
+    }
+
+    /// Does that with the notification that has this text. The system doesn't put each on the screen that comes soon after another one, although its
+    /// log says so. Then it is in the list, at least.
+    #[track_caller]
+    fn act(&self, text: &str, action: &str) {
+        let act = || {
+            let windows = self.element.list("AXWindows");
+            windows.iter().any(|w| w.act_on(text, action))
+        };
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while !act() {
+            if std::time::Instant::now() > end {
+                eprintln!("{text} isn't on the screen");
+                self.click_the_clock();
+                until(&format!("{action} is there"), act);
+                self.click_the_clock();
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for Center {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("the notification center shows:\n{}", self.text());
+        }
+        if self.ours {
+            let user = output(Command::new("id").arg("-u"));
+            Self::launchctl(&["bootout", &format!("gui/{}/{}", user.trim(), Self::JOB)]);
+        }
+    }
+}
+
+#[test]
+fn notifications_have_numbers() {
+    let _alone = alone();
+    // One that isn't installed: a tool of the system shows them.
+    let mut loose = probe(&[("PROBE_TOLD", "1")]);
+    loose.tell("notify -e|--help \"<b>");
+    loose.wait_for(&["notice Notification(RequestId(1), Shown)"]);
+    drop(loose);
+    if !mac::allowed() {
+        return;
+    }
+    let center = Center::new();
+    let folder = Folder::new("mac-notes");
+    let mut installed = Installed::new(&folder);
+    let probe = &mut installed.probe;
+    probe.wait_for(&["frame 1 "]);
+    assert!(!center.text().contains("Notifications may include"));
+    probe.tell("notify Hello|<b>bold</b> & &lt;more|Yes|No");
+    center.act("Notifications may include", "Allow");
+    probe.wait_for(&["notice Notification(RequestId(1), Shown)"]);
+    until("the text is as it was given", || {
+        center.text().contains("Hello, <b>bold</b> & &lt;more")
+    });
+    if let Some(image) = screenshot(&folder) {
+        image.keep("shown");
+    }
+    center.act("Hello, ", "No");
+    probe.wait_for(&["notice Notification(RequestId(1), Action(1))"]);
+    probe.tell("notify Second|text");
+    center.act("Second, ", "AXPress");
+    probe.wait_for(&["notice Notification(RequestId(2), Clicked)"]);
+    probe.tell("notify Third|text");
+    center.act("Third, ", "Close");
+    probe.wait_for(&["notice Notification(RequestId(3), Closed)"]);
+    // The same number, again.
+    probe.tell("renotify 3 Fourth|text");
+    probe.wait_for(&["notice Notification(RequestId(3), Shown)"]);
+    assert!(center.list().contains("Fourth, "));
+    probe.tell("renotify 3 Fifth|text");
+    probe.wait_for(&["notice Notification(RequestId(3), Shown)"]);
+    let list = center.list();
+    let replaced = list.contains("Fifth, ") && !list.contains("Fourth, ");
+    assert!(replaced, "{list}");
+    probe.tell("withdraw 3");
+    probe.wait_for(&["done withdraw"]);
+    std::thread::sleep(Duration::from_secs(1));
+    let list = center.list();
+    assert!(!list.contains("Fifth, "), "{list}");
+    let more = probe.wait(&["notice Notification"], Duration::from_secs(1));
+    assert_eq!(more, None);
+}
+
 /// The main display, or nothing when that isn't allowed.
 fn screenshot(folder: &Folder) -> Option<Image> {
     let png = folder.join("shot.png");
     let mut command = Command::new("screencapture");
     let taken = command.arg("-x").arg(&png).status();
     if !taken.is_ok_and(|s| s.success()) || !png.exists() {
-        eprintln!("skipped: screenshots aren't allowed");
+        left_out("screenshots aren't allowed");
         return None;
     }
     convert(folder, &png)

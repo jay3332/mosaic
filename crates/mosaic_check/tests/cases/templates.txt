@@ -35,7 +35,7 @@ component Bar {
 ## parameters
 template Tag(active: bool, wide: px = 2 * space.sm) for Button {
   set pad_x = wide
-  when active { set background = color.accent_soft  set color = color.on_accent_soft }
+  when active { set background = color.accent_soft; set color = color.on_accent_soft }
 }
 
 component Bar {
@@ -172,6 +172,20 @@ template Calm for Button {
 >> template.property 2:7 `colour`: `Button` has no property `colour`
 >>   fix (certain): use `color`: 2:7 `colour` -> `color`
 
+## a condition as a property
+template Calm for Button {
+  set when = hover(color.text)
+}
+
+template Quiet for View {
+  when hovered { set when = 1 }
+}
+>> template.property 2:7 `when`: `Button` has no property `when`
+>>   note: it has `children`, `icon`, `icon_end`, `height`, `icon_size`, `room`, `href`, `active`, `busy`, and the arguments that every view takes, such as `width` and `pad`
+>> name.unknown 2:14 `hover`: there is no name `hover` here
+>> template.property 6:22 `when`: `View` has no property `when`
+>>   note: it takes the arguments that every view has, such as `width`, `pad` and `label`
+
 ## the theme in a template
 theme Sea {
   color { brand = #0a5f7a }
@@ -182,6 +196,13 @@ template Calm for Button {
 }
 >> template.property 6:7 `theme`: a template can't set the theme, which decides what tokens and templates mean
 >>   note: give the view an argument `theme: …` where the template is used
+
+## the direction in a template
+template Quoted for View {
+  set direction = .right_to_left
+}
+>> template.property 2:7 `direction`: a template can't set the direction, which all code in the view reads
+>>   note: give the view an argument `direction: …` where the template is used
 
 ## a value that doesn't fit
 template Calm for Button {
@@ -343,7 +364,7 @@ component Panel {
 
 template Narrow(limit: px) for Panel {
   set pad = space.md
-  when self.width < 400px { set pad = space.sm  set dense = true }
+  when self.width < 400px { set pad = space.sm; set dense = true }
   when self.width < limit { set opacity = 90% }
 }
 
@@ -431,3 +452,39 @@ template Narrow for Panel {
 component Bar { Column { Panel(use Narrow) Panel(use Narrow, opacity: 50%) } }
 >> layout.cyclic 9:36 `Narrow`: `self.width`, which a template needs, is only known if the width of `Panel` doesn't depend on what it shows
 >>   6:41 `.hug`: this decides the width, and needs `self.width` itself
+
+## a template as a value
+template Low for Button { set height = 20px }
+func height() -> int = Low
+component Page {
+  let look = Low
+  Button("a", use look)
+}
+>> name.not_a_value 2:24 `Low`: `Low` is a template, not a value
+>>   note: `use Low(…)` in the arguments of a view gives it this look
+>> name.not_a_value 4:14 `Low`: `Low` is a template, not a value
+>>   note: `use Low(…)` in the arguments of a view gives it this look
+>> event.unhandled 5:3 `Button`: nothing here handles the event `click` of `Button`
+>>   buttons.mos `click`: declared here
+>>   fix (likely): handle it: 5:23 `` -> `, on click { }`
+>> template.unknown 5:19 `look`: there is no template `look` for `Button`
+>>   note: there are `Danger`, `Large`, `Low`, `Outline`, `Primary`, `Quiet`, `Small`
+
+## several templates after one `use`
+template Loud for Text { set opacity = 50% }
+template Sized for Text { set opacity = 50% }
+component Page {
+  Column {
+    Text("a", use Loud, Sized)
+    Text("a", width: 3px, Loud)
+    Text(Loud)
+  }
+}
+>> name.not_a_value 5:25 `Sized`: `Sized` is a template, not a value
+>>   note: `use Sized(…)` in the arguments of a view gives it this look
+>>   fix (certain): write `use Sized`: 5:25 `` -> `use `
+>> name.not_a_value 6:27 `Loud`: `Loud` is a template, not a value
+>>   note: `use Loud(…)` in the arguments of a view gives it this look
+>>   fix (certain): write `use Loud`: 6:27 `` -> `use `
+>> name.not_a_value 7:10 `Loud`: `Loud` is a template, not a value
+>>   note: `use Loud(…)` in the arguments of a view gives it this look

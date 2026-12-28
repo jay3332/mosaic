@@ -4,7 +4,8 @@
 //!   static styles are static data from the first build on. A property that is computed from tokens alone, such as `color.accent.lighter(0.05)`,
 //!   becomes a [derived token](crate::Token::derived). Functions stay as they were written.
 //! - [`OptLevel::Release`] also evaluates constant parts of code, picks branches, puts small functions and function values in place of
-//!   their calls, and takes out what isn't used: locals, functions, cells, properties and views.
+//!   their calls, and takes out what isn't used: locals, functions, cells, properties and views. It knows the whole program, so a context that
+//!   nothing provides with another value than its own is a constant, and so is a token with one value in all themes that can be in force.
 //!
 //! What stays the same: every value down to the bits of a `float`, whether, where and in which order something stops the program, has
 //! an effect or prints, and what the tests of a program see. What waits for the size of its instance, what an instance is told about it, and
@@ -23,6 +24,7 @@ mod facts;
 mod inline;
 mod intrinsic;
 mod json;
+pub mod paths;
 mod shape;
 mod simplify;
 mod tail;
@@ -31,11 +33,11 @@ mod views;
 
 use std::cell::Cell;
 
-use mosaic_base::{BitSet, Idx, IndexVec, Span};
+use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
 
 use crate::{
-    Code, CompId, Component, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, Optimize, Program,
-    Stmt, StmtKind, effects, mono, text,
+    Code, CompId, Component, Const, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId,
+    Optimize, Program, Stmt, StmtKind, effects, mono, text,
     visit::{VisitorMut, write},
 };
 use constants::Constants;
@@ -67,6 +69,9 @@ pub struct OptOptions {
     pub steps: u64,
     /// Keep functions, components and other declarations that nothing uses.
     pub keep_unused: bool,
+    /// The address of a picture that comes with the program, by its name, if what runs the program is known. Then a text that has such an address
+    /// in it can be made now, and otherwise the running program makes it.
+    pub address_of: Option<fn(&str) -> String>,
 }
 
 impl Default for OptOptions {
@@ -76,6 +81,7 @@ impl Default for OptOptions {
             favor: Optimize::Balanced,
             steps: 100_000,
             keep_unused: false,
+            address_of: None,
         }
     }
 }
@@ -100,6 +106,9 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
         || program.comps.iter().any(|c| !c.generics.is_empty());
     if options.level == OptLevel::None || generic {
         return program;
+    }
+    if let Some(address_of) = options.address_of {
+        put_addresses(&mut program, address_of);
     }
     // For programs that don't come from `mono`.
     text::record(&mut program);
@@ -137,6 +146,41 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
         effects::compute(&mut program);
     }
     program
+}
+
+/// Writes the addresses of pictures into a program.
+fn put_addresses(program: &mut Program, address_of: fn(&str) -> String) {
+    struct Put {
+        func: FuncId,
+        address_of: fn(&str) -> String,
+    }
+
+    impl VisitorMut for Put {
+        fn expr(&mut self, e: &mut Expr) {
+            write::walk_expr(self, e);
+            if let ExprKind::Call(func, _, values) = &e.kind
+                && *func == self.func
+                && let [
+                    Expr {
+                        kind: ExprKind::Const(Const::Str(name)),
+                        ..
+                    },
+                ] = &values[..]
+            {
+                let address = Symbol::new(&(self.address_of)(name.as_str()));
+                e.kind = ExprKind::Const(Const::Str(address));
+            }
+        }
+    }
+
+    let is_it = |func: &Func| matches!(&func.body, FuncBody::Intrinsic(name) if name.as_str() == "asset_address");
+    let found = program
+        .funcs
+        .indices()
+        .find(|func| is_it(&program.funcs[*func]));
+    if let Some(func) = found {
+        write::walk_program(&mut Put { func, address_of }, program);
+    }
 }
 
 /// Leaves out what isn't used. Whatever `mono` kept because of its options is still marked.

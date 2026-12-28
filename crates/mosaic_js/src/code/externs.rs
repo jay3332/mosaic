@@ -224,13 +224,10 @@ impl<'p> Gen<'p> {
         var
     }
 
-    /// The class of a platform view: `"package"` and `"./file.js"` have it as their default export, and `"package.Name"` under this name.
+    /// The class of a platform view.
     pub(super) fn foreign_class(&mut self, text: &str) -> js::Expr {
-        let is_class = |name: &str| name.starts_with(|c: char| c.is_ascii_uppercase());
-        let (source, name) = match text.rsplit_once('.') {
-            Some((source, name)) if is_class(name) && !source.is_empty() => (source, name),
-            _ => (text, "default"),
-        };
+        let (source, name) = class_of(text);
+        let name = name.unwrap_or("default");
         js::Expr::from(self.package(source)).named(foreign_name(name))
     }
 
@@ -726,5 +723,15 @@ impl VisitMut for Exports {
             return;
         }
         write::expr(self, e);
+    }
+}
+
+/// The package or file of a platform view, and its class: `"package"` and `"./file.js"` have it as their default export, and
+/// `"package.Name"` under this name.
+pub fn class_of(text: &str) -> (&str, Option<&str>) {
+    let is_class = |name: &str| name.starts_with(|c: char| c.is_ascii_uppercase());
+    match text.rsplit_once('.') {
+        Some((source, name)) if is_class(name) && !source.is_empty() => (source, Some(name)),
+        _ => (text, None),
     }
 }

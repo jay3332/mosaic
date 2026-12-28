@@ -2,7 +2,7 @@
 
 use mosaic_abi::NodeKind::{self, *};
 use mosaic_abi::{Align, Axis, Extent};
-use mosaic_layout::{Edges, LayoutStyle, Size};
+use mosaic_layout::{Edges, LayoutStyle, Size, Tracks};
 
 mod common;
 use common::{Arena, Program};
@@ -163,7 +163,8 @@ fn a_field_that_is_lower_than_a_line_stands_on_its_edge() {
         arena.layout(0, Size::new(300.0, 200.0), false);
         arena.rect(around).y - arena.rect(word).y
     };
-    assert_eq!(top(&arena), 0.0);
+    // One line stays in the middle, here 5px above the field.
+    assert_eq!(top(&arena), 5.0);
     arena.nodes[field as usize].one_line = Some(16.0);
     assert_eq!(top(&arena), 6.0);
     arena.style_mut(field).height = Extent::Px(14.0);
@@ -212,9 +213,57 @@ fn a_long_word_breaks_where_a_text_has_its_line_for_itself() {
         arena.nodes[0].kind = Some(kind);
         assert_eq!(sizes(&arena, [word])[0].0, 120.0, "{kind:?}");
     }
-    // In a row it is the least that a text needs.
+    // Beside others it is the least that a text needs, as far as that fits the line.
+    let icon = arena.add(Some(0), Box, sized(24.0, 24.0));
+    let widths = |arena: &Arena| sizes(arena, [word, icon]).map(|size| size.0);
+    for kind in [Row, Flow] {
+        arena.nodes[0].kind = Some(kind);
+        for style in [plain(), fills()] {
+            *arena.style_mut(word) = style;
+            assert_eq!(widths(&arena), [120.0, 24.0], "{kind:?}");
+            arena.style_mut(word).max_width = 150.0;
+            assert_eq!(widths(&arena), [150.0, 24.0], "{kind:?}");
+        }
+        *arena.style_mut(word) = plain();
+        arena.nodes[word as usize].words.widths = vec![70.0, 70.0];
+        let left = if kind == Row { 96.0 } else { 120.0 };
+        assert_eq!(widths(&arena), [left, 24.0], "{kind:?}");
+        arena.nodes[word as usize].words.widths = vec![173.0];
+    }
+    // There is room without end along a scroll.
+    arena.nodes[0].kind = Some(Scroll);
+    arena.style_mut(0).axis = Axis::Horizontal;
+    assert_eq!(widths(&arena), [173.0, 24.0]);
+}
+
+#[test]
+fn the_line_of_a_field_is_in_its_middle() {
+    let mut arena = root(Row, aligned(Align::Baseline));
+    let label = arena.text(0, &[30.0]);
+    let field = arena.add(Some(0), TextInput, sized(100.0, 48.0));
+    let node = &mut arena.nodes[field as usize];
+    node.words.widths = vec![60.0];
+    node.words.height = 16.0;
+    node.words.ascent = 12.0;
+    node.style.pad.top = 10.0;
+    let ys = |arena: &Arena| {
+        let arena = arena.fresh();
+        arena.layout(0, Size::new(300.0, 200.0), false);
+        [label, field].map(|id| arena.rect(id).y)
+    };
+    // 10 and 22 above a line of 16.
+    assert_eq!(ys(&arena), [21.0, 0.0]);
+    // Also in one that is lower than its line, and where the field stands in something else.
+    arena.style_mut(field).height = Extent::Px(20.0);
+    assert_eq!(ys(&arena), [7.0, 0.0]);
+    arena.style_mut(field).height = Extent::Px(48.0);
+    arena.nodes[0].kind = Some(Grid);
+    arena.style_mut(0).columns = Tracks::Count(2);
+    assert_eq!(ys(&arena), [21.0, 0.0]);
     arena.nodes[0].kind = Some(Row);
-    assert_eq!(sizes(&arena, [word])[0].0, 173.0);
+    // With several lines the first one is at the top.
+    arena.nodes[field as usize].one_line = Some(16.0);
+    assert_eq!(ys(&arena), [10.0, 0.0]);
 }
 
 #[test]

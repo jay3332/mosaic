@@ -15,7 +15,7 @@ use crate::parser::recover::MAX_DIAGNOSTICS;
 use crate::token::{Comment, CommentKind, Token, TokenKind as T};
 
 pub(crate) use numbers::unit;
-pub use numbers::{color_value, number_value};
+pub use numbers::{color_value, number_value, whole_bytes};
 pub(crate) use raw::Marks;
 pub(crate) use text::{dedent, line_breaks, unescape};
 
@@ -30,6 +30,8 @@ pub struct Lexed {
     pub diagnostics: Vec<Diagnostic>,
     /// `{name}` in strings, which may be meant as interpolation. The parser decides, knowing which names exist.
     pub braces_in_strings: Vec<BraceInString>,
+    /// Names with characters that aren't ASCII, in order, also those in strings, without their `$`.
+    pub names_beyond_ascii: Vec<Span>,
 }
 
 /// `{name}` or `{name.other}` in a string.
@@ -73,6 +75,8 @@ pub fn lex(file: FileId, text: &str) -> Lexed {
         strings: Vec::new(),
         unclosed_at: None,
         no_raw_end_before: 0,
+        raw_ends: Default::default(),
+        no_single_triple: false,
         lone_returns: None,
     };
     lexer.run()
@@ -92,12 +96,24 @@ struct Lexer<'a> {
     unclosed_at: Option<usize>,
     /// Up to here no `r"\"` from another language ends. See [`Lexer::end_after_prefix`].
     no_raw_end_before: usize,
+    /// Where `#"` may end: on one line, `#"""` on one line, and `#"""` in the whole file.
+    raw_ends: [raw::Ends; 3],
+    /// No `'''` is left that could close another one.
+    no_single_triple: bool,
     /// The diagnostic about carriage returns that end lines on their own.
     lone_returns: Option<usize>,
 }
 
 /// The text of a file, or what is wrong with its encoding.
 pub fn decode(file: FileId, bytes: &[u8]) -> Result<&str, Box<Diagnostic>> {
+    // Windows writes files like this, for example when the output of a command goes into one.
+    if bytes.starts_with(b"\xff\xfe") || bytes.starts_with(b"\xfe\xff") {
+        let start = Span::new(file, 0, 0);
+        let message = "this file is saved as UTF-16, and has to be UTF-8";
+        let mistake = Diagnostic::error("syntax.encoding", start, message)
+            .note("Save it again with the encoding UTF-8.");
+        return Err(Box::new(mistake));
+    }
     std::str::from_utf8(bytes).map_err(|error| {
         let at = u32::try_from(error.valid_up_to()).unwrap_or(u32::MAX);
         Box::new(Diagnostic::error(
@@ -231,7 +247,7 @@ impl Lexer<'_> {
 
     fn word(&mut self) {
         let start = self.pos;
-        self.skip_word();
+        self.skip_name();
         let kind = if self.pos - start == 1 && self.bytes[start] == b'_' {
             T::Underscore
         } else {
@@ -240,8 +256,21 @@ impl Lexer<'_> {
         self.push(kind, start, self.pos);
     }
 
-    /// Moves past letters, digits and underscores.
-    fn skip_word(&mut self) {
+    /// Moves past a name, and remembers it if it has other letters than those of ASCII.
+    fn skip_name(&mut self) {
+        let start = self.pos;
+        if self.skip_word() {
+            let span = self.span(start, self.pos);
+            let names = &mut self.out.names_beyond_ascii;
+            // After a quote that is missing, a part of the text is read again.
+            while names.pop_if(|n| n.start >= span.start).is_some() {}
+            names.push(span);
+        }
+    }
+
+    /// Moves past letters, digits and underscores. True if some of them aren't ASCII.
+    fn skip_word(&mut self) -> bool {
+        let mut beyond_ascii = false;
         loop {
             let rest = &self.bytes[self.pos..];
             self.pos += rest
@@ -249,12 +278,13 @@ impl Lexer<'_> {
                 .position(|b| !WORD[*b as usize])
                 .unwrap_or(rest.len());
             if self.at(0) < 0x80 {
-                break;
+                return beyond_ascii;
             }
             match self.text[self.pos..].chars().next() {
                 Some(c) if unicode_ident::is_xid_continue(c) => self.pos += c.len_utf8(),
-                _ => break,
+                _ => return beyond_ascii,
             }
+            beyond_ascii = true;
         }
     }
 
@@ -376,7 +406,9 @@ impl Lexer<'_> {
             [_, _, b'!', ..] => CommentKind::ModuleDoc,
             _ => CommentKind::Line,
         };
-        let returns = text.contains(&b'\r');
+        // The last one can belong to the line break.
+        let first = text.iter().position(|b| *b == b'\r');
+        let returns = first.is_some_and(|i| i + 1 < text.len() || self.pos == self.bytes.len());
         self.comment(kind, start);
         if returns {
             self.lines_in_comment(self.out.comments.len() - 1);
@@ -553,7 +585,7 @@ impl Lexer<'_> {
         };
         if unicode_ident::is_xid_start(c) {
             let start = self.pos;
-            self.skip_word();
+            self.skip_name();
             self.push(T::Ident, start, self.pos);
         } else {
             self.unknown(c);
@@ -638,4 +670,29 @@ fn memchr_newline(bytes: &[u8], from: usize) -> usize {
         .iter()
         .position(|b| *b == b'\n')
         .map_or(bytes.len(), |i| from + i)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_not_utf_8_says_what_it_is() {
+        let message = |bytes: &[u8]| match decode(FileId::default(), bytes) {
+            Ok(text) => text.to_owned(),
+            Err(mistake) => format!("{}: {}", mistake.span.start, mistake.message),
+        };
+        assert_eq!(message("const é = 1".as_bytes()), "const é = 1");
+        assert_eq!(
+            message(b"a \xff"),
+            "2: this is not UTF-8 text: byte 2 can't be read"
+        );
+        // Both orders of the two bytes of a character.
+        for bytes in [&b"\xff\xfea\0"[..], b"\xfe\xff\0a"] {
+            assert_eq!(
+                message(bytes),
+                "0: this file is saved as UTF-16, and has to be UTF-8"
+            );
+        }
+    }
 }

@@ -1,0 +1,170 @@
+//! Work in the background: what it reads, when it arrives, and what becomes of it when it is cancelled.
+
+/// `1 % 7 + 2 % 7 + …`
+func count_to(most: int) -> int {
+  var sum = 0
+  for i in 1..most { sum += i % 7 }
+  return sum
+}
+
+func answer() -> int = 42
+
+component Counter {
+  state n = 1
+  computed twice = n * 2
+  func plus(more: int) -> int = n + twice + more
+
+  async func count() {
+    let work = spawn in_background(() => plus(10))
+    n = 100
+    let got = await work
+    print("got $got, now ${plus(10)}")
+  }
+  Button("count", on click => count())
+}
+
+test "a work has the values of its call" {
+  let view = render Counter()
+  view.find(.button, "count").click()
+}
+
+component Several {
+  async func one(name: string, most: int) {
+    let got = await in_background(() => {
+      print("$name works")
+      return count_to(most)
+    })
+    print("$name gave $got")
+  }
+  async func many() {
+    print("${await in_background(answer)}")
+    let (a, b) = await (in_background(() => count_to(3)), in_background(() => count_to(10)))
+    let more = await [3, 10].map_async(n => in_background(() => count_to(n)))
+    print("$a $b ${more[0]} ${more[1]}")
+  }
+  Column {
+    Button("two", on click {
+      let _ = spawn one("a", 10)
+      let _ = spawn one("b", 3)
+      print("started")
+    })
+    Button("many", on click => many())
+  }
+}
+
+test "works arrive in the order of their calls" {
+  let view = render Several()
+  view.find(.button, "two").click()
+  view.find(.button, "many").click()
+}
+
+component Watcher {
+  state n = 0
+  watch n {
+    let got = await in_background(() => {
+      print("works for $n")
+      return count_to(n)
+    })
+    print("$n gave $got")
+  }
+  Column {
+    Button("3", on click => n = 3)
+    Button("10", on click => n = 10)
+  }
+}
+
+test "nobody hears of a work that was cancelled" {
+  let clock = TestClock(work: 100ms)
+  let view = render Watcher() with { clock }
+  view.find(.button, "3").click()
+  clock.advance(50ms)
+  view.find(.button, "10").click()
+  clock.advance(99ms)
+  print("not yet")
+  clock.advance(1ms)
+}
+
+component Follow {
+  state n = 0
+  state seen = 0
+  async computed double = in_background(() => n * 2)
+  watch double.value { seen += 1 }
+  Column {
+    Button("more", on click => n += 1)
+    Button("again", on click => double.reload())
+    Text("last ${double.value ?? -1}, seen $seen, ready ${double is .ready}")
+  }
+}
+
+// A change every 8 ms, for 2 seconds. A run may go on though it is outdated, so there is always something new to see.
+test "a value that never stops changing has results" {
+  let clock = TestClock(work: 40ms)
+  let view = render Follow() with { clock }
+  for _ in 1..250 {
+    view.find(.button, "more").click()
+    clock.advance(8ms)
+  }
+  expect !view.text.contains("ready true")
+  clock.advance(1s)
+  expect view.text.contains("last 500, seen 51, ready true")
+}
+
+// After 250 ms out of date, a run makes room for the next one. None of these is quick enough before the changes stop.
+test "a run that takes too long is given up" {
+  let clock = TestClock(work: 400ms)
+  let view = render Follow() with { clock }
+  for _ in 1..250 {
+    view.find(.button, "more").click()
+    clock.advance(8ms)
+  }
+  expect view.text.contains("last -1, seen 0, ready false")
+  clock.advance(1s)
+  expect view.text.contains("last 500, seen 1, ready true")
+}
+
+test "loading again doesn't wait for the run before" {
+  let clock = TestClock(work: 40ms)
+  let view = render Follow() with { clock }
+  clock.advance(30ms)
+  view.find(.button, "again").click()
+  clock.advance(39ms)
+  expect view.text.contains("ready false")
+  clock.advance(1ms)
+  expect view.text.contains("last 0, seen 1, ready true")
+}
+
+test "without a time for works they are done with the action" {
+  let view = render Follow()
+  expect view.text.contains("last 0, seen 1, ready true")
+  view.find(.button, "more").click()
+  expect view.text.contains("last 2, seen 2, ready true")
+}
+
+type Even = int where self % 2 == 0
+
+func half(n: Even) -> int = n / 2
+
+component Near {
+  state points = [3, 8, 11]
+  state limit = 5
+  state found = "none yet"
+  async computed near = in_background(() => points.find((p) => p > limit))
+  async func search() {
+    let first: int? = await in_background(() => points.find((p) => p > 100))
+    let even: Even = await in_background(() => 2 * 6)
+    let maybe: Even? = await in_background(() => if limit > 100 { none } else { 4 })
+    let is_same = even == await in_background(() => points.count)
+    found = "${first ?? -1} ${half(even)} ${maybe ?? 0} $is_same"
+  }
+  Column {
+    Button("search", on click => search())
+    Text("near ${(near.value ?? none) ?? -1}, found $found")
+  }
+}
+
+test "a work can give what may be missing" {
+  let view = render Near()
+  expect view.text.contains("near 8, found none yet")
+  view.find(.button, "search").click()
+  expect view.text.contains("found -1 6 4 false")
+}

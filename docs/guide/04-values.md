@@ -41,7 +41,7 @@ You may write the name of an argument, `per_day: 25`, and should when a number a
 | `px`, `Duration`, `Ratio`, `deg` | `16px`, `2s`, `50%`, `90deg` | Sizes, times, parts, angles |
 | `Color` | `#1f2937` | Colors, when they don't come from the theme |
 
-Two kinds never mix by accident. `count * 1.5` with an `int` is a mistake, because it isn't clear whether 3 should become 4 or 4.5: write `float(count) * 1.5`, and `.round()`, `.floor()` or `.ceil()` when it has to be a whole number again. Dividing two `int`s gives an `int`: `7 / 2` is 3, and `7 % 2` is the rest, 1.
+Two kinds never mix by accident. `count * 1.5` with an `int` is a mistake, because it isn't clear whether 3 should become 4 or 4.5: write `float(count) * 1.5`, and `.round()`, `.floor()` or `.ceil()` when it has to be a whole number again. Lengths, times and angles stay what they are, and go to the next step: `(50min).rounded(to: 15min)` is 45 minutes, and `width.floor()` a whole number of pixels. Dividing two `int`s gives an `int`: `7 / 2` is 3, and `7 % 2` is the rest, 1.
 
 If a calculation can't have a right result, such as a number that is too large for an `int`, the program stops and says where. It never goes on with a wrong one.
 
@@ -68,7 +68,7 @@ export component App {
 
 `titles[0]` is the first item, because counting begins at 0. If there is none, the program stops. `titles.first` and `titles.get(0)` are careful: they give *maybe* a title.
 
-A **map** finds things by a key, `["Emma": 474, "Dune": 612]`, and a **set** has everything only once: `let seen: Set<string> = ["Emma", "Dune"]`.
+A **map** finds things by a key, `["Emma": 474, "Dune": 612]`, and a **set** has everything only once: `let seen: Set<string> = ["Emma", "Dune"]`. Two sets can be put together with `union`, and `mine.minus(yours)` is what only the first one has.
 
 ## Maybe
 
@@ -146,9 +146,9 @@ export component App {
 
 - You make a value with the name of the struct: `Book(title: "Kindred", pages: 264)`. What has a value in the declaration, like `status`, may be left out.
 - Case `reading` has something with it, the page. The others have nothing. So a book that is waiting can't have a page by mistake. An enum is often better than several `bool`s, of which only some combinations make sense.
-- `match` looks which case it is and gives the value behind it. The first line that fits counts, so the one with `if` stands before the one without. There must be an answer for each case. If you add a case to `Status` next month, `mosaic check` shows every place that has to know about it.
+- `match` looks which case it is and gives the value behind it. The first line that fits counts, so the one with `if` stands before the one without. There must be an answer for each case. If you add a case to `Status` next month, `mosaic check` shows every place that has to know about it. A short `match` fits on one line, with commas: `match n { case 0 => "none", case _ => "$n books" }`.
 - Where it is clear which enum is meant, a dot and the case are enough: `.finished`. `book.status is .finished` asks for one case alone.
-- If no case has anything with it, as in `enum Genre { case novel  case essay }`, then `genre.name` is its name as a text, `"novel"`, and `genre.name.capitalized()` is `"Novel"`. In [chapter 6](06-lists.md#one-of-several), an enum gives its cases words of their own.
+- If no case has anything with it, as in `enum Genre { case novel, case essay }`, then `genre.name` is its name as a text, `"novel"`, and `genre.name.capitalized()` is `"Novel"`. In [chapter 6](06-lists.md#one-of-several), an enum gives its cases words of their own.
 
 In a `var` or a `state`, you can change a part of a value: `book.status = .finished`. To get a second book that differs in one thing, write `book.with(status: .finished)`. The old one stays as it is.
 

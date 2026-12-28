@@ -2,8 +2,9 @@
 //
 // made/grammar.js   the colors, out of `editors/prism`
 // made/icons.js     the pictures, out of `std/icons`
+// made/drawings.js  all pictures of `std/icons`, which the page loads when somebody looks at an icon
 // made/programs.js  the programs to begin with, out of `programs/` and `examples/`
-// made/about.js     what the module can do and how large it is, out of `mosaic.wasm`, and whether there is a `show.wasm`
+// made/about.js     how large the modules are, out of `mosaic.wasm` and `show.wasm`
 // made/logo.svg     out of `branding`
 //
 // They are not in the repository, so they are never older than what they come from.
@@ -14,7 +15,6 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { open } from './compiler/module.js';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = dirname(here), made = join(here, 'made');
 /** @param {string} path */
@@ -22,7 +22,11 @@ const read = path => readFileSync(join(root, path), 'utf8');
 
 /** The larger programs, from the easiest to the hardest. `hello` isn't one of them, because the first small one shows the same. */
 const larger = ['counter', 'invite_row', 'todo', 'pomodoro', 'checkout', 'files', 'album', 'chat', 'settings', 'dashboard', 'sketch', 'kernels'];
-const icons = ['arrow_down', 'arrow_up', 'check', 'chevron_down', 'chevron_up', 'circle_question_mark', 'link', 'monitor', 'moon', 'play', 'rotate_cw', 'sun', 'trash', 'x'];
+const icons = [
+  'arrow_down', 'arrow_left', 'arrow_up', 'check', 'chevron_down', 'chevron_up', 'circle_question_mark', 'link', 'monitor', 'moon', 'play', 'rotate_cw', 'square', 'sun', 'trash', 'x',
+  // The kinds of what can be written: `complete.js` says which is for what.
+  'blocks', 'braces', 'circle_dot', 'component', 'diamond', 'folder', 'hash', 'key', 'list', 'package', 'parentheses', 'tag', 'variable', 'zap',
+];
 
 /** `invite_row` is called "Invite row". @param {string} name */
 const titleOf = name => (name[0].toUpperCase() + name.slice(1)).replaceAll('_', ' ');
@@ -41,11 +45,12 @@ export const make = () => {
   write('grammar.js', 'editors/prism/mosaic.js', `// @ts-nocheck\n/** @type {any} */\nconst Prism = { languages: {} };\n${read('editors/prism/mosaic.js')}export default Prism.languages.mosaic;\n`);
 
   const all = read('std/icons/lucide.mos');
-  write('icons.js', 'std/icons/lucide.mos', `/*\n${read('std/icons/LICENSE').trim()}\n*/\n/** @type {Record<string, string>} */\nexport const icons = {\n${icons.map(name => {
-    const [, path] = new RegExp(`const ${name}: IconData = IconData\\("[^"]*", path: "([^"]*)"\\)`).exec(all) ?? [];
-    if (!path) throw Error(`std/icons has no ${name}`);
-    return `  ${name}: '${path}',\n`;
+  const drawings = new Map([...all.matchAll(/const (\w+): IconData =\s+IconData\(\s*"[^"]*",\s*path: "([^"]*)"/g)].map(([, name, path]) => [name, path])), license = `/*\n${read('std/icons/LICENSE').trim()}\n*/\n/** @type {Record<string, string>} */\n`;
+  write('icons.js', 'std/icons/lucide.mos', `${license}export const icons = {\n${icons.map(name => {
+    if (!drawings.has(name)) throw Error(`std/icons has no ${name}`);
+    return `  ${name}: '${drawings.get(name)}',\n`;
   }).join('')}};\n`);
+  write('drawings.js', 'std/icons/lucide.mos', `${license}export const drawings = ${JSON.stringify(Object.fromEntries(drawings))};\n`);
 
   const small = readdirSync(join(here, 'programs')).filter(name => name.endsWith('.mos')).sort();
   const programs = [
@@ -57,15 +62,12 @@ export const make = () => {
   if (twice) throw Error(`two programs are called ${twice.name}`);
   write('programs.js', 'playground/programs and examples', `/** @type {{ name: string, title: string, about: string, text: string, isSmall: boolean }[]} */\nexport const examples = ${JSON.stringify(programs, null, 1)};\n`);
 
-  const module = join(here, 'mosaic.wasm');
-  let web = false, bytes = 4_700_000;
-  if (existsSync(module)) {
-    const content = readFileSync(module);
-    bytes = content.length;
-    ({ web } = open(new WebAssembly.Module(content)).ask({ do: 'version' }));
-  } else console.warn('There is no mosaic.wasm yet: node build.mjs makes it.');
-  const show = existsSync(join(here, 'show.wasm')) ? statSync(join(here, 'show.wasm')).size : 0;
-  write('about.js', 'the modules', `/** Whether \`compile\` can give a page. */\nexport const web = ${web};\n/** The size of the module without compression. */\nexport const bytes = ${bytes};\n/** The size of the module that shows programs, or 0 if there is none here. */\nexport const show = ${show};\n`);
+  /** @param {string} name */
+  const sizeOf = name => existsSync(join(here, name)) ? statSync(join(here, name)).size : 0;
+  const bytes = sizeOf('mosaic.wasm'), show = sizeOf('show.wasm');
+  if (!bytes) console.warn('There is no mosaic.wasm yet: node build.mjs makes it.');
+  if (!show) console.warn("There is no show.wasm yet, so the page can't run programs: node build.mjs --show makes it.");
+  write('about.js', 'the modules', `/** The size of the module without compression. */\nexport const bytes = ${bytes || 6_000_000};\n/** The size of the module that shows programs and makes web pages, or 0 if there is none here. */\nexport const show = ${show};\n/** What comes of it over the network, or less if the server packs it better. */\nexport const showPacked = ${show && gzipSync(readFileSync(join(here, 'show.wasm'))).length};\n`);
 
   cpSync(join(root, 'branding/logo.svg'), join(made, 'logo.svg'));
 };
@@ -92,8 +94,9 @@ export const sizes = () => {
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const { values: { out } } = parseArgs({ options: { out: { type: 'string' } } });
   make();
-  const all = sizes(), sum = (/** @type {'raw' | 'gzip' | 'brotli'} */ of) => `${(all.reduce((sum, file) => sum + file[of], 0) / 1000).toFixed(0)} kB`;
-  console.log(`The page without the module: ${all.length} files, ${sum('raw')}, with gzip ${sum('gzip')}, with brotli ${sum('brotli')}`);
+  // What nobody needs before looking at an icon is counted alone.
+  const isLater = (/** @type {{ file: string }} */ { file }) => file === 'made/drawings.js', files = sizes(), all = files.filter(file => !isLater(file)), later = files.find(isLater), sum = (/** @type {'raw' | 'gzip' | 'brotli'} */ of) => `${(all.reduce((sum, file) => sum + file[of], 0) / 1000).toFixed(0)} kB`;
+  console.log(`The page without the module: ${all.length} files, ${sum('raw')}, with gzip ${sum('gzip')}, with brotli ${sum('brotli')}. Later, for icons: ${((later?.brotli ?? 0) / 1000).toFixed(0)} kB with brotli`);
   if (out) {
     if (resolve(out) === here || relative(resolve(out), here).split('/').every(part => part === '..')) throw Error(`${out} has the playground in it, and would be emptied`);
     copy(resolve(out));

@@ -333,7 +333,8 @@ const FONT: &str =
     "`font` holds everything about the text: `font: font.body.with(size: 18px, weight: 600)`.";
 const CLASS: &str = "Views have no classes. Looks are arguments, such as `background: color.surface`, and a `template` holds those that are used often.";
 const VARIANT: &str = "Variants are templates: `Button(use Primary) { … }`.";
-const DIRECTION: &str = "`Row` puts its children side by side, `Column` below each other, `Box` above each other, and `Flow` wraps.";
+/// What `flex-direction` is in other places.
+pub(crate) const DIRECTION: &str = "`Row` puts its children side by side, `Column` below each other, `Box` above each other, and `Flow` wraps.";
 const POSITION: &str =
     "A child of a `Box` finds its place with `align_self: .top_end`, `offset_x` and `offset_y`.";
 const SPACE_START: &str =
@@ -342,6 +343,7 @@ const SPACE_START: &str =
 pub(crate) const SHOWN: &str = "Show a view only sometimes with `if visible { … }`.";
 const PICTURE: &str =
     "`source` takes a picture: `asset(\"cover.jpg\")` or `image.url(\"https://…\")`.";
+const ONE_LINE: &str = "Text wraps by itself. `wrap: .off` keeps it on one line, and `overflow: .ellipsis` or `.clip` also cuts what has no room there.";
 const LINES: &str = "`underline: true` and `strikethrough: true` are arguments of `Text`.";
 const CHANGES: &str =
     "`animate: motion.quick` lets every change of the look and place of a view move.";
@@ -383,6 +385,10 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
         "border: Border(color: color.line, width: 2px)",
         "",
     ),
+    same("borderInline", "border_x"),
+    same("borderHorizontal", "border_x"),
+    same("borderBlock", "border_y"),
+    same("borderVertical", "border_y"),
     near("borderLeft", "border_start", SPACE_START),
     near("borderRight", "border_end", SPACE_START),
     near(
@@ -408,11 +414,22 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
     same("textOverflow", "overflow"),
     near("ellipsize", "overflow: .ellipsis", ""),
     near("truncate", "overflow: .ellipsis", ""),
+    near("whiteSpace", "wrap", ONE_LINE),
+    near("noWrap", "wrap: .off", ONE_LINE),
+    near("softWrap", "wrap", ONE_LINE),
+    same("textWrap", "wrap"),
     near(
-        "whiteSpace",
-        "overflow",
-        "Text wraps by itself. `overflow: .ellipsis` and `.clip` keep it on one line.",
+        "verticalAlign",
+        "raise: 6px",
+        "`raise` moves the words of a `Span` up, or down with a number below 0. Views side by side stand on one line with `align: .baseline` of their `Row`.",
     ),
+    same("baselineShift", "raise"),
+    same("baselineOffset", "raise"),
+    same("dir", "direction"),
+    same("layoutDirection", "direction"),
+    same("writingDirection", "text_direction"),
+    same("matchTextDirection", "mirror"),
+    same("autoMirrored", "mirror"),
     like("userSelect", "selectable"),
     // Space and size
     same("padding", "pad"),
@@ -487,7 +504,6 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
     like("arrangement", "justify"),
     like("horizontalArrangement", "justify"),
     like("verticalArrangement", "justify"),
-    gone("direction", DIRECTION),
     gone("flexDirection", DIRECTION),
     gone("flexWrap", DIRECTION),
     gone("display", DIRECTION),
@@ -511,6 +527,7 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
     near("horizontal", "axis: .horizontal", ""),
     near("vertical", "axis: .vertical", ""),
     like("gridTemplateColumns", "columns"),
+    like("gridTemplateRows", "rows"),
     same("crossAxisCount", "columns"),
     same("numColumns", "columns"),
     same("cols", "columns"),
@@ -565,6 +582,12 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
         "The text is in a `state`: `state text = \"\"` and `value: bind text`.",
     ),
     same("items", "options"),
+    same("items", "rows"),
+    same("options", "items"),
+    same("rows", "items"),
+    like("data", "rows"),
+    like("data", "items"),
+    like("data", "values"),
     same("choices", "options"),
     like("getOptionLabel", "name"),
     same("isDisabled", "disabled"),

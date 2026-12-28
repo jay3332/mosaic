@@ -34,7 +34,7 @@ version = "0.1.0"
 ```mosaic src/log.mos
 //! What a log file says: its text as a list of entries.
 
-export enum Level { case error  case warning  case info  case debug }
+export enum Level { case error, case warning, case info, case debug }
 
 /// One entry of a log. It can go on over several lines.
 export struct Entry {
@@ -248,7 +248,7 @@ version = "0.1.0"
 ```mosaic src/log.mos
 //! What a log file says: its text as a list of entries.
 
-export enum Level { case error  case warning  case info  case debug }
+export enum Level { case error, case warning, case info, case debug }
 
 /// One entry of a log. It can go on over several lines.
 export struct Entry {
@@ -413,7 +413,7 @@ component EntryRow {
     font: font.code,
     role: .option,
     selected: chosen,
-    when selected { set background = color.accent_soft  set color = color.on_accent_soft },
+    when selected { set background = color.accent_soft; set color = color.on_accent_soft },
   ) {
     Text(entry.time, overflow: .ellipsis)
     Box(width: 80px, align: .start) { LevelMark(level: entry.level) }
@@ -687,7 +687,7 @@ Above `Log`, describe the program as a whole:
 
 ```mos
 theme Console {
-  look { hue = 220.0  accent_hue = 200.0  roundness = 0.6  density = 0.85 }
+  look { hue = 220.0, accent_hue = 200.0, roundness = 0.6, density = 0.85 }
 }
 
 app Logs {
@@ -713,7 +713,7 @@ version = "0.1.0"
 ```mosaic src/log.mos
 //! What a log file says: its text as a list of entries.
 
-export enum Level { case error  case warning  case info  case debug }
+export enum Level { case error, case warning, case info, case debug }
 
 /// One entry of a log. It can go on over several lines.
 export struct Entry {
@@ -916,7 +916,7 @@ component EntryRow {
     font: font.code,
     role: .option,
     selected: chosen,
-    when selected { set background = color.accent_soft  set color = color.on_accent_soft },
+    when selected { set background = color.accent_soft; set color = color.on_accent_soft },
   ) {
     Text(entry.time, overflow: .ellipsis)
     Box(width: 80px, align: .start) { LevelMark(level: entry.level) }
@@ -988,7 +988,7 @@ import log.{Entry, read_log}
 import viewer.{Viewer}
 
 theme Console {
-  look { hue = 220.0  accent_hue = 200.0  roundness = 0.6  density = 0.85 }
+  look { hue = 220.0, accent_hue = 200.0, roundness = 0.6, density = 0.85 }
 }
 
 app Logs {

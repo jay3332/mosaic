@@ -37,8 +37,10 @@ impl<T> Outcome<T> {
 /// Why there is no answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reason {
-    /// The limit of [`Solver::set_step_limit`] was reached.
+    /// The limit of [`Solver::set_step_limit`] was reached, or it would take more than some hundred megabytes to go on.
     StepLimit,
+    /// There are more facts than [`Solver::set_fact_limit`] allows, so nothing was tried.
+    FactLimit,
     /// An answer was found but failed its own check. This would be a bug in the solver; debug builds panic instead.
     CheckFailed,
 }
@@ -110,8 +112,10 @@ pub struct Solver {
     /// Variables without any possible value, which make everything contradictory even when nothing mentions them.
     impossible: Vec<Var>,
     step_limit: u64,
+    pub(crate) fact_limit: usize,
     minimize_limit: u64,
     pub(crate) steps_taken: u64,
+    pub(crate) facts_read: u64,
     pub(crate) checks_proofs: bool,
 }
 
@@ -137,8 +141,10 @@ impl Solver {
             layers: Vec::new(),
             impossible: Vec::new(),
             step_limit: Self::DEFAULT_STEP_LIMIT,
+            fact_limit: usize::MAX,
             minimize_limit: u64::MAX,
             steps_taken: 0,
+            facts_read: 0,
             checks_proofs: true,
         }
     }
@@ -149,9 +155,21 @@ impl Solver {
         self.step_limit = steps;
     }
 
+    /// How many facts a question may be about before it is answered with [`Outcome::Unknown`] at once. Memory grows faster than their
+    /// number, and is needed before the first step. At first there is no limit.
+    pub fn set_fact_limit(&mut self, facts: usize) {
+        self.fact_limit = facts;
+    }
+
     /// How many steps all questions took together until now.
     pub fn steps_taken(&self) -> u64 {
         self.steps_taken
+    }
+
+    /// How many facts [`prove_near`](Self::prove_near) and [`prove_beside`](Self::prove_beside) have chosen so far, all questions together.
+    /// To read one takes as long as some hundred steps.
+    pub fn facts_read(&self) -> u64 {
+        self.facts_read
     }
 
     /// How many of these steps [`minimize`](Self::minimize) may take after it found a first solution, which is then the answer if it finds no
@@ -579,6 +597,9 @@ impl Solver {
     }
 
     fn run_within(&mut self, budget: &mut u64) -> Outcome {
+        if self.facts.len() > self.fact_limit {
+            return Outcome::Unknown(Reason::FactLimit);
+        }
         self.update_layers(budget);
         let engine = innermost(&mut self.layers);
         let end = engine.work() + *budget;

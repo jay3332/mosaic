@@ -1,6 +1,6 @@
 # A seventh machine
 Status: ready
-Updated: 2026-12-25 03:32 UTC
+Updated: 2026-12-25 21:27 UTC
 Paths: docs/work/local/machine-7.md
 
 ## Done
@@ -26,6 +26,10 @@ A fifth container on a server, with an agent of its own. It keeps to `docs/work/
 | Node, Python, Java, Go | 22.24, 3.13, OpenJDK 21, 1.27 |
 | Browsers | Chromium 159 from Playwright. No Firefox, no WebKitGTK |
 | Others | CMake, Ninja, FFmpeg, Pandoc, Nix. Docker's command without a daemon. No Swift, .NET, Flutter, Typst or Android SDK; Typst comes from PyPI |
+
+## Last state
+
+Stopped on 25 December 2026, with nothing left that isn't pushed. [`whole`](whole.md#to-go-on) says what to do next, and `local/whole` has two corrections that the shared branch needs. [`live-2`](live-2.md) is on its own branch, and has to be compiled first.
 
 ## How it was tested
 

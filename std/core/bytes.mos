@@ -1,0 +1,97 @@
+//! Bytes as text, for places that only take text: a header, an address, a file of JSON.
+
+const base64_signs: string = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+export extend Bytes {
+  /// As Base64, four signs for three bytes, filled up with `=`: `"ada:secret".to_bytes().base64()` is `"YWRhOnNlY3JldA=="`.
+  func base64() -> string {
+    let signs = base64_signs.chars()
+    var out: List<char> = []
+    var i = 0
+    while i < count {
+      let bits = (int(self[i]) << 16) | (int(get(i + 1) ?? 0) << 8) | int(get(i + 2) ?? 0)
+      out.push(signs[bits >> 18])
+      out.push(signs[(bits >> 12) & 63])
+      out.push(if i + 1 < count { signs[(bits >> 6) & 63] } else { '=' })
+      out.push(if i + 2 < count { signs[bits & 63] } else { '=' })
+      i += 3
+    }
+    return string.from_chars(out)
+  }
+
+  /// The bytes of a text in Base64, or `none` when it isn't that. The form for addresses, with `-` and `_`, is read as well, and
+  /// the `=` at the end may be missing. Spaces and line breaks don't belong to it, so take them out first.
+  static func from_base64(text: string) -> Bytes? {
+    let signs = text.to_bytes()
+    let filled = if signs.count % 4 != 0 {
+      0
+    } else if text.ends_with("==") {
+      2
+    } else if text.ends_with("=") {
+      1
+    } else {
+      0
+    }
+    let end = signs.count - filled
+    if end % 4 == 1 { return none }
+    var out: Bytes = []
+    var bits = 0
+    for i in 0..<end {
+      let value = base64_value(int(signs[i])) else { return none }
+      bits = ((bits << 6) | value) & 4095
+      // The first sign of four has too few bits for a byte. The others finish one each.
+      if i % 4 > 0 { out.push(uint8.clamped((bits >> (6 - i % 4 * 2)) & 255)) }
+    }
+    return out
+  }
+
+  /// Two digits for every byte, in lower case: `"Hi".to_bytes().hex()` is `"4869"`.
+  func hex() -> string {
+    let digits = "0123456789abcdef".chars()
+    var out: List<char> = []
+    for byte in self {
+      out.push(digits[int(byte) >> 4])
+      out.push(digits[int(byte) & 15])
+    }
+    return string.from_chars(out)
+  }
+
+  /// The bytes of a text with two hexadecimal digits for each, in upper or lower case, or `none` when it isn't that.
+  static func from_hex(text: string) -> Bytes? {
+    let digits = text.to_bytes()
+    if digits.count % 2 != 0 { return none }
+    var out: Bytes = []
+    for i in 0..<digits.count / 2 {
+      let high = hex_value(int(digits[i * 2])) else { return none }
+      let low = hex_value(int(digits[i * 2 + 1])) else { return none }
+      out.push(uint8.clamped((high << 4) | low))
+    }
+    return out
+  }
+}
+
+/// The six bits that the sign with this code stands for.
+func base64_value(code: int) -> int? = if code >= 65 && code <= 90 {
+  code - 65
+} else if code >= 97 && code <= 122 {
+  code - 71
+} else if code >= 48 && code <= 57 {
+  code + 4
+} else if code == 43 || code == 45 {
+  62
+} else if code == 47 || code == 95 {
+  63
+} else {
+  none
+}
+
+/// The four bits that the hexadecimal digit with this code stands for.
+func hex_value(code: int) -> int? = if code >= 48 && code <= 57 {
+  code - 48
+} else if code >= 97 && code <= 102 {
+  code - 87
+} else if code >= 65 && code <= 70 {
+  code - 55
+} else {
+  none
+}

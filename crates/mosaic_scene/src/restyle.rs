@@ -3,11 +3,12 @@
 use std::rc::Rc;
 
 use mosaic_abi::{Extent, Interaction, NodeKind, PropId, Sticky, Tristate};
-use mosaic_layout::LayoutStyle;
+use mosaic_layout::{Edges, LayoutStyle};
 
 use crate::layer::Limits;
 use crate::look::{Inherited, Look, case, set_layout, yes};
 use crate::node::{Content, Flags, NIL, Node, bit, dirty};
+use crate::picture::{Shows, pictures_of};
 use crate::sheet::{Group, Holding, Rule, Stack};
 use crate::{Facts, Fill, Motion, Scene, Value, access, edit, motion};
 
@@ -19,6 +20,7 @@ struct NodeFacts<'a> {
     state: u8,
     dark: bool,
     reduced_motion: bool,
+    can_hover: bool,
     self_width: f32,
     window_width: f32,
     slots: &'a [Value],
@@ -33,6 +35,9 @@ impl Facts for NodeFacts<'_> {
     }
     fn reduced_motion(&self) -> bool {
         self.reduced_motion
+    }
+    fn can_hover(&self) -> bool {
+        self.can_hover
     }
     fn self_width(&self) -> f32 {
         self.self_width
@@ -88,6 +93,7 @@ impl Scene {
             state: node.state,
             dark: self.themes[usize::from(node.theme)].dark,
             reduced_motion: self.reduced_motion,
+            can_hover: self.can_hover,
             self_width: if stack.asks.self_width {
                 self.component_width(ix)
             } else {
@@ -99,7 +105,7 @@ impl Scene {
     }
 
     /// The rules that hold for a node, by its bits.
-    fn holding(&self, node: &Node, ix: u32, stack: &Stack) -> Holding {
+    pub(crate) fn holding(&self, node: &Node, ix: u32, stack: &Stack) -> Holding {
         stack.all_holding(node.rules, |rule| self.facts(node, ix, stack).hold(rule))
     }
 
@@ -406,7 +412,7 @@ impl Scene {
     }
 
     /// Brings a node's layout style up to date with what the scene itself adds: room for items of a lazy container
-    /// that don't exist, and sizes relative to the anchor of a layer.
+    /// that don't exist, sizes relative to the anchor of a layer, and the edges of the window that the system covers.
     pub(crate) fn adjust_layout(&mut self, ix: u32) {
         let node = &self.nodes[ix];
         let pads = node.lazy().map_or((0.0, 0.0), |lazy| lazy.pads);
@@ -414,7 +420,14 @@ impl Scene {
             .layer()
             .map(|layer| (layer.limits, layer.is_in_window()));
         let base = node.base_layout().clone();
-        if pads == (0.0, 0.0) && layer.is_none() {
+        let [top, right, bottom, left] = self.window.insets;
+        let covered = (ix == self.root && self.window.insets != [0.0; 4]).then_some(Edges {
+            top,
+            end: if self.rtl { left } else { right },
+            bottom,
+            start: if self.rtl { right } else { left },
+        });
+        if pads == (0.0, 0.0) && layer.is_none() && covered.is_none() {
             if self.nodes[ix]
                 .own
                 .as_ref()
@@ -426,7 +439,13 @@ impl Scene {
             }
             return;
         }
-        let style = adjusted(&base, pads, layer);
+        let mut style = adjusted(&base, pads, layer);
+        if let Some(covered) = covered {
+            style.pad.top += covered.top;
+            style.pad.end += covered.end;
+            style.pad.bottom += covered.bottom;
+            style.pad.start += covered.start;
+        }
         let node = &mut self.nodes[ix];
         node.own().base = Some(base);
         if !same_layout(&node.layout, &style) {
@@ -465,6 +484,16 @@ impl Scene {
         for fill in [&look.background, &look.scrim] {
             if let Fill::Paint(paint) = fill {
                 self.want_pictures(&paint.clone());
+            }
+        }
+        let was = self.nodes[ix].look.clone();
+        for (place, old, new) in [
+            (Shows::Background, &was.background, &look.background),
+            (Shows::Scrim, &was.scrim, &look.scrim),
+        ] {
+            if matches!(old, Fill::Paint(_)) && old != new {
+                let (old, new) = (pictures_of(old), pictures_of(new));
+                self.pictures.replace(ix, place, &old, &new);
             }
         }
         if look.z != 0
@@ -506,7 +535,10 @@ impl Scene {
     fn update_inherited(&mut self, ix: u32) {
         let node = &self.nodes[ix];
         let from = match node.parent {
-            NIL => Rc::default(),
+            NIL => Rc::new(Inherited {
+                rtl: self.rtl,
+                ..Inherited::default()
+            }),
             parent => self.nodes[parent].inherited.inside(),
         };
         let from = match node.own_theme() {
@@ -563,6 +595,8 @@ impl Scene {
             old.focus_ring != new.focus_ring && shows_ring,
             old.color != new.color,
         );
+        let resizes = old.text.line != new.text.line;
+        let turns = old.rtl != new.rtl;
         match node.kind {
             NodeKind::Text | NodeKind::Span | NodeKind::TextInput => {
                 if reshapes {
@@ -571,19 +605,53 @@ impl Scene {
                     self.repaint_text(ix);
                 }
             }
-            NodeKind::Icon if color => self.mark_paint(ix, Flags::REPAINT),
+            NodeKind::Icon => {
+                // Without a size it is as high as a line.
+                if resizes {
+                    self.mark_layout(ix, false);
+                }
+                if resizes || color {
+                    self.mark_paint(ix, Flags::REPAINT);
+                }
+            }
             _ => {}
         }
         if ring {
             self.mark_paint(ix, Flags::REPAINT);
         }
+        if turns {
+            self.turn_round(ix);
+        }
         self.dirty_children(ix, dirty::INHERITED);
+    }
+
+    /// Start is at the other side of a node than before.
+    fn turn_round(&mut self, ix: u32) {
+        let node = &mut self.nodes[ix];
+        if let Some(scroll) = node.scroll_mut() {
+            scroll.offset.x = -scroll.offset.x;
+        }
+        if let Content::Canvas(drawing) = &mut node.content {
+            drawing.outdate();
+            self.mark_redraw(ix);
+        }
+        // Some icons are shown the other way round.
+        if self.nodes[ix].kind == NodeKind::Icon {
+            self.dirty(ix, dirty::CONTENT);
+        }
+        self.mark_layout(ix, true);
+        if !self.nodes[ix].has(Flags::FRESH) {
+            // Where it was painted can't be told from how it is now.
+            self.damage.all();
+            self.recount();
+            crate::access::moved(self);
+        }
     }
 
     fn make_inherited(&mut self, ix: u32, from: &Rc<Inherited>) -> Inherited {
         let mut made = (**from).clone();
         self.build(ix, Group::Inherited, |scene, prop, value| {
-            made.set(prop, value, from, scene.fonts.get_mut());
+            made.set(prop, value, from, &mut scene.fonts.borrow_mut());
         });
         made
     }
@@ -640,13 +708,18 @@ impl Scene {
         });
         self.pictures.want(new.source);
         let node = &mut self.nodes[ix];
-        let before = match &node.content {
+        let old = match &node.content {
             Content::Image(image) if *image == new => return,
-            Content::Image(image) => self.pictures.size(image.source),
-            _ => crate::Size::default(),
+            Content::Image(image) => image.source,
+            _ => crate::ImageRef(0),
         };
         node.content = Content::Image(new);
-        if before != self.pictures.size(new.source) {
+        let before = self.pictures.shown_size(ix, old);
+        if old != new.source {
+            self.pictures
+                .replace(ix, Shows::Content, &[old], &[new.source]);
+        }
+        if before != self.pictures.shown_size(ix, new.source) {
             self.mark_layout(ix, false);
         }
         self.mark_paint(ix, Flags::REPAINT);
@@ -655,11 +728,13 @@ impl Scene {
     fn update_icon(&mut self, ix: u32) {
         let mut icon = None;
         let mut lines = f32::NAN;
+        let mut mirror = true;
         self.each_value(ix, Group::Content, |prop, value| match (prop, value) {
             (PropId::Data, Value::Icon(data)) => icon = Some(data.clone()),
             (PropId::Data, _) => icon = None,
             (PropId::StrokeWidth, Value::F32(v)) => lines = *v,
             (PropId::StrokeWidth, _) => lines = f32::NAN,
+            (PropId::Mirror, value) => mirror = *value != Value::Bool(false),
             _ => {}
         });
         let new = icon.map(|icon| {
@@ -670,9 +745,11 @@ impl Scene {
             } else {
                 own
             };
-            let (number, path) = self.pictures.icon(&icon);
+            let mirrored = self.nodes[ix].is_rtl() && mirror && icon.mirrored;
+            let (number, path) = self.pictures.icon(&icon, mirrored);
             Box::new(crate::picture::IconNode {
                 icon,
+                mirrored,
                 lines,
                 number,
                 path,
@@ -686,12 +763,24 @@ impl Scene {
         if old == new.as_ref() {
             return;
         }
-        let resized = old.map(|i| i.icon.size) != new.as_ref().map(|i| i.icon.size);
+        // It is as large as a line of text, whatever it shows, but nothing has no size.
+        let resized = old.is_some() != new.is_some();
+        // One that is mirrored is turned the other way.
+        let is_turned = node.is_mirrored() != new.as_ref().is_some_and(|new| new.mirrored);
+        if is_turned {
+            self.remember(ix);
+        }
+        let node = &mut self.nodes[ix];
         node.content = new.map_or(Content::None, Content::Icon);
         if resized {
             self.mark_layout(ix, false);
         }
-        self.mark_paint(ix, Flags::REPAINT);
+        let what = if is_turned {
+            Flags::REPAINT.and(Flags::MOVED)
+        } else {
+            Flags::REPAINT
+        };
+        self.mark_paint(ix, what);
     }
 }
 
@@ -736,6 +825,7 @@ fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
         gap,
         line_gap,
         columns,
+        rows,
         column_span,
         row_span,
         align,
@@ -761,7 +851,7 @@ fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
         && (align, align_self) == (&b.align, &b.align_self)
         && (justify, axis, sticky) == (&b.justify, &b.axis, &b.sticky)
         && (clip, beside) == (&b.clip, &b.beside)
-        && columns == &b.columns
+        && (columns, rows) == (&b.columns, &b.rows)
 }
 
 #[cfg(test)]

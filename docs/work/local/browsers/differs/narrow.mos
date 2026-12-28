@@ -1,0 +1,6 @@
+app Narrow {
+  title = "Narrow"
+  window Main(width: 900px, height: 700px) {
+    Column(align: .start) { Text("No Input Device", width: 0px) }
+  }
+}

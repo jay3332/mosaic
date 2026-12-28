@@ -2,6 +2,7 @@
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::opt::evaluate::Evaluator;
+use mosaic_ir::stacks::{Stacks, Window};
 use mosaic_ir::{Expr, Program, ThemeId, TokenId, TyId};
 
 use crate::consts::STEPS;
@@ -44,6 +45,8 @@ pub struct TokenValue {
 /// assert!(matches!(value.kind, ExprKind::Const(Const::Color(0x0a5f7aff))));
 /// ```
 pub fn token_values(program: &Program, themes: &[ThemeId]) -> Vec<TokenEntry> {
+    let stacks = Stacks::of(program);
+    let window = stacks.window(Window::default());
     let mut evaluator = Evaluator::new(program, STEPS);
     let mut entries: Vec<TokenEntry> = program
         .tokens
@@ -59,7 +62,8 @@ pub fn token_values(program: &Program, themes: &[ThemeId]) -> Vec<TokenEntry> {
         .collect();
     for theme in themes {
         let of = &program.themes[*theme];
-        let values = evaluator.tokens(|id| of.values.get(id));
+        let pile = stacks.on(window, *theme, None);
+        let values = stacks.table(program, &mut evaluator, pile);
         for entry in &mut entries {
             let span = of.spans.get(entry.id).copied().unwrap_or(of.span);
             entry.values.push(TokenValue {

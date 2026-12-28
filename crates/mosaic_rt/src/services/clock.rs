@@ -1,6 +1,7 @@
 //! Time and random numbers.
 
 use crate::abi::Op;
+use crate::ops::FrameWait;
 use crate::runtime::with;
 
 /// What a test sees: always the same.
@@ -78,8 +79,11 @@ unsafe extern "C" {
 pub extern "C" fn mos_clock_frame(op: *mut Op) {
     with(|rt| {
         let ticket = rt.ops.add(op);
-        let since = rt.time;
-        rt.ops.frames.push((ticket, since));
+        rt.ops.frames.push(FrameWait {
+            ticket,
+            since: rt.time,
+            last: rt.last_frame,
+        });
     });
 }
 

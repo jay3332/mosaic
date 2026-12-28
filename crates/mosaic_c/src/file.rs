@@ -109,6 +109,8 @@ pub struct Pieces<'a> {
     homes: Option<(&'a Homes, u32)>,
     /// Functions that were started, and whether all of their text is there.
     funcs: HashMap<FuncId, bool>,
+    /// The same for functions as values.
+    values: HashMap<FuncId, bool>,
     declared: HashSet<Item>,
     /// Pieces of components that were started, and whether they are complete.
     views: HashMap<Item, bool>,
@@ -132,6 +134,7 @@ impl<'a> Pieces<'a> {
             lowered,
             homes,
             funcs: HashMap::default(),
+            values: HashMap::default(),
             declared: HashSet::default(),
             views: HashMap::default(),
             wires: Vec::new(),
@@ -190,12 +193,14 @@ impl<'a> Pieces<'a> {
     pub fn need(&mut self, cx: &Cx, item: Item) {
         match item {
             Item::Func(func) => return self.need_function(cx, func),
+            Item::FuncValue(func) => return self.need_func_value(cx, func),
             Item::Global(id) if self.is_elsewhere(cx, id) => return self.declare_global(cx, id),
             Item::InstName(_)
             | Item::Inst(_)
             | Item::Frame(..)
             | Item::Computed(..)
             | Item::Setter(..)
+            | Item::Usual(..)
             | Item::Shown(..)
             | Item::Lazy(..)
             | Item::StandIn(_)
@@ -225,6 +230,7 @@ impl<'a> Pieces<'a> {
             Item::At(ty, op) => cx.define_at(self, ty, op),
             Item::MapList(map, part, list) => cx.define_map_list(self, map, part, list),
             Item::Default(of, field) => cx.define_default(self, of, field),
+            Item::PartDefault(of, case, part) => cx.define_part_default(self, of, case, part),
             Item::Cases(of) => {
                 if cx.program.enums[of]
                     .cases
@@ -242,7 +248,6 @@ impl<'a> Pieces<'a> {
             }
             Item::Languages => self.push(crate::code::locale::PLACE),
             Item::LocaleHere(ty) => cx.define_locale_here(self, ty),
-            Item::FuncValue(func) => cx.define_func_value(self, func),
             Item::Closure(func) => cx.define_closure(self, func),
             Item::ClosureKind(func) => cx.define_closure_kind(self, func),
             Item::Global(id) => cx.define_global(self, id),
@@ -282,6 +287,22 @@ impl<'a> Pieces<'a> {
                 self.views.insert(item, false);
                 host.define(self, item);
                 self.views.insert(item, true);
+            }
+        }
+    }
+
+    fn need_func_value(&mut self, cx: &Cx, func: FuncId) {
+        match self.values.get(&func) {
+            Some(true) => {}
+            Some(false) => {
+                if self.declared.insert(Item::FuncValue(func)) {
+                    cx.declare_func_value(self, func);
+                }
+            }
+            None => {
+                self.values.insert(func, false);
+                cx.define_func_value(self, func);
+                self.values.insert(func, true);
             }
         }
     }
@@ -445,6 +466,7 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
         libraries: cx.libraries(&pieces.foreign),
         problems: pieces.problems,
         header: None,
+        card: None,
     }
 }
 
@@ -525,6 +547,7 @@ fn assemble_parts(
         libraries: cx.libraries(&foreign),
         problems,
         header: None,
+        card: None,
     }
 }
 
@@ -567,6 +590,9 @@ fn finish(cx: &Cx, paths: &[String], name: &str, text: &str) -> String {
     );
     if text.contains("mos_lanes16_") {
         out.push_str("#include \"mosaic/lanes.h\"\n");
+    }
+    if text.contains("static const mos_shader ") {
+        out.push_str("#include <math.h>\n");
     }
     out.push('\n');
     if !cx.options.develop {

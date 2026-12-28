@@ -53,7 +53,7 @@ const LEADING_WORDS = [
 ];
 
 /** Contextual keywords that start a member of a component, and are names in every expression. */
-const MEMBER_WORDS = ['mount', 'semantics', 'spec'];
+const MEMBER_WORDS = ['mount', 'page', 'semantics', 'spec'];
 
 /** @param {string[]} words */
 const names = ($, ...words) => words.map(w => prec.left(PREC.word, alias(w, $.identifier)));
@@ -91,6 +91,8 @@ export default grammar({
   conflicts: $ => [
     // `(a, b)` is a tuple, or the parameters of a lambda when `=>` follows.
     [$._plain_expression, $.lambda_parameter],
+    // `(int, string)` is a tuple, or what a function takes when `->` follows.
+    [$.tuple_type, $._function_type_parameters],
   ],
 
   rules: {
@@ -165,6 +167,7 @@ export default grammar({
 
     function_declaration: $ => seq(
       optional($.modifiers),
+      optional('const'),
       'func',
       field('name', choice(alias($._member_name, $.identifier), $.type_identifier)),
       optional(field('type_parameters', $.type_parameters)),
@@ -223,7 +226,11 @@ export default grammar({
     ),
     enum_case: $ => seq('case', field('name', $._any_name), optional(field('payload', $.payload))),
     payload: $ => seq('(', commaSep($.payload_part), ')'),
-    payload_part: $ => seq(optional(seq(field('name', $._lower_name), ':')), field('type', $.type)),
+    payload_part: $ => seq(
+      optional(seq(field('name', $._lower_name), ':')),
+      field('type', $.type),
+      optional($._initializer),
+    ),
 
     type_declaration: $ => prec.right(seq(
       optional($.modifiers),
@@ -301,6 +308,7 @@ export default grammar({
       $.watch_declaration,
       $.mount_declaration,
       $.semantics_declaration,
+      $.page_declaration,
       $.spec_block,
       $.gesture_state,
       $.platform_impl,
@@ -342,6 +350,7 @@ export default grammar({
     )),
     mount_declaration: $ => seq('mount', optional($.needs_clause), field('body', $.block)),
     semantics_declaration: $ => seq('semantics', field('arguments', $.arguments)),
+    page_declaration: $ => seq('page', field('arguments', $.arguments)),
 
     spec_block: $ => seq('spec', '{', repeat(seq($._spec_clause, optional($._end))), '}'),
     _spec_clause: $ => choice($.given_clause, $.assert_clause, $.budget_clause),
@@ -388,7 +397,7 @@ export default grammar({
       '{',
       repeat(seq(
         choice($.token_group, $.token_declaration, $.theme_use, $.function_declaration),
-        optional($._end),
+        optional(choice(',', $._end)),
       )),
       '}',
     ),
@@ -496,7 +505,7 @@ export default grammar({
       field('name', $.type_identifier),
       '{',
       repeat(seq(
-        choice($.app_setting, $.app_targets, $.app_route, $.app_provide, $.app_window),
+        choice($.app_setting, $.app_targets, $.app_route, $.app_provide, $.app_window, $.event_handler),
         optional($._end),
       )),
       '}',
@@ -547,7 +556,9 @@ export default grammar({
       '->',
       field('return_type', $.type),
     )),
-    _function_type_parameters: $ => seq('(', commaSep($.type), ')'),
+    _function_type_parameters: $ => seq('(', commaSep(choice($.type, $.named_type)), ')'),
+    // `(at: int) -> string`
+    named_type: $ => seq(field('name', $._name), ':', field('type', $.type)),
 
     // Statements
 
@@ -771,7 +782,7 @@ export default grammar({
     )),
 
     match_expression: $ => seq('match', field('value', $.expression), field('body', $.match_body)),
-    match_body: $ => seq('{', repeat(seq($.match_arm, optional($._end))), '}'),
+    match_body: $ => seq('{', repeat(seq($.match_arm, optional(choice(',', $._end)))), '}'),
     match_arm: $ => prec.right(seq(
       'case',
       field('pattern', $.pattern),

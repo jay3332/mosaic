@@ -146,6 +146,9 @@ impl<'p> Scan<'p> {
                 .filter_map(|f| f.default.as_ref())
                 .for_each(|code| self.code(code));
         }
+        for case in program.enums.iter().flat_map(|e| &e.cases) {
+            (case.defaults.iter().flatten()).for_each(|code| self.code(code));
+        }
         program.contexts.iter().for_each(|c| self.code(&c.default));
         program.globals.iter().for_each(|g| self.code(&g.value));
         for (_, provided) in program.app.iter().flat_map(|app| &app.provides) {
@@ -175,6 +178,7 @@ impl<'p> Scan<'p> {
             open.push(test.func);
             params(&program.funcs[test.func]).for_each(|ty| self.open_type(ty));
         }
+        open.extend(program.app.iter().filter_map(|app| app.on_stop));
         for func in open {
             self.open_funcs[func.index()] = true;
         }
@@ -348,7 +352,7 @@ impl Visitor for Scan<'_> {
                 let f = &self.program.funcs[*func];
                 self.calls[func.index()] += u32::from(args.len() + 1 >= f.params as usize);
             }
-            ExprKind::Closure(func, _) if self.is_outside => {
+            ExprKind::Closure(func, _) | ExprKind::Background(func, _) if self.is_outside => {
                 self.open_captures[func.index()] = true;
                 let f = &self.program.funcs[*func];
                 params(f).for_each(|ty| self.open_type(ty));

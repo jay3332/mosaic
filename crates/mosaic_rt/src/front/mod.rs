@@ -8,6 +8,8 @@ mod headless;
 mod key_names;
 #[cfg(feature = "desktop")]
 mod keys;
+#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal"))]
+mod places;
 #[cfg(feature = "headless")]
 mod png;
 #[cfg(feature = "headless")]
@@ -116,11 +118,49 @@ pub(crate) fn new_scene() -> Scene {
     fonts.set_loader(crate::fonts::load);
     let (is_small, language) = with(|rt| (rt.app.optimize == MEMORY, rt.language.clone()));
     fonts.set_locale(&language);
+    for font in own_fonts() {
+        // What isn't a font was said when the program was built.
+        _ = fonts.register(font.clone());
+    }
     if is_small {
         // Enough for a few styles and a Latin script. More text is shaped again more often.
         fonts.set_word_cache(32 << 10);
     }
     Scene::new(fonts)
+}
+
+/// Measures texts while there is no window.
+pub(crate) fn ruler() -> mosaic_scene::Ruler {
+    #[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
+    if !is_terminal() {
+        return new_scene().ruler();
+    }
+    #[cfg(feature = "terminal")]
+    let fonts = mosaic_text::FontDb::cells(mosaic_text::Cells {
+        width: mosaic_tui::CELL_WIDTH,
+        height: mosaic_tui::CELL_HEIGHT,
+        joins: false,
+    });
+    #[cfg(not(feature = "terminal"))]
+    let fonts = mosaic_text::FontDb::new();
+    mosaic_scene::Scene::new(fonts).ruler()
+}
+
+/// The fonts of the package, which are beside the program. `mosaic build` writes the list.
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "embed",
+    target_family = "wasm"
+))]
+fn own_fonts() -> &'static [mosaic_text::FontData] {
+    static FONTS: std::sync::OnceLock<Vec<mosaic_text::FontData>> = std::sync::OnceLock::new();
+    FONTS.get_or_init(|| {
+        let list = crate::services::files::read_asset("fonts/all.txt").unwrap_or_default();
+        let list = String::from_utf8_lossy(&list);
+        let read = |name| crate::services::files::read_asset(name).ok();
+        list.lines().filter_map(read).map(Into::into).collect()
+    })
 }
 
 /// The fonts that come with Mosaic, in the program or from the folder `MOSAIC_FONTS`.
@@ -149,8 +189,17 @@ fn bundled_fonts() -> mosaic_text::FontDb {
     }
 }
 
-/// Shows a message of the system on another thread.
+/// Asks on another thread whether messages of the system may be shown.
 #[cfg(any(feature = "desktop", feature = "terminal"))]
+fn ask_to_notify(ticket: crate::ops::Ticket) {
+    crate::ops::work("notifications", move || {
+        let answer = crate::ops::Answer::Done(crate::services::tell::ask());
+        crate::ops::arrive(crate::ops::Arrival::Answer(ticket, answer));
+    });
+}
+
+/// Shows a message of the system on another thread, for programs in a terminal.
+#[cfg(feature = "terminal")]
 fn notify(ticket: crate::ops::Ticket, title: String, text: String) {
     // SAFETY: the program has a C string there.
     let app = with(|rt| unsafe { crate::abi::c_text(rt.app.title) });
@@ -162,7 +211,7 @@ fn notify(ticket: crate::ops::Ticket, title: String, text: String) {
 }
 
 /// The title of the first window, until the program changes it.
-#[cfg(any(feature = "desktop", feature = "terminal", target_family = "wasm"))]
+#[cfg(any(feature = "terminal", target_family = "wasm"))]
 fn title_of(app: &'static App) -> &'static str {
     match crate::turns::app_windows(app).first() {
         // SAFETY: it is a constant of the program.
@@ -246,11 +295,18 @@ fn var(name: &str) -> Option<String> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mos_main(
     app: *const App,
-    _argc: c_int,
-    _argv: *const *const c_char,
+    argc: c_int,
+    argv: *const *const c_char,
 ) -> c_int {
     // SAFETY: the caller promises it.
     let app: &'static App = unsafe { &*app };
+    #[cfg(any(feature = "desktop", feature = "headless", feature = "terminal"))]
+    // SAFETY: they come from `main`.
+    unsafe {
+        places::started_with(argc, argv);
+    }
+    #[cfg(not(any(feature = "desktop", feature = "headless", feature = "terminal")))]
+    let _ = (argc, argv);
     // Nothing of the program is left when it is over.
     let code = run(app);
     crate::ops::finish_line();

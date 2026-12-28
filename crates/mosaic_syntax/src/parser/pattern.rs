@@ -201,12 +201,14 @@ impl Parser<'_> {
         let name = self.tok.span;
         self.bump();
         let open = self.tok.span;
-        let closed = self.pair(self.pos).is_some();
+        let last = self.pair(self.pos);
         let mut inner = self
             .list("a pattern", |p| p.starts_pattern().then(|| p.pattern()))
             .into_iter();
         let close = self.prev.span;
-        let edits = if closed {
+        let edits = if inner.len() != 1 {
+            Vec::new()
+        } else if last.is_some_and(|last| self.tokens[last].span == close) {
             vec![
                 self.edit(name.start, open.end, ""),
                 self.edit(close.start, close.end, ""),
@@ -214,14 +216,7 @@ impl Parser<'_> {
         } else {
             vec![self.edit(name.start, name.end, "")]
         };
-        self.report(
-            Diagnostic::error(
-                "syntax.none",
-                name,
-                "an optional holds its value directly, without `Some`",
-            )
-            .fix_edits(FixStatus::Certain, "remove `Some`", edits),
-        );
+        self.without_some(name, edits);
         inner.next().unwrap_or_else(|| self.missing_pattern())
     }
 
@@ -291,11 +286,9 @@ impl Parser<'_> {
         if is_tested || rest.is_some() {
             let shown = self.items_by_get(&parts, rest);
             // What is written in it has no other form that would help.
-            let mut i = 0;
-            self.diagnostics.retain(|d| {
-                i += 1;
-                let is_inside = d.span.start >= span.start && d.span.end <= span.end;
-                !(is_inside && (i > known || d.code == "syntax.spread"))
+            self.drop_lexed(span.start, span.end, Some("syntax.spread"));
+            self.drop_since(known, |d| {
+                d.span.start >= span.start && d.span.end <= span.end
             });
             diagnostic = diagnostic.note(shown);
         } else {

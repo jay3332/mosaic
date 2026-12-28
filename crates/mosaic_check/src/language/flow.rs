@@ -8,7 +8,7 @@
 //! way of values from place to place is kept, where a place is a name with a value: a variable, a property, a field, a parameter, or a
 //! function with its result.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_abi::PropId;
 use mosaic_base::{BitSet, FileId, Idx, IndexVec, Span, Symbol};
@@ -52,7 +52,7 @@ pub(super) struct To {
     pub place: Option<Span>,
     pub role: Role,
     /// What `by` gives a text to choose by.
-    pub cases: Option<Rc<[String]>>,
+    pub cases: Option<Arc<[String]>>,
 }
 
 impl To {
@@ -129,7 +129,7 @@ pub(super) struct Found<'a> {
     pub role: Role,
     /// The components in whose braces it stands, the innermost last.
     pub inside: Vec<Symbol>,
-    pub cases: Option<Rc<[String]>>,
+    pub cases: Option<Arc<[String]>>,
 }
 
 /// A part of a text.
@@ -177,7 +177,7 @@ pub(super) struct Flow<'c, 'a> {
     /// Types of names that could have one in the source.
     pub types: Map<Span, TyId>,
     /// How components look from outside.
-    pub sigs: Map<CompId, Rc<ViewSig>>,
+    pub sigs: Map<CompId, Arc<ViewSig>>,
     pub seen: BitSet,
     /// Where the code is that is looked at.
     pub comp: Option<CompId>,
@@ -418,7 +418,10 @@ impl<'c, 'a> Flow<'c, 'a> {
             | ExprKind::Error => Value::default(),
             ExprKind::Local(id) => self.of_place(self.local(*id)),
             ExprKind::Cell(id) => self.of_place(self.cell(*id)),
-            ExprKind::Global(id) => self.of_place(Some(self.c.globals[*id].ast.name.span)),
+            ExprKind::Known(id) => self.of_place(self.cell(*id)).whole(),
+            ExprKind::Global(id) => {
+                self.of_place(self.c.globals.get(*id).map(|global| global.ast.name.span))
+            }
             ExprKind::ServiceCell(id, cell) => self.of_place(self.service_cell(*id, *cell)),
 
             ExprKind::Binary(_, a, b) | ExprKind::And(a, b) | ExprKind::Or(a, b) => {
@@ -534,7 +537,10 @@ impl<'c, 'a> Flow<'c, 'a> {
                 }
                 Value::default()
             }
-            ExprKind::Closure(id, captures) => self.closure(*id, captures, to, &[]),
+            // The task of a work has one part, as a function without parameters.
+            ExprKind::Closure(id, captures) | ExprKind::Background(id, captures) => {
+                self.closure(*id, captures, to, &[])
+            }
 
             ExprKind::Block(stmts, value) => {
                 for stmt in stmts {

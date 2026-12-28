@@ -1,6 +1,7 @@
 //! Functions, globals and methods of TypeScript, Swift, Kotlin, Dart, Python and Rust.
 
 use super::testing::{RENDER, TIME};
+use super::types::ADDRESS;
 use super::{Foreign, gone, like, near, same};
 
 const STATE: &str = "Declare what a component remembers with `state count = 0`, and change it by assigning: `count += 1`.";
@@ -8,6 +9,12 @@ const DERIVED: &str = "Declare it with `computed total = …`. It is always up t
 const OKLCH: &str = "`oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue. `rgb(204, 40, 39)` takes the usual channels.";
 pub(super) const CHANNELS: &str = "A shader gives a `Color`, which comes from `rgb(204, 40, 39)`, `oklch(0.6, 0.15, 30.0)`, a token such as `color.accent`, or `a.mix(b, 50%)`.";
 const GRADIENT: &str = "`gradient([color.accent, color.danger], angle: 90deg)` spreads colors along a line, and `.linear`, `.radial` and `.conic` take the place of each one: `Stop(color.accent, at: 0%)`.";
+const VECTORS: &str = "`float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.";
+const MIX: &str = "`a.mix(b, 50%)` is for colors, `a.mix(b, 0.5)` for `float2`, `float3` and `float4`, and `a.lerp(b, 0.5)` for a `float`.";
+const PIXEL: &str = "`func pixel(at: Point, size: Size) -> Color` knows where it is by its parameters: `at.x / size.width` goes from 0 to 1.";
+const SHADER_TIME: &str = "A `draw` gets what changes as a parameter: `draw Waves(time: Duration) { … }`, and an `animate` or `clock.frame()` changes the state that is given.";
+const SMOOTH: &str =
+    "It is `t * t * (3.0 - 2.0 * t)` for `let t = ((x - low) / (high - low)).clamp(0.0, 1.0)`.";
 const PATH: &str = "a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.";
 /// Where the values of a theme are.
 pub(crate) const OWN_THEME: &str = "a view reads the tokens of the theme that it stands in: `color.accent`, `space.md`. An argument `theme: Mine` gives it and everything inside another one.";
@@ -19,8 +26,9 @@ const TASK: &str = "Calling an async function in a handler starts a task, and `s
 const FUNCTIONS: &str = "Functions need no wrapper: declare a `func` in the component, or write `x => …` where it is used.";
 const REFERENCE: &str = "For a value, use `state`. A view gets a name by `id: \"search\"`, and `focus.to(\"search\")` gives it the focus.";
 const CONTEXT: &str = "Declare a `context` with a default, give it a value with `provide`, and read it with `consume`.";
+const PLATFORM: &str = "`system.platform()` is a text such as `\"web\"`, `\"ios\"` or `\"macos\"`.";
 const MATH: &str = "Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.";
-const WAIT: &str = "`await clock.sleep(300ms)` waits, in an `async func`, a `watch`, a `mount` or a handler. To repeat something, wait in a loop: `while true { tick()  await clock.sleep(1s) }`.";
+const WAIT: &str = "`await clock.sleep(300ms)` waits, in an `async func`, a `watch`, a `mount` or a handler. To repeat something, wait in a loop: `while true { tick(); await clock.sleep(1s) }`.";
 const PARSE: &str =
     "`int.parse(text)` and `float.parse(text)` give `none` if the text is not a number.";
 const TEXT: &str = "Values go into a text with `$`: `\"$count of ${items.count}\"`.";
@@ -39,6 +47,9 @@ const OK: &str = "`.ok(value)` and `.error(reason)` make a `Result`.";
 const EXPECT: &str =
     "`expect` takes a condition: `expect view.text == \"3\"`, `expect items.contains(x)`.";
 const NOTHING: &str = "A missing value is `none`.";
+
+/// Functions of shaders whose names stand for other things without the parentheses.
+pub(crate) const ONLY_CALLED: &[&str] = &["length", "distance", "dot", "mix", "step"];
 
 pub(super) const VALUES: &[Foreign] = &[
     // Printing
@@ -97,8 +108,25 @@ pub(super) const VALUES: &[Foreign] = &[
         "gradient([color.accent, color.danger])",
         GRADIENT,
     ),
-    gone("vec3", CHANNELS),
-    gone("vec4", CHANNELS),
+    // Shaders
+    near("vec2", "float2", VECTORS),
+    near("vec3", "float3", VECTORS),
+    near("vec4", "float4", VECTORS),
+    near("gl_FragColor", "return", CHANNELS),
+    near("fragColor", "return", CHANNELS),
+    near("iTime", "", SHADER_TIME),
+    near("iResolution", "size", PIXEL),
+    near("uv", "at", PIXEL),
+    near("fragCoord", "at", PIXEL),
+    near("length", "v.length", VECTORS),
+    near("distance", "(a - b).length", VECTORS),
+    near("normalize", "v.normalized", VECTORS),
+    near("dot", "a.dot(b)", VECTORS),
+    near("mix", "a.mix(b, 0.5)", MIX),
+    near("lerp", "a.lerp(b, 0.5)", MIX),
+    near("fract", "x - x.floor()", ""),
+    near("step", "if x < edge { 0.0 } else { 1.0 }", ""),
+    near("smoothstep", "t * t * (3.0 - 2.0 * t)", SMOOTH),
     near("hsla", "oklch(0.6, 0.15, 250.0)", OKLCH),
     near("lab", "oklch(0.6, 0.15, 250.0)", OKLCH),
     near("useEffect", "watch", EFFECT),
@@ -246,9 +274,19 @@ pub(super) const VALUES: &[Foreign] = &[
     ),
     near("crypto", "random.id()", ""),
     near("uuid", "random.id()", ""),
+    near("encodeURIComponent", "url.encode(text)", ""),
+    near("decodeURIComponent", "url.decode(text)", ""),
+    near("btoa", "text.to_bytes().base64()", ""),
+    near("atob", "Bytes.from_base64(text)", ""),
+    near("URL", "Url", ADDRESS),
     near("Promise", "", SETTLED),
     // Functions that are members or operators
     near("abs", "x.abs()", MATH),
+    near("tan", "x.tan()", MATH),
+    near("platform", "system.platform()", PLATFORM),
+    near("isWeb", "system.platform() == \"web\"", ""),
+    near("isIOS", "system.platform() == \"ios\"", ""),
+    near("isAndroid", "system.platform() == \"android\"", ""),
     near("sqrt", "x.sqrt()", MATH),
     near("pow", "x.pow(2.0)", MATH),
     near("round", "x.round()", MATH),
@@ -277,7 +315,7 @@ pub(super) const VALUES: &[Foreign] = &[
     near(
         "stride",
         "0..<n",
-        "A range has every number. For each second one, count half as far and double it: `for i in 0..<5 { let even = i * 2 … }`.",
+        "A range has every number. For each second one, count half as far: `for i in 0..<5 { print(\"${i * 2}\") }`.",
     ),
     near("enumerate", "items.enumerated()", ""),
     near("zip", "a.zip(b)", ""),
@@ -348,9 +386,10 @@ const UNWRAP: &str = "`x ?? other` gives another value when there is none, and `
 const AWAIT: &str =
     "Write `await` in front of the call, in an `async func`, and go on in the next line.";
 const FAILED: &str =
-    "The result is a value: `match result { case ok(value) => …  case error(reason) => … }`.";
+    "The result is a value: `match result { case ok(value) => …, case error(reason) => … }`.";
 const UNITS: &str = "A unit stands directly after its number: `16px`, `1.5s`, `90deg`.";
 const LETTERS: &str = "`text.chars()` gives the characters, and `text.slice(2, 3)` a part.";
+const JOINS: &str = "The `map` of an optional gives one optional, also when the function gives one itself: `text.map(int.parse)`.";
 const KEYED: &str =
     "A map gives the value of a key, or `none`, by `map[key]`, and `map[key] = value` sets it.";
 
@@ -410,6 +449,11 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "`entries` is written without parentheses, as are `keys` and `values`.",
     ),
     near("iter_keys", "keys", ""),
+    near(
+        "keyCode",
+        "is",
+        "`k.is(.enter)` says which key it is, and `k.text` is what it types.",
+    ),
     // Changing
     same("push_back", "push"),
     near(
@@ -479,6 +523,9 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("filterMap", "compact_map"),
     same("concatMap", "flat_map"),
     like("expand", "flat_map"),
+    same("flatMap", "flat_map"),
+    near("flatMap", "map", JOINS),
+    near("andThen", "map", JOINS),
     same("groupBy", "grouped"),
     same("chunks", "chunked"),
     same("chunk", "chunked"),
@@ -486,6 +533,9 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("uniq", "unique"),
     near("dedup", "unique()", ""),
     near("toSet", "Set.from(items)", ""),
+    like("fromEntries", "from"),
+    like("subtract", "minus"),
+    like("subtracting", "minus"),
     same("prefix", "take"),
     same("limit", "take"),
     same("skip", "drop"),
@@ -579,6 +629,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("padRight", "pad_end"),
     same("encodeToByteArray", "to_bytes"),
     same("as_bytes", "to_bytes"),
+    same("toHex", "hex"),
     same("isAlphabetic", "is_letter"),
     same("isWhitespace", "is_space"),
     same("compareTo", "compare"),
@@ -635,6 +686,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     ),
     like("elapsed", "since"),
     same("difference", "since"),
+    like("difference", "minus"),
     near("getTime", "ms", ""),
     near("addDays", "plus_days(1)", ""),
     // Missing values and failures
@@ -662,6 +714,14 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "defer close()",
         "`defer close()` runs at the end of the block, however it ends.",
     ),
+    // Addresses
+    near("href", "text()", ""),
+    near("protocol", "scheme", ""),
+    near("hostname", "host", ""),
+    near("pathname", "path", ""),
+    near("searchParams", "query", ""),
+    near("hash", "fragment", ""),
+    near("username", "user", ""),
     // Tests
     gone("toBe", EXPECT),
     gone("toEqual", EXPECT),

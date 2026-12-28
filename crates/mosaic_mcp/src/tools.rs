@@ -12,7 +12,7 @@ use mosaic_tools::{Answer, Failure, Style, View};
 
 use crate::problems;
 use crate::project::Project;
-use crate::seeing::{self, COMPONENT, DARK, LOCALE, PROPS, SCALE, SIZE, TEXT_SCALE, WITH};
+use crate::seeing::{self, COMPONENT, DARK, LOCALE, PROPS, SCALE, SIZE, TEST, TEXT_SCALE, WITH};
 use crate::skills;
 
 /// How many problems `check` shows, and how many fixes `fix`. Those that come later often go away with the first ones.
@@ -34,6 +34,8 @@ pub struct Tool {
     pub name: &'static str,
     about: &'static str,
     parameters: &'static [Parameter],
+    /// Parameters that it takes too, without a word about them in its description, which each conversation pays for.
+    silent: &'static [Parameter],
     /// Whether it leaves all files as they are. Clients ask a person less often then.
     only_reads: bool,
     run: fn(&mut Project, &Arguments) -> Result<Blocks, Failure>,
@@ -95,6 +97,13 @@ impl Kind {
     }
 }
 
+const COMPONENT_ONLY: Parameter = Parameter {
+    name: "component",
+    about: "Only this one, with everything",
+    kind: Kind::Text,
+    needed: false,
+};
+
 const PATH: Parameter = Parameter {
     name: "path",
     about: "File or package. Default: the whole project",
@@ -115,6 +124,7 @@ pub const TOOLS: &[Tool] = &[
             kind: Kind::Text,
             needed: false,
         }],
+        silent: &[],
         only_reads: true,
         run: docs,
     },
@@ -122,6 +132,7 @@ pub const TOOLS: &[Tool] = &[
         name: "outline",
         about: "Lists what the project declares: components with properties and events, services, types, functions.",
         parameters: &[PATH],
+        silent: &[],
         only_reads: true,
         run: outline,
     },
@@ -137,6 +148,7 @@ pub const TOOLS: &[Tool] = &[
                 needed: false,
             },
         ],
+        silent: &[],
         only_reads: true,
         run: check,
     },
@@ -152,6 +164,7 @@ pub const TOOLS: &[Tool] = &[
                 needed: false,
             },
         ],
+        silent: &[],
         only_reads: false,
         run: fix,
     },
@@ -159,7 +172,8 @@ pub const TOOLS: &[Tool] = &[
         name: "tree",
         about: "Runs the app or a component without a window, and shows as text what is on the screen: each view with its place, \
                 size and words, and problems such as low contrast. Answers most questions about layout.",
-        parameters: &[PATH, COMPONENT, SIZE, DARK, PROPS, WITH, LOCALE, TEXT_SCALE],
+        parameters: &[PATH, COMPONENT, TEST, SIZE, DARK, PROPS],
+        silent: &[WITH, LOCALE, TEXT_SCALE],
         only_reads: true,
         run: seeing::tree,
     },
@@ -169,16 +183,45 @@ pub const TOOLS: &[Tool] = &[
         parameters: &[
             PATH.bare(),
             COMPONENT.bare(),
+            TEST.bare(),
             SIZE.bare(),
             DARK.bare(),
             SCALE,
             PROPS.bare(),
-            WITH.bare(),
-            LOCALE.bare(),
-            TEXT_SCALE.bare(),
+            WITH,
+            LOCALE,
+            TEXT_SCALE,
         ],
+        silent: &[],
         only_reads: true,
         run: seeing::render,
+    },
+    Tool {
+        name: "why",
+        about: "Says why a view looks as it does: everything that is said about a property, the strongest first, with places, and for \
+                `width` and `height` the steps of the layout.",
+        parameters: &[
+            PATH.bare(),
+            COMPONENT.bare(),
+            seeing::VIEW,
+            seeing::PROPERTY,
+            seeing::AFTER,
+            seeing::UPDATES,
+            SIZE.bare(),
+            PROPS.bare(),
+        ],
+        silent: &[DARK, WITH, LOCALE, TEXT_SCALE],
+        only_reads: true,
+        run: seeing::why,
+    },
+    Tool {
+        name: "diff",
+        about: "Says what behaves differently since a commit, by running both versions: looks, what people can do, properties and events, \
+                specs. First what changed by accident.",
+        parameters: &[PATH.bare(), COMPONENT_ONLY, seeing::SINCE],
+        silent: &[],
+        only_reads: true,
+        run: seeing::diff,
     },
     Tool {
         name: "explain",
@@ -189,6 +232,7 @@ pub const TOOLS: &[Tool] = &[
             kind: Kind::Text,
             needed: true,
         }],
+        silent: &[],
         only_reads: true,
         run: explain,
     },
@@ -201,6 +245,7 @@ pub const TOOLS: &[Tool] = &[
             kind: Kind::Text,
             needed: true,
         }],
+        silent: &[],
         only_reads: true,
         run: icons,
     },
@@ -265,8 +310,9 @@ impl Tool {
         };
         let mut known = Vec::new();
         for (name, value) in given {
-            let names = self.parameters.iter().map(|parameter| parameter.name);
-            let Some(parameter) = self.parameters.iter().find(|p| p.name == name) else {
+            let mut all = self.parameters.iter().chain(self.silent);
+            let names = all.clone().map(|parameter| parameter.name);
+            let Some(parameter) = all.find(|p| p.name == name) else {
                 let failure = Failure::usage(format!("`{}` has no parameter `{name}`", self.name));
                 let all: Vec<String> = names.clone().map(|name| format!("`{name}`")).collect();
                 return Err(match closest(name, names) {
@@ -349,12 +395,8 @@ fn answer(answer: &dyn Answer) -> Result<Blocks, Failure> {
 
 fn docs(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> {
     let words = arguments.text("words").unwrap_or_default().trim();
-    if let Some(guide) = skills::text_at(words).or_else(|| skills::text_called(words)) {
-        return Ok(text(guide));
-    }
-    if skills::is_address(words) {
-        let failure = Failure::usage(format!("there is no guide `{words}`"));
-        return Err(failure.hint("Begin with skill://mosaic/SKILL.md."));
+    if let Some(guide) = skills::guide(words)? {
+        return answer(&guide);
     }
     // Without a package, or with several, the library is all there is.
     match project.ask(None) {

@@ -5,7 +5,7 @@
 
 use mosaic_solver::{Formula, Model, Outcome, Proof, Rational, Term};
 
-use super::{Cx, NEAR};
+use super::{BESIDE, Cx, NEAR};
 
 /// `area == a * b`, if the condition holds. The solver only knows this where one of them is fixed.
 #[derive(Clone, Debug)]
@@ -98,6 +98,12 @@ impl Cx {
     pub(crate) fn prove_near(&mut self, goal: &Formula) -> Option<Proof> {
         let steps = self.steps.unwrap_or(NEAR).min(NEAR);
         self.solver.prove_near(goal, steps)
+    }
+
+    /// The same with a few more facts, for goals that [`Self::prove_near`] found no proof of.
+    pub(crate) fn prove_beside(&mut self, goal: &Formula) -> Option<Proof> {
+        let steps = self.steps.unwrap_or(BESIDE).min(BESIDE);
+        self.solver.prove_beside(goal, steps)
     }
 
     /// [`Self::prove`] if [`Self::prove_near`] found nothing.

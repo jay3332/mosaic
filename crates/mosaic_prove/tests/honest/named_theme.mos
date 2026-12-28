@@ -1,0 +1,12 @@
+theme Big { space { md = 40px } }
+export component Card {
+  Column { Box(width: space.md, height: 10px, background: color.accent) }
+  spec { assert self.children[0].width <= 20px }  // refuted
+}
+export component App { Box(theme: Big) { Card() } }
+app Demo {
+  id = "demo.mosaic.example"
+  title = "Demo"
+  window Main { App() }
+}
+

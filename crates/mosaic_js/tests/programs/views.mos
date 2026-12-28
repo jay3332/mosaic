@@ -1,0 +1,653 @@
+//! Views that once were generated wrong.
+
+/// Functions that give views. Release builds write them into each place that calls them, one into the other.
+component Twice {
+  state is_narrow = true
+  state count = 0
+
+  func inner() -> View {
+    Row(gap: 4px) { Text("inner ${count}") }
+  }
+  func outer() -> View {
+    Column {
+      Text("outer ${count}")
+      if is_narrow { inner() }
+    }
+  }
+
+  Column {
+    if is_narrow {
+      Box(pad: 4px) { outer() }
+    } else {
+      Row { outer() }
+      Row { inner() }
+    }
+    Button("Turn", on click => is_narrow = !is_narrow)
+    Button("More", on click => count += 1)
+  }
+}
+
+test "views of functions are made anew at each place" {
+  let view = render Twice()
+  expect view.text.contains("outer 0")
+  expect view.text.contains("inner 0")
+  view.find(.button, "More").click()
+  expect view.text.contains("inner 1")
+  view.find(.button, "Turn").click()
+  expect view.text.contains("outer 1")
+  expect view.text.contains("inner 1")
+  view.find(.button, "More").click()
+  expect view.text.contains("outer 2")
+  expect view.text.contains("inner 2")
+}
+
+/// Views of a function that belongs to no component, with what it is given.
+func pair(word: string, count: int) -> View {
+  Row(gap: 4px) {
+    Text(word)
+    Text("${count} times")
+  }
+}
+
+component Pairs {
+  state word = "one"
+  state count = 1
+
+  /// The local is only there while this is computed.
+  func shown() -> View {
+    let long = "${word}, ${word}"
+    pair(long, count * 2)
+  }
+
+  Column {
+    shown()
+    Button("Other", on click => word = "two")
+    Button("More", on click => count += 1)
+  }
+}
+
+test "views that depend on locals are shown with their last values" {
+  let view = render Pairs()
+  expect view.text.contains("one, one")
+  expect view.text.contains("2 times")
+  view.find(.button, "Other").click()
+  expect view.text.contains("two, two")
+  view.find(.button, "More").click()
+  expect view.text.contains("4 times")
+}
+
+/// A style that depends on which case a value is.
+component Sizes {
+  state is_wide = false
+  state wide = 150px
+
+  Column(width: 200px) {
+    Box(width: if is_wide { wide } else { .hug }, role: .list_item) { Text("in it") }
+    Grid(columns: if is_wide { [.fill, .fill] } else { [40px, 40px] }, role: .list) {
+      Text("a")
+      Text("b", role: .status)
+    }
+    Button("Wide", on click => is_wide = !is_wide)
+    Button("Wider", on click => wide += 10px)
+  }
+}
+
+test "cases of a size are told apart after a change too" {
+  let view = render Sizes()
+  let item = view.find(.list_item)
+  expect item.bounds.width < 100px
+  expect view.find(.status).bounds.x == 40px
+  view.find(.button, "Wide").click()
+  expect item.bounds.width == 150px
+  expect view.find(.status).bounds.x == 100px
+  view.find(.button, "Wider").click()
+  expect item.bounds.width == 160px
+  view.find(.button, "Wide").click()
+  expect item.bounds.width < 100px
+  expect view.find(.status).bounds.x == 40px
+}
+
+struct Hand { word: string, size: int }
+struct Card { hand: Hand, count: int }
+
+component Shown {
+  property card: Card
+  property extra: int
+  let hand = card.hand
+  if hand.size > 0 { Text("${hand.word} ${card.count + extra}") }
+}
+
+/// The view is a value, whose properties are made of locals.
+func shown(count: int) -> View {
+  let hand = Hand(word: "card", size: 1)
+  Shown(card: Card(hand, count), extra: 1)
+}
+
+component Cards {
+  state count = 1
+
+  Column {
+    shown(count)
+    Button("More", on click => count += 1)
+  }
+}
+
+test "a view that is a value has its properties from the start" {
+  let view = render Cards()
+  expect view.text.contains("card 2")
+  view.find(.button, "More").click()
+  expect view.text.contains("card 3")
+}
+
+/// The pointer in views that are turned and scaled. Nothing else here needs those parts of the runtime.
+component Hands {
+  state place = Point(0px, 0px)
+  state steps = 0
+
+  Column(pad: 200px) {
+    Row(rotate: 90deg) {
+      Box(id: "turned", width: 100px, height: 100px, on drag(d) => place = d.position)
+    }
+    Box(id: "large", width: 100px, height: 100px, scale: 2.0, on drag(d) => place = d.position)
+    Row(id: "steps", focusable: true, on increment => steps += 1, on decrement => steps -= 10) { Text("$steps") }
+    Text("${place.x.rounded()} ${place.y.rounded()}", id: "place")
+  }
+}
+
+test "the pointer in a view is where it is without what turns it, and arrows are steps" {
+  let view = render Hands() at (600px, 900px)
+  view.by_id("turned").drag(by: Point(30px, 0px))
+  expect view.by_id("place").text == "50px 20px"
+  view.by_id("large").drag(by: Point(30px, 20px))
+  expect view.by_id("place").text == "65px 60px"
+  let steps = view.by_id("steps")
+  steps.focus()
+  view.press(.up)
+  view.press(.right)
+  view.press(.left)
+  expect steps.text == "-8"
+}
+
+theme Day: Base {
+  color { text = #101010 }
+}
+theme Night: Base {
+  color { text = #202020 }
+}
+
+/// Each child begins where the last one ends, as wide as it wants to be.
+layout Chain {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var x = 0px
+    var height = 0px
+    for child in children {
+      child.place(x: x, y: 0px)
+      x += child.width
+      height = max(height, child.height)
+    }
+    return Size(x, height)
+  }
+}
+
+/// The same, with 10px more for each child than it wants to have.
+layout Loose {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var x = 0px
+    var height = 0px
+    for child in children {
+      child.place(x: x, y: 0px, width: child.natural_width + 10px)
+      x += child.width
+      height = max(height, child.height)
+    }
+    return Size(x, height)
+  }
+}
+
+component Chained {
+  state room = 60px
+  Row {
+    Chain(id: "chain") {
+      Button(id: "own", width: room, on click => room += 25px) { "+" }
+      // Neither a part nor a weight says anything here.
+      Row(id: "part", width: 50%) { Box(width: 40px, height: 20px) }
+      Row(id: "weight", width: 1fr) { Box(width: 15px, height: 20px) }
+      Box(id: "held", width: 80px, max_width: 60px) { Box(width: 10px, height: 24px) }
+      Box(id: "high", height: 50%) { Box(width: 12px, height: 16px) }
+    }
+    Box(id: "after", width: 5px, height: 5px)
+  }
+}
+
+component Loosened {
+  state room = 60px
+  state text = "a"
+  state is_open = false
+  Column {
+    Row {
+      Loose {
+        Button(id: "own", width: room, on click => room += 25px) { "+" }
+        Button(on click => text += " longer text") { text }
+        Box(width: 20px, height: 20px)
+      }
+      Box(id: "after", width: 5px, height: 5px)
+    }
+    // With this, everything on the page can move from a length to its natural size.
+    Row(id: "opens", width: if is_open { .hug } else { 20px }, animate: motion.quick, on click => is_open = !is_open) { Text("Open") }
+  }
+}
+
+test "a layout can make its children wider than they want to be" {
+  let view = render Loosened()
+  let end = () => view.by_id("after").bounds.x
+  let words = end() - 100px
+  view.by_id("own").click()
+  expect end() == words + 125px
+  view.by_id("own").click()
+  expect end() == words + 150px && view.by_id("own").bounds.width == 120px
+  view.find(.button, "a").click()
+  let longer = end()
+  expect longer > words + 180px
+  view.find(.button, "a longer text").click()
+  expect ((end() - longer) - (longer - words - 150px)).abs() < 1px
+}
+
+test "children of a layout keep the widths that they have themselves" {
+  let view = render Chained()
+  let places = () => ["own", "part", "weight", "held", "high", "after"].map(id => view.by_id(id).bounds.x)
+  expect places() == [0px, 60px, 100px, 115px, 175px, 187px]
+  expect view.by_id("held").bounds.width == 60px && view.by_id("high").bounds.height == 16px
+  view.by_id("own").click()
+  expect places() == [0px, 85px, 125px, 140px, 200px, 212px]
+}
+
+/// Shows only one of its children.
+layout OneOf(index: int) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[index].place(x: index * 30px, y: 0px, width: 100px + index * 40px)
+    return Size(200px, 40px)
+  }
+}
+
+component Pages {
+  state index = 0
+  let slow: Motion = linear(1s)
+  Column {
+    Button("Next", on click => index = 1 - index)
+    OneOf(index) {
+      for i in 0..<2 {
+        // What moves is only their own: not where they are, and not whether they can be seen.
+        Box(id: "page $i", animate: slow, opacity: if index == i { 100% } else { 0% }) {
+          Button("In $i", animate: slow, opacity: if index == i { 100% } else { 50% }, on click => index = i)
+        }
+      }
+    }
+  }
+}
+
+test "what a layout does with its children takes no time, also where they move" {
+  let clock = TestClock()
+  let view = render Pages() with { clock, motion: true }
+  let first = view.by_id("page 0").bounds
+  expect view.find_all(.button).map(b => b.label) == ["Next", "In 0"]
+  view.find(.button, "Next").click()
+  clock.advance(100ms)
+  expect view.find_all(.button).map(b => b.label) == ["Next", "In 1"]
+  let second = view.by_id("page 1")
+  expect second.bounds.x == first.x + 30px && second.bounds.width == 140px
+  expect second.shown.box.x == second.bounds.x && second.shown.box.width == 140px
+  expect second.shown.opacity > 5% && second.shown.opacity < 15%
+  view.settle()
+  expect second.shown.opacity == 100%
+}
+
+component Ink {
+  property given: Color
+  computed own = color.text
+  let both = (given, own)
+  Text("${given.red} ${own.red} ${both.0.red + both.1.red}")
+}
+
+component Page {
+  state night = false
+  Column {
+    Column(theme: if night { Night } else { Day }) { Ink(given: color.text) }
+    Button("Night", on click => night = !night)
+  }
+}
+
+test "what is made of a token is another one in another theme" {
+  let view = render Page()
+  expect view.text.contains("16 16 32")
+  view.find(.button, "Night").click()
+  expect view.text.contains("32 32 64")
+}
+
+service words {
+  state said: List<string> = []
+  func say(word: string) -> int {
+    said.push(word)
+    return said.count
+  }
+}
+
+service Loud for words {
+  state said: List<string> = []
+  func say(word: string) -> int {
+    said.push("$word!")
+    return said.count
+  }
+}
+
+component Speaker {
+  consume words
+
+  func tell(word: string) -> List<int> = ["a", "b"].map(end => words.say(word + end))
+
+  Button("Tell", on click { let _ = tell("t") })
+}
+
+component Heard {
+  consume words
+  Column {
+    Speaker()
+    Text(words.said.join(" "))
+  }
+}
+
+test "a function inside of a function finds the services of its component" {
+  let view = render Heard() with { words: Loud() }
+  view.find(.button, "Tell").click()
+  expect view.text.contains("ta! tb!")
+}
+
+component Line {
+  property children: View
+  property off: bool
+  Box(width: .fill, disabled: off) { children }
+}
+
+component Lines {
+  state off = false
+  Column(role: .list) {
+    Line(role: .list_item, off: off) { Button("Off", on click => off = true) }
+  }
+}
+
+test "a list item takes what is in it along when it is disabled" {
+  let view = render Lines()
+  expect !view.find(.list_item).disabled
+  view.find(.button, "Off").click()
+  expect view.find(.list_item).disabled
+  expect view.find(.button, "Off").disabled
+}
+
+struct Ruler { text: int = 1 }
+context ruler: Ruler = Ruler(7)
+
+component Doubled {
+  property from: int
+  property twice: int = from * 2
+  Text("twice $twice")
+}
+component Set {
+  property size: int = ruler.text
+  property next: int = size + 1
+  consume ruler
+  Text("size $size next $next")
+}
+/// A default acts like a computed value as long as nobody gives another one: it follows the property or the context that it uses.
+component Followed {
+  state n = 1
+  Column {
+    Button("more", on click => n += 1)
+    Doubled(from: n)
+    Doubled(from: 3, twice: n)
+    Set()
+    provide ruler = Ruler(n * 10) {
+      Column {
+        Set()
+        Set(size: 3)
+        Set(next: n)
+      }
+    }
+  }
+}
+
+test "defaults follow what they use" {
+  let view = render Followed()
+  for line in ["twice 2", "twice 1", "size 7 next 8", "size 10 next 11", "size 3 next 4", "size 10 next 1"] {
+    expect view.text.contains(line)
+  }
+  view.find(.button, "more").click()
+  for line in ["twice 4", "twice 2", "size 7 next 8", "size 20 next 21", "size 3 next 4", "size 20 next 2"] {
+    expect view.text.contains(line)
+  }
+}
+
+theme Dim: Base {
+  look { dark = true }
+}
+component Shade {
+  computed is_dark = look.dark
+  Text("$is_dark")
+}
+component Shades {
+  computed own = look.dark
+  Column {
+    Text("own $own")
+    Shade()
+  }
+}
+component Given {
+  property is_dark: bool
+  Text("given $is_dark")
+}
+/// The theme of a call counts for all that the component computes, and for its arguments, but not for itself.
+component Themed {
+  state turned = false
+  Column {
+    Button("turn", on click => turned = !turned)
+    Shades(theme: Dim)
+    Given(is_dark: look.dark, theme: Dim)
+    Row {
+      Shades(theme: if look.dark || turned { Base } else { Dim })
+    }
+  }
+}
+
+test "a component computes with the theme that it is given" {
+  let view = render Themed()
+  expect view.text.contains("own true\ntrue\ngiven true\nown true\ntrue")
+  view.find(.button, "turn").click()
+  expect view.text.contains("own true\ntrue\ngiven true\nown false\nfalse")
+}
+
+component Each {
+  property numbers: List<int>
+  property shown: (int) -> View
+  Column {
+    for n in numbers key "$n" { shown(n) }
+  }
+}
+/// `shown` stays the same for the first, whose numbers change, and is another one for the second.
+component Eaches {
+  state numbers = [1, 2]
+  func large(n: int) -> View = Text("large $n")
+  func small(n: int) -> View = Text("small $n")
+  Column {
+    Button("more", on click => numbers.push(numbers.count + 1))
+    Each(numbers: numbers, shown: n => Text("number $n"))
+    Each(numbers: [7], shown: if numbers.count > 2 { large } else { small })
+  }
+}
+
+test "a function that shows views is given again when something else has changed" {
+  let view = render Eaches()
+  expect view.text.contains("number 1\nnumber 2\nsmall 7")
+  view.find(.button, "more").click()
+  expect view.text.contains("number 1\nnumber 2\nnumber 3\nlarge 7")
+}
+
+component Panel {
+  property name: string
+  property children: View
+  Row { name; children }
+}
+
+component Called {
+  property what: () -> View
+  Column { what() }
+}
+
+component Kept {
+  state names = ["a", "b"]
+  state open = false
+  let all = names
+  let loud = all.map(name => "$name!")
+  Column {
+    Button(on click => names.push("c")) { "in a button ${all.count}" }
+    Button(on click => open = !open) { Row { Box { "deep ${loud.first.or("")}" } } }
+    Panel("given ${all.count}") { "in a panel ${all.count}" }
+    Called(what: () => Text("from a function ${loud.count}"))
+    if open {
+      let here = all.count + 1
+      Button(on click => names = []) { "in a block $here ${all.count}" }
+      for name in names {
+        let long = "$name$here"
+        Panel(name) { "in a list ${long.count}" }
+      }
+    }
+  }
+}
+
+test "the content of a component reads a `let` that changes" {
+  let view = render Kept()
+  print(view.text)
+  for i in 0..3 {
+    view.find_all(.button)[i].click()
+    print(view.text)
+  }
+}
+
+theme Tower { space { md = 14px } }
+theme Wide { space { md = 30px } }
+
+component Aware {
+  property name: string
+  property size: px = space.md
+  property children: View? = none
+  computed inside = space.md
+  watch inside { print("$name is $inside now") }
+  Row(on click => print("$name $inside $size ${look.dark}")) { "$name $inside"; if let some = children { some } }
+}
+
+component Themes {
+  state at = 0
+  Column {
+    Aware("a", size: space.md, theme: if at == 0 { Tower } else if at == 1 { Wide.dark } else { Tower.dark })
+    Aware("b", theme: Tower) { Aware("c", size: space.md); Aware("d", theme: Wide) }
+    Aware("e")
+    if at > 0 { Aware("f", theme: Wide) }
+    Button("Next", on click => at += 1)
+  }
+}
+
+test "the theme that a component is given is there for its own code" {
+  let view = render Themes()
+  for _ in 0..3 {
+    print(view.text)
+    for part in view.find_all(.button) { part.click() }
+  }
+}
+
+component Pressed {
+  state rows = [1, 2, 3]
+  Column(pad: space.md, on pointer_down(p) => print("around ${p.clicks}"), on key(k) => print("${k.named.name} ${k.text}")) {
+    Box(id: "in", width: 120px, height: 40px, on double_click(_) => print("twice"), on hover(inside) => print("hover $inside"), on drag(d) => print(d.phase.name))
+    Box(id: "still", width: 200px, height: 60px, label: "still", on click => print("still"))
+    for row in rows key row {
+      Checkbox(label: "row", value: false, on focus => print("focus $row"), on change(_) => rows[0] += 10)
+    }
+    Button("Off", disabled: true, on click => print("off"))
+    Button("End", on focus => print("focus end"), on click => print("end"))
+  }
+}
+
+test "presses are counted, and a drag can leave what it began on" {
+  let view = render Pressed()
+  view.by_id("in").double_click()
+  view.by_id("in").double_click()
+  view.by_id("in").drag(by: Point(30px, 0px))
+  view.by_id("in").drag(by: Point(100px, 0px))
+  view.by_id("in").hover()
+  view.by_id("still").drag(by: Point(0px, 10px))
+  view.by_id("still").drag(by: Point(0px, 100px))
+}
+
+test "Tab goes on where the focus was" {
+  let view = render Pressed()
+  view.find_all(.checkbox)[0].click()
+  view.press(.tab)
+  view.find_all(.checkbox)[0].click()
+  view.press(.tab, Modifiers(shift: true))
+  view.find(.button, "Off").click()
+  view.press(.tab)
+  view.find(.button, "Off").click()
+  view.press(.tab, Modifiers(shift: true))
+  view.type("a👍🏽")
+}
+
+component Asked {
+  state open = false
+  Column {
+    Button("Ask", on click => open = true)
+    if open {
+      Layer(anchor: .window_top, modal: true, on dismiss => open = false) {
+        Column(on focus => print("goes in"), on blur => print("goes out")) { Button("Yes", on click => open = false) }
+      }
+    }
+  }
+}
+
+test "a layer that is still there at the end gives nothing back" {
+  let view = render Asked()
+  view.find(.button, "Ask").click()
+  view.find(.button, "Yes").click()
+  view.find(.button, "Ask").click()
+}
+
+component Counted {
+  state from: int64 = 2
+  state to: int64 = 4
+  Column {
+    for n in from..<to { Text("n $n") }
+    for n in from..to key n { Text("k $n") }
+    for n in 0..<to { Text("z $n") }
+    Button(on click { from -= 1; to += 1 }) { "More" }
+  }
+}
+
+test "a view for each number of a range of int64" {
+  let view = render Counted()
+  print(view.text)
+  view.find(.button).click()
+  print(view.text)
+}
+
+component Unsteady {
+  Column {
+    Box(id: "top", width: 100px, height: 40px, when hovered { set height = 60px })
+    for n in 1..4 key n {
+      Checkbox(label: "Row $n", value: false, on change(is_on) => print("$n $is_on"))
+    }
+  }
+}
+
+test "the mouse goes after a view that moves while the mouse is on its way" {
+  let view = render Unsteady()
+  view.by_id("top").hover()
+  view.find(.checkbox, "Row 2").click()
+  view.by_id("top").hover()
+  view.find(.checkbox, "Row 3").hover()
+  view.find(.checkbox, "Row 3").click()
+}

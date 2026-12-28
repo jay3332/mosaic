@@ -18,7 +18,7 @@ use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_scene::PointerAction;
 
 const SOURCE: &str = r#"
-struct Note { id: int  tick: int  name: string }
+struct Note { id: int, tick: int, name: string }
 
 func notes(count: int) -> List<Note> {
   var all: List<Note> = []
@@ -102,7 +102,7 @@ const CASES: [(&str, i64); 8] = [
 
 /// Clicks on the first box write what is in the state already, those on the second another number beside the same list.
 const CHANGES: &str = r#"
-struct Pair { n: int  list: List<int> }
+struct Pair { n: int, list: List<int> }
 func slow(list: List<int>) -> int {
   var sum = 0
   for x in list { sum = (sum + x) % 1000003 }

@@ -13,6 +13,7 @@ mod func;
 mod items;
 mod jsx;
 mod lambda;
+mod letters;
 mod naming;
 mod pattern;
 mod pools;
@@ -93,6 +94,12 @@ struct Ctx {
     free: bool,
     /// In the guard of a match arm, where `=>` starts the arm's body and never a lambda's.
     guard: bool,
+    /// Where a `:` ends the key of a map.
+    key: bool,
+    /// In the pattern of `s.reaches(.failed(_))`, which is read like the arguments of any other call.
+    pattern: bool,
+    /// On the line of the `:` that opens a block in Python, where `else` ends it.
+    colon: bool,
 }
 
 impl Ctx {
@@ -100,6 +107,9 @@ impl Ctx {
         head: false,
         free: false,
         guard: false,
+        key: false,
+        pattern: false,
+        colon: false,
     };
     const PAREN: Self = Self {
         free: true,
@@ -114,6 +124,7 @@ struct Parser<'a> {
     comments: Vec<Comment>,
     diagnostics: Vec<Diagnostic>,
     braces_in_strings: Vec<BraceInString>,
+    names_beyond_ascii: Vec<Span>,
     /// Index of the current token.
     pos: usize,
     /// The current token, never [`T::Error`].
@@ -123,6 +134,8 @@ struct Parser<'a> {
     /// The first comment not yet passed.
     comment: usize,
     ctx: Ctx,
+    /// In the block of a `test`.
+    in_test: bool,
     /// Levels of nesting around the current position.
     depth: u32,
     /// Levels of nesting inside what the current function has parsed so far.
@@ -142,6 +155,7 @@ impl<'a> Parser<'a> {
             comments,
             diagnostics,
             braces_in_strings,
+            names_beyond_ascii,
         } = lex(file, text);
         let mut parser = Self {
             file,
@@ -158,7 +172,9 @@ impl<'a> Parser<'a> {
             comments,
             diagnostics,
             braces_in_strings,
+            names_beyond_ascii,
             comment: 0,
+            in_test: false,
             ctx: Ctx::BLOCK,
             depth: 0,
             height: 0,
@@ -180,6 +196,7 @@ impl<'a> Parser<'a> {
         self.report_braces_in_strings();
         self.report_late_module_docs();
         self.restore_split_tokens();
+        self.report_letters(&module);
         self.doubt_fixes();
         self.sort_diagnostics();
         Parsed {
@@ -338,6 +355,7 @@ impl<'a> Parser<'a> {
         let ctx = Ctx {
             head: true,
             guard: false,
+            key: false,
             ..self.ctx
         };
         self.within(ctx, f)

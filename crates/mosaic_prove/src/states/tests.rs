@@ -406,7 +406,7 @@ fn visit(source: &str, name: &str) -> Outcome {
         ..Spot::of(class, &nothing)
     };
     for class in 0..outcome.classes {
-        if let Err(lost) = Walk::new(&mut explored, None).to_any(&[spot(class, None)]) {
+        if let Err(lost) = Walk::new(&mut explored, None).reach(&[spot(class, None)]) {
             let why = match lost {
                 Lost::Untried(why) => why,
                 Lost::Nowhere => "there is no way".into(),
@@ -424,7 +424,7 @@ fn visit(source: &str, name: &str) -> Outcome {
                 continue;
             }
             outcome.certain += 1;
-            match Walk::new(&mut explored, None).to_any(&[spot(class, Some(&edge))]) {
+            match Walk::new(&mut explored, None).reach(&[spot(class, Some(&edge))]) {
                 Ok(_) => outcome.made += 1,
                 Err(Lost::Untried(why)) => {
                     let turn = &explored.turns.all[edge.turn].cause;

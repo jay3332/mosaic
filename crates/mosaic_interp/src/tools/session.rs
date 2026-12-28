@@ -4,18 +4,19 @@ use std::fmt;
 use std::rc::Rc;
 
 use mosaic_base::json::Json;
+use mosaic_ir::stacks::PileId;
 use mosaic_ir::{CellId, CompId, Program, TyId};
 use mosaic_paint::{Pixmap, Renderer, png};
 use mosaic_scene::{Called, Checks, Host, Input, Line, NodeId, Problem, Scene, Size};
 
-use super::action::Action;
+use super::action::{Action, Target};
 use super::outside::{Player, Recorder};
 use super::recording::{Recording, Step};
 use super::sample::sample;
 use crate::context::Outside;
 use crate::data::Data;
 use crate::platform::Platform;
-use crate::runtime::{Restored, Snapshot, Turn, Usual};
+use crate::runtime::{Restored, Seat, Snapshot, Turn, Usual};
 use crate::testing::{self, Act, Item};
 use crate::value::Theme;
 use crate::{Code, Cx, Look, Options, Runtime, Trap, Value};
@@ -53,11 +54,7 @@ impl Default for Setup {
             samples: true,
             size: Size::new(1280.0, 800.0),
             scale: 1.0,
-            look: Look {
-                dark: false,
-                reduced_motion: false,
-                rtl: false,
-            },
+            look: Look::default(),
             theme: None,
             tokens: Vec::new(),
             services: Vec::new(),
@@ -104,6 +101,7 @@ struct From<'a> {
     with_loads: bool,
     now: f64,
     numbers: u64,
+    seats: Vec<Seat>,
 }
 
 impl Session {
@@ -161,6 +159,52 @@ impl Session {
         }
     }
 
+    /// Runs a test of the program, and stays where its last line has left everything, or where it has failed: why is in
+    /// [`stopped`](Self::stopped) then. What it has rendered are the windows, of which there may be none.
+    ///
+    /// The test runs as it always does, but with the theme, the tokens and the services of the setup. Whoever wants to see another size or
+    /// other colors changes them afterwards. The session has the time of the test, so [`advance`](Self::advance) is for the clock of the
+    /// window. The platform should be one like [`Memory`](crate::platform::Memory), and a new one each time.
+    ///
+    /// # Errors
+    /// When the setup names something that doesn't exist or doesn't fit.
+    pub fn after_test(
+        program: Rc<Program>,
+        test: usize,
+        platform: &dyn Fn() -> Box<dyn Platform>,
+        setup: Setup,
+        options: Options,
+    ) -> Result<Self, Wrong> {
+        let start = || {
+            let mut runtime = Runtime::new(program.clone(), platform(), options.clone());
+            runtime.want_names();
+            surround(&mut runtime, &program, &setup)?;
+            Ok(runtime)
+        };
+        let mut runtime = start()?;
+        runtime.run_test_until_end(test);
+        if runtime.stopped().is_none() && runtime.has_last_words() {
+            // At its end a test removes what is to be seen here, so another one finds out whether that fails.
+            if let Err(trap) = start()?.run_test(test) {
+                runtime.fail_test(trap);
+            }
+        }
+        let window = runtime.windows().next().unwrap_or(0);
+        // That is what windows of tests have.
+        let setup = Setup {
+            scale: 1.0,
+            ..setup
+        };
+        Ok(Self {
+            runtime,
+            program,
+            setup,
+            options,
+            window,
+            steps: None,
+        })
+    }
+
     fn begin(
         program: Rc<Program>,
         platform: Box<dyn Platform>,
@@ -186,6 +230,7 @@ impl Session {
         if let Some(from) = from {
             runtime.keep(from.snapshot, from.with_loads);
             runtime.count_from(from.numbers);
+            runtime.take_seats(from.seats.clone());
         }
         match comp {
             Some(comp) => {
@@ -202,24 +247,20 @@ impl Session {
             window: 0,
             steps: None,
         };
-        session.fit();
+        session.fit(None);
         let _ = session.runtime.settle_now();
         Ok(session)
     }
 
-    /// Tells every window how large it is.
-    fn fit(&mut self) {
-        let input = self.sized();
+    /// Tells every window how large it is: as it was, or all of them like this.
+    fn fit(&mut self, size: Option<Size>) {
         for window in self.runtime.windows().collect::<Vec<_>>() {
-            self.runtime.input(window, input.clone());
-        }
-    }
-
-    fn sized(&self) -> Input {
-        Input::Resize {
-            size: self.setup.size,
-            scale: self.setup.scale,
-            insets: [0.0; 4],
+            let input = Input::Resize {
+                size: size.unwrap_or(self.runtime.window_size(window)),
+                scale: self.setup.scale,
+                insets: [0.0; 4],
+            };
+            self.runtime.input(window, input);
         }
     }
 
@@ -296,15 +337,28 @@ impl Session {
 
     pub(super) fn pass(&mut self, ms: f64) -> Result<(), Trap> {
         self.is_running()?;
-        self.runtime.pass(ms)
+        match self.runtime.has_test() {
+            true => self.runtime.pass_in(self.window, ms),
+            false => self.runtime.pass(ms),
+        }
     }
 
-    /// Changes a property of the component that is shown.
+    /// Changes a property of the component that is shown, or a state of any instance: `App/Page/[2]/Row.draft`, with its path as in a
+    /// [`Snapshot`].
     ///
     /// # Errors
-    /// When it has no such property, the value doesn't fit, or the program stops.
+    /// When there is no such property or state, the value doesn't fit, or the program stops.
     pub(super) fn give(&mut self, name: &str, value: &Given) -> Result<(), Trap> {
         let wrong = |message: String| Trap::new(Code::TestNotFound, message);
+        if let Some((path, name)) = name.rsplit_once('.') {
+            let Some((scope, index, ty)) = self.runtime.state_at(path, name) else {
+                return Err(wrong(format!("there is no state `{name}` in `{path}`")));
+            };
+            let value = given(&mut self.runtime, ty, value)
+                .map_err(|Wrong(why)| wrong(format!("this can't be `{name}`: {why}")))?;
+            self.runtime.write_state(&scope, index, value)?;
+            return self.runtime.settle_now();
+        }
         let Some(comp) = self.component() else {
             return Err(wrong("nothing is shown".to_owned()));
         };
@@ -315,6 +369,15 @@ impl Session {
         let value = given(&mut self.runtime, ty, value)
             .map_err(|Wrong(why)| wrong(format!("this can't be `{name}`: {why}")))?;
         self.runtime.give_property(self.window, name, value)?;
+        self.runtime.settle_now()
+    }
+
+    /// Goes back to the place before, as the button of a phone or a browser does it.
+    ///
+    /// # Errors
+    /// When there is no place before, or the program stops.
+    pub(super) fn go_back(&mut self) -> Result<(), Trap> {
+        self.runtime.go_back()?;
         self.runtime.settle_now()
     }
 
@@ -347,9 +410,18 @@ impl Session {
         self.resize_now(size);
     }
 
+    /// Changes how many device pixels there are for each px. A [recording](Self::recording) keeps the number of the start.
+    pub fn rescale(&mut self, scale: f32) {
+        if self.setup.scale != scale {
+            self.setup.scale = scale;
+            self.fit(None);
+            let _ = self.runtime.settle_now();
+        }
+    }
+
     pub(super) fn resize_now(&mut self, size: Size) {
         self.setup.size = size;
-        self.fit();
+        self.fit(Some(size));
         let _ = self.runtime.settle_now();
     }
 
@@ -368,7 +440,7 @@ impl Session {
     pub fn restore(&mut self, snapshot: &Snapshot) -> Result<Restored, Wrong> {
         self.note(|| Step::Restore(Box::new(snapshot.clone())));
         let steps = self.steps.take();
-        let restored = self.go_on_with(self.program.clone(), snapshot, true);
+        let restored = self.go_on_with(self.program.clone(), self.setup.clone(), snapshot, true);
         self.steps = steps;
         restored
     }
@@ -379,13 +451,22 @@ impl Session {
     /// # Errors
     /// When the changed program doesn't have what the setup names. The session goes on with the old one then.
     pub fn reload(&mut self, program: Rc<Program>) -> Result<Restored, Wrong> {
+        self.reload_with(program, self.setup.clone())
+    }
+
+    /// The same with something else around the program: other properties, another theme.
+    ///
+    /// # Errors
+    /// As for [`reload`](Self::reload).
+    pub fn reload_with(&mut self, program: Rc<Program>, setup: Setup) -> Result<Restored, Wrong> {
         let snapshot = self.snapshot();
-        self.go_on_with(program, &snapshot, false)
+        self.go_on_with(program, setup, &snapshot, false)
     }
 
     fn go_on_with(
         &mut self,
         program: Rc<Program>,
+        setup: Setup,
         snapshot: &Snapshot,
         with_loads: bool,
     ) -> Result<Restored, Wrong> {
@@ -395,24 +476,30 @@ impl Session {
             Box::new(crate::platform::Nowhere::default()),
             self.options.clone(),
         );
-        surround(&mut trial, &program, &self.setup)?;
-        if let Some(name) = &self.setup.component {
-            properties(&mut trial, component(&program, name)?, &self.setup)?;
+        surround(&mut trial, &program, &setup)?;
+        if let Some(name) = &setup.component {
+            properties(&mut trial, component(&program, name)?, &setup)?;
         }
         drop(trial);
         let (window, now) = (self.window, self.runtime.time_now());
         let is_traced = self.runtime.is_recorded();
         let turns = self.runtime.take_turns();
+        // A snapshot says nothing about windows. Going back to one opens all of them, as at the start.
+        let seats = match with_loads {
+            true => Vec::new(),
+            false => self.runtime.seats(),
+        };
         let from = From {
             snapshot,
             with_loads,
             now,
             numbers: self.runtime.numbers(),
+            seats,
         };
         let mut next = Self::begin(
             program,
             self.runtime.take_platform(),
-            self.setup.clone(),
+            setup,
             self.options.clone(),
             Some(&from),
         )?;
@@ -444,6 +531,11 @@ impl Session {
     /// From now on, notes what happens and why.
     pub fn trace(&mut self) {
         self.runtime.trace();
+    }
+
+    /// Notes nothing any more, which costs time and memory. What nobody has taken is gone.
+    pub fn stop_tracing(&mut self) {
+        self.runtime.stop_tracing();
     }
 
     /// What has happened since the last call or since [`trace`](Self::trace).
@@ -495,7 +587,7 @@ impl Session {
     }
 
     /// When code of the program goes on by itself. Unlike [`next`](Self::next) this isn't about what only moves on the screen.
-    pub(crate) fn next_code(&self) -> Option<f64> {
+    pub fn next_code(&self) -> Option<f64> {
         self.runtime.next_code_at()
     }
 
@@ -523,9 +615,39 @@ impl Session {
         self.runtime.shown(self.window)
     }
 
+    /// All components that the window shows, from the outside to the inside, and the themes that are in force around each of them.
+    pub fn piles(&self) -> Vec<(CompId, PileId)> {
+        self.runtime.piles_of(self.window)
+    }
+
     /// Where the view of a node is in the source.
     pub fn source_of(&self, node: NodeId) -> Option<mosaic_base::Span> {
         self.runtime.span_of(self.window, node)
+    }
+
+    /// The properties of the component that is shown, each with its value as [`Given::Json`] takes it. The value is missing if JSON can't
+    /// say it, as for a function, or if nobody has needed the default yet.
+    pub fn properties(&self) -> Vec<(CellId, Option<Json>)> {
+        let Some(comp) = self.component() else {
+            return Vec::new();
+        };
+        let program = &self.program;
+        let props = program.comps[comp].props.iter().map(|prop| {
+            let ty = program.comps[comp].cells[prop.cell].ty;
+            let value = self.runtime.property_value(self.window, prop.cell);
+            let json = value.and_then(|value| {
+                let text = crate::json::text_of(program, ty, &value).ok()?;
+                Json::parse(&text).ok()
+            });
+            (prop.cell, json)
+        });
+        props.collect()
+    }
+
+    /// Every place that says something about the view of a node: where it is written, and if it is the root of a component, where that
+    /// is used, and so on, from the inside to the outside.
+    pub fn sources_of(&self, node: NodeId) -> Vec<mosaic_base::Span> {
+        self.runtime.spans_of(self.window, node)
     }
 
     /// The scene of the window.
@@ -539,9 +661,20 @@ impl Session {
     }
 
     /// The same as values, to give it another form. `name` gets the components whose outermost view something is, from the
-    /// outermost to the innermost.
-    pub fn lines(&self, name: &mut dyn FnMut(&[CompId]) -> Option<Called>) -> Vec<Line> {
-        self.runtime.lines_of(self.window, name)
+    /// outermost to the innermost. Everything is where it comes to rest, and what is on its way out is gone, so this doesn't depend on
+    /// how far a motion is.
+    pub fn lines(&mut self, name: &mut dyn FnMut(&[CompId]) -> Option<Called>) -> Vec<Line> {
+        self.runtime.lines_at_rest(self.window, name)
+    }
+
+    /// Every view that a target could mean, in the order of the screen. An action needs exactly one.
+    pub fn find(&mut self, target: &Target) -> Vec<NodeId> {
+        target.all(self.scene())
+    }
+
+    /// Every text field that is called this, or says this while it is empty, in the order of the screen.
+    pub fn fields(&mut self, text: &str) -> Vec<NodeId> {
+        super::action::fields(self.scene(), text)
     }
 
     /// What assistive technology sees. [`show_items`](super::show_items) makes text of it.
@@ -549,15 +682,36 @@ impl Session {
         testing::items(self.scene())
     }
 
-    /// What people will have trouble with. With `touch`, controls have to be large enough for fingers.
+    /// What people will have trouble with once nothing moves anymore. With `touch`, controls have to be large enough for fingers.
     pub fn problems(&mut self, touch: bool) -> Vec<Problem> {
-        self.scene().problems(Checks { touch })
+        let look = |scene: &mut Scene| scene.problems(Checks { touch });
+        self.runtime.at_rest(self.window, look)
     }
 
-    /// The picture of the window, with [`scale`](Setup::scale) device pixels for each px.
+    /// Whether the window has dark colors, because the person prefers them or a test has asked for them.
+    pub fn is_dark(&self) -> bool {
+        self.runtime.is_dark_in(self.window)
+    }
+
+    /// Where the `router` of the program is: `/message/1`. Nothing if it doesn't use it.
+    pub fn place(&self) -> Option<String> {
+        self.runtime.place()
+    }
+
+    /// The picture of the window, with as many device pixels for each px as it has.
     pub fn picture(&mut self) -> Pixmap {
-        let scale = self.setup.scale;
-        paint(self.scene(), scale)
+        let scene = self.scene();
+        let scale = scene.scale();
+        paint(scene, scale)
+    }
+
+    /// The same down to a height in px, for a window with nothing below it, and with everything where it comes to rest.
+    pub fn picture_down_to(&mut self, height: f32) -> Pixmap {
+        self.runtime.at_rest(self.window, |scene| {
+            let whole = scene.window_size();
+            let size = Size::new(whole.width, height.min(whole.height));
+            paint_part(scene, size, scene.scale())
+        })
     }
 
     /// The same as a PNG file.
@@ -568,7 +722,12 @@ impl Session {
 
 /// Paints a scene as of its last frame.
 pub(crate) fn paint(scene: &mut Scene, scale: f32) -> Pixmap {
-    let Size { width, height } = scene.window_size();
+    let size = scene.window_size();
+    paint_part(scene, size, scale)
+}
+
+/// Paints the upper left corner of a scene.
+fn paint_part(scene: &mut Scene, Size { width, height }: Size, scale: f32) -> Pixmap {
     let side = |side: f32| (side * scale).round().max(0.0) as u32;
     let mut picture = Pixmap::new(side(width), side(height));
     let area = picture.bounds();
@@ -594,7 +753,7 @@ impl testing::Window for Session {
     }
 
     fn pass(&mut self, by: f64) -> Result<(), Trap> {
-        self.runtime.pass(by)
+        Session::pass(self, by)
     }
 }
 
@@ -699,6 +858,16 @@ fn surround(runtime: &mut Runtime, program: &Program, setup: &Setup) -> Result<(
                 known.join(", ")
             )));
         };
+        let comp_of = &program.comps[comp];
+        if let Some(prop) = comp_of.props.iter().find(|prop| prop.default.is_none()) {
+            let cell = &comp_of.cells[prop.cell];
+            return Err(Wrong(format!(
+                "`{implementation}` can't take the place of `{service}` here, because nothing gives it a value for `{}`, a `{}`. Give the \
+                 property a default, or write a service without it for this",
+                cell.name,
+                mosaic_ir::print::ty(program, cell.ty)
+            )));
+        }
         runtime.stand_in(id, comp);
     }
     runtime.set_usual(Usual {

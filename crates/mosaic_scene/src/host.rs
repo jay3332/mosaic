@@ -30,6 +30,10 @@ pub trait Host {
     /// [`settle`](Self::settle) follows when all are told.
     fn resized(&mut self, scene: &mut Scene, node: NodeId, watcher: usize, size: Size);
 
+    /// The pointer, a press or the focus came to a node or left it, and [`Scene::watch_state`] was called for that. What holds now is said
+    /// by [`Scene::is`]. It is called before the events that belong to it.
+    fn state_changed(&mut self, _scene: &mut Scene, _node: NodeId) {}
+
     /// Makes exactly these items of a lazy container exist, each as one child, in order: keeps those that are there
     /// already, makes the others before, between or after them, and removes the rest.
     ///
@@ -52,6 +56,13 @@ pub trait Host {
     /// [`Scene::set_image`], now or later.
     fn image_wanted(&mut self, scene: &mut Scene, image: ImageRef) {
         let _ = (scene, image);
+    }
+
+    /// A [drawing](crate::Picture::drawing) is shown larger than it is, and should have so many pixels there. Answer with
+    /// [`Scene::set_image`] and the same picture with these as [`larger`](crate::Picture::larger), now or later. Until then the pixels are
+    /// enlarged that it has.
+    fn larger_image_wanted(&mut self, scene: &mut Scene, image: ImageRef, width: u32, height: u32) {
+        let _ = (scene, image, width, height);
     }
 }
 

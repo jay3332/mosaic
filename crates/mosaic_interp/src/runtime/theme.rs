@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use mosaic_abi::PropId;
 use mosaic_base::{Idx, IndexVec};
-use mosaic_ir::{ThemeId, TokenId};
+use mosaic_ir::stacks::{PileId, Window};
+use mosaic_ir::{CompId, TokenId};
 use mosaic_scene::{StyleDef, StyleValue};
 
 use super::Runtime;
@@ -13,7 +14,7 @@ use super::convert::{kind_of, lasting, motion};
 use crate::instance::{Due, Flags, Level, Scope, ThemeAt};
 use crate::plan::{Dep, Part};
 use crate::value::Theme;
-use crate::views::{Item, Place, Root};
+use crate::views::{Item, Place, Root, add_scopes_in};
 use crate::{Code, Trap, Value};
 
 /// The theme for the code that runs.
@@ -35,9 +36,9 @@ impl InForce {
     }
 }
 
-/// The values of a theme, as far as somebody asked for them.
+/// The values in a pile of themes, as far as somebody asked for them.
 pub(super) struct Table {
-    theme: Theme,
+    pile: PileId,
     values: IndexVec<TokenId, OnceCell<Value>>,
     /// Tokens that are being evaluated.
     running: RefCell<Vec<TokenId>>,
@@ -96,57 +97,62 @@ impl Runtime {
         std::mem::replace(&mut self.theme_now, here)
     }
 
-    /// The theme of the window: the light or the dark one.
-    fn window_theme(&self, window: u32) -> Theme {
+    /// The pile of a window: the light or the dark one.
+    fn window_pile(&self, window: u32) -> PileId {
         let around = self.around(window);
-        if let Some(theme) = around.theme {
-            return theme;
-        }
-        let named = |name: &str| {
-            let mut themes = self.program.themes.iter_enumerated();
-            themes
-                .find(|(_, theme)| theme.name.as_str() == name)
-                .map(|(id, _)| id)
-        };
-        let (light, dark) = match (&self.program.app, self.is_terminal) {
-            (Some(app), true) => (app.terminal_theme, app.terminal_dark_theme),
-            (Some(app), false) => (app.theme, app.dark_theme),
-            (None, is_terminal) => {
-                let terminal = is_terminal.then(|| named("TerminalTheme")).flatten();
-                let theme = terminal.or_else(|| named("Base")).unwrap_or(ThemeId(0));
-                (theme, theme)
-            }
-        };
-        match around.dark {
-            false => Theme {
-                id: light,
-                dark: None,
-            },
-            // One for both.
-            true if dark == light => Theme {
-                id: light,
-                dark: Some(true),
-            },
-            true => Theme {
-                id: dark,
-                dark: None,
-            },
+        let pile = (self.stacks).window(Window::new(self.is_terminal, around.dark));
+        match around.theme {
+            Some(theme) => self.stacks.on(pile, theme.id, theme.dark),
+            None => pile,
         }
     }
 
-    /// The theme for code of a block, or of the program itself.
-    fn theme_for(&self, scope: Option<&Rc<Scope>>) -> Theme {
-        if let Some(theme) = self.computing {
-            return theme;
-        }
-        let part = match (&self.theme_now, scope) {
-            (InForce::Part(part), _) => part.theme.get(),
-            (InForce::Window, _) | (InForce::Own, None) => None,
-            (InForce::Own, Some(scope)) => {
-                scope.level.theme_here().and_then(|part| part.theme.get())
-            }
+    /// The pile inside of something with the property `theme`.
+    fn pile_at(&self, at: &ThemeAt, window: u32) -> PileId {
+        let around = match &at.around {
+            Some(around) => self.pile_at(around, window),
+            None => self.window_pile(window),
         };
-        part.unwrap_or_else(|| self.window_theme(scope.map_or(0, |scope| scope.inst().window)))
+        match at.theme.get() {
+            Some(theme) => self.stacks.on(around, theme.id, theme.dark),
+            None => around,
+        }
+    }
+
+    /// What a window shows, from the outside to the inside: each component, and the pile around it.
+    pub(crate) fn piles_of(&self, window: u32) -> Vec<(CompId, PileId)> {
+        let top = self.windows.get(window as usize);
+        let mut found = Vec::new();
+        let mut open: Vec<_> = top.and_then(|w| w.top.clone()).into_iter().collect();
+        while let Some(scope) = open.pop() {
+            if scope.inst.is_some() {
+                let part = scope.level.theme_here();
+                let pile = part.map(|part| self.pile_at(&part, window));
+                let pile = pile.unwrap_or_else(|| self.window_pile(window));
+                found.push((scope.plan.comp, pile));
+            }
+            let before = open.len();
+            add_scopes_in(&scope, &mut open);
+            open[before..].reverse();
+        }
+        found
+    }
+
+    /// The pile for code of a block, or of the program itself.
+    fn pile_for(&self, scope: Option<&Rc<Scope>>) -> PileId {
+        if let Some(pile) = self.computing {
+            return pile;
+        }
+        let window = scope.map_or(0, |scope| scope.inst().window);
+        let part = match (&self.theme_now, scope) {
+            (InForce::Part(part), _) => Some(part.clone()),
+            (InForce::Window, _) | (InForce::Own, None) => None,
+            (InForce::Own, Some(scope)) => scope.level.theme_here(),
+        };
+        match part {
+            Some(part) => self.pile_at(&part, window),
+            None => self.window_pile(window),
+        }
     }
 
     /// The value of a token for code of a block.
@@ -158,29 +164,29 @@ impl Runtime {
         if let Some((_, value)) = self.given_tokens.iter().find(|(id, _)| *id == token) {
             return Ok(value.clone());
         }
-        let table = self.table(self.theme_for(scope));
+        let table = self.table(self.pile_for(scope));
         self.token_in(&table, token)
     }
 
     /// Whether the theme for code of a block is a dark one.
     pub(super) fn is_dark(&mut self, scope: Option<&Rc<Scope>>) -> Result<bool, Trap> {
-        let table = self.table(self.theme_for(scope));
+        let table = self.table(self.pile_for(scope));
         self.is_dark_table(&table)
     }
 
     fn is_dark_table(&mut self, table: &Rc<Table>) -> Result<bool, Trap> {
-        match self.dark_token {
+        match self.stacks.dark() {
             Some(token) => Ok(self.token_in(table, token)?.as_bool()),
-            None => Ok(table.theme.dark.unwrap_or(false)),
+            None => Ok(self.stacks.form(table.pile).unwrap_or(false)),
         }
     }
 
-    fn table(&mut self, theme: Theme) -> Rc<Table> {
-        if let Some(table) = self.themes.iter().find(|table| table.theme == theme) {
+    fn table(&mut self, pile: PileId) -> Rc<Table> {
+        if let Some(table) = self.themes.iter().find(|table| table.pile == pile) {
             return table.clone();
         }
         let table = Rc::new(Table {
-            theme,
+            pile,
             values: self
                 .program
                 .tokens
@@ -199,7 +205,8 @@ impl Runtime {
         if let Some(value) = table.values[token].get() {
             return Ok(value.clone());
         }
-        if let (Some(dark), true) = (table.theme.dark, self.dark_token == Some(token)) {
+        let stacks = self.stacks.clone();
+        if let (Some(dark), true) = (stacks.form(table.pile), stacks.dark() == Some(token)) {
             return Ok(Value::Bool(dark));
         }
         if let Some((_, value)) = self.usual.tokens.iter().find(|(id, _)| *id == token) {
@@ -213,15 +220,7 @@ impl Runtime {
             return Err(Trap::new(Code::TooDeep, message));
         }
         let program = self.program.clone();
-        let values = program
-            .themes
-            .get(table.theme.id)
-            .map(|theme| &theme.values);
-        let expr = program.tokens[token]
-            .derived
-            .as_ref()
-            .or_else(|| values?.get(token));
-        let Some(expr) = expr else {
+        let Some(expr) = stacks.value(&program, table.pile, token) else {
             let message = format!(
                 "the theme has no value for `{}`",
                 program.tokens[token].name
@@ -229,7 +228,7 @@ impl Runtime {
             return Err(Trap::new(Code::Unsupported, message));
         };
         table.running.borrow_mut().push(token);
-        let around = self.computing.replace(table.theme);
+        let around = self.computing.replace(table.pile);
         let value = self.run_expr(None, &IndexVec::new(), expr);
         self.computing = around;
         table.running.borrow_mut().pop();
@@ -256,7 +255,7 @@ impl Runtime {
 
     /// Makes sure that a style can be used: all of its tokens have a value.
     pub(super) fn check_tokens(&mut self, window: u32, tokens: &[TokenId]) -> Result<(), Trap> {
-        let table = self.table(self.window_theme(window));
+        let table = self.table(self.window_pile(window));
         tokens
             .iter()
             .try_for_each(|token| self.token_in(&table, *token).map(drop))
@@ -264,7 +263,7 @@ impl Runtime {
 
     /// Gives a window the theme that is right for its surroundings.
     pub(super) fn show_theme(&mut self, window: u32) -> Result<(), Trap> {
-        let table = self.table(self.window_theme(window));
+        let table = self.table(self.window_pile(window));
         let tokens = self.scene_tokens(&table);
         let dark = self.is_dark_table(&table)?;
         let settle = (self.settle_token)
@@ -303,6 +302,7 @@ impl Runtime {
         let value = self.run_part(part, scope, root)?;
         let theme = Rc::new(ThemeAt {
             theme: Cell::new(as_theme(&value)),
+            around: around.theme_here(),
         });
         Ok(Some(Level::new(
             Some(around.clone()),
@@ -314,12 +314,13 @@ impl Runtime {
     /// Tells the scene which theme a node uses.
     pub(super) fn use_theme(&mut self, window: u32, node: mosaic_scene::NodeId, level: &Level) {
         let Some(at) = &level.theme else { return };
-        let id = at.theme.get().map(|theme| self.scene_theme(window, theme));
+        let pile = at.theme.get().map(|_| self.pile_at(at, window));
+        let id = pile.map(|pile| self.scene_theme(window, pile));
         self.scene_of(window).use_theme(node, id);
     }
 
-    fn scene_theme(&mut self, window: u32, theme: Theme) -> mosaic_scene::ThemeId {
-        let table = self.table(theme);
+    fn scene_theme(&mut self, window: u32, pile: PileId) -> mosaic_scene::ThemeId {
+        let table = self.table(pile);
         if let Some((_, id)) = table.scenes.borrow().iter().find(|(w, _)| *w == window) {
             return *id;
         }

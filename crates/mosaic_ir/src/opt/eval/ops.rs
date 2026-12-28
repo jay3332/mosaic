@@ -17,6 +17,8 @@ impl Eval<'_> {
                 if let (Value::List(a), Value::List(b)) = (a, b) {
                     self.go_through(a.len().min(b.len()))?;
                 }
+                self.whole(a)?;
+                self.whole(b)?;
                 return Ok(Value::Bool(a.equals(b) == (op == Eq)));
             }
             Lt | Le | Gt | Ge => {
@@ -68,6 +70,7 @@ pub(super) fn pattern_const(c: &Const) -> Result {
         Const::Str(s) => Value::text(s.as_str()),
         Const::Color(c) => Value::Color(*c),
         Const::Void => Value::Void,
+        Const::Bytes(bytes) => Value::bytes(bytes),
     })
 }
 

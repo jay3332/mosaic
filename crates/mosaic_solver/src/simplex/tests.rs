@@ -90,6 +90,38 @@ fn explains_a_contradiction() {
 }
 
 #[test]
+fn a_full_table_gives_up() {
+    // x + y >= 8 and x - y = 6 need a row each, of 8 cells.
+    let limited = |cells| {
+        let mut simplex = Simplex {
+            most_cells: Some(cells),
+            ..unlimited()
+        };
+        let (x, y) = (simplex.add_variable(), simplex.add_variable());
+        let sum = simplex.add_sum(&[(x, Rational::ONE), (y, Rational::ONE)]);
+        let difference = simplex.add_sum(&[(x, Rational::ONE), (y, Rational::MINUS_ONE)]);
+        simplex.set_bound(sum, Side::Lower, int(8), lit(0)).unwrap();
+        for side in [Side::Lower, Side::Upper] {
+            simplex.set_bound(difference, side, int(6), lit(1)).unwrap();
+        }
+        (simplex, sum)
+    };
+    for cells in [0, 8, 15] {
+        let (mut simplex, _) = limited(cells);
+        assert_eq!(simplex.check(), Err(Stop::Limit));
+        // It stays so, and nothing is forgotten.
+        assert_eq!(simplex.check(), Err(Stop::Limit));
+        simplex.most_cells = None;
+        simplex.check().unwrap();
+        assert_feasible(&simplex);
+    }
+    let (mut simplex, sum) = limited(16);
+    simplex.check().unwrap();
+    assert_feasible(&simplex);
+    assert_eq!(simplex.minimize(sum, u64::MAX), Some(Lowest::Reached));
+}
+
+#[test]
 fn strict_bounds_exclude_their_limit() {
     let mut simplex = unlimited();
     let x = simplex.add_variable();

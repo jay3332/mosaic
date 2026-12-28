@@ -6,8 +6,8 @@ mod library;
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Point, Scene};
 use mosaic_shell::{
-    App, Damage, Dialog, DialogKind, Event, Metrics, Notice, Options, PixelFormat, PxRect,
-    RequestId, Shell, Shift, Target, WindowId, WindowOptions,
+    App, Damage, Dialog, DialogKind, Event, Metrics, Notice, NotificationEvent, Options,
+    PixelFormat, PxRect, RequestId, Shell, Shift, Target, WindowId, WindowOptions,
 };
 
 use super::keys;
@@ -26,6 +26,8 @@ enum Waiting {
     Paste,
     Files(Ticket),
     Save(Ticket, Vec<u8>),
+    /// Whether somebody will see it.
+    Notification(Ticket),
 }
 
 /// A window of the program.
@@ -76,7 +78,8 @@ fn appearance_of(cx: &Shell) -> Appearance {
     Appearance {
         dark: now.dark,
         reduced_motion: now.reduced_motion,
-        right_to_left: turns::is_rtl(&now.language),
+        right_to_left: turns::is_rtl(),
+        can_hover: now.can_hover,
     }
 }
 
@@ -149,6 +152,7 @@ impl Program {
             view.place = Some(place);
             cx.request_frame(view.window);
         }
+        super::places::show();
     }
 
     /// Opens a window, which has no content yet.
@@ -267,7 +271,10 @@ impl Program {
             Wish::OpenUrl(url) => {
                 cx.open_url(&url);
             }
-            Wish::Copy(text) => cx.write_clipboard(&text),
+            Wish::Copy { ticket, text } => {
+                cx.write_clipboard(&text);
+                finish(ticket, &Answer::Done(true));
+            }
             Wish::Paste(ticket) => {
                 let request = cx.read_clipboard();
                 self.waiting.push((request, 0, Waiting::Text(ticket)));
@@ -313,11 +320,20 @@ impl Program {
                 );
                 self.waiting.push((request, 0, Waiting::Save(ticket, data)));
             }
+            Wish::AskToNotify(ticket) => super::ask_to_notify(ticket),
             Wish::Notify {
                 ticket,
                 title,
                 text,
-            } => super::notify(ticket, title, text),
+            } => {
+                let request = cx.show_notification(mosaic_shell::Notification {
+                    title,
+                    text,
+                    ..mosaic_shell::Notification::default()
+                });
+                self.waiting
+                    .push((request, 0, Waiting::Notification(ticket)));
+            }
             Wish::Share {
                 ticket,
                 text,
@@ -372,6 +388,19 @@ impl Program {
                     arrive(Arrival::Answer(ticket, Answer::Done(done)));
                 }),
             },
+            Waiting::Notification(ticket) => finish(ticket, &Answer::Done(false)),
+        }
+    }
+
+    /// The first word about a notification answers the operation that has shown it.
+    fn notified(&mut self, request: RequestId, shown: bool) {
+        let at = self.waiting.iter().position(|(other, _, what)| {
+            *other == request && matches!(what, Waiting::Notification(_))
+        });
+        if let Some(at) = at
+            && let (.., Waiting::Notification(ticket)) = self.waiting.swap_remove(at)
+        {
+            finish(ticket, &Answer::Done(shown));
         }
     }
 
@@ -450,7 +479,8 @@ impl Program {
         #[cfg(feature = "gpu")]
         if target.pixels.is_empty() {
             self.views[at].was_painted = false;
-            return at_work(place, |scene| {
+            self.graphics.watch(crate::pixels::can_stop());
+            let changed = at_work(place, |scene| {
                 self.graphics
                     .paint(cx, window, target, &changed, &mut |canvas| {
                         use mosaic_paint::Painter;
@@ -458,6 +488,8 @@ impl Program {
                         scene.paint(canvas, area);
                     })
             });
+            crate::pixels::stopped(&self.graphics.stops(window));
+            return changed;
         }
         let follows = std::mem::replace(&mut self.views[at].was_painted, true);
         let mut areas = &frame.damage[..];
@@ -563,9 +595,8 @@ impl App for Program {
                 let field = self
                     .view(window)
                     .map_or(String::new(), |view| view.field.clone());
-                for input in keys::ime(&event, &field) {
-                    self.input(cx, window, place, input);
-                }
+                let input = keys::ime(&event, &field);
+                self.input(cx, window, place, input);
             }
             Event::Drop(drop) => {
                 let point = |p: mosaic_shell::Point| Point::new(p.x, p.y);
@@ -642,6 +673,9 @@ impl App for Program {
     }
 
     fn notice(&mut self, cx: &mut Shell, notice: Notice) {
+        if let Notice::Open(addresses) = &notice {
+            super::places::arrived(addresses);
+        }
         if !self.is_open {
             return;
         }
@@ -656,7 +690,22 @@ impl App for Program {
                 #[cfg(feature = "gpu")]
                 self.graphics.trim();
             }
-            Notice::Open(_) | Notice::Resumed => {}
+            Notice::Notification(request, event) => {
+                if event == NotificationEvent::Clicked
+                    && let Some(view) = self.views.first()
+                {
+                    cx.focus_window(view.window);
+                }
+                self.notified(request, event != NotificationEvent::Refused);
+            }
+            Notice::Open(_) => super::places::show(),
+            // Programs have no way to ask for the last five yet.
+            Notice::Resumed
+            | Notice::Sleep
+            | Notice::Wake
+            | Notice::Ending
+            | Notice::ClipboardForms(..)
+            | Notice::ClipboardContent(..) => {}
         }
         self.views
             .iter()
@@ -745,8 +794,7 @@ fn choice(app: &abi::App) -> mosaic_shell::gpu::Choice {
     match app.renderer {
         1 => Choice::Cpu,
         2 => Choice::Gpu,
-        // The drivers alone need more memory than such a program.
-        _ if app.optimize == super::MEMORY => Choice::Cpu,
+        // Whether it is worth its memory was decided when the program was built.
         _ => Choice::Best,
     }
 }

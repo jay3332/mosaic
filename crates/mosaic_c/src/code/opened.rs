@@ -187,11 +187,10 @@ impl<'p> Fun<'_, 'p> {
             let Repr::List(item) = self.cx.layouts.get(self.locals[id].ty).repr else {
                 continue;
             };
-            let name = var
-                .place
-                .trim_start_matches('*')
-                .trim_start_matches("f->")
-                .to_owned();
+            // `*rows`, `f->rows` and `c->rows` are all called `rows`.
+            let mut words = (var.place).rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+            let name = words.find(|word| word.starts_with(|c: char| !c.is_ascii_digit()));
+            let name = name.unwrap_or("list").to_owned();
             let at = f.changes_items.then(|| {
                 let at = self.names.unique(format!("{name}_at"));
                 let (list, item) = (

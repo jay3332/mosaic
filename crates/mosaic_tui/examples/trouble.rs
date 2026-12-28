@@ -5,13 +5,14 @@
 //! ```
 //!
 //! `t` panics in another thread, `c` in this one and goes on, `w` lets two threads wake it many times, `a` changes every
-//! letter in every frame, and `q` ends it. Then it tells what is left.
+//! letter in every frame, `e` begins a frame that only ends with Ctrl+C, and `q` ends it. Then it tells what is left.
 
 mod kit;
 
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
 
 use kit::{DARK, column, string, text};
 use mosaic_abi::{EventId, PropId};
@@ -24,6 +25,8 @@ use mosaic_tui::{App, Event, Notice, Options, Shell, Target};
 const LINES: usize = 60;
 /// How often each of the two threads wakes it.
 const WAKES: u32 = 20_000;
+/// When a frame that should have no end gives up.
+const LONG: Duration = Duration::from_secs(20);
 
 struct Nobody;
 
@@ -53,6 +56,8 @@ struct Trouble {
     count: u32,
     frames: u32,
     is_busy: bool,
+    /// How the frame without an end has ended.
+    endless: Option<&'static str>,
     is_small: bool,
     messages: (Sender<u32>, Receiver<u32>),
 }
@@ -86,7 +91,8 @@ impl Trouble {
         match &*key.text {
             "q" => cx.quit(),
             "a" => self.is_busy = !self.is_busy,
-            "c" => {
+            "e" => self.endless = Some(""),
+            "c" if !held.control => {
                 let result = catch_unwind(|| panic!("caught in the same thread"));
                 self.say(
                     2,
@@ -166,6 +172,17 @@ impl App for Trouble {
     }
 
     fn frame(&mut self, cx: &mut Shell, mut target: Target<'_>) {
+        if self.endless == Some("") {
+            let (since, waker) = (Instant::now(), cx.waker());
+            let is_stopped = || waker.is_interrupted();
+            while !is_stopped() && since.elapsed() < LONG {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            self.endless = Some(match is_stopped() {
+                true => "somebody has stopped it, ",
+                false => "nobody has stopped it, ",
+            });
+        }
         if self.is_busy {
             self.frames += 1;
             for line in 3..self.says.len() {
@@ -212,6 +229,7 @@ fn main() -> std::io::Result<()> {
         count: 0,
         frames: 0,
         is_busy: false,
+        endless: None,
         is_small,
         messages: channel(),
     };
@@ -219,6 +237,7 @@ fn main() -> std::io::Result<()> {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let ignored = status.lines().find(|l| l.starts_with("SigIgn"));
     let ignored = ignored.unwrap_or("nothing known").replace('\t', " ");
-    println!("{} frames, {ignored}", trouble.frames);
+    let endless = trouble.endless.unwrap_or("");
+    println!("{endless}{} frames, {ignored}", trouble.frames);
     Ok(())
 }

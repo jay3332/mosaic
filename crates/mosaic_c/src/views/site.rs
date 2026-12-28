@@ -117,7 +117,7 @@ impl<'v, 'c, 'p> Site<'v, 'c, 'p> {
     }
 
     /// Reads a cell.
-    fn read(&self, needs: &mut Needs, cell: CellId) -> Val {
+    pub(super) fn read(&self, needs: &mut Needs, cell: CellId) -> Val {
         const SEES: Fx = Fx {
             sees: true,
             ..Fx::NONE

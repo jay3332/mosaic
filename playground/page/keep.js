@@ -1,10 +1,10 @@
-// What stays in this browser: the programs that somebody has written, and how the page looks. Each program is an entry of its own, so two tabs don't
-// overwrite each other's.
+// What stays in this browser: the programs that somebody has written, and how the page looks. Each program is an entry of its own. If one is open in two
+// tabs, `main.js` sees to it that neither overwrites what was written in the other.
 const PREFIX = 'mosaic-playground:';
 /** The oldest ones go. */
 const MOST = 50;
 
-/** @typedef {{ id: string, title: string, text: string, time: number }} Kept */
+/** `isForeign`: it came from a link, and nobody has wanted to run it yet. @typedef {{ id: string, title: string, text: string, time: number, isForeign?: boolean }} Kept */
 
 /** Where the browser forbids it, things last as long as the page. @type {Map<string, string>} */
 const memory = new Map;
@@ -44,8 +44,8 @@ export const names = () => {
 /** @param {string} id @returns {Kept | undefined} */
 export const getProgram = id => {
   try {
-    const { title, text, time } = JSON.parse(getItem(`program:${id}`) ?? '');
-    if (typeof title === 'string' && typeof text === 'string' && Number.isFinite(time)) return { id, title, text, time };
+    const { title, text, time, isForeign } = JSON.parse(getItem(`program:${id}`) ?? '');
+    if (typeof title === 'string' && typeof text === 'string' && Number.isFinite(time)) return { id, title, text, time, isForeign: isForeign === true || undefined };
   } catch {} // Somebody else has written it.
 };
 /** The newest one first. */

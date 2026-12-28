@@ -115,10 +115,17 @@ fn digits_value(digits: &str) -> Option<NumberValue> {
         .map(NumberValue::Float)
 }
 
-/// Whether a decimal number times a power of ten is whole. A `float` can't say it: `1.001 * 1e3` is a little less than
-/// 1001.
+/// How many bytes a number token with a unit of bytes is, exactly. 0 for one that isn't whole, which the lexer has reported.
+pub fn whole_bytes(text: &str) -> i128 {
+    let (digits, suffix) = split(text);
+    let power = unit(suffix).and_then(Unit::bytes);
+    power.and_then(|power| whole(digits, power)).unwrap_or(0)
+}
+
+/// A decimal number times a power of ten, if that is whole. A `float` can't say it: `1.001 * 1e3` is a little less than
+/// 1001. Far beyond every size it is the largest number.
 #[cold]
-fn is_whole(digits: &str, power: u32) -> bool {
+fn whole(digits: &str, power: u32) -> Option<i128> {
     let (mantissa, exponent) = digits.split_once(['e', 'E']).unwrap_or((digits, "0"));
     let (_, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     // One that doesn't fit is far beyond every digit.
@@ -129,10 +136,26 @@ fn is_whole(digits: &str, power: u32) -> bool {
     };
     let exponent = exponent.replace('_', "").parse().unwrap_or(far);
     let places = fraction.bytes().filter(u8::is_ascii_digit).count() as i64;
-    // Zeros at the end, before and after the point.
-    let mut digits = mantissa.bytes().rev().filter(u8::is_ascii_digit);
-    let zeros = digits.position(|digit| digit != b'0');
-    zeros.is_none_or(|zeros| exponent.saturating_add(i64::from(power) + zeros as i64) >= places)
+    let all = mantissa.replace(['_', '.'], "");
+    // Without zeros at the end, before and after the point.
+    let significant = all.trim_end_matches('0');
+    if significant.is_empty() {
+        return Some(0);
+    }
+    let zeros = (all.len() - significant.len()) as i64;
+    let missing = exponent.saturating_add(i64::from(power) + zeros - places);
+    if missing < 0 {
+        return None;
+    }
+    let factor = u32::try_from(missing)
+        .ok()
+        .and_then(|n| 10_i128.checked_pow(n));
+    let value = significant.parse().ok().zip(factor);
+    Some(
+        value
+            .and_then(|(a, b): (i128, i128)| a.checked_mul(b))
+            .unwrap_or(i128::MAX),
+    )
 }
 
 /// The value of a color token as `0xRRGGBBAA`; black when malformed, which the lexer has reported.
@@ -246,7 +269,7 @@ impl Lexer<'_> {
             return self.bad_suffix(start, digits_end);
         } else if let Some(power) = unit(suffix).and_then(Unit::bytes)
             && digits.contains(['.', 'e', 'E'])
-            && !is_whole(digits, power)
+            && whole(digits, power).is_none()
         {
             self.part_of_a_byte(start);
         }
@@ -460,20 +483,25 @@ mod tests {
     }
 
     #[test]
-    fn whole_bytes() {
-        for (digits, power) in [
-            ("1.001", 3),
-            ("1.10", 1),
-            ("0.067", 9),
-            ("1.5e3", 0),
-            ("1_0.2_5", 2),
-            ("0.0", 0),
-            ("1200e-2", 0),
-            ("0.000_000_001", 9),
-            ("1.5e99999999999999999999", 0),
-            ("0e-99999999999999999999", 0),
+    fn sizes() {
+        for (digits, power, bytes) in [
+            ("1.001", 3, 1001),
+            ("1.10", 1, 11),
+            ("0.067", 9, 67_000_000),
+            ("1.5e3", 0, 1500),
+            ("1_0.2_5", 2, 1025),
+            ("0.0", 0, 0),
+            ("1200e-2", 0, 12),
+            ("0.000_000_001", 9, 1),
+            ("0e-99999999999999999999", 0, 0),
+            // A `float` has no such numbers.
+            ("9007199254740993.0", 0, 9_007_199_254_740_993),
+            ("9007199254740.993", 3, 9_007_199_254_740_993),
+            ("9.223372036854775807e9", 9, i64::MAX.into()),
+            ("1.5e99999999999999999999", 0, i128::MAX),
+            ("1e99", 0, i128::MAX),
         ] {
-            assert!(is_whole(digits, power), "{digits}");
+            assert_eq!(whole(digits, power), Some(bytes), "{digits}");
         }
         for (digits, power) in [
             ("1.5", 0),
@@ -481,9 +509,11 @@ mod tests {
             ("1e-10", 9),
             ("1200e-3", 0),
             ("1e-99999999999999999999", 9),
+            ("9007199254740993.5", 0),
         ] {
-            assert!(!is_whole(digits, power), "{digits}");
+            assert_eq!(whole(digits, power), None, "{digits}");
         }
+        assert_eq!(whole_bytes("1_000.5kb"), 1_000_500);
     }
 
     #[test]

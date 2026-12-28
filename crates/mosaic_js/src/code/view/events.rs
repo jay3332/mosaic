@@ -2,9 +2,10 @@
 
 use mosaic_abi::EventId;
 use mosaic_base::Span;
-use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Handler, HandlerEvent};
+use mosaic_ir::{ExprKind, FuncBody, FuncId, Handler, HandlerEvent};
 
 use super::html::NodeRef;
+use super::silent::sends;
 use crate::code::{Gen, Want};
 use crate::js::tree::{Binding, FuncKind, Prop, StmtKind as Js};
 use crate::js::walk::{Visit, read};
@@ -27,6 +28,8 @@ pub(in crate::code) enum Listener {
     Layers,
     Hints,
     Springs,
+    /// Keys that nobody has used. It hears them after [`Self::Key`].
+    Scrolls,
 }
 
 impl Listener {
@@ -58,6 +61,7 @@ impl Listener {
                 ("focusout", "onHint"),
             ],
             Self::Springs => &[("transitionrun", "onTransition")],
+            Self::Scrolls => &[("keydown", "onScrollKey"), ("mousedown", "onPressed")],
             // These don't go through `on`.
             Self::Outside | Self::Layers => &[],
         }
@@ -113,6 +117,18 @@ pub(super) const fn kind(event: EventId) -> Kind {
 }
 
 impl<'p> Gen<'p> {
+    /// Notes that the page has to listen for something.
+    pub(super) fn hears(&mut self, listener: Listener) {
+        let site = self.site();
+        for (_, function) in listener.table() {
+            self.asks.note(function, site);
+        }
+        if listener == Listener::Click {
+            self.asks.note("onRepeat", site);
+        }
+        self.views.listeners.insert(listener);
+    }
+
     /// Notes that the page has to listen for an event. `is_button` if the browser clicks the element for keys.
     pub(super) fn listen(&mut self, event: EventId, is_button: bool) {
         use EventId as E;
@@ -130,11 +146,14 @@ impl<'p> Gen<'p> {
             E::Key | E::Submit | E::Increment | E::Decrement | E::Dismiss => &[L::Key],
             _ => &[],
         };
-        self.views.listeners.extend(found);
+        for listener in found {
+            self.hears(*listener);
+        }
         use crate::runtime::Part;
         match event {
             E::Drag => self.uses(Part::DRAG),
             E::LongPress | E::ContextMenu => self.uses(Part::HOLD),
+            E::Increment | E::Decrement => self.uses(Part::STEPS),
             _ => {}
         }
     }
@@ -179,32 +198,13 @@ impl<'p> Gen<'p> {
 
     /// The event of the component that a handler does nothing but send on, with the same arguments.
     fn forwards(&self, id: FuncId) -> Option<u32> {
-        let func = &self.program.funcs[id];
-        let FuncBody::Expr(body) = &func.body else {
-            return None;
-        };
-        let mut e: &Expr = body;
-        loop {
-            match &e.kind {
-                ExprKind::Block(stmts, Some(value)) if stmts.is_empty() => e = value,
-                ExprKind::Block(stmts, None) => match &**stmts {
-                    [stmt] => match &stmt.kind {
-                        mosaic_ir::StmtKind::Expr(only) => e = only,
-                        _ => return None,
-                    },
-                    _ => return None,
-                },
-                ExprKind::Emit(event, args) => {
-                    let is_same = args.len() == func.params as usize
-                        && args.iter().enumerate().all(|(i, arg)| {
-                            matches!(arg.kind, ExprKind::Local(local) if local.0 as usize == i)
-                        });
-                    // An event with a name of its own in the way of effects would lose its check for removed instances, which only async code needs.
-                    return is_same.then_some(*event);
-                }
-                _ => return None,
-            }
-        }
+        let (event, args) = sends(self.program, id)?;
+        let is_same = args.len() == self.program.funcs[id].params as usize
+            && args.iter().enumerate().all(
+                |(i, arg)| matches!(arg.kind, ExprKind::Local(local) if local.0 as usize == i),
+            );
+        // An event with a name of its own in the way of effects would lose its check for removed instances, which only async code needs.
+        is_same.then_some(event)
     }
 
     /// A handler for a node: `(event, element) => …`.
@@ -247,6 +247,9 @@ impl<'p> Gen<'p> {
             let HandlerEvent::Scene(event) = handler.event else {
                 continue;
             };
+            if event == EventId::Click && self.silent().contains(&handler.func) {
+                continue;
+            }
             self.listen(event, is_button);
             let n = js::Expr::from(node.var(&mut self.script.vars));
             match kind(event) {
@@ -308,15 +311,15 @@ impl<'p> Gen<'p> {
                     js::Func::arrow(Vec::new(), vec![Stmt::expr(gone)])
                 };
                 let mount = self.call("mount", vec![owner, run.into(), n], handler.span);
-                self.once(vec![Stmt::expr(mount)]);
+                self.once_owned(vec![Stmt::expr(mount)]);
             }
             EventId::Resize => {
                 let f = self.plain_handler(handler.func);
                 let f = self.with_size(f);
-                let args = vec![owner, n, f, js::Expr::int(2)];
+                let args = vec![owner, n, f];
                 let watch = self.call("watchSize", args, handler.span);
                 self.uses(crate::runtime::Part::SIZE);
-                self.once(vec![Stmt::expr(watch)]);
+                self.once_owned(vec![Stmt::expr(watch)]);
             }
             // Those of a `Scroll`, `Layer` or `draw` are set with what the kind has of its own.
             _ => {}

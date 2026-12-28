@@ -297,6 +297,7 @@ impl Tracer<'_> {
             Const::Str(s) => Value::text(s.as_str()),
             Const::Color(color) => Value::Num(self.g.int((*color).into())),
             Const::Void => Value::Void,
+            Const::Bytes(_) => return Err(self.gap("the bytes of a file")),
         })
     }
 
@@ -623,11 +624,13 @@ impl Tracer<'_> {
 /// Names what isn't followed.
 fn name_of(kind: &ExprKind) -> &'static str {
     match kind {
-        ExprKind::Cell(_) | ExprKind::ServiceCell(..) => "a value of a component",
+        ExprKind::Cell(_) | ExprKind::Known(_) | ExprKind::ServiceCell(..) => {
+            "a value of a component"
+        }
         ExprKind::Token(_) => "a value of the theme",
         ExprKind::CallService(..) => "a call of a service",
         ExprKind::Emit(..) => "an event",
-        ExprKind::Await(_) | ExprKind::Spawn(_) => "a task",
+        ExprKind::Await(_) | ExprKind::Spawn(_) | ExprKind::Background(..) => "a task",
         ExprKind::Json(..) => "JSON",
         _ => "an expression of this kind",
     }

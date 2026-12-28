@@ -1,0 +1,26 @@
+theme Own { look { hue = 200.0 } }
+
+app Shop {
+  theme = Own
+  window Main(title: "Shop") { Offer(name: "Milk", price: "1.20") }
+}
+
+component Offer {
+  property name: string
+  property price: string
+  property gap: px = 8px
+  Row(gap: gap, pad: space.lg, align: .center) {
+    Column(gap: gap, fill: true) {
+      Text(name, font: font.heading)
+      Text("$price for a liter", color: color.text_muted)
+    }
+    Button("Add to the basket", use Primary, on click {})
+  }
+}
+
+explore Offer {
+  vary theme.look.hue in [30.0, 150.0]
+  vary gap in [4px, 10px]
+  across self.width in [280px, 480px]
+  judge rhythm
+}

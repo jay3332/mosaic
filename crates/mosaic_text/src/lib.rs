@@ -30,14 +30,14 @@ mod testing;
 pub mod unicode;
 
 pub use font::{
-    BitmapPixels, ColorSink, ColorStop, Composite, Decoration, Extend, Family, Fill, Font,
-    FontData, FontDb, FontError, FontId, FontMetrics, Generic, GlyphBitmap, GlyphFormat, Loader,
-    OutlineSink, Transform,
+    BitmapPixels, ColorSink, ColorStop, Composite, Decoration, Extend, FaceInfo, Family, Fill,
+    Font, FontData, FontDb, FontError, FontFace, FontId, FontMetrics, Generic, GlyphBitmap,
+    GlyphFormat, Loader, OutlineSink, Transform, faces,
 };
 pub use geometry::{Rect, Size};
 pub use paragraph::{Affinity, Cursor, GlyphRun, Glyphs, Line, Paragraph, PlacedGlyph};
 pub use shape::{Cells, count_cells};
-pub use style::{Align, Direction, Overflow, ParagraphStyle, Span, TextStyle};
+pub use style::{Align, Direction, MOST_BALANCED, Overflow, ParagraphStyle, Span, TextStyle, Wrap};
 
 /// Splits a horizontal glyph position in device pixels into a whole pixel and a quarter: 0, 1, 2 or 3. A cache of
 /// drawn glyphs keeps up to four pictures per glyph, and spacing is right to an eighth of a pixel.

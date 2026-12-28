@@ -60,6 +60,8 @@ pub struct Rule {
     /// Whether the specification only says that the program is wrong, and leaves the code open: any
     /// of the same group is right.
     pub is_free: bool,
+    /// Other codes that may be reported with it or instead of it, because of what stands around it in a program.
+    pub others: Vec<&'static str>,
     /// Who reports it.
     pub finder: Finder,
     /// Whether the checker says something else or nothing yet, which is written down. Such a rule is
@@ -92,6 +94,8 @@ pub struct Mistake {
     pub is_warning: bool,
     /// Whether any other code of the same group is right too.
     pub is_free: bool,
+    /// Other codes that may be reported with it or instead of it, because of what stands around it.
+    pub others: Vec<&'static str>,
     /// Who reports it.
     pub finder: Finder,
     /// The files without the mistake.
@@ -117,6 +121,7 @@ pub fn rules() -> Vec<Rule> {
             let code = words.next().expect("a rule has a code");
             let (mut place, mut finder) = (Place::Items, Finder::Checker);
             let (mut is_warning, mut is_free, mut is_open) = (false, false, false);
+            let mut others = Vec::new();
             for word in words {
                 match word {
                     "stmt" => place = Place::Stmt,
@@ -129,6 +134,7 @@ pub fn rules() -> Vec<Rule> {
                     "free" => is_free = true,
                     "prove" => finder = Finder::Prover,
                     "open" => is_open = true,
+                    _ if word.starts_with("or=") => others.extend(word[3..].split(',')),
                     _ => panic!("the rule {code} has the unknown word `{word}`"),
                 }
             }
@@ -136,6 +142,7 @@ pub fn rules() -> Vec<Rule> {
                 code,
                 is_warning,
                 is_free,
+                others,
                 place,
                 finder,
                 is_open,
@@ -274,7 +281,7 @@ impl Rule {
                             }
                         }
                     }
-                    put.walk_program(&mut new.program);
+                    put.walk(&mut new.program);
                 }
             }
             new.source()
@@ -294,18 +301,12 @@ impl Rule {
                 .map(|(path, text)| File::new(&path.replace([OPEN, CLOSE], ""), text))
                 .collect()
         };
-        let Self {
-            code,
-            is_warning,
-            is_free,
-            finder,
-            ..
-        } = *self;
         Mistake {
-            code,
-            is_warning,
-            is_free,
-            finder,
+            code: self.code,
+            is_warning: self.is_warning,
+            is_free: self.is_free,
+            others: self.others.clone(),
+            finder: self.finder,
             right: files(false),
             wrong: files(true),
         }
@@ -367,9 +368,42 @@ impl Default for Put {
     }
 }
 
+impl Put {
+    /// Looks at all code in which a rule may print something. Constants, contexts and the conditions of types may not.
+    fn walk(&mut self, program: &mut Program) {
+        let mut hidden = Vec::new();
+        each_constant(program, |e| {
+            let nothing = Expr::new(Kind::None, e.ty.clone());
+            hidden.push(std::mem::replace(e, nothing));
+        });
+        self.walk_program(program);
+        let mut hidden = hidden.into_iter();
+        each_constant(program, |e| *e = hidden.next().expect("they are all there"));
+    }
+}
+
+/// What is evaluated while compiling.
+fn each_constant(program: &mut Program, mut what: impl FnMut(&mut Expr)) {
+    for def in &mut program.types {
+        if let Shape::Refined(_, _, cond) = &mut def.shape {
+            what(cond);
+        }
+    }
+    for item in &mut program.items {
+        if let Item::Const(_, _, value) = item {
+            what(value);
+        }
+    }
+    for part in &mut program.parts {
+        if let PartKind::Context(_, value) = &mut part.kind {
+            what(value);
+        }
+    }
+}
+
 fn count(case: &Case, which: impl Fn(&mut Put) -> &mut Places) -> usize {
     let mut put = Put::default();
-    put.walk_program(&mut case.program.clone());
+    put.walk(&mut case.program.clone());
     which(&mut put).count
 }
 

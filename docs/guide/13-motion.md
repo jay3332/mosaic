@@ -4,7 +4,7 @@ Motion shows where something comes from and where it goes. A little of it makes 
 
 ## Changes
 
-`animate` on a view moves every change of its own look, size and place:
+`animate` on a view makes every change of its own look and size gradual, and of its place when views beside it come, go or change their order:
 
 ```mosaic
 export component App {

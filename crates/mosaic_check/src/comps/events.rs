@@ -57,6 +57,7 @@ impl Checker<'_> {
             cases.push(Case {
                 name: name.name,
                 payload: payload.collect(),
+                defaults: Vec::new(),
             });
             let docs = member.docs.as_deref();
             let own = self.define_once(*name, DefinitionKind::Cell, docs, def);

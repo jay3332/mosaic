@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use mosaic_base::json::Json;
+use mosaic_interp::platform::StorageProblem;
 
 /// The texts of a program, in one file that people can read.
 #[derive(Debug, Default)]
@@ -12,6 +13,8 @@ pub(super) struct Storage {
     all: BTreeMap<String, String>,
     /// Nothing if they are only kept while the program runs.
     path: Option<PathBuf>,
+    /// Why the last change isn't in the file.
+    pub problem: Option<StorageProblem>,
 }
 
 impl Storage {
@@ -36,6 +39,7 @@ impl Storage {
         Ok(Self {
             all,
             path: Some(path),
+            problem: None,
         })
     }
 
@@ -46,23 +50,30 @@ impl Storage {
     /// Changes one, or removes it.
     ///
     /// # Errors
-    /// When it can't be written. It counts until the program ends then.
+    /// When it can't be written. It counts until the program ends then, or not at all if there is no room.
     pub fn set(&mut self, key: &str, value: Option<&str>) -> Result<(), String> {
-        if self.get(key) == value {
+        // Something that is there already can still show that writing works again.
+        if self.problem.is_none() && self.get(key) == value {
             return Ok(());
         }
-        match value {
-            Some(value) => self.all.insert(key.to_owned(), value.to_owned()),
-            None => self.all.remove(key),
+        let put = |all: &mut BTreeMap<String, String>, value: Option<String>| match value {
+            Some(value) => all.insert(key.to_owned(), value),
+            None => all.remove(key),
         };
+        let before = put(&mut self.all, value.map(str::to_owned));
         let Some(path) = &self.path else {
+            self.problem = Some(StorageProblem::Refused);
             return Ok(());
         };
         let entries = self.all.iter();
         let entries = entries.map(|(key, value)| (key.clone(), Json::from(value.as_str())));
         let text = Json::Obj(entries.collect()).pretty();
-        write(path, text.as_bytes())
-            .map_err(|why| format!("{} can't be written: {why}", path.display()))
+        let written = write(path, text.as_bytes());
+        self.problem = written.as_ref().err().map(StorageProblem::of);
+        if self.problem == Some(StorageProblem::Full) {
+            put(&mut self.all, before);
+        }
+        written.map_err(|why| format!("{} can't be written: {why}", path.display()))
     }
 }
 

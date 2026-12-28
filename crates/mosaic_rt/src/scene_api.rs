@@ -8,6 +8,7 @@ use crate::convert;
 use crate::core::take;
 use crate::events;
 use crate::host::events_of;
+use crate::images::pictures_of;
 use crate::nodes::{Cx, Listener, Number, Themed};
 use crate::runtime::{Runtime, with};
 use crate::styles::Use;
@@ -103,7 +104,8 @@ pub extern "C" fn mos_node_remove(node: Number) {
             if let Some(number) = rt.nodes.number(window, id) {
                 #[cfg(feature = "test-host")]
                 crate::test_host::note_removed(number);
-                rt.nodes.remove(number);
+                let pictures = rt.nodes.remove(number);
+                rt.let_go(pictures);
             }
         }
     });
@@ -161,49 +163,57 @@ fn listen(node: Number, handlers: &'static [Handler], cx: Cx, is_gesture: bool) 
         } else {
             more.listeners.push(listener);
         }
-        let has_many = more.listeners.len() > 1;
+        let has_gestures = more.gestures > 0;
         if let Some((scene, id)) = rt.at(node) {
             events_of(&listener).for_each(|event| scene.listen(id, event));
-            if has_many {
-                follow_presses(rt, node);
+            // A gesture can claim a press, whatever phases it has. The others only hear that it is over if the scene says when it began and ends.
+            if has_gestures {
+                use EventId as E;
+                let presses = [E::PointerDown, E::PointerUp, E::PointerCancel];
+                presses
+                    .into_iter()
+                    .for_each(|event| scene.listen(id, event));
             }
         }
     });
 }
 
-/// With several listeners on a node, one can claim a press. The others only hear that it is over if the scene says when it began and ends.
-fn follow_presses(rt: &mut Runtime, node: Number) {
-    use EventId as E;
-    let presses = [
-        E::PointerDown,
-        E::PointerMove,
-        E::PointerUp,
-        E::PointerCancel,
-    ];
-    let listens = |more: &crate::nodes::More| {
-        let mut events = more.listeners.iter().flat_map(events_of);
-        events.any(|event| presses.contains(&event))
-    };
-    let entry = rt.nodes.get(node).and_then(|entry| entry.more.as_ref());
-    if entry.is_some_and(|more| listens(more))
-        && let Some((scene, id)) = rt.at(node)
-    {
-        [E::PointerDown, E::PointerUp, E::PointerCancel]
-            .iter()
-            .for_each(|event| scene.listen(id, *event));
-    }
-}
-
 /// After a layout that gave the node another width, if `width` is set, or another height, if `height` is, `mos_resized` is
-/// called with `cx`.
+/// called with `cx`. `knows` is the size that it knows already, because its root was another node before.
+///
+/// # Safety
+/// `knows` is null or a size.
 #[unsafe(no_mangle)]
-pub extern "C" fn mos_node_watch_size(node: Number, cx: Cx, width: bool, height: bool) {
+pub unsafe extern "C" fn mos_node_watch_size(
+    node: Number,
+    cx: Cx,
+    width: bool,
+    height: bool,
+    knows: *const abi::Size,
+) {
+    // SAFETY: as above.
+    let knows = unsafe { knows.as_ref() };
+    let knows = knows.map(|size| mosaic_scene::Size::new(size.width as f32, size.height as f32));
     with(|rt| {
+        let is_told = rt.told.contains(&cx);
         if let Some(more) = rt.nodes.more(node) {
             more.watchers.push(cx);
         }
         if let Some((scene, id)) = rt.at(node) {
-            scene.watch_size(id, width, height);
+            match knows {
+                Some(knows) => scene.watch_size_after(id, width, height, knows, is_told),
+                None => scene.watch_size(id, width, height),
+            }
+        }
+    });
+}
+
+/// `focus.to` of this instance finds the node by its `id`.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_node_named(node: Number, instance: Cx) {
+    with(|rt| {
+        if let Some(more) = rt.nodes.more(node) {
+            more.named.push(instance);
         }
     });
 }
@@ -273,11 +283,16 @@ pub extern "C" fn mos_node_splice(node: Number, at: u32, taken: u32, put: u32) {
 }
 
 /// The views in a lazy `Column` are now those of these items.
+///
+/// # Safety
+/// There are `count` numbers at `items`.
 #[unsafe(no_mangle)]
-pub extern "C" fn mos_node_exist(node: Number, from: u32, to: u32) {
+pub unsafe extern "C" fn mos_node_exist(node: Number, items: *const u32, count: u32) {
+    // SAFETY: the caller promises it.
+    let items = unsafe { abi::slice(items, count as usize) };
     with(|rt| {
         if let Some((scene, id)) = rt.at(node) {
-            scene.name_items(id, from..to);
+            scene.name_items(id, items.iter().copied());
         }
     });
 }
@@ -340,6 +355,7 @@ fn set(node: Number, slot: u32, value: Value) {
         {
             more.themed.retain(|(other, _)| *other != slot);
         }
+        rt.hold(node, slot, pictures_of(&value));
         if let Some((scene, id)) = rt.at(node) {
             scene.set(id, (slot >> 8) as u8, slot as u8, value);
         }
@@ -360,6 +376,7 @@ fn set_themed(node: Number, slot: u32, value: impl FnOnce(PropId) -> Option<Them
         more.themed.push((slot, value));
         let at = more.themed.len() - 1;
         rt.has_themed = true;
+        rt.hold(node, slot, Vec::new());
         rt.set_themed(node, at);
     });
 }
@@ -498,7 +515,7 @@ pub unsafe extern "C" fn mos_set_transition(
     }
 }
 
-/// A picture; null is none.
+/// A picture; null is none. The node is another owner of it.
 ///
 /// # Safety
 /// `value` is one of the program.

@@ -322,7 +322,7 @@ impl Small {
             if let Some(cell) = self.cell(name, env) {
                 return Some(at(ExprKind::Cell(cell), self.cell_ty(comp, cell), span));
             }
-            if matches!(name.as_str(), "dark" | "reduced_motion") {
+            if matches!(name.as_str(), "dark" | "reduced_motion" | "can_hover") {
                 let kind = CellKind::Environment(name);
                 let cell = self.made_cell(comp, name.as_str(), T::BOOL, kind);
                 return Some(at(ExprKind::Cell(cell), T::BOOL, span));
@@ -513,7 +513,11 @@ impl Small {
             };
             self.expr(value, Some(ty), env)
         });
-        let args = args.collect();
+        let mut args: Vec<Expr> = args.collect();
+        // `most` can be left out.
+        if self.named(ty, "Tracks") && args.len() == 1 && tag % 2 == 1 {
+            args.push(at(ExprKind::Const(Const::Int(0)), T::INT, span));
+        }
         at(ExprKind::Variant(tag as u32, args), ty, span)
     }
 
@@ -551,7 +555,7 @@ impl Small {
             return at(ExprKind::And(boxed(from), boxed(to)), T::BOOL, span);
         }
         if op == B::Coalesce {
-            // `match a { case some(x) => x  case none => b }`
+            // `match a { case some(x) => x, case none => b }`
             let a = self.expr(a, None, env);
             let ty = self.optional_of(Some(a.ty)).expect("an optional");
             let b = self.expr(b, Some(ty), env);

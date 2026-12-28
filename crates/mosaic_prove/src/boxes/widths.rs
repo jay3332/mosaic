@@ -89,6 +89,7 @@ impl Geometry {
     pub(crate) fn find_content_width(&mut self, id: NodeId, natural: bool) -> Term {
         let node = self.node(id);
         let (content, style) = (node.content.clone(), node.style.clone());
+        let uses_width = node.uses_width;
         if self.is_unknown(id) {
             let why = self.cx.note("the width of something unknown");
             if natural {
@@ -99,7 +100,10 @@ impl Geometry {
             self.cx.fact(least.le(&natural));
             return least;
         }
+        let model = self.model(id);
         let inside = match &content {
+            _ if model.hides_x() && !natural => return style.border_x(),
+            _ if uses_width => return self.frame_x(id),
             Content::Text(text) if natural => text.natural.clone(),
             Content::Text(text) => text.least.clone(),
             Content::Field(..) if natural => FIELD_WIDTH.into(),
@@ -108,16 +112,12 @@ impl Geometry {
             }
             Content::Icon(size) if natural => size.clone(),
             Content::Field(..) | Content::Image { .. } | Content::Icon(_) => Term::zero(),
-            Content::Nothing | Content::Unknown => {
-                let model = self.model(id);
-                match model {
-                    Model::Leaf => Term::zero(),
-                    Model::Free => self.free_content_width(id, natural),
-                    Model::Grid => self.grid_content_width(id, natural),
-                    _ if model.hides_x() && !natural => return style.border_x(),
-                    _ => self.line_content_width(id, model, natural),
-                }
-            }
+            Content::Nothing | Content::Unknown => match model {
+                Model::Leaf => Term::zero(),
+                Model::Free => self.free_content_width(id, natural),
+                Model::Grid => self.grid_content_width(id, natural),
+                _ => self.line_content_width(id, model, natural),
+            },
         };
         let whole = inside + style.inset_x();
         if natural || self.is_image(id) || self.is_icon(id) {
@@ -244,7 +244,7 @@ impl Geometry {
     pub(crate) fn content_width(&mut self, id: NodeId, natural: bool) -> Term {
         let ratio = self.has_ratio(id);
         let (image, icon) = (self.is_image(id), self.is_icon(id));
-        if crate::math::is_false(&ratio) && !image && !icon {
+        if crate::math::is_false(&ratio) && !image && !icon || self.node(id).uses_width {
             return if natural {
                 self.natural_width(id)
             } else {

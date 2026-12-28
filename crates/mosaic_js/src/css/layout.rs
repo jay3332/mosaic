@@ -1,6 +1,6 @@
 //! The classes and values that make a browser lay a view out like `mosaic_layout`, as `docs/design/css-mapping.md` says.
 
-use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, Overflow, PropId, Sticky};
+use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, Overflow, PropId, Sticky, TextWrap};
 
 use super::form::{Form, has_plain_height};
 use super::length::Length;
@@ -66,7 +66,8 @@ pub(crate) fn as_child(kind: NodeKind, state: &State<'_, '_>, main: Main) -> Ins
     let by_ratio = has_ratio && height.is_own() && !filled_y;
     let is_px = matches!(height, Size::Px(_));
     let inside = state.inside;
-    let fills_x = fills_width || width == Size::Auto && inside.fills_x && !(has_ratio && is_px);
+    let fills_x = fills_width
+        || width == Size::Auto && inside.fills_x && !(has_ratio && is_px && !state.by_width);
     let fills_y = fills_height || height == Size::Auto && inside.fills_y && !by_ratio;
     let bends = !by_ratio && (filled_y || !matches!(height, Size::Px(_) | Size::Part(..)));
     let holds_scroll = inside.holds_scroll && bends;
@@ -115,6 +116,8 @@ pub(crate) fn of_content(kind: NodeKind, state: &State<'_, '_>, children: Inside
         },
         NodeKind::Grid => Inside {
             fills_x: state.columns_fill(),
+            holds_scroll: children.holds_scroll && state.rows_fill(),
+            cut_short: children.cut_short && state.rows_fill(),
             ..Inside::default()
         },
         NodeKind::Flow => Inside {
@@ -206,12 +209,20 @@ fn y_word(align: Align) -> &'static str {
     }
 }
 
-/// In a cell, `.start` and `.end` are the middle of those sides.
-fn y_word_in_cell(align: Align) -> &'static str {
+/// In a `Box`, `.start` and `.end` are the middle of those sides.
+fn y_word_in_box(align: Align) -> &'static str {
     match align {
         Align::Start | Align::End => "center",
         _ => y_word(align),
     }
+}
+
+/// Whether a place says nothing about the width in a `Grid`, where the view is stretched then.
+const fn is_upright(align: Align) -> bool {
+    matches!(
+        align,
+        Align::Start | Align::Center | Align::End | Align::Baseline
+    )
 }
 
 /// Four edges, in the order in which CSS has them.
@@ -261,6 +272,25 @@ fn negated(length: &Length) -> Length {
 
 fn negative(length: &Length) -> String {
     negated(length).text()
+}
+
+/// The margins of a field, which lies over the padding of its view.
+fn around_field(state: &State<'_, '_>) -> Edges {
+    let mut margins = edges(state, PADS).map(|pad| negated(&pad));
+    let [_, end, _, start] = &margins;
+    let own = state.case(PropId::TextDirection);
+    if let Some(own) = own.filter(|_| state.read.can_mirror && start != end) {
+        // With a direction of its own, the start of the field can be the end of the view.
+        let half = |a: &Length, b: Length| Length::sum([a.clone(), b]).times(Length::Px(0.5));
+        let middle = half(start, end.clone());
+        let page = || Length::Text("var(--dir,1)".into());
+        let more = half(start, negated(end)).times(page());
+        let less = half(end, negated(start)).times(page());
+        let (more, less) = if own == 1 { (less, more) } else { (more, less) };
+        margins[1] = Length::sum([middle.clone(), less]);
+        margins[3] = Length::sum([middle, more]);
+    }
+    margins
 }
 
 /// Padding and border together, across and down. The padding of a scroll is inside of what scrolls.
@@ -316,13 +346,14 @@ pub(crate) fn looks(kind: NodeKind, form: Form, state: &State<'_, '_>) -> Vec<Lo
         }
         (NodeKind::Text, _) => text(view, form, state),
         (NodeKind::TextInput, _) => {
-            view.add(C::CUT.with(C::AREA.when(state.flag(PropId::Multiline))));
+            view.add(C::CUT.with(C::AREA));
             let mut field = Look::default();
-            for (name, pad) in MARGIN.into_iter().zip(edges(state, PADS)) {
-                if !pad.is_zero() {
-                    field.set(name, negative(&pad));
+            for (name, margin) in MARGIN.into_iter().zip(around_field(state)) {
+                if !margin.is_zero() {
+                    field.set_length(name, &margin);
                 }
             }
+            directed(&mut field, state);
             vec![view, field]
         }
         (NodeKind::Platform, _) => {
@@ -371,7 +402,12 @@ pub(crate) fn looks(kind: NodeKind, form: Form, state: &State<'_, '_>) -> Vec<Lo
 fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     let mut look = Look::new(C::M);
     let (image, icon) = (kind == NodeKind::Image, kind == NodeKind::Icon);
-    let (width, height) = (state.size(PropId::Width), state.size(PropId::Height));
+    let size = |prop| match state.size(prop) {
+        // A `layout` gives its children no size that these could be a part of.
+        Size::Part(..) | Size::Fill(_) if state.place.parent.has(C::REL) => Size::Auto,
+        size => size,
+    };
+    let (width, height) = (size(PropId::Width), size(PropId::Height));
     let limit = |prop| state.limit(prop);
     let given_aspect = state.is_positive(PropId::Aspect);
     let has_ratio = has_ratio(kind, state);
@@ -390,7 +426,7 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     let filled = state.is_positive(PropId::Fill);
 
     match (&width, &height) {
-        (Size::Auto | Size::Hug, Size::Px(h)) if has_ratio => {
+        (Size::Auto | Size::Hug, Size::Px(h)) if has_ratio && !state.by_width => {
             look.add(C::W.with(C::WR));
             let in_cell = state.place.parent.has(C::CELLS);
             if !image || given_aspect {
@@ -408,7 +444,7 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
         }
         (Size::Auto | Size::Hug, _) if icon => {
             look.add(C::W);
-            let width = Length::sum([state.icon_size(), frame_x.clone()]);
+            let width = Length::sum([LINE, frame_x.clone()]);
             look.set_length("width", &width);
         }
         (Size::Auto | Size::Hug, _) if covers => look.add(C::FX),
@@ -428,7 +464,7 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     let icon_width = match &width {
         _ if !icon || filled || !height.is_own() => None,
         Size::Px(width) => Some(width.clone()),
-        width if width.is_own() => Some(Length::sum([state.icon_size(), frame_x.clone()])),
+        width if width.is_own() => Some(Length::sum([LINE, frame_x.clone()])),
         _ => None,
     };
     if let Some(width) = icon_width {
@@ -446,11 +482,11 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     }
     look.add(C::S.when(state.inside.cut_short));
     if kind == NodeKind::TextInput && state.flag(PropId::Multiline) {
-        let line = Length::sum([Length::Text("1lh".into()), frame_y]);
+        let line = Length::sum([LINE, frame_y]);
         let most = limit(PropId::MaxHeight);
         look.set_length("--line", &Length::min([line].into_iter().chain(most)));
     }
-    let breaks = kind == NodeKind::Text && width.is_own() && !look.classes.has(C::W);
+    let breaks = kind == NodeKind::Text && (filled || !look.classes.has(C::W));
     look.add(C::TX.when(breaks && limit(PropId::MaxWidth).is_none()));
     if kind == NodeKind::Box {
         look.add(C::OX.when(state.inside.others_x));
@@ -501,7 +537,7 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
 /// The size of an icon, which is what it takes up by nature. The height of one that isn't always a length follows from the width.
 fn icon(look: &mut Look, state: &State<'_, '_>, width: &Size, height: &Size) {
     look.add(C::ICON);
-    let mut size = state.icon_size();
+    let mut size = LINE;
     if !has_plain_height(state) {
         let in_row = state.place.parent.has(C::ROW);
         let filled = state.is_positive(PropId::Fill);
@@ -633,13 +669,25 @@ fn place(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, width: &Size, h
             }
         }
         look.add(C::AM.when(matches!(align, Align::Start | Align::End)));
-        look.set("--ax", x);
-        look.set("--ay", y);
+        look.add(C::AC.when(is_upright(align)));
+        // Nobody can scroll to what is before the start of the content.
+        let within = |word| match word {
+            "center" if state.in_scroll => "safe center",
+            "end" if state.in_scroll => "safe end",
+            _ => word,
+        };
+        look.set("--ax", within(x));
+        look.set("--ay", within(y));
     }
     let span = |prop| state.text(prop, Format::Count).filter(|n| n != "1");
-    if let Some(span) = span(PropId::ColumnSpan).filter(|_| state.is_wide()) {
+    let parent = state.place.parent;
+    if state.is_across_all() {
+        if parent.columns != 1 {
+            look.add(C::SPAN);
+            look.set("--col", "1/-1");
+        }
+    } else if let Some(span) = span(PropId::ColumnSpan).filter(|_| state.is_wide()) {
         look.add(C::SPAN);
-        let parent = state.place.parent;
         if parent.has(C::GRID) && parent.columns == 0 && !parent.has(C::FIT) {
             // Only the grid knows how many columns it has.
             look.set("grid-column", format!("span min({span},var(--n))"));
@@ -810,19 +858,24 @@ fn arranges(look: &mut Look, kind: NodeKind, state: &State<'_, '_>) {
                 let down = if baseline {
                     "start"
                 } else {
-                    y_word_in_cell(align)
+                    y_word_in_box(align)
                 };
                 look.set("align-items", down);
                 look.set("justify-items", x_word(align));
             }
         }
         NodeKind::Grid => {
-            look.add(C::CELLS.with(C::GRID).with(C::AL.when(!stretches)));
-            look.add(C::BL.when(baseline));
+            let is_upright = align.is_some_and(is_upright);
+            look.add(C::CELLS.with(C::GRID));
+            look.add(C::AL.when(!stretches && !is_upright));
+            look.add(C::AV.when(is_upright).with(C::BL.when(baseline)));
             gaps(look, true);
             if let Some(align) = align {
-                look.set("align-items", y_word_in_cell(align));
-                look.set("justify-items", x_word(align));
+                look.set("align-items", y_word(align));
+                look.set(
+                    "justify-items",
+                    if is_upright { "stretch" } else { x_word(align) },
+                );
             }
             if align.is_none_or(|align| align == Align::Stretch) {
                 look.set("align-content", "stretch");
@@ -830,6 +883,9 @@ fn arranges(look: &mut Look, kind: NodeKind, state: &State<'_, '_>) {
             let one = ("minmax(0,1fr)".to_string(), Columns::Count(1));
             let (columns, count) = state.columns().unwrap_or(one);
             look.set("grid-template-columns", columns);
+            if let Some(rows) = state.rows() {
+                look.set("grid-template-rows", rows);
+            }
             match count {
                 Columns::Fit => look.add(C::FIT),
                 Columns::Count(n) => look.add(C::columns(n)),
@@ -843,6 +899,18 @@ fn arranges(look: &mut Look, kind: NodeKind, state: &State<'_, '_>) {
     }
 }
 
+/// The direction that a program gives a text, in place of that of its first letter. It is for an element inside of the view, whose `padding_start`
+/// and the like go by the direction of the page.
+fn directed(look: &mut Look, state: &State<'_, '_>) {
+    if let Some(case) = state.case(PropId::TextDirection) {
+        look.set("direction", if case == 1 { "rtl" } else { "ltr" });
+        look.set("unicode-bidi", "normal");
+    }
+}
+
+/// A line of the font, which is also how large an icon is by nature.
+const LINE: Length = Length::Lines(1.0);
+
 /// Text, which is an element of its own if something is cut.
 fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
     let overflow = state.case(PropId::Overflow).and_then(Overflow::from_u8);
@@ -850,9 +918,14 @@ fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
     let lines = state.is_positive(PropId::MaxLines);
     let lines = lines.then(|| state.number_of_lines()).flatten();
     let height = |lines: &Length| match lines {
-        Length::Px(n) => Length::Text(format!("{}lh", super::text::number(*n))),
-        lines => Length::Text("1lh".into()).times(lines.clone()),
+        Length::Px(n) => Length::Lines(*n),
+        lines => LINE.times(lines.clone()),
     };
+    match state.case(PropId::Wrap).and_then(TextWrap::from_u8) {
+        Some(TextWrap::Balance) => view.set("text-wrap", "balance"),
+        Some(TextWrap::Off) => view.set("white-space", "pre"),
+        Some(TextWrap::Auto) | None => {}
+    }
     if form == Form::One {
         // Then it only has a greatest number of lines, and nothing else says how high it is.
         if let Some(lines) = &lines {
@@ -868,6 +941,11 @@ fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
         // It is a `<span>`. Any word for a block does, but `block` is what the elements of all other views are anyway.
         inner.set("display", "flow-root");
     }
+    if overflow == Overflow::Wrap {
+        // Unlike a `Span` it is a paragraph.
+        inner.set("unicode-bidi", "plaintext");
+    }
+    directed(&mut inner, state);
     match overflow {
         Overflow::Wrap => {
             view.add(C::CUT.when(clips(NodeKind::Text, state)));
@@ -881,9 +959,15 @@ fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
             view.add(C::CUT);
             inner.add(C::ELL);
             let is_any = state.test(PropId::MaxLines) == Some(Test::Zero);
+            let is_off = state.case(PropId::Wrap) == Some(TextWrap::Off as u8);
+            if is_off {
+                inner.set("text-overflow", "ellipsis");
+            }
             let lines = lines.filter(|lines| lines.known() != Some(1.0));
             let most = lines.map(|lines| plain(&lines));
-            if let Some(most) = most.or(is_any.then(|| "none".into())) {
+            // Without a number it is no block, and lines that are too long don't end with an ellipsis then.
+            let any = if is_off { "99999" } else { "none" };
+            if let Some(most) = most.or(is_any.then(|| any.into())) {
                 inner.set("-webkit-line-clamp", most);
                 inner.set("word-break", "normal");
             }

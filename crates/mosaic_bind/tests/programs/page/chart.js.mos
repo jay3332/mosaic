@@ -4,7 +4,7 @@ import chart_js.{
   ChartOptions, BarControllerDatasetOptionsAnimation,
 }
 
-func run_chart() -> string {
+func run_chart() -> string needs { } {
   chart_register(registerables)
   let bars = js_value("""{"label": "a", "data": [1, 3, 2]}""")
   let line = js_value("""{"type": "line", "label": "b", "data": [2, 2, 2]}""")

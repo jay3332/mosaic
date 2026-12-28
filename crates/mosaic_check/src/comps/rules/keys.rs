@@ -4,14 +4,15 @@ use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Diagnostic, FixStatus, Symbol};
 use mosaic_ir::visit::each_expr;
 use mosaic_ir::{
-    Attr, BlockId, CellKind, CompId, CompUse, Component, Expr, ExprKind, Node, Program, Rule, Ty,
+    Attr, BlockId, CellKind, CompId, CompUse, Component, Expr, ExprKind, FuncId, Node, Program,
+    Rule, Ty,
 };
 
 use super::walk::{Look, inside, parts};
 use crate::checker::Checker;
 use crate::comps::Loop;
 use crate::decl::Structural;
-use crate::hash::Map;
+use crate::hash::{Map, Set};
 use crate::members::Env;
 
 /// What makes the place of a view matter.
@@ -21,6 +22,8 @@ type Memory = Option<String>;
 struct Memories<'p> {
     program: &'p Program,
     comps: Map<CompId, Memory>,
+    /// The functions whose views were looked at for this loop or component. They can show each other.
+    followed: Set<FuncId>,
 }
 
 /// Whether a value is a `Transition` that starts over again and again, as that of a spinner. It looks the same for every
@@ -52,6 +55,21 @@ fn moves(program: &Program, attrs: &[Attr], rules: &[Rule]) -> Memory {
     })
 }
 
+/// Names only the first and the last component of a long way to what remembers something.
+fn without_middle(what: String) -> String {
+    let Some((first, rest)) = what.split_once(HOLDS) else {
+        return what;
+    };
+    let last = rest.rsplit_once(HOLDS).or(rest.rsplit_once(AND_SO_ON));
+    match last {
+        Some((_, last)) => format!("{first}{AND_SO_ON}{last}"),
+        None => what,
+    }
+}
+
+const HOLDS: &str = ", which holds ";
+const AND_SO_ON: &str = ", and so on to ";
+
 impl Memories<'_> {
     fn node(&mut self, node: &Node) -> Memory {
         match node.kind {
@@ -77,6 +95,7 @@ impl Memories<'_> {
         }
         // One that shows itself remembers something if anything else in it does.
         self.comps.insert(id, None);
+        let followed = std::mem::take(&mut self.followed);
         let comp = &self.program.comps[id];
         let own = comp.cells.iter().find_map(|cell| match cell.kind {
             CellKind::State(_) => Some(format!("has the state `{}`", cell.name)),
@@ -88,8 +107,9 @@ impl Memories<'_> {
         let found = own.or_else(|| {
             let blocks: Vec<BlockId> = comp.blocks.indices().collect();
             self.in_blocks(comp, &blocks, false)
-                .map(|what| format!("holds {what}"))
+                .map(|what| format!("holds {}", without_middle(what)))
         });
+        self.followed = followed;
         self.comps.insert(id, found.clone());
         found
     }
@@ -108,8 +128,7 @@ impl Memories<'_> {
             }
         }
         for slot in &found.slots {
-            let mut look = Look::new(self.program);
-            look.view(&slot.expr);
+            let look = Look::onward(self.program, &slot.expr, &mut self.followed);
             if is_here && look.passed {
                 return Some("a view that can be anything, also one with a state".into());
             }
@@ -140,11 +159,13 @@ impl Checker<'_> {
         let mut memories = Memories {
             program: &self.program,
             comps: Map::default(),
+            followed: Set::default(),
         };
         for (id, info) in self.comps.iter_enumerated() {
             let comp = &self.program.comps[id];
             for of in &info.loops {
                 let blocks = inside(comp, of.body);
+                memories.followed.clear();
                 if let Some(memory) = memories.in_blocks(comp, &blocks, true) {
                     found.push((of.clone(), memory));
                 }

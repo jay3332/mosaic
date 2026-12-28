@@ -115,11 +115,11 @@ export component App {
 
 ![The words "Page 80" above a bar that is a little filled](page-slider.png)
 
-`d.x_ratio` is 0 at the start of the view and 1 at its end. The rest is for people without a mouse. `focusable: true` lets the slider have the keyboard: then the keys Up and Right are an `increment`, Down and Left a `decrement`. A screen reader says `role`, `label` and `value_text`.
+`d.x_ratio` is 0 at the start of the view and 1 at its end. The rest is for people without a mouse. `focusable: true` lets the slider have the keyboard: then the keys Up and Right are an `increment`, Down and Left a `decrement`. Where lines begin on the right, Left is the one for more. A screen reader says `role`, `label` and `value_text`.
 
 ## Keyboard
 
-One view has the **focus**, and gets what is typed. Tab goes to the next one, in the order of your program. Everything with an `on click` can have the focus, and reacts to Enter and Space.
+One view has the **focus**, and gets what is typed. Tab goes to the next one, in the order of your program. Everything with an `on click` can have the focus, and reacts to Enter and Space. A link reacts to Enter only, as in a browser, where Space scrolls the page. In `on click(p)`, `p.kind` says what pressed: `.mouse`, `.touch`, `.pen`, `.keyboard`, or `.assistive` for a screen reader.
 
 `on key(k)` gets each key. `k.is(.right)` asks for a key by its name, and `k.shortcut("s")` for Command+S on a Mac and Control+S elsewhere. For the arrow to the next thing in a line, ask `k.leads_on(direction)`: where lines begin on the right, as in Arabic, that is Left. The handler of the view with the focus is asked first, then those of the views around it. The first one that gives `true` has used the key. Only if none has does the key do what it usually does: type a letter, press the button, go to the next field.
 

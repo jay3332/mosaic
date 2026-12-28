@@ -3,9 +3,9 @@
 use mosaic_abi::{EventId, Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::{Idx, Span, Symbol};
 use mosaic_ir::{
-    Attr, BlockId, CellKind, Code, CompId, CompUse, Event, ExprKind, Handler, HandlerEvent, Node,
-    Pattern, PatternVar, Prop, Rule, Spec, StyleCond, Ty, TyId, TypeTable as T, View, ViewArm,
-    builder::make,
+    Attr, BlockId, CellKind, Code, CompId, CompUse, Const, Event, ExprKind, Handler, HandlerEvent,
+    Node, Pattern, PatternVar, Prop, Rule, Spec, StyleCond, Ty, TyId, TypeTable as T, View,
+    ViewArm, builder::make,
 };
 use mosaic_syntax::ast::{self, ExprKind as E, MemberKind, StmtKind as S};
 
@@ -405,6 +405,7 @@ impl Small {
                     None => match kind.expect("a name") {
                         NodeKind::Text => "text".into(),
                         NodeKind::Image => "source".into(),
+                        NodeKind::Span => "text".into(),
                         NodeKind::Icon => "data".into(),
                         kind => panic!("what is this for {kind:?}?"),
                     },
@@ -471,6 +472,7 @@ impl Small {
                 match name.as_str() {
                     "dark" => return StyleCond::Dark,
                     "reduced_motion" => return StyleCond::ReducedMotion,
+                    "can_hover" => return StyleCond::CanHover,
                     _ => {}
                 }
             }
@@ -534,11 +536,25 @@ impl Small {
                 self.attribute("border_width", &one_px(value.span), comp, block, out);
                 &P::BORDER_COLORS
             }
-            "border_top" | "border_bottom" => {
+            "border_x" => {
+                for side in ["border_start", "border_end"] {
+                    self.attribute(side, value, comp, block, out);
+                }
+                return;
+            }
+            "border_y" => {
+                for side in ["border_top", "border_bottom"] {
+                    self.attribute(side, value, comp, block, out);
+                }
+                return;
+            }
+            "border_top" | "border_bottom" | "border_start" | "border_end" => {
                 let side = format!("{name}_width");
                 self.attribute(&side, &one_px(value.span), comp, block, out);
                 match name {
                     "border_top" => &[P::BorderTopColor],
+                    "border_start" => &[P::BorderStartColor],
+                    "border_end" => &[P::BorderEndColor],
                     _ => &[P::BorderBottomColor],
                 }
             }
@@ -577,6 +593,8 @@ impl Small {
                 PropId::Sticky => "Sticky",
                 PropId::Overflow => "Overflow",
                 PropId::TextAlign => "TextAlign",
+                PropId::Wrap => "TextWrap",
+                PropId::TextDirection => "TextDirection",
                 PropId::BorderTopStyle
                 | PropId::BorderEndStyle
                 | PropId::BorderBottomStyle
@@ -603,6 +621,11 @@ impl Small {
                 let ty = cell.map(|c| self.cell_ty(comp, c));
                 let is_optional = ty.is_some_and(|ty| matches!(self.base(ty), Ty::Optional(_)));
                 self.expr(value, want.filter(|_| !is_optional), &mut env)
+            }
+            // `ColumnSpan.all`
+            E::Implied(all) if prop == PropId::ColumnSpan && all.name == "all" => {
+                let all = Const::Int(i32::MAX.into());
+                at(ExprKind::Const(all), T::INT, value.span)
             }
             _ => self.expr(value, want, &mut env),
         };

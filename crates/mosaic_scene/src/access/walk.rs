@@ -140,8 +140,8 @@ pub(super) struct Made {
     pub rows: Vec<Option<(u32, u32)>>,
 }
 
-/// Makes the tree of a window.
-pub(super) fn tree(scene: &Scene, known: &mut Known) -> AccessTree {
+/// Makes the tree of a window, without what is behind the layer `modal`.
+pub(super) fn tree(scene: &Scene, known: &mut Known, modal: Option<u32>) -> AccessTree {
     known.round = known.round.wrapping_add(1);
     let window = scene.window.pixels();
     let outside = Located {
@@ -153,7 +153,6 @@ pub(super) fn tree(scene: &Scene, known: &mut Known) -> AccessTree {
         turn: None,
         spread: None,
     };
-    let modal = front(scene);
     let mut made = Made {
         items: Vec::new(),
         rows: Vec::new(),
@@ -257,17 +256,18 @@ pub(super) fn tree(scene: &Scene, known: &mut Known) -> AccessTree {
     };
     around::number(&mut made, &tree.places);
     around::name(scene, known, &mut made.items, &tree.places);
+    around::choices(&mut made.items, &tree.places);
     tree.items = made.items;
     around::focus(scene, &mut tree);
     tree
 }
 
-/// The modal layer in front, if there is one.
+/// The modal layer in front, if there is one. What was removed blocks nothing, although it may still be seen.
 pub(crate) fn front(scene: &Scene) -> Option<u32> {
-    scene
-        .layers_in_order()
-        .rev()
-        .find(|&ix| scene.nodes[ix].layer().is_some_and(|l| l.open && l.modal))
+    scene.layers_in_order().rev().find(|&ix| {
+        let node = &scene.nodes[ix];
+        node.layer().is_some_and(|l| l.open && l.modal) && !node.has(Flags::LEAVING)
+    })
 }
 
 /// Whether a layer is `modal` itself or in front of it.
@@ -302,6 +302,7 @@ fn item(scene: &Scene, ix: u32, m: &Meaning, around: &Around, bounds: Rect) -> A
         level: m.level,
         checked: m.checked,
         expanded: m.expanded,
+        several: false,
         selected: m.selected,
         disabled,
         modal: m.modal,
@@ -366,7 +367,7 @@ fn span_bounds(scene: &Scene, ix: u32, found: &Located) -> Rect {
         .iter()
         .filter(|&&child| scene.nodes[child].kind == NodeKind::Span)
         .position(|&child| child == ix);
-    let [top, right, _, left] = geometry.insets(&text.layout);
+    let [top, right, _, left] = geometry.insets(text);
     let width = text.rect().width - left - right;
     content.block.settle(&mut scene.fonts.borrow_mut(), width);
     let s = geometry.scale;

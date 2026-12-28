@@ -64,6 +64,13 @@ impl Output {
         }
     }
 
+    /// Tells whoever sits at the keyboard what happens, where the answer isn't for people.
+    pub fn note(&self, text: &str) {
+        let style = Style::for_stderr(self.color);
+        // It isn't worth more than that when nobody can read it.
+        let _ = writeln!(io::stderr(), "{}", style.dim(text));
+    }
+
     /// Writes why there is no answer: for people on standard error, so that it isn't lost in a file, and for programs where
     /// they look for the answer.
     pub fn failure(&mut self, failure: &Failure) -> Exit {

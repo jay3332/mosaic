@@ -172,19 +172,14 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
         let mut compare = |cases: &[Case]| {
             catch_unwind(AssertUnwindSafe(|| parts.compare(cases))).map_err(|p| panicked(&*p))
         };
-        // What `extend` gives to types of the library is known in all modules, so what is wrong is
-        // looked at again alone.
-        let mut results = compare(&cases).unwrap_or_else(|panic| vec![vec![panic]; cases.len()]);
-        if cases.len() > 1 {
-            for (case, found) in cases
-                .iter()
-                .zip(&mut results)
-                .filter(|(_, found)| !found.is_empty())
-            {
-                *found = compare(std::slice::from_ref(case))
-                    .map_or_else(|panic| vec![panic], |mut found| found.remove(0));
-            }
-        }
+        // One of them panics, and nobody knows which.
+        let results = compare(&cases).unwrap_or_else(|_| {
+            let alone = cases.iter().map(|case| {
+                compare(std::slice::from_ref(case))
+                    .map_or_else(|panic| vec![panic], |mut found| found.remove(0))
+            });
+            alone.collect()
+        });
         for (seed, all) in seeds.iter().zip(results) {
             all.into_iter()
                 .for_each(|finding| tally.add(*seed, finding));

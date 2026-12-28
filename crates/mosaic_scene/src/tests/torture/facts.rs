@@ -98,6 +98,11 @@ pub(super) fn of_tree(scene: &Scene, program: &Program) -> Result<(), String> {
             check!(layers[..at].contains(&around), "{ix} is below {around}");
         }
     }
+    let sorted = layers.is_sorted_by_key(|&ix| scene.z_of_layer(ix));
+    check!(
+        sorted || !scene.is_settled(),
+        "layers aren't in the order of `z`"
+    );
     Ok(())
 }
 
@@ -213,6 +218,9 @@ pub(super) fn again(
     program: &Program,
     fonts: mosaic_text::FontDb,
 ) -> Option<(Scene, Vec<(NodeId, NodeId)>)> {
+    if scene.pictures.some_stay() {
+        return None;
+    }
     let mut new = Scene::new(fonts);
     new.set_still(true);
     for (_, tokens, dark) in &program.themes {

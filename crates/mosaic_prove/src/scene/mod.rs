@@ -59,10 +59,17 @@ pub struct Scene {
     pub(crate) may_stop: bool,
     /// The same, once they are known.
     pub(crate) sized: Vec<(Rc<Instance>, bool, Term)>,
+    /// The size of an instance may depend on itself. If there is an input for which no size fits, anything would be proved about it.
+    pub(crate) has_circle: bool,
+    /// Sizes of instances, and what they are made from.
+    size_links: Vec<(mosaic_solver::Var, Term)>,
     is_complete: bool,
     /// Instances around the one that is being made.
     inside: Vec<CompId>,
 }
+
+/// The call of a component, the scope around it and the locals there.
+pub type Made = (Rc<CompUse>, Option<Scope>, Rc<[Option<Value>]>);
 
 /// An instance of a component in the view.
 #[derive(Clone, Debug)]
@@ -71,8 +78,8 @@ pub struct Shown {
     pub scope: Scope,
     /// When it is there.
     pub there: Formula,
-    /// How it was made: the call, the scope around it and the locals there. `None` for the component that is looked at.
-    pub made: Option<(Rc<CompUse>, Option<Scope>, Rc<[Option<Value>]>)>,
+    /// How it was made. `None` for the component that is looked at.
+    pub made: Option<Made>,
     /// How many nodes there were before it.
     pub nodes_before: usize,
 }
@@ -171,6 +178,7 @@ impl Machine<'_> {
     pub fn show(&mut self, comp: CompId) -> Scope {
         let instance = Rc::new(Instance::new(comp, "", Rc::default()));
         let scope = Scope::root(instance, BlockId(0));
+        self.shown = Some(comp);
         let inherited = Rc::new(self.window_look());
         let at = At {
             parent: None,
@@ -681,6 +689,10 @@ impl Machine<'_> {
         self.scene.nodes.push(seen);
         for instance in at.root_of.iter() {
             instance.roots.borrow_mut().push(id);
+            let uses = self.program.comps[instance.comp].uses_size;
+            let node = self.g.node_mut(id);
+            node.uses_width |= uses.is_some_and(|sides| sides.width);
+            node.uses_height |= uses.is_some_and(|sides| sides.height);
         }
         id
     }
@@ -729,6 +741,18 @@ impl Machine<'_> {
                     self.g.height(*root)
                 };
                 let there = self.g.there(*root);
+                if let [(var, _)] = size.parts() {
+                    let links = &self.scene.size_links;
+                    let is_circle = self.g.cx.solver.is_made_from(&own, *var, links);
+                    self.scene.has_circle |= is_circle;
+                    if is_circle && self.limits.cuts_circles {
+                        let why = self.g.cx.note("a size that depends on itself");
+                        let any = self.g.cx.loose_real(why, crate::math::Range::from(0));
+                        self.g.cx.fact_when(&there, size.eq(any));
+                        continue;
+                    }
+                    self.scene.size_links.push((*var, own.clone()));
+                }
                 self.g.cx.fact_when(&there, size.eq(own));
             }
             self.scene.sized.push((instance, sideways, size));
@@ -847,9 +871,13 @@ impl Machine<'_> {
                 holds
             }
             StyleCond::Dark => self.on_screen(at, |m| m.dark_at(None)),
-            StyleCond::ReducedMotion => {
+            StyleCond::ReducedMotion | StyleCond::CanHover => {
+                let name = match cond {
+                    StyleCond::CanHover => "can_hover",
+                    _ => "reduced_motion",
+                };
                 let ty = mosaic_ir::TypeTable::BOOL;
-                let value = self.environment_cell(mosaic_base::Symbol::new("reduced_motion"), ty);
+                let value = self.environment_cell(mosaic_base::Symbol::new(name), ty);
                 self.truth(&value)
             }
             StyleCond::SelfWidth(from, below) => {

@@ -4,34 +4,45 @@ use std::collections::{BTreeSet, HashMap};
 
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Idx, IndexVec};
-use mosaic_ir::style::StyleValue;
-use mosaic_ir::{CompId, Expr, ExprKind};
+use mosaic_ir::style::{Style, StyleValue};
+use mosaic_ir::{CompId, Expr, ExprKind, TokenId};
 
 use super::cascade::{AROUND, Cascade};
 use super::look::Setting;
 use super::motion::Transition;
 use super::names::Names;
-use super::print::{self, Writer};
+use super::print::{self, Writer, sides_at_once};
 use super::rules::{self, Classes, Decl, Used};
 use super::selector::{GroupMeaning, Selectors};
-use super::setting::{queries, settings, usual_motion};
+use super::setting::{queries, settings, turns, usual_motion};
 use super::sheet::{Entries, SetBy, marked, symbol_of, with_unit};
 use super::slot::{Format, Part, Reading};
 use super::state::{Reader, Val};
 use super::symbol::{Owner, Symbol, Symbols};
 use super::theme::{Place, named_token};
-use super::value::bare;
+use super::value::{bare, token_in};
 use super::view::{Blocks, ViewId};
-use super::web::{AsksItself, Web};
+use super::web::{AsksItself, Child, Count, Web};
+use super::when::make_room;
 use super::{Css, Leaf, Played, Sheet, Target, Toggle, Value, ViewCss};
 
 const RESET: &str = include_str!("../../runtime/reset.css");
 
 /// Rules that belong to the elements but not to the browser's own look.
 const ICON: &str = ".icon{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}";
+/// A `Span` is no paragraph of its own.
+const SPANS: &str = "p *,span *{unicode-bidi:normal}";
+/// An icon that points sideways points the other way where the page runs from right to left. Not the view, whose `scale` is that of the program.
+const FLIPPED: &str = "path{scale:var(--flip,1) 1;transform-origin:50%}";
 /// The picture fills its place, and what is too much of it is cut.
 const IMAGE: &str = "img{object-fit:cover}";
+/// A text without letters is as high as one line.
 const EMPTY: &str = ".e:empty::before{content:\"\\200b\"}";
+/// The same for one with other elements in it, which are empty too. If it is the element of a gradient, there can be letters beside it, and no line may end
+/// between them and this character.
+const EMPTY_PARTS: &str = ".es:not(:has(>:not(:empty)))::before{content:\"\\2060\"}";
+/// A part without letters doesn't make a line higher, whatever its font is.
+const EMPTY_PART: &str = ".ep:empty{line-height:0!important}";
 /// The element for a gradient that goes outward, which can be asked for its size.
 const GRADIENT: &str = ".g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}\
 .g::before{content:\"\";position:absolute;inset:0;background:var(--paint)}";
@@ -40,6 +51,7 @@ const EDGES: &str = ".g{inset-block:var(--edge-y);inset-inline:var(--edge-x)}";
 
 /// Everything about the views, before names are known.
 pub(super) fn finish(css: &Css<'_>) -> Sheet {
+    make_room(css.options.is_readable);
     let none = |_: CompId| None;
     let mut web = web(css, &none);
     // Without queries nobody asks for the own width.
@@ -108,6 +120,10 @@ fn web<'c, 'p>(css: &'c Css<'p>, query: &dyn Fn(CompId) -> Option<f32>) -> Web<'
         &css.children,
         &css.window,
         &css.roots,
+        &|comp| {
+            let uses = css.program.comps[comp].uses_size.unwrap_or_default();
+            [uses.width, uses.height]
+        },
         blocks.collect(),
     )
 }
@@ -173,8 +189,54 @@ impl Page<'_, '_, '_> {
         let views: IndexVec<ViewId, ViewCss> = views
             .map(|(i, early)| self.view(ViewId(i as u32), early, needed, &names))
             .collect();
-        let text = self.text(&used, &defaults, &names, views.iter().any(asks_direction));
-        Sheet { text, views }
+        let asked: BTreeSet<&str> = views.iter().flat_map(asked).collect();
+        let text = self.text(&used, &defaults, &names, &asked);
+        let mut too_much = self.web.too_much.borrow().clone();
+        let lost = self.web.lost.borrow();
+        let text = if lost.is_empty() || !self.css.options.is_readable {
+            too_much.extend(&*lost);
+            text
+        } else {
+            let names: BTreeSet<&str> = lost.iter().map(|id| &*self.css.views[*id].name).collect();
+            let names = names.into_iter().collect::<Vec<_>>().join(", ");
+            format!(
+                "/* Some rules are missing, because there are so many ways to fill these views: {names}. A build for release has them all, or says that it can't. */\n{text}"
+            )
+        };
+        let too_much = too_much.into_iter().collect();
+        Sheet {
+            text,
+            views,
+            too_much,
+        }
+    }
+
+    /// The class of a text that can be without letters, or of such a part of one, for the element that holds them. Most texts are never empty, and need none.
+    fn empty(&self, id: ViewId) -> Option<&'static str> {
+        let view = &self.css.views[id];
+        if view.kind == NodeKind::Span {
+            let mut values = self.web.blocks[id.index()].iter().flat_map(|b| &b.values);
+            let is_higher = self.settings[&id].is_lower != Some(true)
+                && values.any(|(prop, _)| *prop == PropId::Font);
+            return (is_higher && !view.own.has_letters).then_some("ep");
+        }
+        if view.kind != NodeKind::Text || view.base.is_some() || view.own.has_letters {
+            return None;
+        }
+        let parts = self.web.children_of(id);
+        let has_letters = |part: &Child| self.css.views[part.view].own.has_letters;
+        if parts
+            .iter()
+            .any(|part| part.count == Count::One && has_letters(part))
+        {
+            return None;
+        }
+        let has_gradient = self.settings[&id].has_helper && self.web.form(id).content() == 0;
+        Some(if has_gradient || !parts.iter().all(has_letters) {
+            "es"
+        } else {
+            "e"
+        })
     }
 
     fn marked(&self, text: &str) -> String {
@@ -243,7 +305,7 @@ impl Page<'_, '_, '_> {
                 Some(e) => self.leaf(e, reading, &target),
             });
             let value = Value {
-                slot: *slot,
+                slot: own.same.get(slot).copied().unwrap_or(*slot),
                 reading: reading.clone(),
                 leaves: leaves.collect(),
                 target,
@@ -258,10 +320,20 @@ impl Page<'_, '_, '_> {
     }
 
     fn leaf(&self, e: &Expr, reading: &Reading, target: &Target) -> Leaf {
-        let text = match bare(e).kind {
-            ExprKind::None => None,
+        let of_token = |id: TokenId, format: Format| {
+            let reading = Reading::new(Part::Whole, format);
+            self.css.read.text(&Val::Token(id), reading)
+        };
+        let text = match (&bare(e).kind, token_in(e)) {
+            (ExprKind::None, _) => None,
             // A part of a token can be missing.
-            ExprKind::Token(id) => self.css.read.text(&Val::Token(id), reading.clone()),
+            (ExprKind::Token(id), _) => self.css.read.text(&Val::Token(*id), reading.clone()),
+            (_, Some((case, id))) => match (reading.part, &reading.format) {
+                // The first case of a `Paint` is a color.
+                (_, Format::Paint(_)) if case == 0 => of_token(id, Format::Color),
+                (Part::Payload, format) => of_token(id, format.clone()),
+                _ => return Leaf::Computed,
+            },
             _ => self.css.read.constant(e, reading),
         };
         match text {
@@ -321,6 +393,9 @@ impl Page<'_, '_, '_> {
                 names_of.extend(names.entries.get(&entry_id).cloned());
                 names_of.extend(names.views.get(&id).cloned());
             }
+            if i == self.web.form(id).content() {
+                names_of.extend(self.empty(id).map(str::to_string));
+            }
             classes.push(names_of.join(" "));
         }
         let toggles = entry.set.iter().filter_map(|set| match set {
@@ -353,7 +428,7 @@ impl Page<'_, '_, '_> {
                 names.join(" ")
             }),
             toggles: toggles.collect(),
-            values: values.collect(),
+            values: sides_at_once(values.collect()),
             has_gradient: view.base.is_none() && self.settings[&view.node].has_helper,
             enter: played(PropId::Enter),
             exit: played(PropId::Exit),
@@ -361,9 +436,12 @@ impl Page<'_, '_, '_> {
         }
     }
 
-    /// What the runtime plays for a view. A condition around these has no influence.
+    /// What the runtime plays for a view, if it has no conditions around it.
     fn played(&self, view: ViewId, prop: PropId) -> Option<Played> {
         let style = &self.css.views[view].own.style;
+        if says_when(style, prop) {
+            return None;
+        }
         let (_, value) = style.base.iter().find(|(p, _)| *p == prop)?;
         let constant = match value {
             StyleValue::Slot(slot) => return Some(Played::Slot(*slot)),
@@ -393,13 +471,13 @@ impl Page<'_, '_, '_> {
         })
     }
 
-    /// `asks_direction` says that something the program sets depends on the direction of text.
+    /// `asked` is what [`asked`] has found for all views.
     fn text(
         &self,
         used: &Used,
         defaults: &Defaults,
         names: &Names,
-        asks_direction: bool,
+        asked: &BTreeSet<&str>,
     ) -> String {
         let is_readable = self.css.options.is_readable;
         let mut views = Writer::new(is_readable);
@@ -407,13 +485,12 @@ impl Page<'_, '_, '_> {
         let views = views.finish();
         let frames = self.keyframes(names);
         // What the rules turned out to use.
-        let has = |name: &str| {
-            views.contains(name) || frames.contains(name) || name == DIRECTION && asks_direction
-        };
+        let has =
+            |name: &str| asked.contains(name) || views.contains(name) || frames.contains(name);
 
         let mut out = Writer::new(is_readable);
         out.inside(&["@layer".into()]);
-        for rule in self.reset().iter().chain(&used.rules()) {
+        for rule in self.reset(has("--flip")).iter().chain(&used.rules()) {
             if let Some(note) = rule.note.as_ref().filter(|note| !note.starts_with("@part")) {
                 out.note(note);
             }
@@ -427,17 +504,15 @@ impl Page<'_, '_, '_> {
         text
     }
 
-    /// The rules for elements that there are.
-    fn reset(&self) -> Vec<rules::Rule> {
+    /// The rules for elements that there are. `flips` says that an icon is mirrored.
+    fn reset(&self, flips: bool) -> Vec<rules::Rule> {
         let has = |name: &str| self.css.elements.contains(name);
         let has_kind = |kind| self.css.views.iter().any(|view| view.kind == kind);
         let has_field = has_kind(NodeKind::TextInput) || has("input") || has("textarea");
         let has_exit = self.css.views.iter().any(|view| {
-            view.own
-                .style
-                .base
-                .iter()
-                .any(|(prop, _)| *prop == PropId::Exit)
+            let style = &view.own.style;
+            says_when(style, PropId::Exit)
+                || style.base.iter().any(|(prop, _)| *prop == PropId::Exit)
         });
         let mut out = Vec::new();
         let mut is_wanted = true;
@@ -470,6 +545,13 @@ impl Page<'_, '_, '_> {
             }
             if is_wanted {
                 rule.note = None;
+                if self.css.options.can_mirror && rule.selector == "body" {
+                    let aligns = rule
+                        .decls
+                        .iter_mut()
+                        .filter(|(name, _)| name == "text-align");
+                    aligns.for_each(|(_, value)| *value = "var(--start,left)".into());
+                }
                 out.push(rule);
             }
         }
@@ -478,9 +560,19 @@ impl Page<'_, '_, '_> {
                 out.extend(rules::parse(css));
             }
         };
+        more(SPANS, has_kind(NodeKind::Span));
         more(ICON, has_kind(NodeKind::Icon));
+        more(FLIPPED, flips);
         more(IMAGE, has_kind(NodeKind::Image));
-        more(EMPTY, has("e"));
+        let is_there = |class| {
+            self.css
+                .views
+                .indices()
+                .any(|id| self.empty(id) == Some(class))
+        };
+        more(EMPTY, is_there("e"));
+        more(EMPTY_PARTS, is_there("es"));
+        more(EMPTY_PART, is_there("ep"));
         more(
             GRADIENT,
             self.settings.values().any(|setting| setting.has_helper),
@@ -524,8 +616,8 @@ impl Page<'_, '_, '_> {
                     if !selector.media.is_empty() {
                         queries.push(format!("@media{}", spaced(&selector.media)));
                     }
-                    if !selector.container.is_empty() {
-                        let text = names.text(&selector.container, self.symbols, id);
+                    for query in &selector.containers {
+                        let text = names.text(query, self.symbols, id);
                         queries.push(format!("@container{}", spaced(&text)));
                     }
                     let text = names.text(&selector.text(entry.weak[i]), self.symbols, id);
@@ -646,9 +738,44 @@ impl Page<'_, '_, '_> {
             }
         }
         out.rule("body", &named(&defaults.body));
-        if self.css.options.can_mirror && has(DIRECTION) {
-            out.rule("[dir=rtl]", &[("--dir".into(), "-1".into())]);
-            out.rule("[dir=rtl] [dir=ltr]", &[("--dir".into(), "1".into())]);
+        if self.css.options.can_mirror {
+            // A token can be a side too, for what is another one in the dark.
+            let is_token = |side: &str| {
+                let mut all = (0..themes.modes.len()).flat_map(&tokens);
+                all.any(|(_, text)| text.contains(side))
+            };
+            let used = SIDED.iter().filter(|(name, ..)| {
+                let side = format!("var({name},");
+                let is_known = has(&side) || is_token(&side) || *name == "--dir" && has("--flip");
+                // The body has the side that lines begin on.
+                is_known || *name == "--start"
+            });
+            let used: Vec<_> = used.collect();
+            let decls = |of: &dyn Fn(&(&str, &str, &str)) -> String| -> Vec<Decl> {
+                let decls = used.iter().map(|side| (side.0.to_string(), of(side)));
+                decls.collect()
+            };
+            if !used.is_empty() {
+                out.rule("[dir=rtl]", &decls(&|side| side.2.into()));
+                out.rule("[dir=rtl] [dir=ltr]", &decls(&|side| side.1.into()));
+            }
+            if turns(self.css) {
+                // What is inherited is a side already, so it has to be found out again.
+                let is_given = has("--al:");
+                for (way, side, align, last) in [
+                    ("ltr", "left", "--al", "--ll"),
+                    ("rtl", "right", "--ar", "--lr"),
+                ] {
+                    let mut decls = vec![match is_given {
+                        true => ("text-align".into(), format!("var({align},{side})")),
+                        false => ("text-align".into(), side.into()),
+                    }];
+                    if has("--ll:") {
+                        decls.push(("text-align-last".into(), format!("var({last},auto)")));
+                    }
+                    out.rule(&format!("[dir={way}]"), &decls);
+                }
+            }
         }
         let animates = self.css.views.iter().any(|view| {
             let style = &view.own.style;
@@ -701,29 +828,43 @@ impl Page<'_, '_, '_> {
     }
 }
 
-/// What a value has in it that is another one where text goes from right to left.
-const DIRECTION: &str = "var(--dir,1)";
+/// Custom properties that are something else where the page runs from right to left: what they are from left to right, and then.
+const SIDED: [(&str, &str, &str); 3] = [
+    ("--dir", "1", "-1"),
+    ("--start", "left", "right"),
+    ("--end", "right", "left"),
+];
 
-/// Whether something that the program sets or plays for a view has [`DIRECTION`] in it.
-fn asks_direction(view: &ViewCss) -> bool {
-    let is_played = [&view.enter, &view.exit]
-        .into_iter()
-        .flatten()
-        .any(|played| match played {
-            Played::Script { text, .. } => text.contains(DIRECTION),
+/// Which of the custom properties of [`SIDED`] are in what the program sets or plays for a view, as `var(…,`, and `--flip` if it sets that.
+fn asked(view: &ViewCss) -> Vec<&'static str> {
+    let is_in = |name: &str| {
+        let is_played = [&view.enter, &view.exit].into_iter().flatten();
+        let is_played = is_played.into_iter().any(|played| match played {
+            Played::Script { text, .. } => text.contains(name),
             // The runtime writes it.
-            Played::Slot(_) => true,
+            Played::Slot(_) => name == "var(--dir,",
         });
-    is_played
-        || view.values.iter().any(|value| {
-            let is_written =
-                |leaf: &Leaf| matches!(leaf, Leaf::Text(text) if text.contains(DIRECTION));
-            let words = match &value.reading.format {
-                Format::Word(words) => *words,
-                _ => &[],
-            };
-            value.leaves.iter().any(is_written) || words.iter().any(|word| word.contains(DIRECTION))
-        })
+        is_played
+            || view.values.iter().any(|value| {
+                let is_written =
+                    |leaf: &Leaf| matches!(leaf, Leaf::Text(text) if text.contains(name));
+                let words = match &value.reading.format {
+                    Format::Word(words) => *words,
+                    _ => &[],
+                };
+                value.leaves.iter().any(is_written) || words.iter().any(|word| word.contains(name))
+            })
+    };
+    let names = ["var(--dir,", "var(--start,", "var(--end,"];
+    let mut out: Vec<&str> = names.into_iter().filter(|name| is_in(name)).collect();
+    if view
+        .values
+        .iter()
+        .any(|value| value.reading.format == Format::Flip)
+    {
+        out.push("--flip");
+    }
+    out
 }
 
 /// A space in front of a query that begins with a word.
@@ -733,4 +874,10 @@ fn spaced(query: &str) -> String {
     } else {
         format!(" {query}")
     }
+}
+
+/// Whether a style has something for this property with a condition around it.
+fn says_when(style: &Style, prop: PropId) -> bool {
+    let mut values = style.rules.iter().flat_map(|rule| &rule.values);
+    values.any(|(p, _)| *p == prop)
 }

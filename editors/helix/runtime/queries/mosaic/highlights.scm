@@ -101,6 +101,9 @@
 (lambda_parameter
   name: (identifier) @variable.parameter)
 
+(named_type
+  name: (identifier) @variable.parameter)
+
 (lambda
   parameter: (identifier) @variable.parameter)
 
@@ -232,6 +235,7 @@
   "event"
   "let"
   "mount"
+  "page"
   "property"
   "semantics"
   "state"

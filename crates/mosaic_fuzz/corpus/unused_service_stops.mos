@@ -1,0 +1,19 @@
+// A page left a service out that somebody consumes and nobody reads, and with it the stop of its state.
+service Counting {
+  state least = 2147483647
+  state next = same(1) + least
+}
+
+func same(n: int) -> int = n
+
+component App {
+  consume Counting
+  mount { print("here") }
+  "a"
+}
+
+test "script" {
+  render App()
+}
+
+// stops with int.overflow

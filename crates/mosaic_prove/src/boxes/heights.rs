@@ -31,7 +31,11 @@ impl Geometry {
             let width = self.width(id);
             return self.height_for(id, width);
         }
-        let mut height = self.natural_height(id);
+        let mut height = if self.node(id).uses_height {
+            self.frame_y(id)
+        } else {
+            self.natural_height(id)
+        };
         if !is_false(&wants.covers) {
             height = self.cx.ite(&wants.covers, inset, height);
         }

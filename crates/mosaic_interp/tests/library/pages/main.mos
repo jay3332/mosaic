@@ -1,0 +1,157 @@
+//! The programs in `docs/design/websites.md` that are made of a folder of texts. What stands there and isn't here waits for its own step: `site`, a `for`
+//! around `route`, `Redirect`, `feed`, `facts` and `url`.
+
+import markdown
+import markdown.{Block, Markdown}
+
+// A blog
+
+struct Post {
+  day: Date
+  picture: image? = none
+  draft: bool = false
+}
+
+const posts = markdown
+  .files<Post>("posts", at: name => "/$name")
+  .filter(post => !post.head.draft)
+  .sorted(by: post => post.head.day)
+  .reversed()
+
+app Blog {
+  title = "Ana cooks"
+  route "/" => Home()
+  route "/:name" => PostNamed(name: route.name)
+  window Main {
+    Scroll { Router() }
+  }
+}
+
+component PostNamed {
+  property name: string
+  if let post = posts.find(post => post.name == name) { PostPage(post: post) }
+}
+
+component Home {
+  page(title: "Ana cooks", description: "Plain food, written down.")
+  Page(title: "Ana cooks", max_width: 720px) {
+    for post in posts key post.name {
+      Column(gap: space.xs) {
+        Link(post.title, href: post.address)
+        Text(post.head.day.text(.long), font: font.small, color: color.text_muted)
+      }
+    }
+  }
+}
+
+component PostPage {
+  property post: markdown.File<Post>
+  page(
+    title: "${post.title} · Ana cooks",
+    description: markdown.summary(post.text),
+    picture: post.head.picture,
+  )
+  Page(title: post.title, subtitle: post.head.day.text(.long), max_width: 720px) { Markdown(post.text) }
+}
+
+test "a blog" {
+  let home = render Home()
+  expect home.find_all(.link).map(link => link.text) == ["Beans", "Rice that never sticks"]
+  expect home.text.contains("November 2, 2026")
+  expect posts.map(post => post.address) == ["/beans", "/rice"]
+  let rice = render PostNamed("rice")
+  expect rice.text.contains("Wash it until the water is clear.")
+  expect posts[1].text.contains("[beans](/beans)")
+  expect posts[1].head.picture == asset("posts/rice.jpg")
+}
+
+// Documentation with components in the text
+
+struct Chapter { order: int = 0 }
+
+const chapters =
+  markdown.files<Chapter>("chapters", at: name => "/$name").sorted(by: chapter => chapter.head.order)
+
+component Forecast {
+  property city: string
+  property days: int
+  Text("$days days in $city")
+}
+
+component ChapterPage {
+  property chapter: markdown.File<Chapter>
+  page(title: chapter.title, description: markdown.summary(chapter.text))
+  Page(title: chapter.title) { Markdown(chapter.text, show: own_parts) }
+}
+
+func own_parts(block: Block, usual: View) -> View = match block {
+  case tag("forecast", values, _) =>
+    Forecast(city: values["city"] ?? "", days: int.parse(values["days"] ?? "") ?? 3)
+  case tag("note", values, _) => Callout(values["title"] ?? "Note") { usual }
+  case _ => usual
+}
+
+test "a handbook" {
+  expect chapters.map(chapter => chapter.title) == ["Sowing", "Watering"]
+  let page = render ChapterPage(chapters[1])
+  expect page.text.contains("5 days in Oslo")
+  expect page.text.contains("Not at noon") && page.text.contains("Drops on a leaf in the sun burn it.")
+}
+
+// The pages of the site of Mosaic
+
+struct Doc {
+  group: string
+  path: string
+  title: string
+  summary: string
+  text: string
+  file: string
+}
+
+/// What stands at the top of a file.
+struct Head { summary: string? = none }
+
+/// `05-state` without its number. `from-react` has none.
+func without_number(name: string, by: string) -> string {
+  let parts = name.split(by)
+  return if int.parse(parts[0]) != none { parts.drop(1).join(by) } else { name }
+}
+
+func address(folder: string, name: string) -> string =
+  if name == "README" { "/$folder" } else { "/$folder/${without_number(name, by: "-")}" }
+
+func in_folder(folder: string, group: string) -> List<Doc> = markdown
+  .files<Head>(folder, at: name => address(folder, name))
+  .map(
+    file => Doc(
+      group: group,
+      path: file.address,
+      title: without_number(file.title, by: " "),
+      summary: file.head.summary ?? markdown.summary(file.text),
+      text: file.text,
+      file: file.file,
+    ),
+  )
+
+const all_docs: List<Doc> = in_folder("guide", group: "Guide")
+  .concat(in_folder("tutorials", group: "Tutorials"))
+  .concat(asset.value<List<Doc>>("reference.json"))
+
+/// For the search.
+struct Found { path: string, title: string, parts: List<markdown.Part> }
+const found: List<Found> =
+  all_docs.map(doc => Found(path: doc.path, title: doc.title, parts: markdown.parts(doc.text)))
+
+/// For agents: all pages, one in each line.
+func overview() -> string {
+  let lines = all_docs.map(doc => "- [${doc.title}](${doc.path}.md): ${doc.summary}")
+  return "# Mosaic\n\n${lines.join("\n")}\n"
+}
+
+test "a site for a language" {
+  expect overview()
+    == "# Mosaic\n\n- [State](/guide/state.md): What changes.\n- [The guide](/guide.md): Begin with state.\n- [From React](/tutorials/from-react.md): What is different.\n- [Button](/reference/Button.md): Something to press.\n"
+  expect all_docs[1].text == "Begin with [state](/guide/state).\n"
+  expect found[0].parts.map(part => part.title) == ["", "Where it lives"]
+}

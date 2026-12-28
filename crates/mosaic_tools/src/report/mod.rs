@@ -128,7 +128,7 @@ pub fn count(number: usize, what: &str) -> String {
 }
 
 /// `1,234`
-fn thousands(number: usize) -> String {
+pub(crate) fn thousands(number: usize) -> String {
     let digits = number.to_string();
     let mut out = String::new();
     for (i, digit) in digits.chars().enumerate() {

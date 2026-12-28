@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span};
 use super::super::Parser;
 use super::super::func::{Hiding, Modifiers};
 use super::super::naming::to_snake;
-use super::func::FUNC_WORDS;
+use super::func::{FUNC_WORDS, is_type_name};
 use super::view::is_view_base;
 use crate::ast::{Extend, Field, Ident, StrLit, Type};
 use crate::token::TokenKind as T;
@@ -95,6 +95,11 @@ impl Parser<'_> {
     /// Where the name of the function is at `int f(…) {`, from C, Java and others.
     fn typed_func(&self) -> Option<usize> {
         if !self.at(T::Ident) || !(self.same_line_name(1) || self.nth(1) == T::Lt) {
+            return None;
+        }
+        // Not `switch f(x) {`, `unless f(x) {` or `get f() {`.
+        let word = self.word();
+        if !(is_type_name(word) || matches!(word, "auto" | "byte" | "long" | "short")) {
             return None;
         }
         let name = self.scan_type(self.pos, 0)?;
@@ -624,11 +629,17 @@ impl Parser<'_> {
             },
         );
         if named {
-            let edit = self.edit(
-                from,
-                self.prev.span.end,
-                format!(" {{\n  {}\n}}", lines.join("\n  ")),
-            );
+            // `struct S(a: T) { … }`: the fields go into the braces that are there.
+            let (end, close) = if !self.at(T::LBrace) {
+                (self.prev.span.end, "\n}")
+            } else if self.nth_token(1).newline_before {
+                (self.tok.span.end, "")
+            } else if self.nth(1) == T::RBrace {
+                (self.tok.span.end, "\n")
+            } else {
+                (self.tok.span.end, "\n ")
+            };
+            let edit = self.edit(from, end, format!(" {{\n  {}{close}", lines.join("\n  ")));
             diagnostic = diagnostic.fix_edits(FixStatus::Certain, "use braces", vec![edit]);
         }
         self.report(diagnostic);

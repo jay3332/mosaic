@@ -115,7 +115,7 @@ component A { Text("a") state b = 1 }
 ---
 func f() { let a = raw 1px }
 ---
-component A { B(c: if d { raw 1px } else { 2px }) }
+component A { B(c: if d { 2px + raw 1px } else { 2px }) }
 ---
 component A { B(c: raw raw 1px) }
 ---
@@ -158,7 +158,9 @@ func f() { match a { b => c } }
 ---
 func f() { match a { case b: c } }
 ---
-func f() { match a { case b => c, case d => e } }
+func f() { match a { case b => c,, case d => e } }
+---
+func f() { match a { , case b => c } }
 ---
 func f() { match a { case let b => c } }
 ---
@@ -192,7 +194,25 @@ component A { const b = 1 }
 ---
 struct A { b }
 ---
-enum A { case b, case c }
+enum A { case b,, case c }
+---
+enum A { , case b }
+---
+enum A { case b, c }
+---
+enum A { case b, func c() { }, }
+---
+theme A { b { c = 1,, d = 2 } }
+---
+theme A { b { c = 1 }, d { e = 2 } }
+---
+template A for B { set c = 1, set d = 2 }
+---
+component A { B(when c { set d = 1, set e = 2 }) }
+---
+func f() { a = 1, b = 2 }
+---
+func f() { a(), b() }
 ---
 struct A { is: bool }
 ---
@@ -237,7 +257,9 @@ type A = ()
 ---
 type A = int | none
 ---
-type A = (a: int) -> int
+type A = (a: int, int)
+---
+type A = (in: int) -> int
 ---
 const a = 0b_1
 ---
@@ -359,3 +381,13 @@ service s { private watch a { } }
 private func f() {}
 ---
 struct A { private private a: int }
+---
+component C { self.Card { } }
+---
+component C { self.Card(1) { "a" } }
+---
+component C { self.a.Card { } }
+---
+const a = 99999999999999999999px
+---
+const a = 18446744073709551616%

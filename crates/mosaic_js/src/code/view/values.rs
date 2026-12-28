@@ -7,6 +7,7 @@ use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{BlockId, Code, CompUse, Expr, ExprKind, FuncId, ThemeId, TokenId, Ty, TyId};
 
 use super::component::{Bound, Maker, Shape};
+use super::facts::reads_locals;
 use super::html::{self, Element, NodeRef, Part};
 use super::plan::{What, address};
 use crate::code::{Gen, Missing, Order, Want};
@@ -26,6 +27,11 @@ pub(in crate::code) enum End {
         reading: Reading,
         unset: Option<&'static str>,
     },
+}
+
+/// Whether what a component is given depends on locals of the code around it.
+fn is_given_locals(usage: &CompUse) -> bool {
+    usage.props.iter().any(|(_, code)| reads_locals(code))
 }
 
 impl<'p> Gen<'p> {
@@ -48,6 +54,13 @@ impl<'p> Gen<'p> {
                 self.scripted(value, |v, _| test.script(v))
             }
             End::Text { reading, unset } => {
+                // `Paint.solid(color)`
+                if let Some(reading) = reading.of_solid()
+                    && let ExprKind::Variant(0, parts) = &e.kind
+                {
+                    let color = self.value(&parts[0], Want::Read);
+                    return Some(self.scripted(color, |v, uses| reading.script(v, uses)));
+                }
                 let value = self.value(e, Want::Read);
                 let Some(unset) = unset else {
                     return Some(self.scripted(value, |v, uses| reading.script(v, uses)));
@@ -122,10 +135,18 @@ impl<'p> Gen<'p> {
         (value, bits)
     }
 
-    /// The bit for the theme, if a code reads tokens that aren't always the same.
-    pub(super) fn bits_of_tokens(&self, code: &Code) -> u32 {
+    /// The bit for the theme, if a code reads tokens that aren't always the same, besides those in the parts that `skips` finds.
+    pub(in crate::code) fn bits_of_tokens(
+        &self,
+        code: &Code,
+        skips: &dyn Fn(&Expr) -> bool,
+    ) -> u32 {
         let bits = self.theme_bits();
-        if bits != 0 && self.reads_tokens(&code.expr) {
+        let facts = self.views.facts.as_ref();
+        if bits != 0
+            && facts
+                .is_some_and(|facts| reads_tokens(self.program, &facts.varying, &code.expr, skips))
+        {
             self.body.cells.ask_theme();
             bits
         } else {
@@ -136,7 +157,7 @@ impl<'p> Gen<'p> {
     /// Whether a value depends on which theme is in force.
     pub(super) fn reads_tokens(&self, e: &Expr) -> bool {
         let facts = self.views.facts.as_ref();
-        facts.is_some_and(|facts| reads_tokens(self.program, &facts.varying, e))
+        facts.is_some_and(|facts| reads_tokens(self.program, &facts.varying, e, &|_| false))
     }
 
     /// The bits that say that the theme is another one, for the code of views here.
@@ -216,6 +237,7 @@ impl<'p> Gen<'p> {
         let css = plan.text.map(|view| &plan.views[view]);
         let mut element = Element::new("p");
         element.set("class", css.map_or("", |css| css.classes[0].as_str()));
+        element.set("class", "e");
         if self.options.entry == crate::Entry::Tests {
             element.set("data-text", "");
         }
@@ -260,20 +282,22 @@ impl<'p> Gen<'p> {
 
     /// A block of views, or an instance of a component, as a value.
     pub(in crate::code) fn view_value(&mut self, e: &'p Expr) -> js::Expr {
-        if let Some(made) = self.views.made.get(&address(e)) {
+        let mut frames = self.views.frames.iter().rev();
+        if let Some(made) = frames.find_map(|frame| frame.made.get(&address(e))) {
             return made.clone();
         }
-        match &e.kind {
-            ExprKind::ViewBlock(id) => {
-                let value = self.block_value_of(*id, e.ty);
-                if self.is_in_views() {
-                    self.views.made.insert(address(e), value.clone());
-                }
-                value
+        let value = match &e.kind {
+            ExprKind::ViewBlock(id) => self.block_value_of(*id, e.ty),
+            ExprKind::MakeView(usage) if !self.is_in_views() || is_given_locals(usage) => {
+                return self.given_view(usage);
             }
             ExprKind::MakeView(usage) => self.made_view(usage),
             _ => unreachable!("one of the two"),
+        };
+        if self.is_in_views() {
+            self.frame().made.insert(address(e), value.clone());
         }
+        value
     }
 
     /// Whether views of the component are being generated, and not a function in between.
@@ -325,8 +349,15 @@ impl<'p> Gen<'p> {
     /// Generates views that are a value. They are outermost views of the component if a place for those shows that value, wherever it is written.
     fn as_value<T>(&mut self, is_root: bool, f: impl FnOnce(&mut Self) -> T) -> T {
         let around = std::mem::replace(&mut self.frame().at_root, is_root);
+        let before = self.body.cells.take_seen();
         let made = f(self);
-        self.frame().at_root = around;
+        let seen = self.body.cells.take_seen();
+        let frame = self.frame();
+        frame.at_root = around;
+        // A component makes them as soon as it is made itself, so it has to wait for the first value of a `let`.
+        frame.loud |= frame.lets.iter().any(|(cell, ..)| seen.contains(cell));
+        self.body.cells.add_seen(before);
+        self.body.cells.add_seen(seen);
         made
     }
 
@@ -342,24 +373,24 @@ impl<'p> Gen<'p> {
         }
     }
 
-    /// `Row(todo)` as a value.
+    /// `Row(todo)` as a value in the frame of the views.
     fn made_view(&mut self, usage: &'p CompUse) -> js::Expr {
-        if self.is_in_views() {
-            let var = self.var("view");
-            let id = self.frame().block;
-            let (comp, plan) = (self.current_comp(), self.plan());
-            let is_root = plan.is_root(comp, What::Use(plan.use_at(usage)));
-            let maker = self.as_value(is_root, |g| {
-                g.maker_of(id, Bound::default(), |g, b| {
-                    let parts = vec![g.comp_use(usage, None)];
-                    g.finish_parts(b, parts)
-                })
-            });
-            self.show_view(var, maker);
-            self.views.made.insert(address(usage), var.into());
-            return var.into();
-        }
-        // With the values that everything has now.
+        let var = self.var("view");
+        let id = self.frame().block;
+        let (comp, plan) = (self.current_comp(), self.plan());
+        let is_root = plan.is_root(comp, What::Use(plan.use_at(usage)));
+        let maker = self.as_value(is_root, |g| {
+            g.maker_of(id, Bound::default(), |g, b| {
+                let parts = vec![g.comp_use(usage, None)];
+                g.finish_parts(b, parts)
+            })
+        });
+        self.show_view(var, maker);
+        var.into()
+    }
+
+    /// `Row(todo)` with the values that everything has now: in a function, or after `let`s of the code around it.
+    fn given_view(&mut self, usage: &'p CompUse) -> js::Expr {
         let values = self.use_arguments(usage);
         let count = values.len();
         let view = match self.views.calls.get(&address(usage)) {
@@ -450,6 +481,10 @@ impl<'p> Gen<'p> {
             return self.call(function, args, at);
         }
         if let Some(function) = in_test(name) {
+            let mut args = args;
+            if name == "testview.restart" {
+                args.push(self.names_of_stand_ins());
+            }
             return self.call(function, args, at);
         }
         let mut args = args.into_iter();
@@ -487,10 +522,8 @@ impl<'p> Gen<'p> {
             "focus.to" => {
                 self.uses(crate::runtime::Part::FOCUS);
                 let listener = super::events::Listener::MouseDown;
-                self.views.listeners.insert(listener);
-                self.views
-                    .listeners
-                    .insert(super::events::Listener::PointerDown);
+                self.hears(listener);
+                self.hears(super::events::Listener::PointerDown);
                 let owner = self.owner();
                 self.call("focusTo", vec![owner, next()], at)
             }
@@ -502,10 +535,25 @@ impl<'p> Gen<'p> {
         }
     }
 
-    /// `dark`, `motion`, `reduced_motion`, `direction` or `theme` after the `with` of a test, for what it renders.
+    /// `dark`, `motion`, `reduced_motion`, `can_hover`, `direction` or `theme` after the `with` of a test, for what it renders.
     pub(in crate::code) fn setting(&mut self, name: &str, value: js::Expr) -> js::Expr {
         let name = js::Expr::str(name);
         self.call("setAround", vec![name, value], self.at)
+    }
+
+    /// The names of the services that a test has in place of the usual ones.
+    fn names_of_stand_ins(&mut self) -> js::Expr {
+        let services = self.program.services.iter_enumerated();
+        let others: Vec<_> = services
+            .filter(|(id, service)| self.defaults[*id] != service.default)
+            .map(|(id, _)| id)
+            .collect();
+        let names = others.into_iter();
+        js::Expr::Array(
+            names
+                .map(|id| js::Expr::Str(self.service_name(id).text))
+                .collect(),
+        )
     }
 
     /// `render Panel(open: true) with { … } at (300px, 200px)`
@@ -554,7 +602,7 @@ impl<'p> Gen<'p> {
             let name = program.contexts[*id].name;
             let is_setting = matches!(
                 name.as_str(),
-                "dark" | "motion" | "reduced_motion" | "direction" | "theme"
+                "dark" | "motion" | "reduced_motion" | "can_hover" | "direction" | "theme"
             );
             around.push(if is_setting {
                 self.setting(name.as_str(), value)
@@ -577,10 +625,11 @@ impl<'p> Gen<'p> {
             body.push(Stmt::expr(serve));
         }
         body.extend(around.into_iter().map(Stmt::expr));
-        // The component, whose events go into a list.
+        // The component, whose events go into a list. It is made again by a `restart`.
         let events = self.var("events");
         let mut args: Vec<js::Expr> = vec![up.into()];
-        args.extend(self.props_outside(of, &mut body, |prop| {
+        let mut again: Vec<Stmt> = Vec::new();
+        args.extend(self.props_outside(of, &mut again, |prop| {
             let at = render.props.iter().position(|(cell, _)| *cell == prop)?;
             Some(given[at].clone())
         }));
@@ -601,10 +650,12 @@ impl<'p> Gen<'p> {
         }
         let maker = self.component_maker(render.comp);
         let made = js::Expr::call(maker.into(), args, at);
-        body.push(Stmt::new(Js::Return(Some(made))));
-        let make = js::Func::arrow(vec![up, events], body);
+        again.push(Stmt::new(Js::Return(Some(made))));
+        let again = js::Func::arrow(Vec::new(), again);
+        body.push(Stmt::new(Js::Return(Some(again.into()))));
+        let prepare = js::Func::arrow(vec![up, events], body);
         let owner = self.owner();
-        let mut all = vec![owner, make.into()];
+        let mut all = vec![owner, prepare.into()];
         all.extend(size);
         self.call("renderTest", all, at)
     }
@@ -719,7 +770,8 @@ fn on_canvas(name: &str) -> Option<&'static str> {
         "canvas.translate" => "moveBy",
         "canvas.rotate" => "turnBy",
         "canvas.scale" => "scaleBy",
-        "canvas.clip" => "clipTo",
+        "canvas.clip_rect" => "clipTo",
+        "canvas.clip_path" => "clipPath",
         _ => return None,
     })
 }
@@ -738,8 +790,10 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.type" => "typeText",
         "testview.resize" => "resizeTo",
         "testview.spoken" => "spokenBy",
+        "testview.title" => "titleBy",
         "testview.matches_picture" => "matchesPicture",
         "testview.settle" => "settleAll",
+        "testview.restart" => "restart",
         "found.click" => "clickOn",
         "found.double_click" => "doubleClickOn",
         "found.hover" => "hoverOver",
@@ -762,15 +816,26 @@ fn in_test(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Whether a value depends on the theme, also through functions. `varying` has the tokens that aren't the same everywhere.
-pub(super) fn reads_tokens(program: &mosaic_ir::Program, varying: &BitSet, e: &Expr) -> bool {
+/// Whether a value depends on the theme, also through functions. `varying` has the tokens that aren't the same everywhere, and parts that `skips` finds don't count.
+pub(super) fn reads_tokens(
+    program: &mosaic_ir::Program,
+    varying: &BitSet,
+    e: &Expr,
+    skips: &dyn Fn(&Expr) -> bool,
+) -> bool {
     struct Search<'p> {
         program: &'p mosaic_ir::Program,
         varying: &'p BitSet,
+        skips: &'p dyn Fn(&Expr) -> bool,
         seen: BitSet,
         found: bool,
     }
     impl Visitor for Search<'_> {
+        fn expr(&mut self, e: &Expr) {
+            if !(self.skips)(e) {
+                walk::walk_expr(self, e);
+            }
+        }
         fn token_id(&mut self, id: &TokenId) {
             use mosaic_base::Idx;
             self.found |= self.varying.contains(id.index());
@@ -786,6 +851,7 @@ pub(super) fn reads_tokens(program: &mosaic_ir::Program, varying: &BitSet, e: &E
     let mut search = Search {
         program,
         varying,
+        skips,
         seen: BitSet::new(),
         found: false,
     };

@@ -2,8 +2,9 @@
 
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Component, Path};
+use std::rc::Rc;
 
-use mosaic_image::{Options, Pixels, decode};
+use mosaic_image::{Format, Options, Pixels, decode};
 use mosaic_paint::{Image, Numbers, Pixmap, png};
 use mosaic_scene::Picture;
 
@@ -15,6 +16,27 @@ use crate::value::List;
 /// # Errors
 /// When a file can't be read or written, isn't a picture, or the name leads out of the folder.
 pub fn compare_picture(folder: &Path, name: &str, picture: &Pixmap) -> Result<bool> {
+    let encoded = png::encode(picture);
+    let is_same = is_approved(folder, name, &encoded)?;
+    match is_same {
+        Some(true) => {}
+        Some(false) => write(&folder.join(format!("{name}.new.png")), &encoded)?,
+        None => write(&folder.join(format!("{name}.png")), &encoded)?,
+    }
+    Ok(is_same != Some(false))
+}
+
+/// The same for somebody who only wants to know, so nothing is written. True if there is no such file yet.
+///
+/// # Errors
+/// As for [`compare_picture`].
+pub fn has_same_picture(folder: &Path, name: &str, picture: &Pixmap) -> Result<bool> {
+    let is_same = is_approved(folder, name, &png::encode(picture))?;
+    Ok(is_same != Some(false))
+}
+
+/// Whether a picture has the pixels of `name.png` in a folder. Nothing if there is no such file.
+fn is_approved(folder: &Path, name: &str, encoded: &[u8]) -> Result<Option<bool>> {
     let is_inside = Path::new(name)
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
@@ -24,22 +46,12 @@ pub fn compare_picture(folder: &Path, name: &str, picture: &Pixmap) -> Result<bo
             format!("{name:?} can't be the name of a picture"),
         ));
     }
-    let encoded = png::encode(picture);
-    let file = folder.join(format!("{name}.png"));
-    match std::fs::read(&file) {
-        Ok(approved) if approved == encoded => Ok(true),
-        Ok(approved) => {
-            // Other programs write the same pixels in other ways.
-            if pixels(&approved)? == pixels(&encoded)? {
-                return Ok(true);
-            }
-            write(&folder.join(format!("{name}.new.png")), &encoded)?;
-            Ok(false)
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            write(&file, &encoded)?;
-            Ok(true)
-        }
+    match std::fs::read(folder.join(format!("{name}.png"))) {
+        // Other programs write the same pixels in other ways.
+        Ok(approved) => Ok(Some(
+            approved == encoded || pixels(&approved)? == pixels(encoded)?,
+        )),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -54,15 +66,35 @@ fn write(file: &Path, content: &[u8]) -> Result<()> {
 
 /// The picture in a file, if it is one of a known kind.
 pub fn decode_picture(file: &[u8]) -> Option<Picture> {
-    let pixels = decode(file, Options::default()).ok()?;
+    let mut picture = Picture::new(image(file, None)?);
+    if Format::detect(file) == Some(Format::Svg) {
+        picture.drawing = Some(file.into());
+    }
+    Some(picture)
+}
+
+/// The same drawing with so many pixels where it is shown larger than it is. Nothing if it isn't a drawing.
+pub(crate) fn enlarged(picture: &Picture, size: (u32, u32)) -> Option<Picture> {
+    let larger = image(picture.drawing.as_ref()?, Some(size))?;
+    Some(Picture {
+        larger: Some(Rc::new(larger)),
+        ..picture.clone()
+    })
+}
+
+fn image(file: &[u8], target: Option<(u32, u32)>) -> Option<Image> {
+    let options = Options {
+        target,
+        ..Options::default()
+    };
+    let pixels = decode(file, options).ok()?;
     let packed = pixels
         .data
         .as_chunks::<4>()
         .0
         .iter()
         .map(|p| u32::from_le_bytes(*p));
-    let pixmap = Pixmap::from_pixels(pixels.width, pixels.height, packed.collect())?;
-    Some(Picture::new(Image::new(pixmap)))
+    Pixmap::from_pixels(pixels.width, pixels.height, packed.collect()).map(Image::new)
 }
 
 /// The picture of `image.pixels`: rows of `width` pixels with four bytes each, not premultiplied. Nothing if these aren't whole rows.

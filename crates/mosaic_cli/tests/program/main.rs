@@ -1,15 +1,27 @@
 //! Runs the real program on real folders.
 
 mod agents;
+mod bind;
+mod build;
 mod check;
 mod common;
 mod depend;
+mod diff;
 mod edit;
 mod find;
 mod languages;
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
+mod live;
 mod lsp;
+mod prove;
+mod render;
+mod running;
 mod seeing;
 mod shells;
+mod states;
 mod tests;
+mod trying;
 mod usage;
 mod watch;
+mod why;

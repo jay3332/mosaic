@@ -180,18 +180,16 @@ impl<'a> Body<'_, 'a> {
         mut stmts: Vec<Stmt>,
     ) -> Expr {
         let span = ast.body.span;
+        let value = value_after_arrow(ast);
         if !gives {
             let code = self.steps(&ast.body);
-            self.answers_later(ast, is_key);
+            if is_key && value.is_some() {
+                self.answers_later(&code);
+            }
             return self.sequence(stmts, Some(code), span);
         }
         let no = Expr::new(ExprKind::Const(Const::Bool(false)), TypeTable::BOOL, span);
-        // After `=>`, a value is the answer.
-        if ast.arrow
-            && let [only] = &ast.body.stmts[..]
-            && let ast::StmtKind::Expr(e) = &only.kind
-            && !matches!(e.kind, ast::ExprKind::Block(_))
-        {
+        if let Some(e) = value {
             let value = self.run(e);
             if let Some(answer) = self.answer(&value) {
                 return self.sequence(stmts, Some(answer), span);
@@ -227,21 +225,6 @@ impl<'a> Body<'_, 'a> {
         self.sequence(stmts, Some(no), span)
     }
 
-    /// Reports `on key(k) => await save()` where `save` gives a `bool`: the answer would come too late.
-    fn answers_later(&mut self, ast: &'a ast::Handler, is_key: bool) {
-        if is_key
-            && ast.arrow
-            && let [only] = &ast.body.stmts[..]
-            && let ast::StmtKind::Expr(e) = &only.kind
-            && let ast::ExprKind::Await(task) = &e.kind
-            && self.type_at(e.span) == Some(TypeTable::BOOL)
-        {
-            let word = Span::new(e.span.file, e.span.start, task.span.start);
-            let diagnostic = self.key_waits(word, task, "await", false);
-            self.report(diagnostic);
-        }
-    }
-
     /// Statements, and then a value.
     fn sequence(&mut self, stmts: Vec<Stmt>, last: Option<Expr>, span: Span) -> Expr {
         let last = last.filter(|l| !matches!(l.kind, ExprKind::Const(Const::Void)));
@@ -258,6 +241,17 @@ impl<'a> Body<'_, 'a> {
     /// The value that an event brings, in its handler.
     pub(super) fn brought(&self, ty: TyId, span: Span) -> Expr {
         Expr::new(ExprKind::Local(LocalId(0)), ty, span)
+    }
+}
+
+/// The expression after `=>`, whose value is the answer of a handler for keys.
+fn value_after_arrow(ast: &ast::Handler) -> Option<&ast::Expr> {
+    match &ast.body.stmts[..] {
+        [only] if ast.arrow => match &only.kind {
+            ast::StmtKind::Expr(e) if !matches!(e.kind, ast::ExprKind::Block(_)) => Some(e),
+            _ => None,
+        },
+        _ => None,
     }
 }
 

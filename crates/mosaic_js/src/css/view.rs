@@ -6,11 +6,11 @@ use std::rc::Rc;
 use mosaic_abi::{Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::define_index;
 use mosaic_ir::style::{Cond, Constant, Slot, Source, Style, StyleValue, Widths};
-use mosaic_ir::{CompId, Expr, ExprKind, Program, Ty};
+use mosaic_ir::{CompId, Const, Conversion, Expr, ExprKind, Program, Ty};
 
 use super::slot::{Test, each_result, tests, underlying};
 use super::state::{Reader, Val, matters};
-use super::value::{case, goes_outward, parts};
+use super::value::{self, case, goes_outward, parts, token_in};
 use super::when::{Fact, Marker, Switch, What, When};
 
 define_index! {
@@ -87,6 +87,10 @@ pub(crate) struct Own {
     pub leaves: HashMap<u8, Vec<Option<Expr>>>,
     /// Slots that can have `none`.
     pub optional: HashSet<u8>,
+    /// It has a text, and that is never without letters.
+    pub has_letters: bool,
+    /// For a slot with the same expression as an earlier one, that one: `border` is written once and sets four colors.
+    pub same: HashMap<u8, u8>,
 }
 
 impl Own {
@@ -105,19 +109,49 @@ impl Own {
             comp,
             leaves: HashMap::new(),
             optional: HashSet::new(),
+            has_letters: false,
+            same: HashMap::new(),
         };
         let entries = style
             .rules
             .iter()
             .flat_map(|rule| &rule.values)
             .chain(&style.base);
+        let expr_in = |index: u8| {
+            let slot = slots.iter().find(|slot| slot.index == index)?;
+            match slot.source {
+                Source::Code { expr, .. } => Some(expr),
+                Source::SelfWidth(_) => None,
+            }
+        };
+        let texts = entries
+            .clone()
+            .filter(|(prop, _)| *prop == PropId::Text)
+            .map(|(_, value)| match value {
+                StyleValue::Const(constant) => has_letters(program, constant.expr()),
+                StyleValue::Slot(slot) => expr_in(*slot).is_some_and(|e| has_letters(program, e)),
+                StyleValue::Token(_) => false,
+            });
+        own.has_letters = texts.reduce(|a, b| a && b).unwrap_or(false);
         let uses: Vec<(u8, PropId)> = entries
             .filter_map(|(prop, value)| match value {
                 StyleValue::Slot(slot) => Some((*slot, *prop)),
                 _ => None,
             })
             .collect();
-        for slot in slots {
+        for (i, slot) in slots.iter().enumerate() {
+            let earlier = slots[..i].iter().find(|earlier| {
+                let (Source::Code { expr: a, .. }, Source::Code { expr: b, .. }) =
+                    (&earlier.source, &slot.source)
+                else {
+                    return false;
+                };
+                (earlier.kind, earlier.some.is_some()) == (slot.kind, slot.some.is_some())
+                    && value::repeats(a, b)
+            });
+            if let Some(earlier) = earlier {
+                own.same.insert(slot.index, earlier.index);
+            }
             if let Some(some) = slot.some {
                 own.some.insert(some, slot.index);
             }
@@ -128,8 +162,14 @@ impl Own {
                 Source::Code { expr, .. } => {
                     let mut leaves = Vec::new();
                     each_result(expr, &mut |e| {
+                        // `Paint.clear`
+                        let e = match &e.kind {
+                            ExprKind::Global(id) => &program.globals[*id].value.expr,
+                            _ => e,
+                        };
                         let is_known = matches!(e.kind, ExprKind::Token(_) | ExprKind::None)
-                            || Constant::new(e).is_some();
+                            || Constant::new(e).is_some()
+                            || token_in(e).is_some();
                         leaves.push(is_known.then(|| e.clone()));
                     });
                     own.leaves.insert(slot.index, leaves);
@@ -155,6 +195,23 @@ impl Own {
         let leaves = self.leaves.get(&slot).into_iter().flatten();
         leaves.map(|leaf| test.holds(leaf.as_ref()?)).collect()
     }
+}
+
+/// Whether a text is never empty, as far as one can see. Numbers and the like always have a letter.
+fn has_letters(program: &Program, text: &Expr) -> bool {
+    let mut all = true;
+    each_result(text, &mut |e| {
+        all &= match &e.kind {
+            ExprKind::Const(Const::Str(text)) => !text.as_str().is_empty(),
+            ExprKind::Concat(parts) => parts.iter().any(|part| has_letters(program, part)),
+            ExprKind::Convert(Conversion::ToString, inner) => {
+                let ty = underlying(program, inner.ty);
+                !matches!(program.types.get(ty), Ty::Str) || has_letters(program, inner)
+            }
+            _ => false,
+        };
+    });
+    all
 }
 
 /// `is_there` says that the value counts only if there is one.
@@ -382,6 +439,7 @@ impl Blocks<'_, '_> {
             Cond::Interaction(what) => When::fact(Fact::State(*what)),
             Cond::Dark => self.read.themes.dark(),
             Cond::ReducedMotion => When::fact(Fact::ReducedMotion),
+            Cond::CanHover => When::fact(Fact::CanHover),
             Cond::WindowWidth(range) => When::fact(Fact::Window(*range)),
             Cond::SelfWidth(range) => {
                 let query = own.comp.and_then(|comp| Some((comp, (self.query)(comp)?)));
@@ -421,6 +479,7 @@ fn usual(tests: &[Test]) -> Option<Test> {
         Test::One,
         Test::Tag(0),
         Test::Shared,
+        Test::Hugging,
         Test::Case(0),
     ];
     let quiet = quiet.into_iter().find(|test| tests.contains(test));

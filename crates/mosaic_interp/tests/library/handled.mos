@@ -1,0 +1,52 @@
+//! Components that ask whether somebody handles their optional events.
+
+component Title {
+  property text: string
+  event back?()
+  event open?(at: int)
+  Row {
+    if back != none { Button(on click => back()) { "Back" } }
+    text
+    if open == none { "closed" } else { Button(on click => open(3)) { "Open" } }
+  }
+}
+
+/// Hands on what it gets, whether somebody listens or not.
+component Page {
+  event back?()
+  event count(n: int)
+  Title("page", on back => back(), on open(at) => count(at))
+}
+
+component App {
+  state log = ""
+  Column {
+    Title("alone")
+    Title("with back", on back => log += "b")
+    Title("with nothing to do", on back { })
+    Page(on count(n) => log += "$n")
+    Page(on back => log += "p", on count(_) { })
+    Text("log: $log")
+  }
+}
+
+test "a component knows which events are handled" {
+  let view = render App()
+  expect view.text == "alone closed\nBack with back closed\nBack with nothing to do closed\npage Open\nBack page Open\nlog: "
+}
+
+test "in a test, only what the test handles counts" {
+  expect (render Title("a")).text == "a closed"
+  expect (render Title("a", on back { })).text == "Back a closed"
+}
+
+test "what goes on goes to the one who listens" {
+  let view = render App()
+  let backs = view.find_all(.button).filter(b => b.text == "Back")
+  expect backs.count == 3
+  backs[0].click()
+  backs[1].click()
+  backs[2].click()
+  view.find_all(.button).filter(b => b.text == "Open")[0].click()
+  expect view.text.ends_with("log: bp3")
+}

@@ -388,6 +388,37 @@ mod tests {
         places.iter().flat_map(of).collect()
     }
 
+    /// Programs for agents take the folder of a plugin and nothing beside it, so the guides are in there once more.
+    #[test]
+    fn the_plugin_is_up_to_date() {
+        let agents = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../editors/agents");
+        let how = "run `python3 editors/agents/make.py`";
+        for skill in SKILLS.iter() {
+            let copy = hashes(&agents.join("skills").join(skill.name)).unwrap_or_default();
+            let wanted = skill.files.iter();
+            let wanted: BTreeMap<PathBuf, _> = wanted
+                .map(|file| (file.path.into(), file.hash.clone()))
+                .collect();
+            assert_eq!(copy, wanted, "{}: {how}", skill.name);
+        }
+        let copies = fs::read_dir(agents.join("skills")).unwrap().count();
+        assert_eq!(copies, SKILLS.len(), "{how}");
+        let version = format!("\"version\": \"{}\"", env!("CARGO_PKG_VERSION"));
+        for file in [
+            ".codex-plugin/plugin.json",
+            ".plugin/plugin.json",
+            "../vscode/agents/mosaic/.cursor-plugin/plugin.json",
+            "../../gemini-extension.json",
+        ] {
+            let about = fs::read_to_string(agents.join(file)).unwrap();
+            assert!(about.contains(&version), "{file}: {how}");
+        }
+        // They would win over the descriptions of each program, as the README says.
+        for file in ["plugin.json", "mcp.json", "hooks/hooks.json", "hooks.json"] {
+            assert!(!agents.join(file).exists(), "{file}");
+        }
+    }
+
     #[test]
     fn every_place_once() {
         let folder = Folder::new("places");

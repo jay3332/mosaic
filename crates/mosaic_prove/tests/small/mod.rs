@@ -193,6 +193,7 @@ impl Small {
                         name: f.name.name,
                         ty: self.ty_or(&f.ty, quietly),
                         default: None,
+                        has_other_default: false,
                         is_private: f.is_private,
                     });
                     let fields = fields.collect();
@@ -209,8 +210,9 @@ impl Small {
                         payload: c
                             .payload
                             .iter()
-                            .map(|(name, ty)| (name.map(|n| n.name), self.ty_or(ty, quietly)))
+                            .map(|p| (p.name.map(|n| n.name), self.ty_or(&p.ty, quietly)))
                             .collect(),
+                        defaults: Vec::new(),
                     });
                     let cases = cases.collect();
                     self.b.program.enums[id].cases = cases;

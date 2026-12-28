@@ -6,7 +6,7 @@
 //   painter.memory = instance.exports.memory;
 //
 // The browser may take the context away at any time. The program notices with its next frame, and has to begin again after
-// the event `webglcontextrestored` of the canvas.
+// the event `webglcontextrestored` of the canvas. Without WebGL 2 it hears that when it begins.
 export function connect(canvas) {
   const gl = canvas.getContext('webgl2', {
     alpha: true,
@@ -19,9 +19,18 @@ export function connect(canvas) {
     powerPreference: 'low-power',
   });
   const painter = { imports: {}, memory: null };
-  if (!gl) return painter;
-  // Without this it would never come back.
-  canvas.addEventListener('webglcontextlost', (event) => event.preventDefault());
+  if (!gl) {
+    // The program hears of no version, and can paint in another way. Without any functions it couldn't even start.
+    painter.imports = new Proxy({}, { get: () => () => 0 });
+    return painter;
+  }
+  // Whether everything that the program made is gone, which is still so when the context is back.
+  let gone = false;
+  canvas.addEventListener('webglcontextlost', (event) => {
+    // Without this it would never come back.
+    event.preventDefault();
+    gone = true;
+  });
   // All vertices of a shape have the same numbers. If the first one may provide them, as in Metal and Direct3D, browsers
   // have less to do.
   const start = () => {
@@ -171,14 +180,17 @@ export function connect(canvas) {
     look();
     words[out >>> 2] = value;
   };
-  f.glGetGraphicsResetStatus = () => (gl.isContextLost() ? 1 : 0);
+  f.glGetGraphicsResetStatus = () => (gone || gl.isContextLost() ? 1 : 0);
 
   // Instead of functions that return texts.
   f.glText = (what, out, room) => {
     const known = gl.getExtension('WEBGL_debug_renderer_info');
     let text;
-    if (what === gl.VERSION) text = gl.isContextLost() ? 'nothing: the context is lost' : 'OpenGL ES 3.0 (WebGL 2.0)';
-    else if (what === gl.RENDERER && known) text = gl.getParameter(known.UNMASKED_RENDERER_WEBGL);
+    if (what === gl.VERSION) {
+      // Only who begins asks for this.
+      gone = gl.isContextLost();
+      text = gone ? 'nothing: the context is lost' : 'OpenGL ES 3.0 (WebGL 2.0)';
+    } else if (what === gl.RENDERER && known) text = gl.getParameter(known.UNMASKED_RENDERER_WEBGL);
     else if (what === gl.VENDOR && known) text = gl.getParameter(known.UNMASKED_VENDOR_WEBGL);
     else text = gl.getParameter(what);
     return write(text ?? '', out, room);

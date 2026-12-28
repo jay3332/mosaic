@@ -658,6 +658,8 @@ contexts:
       captures:
         1: storage.type.consume.mosaic
         2: variable.other.context.mosaic
+    - match: '(?<![\w.$])const(?=[ \t]+func\b)'
+      scope: storage.modifier.mosaic
     - match: '(?<![\w.$])(const)[ \t]+([\p{L}_]\w*)'
       captures:
         1: storage.type.const.mosaic
@@ -670,6 +672,9 @@ contexts:
     - match: '(?:^|(?<=[{};]))\s*(semantics(?=\())'
       captures:
         1: storage.type.semantics.mosaic
+    - match: '(?:^|(?<=[{};]))\s*(page(?=\([ \t]*(?:$|[\p{L}_]+:)))'
+      captures:
+        1: storage.type.page.mosaic
     - match: '(?:^|(?<=[{};]))\s*(spec(?=[ \t]*\{))'
       captures:
         1: storage.type.spec.mosaic

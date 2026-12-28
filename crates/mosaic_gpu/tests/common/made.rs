@@ -20,6 +20,7 @@ pub fn functions() -> (Vec<Function>, Vec<Pixel>) {
             key: i as u64 + 1,
             glsl: pixel.glsl.clone(),
             metal: pixel.metal.clone(),
+            spirv: mosaic_spirv::pixel([&pixel.glsl[0], &pixel.glsl[1]]).expect("it is right"),
             is_effect: pixel.is_effect,
             values,
             reference: *reference,

@@ -297,18 +297,110 @@ fn compiling() {
         Json::Null,
     );
     assert_eq!(string(&answer, "diagnostics.0.code"), "name.unknown");
-    let hello = include_str!("../../../examples/hello.mos");
-    let answer = about(&mut play, "compile", &[("main.mos", hello)], Json::Null);
-    if cfg!(feature = "web") && is_ok(&answer) {
-        assert_eq!(string(&answer, "js").len(), number(&answer, "sizes.js"));
-        assert!(string(&answer, "page").starts_with("<!doctype html>"));
-    } else {
-        assert!(
-            !is_ok(&answer) && !string(&answer, "reason").is_empty(),
-            "{answer}"
-        );
-        list(&answer, "missing");
+    // What could be better in the library isn't said to somebody who uses it.
+    assert_eq!(list(&answer, "diagnostics").len(), 1, "{answer}");
+    let counter = include_str!("../../../examples/counter.mos");
+    let answer = about(&mut play, "compile", &[("main.mos", counter)], Json::Null);
+    if !cfg!(feature = "web") {
+        assert!(!is_ok(&answer), "{answer}");
+        assert!(!string(&answer, "reason").is_empty(), "{answer}");
+        assert!(list(&answer, "missing").is_empty());
+        return;
     }
+    assert!(is_ok(&answer), "{answer}");
+    for part in ["html", "css", "js"] {
+        let size = number(&answer, &format!("sizes.{part}"));
+        assert_eq!(string(&answer, part).len(), size);
+        assert!(size > 0, "{part}");
+    }
+    let page = string(&answer, "page");
+    assert!(page.starts_with("<!doctype html>"), "{page}");
+    // It needs nothing else, and only its own end closes the script.
+    assert!(!page.contains("app.js") && !page.contains("app.css"));
+    assert_eq!(page.matches("</script").count(), 1);
+    assert!(
+        answer.get("run").is_none_or(|run| *run == Json::Null),
+        "{answer}"
+    );
+}
+
+/// In a release build every field has a short name, in the code as well as in the values. One that keeps its long name is read where nothing is.
+#[test]
+#[cfg(feature = "web")]
+fn names_of_fields_are_short() {
+    let mut play = Play::new();
+    let text = "component Item {\n  property open: bool\n  computed icon: IconData = if open { .check } else { .search }\n  Row {\n    Icon(icon)\n    Text(\"a\")\n  }\n}\n\nexport component Main {\n  state items = [1, 2]\n  Column {\n    for item in items key item {\n      Item(open: item > 1, enter: .slide_up)\n    }\n    Button(icon: .plus, on click => items.push(3)) { \"b\" }\n  }\n}\n";
+    let answer = about(&mut play, "compile", &[("main.mos", text)], Json::Null);
+    assert!(is_ok(&answer), "{answer}");
+    let js = string(&answer, "js");
+    let bytes = js.as_bytes();
+    let is_long = |at: &usize| {
+        matches!(bytes[*at], b'$' | b'_')
+            && matches!(bytes[at - 1], b'.' | b'{' | b',')
+            && bytes.get(at + 1).is_some_and(u8::is_ascii_lowercase)
+    };
+    let long: Vec<&str> = (1..js.len())
+        .filter(is_long)
+        .map(|at| js.get(at - 1..at + 20).unwrap_or_default())
+        .collect();
+    assert!(long.is_empty(), "{long:?}");
+}
+
+/// Without an app it is the last component that others can use, or the one that somebody asks for.
+#[test]
+#[cfg(feature = "web")]
+fn components_without_an_app() {
+    let mut play = Play::new();
+    let text = "export component First { Text(\"harbour\") }\n\nexport component Second { Text(\"lagoon\") }\n\ncomponent Third {\n  property name: string\n  Text(name)\n}\n";
+    let mut compile = |more| about(&mut play, "compile", &[("main.mos", text)], more);
+    let last = compile(Json::Null);
+    assert!(is_ok(&last), "{last}");
+    assert!(string(&last, "page").contains("lagoon") && !string(&last, "page").contains("harbour"));
+    let first = compile(obj! { "component" => "First" });
+    assert!(
+        string(&first, "page").contains("harbour") && !string(&first, "page").contains("lagoon")
+    );
+    assert_eq!(
+        string(&first, "html")
+            .matches("<title>First</title>")
+            .count(),
+        1
+    );
+    let third = compile(obj! { "component" => "Third" });
+    assert!(string(&third, "reason").contains("`app`"), "{third}");
+    assert!(string(&third, "missing.0.what").contains("property `name`"));
+    assert_eq!(number(&third, "missing.0.line"), 5);
+    let fourth = compile(obj! { "component" => "Fourth" });
+    assert!(string(&fourth, "reason").contains("no such component"));
+    let nothing = about(
+        &mut play,
+        "compile",
+        &[("main.mos", "const a = 1\n")],
+        Json::Null,
+    );
+    assert!(
+        string(&nothing, "reason").contains("no component"),
+        "{nothing}"
+    );
+}
+
+/// A document in a frame has no address, so the first place is said, and no paths begin with one.
+#[test]
+#[cfg(feature = "web")]
+fn routes_without_an_address() {
+    let text =
+        "app Site {\n  route \"/\" => Home()\n}\n\ncomponent Home { Text(\"<base href='/x'>\") }\n";
+    let answer = about(
+        &mut Play::new(),
+        "compile",
+        &[("main.mos", text)],
+        Json::Null,
+    );
+    assert!(is_ok(&answer), "{answer}");
+    assert!(string(&answer, "html").contains("<base href=\"/\">"));
+    let page = string(&answer, "page");
+    assert!(!page.contains("<base href=\"/\">"), "{page}");
+    assert_eq!(page.matches("history.replaceState(['/'], '')").count(), 1);
 }
 
 #[test]
@@ -317,7 +409,7 @@ fn a_function_that_runs() {
     let text = "func twice(n: int) -> int = n * 2\nfunc main() { print(\"it is ${twice(21)}\") }\nfunc other() { print(\"</script>\") }\nasync func later() { }\n";
     let mut compile = |more| about(&mut play, "compile", &[("main.mos", text)], more);
     if !cfg!(feature = "web") {
-        assert!(string(&compile(Json::Null), "reason").contains("isn't finished"));
+        assert!(string(&compile(Json::Null), "reason").contains("isn't loaded"));
         return;
     }
     for dev in [true, false] {
@@ -449,4 +541,55 @@ fn requests_that_make_no_sense() {
             [("main.mos", "const a = 1\n")]
         );
     }
+}
+
+/// Asks as an editor does about the place of a part of the text.
+#[cfg(feature = "ask")]
+fn hover(play: &mut Play, text: &str, part: &str) -> String {
+    let before = &text[..text.find(part).unwrap()];
+    let start = before.rfind('\n').map_or(0, |at| at + 1);
+    let place = obj! {
+        "line" => before.matches('\n').count(),
+        "character" => before[start..].encode_utf16().count(),
+    };
+    let params =
+        obj! { "textDocument" => obj! { "uri" => "play:///main.mos" }, "position" => place };
+    let message = obj! { "id" => 1, "method" => "textDocument/hover", "params" => params };
+    let more = obj! { "message" => message };
+    let answer = about(play, "ask", &[("main.mos", text)], more);
+    let [said] = list(&answer, "said") else {
+        panic!("{answer}");
+    };
+    string(said, "result.contents.value").to_owned()
+}
+
+#[cfg(feature = "ask")]
+#[test]
+fn editors_ask_about_the_newest_text() {
+    let mut play = Play::new();
+    let text = "// 😀\nconst   made = 1\nconst other = made\n";
+    assert!(hover(&mut play, text, "made\n").contains("const made: int"));
+    // With what `check` knows, and without.
+    let changed = text.replace("= 1", "= \"\"");
+    assert!(hover(&mut play, &changed, "made\n").contains("const made: string"));
+    assert!(is_ok(&about(
+        &mut play,
+        "check",
+        &[("main.mos", text)],
+        Json::Null
+    )));
+    assert!(hover(&mut play, text, "made\n").contains("const made: int"));
+    assert!(is_ok(&about(
+        &mut play,
+        "check",
+        &[("main.mos", &changed)],
+        Json::Null
+    )));
+    assert!(hover(&mut play, &changed, "made\n").contains("const made: string"));
+    // A request without files is about those that are there, also when formatting has moved them.
+    ask(&mut play, r#"{"do": "format"}"#);
+    let request = r#"{"do": "ask", "message": {"id": "b", "method": "textDocument/hover", "params": {
+        "textDocument": {"uri": "play:///main.mos"}, "position": {"line": 1, "character": 6}}}}"#;
+    let answer = ask(&mut play, request);
+    assert!(string(&list(&answer, "said")[0], "result.contents.value").contains("const made"));
 }

@@ -81,6 +81,10 @@ The answer for an assertion is one of these:
 #error-rule("spec.refuted")[An assertion is refuted.]
 #error-rule("spec.unknown")[An assertion is neither proved nor refuted.]
 
+*Sizes.* What the layout gives is rounded to numbers of 32 bits, so two edges that meet can be a tiny bit apart. Where a size, an edge or a position of a view takes part, $a <= b$, $a >= b$ and $a = b$ are also proved if the difference is at most 1/32 px, and nothing is refuted because of a difference below 1/16 px. `<`, `>` and `!=` get nothing of this, so a statement and its opposite are never both proved. Everything else is compared as the program compares it: constants, tokens, properties, state, and what is computed from them, with its rounding. So `0.1px + 0.2px == 0.3px` is false. A `given` has no tolerance.
+
+*Themes.* An assertion holds in all themes that the component can be in: those of the `app`, or those of the program without one, and each one that the program names with `theme:`. If `terminal` is among the targets, it also holds in the themes of a terminal.
+
 *Tested* is a fourth word, for what was only tried with some inputs, such as a kernel with `verify sampled(n)`. It can't be given for an `assert`, and nobody may call it proved.
 
 `spec.unknown` says something about the implementation and not about the program. It is the one case, with #code-ref("kernel.unknown"), in which an implementation can reject a program that another one accepts. So there is a part of the language where the answer can't be _unknown_:
@@ -112,20 +116,20 @@ In words: if $I$ is true at the start, each turn keeps it true, and $I$ implies 
 
 == Facts <specs-facts>
 
-*Views.* `v` is a node that is on the screen in the frame. Edges are measured from the start and top edge of the component's root view, in `px`, so `self.left` and `self.top` are 0.
+*Views.* `v` is a node that is on the screen in the frame. Edges are measured from the start and top edge of the component's root view, in `px`, so `self.left` and `self.top` are 0. Where the start is, the direction of the root view says.
 
 #table(
   columns: (auto, auto, 1fr),
   table.header[Fact][Type][Value],
-  [`left` `right` `top` `bottom`], [`px`], [Edges of the box from layout, without `scale` and `rotate`. In a right-to-left window `left` is still the smaller one of the horizontal edges],
+  [`left` `right` `top` `bottom`], [`px`], [Edges of the box from layout, without `scale` and `rotate`. `left` is the smaller one of the horizontal edges, also where all runs from right to left. In a part that runs against the root view, the first child has the largest `left`],
   [`width` `height`], [`px`], [Size of the box],
   [`natural_width` `natural_height`], [`px`], [The size it would take if nothing limited it (#sec("layout-intrinsic")). For the height, at the width that it has],
   [`index`], [`int`], [Position among the children of its parent, from 0],
   [`parent`], [a view], [The view it is directly in. For the root view, this is itself],
   [`children`], [list of views], [The nodes directly in it, from first to last. A call of a component counts as its root view],
   [`descendants`], [list of views], [All nodes in it at any depth, in tree order, without itself],
-  [`texts` `images`], [list of views], [Those of the descendants that are a `Text`; an `Image` or `Icon`],
-  [`controls`], [list of views], [Those of the descendants that are controls (#sec("input-controls"))],
+  [`texts` `images`], [list of views], [Those of it and its descendants that are a `Text`; an `Image` or `Icon`. So a component whose root view is a text has that one, too],
+  [`controls`], [list of views], [Those of it and its descendants that are controls (#sec("input-controls"))],
   [`role` `label`], [`Role?` `string`], [What assistive technology is told; `""` without a label],
   [`overflow`], [`Overflow`], [For a `Text`, how it is cut. `.wrap` for others],
   [`visible`], [`bool`], [It is painted: its box isn't empty, nothing around it hides or clips it completely, and its opacity multiplied with that of everything around it isn't 0],
@@ -175,7 +179,7 @@ A #term[transition] `t` is one turn, from one state to the next:
 
 #example[In `paying`, the service may answer with an error or never. It can also answer with `.ok`, so `.paid` is reachable. If the button for another try were missing, the state `failed` would refute the first assertion.
 ```mosaic
-enum Step { case review  case paying  case failed(string)  case paid }
+enum Step { case review, case paying, case failed(string), case paid }
 
 service payments {
   async func charge(cents: int) -> Result<void, string>
@@ -239,10 +243,26 @@ These are checked in every component, without a spec:
   [`match` covers every value], [#code-ref("match.missing")],
   [Events that aren't optional have a handler], [#code-ref("event.unhandled")],
   [A control of the library isn't made too small], [`access.small_target`],
+  [Other views that can be pressed aren't too small, a warning], [`access.small_view`],
+  [What is as high as a line of a terminal is only for terminals, a warning], [`access.line_height`],
+  [No control is inside of a picture, a warning], [`access.in_picture`],
+  [A `Divider` can be seen, a warning], [`layout.no_size`],
+  [Something shows who has the focus, a warning], [`access.focus_ring`],
+  [Colors that are written out can be read, a warning], [`access.contrast`],
+  [What is said for people who only hear the program is heard, a warning], [`access.no_effect`],
   [Children fit into their line, a warning], [#code-ref("layout.overflow")],
 )
 
-#error-rule("access.small_target")[A call of a control of the library sets a constant `width`, `height`, `size`, `max_width` or `max_height` below 24px.]
+#error-rule("access.small_target")[A call of a control of the library sets a constant `width`, `height`, `size`, `max_width` or `max_height` below 24px. In a program whose `app` has `terminal` as its only target, a height of 16px is enough, which is one line there.]
+#error-rule("access.small_view", severity: "warning")[A view with a handler for `click` always has a size that isn't enough for a control of the library either. Nothing makes it larger, sticks out of it, or takes the click around it. `Text`, and views with the role `.separator`, are left out.]
+#error-rule("access.line_height", severity: "warning")[The same as in the two rules before, but only a height is too small, it is at least 16px, and `terminal` is one of several targets of the program's `app`, or the `app` has a `terminal_theme`. Then this is reported in their place.]
+#error-rule("access.in_picture", severity: "warning")[Something that can be pressed or changed is inside of a view with the role `.image`.]
+#error-rule("layout.no_size", severity: "warning")[A `Divider` has the length 0: a horizontal one directly in a `Row` or `Flow`, or in a `Column` with an `align` that isn't `.stretch`, or a vertical one directly in a `Column`, without an argument that gives it a length.]
+#error-rule("access.focus_ring", severity: "warning")[The `focus_ring` of a view with a handler for `click` or an `href`, or of a control of the library, is always transparent, and neither it nor something around or inside it has a rule with `focused` or `focus_visible` or a handler for `focus` or `blur`. A `TextInput` is left out, because it has a caret.]
+#error-rule("access.contrast", severity: "warning")[A `Text` always has a contrast below 3 to the opaque `background` that is directly behind it, or below 4.5 if its font is written out and small, and at least one of the two colors isn't one of the theme's.]
+#error-rule("access.no_effect", severity: "warning")[A `label` that isn't empty is given to a view inside of a control whose label comes from its texts (#sec("tests-accessibility")). The view is neither a control itself nor an `Image` or `Icon`. Or `value_text` is given to a `TextInput`.]
+
+The last six are reported where the code decides it for every size of the window and every theme. What depends on more is found when a window is painted.
 
 `mosaic check --strict` adds `given self.width in 320px..7680px` and `assert fits(self)` to each component that has no `given` for its width. The codes are then #code-ref("spec.refuted") and #code-ref("spec.unknown").
 

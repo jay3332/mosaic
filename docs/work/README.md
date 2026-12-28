@@ -69,6 +69,8 @@ What you need from paths that aren't yours, and mistakes that you found there: f
 
 ## Work
 
+To check a new checkout, or after taking in the shared branch, `ci/quick` needs less than half as long as cargo: [Fast builds](fast-builds.md).
+
 - **Stay in your paths.** For a small change elsewhere that you can't do without, make it in a commit of its own and name it under *For others*. Anything larger: ask.
 - **Contracts belong to both.** `mosaic_abi`, `mosaic_ir`, `docs/design/`, `spec/` and the syntax are what others build on at this moment. Propose changes in your report instead of making them.
 - **New crates** are free ground: `crates/*` is a member of the workspace without another edit. In `Cargo.toml` they say `license.workspace = true`, and the report says which line they get in the table of `architecture.md`.

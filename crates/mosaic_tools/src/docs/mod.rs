@@ -10,7 +10,7 @@ mod words;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{FileId, SourceMap};
-use mosaic_check::Project;
+use mosaic_check::{Project, Reach};
 
 use crate::answer::Failure;
 use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
@@ -18,7 +18,7 @@ use crate::search::{Index, has_word_of, words};
 use crate::workspace::Workspace;
 
 pub use examples::Example;
-pub use language::Entry;
+pub use language::{Entry, entry_of};
 pub use show::Docs;
 
 /// Everything that is documented.
@@ -122,6 +122,16 @@ impl<'a> Library<'a> {
             if package.is_none() && path.starts_with("std/icons/") {
                 continue;
             }
+            let name_in_std = match package {
+                None => path.trim_start_matches("std/").trim_end_matches(".mos"),
+                Some(_) => "",
+            };
+            let name_in_std = name_in_std.replace('/', ".");
+            let reach = mosaic_check::reach(&name_in_std);
+            // The members of `asset` have pages, though they are in a module that nobody can import.
+            if reach == Reach::Inside && prefix(path).is_none() {
+                continue;
+            }
             let is_open = package.as_ref().is_some_and(|(is_open, _)| *is_open);
             let module = &project.parsed(file).module;
             let all = declarations(project.sources(), file, module);
@@ -153,8 +163,14 @@ impl<'a> Library<'a> {
                     {
                         found.docs = docs.trim_end().to_owned();
                     }
-                    if path == "std/core/json.mos" && found.kind == Kind::Func {
-                        let name = format!("json.{}", found.name);
+                    let before = match reach {
+                        Reach::Import(name) => Some(name),
+                        _ => prefix(path),
+                    };
+                    if let Some(before) = before
+                        && found.kind == Kind::Func
+                    {
+                        let name = format!("{before}.{}", found.name);
                         found.head = found.head.replacen(&found.name, &name, 1);
                         found.name = name;
                     }
@@ -495,6 +511,16 @@ impl<'a> Library<'a> {
             });
         }
         Ok(Docs::found(self, question, named, found))
+    }
+}
+
+/// What the name of a function begins with if it is only found through something else.
+fn prefix(path: &str) -> Option<&'static str> {
+    match path {
+        "std/core/json.mos" => Some("json"),
+        "std/core/url.mos" => Some("url"),
+        "std/core/asset.mos" => Some("asset"),
+        _ => None,
     }
 }
 

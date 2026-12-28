@@ -64,7 +64,7 @@ component StatusLine {
       cursor: .pointer,
       focus_ring: .clear,
       on click => press("esc"),
-      when focus_visible { set color = glow.logo_background  set background = glow.logo },
+      when focus_visible { set color = glow.logo_background; set background = glow.logo },
     )
     Text(
       kept(truncated(" ${pager.message ?? pager.document.name} ", name_room)),
@@ -85,13 +85,13 @@ component StatusLine {
       kept(" ? Help "),
       role: .button,
       label: "Help",
-      expanded: if pager.shows_help { .on } else { .off },
+      expanded: pager.shows_help,
       cursor: .pointer,
       color: if has_message { glow.message_help } else { glow.bar_text },
       background: if has_message { glow.message_help_background } else { glow.help_button },
       focus_ring: .clear,
       on click => press("?"),
-      when focus_visible { set color = glow.logo  set background = glow.logo_background },
+      when focus_visible { set color = glow.logo; set background = glow.logo_background },
     )
   }
 }

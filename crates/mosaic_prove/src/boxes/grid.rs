@@ -10,13 +10,14 @@ use mosaic_abi::Align;
 use mosaic_solver::{Formula, Rational, Term};
 
 use super::{
-    Child, Ext, Geometry, Metric, NodeId, Tracks, WIDEST, rest::What, tolerance, wants::Place,
+    Cases, Child, Ext, Geometry, Metric, NodeId, Tracks, WIDEST, rest::What, tolerance,
+    wants::Place,
 };
 use crate::math::{Range, is_false, is_true};
 
 /// The most columns of a `.fit` grid that are looked at one by one.
 const MOST_COLUMNS: i64 = 24;
-/// The most children whose rows are followed exactly.
+/// The most children whose rows are followed exactly, and the most rows that are written out.
 const MOST_EXACT: usize = 8;
 
 /// The cell of a child, relative to the content box.
@@ -56,11 +57,34 @@ struct Columns {
     tracks: Vec<Track>,
 }
 
+/// A column, or a row that is written out.
 #[derive(Clone, Debug)]
 enum Track {
     Px(Term),
     Share(Term),
     Hug,
+}
+
+impl Track {
+    /// The tracks of a list, if each entry is known.
+    fn all_of(list: &[Cases<Ext>]) -> Option<Vec<Self>> {
+        let of = |cases: &Cases<Ext>| {
+            Some(match cases.only()? {
+                Ext::Px(v) => Self::Px(v.clone()),
+                Ext::Fill(w) => Self::Share(w.clone()),
+                _ => Self::Hug,
+            })
+        };
+        list.iter().map(of).collect()
+    }
+
+    /// Its part of what is free.
+    fn weight(&self) -> Term {
+        match self {
+            Self::Share(w) => w.clone(),
+            _ => Term::zero(),
+        }
+    }
 }
 
 /// The cells of some children in one case: first column, row, and columns covered.
@@ -76,7 +100,7 @@ impl Geometry {
                     when: when.clone(),
                     tracks: vec![Track::Share(1.into()); usize::from((*n).max(1))],
                 }),
-                Tracks::Fit(least) => {
+                Tracks::Fit { least, most, fills } => {
                     let Some(space) = space else {
                         // Content alone doesn't say how many fit.
                         all.push(Columns {
@@ -89,10 +113,12 @@ impl Geometry {
                     let with_gap = space + &style.gap;
                     let widest = self.cx.range(&with_gap).hi.unwrap_or(WIDEST.into());
                     let narrowest = self.cx.range(&step).lo?;
-                    let most = (widest / narrowest).floor().to_i64()?.max(1);
+                    let limit = most.map_or(i64::MAX, |most| i64::from(most).max(1));
+                    let most = (widest / narrowest).floor().to_i64()?.clamp(1, limit);
                     if most > MOST_COLUMNS {
                         return None;
                     }
+                    let used = fills.then(|| self.columns_used(id));
                     let mut enough = Formula::TRUE;
                     for n in 1..=most {
                         // The engine accepts a little less than it needs, and rounds.
@@ -110,6 +136,12 @@ impl Geometry {
                             let either = self.cx.loose_truth(why);
                             sure | (maybe & either)
                         };
+                        let more = match &used {
+                            Some((count, all)) => {
+                                more & (all.clone() | self.cx.le(&(n + 1).into(), count))
+                            }
+                            None => more,
+                        };
                         all.push(Columns {
                             when: when.clone() & &enough & !&more,
                             tracks: vec![Track::Share(1.into()); n as usize],
@@ -118,14 +150,7 @@ impl Geometry {
                     }
                 }
                 Tracks::List(list) => {
-                    let mut tracks = Vec::new();
-                    for track in list {
-                        tracks.push(match track.only()? {
-                            Ext::Px(v) => Track::Px(v.clone()),
-                            Ext::Fill(w) => Track::Share(w.clone()),
-                            _ => Track::Hug,
-                        });
-                    }
+                    let mut tracks = Track::all_of(list)?;
                     if tracks.is_empty() {
                         tracks.push(Track::Share(1.into()));
                     }
@@ -138,6 +163,17 @@ impl Geometry {
         }
         all.retain(|c| !is_false(&c.when));
         Some(all)
+    }
+
+    /// How many columns the children of a grid stand in if there are enough, and when they stand in all of them because one covers the whole line.
+    fn columns_used(&mut self, id: NodeId) -> (Term, Formula) {
+        let mut all = Formula::FALSE;
+        for node in self.nodes_inside(id) {
+            let node = self.node(node);
+            all = all | (node.when.clone() & node.style.column_span.is(|n| *n > 1));
+        }
+        let children = self.inside(id);
+        (self.count_of(&children), all)
     }
 
     /// The nodes of a grid with the number of cells before each, if every one of them covers one cell.
@@ -245,7 +281,7 @@ impl Geometry {
             .style
             .columns
             .iter()
-            .any(|(_, t)| matches!(t, Tracks::Fit(_)));
+            .any(|(_, t)| matches!(t, Tracks::Fit { .. }));
         self.filled(id, columns, fit)
             .unwrap_or_else(|| vec![None; self.nodes_inside(id).len()])
     }
@@ -322,7 +358,7 @@ impl Geometry {
             }
             return width;
         };
-        let fit = style.columns.is(|t| matches!(t, Tracks::Fit(_)));
+        let fit = style.columns.is(|t| matches!(t, Tracks::Fit { .. }));
         let mut result = Term::zero();
         for columns in all.iter().rev() {
             let gaps = &style.gap * (columns.tracks.len() as i64 - 1);
@@ -381,14 +417,7 @@ impl Geometry {
         sizes: &[Term],
         fixed: Term,
     ) -> Term {
-        let weights: Vec<Term> = columns
-            .tracks
-            .iter()
-            .map(|t| match t {
-                Track::Share(w) => w.clone(),
-                _ => Term::zero(),
-            })
-            .collect();
+        let weights: Vec<Term> = columns.tracks.iter().map(Track::weight).collect();
         let total: Term = weights.iter().sum();
         if total.as_constant().is_some_and(Rational::is_zero) {
             return fixed;
@@ -521,14 +550,7 @@ impl Geometry {
             };
             columns.tracks.iter().map(own).collect()
         };
-        let weight: Term = columns
-            .tracks
-            .iter()
-            .map(|t| match t {
-                Track::Share(w) => w.clone(),
-                _ => Term::zero(),
-            })
-            .sum();
+        let weight: Term = columns.tracks.iter().map(Track::weight).sum();
         let fixed = sizes.iter().sum::<Term>() + gap * (sizes.len() as i64 - 1);
         let free = self.cx.positive(space - fixed);
         let divisor = self.cx.max([weight, 1.into()]);
@@ -582,10 +604,28 @@ impl Geometry {
         let gap = style.line_gap.or(&mut self.cx, style.gap.clone());
         let single = self.singles(id).len() == self.inside(id).len();
         let exact = single && slots.len() <= MOST_EXACT && slots.iter().all(|s| s.rows == 1);
-        let result = if exact {
-            self.exact_rows(id, slots, &gap, stretched)
-        } else {
-            self.loose_rows(id, slots, &gap, stretched)
+        // The rows that are written out, one way there may be after another.
+        let known = |(when, list): (&Formula, &Vec<Cases<Ext>>)| {
+            let list = Track::all_of(list).filter(|list| list.len() <= MOST_EXACT)?;
+            Some((when.clone(), list))
+        };
+        let written: Option<Vec<_>> = style.rows.iter().map(known).collect();
+        let result = match written.filter(|_| exact) {
+            Some(written) => {
+                let mut ways = written.into_iter().rev();
+                let last = ways.next().map(|(_, list)| list).unwrap_or_default();
+                let mut result = self.exact_rows(id, slots, &gap, &last, stretched);
+                for (when, written) in ways {
+                    let (cells, total) = self.exact_rows(id, slots, &gap, &written, stretched);
+                    for ((top, height), other) in cells.into_iter().zip(&mut result.0) {
+                        other.0 = self.cx.ite(&when, top, other.0.clone());
+                        other.1 = self.cx.ite(&when, height, other.1.clone());
+                    }
+                    result.1 = self.cx.ite(&when, total, result.1);
+                }
+                result
+            }
+            None => self.loose_rows(id, slots, &gap, stretched),
         };
         self.rows.insert(key, Rc::new(result.clone()));
         result
@@ -597,14 +637,118 @@ impl Geometry {
         align.is(|a| matches!(a, None | Some(Align::Stretch)))
     }
 
+    /// `written` are the rows that are written out.
     fn exact_rows(
         &mut self,
         id: NodeId,
         slots: &[Slot],
         gap: &Term,
+        written: &[Track],
         stretched: bool,
-    ) -> (Vec<(Term, Term)>, Term) {
+    ) -> Rows {
         let needs: Vec<Term> = slots.iter().map(|s| self.need(s.id)).collect();
+        if written.is_empty() {
+            return self.hugging_rows(id, slots, gap, &needs, stretched);
+        }
+        // Rows after those that are written out hug.
+        let count = written.len() as i64;
+        let later: Vec<Formula> = (slots.iter())
+            .map(|slot| self.cx.le(&count.into(), &slot.row))
+            .collect();
+        let others: Vec<Slot> = (slots.iter().zip(&later))
+            .map(|(slot, later)| Slot {
+                there: slot.there.clone() & later,
+                row: self.cx.positive(&slot.row - count),
+                ..slot.clone()
+            })
+            .collect();
+        let any = Formula::or(others.iter().map(|slot| slot.there.clone()));
+        let (mut cells, more) = self.hugging_rows(id, &others, gap, &needs, false);
+        let more = self.cx.only_if(&any, more + gap);
+        let mut sizes = Vec::new();
+        for (k, track) in written.iter().enumerate() {
+            sizes.push(match track {
+                Track::Px(v) => v.clone(),
+                Track::Share(_) => Term::zero(),
+                Track::Hug => self.most_in_row(slots, &needs, k),
+            });
+        }
+        let fixed = sizes.iter().sum::<Term>() + gap * (count - 1) + &more;
+        let weights: Vec<Term> = written.iter().map(Track::weight).collect();
+        let weight: Term = weights.iter().sum();
+        let mut units = vec![Term::zero()];
+        for (k, track) in written.iter().enumerate() {
+            if let Track::Share(own) = track {
+                let need = self.most_in_row(slots, &needs, k);
+                let divisor = self.cx.max([own.clone(), 1.into()]);
+                units.push(self.cx.div(&need, &divisor));
+            }
+        }
+        let unit = self.cx.max(units);
+        let total = &fixed + self.cx.mul(&unit, &weight);
+        if !stretched {
+            // Only the height of all of them is asked for.
+            return (cells, total);
+        }
+        let room = self.room_y(Some(id));
+        let mut free = self.cx.positive(room - fixed);
+        if written.iter().any(|track| matches!(track, Track::Share(_))) {
+            let divisor = self.cx.max([weight, 1.into()]);
+            let unit = self.cx.div(&free, &divisor);
+            for (size, weight) in sizes.iter_mut().zip(&weights) {
+                let share = self.cx.mul(&unit, weight);
+                free -= &share;
+                *size += share;
+            }
+        }
+        let stretches = self.stretches_rows(id) & &any;
+        let share = if is_false(&stretches) {
+            Term::zero()
+        } else {
+            let mut last = Term::zero();
+            for slot in &others {
+                last = self.cx.ite(&slot.there, slot.row.clone(), last);
+            }
+            let free = self.cx.positive(free);
+            let free = self.cx.only_if(&stretches, free);
+            self.divided(&free, &(last + 1), slots.len())
+        };
+        let mut offsets = Vec::new();
+        let mut at = Term::zero();
+        for size in &sizes {
+            offsets.push(at.clone());
+            at += size + gap;
+        }
+        for (j, (top, height)) in cells.iter_mut().enumerate() {
+            let moved = self.times(&share, &others[j].row, slots.len());
+            let row = &slots[j].row;
+            let written_top = self.by_column(row, sizes.len(), |_, k| offsets[k].clone());
+            let written_height = self.by_column(row, sizes.len(), |_, k| sizes[k].clone());
+            *top = (self.cx).ite(&later[j], &at + &*top + moved, written_top);
+            *height = self.cx.ite(&later[j], &*height + &share, written_height);
+        }
+        (cells, total)
+    }
+
+    /// The most that something in a row needs.
+    fn most_in_row(&mut self, slots: &[Slot], needs: &[Term], row: usize) -> Term {
+        let mut most = vec![Term::zero()];
+        for (slot, need) in slots.iter().zip(needs) {
+            let here = self.cx.eq(&slot.row, &(row as i64).into()) & &slot.there;
+            most.push(self.cx.only_if(&here, need.clone()));
+        }
+        self.cx.max(most)
+    }
+
+    /// Rows that are as high as their content.
+    fn hugging_rows(
+        &mut self,
+        id: NodeId,
+        slots: &[Slot],
+        gap: &Term,
+        needs: &[Term],
+        stretched: bool,
+    ) -> Rows {
         let mut heights = Vec::new();
         let mut first = Vec::new();
         for (j, slot) in slots.iter().enumerate() {
@@ -681,21 +825,20 @@ impl Geometry {
         self.by_column(index, most.max(1), |_, k| term * k as i64)
     }
 
-    fn loose_rows(
-        &mut self,
-        id: NodeId,
-        slots: &[Slot],
-        gap: &Term,
-        stretched: bool,
-    ) -> (Vec<(Term, Term)>, Term) {
+    fn loose_rows(&mut self, id: NodeId, slots: &[Slot], gap: &Term, stretched: bool) -> Rows {
         let why = self.cx.note("the rows of a grid whose length isn't known");
         let children = self.inside(id);
+        // What stands in a row that is written out can be higher than that.
+        let written = self.node(id).style.rows.map(|rows| rows.len() as i64);
+        let hug_all = written.is(|count| *count == 0);
+        let written = self.pick(&written, |_, count| (*count).into());
         let total = if stretched {
             self.rows(id, false).1
         } else {
             self.cx.loose_real(why, Range::from(0))
         };
-        let end = if stretched && !is_false(&self.stretches_rows(id)) {
+        let grows = self.stretches_rows(id) | !&hug_all;
+        let end = if stretched && !is_false(&grows) {
             let room = self.room_y(Some(id));
             self.cx.max([room, total.clone()])
         } else {
@@ -706,12 +849,14 @@ impl Geometry {
             let need = self.need(slot.id);
             let top = self.cx.loose_real(why, Range::from(0));
             let height = self.cx.loose_real(why, Range::from(0));
-            self.cx.fact(height.ge(&need));
+            let hugs = hug_all.clone() | self.cx.le(&written, &slot.row);
+            self.cx.fact(hugs.clone().implies(height.ge(&need)));
             self.cx.fact(slot.row.eq(0).implies(top.eq(0)));
             self.cx
                 .fact(slot.there.clone().implies((&top + &height).le(&end)));
             if !stretched {
-                self.cx.fact(slot.there.clone().implies(total.ge(&need)));
+                self.cx
+                    .fact((slot.there.clone() & hugs).implies(total.ge(&need)));
             }
             for (other, (other_top, other_height)) in slots[..j].iter().zip(&cells) {
                 let both = slot.there.clone() & &other.there;
@@ -729,7 +874,7 @@ impl Geometry {
             cells.push((top, height));
         }
         // All rows together are never higher than all children on top of each other.
-        if !stretched && slots.iter().all(|s| s.rows == 1) {
+        if !stretched && is_true(&hug_all) && slots.iter().all(|s| s.rows == 1) {
             let shifts = slots.iter().any(|s| {
                 let align = self.align_in(s.id);
                 align.iter().any(|(_, a)| *a == Align::Baseline)

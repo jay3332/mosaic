@@ -2,6 +2,7 @@
 
 use mosaic_abi::{Align, Extent, NodeKind};
 
+use crate::heights::above_line;
 use crate::{
     LayoutStyle, NodeCache, Tree, UNLIMITED, Widths,
     tree::{Flags, at_least, at_most, length},
@@ -86,7 +87,7 @@ impl<'a, T: Tree> Child<'a, T> {
         self.has(Flags::APART)
     }
 
-    /// No limits, `align_self` or ratio, and not a picture.
+    /// No limits, `align_self` or ratio, not a picture, and nothing in it goes by its height.
     #[inline]
     pub fn is_free(&self) -> bool {
         self.has(Flags::FREE)
@@ -179,10 +180,22 @@ impl<'a, T: Tree> Child<'a, T> {
     }
 
     /// The rules for `aspect` and pictures. `y` is the height asked for, and `tall` what it means.
-    fn decide_with_ratio(&self, mut x: Extent, y: Extent, mut tall: Tall, main: Main) -> Wants {
+    fn decide_with_ratio(&self, mut x: Extent, mut y: Extent, mut tall: Tall, main: Main) -> Wants {
         let style = self.style();
         let filled = matches!(main, Main::Horizontal | Main::Cell) && style.fill > 0.0;
-        let own_width = !filled && matches!(style.width, Extent::Auto | Extent::Hug);
+        // A height that goes by the width doesn't decide it.
+        let own_width = !filled
+            && matches!(style.width, Extent::Auto | Extent::Hug)
+            && !self.tree.uses_width(self.id);
+        // Nor does a picture decide the height that it goes by, and it asks for the same before it is there.
+        let has_aspect = style.aspect > 0.0;
+        if matches!(y, Extent::Auto | Extent::Hug)
+            && self.has(Flags::IMAGE)
+            && !has_aspect
+            && self.tree.uses_height(self.id)
+        {
+            (y, tall) = (Extent::Fill(1.0), Tall::Fill(1.0));
+        }
         if self.has(Flags::RATIO) {
             // A picture without `aspect` keeps its own ratio only while its height isn't decided by something else.
             let height = if self.has(Flags::IMAGE) {
@@ -305,6 +318,13 @@ impl<'a, T: Tree> Child<'a, T> {
         self.flags.any(Flags::IMAGE.and(Flags::ICON))
     }
 
+    /// Whether it is never wider than the line it is in, unless its style says so. A picture is made smaller, which matters where a flow breaks
+    /// its lines, and a `Text` breaks a word that is longer than that.
+    #[inline]
+    pub fn keeps_to_its_line(&self) -> bool {
+        self.has(Flags::IMAGE) || self.tree.kind(self.id) == NodeKind::Text
+    }
+
     /// Width that goes with a height, for a node with a ratio.
     pub fn width_for(&self, height: f32) -> f32 {
         let ratio = self.cache.ratio.get();
@@ -339,6 +359,10 @@ impl<'a, T: Tree> Child<'a, T> {
 
     fn content_widths_with_ratio(&self) -> Widths {
         let style = self.style();
+        if self.tree.uses_width(self.id) {
+            // Not by a height either, because that may go by the width.
+            return self.cache.widths.get();
+        }
         if self.wants.covers() {
             return Widths {
                 natural: style.inset_x(),
@@ -413,15 +437,23 @@ impl<'a, T: Tree> Child<'a, T> {
         }
     }
 
-    /// Height of the node's content at its current width, border and padding included, before `min_height` and `max_height`.
+    /// Height of the node's content at its current width, border and padding included, before `min_height` and `max_height`. The least there is if
+    /// the content goes by the height.
     #[inline]
     pub fn content_height(&self) -> f32 {
-        if self.wants.hugs_height() {
+        if self.is_free() {
             self.cache.natural_height.get()
-        } else if self.wants.y() == Tall::ByWidth {
+        } else {
+            self.content_height_by_style()
+        }
+    }
+
+    #[inline(never)]
+    fn content_height_by_style(&self) -> f32 {
+        if self.wants.y() == Tall::ByWidth {
             self.height_for(self.cache.width.get())
-        } else if self.wants.covers() {
-            self.style().inset_y()
+        } else if self.wants.covers() || self.tree.uses_height(self.id) {
+            self.frame_y()
         } else {
             self.cache.natural_height.get()
         }
@@ -510,7 +542,7 @@ impl<'a, T: Tree> Child<'a, T> {
         let baseline = self.cache.baseline.get();
         if self.has(Flags::LEAF) && !baseline.is_nan() && self.tree.one_line(self.id).is_none() {
             self.cache.set(Flags::BASELINE_USED);
-            Some(baseline)
+            Some(baseline + above_line(self.tree, self.id, || self.own_height()))
         } else {
             None
         }
@@ -540,7 +572,7 @@ impl<'a, T: Tree> Child<'a, T> {
     /// Its least height in a column if it can shrink, before its limits and without its frame.
     #[inline]
     pub fn least_height(&self) -> f32 {
-        if self.has(Flags::LEAF) {
+        if self.has(Flags::LEAF) && !self.tree.uses_height(self.id) {
             self.tree
                 .one_line(self.id)
                 .map_or(0.0, |line| length(line) + self.frame_y())

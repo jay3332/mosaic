@@ -357,7 +357,7 @@ export struct Parser {
       }
       case _ {}
     }
-    let same = match sign { case "==" => "="  case "<>" => "!="  case _ => sign }
+    let same = match sign { case "==" => "=", case "<>" => "!=", case _ => sign }
     return .ok(.binary(same, left, expression(strength(sign) + 1)?))
   }
 

@@ -22,7 +22,8 @@ export enum Block {
   case quote(List<Block>)
   /// The number of the first item, or `none` for dots.
   case items(List<List<Block>>, start: int?)
-  case code(string)
+  /// `language` is what stands behind the fence, or empty.
+  case code(string, language: string)
   case rule
 }
 

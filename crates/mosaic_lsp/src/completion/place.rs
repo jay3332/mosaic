@@ -159,8 +159,13 @@ pub struct Around {
 }
 
 impl Probe {
-    /// `None` in comments, texts and numbers, where nothing can be offered.
-    pub fn new(question: &Question, offset: u32) -> Option<Self> {
+    /// `None` in comments, texts and numbers, where nothing can be offered. `known` are the files of the last one, with its name: they
+    /// are taken when they are the same, and what was found out about them is right for this one, too.
+    pub fn new(
+        question: &Question,
+        offset: u32,
+        known: Option<(&Arc<Project>, Span)>,
+    ) -> Option<Self> {
         let parsed = question.parsed();
         let is_inside = |span: Span| span.start < offset && offset < span.end;
         let is_comment = parsed.comments.iter().any(|comment| {
@@ -190,16 +195,34 @@ impl Probe {
         text.push_str(&old[..word.start as usize]);
         text.push_str(marker);
         text.push_str(&old[word.end as usize..]);
-        let mut project = (*question.project).clone();
-        project.set_file(question.file(), text);
         let name = Span::new(word.file, word.start, word.start + marker.len() as u32);
+        let file = question.file();
+        let known = known.filter(|(project, of)| {
+            *of == name
+                && *project.sources().file(file).text == *text
+                && project.is_same_but_for(file, &question.project)
+        });
+        let project = known.map(|(project, _)| project.clone());
+        let project = project.unwrap_or_else(|| {
+            let mut project = (*question.project).clone();
+            project.set_file(file, text);
+            Arc::new(project)
+        });
         let around = around(project.parsed(question.file()), name);
         Some(Self {
-            project: Arc::new(project),
+            project,
             name,
             word,
             typed,
             around,
+        })
+    }
+
+    /// Whether the name is one after a `$` in a text, where nothing longer than a name can stand.
+    pub fn is_in_text(&self) -> bool {
+        let before = self.around.before;
+        before.is_some_and(|token| {
+            token.kind == TokenKind::StrName && token.span.end == self.name.end
         })
     }
 
@@ -255,6 +278,21 @@ impl Probe {
                 TokenKind::Dot,
             ] => Fixed::Speedup,
             _ => return None,
+        })
+    }
+
+    /// What gets the value that the name is a part of. `state a = a` can't mean itself.
+    pub fn owner(&self) -> Option<Symbol> {
+        let path = path_to(&self.parsed().module, self.name)?;
+        path.iter().rev().find_map(|node| {
+            let (name, value) = match node {
+                Node::Const(it) => (it.name, &it.value),
+                Node::Param(it) => (it.name, it.default.as_ref()?),
+                _ => return None,
+            };
+            let is_in_value =
+                value.span.start <= self.name.start && self.name.end <= value.span.end;
+            is_in_value.then_some(name.name)
         })
     }
 
@@ -329,8 +367,14 @@ impl Probe {
                         }
                     }
                 }
-                // `struct A { count }`: a field without its type can be anything.
-                ItemKind::Struct(it) if it.name.span != ident.span => Place::Member(Inside::Struct),
+                // `struct A { count }`: a field without its type can be anything. Behind another one it needs a line of its own, or a comma.
+                ItemKind::Struct(it)
+                    if it.name.span != ident.span
+                        && (self.starts_statement()
+                            || self.around.before.map(|t| t.kind) == Some(TokenKind::Comma)) =>
+                {
+                    Place::Member(Inside::Struct)
+                }
                 // Without `case` before it, this is going to be that word.
                 ItemKind::Enum(it)
                     if it.name.span != ident.span
@@ -531,7 +575,13 @@ impl Probe {
                 _ => Place::Nothing,
             };
         };
-        if tokens[open].kind != TokenKind::LBrace || !self.starts_statement() {
+        if tokens[open].kind != TokenKind::LBrace {
+            return Place::Nothing;
+        }
+        if last == Some(TokenKind::Comma) && !self.around.starts_line {
+            return self.after_comma(&tokens[..open]);
+        }
+        if !self.starts_statement() {
             return Place::Nothing;
         }
         // `component A<T> {`: the word that the line begins with, or one after `export`.
@@ -587,6 +637,35 @@ impl Probe {
             _ => return Place::Statement { in_view: false },
         };
         Place::Member(inside)
+    }
+
+    /// The place after a comma in braces, with the tokens before these.
+    fn after_comma(&self, before: &[Token]) -> Place {
+        if let [above @ .., name] = before
+            && name.kind.is_name()
+            && self.is_in_theme(above)
+        {
+            return Place::Token(Symbol::new(self.project.sources().slice(name.span)));
+        }
+        let mut depth = 0;
+        for token in before.iter().rev() {
+            match token.kind {
+                TokenKind::RBrace | TokenKind::RParen | TokenKind::RBracket => depth += 1,
+                TokenKind::LBrace | TokenKind::LParen | TokenKind::LBracket if depth > 0 => {
+                    depth -= 1;
+                }
+                TokenKind::LBrace | TokenKind::LParen | TokenKind::LBracket => break,
+                TokenKind::Semi | TokenKind::Comma if depth == 0 => break,
+                TokenKind::Match if depth == 0 => return Place::Arm,
+                TokenKind::Enum if depth == 0 => return Place::Member(Inside::Enum),
+                TokenKind::Struct if depth == 0 => return Place::Member(Inside::Struct),
+                _ => {}
+            }
+            if token.newline_before {
+                break;
+            }
+        }
+        Place::Nothing
     }
 
     /// Whether the innermost braces that are open belong to a theme.
@@ -757,8 +836,10 @@ fn word_at(question: &Question, offset: u32) -> Option<Span> {
     let mut found = empty;
     // Where a number ends to which a dot was just added: a decimal is more likely than a member.
     let mut number = None;
+    let mut last: Option<Token> = None;
     for token in &question.parsed().tokens {
         let span = token.span;
+        let before = last.replace(*token);
         if span.start > offset {
             break;
         }
@@ -775,6 +856,14 @@ fn word_at(question: &Question, offset: u32) -> Option<Span> {
             TokenKind::StrName if span.start < offset => {
                 found = Span::new(span.file, span.start + 1, span.end);
             }
+            // The text goes on after `$name`, and one without a quote ends after `${name`.
+            TokenKind::StrText | TokenKind::StrEnd
+                if span.start == offset
+                    && before.is_some_and(|before| match before.kind {
+                        TokenKind::StrName => true,
+                        TokenKind::StrClose => before.span.is_empty(),
+                        _ => false,
+                    }) => {}
             TokenKind::Str | TokenKind::StrStart | TokenKind::StrText | TokenKind::StrEnd
                 if is_inside
                     || (token.broken && span.end == offset)

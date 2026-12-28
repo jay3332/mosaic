@@ -22,7 +22,8 @@ void fake_layout(void);      // what comes after each turn: sizes and mounts
 bool fake_send(mos_node node, uint32_t event, const void *data); // an event at a node, which goes up until a handler takes it, and the rest of the turn
 void fake_send_all(mos_node node, uint32_t event, const void *data); // to the node and all around it that listen, each in a turn of its own
 void fake_wait(double ms);   // lets time pass
-void fake_scroll(mos_node node, uint32_t from, uint32_t to); // which items of a lazy container the next layout wants
+enum { FAKE_RANGES = 4 };
+void fake_ranges(mos_node node, const mos_range *ranges, uint32_t count); // which items of a lazy container the next layout wants
 uint32_t fake_total(mos_node node); // how many items a lazy container has
 
 #endif

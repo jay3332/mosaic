@@ -3,7 +3,7 @@
 use mosaic_base::json::Json;
 use mosaic_base::obj;
 
-use crate::client::{Session, apply, list, slice, text};
+use crate::client::{Session, apply, cursor, list, slice, text};
 
 const MAIN: &str = r#"//! A small garden.
 
@@ -118,7 +118,7 @@ fn hovers_know_themes_templates_and_apps() {
     );
     assert!(accent.contains("data:image/svg+xml") && accent.contains("*In `Base`*"));
     for (part, wanted) in [
-        ("look { accent‸_hue", "look.accent_hue: float = 40"),
+        ("look { accent‸_hue", "look.accent_hue: Hue = 40"),
         ("(use Lo‸ud", "For what people should see first."),
         ("when hov‸ered", "hovered: bool"),
         ("set wid‸th", "property width: Extent"),
@@ -128,6 +128,64 @@ fn hovers_know_themes_templates_and_apps() {
         let found = hover(&mut session, part);
         assert!(found.contains(wanted), "{part}: {found}");
     }
+}
+
+#[test]
+fn hovers_know_what_is_read_while_compiling() {
+    let mut session = Session::new("const notes = asset.text(\"notes.md\")");
+    let found = hover(&mut session, "asset.te‸xt");
+    assert!(
+        found.contains("func text(path: string) -> string"),
+        "{found}"
+    );
+    let found = hover(&mut session, "ass‸et.text");
+    assert!(found.contains("asset(path: string) -> image"), "{found}");
+}
+
+#[test]
+fn hovers_explain_the_words_of_the_language() {
+    let mut session = Session::new(
+        r#"app Small {
+  title = "Small"
+  window Main(width: 480px) { Page() }
+}
+
+component Page {
+  state count = 0
+  async computed later = wait(count)
+  property on_top: bool = true
+  Button(on click => count += 1) { "${later.value ?? 0}" }
+  for item in 1..3 { Text("$item") }
+}
+
+async func wait(event: int) -> int = event
+"#,
+    );
+    for (part, wanted) in [
+        ("a‸pp Small", "```mosaic\napp\n```\n\nThe program:"),
+        (
+            "ti‸tle =",
+            "```mosaic\ntitle: string\n```\n\nWhat people call",
+        ),
+        ("wid‸th: 480px", "```mosaic\nwidth: px\n```\n\nHow wide"),
+        ("win‸dow Main", "```mosaic\nwindow\n```"),
+        ("st‸ate count", "```mosaic\nstate\n```"),
+        // Two words that mean something together.
+        ("as‸ync computed", "```mosaic\nasync computed\n```"),
+        ("async comp‸uted", "```mosaic\nasync computed\n```"),
+        ("as‸ync func", "```mosaic\nasync\n```"),
+        ("o‸n click", "```mosaic\non\n```"),
+        ("fo‸r item", "```mosaic\nfor\n```"),
+        ("on_top: bo‸ol", "```mosaic\nbool\n```"),
+    ] {
+        let found = hover(&mut session, part);
+        assert!(found.starts_with(wanted), "{part}: {found}");
+    }
+    // The examples can be read as programs.
+    assert!(hover(&mut session, "st‸ate count").contains("```mosaic\ncomponent"));
+    // Here it is a name like any other.
+    let found = hover(&mut session, "int = ev‸ent");
+    assert!(found.contains("event: int"), "{found}");
 }
 
 #[test]
@@ -438,15 +496,59 @@ fn formatting() {
     );
 }
 
+/// The breaks of Windows stay, also in the lines that are new.
+#[test]
+fn formatting_with_line_breaks_of_windows() {
+    let ugly =
+        "// a\r\nfunc f( a:int )->int{\r\nlet b=a\r\n\r\n\r\nreturn b}\r\nfunc   g()   {}\r\n";
+    let tidy =
+        "// a\r\nfunc f(a: int) -> int {\r\n  let b = a\r\n\r\n  return b\r\n}\r\nfunc g() {}\r\n";
+    let mut session = Session::new(ugly);
+    let answer = session.about("formatting");
+    let done = apply(ugly, list(&answer, ""));
+    assert_eq!(done, tidy);
+    let range = session.range("return b}");
+    let answer = session.ask("rangeFormatting", vec![("range", range)]);
+    let part = apply(ugly, list(&answer.expect("edits"), ""));
+    assert_eq!(part, tidy.replace("func g() {}", "func   g()   {}"));
+    // One edit for each line would move every cursor.
+    session.replace(&done);
+    assert_eq!(session.about("formatting"), Json::Arr(Vec::new()));
+}
+
 #[test]
 fn formatting_while_typing() {
-    let text = "func f() {\n  if true {\n      let a=1\n    }\n}\n";
-    let mut session = Session::new(text);
-    let at = session.place("    }‸\n}");
-    let answer = session.ask(
-        "onTypeFormatting",
-        vec![("position", at), ("ch", "}".into())],
-    );
-    let done = apply(text, list(&answer.expect("edits"), ""));
-    assert_eq!(done, "func f() {\n  if true { let a = 1 }\n}\n");
+    let mut session = Session::new("");
+    for (typed, wanted) in [
+        (
+            "func f() {\n  if true {\n      let a=1\n    }‸\n}\n",
+            "func f() {\n  if true { let a = 1 }\n}\n",
+        ),
+        // Everything that ends here is one thing, also when it has other braces before.
+        (
+            "func f() {\n  let  a=1\n  if a>1 {\n    g()\n  } else {\n  g()\n  g()\n}‸\n}\nfunc  g()  {}\n",
+            "func f() {\n  let  a=1\n  if a > 1 {\n    g()\n  } else {\n    g()\n    g()\n  }\n}\nfunc  g()  {}\n",
+        ),
+        (
+            "component A {\n  Row{\n  \"a\"\n  \"b\"\n  }‸\n}\n",
+            "component A {\n  Row {\n    \"a\"\n    \"b\"\n  }\n}\n",
+        ),
+        (
+            "func f() {\r\n  if a {\r\n b\r\n\r\n\r\n   c }‸\r\n}\r\n",
+            "func f() {\r\n  if a {\r\n    b\r\n\r\n    c\r\n  }\r\n}\r\n",
+        ),
+        // What is around it is written in another way, and all of it stays.
+        (
+            "func f(\n  a: int) -> int {\n  let b = [1,\n    2].map(x => {\n  let c=x\n  c }‸)\n  a }\n",
+            "func f(\n  a: int) -> int {\n  let b = [1,\n    2].map(x => {\n      let c = x\n      c\n    })\n  a }\n",
+        ),
+    ] {
+        let (text, at) = cursor(typed);
+        session.replace(&text);
+        let answer = session.ask(
+            "onTypeFormatting",
+            vec![("position", at), ("ch", "}".into())],
+        );
+        assert_eq!(apply(&text, list(&answer.expect("edits"), "")), wanted);
+    }
 }

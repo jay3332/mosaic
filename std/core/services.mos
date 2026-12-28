@@ -7,7 +7,7 @@ export struct Instant {
 
   /// The moment `time` later, or earlier if that is less than `0s`.
   func plus(time: Duration) -> Instant = Instant(ms + time / 1ms)
-  /// The time from `earlier` until this moment.
+  /// The time from `earlier` until this moment, such as `clock.now().since(began)` for a stopwatch.
   func since(earlier: Instant) -> Duration = 1ms * (ms - earlier.ms)
 }
 
@@ -21,7 +21,8 @@ export service clock {
   /// Continues at the moment `moment`, or at once when it has passed. For a beat that doesn't come later each time:
   /// `next = next.plus(1s)`, then `await clock.until(next)`.
   async func until(moment: Instant) { await sleep(moment.since(now())) }
-  /// Continues at the next frame, and gives the time from the call to that frame.
+  /// Continues at the next frame, and gives the time from the call to that frame. For a game, a loop in `mount` that moves everything on
+  /// by this time.
   async intrinsic func frame() -> Duration
   /// How far this place's clocks are from UTC at a moment. Views that show it follow the person to another time zone.
   func utc_offset(at: Instant) -> Duration = time_zone.offset(at)
@@ -43,8 +44,9 @@ intrinsic func zone_offset(at: Instant, changes: int) -> Duration
 export service random {
   /// 0 up to but not including 1.
   intrinsic func float() -> float
-  /// A whole number from `low` to `high`, both possible.
-  func int(low: int, high: int) -> int = low + (self.float() * (float(high) - float(low) + 1.0)).floor()
+  /// A whole number from `low` to `high`, each equally likely. If `high` is less than `low`, it is `low`.
+  func int(low: int, high: int) -> int =
+    (float(low) + (self.float() * max(float(high) - float(low) + 1.0, 1.0)).floored()).floor()
   /// An identifier that won't occur twice, such as `f3k9x2m7q1ab`.
   func id() -> string =
     (1..12).map(_ => "abcdefghijklmnopqrstuvwxyz0123456789".slice(self.int(0, 35)).slice(0, 1)).join("")
@@ -84,6 +86,8 @@ export enum Method {
   case delete
   /// Like `.get`, but the answer has no body: only the status and the headers.
   case head
+  /// Asks what can be done with what is at the address. The header `allow` of the answer says it.
+  case options
 }
 
 /// A request.
@@ -98,38 +102,80 @@ export struct Request {
   body: string = ""
   /// How long the whole answer may take. After that it is `HttpError.timeout`.
   timeout: Duration = 30s
+  /// Whether an answer that leads to another address is followed there, up to 20 times. With `false`, it is itself the answer: `.ok` with a
+  /// status such as 302, and `headers["location"]` says where it leads. In a browser, a page isn't told that: `status` is 0, and there are
+  /// no headers.
+  redirects: bool = true
 }
 
 /// An answer.
 export struct Response {
-  /// From 200 to 299, because everything else is an `HttpError.status`.
+  /// From 200 to 299, because everything else is an `HttpError.status`. Only a request with `redirects: false` also gets others.
   status: int
   /// More about the answer, by names in lower case, such as `"content-type"`.
   headers: Map<string, string>
   /// What the server has sent, as text. `json.decode` reads it if it is JSON.
   body: string
+  /// The address that has answered, which is another one than that of the request after a redirect. What stood behind its `#` is missing.
+  /// `Url.parse(answer.url)` gives its parts.
+  url: string = ""
 }
 
 /// HTTP requests.
 export service http {
   /// Sends a request. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Statuses outside 200 to 299 give `.error(.status(…))`.
   async intrinsic func send(request: Request) -> Result<Response, HttpError>
-  /// Reads what is at an address.
-  async func get(url: string, headers: Map<string, string> = [:]) -> Result<Response, HttpError> =
-    await send(Request(url, headers: headers))
-  /// Sends `body` to an address. For JSON, the header is `["Content-Type": "application/json"]`.
+  /// Asks for what is at an address: `http.get("https://ada.dev/search", query: ["name": name])` asks for
+  /// `https://ada.dev/search?name=Ada%20Lovelace`. The names and values of `query` can have any characters.
+  async func get(
+    url: string,
+    headers: Map<string, string> = [:],
+    query: Map<string, string> = [:],
+  ) -> Result<Response, HttpError> = await send(Request(with_query(url, query), headers: headers))
+  /// Sends `body` to an address. For JSON, the header is `["Content-Type": "application/json"]`. `query` is as in `get`.
   async func post(
     url: string,
     body: string,
     headers: Map<string, string> = [:],
-  ) -> Result<Response, HttpError> = await send(Request(url, method: .post, headers: headers, body: body))
+    query: Map<string, string> = [:],
+  ) -> Result<Response, HttpError> =
+    await send(Request(with_query(url, query), method: .post, headers: headers, body: body))
+}
+
+/// An address with more in its query.
+func with_query(url: string, query: Map<string, string>) -> string {
+  if query.is_empty { return url }
+  let hash = url.index_of("#") ?? url.count
+  let address = url.slice(0, hash)
+  let between = if !address.contains("?") {
+    "?"
+  } else if address.ends_with("?") || address.ends_with("&") {
+    ""
+  } else {
+    "&"
+  }
+  return "$address$between${UrlQuery.from(query.entries).text}${url.slice(hash)}"
+}
+
+/// Why `storage` can't keep a value.
+export enum StorageProblem {
+  /// There is no room. Browsers give a site about 5 MB for all of its values.
+  case full
+  /// The system or the browser doesn't let the app write, for example because the person has turned storage off.
+  case refused
 }
 
 /// Small values kept between runs.
 export service storage {
+  /// Why the last change couldn't be kept, until one can be kept again. It follows a moment after `set` and `remove`, and a view can read it:
+  /// ```
+  /// if storage.problem != none { Text("Your changes can't be saved on this device.") }
+  /// ```
+  computed problem: StorageProblem? = storage_problem()
   /// The text that was kept under this key, or `none`.
   intrinsic func get(key: string) -> string?
-  /// Keeps a text under a key, in place of the one before. It is still there when the app is opened again.
+  /// Keeps a text under a key, in place of the one before. It is still there when the app is opened again. What can't be kept is dropped, and
+  /// `get` gives the value from before. Where the app may keep nothing at all, values stay until it ends.
   intrinsic func set(key: string, value: string)
   /// Forgets what was kept under a key.
   intrinsic func remove(key: string)
@@ -146,6 +192,9 @@ export service storage {
   /// ```
   async intrinsic func changed(key: string)
 }
+
+/// A fact about the surroundings, as [fonts_now] is one.
+intrinsic func storage_problem() -> StorageProblem?
 
 /// Why a file operation failed.
 export enum FileError {
@@ -185,7 +234,8 @@ export service files {
   ) -> Result<void, FileError>
   /// Removes a file.
   async intrinsic func remove(path: string) -> Result<void, FileError>
-  /// The names of the files and folders in a folder, in order. `"."` is the folder of the app.
+  /// The names of the files and folders in a folder, in order. `"."` is the folder of the app. A file is an `.error`, which is how to tell
+  /// it from a folder: `(await files.list(path)) is .ok`.
   async intrinsic func list(folder: string) -> Result<List<string>, FileError>
   /// Waits until somebody else has written, made or removed this file: another program, or on the web another page of the site. What this
   /// program writes isn't a change. It compares with the file as this program last read or wrote it, so nothing is lost that happens between
@@ -199,6 +249,9 @@ export service files {
 
 /// Messages of the system, shown also when the app is in the background.
 export service notifications {
+  /// Asks whether the app may show notifications, and says what the person has answered. Browsers only ask right after a press, so call it
+  /// first in the handler of the button that turns notifications on. `true` at once when the app may already, or when the system doesn't ask.
+  async intrinsic func ask() -> bool
   /// Asks for permission when that is needed. `false` when it wasn't given or the system has none.
   async intrinsic func show(title: Words, text: Words = "") -> bool
 }
@@ -223,11 +276,44 @@ export service share {
 export service clipboard {
   /// The text that was copied last. `none` if there is none, or if the person doesn't allow it.
   async intrinsic func read_text() -> string?
-  /// Copies a text, so that it can be pasted here and in other apps.
-  intrinsic func write_text(text: string)
+  /// Copies a text, so that it can be pasted here and in other apps, and says whether it is on the clipboard now. Browsers only allow it right
+  /// after a press, so don't wait for something else before it.
+  async intrinsic func write_text(text: string) -> bool
 }
 
+/// What somebody has asked `router` for.
+enum Wish { case push(path: string), case replace(path: string), case back(to: string?) }
+
+/// The place that a text means, seen from another place: what the address of a link means on a page of a browser.
+func place_of(text: string, from: string) -> string {
+  if text.starts_with("/") { return text }
+  let page = until("#", of: from)
+  if text == "" || text.starts_with("#") { return "$page$text" }
+  let path = until("?", of: page)
+  if text.starts_with("?") { return "$path$text" }
+  let way = until("?", of: until("#", of: text))
+  let before = path.split("/")
+  let names = before.slice(0, before.count - 1).concat(way.split("/"))
+  var parts: List<string> = []
+  for name in names {
+    if name == ".." && parts.count > 1 { parts.pop() }
+    if name != "." && name != ".." { parts.push(name) }
+  }
+  if names.last == "." || names.last == ".." { parts.push("") }
+  return "${parts.join("/")}${text.slice(way.count)}"
+}
+
+/// A text up to the first `mark`, or all of it.
+func until(mark: string, of: string) -> string = if let at = of.index_of(mark) { of.slice(0, at) } else { of }
+
 /// Which screen of the app is shown.
+///
+/// A place is a text such as `/notes/17?sort=date#end`. One that doesn't begin with `/` is relative to the current place, as the address of a link is in a
+/// browser: `?sort=name` keeps the path, `#top` also keeps what is behind the `?`, and `18` takes the place of the last part.
+///
+/// `push`, `replace` and `back` are wishes. They come true when the code that called them has ended, in the order of the calls and before the next frame. So
+/// `path` and what `Router` shows always change together, and a function that reads `path` right after `push` gets the old place. So does a test, until it
+/// asks a view for something or uses it, such as with `click()`.
 export service router {
   /// Everything visited, the current place last.
   state history: List<string> = ["/"]
@@ -236,32 +322,43 @@ export service router {
   /// True when there is somewhere to go back to.
   computed can_go_back: bool = history.count > 1
   /// Goes to a place. Nothing happens when it is the current one. A link with an `href` such as `/books/3` does this by itself.
-  func push(path: string) {
-    if path != self.path { history.push(path) }
-  }
+  func push(path: string) { wishes.push(.push(path)) }
   /// Goes to a place without remembering the current one.
-  func replace(path: string) {
-    history = history.slice(0, history.count - 1).concat([path])
-  }
+  func replace(path: string) { wishes.push(.replace(path)) }
   /// Goes back, when possible.
   ///
   /// With `to`, it goes back to the last time that place was shown, and forgets everything after it. When it wasn't shown, this is
   /// the only place there is afterwards: `router.back(to: "/")` always ends at the start, with nothing to go back to.
-  func back(to: string? = none) {
-    if let place = to {
-      var i = history.count - 1
-      while i >= 0 && history[i] != place { i -= 1 }
-      history = if i >= 0 { history.slice(0, i + 1) } else { [place] }
-    } else if can_go_back {
-      history.pop()
+  func back(to: string? = none) { wishes.push(.back(to)) }
+
+  private state wishes: List<Wish> = []
+  watch wishes {
+    for wish in wishes {
+      match wish {
+        case push(path) {
+          let place = place_of(path, from: self.path)
+          if place != self.path { history.push(place) }
+        }
+        case replace(path) =>
+          history = history.slice(0, history.count - 1).concat([place_of(path, from: self.path)])
+        case back(to) {
+          if let path = to {
+            let place = place_of(path, from: self.path)
+            var i = history.count - 1
+            while i >= 0 && history[i] != place { i -= 1 }
+            history = if i >= 0 { history.slice(0, i + 1) } else { [place] }
+          } else if can_go_back {
+            history.pop()
+          }
+        }
+      }
     }
+    wishes = []
   }
 }
 
 /// The app's window.
 export service window {
-  /// Changes what is written on the window, or on its tab in a browser.
-  intrinsic func set_title(title: Words)
   /// Closes the window. A browser may ignore it for a page that the person has opened.
   intrinsic func close()
   /// Opens a web address in the browser.
@@ -290,4 +387,23 @@ export service log {
   func info(message: string) { print(message) }
   /// Writes a line for developers, about something that went wrong. It begins with `error: `.
   func error(message: string) { print("error: $message") }
+}
+
+/// Why a program has stopped, for `on stop(problem) { … }` in the `app`: the last moment, in which it can still save something.
+///
+/// ```
+/// app Notes {
+///   window Main { Editor() }
+///   on stop(problem) {
+///     storage.set("crash", "${problem.code} ${problem.place}: ${problem.message}")
+///   }
+/// }
+/// ```
+export struct Problem {
+  /// Which kind of problem it is, such as `list.index` or `program.panic`.
+  code: string
+  /// What has happened, for people who write programs.
+  message: string
+  /// Where in the source, such as `notes.mos:12:3`, or empty if that isn't known.
+  place: string
 }

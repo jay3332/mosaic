@@ -1,6 +1,6 @@
 //! Members of values and types, and what can be done with something that has a name.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
@@ -10,15 +10,14 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
-use super::meant::{COLORS, WEIGHT, is_color_name};
+use super::Body;
 use super::names::Prefix;
 use super::target::known_types;
-use super::{Body, Want};
 use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
-use crate::members::{Candidate, TypeOrName, Written};
-use crate::suggest::{TIME, Use, font_weight, foreign, look_value};
+use crate::members::{Candidate, TypeOrName};
+use crate::suggest::TIME;
 use crate::syms::sym;
 use crate::text::{is_inside, similar};
 
@@ -67,7 +66,7 @@ pub(super) enum Target<'a> {
     /// `Percent.clamp`
     Clamp(RefinedId),
     /// An event of the component around the code.
-    Event(u32, Rc<Sig>),
+    Event(u32, Arc<Sig>),
     /// A function of a service.
     Service(ServiceId, u32),
     /// `x.reload` of an `async computed`.
@@ -91,7 +90,48 @@ pub(super) enum Object<'a> {
     SelfValue,
 }
 
+/// For whoever looks for a function that sets it.
+const TITLE: &str =
+    "a component says the title of its window with `page(title: …)`, and it follows the state";
+
 impl<'a> Body<'_, 'a> {
+    /// A module or a member of the component can have the name of a group of tokens, as `code` has. Then what stands behind the point says which of them is
+    /// meant.
+    fn module_or_group(
+        &mut self,
+        prefix: Option<Prefix>,
+        object: &ast::Expr,
+        name: Symbol,
+    ) -> Option<Prefix> {
+        let ast::ExprKind::Name(group) = &object.kind else {
+            return prefix;
+        };
+        let here = self.env.module;
+        let tokens = self.c.tokens.groups.get(group);
+        let is_token = tokens.is_some_and(|tokens| tokens.contains_key(&name));
+        match prefix {
+            None if is_token && self.names_token(*group, name) => Some(Prefix::Group(*group)),
+            Some(Prefix::Group(_)) if !is_token => {
+                match self.c.lookup(here, *group).map(|entry| entry.def) {
+                    Some(Def::Module(module))
+                        if self.c.modules[module].names.contains_key(&name) =>
+                    {
+                        Some(Prefix::Module(module))
+                    }
+                    _ => prefix,
+                }
+            }
+            Some(Prefix::Module(module))
+                if is_token
+                    && self.c.knows_group(here, *group)
+                    && !self.c.modules[module].names.contains_key(&name) =>
+            {
+                Some(Prefix::Group(*group))
+            }
+            _ => prefix,
+        }
+    }
+
     /// What `object.name` stands for.
     pub(super) fn member(
         &mut self,
@@ -121,7 +161,11 @@ impl<'a> Body<'_, 'a> {
         if let Some(target) = self.speedup(object, name) {
             return target;
         }
-        match self.prefix(object) {
+        if let Some(of) = self.type_with_taken_name(object, name) {
+            return self.type_member(of, name);
+        }
+        let prefix = self.prefix(object);
+        match self.module_or_group(prefix, object, name.name) {
             Some(Prefix::Module(module)) => {
                 return match self.c.module_item(module, name, self.env.module) {
                     Some(entry) => self.entry(entry, name),
@@ -162,11 +206,20 @@ impl<'a> Body<'_, 'a> {
                         let fact = match name.name.as_str() {
                             "width" => Some("self.width"),
                             "height" => Some("self.height"),
+                            "hovered" => Some("self.hovered"),
+                            "pressed" => Some("self.pressed"),
+                            "focused" => Some("self.focused"),
                             _ => None,
                         };
+                        let is_size = matches!(name.name.as_str(), "width" | "height");
+                        if !is_size && fact.is_some() && self.is_template() {
+                            // The view that a template is for is all that there is of `self`.
+                            self.unknown_of_instance(name);
+                            return Target::Error;
+                        }
                         if let Some(fact) = fact.filter(|_| self.has_facts()) {
                             let whole = object.span.to(name.span);
-                            if let Some(of) = self.template_without_size() {
+                            if is_size && let Some(of) = self.template_without_size() {
                                 self.no_own_size(of, fact, whole);
                                 return Target::Error;
                             }
@@ -188,7 +241,35 @@ impl<'a> Body<'_, 'a> {
         if is_mode && let Some(form) = self.c.theme_turned(&value, name.name == "dark", name.span) {
             return Target::Value(form);
         }
-        self.value_member(value, object, name)
+        let member = self.value_member(value, object, name);
+        if let ast::ExprKind::Name(group) = object.kind {
+            self.tokens_beside(name.span, group);
+            self.token_meant(group, name);
+        }
+        member
+    }
+
+    /// Adds to an error about `color.accnt` which token may be meant, if `color` is a member with the name of a group.
+    fn token_meant(&mut self, group: Symbol, name: Ident) {
+        let is_new = self
+            .c
+            .diagnostics
+            .last()
+            .is_some_and(|d| d.code == "type.unknown_member" && d.span == name.span);
+        if !is_new
+            || !self.c.knows_group(self.env.module, group)
+            || self.member_here(group).is_none()
+        {
+            return;
+        }
+        if let Some(better) = self.c.token_like(group, name.name.as_str())
+            && let Some(error) = self.c.diagnostics.pop()
+        {
+            let title = format!("use the token `{group}.{better}`");
+            self.c
+                .diagnostics
+                .push(error.fix(FixStatus::Likely, title, name.span, better));
+        }
     }
 
     /// `Button.name`: a component has nothing but the type of its events.
@@ -237,7 +318,7 @@ impl<'a> Body<'_, 'a> {
         );
         let mut names: Vec<&str> = instance.members.keys().map(|n| n.as_str()).collect();
         if self.has_facts() {
-            names.extend(["width", "height"]);
+            names.extend(["width", "height", "hovered", "pressed", "focused"]);
         }
         names.sort_unstable();
         if let Some(better) = similar(name.name.as_str(), names) {
@@ -280,11 +361,14 @@ impl<'a> Body<'_, 'a> {
                     self.c.index.refer(name.span, *def);
                 }
                 self.effect(EffectKind::Read(name.name), name.span);
-                let ty = self.c.service_cell_type(id, cell);
+                let ty = self.c.service_cell_type(id, cell, name.span);
                 // An instance follows the cells of a service like its own.
                 let kind = match self.comp() {
                     Some(comp) => ExprKind::Cell(self.c.service_cell(comp, id, cell)),
-                    None => ExprKind::ServiceCell(id, cell),
+                    None => {
+                        self.c.uses_service(id);
+                        ExprKind::ServiceCell(id, cell)
+                    }
                 };
                 Target::Value(Expr::new(kind, ty, name.span))
             }
@@ -316,7 +400,11 @@ impl<'a> Body<'_, 'a> {
                     _ => None,
                 };
                 let better = elsewhere.filter(|better| names.contains(better));
-                if let Some(better) = better.or_else(|| similar(word, names.iter().copied())) {
+                let is_title = matches!(word, "set_title" | "setTitle" | "title" | "name");
+                if service == "window" && is_title {
+                    diagnostic = diagnostic.note(TITLE);
+                } else if let Some(better) = better.or_else(|| similar(word, names.iter().copied()))
+                {
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
                         format!("use `{better}`"),
@@ -416,10 +504,14 @@ impl<'a> Body<'_, 'a> {
             if self.is_line_of_its_own(name) || self.report_box(object, value.ty, name) {
                 return Target::Error;
             }
+            if self.lacks_call(value.ty, object.span, name) {
+                return Target::Error;
+            }
             let needs_value =
                 self.needs_value.file == name.span.file && self.needs_value.end == name.span.end;
             self.c
                 .unknown_member(value.ty, name, true, object.span, needs_value, &self.env);
+            self.with_other_words(object.span, value.ty, name);
             return Target::Error;
         }
         self.candidates(value, Object::Written(object), found, name)
@@ -777,7 +869,12 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Members of a type that were found under a name.
-    fn type_candidates(&mut self, found: &[Candidate], name: Ident, of: TypeOrName) -> Target<'a> {
+    pub(super) fn type_candidates(
+        &mut self,
+        found: &[Candidate],
+        name: Ident,
+        of: TypeOrName,
+    ) -> Target<'a> {
         let span = name.span;
         let one = match found {
             [one] => one.clone(),
@@ -841,147 +938,5 @@ impl<'a> Body<'_, 'a> {
                 Target::Error
             }
         }
-    }
-
-    /// `.name`, a member of the type that is expected.
-    pub(super) fn implied(&mut self, name: Ident, want: Want) -> Target<'a> {
-        if name.name == Symbol::EMPTY {
-            return Target::Error;
-        }
-        let Some(want) = want else {
-            if !self.quiet_implied {
-                self.report(
-                    Diagnostic::error(
-                        "type.unknown",
-                        name.span,
-                        format!("nothing here says which type `.{}` belongs to", name.name),
-                    )
-                    .note(format!(
-                        "write the type before it: `Direction.{}`",
-                        name.name
-                    )),
-                );
-            }
-            return Target::Error;
-        };
-        let ty = self.c.below_optionals(want);
-        if self.c.has_error(ty) {
-            return Target::Error;
-        }
-        if self.c.is_open(ty) && self.c.head(ty).is_none() {
-            return self.implied(name, None);
-        }
-        let ty = if matches!(self.c.kind(ty), Ty::Refined(_))
-            && self
-                .c
-                .type_members(TypeOrName::Type(ty), name.name, &self.env)
-                .is_empty()
-        {
-            self.c.underlying(ty)
-        } else {
-            ty
-        };
-        self.type_members_here(name.span, TypeOrName::Type(ty));
-        let found = self
-            .c
-            .type_members(TypeOrName::Type(ty), name.name, &self.env);
-        if found.is_empty() {
-            self.unknown_implied(ty, name);
-            return Target::Error;
-        }
-        self.type_candidates(&found, name, TypeOrName::Type(ty))
-    }
-
-    fn unknown_implied(&mut self, ty: TyId, name: Ident) {
-        let shown = self.show(ty);
-        let mut diagnostic = Diagnostic::error(
-            "type.unknown_implied",
-            name.span,
-            format!("`{shown}` has nothing named `.{}`", name.name),
-        );
-        let names = self.c.member_names(ty, false, Written::Dotted, &self.env);
-        let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-        // The list of all cases isn't one of them.
-        if matches!(self.c.kind(ty), Ty::Enum(..)) {
-            names.retain(|name| *name != "cases");
-        }
-        let text = name.name.as_str();
-        if let Some((token, status)) = self.token_for(ty, text) {
-            let whole = Span::new(name.span.file, name.span.start - 1, name.span.end);
-            self.report(diagnostic.fix(status, format!("use `{token}`"), whole, token));
-            return;
-        }
-        if matches!(self.c.kind(ty), Ty::Int(_))
-            && let Some(weight) = font_weight(text)
-        {
-            let whole = Span::new(name.span.file, name.span.start - 1, name.span.end);
-            let title = format!("write `{weight}`");
-            self.report(
-                diagnostic
-                    .note(WEIGHT)
-                    .fix(FixStatus::Likely, title, whole, weight),
-            );
-            return;
-        }
-        let gone = match shown.as_str() {
-            "Anchor" => foreign(text, Use::Member)
-                .filter(|f| f.write.is_empty())
-                .map(|f| f.hint),
-            "Color" | "Paint" | "Border" => is_color_name(text).then_some(COLORS),
-            _ => None,
-        };
-        if let Some(gone) = gone {
-            diagnostic = diagnostic.note(gone);
-        } else if let Some(better) = look_value(text, |meant| names.contains(&meant))
-            .or_else(|| similar(text, names.iter().copied()))
-        {
-            diagnostic = diagnostic.fix(
-                FixStatus::Likely,
-                format!("use `.{better}`"),
-                name.span,
-                better,
-            );
-        } else if let Some((other, how)) = self.implied_of_similar_type(ty, name) {
-            // `.white` where a `Paint` is expected.
-            diagnostic = diagnostic
-                .note(format!(
-                    "`{other}` has it, and becomes a `{shown}` by itself{how}"
-                ))
-                .fix(
-                    FixStatus::Certain,
-                    format!("use `{other}.{}`", name.name),
-                    Span::new(name.span.file, name.span.start - 1, name.span.start),
-                    format!("{other}."),
-                );
-        } else if names.is_empty() {
-            diagnostic = diagnostic.note(format!("a `{shown}` has no cases or constants"));
-        } else {
-            let more = names.len() > 12;
-            names.truncate(12);
-            let list = crate::text::list_of_names(names.iter().map(|n| format!(".{n}")));
-            diagnostic = diagnostic.note(if more {
-                format!("some of what it has: {list}")
-            } else {
-                format!("it has {list}")
-            });
-        }
-        self.report(diagnostic);
-    }
-
-    /// A type that converts to the expected one and has the member.
-    fn implied_of_similar_type(&mut self, ty: TyId, name: Ident) -> Option<(String, String)> {
-        let from = match self.show(ty).as_str() {
-            "Paint" | "Border" => vec![TypeTable::COLOR],
-            _ => return None,
-        };
-        for from in from {
-            let found = self
-                .c
-                .type_members(TypeOrName::Type(from), name.name, &self.env);
-            if !found.is_empty() {
-                return Some((self.show(from), String::new()));
-            }
-        }
-        None
     }
 }

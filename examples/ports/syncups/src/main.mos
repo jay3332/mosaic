@@ -11,7 +11,7 @@ import sync_ups_list.{SyncUpsList}
 
 /// Quiet and neutral, so that the colors of the sync-ups are what stands out.
 theme Calm {
-  look { hue = 265.0  accent_hue = 265.0  tint = 0.5  roundness = 1.3  title_font = "system_rounded" }
+  look { hue = 265.0, accent_hue = 265.0, tint = 0.5, roundness = 1.3, title_font = "system_rounded" }
 }
 
 app SyncUps {

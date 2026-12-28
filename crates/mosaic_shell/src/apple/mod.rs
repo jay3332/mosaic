@@ -12,13 +12,18 @@ use ios as system;
 
 mod frames;
 mod keys;
+mod notes;
 mod run_loop;
 mod surface;
+mod types;
 
 use objc2_foundation::{NSLocale, NSRange};
 
+pub(crate) use notes::{show_notification, withdraw_notification};
 pub(crate) use run_loop::Wake;
-pub(crate) use system::{Native, run};
+pub(crate) use system::{
+    Native, clipboard_forms, offer_clipboard, read_clipboard_as, run, watch_session,
+};
 
 /// Not found, for positions and ranges.
 const NOWHERE: usize = isize::MAX as usize;

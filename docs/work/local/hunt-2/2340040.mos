@@ -1,0 +1,42 @@
+component Wharf {
+  event nettle?()
+  Button(on click {}) {
+    "now ${quince2<int>(0)}"
+  }
+}
+
+component App {
+  Scroll(axis: .both) {
+    Wharf()
+    Ridge()
+  }
+}
+
+func quince2<Forge>(nut: Forge) -> Forge = nut
+
+func corners(r: Rect) -> string =
+  "${(r.x / 0.25px).round()} ${(r.y / 0.25px).round()} ${(r.width / 0.25px).round()} ${(r.height / 0.25px).round()}"
+
+component Jetty {
+  Column {
+    Column(focus_group: .vertical) { Box(id: "reed2", height: 24px, focusable: true, on focus => print("reed2 focus"), on blur => print("reed2 blur")); Row(id: "vine2", on focus => print("vine2 focus"), on blur => print("vine2 blur")) { Checkbox("vine2", value: true, on change(_) => print("vine2 change")) }; Button(on focus => print("apple2 focus"), on blur => print("apple2 blur"), disabled: true, on click => print("apple2 click")) { "apple2" } }
+    Button(on focus => print("kiwi2 focus"), on blur => print("kiwi2 blur"), disabled: true, on click => print("kiwi2 click")) { "kiwi2" }
+  }
+}
+
+component Ridge {
+  Column {
+    Row(id: "hazel", on focus => print("hazel focus"), on blur => print("hazel blur"), tab_index: 0) { Checkbox("hazel", value: true, on change(_) => print("hazel change")) }
+    Button(on focus => print("pine5 focus"), on blur => print("pine5 blur"), on click => print("pine5 click")) { "pine5" }
+    Row(id: "名前", on focus => print("名前 focus"), on blur => print("名前 blur")) { Checkbox("名前", value: true, on change(_) => print("名前 change")) }
+    Column(focus_group: .horizontal) { Button(on focus => print("yew2 focus"), on blur => print("yew2 blur"), on click => print("yew2 click")) { "yew2" }; Button(on focus => print("lily focus"), on blur => print("lily blur"), on click => print("lily click")) { "lily" }; Button(on focus => print("hazel2 focus"), on blur => print("hazel2 blur"), tab_index: 3, on click => print("hazel2 click")) { "hazel2" } }
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "now 0").click()
+  view.press(.tab)
+  view.press(.tab)
+}
+

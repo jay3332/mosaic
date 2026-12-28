@@ -307,7 +307,7 @@ fn themes_follow_the_mode() {
         r#"
 theme Light {
   look { dark = false }
-  color { accent = #0000ff  text = #111111 }
+  color { accent = #0000ff, text = #111111 }
   space { md = 16px }
 }
 theme Dark: Light {

@@ -5,6 +5,7 @@ use mosaic_base::source::SourceFile;
 use mosaic_base::{Span, obj};
 use mosaic_check::{ChoiceKind, DefinitionId, Origin};
 use mosaic_ir::const_intrinsics::color::color_hex;
+use mosaic_tools::files::{line_break, with_breaks};
 
 use crate::protocol::{Client, range, text_edit};
 
@@ -69,6 +70,8 @@ pub struct Entry {
     pub insert: String,
     /// The lower, the earlier.
     pub rank: i32,
+    /// It has a name in the place, but hardly anybody wants it there. It comes last, however well it fits what is typed.
+    pub is_unlikely: bool,
     /// Its documentation comes from here, when somebody looks at it.
     pub definition: Option<DefinitionId>,
     /// Documentation that is there already, as Markdown.
@@ -90,6 +93,7 @@ impl Entry {
             kind,
             detail: String::new(),
             rank,
+            is_unlikely: false,
             definition: None,
             docs: None,
             color: None,
@@ -124,6 +128,7 @@ impl Entry {
                 }
             }
         }
+        let insert = with_breaks(&insert, line_break(&file.text));
         let edit = match client.insert_replace {
             true => obj! {
                 "newText" => insert,

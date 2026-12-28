@@ -18,7 +18,7 @@ pub struct Picture {
 }
 
 impl Picture {
-    /// The most pixels to a side: what every graphics device can use.
+    /// The most pixels to a side: what nearly every graphics device can use, though OpenGL ES 3.0 only promises 2048.
     pub const LARGEST: u32 = 4096;
 
     /// A white spot that gets less towards its edge, `size` pixels wide and high: for particles.
@@ -49,16 +49,16 @@ impl Picture {
     }
 
     /// From a file: PNG or JPEG, or another format that `mosaic_image` was built with. The numbers are those of the file,
-    /// whatever color profile it has. Halved until it isn't too large.
+    /// whatever color profile it has. Halved until it isn't too large, with plain means, because it doesn't say what it is for.
     ///
     /// # Errors
     /// If the file can't be decoded, or has more than 2^26 pixels: 8192 by 8192.
     #[cfg(feature = "gltf")]
     pub fn decode(file: &[u8]) -> Result<Self, Error> {
-        Self::decode_up_to(file, u64::MAX)
+        Self::decode_up_to(file, u64::MAX).map(|p| p.small_enough(Meaning::Plain))
     }
 
-    /// The same if it has at most so many pixels.
+    /// The same if it has at most so many pixels, but with all of them.
     #[cfg(feature = "gltf")]
     pub(crate) fn decode_up_to(file: &[u8], most: u64) -> Result<Self, Error> {
         let options = mosaic_image::Options {
@@ -72,34 +72,29 @@ impl Picture {
             }
             e => Error::Unsupported(format!("a picture: {e}")),
         })?;
-        let mut picture = Self {
+        Ok(Self {
             width: raw.width,
             height: raw.height,
             pixels: raw.data.as_chunks().0.to_vec(),
-        };
-        while picture.width.max(picture.height) > Self::LARGEST {
-            picture = picture.halved();
-        }
-        Ok(picture)
+        })
     }
 
-    /// Half as wide and high, with averages.
+    /// Halved until it isn't too large.
     #[cfg(feature = "gltf")]
-    fn halved(&self) -> Self {
-        let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
-        let at = |x: u32, y: u32| {
-            let (x, y) = (x.min(self.width - 1), y.min(self.height - 1));
-            self.pixels[(y * self.width + x) as usize].map(u16::from)
-        };
-        let pixels = pixels((width, height), |x, y| {
-            let (x, y) = (x * 2, y * 2);
-            let four = [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)];
-            std::array::from_fn(|i| ((four.iter().map(|p| p[i]).sum::<u16>() + 2) >> 2) as u8)
-        });
-        Self {
+    pub(crate) fn small_enough(self, meaning: Meaning) -> Self {
+        let (width, height, pixels) = (self.width, self.height, self.pixels);
+        let mut level = Level {
             width,
             height,
             pixels,
+        };
+        while level.width.max(level.height) > Self::LARGEST {
+            level = level.half(meaning);
+        }
+        Self {
+            width: level.width,
+            height: level.height,
+            pixels: level.pixels,
         }
     }
 
@@ -149,10 +144,15 @@ impl Picture {
 pub(crate) enum Meaning {
     /// Colors in sRGB, with opacity.
     Color,
+    /// The same if the opacity doesn't count.
+    Solid,
     /// The first two numbers of a normal, roughness, and how much it is metal.
     Relief,
     /// Light in sRGB, and how much of what is around can be seen from there.
     Glow,
+    /// Anything else, before it is put into a texture.
+    #[cfg(feature = "gltf")]
+    Plain,
 }
 
 /// One size of a texture.
@@ -283,41 +283,49 @@ fn pack_normal(n: Vec3) -> [u8; 2] {
 }
 
 impl Meaning {
-    /// The average of some pixels.
-    fn average(self, pixels: [[u8; 4]; 4]) -> [u8; 4] {
+    /// The average of some pixels, each with how much it counts, which is 1 together.
+    fn average<const N: usize>(self, pixels: [([u8; 4], f32); N]) -> [u8; 4] {
         let table = linear_bytes();
         let light = |p: [u8; 4], i: usize| table[usize::from(p[i])];
-        let mean = |i: usize| pixels.iter().map(|p| f32::from(p[i])).sum::<f32>() * 0.25;
+        let even = |i: usize| pixels.iter().map(|&(p, k)| light(p, i) * k).sum::<f32>();
+        let mean = |i: usize| pixels.iter().map(|(p, k)| f32::from(p[i]) * k).sum::<f32>();
         match self {
-            Self::Color => {
-                if pixels[1..].iter().all(|p| *p == pixels[0]) {
-                    return pixels[0];
+            Self::Color | Self::Solid => {
+                if pixels[1..].iter().all(|(p, _)| *p == pixels[0].0) {
+                    return pixels[0].0;
                 }
                 // What can't be seen has no say in the color, unless nothing can be seen.
-                let total: f32 = pixels.iter().map(|p| f32::from(p[3])).sum();
-                let color = |i: usize| {
-                    let sum: f32 = if total > 0.0 {
-                        pixels.iter().map(|&p| light(p, i) * f32::from(p[3])).sum()
+                let seen = |p: [u8; 4]| {
+                    if self == Self::Solid {
+                        255.0
                     } else {
-                        pixels.iter().map(|&p| light(p, i)).sum()
-                    };
-                    srgb_byte(sum / if total > 0.0 { total } else { 4.0 })
+                        f32::from(p[3])
+                    }
                 };
-                [color(0), color(1), color(2), (total * 0.25 + 0.5) as u8]
+                let total = pixels.iter().map(|&(p, k)| seen(p) * k).sum::<f32>();
+                let color = |i: usize| {
+                    if total == 0.0 {
+                        return srgb_byte(even(i));
+                    }
+                    let parts = pixels.iter().map(|&(p, k)| light(p, i) * (seen(p) * k));
+                    srgb_byte(parts.sum::<f32>() / total)
+                };
+                [color(0), color(1), color(2), (total + 0.5) as u8]
             }
             Self::Glow => {
-                let color =
-                    |i: usize| srgb_byte(pixels.iter().map(|&p| light(p, i)).sum::<f32>() * 0.25);
+                let color = |i: usize| srgb_byte(even(i));
                 [color(0), color(1), color(2), (mean(3) + 0.5) as u8]
             }
+            #[cfg(feature = "gltf")]
+            Self::Plain => std::array::from_fn(|i| (mean(i) + 0.5) as u8),
             Self::Relief => {
                 let mut normal = Vec3::ZERO;
                 let mut spread = 0.0;
-                for p in pixels {
+                for (p, k) in pixels {
                     let [x, y, rough, _] = p.map(|v| f32::from(v) / 255.0);
-                    normal += unpack_normal(x, y) * 0.25;
+                    normal += unpack_normal(x, y) * k;
                     let a = rough * rough;
-                    spread += a * a * 0.25;
+                    spread += a * a * k;
                 }
                 // Normals that differ within a pixel make it look rougher. Toksvig, "Mipmapping Normal Maps", 2005, with
                 // the width of the lobe that has the same mean.
@@ -346,7 +354,7 @@ impl Texture {
             while let Some(from) = levels.last()
                 && (from.width, from.height) != (1, 1)
             {
-                levels.push(from.half(look.edges, meaning));
+                levels.push(from.half(meaning));
             }
         }
         Arc::new(Self {
@@ -395,6 +403,22 @@ impl Texture {
     }
 }
 
+/// Which pixels of a row come together in one of a row that is half as long, and how much each of them counts. The third one is
+/// for odd sizes, where each new pixel has a bit more than two old ones: otherwise the last one would be left out every time.
+fn merged(size: u32, i: u32) -> [(u32, f32); 3] {
+    let half = size / 2;
+    if half == 0 || size.is_multiple_of(2) {
+        let next = (i * 2 + 1).min(size - 1);
+        return [(i * 2, 0.5), (next, 0.5), (next, 0.0)];
+    }
+    let part = |n: u32| n as f32 / size as f32;
+    [
+        (i * 2, part(half - i)),
+        (i * 2 + 1, part(half)),
+        (i * 2 + 2, part(i + 1)),
+    ]
+}
+
 impl Level {
     fn get(&self, x: i32, y: i32, edges: [Edge; 2]) -> [f32; 4] {
         let x = edges[0].wrap(x, self.width as i32);
@@ -416,22 +440,25 @@ impl Level {
     }
 
     /// Half as large, rounded down, which is what graphics devices expect.
-    fn half(&self, edges: [Edge; 2], meaning: Meaning) -> Self {
+    fn half(&self, meaning: Meaning) -> Self {
         let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
-        let next = |i: u32, size: u32, edge: Edge| edge.wrap(i as i32 + 1, size as i32) as u32;
+        let is_odd = |size: u32| size > 1 && size % 2 == 1;
+        let three = is_odd(self.width) || is_odd(self.height);
         let mut pixels = Vec::with_capacity((width * height) as usize);
         for y in 0..height {
-            let y0 = (y * 2).min(self.height - 1);
-            let rows = [y0, next(y0, self.height, edges[1])].map(|y| (y * self.width) as usize);
+            let rows = merged(self.height, y);
             for x in 0..width {
-                let x0 = (x * 2).min(self.width - 1);
-                let columns = [x0, next(x0, self.width, edges[0])].map(|x| x as usize);
-                pixels.push(meaning.average([
-                    self.pixels[rows[0] + columns[0]],
-                    self.pixels[rows[0] + columns[1]],
-                    self.pixels[rows[1] + columns[0]],
-                    self.pixels[rows[1] + columns[1]],
-                ]));
+                let columns = merged(self.width, x);
+                let at = |x: usize, y: usize| {
+                    let ((x, across), (y, down)) = (columns[x], rows[y]);
+                    let pixel = self.pixels[(y * self.width + x) as usize];
+                    (pixel, across * down)
+                };
+                pixels.push(if three {
+                    meaning.average::<9>(std::array::from_fn(|i| at(i % 3, i / 3)))
+                } else {
+                    meaning.average::<4>(std::array::from_fn(|i| at(i % 2, i / 2)))
+                });
             }
         }
         Self {
@@ -575,10 +602,11 @@ pub(crate) fn glow(
     Ok(Some(Texture::new(size, pixels, look, Meaning::Glow)))
 }
 
-/// Color, with opacity or occlusion.
+/// Color, with opacity or occlusion. If the material is `opaque`, the opacity doesn't count.
 pub(crate) fn color(
     color: Option<&Picture>,
     occlusion: Option<&Picture>,
+    opaque: bool,
     look: Look,
 ) -> Result<Option<Arc<Texture>>, Error> {
     let Some(size) = common_size(&[color, occlusion])? else {
@@ -587,7 +615,12 @@ pub(crate) fn color(
     let Some(open) = occlusion else {
         let color = color.expect("one of both is there");
         let pixels = color.pixels.clone();
-        return Ok(Some(Texture::new(size, pixels, look, Meaning::Color)));
+        let meaning = if opaque {
+            Meaning::Solid
+        } else {
+            Meaning::Color
+        };
+        return Ok(Some(Texture::new(size, pixels, look, meaning)));
     };
     let pixels = pixels(size, |x, y| {
         let [r, g, b, _] = color.map_or([1.0; 4], |p| p.same_place(x, y, size));
@@ -649,7 +682,7 @@ impl Textures {
             (None, pictures.occlusion)
         };
         Ok(Self {
-            color: color(pictures.color, with_color, look)?.map(Laid::new),
+            color: color(pictures.color, with_color, opaque, look)?.map(Laid::new),
             relief: relief(pictures.normal, pictures.rough_metal, look)?.map(Laid::new),
             glow: glow(pictures.glow, with_glow, look)?.map(Laid::new),
             color_has_occlusion,
@@ -691,7 +724,7 @@ mod tests {
             4,
             |x, _| if x % 2 == 0 { [0, 0, 0, 255] } else { [255; 4] },
         );
-        let t = color(Some(&stripes), None, Look::default())
+        let t = color(Some(&stripes), None, false, Look::default())
             .unwrap()
             .unwrap();
         assert_eq!(t.levels.len(), 3);
@@ -702,11 +735,29 @@ mod tests {
             2,
             |x, _| if x == 0 { [0; 4] } else { [200, 100, 50, 255] },
         );
-        let t = color(Some(&holes), None, Look::default()).unwrap().unwrap();
+        let t = color(Some(&holes), None, false, Look::default())
+            .unwrap()
+            .unwrap();
         let [r, g, b, a] = t.levels[1].pixels[0];
         assert!(r.abs_diff(200) <= 1 && g.abs_diff(100) <= 1 && b.abs_diff(50) <= 1);
         assert_eq!(a, 128);
-        let odd = color(Some(&picture(5, 3, |_, _| [9; 4])), None, Look::default());
+        // But where opacity doesn't count, everything is seen.
+        let hidden = picture(2, 1, |x, _| [[255, 0, 0, 0], [0, 0, 255, 255]][x as usize]);
+        for (opaque, right) in [(true, [188, 0, 188]), (false, [0, 0, 255])] {
+            let pictures = Pictures {
+                color: Some(&hidden),
+                ..Pictures::default()
+            };
+            let t = Textures::pack(&pictures, opaque, Look::default()).unwrap();
+            let [r, g, b, _] = t.color.unwrap().texture.levels[1].pixels[0];
+            assert_eq!([r, g, b], right);
+        }
+        let odd = color(
+            Some(&picture(5, 3, |_, _| [9; 4])),
+            None,
+            false,
+            Look::default(),
+        );
         let sizes: Vec<_> = odd
             .unwrap()
             .unwrap()
@@ -715,6 +766,28 @@ mod tests {
             .map(|l| (l.width, l.height))
             .collect();
         assert_eq!(sizes, [(5, 3), (2, 1), (1, 1)]);
+    }
+
+    /// Each pixel counts as much as every other in the smallest version, whatever sizes are on the way there.
+    #[test]
+    fn odd_sizes() {
+        for (width, height) in [(3, 1), (1, 3), (50, 50), (63, 1), (37, 21), (1000, 1)] {
+            // Black in one corner, and white in the other.
+            let all = picture(width, height, |x, y| {
+                let v = if x + y < (width + height) / 2 { 0 } else { 255 };
+                [v, v, v, 255]
+            });
+            let count = all.pixels.iter().filter(|p| p[0] > 0).count();
+            let right = srgb_byte(count as f32 / all.pixels.len() as f32);
+            let t = color(Some(&all), None, false, Look::default())
+                .unwrap()
+                .unwrap();
+            let [is, _, _, a] = t.levels.last().unwrap().pixels[0];
+            assert!(
+                is.abs_diff(right) <= 2 && a == 255,
+                "{width} by {height}: {is}, not {right}"
+            );
+        }
     }
 
     #[test]
@@ -752,7 +825,7 @@ mod tests {
         assert_eq!(t.levels[0].pixels[0], [255, 255, 255, 51]);
         let mut wrong = white.clone();
         wrong.pixels.pop();
-        assert!(color(Some(&wrong), None, Look::default()).is_err());
+        assert!(color(Some(&wrong), None, false, Look::default()).is_err());
     }
 
     #[test]
@@ -763,7 +836,7 @@ mod tests {
             sharp,
         };
         let red = |t: &Texture, u: f32| t.sample([u, 0.5], 0.0)[0];
-        let t = color(Some(&two), None, look(Edge::Hold, false))
+        let t = color(Some(&two), None, false, look(Edge::Hold, false))
             .unwrap()
             .unwrap();
         for (u, right) in [
@@ -775,13 +848,13 @@ mod tests {
         ] {
             assert!((red(&t, u) - right).abs() < 1e-6, "{u}");
         }
-        let t = color(Some(&two), None, look(Edge::Repeat, false))
+        let t = color(Some(&two), None, false, look(Edge::Repeat, false))
             .unwrap()
             .unwrap();
         for (u, right) in [(1.25, 0.0), (0.0, 0.5), (-0.25, 1.0), (7.5, 0.5)] {
             assert!((red(&t, u) - right).abs() < 1e-5, "{u}");
         }
-        let t = color(Some(&two), None, look(Edge::Repeat, true))
+        let t = color(Some(&two), None, false, look(Edge::Repeat, true))
             .unwrap()
             .unwrap();
         for (u, right) in [(0.49, 0.0), (0.51, 1.0), (-0.01, 1.0)] {
@@ -801,7 +874,7 @@ mod tests {
             edges: [Edge::Mirror, Edge::Hold],
             sharp: true,
         };
-        let t = color(Some(&four), None, look).unwrap().unwrap();
+        let t = color(Some(&four), None, false, look).unwrap().unwrap();
         let red = |u, v| byte(t.sample([u, v], 0.0)[0]);
         assert_eq!([red(0.2, 0.2), red(0.8, 0.8)], [0, 150]);
         assert_eq!([red(1.2, 1.2), red(1.8, -0.8)], [150, 0]);

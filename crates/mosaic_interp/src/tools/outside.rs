@@ -9,7 +9,7 @@ use mosaic_scene::{ImageRef, Picture, Size, Str};
 
 use crate::data::Data;
 use crate::foreign::Name;
-use crate::platform::{Answer, OperationId, Platform, Request};
+use crate::platform::{Answer, OperationId, Platform, Request, StorageProblem};
 use crate::value::Image;
 use crate::{Code, Trap, Value};
 
@@ -23,6 +23,9 @@ pub(super) enum Outside {
     /// The answer to an operation, at a call of `finished` with this number.
     Finished(u64, u64, Answer),
     Stored(Option<Str>),
+    /// Another reason why values can't be stored than before, or none any more, after as many changes.
+    StorageProblem(u64, Option<StorageProblem>),
+    Copied(bool),
     Name(String),
     Language(String),
     Matches(Result<bool, Trap>),
@@ -37,6 +40,9 @@ pub(super) struct Recorder {
     inner: Box<dyn Platform>,
     log: RefCell<Vec<Outside>>,
     asked: Cell<u64>,
+    /// How many values were stored or removed.
+    changes: u64,
+    storage_problem: Option<StorageProblem>,
     name: String,
     language: String,
 }
@@ -52,6 +58,8 @@ impl Recorder {
             inner,
             log: RefCell::new(log),
             asked: Cell::new(0),
+            changes: 0,
+            storage_problem: None,
             name,
             language,
         }
@@ -132,10 +140,22 @@ impl Platform for Recorder {
 
     fn store(&mut self, key: &str, value: Option<&Str>) {
         self.inner.store(key, value);
+        self.changes += 1;
+        let problem = self.inner.storage_problem();
+        if problem != self.storage_problem {
+            self.storage_problem = problem;
+            self.note(Outside::StorageProblem(self.changes, problem));
+        }
     }
 
-    fn copy_text(&mut self, text: &str) {
-        self.inner.copy_text(text);
+    fn storage_problem(&self) -> Option<StorageProblem> {
+        self.storage_problem
+    }
+
+    fn copy_text(&mut self, text: &str) -> bool {
+        let copied = self.inner.copy_text(text);
+        self.note(Outside::Copied(copied));
+        copied
     }
 
     fn set_title(&mut self, window: u32, title: &str) {
@@ -190,6 +210,8 @@ impl Platform for Recorder {
 pub struct Player {
     left: RefCell<VecDeque<Outside>>,
     asked: u64,
+    changes: u64,
+    storage_problem: Option<StorageProblem>,
     name: String,
     language: String,
     strayed: RefCell<Option<String>>,
@@ -218,6 +240,8 @@ impl Player {
         Self {
             left: RefCell::new(left),
             asked: 0,
+            changes: 0,
+            storage_problem: None,
             name,
             language,
             strayed: RefCell::default(),
@@ -296,9 +320,24 @@ impl Platform for Player {
         answer!(self, "something stored", Stored).flatten()
     }
 
-    fn store(&mut self, _: &str, _: Option<&Str>) {}
+    fn store(&mut self, _: &str, _: Option<&Str>) {
+        self.changes += 1;
+        let mut left = self.left.borrow_mut();
+        if let Some(Outside::StorageProblem(at, problem)) = left.front()
+            && *at == self.changes
+        {
+            self.storage_problem = *problem;
+            left.pop_front();
+        }
+    }
 
-    fn copy_text(&mut self, _: &str) {}
+    fn storage_problem(&self) -> Option<StorageProblem> {
+        self.storage_problem
+    }
+
+    fn copy_text(&mut self, _: &str) -> bool {
+        answer!(self, "the clipboard", Copied).unwrap_or_default()
+    }
 
     fn name(&self) -> &str {
         &self.name

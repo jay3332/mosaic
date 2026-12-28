@@ -392,6 +392,7 @@ fn input_methods_and_assistive_technology() {
     assert_eq!(window.state(0), "spin|n");
     window.world.input(Input::Compose {
         text: "に".into(),
+        over: None,
         selection: None,
     });
     window.world.check();

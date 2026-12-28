@@ -10,7 +10,7 @@ use mosaic_abi::EventId;
 use mosaic_base::{BitSet, Idx, IndexVec, Symbol};
 use mosaic_ir::{
     BlockId, CellId, CellKind, Code, CompId, CompKind, ContextId, Expr, FuncId, HandlerEvent,
-    Local, LocalId, Program, ServiceId, Sides,
+    Local, LocalId, PageFact, Program, ServiceId, Sides,
 };
 
 use crate::cells::CellPlace;
@@ -35,6 +35,8 @@ pub(crate) struct CompPlan {
     pub loads: Vec<LoadPlan>,
     pub watches: Vec<WatchPlan>,
     pub mounts: Vec<FuncId>,
+    /// The title that it gives the page it is shown on.
+    pub title: Option<Piece>,
     pub blocks: IndexVec<BlockId, BlockPlan>,
     /// The services that it uses, in the order in which it finds them.
     pub services: Vec<ServiceId>,
@@ -51,10 +53,16 @@ pub(crate) struct CompPlan {
     /// What depends on the tokens.
     pub theme_readers: Readers,
     pub size_readers: Readers,
+    /// What depends on `self.hovered` and its like.
+    pub state_readers: Readers,
     /// What depends on facts about the window and the system.
     pub environment_readers: Readers,
+    /// It has cells that are such facts. Who uses a service with some hears of them too.
+    pub has_facts: bool,
     /// The sides that it hears of when the size of its root changes. If there is one, the scene has to watch it.
     pub uses_size: Sides,
+    /// It hears when the pointer, a press or the focus comes to its root or leaves it.
+    pub uses_state: bool,
     pub gesture: Option<GesturePlan>,
     /// The function that draws or places, and what it reads.
     pub look: Option<(FuncId, Box<[Dep]>)>,
@@ -151,6 +159,8 @@ pub(crate) enum Dep {
     Theme,
     /// The size of the instance.
     Size,
+    /// What `self.hovered` and its like say.
+    State,
 }
 
 pub(crate) struct LoadPlan {
@@ -161,6 +171,8 @@ pub(crate) struct LoadPlan {
     /// The call gives a `Result`.
     pub fallible: bool,
     pub inputs: Vec<CellId>,
+    /// A run may go on for a while though its inputs have changed.
+    pub only_computes: bool,
     pub waits: bool,
     pub id: CellId,
     pub span: mosaic_base::Span,
@@ -171,6 +183,8 @@ pub(crate) struct WatchPlan {
     /// There can be functions or views in it.
     pub is_opaque: bool,
     pub func: FuncId,
+    /// Where the value is written, or the block if the value came from somewhere else.
+    pub span: mosaic_base::Span,
 }
 
 pub(crate) struct GesturePlan {
@@ -248,6 +262,7 @@ impl CompPlan {
                         ))),
                         fallible: *fallible,
                         inputs: text.inputs,
+                        only_computes: text.only_computes,
                         waits: call.needs_size,
                         id,
                         span: call.expr.span,
@@ -266,6 +281,11 @@ impl CompPlan {
                 value: planner.piece(&watch.value, root),
                 is_opaque: planner.source.facts.opaque[watch.value.expr.ty],
                 func: watch.func,
+                span: {
+                    let (value, block) = (watch.value.expr.span, program.funcs[watch.func].span);
+                    let is_before = value.file == block.file && value.end <= block.start;
+                    if is_before { value } else { block }
+                },
             })
             .collect();
 
@@ -300,6 +320,9 @@ impl CompPlan {
             states,
             defaults,
             mounts: decl.mounts.clone(),
+            title: (decl.page.iter())
+                .find(|(fact, _)| *fact == PageFact::Title)
+                .map(|(_, code)| planner.piece(code, root)),
             blocks: IndexVec::new(),
             services,
             contexts,
@@ -315,8 +338,12 @@ impl CompPlan {
             context_readers: Vec::new(),
             theme_readers: Readers::default(),
             size_readers: Readers::default(),
+            state_readers: Readers::default(),
             environment_readers: Readers::default(),
+            has_facts: (decl.cells.iter())
+                .any(|cell| matches!(cell.kind, CellKind::Environment(_))),
             uses_size: decl.uses_size.unwrap_or_default(),
+            uses_state: (decl.cells.iter()).any(|cell| matches!(cell.kind, CellKind::SelfIs(_))),
             gesture: match &decl.kind {
                 CompKind::Gesture { phase, phases } => Some(GesturePlan {
                     phase: index(*phase),
@@ -414,6 +441,7 @@ impl CompPlan {
                     // Until it is known, it is that of the window.
                     f(&mut self.environment_readers);
                 }
+                CellKind::SelfIs(_) => f(&mut self.state_readers),
                 _ => {}
             }
         }
@@ -522,11 +550,13 @@ impl<'p> Planner<'p> {
         let mut deps = Vec::new();
         let decl = &program.comps[self.comp];
         for cell in &reads.direct {
-            if matches!(
-                decl.cells[*cell].kind,
-                CellKind::SelfWidth | CellKind::SelfHeight
-            ) {
-                deps.push(Dep::Size);
+            let own = match decl.cells[*cell].kind {
+                CellKind::SelfWidth | CellKind::SelfHeight => Some(Dep::Size),
+                CellKind::SelfIs(_) => Some(Dep::State),
+                _ => None,
+            };
+            if let Some(own) = own {
+                deps.push(own);
                 continue;
             }
             let place = facts.places[self.comp][*cell];
@@ -579,8 +609,11 @@ pub(crate) enum Environment {
     Height,
     Dark,
     ReducedMotion,
+    CanHover,
     Direction,
     Locale,
+    Fonts,
+    StorageProblem,
 }
 
 impl Environment {
@@ -590,8 +623,11 @@ impl Environment {
             "window.height" => Self::Height,
             "dark" => Self::Dark,
             "reduced_motion" => Self::ReducedMotion,
+            "can_hover" => Self::CanHover,
             "direction" => Self::Direction,
             "locale" => Self::Locale,
+            "fonts" => Self::Fonts,
+            "storage_problem" => Self::StorageProblem,
             _ => return None,
         })
     }

@@ -1,0 +1,46 @@
+//! Reading Markdown. What the module does in detail is tested beside its code; this is for all targets to do the same.
+
+import markdown
+import markdown.{Piece}
+
+const text: string =
+  "# Rice\n\nWash *it* [here](a.md \"b\") & `cook`.\n\n- [x] a\n- b\n\n1. c\n\n|d|e|\n|-|-:|\n|f|\n\n> [!TIP]\n> g\n\n## Rice\n```sh\nh\n```\n"
+
+test "blocks" {
+  let blocks = markdown.parse(text)
+  expect blocks.count == 8
+  expect blocks[0] == .heading(level: 1, id: "rice", text: [Piece("Rice")])
+  let pieces = [
+    Piece("Wash "),
+    Piece("it", italic: true),
+    Piece(" "),
+    Piece("here", href: "a.md"),
+    Piece(" & "),
+    Piece("cook", code: true),
+    Piece("."),
+  ]
+  expect blocks[1] == .paragraph(pieces)
+  let head = [[Piece("d")], [Piece("e")]]
+  expect blocks[4] == .table(columns: [.start, .end], head: head, rows: [[[Piece("f")], []]])
+  expect blocks[5] == .tag("tip", values: ["title": "Tip"], blocks: [.paragraph([Piece("g")])])
+  expect blocks[6] == .heading(level: 2, id: "rice-1", text: [Piece("Rice")])
+}
+
+test "what else a text gives" {
+  expect markdown.parts(text).map(part => part.id) == ["", "rice", "rice-1"]
+  expect markdown.parts(text)[2].text == "h"
+  expect markdown.summary(text) == "Wash it here & cook."
+  expect markdown.with_links(text, link: to => "/$to") == text.replace("a.md", with: "/a.md")
+}
+
+test "signs of other scripts" {
+  let title = "Größe & 数据 🎉"
+  expect markdown.parse("# $title") == [.heading(level: 1, id: "größe--数据-", text: [Piece(title)])]
+  expect markdown.parse("**「a」**b &#x1F98A;") == [.paragraph([Piece("**「a」**b 🦊")])]
+}
+
+test "a long text takes no longer for each of its letters" {
+  expect markdown.parse("[".repeated(20000)).count == 1
+  expect markdown.parse("*a **b ".repeated(5000)).count == 1
+  expect markdown.parse(">".repeated(20000)).count == 1
+}

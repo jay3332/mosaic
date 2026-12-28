@@ -1,6 +1,6 @@
 //! What components and everything else that a view can call look like from outside.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -50,7 +50,7 @@ impl<'a> Checker<'a> {
                 ItemKind::Gesture(ast) => self.gesture_signature(id, ast, module, def),
                 _ => continue,
             };
-            self.views.insert(id, Rc::new(sig));
+            self.views.insert(id, Arc::new(sig));
         }
         self.service_implementations();
     }
@@ -90,7 +90,7 @@ impl<'a> Checker<'a> {
         ty
     }
 
-    fn event_sig(&mut self, name: Ident, params: &'a [ast::Param], scope: &TypeScope) -> Rc<Sig> {
+    fn event_sig(&mut self, name: Ident, params: &'a [ast::Param], scope: &TypeScope) -> Arc<Sig> {
         let mut sigs: Vec<ParamSig> = Vec::with_capacity(params.len());
         for (i, param) in params.iter().enumerate() {
             let ty = self.declared_type(param, scope, "a parameter");
@@ -137,7 +137,7 @@ impl<'a> Checker<'a> {
                 span,
             });
         }
-        Rc::new(Sig {
+        Arc::new(Sig {
             name: name.name,
             generics: Vec::new(),
             params: sigs,
@@ -183,7 +183,7 @@ impl<'a> Checker<'a> {
         def: DefinitionId,
     ) -> ViewSig {
         if !self.modules[module].is_std {
-            self.modifier_place(ast.name.span, "intrinsic", "the standard library");
+            self.is_reserved(ast.name.span);
         }
         let scope = TypeScope::module(module);
         let target = match NodeKind::from_name(ast.name.name.as_str()) {
@@ -312,7 +312,7 @@ impl<'a> Checker<'a> {
             }
         }
         let names = members.into_iter().map(|(name, (what, _))| (name, what));
-        self.comps[comp].members = Rc::new(names.collect());
+        self.comps[comp].members = Arc::new(names.collect());
         declared
     }
 
@@ -439,7 +439,10 @@ impl<'a> Checker<'a> {
                 }
                 return;
             }
-            MemberKind::Semantics(_) | MemberKind::Spec(_) | MemberKind::View(_) => return,
+            MemberKind::Semantics(_)
+            | MemberKind::Page(_)
+            | MemberKind::Spec(_)
+            | MemberKind::View(_) => return,
         };
         what.private_in = self.private_in(comp, of);
         self.add_member(comp, name, what, members);
@@ -715,7 +718,7 @@ impl<'a> Checker<'a> {
             self.comps[comp].used.insert(Symbol::new(wanted));
         }
         let names = members.into_iter().map(|(name, (what, _))| (name, what));
-        self.comps[comp].members = Rc::new(names.collect());
+        self.comps[comp].members = Arc::new(names.collect());
         ViewSig {
             sig: view_sig(ast.name.name, Vec::new(), declared.params),
             prop_defs: declared.prop_defs,
@@ -810,8 +813,8 @@ pub(super) fn view_sig(
     name: Symbol,
     generics: Vec<mosaic_ir::GenericParam>,
     params: Vec<ParamSig>,
-) -> Rc<Sig> {
-    Rc::new(Sig {
+) -> Arc<Sig> {
+    Arc::new(Sig {
         name,
         generics,
         params,

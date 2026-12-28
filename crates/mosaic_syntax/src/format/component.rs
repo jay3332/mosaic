@@ -96,6 +96,10 @@ impl<'a> Walker<'a> {
                 self.tok(T::Semantics);
                 self.args(args, true);
             }
+            MemberKind::Page(args) => {
+                self.tok(T::Page);
+                self.args(args, true);
+            }
             MemberKind::Func(func) => self.func(func),
             MemberKind::Spec(spec) => self.spec(spec),
             MemberKind::View(stmt) => self.stmt(stmt),
@@ -234,7 +238,7 @@ impl<'a> Walker<'a> {
         self.expr_indented(cond, 2);
         self.space();
         let group = self.open();
-        self.row(2, rules, Self::style);
+        self.row(";", rules, Self::style);
         self.doc.close(group);
     }
 }

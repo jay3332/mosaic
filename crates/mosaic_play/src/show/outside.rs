@@ -8,10 +8,18 @@ use mosaic_interp::platform::{
 };
 use mosaic_interp::{Str, Trap};
 
+use mosaic_interp::value::Image;
+use mosaic_scene::{ImageRef, Picture};
+use mosaic_tools::stage::Offstage;
+
 use super::Wanted;
 
-/// Stands in for a system. What the program stores is there until another program starts, and the network is never there.
+/// Stands in for a system. What the program stores is there until another program starts, and the network is never there: the program hears
+/// that at once, or on a stage nothing at all.
 pub(super) struct Outside {
+    stage: Option<Offstage>,
+    /// How many of its open questions the page has heard of.
+    told: usize,
     /// Lines that the page hasn't heard of yet.
     pub printed: Vec<String>,
     /// What the program wants from the page.
@@ -27,15 +35,32 @@ pub(super) struct Outside {
 impl Outside {
     pub fn new(wanted: &Wanted<'_>) -> Self {
         Self {
+            stage: wanted.is_on_stage.then(|| Offstage::new(&wanted.around)),
+            told: 0,
             printed: Vec::new(),
             asked: Vec::new(),
             answers: VecDeque::new(),
             stored: HashMap::new(),
-            language: wanted.language.to_owned(),
+            language: wanted.around.language.clone(),
             random: wanted.seed,
-            epoch: wanted.epoch,
-            offset: wanted.offset,
+            epoch: wanted.around.time.at,
+            offset: wanted.around.time.offset,
         }
+    }
+
+    /// The person speaks another language now.
+    pub fn set_language(&mut self, language: &str) {
+        language.clone_into(&mut self.language);
+    }
+
+    /// Everything that the program has asked for and has no answer to, if there is more than the last time.
+    pub fn unanswered(&mut self) -> Option<Vec<String>> {
+        let all = &self.stage.as_ref()?.unanswered;
+        if all.len() == self.told {
+            return None;
+        }
+        self.told = all.len();
+        Some(all.clone())
     }
 
     fn ask(&mut self, what: &str, text: &str) {
@@ -62,6 +87,9 @@ impl Platform for Outside {
     }
 
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
+        if let Some(stage) = &mut self.stage {
+            return stage.start(id, request);
+        }
         let denied = FileFailure::Denied;
         let answer = match request {
             Request::Http { .. } => Answer::Http(Err(HttpFailure::Offline)),
@@ -71,7 +99,9 @@ impl Platform for Outside {
             // There is nobody else who could change something.
             Request::FileChanged(_) | Request::StoredChanged(_) => return Ok(()),
             Request::ChooseFiles { .. } => Answer::Files(Vec::new()),
-            Request::Notify { .. } | Request::SaveAs(..) => Answer::Agreed(false),
+            Request::AskToNotify | Request::Notify { .. } | Request::SaveAs(..) => {
+                Answer::Agreed(false)
+            }
             Request::Share { .. } => Answer::Shared(Sharing::Cancelled),
             Request::ReadClipboard => Answer::Text(None),
             Request::Foreign { function, .. } => {
@@ -83,11 +113,17 @@ impl Platform for Outside {
     }
 
     fn finished(&mut self) -> Option<(OperationId, Answer)> {
-        self.answers.pop_front()
+        match &mut self.stage {
+            Some(stage) => stage.finished(),
+            None => self.answers.pop_front(),
+        }
     }
 
     fn cancel(&mut self, id: OperationId) {
         self.answers.retain(|(other, _)| *other != id);
+        if let Some(stage) = &mut self.stage {
+            stage.cancel(id);
+        }
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {
@@ -101,8 +137,12 @@ impl Platform for Outside {
         }
     }
 
-    fn copy_text(&mut self, text: &str) {
+    fn copy_text(&mut self, text: &str) -> bool {
+        if let Some(stage) = &mut self.stage {
+            stage.copy_text(text);
+        }
         self.ask("copy", text);
+        true
     }
 
     fn set_title(&mut self, _: u32, title: &str) {
@@ -115,6 +155,11 @@ impl Platform for Outside {
 
     fn name(&self) -> &str {
         "web"
+    }
+
+    fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
+        // Without a stage, there are only those that the program makes itself.
+        self.stage.as_mut()?.picture(image, source)
     }
 
     fn language(&self) -> &str {

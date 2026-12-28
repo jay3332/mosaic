@@ -5,9 +5,9 @@ use crate::testing::TestFolder;
 
 const MANIFEST: &str = "name = \"garden\"\nversion = \"1.0.0\"\n";
 
-const GARDEN: &str = r#"export enum Gender { case female  case male }
+const GARDEN: &str = r#"export enum Gender { case female, case male }
 
-app Garden { title = "My garden"  window Main { Page(plants: 3, by: .female, name: raw "Ana") } }
+app Garden { title = "My garden"; window Main { Page(plants: 3, by: .female, name: raw "Ana") } }
 
 component Page {
   property plants: int

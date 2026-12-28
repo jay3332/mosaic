@@ -146,10 +146,19 @@ export extend float32 {
     let x = float(self)
     // The next term is smaller than half of the last digit.
     if x.abs() < 0.0004 { return self }
-    if x.is_nan() || x.abs() >= 100000000.0 { return x.sin().to_float32() }
-    let count = (x * 0.6366197723675814 + 0.5).floored()
+    var count = (x * 0.6366197723675814 + 0.5).floored()
     // The first number has 25 bits of π/2, so multiplying it is exact.
-    let a = (x - count * 1.5707963109016418) - count * 1.5893254773528196e-8
+    var a = (x - count * 1.5707963109016418) - count * 1.5893254773528196e-8
+    if !(x.abs() < 100000000.0) {
+      // Six parts of 2/π with 29 bits each. Their products with a `float32` are exact, and so is what is left of these without whole turns.
+      let (a1, b1) = plus(x * 0.6366197727620602 % 4.0, x * -3.9447882200366324e-10 % 4.0)
+      let (a2, b2) = pair_plus(a1, b1, x * -3.2607514111347406e-19 % 4.0)
+      let (a3, b3) = pair_plus(a2, b2, x * 2.2665978068126013e-28 % 4.0)
+      let (a4, b4) = pair_plus(a3, b3, x * -1.8556067867791066e-37 % 4.0)
+      let (a5, b5) = pair_plus(a4, b4, x * -7.031438860769249e-47 % 4.0)
+      count = (a5 + 0.5).floored()
+      a = ((a5 - count) + b5) * 1.5707963267948966
+    }
     let quadrant = count - (count * 0.25).floored() * 4.0
     let z = a * a
     let w = z * z

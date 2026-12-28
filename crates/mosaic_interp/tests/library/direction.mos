@@ -1,0 +1,284 @@
+//! Views with a direction of their own.
+
+func short(way: TextDirection) -> string = match way {
+  case .left_to_right => "ltr"
+  case .right_to_left => "rtl"
+}
+
+/// Says which way it runs, wherever it is.
+component Way {
+  property name: string
+  computed way: string = short(direction)
+  Text("$name:$way")
+}
+
+/// Its code reads the direction in every way that there is.
+component Reads {
+  property inner: TextDirection? = none
+  state pressed = "nothing"
+  func own(name: string) -> string = "$name:${short(direction)}"
+  Column {
+    Way("outside")
+    Row(id: "part", direction: inner, focusable: true, on key(k) => pressed = "key:${short(direction)}") {
+      Text("block:${short(direction)}")
+      Way("inside")
+      Text(own("member"))
+      for n in 1..2 { if direction is .right_to_left { Way("item$n") } }
+      Button("Press", on click => pressed = "click:${short(direction)}")
+      Row(direction: .left_to_right) {
+        Way("nested")
+        Text(["a"].map(name => "$name:${short(direction)}").join(""))
+      }
+    }
+    Text("pressed:$pressed")
+  }
+}
+
+component Changes {
+  state inner: TextDirection? = none
+  Column {
+    Reads(inner: inner)
+    Button("Right", on click => inner = .right_to_left)
+    Button("Left", on click => inner = .left_to_right)
+    Button("Around", on click => inner = none)
+  }
+}
+
+/// Gives its children a direction, although somebody else has written them.
+component Turned {
+  property children: View
+  Column(direction: .right_to_left) { children }
+}
+
+component Slots {
+  Turned {
+    Text("written:${short(direction)}")
+    Way("shown")
+  }
+}
+
+/// A component that is called with a direction runs so as a whole.
+component Called {
+  Column {
+    Way("one", direction: .right_to_left)
+    Reads(direction: .right_to_left)
+  }
+}
+
+component Places {
+  property inner: TextDirection? = none
+  Row(id: "all", width: 300px, height: 100px, align: .start) {
+    Row(id: "part", direction: inner, width: 200px, height: 50px, pad_start: 10px, pad_end: 30px, align: .start) {
+      Box(id: "a", size: 20px)
+      Box(id: "b", size: 20px, offset_x: 5px)
+    }
+    Box(id: "after", size: 20px)
+  }
+}
+
+test "code in a view reads its direction" {
+  let view = render Changes()
+  for name in ["outside", "block", "inside", "member", "nested", "a"] { expect view.text.contains("$name:ltr") }
+  expect !view.text.contains("item1")
+  view.find(.button, "Right").click()
+  for name in ["block", "inside", "item1", "item2"] { expect view.text.contains("$name:rtl") }
+  // A function of the component runs where the component is, and not where it is called.
+  for name in ["outside", "member", "nested", "a"] { expect view.text.contains("$name:ltr") }
+  view.find(.button, "Press").click()
+  expect view.text.contains("pressed:click:rtl")
+  view.by_id("part").focus()
+  view.press(.left)
+  expect view.text.contains("pressed:key:rtl")
+  view.find(.button, "Left").click()
+  for name in ["block", "inside", "nested"] { expect view.text.contains("$name:ltr") }
+}
+
+test "a direction that is none is that of what is around the view" with { direction: .right_to_left } {
+  let view = render Changes()
+  for name in ["outside", "block", "inside", "member", "item1"] { expect view.text.contains("$name:rtl") }
+  for name in ["nested", "a"] { expect view.text.contains("$name:ltr") }
+  view.find(.button, "Left").click()
+  for name in ["block", "inside"] { expect view.text.contains("$name:ltr") }
+  for name in ["outside", "member"] { expect view.text.contains("$name:rtl") }
+  view.find(.button, "Around").click()
+  for name in ["block", "inside", "item2"] { expect view.text.contains("$name:rtl") }
+}
+
+test "what a component shows for somebody else has its direction" {
+  let view = render Slots()
+  expect view.text.contains("written:ltr") && view.text.contains("shown:rtl")
+}
+
+test "a component that is called with a direction runs so as a whole" {
+  let view = render Called()
+  for name in ["one", "outside", "block", "inside", "member"] { expect view.text.contains("$name:rtl") }
+  expect view.text.contains("nested:ltr")
+}
+
+test "a view with a direction lays out what is in it" {
+  // The way around, the way of the view, and where the left sides of the views are.
+  let ways: List<(TextDirection, TextDirection?, px, px, px, px)> = [
+    (.left_to_right, none, 0px, 200px, 10px, 35px),
+    // The view's own place goes by the direction around it.
+    (.left_to_right, .right_to_left, 0px, 200px, 170px, 145px),
+    (.right_to_left, .left_to_right, 100px, 80px, 110px, 135px),
+    (.right_to_left, none, 100px, 80px, 270px, 245px),
+  ]
+  for (direction, inner, part, after, a, b) in ways {
+    let view = render Places(inner: inner) with { direction }
+    let start = view.by_id("all").bounds.x
+    expect view.by_id("part").bounds.x - start == part && view.by_id("after").bounds.x - start == after
+    expect view.by_id("a").bounds.x - start == a && view.by_id("b").bounds.x - start == b
+  }
+}
+
+/// It has a direction of its own, unless `way` is `none`.
+component Wrapped {
+  property way: TextDirection?
+  property is_bare: bool = false
+  if is_bare {
+    Row(id: "root", width: 100px) { Side() }
+  } else {
+    Row(id: "root", width: 100px, direction: way) { Side() }
+  }
+}
+
+component Side { Text(if direction is .right_to_left { "left" } else { "right" }, width: 20px, id: "side") }
+
+component Twice {
+  property way: TextDirection?
+  Wrapped(way, direction: .right_to_left)
+}
+
+component Nearest {
+  property number: int
+  match number {
+    case 0 => Wrapped(way: .left_to_right, direction: .right_to_left)
+    case 1 => Wrapped(way: none, direction: .right_to_left)
+    case 2 => Wrapped(way: .left_to_right, is_bare: true, direction: .right_to_left)
+    case 3 => Twice(way: none, direction: .left_to_right)
+    case _ => Twice(way: .left_to_right, direction: .right_to_left)
+  }
+}
+
+test "the nearest direction counts, for what is read and for what is laid out" {
+  for (number, side) in ["right", "left", "left", "left", "right"].enumerated() {
+    let view = render Nearest(number)
+    let start = view.by_id("side").bounds.x - view.by_id("root").bounds.x
+    expect view.by_id("side").label == side
+    expect start == if side == "left" { 80px } else { 0px }
+  }
+}
+
+/// Each child begins where the last one ended.
+layout Chain {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var x = 0px
+    for child in children {
+      child.place(x: x, y: 0px)
+      x += child.width
+    }
+    return Size(x, 20px)
+  }
+}
+
+/// Things that go by where a line begins: the pointer, arrow keys, scrolling and places that a program gives.
+component Hands {
+  property way: TextDirection?
+  state at = 0px
+  state moved = 0px
+  state steps = 0
+  Column(direction: way, width: 200px) {
+    Box(id: "pad", width: 200px, height: 20px, on pointer_down(p) => at = p.position.x, on drag(d) => moved = d.offset.x)
+    Row(id: "dial", focusable: true, on increment => steps += 1, on decrement => steps -= 1) { Text("dial") }
+    Row(focus_group: .horizontal) {
+      Button(id: "first", on click => {}) { "a" }
+      Button(id: "second", on click => {}) { "b" }
+    }
+    Scroll(id: "strip", axis: .horizontal, width: 100px) { Box(id: "long", width: 300px, height: 20px) }
+    Chain(id: "chain", width: 200px) {
+      Row(id: "one") { Box(width: 30px, height: 20px) }
+      Row(id: "two", direction: .left_to_right) { Box(width: 50px, height: 20px) }
+      Row(id: "three", direction: .right_to_left) { Box(width: 20px, height: 20px) }
+    }
+    Text("at $at, moved $moved, steps $steps", id: "all")
+  }
+}
+
+test "the pointer, keys, scrolling and places go by the direction of the view" {
+  for way in [TextDirection.left_to_right, .right_to_left] {
+    for around in [TextDirection.left_to_right, .right_to_left] {
+      let view = render Hands(way) with { direction: around }
+      let is_right = way is .right_to_left
+      view.by_id("pad").drag(by: Point(30px, 0px))
+      view.by_id("dial").focus()
+      view.press(.right)
+      expect view.by_id("all").text == "at 100px, moved 30px, steps ${if is_right { -1 } else { 1 }}"
+      view.by_id("first").focus()
+      view.press(if is_right { .left } else { .right })
+      expect view.by_id("second").focused
+      let strip = view.by_id("strip").bounds
+      view.by_id("strip").scroll(by: Point(40px, 0px))
+      let long = view.by_id("long").bounds
+      expect if is_right { long.x + long.width - strip.x - strip.width } else { strip.x - long.x } == 40px
+      let chain = view.by_id("chain").bounds
+      let from = (id: string) => if is_right {
+        chain.x + chain.width - view.by_id(id).bounds.x - view.by_id(id).bounds.width
+      } else {
+        view.by_id(id).bounds.x - chain.x
+      }
+      expect from("one") == 0px && from("two") == 30px && from("three") == 80px
+    }
+  }
+}
+
+component Notes {
+  property way: TextDirection?
+  Column(direction: way, width: 300px, align: .center) {
+    Box(id: "marked", width: 100px, height: 20px) {
+      Layer(id: "below", anchor: .below) { Box(width: 40px, height: 10px) }
+      Layer(id: "after", anchor: .after, direction: .left_to_right) { Word(label: "after") }
+      Layer(id: "edge", anchor: .window_start) { Word(label: "edge") }
+    }
+  }
+}
+
+component Word {
+  property label: string
+  Text(if direction is .right_to_left { "$label: right" } else { "$label: left" })
+}
+
+test "layers go beside a view by its direction, and have it inside" {
+  for way in [TextDirection.left_to_right, .right_to_left] {
+    for around in [TextDirection.left_to_right, .right_to_left] {
+      let view = render Notes(way) with { direction: around } at (600px, 400px)
+      let is_right = way is .right_to_left
+      let at = view.by_id("marked").bounds
+      let below = view.by_id("below").bounds
+      let after = view.by_id("after").bounds
+      let edge = view.by_id("edge").bounds
+      expect if is_right { below.x + below.width == at.x + at.width } else { below.x == at.x }
+      expect if is_right { (after.x + after.width).rounded() == at.x } else { after.x == at.x + at.width }
+      expect if is_right { (edge.x + edge.width).rounded() == 600px } else { edge.x == 0px }
+      expect view.text.contains(if is_right { "edge: right" } else { "edge: left" })
+      expect view.text.contains("after: left")
+    }
+  }
+}
+
+component Listing {
+  Column(direction: .right_to_left, width: 300px) {
+    Text("קוד", id: "words")
+    Column(id: "listing") { Code("let a = 1\n  let b = 2", block: true) }
+  }
+}
+
+test "code runs from left to right on every page" {
+  for around in [TextDirection.left_to_right, .right_to_left] {
+    let view = render Listing() with { direction: around } at (300px, 300px)
+    let block = view.by_id("listing").bounds
+    let code = view.by_id("listing").find(.text).bounds
+    expect block.width == 300px && code.width < 200px
+    expect code.x == block.x + 16px
+  }
+}

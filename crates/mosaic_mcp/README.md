@@ -20,7 +20,10 @@ Most agents take these lines, each in a file of its own, such as `.mcp.json` in 
 { "mcpServers": { "mosaic": { "command": "mosaic", "args": ["mcp"] } } }
 ```
 
-Agents that don't start their servers in the project need its folder after `mcp`. `mosaic mcp --http 8000` is for those that can only
+Agents that don't start their servers in the project need its folder after `mcp`. Without it, the server takes the project that some of
+them name in a variable, and else the folder where it was started. If that is the folder of a plugin, a home folder or the whole disk,
+the first whole path in a call decides: the repository around it is the project from then on. `mosaic check --edited` answers their hooks
+(`src/edited.rs`). `mosaic mcp --http 8000` is for those that can only
 connect to an address, and prints it: `http://127.0.0.1:8000/` with a random word behind it, which is another one each time.
 `--key <word>` chooses the word, for an address that stays the same in the settings of an agent.
 
@@ -32,11 +35,13 @@ connect to an address, and prints it: `http://127.0.0.1:8000/` with a random wor
 | `server` | What each request gives, and the thread that does the work of the tools |
 | `stdio`, `http` | How messages come and go |
 | `tools` | The tools: descriptions, parameters, and which function of `mosaic_tools` does it |
-| `seeing` | What `tree` and `render` show, on a stage of `mosaic_tools` |
+| `seeing` | What `tree`, `render`, `why` and `diff` show, on a stage of `mosaic_tools` |
 | `problems` | What `check` answers |
 | `project` | Open packages, and the folder that nothing leaves |
 | `skills` | The guides in `skills/`, which `build.rs` puts into the program |
 | `install` | Copies of them in the folders of agents |
+| `settings` | The server in the settings of programs without plugins |
+| `edited` | What hooks hear after each change |
 
 ## How it works
 
@@ -49,7 +54,7 @@ after `fix` has to see what `fix` has written. Everything else is answered at on
 open. Before each call it is looked which files have changed.
 
 **Words are expensive.** The descriptions of all tools are in every request that an agent makes, so they say only what a model can't guess:
-800 tokens with the instructions. The answers are those of the commands, except for `check`, which leaves out frames and marks and so needs
+1,060 tokens with the instructions. The answers are those of the commands, except for `check`, which leaves out frames and marks and so needs
 30 percent less. No text has more than 32,000 bytes. `npm run tokens` in `tests/client` counts all of it.
 
 **Nothing from outside of the project** gets into an answer. An agent often may read less than the programs that it starts, and with HTTP

@@ -4,6 +4,8 @@
 mod common;
 #[path = "common/made.rs"]
 mod made;
+// `vulkan.rs` has this file in a module of the same name.
+#[allow(clippy::module_inception)]
 #[path = "common/programs.rs"]
 mod programs;
 #[path = "../../mosaic_shader/tests/common/mod.rs"]
@@ -139,6 +141,7 @@ fn without_a_shader_the_picture_is_the_same() {
             key: 99,
             glsl: ["nonsense"; 2],
             metal: "nonsense",
+            spirv: [&[]; 2],
             runner: &mosaic_gpu::SHADERS,
         }),
     ] {

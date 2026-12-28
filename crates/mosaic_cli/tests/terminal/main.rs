@@ -9,12 +9,15 @@ mod common;
 mod emulator;
 mod everything;
 mod gallery;
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
 #[path = "../../../mosaic_tui/tests/terminal/picture.rs"]
 mod picture;
 mod play;
 #[path = "../../../mosaic_tui/tests/terminal/random.rs"]
 mod random;
 mod running;
+mod runs;
 #[path = "../../../mosaic_tui/tests/terminal/session.rs"]
 mod session;
 mod stage;

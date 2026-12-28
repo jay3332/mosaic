@@ -2,30 +2,16 @@
 // target/, or MOSAIC_PROGRAM.
 
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import protocol from 'vscode-languageserver-protocol/node';
+import { missing, program } from './program.mjs';
 
 const { createProtocolConnection, ErrorCodes, SemanticTokenModifiers, SemanticTokenTypes } = protocol;
 const here = path => fileURLToPath(new URL(path, import.meta.url));
 
-function findServer() {
-  if (process.env.MOSAIC_PROGRAM) return process.env.MOSAIC_PROGRAM;
-  const suffix = process.platform === 'win32' ? '.exe' : '';
-  const built = ['debug', 'release']
-    .map(kind => here(`../../../target/${kind}/mosaic${suffix}`))
-    .map(path => ({ path, stats: statSync(path, { throwIfNoEntry: false }) }))
-    .filter(({ stats }) => stats?.isFile())
-    .sort((a, b) => b.stats.mtimeMs - a.stats.mtimeMs);
-  return built[0]?.path;
-}
-
-const program = findServer();
-// A program without the language server ends at once. With one, it ends because there is no input.
-const missing = !program ? 'mosaic is not built'
-  : /no command/.test(spawnSync(program, ['lsp'], { input: '', encoding: 'utf8', timeout: 10_000 }).stderr) && 'mosaic has no language server yet';
 const manifest = JSON.parse(readFileSync(here('../package.json'), 'utf8'));
 const source = readFileSync(here('../src/server.ts'), 'utf8');
 
@@ -96,9 +82,17 @@ describe('mosaic lsp', { skip: missing }, () => {
     assert.equal(text.split('\n')[start.line].slice(start.character, end.character), 'Text');
   });
 
-  test('has a preview, or says that it has none, for which the extension has a message', async () => {
-    const params = { textDocument: { uri }, position: { line: 0, character: 0 } };
-    const answer = await connection.sendRequest('mosaic/preview', params).catch(error => error);
-    assert.ok(answer?.url ?? answer?.code === ErrorCodes.MethodNotFound, String(answer));
+  test('says what a preview shows, or that it has none, for which the extension has a sentence', async t => {
+    const ask = have => connection.sendRequest('mosaic/preview', { textDocument: { uri }, position: { line: 2, character: 4 }, have });
+    const answer = await ask().catch(error => error);
+    if (answer?.code === ErrorCodes.MethodNotFound) return t.skip('this one is older than the preview');
+    assert.equal(typeof answer.revision, 'number', String(answer));
+    assert.equal('gone' in answer, false, 'without `have`, these are all files');
+    const { text, path } = answer.files.find(file => file.uri === uri);
+    assert.match(path, /\.mos$/);
+    assert.match(text, /Text/);
+    assert.match(answer.component, /\w+\.\w+$/);
+    const { files, gone } = await ask(answer.revision);
+    assert.deepEqual([files, gone], [[], []]);
   });
 });

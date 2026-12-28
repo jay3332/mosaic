@@ -9,7 +9,7 @@ mod random;
 mod scenes;
 
 use common::compare;
-use mosaic_paint::{Color, Layer, Painter, Pixmap, Point, RRect, Rect, Renderer, png};
+use mosaic_paint::{Color, IRect, Layer, Painter, Pixmap, Point, RRect, Rect, Renderer, png};
 use scenes::{HEIGHT, WIDTH};
 
 fn save(name: &str, pixmap: &Pixmap) {
@@ -76,6 +76,69 @@ fn blurs_match() {
     assert!(problems.is_empty(), "{problems:#?}");
 }
 
+/// Glass that is only a few pixels high or wide, everywhere on the coarser grid of a strong blur. The outermost pixels of that grid may be
+/// hardly covered, but what is behind the glass there has to count as much as in software.
+#[test]
+fn blurs_of_strips_match() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    let mut software = Renderer::new();
+    let (width, height) = (420, 340);
+    let mut problems = Vec::new();
+    for sigma in [5.0, 7.0, 16.0, 35.0, 70.0, 200.0, 500.0] {
+        for is_upright in [false, true] {
+            let strips = (0..120).map(|i| {
+                let (long, short) = (9 + i % 13, 1 + i * 7 % 19);
+                let (x, y) = (i % 12 * 35 + i % 3, i / 12 * 33 + i * 5 % 11);
+                if is_upright {
+                    IRect::new(x, y, short, long)
+                } else {
+                    IRect::new(x, y, long, short)
+                }
+            });
+            let draw = |p: &mut dyn Painter| {
+                // Lines along the strips, of which each is unlike its neighbors.
+                for i in 0..u32::max(width, height) {
+                    let color = Color::hex(i.wrapping_mul(2_654_435_761) | 255);
+                    let (at, all) = (i as f32, width.max(height) as f32);
+                    p.fill_rect(
+                        if is_upright {
+                            Rect::new(at, 0.0, 1.0, all)
+                        } else {
+                            Rect::new(0.0, at, all, 1.0)
+                        },
+                        color,
+                    );
+                }
+                for strip in strips.clone() {
+                    p.backdrop_blur(&Rect::from(strip).into(), sigma);
+                }
+            };
+            let mut right = Pixmap::new(width, height);
+            let all = right.bounds();
+            draw(&mut software.paint(&mut right, all));
+            let other = gpu.picture(width, height, |p| draw(p)).unwrap();
+            let far = |strip: &IRect| {
+                let rows = strip.top..strip.bottom;
+                let places = rows.flat_map(|y| (strip.left..strip.right).map(move |x| (x, y)));
+                let pairs = places.map(|(x, y)| (right.get(x, y), other.get(x, y)));
+                let far = pairs.flat_map(|(a, b)| {
+                    let pairs = a.to_le_bytes().into_iter().zip(b.to_le_bytes());
+                    pairs.map(|(a, b)| a.abs_diff(b))
+                });
+                far.max().unwrap_or(0)
+            };
+            let worst = strips.clone().max_by_key(far).unwrap();
+            println!("{sigma:5} {is_upright:5} {:3} {worst:?}", far(&worst));
+            if far(&worst) > 4 {
+                problems.push((sigma, far(&worst), worst));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
 #[test]
 fn scenes_match() {
     let Some(gpu) = common::gpu() else {
@@ -117,7 +180,8 @@ fn random_pictures_match() {
     let mut problems = Vec::new();
     let (mut sum, mut n) = (0.0, 0);
     let count = std::env::var("MOSAIC_RANDOM").map_or(600, |n| n.parse().unwrap());
-    for seed in 0..count {
+    let first: u64 = std::env::var("MOSAIC_FIRST").map_or(0, |n| n.parse().unwrap());
+    for seed in first..first + count {
         // Every fourth picture has senseless numbers. There is nothing to compare, but nothing may go wrong either.
         let wild = seed % 4 == 0;
         let draw = |p: &mut dyn Painter| {

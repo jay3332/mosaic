@@ -10,6 +10,7 @@ use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Idx, IndexVec, Span};
 use mosaic_ir::const_intrinsics::{chroma, color_hex, contrast, covered, hue, lightness, oklch};
 use mosaic_ir::opt::evaluate::{Evaluator, TokenValues};
+use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::visit::Visitor;
 use mosaic_ir::{Const, Expr, ExprKind, FuncBody, FuncId, ThemeId, TokenId, TypeTable};
 use mosaic_syntax::ast;
@@ -20,7 +21,7 @@ use crate::consts::STEPS;
 use crate::hash::{Map, Set};
 
 /// The contrast that text needs, and the one for lines around controls.
-pub(super) const TEXT: f64 = 4.5;
+pub(crate) const TEXT: f64 = 4.5;
 const LINE: f64 = 3.0;
 
 /// Two colors, one shown on the other.
@@ -41,6 +42,8 @@ impl Pair {
 /// The colors of a theme that is checked.
 pub(super) struct Colors {
     pub theme: ThemeId,
+    /// The theme in a window.
+    pub pile: PileId,
     pub values: TokenValues,
     pub is_dark: bool,
 }
@@ -83,7 +86,7 @@ impl Colors {
 }
 
 /// The nearest color of the same hue for which `is_enough` holds.
-pub(super) fn nearest(color: u32, is_enough: impl Fn(u32) -> bool) -> Option<u32> {
+pub(crate) fn nearest(color: u32, is_enough: impl Fn(u32) -> bool) -> Option<u32> {
     let (l, c, h) = (lightness(color), chroma(color), hue(color));
     let alpha = f64::from(color & 255) / 255.0;
     for alpha in [alpha, 1.0] {
@@ -114,7 +117,7 @@ pub(super) fn nearest(color: u32, is_enough: impl Fn(u32) -> bool) -> Option<u32
 }
 
 /// Two digits after the point, never more than there is.
-pub(super) fn shown_contrast(contrast: f64) -> String {
+pub(crate) fn shown_contrast(contrast: f64) -> String {
     format!("{}", (contrast * 100.0).floor() / 100.0)
 }
 
@@ -151,7 +154,7 @@ impl<'a> Checker<'a> {
                     is_line: false,
                 });
             }
-            let is_line = *name == "line_strong";
+            let is_line = matches!(*name, "line_strong" | "focus");
             if is_line || is_of(name, "text") {
                 pairs.extend(surfaces.iter().map(|behind| Pair {
                     front,
@@ -160,11 +163,36 @@ impl<'a> Checker<'a> {
                 }));
             }
         }
+        for front in self.colors_of_code() {
+            pairs.extend(surfaces.iter().map(|behind| Pair {
+                front,
+                behind: *behind,
+                is_line: false,
+            }));
+        }
         pairs
     }
 
+    /// The colors of the words in a program that is shown. What a theme adds to them can be anything, also a ground.
+    fn colors_of_code(&self) -> Vec<TokenId> {
+        let group = self.tokens.groups.get(&mosaic_base::Symbol::new("code"));
+        let (Some(group), Some(base)) = (group, self.std_theme("Base")) else {
+            return Vec::new();
+        };
+        let mut colors: Vec<TokenId> = group.values().copied().collect();
+        colors.retain(|id| {
+            self.program.tokens[*id].ty == TypeTable::COLOR && self.giver(base, *id).is_some()
+        });
+        colors.sort_unstable();
+        colors
+    }
+
     /// Reports pairs of colors without enough contrast. Gives the colors that can't be read, each with the theme.
-    pub(super) fn contrasts(&mut self, all: &[Colors]) -> BTreeSet<(ThemeId, TokenId)> {
+    pub(super) fn contrasts(
+        &mut self,
+        stacks: &Stacks,
+        all: &[Colors],
+    ) -> BTreeSet<(ThemeId, TokenId)> {
         let Some(surface) = self.color_called("surface") else {
             return BTreeSet::new();
         };
@@ -195,6 +223,7 @@ impl<'a> Checker<'a> {
         }
         let mut found = Contrasts {
             c: self,
+            stacks,
             all,
             pairs,
             surface,
@@ -233,6 +262,7 @@ impl<'a> Checker<'a> {
 
 struct Contrasts<'c, 'a, 's> {
     c: &'c Checker<'a>,
+    stacks: &'s Stacks,
     all: &'s [Colors],
     pairs: Vec<Pair>,
     surface: TokenId,
@@ -370,13 +400,13 @@ impl<'a> Contrasts<'_, 'a, '_> {
             };
             let kind = ExprKind::Const(Const::Color(color));
             let new = Expr::new(kind, TypeTable::COLOR, Span::default());
-            let of = &program.themes[colors.theme].values;
             let values = evaluator.tokens(|id| match id == say.token {
                 true => Some(&new),
-                false => of.get(id),
+                false => self.stacks.value(program, colors.pile, id),
             });
             let new = Colors {
                 theme: colors.theme,
+                pile: colors.pile,
                 values,
                 is_dark: colors.is_dark,
             };
@@ -488,6 +518,12 @@ impl<'a> Contrasts<'_, 'a, '_> {
                 worst.pair.least()
             ),
         );
+        if c.is_light_in_the_dark(theme) {
+            diagnostic = diagnostic.note(format!(
+                "nothing in {} says that it is dark, so the other colors are those of a light theme",
+                c.theme_shown(theme)
+            ));
+        }
         if let Some(cause) = say.instead_of {
             let made = [worst.pair.front, worst.pair.behind];
             let made = made.iter().copied().find(|token| {

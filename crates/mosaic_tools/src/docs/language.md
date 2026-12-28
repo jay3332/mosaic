@@ -148,7 +148,7 @@ component Save {
 
 ## import, as, export
 
-A file is a module. `export` shows something to others, together with the types that it names. `import cards.row.{Row as CardRow}` reads `src/cards/row.mos`. The library needs no import.
+A file is a module. `export` shows something to others, together with the types that it names. `import cards.row.{Row as CardRow}` reads `src/cards/row.mos`. The library needs no import, except for `markdown`: `import markdown.{Markdown}`.
 
 ```mosaic
 export struct Song { title: string }
@@ -181,7 +181,7 @@ struct Track {
 
 ## enum
 
-One of several cases, which may hold values. Write `.done` where the type is known and `Step.done` elsewhere, and take it apart with `match`. Without values, `Size.cases` lists all of them.
+One of several cases, which may hold values. Write `.done` where the type is known and `Step.done` elsewhere, and take it apart with `match`. A value can have a default, as in `case failed(code: int = 0)`. Without values, `Size.cases` lists all of them.
 
 ```mosaic
 enum Step {
@@ -293,7 +293,7 @@ component Panel {
 
 ## event
 
-What a component tells its parent, called like a function. With `?` nobody has to listen. An event gives no answer, so what a `key` handler returns is decided in the component.
+What a component tells its parent, called like a function. With `?` nobody has to listen, and `if remove != none` asks whether somebody does. An event gives no answer, so what a `key` handler returns is decided in the component.
 
 ```mosaic
 component Chip {
@@ -412,6 +412,22 @@ component Timer {
 }
 ```
 
+## page
+
+What is true of the page that the component is shown on: `title`, `description`, `picture`, `listed`, `about` and `also`. The title is that of the window on every target, and the rest is for search engines and links. Of several components that say something, the inner one counts. It has no layout and no effect.
+
+```mosaic
+component Recipe {
+  property name: string
+  property about: string
+  page(title: name, description: about)
+  Column(gap: space.md) {
+    Heading(name)
+    Text(about)
+  }
+}
+```
+
 ## context, provide, consume
 
 A `context` is a value for a part of the tree: `provide` sets it for everything inside, and `consume` reads it. `consume` also asks for a service, and `provide clock = TestClock() { … }` puts another one in its place.
@@ -497,7 +513,7 @@ The look of an app as tokens. A few knobs in `look` change all of them, single o
 
 ```mosaic
 theme Orchard {
-  look { hue = 140.0  accent_hue = 150.0  roundness = 1.5 }
+  look { hue = 140.0, accent_hue = 150.0, roundness = 1.5 }
   color { danger = oklch(0.55, 0.2, 25.0) }
   space { gutter: px = 20px }
 }
@@ -505,7 +521,7 @@ theme Orchard {
 
 ## raw
 
-Says that a color or distance is written out on purpose, instead of taken from the theme. Look for a token first: `mosaic docs tokens`.
+Says that a color or distance is written out on purpose, instead of taken from the theme. Look for a token first: `mosaic docs tokens`. It stands in front of the whole value, or of that of one branch.
 
 ```mosaic
 component Tape {
@@ -582,8 +598,11 @@ app Shop {
   route "/" => Text("Home")
   route "/product/:id" => Text("Product ${route.id}")
   window Main(width: 960px, min_width: 320px) { Router() }
+  on stop(problem) { storage.set("problem", problem.message) }
 }
 ```
+
+`on stop` runs once when the program has stopped, to save something. Nothing goes on afterwards.
 
 ## test, render, expect, with, at
 
@@ -806,7 +825,7 @@ const most: ByteSize = 10mb
 
 ## image
 
-A picture: `asset("logo.png")` from the files of the package, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, or `image.pixels(data, width: 2)` for red, green, blue and alpha of each pixel. An `Image` shows it.
+A picture: `asset("logo.png")` from the files of the package, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, or `image.pixels(data, width: 2)` for red, green, blue and alpha of each pixel. An `Image` shows it. `asset.text("notes.md")` is the text of a file of the package.
 
 ```mosaic
 component Portrait {
@@ -882,7 +901,7 @@ func read(text: string) -> List<Note> = json.decode<List<Note>>(text).or([])
 All cases of an enum in which none holds a value, in their order: `Size.cases`. `size.name` is the name of one.
 
 ```mosaic
-enum Size { case small  case medium  case large }
+enum Size { case small, case medium, case large }
 
 component Choice {
   state size: Size = .medium
@@ -920,6 +939,20 @@ component Panel {
 
 component Shelf {
   Panel(title: "Books", actions: Badge("New")) { Text("Emma") }
+}
+```
+
+## self.hovered, self.pressed, self.focused
+
+Whether the pointer, a press or the focus is somewhere in this component, for something inside that changes with it. For the look of one view itself, `when hovered { … }` is enough.
+
+```mosaic
+component Card {
+  property title: string
+  Column(pad: space.md, background: color.surface) {
+    Text(title, color: if self.hovered { color.accent } else { color.text })
+    if self.hovered || self.focused { Text("Open") }
+  }
 }
 ```
 

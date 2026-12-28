@@ -1,6 +1,6 @@
 //! `syntax`: what is written in another way than in other languages.
 
-use super::{Entry, error};
+use super::{Entry, error, warning};
 
 pub const ENTRIES: &[Entry] = &[
     error(
@@ -65,7 +65,7 @@ func area(width: int, height: int) -> int {
 enum Phase { work, rest }
 "#,
         r#"
-enum Phase { case work  case rest }
+enum Phase { case work, case rest }
 "#,
     ),
     error(
@@ -304,7 +304,7 @@ func double(int n) -> int = n * 2
 func double(n: int) -> int = n * 2
 "#,
     ),
-    error(
+    warning(
         "syntax.parens",
         "Conditions need no parentheses",
         "The braces already show where the condition of an `if` or `while` ends.",

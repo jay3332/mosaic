@@ -19,7 +19,7 @@ use crate::{
     font::{FontDb, FontId},
     geometry::Size,
     shape::Glyph,
-    style::{Direction, Overflow, ParagraphStyle, Span, TextStyle},
+    style::{Direction, Overflow, ParagraphStyle, Span, TextStyle, Wrap},
 };
 use block::{Part, Shaped};
 use lines::Fragment;
@@ -224,6 +224,8 @@ impl Paragraph {
             self.blocks.push(Block::default());
         }
         let mut at = 0u32;
+        // The last line break was a carriage return. A line feed right after it belongs to it, also in another span.
+        let mut returned = false;
         for span in spans {
             let color = span.style.color;
             let style = if span.style == (TextStyle { color, ..usual }) {
@@ -241,29 +243,38 @@ impl Paragraph {
             }
             // Without a short way out, because the compiler looks at many bytes at once then.
             let simple = |ok, b: u8| ok & b.is_ascii() & !matches!(b, 0x0A..=0x0D);
-            let mut chars = if text.bytes().fold(true, simple) {
+            let rest = if text.bytes().fold(true, simple) {
                 let chars = text.bytes().map(|b| Char::new(char::from(b)));
                 block.chars.extend(chars);
                 at += text.len() as u32;
                 ""
             } else {
                 text
-            }
-            .chars()
-            .peekable();
-            while let Some(c) = chars.next() {
+            };
+            for c in rest.chars() {
                 at += 1;
                 if !Char::new(c).is_newline() {
                     // Positions are 32 bits. Text of four billion characters doesn't fit in memory either.
                     block.chars.push(Char::new(c));
                     continue;
                 }
-                block.newline = 1;
-                if c == '\r' && chars.next_if_eq(&'\n').is_some() {
-                    at += 1;
-                    block.newline = 2;
+                if c == '\n' && returned && block.chars.is_empty() {
+                    returned = false;
+                    block.start = at;
+                    let last = self.blocks.len() - 1;
+                    let before = &mut self.blocks[last - 1];
+                    before.newline = 2;
+                    // The taller one decides how tall the line is.
+                    let line = |style: u16| self.looks[usize::from(style)].text.line;
+                    if line(style) > line(before.newline_style) {
+                        before.newline_style = style;
+                    }
+                    block = &mut self.blocks[last];
+                    continue;
                 }
-                push_part(block, style);
+                returned = c == '\r';
+                (block.newline, block.newline_style) = (1, style);
+                push_part(block, style, span.style.kept);
                 self.blocks.push(Block {
                     start: at,
                     ..Block::default()
@@ -271,7 +282,7 @@ impl Paragraph {
                 let last = self.blocks.len() - 1;
                 block = &mut self.blocks[last];
             }
-            push_part(block, style);
+            push_part(block, style, span.style.kept);
             self.spans.push(SpanEnd { end: at, color });
         }
         // A line break at the end of the text only starts a line when a caret has to go there.
@@ -380,7 +391,7 @@ impl Paragraph {
         }
     }
 
-    /// Width of the widest line if no line has to be broken.
+    /// Width of the widest line if no line has to be broken, with the spaces at its end.
     pub fn natural_width(&mut self, db: &mut FontDb) -> f32 {
         self.prepare(db);
         if let Some(natural) = self.natural {
@@ -410,6 +421,9 @@ impl Paragraph {
         self.prepare(db);
         if self.style.overflow != Overflow::Wrap {
             return 0.0;
+        }
+        if self.style.wrap == Wrap::Off {
+            return self.natural_width(db);
         }
         if let Some(least) = self.least {
             return least;
@@ -490,10 +504,17 @@ impl Paragraph {
         &self.style
     }
 
-    /// The direction that text without a direction of its own takes at a position: that of its hard line.
+    /// The direction of the hard line at a position. An empty one has that of the layout.
     pub fn direction_at(&self, index: usize) -> Direction {
         let block = &self.blocks[self.block_at(index)];
         match &block.shaped {
+            _ if block.chars.is_empty() && self.style.direction == Direction::Auto => {
+                if self.style.rtl {
+                    Direction::RightToLeft
+                } else {
+                    Direction::LeftToRight
+                }
+            }
             Some(s) if s.base == 1 => Direction::RightToLeft,
             _ => Direction::LeftToRight,
         }
@@ -520,11 +541,13 @@ impl Paragraph {
     }
 }
 
-fn push_part(block: &mut Block, style: u16) {
+/// Gives a style to the characters that have none yet. A line can break between two parts that are `kept` together each
+/// by itself.
+fn push_part(block: &mut Block, style: u16, kept: bool) {
     let end = block.len();
     match block.parts.last_mut() {
-        Some(last) if last.style == style => last.end = end,
         Some(last) if last.end == end => {}
+        Some(last) if last.style == style && !kept => last.end = end,
         None if end == 0 => {}
         _ => block.parts.push(Part { end, style }),
     }
@@ -532,6 +555,9 @@ fn push_part(block: &mut Block, style: u16) {
 
 /// Lines are broken to fit.
 fn wraps(style: &ParagraphStyle) -> bool {
+    if style.wrap == Wrap::Off {
+        return false;
+    }
     match style.overflow {
         Overflow::Wrap => true,
         Overflow::Ellipsis => style.max_lines != 1,

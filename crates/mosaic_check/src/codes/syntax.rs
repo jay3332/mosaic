@@ -108,7 +108,7 @@ func fits(size: int) -> bool = 0 < size && size < 100
     error(
         "syntax.character",
         "The character has no meaning here",
-        "Outside of strings and comments, a program has only letters, digits and a few signs. Some of the others can't even be seen, such as a no-break space that was copied from a web page.",
+        "Outside of strings and comments, a program has only letters, digits and a few signs. Some of the others can't even be seen, such as a no-break space that was copied from a web page. Some characters make a program look like another one, also in strings and comments. A comment or string that turns the direction of the text, for example with U+202E, has to turn it back before it ends, and a `//` comment can't hold a carriage return or U+2028, where some editors begin a new line. A name gets a warning if it looks like another one: if it has Latin letters and Cyrillic or Greek ones that all look like them, or if `é` in it is an `e` with an accent of its own.",
         r#"
 func sum(first: int, second: int) -> int = first + \
   second
@@ -387,18 +387,18 @@ component Counter {
     ),
     error(
         "syntax.mode",
-        "`raw` and `bind` stand in front of the whole value",
-        "They say how the argument is meant, so they come right after its name: `pad: raw 7px`, `value: bind name`.",
+        "`raw` and `bind` stand in front of a whole value",
+        "They say how an argument is meant, so they come right after its name: `pad: raw 7px`, `value: bind name`. In an `if` or `match` that is all of the argument, `raw` can also stand in front of the value of a branch.",
         r#"
 component Note {
   property wide: bool
-  Text("Hi", pad: if wide { raw 21px } else { raw 7px })
+  Text("Hi", pad: 7px + raw 21px)
 }
 "#,
         r#"
 component Note {
   property wide: bool
-  Text("Hi", pad: raw if wide { 21px } else { 7px })
+  Text("Hi", pad: if wide { raw 21px } else { space.sm })
 }
 "#,
     ),
@@ -469,12 +469,12 @@ func is_title(text: string, title: string) -> bool = match text {
     error(
         "syntax.reserved",
         "The word already has a meaning",
-        "Words such as `if`, `for`, `match` and `in` are part of the language, so nothing can have them as its name. After a dot they can be used.",
+        "Words such as `if`, `for`, `match` and `in` are part of the language, so nothing can have them as its name. After a dot they can be used. `intrinsic` is only for the standard library.",
         r#"
-enum Way { case in  case out }
+enum Way { case in, case out }
 "#,
         r#"
-enum Way { case inward  case outward }
+enum Way { case inward, case outward }
 "#,
     ),
     error(
@@ -495,18 +495,16 @@ func area(width: int, height: int) -> int {
     ),
     error(
         "syntax.separator",
-        "There are no commas between lines",
-        "Between braces, new lines separate the members, cases and arms. Commas are for parentheses and brackets.",
+        "A comma stands where a `;` belongs",
+        "Commas separate the parts of a list: arguments, fields, cases, the arms of a `match` and the values of a theme. Statements and the rules of a style that share a line have a `;` between them. On lines of their own, nothing stands between them.",
         r#"
-func label(count: int) -> string = match count {
-  case 0 => "Empty",
-  case _ => "$count tracks",
+template Quiet for Button {
+  when hovered { set opacity = 90%, set radius = radius.lg }
 }
 "#,
         r#"
-func label(count: int) -> string = match count {
-  case 0 => "Empty"
-  case _ => "$count tracks"
+template Quiet for Button {
+  when hovered { set opacity = 90%; set radius = radius.lg }
 }
 "#,
     ),

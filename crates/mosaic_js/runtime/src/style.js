@@ -18,7 +18,7 @@ export const paintText = (paint, side) => {
     if (p._tag === 4) return p._0.forEach(add);
     const { _tag: tag, _0: first } = p, stops = tag === 1 ? p._1 : p._3;
     if (!tag) first & 255 && layers.push(first);
-    else if (tag > 4) layers.push(`url(${JSON.stringify(first)}) 50%/cover`);
+    else if (tag > 4) layers.push(`url(${JSON.stringify(String(first))}) 50%/cover`);
     else if (stops.length === 1) add({ _tag: 0, _0: stops[0].$color });
     else if (stops.length) {
       const radius = p._2 > 0 ? Math.min(p._2, 1e7) : 0, across = Math.max(p._0, 1 - p._0), down = Math.max(p._1, 1 - p._1);
@@ -53,13 +53,13 @@ export const fontText = f => {
   return `${f.$italic ? 'italic ' : ''}${Math.min(Math.max(f.$weight, 1), 1e3)} ${size(f.$size, 1e4)}/${size(f.$line, 1e5)} ${families[family.toLowerCase()] || JSON.stringify(family) + ',' + families.system}`;
 };
 
-/** `grid-template-columns` */
-export const columnsText = tracks => {
-  const { _tag: tag, _0: value } = tracks;
-  return tag === 1 ? `repeat(auto-fill,minmax(min(${lengthText(value)},100%),1fr))`
-    : tag && value.length ? value.map(e => e._tag === 3 ? lengthText(e._0) : e._tag === 2 ? `minmax(0,${e._0 > 0 ? Math.min(e._0, 1e9) : 0}fr)` : 'max-content').join(' ')
-    : `repeat(${columnCount(tracks)},minmax(0,1fr))`;
-};
+/** The sizes of columns or rows. */
+export const sizesText = list => list.map(e =>
+  e._tag === 3 ? lengthText(e._0) : e._tag === 2 ? `minmax(0,${e._0 > 0 ? Math.min(e._0, 1e9) : 0}fr)` : 'max-content').join(' ');
+/** `grid-template-columns`, unless they are as many as fit. */
+export const columnsText = tracks => tracks._tag === 2 && sizesText(tracks._0) || `repeat(${columnCount(tracks)},minmax(0,1fr))`;
+/** `grid-template-rows` */
+export const rowsText = tracks => sizesText(tracks._0) || 'none';
 /** How many columns there are, if that doesn't depend on the space. */
 export const columnCount = tracks => tracks._tag ? tracks._0.length || 1 : Math.min(Math.max(tracks._0, 1), 1e3);
 

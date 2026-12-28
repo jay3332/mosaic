@@ -1,6 +1,6 @@
 //! What a view looks like, in CSS: everything that doesn't change where things are.
 
-use mosaic_abi::{Blend, Cursor, Fit, LineStyle, NodeKind, PropId, TextAlign};
+use mosaic_abi::{Blend, Cursor, Fit, LineStyle, NodeKind, PropId, TextAlign, TextWrap};
 use mosaic_ir::Expr;
 
 use super::layout::Look;
@@ -26,6 +26,8 @@ const CURSORS: &[&str] = &[
     "move",
     "ew-resize",
     "ns-resize",
+    "nesw-resize",
+    "nwse-resize",
     "not-allowed",
     "wait",
     "none",
@@ -41,7 +43,20 @@ const BLENDS: &[&str] = &[
     "difference",
 ];
 const LINES: &[&str] = &["solid", "dashed", "dotted"];
-const TEXT_ALIGNS: &[&str] = &["start", "center", "end", "justify"];
+/// Sides, because `start` in a browser is where the text itself starts, by its first letter.
+const TEXT_ALIGNS: &[&str] = &["left", "center", "right", "justify"];
+/// The same for pages that can be mirrored: `--start` and `--end` are the other way round where they are.
+const SIDED_ALIGNS: &[&str] = &["var(--start,left)", "center", "var(--end,right)", "justify"];
+/// The last line of a paragraph isn't stretched.
+const LAST_LINES: &[&str] = &["auto", "auto", "auto", "left"];
+const SIDED_LAST_LINES: &[&str] = &["auto", "auto", "auto", "var(--start,left)"];
+/// What the lines of a view do if what is in it goes from left to right, and if it goes from right to left. A view with a `direction` of its own
+/// takes one of these from the views around it.
+const TURNED_ALIGNS: [(&str, &str, &[&str]); 2] = [
+    ("--al", "--ll", TEXT_ALIGNS),
+    ("--ar", "--lr", &["right", "center", "left", "justify"]),
+];
+const TURNED_LAST_LINES: [&[&str]; 2] = [LAST_LINES, &["auto", "auto", "auto", "right"]];
 const FITS: &[&str] = &["cover", "contain", "fill", "none"];
 /// `Align` as a point of the box.
 const POINTS: &[&str] = &[
@@ -75,6 +90,9 @@ const _: () = assert!(CURSORS.len() == Cursor::ALL.len());
 const _: () = assert!(BLENDS.len() == Blend::ALL.len());
 const _: () = assert!(LINES.len() == LineStyle::ALL.len());
 const _: () = assert!(TEXT_ALIGNS.len() == TextAlign::ALL.len());
+const _: () = assert!(SIDED_ALIGNS.len() == TextAlign::ALL.len());
+const _: () = assert!(LAST_LINES.len() == TextAlign::ALL.len());
+const _: () = assert!(SIDED_LAST_LINES.len() == TextAlign::ALL.len());
 const _: () = assert!(FITS.len() == Fit::ALL.len());
 const _: () = assert!(POINTS.len() == mosaic_abi::Align::ALL.len());
 const _: () = assert!(SIDED.len() == POINTS.len());
@@ -84,12 +102,18 @@ const _: () = assert!(SIDED.len() == POINTS.len());
 pub(crate) struct Setting {
     /// The page can be shown from right to left.
     pub can_mirror: bool,
+    /// Some view has a `direction` of its own.
+    pub turns: bool,
     /// Some font in the program has `tracking`, so that every font has to say what it has.
     pub has_tracking: bool,
     /// Some font in the program has digits of equal width.
     pub has_figures: bool,
     /// Some font in the program draws every letter and sign apart, without ligatures.
     pub has_apart: bool,
+    /// Some text in the program is `.justify`, so that every alignment has to say what the last line does.
+    pub has_justified: bool,
+    /// Whether the lines of a `Span` are never higher than those of the text around it, if that is known.
+    pub is_lower: Option<bool>,
     /// The view has an element for a gradient that goes outward.
     pub has_helper: bool,
     /// The same, and it says how far that one reaches under the border.
@@ -98,12 +122,14 @@ pub(crate) struct Setting {
     pub isolates: bool,
     /// Views in it ask for its width: names for the components whose root it is.
     pub container: Option<String>,
-    /// The properties that `animate` moves. `None` is all that change.
-    pub moves: Option<Vec<&'static str>>,
+    /// The properties that `animate` moves.
+    pub moves: Vec<&'static str>,
     /// People press it, and it isn't a `<button>`.
     pub is_pressed: bool,
     /// Something in it can show its exit when it is gone, and is placed in it then.
     pub is_left: bool,
+    /// It covers something in the same `Box` that CSS would paint in front of it.
+    pub covers: bool,
     /// What `enter` and `exit` add to.
     pub normal: Normal,
     /// These ask for its opacity.
@@ -147,18 +173,43 @@ pub(crate) fn add(
     copy(PropId::Blend, "mix-blend-mode", Format::Word(BLENDS));
     copy(PropId::Z, "z-index", Format::Whole);
     copy(PropId::Color, "color", Format::Color);
-    copy(PropId::TextAlign, "text-align", Format::Word(TEXT_ALIGNS));
+    let (aligns, last_lines) = match setting.can_mirror {
+        true => (SIDED_ALIGNS, SIDED_LAST_LINES),
+        false => (TEXT_ALIGNS, LAST_LINES),
+    };
+    copy(PropId::TextAlign, "text-align", Format::Word(aligns));
+    if setting.has_justified {
+        copy(
+            PropId::TextAlign,
+            "text-align-last",
+            Format::Word(last_lines),
+        );
+    }
+    if setting.turns {
+        for ((name, last, aligns), last_lines) in TURNED_ALIGNS.into_iter().zip(TURNED_LAST_LINES) {
+            copy(PropId::TextAlign, name, Format::Word(aligns));
+            if setting.has_justified {
+                copy(PropId::TextAlign, last, Format::Word(last_lines));
+            }
+        }
+    }
     copy(PropId::CaretColor, "--caret", Format::Color);
     copy(PropId::SelectionColor, "--picked", Format::Color);
     copy(PropId::PlaceholderColor, "--hint", Format::Color);
     copy(PropId::Font, "font", Format::Font);
+    let points = if setting.can_mirror { SIDED } else { POINTS };
     if is_picture {
         copy(PropId::Fit, "object-fit", Format::Word(FITS));
+        copy(PropId::Align, "object-position", Format::Word(points));
     }
+    let degrees = match setting.normal.flips {
+        true => Format::IconDegrees,
+        false => Format::Degrees,
+    };
     for (prop, name, format, usual) in [
         (PropId::Cursor, "cursor", Format::Word(CURSORS), NOTHING),
         (PropId::Scale, "scale", Format::SignedNumber, "1"),
-        (PropId::Rotate, "rotate", Format::Degrees, "0deg"),
+        (PropId::Rotate, "rotate", degrees, "0deg"),
     ] {
         if let Some(text) = state.text(prop, format).filter(|text| text != usual) {
             look.set(name, text);
@@ -196,11 +247,10 @@ pub(crate) fn add(
     ];
     let is_placed = sticks.into_iter().any(|class| look.classes.has(class))
         || state.place.parent.has(Classes::REL);
-    if setting.is_left && !setting.has_helper && !is_placed {
+    if (setting.is_left || setting.covers) && !setting.has_helper && !is_placed {
         look.set("position", "relative");
     }
     background(look, kind, state, setting);
-    let points = if setting.can_mirror { SIDED } else { POINTS };
     if let Some(point) = state.text(PropId::TransformOrigin, Format::Word(points)) {
         look.set("transform-origin", point);
     }
@@ -210,6 +260,19 @@ pub(crate) fn add(
         } else {
             look.set("container", format!("{container}/inline-size"));
         }
+    } else if state.by_width && !state.is_empty && kind != NodeKind::Canvas {
+        look.set("contain", "inline-size");
+    }
+    // The style sheet would let the content count: `0%` is its height where nothing around has one, and it is the least height in a scroll.
+    if state.by_height && state.place.parent.has(Classes::COLUMN) {
+        look.set("flex-basis", "0px");
+        if state.limit(PropId::MinHeight).is_none() {
+            look.set("min-height", "0px");
+        }
+    }
+    // The lengths among its columns would count without this.
+    if state.by_width && kind == NodeKind::Grid {
+        look.set("contain-intrinsic-inline-size", "0px");
     }
     let selects = match state.test(PropId::Selectable) {
         Some(Test::True) => Some("text"),
@@ -256,18 +319,26 @@ pub(crate) fn add(
         (false, true) => look.set("text-decoration-line", "line-through"),
         (false, false) => {}
     }
-    if kind == NodeKind::Icon {
-        icon(look, state);
+    match kind {
+        NodeKind::Icon => icon(look, state, setting),
+        NodeKind::Span => span(look, state, setting),
+        _ => {}
     }
     if state.test(PropId::HoverOnly) == Some(Test::True) {
         look.set("pointer-events", "none");
     }
 }
 
-/// Adds what an image has that is an element in the view: how it fits, and corners like those of the view inside of its border.
-pub(crate) fn add_to_image(look: &mut Look, state: &State<'_, '_>) {
-    if let Some(fit) = state.text(PropId::Fit, Format::Word(FITS)) {
-        look.set("object-fit", fit);
+/// Adds what an image has that is an element in the view: how it fits and where it is, and corners like those of the view inside of its border.
+pub(crate) fn add_to_image(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
+    let points = if setting.can_mirror { SIDED } else { POINTS };
+    for (prop, name, words) in [
+        (PropId::Fit, "object-fit", FITS),
+        (PropId::Align, "object-position", points),
+    ] {
+        if let Some(text) = state.text(prop, Format::Word(words)) {
+            look.set(name, text);
+        }
     }
     let [top, end, bottom, start] = EDGES.map(|edge| state.length(edge));
     let edges = [
@@ -287,8 +358,39 @@ pub(crate) fn add_to_image(look: &mut Look, state: &State<'_, '_>) {
     }
 }
 
+/// A part of a text.
+fn span(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
+    if state.case(PropId::Wrap) == Some(TextWrap::Off as u8) {
+        look.set("white-space", "pre");
+    }
+    let raise = state.text(PropId::Raise, Format::SignedPx);
+    if let Some(raise) = raise.filter(|raise| raise != "0") {
+        // Not `vertical-align`, which makes the line higher.
+        look.set("position", "relative");
+        look.set("bottom", raise);
+    }
+    // A line is as high as that of the text, unless the font of a part has a higher one. For a browser every part has a say, and one in another
+    // font stands a little higher or lower. One without a height has none.
+    let line = state.part(PropId::Font, Part::FontLine, Format::Px);
+    if let Some(line) = line {
+        let line = if line == "0" { "0px".into() } else { line };
+        let line = match setting.is_lower {
+            Some(true) => "0".into(),
+            Some(false) => line,
+            None => format!("clamp(0px,({line} - 1lh)*1e5,{line})"),
+        };
+        look.set("line-height", line);
+    }
+}
+
 /// The style sheet of the elements draws lines of width 2.
-fn icon(look: &mut Look, state: &State<'_, '_>) {
+fn icon(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
+    if setting.can_mirror && state.test(PropId::Mirror) != Some(Test::False) {
+        let flip = state.part(PropId::Data, Part::IconMirrored, Format::Flip);
+        if let Some(flip) = flip.filter(|flip| flip != "1") {
+            look.set("--flip", flip);
+        }
+    }
     if state.test(PropId::Data) == Some(Test::Filled) {
         look.set("fill", "currentColor");
         look.set("stroke", "none");
@@ -405,15 +507,13 @@ fn offset(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
 /// `animate`, and `enter` where it is an animation of the style sheet. Such a one isn't there for people who want less motion, but for a fade.
 fn motion(look: &mut Look, state: &State<'_, '_>, setting: &Setting, enter: Option<&Expr>) {
     if let Some(motion) = state.text(PropId::Animate, Format::Motion) {
-        let all = match &setting.moves {
-            None => motion,
-            Some(names) if names.is_empty() => "none".into(),
-            Some(names) => {
-                let each = names.iter().map(|name| format!("{name} {motion}"));
-                each.collect::<Vec<_>>().join(",")
-            }
-        };
-        look.set("transition", all);
+        // `all` would also move what only a browser moves, what is inherited, and what the runtime writes: where a layer or the child of a `layout` is.
+        let each = setting.moves.iter().map(|name| format!("{name} {motion}"));
+        let all = each.collect::<Vec<_>>().join(",");
+        look.set(
+            "transition",
+            if all.is_empty() { "none".into() } else { all },
+        );
     }
     let Some(Val::Const(constant)) = state.get(PropId::Enter) else {
         return;
@@ -472,24 +572,4 @@ pub(crate) const fn moved(prop: PropId) -> &'static [&'static str] {
         P::Color => &["color"],
         _ => &[],
     }
-}
-
-/// Whether a browser would move this from one value to the next, which `animate` doesn't do.
-pub(crate) const fn would_move(prop: PropId) -> bool {
-    use PropId as P;
-    matches!(
-        prop,
-        P::Fill
-            | P::Aspect
-            | P::Z
-            | P::Columns
-            | P::Font
-            | P::TransformOrigin
-            | P::MaxLines
-            | P::ColumnSpan
-            | P::RowSpan
-            | P::StrokeWidth
-            | P::CaretColor
-            | P::Data
-    )
 }

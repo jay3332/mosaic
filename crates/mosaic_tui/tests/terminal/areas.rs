@@ -1,7 +1,7 @@
 //! What is filled: boxes with some lines, frames, and the areas of drawings.
 
 use mosaic_abi::{Anchor, NodeKind, PropId};
-use mosaic_scene::{Cap, FillRule, Paint, Path, Point, Rect, Size, Stroke, Value};
+use mosaic_scene::{Cap, FillRule, Join, Paint, Path, Point, Rect, Size, Stroke, Value};
 
 use mosaic_tui::{Capabilities, Depth};
 
@@ -77,15 +77,25 @@ fn frames_that_are_filled() {
 /// The bars of a chart have clean edges, wherever they are, and hide the lines behind them.
 #[test]
 fn bars_of_a_drawing() {
+    // A dark one is as clear as one that shines.
+    for color in [0x20_60e0, 0x5c_831b] {
+        bars_in(color);
+    }
+}
+
+fn bars_in(color: u32) {
+    let paint = Paint::Solid(color << 8 | 0xff);
     let mut world = World::new(16, 8);
-    world.host.draw = Some(Box::new(|_, canvas, size: Size| {
+    world.host.draw = Some(Box::new(move |_, canvas, size: Size| {
         for n in 0..4 {
             let y = n as f32 * 32.0 + 7.0;
             let line = Stroke {
                 width: 1.0,
                 color: 0x8080_80ff,
                 cap: Cap::Butt,
+                join: Join::Miter,
                 dash: Vec::new(),
+                dash_offset: 0.0,
             };
             canvas.line(Point::new(0.0, y), Point::new(size.width, y), line);
         }
@@ -94,25 +104,41 @@ fn bars_of_a_drawing() {
                 origin: Point::new(n as f32 * 41.0 + 5.7, 18.3),
                 size: Size::new(21.1, size.height - 18.3),
             };
-            canvas.fill_rect(bar, &Paint::Solid(0x2060_e0ff), 3.0);
+            // One of them is a path that is round at its end only, as in the charts of the library.
+            if n != 1 {
+                canvas.fill_rect(bar, &paint, 3.0);
+                continue;
+            }
+            let (left, top) = (bar.origin.x, bar.origin.y);
+            let (right, bottom) = (left + bar.size.width, top + bar.size.height);
+            let at = mosaic_paint::Point::new;
+            let mut path = Path::new();
+            path.move_to(at(left, bottom));
+            path.line_to(at(left, top + 4.0));
+            path.quad_to(at(left, top), at(left + 4.0, top));
+            path.line_to(at(right - 4.0, top));
+            path.quad_to(at(right, top), at(right, top + 4.0));
+            path.line_to(at(right, bottom));
+            path.close();
+            canvas.fill_path(path, &paint, FillRule::NonZero);
         }
     }));
     world.add(&view(NodeKind::Canvas).size(128.0, 128.0));
     world.check();
-    let blue = Color::Rgb(0x20_60e0);
+    let filled = Color::Rgb(color);
     for y in 0..8 {
         for x in 0..16 {
             let cell = world.terminal.cell(x, y);
             // Nothing is a mixture.
             for color in [&cell.pen.fg, &cell.pen.bg] {
-                let is_known = [blue, Color::Own, Color::Rgb(0x80_8080)].contains(color);
+                let is_known = [filled, Color::Own, Color::Rgb(0x80_8080)].contains(color);
                 assert!(is_known, "{color:?} at {x}, {y}\n{}", world.terminal.text());
             }
         }
     }
     // Nothing of the lines is in front of a bar.
     let inside = world.terminal.cell(2, 6);
-    assert_eq!((inside.text.trim(), inside.pen.bg), ("", blue));
+    assert_eq!((inside.text.trim(), inside.pen.bg), ("", filled));
     // Corners are as high as what is between them.
     let letters: Vec<char> = world.terminal.line(1).chars().collect();
     for pair in letters.windows(2) {
@@ -199,7 +225,9 @@ fn drawings_in_few_colors() {
                 width: 18.0,
                 color: blue,
                 cap: Cap::Butt,
+                join: Join::Miter,
                 dash: Vec::new(),
+                dash_offset: 0.0,
             };
             canvas.stroke_circle(Point::new(80.0, 80.0), 60.0, ring);
             let bar = |x: f32, y: f32| Rect {
@@ -240,22 +268,70 @@ fn drawings_in_few_colors() {
                     black.push((x, y, cell.clone()));
                 }
                 if cell.text.trim().is_empty() {
-                    found.insert(cell.pen.bg.clone());
+                    found.insert(cell.pen.bg);
                 } else {
-                    found.insert(cell.pen.fg.clone());
-                    found.insert(cell.pen.bg.clone());
+                    found.insert(cell.pen.fg);
+                    found.insert(cell.pen.bg);
                 }
             }
         }
         let shaded = screen.cell(35, 5);
         assert_eq!(shaded.text, "░", "{}", screen.text());
         found.retain(|color| !matches!(color, Color::Own));
-        let expected = [shaded.pen.fg.clone(), Color::Number(4)];
+        let expected = [shaded.pen.fg, Color::Number(4)];
         assert!(
             found.iter().all(|color| expected.contains(color)),
             "{found:?} on {own}\n{}\n{black:?}",
             screen.text()
         );
+    }
+}
+
+/// Strong rings and a disc on something pale. That is gray with 16 colors, and the soft edges are no third color.
+#[test]
+fn a_pale_drawing_in_few_colors() {
+    for background in [0x1313_16ff, 0xfbfb_fcff] {
+        let mut world = World::with(40, 20, Abilities::default(), |c| Capabilities {
+            colors: Depth::Ansi,
+            background,
+            ..c
+        });
+        world.host.draw = Some(Box::new(|_, canvas, size: Size| {
+            let all = Rect {
+                origin: Point::new(0.0, 0.0),
+                size,
+            };
+            canvas.fill_rect(all, &Paint::Solid(0xa9e4_eeff), 0.0);
+            let unit = size.width / 12.0;
+            for n in 1..7 {
+                let ring = Stroke {
+                    width: unit * 0.32,
+                    color: 0x0055_5fff,
+                    cap: Cap::Butt,
+                    join: Join::Miter,
+                    dash: Vec::new(),
+                    dash_offset: 0.0,
+                };
+                let middle = Point::new(size.width * 0.38, size.height * 0.62);
+                canvas.stroke_circle(middle, n as f32 * unit, ring);
+            }
+            let spot = Point::new(size.width * 0.78, size.height * 0.24);
+            canvas.fill_circle(spot, unit * 1.5, &Paint::Solid(0x2a9d_ffff));
+        }));
+        world.add(&view(NodeKind::Canvas).size(320.0, 320.0));
+        world.check();
+        let mut found = std::collections::BTreeMap::new();
+        for y in 0..20 {
+            for x in 0..40 {
+                let cell = world.terminal.cell(x, y);
+                let letters = (!cell.text.trim().is_empty()).then_some(cell.pen.fg);
+                for color in letters.into_iter().chain([cell.pen.bg]) {
+                    *found.entry(format!("{color:?}")).or_insert(0) += 1;
+                }
+            }
+        }
+        let known: Vec<_> = found.keys().map(String::as_str).collect();
+        assert_eq!(known, ["Number(6)", "Number(7)"], "{found:?}");
     }
 }
 
@@ -300,7 +376,7 @@ fn dots_in_few_colors() {
         text("Late").color(yellow),
     ])]));
     world.check();
-    let pen = |x: usize| world.terminal.cell(x, 0).pen.fg.clone();
+    let pen = |x: usize| world.terminal.cell(x, 0).pen.fg;
     assert_eq!(pen(0), Color::Number(3), "{}", world.terminal.text());
     assert_eq!(pen(2), Color::Number(0));
 }

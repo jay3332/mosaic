@@ -40,7 +40,7 @@ impl<'p> Printer<'p> {
     }
 
     fn funcs(&mut self, funcs: &'p [usize]) {
-        self.braces(funcs, |p, func| p.func(&p.program.funcs[*func]));
+        self.braces(";", funcs, |p, func| p.func(&p.program.funcs[*func]));
     }
 
     fn bound(&mut self, bound: Bound) {

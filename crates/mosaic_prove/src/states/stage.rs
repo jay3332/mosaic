@@ -52,6 +52,7 @@ pub(super) struct Given {
     pub language: String,
     pub dark: bool,
     pub reduced_motion: bool,
+    pub can_hover: bool,
     pub rtl: bool,
 }
 
@@ -84,6 +85,8 @@ pub(super) enum Does {
     Answers(Vec<(FuncId, Fixed)>),
     /// Time passes.
     Time,
+    /// A work in the background has its value.
+    Work,
 }
 
 /// A call as it is planned.
@@ -197,7 +200,9 @@ impl Platform for Shared {
 
     fn store(&mut self, _: &str, _: Option<&Str>) {}
 
-    fn copy_text(&mut self, _: &str) {}
+    fn copy_text(&mut self, _: &str) -> bool {
+        true
+    }
 
     fn name(&self) -> &str {
         "linux"
@@ -373,7 +378,8 @@ impl<'a> Run<'a> {
             look: Look {
                 dark: given.dark,
                 reduced_motion: given.reduced_motion,
-                rtl: given.rtl,
+                rtl: Some(given.rtl),
+                can_hover: given.can_hover,
             },
             ..Options::default()
         };
@@ -381,9 +387,12 @@ impl<'a> Run<'a> {
             world: world.clone(),
             language: given.language.clone(),
         });
+        let mut runtime = Runtime::new(stage.program.clone(), platform, options);
+        // When they arrive is a step of its own.
+        runtime.hold_works();
         Ok(Self {
             stage,
-            runtime: Runtime::new(stage.program.clone(), platform, options),
+            runtime,
             world,
             window: 0,
             now: 0.0,
@@ -511,6 +520,13 @@ impl<'a> Run<'a> {
                     self.runtime.finished(id, Answer::Foreign(Ok(answer)));
                 }
                 Ok(words)
+            }
+            Does::Work => {
+                self.moment();
+                if !self.runtime.finish_work() {
+                    return Err(Failed::Else(0));
+                }
+                Ok(vec!["the work in the background is done".into()])
             }
             Does::Time => {
                 let before = self.now;

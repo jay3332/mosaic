@@ -54,6 +54,15 @@ test "a float32 has the functions of a float" {
   expect "${(2.0).to_float32().sqrt()}" == "1.4142135"
 }
 
+test "the sine of a float32 is the nearest one for angles of any size" {
+  expect (100000000.0).to_float32().sin() == (0.931639016).to_float32()
+  expect (1e22).to_float32().sin() == (-0.734081507).to_float32()
+  expect (-1e22).to_float32().sin() == (0.734081507).to_float32()
+  expect (1.0987114376326584e31).to_float32().sin() == (-0.358435929).to_float32()
+  expect (3.4028234663852886e38).to_float32().sin() == (-0.521876514).to_float32()
+  expect float.infinity.to_float32().sin().is_nan()
+}
+
 test "angles that people know are exact" {
   expect 30deg.sin() == 0.5 && 150deg.sin() == 0.5 && (-30deg).sin() == -0.5 && 210deg.sin() == -0.5
   expect 60deg.cos() == 0.5 && 120deg.cos() == -0.5 && (-60deg).cos() == 0.5 && 420deg.cos() == 0.5
@@ -80,7 +89,9 @@ test "all whole numbers have the bits that fit" {
   expect (start ^ 97).wrapping_mul(factor) == 12638187200555641996
   let small: uint8 = 250
   expect small.wrapping_add(10) == 4 && small.saturating_add(10) == 255
-  expect small.wrapping_mul(small) == 36 && (small - 250).wrapping_sub(1) == 255 && (small - 250).saturating_sub(1) == 0
+  expect small.wrapping_mul(small) == 36
+    && (small - 250).wrapping_sub(1) == 255
+    && (small - 250).saturating_sub(1) == 0
   let least: int8 = -128
   expect least.wrapping_mul(-1) == least && least.saturating_sub(-128) == 0 && least.wrapping_sub(1) == 127
   let middle: uint16 = 65535
@@ -96,6 +107,41 @@ test "dimensions are moved into a range" {
   expect (-20%).clamp(0%, 100%) == 0%
   expect (4s).clamp(0s, 3s) == 3s && (-1s).clamp(0s, 3s) == 0s
   expect (100deg).clamp(-90deg, 90deg) == 90deg && (-100deg).clamp(-90deg, 90deg) == -90deg
+}
+
+test "dimensions are rounded to steps" {
+  expect 10.7px.floor() == 10px && 10.2px.ceil() == 11px
+  expect 10.5px.rounded() == 11px && 10.4px.rounded() == 10px
+  expect 30px.floor(to: 8px) == 24px && 30px.ceil(to: 8px) == 32px && 30px.rounded(to: 8px) == 32px
+  expect 32px.floor(to: 8px) == 32px && 32px.ceil(to: 8px) == 32px && 32px.rounded(to: 8px) == 32px
+  expect 1.7s.floor() == 1s && 1.2s.ceil() == 2s && 1.5s.rounded() == 2s
+  expect 50min.floor(to: 15min) == 45min && 50min.ceil(to: 15min) == 1h && 50min.rounded(to: 15min) == 45min
+  expect 100deg.floor(to: 45deg) == 90deg && 100deg.ceil(to: 45deg) == 135deg && 100.4deg.rounded() == 100deg
+  // Below zero, `floor` goes on downwards, and halves go away from zero.
+  expect (-1.5s).floor() == -2s && (-1.5s).ceil() == -1s
+  expect (-1.5s).rounded() == -2s && (-1.4s).rounded() == -1s
+  expect (-2.5px).rounded() == -3px && 2.5px.rounded() == 3px
+  // The largest number below a half is no half.
+  expect 0.49999999999999994px.rounded() == 0px
+  // No step up from below zero ends at -0.
+  expect "${(-0.4px).ceil()} ${(-0.4px).rounded()} ${0px.ceil()}" == "0px 0px 0px"
+}
+
+test "steps that lead nowhere change nothing" {
+  let endless = 1px / 0.0
+  expect 1.5px.floor(to: 0px) == 1.5px && 1.5px.ceil(to: 0px) == 1.5px && (-1.5px).rounded(to: 0px) == -1.5px
+  expect 0px.floor(to: 0px) == 0px && 1.5px.rounded(to: endless) == 1.5px && 1.5px.ceil(to: endless) == 1.5px
+  expect endless.floor() == endless && (-endless).ceil() == -endless && endless.rounded() == endless
+  expect ((0px % 0px).rounded() / 1px).is_nan()
+  expect 30px.floor(to: -8px) == 24px && 30px.ceil(to: -8px) == 32px && 30px.rounded(to: -8px) == 32px
+  // Moments are far beyond an `int` of milliseconds.
+  expect 1767225599999ms.floor() == 1767225599000ms && 1767225599999ms.rounded(to: 1min) == 1767225600000ms
+}
+
+test "a countdown shows its end only at the end" {
+  expect 59.9s.clock_text() == "0:59" && 0.4s.clock_text() == "0:00"
+  expect 59.9s.ceil().clock_text() == "1:00" && 0.4s.ceil().clock_text() == "0:01"
+  expect 0s.ceil().clock_text() == "0:00"
 }
 
 test "a dimension that is no number comes last, like NaN" {
@@ -121,6 +167,42 @@ test "colors" {
   let again = oklch((#3366cc).lightness, (#3366cc).chroma, (#3366cc).hue)
   expect again == #3366cc
   expect rgb(1, 2, 3).hex() == "#010203"
+}
+
+test "sizes that a float can't hold" {
+  expect 9007199254740.993kb == 9007199254740993b && -9007199254740993.0b == -9007199254740993b
+  expect 9.223372036854775807e9gb == 9223372036854775807b
+}
+
+test "a color that can be read on others" {
+  // It stays if it can be read already, also on nothing.
+  expect (#767676).readable_on([#ffffff]) == #767676 && (#ff0000).readable_on([]) == #ff0000
+  expect (#949494).readable_on([#ffffff], least: 3.0) == #949494
+  // Otherwise it moves no further than it has to.
+  let gray = (#949494).readable_on([#ffffff])
+  expect gray.contrast(#ffffff) >= 4.5 && gray.contrast(#ffffff) < 4.8
+  let blue = (#3366cc).readable_on([#101014, #20202c])
+  expect blue.contrast(#101014) >= 4.5 && blue.contrast(#20202c) >= 4.5
+  expect blue.lightness > (#3366cc).lightness && (blue.hue - (#3366cc).hue).abs() < 3.0
+  // A white that is a little too weak becomes white.
+  expect (#f2f2f2).readable_on([#767676]) == #ffffff
+  // No color can be read on both. White is better on the first two, and black on the others.
+  expect (#808080).readable_on([#000000, #808080]) == #ffffff
+  expect (#ffffff).readable_on([#ffffff, #707070]) == #000000
+  // On one color there is always an answer.
+  var checked = 0
+  for red in 0..5 {
+    for green in 0..5 {
+      for blue in 0..5 {
+        let back = rgb(red * 51, green * 51, blue * 51)
+        for front in [#ff4040, #30a050, #8080ff, back] {
+          expect front.readable_on([back]).contrast(back) >= 4.5
+          checked += 1
+        }
+      }
+    }
+  }
+  expect checked == 864
 }
 
 test "numbers in other bases" {

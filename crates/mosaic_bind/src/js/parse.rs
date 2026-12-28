@@ -12,6 +12,9 @@ use super::tree::{
 /// How many types and members can be inside of each other. Real files have up to about 40.
 const DEEPEST: u32 = 150;
 
+/// How many `[]` and `[key]` can stand behind each other, which goes down one level each time too.
+const LONGEST: u32 = 20;
+
 /// Reads a file. Whatever the text is, there is a result.
 pub(super) fn parse(text: &str) -> File<'_> {
     let tokens = tokens(text);
@@ -1086,8 +1089,13 @@ impl<'a> Parser<'_, 'a> {
             }
         }
         let mut ty = self.simple()?;
+        let mut count = 0;
         // A line that begins with `[` is the next member.
         while self.text() == "[" && self.goes_on() {
+            count += 1;
+            if count > LONGEST {
+                return Err(Unread);
+            }
             self.at += 1;
             if self.eat("]") {
                 ty = Ty::Array(Box::new(ty));

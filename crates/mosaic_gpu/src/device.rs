@@ -202,8 +202,32 @@ pub enum Depth {
     Test,
 }
 
-/// Both parts of a shader in the languages of the devices, which use the one they know. Vulkan and Direct3D will add theirs
-/// here.
+/// A shader in the words of SPIR-V, which Vulkan takes. Both functions are called `main`.
+///
+/// The descriptor set 0 has at binding 0 what is `target` and `u` in GLSL, 17 times four numbers, and at the bindings 1 to 5 the textures `t0` to
+/// `t4`, together with their samplers. Positions are those of Metal: y goes up, and z from 0 to w. Attributes of type [`Attribute::Short`] come as
+/// whole numbers.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Spirv<'a> {
+    /// There is none, so Vulkan refuses the shader.
+    #[default]
+    None,
+    /// For vertices, and for pixels, as `mosaic_spirv` writes them.
+    Words([&'a [u32]; 2]),
+    /// A file of `ci/spirv.py`, and which of its modules are for vertices and for pixels. Where only distances are painted, nothing has to be there
+    /// for pixels.
+    Packed(&'a [u8], usize, Option<usize>),
+}
+
+impl Spirv<'_> {
+    /// Whether this program has a device that takes them. Files don't have to be in it otherwise.
+    pub const ARE_USED: bool = cfg!(all(
+        feature = "vulkan",
+        not(any(target_arch = "wasm32", target_vendor = "apple"))
+    ));
+}
+
+/// Both parts of a shader in the languages of the devices, which use the one they know. Direct3D will add its own here.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Shader<'a> {
     /// GLSL ES 3.00 that is also GLSL 3.30, without the line with the version: for vertices, and for pixels.
@@ -226,6 +250,8 @@ pub struct Shader<'a> {
     /// Attributes come as `[[stage_in]]` with their number as `[[attribute(0)]]` and so on, those of type
     /// [`Attribute::Short`] as `short`. [`Draw::textures`] are at `[[texture(0)]]` with their `[[sampler(0)]]`, and so on.
     pub metal: &'a [&'a str],
+    /// The words for Vulkan.
+    pub spirv: Spirv<'a>,
 }
 
 /// A pipeline to make.
@@ -239,7 +265,7 @@ pub struct PipelineInfo<'a> {
     pub primitive: Primitive,
     /// How colors combine.
     pub mix: Mix,
-    /// Use of distances.
+    /// Use of distances. What ignores them can only be drawn in passes without them, and everything else only in passes with them.
     pub depth: Depth,
     /// Which sides are left out.
     pub cull: Cull,
@@ -275,6 +301,7 @@ pub struct Pass {
     /// Where colors go. With nothing, only distances are painted, for shadows, and then there has to be a texture for them.
     pub target: Option<Target>,
     /// A texture for distances, of the same size. Shaders can look at them afterwards, unless they have several samples.
+    /// The target is a texture then, too: with OpenGL, windows have no distances.
     pub depth: Option<Texture>,
     /// A texture that receives the average of all samples at the end.
     pub resolve: Option<Texture>,
@@ -307,7 +334,8 @@ pub struct Draw<'a> {
     pub textures: &'a [Option<Texture>],
     /// One buffer for each layout, and where in it to start, in bytes.
     pub buffers: &'a [(Buffer, u32)],
-    /// Indices of vertices, and where to start, in bytes. `true` if they have 32 bits.
+    /// Indices of vertices, and where to start, in bytes. `true` if they have 32 bits. The largest number that they can have
+    /// must not be a vertex, because Metal and WebGL 2 begin a new shape there.
     pub indices: Option<(Buffer, u32, bool)>,
     /// Nothing outside of this is painted.
     pub clip: IRect,
@@ -319,13 +347,13 @@ pub struct Draw<'a> {
 
 /// Something that can run shaders. What it made goes away with it, unless it was freed before.
 ///
-/// After the device is lost, for example because the driver was updated or the computer slept, calls do nothing and
-/// [`Device::is_lost`] says so. Then everything has to be made again on a new device.
+/// After the device is lost, for example because the driver was updated, the computer slept or there was no memory, calls do
+/// nothing that anybody can count on, and [`Device::is_lost`] says so. Then everything has to be made again on a new device.
 pub trait Device {
     /// What it is.
     fn info(&self) -> &Info;
 
-    /// Whether everything on it is gone.
+    /// Whether everything on it is gone, or something was never there because there was no memory for it.
     fn is_lost(&mut self) -> bool;
 
     /// What was wrong with a call since this was asked last, for tests. There should never be anything.

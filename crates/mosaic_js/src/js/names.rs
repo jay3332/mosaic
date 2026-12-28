@@ -367,6 +367,11 @@ impl<'a> Found<'a> {
         for (var, _) in &script.exports {
             self.used(*var);
         }
+        debug_assert!(
+            self.scopes[0].outside.is_empty(),
+            "`{}` is used where it isn't declared",
+            self.vars.name(self.scopes[0].outside[0])
+        );
     }
 
     fn scope(&self) -> usize {

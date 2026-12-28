@@ -28,7 +28,7 @@ export enum Shade {
 }
 
 /// What has opened a stack, other than a pointer that is over it.
-enum Opener { case key  case finger }
+enum Opener { case key, case finger }
 
 /// Shows the toasts of `toast`, in front of what is inside it. The theme of the app has to extend `ToastLook`:
 ///

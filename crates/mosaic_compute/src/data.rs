@@ -166,6 +166,11 @@ impl std::fmt::Debug for Data {
 }
 
 impl Node {
+    /// Whether it belongs to the `Compute` with this trash.
+    pub fn is_of(&self, trash: &Trash) -> bool {
+        Rc::ptr_eq(&self.trash, trash)
+    }
+
     /// Has the memory on the card freed.
     pub fn leave_card(&self) {
         let mut state = self.state.borrow_mut();

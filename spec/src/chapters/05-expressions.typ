@@ -13,11 +13,12 @@ It has the same value as anywhere else. It must be pure and can't use `print`. I
 Constants are evaluated while compiling, also those that nothing uses, with two exceptions:
 
 - A constant that needs a foreign function is evaluated at its first use while the program runs, and only once.
-- An implementation may give up on an evaluation after 10 million calls and rounds of loops. The constant is then evaluated at its first use too.
+- An implementation may give up on an evaluation after 2 million calls and rounds of loops. The constant is then evaluated at its first use too.
 
-#error-rule("const.stops")[A constant expression that is evaluated while compiling stops, for example by an overflow or by `panic`.]
-#error-rule("const.not_pure")[A constant expression has an effect, or uses a state, a property, a service, a context, a token of a theme, or `print`.]
+#error-rule("const.stops")[A constant expression, or a call of a `const` function (#sec("expressions-const-calls")), that is evaluated while compiling stops, for example by an overflow or by `panic`.]
+#error-rule("const.not_pure")[A constant expression or the body of a `const` function has an effect, or uses a state, a property, a service, a context, a token of a theme, or `print`.]
 #error-rule("const.cycle")[A constant needs its own value: its expression, or a function that this calls, mentions it directly or through others. The compiler follows every use in the text, also one that would never run.]
+#error-rule("const.too_much", severity: "warning")[A constant, or a call of a `const` function that would be evaluated while compiling, needs more work than an implementation does for one constant expression, so it is evaluated when the program gets there. There is one warning for each constant, and one for each function that is called.]
 
 ```mosaic-part
 const size = 40_000
@@ -26,7 +27,68 @@ const a: int = b + 1               // error const.cycle
 const b: int = a - 1
 ```
 
-#limit("Work in a constant expression", "10 million")[An implementation evaluates every constant expression that needs at most 10 million calls and rounds of loops while compiling, and reports it if it stops.]
+#limit("Work in a constant expression", "2 million")[An implementation evaluates every constant expression that needs at most 2 million calls and rounds of loops while compiling, and reports it if it stops.]
+
+=== Files of the package <expressions-files>
+
+`asset(path)` is a picture that comes with the program, `asset.text(path)` the text of a file, `asset.bytes(path)` its bytes, and `asset.names(path)` a list with the files in a folder and in those below it.
+The compiler reads them, so it has to know every path that can come out of `path`. It takes all values that the names in it can have:
+
+- A constant has its value.
+- A name that `let`, a computed value or a pattern gives a value has that of the expression there, for all values of the names in that.
+- A name that a `for` gives a value has that of each item.
+- A parameter has the value that each call of the function in the program gives it.
+- Anything else isn't known: state, properties, consumed names, tokens, parameters of handlers, and the result of a function with effects.
+
+Conditions don't count: a path in an `if`, an arm of a `match` or a loop is read for all these values, whether the program gets there or not.
+
+What the parameters of a lambda are depends on what is done with it. There the compiler evaluates the innermost expression around the lambda whose value holds no function, and takes the paths that come up. It does the same around a `var` that changes, and with the call of a function that calls itself. What is done there with the contents of files can need any amount of work, as long as no path and no condition or loop around one depends on it.
+
+`asset.value<T>(path)` is the value that `json.decode<T>` gives for the data in a JSON or TOML file, where an `image` is the path of a picture seen from that file. `T` holds no type parameter. If the path is computed, it can depend on the values of other files.
+
+`markdown.files<T>(folder, at: f)` is a list with the files of a folder and of those below it that end with `.md`, sorted like `asset.names`. `T` is what stands in the head of each, between two lines `---` at its top, and holds no type parameter. A value without quotes there is what `T` wants: a number, a boolean or a text.
+
+#limit("Paths of one call", "200,000 combinations, 2 million rounds")[An implementation finds the paths of a call for up to 200,000 combinations of the values that the names in it can have, if the evaluations for all of them together need at most 2 million calls and rounds of loops.]
+
+#error-rule("asset.constant")[The path of a file isn't known while compiling, or an implementation may give up on finding it.]
+
+```mosaic-part
+const names = asset.names("photos")
+const photos: List<image> = names.map(name => asset("photos/$name"))
+func in_folder(name: string) -> image = asset("photos/$name")
+
+component Page {
+  state chosen = "cat.png"
+  Column {
+    for name in names { Image(asset("photos/$name"), label: name) }
+    Image(in_folder("cat.png"), label: "A cat")
+    Image(in_folder(chosen), label: "Chosen")       // error asset.constant
+  }
+}
+```
+
+=== Calls that are computed while compiling <expressions-const-calls>
+
+A function with the modifier `const` asks for its calls to be constant expressions wherever they can. This holds for a call that names it directly, outside of a constant, if
+
+- every argument, also the value in front of the dot, is made only of literals, constants, operators, lambdas and calls without effects, and none of them needs something from around the call: a variable, a parameter, a property, a state, a context, a service, a token, or `await`, `?` or `return`;
+- no type in it depends on a type parameter of the code around it.
+
+Such a call is evaluated while compiling and only once, as if a constant with it stood in its place. If it stops, that is an error where the call stands, also in code that would never run. A call that isn't like this runs when the program gets there, and so does one that takes more work than a constant may, or whose value is too large to be written into the program.
+The value is the same in all cases.
+
+A `const` function must have a body that a constant expression could use: without effects, `needs`, `print` and tokens. It is a function of a module, a theme or a type, and neither `async` nor `mutating`.
+It can open files of the package. Their paths are found first, for all calls of the function, also for those that run.
+
+```mosaic-part
+const func share(of: int) -> int = 100 / of
+
+func a() -> int = share(3)         // 33 is in the program
+func b() -> int = share(0)         // error const.stops: divides by zero
+func c(n: int) -> int = share(n)   // runs, and stops for 0
+```
+
+#choice[How large a value may be to be written into the program.]
 
 == Order of evaluation <expressions-order>
 
@@ -292,7 +354,7 @@ No other struct has operators, and none can be declared.
   $Gamma tack a code("==") b => code("bool")$,
 )
 
-In words: the two sides must have a common type, and its values must be comparable. The join (#sec("types-join")) lets an `int?` meet an `int`, and a refinement type its base. Also, a `Ratio` may meet a `float`. If one side is a flexible expression, the type of the other is expected for it: `step == .done`, `.done == step`, `n == 3`. The left side is still evaluated first.
+In words: the two sides must have a common type, and its values must be comparable. The join (#sec("types-join")) lets an `int?` meet an `int`, and a refinement type its base. Also, a `Ratio` may meet a `float`. If one side is a flexible expression, the type of the other is expected for it: `step == .done`, `.done == step`, `n == 3`. The left side is still evaluated first. A list, a map or a tuple that is written out takes on the type of the other side in the same way, if that is a list or a set, a map, or a tuple with as many parts, or an optional one of these. If both sides are written out and not flexible, this is the type of the left one.
 
 #table(
   columns: (auto, 1fr),
@@ -362,14 +424,14 @@ If the rest of the chain has the type $U$, the whole has the type $U#code("?")$;
   [the same], [$T$], [returns `.error(.c(x))`, if $F$ isn't $E$ but an enum with exactly one case `c` whose payload is a single part of type $E$],
 )
 
-It leaves in the same way as `return` (#sec("statements-leaving")), so `defer`s run.
+It leaves in the same way as `return` (#sec("statements-leaving")), so `defer`s run. If $R$ is a refinement type, this is about its base, and what is returned must be proved to fit, as at a `return` (#code-ref("refine.unproved")).
 
 #error-rule("try.type")[Postfix `?` is used on something that is neither an optional nor a `Result`, or where the innermost function or lambda can't return what is missing.]
 #error-rule("type.not_optional")[`??` or `?.` is used on something that can't be `none`.]
 
 #example[
 ```mosaic
-enum LoadError { case http(HttpError)  case format(JsonError) }
+enum LoadError { case http(HttpError), case format(JsonError) }
 
 async func load(url: string) -> Result<List<int>, LoadError> needs { http } {
   let answer = await http.get(url)?
@@ -489,7 +551,7 @@ If `e` is an optional, its value is opened first, as in a `match`: `if let track
 
 In words: the names from the pattern, $Delta$, are known in the first block only. The judgment for patterns is in #sec("expressions-patterns").
 
-#error-rule("match.always")[The pattern of an `if let`, `while let` or `let … else` matches every value, so there is nothing to test, or `&&` stands behind the value instead of the comma that joins conditions.]
+#error-rule("match.always")[The pattern of an `if let`, `while let` or `let … else` matches every value, so there is nothing to test. The same goes for a condition that follows `let p = e` after `&&`: it is a part of `e`, and a comma is meant.]
 
 *The value of an `if`.* With `else`, an `if` has the value of the block that runs (#sec("statements-blocks")).
 
@@ -507,6 +569,7 @@ The names of the pattern can be used in the guard and the body. The type of a `m
 After `=>`, an expression is the value. A block gives the value of its last expression, not that of a `return`.
 
 If the type of `e` is an optional $T#code("?")$, the match _opens_ it: `none` matches `none`, `_` matches everything, and every other pattern is for the value inside, with the type $T$. This is only so for the pattern of the arm as a whole and the alternatives in it, not for patterns inside of it.
+If `e` is just a name, and nothing can be assigned to it, then behind an arm for `none` without a guard the same name stands for the value inside, with the type $T$, in guards and bodies. This holds for parameters, names of `let` and of patterns, a `computed`, and a property that has no event for its changes, but not for a `var` or `state`.
 
 #example[
 ```mosaic
@@ -516,6 +579,11 @@ func label(count: int?) -> string = match count {
   case 1..9 => "A few"
   case n if n < 0 => "Impossible"
   case n => "$n"
+}
+func title(name: string?) -> string = match name {
+  case none => "No name"
+  case "" => "Empty"
+  case _ => name.upper()                // `name` is a `string` here
 }
 ```
 `n` is an `int`.]

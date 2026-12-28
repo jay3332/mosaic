@@ -36,7 +36,7 @@ The original has no tests. `main.js` for Electron, the page and the style sheet 
 | `Cursor` with `minX`, `maxX`, `calculateBounds` | `struct Cursor` with computed values | Nothing can be forgotten after a change |
 | `acels.set('Edit', 'Undo', 'CmdOrCtrl+Z', …)` | `press` in `keys.mos` | Keys are a pure function too, so a test types `⌘x ⌘z` |
 | `drawSprite` on a canvas, for the grid and for the texts | `tile()` in `screen.mos`, `draw Program`, and `Text` for the rest | What stands where is a pure function. Painting it is one loop |
-| `History` with a snapshot after each change | `struct History` | The same, without its empty state |
+| `History` with a snapshot after each change | `History` of the library, and `record()` in `cursor.mos` | The same, without its empty state. It goes back 200 changes and not 28 |
 | `resize` and `crop`, called after everything that changes a size | `room` and `fit()` in `client.mos` | Opening a patch and beginning a new one fit the grid by themselves, and the window only says how much room there is |
 | `Theme` with `localStorage` and a style sheet | `struct Palette` | The nine colors change while it runs, with `color:` and theme files, so they are data and not tokens |
 
@@ -170,7 +170,7 @@ Kept, though it looks odd: a place outside of the grid isn't a free cell. `:03C`
 ## How it was tested
 
 - `mosaic check` finds no problems, and `mosaic fmt` has nothing to change.
-- 103 tests ran and passed. They cover every operator with its edges, notes and their ends, the clock, all commands, the cursor, the keys, the colors of the cells, and files. 7 of them render the window: a patch that plays and sends its notes, the space bar, another device that gives the beat, the prompt, a lower window, and the guide.
+- 101 tests ran and passed. They cover every operator with its edges, notes and their ends, the clock, all commands, the cursor, the keys, the colors of the cells, and files. 7 of them render the window: a patch that plays and sends its notes, the space bar, another device that gives the beat, the prompt, a lower window, and the guide.
 - The rules were compared with a second version of them, a model in Python that was written from the original's code in a second reading. 5,000 random patches of up to 40 by 14 cells ran for up to 40 frames, many of them with notes and commands. The letters, claimed cells, ports, speed, cursor and all 36,460 messages were the same. So were the grid, the cursor and the marks after 3,000 random rows of up to 40 keys. Of seven wrong rules that were put in on purpose, these comparisons found five, and the tests of the port the other two. The model isn't in this folder, and it has two differences on purpose, which are in the list above: `write:a;0;0`, and knobs above 127. The original itself wasn't run.
 - The window was painted and used with a small program around Mosaic's own engine, until `mosaic run` and `mosaic render` are there, at 390, 780 and 1,280 px and in a low window: the guide, a patch that is opened and plays, a selection, the prompt, and zoom. It looks like the picture in the original's repository, apart from the letter spacing. Nobody has heard it.
 

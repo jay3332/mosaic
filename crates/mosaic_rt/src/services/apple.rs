@@ -22,29 +22,45 @@ unsafe extern "C" {}
 /// The user is asked before the first message, and may take a while to answer.
 const PATIENCE: Duration = Duration::from_secs(300);
 
-pub(crate) fn notify(app: &str, title: &str, text: &str) -> bool {
-    // Only an installed program can have its own messages: the system ends others that try.
+/// Only an installed program can have its own messages: the system ends others that try.
+fn is_installed() -> bool {
     // SAFETY: only looks.
-    if unsafe { NSBundle::mainBundle().bundleIdentifier() }.is_none() {
+    unsafe { NSBundle::mainBundle().bundleIdentifier() }.is_some()
+}
+
+/// The system's list of messages. Only for a program that is installed.
+fn center() -> Retained<AnyObject> {
+    // SAFETY: it exists since macOS 10.14 and iOS 10, and can be used on every thread.
+    unsafe { msg_send_id![class!(UNUserNotificationCenter), currentNotificationCenter] }
+}
+
+/// Whether messages may be shown. The system asks the user the first time, and remembers the answer.
+pub(crate) fn ask() -> bool {
+    if !is_installed() {
+        return cfg!(target_os = "macos");
+    }
+    // SAFETY: the messages exist with these types since macOS 10.14 and iOS 10.
+    autoreleasepool(|_| unsafe {
+        let (answer, answers) = mpsc::channel();
+        let asked = RcBlock::new(move |yes: Bool, _: *mut NSError| {
+            let _ = answer.send(yes.as_bool());
+        });
+        const ALERT: usize = 1 << 2;
+        let _: () = msg_send![&center(), requestAuthorizationWithOptions: ALERT, completionHandler: &*asked];
+        answers.recv_timeout(PATIENCE) == Ok(true)
+    })
+}
+
+pub(crate) fn notify(app: &str, title: &str, text: &str) -> bool {
+    if !is_installed() {
         return notify_as_script(app, title, text);
+    }
+    if !ask() {
+        return false;
     }
     // SAFETY: the messages exist with these types since macOS 10.14 and iOS 10, and the center can be used on every thread.
     autoreleasepool(|_| unsafe {
-        let center: Retained<AnyObject> =
-            msg_send_id![class!(UNUserNotificationCenter), currentNotificationCenter];
         let (answer, answers) = mpsc::channel();
-        let asked = RcBlock::new({
-            let answer = answer.clone();
-            move |yes: Bool, _: *mut NSError| {
-                let _ = answer.send(yes.as_bool());
-            }
-        });
-        const ALERT: usize = 1 << 2;
-        let _: () =
-            msg_send![&center, requestAuthorizationWithOptions: ALERT, completionHandler: &*asked];
-        if answers.recv_timeout(PATIENCE) != Ok(true) {
-            return false;
-        }
         let content: Retained<AnyObject> = msg_send_id![class!(UNMutableNotificationContent), new];
         let _: () = msg_send![&content, setTitle: &*NSString::from_str(title)];
         let _: () = msg_send![&content, setBody: &*NSString::from_str(text)];
@@ -60,7 +76,7 @@ pub(crate) fn notify(app: &str, title: &str, text: &str) -> bool {
             let _ = answer.send(error.is_null());
         });
         let _: () =
-            msg_send![&center, addNotificationRequest: &*request, withCompletionHandler: &*added];
+            msg_send![&center(), addNotificationRequest: &*request, withCompletionHandler: &*added];
         answers.recv_timeout(PATIENCE) == Ok(true)
     })
 }

@@ -255,7 +255,7 @@ pub(crate) fn appimage(
             Arch::Arm => "armhf",
             Arch::Arm64 => "aarch64",
         };
-        let start = runtime::read(&options.appimage_runtimes, arch)?;
+        let start = runtime::read(&options.appimage_runtimes, arch, options.offline)?;
         all.push(image(
             app,
             program,

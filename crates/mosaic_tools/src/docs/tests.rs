@@ -72,6 +72,9 @@ fn questions_find_what_they_mean() {
         ("fetch", "http"),
         ("copy to the clipboard", "clipboard"),
         ("parse json", "json.decode"),
+        ("embed a file", "asset.text"),
+        ("list the files of a folder", "asset.names"),
+        ("blog posts with frontmatter", "markdown.files"),
         ("random number", "random"),
         ("upload", "DropZone"),
         ("drawer", "Sheet"),
@@ -144,6 +147,8 @@ fn questions_find_what_they_mean() {
         ("table with sorting", "Table"),
         ("svg icon", "Icon"),
         ("icon button", "IconButton"),
+        ("choose an icon", "IconData"),
+        ("list of all icons", "IconData"),
         ("radio buttons", "RadioGroup"),
         ("toggle switch", "Switch"),
         ("disable a button", "View.disabled"),
@@ -268,6 +273,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("NavigationLink", &["Link"]),
     ("GeometryReader", &["self.width"]),
     ("Toggle", &["Switch", "Checkbox"]),
+    ("IconPicker", &["IconData"]),
     ("Picker", &["Select", "DateField"]),
     ("Stepper", &["NumberField", "Steps"]),
     ("ScrollView", &["Scroll"]),
@@ -372,6 +378,10 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("display", &["Row", "Grid"]),
     ("flex", &["Row", "Column"]),
     ("grid-template-columns", &["Grid"]),
+    ("grid-template-rows", &["Grid.rows"]),
+    ("grid-column", &["View.column_span"]),
+    ("auto-fit", &["Tracks"]),
+    ("auto-fill", &["Tracks"]),
     ("justify-content", &["Row.justify"]),
     ("align-items", &["Row.align"]),
     ("flex-grow", &["View.fill"]),
@@ -451,6 +461,43 @@ fn what_every_view_takes_is_found_by_its_name() {
             library.named(view).iter().any(is_component),
             "{name}: {example}"
         );
+    }
+}
+
+/// An example that shows something else with the same name is worse than none.
+#[test]
+fn an_example_is_of_the_thing_itself() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let of = |name: &str| {
+        let example = library.example(library.named(name)[0]);
+        example.map(|example| example.text)
+    };
+    for (name, uses) in [
+        ("Font.size", "Font("),
+        ("Font", "Font"),
+        ("Border.color", "Border("),
+    ] {
+        let example = of(name).unwrap_or_default();
+        assert!(example.contains(uses), "{name}: {example}");
+    }
+    // `icon: .x` is an icon, and has nothing to do with a point.
+    let example = of("Point.x").expect("programs move points");
+    assert!(
+        example.contains(".x") && !example.contains(" .x"),
+        "{example}"
+    );
+    for name in [
+        "string.trim",
+        "List.sorted",
+        "Rect",
+        "Rect.width",
+        "Font",
+        "Date.year",
+    ] {
+        let example = of(name).unwrap_or_default();
+        assert!(!example.starts_with('.'), "{name}: {example}");
+        assert!(!example.ends_with([',', '=']), "{name}: {example}");
     }
 }
 
@@ -745,7 +792,7 @@ fn tokens_with_their_values() {
     let project = Project::new();
     let library = Library::new(&project);
     let page = text(&library, "tokens");
-    assert!(page.contains("look.hue: float = 260.0"), "{page}");
+    assert!(page.contains("look.hue: Hue = 260.0"), "{page}");
     assert!(page.contains("color.accent: Color"), "{page}");
     let page = text(&library, "color.accent");
     assert!(
@@ -817,12 +864,27 @@ fn an_overview_of_everything() {
         "List",
         "gradient",
         "json.decode",
+        "asset.text",
         "gesture",
         "Codable",
     ] {
         assert!(page.contains(name), "{name} is missing in\n{page}");
     }
     assert!(!page.contains("arrow_down"), "{page}");
+}
+
+/// The compiler makes what `markdown.files` gives, and people see a function like any other.
+#[test]
+fn a_folder_of_texts() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let page = text(&library, "markdown.files");
+    let head =
+        "markdown.files<T>(folder: string, at: ((string) -> string)? = none) -> List<File<T>>";
+    assert!(page.contains(head), "{page}");
+    for hidden in ["Source", "found<", "asset_address"] {
+        assert!(!page.contains(hidden), "{page}");
+    }
 }
 
 #[test]

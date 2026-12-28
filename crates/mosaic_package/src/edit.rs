@@ -414,6 +414,9 @@ fn plain(text: &str) -> Option<Manifest> {
     for link in &mut manifest.links {
         link.span = nowhere();
     }
+    for folder in &mut manifest.assets {
+        (folder.span, folder.path_span) = (nowhere(), nowhere());
+    }
     Some(manifest)
 }
 

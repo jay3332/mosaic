@@ -33,11 +33,8 @@ export component Main {
   consume focus
   consume playback
   consume song_files
-  consume window
 
-  computed title: string = title_of(editor.song.name)
-
-  watch title { window.set_title("$title – Piano Roll") }
+  page(title: "${title_of(editor.song.name)} – Piano Roll")
 
   // The view that had the keyboard can be gone with its track.
   watch editor.track_ids { focus.to("studio") }

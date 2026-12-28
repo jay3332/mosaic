@@ -1,7 +1,7 @@
 //! TOML, with the places of keys and values, so that errors can point at them.
 //!
-//! This reads everything of TOML 1.0 except dates and times, which no file of Mosaic has. Of TOML 1.1, it reads tables in
-//! braces over several lines, with comments, and with a comma after the last entry.
+//! This reads everything of TOML 1.0. Dates and times are texts here, and a mistake in the files that Mosaic itself has. Of TOML 1.1, it reads
+//! tables in braces over several lines, with comments, and with a comma after the last entry.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -148,6 +148,14 @@ pub fn read(file: FileId, text: &str) -> (Table, Vec<Diagnostic>) {
     (table, errors)
 }
 
+/// The same for a file that somebody has written for a program of their own, with `code` for the errors. A date or time without quotes is a
+/// text there, with a `T` between both: `2026-12-25T09:30:00Z`.
+pub fn read_data(file: FileId, text: &str, code: &'static str) -> (Table, Vec<Diagnostic>) {
+    let (table, _, mut errors) = Reader::new(file, text, true).all();
+    errors.iter_mut().for_each(|error| error.code = code);
+    (table, errors)
+}
+
 /// A line such as `[a.b]` or `[[a]]`.
 pub(crate) struct Header {
     /// Where the line starts.
@@ -158,33 +166,7 @@ pub(crate) struct Header {
 
 /// The same with the headers.
 pub(crate) fn read_all(file: FileId, text: &str) -> (Table, Vec<Header>, Vec<Diagnostic>) {
-    let mut reader = Reader {
-        file,
-        text,
-        at: 0,
-        headers: Vec::new(),
-        errors: Vec::new(),
-        end_of_open: None,
-        suspect: 0,
-        again: 0,
-    };
-    let table = reader.document();
-    if reader.errors.is_empty() {
-        reader.control_character();
-    }
-    let mut errors = reader.errors;
-    if !errors.is_empty()
-        && let Some(line) = merged(text)
-    {
-        let span = Span::new(file, line.start as u32, line.end as u32);
-        let message = "two versions of this file were merged, and somebody has to choose here";
-        let error = Diagnostic::error(CODE, span, message).note(
-            "Keep the lines that are right, from one side or from both, and remove the ones with `<<<<<<<`, `=======` and `>>>>>>>`.",
-        );
-        // The others only say what these lines aren't.
-        errors = vec![error];
-    }
-    (table, reader.headers, errors)
+    Reader::new(file, text, false).all()
 }
 
 /// The first line that `git` has put into a file where two branches changed the same lines.
@@ -220,6 +202,8 @@ pub fn quote(text: &str) -> String {
 struct Reader<'a> {
     file: FileId,
     text: &'a str,
+    /// Whether dates and times are texts, and not a mistake.
+    has_moments: bool,
     at: usize,
     headers: Vec<Header>,
     errors: Vec<Diagnostic>,
@@ -239,7 +223,40 @@ type Read<T> = Result<T, Lost>;
 /// The parts of a key such as `dependencies.charts`, with their places.
 type Path = Vec<(String, Span)>;
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    fn new(file: FileId, text: &'a str, has_moments: bool) -> Self {
+        Self {
+            file,
+            text,
+            has_moments,
+            at: 0,
+            headers: Vec::new(),
+            errors: Vec::new(),
+            end_of_open: None,
+            suspect: 0,
+            again: 0,
+        }
+    }
+
+    fn all(mut self) -> (Table, Vec<Header>, Vec<Diagnostic>) {
+        let table = self.document();
+        if self.errors.is_empty() {
+            self.control_character();
+        }
+        if !self.errors.is_empty()
+            && let Some(line) = merged(self.text)
+        {
+            let span = self.span(line.start, line.end);
+            let message = "two versions of this file were merged, and somebody has to choose here";
+            let error = Diagnostic::error(CODE, span, message).note(
+                "Keep the lines that are right, from one side or from both, and remove the ones with `<<<<<<<`, `=======` and `>>>>>>>`.",
+            );
+            // The others only say what these lines aren't.
+            self.errors = vec![error];
+        }
+        (table, self.headers, self.errors)
+    }
+
     fn document(&mut self) -> Table {
         if self.rest().starts_with('\u{feff}') {
             self.at = 3;
@@ -521,8 +538,22 @@ impl Reader<'_> {
         if let Some(number) = number(word) {
             return Ok(number);
         }
+        if self.has_moments && is_moment(word) {
+            // There can be a space between the date and the time.
+            let time = self.rest().strip_prefix(' ').unwrap_or_default();
+            let len = time.find(|c| !is_part(c)).unwrap_or(time.len());
+            let time = &time[..len];
+            if word.len() == 10 && !word.contains(':') && is_moment(time) && time.contains(':') {
+                let whole = format!("{word}T{time}");
+                self.at += 1 + len;
+                return Ok(Kind::Str(whole));
+            }
+            return Ok(Kind::Str(word.to_owned()));
+        }
         let span = self.span(start, self.at);
-        let error = if word.starts_with(|c: char| c.is_ascii_digit()) && word.contains([':', '-']) {
+        let is_like_moment =
+            word.starts_with(|c: char| c.is_ascii_digit()) && word.contains([':', '-']);
+        let error = if is_like_moment && !self.has_moments {
             Diagnostic::error(CODE, span, "dates and times can't be used here")
         } else {
             Diagnostic::error(CODE, span, format!("`{word}` isn't a value"))
@@ -946,6 +977,25 @@ fn number(word: &str) -> Option<Kind> {
         return None;
     }
     plain.parse().ok().map(Kind::Float)
+}
+
+/// Whether a word has the form of a date, a time, or both. Whoever needs one looks at the numbers.
+fn is_moment(word: &str) -> bool {
+    let has_form = |form: &str| {
+        let start = word.as_bytes().get(..form.len());
+        start.is_some_and(|start| {
+            let mut all = start.iter().zip(form.bytes());
+            all.all(|(c, form)| {
+                if form == b'0' {
+                    c.is_ascii_digit()
+                } else {
+                    *c == form
+                }
+            })
+        })
+    };
+    let is_part = |c: char| c.is_ascii_digit() || "-+:.TtZz".contains(c);
+    (has_form("0000-00-00") || has_form("00:00")) && word.chars().all(is_part)
 }
 
 /// Digits without `_`, which can only stand between two of them.

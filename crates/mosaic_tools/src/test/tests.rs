@@ -76,3 +76,90 @@ test "begins at 0" {
     let text = tested.text(Style::default());
     assert_eq!((tested.passed, tested.failed), (1, 0), "{text}");
 }
+
+/// What never comes to rest is shown where it is written, and not where the test begins.
+#[test]
+fn what_starts_again_and_again() {
+    let mut workspace = Workspace::in_memory("app");
+    let code = r#"component Range {
+  state low = 1
+  state high = 5
+  watch low { high = low + 5 }
+  watch high { low = high - 4 }
+  Button(on click => low += 1) { "$low to $high" }
+}
+component Growing {
+  state wide = 10px
+  Box(width: wide, height: 10px, on resize(_) => wide += 1px) { "a" }
+}
+component Loading {
+  state n = 0
+  async computed more = later(n)
+  watch more.value { n += 1 }
+  Button(on click => n += 1) { "$n" }
+}
+async func later(n: int) -> int = n + 1
+test "a watch" {
+  let view = render Range()
+  view.find(.button).click()
+}
+test "a size" {
+  let view = render Growing()
+  expect view.text == "a"
+}
+test "a load" {
+  let view = render Loading()
+  view.find(.button).click()
+}
+"#;
+    workspace.set_modules(&[("a.mos", code)]);
+    let tested = run(&workspace, None, None).unwrap();
+    let text = tested.text(Style::default());
+    for (what, at) in [
+        (
+            "this `watch` starts again and again, because what it changes",
+            "4:9",
+        ),
+        (
+            "this runs again and again, because what it changes",
+            "10:37",
+        ),
+        (
+            "this `watch` starts again and again, because what it changes",
+            "15:14",
+        ),
+    ] {
+        let found = text
+            .split("error[turn.endless]: ")
+            .any(|one| one.starts_with(what) && one.contains(&format!("--> a.mos:{at}\n")));
+        assert!(found, "{what}: {text}");
+    }
+}
+
+/// Most buttons have a hint, and nobody sees it before pointing at them.
+#[test]
+fn closed_layers_are_not_on_the_screen() {
+    let mut workspace = Workspace::in_memory("app");
+    let code = r#"component Page {
+  Column {
+    IconButton(icon: .star, label: "Keep", on click => print("kept"))
+    Text("it is closed")
+  }
+}
+
+test "opens" {
+  let view = render Page()
+  expect view.has(.text, "it is open")
+}
+"#;
+    workspace.set_modules(&[("a.mos", code)]);
+    let tested = run(&workspace, None, None).expect("it has no errors");
+    assert_eq!(tested.failed, 1);
+    for text in [tested.text(Style::default()), tested.json().to_string()] {
+        assert!(
+            text.contains("Keep") && text.contains("it is closed"),
+            "{text}"
+        );
+        assert!(!text.contains("Tooltip"), "{text}");
+    }
+}

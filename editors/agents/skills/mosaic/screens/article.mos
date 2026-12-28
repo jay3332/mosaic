@@ -1,0 +1,138 @@
+/// Calm reading: warm paper, a serif for the titles, and a little more room everywhere.
+theme Paper {
+  look {
+    hue = 70.0
+    accent_hue = 40.0
+    vividness = 0.6
+    tint = 1.8
+    density = 1.1
+    depth = 0.3
+    title_font = "system_serif"
+  }
+}
+
+app Journal {
+  theme = Paper
+  window Main(title: "The Coast Post") { Article() }
+}
+
+struct Part { title: string, paragraphs: List<string> }
+
+const parts = [
+  Part(
+    "A field below the sea",
+    [
+      "Land that is drained sinks. Peat dries, meets the air and turns into nothing, a few millimetres each year. When the fields of Nordholm were won in 1883, they lay a hand’s width above high water. Last autumn they lay 94 centimetres below it.",
+      "The water board did the sums twice. To raise the old dike would have cost 41 million euros. To build a lower one further inland, and to let the sea have what lies between, costs 17 million.",
+    ],
+  ),
+  Part(
+    "What the mud brings",
+    [
+      "Twice a day the tide carries fine mud through the gap, slows down, and drops a little of it. Glasswort is the first to grow there, then cordgrass, whose stems slow the water further, so that more mud stays.",
+      "A marsh also takes the strength out of waves. After two hundred metres of grass, a storm wave has lost half of its height.",
+    ],
+  ),
+  Part(
+    "The first winter",
+    [
+      "In January the first real storm came. The water ran over the marsh, stood at the foot of the new dike for four hours, knee-deep, and went out again. The pumps weren’t needed. Nobody was woken.",
+    ],
+  ),
+]
+
+const others = [
+  ("Who owns a beach that moves?", "An island drifts east by eleven metres a year.", "/beach"),
+  ("The last crane of Westerhaven", "It has loaded nothing since 2009. Now three groups want it.", "/crane"),
+]
+
+/// The marsh with a creek. An app has photos: `Image(asset("marsh.jpg"), label: …, aspect: 1.6)`.
+draw Marsh() {
+  func paint(canvas: Canvas, size: Size) {
+    let (w, h) = (size.width, size.height)
+    canvas.fill_rect(Rect(0px, 0px, w, h), #e9dcc6)
+    canvas.fill_circle(Point(w * 0.74, h * 0.24), h * 0.08, #f6eedd)
+    canvas.fill_rect(Rect(0px, h * 0.42, w, h * 0.58), #8fa9ae)
+    canvas.fill_rect(Rect(0px, h * 0.6, w, h * 0.4), #7f8c5a)
+  }
+}
+
+export component Article {
+  consume focus, toasts
+  state kept = false
+
+  Column(width: .fill, height: 100%) {
+    Bar(title: "The Coast Post", max_width: 600px) {
+      IconButton(
+        icon: .bookmark,
+        label: "Keep for later",
+        active: kept,
+        on click {
+          kept = !kept
+          toasts.show(if kept { "Kept for later" } else { "Not kept any more" }, key: "kept")
+        },
+      )
+    }
+    // It has the focus at first, so that the arrow keys and the space bar scroll.
+    Scroll(fill: true, focusable: true, autofocus: true, focus_ring: .clear) {
+      // 75 letters of the text fit into a line.
+      Page(
+        title: "The village that let the sea back in",
+        subtitle: "By Ilse Vermeer. 4 minutes to read.",
+        max_width: 600px,
+        focus_ring: color.focus,
+      ) {
+        Text(
+          "Nordholm has opened its dike after 143 years. Its fields are a salt marsh now, and the village is safer than before.",
+          font: font.lead,
+        )
+        Column(gap: space.sm) {
+          Marsh(
+            role: .image,
+            label: "A creek in a green marsh below a pale evening sun",
+            width: .fill,
+            aspect: 1.6,
+            radius: radius.lg,
+            clip: true,
+          )
+          Text(
+            "Six months later the first creeks have found their way.",
+            font: font.small,
+            color: color.text_muted,
+          )
+        }
+        Disclosure("In this article") {
+          for part in parts key part.title {
+            Text(
+              part.title,
+              role: .link,
+              pad_y: space.xxs,
+              color: color.text_accent,
+              cursor: .pointer,
+              on click => focus.to(part.title),
+            )
+          }
+        }
+        for part in parts key part.title {
+          // A `Section` that can have the focus is brought into view with its title at the top, which shows enough of where one is.
+          Section(part.title, id: part.title, focusable: true, focus_ring: .clear) {
+            for text in part.paragraphs key text { Text(text, selectable: true) }
+          }
+        }
+        Section("More from the coast") {
+          RowGroup {
+            for (title, text, href) in others key href { ListRow(title: title, text: text, href: href) }
+          }
+        }
+      }
+    }
+    Toasts()
+  }
+}
+
+test "the contents lead to a part" {
+  let view = render Article() at (390px, 844px)
+  view.find(.button, "In this article").click()
+  view.find(.link, "The first winter").click()
+  expect view.by_id("The first winter").focused
+}

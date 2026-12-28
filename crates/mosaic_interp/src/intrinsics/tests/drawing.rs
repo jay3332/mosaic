@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::slice::from_ref;
 
 use mosaic_abi::{Extent, NodeKind, PropId};
-use mosaic_paint::{Cap, Path, Pixmap, Point as PathPoint, Renderer};
+use mosaic_paint::{Cap, Join, Path, Pixmap, Point as PathPoint, Renderer};
 use mosaic_scene::{
     ArrangeCx, Canvas, EventData, FillRule, Font, Host, Input, NodeId, Paint, Point, Rect, Scene,
     Size, Stop, Str, Stroke, StyleDef, StyleValue,
@@ -135,13 +135,17 @@ fn every_step_of_a_canvas() {
         4.0.into(),
         Value::Color(INK),
         Value::Enum(1, Fields::default()),
+        Value::Enum(2, Fields::default()),
         vec![6.0.into(), 5.0.into()].into(),
+        3.0.into(),
     ]);
     let scene_pen = || Stroke {
         width: 4.0,
         color: INK,
         cap: Cap::Round,
+        join: Join::Bevel,
         dash: vec![6.0, 5.0],
+        dash_offset: 3.0,
     };
     let stops = || {
         Value::list(vec![

@@ -168,7 +168,7 @@ func calculate(sign: string, a: float, b: float) -> Result<Found, string> {
 export func written(value: Json?) -> string = match value {
   case none => ""
   case text(t) => t
-  case _ => value?.compact ?? ""
+  case _ => value.compact
 }
 
 func call(name: string, arguments: List<Term>, here: Json, root: Json) -> Result<Found, string> {
@@ -281,7 +281,7 @@ func compared(value: Json?, comparison: Comparison, expected: string) -> Result<
     case none | .nothing =>
       return .error("Empty or undefined response. Check query syntax and response structure")
     case .list(_) {
-      let text = value?.compact ?? ""
+      let text = value.compact
       let short = if text.count > 25 { "${text.slice(0, 25)}...]" } else { text }
       return .error("JSON query returned the array $short, but a primitive value is required. Modify your query to return a single value via [0] to get the first element or use an aggregation like \$count(), \$sum() or \$boolean().")
     }

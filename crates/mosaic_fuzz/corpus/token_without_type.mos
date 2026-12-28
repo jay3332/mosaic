@@ -1,0 +1,7 @@
+// Chapter 10, "Themes": a token that a theme declares has the type of its value, so a value that doesn't say its type is a mistake.
+
+theme Sea { size { mast = .tall } }
+
+func main() { print("ok") }
+
+// error type.unknown in line 3

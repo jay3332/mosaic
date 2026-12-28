@@ -84,9 +84,9 @@ impl<'c> Flow<'c, '_> {
         let ast = &ast.cases[case as usize];
         let written = ast.payload.iter().zip(types);
         written
-            .map(|((name, written), (_, ty))| {
-                let name = name.map_or(ast.name.span, |name| name.span);
-                (*ty, self.written(written), name)
+            .map(|(part, (_, ty))| {
+                let name = part.name.map_or(ast.name.span, |name| name.span);
+                (*ty, self.written(&part.ty), name)
             })
             .collect()
     }

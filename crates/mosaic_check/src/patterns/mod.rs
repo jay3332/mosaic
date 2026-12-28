@@ -10,7 +10,7 @@
 //! #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 //! enum Ty { Load, Int }
 //!
-//! // enum Load { case loading  case ready(int) }
+//! // enum Load { case loading, case ready(int) }
 //! let mut shapes = |ty: Ty| match ty {
 //!     Ty::Load => Shape::Enum(vec![
 //!         Case { name: "loading".into(), payload: vec![] },

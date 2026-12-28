@@ -435,8 +435,20 @@ impl Scene {
             .fold(Bounds::EMPTY, |b, item| b.union(item.bounds))
     }
 
-    /// The first thing that a ray meets. Sides that can't be seen, and what has no opacity at all, are left out.
+    /// The first thing that a ray meets. Sides that can't be seen, and what has no opacity at all, are left out. What always
+    /// shows its front to the viewer shows it to where the ray comes from.
     pub fn hit(&mut self, ray: &Ray) -> Option<Hit> {
+        self.find(ray, Turn::looking(ray.to, Vec3::Y))
+    }
+
+    /// What is at a point of a picture, counted in pixels from its upper left corner.
+    pub fn hit_in(&mut self, view: &View, x: f32, y: f32) -> Option<Hit> {
+        // Things that show their front to the viewer lie as they are painted, and not across each ray.
+        self.find(&view.ray(x, y), view.camera.place.turn.normalized())
+    }
+
+    /// The first thing that a ray meets for a viewer who is turned like this.
+    fn find(&mut self, ray: &Ray, viewer: Turn) -> Option<Hit> {
         self.update();
         let to = ray.to.normalized();
         if to == Vec3::ZERO || !ray.from.is_finite() {
@@ -451,14 +463,9 @@ impl Scene {
             if passable || !world.meets(&item.bounds, farthest) {
                 continue;
             }
-            best = item.hit(&ray, farthest).or(best);
+            best = item.hit(&ray, viewer, farthest).or(best);
         }
         best
-    }
-
-    /// What is at a point of a picture, counted in pixels from its upper left corner.
-    pub fn hit_in(&mut self, view: &View, x: f32, y: f32) -> Option<Hit> {
-        self.hit(&view.ray(x, y))
     }
 }
 
@@ -485,19 +492,19 @@ impl Item {
         self.pose.as_ref().map_or(self.mesh.bounds(), |p| p.bounds)
     }
 
-    /// The first of its copies that a ray meets. Those that face the viewer face the ray.
-    fn hit(&self, ray: &Ray, farthest: f32) -> Option<Hit> {
+    /// The first of its copies that a ray meets, for a viewer who is turned like this.
+    fn hit(&self, ray: &Ray, viewer: Turn, farthest: f32) -> Option<Hit> {
         let Some(stamps) = &self.stamps else {
             return self.hit_at(&self.world, ray, farthest);
         };
         let mut best: Option<Hit> = None;
         let own = self.own_bounds();
         let prepared = Prepared::new(ray, false);
+        let (right, up) = (viewer.apply(Vec3::X), viewer.apply(Vec3::Y));
         for (index, (matrix, color)) in stamps.iter().enumerate() {
             let mut world = self.world * *matrix;
             if self.facing {
-                let toward = Turn::looking(ray.to, Vec3::Y);
-                world = facing(&world, matrix, toward.apply(Vec3::X), toward.apply(Vec3::Y));
+                world = facing(&world, matrix, right, up);
             }
             let farthest = best.map_or(farthest, |h| h.distance);
             if color[3] > 0.0 && prepared.meets(&own.transformed(&world), farthest) {
@@ -514,19 +521,23 @@ impl Item {
     }
 
     fn hit_at(&self, world: &Matrix, ray: &Ray, farthest: f32) -> Option<Hit> {
-        // In the space of the mesh, where the direction may have another length, so that distances stay the same.
-        let back = world.inverse()?;
-        let own = Ray {
+        // In the space of the mesh, where the direction may have another length, so that distances stay the same. Nothing goes
+        // back there from things without any thickness.
+        let back = world.inverse();
+        let own = back.map_or(*ray, |back| Ray {
             from: back.point(ray.from),
             to: back.vector(ray.to),
-        };
+        });
         let one_side = !self.material.both_sides;
         let prepared = Prepared::new(&own, one_side);
-        let meeting = if self.pose.is_some() {
+        let meeting = if self.pose.is_some() || back.is_none() {
             let mut best = None;
             let mut farthest = farthest;
             for triangle in 0..self.mesh.triangles() as u32 {
-                let corners = self.corners(triangle);
+                let mut corners = self.corners(triangle);
+                if back.is_none() {
+                    corners = corners.map(|c| world.point(c));
+                }
                 if let Some((distance, shares)) = prepared.triangle(corners, farthest) {
                     farthest = distance;
                     best = Some((distance, triangle, shares));
@@ -544,7 +555,7 @@ impl Item {
             std::array::from_fn(|k| &vertices[self.mesh.indices()[i + k] as usize]);
         let shares = [1.0 - b - c, b, c];
         let normal = v[0].normal * shares[0] + v[1].normal * b + v[2].normal * c;
-        let sign = world.determinant().signum();
+        let sign = if world.determinant() < 0.0 { -1.0 } else { 1.0 };
         let normal = (world.normals().vector(normal) * sign).normalized_or(-ray.to);
         Some(Hit {
             object: self.object,
@@ -568,7 +579,11 @@ impl Item {
 pub(crate) fn facing(world: &Matrix, own: &Matrix, right: Vec3, up: Vec3) -> Matrix {
     let turned = own.x.normalized();
     let (cos, sin) = (turned.x, turned.y);
-    let (width, height) = (world.x.length(), world.y.length());
+    let (width, mut height) = (world.x.length(), world.y.length());
+    if own.x.x * own.y.y < own.x.y * own.y.x && own.determinant() <= 0.0 {
+        // Mirrored, and not just seen from behind. The turn has the sign of X in it, so this is the other one.
+        height = -height;
+    }
     Matrix {
         x: (right * cos + up * sin) * width,
         y: (up * cos - right * sin) * height,
@@ -739,5 +754,30 @@ mod tests {
         both.both_sides = true;
         scene.set_thing(id, Thing::Mesh(Arc::new(Mesh::sphere(1.0)), Arc::new(both)));
         assert!(scene.hit(&inside).unwrap().normal.y < 0.0);
+    }
+
+    /// Also those without any thickness, one of them mirrored.
+    #[test]
+    fn flat_things_are_met() {
+        for x in [1.0, -1.0] {
+            let mut scene = Scene::new();
+            let place = Place {
+                scale: vec3(x, 1.0, 0.0),
+                turn: Turn::y(40.0) * Turn::x(20.0),
+                ..Place::ORIGIN
+            };
+            let id = scene.add(ball(), place);
+            let at = |p| place.turn.apply(p);
+            for z in [5.0, -5.0] {
+                let ray = Ray {
+                    from: at(vec3(0.3, 0.2, z)),
+                    to: at(vec3(0.0, 0.0, -z)),
+                };
+                let hit = scene.hit(&ray).unwrap();
+                assert_eq!(hit.object, id);
+                assert!((hit.distance - 5.0).abs() < 1e-3, "{hit:?}");
+                assert!(hit.normal.dot(ray.from) > 4.9, "{hit:?}");
+            }
+        }
     }
 }

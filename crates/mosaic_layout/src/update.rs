@@ -396,7 +396,7 @@ impl<I: Copy + Eq> Layout<I> {
             return;
         };
         let cache = tree.cache(id);
-        let fixed = matches!(cache.wants().y(), Tall::Px(_));
+        let fixed = matches!(cache.wants().y(), Tall::Px(_)) || tree.uses_height(id);
         let same = fixed || cache.natural_height.get() == before;
         if !same || cache.has(Flags::BASELINE_USED) || main == Main::Free {
             tree.cache(parent).clear(Flags::HEIGHT);
@@ -458,6 +458,6 @@ impl<I: Copy + Eq> Layout<I> {
             rect.x = if self.rtl { free - x } else { x };
             true
         };
-        self.give_box(id, root.cache, rect, full, given);
+        self.give_box(tree, id, root.cache, rect, full, given);
     }
 }

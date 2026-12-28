@@ -1,0 +1,41 @@
+/// Values that would stop the program, and that nobody reads any more: the average of no marks, what is made from it, and a mark that is gone.
+/// To find out whether they have changed isn't to read them, so the program goes on. It stops where a handler reads the average.
+component App {
+  state marks = [5, 1]
+  computed average = marks.sum() / marks.count
+  computed grade = if average > 3 { "good" } else { "poor" }
+  Column {
+    Button(on click => marks.pop()) { "less" }
+    Button(on click => marks.push(3)) { "more" }
+    Button(on click => print("$average on average")) { "ask" }
+    Column(role: .group, label: "marks") {
+      let second = marks[1]
+      if marks.count > 1 { Text("second $second") }
+      if !marks.is_empty { Text("$grade with $average") }
+      for i in 0..<marks.count {
+        let mark = marks[i]
+        Text("mark $mark", on disappear => print("$i goes"))
+      }
+    }
+  }
+}
+
+test "a value that nobody needs doesn't stop the program" {
+  let view = render App()
+  for name in ["less", "less", "more", "less", "ask"] {
+    view.find(.button, name).click()
+    let shown = view.find(.group, "marks").text.replace("\n", ", ")
+    print("$name: ${if shown.is_empty { "nothing" } else { shown }}")
+  }
+}
+
+/* log
+1 goes
+less: good with 5, mark 5
+0 goes
+less: nothing
+more: poor with 3, mark 3
+0 goes
+less: nothing
+stops: int.divide_by_zero
+*/

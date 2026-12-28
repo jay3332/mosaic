@@ -128,13 +128,19 @@ fn show(project: &Project, is_wanted: &dyn Fn(&str) -> bool) -> (usize, Vec<Stri
                 services: services(&program),
                 ..Setup::default()
             };
-            (setup.look.dark, setup.look.rtl) = (dark, rtl);
+            (setup.look.dark, setup.look.rtl) = (dark, Some(rtl));
             let name = format!("{path} {} {width} dark {dark} rtl {rtl}", comp.name);
             let platform = Box::new(Memory::default());
             let mut session = match Session::start(program.clone(), platform, setup, options()) {
                 Ok(session) => session,
                 // What takes things of any kind needs functions, which can't be made up. The tests of the library show it.
                 Err(why) if comp.name.as_str().contains('<') && why.0.contains("needs a value") => {
+                    break;
+                }
+                // The parts of a `Markdown` get a look with functions, or the view that they show.
+                Err(why)
+                    if path.starts_with("std/ui/markdown") && why.0.contains("needs a value") =>
+                {
                     break;
                 }
                 Err(why) => {

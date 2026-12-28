@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::EventId;
+use mosaic_abi::{EventId, Interaction};
 use mosaic_ir::outside::FromOutside;
 use mosaic_scene::{
     ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Scene, Size,
@@ -12,6 +12,7 @@ use super::Runtime;
 use super::turns::ROUNDS;
 use crate::context::Outside;
 use crate::instance::{Flags, Scope};
+use crate::platform::enlarged;
 use crate::task::Pending;
 use crate::value::{ChildHandle, Handle, Image};
 use crate::views::{Item, NodeView, Shown};
@@ -85,7 +86,13 @@ impl Runtime {
             }
         }
         self.fire_timers(None);
-        self.make_frame(window, self.time)
+        self.go_on_with_known();
+        if self.sliced_at < self.time {
+            self.slice_works();
+        }
+        let frame = self.make_frame(window, self.time);
+        self.windows[window as usize].is_stale = false;
+        frame
     }
 
     /// The time of the platform's clock has come this far. It never goes back.
@@ -99,12 +106,15 @@ impl Runtime {
     pub(super) fn make_frame(&mut self, window: u32, time: f64) -> Frame {
         self.frame_rounds = 0;
         self.frame_count += 1;
+        self.notice_storage();
+        self.notice_fonts(window);
         let frame = self.with_host(window, |scene, host| scene.frame(time, host));
         let goes_on = |rt: &Self| rt.has_fresh() || frame.next.is_some_and(|next| next <= time);
         if self.frame_rounds >= ROUNDS && goes_on(self) {
             let message =
                 "what the program does after a layout leads to another layout, without an end";
-            self.stop(Trap::new(Code::TurnEndless, message).in_turn(|| "a frame".to_owned()));
+            let trap = self.endless(message);
+            self.stop(trap.in_turn(|| "a frame".to_owned()));
         }
         if self.images.are_many() {
             self.forget_pictures();
@@ -341,6 +351,36 @@ impl Host for Runtime {
         });
     }
 
+    fn state_changed(&mut self, scene: &mut Scene, node: NodeId) {
+        let states = [
+            Interaction::Hovered,
+            Interaction::Pressed,
+            Interaction::Focused,
+        ];
+        let holding = states.iter().filter(|what| scene.is(node, **what));
+        let state = holding.fold(0, |all, what| all | 1 << *what as u8);
+        self.with_scene(scene, |rt, window| {
+            let Some(view) = rt.view_of(window, node) else {
+                return;
+            };
+            let asking: Vec<Rc<Scope>> = (view.asking.borrow().iter())
+                .filter(|asking| !asking.gone.get() && asking.inst().state.get() != state)
+                .cloned()
+                .collect();
+            if asking.is_empty() {
+                return;
+            }
+            rt.turn("the pointer, a press or the focus", |rt| {
+                for scope in &asking {
+                    scope.inst().state.set(state);
+                    scope.inst().state_changed.set(rt.now.next());
+                    super::changes::mark(scope, &scope.plan.state_readers);
+                }
+                Ok(())
+            });
+        });
+    }
+
     fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[std::ops::Range<u32>]) {
         self.with_scene(scene, |rt, window| {
             let Some(view) = rt.view_of(window, node) else {
@@ -375,9 +415,18 @@ impl Host for Runtime {
 
     fn image_wanted(&mut self, scene: &mut Scene, image: ImageRef) {
         let source: Option<Rc<Image>> = self.images.get(image).cloned();
-        if let Some(source) = source
-            && let Some(picture) = self.platform.picture(image, &source)
-        {
+        let Some(source) = source else { return };
+        match self.platform.picture(image, &source) {
+            Some(picture) => scene.set_image(image, Some(picture)),
+            // Only those from the network can come later.
+            None if !matches!(*source, Image::Url(_)) => scene.no_image(image),
+            None => {}
+        }
+    }
+
+    fn larger_image_wanted(&mut self, scene: &mut Scene, image: ImageRef, width: u32, height: u32) {
+        let picture = scene.image(image);
+        if let Some(picture) = picture.and_then(|own| enlarged(own, (width, height))) {
             scene.set_image(image, Some(picture));
         }
     }

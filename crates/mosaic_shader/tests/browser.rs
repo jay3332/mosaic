@@ -12,9 +12,10 @@ use common::chrome::{Reply, serve};
 use common::entries;
 use common::pictures::{HEIGHT, WIDTH, pictures};
 use common::random::{random_cases, seeds};
-use common::{Case, Judge};
+use common::rounds::random_loops;
+use common::{Case, Judge, translated};
 use mosaic_ir::Program;
-use mosaic_shader::{Language, translate};
+use mosaic_shader::Language;
 
 const PAGE: &str = include_str!("browser.html");
 
@@ -100,6 +101,16 @@ fn random_functions_do_the_same() {
     }
 }
 
+#[test]
+#[ignore = "needs a browser"]
+fn loops_stop_after_so_many_rounds() {
+    for seed in seeds() {
+        println!("seed {seed}");
+        let (program, cases) = random_loops(seed, 60);
+        compare(&program, &cases);
+    }
+}
+
 fn compare(program: &Program, cases: &[Case]) {
     let pictures = pictures();
     let draws = || {
@@ -109,7 +120,7 @@ fn compare(program: &Program, cases: &[Case]) {
     };
     let mut jobs = Vec::new();
     let modules = |language| {
-        let of = |case: &Case| translate(program, &[case.func], language).expect("it could be");
+        let of = |case| translated(program, std::slice::from_ref(case), language);
         cases.iter().map(of).collect::<Vec<_>>()
     };
     let (glsl, wgsl) = (modules(Language::Glsl), modules(Language::Wgsl));
@@ -175,6 +186,12 @@ fn compare(program: &Program, cases: &[Case]) {
             }
         }
     }
+    // Functions first: when one of them takes the graphics card away, everything after it fails, too.
+    let failed: Vec<_> = judges
+        .into_iter()
+        .filter_map(|(judge, _)| std::panic::catch_unwind(|| judge.finish()).err())
+        .collect();
+    assert!(failed.is_empty(), "see above");
     for ((picture, draw), result) in draws().zip(&results[2 * cases.len()..]) {
         let name = picture.name;
         match result {
@@ -182,9 +199,4 @@ fn compare(program: &Program, cases: &[Case]) {
             Err(error) => panic!("{name}: {error}"),
         }
     }
-    let failed: Vec<_> = judges
-        .into_iter()
-        .filter_map(|(judge, _)| std::panic::catch_unwind(|| judge.finish()).err())
-        .collect();
-    assert!(failed.is_empty(), "see above");
 }

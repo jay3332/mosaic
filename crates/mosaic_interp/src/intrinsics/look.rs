@@ -54,6 +54,8 @@ pub(super) const TABLE: &Table = &[
         "asset",
         Now(|_, a| Ok(Value::Image(Rc::new(Image::Asset(a[0].as_str().clone()))))),
     ),
+    // Whoever shows pictures finds this one among those of the program.
+    ("asset_address", Now(|_, a| Ok(a[0].clone()))),
     (
         "image.bytes",
         Now(|_, a| Ok(Value::Image(Rc::new(Image::Bytes(a[0].as_list().clone()))))),

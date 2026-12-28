@@ -1,5 +1,6 @@
 //! Runs the scripts of these tests.
 
+use crate::left_out::left_out;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -18,7 +19,7 @@ pub fn is_there() -> bool {
     let wanted = std::env::var_os("MOSAIC_BROWSER").is_some_and(|value| value == "1");
     assert!(found || !wanted, "Playwright isn't installed");
     if !found {
-        eprintln!("not tested: Playwright isn't installed");
+        left_out("Playwright isn't installed");
     }
     found
 }

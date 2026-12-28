@@ -9,14 +9,14 @@ async func run_store() -> string needs { } {
   return "$there $after"
 }
 
-func shown(it: Result<JsValue?, string>) -> string {
+func shown(it: Result<JsValue?, string>) -> string needs { } {
   return match it {
     case ok(value) => json(value)
     case error(problem) => problem
   }
 }
 
-func json(value: JsValue?) -> string {
+func json(value: JsValue?) -> string needs { } {
   return match value {
     case none => "none"
     case it => js_json(it) ?? ""

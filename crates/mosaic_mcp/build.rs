@@ -8,7 +8,16 @@ fn main() -> io::Result<()> {
     let root = Path::new(&env::var("CARGO_MANIFEST_DIR").expect("set by cargo")).join("../..");
     let mut files = Vec::new();
     println!("cargo::rerun-if-changed={}", root.join("skills").display());
-    for entry in fs::read_dir(root.join("skills"))? {
+    // Blaze lets a build script read only its own package. It checks the code without the skills: see
+    // `docs/work/fast-builds.md`.
+    let skills = match fs::read_dir(root.join("skills")) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            println!("cargo::warning=`skills` can't be read: this program has none");
+            None
+        }
+        entries => Some(entries?),
+    };
+    for entry in skills.into_iter().flatten() {
         let folder = entry?.path();
         // Next to the skills is the program that checks them.
         if folder.join("SKILL.md").is_file() {

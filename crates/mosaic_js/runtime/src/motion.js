@@ -85,6 +85,15 @@ export const addStage = parent => {
   stages.set(parent, 0);
   if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
 };
+/** For an `exit` with conditions around it. `work` gives `null` if none of them holds, and then what the component itself says counts. */
+export const goesBy = (el, work) => {
+  const { _goes: inner, _exit: own } = el;
+  el._goes = () => {
+    const t = work();
+    if (t !== null) return void (el._exit = t);
+    el._exit = own, inner?.();
+  };
+};
 /** `_goes` works out `_exit` where it isn't always the same. Whoever leaves does so once more, with the states as they are then. */
 export const lastExit = b => elementsOf(b).forEach(el => {
   el._goes?.();
@@ -93,7 +102,7 @@ export const lastExit = b => elementsOf(b).forEach(el => {
 /** What was seen there: for each of these views its place, whether that is near what is visible, and for `exit` its box. */
 export const seen = new Map;
 /** From the top start corner of the parent. */
-export const placeIn = (own, outer) => [isMirrored() ? own.right - outer.right : own.x - outer.x, own.y - outer.y];
+export const placeIn = (own, outer, parent) => [isMirrored(parent) ? own.right - outer.right : own.x - outer.x, own.y - outer.y];
 export const lookAt = (state, parent) => {
   if (state) return;
   if (!parent.isConnected) return void stages.delete(parent);
@@ -106,7 +115,7 @@ export const lookAt = (state, parent) => {
       || goes                                                   //?EXIT
     )) continue;
     outer ||= parent.getBoundingClientRect();
-    const own = el.getBoundingClientRect(), at = { _at: placeIn(own, outer), _near: isNear(own), _box: undefined };
+    const own = el.getBoundingClientRect(), at = { _at: placeIn(own, outer, parent), _near: isNear(own), _box: undefined };
     seen.set(el, at);
     if (goes && (at._near || el._layer)) {                      //?EXIT
       const { width, height } = getComputedStyle(el);           //?EXIT
@@ -207,7 +216,7 @@ export const moves = () => {
   const list = [...seen].filter(([el]) => el._motion && !el._leaves && stages.get(el.parentNode) > 1);
   list.forEach(([el]) => el._gliding && el._gliding._animation.cancel());
   return list.map(([el, was]) => {
-    const own = el.getBoundingClientRect(), way = was._near || isNear(own) ? placeIn(own, el.parentNode.getBoundingClientRect()).map((x, i) => x - was._at[i]) : [],
+    const own = el.getBoundingClientRect(), way = was._near || isNear(own) ? placeIn(own, el.parentNode.getBoundingClientRect(), el.parentNode).map((x, i) => x - was._at[i]) : [],
       goes = way.some(x => Math.abs(x) > .01) && !lessMotion();
     return () => {
       el._gliding = goes && goOn(play(el, { transform: `translate(${-way[0]}px,${-way[1]}px)` }, {}, el._motion, { composite: 'add' }), el._motion, way, el._gliding);
@@ -257,7 +266,7 @@ export const motionOf = m => {
 export const transitionOf = (t, usual) => {
   const m = t.$motion ? motionOf(t.$motion) : usual;
   return {
-    _look: { ...t.$opacity !== 1 && { opacity: t.$opacity && `calc(var(--fade,1)*${t.$opacity})` }, transform: `translate(calc(${t.$offset_x}px*var(--dir,1)),${t.$offset_y}px) scale(${t.$scale}) rotate(${t.$rotate}deg)` },
+    _look: { ...t.$opacity !== 1 && { opacity: t.$opacity && `calc(var(--fade,1)*${t.$opacity})` }, transform: `translate(calc(${t.$offset_x}px*var(--dir,1)),${t.$offset_y}px) scale(${t.$scale}) rotate(calc(var(--flip,1)*${t.$rotate}deg))` },
     _motion: { ...m, _wait: m._wait + t.$delay },
     _collapse: t.$collapse,
     _alone: !t.$with_parent,                                    //?DEEP

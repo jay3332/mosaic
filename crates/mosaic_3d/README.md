@@ -44,7 +44,8 @@ product has the color that its designer gave it.
 
 `.gltf` and `.glb`, with PNG and JPEG, and WebP with the feature `webp`. Extensions: instances, lights, varnish, stronger light, index of refraction,
 specular (as a number), transmission, plain materials, small numbers, visibility, moved textures, and numbers packed with meshopt (`EXT_` and `KHR_`), as
-`gltfpack -cc` and most tools for models on the web write them. All 64 models of Khronos's `glTF-Sample-Assets` that were tried are painted.
+`gltfpack -cc` and most tools for models on the web write them. Of the 123 models of Khronos's `glTF-Sample-Assets`, 118 are painted. The other five are
+refused with the name of what they can't do without: cloth (two), shimmer, colors for shininess as older files have them, and textures in Basis Universal.
 
 What isn't there, and what happens instead:
 
@@ -56,12 +57,18 @@ What isn't there, and what happens instead:
 | Glass with holes from `MASK` | Its holes are clear, but still have a faint reflection |
 | Textures for varnish | Their mean counts |
 | Variants of materials | Those that the file has without choosing one |
+| Points and lines | Left out |
+| Roughness and metal that lie differently on the surface than the relief | Their mean counts |
+| Occlusion without a place: the light has a texture that lies differently, and so has the color, or it isn't opaque | Left out |
+| Smaller versions of textures with sharp pixels (`magFilter`) | The large one is there at every distance |
 
 Files may come from strangers. Whatever is in them, the result is a model or an error, and at most 1 GB is used. `file` is asked for names that the file
 chose, so check them.
 
 - The 1 GB is counted before memory is taken. It includes the text itself, every place in which a mesh is, and the copy that each place with bones or forms
   bends for itself, so a model that is read can also be painted.
+- What is only needed for a while counts too: all of it together may be 8 GB, or a small file could have the same numbers read for hours. A file whose
+  numbers are read once takes at most 5 GB of that.
 - An object of the text may have 256 names. `extras` and unknown extensions may have more.
 - How long a picture takes isn't limited. A file of less than 1 kB can ask for 30,000 see-through triangles over each other. On a processor they took 25
   seconds for a picture of 160 by 120 pixels, so paint models of strangers where this can be stopped.
@@ -79,10 +86,16 @@ so numbers stay exact far away from the origin. The formulas are in `shade.rs`, 
 - On cards, the same mesh with the same material in many places is one draw call, also if they are things of their own. `mosaic_gpu` needs nothing beyond
   OpenGL ES 3.0 or WebGL 2 for it.
 - On the processor, a picture is divided into squares of 64 pixels for as many threads as there are, up to eight. Edges have four samples, and each pixel of a
-  triangle is shaded once. The result is the same for every number of threads and on every system.
+  triangle is shaded once. The result is the same for every number of threads and on every system. At most two million triangles are painted at a time, or as
+  many as the picture has pixels if these are more, so larger scenes don't take more memory for it.
 
 `Quality::LOW`, `MEDIUM` and `HIGH` differ in the size of the shadows' texture (1024, 2048 and 4096) and how often it is looked at. `LOW` gives all shadows
 the same narrow edge. Without shadows (`shadows: 0`) the texture isn't made.
+
+- What is nearer to the viewer than a 5,000th of the way to the farthest thing is cut away. `hit_in` still meets it.
+- When the viewer moves, shadows are painted again as well: how finely a place has to be painted depends on where it is seen from.
+- Cards paint the colored glass of one mesh in two steps: first the color that all of it gives to what is behind it, and then its reflections. So where a ray
+  goes through it several times, as through a ring, the farther reflections keep their own color. `Painter` gives them that of the glass before them.
 
 ## Numbers
 
@@ -112,12 +125,12 @@ processor:
 | 1,024 boxes, each a thing of its own | 1 | 127 kB | 0.20 ms | 0.26 ms |
 | 10,000 boxes, each a thing of its own | 1 | 1.2 MB | 3.7 ms | 4.1 ms |
 
-What moves casts a shadow only among the boxes. Nobody has measured a real graphics card yet.
+What moves casts a shadow only among the boxes.
 
 A picture of 1920 by 1080 pixels with `MEDIUM` takes 84 MB of textures: 66 MB for four samples and their distances, 16 MB for shadows' distances, and 1 MB
 for what is around.
 
-`speed` without `card` measures `Painter`. 960 by 600 pixels on the same machine, in milliseconds, with one thread and with four:
+`speed` without an argument measures `Painter`. 960 by 600 pixels on the same machine, in milliseconds, with one thread and with four:
 
 | Scene | `LOW` | `MEDIUM` | `HIGH` |
 | --- | ---: | ---: | ---: |
@@ -126,7 +139,23 @@ for what is around.
 | Glass, holes, reliefs | 410, 94 | 542, 132 | 650, 158 |
 | Particles and an arm | 440, 115 | 594, 152 | 770, 217 |
 
-Unpacking meshopt gives 200 to 700 MB of vertices in a second, and 900 MB of indices (one thread, the same machine). A million vertices of 24 bytes take
+`speed driver` paints with a real card and with `Painter` in turns. 1920 by 1080 pixels, in milliseconds, on an RTX PRO 6000 Blackwell Max-Q (OpenGL, driver
+580.159.04) and with eight threads of a Xeon w5-2465X, 25 December 2026. The middle of 60 frames by the clock of the card, when nothing changes, and when
+something small moves, so that shadows are painted again; and of 10 pictures of `Painter`. The program had 12 threads with low priority and at most a third of
+the card. Mosaic was at `d80be639`, and the shaders have changed a little since. The system saw the card at 172 to 427 of 2,280 MHz, but mostly while `Painter`
+painted and the card had nothing to do: at which clock it worked isn't known. In a second run, nearly all pictures took two thirds of these times:
+
+| Scene | The card: `LOW` | `MEDIUM` | `HIGH` | `Painter`: `LOW` | `MEDIUM` | `HIGH` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 14 balls in the sun | 0.23, 0.24 | 0.41, 0.44 | 0.56, 0.61 | 204 | 268 | 402 |
+| A point, a spot and a rectangle of light | 0.32, 0.33 | 0.48, 0.50 | 0.99, 1.03 | 154 | 365 | 651 |
+| Glass, holes, reliefs | 0.37, 0.40 | 0.43, 0.45 | 0.52, 0.56 | 203 | 272 | 382 |
+| Particles and an arm | 0.28, 0.29 | 0.32, 0.34 | 0.38, 0.41 | 239 | 344 | 419 |
+
+So the card has time for each of them in `HIGH`, and is 460 to 1,030 times as fast as `Painter`, which is for single pictures. The commands take 0.03 to 0.3 ms
+of the processor. Smaller pictures, one thread and the spreads are in [`bench/machines`](../../bench/machines/linux-xeon-w5-2465x.md).
+
+Unpacking meshopt gives 200 to 700 MB of vertices in a second, and 900 MB of indices (one thread of the virtual machine). A million vertices of 24 bytes take
 about 40 ms.
 
 What an environment looks like for rough surfaces is computed when it is seen first. That takes 40 to 55 ms on one core, and 15 to 25 ms on four.
@@ -139,11 +168,15 @@ What an environment looks like for rough surfaces is computed when it is seen fi
 | --- | --- |
 | Next to the code | Compares formulas with integrals computed by brute force, shadows with rays, hits with every triangle |
 | `same` | Paints scenes with both painters and compares them |
+| `vulkan` | The same with Vulkan, for which `VK_ICD_FILENAMES` chooses the driver. Without one it takes SwiftShader from Chrome |
 | `gltf` | Files made in the test: a complete one, every way to be wrong, and thousands with random damage. The complete one is there packed by `gltfpack`, too |
 | `strangers` | Small files that would take forever or all memory, and rare rules of glTF: mirrored skeletons, materials without light, tangents without normals |
 | `packed` | Lists that meshoptimizer itself has packed and unpacked: all filters, both versions, and each of them cut off and damaged |
+| `card` | What `GpuPainter` asks of a device, with one that only writes it down: what WebGL refuses, large meshes, and errors |
+| `rare` | What few scenes have: shadows with hardly any texels, mirrored labels, very wide pictures, more equal lights than a picture has |
 
 - `PICTURES=<folder>` saves what `same` paints.
+- `SCENES=<count>` compares more scenes made of random numbers, beginning with the number `SEED`.
 - `MODELS=<folder>` lets it compare every model in a folder, such as Khronos's `glTF-Sample-Assets`.
 - `FILES=<count>` damages more files.
 - `PACKED=<file>` compares more lists, which `tools/packed.mjs` makes, and says how fast that is.

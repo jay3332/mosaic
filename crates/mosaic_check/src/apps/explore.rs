@@ -1,7 +1,7 @@
 //! `explore C { vary … across … judge … }`
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{CompId, Dimension, DimensionKind, Explore, TyId, TypeTable};
+use mosaic_ir::{CompId, Dimension, DimensionKind, Explore, ExprKind, TyId, TypeTable};
 use mosaic_syntax::ast::{self, BinaryOp, Ident};
 
 use super::constants::{Constant, Goal};
@@ -24,8 +24,9 @@ const MEASURES: [&str; 6] = [
 ];
 
 /// What can be changed around a component.
-const AROUND: [(&str, DimensionKind); 4] = [
+const AROUND: [(&str, DimensionKind); 5] = [
     ("dark", DimensionKind::Dark),
+    ("can_hover", DimensionKind::CanHover),
     ("direction", DimensionKind::Direction),
     ("reduced_motion", DimensionKind::ReducedMotion),
     ("theme", DimensionKind::Theme),
@@ -70,7 +71,7 @@ impl<'a> Checker<'a> {
         &mut self,
         module: ModuleId,
         path: &'a ast::Path,
-    ) -> Option<(CompId, std::rc::Rc<ViewSig>)> {
+    ) -> Option<(CompId, std::sync::Arc<ViewSig>)> {
         let span = path.parts.last()?.span;
         let entry = self.path_entry(path, module, Wanted::Value)?;
         let sig = match entry.def {
@@ -145,6 +146,14 @@ impl<'a> Checker<'a> {
         let (code, effects, _) = self.constant_code(values, ty, Env::module(module), None);
         let what = kind?;
         if self.has_error(code.expr.ty) || code.expr.ty == TypeTable::ERROR {
+            return None;
+        }
+        if matches!(&code.expr.kind, ExprKind::List(values) if values.is_empty()) {
+            self.report(Diagnostic::error(
+                "explore.target",
+                code.expr.span,
+                "this list is empty, so there is nothing to try",
+            ));
             return None;
         }
         self.apps.constants.push(Constant {
@@ -331,4 +340,4 @@ impl<'a> Checker<'a> {
     }
 }
 
-const HOW: &str = "what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion` or `theme`";
+const HOW: &str = "what can be changed is a property of the component, a token as in `theme.color.accent`, an input of the look as in `theme.look.hue`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion`, `can_hover` or `theme`";

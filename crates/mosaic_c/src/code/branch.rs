@@ -225,6 +225,10 @@ impl<'c, 'p> Fun<'c, 'p> {
             return Val::one(inner, val.fx);
         }
         if val.prec == prec::EQUAL {
+            // The last operator of such a text is the one that joins it.
+            if let Some(pointer) = val.text.strip_suffix(" == NULL") {
+                return Val::new(format!("{pointer} != NULL"), prec::EQUAL, val.fx);
+            }
             let mut parts = val.text.split(" == ");
             if let (Some(a), Some(b), None) = (parts.next(), parts.next(), parts.next())
                 && !a.contains(['(', '"', '\''])

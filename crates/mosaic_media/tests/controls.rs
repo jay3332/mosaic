@@ -1,6 +1,10 @@
 //! What other programs see and can do over D-Bus. Without `dbus-run-session` and `dbus-send`, nothing is tested.
 #![cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
+
+use left_out::left_out;
 use std::process::{Command, id};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -57,8 +61,7 @@ fn others_see_what_plays_and_ask() {
     if std::env::var_os(MARK).is_none() {
         let is_there = |name| Command::new(name).arg("--version").output().is_ok();
         if !is_there("dbus-run-session") || !is_there("dbus-send") {
-            eprintln!("There is no D-Bus here, so nothing was tested");
-            return;
+            return left_out("there is no D-Bus");
         }
         let folder = std::env::temp_dir().join(format!("mosaic-media-{}", id()));
         std::fs::create_dir_all(&folder).unwrap();

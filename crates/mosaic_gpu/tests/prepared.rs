@@ -1,5 +1,9 @@
 //! A graphics processor that another thread got ready paints the same as one that was made where it is used.
 
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
+
+use left_out::left_out;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
@@ -35,13 +39,13 @@ fn picture(gpu: &Gpu) -> Pixmap {
 #[test]
 fn another_thread_can_prepare_it() {
     let start = Instant::now();
-    let made = std::thread::spawn(|| Prepared::new(true, &AtomicBool::new(false)))
+    let made = std::thread::spawn(|| Prepared::new(None, true, &AtomicBool::new(false)))
         .join()
         .unwrap();
     eprintln!("prepared: {:?}", start.elapsed());
     let prepared = match made {
         Ok(prepared) => prepared,
-        Err(reason) => return eprintln!("skipped: {reason}"),
+        Err(reason) => return left_out(reason),
     };
     let info = prepared.info().clone();
     let gpu = Gpu::offscreen_prepared(prepared).unwrap();
@@ -50,7 +54,7 @@ fn another_thread_can_prepare_it() {
     // It isn't bound to the thread that made it, nor to one that is gone, and goes on after its memory was freed.
     gpu.trim();
     assert!(picture(&gpu).pixels() == first.pixels());
-    assert!(Prepared::new(true, &AtomicBool::new(true)).is_err());
+    assert!(Prepared::new(None, true, &AtomicBool::new(true)).is_err());
     let usual = Gpu::offscreen().unwrap();
     assert!(picture(&usual).pixels() == first.pixels());
 }

@@ -87,9 +87,11 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "Grid",
         "columns rows css layout display gridtemplatecolumns gridview lazyvgrid equal width",
     ),
+    ("Grid.rows", "gridtemplaterows"),
     ("Heading", "title h1 h2 header headline"),
     ("Icon", "svg symbol glyph"),
     ("IconButton", "toolbar"),
+    ("IconData", "iconpicker icons choose list"),
     ("Image", "img picture photo asyncimage"),
     ("Image.label", "alt"),
     ("Key.shortcut", "keyboard hotkey"),
@@ -112,6 +114,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Load", "loading pending async state failed"),
     ("Locale", "i18n l10n localization internationalization"),
     ("Map", "dictionary hash object table"),
+    ("Markdown", "commonmark md richtext formatted chat html"),
     ("Menu", "dropdown context right click actions"),
     ("MenuButton", "dropdown kebab more"),
     ("Motion", "animation easing curve"),
@@ -199,6 +202,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("TimeField", "timepicker time picker hour minute input"),
     ("Toasts", "snackbar notification"),
     ("Tooltip", "hint hover title"),
+    ("Tracks", "autofit autofill"),
     ("Transition", "animation appear disappear fade slide"),
     ("Tree", "file explorer hierarchy nested folders outline"),
     ("View", "attributes modifier style classname tailwind"),
@@ -210,6 +214,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("View.aspect", "ratio"),
     ("View.background", "backgroundcolor"),
     ("View.clip", "overflow hidden"),
+    ("View.column_span", "gridcolumn colspan"),
     (
         "View.enter",
         "animation keyframes animatepresence animatedvisibility animatedswitcher transitiongroup",
@@ -254,6 +259,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "app",
         "materialapp navhost navigationstack routerview gorouter param params parameters",
     ),
+    ("asset.bytes", "read file binary include embed pdf download"),
+    ("asset.names", "list folder directory files readdir glob"),
+    ("asset.text", "read file include embed raw content"),
+    ("asset.value", "read file json toml data parse load import"),
     ("async", "promise future concurrent"),
     (
         "async computed",
@@ -267,7 +276,11 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("clipboard", "copy paste"),
     (
         "clock",
-        "time timer now delay timeout interval countdown settimeout setinterval",
+        "time timer now delay timeout interval countdown stopwatch settimeout setinterval",
+    ),
+    (
+        "clock.frame",
+        "game loop tick animation requestanimationframe",
     ),
     (
         "clock.sleep",
@@ -325,6 +338,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("let", "variable val assign deep clone copy"),
     ("log", "console debug print"),
     ("look.dark", "mode night"),
+    (
+        "markdown.files",
+        "blog posts articles folder frontmatter front matter yaml content collection pages md",
+    ),
     ("match", "switch pattern"),
     (
         "mount",

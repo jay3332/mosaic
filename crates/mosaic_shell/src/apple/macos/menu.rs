@@ -48,6 +48,8 @@ pub(super) fn create(mtm: MainThreadMarker, app: &NSApplication, name: &str) {
     ));
 
     let window = menu(mtm, "Window");
+    // As the button in the title bar: the program decides whether the window goes.
+    window.addItem(&item(mtm, "Close", Some(sel!(performClose:)), "w"));
     window.addItem(&item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m"));
     window.addItem(&item(mtm, "Zoom", Some(sel!(performZoom:)), ""));
     window.addItem(&NSMenuItem::separatorItem(mtm));

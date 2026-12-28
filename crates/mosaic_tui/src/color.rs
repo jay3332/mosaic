@@ -1,5 +1,7 @@
 //! Colors: mixing them, and what is left of them in a terminal with few.
 
+use mosaic_abi::Blend;
+
 /// How many colors a terminal has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum Depth {
@@ -46,6 +48,27 @@ fn channels(color: u32) -> [i32; 3] {
 pub(crate) fn brightness(color: u32) -> i32 {
     let [r, g, b] = channels(color);
     (r * 54 + g * 183 + b * 19) >> 8
+}
+
+/// Two colors that are combined, with the formulas of `mix-blend-mode` in CSS.
+pub(crate) fn combine(how: Blend, below: u32, above: u32) -> u32 {
+    let channel = |below: u32, above: u32| {
+        let product = (below * above + 127) / 255;
+        match how {
+            Blend::Normal => above,
+            Blend::Multiply => product,
+            Blend::Screen => below + above - product,
+            Blend::Overlay if below < 128 => 2 * below * above / 255,
+            Blend::Overlay => 255 - 2 * (255 - below) * (255 - above) / 255,
+            Blend::Darken => below.min(above),
+            Blend::Lighten => below.max(above),
+            Blend::Plus => (below + above).min(255),
+            Blend::Difference => below.abs_diff(above),
+        }
+    };
+    [24, 16, 8].into_iter().fold(0xff, |all, shift| {
+        all | channel(below >> shift & 0xff, above >> shift & 0xff) << shift
+    })
 }
 
 /// Whether light text belongs on a color.
@@ -145,6 +168,18 @@ pub(crate) fn ansi(color: u32) -> u8 {
     if light { hue + 8 } else { hue }
 }
 
+/// A color for a part of a picture that becomes one of the 16. A pale one is nearer to gray than to the only ones with its hue,
+/// which the stronger colors of the same picture need.
+pub(crate) fn unless_pale(color: u32) -> u32 {
+    let [r, g, b] = channels(color);
+    let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+    if least < 140 || (most - least) * 10 >= most * 3 {
+        return color;
+    }
+    let gray = brightness(color) as u32;
+    gray << 24 | gray << 16 | gray << 8 | color & 0xff
+}
+
 /// One of the 16 for letters in front of another, instead of one that can't be read there in many terminals: the other form
 /// of the same color if that helps, or else black or white.
 pub(crate) fn readable(letters: u8, behind: u8) -> u8 {
@@ -177,6 +212,25 @@ mod tests {
         assert_eq!(mix(0xff00_00ff, 0x0000_ffff, 51), 0xcc00_33ff);
         for a in 0..=255 {
             assert_eq!(mix(0x4080_c0ff, 0x4080_c0ff, a), 0x4080_c0ff);
+        }
+    }
+
+    #[test]
+    fn combining() {
+        let (below, above) = (0x4080_ffff, 0xff80_00ff);
+        let cases = [
+            (Blend::Normal, 0xff80_00ff),
+            (Blend::Multiply, 0x4040_00ff),
+            (Blend::Screen, 0xffc0_ffff),
+            (Blend::Overlay, 0x8081_ffff),
+            (Blend::Darken, 0x4080_00ff),
+            (Blend::Lighten, 0xff80_ffff),
+            (Blend::Plus, 0xffff_ffff),
+            (Blend::Difference, 0xbf00_ffff),
+        ];
+        for (how, color) in cases {
+            let found = combine(how, below, above);
+            assert_eq!(found, color, "{how:?}: {found:08x}");
         }
     }
 

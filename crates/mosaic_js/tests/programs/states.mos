@@ -1,0 +1,46 @@
+//! `self.hovered`, `self.pressed` and `self.focused` as values, which the view of the style sheet can't give.
+
+component Card {
+  state is_there = true
+  computed word = "${if self.hovered { "over " } else { "" }}${if self.pressed { "down " } else { "" }}${if self.focused { "focus " } else { "" }}"
+  if is_there {
+    Column(id: "card", pad: 20px, on hover(is_in) => print("$is_in: $word")) {
+      Text(word, id: "word")
+      Button("Inside", id: "inside", on click => print("click: $word"), on focus => print("focus: ${self.focused}"), on blur => print("blur: ${self.focused}"))
+      Button("Replace", id: "replace", on click => is_there = false)
+      if self.hovered { Text("Open", id: "open") }
+    }
+  } else {
+    Text(word, id: "word", pad: 20px)
+  }
+}
+
+component Cards {
+  Column(gap: 50px) {
+    Card()
+    Button("Beside", id: "beside", on click => {})
+  }
+}
+
+test "a component knows what is done in its root view" {
+  let view = render Cards()
+  view.by_id("card").hover()
+  expect view.by_id("word").text == "over "
+  expect view.has(.text, "Open")
+  view.by_id("inside").click()
+  expect view.by_id("word").text == "over focus "
+  view.by_id("beside").focus()
+  expect view.by_id("word").text == "over "
+  view.by_id("beside").hover()
+  expect view.by_id("word").text == ""
+  expect !view.has(.text, "Open")
+}
+
+test "another root view is asked instead of the last one" {
+  let view = render Cards()
+  view.by_id("replace").click()
+  view.by_id("beside").hover()
+  expect view.by_id("word").text == ""
+  view.by_id("word").hover()
+  expect view.by_id("word").text == "over "
+}

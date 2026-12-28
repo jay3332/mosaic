@@ -11,7 +11,7 @@ use mosaic_scene::Size;
 
 use crate::monkey::Monkey;
 use crate::person::Person;
-use crate::{PICTURES, Step};
+use crate::{PICTURES, PICTURES_ALWAYS, Step};
 
 /// A program to try.
 pub struct Case {
@@ -21,6 +21,8 @@ pub struct Case {
     pub path: PathBuf,
     /// The component that the window shows, instead of what the program says.
     pub shows: Option<String>,
+    /// More modules of a single file: the name of each, and the file that has it.
+    pub modules: Vec<(&'static str, PathBuf)>,
 }
 
 /// A program that is checked.
@@ -55,6 +57,7 @@ impl Case {
             name: name.into_owned(),
             path: path.to_owned(),
             shows: None,
+            modules: Vec::new(),
         }
     }
 
@@ -69,10 +72,16 @@ impl Case {
     }
 
     fn check(&self, shows: bool) -> Result<Source, String> {
-        let loaded = mosaic_check::load(&self.path);
+        let mut loaded = mosaic_check::load(&self.path);
+        for (name, file) in &self.modules {
+            let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
+            loaded.project.add_file(loaded.packages[0].id, name, text);
+        }
         let checked = mosaic_check::check(&loaded.project);
+        // Some scenarios of the model have sizes that depend on themselves, to say what happens then.
+        let is_meant = |d: &mosaic_base::Diagnostic| !shows && d.code == "layout.cyclic";
         let wrong: Vec<_> = (loaded.diagnostics.iter().chain(&checked.diagnostics))
-            .filter(|d| d.severity == mosaic_base::Severity::Error)
+            .filter(|d| d.severity == mosaic_base::Severity::Error && !is_meant(d))
             .map(|d| mosaic_base::render::text(loaded.project.sources(), d, false))
             .collect();
         if !wrong.is_empty() {
@@ -118,7 +127,7 @@ impl Case {
     }
 }
 
-/// The best component of a file that isn't an `app`: the last exported one that needs nothing.
+/// The best component of a file that isn't an `app`: the last exported one that needs nothing. `None` if all of them do.
 fn shown(project: &Project, program: &Program) -> Option<CompId> {
     let is_own = |(_, c): &(CompId, &Component)| {
         matches!(c.kind, CompKind::View) && c.generics.is_empty() && !project.is_std(c.span.file)
@@ -126,8 +135,7 @@ fn shown(project: &Project, program: &Program) -> Option<CompId> {
     let own = || program.comps.iter_enumerated().rev().filter(is_own);
     let is_complete = |(_, c): &(CompId, &Component)| c.props.iter().all(|p| p.default.is_some());
     let main = own().find(|c| c.1.exported && is_complete(c));
-    let main = main.or_else(|| own().find(is_complete));
-    main.or_else(|| own().next()).map(|(id, _)| id)
+    main.or_else(|| own().find(is_complete)).map(|(id, _)| id)
 }
 
 impl Source {
@@ -136,10 +144,25 @@ impl Source {
         let program = mono::mono(self.program.clone()).map_err(|e| e.message.clone())?;
         let mut person = Person::new(&Rc::new(program), Size::new(800.0, 600.0));
         let mut monkey = Monkey::new(seed);
+        // To look into something: these lines of a file in place of what is random.
+        let script = std::env::var("SCRIPT").ok();
+        let script = script.map(|file| std::fs::read_to_string(file).expect("SCRIPT is a file"));
+        let mut script = script.as_ref().map(|text| text.lines());
         let mut all = Vec::new();
+        let every = if PICTURES_ALWAYS.contains(&&*self.name) {
+            1
+        } else {
+            PICTURES
+        };
         for at in 0..=steps {
             let line = match person.scene() {
-                Some(scene) if at > 0 => monkey.next(scene),
+                Some(scene) if at > 0 => match &mut script {
+                    Some(lines) => match lines.next() {
+                        Some(line) => line.to_owned(),
+                        None => break,
+                    },
+                    None => monkey.next(scene),
+                },
                 _ if at == 0 => "wait 0".to_owned(),
                 _ => break,
             };
@@ -155,7 +178,7 @@ impl Source {
                 } else {
                     person.dump()
                 },
-                picture: (at % PICTURES == 0 && !is_over).then(|| person.picture()),
+                picture: (at % every == 0 && !is_over).then(|| person.picture()),
                 stopped,
             });
             if is_over {

@@ -227,6 +227,7 @@ impl<'a, 'p> Walk<'a, 'p> {
             ExprKind::Const(_)
             | ExprKind::None
             | ExprKind::Cell(_)
+            | ExprKind::Known(_)
             | ExprKind::Global(_)
             | ExprKind::Token(_)
             | ExprKind::ServiceCell(..)
@@ -260,6 +261,7 @@ impl<'a, 'p> Walk<'a, 'p> {
             }
             ExprKind::Call(_, _, args)
             | ExprKind::Emit(_, args)
+            | ExprKind::Background(_, args)
             | ExprKind::CallService(_, _, args)
             | ExprKind::CallTrait { values: args, .. } => self.operands(args, |walk| walk.act(e)),
             ExprKind::CallValue(callee, args) => {

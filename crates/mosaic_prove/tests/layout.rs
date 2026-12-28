@@ -6,7 +6,7 @@ mod arena;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use arena::{Arena, Choices, Words, random_tree};
+use arena::{Arena, Choices, Words, random_tree_by_size};
 use mosaic_abi::{Extent, NodeKind};
 use mosaic_layout::{LayoutStyle, Size, Tree};
 use mosaic_prove::boxes::{
@@ -59,11 +59,18 @@ fn style(s: &LayoutStyle) -> Style {
         line_gap: limit(s.line_gap),
         columns: Cases::one(match &s.columns {
             mosaic_layout::Tracks::Count(n) => boxes::Tracks::Count(*n),
-            mosaic_layout::Tracks::Fit(v) => boxes::Tracks::Fit(number(*v)),
+            mosaic_layout::Tracks::Fit { least, most, fills } => boxes::Tracks::Fit {
+                least: number(*least),
+                most: Some(*most),
+                fills: *fills,
+            },
             mosaic_layout::Tracks::List(list) => {
                 boxes::Tracks::List(list.iter().map(|e| Cases::one(extent(*e))).collect())
             }
         }),
+        rows: Cases::one(s.rows.as_ref().map_or(Vec::new(), |rows| {
+            rows.iter().map(|e| Cases::one(extent(*e))).collect()
+        })),
         column_span: Cases::one(s.column_span),
         row_span: Cases::one(s.row_span),
         align: Cases::one(s.align),
@@ -170,7 +177,13 @@ fn model(tree: &Arena, window: Size, symbolic: bool) -> Model {
             NodeKind::Icon => Content::Icon(number(node.picture.width)),
             _ => Content::Nothing,
         };
-        let new = geometry.add(parent, kind, style(&node.style), content, Formula::TRUE);
+        let style = Style {
+            rtl: node.rtl.map(|rtl| [Formula::TRUE, rtl.into()]),
+            ..style(&node.style)
+        };
+        let new = geometry.add(parent, kind, style, content, Formula::TRUE);
+        let made = &mut geometry.nodes[new.0 as usize];
+        (made.uses_width, made.uses_height) = (node.uses_width, node.uses_height);
         nodes.insert(id, new);
         if !matches!(content_of(kind), Leaf::Yes) {
             stack.extend(node.children.iter().rev().map(|c| (*c, Some(new))));
@@ -266,7 +279,14 @@ fn check(tree: &Arena, window: Size, symbolic: bool, seed: u64) -> Result<(), St
             let parent = g.node(node).parent.unwrap();
             let left = g.left(node) - g.left(parent);
             let top = g.top(node) - g.top(parent);
-            measured.push(("x", left, rect.x));
+            // They count from where the root begins.
+            let from = match tree.nodes[id as usize].parent {
+                Some(parent) if tree.is_rtl(0, false) => {
+                    tree.rect(parent).width - rect.x - rect.width
+                }
+                _ => rect.x,
+            };
+            measured.push(("x", left, from));
             measured.push(("y", top, rect.y));
         }
         for (name, term, value) in measured {
@@ -321,9 +341,16 @@ fn run(seeds: std::ops::Range<u64>, choices: Choices, symbolic: bool) {
     let mut failures = Vec::new();
     let count = seeds.end - seeds.start;
     for seed in seeds {
-        let mut tree = random_tree(seed, choices);
+        let mut tree = random_tree_by_size(seed, choices);
         for (at, node) in tree.nodes.iter_mut().enumerate() {
-            node.style.beside = node.kind == Some(NodeKind::Layer) && (seed + at as u64) % 2 == 0;
+            node.style.beside =
+                node.kind == Some(NodeKind::Layer) && (seed + at as u64).is_multiple_of(2);
+            // Every other tree has nodes with a direction of their own.
+            let number = (seed / 2 + at as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
+            if !seed.is_multiple_of(2) && number.is_multiple_of(4) {
+                node.rtl = Some(number.is_multiple_of(8));
+                tree.turns = true;
+            }
         }
         let width = [0.0, 120.0, 320.0, 333.0, 800.0][seed as usize % 5];
         let height = [600.0, 200.0, 50.0][seed as usize % 3];
@@ -354,8 +381,33 @@ fn known_trees_are_contained() {
         nodes: 24,
         programs: true,
         layers: true,
+        grids: false,
     };
     run(seeds(1500), choices, false);
+}
+
+#[test]
+fn known_grids_are_contained() {
+    let choices = Choices {
+        depth: 4,
+        nodes: 20,
+        programs: true,
+        layers: false,
+        grids: true,
+    };
+    run(seeds(1500), choices, false);
+}
+
+#[test]
+fn grids_with_unknown_texts_and_window_are_contained() {
+    let choices = Choices {
+        depth: 3,
+        nodes: 12,
+        programs: true,
+        layers: false,
+        grids: true,
+    };
+    run(seeds(600), choices, true);
 }
 
 #[test]
@@ -365,6 +417,7 @@ fn trees_with_unknown_texts_and_window_are_contained() {
         nodes: 12,
         programs: true,
         layers: true,
+        grids: false,
     };
     run(seeds(600), choices, true);
 }

@@ -1,0 +1,41 @@
+//! Effects over something that scrolls, over something that moves by itself, and in a dialog.
+
+draw Same() {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color = behind.at(at)
+}
+
+export component App {
+  state open = false
+  state moving = false
+  Column(align: .start, gap: 10px, pad: 10px, background: raw #fff4e0) {
+    Row(gap: 10px) {
+      Button(on click => open = true) { "Open" }
+      Button(on click => moving = true) { "Move" }
+    }
+    Box(width: 300px, height: 120px) {
+      Scroll(width: 300px, height: 120px, background: raw #ffffff) {
+        for i in 0..<20 {
+          Box(width: 300px, height: 24px, background: raw if i % 3 == 0 { #ffd0d0 } else { #d0e0ff }) { Text("Row ${i}") }
+        }
+      }
+      if moving {
+        Box(
+          width: 40px,
+          height: 40px,
+          align_self: .center,
+          background: raw #800000,
+          enter: Transition(opacity: 0%, motion: ease_in_out(400ms), repeats: .back_and_forth),
+        ) {}
+      }
+      Same(width: 300px, height: 120px, inert: true)
+    }
+    if open {
+      Dialog(title: "Question", on close => open = false) {
+        Box(width: 260px, height: 60px) {
+          Box(width: 100px, height: 60px, background: raw #40c080, radius: 10px) { Text("In a dialog") }
+          Same(width: 260px, height: 60px, inert: true)
+        }
+      }
+    }
+  }
+}

@@ -1,12 +1,17 @@
 //! Running a program at a pace that somebody else sets: for tools, which have neither a display nor a clock of their own.
 
-use mosaic_ir::{CellId, CompId, CompKind, ServiceId, TokenId};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use mosaic_base::Symbol;
+use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompKind, ServiceId, TokenId, TyId};
 use mosaic_scene::{Called, Host, Line, Scene, Size};
 
 use super::Runtime;
-use crate::instance::GIVEN;
+use crate::instance::{GIVEN, Scope};
 use crate::platform::Platform;
-use crate::value::Theme;
+use crate::value::{List, Theme};
+use crate::views::scopes_in;
 use crate::{Code, Trap, Value};
 
 /// Gives a better name to a view that is the outermost one of components.
@@ -17,6 +22,9 @@ const PICTURE: f64 = 1000.0 / 60.0;
 
 /// How often things may go on at one time.
 const MOMENTS: u32 = 10_000;
+
+/// The same for a program that somebody uses, which then goes on between the pictures.
+const LIVE_MOMENTS: u32 = 10;
 
 /// What there is where neither the program nor a window says anything else.
 #[derive(Default)]
@@ -42,11 +50,17 @@ impl Runtime {
         self.stand_ins.push((service, comp));
     }
 
-    /// Lets the program go on until there is nothing more to do at this time.
+    /// Lets the program go on until there is nothing more to do at this time. If somebody uses it, some of that may be left.
     pub(crate) fn settle_now(&mut self) -> Result<(), Trap> {
         self.enter();
-        for _ in 0..MOMENTS {
+        if self.has_test() {
+            // Its windows go by the clock of the test.
+            return self.run_until_idle();
+        }
+        let most = if self.is_live { LIVE_MOMENTS } else { MOMENTS };
+        for _ in 0..most {
             let mut went_on = self.go_on_with_known();
+            went_on |= self.go_on_with_work(None);
             while let Some((id, answer)) = self.platform.finished() {
                 self.finished(id, answer);
                 went_on = true;
@@ -73,18 +87,17 @@ impl Runtime {
                 return Ok(());
             }
         }
-        let trap = Trap::new(
-            Code::TurnEndless,
-            "the program goes on and on without any time passing",
-        );
+        if self.is_live {
+            return Ok(());
+        }
+        let trap = self.endless("the program goes on and on without any time passing");
         self.stop(trap.clone());
         Err(trap)
     }
 
     fn picture_of(&mut self, window: u32) {
         let next = self.frame(window, self.time).next;
-        let window = &mut self.windows[window as usize];
-        (window.next, window.is_stale) = (next, false);
+        self.windows[window as usize].next = next;
     }
 
     /// When something happens without a cause from outside. Nothing if the program waits for one.
@@ -108,7 +121,12 @@ impl Runtime {
     pub(crate) fn pass(&mut self, by: f64) -> Result<(), Trap> {
         let target = self.time + if by.is_nan() { 0.0 } else { by.max(0.0) };
         self.settle_now()?;
-        while let Some(next) = self.next_moment_at().filter(|next| *next <= target) {
+        // What is left of this time comes after it.
+        let is_due = |now: f64, next: f64| now < next && next <= target;
+        while let Some(next) = self
+            .next_moment_at()
+            .filter(|next| is_due(self.time, *next))
+        {
             self.go_to(next)?;
         }
         if self.time < target {
@@ -159,11 +177,115 @@ impl Runtime {
         self.stopped.clone().map_or(Ok(()), Err)
     }
 
+    /// Leaves the current place of the `router`, as the button of a phone or a browser does it.
+    pub(crate) fn go_back(&mut self) -> Result<(), Trap> {
+        let nowhere = |why: &str| {
+            Err(Trap::new(
+                Code::TestNotFound,
+                format!("there is no place to go back to: {why}"),
+            ))
+        };
+        let program = self.program.clone();
+        let mut services = program.services.iter_enumerated();
+        let router = services.find(|(_, service)| service.name.as_str() == "router");
+        let Some((router, _)) = router else {
+            return nowhere("the program doesn't use `router`");
+        };
+        // A program that never goes back doesn't have the function `back`.
+        let router = self.service_for(None, router)?;
+        let history = program.comps[router.plan.comp].member(Symbol::new("history"));
+        let Some(history) = history else {
+            return nowhere("the program has a `router` of its own");
+        };
+        let Value::List(places) = self.property(&router, "history") else {
+            return nowhere("the program has a `router` of its own");
+        };
+        if places.len() < 2 {
+            return nowhere("this is the first one");
+        }
+        self.turn("going back", |rt| {
+            let index = rt.place_of(&router, history) as u16;
+            let before = places.iter().take(places.len() - 1);
+            rt.now
+                .write(&router, index, Value::List(before.collect::<List>()));
+            Ok(())
+        });
+        self.stopped.clone().map_or(Ok(()), Err)
+    }
+
+    /// Where the `router` of the library is: `/message/1`. Nothing if the program doesn't use it.
+    pub(crate) fn place(&self) -> Option<String> {
+        let program = &self.program;
+        let mut services = program.services.iter_enumerated();
+        let (router, _) = services.find(|(_, service)| service.name.as_str() == "router")?;
+        let is_router = |scope: &&Rc<Scope>| {
+            let implements = program.comps[scope.plan.comp].implements.as_ref();
+            implements.is_some_and(|implements| implements.service == router)
+        };
+        let router = self.services.iter().find(is_router)?;
+        // One that the program has written itself may not have it.
+        program.comps[router.plan.comp].member(Symbol::new("history"))?;
+        let Value::List(places) = self.property(router, "history") else {
+            return None;
+        };
+        match places.iter().next_back()? {
+            Value::Str(place) => Some(place.to_string()),
+            _ => None,
+        }
+    }
+
+    /// Where a state is, by the path of its instance and its name, and what type it has.
+    pub(crate) fn state_at(&self, path: &str, name: &str) -> Option<(Rc<Scope>, u16, TyId)> {
+        let mut work = self.tops();
+        while let Some(scope) = work.pop() {
+            if scope.gone.get() {
+                continue;
+            }
+            if scope.inst.is_none() || self.path_of(&scope) != path {
+                work.extend(scopes_in(&scope));
+                continue;
+            }
+            let comp = scope.plan.comp;
+            let mut cells = self.program.comps[comp].cells.iter_enumerated();
+            let (id, cell) = cells.find(|(id, cell)| {
+                let block = self.facts.places[comp][*id].block;
+                let is_in_block = block.is_some_and(|block| block != BlockId(0));
+                let is_state = matches!(cell.kind, CellKind::State(_));
+                is_state && !is_in_block && cell.name.as_str() == name
+            })?;
+            let index = self.place_of(&scope, id) as u16;
+            return Some((scope, index, cell.ty));
+        }
+        None
+    }
+
+    /// Gives a state another value, as the code of the program would.
+    pub(crate) fn write_state(
+        &mut self,
+        scope: &Rc<Scope>,
+        index: u16,
+        value: Value,
+    ) -> Result<(), Trap> {
+        self.turn("a new value of a state", |rt| {
+            rt.now.write(scope, index, value);
+            Ok(())
+        });
+        self.stopped.clone().map_or(Ok(()), Err)
+    }
+
     /// The cell of a property with this name.
     pub(crate) fn property_of(&self, comp: CompId, name: &str) -> Option<CellId> {
         let comp = &self.program.comps[comp];
         let mut props = comp.props.iter().map(|prop| prop.cell);
         props.find(|cell| comp.cells[*cell].name.as_str() == name)
+    }
+
+    /// The value of a property of the component that a window shows, unless it is a default that nobody has needed yet.
+    pub(crate) fn property_value(&self, window: u32, prop: CellId) -> Option<Value> {
+        let top = self.windows.get(window as usize)?.top.as_ref()?;
+        let cell = top.cells.get(self.place_of(top, prop))?;
+        let value = cell.value.borrow().clone();
+        (!matches!(value, Value::Void)).then_some(value)
     }
 
     /// Says which properties a component has instead of one that it doesn't have.
@@ -246,12 +368,54 @@ impl Runtime {
         window: u32,
         node: mosaic_scene::NodeId,
     ) -> Option<mosaic_base::Span> {
+        self.spans_of(window, node).pop()
+    }
+
+    /// All of these places, from the view itself to the outermost call.
+    pub(crate) fn spans_of(
+        &self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+    ) -> Vec<mosaic_base::Span> {
+        let Some(view) = self.view_of(window, node) else {
+            return Vec::new();
+        };
+        let calls = view.root.iter().flat_map(|root| root.chain());
+        let calls = calls.filter_map(|root| Some(root.usage.as_ref()?.span));
+        let itself = view.plan.as_ref().map(|plan| plan.span);
+        itself.into_iter().chain(calls).collect()
+    }
+
+    /// The calls whose outermost view a node is, the innermost first, and the view itself: what is called, and where.
+    pub fn calls_of(
+        &self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+    ) -> (Vec<(CompId, mosaic_base::Span)>, Option<mosaic_base::Span>) {
+        let Some(view) = self.view_of(window, node) else {
+            return Default::default();
+        };
+        let calls = view.root.iter().flat_map(|root| root.chain());
+        let calls = calls.filter_map(|root| root.usage.as_ref());
+        let calls = calls.map(|usage| (usage.comp, usage.span)).collect();
+        (calls, view.plan.as_ref().map(|plan| plan.span))
+    }
+
+    /// The value of a cell of the component in which a view, or a call whose outermost view it is, is written.
+    pub fn cell_for(
+        &mut self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+        comp: CompId,
+        cell: mosaic_ir::CellId,
+    ) -> Option<Value> {
         let view = self.view_of(window, node)?;
         let calls = view.root.iter().flat_map(|root| root.chain());
-        let outermost = calls.filter_map(|root| root.usage.as_ref()).last();
-        outermost
-            .map(|usage| usage.span)
-            .or_else(|| Some(view.plan.as_ref()?.span))
+        let mut scopes = calls.filter_map(|root| root.site.as_ref());
+        let is_it = |scope: &&std::rc::Rc<crate::instance::Scope>| scope.plan.comp == comp;
+        let scope = Some(&view.scope).filter(is_it);
+        self.read_cell(scope.or_else(|| scopes.find(is_it))?, cell)
+            .ok()
     }
 
     /// The value of code that belongs to nothing in the program, such as the lists of an `explore` block.
@@ -285,6 +449,35 @@ impl Runtime {
             let comps = self.components_at(window, node);
             if comps.is_empty() { None } else { name(&comps) }
         })
+    }
+
+    /// The same with everything where it comes to rest, and without what is on its way out: what a window says as soon as nothing moves.
+    pub(crate) fn lines_at_rest(&mut self, window: u32, name: Namer<'_>) -> Vec<Line> {
+        // While the scene is lent, nobody can ask which component a view belongs to.
+        let mut names = HashMap::new();
+        if let Some(scene) = self.scene_ref(window) {
+            let mut work = vec![scene.root()];
+            while let Some(node) = work.pop() {
+                let comps = self.components_at(window, node);
+                let called = (!comps.is_empty()).then(|| name(&comps)).flatten();
+                names.extend(called.map(|called| (node, called)));
+                work.extend(scene.children(node));
+            }
+        }
+        let mut lines = self.at_rest(window, |scene| {
+            scene.dump_lines(scene.root(), &mut |node| names.remove(&node))
+        });
+        lines.retain(|line| !line.states.contains(&"leaving"));
+        lines
+    }
+
+    /// Calls `look` with the scene of a window while everything in it is where it comes to rest: see [`Scene::at_rest`].
+    pub(crate) fn at_rest<R>(&mut self, window: u32, look: impl FnOnce(&mut Scene) -> R) -> R {
+        self.enter();
+        let is_stale = self.windows[window as usize].is_stale;
+        let result = self.with_host(window, |scene, host| scene.at_rest(host, look));
+        self.windows[window as usize].is_stale = is_stale;
+        result
     }
 
     /// Whether a component has views, so that it can be shown.

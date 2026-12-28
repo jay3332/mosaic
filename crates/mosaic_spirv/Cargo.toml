@@ -1,0 +1,21 @@
+[package]
+name = "mosaic_spirv"
+description = "Translates generated shaders into SPIR-V, the language of Vulkan, for the tools"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+naga = { version = "27", default-features = false, features = ["glsl-in", "spv-out", "wgsl-in"] }
+
+[dev-dependencies]
+mosaic_base.workspace = true
+mosaic_check.workspace = true
+mosaic_interp = { path = "../mosaic_interp" }
+mosaic_ir.workspace = true
+mosaic_shader = { path = "../mosaic_shader" }
+
+[lints]
+workspace = true

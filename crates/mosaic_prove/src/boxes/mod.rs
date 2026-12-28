@@ -103,6 +103,10 @@ pub struct Node {
     pub children: Vec<Child>,
     /// When it is there, if its parent is.
     pub when: Formula,
+    /// What it shows goes by its width, and so has no say in that. See `Tree::uses_width` in `mosaic_layout`.
+    pub uses_width: bool,
+    /// The same for its height.
+    pub uses_height: bool,
 }
 
 /// A group of nodes of which only sums and extremes are known.
@@ -160,6 +164,8 @@ pub struct Geometry {
     pub rests: Vec<Rest>,
     /// The size of the window.
     pub window: (Term, Term),
+    /// It runs from right to left. Known when a view has a direction of its own.
+    pub window_rtl: Formula,
     /// The width that the root gets, unless it decides that itself.
     pub given_width: Term,
     /// The height that the root gets, if it fills or can be cut short.
@@ -204,6 +210,7 @@ impl Geometry {
             nodes: Vec::new(),
             rests: Vec::new(),
             window,
+            window_rtl: Formula::FALSE,
             given_width,
             given_height,
             known: HashMap::new(),
@@ -244,6 +251,8 @@ impl Geometry {
             parent,
             children: Vec::new(),
             when,
+            uses_width: false,
+            uses_height: false,
         });
         if let Some(parent) = parent {
             self.node_mut(parent).children.push(Child::One(id));
@@ -455,12 +464,49 @@ impl Geometry {
         let style = self.style(id);
         let stuck = self.stuck(&style.sticky, sideways);
         if sideways {
-            let at = self.left(parent) + self.x(id) + &style.offset_x + stuck;
-            at - self.scrolled(parent, true)
+            let mut at = self.x(id) + stuck - self.scrolled(parent, true);
+            let turned = self.turned(parent);
+            if !is_false(&turned) {
+                let back = self.width(parent) - &at - self.width(id);
+                at = self.cx.ite(&turned, back, at);
+            }
+            let turned = self.turned(id);
+            let offset = (self.cx).ite(&turned, -&style.offset_x, style.offset_x.clone());
+            self.left(parent) + at + offset
         } else {
             let at = self.top(parent) + self.y(id) + &style.offset_y + stuck;
             at - self.scrolled(parent, false)
         }
+    }
+
+    /// Whether what is in a node runs from right to left.
+    fn is_rtl(&self, id: NodeId) -> Formula {
+        let mut result = Formula::FALSE;
+        let mut left = Formula::TRUE;
+        let mut at = Some(id);
+        while let Some(id) = at {
+            let node = self.node(id);
+            if let Some([is_set, is_right]) = &node.style.rtl {
+                result = result | left.clone() & is_set & is_right;
+                left = left & !is_set;
+            }
+            at = node.parent;
+        }
+        result | left & &self.window_rtl
+    }
+
+    /// Whether what is in a node runs against the direction of the root, whose start is where the component is measured from.
+    pub(crate) fn turned(&self, id: NodeId) -> Formula {
+        let (mut root, mut has_own) = (id, false);
+        while let Some(parent) = self.node(root).parent {
+            has_own |= self.node(root).style.rtl.is_some();
+            root = parent;
+        }
+        if !has_own {
+            return Formula::FALSE;
+        }
+        let (own, around) = (self.is_rtl(id), self.is_rtl(root));
+        own.clone() & !&around | !own & around
     }
 
     /// How far a view that sticks to an edge is from its place.

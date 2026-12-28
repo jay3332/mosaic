@@ -40,11 +40,14 @@ impl Archiver {
             path.push("ar".into());
             return Self::Ar(path);
         }
-        let own = path[0]
-            .strip_suffix("gcc")
-            .or_else(|| path[0].strip_suffix("clang"));
+        // That of GNU, which may be there for another compiler, spoils what Clang makes for Windows.
+        let of_llvm = path[0].strip_suffix("clang");
+        let of_gnu = path[0].strip_suffix("gcc");
         let is_there = |name: &str| Command::new(name).arg("--version").output().is_ok();
-        let names = own.map(|start| format!("{start}ar")).into_iter();
+        let names = of_llvm.map(|start| format!("{start}llvm-ar"));
+        let names = names
+            .into_iter()
+            .chain(of_gnu.map(|start| format!("{start}ar")));
         let mut names = names.chain(["llvm-ar".to_owned(), "ar".to_owned()]);
         Self::Ar(vec![
             names
@@ -126,19 +129,21 @@ impl Build<'_> {
     }
 
     /// Changes the arguments for the linker so that they make a library that is loaded, with only the names of the header. `folder` is for files that
-    /// the linker reads.
+    /// the linker reads, and `made` is the library.
     pub(super) fn share(
         &self,
         compiler: &Compiler,
         folder: &Path,
+        made: &Path,
         args: &mut Vec<String>,
     ) -> Result<(), Error> {
-        let empty = Vec::new();
+        // A program for Android is a library, too, and this is what the Java in it calls.
+        let of_android = vec!["Java_dev_mosaic_MosaicActivity_main".to_owned()];
         let names = self
             .output
             .header
             .as_ref()
-            .map_or(&empty, |header| &header.symbols);
+            .map_or(&of_android, |header| &header.symbols);
         let write = |name: &str, text: String| {
             let path = folder.join(name);
             std::fs::write(&path, text).map_err(|e| Error::file(&path, &e))?;
@@ -170,8 +175,18 @@ impl Build<'_> {
                     // Everything that the library needs comes from the system.
                     args.extend(["-shared".to_owned(), list]);
                 } else {
-                    args.insert(0, "/LD".into());
-                    args.push(format!("/DEF:{list}"));
+                    let for_linker = made.with_extension("lib");
+                    let wishes = [
+                        format!("/DEF:{list}"),
+                        format!("/IMPLIB:{}", for_linker.display()),
+                    ];
+                    if compiler.is_msvc() {
+                        args.insert(0, "/LD".into());
+                        args.extend(wishes);
+                    } else {
+                        args.push("-shared".into());
+                        args.extend(wishes.map(|wish| format!("-Wl,{wish}")));
+                    }
                 }
             }
             _ => {
@@ -179,7 +194,7 @@ impl Build<'_> {
                     "exports.map",
                     format!("{{\nglobal:\n{}local:\n  *;\n}};\n", lines("  ", ";")),
                 )?;
-                args.retain(|arg| arg != "-shared");
+                args.retain(|arg| arg != "-shared" && arg != "-pie");
                 args.extend([
                     "-shared".to_owned(),
                     format!("-Wl,--version-script={list}"),

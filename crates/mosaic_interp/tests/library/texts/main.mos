@@ -1,0 +1,98 @@
+//! Folders of texts, which `markdown.files` reads. `files.txt` has all of them.
+
+import markdown
+import markdown.{File}
+
+struct Post {
+  day: Date? = none
+  tags: List<string> = []
+  picture: image? = none
+  draft: bool = false
+}
+
+struct More { next: string }
+struct Part { name: string, next: string, photo: image? }
+
+const posts: List<File<Post>> = markdown.files("posts", at: name => "/blog/$name")
+const alone = markdown.files<Post>(folder: "posts")
+const years = ["2025", "2026"]
+const all = years.map(year => markdown.files<More>("more/$year", at: name => "/$year/$name"))
+// Which folder comes next is in the texts of this one.
+const next = all.flat_map(files => files).flat_map(file => markdown.files<More>(file.head.next))
+const parts = ["a", "b"].map(name => asset.value<Part>("more/$name.json"))
+const last: Part = asset.value("more/${parts[0].next}.json")
+
+func in_year(year: string) -> List<File<More>> = markdown.files("more/$year")
+func names() -> List<string> = posts.map(post => post.name)
+func titles() -> List<string> = posts.map(post => post.title)
+func addresses() -> List<string> = posts.map(post => post.address)
+func post(name: string) -> File<Post> = posts.find(post => post.name == name) ?? posts[0]
+/// Where a picture is depends on what runs the program.
+func shows(text: string, name: string) -> bool = text.contains("($name)") || text.contains("(assets/$name)")
+
+test "files of a folder and of those below it" {
+  expect names() == ["2026/rice", "LOUD", "a b", "beans", "empty", "no heading"]
+  expect posts.filter(post => post.name != "LOUD").all(post => post.file == "posts/${post.name}.md")
+  expect addresses() == names().map(name => "/blog/$name")
+  expect alone.map(post => post.name) == names()
+  expect alone.all(post => post.address == "")
+}
+
+test "titles" {
+  expect titles() == ["Rice that never sticks", "Größe & Übung", "Beans and rice", "2026", "empty", "no heading"]
+  expect alone.map(post => post.title) == titles()
+}
+
+test "heads" {
+  let rice = post("2026/rice").head
+  expect rice.day == Date(2026, 12, 25)
+  expect rice.tags == ["food", "slow, very"]
+  expect rice.picture == asset("posts/pot.jpg")
+  expect post("beans").head == Post(draft: true)
+  expect post("empty").head == Post()
+}
+
+test "a heading that is the title isn't in the text" {
+  expect post("2026/rice").text.starts_with("Wash it.")
+  expect post("a b").text == "    code\n\n[r]: /blog/2026/rice\n"
+  expect post("beans").text == "# Beans\n\n## Cooking\n\n[loud](/blog/LOUD)\n"
+  expect post("empty").text == ""
+  expect post("no heading").text == "#hashtag\n\n# Later\n"
+}
+
+test "links to other files of the folder" {
+  let text = post("2026/rice").text
+  expect text.contains("After that, [beans](/blog/beans#cooking \"Beans\") and [more](</blog/a b?x=1#y>) are easy.")
+  expect text.contains("[here](/blog/2026/rice) [there](/blog/beans) [web](https://example.com/beans.md) [none](peas.md)")
+  expect text.contains("[out](../../../beans.md) [root](/beans.md) [page][b]\n`[code](../beans.md)`")
+  expect text.contains("[b]: /blog/beans\n")
+  expect post("LOUD").text == "[Größe][größe]\n\n[Größe]: /blog/beans\n"
+  expect alone[0].text.contains("[beans](../beans.md#cooking \"Beans\") and [more](<../a%20b.md?x=1#y>)")
+}
+
+test "pictures" {
+  for post in [posts[0], alone[0]] {
+    expect shows(post.text, name: "posts/pot.jpg")
+    expect post.text.contains("![From the web](https://example.com/pot.jpg)")
+    expect !post.text.contains("../pot.jpg") && !post.text.contains("../50")
+    expect post.text.ends_with("posts/pot.jpg\n")
+    // In a browser, `%` and `#` mean something in an address. In a name they don't.
+    let addresses = ["posts/50% off #1.jpg", "assets/posts/50%25 off %231.jpg"]
+    let twice = addresses.map(address => "![The best](<$address>) ![The best](<$address>)")
+    expect twice.any(both => post.text.contains(both))
+  }
+}
+
+test "a folder whose path is computed" {
+  expect all.map(files => files.map(file => file.address)) == [["/2025/a"], ["/2026/b"]]
+  expect all.map(files => files[0].title) == ["a", "B"]
+  expect next.map(file => file.file) == ["more/2026/b.md", "more/2025/a.md"]
+  expect years.map(year => in_year(year)[0].name) == ["a", "b"]
+  expect shows(in_year("2026")[0].text, name: "more/pot.jpg")
+}
+
+test "a value whose path is computed" {
+  expect parts.map(part => part.name) == ["a", "b"]
+  expect parts[1].photo == asset("more/pot.jpg") && parts[0].photo == none
+  expect last == parts[1]
+}

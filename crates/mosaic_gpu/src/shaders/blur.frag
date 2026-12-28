@@ -9,8 +9,10 @@ vec4 at(vec2 p) {
   vec4 r = u[2];
   float w = 1.;
   if (u[3].x > 0.) {
+    // Only along the axis. The centers of the outermost pixels may be beyond the other two edges as well, where the other pass mirrors them, and
+    // what is in them would count too little if both did.
     vec2 size = r.zw - r.xy;
-    p = r.xy + size - abs(mod(p - r.xy, 2. * size) - size);
+    p = mix(p, r.xy + size - abs(mod(p - r.xy, 2. * size) - size), u[3].zw);
   } else {
     // Between the outermost pixels and nothing.
     vec2 k = clamp(min(p - r.xy, r.zw - p) + .5, 0., 1.);
@@ -45,7 +47,7 @@ void main() {
   vec2 axis = u[3].zw;
   // Reading between two pixels doesn't give the sum of both where the picture is mirrored between them.
   bool apart = u[3].x > 0. && any(notEqual(fract(u[2]), vec4(0))) &&
-    any(lessThan(min(p - u[2].xy, u[2].zw - p), (2. * u[4].x + 1.) * axis));
+    dot(min(p - u[2].xy, u[2].zw - p), axis) < 2. * u[4].x + 1.;
   result = at(p) * u[4].y;
   for (int i = 0; i < int(u[4].x); i++) {
     vec4 v = u[5 + i / 2];

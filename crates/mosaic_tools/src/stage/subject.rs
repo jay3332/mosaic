@@ -8,7 +8,7 @@ use mosaic_base::diagnostic::closest;
 use mosaic_base::source::is_code;
 use mosaic_syntax::ast::{Item, ItemKind};
 
-use crate::answer::Failure;
+use crate::answer::{Failure, there_are};
 use crate::workspace::Workspace;
 
 /// As many names as a message lists.
@@ -25,6 +25,15 @@ pub enum Subject {
         file: String,
         /// Its name.
         name: String,
+    },
+    /// What a test has on the screen at its end, or where it fails.
+    Test {
+        /// The file of the test.
+        file: String,
+        /// Its name.
+        name: String,
+        /// The file and the name of a component, if only the first of these in each window is shown.
+        inside: Option<(String, String)>,
     },
 }
 
@@ -123,7 +132,9 @@ pub fn open(what: Option<&str>) -> Result<(Workspace, Subject), Failure> {
 impl Subject {
     /// What is meant in a program that is open: `/message/1`, `src/cards.mos`, `src/cards.mos:TrackRow` or `TrackRow`.
     pub fn find(workspace: &Workspace, what: &str) -> Result<Self, Failure> {
-        if what.starts_with('/') && !is_code(what) {
+        // A path can begin like an address.
+        let place = what.rsplit_once(':').map_or(what, |(place, _)| place);
+        if what.starts_with('/') && !is_code(place) {
             return Self::at(workspace, what);
         }
         let (place, name) = match what.rsplit_once(':') {
@@ -175,7 +186,7 @@ impl Subject {
         let failure = Failure::usage(format!("no route of {} fits `{address}`", workspace.name()));
         Err(failure.hint(match patterns.is_empty() {
             true => "It has no routes at all.".to_owned(),
-            false => format!("There are {}.", patterns.join(", ")),
+            false => there_are(patterns.len(), &patterns.join(", ")),
         }))
     }
 
@@ -185,14 +196,19 @@ impl Subject {
             return Ok(Self::App(None));
         }
         let all = in_files(workspace, workspace.files());
-        one_of(&all).map(Found::subject).ok_or_else(|| {
-            let name = workspace.name();
-            choose(
-                &all,
-                &format!("{name} has no `app`"),
-                &format!("{name} has nothing to show: no `app` and no component"),
-            )
-        })
+        if let Some(found) = one_of(&all) {
+            return Ok(found.subject());
+        }
+        if workspace.has_errors_in(workspace.files()) {
+            // What is wrong says more than that nothing was found, and the stage tells it.
+            return Ok(Self::App(None));
+        }
+        let name = workspace.name();
+        Err(choose(
+            &all,
+            &format!("{name} has no `app`"),
+            &format!("{name} has nothing to show: no `app` and no component"),
+        ))
     }
 
     /// What a file is about: its `app`, its component `App`, or the only component that it exports or has.
@@ -201,26 +217,78 @@ impl Subject {
             return Ok(Self::App(None));
         }
         let all = in_files(workspace, [file]);
-        one_of(&all).map(Found::subject).ok_or_else(|| {
-            let path = &workspace.sources().file(file).path;
-            choose(
-                &all,
-                &format!("`{path}` has several components"),
-                &format!("`{path}` has no component to show"),
-            )
-        })
+        if let Some(found) = one_of(&all) {
+            return Ok(found.subject());
+        }
+        let path = &workspace.sources().file(file).path;
+        if workspace.has_errors_in([file]) {
+            return Ok(Self::Component {
+                file: path.clone(),
+                name: "App".to_owned(),
+            });
+        }
+        Err(choose(
+            &all,
+            &format!("`{path}` has several components"),
+            &format!("`{path}` has no component to show"),
+        ))
+    }
+
+    /// What to show after a change of the program, when [`open`] has found this one for `what`. It is the same if somebody has named it.
+    /// Who has named only a package or a file wants to see what that is about now.
+    ///
+    /// # Errors
+    /// As for [`open`], when nothing is there to show any more.
+    pub fn after_change(&self, workspace: &Workspace, what: Option<&str>) -> Result<Self, Failure> {
+        let file = match (self, what) {
+            (Self::App(Some(_)), _) => return Ok(self.clone()),
+            (_, None) => None,
+            (_, Some(what)) if is_code(what) => Some(match workspace.file_at(Path::new(what)) {
+                Some(file) => file,
+                None => return Ok(self.clone()),
+            }),
+            (_, Some(what)) if Path::new(what).is_dir() && !is_name(what) => None,
+            _ => return Ok(self.clone()),
+        };
+        match file {
+            Some(file) => Self::of_file(workspace, file),
+            None => Self::of_package(workspace),
+        }
     }
 
     /// The component with a name, in one file or in the whole program and the library.
     fn named(workspace: &Workspace, file: Option<FileId>, name: &str) -> Result<Self, Failure> {
+        match Self::found(workspace, file, name)? {
+            (_, true) => Err(is_generic(name)),
+            (found, false) => Ok(found),
+        }
+    }
+
+    /// The same for one that a test shows, so it can have type parameters. Gives its file and its name.
+    pub(super) fn component_in_test(
+        workspace: &Workspace,
+        file: Option<FileId>,
+        name: &str,
+    ) -> Result<(String, String), Failure> {
+        match Self::found(workspace, file, name)?.0 {
+            Self::Component { file, name } => Ok((file, name)),
+            _ => unreachable!("only components are looked for"),
+        }
+    }
+
+    /// The component with a name, and whether it has type parameters.
+    fn found(
+        workspace: &Workspace,
+        file: Option<FileId>,
+        name: &str,
+    ) -> Result<(Self, bool), Failure> {
         let own = match file {
             Some(file) => in_files(workspace, [file]),
             None => in_files(workspace, workspace.files()),
         };
         let found: Vec<&Found<'_>> = own.iter().filter(|c| c.name == name).collect();
         match found[..] {
-            [found] if found.generic => return Err(is_generic(name)),
-            [found] => return Ok(found.subject()),
+            [found] => return Ok((found.subject(), found.generic)),
             [] => {}
             [..] => {
                 let places: Vec<_> = found
@@ -238,17 +306,11 @@ impl Subject {
             let others = workspace.loaded().packages.iter().skip(1);
             let others = others.flat_map(|package| workspace.files_of(package));
             let others = in_files(workspace, others);
-            if let Some(found) = others.iter().find(|c| c.name == name && !c.generic) {
-                return Ok(found.subject());
-            }
-            if let Some(found) = in_library(workspace, name) {
-                return Ok(found);
-            }
-            if in_files(workspace, library(workspace))
-                .iter()
-                .any(|c| c.name == name)
-            {
-                return Err(is_generic(name));
+            let library = in_files(workspace, library(workspace));
+            let mut all = others.iter().chain(&library).filter(|c| c.name == name);
+            let generic = all.clone().next();
+            if let Some(found) = all.find(|c| !c.generic).or(generic) {
+                return Ok((found.subject(), found.generic));
             }
         }
         let place = match file {
@@ -265,28 +327,37 @@ impl Subject {
             failure = failure.hint(format!("The library has `{near}`."));
         }
         if !own.is_empty() {
-            failure = failure.hint(format!("There is {}.", list(&own, false)));
+            failure = failure.hint(there_are(
+                own.len(),
+                &list(&own.iter().collect::<Vec<_>>(), false),
+            ));
         }
         Err(failure)
     }
 
     /// The file of a component, or the one with the `app`.
-    pub(super) fn file(&self, workspace: &Workspace) -> Option<FileId> {
+    pub(crate) fn file(&self, workspace: &Workspace) -> Option<FileId> {
         match self {
             Self::App(_) => app(workspace),
-            Self::Component { file, .. } => workspace.project().find(file),
+            Self::Component { file, .. } | Self::Test { file, .. } => {
+                workspace.project().find(file)
+            }
         }
     }
 }
 
 impl fmt::Display for Subject {
-    /// `InviteRow`, or `/message/1` for an address of the app.
+    /// `InviteRow`, or `/message/1` for an address of the app, or `InviteRow "a long name"` for one in a test.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::App(None) => "the app",
-            Self::App(Some(path)) => path,
-            Self::Component { name, .. } => name,
-        })
+        match self {
+            Self::App(None) => f.write_str("the app"),
+            Self::App(Some(path)) => f.write_str(path),
+            Self::Component { name, .. } => f.write_str(name),
+            Self::Test { name, inside, .. } => match inside {
+                Some((_, component)) => write!(f, "{component} {name:?}"),
+                None => write!(f, "{name:?}"),
+            },
+        }
     }
 }
 
@@ -329,7 +400,7 @@ pub fn stand_ins(workspace: &Workspace) -> Vec<(String, String)> {
     all.collect()
 }
 
-fn items(
+pub(super) fn items(
     workspace: &Workspace,
     files: impl Iterator<Item = FileId>,
 ) -> impl Iterator<Item = (FileId, &Item)> {
@@ -361,7 +432,7 @@ fn fits(pattern: &str, address: &str) -> bool {
 }
 
 /// Whether a text is written like the name of a component.
-fn is_name(what: &str) -> bool {
+pub(super) fn is_name(what: &str) -> bool {
     what.starts_with(|c: char| c.is_ascii_uppercase())
         && what.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
@@ -417,10 +488,14 @@ fn one_of<'a, 'b>(all: &'b [Found<'a>]) -> Option<&'b Found<'a>> {
 /// Why nothing was chosen, with what there is.
 fn choose(all: &[Found<'_>], several: &str, none: &str) -> Failure {
     if all.is_empty() {
-        return Failure::usage(none);
+        return Failure::usage(none).hint("One is `component App { Text(\"Hello\") }`.");
+    }
+    let shown: Vec<_> = all.iter().filter(|c| !c.generic).collect();
+    if shown.is_empty() {
+        return is_generic(all[0].name);
     }
     Failure::usage(format!("{several}, and which one to show isn't said"))
-        .hint(format!("Name one: {}.", list(all, true)))
+        .hint(format!("Name one: {}.", list(&shown, true)))
 }
 
 fn is_generic(name: &str) -> Failure {
@@ -431,12 +506,12 @@ fn is_generic(name: &str) -> Failure {
 }
 
 /// `TrackList`, `TrackRow` and 3 more
-fn list(all: &[Found<'_>], with_file: bool) -> String {
+fn list(all: &[&Found<'_>], with_file: bool) -> String {
     let one = |c: &Found<'_>| match with_file {
         true => format!("`{}:{}`", c.path, c.name),
         false => format!("`{}`", c.name),
     };
-    let shown: Vec<_> = all.iter().take(LISTED).map(one).collect();
+    let shown: Vec<_> = all.iter().take(LISTED).map(|c| one(c)).collect();
     let rest = all.len().saturating_sub(LISTED);
     match (shown.split_last(), rest) {
         (Some((last, [])), 0) => last.clone(),

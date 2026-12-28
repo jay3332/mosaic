@@ -4,9 +4,11 @@ use mosaic_ir::{Expr, FuncBody, FuncId, IntTy, intrinsics};
 
 use super::What;
 use super::body::{Body, Known, Val};
+use super::expr::with_all_digits;
 use crate::shape::Shape;
 
-/// Functions of the standard library that are written for 64 bits. Graphics cards have their own.
+/// Functions of the standard library that are written for 64 bits. Graphics cards have their own. The optimizer leaves them alone, by
+/// [`intrinsics::ON_CARDS`].
 const NATIVE: &[(&str, &str)] = &[
     ("float.sin", "mo_sin"),
     ("float.cos", "mo_cos"),
@@ -21,6 +23,19 @@ const NATIVE: &[(&str, &str)] = &[
     ("float32.sin", "mo_sin"),
     ("float32.exp", "mo_exp"),
     ("float32.pow", "mo_pow"),
+];
+
+/// What CUDA has instead: functions of `float32` that are exact, and more of the card's own, which are faster and closer than what the library
+/// computes with 32 bits. Nothing in the library's functions can stop: otherwise the places where a run can stop would have other numbers than
+/// in other languages.
+const NATIVE_CUDA: &[(&str, &str)] = &[
+    ("float32.sin", "mo_sin_float32"),
+    ("float32.exp", "mo_exp_float32"),
+    ("float32.pow", "mo_pow_float32"),
+    ("float.asin", "mo_asin"),
+    ("float.acos", "mo_acos"),
+    ("float.atan", "mo_atan"),
+    ("float.atan2", "mo_atan2"),
 ];
 
 /// Intrinsics that are one call of a helper.
@@ -49,7 +64,7 @@ impl<'a> Body<'a, '_> {
         {
             return self.panic(message);
         }
-        let args = self.operands(&args.iter().collect::<Vec<_>>());
+        let mut args = self.operands(&args.iter().collect::<Vec<_>>());
         let span = self.span;
         if !Body::can_call(self.cx, func, span) {
             return Val::error();
@@ -64,9 +79,18 @@ impl<'a> Body<'a, '_> {
             FuncBody::Kernel(kernel) => program.kernels[kernel].reference,
             _ => func,
         };
-        if let Some((_, native)) = NATIVE.iter().find(|(name, _)| *name == decl.name.as_str())
+        let own = if self.cx.has_own { NATIVE_CUDA } else { &[] };
+        let mut natives = own.iter().chain(NATIVE);
+        if let Some((_, native)) = natives.find(|(name, _)| *name == decl.name.as_str())
+            && intrinsics::is_from_library(decl)
             && args.iter().all(|a| a.shape == Shape::Float)
         {
+            // The exponent is a `float`, which has more digits on the processor.
+            if *native == "mo_pow_float32"
+                && let Some(Known::Float(exponent)) = args[1].known
+            {
+                args[1] = with_all_digits(exponent);
+            }
             let all: Vec<_> = args.iter().collect();
             return Val::of(call_text(native, &args), Shape::Float, &all);
         }
@@ -82,12 +106,16 @@ impl<'a> Body<'a, '_> {
         let Shape::Int(ty) = a.shape else {
             return Val::error();
         };
-        let args = [a.clone(), b.clone()];
-        let of = |text: String| Val::of(text, a.shape, &[a, b]);
-        let symbol = match name.rsplit('_').next() {
-            Some("add") => "+",
-            Some("sub") => "-",
-            _ => "*",
+        let is_product = name.ends_with("_mul");
+        let (symbol, args) = match name.rsplit('_').next() {
+            Some("add") => ("+", [a.clone(), b.clone()]),
+            Some("sub") => ("-", [a.clone(), b.clone()]),
+            _ => ("*", self.factors(a, b)),
+        };
+        let [a, b] = &args;
+        let of = |text: String| Val {
+            is_data: is_product && a.is_data && b.is_data,
+            ..Val::of(text, a.shape, &[a, b])
         };
         match (ty, name.starts_with("wrapping")) {
             (IntTy::I32, _) => of(call_text(&format!("mo_{name}"), &args)),
@@ -143,7 +171,10 @@ impl<'a> Body<'a, '_> {
                     "color.blue" => 8,
                     _ => 0,
                 };
-                Val::of(format!("int(({} >> {by}u) & 255u)", color.text), INT, &all)
+                Val {
+                    is_data: color.is_data,
+                    ..Val::of(format!("int(({} >> {by}u) & 255u)", color.text), INT, &all)
+                }
             }
             ("layer.at", [_, at]) => {
                 let fields: Vec<_> = (0..2)
@@ -181,8 +212,9 @@ impl<'a> Body<'a, '_> {
                 match count.known {
                     Some(Known::Int(count @ 0..=65_536)) => {
                         let shape = self.cx.shapes.list(item.shape, count as u32);
-                        let name = format!("make_{}", self.cx.shapes.name(shape));
-                        self.pin(Val::new(call_text(&name, &args[1..]), shape))
+                        let name = self.cx.shapes.name(shape);
+                        let text = format!("make_{name}({})", self.given(item));
+                        self.pin(Val::new(text, shape))
                     }
                     _ => self.unsupported(
                         "a list whose number of items isn't a constant",
@@ -203,5 +235,20 @@ impl<'a> Body<'a, '_> {
                 "Shaders have numbers, `bool`, `Color`, structs and tuples of these, and lists of a fixed length.",
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NATIVE, intrinsics};
+
+    #[test]
+    fn the_optimizer_knows_the_same_functions() {
+        assert!(
+            NATIVE
+                .iter()
+                .map(|(name, _)| name)
+                .eq(&intrinsics::ON_CARDS)
+        );
     }
 }

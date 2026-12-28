@@ -18,6 +18,7 @@
 //! unless it has its own.
 
 mod rewrite;
+mod target;
 mod traits;
 mod types;
 
@@ -26,10 +27,11 @@ use std::collections::HashMap;
 use mosaic_base::{BitSet, Diagnostic, Idx, IndexVec, Span, Symbol};
 
 use crate::{
-    App, Code, CompId, CompKind, Component, ContextId, Dimension, Enum, EnumId, Explore, Extern,
-    ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global, GlobalId, JsonOp, Kernel,
-    KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId, Service, ServiceId, Struct,
-    StructId, Test, Token, TyId, effects, locale, text, visit::write,
+    App, Code, CompId, CompKind, Component, ContextId, Dimension, Enum, EnumId, Explore, ExprKind,
+    Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global, GlobalId, JsonOp,
+    Kernel, KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId, Service, ServiceId,
+    Struct, StructId, Test, Token, TyId, background, direction, effects, locale, text,
+    visit::write,
 };
 use rewrite::Rewrite;
 
@@ -46,8 +48,14 @@ pub struct MonoOptions {
     pub explores: bool,
     /// Keep the specs of components.
     pub specs: bool,
+    /// Keep the defaults of fields and of parts of cases, for whoever makes values out of others: a changed program that goes on with the
+    /// state of the one before. Without it they are there only if the program itself decodes text.
+    pub defaults: bool,
     /// Paths of more components to keep.
     pub roots: Vec<Symbol>,
+    /// The only target that the result is for, such as `web`. Then `system.platform()` is a constant, and what only runs on
+    /// others is left out. `None` when the platform is found out by whoever runs the program.
+    pub target: Option<Symbol>,
 }
 
 impl Default for MonoOptions {
@@ -59,7 +67,9 @@ impl Default for MonoOptions {
             tests: true,
             explores: true,
             specs: true,
+            defaults: false,
             roots: Vec::new(),
+            target: None,
         }
     }
 }
@@ -82,7 +92,7 @@ pub fn mono(program: Program) -> Result<Program, Box<Diagnostic>> {
     mono_with(program, &MonoOptions::default())
 }
 
-/// Specializes a program.
+/// Specializes a program. What runs in the background gets everything that it reads handed over: see [`crate::background`].
 ///
 /// Components in the result are [`Component::exported`] when they are there for someone outside of the program: exported ones when
 /// `options.exported` is set, and `options.roots`. A program without an `app` keeps its component called `App` too.
@@ -91,7 +101,10 @@ pub fn mono(program: Program) -> Result<Program, Box<Diagnostic>> {
 ///
 /// `generic.infinite` when something generic needs itself with ever larger type arguments, and `generic.missing` when a type doesn't
 /// implement a trait or a type argument can't be known, which the checker doesn't let through.
-pub fn mono_with(program: Program, options: &MonoOptions) -> Result<Program, Box<Diagnostic>> {
+pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program, Box<Diagnostic>> {
+    if let Some(target) = options.target {
+        target::settle(&mut program, target, options.tests);
+    }
     let mut m = Mono::new(program, options);
     m.roots();
     m.work();
@@ -100,7 +113,9 @@ pub fn mono_with(program: Program, options: &MonoOptions) -> Result<Program, Box
     }
     let mut new = m.finish();
     locale::resolve(&mut new, options.keep_all);
+    direction::resolve(&mut new);
     text::record(&mut new);
+    background::lift(&mut new);
     effects::compute(&mut new);
     Ok(new)
 }
@@ -170,6 +185,8 @@ struct Mono<'a> {
     decodes: bool,
     /// Structs whose fields' defaults are only needed when something is decoded.
     defaults: Vec<(StructId, StructId, Args)>,
+    /// The same for enums and the parts of their cases.
+    part_defaults: Vec<(EnumId, EnumId, Args)>,
     /// Which member functions a component had, for [`Component::funcs`].
     members: Vec<(CompId, Args, Members)>,
 }
@@ -228,6 +245,7 @@ impl<'a> Mono<'a> {
             found: HashMap::new(),
             decodes: false,
             defaults: Vec::new(),
+            part_defaults: Vec::new(),
             members: Vec::new(),
         }
     }
@@ -614,9 +632,14 @@ impl<'a> Mono<'a> {
         while self.error.is_none() {
             if let Some(work) = self.todo.pop() {
                 self.copy(work);
-            } else if (self.decodes || self.options.keep_all) && !self.defaults.is_empty() {
+            } else if (self.decodes || self.options.keep_all || self.options.defaults)
+                && !(self.defaults.is_empty() && self.part_defaults.is_empty())
+            {
                 for (old, new, args) in std::mem::take(&mut self.defaults) {
                     self.field_defaults(old, new, &args);
+                }
+                for (old, new, args) in std::mem::take(&mut self.part_defaults) {
+                    self.case_defaults(old, new, &args);
                 }
             } else {
                 break;
@@ -640,7 +663,9 @@ impl<'a> Mono<'a> {
                 let mut fields = decl.fields.clone();
                 for field in &mut fields {
                     field.ty = self.ty(field.ty, &args, span);
-                    field.default = None;
+                    let default = field.default.take();
+                    field.has_other_default =
+                        default.is_some_and(|code| !matches!(code.expr.kind, ExprKind::None));
                 }
                 self.new.structs[new].fields = fields;
                 self.defaults.push((old, new, args));
@@ -649,10 +674,18 @@ impl<'a> Mono<'a> {
                 let decl = &self.old.enums[old];
                 let span = decl.span;
                 let mut cases = decl.cases.clone();
-                for (_, ty) in cases.iter_mut().flat_map(|c| &mut c.payload) {
-                    *ty = self.ty(*ty, &args, span);
+                let mut has_defaults = false;
+                for case in &mut cases {
+                    for (_, ty) in &mut case.payload {
+                        *ty = self.ty(*ty, &args, span);
+                    }
+                    has_defaults |= !case.defaults.is_empty();
+                    case.defaults.clear();
                 }
                 self.new.enums[new].cases = cases;
+                if has_defaults {
+                    self.part_defaults.push((old, new, args));
+                }
             }
             Work::Refined(old, new) => {
                 let decl = &self.old.refined[old];
@@ -762,6 +795,7 @@ impl<'a> Mono<'a> {
             funcs: Vec::new(),
             watches: source.watches.clone(),
             mounts: source.mounts.clone(),
+            page: source.page.clone(),
             blocks,
             implements: source.implements.clone(),
             specs: if self.options.specs || self.options.keep_all {
@@ -789,6 +823,19 @@ impl<'a> Mono<'a> {
                 self.rewrite(args, |r| r.code(&mut default));
                 self.new.structs[new].fields[i].default = Some(default);
             }
+        }
+    }
+
+    fn case_defaults(&mut self, old: EnumId, new: EnumId, args: &Args) {
+        self.names = (self.old.enums[old].generics.iter())
+            .map(|g| g.name)
+            .collect();
+        for i in 0..self.old.enums[old].cases.len() {
+            let mut defaults = self.old.enums[old].cases[i].defaults.clone();
+            for default in defaults.iter_mut().flatten() {
+                self.rewrite(args, |r| r.code(default));
+            }
+            self.new.enums[new].cases[i].defaults = defaults;
         }
     }
 
@@ -838,6 +885,7 @@ pub(crate) fn empty_component(of: &Component) -> Component {
         funcs: Vec::new(),
         watches: Vec::new(),
         mounts: Vec::new(),
+        page: Vec::new(),
         blocks: IndexVec::new(),
         implements: None,
         specs: Vec::new(),

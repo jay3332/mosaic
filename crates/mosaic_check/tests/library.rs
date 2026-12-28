@@ -4,6 +4,8 @@ mod common;
 
 use common::{check_all, sound};
 use mosaic_check::Project;
+use mosaic_ir::mono::MonoOptions;
+use mosaic_ir::validate::{Stage, validate};
 use mosaic_ir::{
     Expr, ExprKind, Func, FuncBody, FuncId, GenericParam, Local, LocalId, Place, PlaceRoot,
     Program, Stmt, StmtKind, TraitId, Ty, TyId, TypeTable,
@@ -38,6 +40,31 @@ fn nothing_is_said_about_the_library_that_a_program_does_not_use() {
     let said = mosaic_check::diagnose(&project).diagnostics;
     let messages: Vec<_> = said.iter().map(|d| &d.message).collect();
     assert_eq!(messages, [] as [&String; 0]);
+}
+
+/// A program that is run from what [`mosaic_check::check_for`] gives has all of its code, also where only the app itself uses
+/// something of the library and no view mentions it.
+#[test]
+fn what_only_an_app_uses_has_its_code() {
+    let main = "component Main { Text(\"Hello\") }\n";
+    for app in [
+        "app A { route \"/\" => Main() }",
+        "app A { route \"/\" => Main(); route \"/:id\" => Main() }",
+        "app A { route \"/\" => Main(); window B { Router() } }",
+        "app A { window B { Main() } }",
+        "app A { window B { Main() }; on stop(p) { storage.set(\"last\", p.message) } }",
+        "app A { window B { Main() }; theme = Base }",
+        "app A { window B { Main() }; on stop(p) { storage.set(\"last\", router.path) } }",
+        "app A { window B { Main() }; on stop(p) { keep() } }\nfunc keep() needs { storage } { storage.set(\"at\", \"b\") }",
+    ] {
+        let project = Project::single("main.mos", format!("{app}\n{main}"));
+        let checked = mosaic_check::check_for(&project, &[]);
+        assert!(checked.is_ok(), "{app}: {:?}", checked.diagnostics);
+        let program = mosaic_ir::mono::mono_with(checked.program, &MonoOptions::app());
+        let program = program.unwrap_or_else(|e| panic!("{app}: {e:?}"));
+        let problems = validate(&program, Stage::Mono);
+        assert!(problems.is_empty(), "{app}: {}", problems.join("\n"));
+    }
 }
 
 /// Puts types in the place of type parameters.
@@ -183,8 +210,12 @@ fn generic_functions_with_several_types() {
         .indices()
         .filter(|id| {
             let f = &program.funcs[*id];
-            // Closures are only made by the code around them, and functions of traits by `extend`.
-            let has_code = !matches!(f.body, FuncBody::None) && !f.name.as_str().contains("lambda");
+            // Closures are only made by the code around them, and functions of traits by `extend`. The checker puts
+            // what is in the files in the place of those that read some.
+            let reads_files = matches!(&f.body, FuncBody::Intrinsic(name) if matches!(name.as_str(), "files" | "found"));
+            let has_code = !matches!(f.body, FuncBody::None)
+                && !reads_files
+                && !f.name.as_str().contains("lambda");
             !f.generics.is_empty() && f.captures == 0 && has_code
         })
         .collect();
@@ -222,7 +253,7 @@ fn an_extend_changes_nothing_in_the_packages_below() {
     let own = format!("{has_far}const mine = 1.far(2) + 1.near(2)");
     project.add_file(main, "main.mos", own);
     let below = "trait Near { func near(by: int) -> int }\nextend int: Near { func near(by: int) -> int = by }\n\
-                 extend int { func far() -> string = \"far\"  func both() -> string = far() + self.far() }\n\
+                 extend int { func far() -> string = \"far\"; func both() -> string = far() + self.far() }\n\
                  const farther = 1.far(2)\nconst far_text = 1.far()";
     project.add_file(charts, "charts.mos", below);
     let found: Vec<String> = check_all(&project)
@@ -233,5 +264,91 @@ fn an_extend_changes_nothing_in_the_packages_below() {
     assert_eq!(
         found,
         ["call.arguments: `far` takes no arguments, and is given 1"]
+    );
+}
+
+/// Something that can't be made is wrong once it is used. Until then, a program that needs all type arguments, such as the one of `sorted` in a
+/// constant, is checked as if it weren't there, whether it belongs to the program or to a package that this uses.
+#[test]
+fn what_nobody_uses_may_be_impossible() {
+    let better = "export type Stars = int where self >= 0 && self <= 5\n\
+                  trait Steps { mutating func step() }\n\
+                  extend int: Steps { mutating func step() { self += 1 } }\n\
+                  func twice<T: Steps>(x: T) -> T { var next = x; next.step(); next.step(); return next }\n\
+                  export component Better { property stars: Stars = 3; Text(\"${twice(stars)}\") }\n\
+                  export component Level { property at: float; Text(\"$at\") }\n";
+    let program = |shown: &str| {
+        format!(
+            "const names = [\"b\", \"a\"].sorted()\n\
+             component Main {{ Column {{ for name in names {{ Text(name) }}; {shown} }} }}\n\
+             app A {{ title = \"a\"; window Main(title: \"Main\") {{ Main() }} }}\n"
+        )
+    };
+    let errors = |own: String| {
+        let mut project = Project::new();
+        let main = project.add_package("main", "main/");
+        let charts = project.add_package("charts", "charts/");
+        project.add_dependency(main, "charts", charts);
+        project.add_file(main, "main.mos", own);
+        project.add_file(charts, "charts.mos", better);
+        let found = check_all(&project).diagnostics;
+        let errors = found.iter().filter(|d| d.is_error());
+        errors
+            .map(|d| format!("{} in {}", d.code, project.sources().file(d.span.file).path))
+            .collect::<Vec<String>>()
+    };
+    let nothing: [&str; 0] = [];
+    let import = "import charts\n";
+    assert_eq!(
+        errors(import.to_owned() + &program("charts.Level(at: 0.5)")),
+        nothing
+    );
+    assert_eq!(
+        errors(better.to_owned() + &program("Level(at: 0.5)")),
+        nothing
+    );
+    assert_eq!(
+        errors(import.to_owned() + &program("charts.Better()")),
+        ["generic.missing in charts/charts.mos"]
+    );
+    assert_eq!(
+        errors(better.to_owned() + &program("Better()")),
+        ["generic.missing in main/main.mos"]
+    );
+}
+
+/// A default of a package is right there, and wrong for who decodes a text into its type outside of `pixel`.
+#[test]
+fn a_default_is_wrong_where_a_text_is_decoded() {
+    let mut project = Project::new();
+    let main = project.add_package("main", "main/");
+    let lights = project.add_package("lights", "lights/");
+    project.add_dependency(main, "lights", lights);
+    let own = "import json\nimport lights\n\
+               component Main { property text: string; Text(match json.decode<lights.Seen>(text) { case ok(seen) => seen.name; case error(_) => \"bad\" }) }\n";
+    project.add_file(main, "main.mos", own);
+    let below = "const plain: image = image.pixels([0, 0, 0, 255], width: 1)\n\
+                 export struct Seen { name: string, level: float = float(plain.value(0.5, 0.5)) }\n";
+    project.add_file(lights, "lights.mos", below);
+    let place = |span: mosaic_base::Span| {
+        let file = project.sources().file(span.file);
+        let text = &file.text[span.start as usize..span.end as usize];
+        format!("{}: {text}", file.path)
+    };
+    let found = check_all(&project).diagnostics;
+    let errors = found.iter().filter(|d| d.is_error()).map(|d| {
+        let labels = d.labels.iter().map(|label| place(label.span));
+        (d.code, place(d.span), labels.collect::<Vec<String>>())
+    });
+    assert_eq!(
+        errors.collect::<Vec<_>>(),
+        [(
+            "gpu.unsupported",
+            "main/main.mos: json.decode<lights.Seen>(text)".to_owned(),
+            vec![
+                "lights/lights.mos: level".to_owned(),
+                "lights/lights.mos: plain.value(0.5, 0.5)".to_owned()
+            ]
+        )]
     );
 }

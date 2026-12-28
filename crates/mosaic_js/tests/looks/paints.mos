@@ -1,0 +1,41 @@
+//! Backgrounds that are one color or another, that show what is behind them, and that are a gradient now and then. There is no text.
+
+component Press {
+  property name: string
+  event click()
+  Box(id: name, label: name, width: 30px, height: 24px, on click => click())
+}
+
+const edge: Border = Border(#22334480, 4px)
+
+/// Every one of them can change.
+component Lamps {
+  property ink: Color
+  property on: bool
+  Row(gap: 6px, pad: 10px, background: #ddeeff, border: Border(#223344, 3px)) {
+    Box(size: 30px, background: if on { ink } else { #00aa55 }, border: edge)
+    // Seen through, wholly or in part.
+    Box(size: 30px, background: if on { ink.faded(40%) } else { Paint.clear }, border: edge)
+    Box(size: 30px, background: if on { ink.faded(0%) } else { ink }, border: edge)
+    Box(size: 30px, background: ink.darker(0.1), animate: linear(200ms))
+    // A gradient of one color looks the same, however it is drawn.
+    Box(size: 30px, background: if on { ink } else { gradient([#446688, #446688]) }, border: edge)
+    Box(size: 30px, background: if on { gradient([ink, ink]) } else { ink })
+  }
+}
+
+export component App {
+  state ink = #cc2200
+  state on = false
+  Column(pad: 10px, gap: 10px, align: .start, background: #ffffff) {
+    Row {
+      Press("turn", on click => on = !on)
+      Press("ink", on click => ink = if ink == #cc2200 { #2200cc } else { #cc2200 })
+    }
+    Lamps(ink: ink, on: on)
+  }
+}
+
+app Paints {
+  window Main(title: "Paints", width: 300px, height: 140px) { App() }
+}

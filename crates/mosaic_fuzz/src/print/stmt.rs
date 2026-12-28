@@ -13,7 +13,7 @@ fn is_short(block: &Block) -> bool {
 
 impl<'p> Printer<'p> {
     pub(super) fn block(&mut self, block: &'p Block) {
-        self.braces(block, Self::stmt);
+        self.braces(";", block, Self::stmt);
     }
 
     fn short_or_block(&mut self, block: &'p Block) {
@@ -68,7 +68,7 @@ impl<'p> Printer<'p> {
         self.put("match ");
         self.expr(&choice.on, 0);
         self.put(" ");
-        self.braces(&choice.arms, |p, arm| {
+        self.braces(",", &choice.arms, |p, arm| {
             p.put("case ");
             p.arm_pat(&arm.pat, &choice.on.ty);
             if let Some(guard) = &arm.guard {

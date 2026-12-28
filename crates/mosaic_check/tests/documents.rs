@@ -30,7 +30,7 @@ fn project(files: &Files) -> Project {
         if mosaic_base::source::is_code(path) {
             project.add_file(package, path, text.as_str());
         } else if path != "mosaic.toml" {
-            project.add_asset(package, path);
+            project.add_asset(package, path, text.as_str());
         }
     }
     project

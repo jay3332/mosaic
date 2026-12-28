@@ -27,6 +27,12 @@ pub(super) static ENTRIES: LazyLock<Vec<Entry>> = LazyLock::new(|| {
     entries
 });
 
+/// The entry of a word or type of the language: `state`, `async computed`, `px`.
+pub fn entry_of(name: &str) -> Option<&'static Entry> {
+    // Members have a dot, and are found by their type.
+    ENTRIES.iter().find(|entry| entry.names.contains(&name))
+}
+
 fn entry(kind: &'static str, text: &'static str) -> Entry {
     let (names, text) = text.split_once('\n').unwrap_or((text, ""));
     let (docs, example) = match text.split_once("```mosaic\n") {

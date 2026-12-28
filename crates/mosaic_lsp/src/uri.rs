@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 /// The scheme of files of the standard library, which aren't on the disk: `mosaic-std:/ui/button.mos`.
 pub const STD: &str = "mosaic-std";
 
+/// What the addresses of files begin with that are only in memory, in a page: `play:///cards/row.mos`.
+const PLAY: &str = "play:";
+
 /// The place of a `file:` address.
 pub fn to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file:")?;
@@ -54,6 +57,16 @@ pub fn of_std(shown: &str) -> String {
         "{STD}:/{}",
         encode(shown.strip_prefix("std/").unwrap_or(shown))
     )
+}
+
+/// The address of a file of a program in memory.
+pub fn of_play(path: &str) -> String {
+    format!("{PLAY}///{}", encode(path))
+}
+
+/// The path of a file of a program in memory.
+pub fn to_play(uri: &str) -> Option<String> {
+    Some(decode(uri.strip_prefix(PLAY)?.trim_start_matches('/')))
 }
 
 /// The shown path of a file of the standard library.
@@ -136,6 +149,13 @@ mod tests {
             Some("c:/Users/me/a b.mos".into())
         );
         assert_eq!(of_path(&path), "file:///c%3A/Users/me/a%20b.mos");
+    }
+
+    #[test]
+    fn in_memory() {
+        assert_eq!(of_play("a b/é.mos"), "play:///a%20b/%C3%A9.mos");
+        assert_eq!(to_play("play:///a%20b/é.mos"), Some("a b/é.mos".into()));
+        assert_eq!(to_play("player:///a.mos"), None);
     }
 
     #[test]

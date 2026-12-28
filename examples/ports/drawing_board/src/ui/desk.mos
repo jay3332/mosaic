@@ -173,7 +173,7 @@ export service desk {
     Vec(p.position.x / 1px, p.position.y / 1px),
     held: held_of(p.modifiers),
     hold: match p.kind {
-      case mouse => .mouse
+      case mouse | keyboard | assistive => .mouse
       case touch => .touch
       case pen => .pen
     },

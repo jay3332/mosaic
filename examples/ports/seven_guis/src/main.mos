@@ -25,14 +25,14 @@ export component Main {
       gap: space.lg,
       when self.width < 600px { set pad = space.lg },
     ) {
-      Heading("7GUIs", level: 1, column_span: 2)
+      Heading("7GUIs", level: 1, column_span: .all)
       Task("Counter") { Counter() }
       Task("Temperature Converter") { Temperature() }
       Task("Flight Booker") { FlightBooker() }
       Task("Timer") { Timer() }
       Task("CRUD") { Crud(height: 320px) }
       Task("Circle Drawer") { CircleDrawer() }
-      Task("Cells", column_span: 2) { Cells(height: 440px) }
+      Task("Cells", column_span: .all) { Cells(height: 440px) }
     }
   }
 }

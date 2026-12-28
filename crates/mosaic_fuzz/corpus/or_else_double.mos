@@ -1,0 +1,13 @@
+// Chapter 5, T-Or-Else: `a ?? b` has the type `float?` if `b` fits it, and here both branches do. The checker expected a `float??` in the
+// branches first, and `map` made one.
+
+func same<T>(x: T) -> T = x
+
+func main() {
+  if let x = same<float??>(none) ?? (if same<bool>(false) { same<float?>(none) } else { same<float?>(8.5).map(_ => 0.5) }) {
+    print("${x > 0.0}")
+  }
+}
+
+// prints "true"
+// ends

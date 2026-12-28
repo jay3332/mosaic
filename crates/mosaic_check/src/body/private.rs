@@ -1,6 +1,6 @@
 //! Making and copying values with private fields in code that doesn't know these.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_ir::{CompId, Expr, ExprKind, StructId, TyId};
 use mosaic_syntax::ast::{ArgKind, Ident};
@@ -44,7 +44,7 @@ impl<'a> Body<'_, 'a> {
         }
         let places: Vec<usize> = hidden.iter().map(|(i, _)| *i).collect();
         let callee = Callee {
-            sig: Rc::new(without(&declared, &places)),
+            sig: Arc::new(without(&declared, &places)),
             known,
             this: None,
             defaults: Defaults::Known(id),

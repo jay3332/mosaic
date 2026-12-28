@@ -1,0 +1,16 @@
+// The example in the README of this crate.
+
+component Tag {
+  property label: string
+
+  Row(gap: 8px, pad_x: 12px) {
+    Box(size: 10px)
+    Text(label, fill: true, overflow: .ellipsis)
+  }
+
+  spec {
+    given self.width in 100px..400px
+    assert forall a, b in self.children where b.index == a.index + 1 { a.right + 8px <= b.left }
+    assert forall t in self.texts { t.width >= t.natural_width }
+  }
+}

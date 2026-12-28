@@ -4,6 +4,8 @@
 #![cfg(target_os = "macos")]
 
 mod common;
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 
 use std::ffi::c_void;
 use std::fmt::Write;
@@ -11,7 +13,9 @@ use std::ptr::NonNull;
 
 use common::pictures::{HEIGHT, Picture, WIDTH, pictures};
 use common::random::{random_cases, seeds};
-use common::{Case, Judge};
+use common::rounds::random_loops;
+use common::{Case, Judge, translated};
+use left_out::left_out;
 use mosaic_ir::Program;
 use mosaic_shader::{Language, translate};
 use objc2::rc::Retained;
@@ -53,11 +57,10 @@ fn buffer(device: &Device, words: &[u32]) -> Retained<ProtocolObject<dyn MTLBuff
 /// Runs all cases and compares them. With `fast`, the compiler may change arithmetic, but not that of integers.
 fn compare(program: &Program, cases: &[Case], fast: bool) -> Option<Judge> {
     let Some(device) = device() else {
-        println!("there is no graphics card");
+        left_out("there is no graphics card");
         return None;
     };
-    let funcs: Vec<_> = cases.iter().map(|case| case.func).collect();
-    let module = translate(program, &funcs, Language::Metal).expect("every one could be");
+    let module = translated(program, cases, Language::Metal);
     let mut text = String::from("#include <metal_stdlib>\nusing namespace metal;\n") + &module.text;
     for (i, case) in cases.iter().enumerate() {
         let (columns, results) = (
@@ -150,6 +153,17 @@ fn random_functions_do_the_same() {
     }
 }
 
+#[test]
+fn loops_stop_after_so_many_rounds() {
+    for seed in seeds() {
+        let (program, cases) = random_loops(seed, 60);
+        if let Some(judge) = compare(&program, &cases, false) {
+            println!("seed {seed}");
+            judge.finish();
+        }
+    }
+}
+
 /// Integers may not depend on the compiler's settings, and neither may anything that can stop.
 #[test]
 fn fast_math_changes_no_integers() {
@@ -178,7 +192,7 @@ struct Numbers{float4 target;float4 u[16];float4 place(float2 p)constant{return 
 #[test]
 fn functions_paint_rectangles() {
     let Some(device) = device() else {
-        println!("there is no graphics card");
+        left_out("there is no graphics card");
         return;
     };
     for picture in pictures() {

@@ -4,7 +4,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{args, cc, golden, path, sound, used_by};
+use common::{args, cc, golden, left_out, path, sound, used_by};
 use mosaic_bind::{Args, Bound, Problem};
 
 fn bind(line: &str) -> Result<Bound, Problem> {
@@ -42,7 +42,10 @@ fn headers() {
         let bound = args
             .bind()
             .unwrap_or_else(|problem| panic!("{name}: {problem}"));
-        golden(&format!("c/{name}.mos"), &bound.text);
+        // Where `uint64_t` is a `long long`, places for a `size_t` are left out.
+        if cfg!(target_os = "linux") {
+            golden(&format!("c/{name}.mos"), &bound.text);
+        }
         sound(&bound);
         compiles(&bound);
         assert_eq!(
@@ -78,13 +81,13 @@ fn zlib() {
     let bound = match bind(&line) {
         Ok(bound) => bound,
         Err(problem) if problem.message.contains("isn't there") => {
-            return eprintln!("not tested: {problem}");
+            return left_out(problem);
         }
         Err(problem) => panic!("{problem}"),
     };
     assert!(bound.warnings.is_empty(), "{:?}", bound.warnings);
-    // `long` has another size on Windows.
-    if cfg!(not(windows)) {
+    // `long` has another size on Windows, and the header of macOS has no names for parameters.
+    if cfg!(target_os = "linux") {
         golden("c/zlib.mos", &bound.text);
     }
     sound(&bound);
@@ -102,7 +105,9 @@ fn used() {
             golden(file, &mosaic_syntax::format(&program).unwrap());
             used_by(&bound, "people", &program);
         }
-        Err(problem) if problem.message.contains("isn't there") => eprintln!("not tested"),
+        Err(problem) if problem.message.contains("isn't there") => {
+            left_out("sqlite3.h isn't there")
+        }
         Err(problem) => panic!("{problem}"),
     }
 }
@@ -144,7 +149,7 @@ fn whole_headers() {
                 compiles_with(&bound, &more.collect::<Vec<_>>());
             }
             Err(problem) if problem.message.contains("isn't there") => {
-                eprintln!("{line}: not tested")
+                left_out(format_args!("{line} isn't there"))
             }
             Err(problem) => panic!("{line}: {problem}"),
         }
@@ -163,7 +168,7 @@ fn runs() {
         let bound = match bind(line.unwrap()) {
             Ok(bound) => bound,
             Err(problem) if problem.message.contains("isn't there") => {
-                eprintln!("{name}: not run, the header isn't there");
+                left_out(format_args!("the header of {name} isn't there"));
                 continue;
             }
             Err(problem) => panic!("{name}: {problem}"),

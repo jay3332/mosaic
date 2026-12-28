@@ -15,10 +15,12 @@ const show = (moves, html, use) => {
   let o;
   const view = m.renderTest(m.child(m.top), up => {
     m.setAround('motion', moves);
-    o = m.child(up);
-    o._n = m.template(html)();
-    use?.(o, o._n);
-    return o;
+    return () => {
+      o = m.child(up);
+      o._n = m.template(html)();
+      use?.(o, o._n);
+      return o;
+    };
   }, [400, 300]);
   return { view, el: view._el.firstChild, turn: f => { m.turn(f), m.rest() } };
 };
@@ -70,7 +72,7 @@ moments('less motion leaves the opacity', () => {
   m.setAround('reduced_motion', true);
   const o = clock(), look = { _look: { opacity: 0, transform: 'translateY(50px)' }, _motion: slow }, { set, of } = column(true, n => n._enter = look);
   set(['a', 'x', 'b', 'c']), advance(o, 80), near(m.shownOf(of('x')).$opacity, .5, .01), same(m.shownOf(of('x')).$box.$y, 20);
-  m.setAround('reduced_motion', undefined), m.followLess();
+  m.setAround('reduced_motion', undefined), m.followMedia();
 });
 moments('a drag that takes time has a speed', () => {
   const o = clock(), told = [], { el } = show(true, '<div style="width:100px;height:100px"></div>', (_, el) => { el._drag = e => told.push(e) });

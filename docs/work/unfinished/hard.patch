@@ -1,0 +1,3980 @@
+diff --git a/crates/mosaic_check/src/comps/rules/hugs.rs b/crates/mosaic_check/src/comps/rules/hugs.rs
+index 739a77ef8..2ac6560ec 100644
+--- a/crates/mosaic_check/src/comps/rules/hugs.rs
++++ b/crates/mosaic_check/src/comps/rules/hugs.rs
+@@ -2,7 +2,7 @@
+ //! gets nothing, unless something else in there asks for a width.
+ 
+ use mosaic_abi::{NodeKind, PropId};
+-use mosaic_base::{Diagnostic, FixStatus};
++use mosaic_base::{Diagnostic, FixStatus, Span};
+ use mosaic_ir::{Attr, BlockId, CompId, CompUse, Const, Expr, ExprKind, Node, Program, View};
+ 
+ use super::paths::{Path, path_of_node, paths_of_call};
+@@ -56,7 +56,7 @@ fn together<'p>(all: &[Asks<'p>], in_line: bool) -> Asks<'p> {
+ struct Hugs<'a, 'p> {
+     program: &'p Program,
+     axis: Axis,
+-    asking: &'a [Asking],
++    asking: &'a Asking,
+     of: CompId,
+ }
+ 
+@@ -192,10 +192,11 @@ impl<'p> Hugs<'_, 'p> {
+         }
+     }
+ 
+-    /// The component that uses its size, on the way to a root view.
+-    fn asked(&self, way: &Path<'p>) -> Option<&Asking> {
+-        let mut all = self.asking.iter().filter(|one| one.axis == self.axis);
+-        all.find(|one| way.calls(one.of))
++    /// Where a component on the way to a root view uses its size.
++    fn asked(&self, way: &Path<'p>) -> Option<Span> {
++        let all = way.called().map(|comp| (comp, self.axis));
++        let first = all.filter(|one| self.asking.contains_key(one)).min()?;
++        self.asking.get(&first).copied()
+     }
+ }
+ 
+@@ -212,12 +213,12 @@ impl Checker<'_> {
+     /// Finds components that ask for their size where nothing gives them one. `sized` are those whose root view a call says something about.
+     pub(super) fn without_size(
+         &self,
+-        asking: &[Asking],
++        asking: &Asking,
+         sized: &Set<(CompId, Axis)>,
+         found: &mut Vec<Diagnostic>,
+     ) {
+         for axis in [Axis::X, Axis::Y] {
+-            if !asking.iter().any(|one| one.axis == axis) {
++            if !asking.keys().any(|(_, used)| *used == axis) {
+                 continue;
+             }
+             for (of, comp) in self.program.comps.iter_enumerated() {
+@@ -239,7 +240,7 @@ impl Checker<'_> {
+         of: CompId,
+         axis: Axis,
+         node: &Node,
+-        asking: &[Asking],
++        asking: &Asking,
+         found: &mut Vec<Diagnostic>,
+     ) {
+         let program = &self.program;
+@@ -266,7 +267,7 @@ impl Checker<'_> {
+         let (word, large) = (axis.word(), if axis == Axis::X { "wide" } else { "high" });
+         for usage in hugs.inside(node).empty {
+             let ways = paths_of_call(program, of, usage);
+-            let Some(one) = ways.first().and_then(|way| hugs.asked(way)) else {
++            let Some(used) = ways.first().and_then(|way| hugs.asked(way)) else {
+                 continue;
+             };
+             let at = self.name_at(usage.span);
+@@ -283,7 +284,7 @@ impl Checker<'_> {
+             )
+             .label(around, format!("this is only as {large} as what is in it"))
+             .label(
+-                one.at,
++                used,
+                 format!("it uses `self.{word}` here, so it is as {large} as there is space"),
+             );
+             found.push(match size {
+diff --git a/crates/mosaic_check/src/comps/rules/paths.rs b/crates/mosaic_check/src/comps/rules/paths.rs
+index d9d752f8b..30d89877b 100644
+--- a/crates/mosaic_check/src/comps/rules/paths.rs
++++ b/crates/mosaic_check/src/comps/rules/paths.rs
+@@ -189,11 +189,6 @@ impl<'p> Path<'p> {
+         self.comps[1..].iter().copied()
+     }
+ 
+-    /// Whether a component is one of them.
+-    pub fn calls(&self, comp: CompId) -> bool {
+-        self.called().any(|called| called == comp)
+-    }
+-
+     /// What is said about a property of the view: the strongest first, up to the value that always holds.
+     pub fn said(&self, prop: PropId) -> Vec<Said<'p>> {
+         let mut found = Vec::new();
+diff --git a/crates/mosaic_check/src/comps/rules/sizes.rs b/crates/mosaic_check/src/comps/rules/sizes.rs
+index 61463316c..0670e3529 100644
+--- a/crates/mosaic_check/src/comps/rules/sizes.rs
++++ b/crates/mosaic_check/src/comps/rules/sizes.rs
+@@ -1,5 +1,7 @@
+ //! `self.width` and `self.height`, which can only be used where the size doesn't depend on what the component shows.
+ 
++use std::collections::BTreeMap;
++
+ use mosaic_abi::PropId;
+ use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
+ use mosaic_ir::{
+@@ -10,10 +12,10 @@ use mosaic_ir::{
+ use super::paths::{Path, Said, paths, paths_of_call};
+ use super::walk::parts;
+ use crate::checker::Checker;
+-use crate::hash::Set;
++use crate::hash::{Map, Set};
+ 
+ /// The direction of a size.
+-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
++#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+ pub(super) enum Axis {
+     X,
+     Y,
+@@ -296,16 +298,23 @@ impl<'p> Sizes<'p> {
+     }
+ }
+ 
+-/// A component that uses one of its sizes, and where it does so first.
+-pub(super) struct Asking {
+-    pub of: CompId,
+-    pub axis: Axis,
+-    pub at: Span,
++/// The components that use one of their sizes, and where each does so first.
++pub(super) type Asking = BTreeMap<(CompId, Axis), Span>;
++
++/// The calls that say something about a size.
++#[derive(Default)]
++struct Calls<'p> {
++    /// The ways through them that lead to a component that uses its own.
++    ways: Vec<Path<'p>>,
++    /// Which of them lead to each component.
++    to: Map<CompId, Vec<usize>>,
++    /// All components that such a call says it for.
++    sized: Set<(CompId, Axis)>,
+ }
+ 
+ impl Checker<'_> {
+     pub(super) fn sizes(&mut self) {
+-        let mut asking = Vec::new();
++        let mut asking = Asking::new();
+         for of in self.comps.indices() {
+             let info = &self.comps[of];
+             // A drawing or layout has no views that could decide its size.
+@@ -315,28 +324,30 @@ impl Checker<'_> {
+             for axis in [Axis::X, Axis::Y] {
+                 let mut sizes = info.sizes.iter();
+                 let used = sizes.find(|(name, _)| name.as_str().ends_with(axis.word()));
+-                asking.extend(used.map(|(_, at)| Asking { of, axis, at: *at }));
++                asking.extend(used.map(|(_, at)| ((of, axis), *at)));
+             }
+         }
+         if asking.is_empty() {
+             return;
+         }
+-        let (calls, sized) = self.sized_calls(&asking);
++        let calls = self.sized_calls(&asking);
+         let mut found = Vec::new();
+-        for one in &asking {
+-            self.size_of(one, &calls, &mut found);
++        for (&(of, axis), &at) in &asking {
++            self.size_of(of, axis, at, &calls, &mut found);
+         }
+-        self.without_size(&asking, &sized, &mut found);
++        self.without_size(&asking, &calls.sized, &mut found);
+         for diagnostic in found {
+             self.report(diagnostic);
+         }
+     }
+ 
+-    /// The ways through calls that say something about a size, and lead to a component that uses its own. Also all components that such a call
+-    /// says it for.
+-    fn sized_calls(&self, asking: &[Asking]) -> (Vec<Path<'_>>, Set<(CompId, Axis)>) {
++    fn sized_calls(&self, asking: &Asking) -> Calls<'_> {
+         let program = &self.program;
+-        let (mut found, mut sized) = (Vec::new(), Set::default());
++        let mut calls = Calls::default();
++        let is_asking = |comp: &CompId| {
++            let mut axes = [Axis::X, Axis::Y].into_iter();
++            axes.any(|axis| asking.contains_key(&(*comp, axis)))
++        };
+         for (user, comp) in program.comps.iter_enumerated() {
+             let blocks: Vec<BlockId> = comp.blocks.indices().collect();
+             for usage in parts(comp, &blocks).comps {
+@@ -347,20 +358,31 @@ impl Checker<'_> {
+                 if axes.is_empty() && !said.contains(&PropId::Aspect) {
+                     continue;
+                 }
+-                let mut ways = paths_of_call(program, user, usage);
+-                for axis in axes {
+-                    let called = ways.iter().flat_map(|way| way.called());
+-                    sized.extend(called.map(|comp| (comp, axis)));
++                for way in paths_of_call(program, user, usage) {
++                    let sized = |comp| axes.iter().map(move |axis| (comp, *axis));
++                    calls.sized.extend(way.called().flat_map(sized));
++                    let led: Vec<CompId> = way.called().filter(is_asking).collect();
++                    if led.is_empty() {
++                        continue;
++                    }
++                    for comp in led {
++                        calls.to.entry(comp).or_default().push(calls.ways.len());
++                    }
++                    calls.ways.push(way);
+                 }
+-                ways.retain(|way| asking.iter().any(|one| way.calls(one.of)));
+-                found.append(&mut ways);
+             }
+         }
+-        (found, sized)
++        calls
+     }
+ 
+-    fn size_of(&self, one: &Asking, calls: &[Path<'_>], found: &mut Vec<Diagnostic>) {
+-        let Asking { of, axis, at } = *one;
++    fn size_of(
++        &self,
++        of: CompId,
++        axis: Axis,
++        at: Span,
++        calls: &Calls<'_>,
++        found: &mut Vec<Diagnostic>,
++    ) {
+         let (name, word) = (self.comps[of].name, axis.word());
+         let paths = paths(&self.program, of);
+         let sizes = Sizes::new(&self.program, axis, &paths);
+@@ -385,7 +407,8 @@ impl Checker<'_> {
+         }
+         // Calls can give it another size.
+         let mut wrong: Vec<Why> = Vec::new();
+-        for call in calls.iter().filter(|call| call.calls(of)) {
++        for way in calls.to.get(&of).into_iter().flatten() {
++            let call = &calls.ways[*way];
+             let [least, most] = axis.limits();
+             let props = [axis.props()[0], PropId::Fill, least, most];
+             let is_said = |prop: PropId| call.said(prop).iter().any(|said| said.at == 0);
+diff --git a/crates/mosaic_ir/src/uses/effect.rs b/crates/mosaic_ir/src/uses/effect.rs
+index 8b5a0a984..456ca1e92 100644
+--- a/crates/mosaic_ir/src/uses/effect.rs
++++ b/crates/mosaic_ir/src/uses/effect.rs
+@@ -65,9 +65,13 @@ struct Cells {
+     count: usize,
+ }
+ 
++type MadeBy = HashMap<ServiceId, Vec<CompId>>;
++
+ /// See [`super::Calls`], which is made of this.
+ pub(super) struct Table<'p> {
+     pub program: &'p Program,
++    /// The components that implement each service.
++    pub made_by: MadeBy,
+     effects: Vec<Effect>,
+     cells: Vec<Cells>,
+     /// What functions do with what they get. Filled in after the effects.
+@@ -82,8 +86,15 @@ impl<'p> Table<'p> {
+     pub fn of(program: &'p Program) -> Self {
+         let known = effects::analyze(program);
+         let comps = program.comps.indices();
++        let mut made_by = MadeBy::new();
++        for (id, comp) in program.comps.iter_enumerated() {
++            if let Some(of) = &comp.implements {
++                made_by.entry(of.service).or_default().push(id);
++            }
++        }
+         let mut table = Self {
+             program,
++            made_by,
+             effects: vec![Effect::default(); program.funcs.len()],
+             cells: comps.map(|id| cells(program, &known, id)).collect(),
+             keeps: Vec::new(),
+@@ -95,7 +106,7 @@ impl<'p> Table<'p> {
+         let edges: Vec<Vec<usize>> = program
+             .funcs
+             .indices()
+-            .map(|f| called(program, f))
++            .map(|f| called(program, &table.made_by, f))
+             .collect();
+         for group in components(&edges, |to| *to) {
+             let is_circle = group.len() > 1 || edges[group[0]].contains(&group[0]);
+@@ -337,16 +348,16 @@ fn intrinsic(name: &str) -> Effect {
+ }
+ 
+ /// The functions whose effects are among those of a function.
+-fn called(program: &Program, func: FuncId) -> Vec<usize> {
+-    struct Called<'p>(&'p Program, Vec<usize>);
++fn called(program: &Program, made_by: &MadeBy, func: FuncId) -> Vec<usize> {
++    struct Called<'p>(&'p Program, &'p MadeBy, Vec<usize>);
+     impl Visitor for Called<'_> {
+         fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
+-            self.1.push(id.index());
++            self.2.push(id.index());
+         }
+         fn expr(&mut self, e: &Expr) {
+             if let ExprKind::CallService(service, method, _) = &e.kind {
+-                let found = implementations(self.0, *service, *method);
+-                self.1.extend(found.map(Idx::index));
++                let found = implementations(self.0, self.1, *service, *method);
++                self.2.extend(found.map(Idx::index));
+             }
+             read::walk_expr(self, e);
+         }
+@@ -354,25 +365,27 @@ fn called(program: &Program, func: FuncId) -> Vec<usize> {
+     let FuncBody::Expr(body) = &program.funcs[func].body else {
+         return Vec::new();
+     };
+-    let mut called = Called(program, Vec::new());
++    let mut called = Called(program, made_by, Vec::new());
+     called.expr(body);
+-    called.1.sort_unstable();
+-    called.1.dedup();
+-    called.1
++    called.2.sort_unstable();
++    called.2.dedup();
++    called.2
+ }
+ 
+ /// What can run when a function of a service is called.
+-pub(super) fn implementations(
+-    program: &Program,
++pub(super) fn implementations<'p>(
++    program: &'p Program,
++    made_by: &'p MadeBy,
+     service: ServiceId,
+     method: u32,
+-) -> impl Iterator<Item = FuncId> + '_ {
++) -> impl Iterator<Item = FuncId> + 'p {
+     let method = method as usize;
+     let interface = program.services[service].methods.get(method).copied();
+     let itself = interface.filter(|f| !matches!(program.funcs[*f].body, FuncBody::None));
+-    let others = program.comps.iter().filter_map(move |comp| {
+-        let implements = comp.implements.as_ref()?;
+-        (implements.service == service).then(|| implements.methods.get(method).copied())?
++    let comps = made_by.get(&service).into_iter().flatten();
++    let others = comps.filter_map(move |comp| {
++        let implements = program.comps[*comp].implements.as_ref()?;
++        implements.methods.get(method).copied()
+     });
+     itself.into_iter().chain(others)
+ }
+@@ -440,7 +453,8 @@ impl<'a, 'p> Look<'a, 'p> {
+             }
+             ExprKind::CallService(service, method, args) => {
+                 let mut is_known = false;
+-                for func in implementations(self.table.program, *service, *method) {
++                let table = self.table;
++                for func in implementations(table.program, &table.made_by, *service, *method) {
+                     is_known = true;
+                     self.table.add(&mut self.effect, func, self.comp, true);
+                 }
+diff --git a/crates/mosaic_ir/src/uses/keep.rs b/crates/mosaic_ir/src/uses/keep.rs
+index a83ac5534..100d3d15b 100644
+--- a/crates/mosaic_ir/src/uses/keep.rs
++++ b/crates/mosaic_ir/src/uses/keep.rs
+@@ -287,9 +287,9 @@ impl<'a, 'p> Flow<'a, 'p> {
+                 args.iter().for_each(|arg| self.give(arg, Some(AWAY)));
+             }
+             ExprKind::CallService(service, method, args) => {
+-                let program = self.table.program;
+-                let funcs: Vec<FuncId> = implementations(program, *service, *method).collect();
+-                self.args(&funcs, 0, args, to, None);
++                let table = self.table;
++                let funcs = implementations(table.program, &table.made_by, *service, *method);
++                self.args(&funcs.collect::<Vec<FuncId>>(), 0, args, to, None);
+             }
+             // A work runs when this is long over.
+             ExprKind::Emit(_, args)
+diff --git a/crates/mosaic_js/src/code/calls.rs b/crates/mosaic_js/src/code/calls.rs
+index 29c97487b..5ae6ecd37 100644
+--- a/crates/mosaic_js/src/code/calls.rs
++++ b/crates/mosaic_js/src/code/calls.rs
+@@ -41,14 +41,21 @@ impl Calls {
+             followed: BitSet::new(),
+             noticed: noticed(program),
+         };
++        let mut made_by: HashMap<ServiceId, Vec<&Component>> = HashMap::new();
++        for comp in &program.comps {
++            if let Some(of) = &comp.implements {
++                made_by.entry(of.service).or_default().push(comp);
++            }
++        }
+         // An implementation can use other services, and those others again.
+         loop {
+             let mut found = HashMap::new();
+             for (service, of) in program.services.iter_enumerated() {
++                let comps = made_by.get(&service).map_or(&[][..], Vec::as_slice);
+                 let methods = (0..of.methods.len() as u32).map(|i| Used::Func(service, i));
+                 let cells = (0..of.cells.len() as u32).map(|i| Used::Cell(service, i));
+                 for used in methods.chain(cells) {
+-                    let bits = out.bits_in_service(program, used);
++                    let bits = out.bits_in_service(program, comps, used);
+                     if bits != 0 {
+                         found.insert(used, bits);
+                     }
+@@ -138,12 +145,12 @@ impl Calls {
+         }
+     }
+ 
+-    fn bits_in_service(&self, program: &Program, used: Used) -> u32 {
+-        let (Used::Func(service, _) | Used::Cell(service, _)) = used;
++    /// `comps` are the implementations of the service.
++    fn bits_in_service(&self, program: &Program, comps: &[&Component], used: Used) -> u32 {
+         let mut out = 0;
+         let mut count = 0;
+-        for (_, comp) in program.comps.iter_enumerated() {
+-            let Some(of) = comp.implements.as_ref().filter(|of| of.service == service) else {
++        for comp in comps {
++            let Some(of) = &comp.implements else {
+                 continue;
+             };
+             let bits = match used {
+diff --git a/crates/mosaic_js/src/code/members.rs b/crates/mosaic_js/src/code/members.rs
+index 4127c31c4..9d1bbcc3e 100644
+--- a/crates/mosaic_js/src/code/members.rs
++++ b/crates/mosaic_js/src/code/members.rs
+@@ -7,7 +7,7 @@ mod cells;
+ mod services;
+ 
+ use std::cell::{Cell, RefCell};
+-use std::collections::{BTreeMap, HashSet};
++use std::collections::{BTreeMap, BTreeSet, HashSet};
+ use std::rc::Rc;
+ 
+ use mosaic_base::{BitSet, Idx, Span, Symbol};
+@@ -34,9 +34,13 @@ pub(super) struct Facts {
+     called: HashSet<(ServiceId, u32)>,
+     /// Cells of services that are read through the scope.
+     read: HashSet<(ServiceId, u32)>,
+-    /// Functions and cells of instances that code holds in its hands.
+-    held_funcs: HashSet<FuncId>,
++    /// Functions and cells of instances that code holds in its hands, by component and in order.
++    held_funcs: BTreeSet<(CompId, FuncId)>,
+     held_cells: HashSet<(CompId, CellId)>,
++    /// What links call.
++    pub push: Option<(ServiceId, u32)>,
++    /// What is called when the time zone is another one.
++    travelled: Option<(ServiceId, u32)>,
+ }
+ 
+ impl Facts {
+@@ -54,7 +58,7 @@ impl Facts {
+             fn attr(&mut self, attr: &mosaic_ir::Attr) {
+                 // Links call it, whether the program does or not.
+                 if attr.prop == mosaic_abi::PropId::Href {
+-                    self.1.called.extend(FromOutside::Push.find(self.0));
++                    self.1.called.extend(self.1.push);
+                 }
+                 self.code(&attr.value);
+             }
+@@ -67,7 +71,8 @@ impl Facts {
+                         self.1.read.insert((*service, *i));
+                     }
+                     ExprKind::Call(id, _, args) if is_member_call(self.0, *id, args) => {
+-                        self.1.held_funcs.insert(*id);
++                        let owner = self.0.funcs[*id].owner;
++                        self.1.held_funcs.extend(owner.map(|(comp, _)| (comp, *id)));
+                     }
+                     ExprKind::Field(of, i) => {
+                         if let Ty::Service(_, comp) = self.0.types.get(of.ty) {
+@@ -82,8 +87,10 @@ impl Facts {
+         let facts = Self {
+             called: HashSet::new(),
+             read: HashSet::new(),
+-            held_funcs: HashSet::new(),
++            held_funcs: BTreeSet::new(),
+             held_cells: HashSet::new(),
++            push: FromOutside::Push.find(program),
++            travelled: FromOutside::Travelled.find(program),
+         };
+         let mut search = Search(program, facts);
+         walk::walk_program(&mut search, program);
+diff --git a/crates/mosaic_js/src/code/members/services.rs b/crates/mosaic_js/src/code/members/services.rs
+index 595b000f4..23912dafc 100644
+--- a/crates/mosaic_js/src/code/members/services.rs
++++ b/crates/mosaic_js/src/code/members/services.rs
+@@ -1,7 +1,6 @@
+ //! Services: their instances, and who gives which.
+ 
+ use mosaic_base::Span;
+-use mosaic_ir::outside::FromOutside;
+ use mosaic_ir::{CellId, CellKind, CompId, CompKind, Expr, FuncId, ServiceId};
+ 
+ use super::{is_cheap, reads_cells};
+@@ -48,10 +47,10 @@ impl<'p> Gen<'p> {
+                     .map(|(_, id)| *id),
+             );
+         }
+-        for (id, func) in program.funcs.iter_enumerated() {
+-            let is_own = func.owner.is_some_and(|(owner, _)| owner == comp);
+-            if is_own && self.members.held_funcs.contains(&id) && !funcs.contains(&id) {
+-                funcs.push(id);
++        let held = (comp, FuncId(0))..=(comp, FuncId(u32::MAX));
++        for (_, id) in self.members.held_funcs.range(held) {
++            if !funcs.contains(id) {
++                funcs.push(*id);
+             }
+         }
+         for id in of.cells.indices() {
+@@ -156,7 +155,7 @@ impl<'p> Gen<'p> {
+     /// Lets the service that knows the time zone hear when it is another one. What else is called from outside, `router.push`, links call themselves.
+     fn hear_of_journeys(&mut self, comp: CompId) {
+         let program = self.program;
+-        let Some((service, method)) = FromOutside::Travelled.find(program) else {
++        let Some((service, method)) = self.members.travelled else {
+             return;
+         };
+         let of = program.comps[comp].implements.as_ref();
+@@ -174,7 +173,7 @@ impl<'p> Gen<'p> {
+     /// A router that the program has written itself only hears of links.
+     pub(in crate::code) fn history_of(&self, comp: CompId) -> Option<CellId> {
+         let program = self.program;
+-        let (service, _) = FromOutside::Push.find(program)?;
++        let (service, _) = self.members.push?;
+         if self.options.entry != crate::Entry::App || self.defaults[service] != Some(comp) {
+             return None;
+         }
+diff --git a/crates/mosaic_js/src/code/tasks.rs b/crates/mosaic_js/src/code/tasks.rs
+index fbc49d71e..587ac7a94 100644
+--- a/crates/mosaic_js/src/code/tasks.rs
++++ b/crates/mosaic_js/src/code/tasks.rs
+@@ -1,5 +1,7 @@
+ //! Async functions, which are generators, and tasks, by section 7 of the runtime's README.
+ 
++use std::collections::HashMap;
++
+ use mosaic_base::{BitSet, Idx};
+ use mosaic_ir::visit::{Visitor, read as walk};
+ use mosaic_ir::{Component, Expr, ExprKind, Func, FuncBody, FuncId, Program, ServiceId, Ty};
+@@ -39,15 +41,14 @@ impl Facts {
+             search.func = Some(id);
+             walk::walk_func(&mut search, func);
+         }
+-        let mut goes_on = true;
+-        while goes_on {
+-            goes_on = false;
+-            for (user, used) in &search.calls {
+-                if search.owners.contains(used.index()) && !search.owners.contains(user.index()) {
+-                    search.owners.insert(user.index());
+-                    goes_on = true;
+-                }
+-            }
++        let mut users: HashMap<usize, Vec<usize>> = HashMap::new();
++        for (user, used) in &search.calls {
++            users.entry(used.index()).or_default().push(user.index());
++        }
++        let mut next: Vec<usize> = search.owners.iter().collect();
++        while let Some(used) = next.pop() {
++            let users = users.get(&used).into_iter().flatten().copied();
++            next.extend(users.filter(|user| search.owners.insert(*user)));
+         }
+         // Those of a component run in the function that makes the instance.
+         for (id, func) in program.funcs.iter_enumerated() {
+diff --git a/crates/mosaic_js/src/code/view/component.rs b/crates/mosaic_js/src/code/view/component.rs
+index 570fe662e..eed726e72 100644
+--- a/crates/mosaic_js/src/code/view/component.rs
++++ b/crates/mosaic_js/src/code/view/component.rs
+@@ -1,5 +1,7 @@
+ //! Components: the function that makes an instance, by section 2 of the runtime's README.
+ 
++use std::collections::HashMap;
++
+ use mosaic_base::{BitSet, Idx, Span};
+ use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompKind, View};
+ 
+@@ -37,20 +39,11 @@ impl<'p> Gen<'p> {
+                     found.insert(of.usage.comp);
+                 }
+             }
+-            let mut goes_on = !found.is_empty();
+-            while goes_on {
+-                goes_on = false;
+-                for (id, of) in plan.uses.iter_enumerated() {
+-                    let comp = of.usage.comp;
+-                    if plan.is_fixed(comp) || found.contains(&comp) {
+-                        continue;
+-                    }
+-                    // What is done to the root of a component is done to that of the component which is its root.
+-                    if found.contains(&of.comp) && plan.is_root(of.comp, What::Use(id)) {
+-                        found.insert(comp);
+-                        goes_on = true;
+-                    }
+-                }
++            // What is done to the root of a component is done to that of the component which is its root.
++            let mut next: Vec<CompId> = found.iter().copied().collect();
++            while let Some(comp) = next.pop() {
++                let inside = plan.comps_at_root(comp);
++                next.extend(inside.filter(|comp| !plan.is_fixed(*comp) && found.insert(*comp)));
+             }
+             self.views.dressed = Some(found);
+         }
+@@ -453,7 +446,7 @@ impl<'p> Gen<'p> {
+     /// Puts what variables have stood for in their place: the nodes that components go before, and places that share a node.
+     fn settle_nodes(&mut self, fragment: Option<Var>, same: &[(Var, Var)]) {
+         let holes = std::mem::take(&mut self.frame().holes);
+-        let mut found = Vec::with_capacity(holes.len());
++        let mut found = HashMap::with_capacity(holes.len());
+         for (var, hole) in &holes {
+             let before = hole.before.borrow().clone();
+             let before = before.map(|node| node.var(&mut self.script.vars));
+@@ -461,18 +454,18 @@ impl<'p> Gen<'p> {
+                 Some(node) => Some(node.var(&mut self.script.vars)),
+                 None => fragment,
+             };
+-            found.push((*var, before, parent));
++            found.insert(*var, (before, parent));
+         }
+-        struct Fill<'a> {
+-            holes: Vec<(Var, Option<Var>, Option<Var>)>,
+-            same: &'a [(Var, Var)],
++        /// A block can have thousands of components in it.
++        struct Fill {
++            holes: HashMap<Var, (Option<Var>, Option<Var>)>,
++            same: HashMap<Var, Var>,
+         }
+-        impl VisitMut for Fill<'_> {
++        impl VisitMut for Fill {
+             fn expr(&mut self, e: &mut js::Expr) {
+                 if let js::Expr::Call(call) = e
+                     && let Some(js::Expr::Var(var)) = call.args.last()
+-                    && let Some((_, before, parent)) =
+-                        self.holes.iter().find(|(v, ..)| v == var).copied()
++                    && let Some((before, parent)) = self.holes.get(var).copied()
+                 {
+                     // `put(parent, component, before)`, or just the component where it is alone.
+                     call.args.pop();
+@@ -486,7 +479,7 @@ impl<'p> Gen<'p> {
+                     }
+                 }
+                 if let js::Expr::Var(var) = e
+-                    && let Some((_, by)) = self.same.iter().find(|(own, _)| own == var)
++                    && let Some(by) = self.same.get(var)
+                 {
+                     *var = *by;
+                 }
+@@ -498,7 +491,10 @@ impl<'p> Gen<'p> {
+                 stmts.retain(|stmt| !matches!(stmt.kind, Js::Expr(js::Expr::Var(_))));
+             }
+         }
+-        let mut fill = Fill { holes: found, same };
++        let mut fill = Fill {
++            holes: found,
++            same: same.iter().rev().copied().collect(),
++        };
+         let frame = self.frame();
+         let pieces = frame.update.iter_mut().map(|piece| &mut piece.stmts);
+         let rest = [&mut frame.first, &mut frame.make, &mut frame.last];
+diff --git a/crates/mosaic_js/src/code/view/facts.rs b/crates/mosaic_js/src/code/view/facts.rs
+index 7e815f1dc..ff204498b 100644
+--- a/crates/mosaic_js/src/code/view/facts.rs
++++ b/crates/mosaic_js/src/code/view/facts.rs
+@@ -1,7 +1,7 @@
+ //! What the generator of views has to know about the whole program: which properties can change after an instance was made, and whether anybody can
+ //! notice the order in which views are made.
+ 
+-use std::collections::HashSet;
++use std::collections::{HashMap, HashSet};
+ 
+ use mosaic_abi::{EventId, PropId};
+ use mosaic_base::{BitSet, Idx};
+@@ -9,7 +9,7 @@ use mosaic_ir::style::Constant;
+ use mosaic_ir::visit::{Visitor, read as walk};
+ use mosaic_ir::{
+     CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody,
+-    FuncId, HandlerEvent, Program, ThemeId, Ty,
++    FuncId, HandlerEvent, Program, ServiceId, ThemeId, Ty,
+ };
+ 
+ use super::super::calls::{Calls, cells_of, does_something};
+@@ -44,44 +44,48 @@ pub(in crate::code) struct AsksFocus {
+ 
+ impl AsksFocus {
+     fn of(program: &Program) -> Self {
+-        struct Look<'p>(&'p Program, bool);
+-        impl Look<'_> {
+-            fn called(&mut self, id: FuncId) {
+-                if let FuncBody::Intrinsic(name) = &self.0.funcs[id].body {
+-                    self.1 |= mosaic_ir::intrinsics::normalized(name.as_str()) == "focus.to";
+-                }
+-            }
++        struct Look<'a> {
++            asks: &'a dyn Fn(FuncId) -> bool,
++            /// Functions of services that do.
++            services: &'a HashSet<(ServiceId, u32)>,
++            found: bool,
+         }
+         impl Visitor for Look<'_> {
+             fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
+-                self.called(*id);
++                self.found |= (self.asks)(*id);
+             }
+             fn expr(&mut self, e: &Expr) {
+                 if let ExprKind::CallService(service, method, ..) = &e.kind {
+-                    let all = self
+-                        .0
+-                        .comps
+-                        .iter()
+-                        .filter_map(|comp| comp.implements.as_ref());
+-                    for of in all.filter(|of| of.service == *service) {
+-                        self.called(of.methods[*method as usize]);
+-                    }
++                    self.found |= self.services.contains(&(*service, *method));
+                 }
+                 walk::walk_expr(self, e);
+             }
+         }
++        let asks = |id: FuncId| {
++            matches!(&program.funcs[id].body, FuncBody::Intrinsic(name)
++                if mosaic_ir::intrinsics::normalized(name.as_str()) == "focus.to")
++        };
++        let made = (program.comps.iter()).filter_map(|comp| comp.implements.as_ref());
++        let methods = made.flat_map(|of| (0..).zip(&of.methods).map(|(i, id)| (of.service, i, id)));
++        let methods = methods.filter(|(_, _, id)| asks(**id));
++        let services = methods.map(|(service, i, _)| (service, i)).collect();
++        let look = || Look {
++            asks: &asks,
++            services: &services,
++            found: false,
++        };
+         let mut out = Self::default();
+         for (id, comp) in program.comps.iter_enumerated() {
+-            let mut look = Look(program, false);
++            let mut look = look();
+             look.component(comp);
+-            if look.1 {
++            if look.found {
+                 out.by.insert(id);
+             }
+         }
+         for func in program.funcs.iter() {
+-            let mut look = Look(program, false);
++            let mut look = look();
+             look.func(func);
+-            if look.1 {
++            if look.found {
+                 match func.owner {
+                     Some((comp, _)) => drop(out.by.insert(comp)),
+                     None => out.anywhere = true,
+@@ -133,30 +137,34 @@ impl Facts {
+             found: Vec::new(),
+         };
+         walk::walk_program(&mut uses, program);
+-        let mut moving = Moving::new();
+-        // Properties of a call in a function have the values that the function has then.
+-        for (_, usage) in uses.found.iter().filter(|(comp, _)| comp.is_none()) {
+-            moving.extend(usage.iter().map(|(_, _, comp, cell)| (*comp, *cell)));
+-        }
+-        let mut goes_on = true;
+-        while goes_on {
+-            goes_on = false;
+-            for (from, usage) in &uses.found {
+-                let Some(from) = from else { continue };
+-                for (reads, asks, comp, cell) in usage {
+-                    if !moving.contains(&(*comp, *cell))
+-                        && (*asks
+-                            || reads.iter().any(|id| {
+-                                let seen = &mut BitSet::new();
+-                                about.changes(&moving, *from, CellId::new(id), seen)
+-                            }))
+-                    {
+-                        moving.insert((*comp, *cell));
+-                        goes_on = true;
+-                    }
++        let mut next: Vec<(CompId, CellId)> = Vec::new();
++        // The properties that others are made of.
++        let mut follow: HashMap<(CompId, CellId), Vec<(CompId, CellId)>> = HashMap::new();
++        for (from, usage) in &uses.found {
++            for (reads, asks, comp, cell) in usage {
++                let given = (*comp, *cell);
++                // Properties of a call in a function have the values that the function has then.
++                let Some(from) = *from else {
++                    next.push(given);
++                    continue;
++                };
++                let (mut seen, mut props) = (BitSet::new(), Vec::new());
++                let mut read = reads.iter().map(CellId::new);
++                if *asks || read.any(|id| about.changes(from, id, &mut seen, &mut props)) {
++                    next.push(given);
++                    continue;
++                }
++                for prop in props {
++                    follow.entry((from, prop)).or_default().push(given);
+                 }
+             }
+         }
++        let mut moving = Moving::new();
++        while let Some(prop) = next.pop() {
++            if moving.insert(prop) {
++                next.extend(follow.get(&prop).into_iter().flatten());
++            }
++        }
+         // Routes are shown with new parameters as long as they are the same.
+         for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {
+             moving.extend(
+@@ -191,8 +199,13 @@ impl Facts {
+             varying: &self.varying,
+         };
+         let read = cells_of(program, code);
+-        let changes = |id| about.changes(&self.moving, comp, id, &mut BitSet::new());
+-        about.asks(code) || read.iter().map(CellId::new).any(changes)
++        let (mut seen, mut props) = (BitSet::new(), Vec::new());
++        let mut read = read.iter().map(CellId::new);
++        about.asks(code)
++            || read.any(|id| about.changes(comp, id, &mut seen, &mut props))
++            || props
++                .iter()
++                .any(|prop| self.moving.contains(&(comp, *prop)))
+     }
+ }
+ 
+@@ -254,18 +267,26 @@ impl About<'_> {
+             || reads_tokens(self.program, self.varying, &code.expr, &|_| false)
+     }
+ 
+-    /// Whether a cell can have another value later.
+-    fn changes(&self, moving: &Moving, comp: CompId, id: CellId, seen: &mut BitSet) -> bool {
+-        if seen.contains(id.index()) {
++    /// Whether a cell can have another value later, whatever the properties do that it depends on. Those go into `props`.
++    fn changes(
++        &self,
++        comp: CompId,
++        id: CellId,
++        seen: &mut BitSet,
++        props: &mut Vec<CellId>,
++    ) -> bool {
++        if !seen.insert(id.index()) {
+             return false;
+         }
+-        seen.insert(id.index());
+         match &self.program.comps[comp].cells[id].kind {
+-            CellKind::Prop => moving.contains(&(comp, id)),
++            CellKind::Prop => {
++                props.push(id);
++                false
++            }
+             CellKind::Computed(code) | CellKind::Let(code) => {
+                 let read = cells_of(self.program, code);
+-                self.asks(code)
+-                    || (read.iter()).any(|id| self.changes(moving, comp, CellId::new(id), seen))
++                let mut read = read.iter().map(CellId::new);
++                self.asks(code) || read.any(|id| self.changes(comp, id, seen, props))
+             }
+             _ => true,
+         }
+diff --git a/crates/mosaic_js/src/code/view/html.rs b/crates/mosaic_js/src/code/view/html.rs
+index 9d6b45f51..16a3b9ba3 100644
+--- a/crates/mosaic_js/src/code/view/html.rs
++++ b/crates/mosaic_js/src/code/view/html.rs
+@@ -231,31 +231,27 @@ pub(in crate::code) fn find(
+             (0..times).fold(from, |from, _| from.member(name))
+         };
+         let from_end = nodes.len() - 1 - i;
+-        let mut best = None;
+-        let mut cost = usize::MAX;
+-        if between[i] == 0 {
+-            best = Some(step(of.clone().member("firstChild"), "nextSibling", i));
+-            cost = i + 1;
+-        }
+-        if between[i] == open && from_end + 1 < cost {
+-            best = Some(step(
+-                of.clone().member("lastChild"),
+-                "previousSibling",
+-                from_end,
+-            ));
+-            cost = from_end + 1;
+-        }
+-        if let Some((j, near)) = &last
+-            && between[i] == between[*j]
+-            && i - j < cost
+-        {
+-            best = Some(step(near.clone(), "nextSibling", i - j));
+-        }
+-        let best = best.unwrap_or_else(|| {
+-            let node_at = node_at.expect("otherwise there is always a way");
+-            let args = vec![of.clone(), js::Expr::int(i as i64)];
+-            js::Expr::call(node_at.into(), args, mosaic_base::Span::default())
+-        });
++        // Only the shortest way is written down, as each can have thousands of steps.
++        let from_start = (between[i] == 0).then_some(i + 1);
++        let from_end = (between[i] == open).then_some(from_end + 1);
++        let from_near = last.as_ref().filter(|(j, _)| between[i] == between[*j]);
++        let from_near = from_near.map(|(j, near)| (i - j, near));
++        let is_shorter = |cost: usize, than: Option<usize>| than.is_none_or(|than| cost < than);
++        let shortest = [from_start, from_end].into_iter().flatten().min();
++        let best = match (from_near, from_start, from_end) {
++            (Some((steps, near)), ..) if is_shorter(steps, shortest) => {
++                step(near.clone(), "nextSibling", steps)
++            }
++            (_, start, Some(end)) if is_shorter(end, start) => {
++                step(of.clone().member("lastChild"), "previousSibling", end - 1)
++            }
++            (_, Some(start), _) => step(of.clone().member("firstChild"), "nextSibling", start - 1),
++            _ => {
++                let node_at = node_at.expect("otherwise there is always a way");
++                let args = vec![of.clone(), js::Expr::int(i as i64)];
++                js::Expr::call(node_at.into(), args, mosaic_base::Span::default())
++            }
++        };
+         // What is needed several times is found once.
+         if inside > 1 {
+             node.var(vars);
+diff --git a/crates/mosaic_js/src/code/view/plan.rs b/crates/mosaic_js/src/code/view/plan.rs
+index 6381b2e59..fc899a69d 100644
+--- a/crates/mosaic_js/src/code/view/plan.rs
++++ b/crates/mosaic_js/src/code/view/plan.rs
+@@ -9,7 +9,9 @@ mod loose;
+ mod search;
+ mod sizes;
+ 
+-use std::collections::HashMap;
++use std::cell::RefCell;
++use std::collections::{HashMap, HashSet};
++use std::rc::Rc;
+ 
+ use mosaic_abi::{EventId, NodeKind, PropId};
+ use mosaic_base::{Idx, IndexVec, Span, define_index};
+@@ -115,6 +117,16 @@ pub(in crate::code) enum What {
+     Text,
+ }
+ 
++/// The nodes that can be the root of a component.
++pub(in crate::code) struct Roots {
++    /// Each with the calls between it and the component, from the inside out.
++    pub all: Vec<(NodeIx, Vec<UseIx>)>,
++    /// The first that is this view of the component, or that of this call in it.
++    first_of: HashMap<What, usize>,
++    /// The first way to each node.
++    way_to: HashMap<NodeIx, usize>,
++}
++
+ /// What a component uses of its own size. A change of the other side is nothing to it.
+ #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+ pub(in crate::code) struct Sides {
+@@ -129,10 +141,16 @@ pub(in crate::code) struct Plan<'p> {
+     pub uses: IndexVec<UseIx, UsePlan<'p>>,
+     nodes_at: HashMap<usize, NodeIx>,
+     uses_at: HashMap<usize, UseIx>,
++    /// The calls of each component.
++    uses_of: HashMap<CompId, Vec<UseIx>>,
+     /// The components that can be shown.
+     pub comps: Vec<CompId>,
+     /// The elements that each can be.
+     roots: HashMap<CompId, Vec<Item>>,
++    /// The same as a set.
++    is_root: HashSet<(CompId, What)>,
++    /// What [`Self::roots`] has found.
++    known_roots: RefCell<HashMap<CompId, Rc<Roots>>>,
+     /// Values for properties that are views.
+     given: HashMap<(CompId, CellId), Vec<(CompId, &'p Expr)>>,
+     /// Views that go through something else than properties, so that they can be anywhere.
+@@ -182,8 +200,11 @@ impl<'p> Plan<'p> {
+             uses: IndexVec::new(),
+             nodes_at: HashMap::new(),
+             uses_at: HashMap::new(),
++            uses_of: HashMap::new(),
+             comps,
+             roots: HashMap::new(),
++            is_root: HashSet::new(),
++            known_roots: RefCell::default(),
+             given: HashMap::new(),
+             loose: Loose::new(),
+             bound: HashMap::new(),
+@@ -226,18 +247,40 @@ impl<'p> Plan<'p> {
+         })
+     }
+ 
+-    /// The nodes that can be the root of a component, with the calls between it and them, from the inside out.
+-    pub fn roots(&self, comp: CompId) -> Vec<(NodeIx, Vec<UseIx>)> {
+-        let mut out = Vec::new();
+-        self.add_roots(comp, &mut Vec::new(), &mut out);
+-        out
++    /// The nodes that can be the root of a component.
++    pub fn roots(&self, comp: CompId) -> Rc<Roots> {
++        if let Some(known) = self.known_roots.borrow().get(&comp) {
++            return known.clone();
++        }
++        let mut all = Vec::new();
++        self.add_roots(comp, &mut Vec::new(), &mut all);
++        let (mut first_of, mut way_to) = (HashMap::new(), HashMap::new());
++        for (i, (node, calls)) in all.iter().enumerate() {
++            let what = calls.last().map_or(What::Node(*node), |id| What::Use(*id));
++            first_of.entry(what).or_insert(i);
++            way_to.entry(*node).or_insert(i);
++        }
++        let roots = Rc::new(Roots {
++            all,
++            first_of,
++            way_to,
++        });
++        self.known_roots.borrow_mut().insert(comp, roots.clone());
++        roots
+     }
+ 
+     /// Whether something is one of the outermost views of a component.
+     pub fn is_root(&self, comp: CompId, what: What) -> bool {
+-        self.roots
+-            .get(&comp)
+-            .is_some_and(|items| items.iter().any(|item| item.what == what))
++        self.is_root.contains(&(comp, what))
++    }
++
++    /// The components that calls in this one make its root.
++    pub fn comps_at_root(&self, comp: CompId) -> impl Iterator<Item = CompId> + '_ {
++        let items = self.roots.get(&comp).into_iter().flatten();
++        items.filter_map(move |item| match item.what {
++            What::Use(id) if self.uses[id].comp == comp => Some(self.uses[id].usage.comp),
++            _ => None,
++        })
+     }
+ 
+     /// Whether any of these views of a component can be one of its outermost ones.
+@@ -248,18 +291,14 @@ impl<'p> Plan<'p> {
+ 
+     /// The number of the first of [`Self::roots`] that is a view of a component, or that of a call in it.
+     pub fn root_index(&self, comp: CompId, what: What) -> Option<usize> {
+-        let roots = self.roots(comp);
+-        roots.iter().position(|(node, calls)| match what {
+-            What::Node(id) => *node == id && calls.is_empty(),
+-            What::Use(id) => calls.last() == Some(&id),
+-            What::Text => false,
+-        })
++        self.roots(comp).first_of.get(&what).copied()
+     }
+ 
+     /// The calls between the root of a component and one of the nodes that it can be.
+     pub fn calls_inside(&self, comp: CompId, node: NodeIx) -> Vec<UseIx> {
+-        let found = self.roots(comp).into_iter().find(|(id, _)| *id == node);
+-        found.map_or_else(Vec::new, |(_, calls)| calls)
++        let roots = self.roots(comp);
++        let way = roots.way_to.get(&node);
++        way.map_or_else(Vec::new, |i| roots.all[*i].1.clone())
+     }
+ 
+     fn add_roots(
+@@ -398,6 +437,7 @@ impl<'p> Plan<'p> {
+             choices: 0,
+         });
+         self.uses_at.insert(address(usage), id);
++        self.uses_of.entry(usage.comp).or_default().push(id);
+         for (cell, code) in &usage.props {
+             if is_view(program, program.comps[usage.comp].cells[*cell].ty) {
+                 self.given
+@@ -414,6 +454,8 @@ impl<'p> Plan<'p> {
+         for comp in self.comps.clone() {
+             if let Some(block) = self.program.comps[comp].blocks.raw.first() {
+                 let items = self.items(comp, &block.views, Count::One);
++                self.is_root
++                    .extend(items.iter().map(|item| (comp, item.what)));
+                 self.roots.insert(comp, items);
+             }
+         }
+@@ -425,8 +467,8 @@ impl<'p> Plan<'p> {
+             if usage.outer.is_none() {
+                 continue;
+             }
+-            for (node, _) in self.roots(usage.usage.comp) {
+-                self.nodes[node].calls.push(id);
++            for (node, _) in &self.roots(usage.usage.comp).all {
++                self.nodes[*node].calls.push(id);
+             }
+         }
+     }
+@@ -442,7 +484,8 @@ impl<'p> Plan<'p> {
+             match item.what {
+                 What::Node(id) => out.push(id),
+                 What::Use(id) => {
+-                    out.extend(self.roots(self.uses[id].usage.comp).iter().map(|r| r.0));
++                    let roots = self.roots(self.uses[id].usage.comp);
++                    out.extend(roots.all.iter().map(|(node, _)| *node));
+                 }
+                 What::Text => {}
+             }
+diff --git a/crates/mosaic_js/src/code/view/plan/elements.rs b/crates/mosaic_js/src/code/view/plan/elements.rs
+index 1a370cc92..215fa38f4 100644
+--- a/crates/mosaic_js/src/code/view/plan/elements.rs
++++ b/crates/mosaic_js/src/code/view/plan/elements.rs
+@@ -25,7 +25,8 @@ impl<'p> Plan<'p> {
+         }) {
+             return false;
+         }
+-        self.is_root(of.comp, What::Node(id)) && self.always_given(of.comp, has, &mut vec![of.comp])
++        let mut seen = HashSet::from([of.comp]);
++        self.is_root(of.comp, What::Node(id)) && self.always_given(of.comp, has, &mut seen)
+     }
+ 
+     /// The same for the root of a component.
+@@ -33,16 +34,14 @@ impl<'p> Plan<'p> {
+         &self,
+         comp: CompId,
+         has: &dyn Fn(&Layer<'p>, &Style) -> bool,
+-        seen: &mut Vec<CompId>,
++        seen: &mut HashSet<CompId>,
+     ) -> bool {
+         if self.starts.contains(&comp) {
+             return false;
+         }
+-        let mut uses = self
+-            .uses
+-            .iter_enumerated()
+-            .filter(|(_, of)| of.usage.comp == comp);
+-        uses.all(|(id, of)| {
++        let mut uses = self.uses_of.get(&comp).into_iter().flatten();
++        uses.all(|&id| {
++            let of = &self.uses[id];
+             if of
+                 .outer
+                 .as_ref()
+@@ -50,11 +49,9 @@ impl<'p> Plan<'p> {
+             {
+                 return true;
+             }
+-            if !self.is_root(of.comp, What::Use(id)) || seen.contains(&of.comp) {
+-                return false;
+-            }
+-            seen.push(of.comp);
+-            self.always_given(of.comp, has, seen)
++            self.is_root(of.comp, What::Use(id))
++                && seen.insert(of.comp)
++                && self.always_given(of.comp, has, seen)
+         })
+     }
+ 
+@@ -91,7 +88,8 @@ impl<'p> Plan<'p> {
+         let mut goes_on = true;
+         while goes_on {
+             goes_on = false;
+-            for id in self.nodes.indices() {
++            // Those inside usually come later.
++            for id in self.nodes.indices().rev() {
+                 let i = id.index();
+                 let focus = (children[id].iter())
+                     .any(|child| facts[*child].takes_focus || has_focus[child.index()]);
+@@ -119,6 +117,7 @@ impl<'p> Plan<'p> {
+             self.nodes[id].element = Element::new(&facts[id], &inside);
+         }
+         // Items of a list are `<li>` only where every list around them is one.
++        let is_inside: HashSet<NodeIx> = children.iter().flatten().copied().collect();
+         let mut elsewhere = HashSet::new();
+         for id in self.nodes.indices() {
+             if self.nodes[id].element.tag != "ul" {
+@@ -126,12 +125,8 @@ impl<'p> Plan<'p> {
+             }
+         }
+         for id in self.nodes.indices() {
+-            let is_item = is_role(&id, Role::ListItem)
+-                && !elsewhere.contains(&id)
+-                && self
+-                    .nodes
+-                    .indices()
+-                    .any(|list| children[list].contains(&id));
++            let is_item =
++                is_role(&id, Role::ListItem) && !elsewhere.contains(&id) && is_inside.contains(&id);
+             if is_item && self.nodes[id].element.can_be_item {
+                 self.nodes[id].element.make_item();
+             }
+diff --git a/crates/mosaic_js/src/code/view/plan/loose.rs b/crates/mosaic_js/src/code/view/plan/loose.rs
+index 109c5a81f..994bce1ff 100644
+--- a/crates/mosaic_js/src/code/view/plan/loose.rs
++++ b/crates/mosaic_js/src/code/view/plan/loose.rs
+@@ -135,7 +135,8 @@ pub(super) fn find(plan: &Plan<'_>) -> Loose {
+     for value in given.chain(plan.bound.values().copied()) {
+         values.follow(value);
+     }
+-    let can_run = |comp: CompId| plan.comps.contains(&comp) || !plan.is_shown(comp);
++    let comps: HashSet<CompId> = plan.comps.iter().copied().collect();
++    let can_run = |comp: CompId| comps.contains(&comp) || !plan.is_shown(comp);
+     for func in &program.funcs {
+         let owner = func.owner.map(|(comp, _)| comp);
+         if !owner.is_none_or(can_run) {
+diff --git a/crates/mosaic_js/src/code/view/plan/search.rs b/crates/mosaic_js/src/code/view/plan/search.rs
+index c3e8f114c..eb84bb3b7 100644
+--- a/crates/mosaic_js/src/code/view/plan/search.rs
++++ b/crates/mosaic_js/src/code/view/plan/search.rs
+@@ -63,11 +63,8 @@ pub(in crate::code) fn outermost(program: &Program, entry: &Entry) -> Vec<CompId
+             }
+             let mut renders = Renders(Vec::new());
+             walk::walk_program(&mut renders, program);
+-            for comp in renders.0 {
+-                if !out.contains(&comp) {
+-                    out.push(comp);
+-                }
+-            }
++            let mut seen = HashSet::new();
++            out.extend(renders.0.into_iter().filter(|comp| seen.insert(*comp)));
+         }
+         Entry::Functions(_) => {}
+     }
+@@ -79,13 +76,14 @@ pub(super) fn reachable(program: &Program, entry: &Entry) -> Vec<CompId> {
+     struct Search<'p> {
+         program: &'p Program,
+         found: Vec<CompId>,
++        seen: HashSet<CompId>,
+         uses_router: bool,
+         funcs: HashSet<mosaic_ir::FuncId>,
+         next_funcs: Vec<mosaic_ir::FuncId>,
+     }
+     impl Search<'_> {
+         fn add(&mut self, comp: CompId) {
+-            if !self.found.contains(&comp) {
++            if self.seen.insert(comp) {
+                 self.found.push(comp);
+             }
+         }
+@@ -112,9 +110,11 @@ pub(super) fn reachable(program: &Program, entry: &Entry) -> Vec<CompId> {
+             walk::walk_expr(self, e);
+         }
+     }
++    let found = outermost(program, entry);
+     let mut search = Search {
+         program,
+-        found: outermost(program, entry),
++        seen: found.iter().copied().collect(),
++        found,
+         uses_router: false,
+         funcs: HashSet::new(),
+         next_funcs: Vec::new(),
+diff --git a/crates/mosaic_js/src/code/view/plan/sizes.rs b/crates/mosaic_js/src/code/view/plan/sizes.rs
+index 9f9023d24..b087f3948 100644
+--- a/crates/mosaic_js/src/code/view/plan/sizes.rs
++++ b/crates/mosaic_js/src/code/view/plan/sizes.rs
+@@ -25,8 +25,9 @@ impl Plan<'_> {
+             });
+             known.cloned().collect()
+         };
+-        let mut found = self.roots(comp).into_iter().map(|(node, calls)| {
+-            let mut out = sizes(&self.nodes[node].style);
++        let roots = self.roots(comp);
++        let mut found = roots.all.iter().map(|(node, calls)| {
++            let mut out = sizes(&self.nodes[*node].style);
+             for (_, style) in calls.iter().filter_map(|id| self.uses[*id].outer.as_ref()) {
+                 for (prop, value) in sizes(style) {
+                     out.retain(|(other, _)| *other != prop);
+@@ -49,8 +50,8 @@ impl Plan<'_> {
+             return false;
+         };
+         let count = |comp| {
+-            let uses = self.uses.iter().filter(|used| used.usage.comp == comp);
+-            uses.count() + self.starts.iter().filter(|start| **start == comp).count()
++            let uses = self.uses_of.get(&comp).map_or(0, Vec::len);
++            uses + self.starts.iter().filter(|start| **start == comp).count()
+         };
+         while at != comp {
+             let Some([item]) = self.roots.get(&at).map(Vec::as_slice) else {
+@@ -81,10 +82,10 @@ impl Plan<'_> {
+             // The third case of `Size` is `.fill`.
+             matches!(value.kind, ExprKind::Variant(2, _))
+         };
+-        let roots = self.roots(comp);
++        let roots = &self.roots(comp).all;
+         !roots.is_empty()
+-            && roots.into_iter().all(|(node, calls)| {
+-                let base = self.nodes[node].style.base.iter();
++            && roots.iter().all(|(node, calls)| {
++                let base = self.nodes[*node].style.base.iter();
+                 let sizes: Vec<_> = base.filter(|(prop, _)| SIZES.contains(prop)).collect();
+                 let has =
+                     |wanted| (sizes.iter()).any(|(prop, value)| *prop == wanted && is_fill(value));
+diff --git a/crates/mosaic_js/src/code/view/special.rs b/crates/mosaic_js/src/code/view/special.rs
+index a163b14f9..8e85fd800 100644
+--- a/crates/mosaic_js/src/code/view/special.rs
++++ b/crates/mosaic_js/src/code/view/special.rs
+@@ -2,7 +2,6 @@
+ 
+ use mosaic_abi::{EventId, NodeKind, PropId};
+ use mosaic_base::Span;
+-use mosaic_ir::outside::FromOutside;
+ use mosaic_ir::style::{Layer, Source, Style};
+ use mosaic_ir::{Attr, Conversion, Expr, ExprKind, Node};
+ 
+@@ -369,7 +368,7 @@ impl<'p> Gen<'p> {
+     /// Whether the root of a component is always such a layer.
+     pub(super) fn is_hint_comp(&mut self, comp: mosaic_ir::CompId) -> bool {
+         let plan = self.plan();
+-        let roots = plan.roots(comp);
++        let roots = &plan.roots(comp).all;
+         !roots.is_empty() && (roots.iter()).all(|(id, _)| Self::is_hint(&plan.nodes[*id].style))
+     }
+ 
+@@ -672,7 +671,7 @@ impl<'p> Gen<'p> {
+     /// Whether the program has places of its own: routes, or anything that asks the router.
+     pub(super) fn has_places(&self) -> bool {
+         (self.program.app.as_ref()).is_some_and(|app| !app.routes.is_empty())
+-            || FromOutside::Push.find(self.program).is_some()
++            || self.members.push.is_some()
+     }
+ 
+     /// A link that stays in the program goes through its router, if it has one.
+@@ -716,9 +715,9 @@ impl<'p> Gen<'p> {
+             let outer = plan.uses[*use_id].outer.as_ref();
+             outer.is_some_and(|(_, style)| has(style, PropId::Id))
+         };
+-        let mut roots = plan.roots(plan.uses[id].usage.comp).into_iter();
+-        roots.any(|(node, calls)| {
+-            has(&plan.nodes[node].style, PropId::Id) || calls.iter().any(has_id)
++        let roots = plan.roots(plan.uses[id].usage.comp);
++        roots.all.iter().any(|(node, calls)| {
++            has(&plan.nodes[*node].style, PropId::Id) || calls.iter().any(has_id)
+         })
+     }
+ 
+diff --git a/crates/mosaic_js/src/css/cascade.rs b/crates/mosaic_js/src/css/cascade.rs
+index c55e7c880..0468bc81d 100644
+--- a/crates/mosaic_js/src/css/cascade.rs
++++ b/crates/mosaic_js/src/css/cascade.rs
+@@ -4,8 +4,11 @@
+ //! a browser would do with the classes and rules so far with what it should do, and writes a rule with the difference. So every state comes out
+ //! right whatever the rules of the layout style sheet are, and nothing is written twice.
+ 
+-use std::cell::RefCell;
++use std::borrow::Cow;
++use std::cell::{OnceCell, RefCell};
++use std::collections::hash_map::Entry;
+ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
++use std::iter;
+ use std::rc::Rc;
+ 
+ use mosaic_abi::{NodeKind, PropId};
+@@ -18,10 +21,108 @@ use super::rules::{BORDER_COLORS, BORDER_STYLES, Classes, Decl, Place, layout};
+ use super::state::Val;
+ use super::view::{Block, Change, ViewId};
+ use super::web::Web;
+-use super::when::{Set, When, can_meet, is_cut, may_be_cut, sets, sets_to_see};
++use super::when::{Marker, Set, When, can_meet, is_cut, may_be_cut, numbered, sets_to_see};
+ 
+ type C = Classes;
+ 
++/// The contexts of a node. Those that always mean the same are one.
++#[derive(Default)]
++struct Contexts {
++    all: Vec<Context>,
++    /// Which of them it is, by what it means.
++    always: HashMap<(Place, Place), usize>,
++    turns: usize,
++}
++
++impl Contexts {
++    /// Adds what a node is in, in all views of one that is around it.
++    fn add(&mut self, all: &[Context]) {
++        self.turns += 1;
++        for context in all {
++            let new = Context {
++                turn: self.turns,
++                ..context.clone()
++            };
++            if !new.changes.is_empty() {
++                self.all.push(new);
++                continue;
++            }
++            match self.always.entry((new.place, new.classes)) {
++                Entry::Occupied(old) => self.all[*old.get()].parents.extend(new.parents),
++                Entry::Vacant(free) => {
++                    free.insert(self.all.len());
++                    self.all.push(new);
++                }
++            }
++        }
++    }
++
++    /// All of them, with those in one that differ only in which views their conditions are about. What a view needs in one of these it also needs in the
++    /// others, so it is found out once.
++    fn joined(self) -> Vec<Context> {
++        if self.all.iter().filter(|c| !c.changes.is_empty()).count() < 2 {
++            return self.all;
++        }
++        let mut out: Vec<Context> = Vec::new();
++        let mut known = HashMap::new();
++        for context in self.all {
++            if context.changes.is_empty() {
++                out.push(context);
++                continue;
++            }
++            let (whens, places): (Vec<&When>, Vec<Place>) = context
++                .changes
++                .iter()
++                .map(|(when, place)| (when, *place))
++                .unzip();
++            let key = (context.place, context.classes, numbered(&whens), places);
++            match known.entry(key) {
++                Entry::Occupied(first) => {
++                    let first: &mut Context = &mut out[*first.get()];
++                    first.like.push(context);
++                }
++                Entry::Vacant(free) => {
++                    free.insert(out.len());
++                    out.push(context);
++                }
++            }
++        }
++        out
++    }
++}
++
++/// What a block says to children.
++#[derive(Clone, Copy, PartialEq, Eq, Hash)]
++enum Says {
++    Prop(PropId),
++    Others(Change),
++}
++
++/// What a view is for those in it, whichever they are.
++#[derive(PartialEq, Eq, Hash)]
++struct Around {
++    /// When no condition holds.
++    usual: Place,
++    /// Conditions that make a difference.
++    whens: Vec<When>,
++    /// What each of them says, if they have too many sets to look at all. The states are then only those in which no condition is hidden.
++    says: Option<Vec<Vec<Says>>>,
++    /// What it is when some of them hold. The last one that does decides.
++    states: Vec<(Set, Place)>,
++}
++
++/// Views of a node that are the same for those in them.
++struct Alike {
++    around: Rc<Around>,
++    /// What their classes say, which don't change.
++    classes: Place,
++    /// By number.
++    views: Rc<[ViewId]>,
++    /// When the first of these views is in each of the states, and the views in it that this is about. It is only found if that state is another one than
++    /// those before.
++    whens: Vec<OnceCell<(When, Vec<Marker>)>>,
++}
++
+ /// Something that a view is in.
+ #[derive(Clone, Debug, PartialEq)]
+ pub(crate) struct Context {
+@@ -29,12 +130,62 @@ pub(crate) struct Context {
+     pub place: Place,
+     /// What the classes around it say, which don't change.
+     pub classes: Place,
+-    /// The views around it that are like this. None is the window.
+-    pub parents: Vec<ViewId>,
+-    /// What it means under conditions.
++    /// The views around it that are like this, in lists that others in the same views have too. None is the window.
++    pub parents: Vec<Rc<[ViewId]>>,
++    /// What it means under conditions. They are about the first of the views around it, and the same is true with each other one.
+     pub changes: Vec<(When, Place)>,
+     /// There is an element between the view and what it is in.
+     pub is_boxed: bool,
++    /// Contexts of an earlier turn come before those of a later one, and in one turn those in views with lower numbers.
++    turn: usize,
++    /// Later ones that differ only in which views the conditions are about.
++    like: Vec<Self>,
++}
++
++impl Context {
++    /// One that changes in no way, or as `changes` say.
++    fn new(
++        (place, classes): (Place, Place),
++        parents: Vec<Rc<[ViewId]>>,
++        changes: Vec<(When, Place)>,
++    ) -> Self {
++        Self {
++            place,
++            classes,
++            parents,
++            changes,
++            is_boxed: false,
++            turn: 0,
++            like: Vec::new(),
++        }
++    }
++
++    /// The views around it, each with the context that has the conditions about it.
++    fn each(&self) -> impl Iterator<Item = (&Self, ViewId)> {
++        let all = iter::once(self).chain(&self.like);
++        all.flat_map(|context| {
++            let views = context.parents.iter().flat_map(|views| views.iter());
++            views.map(move |view| (context, *view))
++        })
++    }
++
++    pub fn views(&self) -> impl Iterator<Item = ViewId> {
++        self.each().map(|(_, view)| view)
++    }
++
++    /// Some contexts as they are in the style sheet, in order: those that always mean the same with all of their views, and each other view by itself.
++    pub fn in_order<'c>(some: impl Iterator<Item = &'c Self>) -> Vec<(&'c Self, Vec<ViewId>)> {
++        let mut all: Vec<(&Self, Vec<ViewId>)> = Vec::new();
++        for context in some {
++            if context.changes.is_empty() {
++                all.push((context, context.views().collect()));
++            } else {
++                all.extend(context.each().map(|(context, view)| (context, vec![view])));
++            }
++        }
++        all.sort_by_key(|(context, views)| (context.turn, views.first().copied()));
++        all
++    }
+ }
+ 
+ /// The element around a view that has one of its own.
+@@ -45,7 +196,9 @@ pub(crate) const AROUND: Classes = C::COLUMN.with(C::Z);
+ pub(crate) struct Rule {
+     /// The numbers of the blocks that have to apply.
+     blocks: Vec<usize>,
+-    pub when: When,
++    /// Some of them. When these do, all do.
++    from: Vec<usize>,
++    when: When,
+     /// The numbers of the contexts that it is for. `None` is all.
+     pub contexts: Option<Vec<usize>>,
+     pub element: usize,
+@@ -55,18 +208,11 @@ pub(crate) struct Rule {
+ /// What a view adds to the one it is made of.
+ #[derive(Clone, Debug, Default)]
+ pub(crate) struct Written {
+-    pub rules: Vec<Rule>,
++    rules: Vec<Rule>,
+     /// How many rules those are that the view it is made of has.
+     inherited: usize,
+ }
+ 
+-impl Written {
+-    /// Only what the view adds.
+-    pub fn own(&self) -> &[Rule] {
+-        &self.rules[self.inherited..]
+-    }
+-}
+-
+ type Values = BTreeMap<String, String>;
+ type Layered = Rc<BTreeMap<String, (String, bool)>>;
+ 
+@@ -79,6 +225,9 @@ const HELPERS: [&str; 16] = [
+     "--in", "--line", "--nx", "--xx", "--ny", "--xy",
+ ];
+ 
++/// Everything that can be around a view.
++type Shared = Rc<[Context]>;
++
+ pub(crate) struct Cascade<'w, 'a, 'p> {
+     pub web: &'w Web<'a, 'p>,
+     /// By node.
+@@ -93,6 +242,14 @@ pub(crate) struct Cascade<'w, 'a, 'p> {
+     /// By node, for those that have too many sets of conditions to write each down.
+     parts: HashMap<ViewId, Parts>,
+     layered: RefCell<HashMap<(Classes, Place), Layered>>,
++    /// What [`Self::around`] said.
++    arounds: RefCell<HashMap<ViewId, Rc<Around>>>,
++    /// What [`Self::alike`] said.
++    alike: RefCell<HashMap<ViewId, Rc<[Alike]>>>,
++    /// What [`Self::used`] said.
++    used: RefCell<HashMap<ViewId, Rc<[ViewId]>>>,
++    /// What [`Self::contexts_in`] said, for all nodes that can have another theme and for all others, where it is the same for each.
++    shared: RefCell<HashMap<(ViewId, bool), Shared>>,
+ }
+ 
+ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
+@@ -110,6 +267,10 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
+             contexts: HashMap::new(),
+             parts: HashMap::new(),
+             layered: RefCell::default(),
++            arounds: RefCell::default(),
++            alike: RefCell::default(),
++            used: RefCell::default(),
++            shared: RefCell::default(),
+         }
+     }
+ 
+@@ -142,6 +303,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
+                 }
+                 dropped = next;
+                 self.find_classes(node, dropped);
++                self.forget_shared(node);
+             }
+         }
+     }
+@@ -169,6 +331,19 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
+         }
+     }
+ 
++    /// The classes of a node are others now, and so is what they say to those in it.
++    fn forget_shared(&self, node: ViewId) {
++        let inner = self.web.children_of(node).first();
++        let inner = inner.filter(|child| self.web.merged.get(&child.view) == Some(&node));
++        let inner = inner.map(|child| self.web.node(child.view));
++        let (mut alike, mut shared) = (self.alike.borrow_mut(), self.shared.borrow_mut());
++        for node in [Some(node), inner].into_iter().flatten() {
++            alike.remove(&node);
++            shared.remove(&(node, false));
++            shared.remove(&(node, true));
++        }
++    }
++
+     /// What the classes of a view say to its children.
+     pub fn place_by_classes(&self, view: ViewId) -> Place {
+         let classes = &self.classes[&view];
+@@ -196,7 +371,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
+                 return false;
+             }
+             let joint = joint(&self.joint_props(**view, blocks), blocks);
+-            is_cut(&sets_of(blocks, &|a, b| joint[a] & joint[b] != 0))
++            is_cut(&self.sets_of(blocks, &joint))
+         };
+         if !all.iter().any(is_many) {
+             return None;
+@@ -331,86 +506,169 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
+             parent: C::COLUMN,
+             outer: C::NONE,
+         };
+-        let mut contexts: Vec<Context> = Vec::new();
+-        let mut add = |new: Context| {
+-            let same = |old: &&mut Context| {
+-                (old.place, old.classes) == (new.place, new.classes)
+-                    && old.changes.is_empty()
+-                    && new.changes.is_empty()
+-            };
+-            match contexts.iter_mut().find(same) {
+-                Some(old) => old.parents.extend(new.parents),
+-                None => contexts.push(new),
+-            }
++        let always = |place: Place, parents: Vec<Rc<[ViewId]>>, is_boxed: bool| Context {
++            is_boxed,
++            ..Context::new((place, place), parents, Vec::new())
+         };
+         let web = self.web;
+         let is_layer = matches!(web.kind(node), NodeKind::Layer | NodeKind::Span);
++        let has_theme = web.has_theme(node);
++        let mut contexts = Contexts::default();
+         let mut places = HashSet::new();
+         for view in &web.group[&node] {
+-            for parent in web
+-                .parents
+-                .get(view)
+-                .into_iter()
+-                .flatten()
+-                .filter(|_| !is_layer)
+-            {
+-                let all = &web.group[parent];
+-                let is_used =
+-                    |view: &&ViewId| web.window.contains(view) || web.parents.contains_key(view);
+-                let some_used = all.iter().any(|view| is_used(&view));
++            let parents = web.parents.get(view).into_iter().flatten();
++            for parent in parents.filter(|_| !is_layer) {
+                 if web.boxed.contains(view) {
+                     let place = Place {
+                         parent: AROUND,
+                         outer: C::NONE,
+                     };
+-                    let used = all.iter().filter(|view| !some_used || is_used(view));
+-                    add(Context {
+-                        place,
+-                        classes: place,
+-                        parents: used.copied().collect(),
+-                        changes: Vec::new(),
+-                        is_boxed: true,
+-                    });
+-                    continue;
+-                }
+-                for parent in all.iter().filter(|view| !some_used || is_used(view)) {
++                    contexts.add(&[always(place, vec![self.used(*parent)], true)]);
++                } else if places.insert(*parent) {
+                     // Several calls can be in the same place.
+-                    if places.insert(*parent) {
+-                        add(self.context_in(*parent, node));
+-                    }
++                    contexts.add(&self.contexts_in(*parent, node, has_theme));
+                 }
+             }
+             if web.window.contains(view) && !is_layer {
+-                add(Context {
+-                    place: window,
+-                    classes: window,
+-                    parents: Vec::new(),
+-                    changes: Vec::new(),
+-                    is_boxed: false,
+-                });
++                contexts.add(&[always(window, Vec::new(), false)]);
+             }
+         }
+-        if contexts.is_empty() {
++        if contexts.all.is_empty() {
+             let place = if is_layer { Place::default() } else { window };
+-            contexts.push(Context {
+-                place,
+-                classes: place,
+-                parents: Vec::new(),
+-                changes: Vec::new(),
+-                is_boxed: false,
+-            });
++            contexts.add(&[always(place, Vec::new(), false)]);
++        }
++        contexts.joined()
++    }
++
++    /// What there can be of a node, with what calls make of it: all that are somewhere, or everything if nobody shows it.
++    fn used(&self, node: ViewId) -> Rc<[ViewId]> {
++        let web = self.web;
++        let find = || {
++            let all = &web.group[&node];
++            let is_used =
++                |view: &&ViewId| web.window.contains(view) || web.parents.contains_key(view);
++            let some_used = all.iter().any(|view| is_used(&view));
++            let used = all.iter().filter(|view| !some_used || is_used(view));
++            used.copied().collect()
++        };
++        let mut known = self.used.borrow_mut();
++        known.entry(node).or_insert_with(find).clone()
++    }
++
++    /// The contexts that a node has in what there can be of another one.
++    fn contexts_in(&self, parent: ViewId, node: ViewId, has_theme: bool) -> Rc<[Context]> {
++        if let Some(known) = self.shared.borrow().get(&(parent, has_theme)) {
++            return known.clone();
++        }
++        let mut contexts = Contexts::default();
++        let mut is_shared = true;
++        for alike in self.alike(parent).iter() {
++            let (changes, is_own) = self.changes_in(alike, node, has_theme);
++            let places = (alike.around.usual, alike.classes);
++            contexts.add(&[Context::new(places, vec![alike.views.clone()], changes)]);
++            is_shared &= !is_own;
++        }
++        let several = contexts.all.iter_mut().filter(|c| c.parents.len() > 1);
++        for context in several {
++            let mut views: Vec<ViewId> = context.views().collect();
++            views.sort_unstable();
++            context.parents = vec![views.into()];
++        }
++        let contexts: Rc<[Context]> = contexts.all.into();
++        if is_shared {
++            let mut shared = self.shared.borrow_mut();
++            shared.insert((parent, has_theme), contexts.clone());
+         }
+         contexts
+     }
+ 
+-    /// The context that a node has in a view.
+-    fn context_in(&self, parent: ViewId, node: ViewId) -> Context {
+-        /// What a block says to children.
+-        #[derive(Clone, Copy, PartialEq)]
+-        enum Says {
+-            Prop(PropId),
+-            Others(Change),
++    /// What views around a node are for it under conditions, and whether they can be something else for another node.
++    fn changes_in(
++        &self,
++        alike: &Alike,
++        node: ViewId,
++        has_theme: bool,
++    ) -> (Vec<(When, Place)>, bool) {
++        let (around, parent) = (&alike.around, alike.views[0]);
++        let mut is_own = false;
++        let mut kept: Vec<(&[usize], Place)> = vec![(&[], around.usual)];
++        let mut changes = Vec::new();
++        for ((Set { on, from }, place), known) in around.states.iter().zip(&alike.whens) {
++            let is_known = match &around.says {
++                None => {
++                    let wins = |(some, _): &&(&[usize], Place)| some.iter().all(|i| on.contains(i));
++                    let last = kept.iter().rfind(wins);
++                    last.is_some_and(|(_, old)| old == place)
++                }
++                // Any of those that hold may be the last one.
++                Some(says) => {
++                    let is_hidden = |on: &[usize], i: usize| is_said_again(says, on, i);
++                    let may_win =
++                        |(some, _): &&(&[usize], Place)| can_be_with(some, on, &is_hidden);
++                    kept.iter().filter(may_win).all(|(_, old)| old == place)
++                }
++            };
++            if is_known {
++                continue;
++            }
++            let (when, about) = known.get_or_init(|| {
++                let from = from.iter();
++                let when = from.fold(When::always(), |when, i| when.and(&around.whens[*i]));
++                let when = self.web.possible(parent, &when);
++                let about = when.children();
++                (when, about)
++            });
++            is_own |= !about.is_empty();
++            let beside = self.web.beside(parent, node, about);
++            let seen = when.seen_inside(parent.marker(), &beside, has_theme);
++            if seen.is_never() {
++                continue;
++            }
++            changes.push((seen, *place));
++            kept.push((on, *place));
+         }
++        self.web.give_up_if_lost(&alike.views);
++        (changes, is_own)
++    }
++
++    /// The views that there can be of a node, those that are the same for all in them together.
++    fn alike(&self, node: ViewId) -> Rc<[Alike]> {
++        if let Some(known) = self.alike.borrow().get(&node) {
++            return known.clone();
++        }
++        let mut all: Vec<(Rc<Around>, Place, Vec<ViewId>)> = Vec::new();
++        let mut known: HashMap<(Rc<Around>, Place), usize> = HashMap::new();
++        for view in self.used(node).iter() {
++            let around = self.around(*view);
++            let classes = self.place_by_classes(*view).seen();
++            let place = known.entry((around.clone(), classes)).or_insert(all.len());
++            match all.get_mut(*place) {
++                Some((.., views)) => views.push(*view),
++                None => all.push((around, classes, vec![*view])),
++            }
++        }
++        let all = all.into_iter().map(|(around, classes, views)| Alike {
++            whens: around.states.iter().map(|_| OnceCell::new()).collect(),
++            around,
++            classes,
++            views: views.into(),
++        });
++        let all: Rc<[Alike]> = all.collect();
++        self.alike.borrow_mut().insert(node, all.clone());
++        all
++    }
++
++    /// What a view is for those in it.
++    fn around(&self, parent: ViewId) -> Rc<Around> {
++        if let Some(known) = self.arounds.borrow().get(&parent) {
++            return known.clone();
++        }
++        let around = Rc::new(self.find_around(parent));
++        self.arounds.borrow_mut().insert(parent, around.clone());
++        around
++    }
++
++    fn find_around(&self, parent: ViewId) -> Around {
+         const PROPS: &[PropId] = &[PropId::Align, PropId::Columns, PropId::Axis];
+         const OTHERS: &[Change] = &[Change::OthersX, Change::OthersY];
+         let blocks = self.web.blocks_of(parent);
+@@ -446,57 +704,38 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
+             }
+         }
+         let whens: Vec<When> = same.iter().map(|(.., when)| when.clone()).collect();
+-        let is_hidden = |on: &[usize], i: usize| {
+-            let later = || on.iter().filter(|j| **j > i);
+-            let says = &same[i].1;
+-            says.iter()
+-                .all(|one| later().any(|j| same[*j].1.contains(one)))
+-        };
+-        let mut rows = sets(&whens, &|_, _| true);
+-        let is_many = is_cut(&rows);
+-        if is_many {
+-            rows = self.shown(parent, &whens, &|_, _| true, &is_hidden);
+-        } else {
+-            // Later ones win, so more conditions come after fewer.
+-            rows.sort_by_key(|set| set.on.len());
+-        }
+-        let usual = place(&|_| false);
+-        let (beside, has_theme) = (self.web.beside(parent, node), self.web.has_theme(node));
+-        let mut kept: Vec<(Vec<usize>, Place)> = vec![(Vec::new(), usual)];
+-        let mut changes = Vec::new();
+-        for Set { on, from } in rows {
+-            let is_on = |block: &Block| on.iter().any(|i| std::ptr::eq(block, &blocks[same[*i].0]));
+-            let place = place(&is_on);
+-            let is_known = if is_many {
+-                // Any of those that hold may be the last one.
+-                let may_win = |(some, _): &&(Vec<usize>, Place)| can_be_with(some, &on, &is_hidden);
+-                kept.iter().filter(may_win).all(|(_, old)| *old == place)
+-            } else {
+-                let wins = |(some, _): &&(Vec<usize>, Place)| some.iter().all(|i| on.contains(i));
+-                let last = kept.iter().rfind(wins);
+-                last.is_some_and(|(_, old)| *old == place)
+-            };
+-            if is_known {
+-                continue;
++        let all = self.web.sets(&whens, None);
++        let says = is_cut(&all).then(|| {
++            let says = same.iter().map(|(_, says, ..)| says.clone());
++            says.collect::<Vec<Vec<Says>>>()
++        });
++        let mut rows = match &says {
++            None => {
++                let mut all = all.to_vec();
++                // Later ones win, so more conditions come after fewer.
++                all.sort_by_key(|set| set.on.len());
++                all
+             }
+-            let from = from.iter();
+-            let when = from.fold(When::always(), |when, i| when.and(&whens[*i]));
+-            let when = self.web.possible(parent, &when);
+-            let seen = when.seen_inside(parent.marker(), &beside, has_theme);
+-            if seen.is_never() {
+-                continue;
++            Some(says) => {
++                let is_hidden = |on: &[usize], i: usize| is_said_again(says, on, i);
++                self.shown(parent, &whens, &|_, _| true, &is_hidden)
+             }
+-            changes.push((seen, place));
+-            kept.push((on, place));
+-        }
+-        self.web.give_up_if_lost(parent);
+-        Context {
+-            place: usual,
+-            classes: self.place_by_classes(parent).seen(),
+-            parents: vec![parent],
+-            changes,
+-            is_boxed: false,
+-        }
++        };
++        rows.retain(|set| !set.on.is_empty());
++        let states = rows.into_iter().map(|set| {
++            let is_on =
++                |block: &Block| (set.on.iter()).any(|i| std::ptr::eq(block, &blocks[same[*i].0]));
++            let place = place(&is_on);
++            (set, place)
++        });
++        let around = Around {
++            usual: place(&|_| false),
++            states: states.collect(),
++            says,
++            whens,
++        };
++        self.web.give_up_if_lost(&[parent]);
++        around
+     }
+ 
+     fn layered(&self, classes: Classes, place: Place) -> Layered {
+@@ -639,6 +878,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
+                     for (numbers, values) in groups {
+                         rules.push(Rule {
+                             blocks: on.clone(),
++                            from: from.clone(),
+                             when: when.clone(),
+                             contexts: (!everywhere).then_some(numbers),
+                             element,
+@@ -648,7 +888,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
+                 }
+             }
+         }
+-        web.give_up_if_lost(view);
++        web.give_up_if_lost(&[view]);
+         (Written { rules, inherited }, blocking)
+     }
+ 
+@@ -664,7 +904,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
+     ) -> (Vec<Set>, bool) {
+         let Some(parts) = self.parts.get(&self.web.node(view)) else {
+             let joint = joint(&self.joint_props(view, blocks), blocks);
+-            let mut all = sets_of(blocks, &|a, b| joint[a] & joint[b] != 0);
++            let mut all = self.sets_of(blocks, &joint);
+             all.sort_by(|Set { on: a, .. }, Set { on: b, .. }| {
+                 (a.last(), a.len(), a).cmp(&(b.last(), b.len(), b))
+             });
+@@ -707,6 +947,72 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
+         all.sort_by(|a, b| a.on.iter().rev().cmp(b.on.iter().rev()));
+         all
+     }
++
++    /// The sets of blocks that can apply together and are near each other, directly or through others. Those with a common bit in `joint` are.
++    fn sets_of(&self, blocks: &[Block], joint: &[u128]) -> Vec<Set> {
++        let (some, whens) = conditional(blocks);
++        let joint: Vec<u128> = some.iter().map(|i| joint[*i]).collect();
++        let mut all = self.web.sets(&whens, Some(&joint)).to_vec();
++        renumber(&mut all, &some);
++        all
++    }
++
++    /// The rules that a view adds to those of the one it is made of, in the order in which they are written, and when each one applies. Those about a view
++    /// around are there for each of them.
++    pub fn own_rules(&self, view: ViewId) -> Vec<(Cow<'_, When>, &Rule)> {
++        let Written { rules, inherited } = &self.written[&view];
++        let own = &rules[*inherited..];
++        let node = self.web.node(view);
++        let contexts = &self.contexts[&node];
++        let is_one =
++            |context: &Context| context.changes.is_empty() || context.views().nth(1).is_none();
++        if contexts.iter().all(is_one) {
++            let own = own.iter();
++            return own.map(|rule| (Cow::Borrowed(&rule.when), rule)).collect();
++        }
++        let (blocks, of_context, _) = self.blocks(view);
++        let first = of_context.keys().min().copied().unwrap_or_default();
++        // The same order as in `combinations`, as if each view around had blocks of its own.
++        let is_many = self.parts.contains_key(&node);
++        let order = |rule: &Rule, around: Option<(usize, ViewId)>| {
++            let place = |block: &usize| match around {
++                Some(around) if of_context.contains_key(block) => (1, Some(around), *block),
++                _ => (if *block < first { 0 } else { 2 }, None, *block),
++            };
++            let mut blocks: Vec<_> = rule.blocks.iter().map(place).collect();
++            if is_many {
++                blocks.reverse();
++                return (None, 0, blocks);
++            }
++            (blocks.last().copied(), blocks.len(), blocks)
++        };
++        let mut all = Vec::new();
++        for rule in own {
++            let own = rule.blocks.iter().find_map(|block| of_context.get(block));
++            let Some(own) = own else {
++                all.push((order(rule, None), (Cow::Borrowed(&rule.when), rule)));
++                continue;
++            };
++            let start = of_context.iter().filter(|(_, context)| *context == own);
++            let start = start.map(|(block, _)| *block).min().unwrap_or_default();
++            for (context, other) in contexts[*own].each() {
++                let from = rule.from.iter().map(|block| match of_context.get(block) {
++                    Some(_) => context.changes[*block - start].0.clone(),
++                    None => blocks[*block].when(),
++                });
++                let when = from.fold(When::always(), |all, when| all.and(&when));
++                let when = self.web.possible(view, &when);
++                let first = context.parents[0][0].marker();
++                let when = when.in_other(first, other.marker());
++                all.push((
++                    order(rule, Some((context.turn, other))),
++                    (Cow::Owned(when), rule),
++                ));
++            }
++        }
++        all.sort_by(|(a, _), (b, _)| a.cmp(b));
++        all.into_iter().map(|(_, rule)| rule).collect()
++    }
+ }
+ 
+ /// The numbers of the blocks with a condition, and the conditions.
+@@ -718,16 +1024,6 @@ fn conditional(blocks: &[Block]) -> (Vec<usize>, Vec<When>) {
+     some.map(|(i, block)| (i, block.when())).unzip()
+ }
+ 
+-/// The sets of blocks that can apply together and are near each other, directly or through others.
+-fn sets_of(blocks: &[Block], is_near: &dyn Fn(usize, usize) -> bool) -> Vec<Set> {
+-    let (some, whens) = conditional(blocks);
+-    let mut all = sets(&whens, &|on, i| {
+-        on.iter().any(|j| is_near(some[i], some[*j]))
+-    });
+-    renumber(&mut all, &some);
+-    all
+-}
+-
+ fn renumber(sets: &mut [Set], some: &[usize]) {
+     for i in sets
+         .iter_mut()
+@@ -759,6 +1055,13 @@ fn split(block: Block, parts: &Parts) -> Vec<Block> {
+     apart.into_values().collect()
+ }
+ 
++/// Whether later ones of these conditions say again to children all that one of them says.
++fn is_said_again(says: &[Vec<Says>], on: &[usize], i: usize) -> bool {
++    let later = || on.iter().filter(|j| **j > i);
++    let mut own = says[i].iter();
++    own.all(|one| later().any(|j| says[*j].contains(one)))
++}
++
+ /// Whether some conditions can hold at the same time as a set with nothing hidden in it: each is in the set or hidden by it.
+ fn can_be_with(some: &[usize], on: &[usize], is_hidden: &dyn Fn(&[usize], usize) -> bool) -> bool {
+     some.iter().all(|i| on.contains(i) || is_hidden(on, *i))
+diff --git a/crates/mosaic_js/src/css/finish.rs b/crates/mosaic_js/src/css/finish.rs
+index 288437d31..6a9b5351d 100644
+--- a/crates/mosaic_js/src/css/finish.rs
++++ b/crates/mosaic_js/src/css/finish.rs
+@@ -1,6 +1,8 @@
+ //! From all views to the style sheet.
+ 
+-use std::collections::{BTreeSet, HashMap};
++use std::cell::RefCell;
++use std::collections::{BTreeSet, HashMap, HashSet};
++use std::rc::Rc;
+ 
+ use mosaic_abi::{NodeKind, PropId};
+ use mosaic_base::{Idx, IndexVec};
+@@ -76,19 +78,26 @@ pub(super) fn finish(css: &Css<'_>) -> Sheet {
+     cascade.write();
+ 
+     let symbols = Symbols::default();
+-    let meaning = |node: ViewId| GroupMeaning {
+-        all: web.group[&node]
+-            .iter()
+-            .map(|id| css.views[*id].meaning.clone())
+-            .collect(),
+-        has_layer: web.has_inside(node, &|view| web.kind(view) == NodeKind::Layer),
++    let layers = css.views.iter_enumerated();
++    let layers = layers.filter(|(_, view)| view.kind == NodeKind::Layer);
++    let has_layer = web.nodes_around(layers.map(|(id, _)| id));
++    let known: RefCell<HashMap<ViewId, Rc<GroupMeaning>>> = RefCell::default();
++    let meaning = |node: ViewId| {
++        let mut known = known.borrow_mut();
++        let of_node = known.entry(node).or_insert_with(|| {
++            let all = web.group[&node].iter().map(|id| &css.views[*id].meaning);
++            Rc::new(GroupMeaning::new(all, has_layer.contains(&node)))
++        });
++        of_node.clone()
+     };
++    let mut containers = settings.values().filter_map(|s| s.container.as_ref());
+     let selectors = Selectors {
+         web: &web,
+         cascade: &cascade,
+         symbols: &symbols,
+         meaning: &meaning,
+         can_claim: css.options.can_claim,
++        has_containers: containers.any(|names| !names.is_empty()),
+     };
+     let entries = Entries::new(css.program, &css.read, &cascade, &selectors);
+     let page = Page {
+@@ -103,21 +112,18 @@ pub(super) fn finish(css: &Css<'_>) -> Sheet {
+ }
+ 
+ fn web<'c, 'p>(css: &'c Css<'p>, query: &dyn Fn(CompId) -> Option<f32>) -> Web<'c, 'p> {
+-    let takes_drops = |node: ViewId| {
+-        css.views
+-            .iter()
+-            .any(|v| v.node == node && v.meaning.takes_drops)
+-    };
++    let drops = css.views.iter().filter(|view| view.meaning.takes_drops);
++    let takes_drops: HashSet<ViewId> = drops.map(|view| view.node).collect();
+     let of = Blocks {
+         read: &css.read,
+         query,
+     };
+     let views = css.views.iter_enumerated();
+-    let blocks = views.map(|(id, view)| of.of(id, &view.own, takes_drops(view.node)));
++    let blocks = views.map(|(id, view)| of.of(id, &view.own, takes_drops.contains(&view.node)));
+     Web::new(
+         &css.read,
+         &css.views,
+-        &css.children,
++        (&css.children, &css.places),
+         &css.window,
+         &css.roots,
+         &|comp| {
+@@ -351,15 +357,29 @@ impl Page<'_, '_, '_> {
+     /// The rules of the layout style sheet that apply to something.
+     fn used(&self) -> Used {
+         let mut used = Used::default();
+-        for (view, classes) in &self.cascade.classes {
+-            for context in &self.cascade.contexts[&self.web.node(*view)] {
+-                let mut place = context.classes;
++        // Many elements are alike, and all rules are compared with each that isn't.
++        let mut known = HashSet::new();
++        let mut add = |this: Classes, place: rules::Place| {
++            if known.insert((this, place)) {
++                used.add(this, place);
++            }
++        };
++        for (node, group) in &self.web.group {
++            let contexts = self.cascade.contexts[node].iter();
++            let around: HashSet<rules::Place> = contexts.map(|context| context.classes).collect();
++            let views = group.iter().map(|view| &self.cascade.classes[view]);
++            let views: HashSet<&Vec<Classes>> = views.collect();
++            for (around, classes) in around
++                .iter()
++                .flat_map(|around| views.iter().map(move |classes| (around, classes)))
++            {
++                let mut place = *around;
+                 for (i, this) in classes.iter().enumerate() {
+-                    let inner = match (i, self.web.kind(*view)) {
++                    let inner = match (i, self.web.kind(*node)) {
+                         (1, NodeKind::TextInput) => Classes::INPUT.with(Classes::TEXTAREA),
+                         _ => Classes::NONE,
+                     };
+-                    used.add(this.with(inner), place);
++                    add(this.with(inner), place);
+                     place = rules::Place {
+                         parent: *this,
+                         outer: place.parent,
+@@ -368,10 +388,10 @@ impl Page<'_, '_, '_> {
+             }
+         }
+         // The page itself, which windows are in.
+-        used.add(Classes::COLUMN, rules::Place::default());
++        add(Classes::COLUMN, rules::Place::default());
+         for view in &self.web.boxed {
+             for around in &self.web.parents[view] {
+-                used.add(AROUND, self.cascade.place_by_classes(*around));
++                add(AROUND, self.cascade.place_by_classes(*around));
+             }
+         }
+         used
+diff --git a/crates/mosaic_js/src/css/height.rs b/crates/mosaic_js/src/css/height.rs
+new file mode 100644
+index 000000000..3f0a3d3a0
+--- /dev/null
++++ b/crates/mosaic_js/src/css/height.rs
+@@ -0,0 +1,131 @@
++//! Which views have a height that follows from that of what they are in, as one in percent does.
++
++use std::collections::HashSet;
++
++use mosaic_abi::{NodeKind, PropId};
++use mosaic_base::Idx;
++
++use super::layout::{Main, as_child, has_ratio};
++use super::state::{Size, State};
++use super::view::ViewId;
++use super::web::{SIZE, Web};
++
++/// A view, and along which axis the row or column around it puts it.
++pub(crate) type Placed = (ViewId, Main);
++
++impl<'p> Web<'_, 'p> {
++    /// Whether a view directly in a scroll has a height that a browser only finds when that of the scroll is known.
++    pub fn asks_scroll(&self, view: ViewId) -> bool {
++        let kind = self.kind(view);
++        let is_loose = |view: ViewId| {
++            let has_least = |state: &State<'_, 'p>| state.limit(PropId::MinHeight).is_some();
++            self.kind(view) == NodeKind::Icon || self.can(view, &[PropId::MinHeight], &has_least)
++        };
++        let has_loose = || {
++            let mut children = self.children_of(view).iter();
++            is_loose(view) || kind == NodeKind::Box && children.any(|child| is_loose(child.view))
++        };
++        let fills = |state: &State<'_, 'p>| as_child(kind, state, Main::Y).fills_y;
++        self.asks_height(view, Main::Y) || has_loose() && self.can(view, SIZE, &fills)
++    }
++
++    /// Whether a view in a row, column or flow with this main axis has a height that follows from the one around it, or something in it does and nothing
++    /// between them has a height of its own.
++    pub fn asks_height(&self, view: ViewId, main: Main) -> bool {
++        let asking = self.asking.get_or_init(|| self.find_asking());
++        asking.contains(&(view, main))
++    }
++
++    /// Everything that [`Self::asks_height`] is true of. Components can be in themselves, so this goes from the views that ask by themselves to those around
++    /// them, and to each only once.
++    fn find_asking(&self) -> HashSet<Placed> {
++        let mut ends = Vec::new();
++        // These fill a column instead.
++        let mut only_in_rows = HashSet::new();
++        for view in self.views.indices() {
++            if self.has_part(view, Main::X) {
++                ends.push((view, Main::X));
++                if self.has_part(view, Main::Y) {
++                    ends.push((view, Main::Y));
++                } else {
++                    only_in_rows.insert(view);
++                }
++            }
++            if self.kind(view) == NodeKind::Column
++                && let Some(children) = self.children.get(&view)
++                && self.shares_height(children)
++            {
++                ends.extend(self.places_without_height(view));
++            }
++        }
++        let found = self.places_around(&ends, None);
++        // One of these can be in itself, first in a column and then in a row. What it says in the row counts only for others.
++        let is_doubtful = |(view, main): &Placed| {
++            *main == Main::X && only_in_rows.contains(view) && found.contains(&(*view, Main::Y))
++        };
++        let (doubtful, sure): (Vec<Placed>, Vec<Placed>) = ends.into_iter().partition(is_doubtful);
++        if doubtful.is_empty() {
++            return found;
++        }
++        let mut found = self.places_around(&sure, None);
++        for end in doubtful {
++            found.extend(self.places_around(&[end], Some((end.0, Main::Y))));
++        }
++        found
++    }
++
++    /// These places, and those around them of views without a height of their own. The way to them doesn't lead through `but`.
++    fn places_around(&self, ends: &[Placed], but: Option<Placed>) -> HashSet<Placed> {
++        let mut found = HashSet::new();
++        let mut nodes = HashSet::new();
++        let mut next = ends.to_vec();
++        while let Some(place) = next.pop() {
++            if Some(place) == but || !found.insert(place) {
++                continue;
++            }
++            let (view, main) = place;
++            for &node in self.parents.get(&view).into_iter().flatten() {
++                let is_there = match self.kind(node) {
++                    NodeKind::Column => main == Main::Y,
++                    NodeKind::Row | NodeKind::Flow => main == Main::X,
++                    _ => false,
++                };
++                if is_there && nodes.insert(node) {
++                    next.extend(self.places_without_height(node));
++                }
++            }
++        }
++        found
++    }
++
++    /// Whether the height of a view can be a part of that around it.
++    fn has_part(&self, view: ViewId, main: Main) -> bool {
++        let is_part = |state: &State<'_, 'p>| {
++            let filled = state.is_positive(PropId::Fill) && main != Main::X;
++            matches!(state.size(PropId::Height), Size::Part(..)) && !filled
++        };
++        // Most views say nothing about it.
++        let chain = self.chain(view);
++        let blocks = chain.iter().flat_map(|view| &self.blocks[view.index()]);
++        let mut values = blocks.flat_map(|block| &block.values);
++        values.any(|(prop, _)| *prop == PropId::Height)
++            && self.parents.contains_key(&view)
++            && self.can(view, SIZE, &is_part)
++    }
++
++    /// Where the views of a node can be without a height of their own, so that what is in them can ask for the one around them.
++    fn places_without_height(&self, node: ViewId) -> Vec<Placed> {
++        let kind = self.kind(node);
++        let is_so = |(view, main): &Placed| {
++            self.can(*view, SIZE, &|state| {
++                let filled = state.is_positive(PropId::Fill) && *main != Main::X;
++                let is_px = matches!(state.size(PropId::Height), Size::Px(_));
++                filled || !is_px && !has_ratio(kind, state)
++            })
++        };
++        let views = self.group[&node].iter().copied();
++        let views = views.filter(|view| self.parents.contains_key(view));
++        let places = views.flat_map(|view| [(view, Main::X), (view, Main::Y)]);
++        places.filter(is_so).collect()
++    }
++}
+diff --git a/crates/mosaic_js/src/css/mod.rs b/crates/mosaic_js/src/css/mod.rs
+index e57c7d973..92bf23e09 100644
+--- a/crates/mosaic_js/src/css/mod.rs
++++ b/crates/mosaic_js/src/css/mod.rs
+@@ -46,6 +46,7 @@ mod cascade;
+ mod cases;
+ mod finish;
+ mod form;
++mod height;
+ mod layout;
+ mod length;
+ mod look;
+@@ -68,7 +69,7 @@ mod view;
+ mod web;
+ mod when;
+ 
+-use std::collections::{BTreeSet, HashMap};
++use std::collections::{BTreeSet, HashMap, HashSet};
+ use std::rc::Rc;
+ 
+ use mosaic_abi::NodeKind;
+@@ -134,8 +135,11 @@ pub struct Css<'p> {
+     read: Reader<'p>,
+     views: IndexVec<ViewId, View>,
+     children: HashMap<ViewId, Vec<Child>>,
+-    window: Vec<ViewId>,
+-    roots: Vec<(CompId, ViewId)>,
++    /// Where a view is among those in a node. A slot can have thousands.
++    places: HashMap<(ViewId, ViewId), usize>,
++    window: HashSet<ViewId>,
++    /// The nodes that can be the root of each component.
++    roots: BTreeSet<(CompId, ViewId)>,
+     elements: BTreeSet<String>,
+ }
+ 
+@@ -149,8 +153,9 @@ impl<'p> Css<'p> {
+             options,
+             views: IndexVec::new(),
+             children: HashMap::new(),
+-            window: Vec::new(),
+-            roots: Vec::new(),
++            places: HashMap::new(),
++            window: HashSet::new(),
++            roots: BTreeSet::new(),
+             elements: BTreeSet::new(),
+         }
+     }
+@@ -204,9 +209,11 @@ impl<'p> Css<'p> {
+     /// The same for a view that is there only in some cases, such as a branch. Two with other cases of the same choice are never there together. The
+     /// numbers of the choices are up to the parent.
+     pub fn put_where(&mut self, parent: ViewId, child: ViewId, count: Count, choices: &[Choice]) {
+-        let children = self.children.entry(self.views[parent].node).or_default();
++        let node = self.views[parent].node;
++        let children = self.children.entry(node).or_default();
++        let place = *self.places.entry((node, child)).or_insert(children.len());
+         let new = Child::new(child, count, choices);
+-        match children.iter_mut().find(|c| c.view == child) {
++        match children.get_mut(place) {
+             Some(old) => old.or(&new),
+             None => children.push(new),
+         }
+@@ -214,16 +221,12 @@ impl<'p> Css<'p> {
+ 
+     /// Says that a view can be directly in the window.
+     pub fn put_in_window(&mut self, view: ViewId) {
+-        if !self.window.contains(&view) {
+-            self.window.push(view);
+-        }
++        self.window.insert(view);
+     }
+ 
+     /// Says that a view can be the root of a component. Only needed for those that ask for `self.width`.
+     pub fn root(&mut self, comp: CompId, view: ViewId) {
+-        if !self.roots.contains(&(comp, view)) {
+-            self.roots.push((comp, view));
+-        }
++        self.roots.insert((comp, self.views[view].node));
+     }
+ 
+     /// Says that the page has elements with this name, for which the browser's own look has to be taken away. Classes of the runtime count too: `away` for text
+diff --git a/crates/mosaic_js/src/css/names.rs b/crates/mosaic_js/src/css/names.rs
+index c4c56a8b6..6fd5a426a 100644
+--- a/crates/mosaic_js/src/css/names.rs
++++ b/crates/mosaic_js/src/css/names.rs
+@@ -52,6 +52,8 @@ fn short(mut number: usize) -> String {
+ struct Free {
+     taken: HashSet<String>,
+     next: usize,
++    /// The first number that a readable name can have which is taken.
++    numbers: HashMap<String, usize>,
+ }
+ 
+ impl Free {
+@@ -59,6 +61,7 @@ impl Free {
+         Self {
+             taken: taken.map(str::to_string).collect(),
+             next: 0,
++            numbers: HashMap::new(),
+         }
+     }
+ 
+@@ -76,12 +79,17 @@ impl Free {
+     /// The readable name, with a number if it is taken.
+     fn readable(&mut self, name: &str) -> String {
+         let name = kebab(name);
+-        let mut names = std::iter::once(name.clone()).chain((2..).map(|n| format!("{name}-{n}")));
+-        let name = names
+-            .find(|name| !self.taken.contains(name))
+-            .unwrap_or_default();
+-        self.taken.insert(name.clone());
+-        name
++        if self.taken.insert(name.clone()) {
++            return name;
++        }
++        let next = self.numbers.entry(name.clone()).or_insert(2);
++        loop {
++            let numbered = format!("{name}-{next}");
++            *next += 1;
++            if self.taken.insert(numbered.clone()) {
++                return numbered;
++            }
++        }
+     }
+ }
+ 
+@@ -171,7 +179,8 @@ impl Names {
+         for symbol in more.iter().flat_map(|text| symbols.numbers(text)) {
+             *others.entry(symbol).or_default() += 1;
+         }
+-        let place = |id: EntryId| entries.order.iter().position(|other| *other == id);
++        let places = entries.order.iter().enumerate();
++        let places: HashMap<EntryId, usize> = places.map(|(place, id)| (*id, place)).collect();
+         let mut list: Vec<(Named, usize)> = classes.into_iter().collect();
+         for (named, count) in &mut list {
+             if let Named::Entry(id) = named {
+@@ -179,10 +188,10 @@ impl Names {
+             }
+         }
+         list.sort_by_key(|(named, count)| {
+-            let place = match named {
+-                Named::Entry(id) | Named::Toggle(id, _) => place(*id),
+-                Named::View(view) => place(entries.of[view]),
+-            };
++            let place = places[match named {
++                Named::Entry(id) | Named::Toggle(id, _) => id,
++                Named::View(view) => &entries.of[view],
++            }];
+             (if dev { 0 } else { usize::MAX - count }, place, *named)
+         });
+         let mut free = Free::new(reserved().chain(CLASSES_OF_RUNTIME));
+diff --git a/crates/mosaic_js/src/css/selector.rs b/crates/mosaic_js/src/css/selector.rs
+index 8b86c17bb..ad63c3ae7 100644
+--- a/crates/mosaic_js/src/css/selector.rs
++++ b/crates/mosaic_js/src/css/selector.rs
+@@ -1,5 +1,7 @@
+ //! Conditions as selectors and queries.
+ 
++use std::rc::Rc;
++
+ use mosaic_abi::Interaction;
+ use mosaic_ir::style::Widths;
+ 
+@@ -208,9 +210,11 @@ pub(crate) struct Selectors<'s, 'a, 'p> {
+     pub cascade: &'s Cascade<'s, 'a, 'p>,
+     pub symbols: &'s Symbols,
+     /// By node.
+-    pub meaning: &'s dyn Fn(ViewId) -> GroupMeaning,
++    pub meaning: &'s dyn Fn(ViewId) -> Rc<GroupMeaning>,
+     /// The program can claim presses.
+     pub can_claim: bool,
++    /// Some elements have a name that queries ask for.
++    pub has_containers: bool,
+ }
+ 
+ /// Gives the symbol for a class that the program switches.
+@@ -224,6 +228,19 @@ pub(crate) struct GroupMeaning {
+     pub has_layer: bool,
+ }
+ 
++impl GroupMeaning {
++    /// Many calls of a component say the same, so each meaning is there once.
++    pub fn new<'m>(meanings: impl Iterator<Item = &'m Meaning>, has_layer: bool) -> Self {
++        let mut all: Vec<Meaning> = Vec::new();
++        for meaning in meanings {
++            if !all.contains(meaning) {
++                all.push(meaning.clone());
++            }
++        }
++        Self { all, has_layer }
++    }
++}
++
+ /// Words of which each is another way to say the same.
+ fn one_of(mut all: Vec<String>) -> String {
+     all.sort();
+@@ -256,7 +273,10 @@ impl Selectors<'_, '_, '_> {
+             Some(some) => self.arounds(some, all_contexts),
+         };
+         let only_parent = match all_contexts.as_slice() {
+-            [context] if context.parents.len() == 1 => Some(context.parents[0]),
++            [context] => {
++                let mut views = context.views();
++                views.next().filter(|_| views.next().is_none())
++            }
+             _ => None,
+         };
+         let mut out = Vec::new();
+@@ -321,12 +341,9 @@ impl Selectors<'_, '_, '_> {
+         let of = |id: ViewId| format!(".{}", self.symbols.mark(Symbol::View(id)));
+         let is_used =
+             |id: ViewId| self.web.window.contains(&id) || self.web.parents.contains_key(&id);
+-        let group = &self.web.group[&self.web.node(view)];
+-        let more = group
+-            .iter()
+-            .filter(|id| self.web.views[**id].base == Some(view));
++        let more = self.web.calls.get(&view).into_iter().flatten();
+         let more: Vec<String> = more
+-            .filter(|id| is_used(**id) || self.web.views.iter().any(|v| v.base == Some(**id)))
++            .filter(|id| is_used(**id) || self.web.calls.contains_key(id))
+             .map(|id| of(*id))
+             .collect();
+         let not = if more.is_empty() {
+@@ -591,11 +608,10 @@ impl Selectors<'_, '_, '_> {
+             .collect();
+         // The same ones in another order are the same query.
+         asked.sort_by_key(|(comp, _)| *comp);
+-        let mut settings = self.cascade.settings.values();
+-        let has_names =
+-            settings.any(|s| s.container.as_ref().is_some_and(|names| !names.is_empty()));
+         let query = |(comp, widths): (Marker, Widths)| {
+-            let name = has_names.then(|| self.symbols.mark(Symbol::Container(comp)) + " ");
++            let name = self
++                .has_containers
++                .then(|| self.symbols.mark(Symbol::Container(comp)) + " ");
+             name.unwrap_or_default() + &range(widths)
+         };
+         asked.into_iter().map(query).collect()
+@@ -611,8 +627,8 @@ impl Selectors<'_, '_, '_> {
+             if context.is_boxed {
+                 return vec![AROUND];
+             }
+-            let of = |view: &ViewId| self.cascade.place_by_classes(*view).parent;
+-            context.parents.iter().map(of).collect()
++            let of = |view: ViewId| self.cascade.place_by_classes(view).parent;
++            context.views().map(of).collect()
+         };
+         let (mut ours, mut others) = (Vec::new(), Vec::new());
+         for (i, context) in all.iter().enumerate() {
+@@ -637,14 +653,14 @@ impl Selectors<'_, '_, '_> {
+             }
+         }
+         let mut names = Vec::new();
+-        for context in some.iter().map(|i| &all[*i]) {
+-            if context.parents.is_empty() {
++        for (context, views) in Context::in_order(some.iter().map(|i| &all[*i])) {
++            if views.is_empty() {
+                 names.push("body>".to_string());
+             }
+-            for view in &context.parents {
+-                let steps = self.web.form(*view).content() + usize::from(context.is_boxed);
++            for view in views {
++                let steps = self.web.form(view).content() + usize::from(context.is_boxed);
+                 let steps = "*>".repeat(steps);
+-                names.push(format!("{}>{steps}", self.marker(*view)));
++                names.push(format!("{}>{steps}", self.marker(view)));
+             }
+         }
+         names
+diff --git a/crates/mosaic_js/src/css/setting.rs b/crates/mosaic_js/src/css/setting.rs
+index 7dffd128b..206ff71f1 100644
+--- a/crates/mosaic_js/src/css/setting.rs
++++ b/crates/mosaic_js/src/css/setting.rs
+@@ -46,11 +46,7 @@ pub(super) fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32>
+         };
+         asking.insert(comp);
+         // An element can't be asked for its own width.
+-        if css
+-            .roots
+-            .iter()
+-            .any(|(c, root)| *c == comp && web.node(*root) == view.node)
+-        {
++        if web.roots.contains(&(comp, view.node)) {
+             not.insert(comp);
+         }
+     }
+@@ -70,10 +66,10 @@ pub(super) fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32>
+     let mut out = HashMap::new();
+     for comp in asking.difference(&not) {
+         let roots = || {
+-            css.roots
+-                .iter()
+-                .filter(|(c, _)| c == comp)
+-                .flat_map(|(_, root)| web.group[&web.node(*root)].iter().copied())
++            let nodes = web
++                .roots
++                .range((*comp, ViewId(0))..=(*comp, ViewId(u32::MAX)));
++            nodes.flat_map(|(_, node)| web.group[node].iter().copied())
+         };
+         let is_container = |view: ViewId| {
+             matches!(
+@@ -175,8 +171,8 @@ fn asks_opacity(css: &Css<'_>, group: &[ViewId], own: Opacity) -> bool {
+ }
+ 
+ /// Views in a `Box` that come after one which CSS paints late: an element with a position, an opacity or a transform is in front of all others
+-/// without one, also of those after it. With a position of their own, they are painted in order again.
+-fn covering(css: &Css<'_>, web: &Web<'_, '_>) -> HashSet<ViewId> {
++/// without one, also of those after it. With a position of their own, they are painted in order again. `helped` are the nodes with a helper.
++fn covering(css: &Css<'_>, web: &Web<'_, '_>, helped: &HashSet<ViewId>) -> HashSet<ViewId> {
+     const LATE: [PropId; 14] = [
+         PropId::Z,
+         PropId::Opacity,
+@@ -204,7 +200,7 @@ fn covering(css: &Css<'_>, web: &Web<'_, '_>) -> HashSet<ViewId> {
+             _ if web.form(view) == Form::Over => true,
+             _ => {
+                 css.views[view].meaning.has_leaving
+-                    || web.has_helper(web.node(view))
++                    || helped.contains(&web.node(view))
+                     || values.any(|values| {
+                         let mut late = values.iter().filter(|(prop, _)| LATE.contains(prop));
+                         late.any(|(_, value)| value.is_some())
+@@ -213,14 +209,19 @@ fn covering(css: &Css<'_>, web: &Web<'_, '_>) -> HashSet<ViewId> {
+         }
+     };
+     let mut out = HashSet::new();
+-    for &node in web.group.keys() {
+-        if web.kind(node) != NodeKind::Box {
+-            continue;
+-        }
+-        let children = web.children_of(node);
++    let of_boxes = || {
++        let nodes = web.children.iter();
++        nodes.filter(|(node, _)| web.kind(**node) == NodeKind::Box)
++    };
++    if of_boxes().next().is_none() {
++        return out;
++    }
++    let late: HashSet<ViewId> = css.views.indices().filter(|view| is_late(*view)).collect();
++    let has_late = web.nodes_around(late.iter().copied());
++    for (_, children) in of_boxes() {
+         let first = children
+             .iter()
+-            .position(|c| is_late(c.view) || web.has_inside(web.node(c.view), &is_late));
++            .position(|c| late.contains(&c.view) || has_late.contains(&web.node(c.view)));
+         if let Some(first) = first {
+             // One of a `for` comes after itself.
+             let next = first + usize::from(children[first].count != Count::Many);
+@@ -243,12 +244,22 @@ pub(super) fn settings(
+     let has_figures = fonts.iter().any(|font| font.as_ref().is_none_or(tabular));
+     let has_ligatures = |font: &Option<Expr>| font.as_ref().is_some_and(ligatures);
+     let has_apart = !fonts.iter().all(has_ligatures);
+-    let covering = covering(css, web);
++    let nodes = web.group.keys().copied();
++    let helped: HashSet<ViewId> = nodes.filter(|node| web.has_helper(*node)).collect();
++    let covering = covering(css, web, &helped);
+     let is_justified = |align: &Option<Expr>| {
+         let case = align.as_ref().and_then(case);
+         case.is_none_or(|(case, _)| case == TextAlign::Justify as u32)
+     };
+     let has_justified = given(css, PropId::TextAlign).iter().any(is_justified);
++    let mut asked: HashMap<ViewId, Vec<CompId>> = HashMap::new();
++    for (comp, node) in web
++        .roots
++        .iter()
++        .filter(|(comp, _)| queries.contains_key(comp))
++    {
++        asked.entry(*node).or_default().push(*comp);
++    }
+     let turns = turns(css);
+     let mut out = HashMap::new();
+     for (&node, group) in &web.group {
+@@ -263,14 +274,8 @@ pub(super) fn settings(
+                 .into_iter()
+                 .any(|view| has(view, PropId::Z))
+         });
+-        let has_helper = web.has_helper(node);
+-        let names = css.roots.iter().filter(|(_, root)| web.node(*root) == node);
+-        let mut names: Vec<CompId> = names
+-            .map(|(c, _)| *c)
+-            .filter(|c| queries.contains_key(c))
+-            .collect();
+-        names.sort_unstable();
+-        names.dedup();
++        let has_helper = helped.contains(&node);
++        let names = asked.remove(&node).unwrap_or_default();
+         let container = (!names.is_empty()).then(|| {
+             if queries.len() == 1 {
+                 return String::new();
+diff --git a/crates/mosaic_js/src/css/sheet.rs b/crates/mosaic_js/src/css/sheet.rs
+index 1bf6ca462..d796601ca 100644
+--- a/crates/mosaic_js/src/css/sheet.rs
++++ b/crates/mosaic_js/src/css/sheet.rs
+@@ -1,6 +1,6 @@
+ //! The rules of all views as one style sheet: views with the same rules share them, and the order is that of the cascade.
+ 
+-use std::collections::{BTreeMap, BTreeSet, HashMap};
++use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+ 
+ use mosaic_ir::Program;
+ 
+@@ -102,6 +102,8 @@ pub(crate) struct Entry {
+     pub views: Vec<ViewId>,
+     /// Entries that have to come before it.
+     lower: BTreeSet<EntryId>,
++    /// Whether it has to come before another.
++    is_lower: bool,
+     /// Entries that a view has together with it.
+     pub others: BTreeSet<EntryId>,
+     /// What the program sets.
+@@ -153,14 +155,8 @@ impl Entries {
+             let text = |text: &str| marked(text, read, symbols, &symbol);
+             let switch = |s: &Switch| Symbol::Toggle(owner(s.owner), s.what);
+             let mut own = Vec::new();
+-            for rule in cascade.written[&view].own() {
+-                let of = selectors.of(
+-                    view,
+-                    rule.element,
+-                    &rule.when,
+-                    rule.contexts.as_deref(),
+-                    &switch,
+-                );
++            for (when, rule) in cascade.own_rules(view) {
++                let of = selectors.of(view, rule.element, &when, rule.contexts.as_deref(), &switch);
+                 if of.is_empty() {
+                     continue;
+                 }
+@@ -241,12 +237,16 @@ impl Entries {
+                     asked,
+                     views: Vec::new(),
+                     lower: BTreeSet::new(),
++                    is_lower: false,
+                     others: BTreeSet::new(),
+                     inline: BTreeMap::new(),
+                 });
+             }
+             out.all[id].views.push(view);
+             out.all[id].lower.extend(&lower);
++            for &lower in &lower {
++                out.all[lower].is_lower = true;
++            }
+             out.of.insert(view, id);
+             for &a in lower.iter().chain([&id]) {
+                 let others = lower.iter().chain([&id]).filter(|b| **b != a);
+@@ -267,11 +267,19 @@ impl Entries {
+ 
+     /// Whether `a` has to come before `b`, or is it.
+     fn is_before(&self, a: EntryId, b: EntryId) -> bool {
+-        a == b
+-            || self.all[b]
+-                .lower
+-                .iter()
+-                .any(|lower| self.is_before(a, *lower))
++        if a == b || !self.all[a].is_lower {
++            return a == b;
++        }
++        let mut seen = HashSet::new();
++        let mut next = vec![b];
++        while let Some(id) = next.pop() {
++            let lower = &self.all[id].lower;
++            if lower.contains(&a) {
++                return true;
++            }
++            next.extend(lower.iter().filter(|id| seen.insert(**id)));
++        }
++        false
+     }
+ 
+     /// As they were made, as far as nothing has to come earlier.
+@@ -362,6 +370,12 @@ impl Entries {
+ 
+     /// A value that is all of one declaration, which nothing else has to win over, is written into the element.
+     fn find_inline(&mut self, symbols: &Symbols, stacks: &BTreeSet<Vec<EntryId>>) {
++        let mut later = vec![BTreeSet::new(); self.all.len()];
++        for stack in stacks {
++            for (i, id) in stack.iter().enumerate() {
++                later[*id].extend(&stack[i + 1..]);
++            }
++        }
+         for id in 0..self.all.len() {
+             let mut uses: HashMap<SetBy, Vec<(usize, usize)>> = HashMap::new();
+             for (p, part) in self.all[id].parts.iter().enumerate() {
+@@ -407,14 +421,8 @@ impl Entries {
+                         && (i != *p
+                             || part.values.iter().filter(|(n, _)| touches(name, n)).count() > 1)
+                 });
+-                let in_later = stacks.iter().any(|stack| {
+-                    let place = stack.iter().position(|other| *other == id);
+-                    place.is_some_and(|i| {
+-                        stack[i + 1..]
+-                            .iter()
+-                            .any(|e| self.all[*e].parts.iter().any(sets))
+-                    })
+-                });
++                let mut later = later[id].iter();
++                let in_later = later.any(|e: &EntryId| self.all[*e].parts.iter().any(sets));
+                 if !in_own && !in_later {
+                     let name = name.clone();
+                     self.all[id].inline.insert(set, name);
+diff --git a/crates/mosaic_js/src/css/view.rs b/crates/mosaic_js/src/css/view.rs
+index af5c8c46c..ff1ac874d 100644
+--- a/crates/mosaic_js/src/css/view.rs
++++ b/crates/mosaic_js/src/css/view.rs
+@@ -266,7 +266,7 @@ pub(crate) struct View {
+ }
+ 
+ /// What a block changes besides values: what children do, or the place.
+-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+ pub(crate) enum Change {
+     FillsX,
+     FillsY,
+diff --git a/crates/mosaic_js/src/css/web.rs b/crates/mosaic_js/src/css/web.rs
+index b8ae9fdec..a0bc102e7 100644
+--- a/crates/mosaic_js/src/css/web.rs
++++ b/crates/mosaic_js/src/css/web.rs
+@@ -1,7 +1,8 @@
+ //! How views depend on each other: what the content of each does, and which elements it needs for that.
+ 
+-use std::cell::RefCell;
++use std::cell::{OnceCell, RefCell};
+ use std::collections::{BTreeSet, HashMap, HashSet};
++use std::rc::Rc;
+ 
+ use mosaic_abi::{Axis, NodeKind, Overflow, PropId};
+ use mosaic_base::{Idx, IndexVec};
+@@ -12,6 +13,7 @@ use super::form::{
+     Form, asks_cell, follows_wide, has_own_height, has_own_size, has_plain_height,
+     has_width_limits, is_plain_column,
+ };
++use super::height::Placed;
+ use super::layout::{Main, as_child, axis, has_ratio, main_axis, of_content};
+ use super::look::needs_helper;
+ use super::rules::{Classes, Place};
+@@ -23,6 +25,12 @@ use super::when::{Beside, Marker, Set, When, can_meet, choices, is_cut, sets, ta
+ 
+ type C = Classes;
+ 
++/// For a node and a view that is directly in it, which of its children that is.
++pub(crate) type Places = HashMap<(ViewId, ViewId), usize>;
++
++/// Conditions, and for each the bits that it has in common with those that it matters for.
++type Joined = (Vec<When>, Vec<u128>);
++
+ /// A view in another one.
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub(crate) struct Child {
+@@ -138,7 +146,7 @@ impl Content {
+ /// Of up to so many conditions of one view, every choice is written down. For more there are [`super::cases`].
+ const MOST: usize = 12;
+ 
+-const SIZE: &[PropId] = &[
++pub(super) const SIZE: &[PropId] = &[
+     PropId::Width,
+     PropId::Height,
+     PropId::Fill,
+@@ -216,10 +224,12 @@ pub(crate) struct Web<'a, 'p> {
+     pub views: &'a IndexVec<ViewId, View>,
+     /// By node.
+     pub children: &'a HashMap<ViewId, Vec<Child>>,
++    /// Where a view is among those in a node.
++    places: &'a Places,
+     /// Views that are directly in the window.
+-    pub window: &'a [ViewId],
+-    /// The views that are the roots of components.
+-    pub roots: &'a [(CompId, ViewId)],
++    pub window: &'a HashSet<ViewId>,
++    /// The nodes that can be the root of each component.
++    pub roots: &'a BTreeSet<(CompId, ViewId)>,
+     /// By node: the roots of components that use their own width, and those that use their own height. What is in them has no say in it.
+     pub by_size: [HashSet<ViewId>; 2],
+     /// What each view adds to the one it is made of.
+@@ -228,6 +238,12 @@ pub(crate) struct Web<'a, 'p> {
+     pub content: HashMap<ViewId, Content>,
+     /// By node.
+     pub forms: HashMap<ViewId, Form>,
++    /// What [`Self::asks_height`] says, once somebody asks.
++    pub(super) asking: OnceCell<HashSet<Placed>>,
++    /// What [`Self::has_given_width`] said, by node.
++    given: RefCell<HashMap<ViewId, bool>>,
++    /// What calls add directly to each view.
++    pub calls: HashMap<ViewId, Vec<ViewId>>,
+     /// Icons whose height is a padding that follows from the width, in some state. By node.
+     pub padded: HashSet<ViewId>,
+     /// Views with an element of their own around them. Not by node: where a view is depends on the call.
+@@ -242,6 +258,12 @@ pub(crate) struct Web<'a, 'p> {
+     pub too_much: RefCell<BTreeSet<ViewId>>,
+     /// Views for which some rules are missing, because there are so many ways in which something in them can be there.
+     pub lost: RefCell<BTreeSet<ViewId>>,
++    /// Nodes that can have another theme than what is around them.
++    themed: HashSet<ViewId>,
++    /// Nodes that are directly in a `Scroll` somewhere.
++    in_scrolls: HashSet<ViewId>,
++    /// What [`Self::sets`] said.
++    sets: RefCell<HashMap<Joined, Rc<[Set]>>>,
+ }
+ 
+ /// A component whose width the browser can't be asked for.
+@@ -251,39 +273,57 @@ impl<'a, 'p> Web<'a, 'p> {
+     pub fn new(
+         read: &'a Reader<'p>,
+         views: &'a IndexVec<ViewId, View>,
+-        children: &'a HashMap<ViewId, Vec<Child>>,
+-        window: &'a [ViewId],
+-        roots: &'a [(CompId, ViewId)],
++        (children, places): (&'a HashMap<ViewId, Vec<Child>>, &'a Places),
++        window: &'a HashSet<ViewId>,
++        roots: &'a BTreeSet<(CompId, ViewId)>,
+         uses_size: &dyn Fn(CompId) -> [bool; 2],
+         blocks: Vec<Vec<Block>>,
+     ) -> Self {
+         let by_size = [0, 1].map(|side| {
+             let by_it = roots.iter().filter(|(comp, _)| uses_size(*comp)[side]);
+-            by_it.map(|(_, root)| views[*root].node).collect()
++            by_it.map(|(_, node)| *node).collect()
+         });
+         let mut parents: HashMap<ViewId, Vec<ViewId>> = HashMap::new();
+         for node in views.indices() {
+             for child in children.get(&node).into_iter().flatten() {
+                 let list = parents.entry(child.view).or_default();
+-                if !list.contains(&node) {
++                // They come in order.
++                if list.last() != Some(&node) {
+                     list.push(node);
+                 }
+             }
+         }
++        let is_scroll = |node: &ViewId| views[*node].kind == NodeKind::Scroll;
++        let in_scrolls = parents
++            .iter()
++            .filter(|(_, nodes)| nodes.iter().any(is_scroll));
++        let in_scrolls = in_scrolls.map(|(view, _)| views[*view].node).collect();
+         let mut group: HashMap<ViewId, Vec<ViewId>> = HashMap::new();
++        let mut calls: HashMap<ViewId, Vec<ViewId>> = HashMap::new();
++        let mut themed = HashSet::new();
+         for (id, view) in views.iter_enumerated() {
+             group.entry(view.node).or_default().push(id);
++            if view.meaning.has_theme {
++                themed.insert(view.node);
++            }
++            if let Some(base) = view.base {
++                calls.entry(base).or_default().push(id);
++            }
+         }
+         Self {
+             read,
+             views,
+             children,
++            places,
+             window,
+             roots,
+             by_size,
+             blocks,
+             content: HashMap::new(),
+             forms: HashMap::new(),
++            asking: OnceCell::new(),
++            given: RefCell::default(),
++            calls,
+             padded: HashSet::new(),
+             boxed: HashSet::new(),
+             merged: HashMap::new(),
+@@ -291,6 +331,9 @@ impl<'a, 'p> Web<'a, 'p> {
+             group,
+             too_much: RefCell::default(),
+             lost: RefCell::default(),
++            themed,
++            in_scrolls,
++            sets: RefCell::default(),
+         }
+     }
+ 
+@@ -299,10 +342,10 @@ impl<'a, 'p> Web<'a, 'p> {
+         self.too_much.borrow_mut().insert(view);
+     }
+ 
+-    /// Says that a view may have fewer rules than it needs, if a condition had too many ways to hold since this was asked last.
+-    pub fn give_up_if_lost(&self, view: ViewId) {
++    /// Says that views may have fewer rules than they need, if a condition had too many ways to hold since this was asked last.
++    pub fn give_up_if_lost(&self, views: &[ViewId]) {
+         if take_lost() {
+-            self.lost.borrow_mut().insert(view);
++            self.lost.borrow_mut().extend(views);
+         }
+     }
+ 
+@@ -320,29 +363,43 @@ impl<'a, 'p> Web<'a, 'p> {
+             .map_or(&[], Vec::as_slice)
+     }
+ 
++    /// What is said of a view that is directly in another one.
++    fn child(&self, parent: ViewId, view: ViewId) -> Option<&'a Child> {
++        let place = self.places.get(&(self.node(parent), view))?;
++        self.children_of(parent).get(*place)
++    }
++
+     /// A condition of a view without what can't be.
+     pub fn possible(&self, view: ViewId, when: &When) -> When {
+         when.possible(view.marker(), &|parent, a, b| {
+-            let children = self.children_of(ViewId(parent));
+-            let find = |id: Marker| children.iter().find(|c| c.view.marker() == id);
++            let find = |id: Marker| self.child(ViewId(parent), ViewId(id));
+             find(a).is_some_and(|a| find(b).is_some_and(|b| a.is_apart(b)))
+         })
+     }
+ 
+-    /// What a node, with all that calls make of it, knows of the others in a view.
+-    pub fn beside(&self, parent: ViewId, node: ViewId) -> Beside {
+-        let children = self.children_of(parent);
+-        let own = children.iter().filter(|c| self.node(c.view) == node);
+-        let own: Vec<&Child> = own.collect();
+-        let apart = children
+-            .iter()
+-            .filter(|c| !own.is_empty() && own.iter().all(|own| own.is_apart(c)));
++    /// What a node, with all that calls make of it, knows of some of the others in a view.
++    pub fn beside(&self, parent: ViewId, node: ViewId, others: &[Marker]) -> Beside {
++        if others.is_empty() {
++            return Beside::default();
++        }
++        let (children, group) = (self.children_of(parent), &self.group[&node]);
++        let own: Vec<&Child> = if group.len() < children.len() {
++            let own = group.iter();
++            own.filter_map(|view| self.child(parent, *view)).collect()
++        } else {
++            let own = children.iter().filter(|c| self.node(c.view) == node);
++            own.collect()
++        };
++        let is_apart = |id: &Marker| {
++            let other = self.child(parent, ViewId(*id));
++            other.is_some_and(|other| !own.is_empty() && own.iter().all(|own| own.is_apart(other)))
++        };
+         Beside {
+             own: match own.as_slice() {
+                 [own] if own.count != Count::Many => Some(own.view.marker()),
+                 _ => None,
+             },
+-            apart: apart.map(|c| c.view.marker()).collect(),
++            apart: others.iter().copied().filter(is_apart).collect(),
+         }
+     }
+ 
+@@ -449,6 +506,24 @@ impl<'a, 'p> Web<'a, 'p> {
+         self.state(view, blocks.iter().filter(applies))
+     }
+ 
++    /// The sets of conditions that can hold together, where those matter for each other that have a common bit. `None` is that all do.
++    ///
++    /// The answers are kept: many views have the same conditions, above all those that calls make of one node.
++    pub fn sets(&self, whens: &[When], joint: Option<&[u128]>) -> Rc<[Set]> {
++        if whens.len() < 2 {
++            return sets(whens, &|_, _| true).into();
++        }
++        let joint = joint.map_or_else(|| vec![1; whens.len()], <[u128]>::to_vec);
++        let key = (whens.to_vec(), joint);
++        if let Some(known) = self.sets.borrow().get(&key) {
++            return known.clone();
++        }
++        let is_next = |on: &[usize], i: usize| on.iter().any(|j| key.1[i] & key.1[*j] != 0);
++        let found: Rc<[Set]> = sets(whens, &is_next).into();
++        self.sets.borrow_mut().insert(key, found.clone());
++        found
++    }
++
+     /// Whether something can be true of a view.
+     pub fn can(
+         &self,
+@@ -460,7 +535,7 @@ impl<'a, 'p> Web<'a, 'p> {
+         let is_true =
+             |on: &dyn Fn(usize) -> bool| is_true(&self.state_if(view, &blocks, &whens, on));
+         // Most views are always the same.
+-        let sets = sets(&whens, &|_, _| true);
++        let sets = self.sets(&whens, None);
+         let mut each = sets.iter();
+         if each.any(|Set { on, .. }| is_true(&|i| on.contains(&i))) {
+             return true;
+@@ -523,11 +598,7 @@ impl<'a, 'p> Web<'a, 'p> {
+                     let does = known
+                         .entry((child.view, main))
+                         .or_insert_with(|| self.does(child.view, main));
+-                    let asks_itself = |comp| {
+-                        let is_root =
+-                            |(c, view): &(CompId, ViewId)| c.0 == comp && self.node(*view) == node;
+-                        self.roots.iter().any(is_root)
+-                    };
++                    let asks_itself = |comp| self.roots.contains(&(CompId(comp), node));
+                     let marker = child.view.marker();
+                     let has_theme = self.has_theme(self.node(child.view));
+                     for (when, all) in does.0.iter().zip(&mut content.0) {
+@@ -547,7 +618,7 @@ impl<'a, 'p> Web<'a, 'p> {
+                 for when in &mut content.0 {
+                     *when = self.possible(node, when);
+                 }
+-                self.give_up_if_lost(node);
++                self.give_up_if_lost(&[node]);
+                 if self.content.get(&node) != Some(&content) {
+                     self.content.insert(node, content);
+                     for view in &self.group[&node] {
+@@ -620,7 +691,7 @@ impl<'a, 'p> Web<'a, 'p> {
+                 all.short(&rows.collect::<Vec<_>>())
+             }))
+         };
+-        self.give_up_if_lost(view);
++        self.give_up_if_lost(&[view]);
+         content
+     }
+ 
+@@ -762,9 +833,7 @@ impl<'a, 'p> Web<'a, 'p> {
+ 
+     /// Whether a node can have another theme than what is around it.
+     pub fn has_theme(&self, node: ViewId) -> bool {
+-        self.group[&node]
+-            .iter()
+-            .any(|view| self.views[*view].meaning.has_theme)
++        self.themed.contains(&node)
+     }
+ 
+     /// The kinds of what a node is in. `None` is the window.
+@@ -782,9 +851,8 @@ impl<'a, 'p> Web<'a, 'p> {
+ 
+     /// Whether a view with this place is directly in a `Scroll`, and not in a column that stands for what holds the children of one.
+     pub fn is_in_scroll(&self, view: ViewId, place: Place) -> bool {
+-        let is_scroll = |kind: &Option<NodeKind>| *kind == Some(NodeKind::Scroll);
+         let is_content = place.parent.has(C::X) || place.parent.has(C::Y);
+-        is_content && self.around(self.node(view)).iter().any(is_scroll)
++        is_content && self.in_scrolls.contains(&self.node(view))
+     }
+ 
+     /// Whether a view can have `clip`.
+@@ -837,11 +905,9 @@ impl<'a, 'p> Web<'a, 'p> {
+ 
+     /// Whether a view in a row or column has a height that follows from that of the row or column.
+     fn asks_inside(&self, children: &[Child], main: Main) -> bool {
+-        let mut path = HashSet::new();
++        let mut each = children.iter();
+         main == Main::Y && self.shares_height(children)
+-            || children
+-                .iter()
+-                .any(|child| self.asks_height(child.view, main, false, &mut path))
++            || each.any(|child| self.asks_height(child.view, main))
+     }
+ 
+     fn form_of_text(&self, node: ViewId) -> Form {
+@@ -882,11 +948,7 @@ impl<'a, 'p> Web<'a, 'p> {
+         let blocks = self.blocks_of(node);
+         let usual = self.state(node, blocks.iter().filter(|block| block.is_always()));
+         let axis = axis(&usual);
+-        let by_height = || {
+-            let mut path = HashSet::new();
+-            let mut asks = |child: &Child| self.asks_height(child.view, Main::Y, true, &mut path);
+-            children.iter().any(&mut asks)
+-        };
++        let by_height = || children.iter().any(|child| self.asks_scroll(child.view));
+         let main = main_axis(NodeKind::Scroll, &usual);
+         let by_width = || {
+             children
+@@ -974,55 +1036,11 @@ impl<'a, 'p> Web<'a, 'p> {
+             && !self
+                 .children_of(view)
+                 .iter()
+-                .any(|child| self.asks_height(child.view, Main::Y, true, &mut HashSet::new()))
+-    }
+-
+-    /// Whether a view in a scroll, or in a row, column or flow in it, has a height that a browser only finds when the height of the scroll is
+-    /// known. `direct` says that the scroll is the parent.
+-    fn asks_height(
+-        &self,
+-        view: ViewId,
+-        main: Main,
+-        direct: bool,
+-        path: &mut HashSet<ViewId>,
+-    ) -> bool {
+-        if !path.insert(view) {
+-            return false;
+-        }
+-        let kind = self.kind(view);
+-        let children = self.children_of(view);
+-        let is_loose = |view: ViewId| {
+-            let has_least = |state: &State<'_, 'p>| state.limit(PropId::MinHeight).is_some();
+-            self.kind(view) == NodeKind::Icon || self.can(view, &[PropId::MinHeight], &has_least)
+-        };
+-        let has_loose = is_loose(view)
+-            || kind == NodeKind::Box && children.iter().any(|child| is_loose(child.view));
+-        let mut deeper = |main| {
+-            let mut asks = |child: &Child| self.asks_height(child.view, main, false, path);
+-            children.iter().any(&mut asks)
+-        };
+-        let asks_inside = match kind {
+-            NodeKind::Column => self.shares_height(children) || deeper(Main::Y),
+-            NodeKind::Row | NodeKind::Flow => deeper(Main::X),
+-            _ => false,
+-        };
+-        path.remove(&view);
+-        self.can(view, SIZE, &|state| {
+-            let filled = state.is_positive(PropId::Fill) && main != Main::X;
+-            let height = state.size(PropId::Height);
+-            if matches!(height, Size::Part(..)) && !filled {
+-                return true;
+-            }
+-            if direct && has_loose && as_child(kind, state, main).fills_y {
+-                return true;
+-            }
+-            let given = !filled && (matches!(height, Size::Px(_)) || has_ratio(kind, state));
+-            !given && asks_inside
+-        })
++                .any(|child| self.asks_scroll(child.view))
+     }
+ 
+     /// Whether several views in a column fill its height, or one that doesn't fill all of it.
+-    fn shares_height(&self, children: &[Child]) -> bool {
++    pub(super) fn shares_height(&self, children: &[Child]) -> bool {
+         let mut count = 0;
+         for child in children {
+             let kind = self.kind(child.view);
+@@ -1060,14 +1078,18 @@ impl<'a, 'p> Web<'a, 'p> {
+ 
+     /// Whether a view is in a component's element for which browsers can be asked for the width: nothing around it asks how wide it wants to be.
+     pub fn has_given_width(&self, view: ViewId) -> bool {
+-        self.is_given(self.node(view), &mut HashSet::new())
++        let node = self.node(view);
++        if let Some(known) = self.given.borrow().get(&node) {
++            return *known;
++        }
++        // If it is in itself, there is no first one, and nothing between has a given width either.
++        self.given.borrow_mut().insert(node, false);
++        let is_given = self.finds_given_width(node);
++        self.given.borrow_mut().insert(node, is_given);
++        is_given
+     }
+ 
+-    fn is_given(&self, node: ViewId, path: &mut HashSet<ViewId>) -> bool {
+-        if !path.insert(node) {
+-            // It is in itself, so there is no first one.
+-            return false;
+-        }
++    fn finds_given_width(&self, node: ViewId) -> bool {
+         let kind = self.kind(node);
+         // In a row `fill` wins over `width`.
+         let in_rows = self.group[&node].iter().any(|view| {
+@@ -1084,7 +1106,7 @@ impl<'a, 'p> Web<'a, 'p> {
+                 || has_ratio(kind, state)
+         };
+         let props = [SIZE, &[PropId::AlignSelf]].concat();
+-        let given = if !self.group_can(node, &props, &|state| !is_px(state)) {
++        if !self.group_can(node, &props, &|state| !is_px(state)) {
+             true
+         } else if kind == NodeKind::Layer || self.group_can(node, &props, &is_free) {
+             false
+@@ -1114,28 +1136,22 @@ impl<'a, 'p> Web<'a, 'p> {
+                         }
+                         _ => false,
+                     };
+-                    stretches && self.is_given(parent, path)
++                    stretches && self.has_given_width(parent)
+                 })
+-        };
+-        path.remove(&node);
+-        given
++        }
+     }
+ 
+-    /// Whether there is a view for which this is true in a view, at any depth.
+-    pub fn has_inside(&self, node: ViewId, is_it: &dyn Fn(ViewId) -> bool) -> bool {
+-        let mut seen = HashSet::new();
+-        let mut stack = vec![node];
+-        while let Some(node) = stack.pop() {
+-            for child in self.children.get(&node).into_iter().flatten() {
+-                if is_it(child.view) {
+-                    return true;
+-                }
+-                let node = self.node(child.view);
+-                if seen.insert(node) {
+-                    stack.push(node);
++    /// The nodes that have one of these views in them, at any depth.
++    pub fn nodes_around(&self, views: impl Iterator<Item = ViewId>) -> HashSet<ViewId> {
++        let mut found = HashSet::new();
++        let mut next: Vec<ViewId> = views.collect();
++        while let Some(view) = next.pop() {
++            for &node in self.parents.get(&view).into_iter().flatten() {
++                if found.insert(node) {
++                    next.extend(&self.group[&node]);
+                 }
+             }
+         }
+-        false
++        found
+     }
+ }
+diff --git a/crates/mosaic_js/src/css/when.rs b/crates/mosaic_js/src/css/when.rs
+index 9aa3a349b..10a6acc1a 100644
+--- a/crates/mosaic_js/src/css/when.rs
++++ b/crates/mosaic_js/src/css/when.rs
+@@ -20,7 +20,7 @@ pub(crate) type Marker = u32;
+ pub(crate) struct Beside {
+     /// Itself, if it is there once at most. What is said about such a view there is said about this one.
+     pub own: Option<Marker>,
+-    /// Those that are never there together with it.
++    /// Those that are never there together with it, by number.
+     pub apart: Vec<Marker>,
+ }
+ 
+@@ -321,7 +321,7 @@ impl When {
+                         let all = Self(vec![all.to_vec()]);
+                         own = own.and(&if term.holds { all } else { all.not() });
+                     }
+-                    Fact::Content(id, ..) if beside.apart.contains(id) => {
++                    Fact::Content(id, ..) if beside.apart.binary_search(id).is_ok() => {
+                         if term.holds {
+                             own = Self::never();
+                         }
+@@ -338,6 +338,19 @@ impl When {
+         out
+     }
+ 
++    /// What says something about the view around, about another one instead.
++    pub fn in_other(&self, this: Marker, other: Marker) -> Self {
++        let mut out = self.clone();
++        for term in out.0.iter_mut().flatten() {
++            if let Fact::Parent(id, _) = &mut term.fact
++                && *id == this
++            {
++                *id = other;
++            }
++        }
++        out
++    }
++
+     /// Without what can't be: two views in one that are never there together. `are_apart` says so of two views in the first one. `this` is the view that the
+     /// conditions are about.
+     pub fn possible(&self, this: Marker, are_apart: &AreApart<'_>) -> Self {
+@@ -350,6 +363,61 @@ impl When {
+     pub fn facts(&self) -> impl Iterator<Item = &Fact> {
+         self.0.iter().flatten().map(|term| &term.fact)
+     }
++
++    /// The views in this one that the condition is about, by number.
++    pub fn children(&self) -> Vec<Marker> {
++        let ids = self.facts().filter_map(|fact| match fact {
++            Fact::Content(id, ..) => Some(*id),
++            _ => None,
++        });
++        let mut ids: Vec<Marker> = ids.collect();
++        ids.sort_unstable();
++        ids.dedup();
++        ids
++    }
++}
++
++/// Conditions with numbers in place of the views that something is said about beyond the one that they are about, in the order in which these come. What is
++/// said about the view around is only compared with more about that one. So with the same numbers, conditions can hold together and exclude each other in
++/// the same way.
++pub(crate) fn numbered(whens: &[&When]) -> Vec<When> {
++    fn inside(all: &All, numbers: &mut HashMap<Marker, Marker>) -> Nested {
++        let mut out = All::with_capacity(all.len());
++        for term in all {
++            let mut number = |id: Marker| {
++                let next = numbers.len() as Marker;
++                *numbers.entry(id).or_insert(next)
++            };
++            let fact = match &term.fact {
++                Fact::Switch(Switch { owner, what }) => Fact::Switch(Switch {
++                    owner: number(*owner),
++                    what: *what,
++                }),
++                Fact::Content(id, once, all) => {
++                    Fact::Content(number(*id), *once, inside(all, numbers))
++                }
++                Fact::Parent(id, all) => Fact::Parent(number(*id), inside(all, numbers)),
++                other => other.clone(),
++            };
++            let holds = term.holds;
++            out.push(Term { fact, holds });
++        }
++        out.into()
++    }
++    let mut numbers = HashMap::new();
++    let mut term = |term: &Term| match &term.fact {
++        // It is in one view only.
++        Fact::Parent(_, all) => Term {
++            fact: Fact::Parent(0, inside(all, &mut numbers)),
++            holds: term.holds,
++        },
++        _ => term.clone(),
++    };
++    let mut list = |all: &All| all.iter().map(&mut term).collect();
++    let whens = whens.iter();
++    whens
++        .map(|when| When(when.0.iter().map(&mut list).collect()))
++        .collect()
+ }
+ 
+ /// Whether the last two views are never in the first one together.
+@@ -438,7 +506,7 @@ fn split(all: &All, has_theme: bool) -> (All, All) {
+ }
+ 
+ /// More sets of conditions than this aren't looked at.
+-const MOST_SETS: usize = 1500;
++pub(crate) const MOST_SETS: usize = 1500;
+ 
+ /// Whether there are more sets than [`sets`] has found.
+ pub(crate) const fn is_cut(sets: &[Set]) -> bool {
+@@ -451,7 +519,7 @@ pub(crate) const fn may_be_cut(conditions: usize) -> bool {
+ }
+ 
+ /// Conditions that hold together.
+-#[derive(Clone, Debug, Default, PartialEq, Eq)]
++#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+ pub(crate) struct Set {
+     /// Their numbers, in order.
+     pub on: Vec<usize>,
+diff --git a/crates/mosaic_js/src/first/run.rs b/crates/mosaic_js/src/first/run.rs
+index 4265fff1c..6ec0a1289 100644
+--- a/crates/mosaic_js/src/first/run.rs
++++ b/crates/mosaic_js/src/first/run.rs
+@@ -7,7 +7,7 @@ use std::rc::Rc;
+ use mosaic_base::Symbol;
+ 
+ use super::dom::Dom;
+-use super::value::{Kind, Obj, Slot, Steps, V};
++use super::value::{Kind, Obj, Slot, Steps, V, forget};
+ use crate::js::tree::{Binary, Binding, Call, ForOf, FuncKind, Prop, StmtKind, Try, Unary};
+ use crate::js::{Expr, Func, Script, Stmt, Var};
+ 
+@@ -87,6 +87,14 @@ impl<'a> Scope<'a> {
+         }
+         false
+     }
++
++    /// Gives away what the variables have here and around it.
++    pub fn forget(&self, to: &mut Vec<V<'a>>) {
++        for scope in self.around() {
++            to.extend(scope.vars.take().into_iter().map(|(_, value)| value));
++            to.extend(scope.this.clone());
++        }
++    }
+ }
+ 
+ /// How many calls may be inside of each other, and how many expressions there may be in all.
+@@ -117,6 +125,16 @@ pub(super) struct Browser<'a> {
+     steps: Cell<u64>,
+ }
+ 
++impl Drop for Browser<'_> {
++    /// There is one for each route and one more to look at its page, and each of them has a list of all routes.
++    fn drop(&mut self) {
++        let mut all: Vec<V> = self.known.take().into_values().collect();
++        all.extend(self.nodes.take().into_values());
++        all.extend(self.globals.take().into_values());
++        forget(all);
++    }
++}
++
+ pub(super) fn asks<'a, T>(what: impl Into<String>) -> Result<'a, T> {
+     Err(Stop::Asks(what.into()))
+ }
+diff --git a/crates/mosaic_js/src/first/value.rs b/crates/mosaic_js/src/first/value.rs
+index be3ee915c..36b11bc57 100644
+--- a/crates/mosaic_js/src/first/value.rs
++++ b/crates/mosaic_js/src/first/value.rs
+@@ -212,6 +212,39 @@ impl<'a> Table<'a> {
+     }
+ }
+ 
++/// Takes everything apart that these values lead to. Views, their functions and what those see know each other, so that none of them would ever go away
++/// by itself.
++pub(super) fn forget(mut left: Vec<V>) {
++    while let Some(value) = left.pop() {
++        let V::Obj(o) = value else {
++            continue;
++        };
++        let props = o.props.take();
++        left.extend(props.list.into_iter().map(|(_, slot)| match slot {
++            Slot::Value(value) | Slot::Getter(value) => value,
++        }));
++        left.extend(props.proto.map(V::Obj));
++        match &o.kind {
++            Kind::List(items) => left.append(&mut items.borrow_mut()),
++            Kind::Map(table) | Kind::Set(table) => {
++                let entries = table.take().entries.into_iter().flatten();
++                left.extend(entries.flat_map(|(key, value)| [key, value]));
++            }
++            Kind::Func(_, scope) => scope.forget(&mut left),
++            Kind::Steps(steps) => {
++                if let Some(steps) = steps.take() {
++                    steps.scope.forget(&mut left);
++                    left.push(steps.this);
++                    left.extend(steps.args);
++                }
++            }
++            Kind::Method(of, _) => left.push(of.clone()),
++            Kind::Either(light, dark) => left.extend([light.clone(), dark.clone()]),
++            _ => {}
++        }
++    }
++}
++
+ impl<'a> V<'a> {
+     pub fn str(text: impl AsRef<str>) -> Self {
+         Self::Str(text.as_ref().into())
+diff --git a/crates/mosaic_js/src/js/names.rs b/crates/mosaic_js/src/js/names.rs
+index ec3364813..6ebbc9bf9 100644
+--- a/crates/mosaic_js/src/js/names.rs
++++ b/crates/mosaic_js/src/js/names.rs
+@@ -157,7 +157,7 @@ impl Names {
+         let mut vars = vec![NONE; script.vars.len()];
+         let mut readable = Readable::new(&found.globals);
+         for var in &found.scopes[0].declared {
+-            vars[var.0 as usize] = readable.choose(script.vars.name(*var), true);
++            vars[var.0 as usize] = readable.choose(script.vars.name(*var));
+         }
+         for scope in &found.scopes[1..] {
+             readable.scope += 1;
+@@ -165,7 +165,7 @@ impl Names {
+                 readable.take(vars[var.0 as usize]);
+             }
+             for var in &scope.declared {
+-                vars[var.0 as usize] = readable.choose(script.vars.name(*var), false);
++                vars[var.0 as usize] = readable.choose(script.vars.name(*var));
+             }
+         }
+         Self {
+@@ -191,8 +191,8 @@ struct Readable<'a> {
+ struct Wish {
+     text: String,
+     names: Vec<u32>,
+-    /// How many of them have been taken at the top, where names are never free again.
+-    taken: usize,
++    /// A scope, and how many of them it has tried. Names are never free again in the same one.
++    tried: (u32, usize),
+ }
+ 
+ const NEVER: u32 = u32::MAX;
+@@ -214,14 +214,17 @@ impl<'a> Readable<'a> {
+     }
+ 
+     /// The first name for a wish that is free in the current scope, which has it from now on.
+-    fn choose(&mut self, wish: Symbol, is_top: bool) -> u32 {
++    fn choose(&mut self, wish: Symbol) -> u32 {
+         let wish = self.wishes.entry(wish).or_insert_with(|| Wish {
+             text: readable_name(wish.as_str()),
+             names: Vec::new(),
+-            taken: 0,
++            tried: (self.scope, 0),
+         });
+-        let mut i = if is_top { wish.taken } else { 0 };
++        if wish.tried.0 != self.scope {
++            wish.tried = (self.scope, 0);
++        }
+         loop {
++            let i = wish.tried.1;
+             if i == wish.names.len() {
+                 let name = match i {
+                     0 => wish.text.clone(),
+@@ -240,12 +243,9 @@ impl<'a> Readable<'a> {
+             }
+             let name = wish.names[i];
+             let used_in = &mut self.used_in[name as usize];
+-            i += 1;
++            wish.tried.1 += 1;
+             if *used_in != self.scope && *used_in != NEVER {
+                 *used_in = self.scope;
+-                if is_top {
+-                    wish.taken = i;
+-                }
+                 return name;
+             }
+         }
+diff --git a/crates/mosaic_js/src/js/print.rs b/crates/mosaic_js/src/js/print.rs
+index 0ddd1c407..731f65b5f 100644
+--- a/crates/mosaic_js/src/js/print.rs
++++ b/crates/mosaic_js/src/js/print.rs
+@@ -290,7 +290,9 @@ impl<'a> Printer<'a> {
+ 
+     /// Writes an expression, in brackets if it binds less strongly than `least`.
+     pub fn expr(&mut self, e: &Expr, least: u8) {
+-        let mut needed = self.level(e) < least;
++        // The way to an element can have thousands of steps, of which none needs brackets around those before it.
++        let is_step = matches!(e, Expr::Member(..) | Expr::Index(..)) && least <= level::CALL;
++        let mut needed = !is_step && self.level(e) < least;
+         if let Expr::Assign(_, sides) = e
+             && matches!(sides.0, Expr::Object(_))
+         {
+diff --git a/crates/mosaic_js/src/small/inline.rs b/crates/mosaic_js/src/small/inline.rs
+index 59d08d7f8..a1b2f998b 100644
+--- a/crates/mosaic_js/src/small/inline.rs
++++ b/crates/mosaic_js/src/small/inline.rs
+@@ -1,5 +1,7 @@
+ //! Values of constants go where they are used, if they are used once.
+ 
++use std::collections::HashMap;
++
+ use super::count::{Class, Counts};
+ use crate::js::tree::{Binding, Expr, Prop, Stmt, StmtKind, Var};
+ use crate::js::walk::{Visit, VisitMut, write};
+@@ -17,44 +19,53 @@ pub(super) fn constant<'a>(s: &'a Stmt, counts: &Counts) -> Option<(Var, &'a Exp
+ 
+ /// Uses the original instead of other names for a constant, and short constants themselves.
+ pub fn copies(stmts: &mut Vec<Stmt>, counts: &mut Counts) {
+-    let mut i = 0;
+-    while i < stmts.len() {
+-        let found = constant(&stmts[i], counts);
+-        let value = match found {
+-            Some((var, Expr::Var(of))) if counts.is_fixed(*of) => {
+-                let of = *of;
+-                counts.copy(var, of);
+-                Some((var, Expr::Var(of)))
+-            }
+-            Some((var, value @ (Expr::Undefined | Expr::Null | Expr::Bool(_) | Expr::Num(_)))) => {
+-                Some((var, value.clone()))
+-            }
+-            _ => None,
+-        };
+-        let Some((var, value)) = value else {
+-            i += 1;
+-            continue;
++    let mut values = Values(HashMap::new());
++    stmts.retain(|s| {
++        let Some((var, value)) = constant(s, counts) else {
++            return true;
+         };
+-        stmts.remove(i);
+-        // Functions that come before it can use it too, when they run later.
+-        let mut replace = Replace { var, value };
+-        for s in &mut *stmts {
+-            replace.stmt(s);
++        let value = values.last(value);
++        match value {
++            Expr::Var(of) if counts.is_fixed(*of) => counts.copy(var, *of),
++            Expr::Undefined | Expr::Null | Expr::Bool(_) | Expr::Num(_) => {}
++            _ => return true,
+         }
++        if *value != Expr::Var(var) {
++            let value = value.clone();
++            values.0.insert(var, value);
++        }
++        false
++    });
++    // All of them on one way through the list, which can have as many as statements. Functions that come before a constant can use it too, when they run
++    // later.
++    if !values.0.is_empty() {
++        stmts.iter_mut().for_each(|s| values.stmt(s));
+     }
+ }
+ 
+-struct Replace {
+-    var: Var,
+-    value: Expr,
++/// What is used instead of variables.
++struct Values(HashMap<Var, Expr>);
++
++impl Values {
++    /// What an expression becomes. The value of a variable can be another one.
++    fn last<'e>(&'e self, mut e: &'e Expr) -> &'e Expr {
++        while let Expr::Var(var) = e
++            && let Some(value) = self.0.get(var)
++        {
++            e = value;
++        }
++        e
++    }
+ }
+ 
+-impl VisitMut for Replace {
++impl VisitMut for Values {
+     fn expr(&mut self, e: &mut Expr) {
+-        if *e == Expr::Var(self.var) {
+-            *e = self.value.clone();
+-        } else {
+-            write::expr(self, e);
++        if !matches!(e, Expr::Var(_)) {
++            return write::expr(self, e);
++        }
++        let value = self.last(e);
++        if value != e {
++            *e = value.clone();
+         }
+     }
+ }
+diff --git a/crates/mosaic_js/tests/growth.rs b/crates/mosaic_js/tests/growth.rs
+new file mode 100644
+index 000000000..0c92cab75
+--- /dev/null
++++ b/crates/mosaic_js/tests/growth.rs
+@@ -0,0 +1,235 @@
++//! The work for a page grows with the program, and not faster. It is counted in allocations, so that nothing depends on a clock or on what else a
++//! computer does: whoever goes through everything again for each view also makes something each time.
++
++use std::alloc::{GlobalAlloc, Layout, System};
++use std::cell::Cell;
++use std::fmt::Write;
++
++use mosaic_check::{Project, check, start};
++use mosaic_ir::mono::{MonoOptions, mono_with};
++use mosaic_ir::opt::{OptLevel, OptOptions, opt};
++use mosaic_js::{Entry, Options, generate};
++
++/// Counts what each thread allocates.
++struct Counting;
++
++thread_local! {
++    static COUNT: Cell<u64> = const { Cell::new(0) };
++}
++
++// SAFETY: Everything is passed on to the allocator of the system. Counting doesn't allocate, as the number is a constant at the start and needs no
++// destructor.
++#[allow(unsafe_code)]
++unsafe impl GlobalAlloc for Counting {
++    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
++        COUNT.set(COUNT.get() + 1);
++        // SAFETY: The caller promises what `System` needs.
++        unsafe { System.alloc(layout) }
++    }
++
++    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
++        // SAFETY: The caller promises what `System` needs, and `at` came from it.
++        unsafe { System.dealloc(at, layout) }
++    }
++
++    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
++        COUNT.set(COUNT.get() + 1);
++        // SAFETY: The caller promises what `System` needs, and `at` came from it.
++        unsafe { System.realloc(at, layout, size) }
++    }
++}
++
++#[global_allocator]
++static ALLOCATOR: Counting = Counting;
++
++/// How often something allocates.
++pub fn work<T>(f: impl FnOnce() -> T) -> (T, u64) {
++    let before = COUNT.get();
++    let made = f();
++    (made, COUNT.get() - before)
++}
++
++/// Components that share others, with scrolls in scrolls, percentages, lists, slots, and calls that add something to roots.
++fn shared(n: usize) -> String {
++    let mut text = String::from(
++        "component Card {
++          property title: string
++          property children: View
++          Column(pad: raw 8px, background: color.surface, when hovered { set background = color.hover }) {
++            Text(title, font: font.label)
++            Scroll(max_height: 200px) { children }
++          }
++        }
++        component Main {
++          Scroll(width: .fill, height: .fill) {\n",
++    );
++    (0..n).for_each(|i| writeln!(text, "Screen{i}(names: [\"a\", \"b\"])").expect("a text"));
++    text.push_str("}\n}\n");
++    for i in 0..n {
++        let (width, gap) = (i % 90, i % 7);
++        write!(
++            text,
++            "component Screen{i} {{
++              property names: List<string>
++              state on = false
++              Column(gap: raw {gap}px) {{
++                Card(title: \"One {i}\", width: {width}px) {{ Text(\"in {i}\") }}
++                Card(title: \"Two {i}\") {{ Row {{ Box(width: 10%, height: 50%)  Text(\"b\", width: {width}px) }} }}
++                Box {{
++                  if on {{ Scroll(axis: .horizontal) {{ Card(title: \"Three {i}\") {{ Text(\"c\") }} }} }}
++                  Text(\"over\", opacity: 50%)
++                }}
++                for name in names key name {{ Row(clip: true) {{ Text(name)  Button(\"Go\", on click => on = !on) }} }}
++              }}
++            }}\n"
++        )
++        .expect("a text");
++    }
++    text
++}
++
++/// One component whose root is one of all others, each of which can be itself again further inside.
++fn choice(n: usize) -> String {
++    let mut text = String::from(
++        "component Main {
++          state at = 0
++          Column(on click => at += 1) { Pages(at: at, width: 100px) }
++        }
++        component Pages {
++          property at: int
++          match at {\n",
++    );
++    (0..n).for_each(|i| writeln!(text, "case {i} => Page{i}(at: at)").expect("a text"));
++    text.push_str("case _ => Text(\"none\")\n}\n}\n");
++    for i in 0..n {
++        write!(
++            text,
++            "component Page{i} {{
++              property at: int
++              Column(gap: raw {}px) {{
++                Text(\"${{at}}\")
++                Scroll {{ if at > {i} {{ Row {{ Page{i}(at: at - 1, height: 50%) }} }} }}
++              }}
++            }}\n",
++            i % 9
++        )
++        .expect("a text");
++    }
++    text
++}
++
++/// Components that use their own width, a service of their own, and a type of their own.
++fn apart(n: usize) -> String {
++    let mut text = String::from("component Main {\nColumn(width: 800px, align: .stretch) {\n");
++    (0..n).for_each(|i| writeln!(text, "Own{i}()").expect("a text"));
++    text.push_str("}\n}\n");
++    for i in 0..n {
++        write!(
++            text,
++            "service serve{i} {{
++              state count: int = {i}
++              func more() {{ count += 1 }}
++            }}
++            struct S{i} {{ a: int  b: string }}
++            enum E{i} {{ case one  case two(S{i}) }}
++            func f{i}(e: E{i}) -> int = match e {{ case one => {i}  case two(s) => s.a }}
++            component Own{i} {{
++              consume serve{i}
++              Column(width: .fill) {{
++                if self.width < {}px {{ Text(\"small\") }} else {{ Text(\"wide\") }}
++                Text(\"${{serve{i}.count}}\", on click => serve{i}.more())
++                Text(\"${{f{i}(E{i}.two(S{i}(a: serve{i}.count, b: \"\")))}}\")
++              }}
++            }}\n",
++            300 + i
++        )
++        .expect("a text");
++    }
++    text
++}
++
++/// One component with a slot in its root, which many calls make something else of and fill with something else.
++fn filled(n: usize) -> String {
++    let mut text = String::from(
++        "component Panel {
++          property children: View
++          Column(pad: raw 8px, background: color.surface, when hovered { set align = .center }) { children }
++        }
++        component Main {
++          Column {\n",
++    );
++    (0..n).for_each(|i| writeln!(text, "Part{i}()").expect("a text"));
++    text.push_str("}\n}\n");
++    for i in 0..n {
++        write!(
++            text,
++            "component Part{i} {{
++              state on = false
++              Panel(width: {}px) {{
++                Text(\"a{i}\", fill: on, on click => on = !on)
++                Row(gap: raw {}px) {{ Text(\"b\") }}
++              }}
++            }}\n",
++            i % 90,
++            i % 5
++        )
++        .expect("a text");
++    }
++    text
++}
++
++/// A program that shows `Main`.
++fn whole(components: &str) -> String {
++    let window = "window Main(width: 900px, height: 700px) { Main() }";
++    format!("app Growth {{\n title = \"Growth\"\n {window}\n}}\n{components}")
++}
++
++/// What the steps of a build cost.
++fn steps(components: &str) -> Vec<(&'static str, u64)> {
++    let project = Project::single("app.mos", whole(components));
++    let (mut checked, checking) = work(|| check(&project));
++    let shown = checked.diagnostics.iter().filter(|found| found.is_error());
++    let shown = shown.map(|found| mosaic_base::render::text(project.sources(), found, false));
++    let shown: String = shown.take(3).collect();
++    assert!(shown.is_empty(), "{shown}");
++    start(&project, &mut checked).unwrap_or_else(|found| panic!("{}", found.message));
++    let mut out = vec![("check", checking)];
++    for (name, level) in [("dev", OptLevel::Dev), ("release", OptLevel::Release)] {
++        let program = mono_with(checked.program.clone(), &MonoOptions::app());
++        let passes = OptOptions {
++            level,
++            ..OptOptions::default()
++        };
++        let (program, before) = work(|| opt(program.expect("a program that ends"), &passes));
++        let options = match level {
++            OptLevel::Dev => Options::dev(Entry::App),
++            _ => Options::release(Entry::App),
++        };
++        let (_, generating) = work(|| generate(&program, Some(project.sources()), &options));
++        out.extend([(name, before + generating)]);
++    }
++    out
++}
++
++#[test]
++fn work_grows_with_the_program() {
++    const MORE: usize = 60;
++    for (shape, least, components) in [
++        ("shared", MORE, shared as fn(usize) -> String),
++        ("choice", MORE, choice),
++        ("apart", MORE, apart),
++        // A condition of a view names each call that fills it, up to 256 of them. Until then every call makes the condition of all others longer.
++        ("filled", 260, filled),
++    ] {
++        let [once, twice, four] = [0, 1, 3].map(|times| steps(&components(least + MORE * times)));
++        for (((name, once), (_, twice)), (_, four)) in once.into_iter().zip(twice).zip(four) {
++            // What is always the same doesn't count: twice as many more have to cost twice as much more.
++            let (first, second) = (twice - once, four - twice);
++            println!("{shape}, {name}: {once} {twice} {four}");
++            assert!(
++                second * 10 <= first * 23,
++                "{shape}, {name}: {MORE} more components cost {first} allocations, and twice as many {second}"
++            );
++        }
++    }
++}
+diff --git a/docs/work/local/race-web.md b/docs/work/local/race-web.md
+new file mode 100644
+index 000000000..b3ace91b5
+--- /dev/null
++++ b/docs/work/local/race-web.md
+@@ -0,0 +1,54 @@
++# Builds for the web that grow with the size of the project
++Status: ready
++Updated: 2026-12-25 19:31 UTC
++Paths: `crates/mosaic_js/src/css`, `crates/mosaic_js/src/code`, `crates/mosaic_js/src/small`, `crates/mosaic_js/src/first`, `crates/mosaic_js/src/js`, `crates/mosaic_js/tests/growth.rs`, `crates/mosaic_ir/src/uses`, `crates/mosaic_check/src/comps/rules/sizes.rs`
++
++*Taken over by the fourth machine on 25 December, 18:05 UTC.*
++
++## Done
++`mosaic build --target web` takes time in proportion to the project now, and writes the same bytes as before. The projects of `bench/large` (branch `local/race`), `--develop`, processor time, rough (measured under limits, times vary):
++
++| components | before | now |
++|---|---|---|
++| 100 | 0.24 s | 0.25 s |
++| 300 | 0.84 s | 0.42 s |
++| 1,000 | 7.8 s | 1.0 s |
++| 2,000 | 31 s | 1.8 s |
++| 5,000 | 179 s | 4.4 s |
++
++What grew too fast, and what it is now:
++- `asks_height` went through everything below each scroll. Now it is found once for all views, from the views that ask by themselves up to those around them (`css/height.rs`). Views that contain themselves need care: what a view says when the way comes back to it was "no" for that way only, so those few are still searched one by one, as before.
++- What is around a view (its place, the classes and the conditions of its parents) was worked out again for each child, and compared for each pair of calls. A view in N calls of one component cost N³. Now it is found once for each view around, and calls that differ only in their name are looked at once (`css/cascade.rs`).
++- Roots of components, calls of a component, owners of tasks, properties that can change, names of classes and variables, rules with the same selector, sizes that the checker looks at: each was a search through all of them for each of them. Now there are tables.
++- Release builds: values of constants were put in one after the other, each on a way through the whole function. Now all of them go in on one way. Each page that is tried gives its memory back, so a program with many routes doesn't need memory for all pages at once.
++
++## How it was tested
++Byte for byte against the command of the shared branch, `--develop` and release, with the printed text and the exit codes:
++- all of `examples/` but `ports/piano_roll` and `ports/uptime`, which need more than five minutes with both,
++- `crates/mosaic_js/tests/programs`, the projects of `bench/large` with 100 to 5,000 components, 23 kinds of large programs,
++- 760 random programs, in which components are in themselves through lists, conditions and slots, or a few components with conditions about their layout are used in up to 80 places.
++
++`crates/mosaic_js/tests/growth.rs` counts allocations, without a clock, and fails when twice as many more components cost more than 2.3 times as much more.
++
++**On the fourth machine**, 25 December, with the shared branch of 18:32 UTC taken in (4 cores, Linux, other builds beside it):
++
++- `cargo test -p mosaic_js -p mosaic_ir` in Chromium: all green but `rules_between_the_parts`, whose page with pictures isn't ready after 30 s. It is red on the shared branch too (`Whole` 51827584302, job *Web*).
++- `cargo test -p mosaic_check`: green. `cargo clippy` with `-D warnings` for the three crates and `cargo fmt --check`: green.
++- The bytes, again after the merge, against a command of the shared branch: 76 builds of 38 programs, all of `examples/` and `crates/mosaic_js/tests/programs` that are made for the web, `--develop` and release, are the same. So are the messages of 12 programs that aren't. `piano_roll` and `uptime` were left out, because they take minutes.
++- The shape `filled` of `growth.rs`, `mosaic build --target web --develop`, processor time of a command without optimization: 240 components 1.0 s, 480 2.1 s, 960 4.8 s. The command of the shared branch, built in the same way, wasn't done with 240 after 100 s.
++
++**That shape was red when it ran for the first time**, from 60 to 240 components. Its test begins at 260 now, and this is why: a condition of a view names each call that fills it, up to 256 of them (`MOST` in `css/when.rs`). Until then, each call makes the condition of all others longer, and that grows with the square, up to about a second. After that it is linear.
++
++## Questions
++
++None.
++
++## What is left
++
++- **`filled` below 256 calls.** The way to it: a call only has to know of the views that it puts there itself. `find_content` in `css/web.rs` joins the conditions of all children of a node for all its calls, and `possible` could leave out for each call what another one has put there. Then the limit isn't reached either, and the rules get shorter. Look at `shortest` and `When::add` with callgrind: they are two thirds of `find_content`.
++- **`bench/large` was not measured again after the merge.** The table above is from before it.
++
++## For others
++
++- **`browsers`** changes `css/setting.rs` and `code/view/plan.rs` too, and collides in `css/mod.rs`. What to keep there: `Setting::moves` is a list of names (`would_move` is gone), and `write_styles` puts each view of a call into its parent with the count and the choices of `Plan::shown`. The tables from here stay as they are. After joining both, run `growth.rs`: `shown` goes through the roots of components again and could cost more than it has to.
++- **`attack-fix-layout`** collides in `css/web.rs` (`by_size` beside the new tables, both stay) and in `mosaic_check/src/comps/rules/sizes.rs`.

@@ -128,7 +128,7 @@ fn program(variable: &str, usual: &str) -> PathBuf {
 fn exists(program: &Path) -> bool {
     if program.is_absolute() {
         return program.exists() || {
-            skipped(format_args!("there is no {}", program.display()));
+            left_out(format_args!("there is no {}", program.display()));
             false
         };
     }
@@ -191,6 +191,11 @@ impl Desk {
              [org/gnome/desktop/notifications]\nshow-banners=false\n\n";
         let settings = format!("{settings}{more}");
         std::fs::write(folder.join("config/glib-2.0/settings/keyfile"), settings).unwrap();
+        // As if the probe was installed. Before version 50, a click on a notification only lets the windows of such programs have the focus.
+        let programs = folder.join("data/applications");
+        std::fs::create_dir_all(&programs).unwrap();
+        let entry = "[Desktop Entry]\nType=Application\nName=Probe\nExec=true\n";
+        std::fs::write(programs.join("org.mosaic.Probe.desktop"), entry).unwrap();
         // Mutter knows a finger's place only as one in a recording of a display, and those go through PipeWire.
         running.push(start(&folder, &mut part_of("GNOME", "pipewire", &folder)));
         until("PipeWire starts", || folder.join("pipewire-0").exists());
@@ -252,7 +257,7 @@ impl Desk {
         // Older ones have no fractional scales there, and newer ones don't paint there.
         if version.0 >= 6 && !nested && !Path::new("/dev/dri").exists() {
             let (major, minor) = version;
-            skipped(format_args!(
+            left_out(format_args!(
                 "KWin {major}.{minor} takes no pictures without a graphics device"
             ));
             return None;
@@ -365,6 +370,20 @@ impl Desk {
             portal.tell(&format!("set {preference}"));
         }
         portal
+    }
+
+    /// GNOME's service for notifications, which the message bus starts in a real session. False when it isn't installed.
+    pub fn show_notifications(&mut self) -> bool {
+        let shell = which(&program("MOSAIC_GNOME_SHELL", "gnome-shell"));
+        let service = "share/gnome-shell/org.gnome.Shell.Notifications";
+        let service = shell.ancestors().nth(2).unwrap().join(service);
+        if !installed(&["gjs"]) || !exists(&service) {
+            return false;
+        }
+        let mut command = self.command("gjs");
+        command.arg("-m").arg(service);
+        self.run(&mut command);
+        true
     }
 
     /// A program of X11.
@@ -833,7 +852,7 @@ fn says(scale: f64) -> String {
 #[track_caller]
 pub fn survives_without_its_display(desk: &mut Desk) {
     if desk.folder.join(SWAY).exists() {
-        skipped("KWin can't turn off a display that is a window");
+        left_out("KWin can't turn off a display that is a window");
         return;
     }
     let scales: Vec<f64> = desk.displays.iter().map(|d| d.scale).collect();

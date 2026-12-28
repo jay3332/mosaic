@@ -51,6 +51,7 @@ const SLOTS: &[PropId] = &[
     PropId::Color,
     PropId::Font,
     PropId::TextAlign,
+    PropId::Direction,
     PropId::FocusRing,
     PropId::Sticky,
     PropId::Disabled,
@@ -58,6 +59,10 @@ const SLOTS: &[PropId] = &[
     // Only some kinds have these.
     PropId::Text,
     PropId::MaxLines,
+    PropId::Wrap,
+    PropId::TextDirection,
+    PropId::Raise,
+    PropId::Mirror,
     PropId::Overflow,
     PropId::Underline,
     PropId::Axis,
@@ -218,6 +223,10 @@ fn value(random: &mut Random, prop: PropId, kind: NodeKind) -> Value {
         )),
         PropId::MaxLines if kind == NodeKind::Text => Value::I32(r.below(3) as i32),
         PropId::Overflow if kind == NodeKind::Text => Value::Enum(r.below(3) as u8),
+        PropId::Wrap => Value::Enum(r.below(3) as u8),
+        PropId::TextDirection | PropId::Direction => Value::Enum(r.below(2) as u8),
+        PropId::Raise => f(r.below(12) as f32 - 4.0),
+        PropId::Mirror => Value::Bool(r.below(2) == 0),
         PropId::Axis if kind == NodeKind::Scroll => {
             Value::Enum(r.below(Axis::ALL.len() as u32) as u8)
         }
@@ -236,6 +245,7 @@ fn value(random: &mut Random, prop: PropId, kind: NodeKind) -> Value {
             path: pick(r, &["M4 12l5 5L20 6", "M3 3h18v18h-18zM8 8h8v8h-8z"]).into(),
             stroke: [2.0, 0.0][r.below(2) as usize],
             fill_rule: [crate::FillRule::NonZero, crate::FillRule::EvenOdd][r.below(2) as usize],
+            mirrored: r.below(2) == 0,
         })),
         _ => Value::Unset,
     }
@@ -334,9 +344,8 @@ fn picture() -> Picture {
         mosaic_paint::Pixmap::from_pixels(8, 8, pixels).expect("a picture"),
     );
     Picture {
-        image: Rc::new(image),
         size: Size::new(40.0, 40.0),
-        numbers: None,
+        ..Picture::new(image)
     }
 }
 

@@ -5,7 +5,9 @@ use mosaic_base::{Diagnostic, FixStatus};
 use super::Parser;
 use super::func::{Hiding, Modifiers};
 use super::naming::Case;
-use crate::ast::{Case as EnumCase, Enum, Extend, Field, Ident, Struct, Trait, TypeMember};
+use crate::ast::{
+    Case as EnumCase, CasePart, Enum, Extend, Field, Ident, Struct, Trait, TypeMember,
+};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -240,8 +242,8 @@ impl Parser<'_> {
                 let name = p.name("`case`", Case::Snake, "case");
                 cases.push(p.enum_case(docs, name));
                 // `case a, b`, from Swift.
-                while p.at(T::Comma) && p.nth(1).is_name() {
-                    p.several_cases(open);
+                while p.eat(T::Comma) && p.at_case_name() {
+                    p.missing_case_word(open, "each `case` declares one case");
                     let name = p.ident();
                     p.declare(name, Case::Snake, "case");
                     cases.push(p.enum_case(None, name));
@@ -256,13 +258,11 @@ impl Parser<'_> {
             if let Some(member) = p.type_member(docs.clone(), hiding) {
                 members.push(member);
             } else if p.tok.kind.is_name() && !matches!(p.nth(1), T::Colon | T::Dot) {
-                p.missing_case_word(open);
+                p.missing_case_word(open, "each case of an enum starts with `case`");
                 let name = p.ident();
                 p.declare(name, Case::Snake, "case");
                 cases.push(p.enum_case(docs, name));
-                if p.at(T::Comma) {
-                    p.comma_after_case(open);
-                }
+                p.eat(T::Comma);
             }
         });
         Enum {
@@ -294,7 +294,13 @@ impl Parser<'_> {
                 if label.is_none() && !p.starts_type() {
                     return None;
                 }
-                Some((label, p.ty_after("`:`")))
+                let ty = p.ty_after("`:`");
+                let default = p.eat(T::Eq).then(|| p.expr_after("`=`"));
+                Some(CasePart {
+                    name: label,
+                    ty,
+                    default,
+                })
             });
         } else if self.at(T::LBrace) && self.same_line() {
             payload = self.braces_payload();

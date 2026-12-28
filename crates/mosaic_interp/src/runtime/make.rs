@@ -98,6 +98,9 @@ impl Runtime {
             }
             inst.watches.borrow_mut().push(known);
         }
+        if plan.title.is_some() {
+            self.titled.push(Rc::downgrade(scope));
+        }
         inst.looked.set(self.now.now());
         if !plan.mounts.is_empty() {
             inst.is_fresh.set(true);
@@ -392,6 +395,7 @@ impl Runtime {
             gestures: Vec::new().into(),
             root: place.root.clone(),
             sized: Vec::new().into(),
+            asking: Vec::new().into(),
             level,
             is_fresh: false.into(),
             presses: Vec::new().into(),
@@ -479,8 +483,13 @@ impl Runtime {
                 self.listen(window, id, outer);
                 self.theme_now = theme;
             }
-            if let Some(instance) = instance.filter(|instance| instance.plan.uses_size.any()) {
-                view.sized.borrow_mut().push(instance);
+            if let Some(instance) = instance {
+                if instance.plan.uses_state {
+                    view.asking.borrow_mut().push(instance.clone());
+                }
+                if instance.plan.uses_size.any() {
+                    view.sized.borrow_mut().push(instance);
+                }
             }
         }
         if let Some(inner) = view
@@ -514,6 +523,15 @@ impl Runtime {
             } else {
                 self.scene_of(window).watch_size(id, width, height);
             }
+        }
+        if let Some(inner) = view.inner.as_ref().filter(|inner| inner.plan.uses_state) {
+            view.asking.borrow_mut().push(inner.clone());
+        }
+        if !view.asking.borrow().is_empty() {
+            // Its root was another node before if something holds already.
+            let holds = |scope: &Rc<Scope>| scope.inst().state.get() != 0;
+            let held = view.asking.borrow().iter().any(holds);
+            self.scene_of(window).watch_state(id, held);
         }
         if view.listens(EventId::Appear) || view.listens(EventId::Disappear) {
             view.is_fresh.set(true);
@@ -560,6 +578,7 @@ impl Runtime {
             gestures: Vec::new().into(),
             root: place.root.clone(),
             sized: Vec::new().into(),
+            asking: Vec::new().into(),
             level: None,
             is_fresh: false.into(),
             presses: Vec::new().into(),

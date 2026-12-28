@@ -55,7 +55,7 @@ export func section_of(history: List<string>) -> Section {
 }
 
 /// How to get from section to section. Going back leads from every other one to the feed, and from there out of the shop.
-export enum Step { case stay  case push(string)  case replace(string)  case back }
+export enum Step { case stay, case push(string), case replace(string), case back }
 
 export func step_to(section: Section, history: List<string>) -> Step {
   let now = section_of(history)

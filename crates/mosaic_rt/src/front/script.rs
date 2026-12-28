@@ -27,6 +27,7 @@ press WHERE             only the first half of a click; release WHERE is the sec
 hover WHERE
 scroll WHERE DOWN       moves the content under the pointer by so many px
 type TEXT               into what has the focus
+open PLACE              a place in the program, such as /notes/7, as if a link to it was followed
 choose FILE FILE        what the user takes the next time that the program asks for files
 key NAME                such as enter, escape, tab, shift+tab, control+a, x
 wait MS                 lets time pass
@@ -90,6 +91,11 @@ fn step(window: &mut Headless, line: &str) -> Result<(), String> {
         "type" => {
             if !window.input(Input::Text(Str::new(unquoted(rest)))) {
                 return Err("nothing takes the text".to_owned());
+            }
+        }
+        "open" => {
+            if !window.open_place(rest) {
+                return Err("the program has no such places".to_owned());
             }
         }
         "choose" => {

@@ -2,12 +2,15 @@
 //! README.
 
 use mosaic_base::{Span, Symbol};
+use mosaic_ir::locale::Directions;
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, Program, TyId};
+use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, Program, TyId};
+use mosaic_locale::Locale;
 
 use super::events::Listener;
 use super::plan::{Wanted, outermost};
 use crate::Entry;
+use crate::code::locale::own_language;
 use crate::code::{Gen, Want};
 use crate::js::tree::Prop;
 use crate::js::{self, Stmt};
@@ -16,12 +19,24 @@ use crate::runtime::Part as Of;
 /// The pages of a program: what is the same in all of them.
 #[derive(Clone, Debug)]
 pub struct Page {
-    /// The HTML before the script.
+    /// The HTML before the title.
+    pub start: String,
+    /// The title without what components say.
+    pub title: String,
+    /// The HTML between the title and the script.
     pub head: String,
     /// The start of the body, behind the script.
     pub body: String,
     /// The style sheet.
     pub css: String,
+}
+
+impl Page {
+    /// The HTML before the script. A place can have a title of its own.
+    pub fn before_script(&self, title: Option<&str>) -> String {
+        let title = super::html::escaped(title.unwrap_or(&self.title), false);
+        format!("{}<title>{title}</title>{}", self.start, self.head)
+    }
 }
 
 impl<'p> Gen<'p> {
@@ -31,10 +46,13 @@ impl<'p> Gen<'p> {
             program: self.program,
             has_text: false,
             claims: false,
-            mirrors: false,
             sets_dark: false,
         };
         walk::walk_program(&mut asks, self.program);
+        // The page runs in the direction of its language.
+        if self.program.directions() == Directions::Both {
+            self.uses(Of::DIRECTION);
+        }
         let mut elements = Vec::new();
         if asks.has_text {
             elements.push("p");
@@ -43,7 +61,7 @@ impl<'p> Gen<'p> {
             themes: self.view_facts().given.clone(),
             sets_dark: asks.sets_dark,
             can_claim: asks.claims,
-            can_mirror: asks.mirrors,
+            can_mirror: !self.program.is_left_to_right(),
             has_text: asks.has_text,
             elements,
         }
@@ -58,11 +76,16 @@ impl<'p> Gen<'p> {
         let maker = self.component_maker(comp);
         self.finish();
         let top = self.of_runtime("top");
-        let mut start = Vec::new();
+        let mut start: Vec<_> = self.last_moment(top.clone()).into_iter().collect();
         let home = self.options.base_path.trim_end_matches('/').to_owned();
-        if !home.is_empty() && (self.runtime.parts.has(Of::LINK) || self.has_places()) {
+        if !home.is_empty() && (self.views.sets_links || self.has_places()) {
             let path = self.of_runtime("site").member("_path");
             start.push(Stmt::expr(js::Expr::assign(path, js::Expr::str(&home))));
+        }
+        if self.runtime.parts.has(Of::TITLE) {
+            let own = self.of_runtime("titles").member("_own");
+            let title = js::Expr::str(&self.own_title());
+            start.push(Stmt::expr(js::Expr::assign(own, title)));
         }
         // Services of the app are there for all of its windows.
         let program = self.program;
@@ -87,6 +110,8 @@ impl<'p> Gen<'p> {
         let body = js::Expr::global("document").member("body");
         let run = if self.options.prerender {
             "runAdopted"
+        } else if self.options.keeps_state {
+            "runAgain"
         } else {
             "run"
         };
@@ -94,6 +119,20 @@ impl<'p> Gen<'p> {
         start.push(Stmt::expr(run));
         self.script.start.extend(start);
         self.finish();
+    }
+
+    /// `atStop(…)` for `on stop` of the app, whose services belong to `top`.
+    fn last_moment(&mut self, top: js::Expr) -> Option<Stmt> {
+        let func = self.program.app.as_ref()?.on_stop?;
+        let run = self.func_var(func);
+        let run = if self.tasks.needs_owner(func) {
+            let problem = self.var("problem");
+            let call = js::Expr::call(run.into(), vec![top, problem.into()], Span::default());
+            js::Func::giving(vec![problem], call).into()
+        } else {
+            run.into()
+        };
+        Some(Stmt::expr(self.call("atStop", vec![run], Span::default())))
     }
 
     /// What makes the component of a window from the owner of everything: its maker, unless it has properties.
@@ -140,8 +179,33 @@ impl<'p> Gen<'p> {
         Some(Stmt::expr(self.call("startThemes", args, Span::default())))
     }
 
+    /// Browsers follow links by themselves. The script only has to know of them where it has a say in clicks too: what is around a link must not be clicked
+    /// with it, one that is disabled or behind a modal layer isn't followed, nor one that a press has moved, and one that a handler gives the focus is
+    /// followed by the same Enter.
+    fn hear_links(&mut self) {
+        use Listener::{Click, Hints, Key, Layers, Outside};
+        let views = &self.views;
+        let hears = [Click, Key, Outside, Layers, Hints]
+            .iter()
+            .any(|listener| views.listeners.contains(listener));
+        let parts = &self.runtime.parts;
+        // Tests click links themselves, and look at where they lead.
+        let is_test = self.options.entry == Entry::Tests;
+        if views.has_links
+            && (hears
+                || views.has_disabled
+                || is_test
+                || parts.has(Of::LINK)
+                || parts.has(Of::PRESS))
+        {
+            self.uses(Of::LINK);
+            self.views.listeners.insert(Click);
+        }
+    }
+
     /// What the page listens to.
     pub(in crate::code) fn listeners(&mut self) -> Vec<Stmt> {
+        self.hear_links();
         let mut out = Vec::new();
         let found: Vec<Listener> = self.views.listeners.iter().copied().collect();
         for listener in &found {
@@ -172,34 +236,50 @@ impl<'p> Gen<'p> {
         out
     }
 
+    /// The title of the page when no component says one: that of the window, or of the app.
+    fn own_title(&self) -> String {
+        let Some(app) = &self.program.app else {
+            return String::new();
+        };
+        let args = app.windows.first().map_or(&[][..], |window| &window.args);
+        let own = args.iter().find(|(name, _)| name.as_str() == "title");
+        match own.map(|(_, title)| &title.kind) {
+            Some(ExprKind::Const(Const::Str(title))) => title.to_string(),
+            _ if app.title.is_empty() => app.name.to_string(),
+            _ => app.title.to_string(),
+        }
+    }
+
     /// The page, when everything has been generated.
     pub fn page(&mut self) -> Page {
         let plan = self.plan();
         let app = self.program.app.as_ref();
-        let title = app.map_or("", |app| match &*app.title {
-            "" => app.name.as_str(),
-            title => title,
-        });
+        let title = self.own_title();
         let base = &*self.options.base_path;
-        let mut html = String::from(
-            "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width\">",
+        let language = own_language(self.program);
+        // The runtime changes it for another language of the program.
+        let direction = match Locale::new("", language).is_right_to_left() {
+            true => " dir=rtl",
+            false => "",
+        };
+        let mut start = format!(
+            "<!doctype html><html lang={language}{direction}><meta charset=utf-8><meta name=viewport content=\"width=device-width\">",
         );
         // Pages for places are deeper than the files.
         if self.has_places() {
-            html.push_str("<base");
-            super::html::attribute(&mut html, "href", base);
-            html.push('>');
+            start.push_str("<base");
+            super::html::attribute(&mut start, "href", base);
+            start.push('>');
         }
-        html.push_str("<title>");
-        html.push_str(&super::html::escaped(title, false));
-        html.push_str("</title>");
+        let mut html = String::new();
         if let Some(icon) = app.and_then(|app| app.icon.as_ref()) {
             html.push_str("<link rel=icon");
             super::html::attribute(&mut html, "href", &crate::output::asset_address(icon));
             html.push('>');
         }
-        html.push_str("<link rel=stylesheet href=app.css>");
         Page {
+            start,
+            title,
             head: html,
             body: format!("\n<body class={}>", crate::css::WINDOW_CLASS),
             css: plan.sheet.clone(),
@@ -212,7 +292,6 @@ struct Asks<'p> {
     program: &'p Program,
     has_text: bool,
     claims: bool,
-    mirrors: bool,
     sets_dark: bool,
 }
 
@@ -229,9 +308,9 @@ impl Visitor for Asks<'_> {
             self.claims |= mosaic_ir::intrinsics::normalized(name.as_str()) == "claim";
         }
     }
+    /// What a test sets.
     fn context_id(&mut self, id: &mosaic_ir::ContextId) {
         let name = self.program.contexts[*id].name;
-        self.mirrors |= name == Symbol::new("direction");
         self.sets_dark |= name == Symbol::new("dark");
     }
 }

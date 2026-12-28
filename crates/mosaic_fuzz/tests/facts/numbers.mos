@@ -1,0 +1,302 @@
+// Right programs that the checker has to accept: each function is one of the ways in which people show that a number fits its type.
+
+type Percent = int where self >= 0 && self <= 100
+type Digit = int where self >= 0 && self < 10
+type Positive = int where self > 0
+type Small = Positive where self < 10
+type Share = float where self >= 0.0 && self <= 1.0
+type Radius = float where self >= 0.0
+type Fuzz = float where self <= 1.0
+type Weight = int where self >= 0 && self <= 256
+type Minutes = int where self >= 0 && self < 1440
+type Lower = char where self >= 'a' && self <= 'z'
+type Even = int where self % 2 == 0
+
+func digit(d: Digit) -> int = d
+func positive(n: Positive) -> int = n
+func percent_of(p: Percent) -> int = p
+func some(n: int) -> int? = if n > 0 { n } else { none }
+
+// The examples of the chapter.
+
+func half(p: Percent) -> Percent = p / 2
+
+func percent(part: int, whole: int) -> Percent = clamp(part * 100 / whole, 0, 100)
+
+func first(xs: List<int>) -> Percent {
+  if xs.is_empty || xs[0] < 0 || xs[0] > 100 { return 0 }
+  return xs[0]
+}
+
+test "the examples of the chapter" {
+  expect half(100) == 50
+  expect percent(1, 3) == 33
+  expect percent(5, 1) == 100
+  expect first([]) == 0
+  expect first([7, 200]) == 7
+  expect first([200]) == 0
+}
+
+// Arithmetic.
+
+func rest(p: Percent) -> Percent = 100 - p
+func middle(p: Percent, q: Percent) -> Percent = (p + q) / 2
+func larger(p: Percent, q: Percent) -> Percent = max(p, q)
+func bounded(n: int) -> Percent = max(0, min(n, 100))
+func by_hand(n: int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n }
+func last_digit(n: int) -> Digit = n.abs() % 10
+func distance(a: int, b: int) -> Percent = min((a - b).abs(), 100)
+func quarter(w: Weight) -> Weight = 256 - w / 4
+func doubled(n: int) -> Even = n * 2
+func narrower(n: Positive) -> Small = if n < 10 { n } else { 1 }
+func wider(n: Small) -> Positive = n + 1
+func fade(a: int, b: int, t: Weight) -> int = (a * (256 - t) + b * t) / 256
+func time(hour: int, minute: int) -> Minutes = clamp(hour, 0, 23) * 60 + clamp(minute, 0, 59)
+func next_minute(now: Minutes) -> Minutes = (now + 1) % 1440
+func before(now: Minutes) -> Minutes = if now == 0 { 1439 } else { now - 1 }
+
+test "arithmetic" {
+  for n in -300..300 {
+    let _ = bounded(n) + by_hand(n) + last_digit(n) + distance(n, 7) + doubled(n) + time(n, n)
+  }
+  for p in 0..100 {
+    let _ = rest(p) + middle(p, 100 - p) + larger(p, 50) + quarter(p)
+  }
+  for n in 1..20 { let _ = wider(narrower(n)) }
+  for now in 0..1439 { let _ = next_minute(now) + before(now) }
+  expect time(24, 60) == 1439
+}
+
+// Conditions.
+
+func both(n: int) -> int {
+  if n >= 0 && n < 10 { return digit(n) }
+  return -1
+}
+
+func leaves(n: int) -> int {
+  if n < 0 { return 0 }
+  if n > 9 { return 9 }
+  return digit(n)
+}
+
+func in_range(n: int) -> int = if n in 0..<10 { digit(n) } else { 0 }
+
+func not_in_range(n: int) -> int {
+  if !(n is 0..9) { return 0 }
+  return digit(n)
+}
+
+func by_pattern(n: int) -> string = match n {
+  case 0 => "none"
+  case 1..9 => "${digit(n)}"
+  case _ if n > 0 => "${positive(n)} are many"
+  case _ => "less than none"
+}
+
+func after_other_arms(n: int) -> int = match n {
+  case 0 => 0
+  case -2147483648..-1 => -1
+  case _ => positive(n)
+}
+
+func by_name(n: int, is_wanted: bool) -> int {
+  let fits = n >= 0 && n < 10
+  if !fits || !is_wanted { return 0 }
+  return digit(n)
+}
+
+func by_other_name(n: int) -> int {
+  let same = n
+  if n < 0 || n > 9 { return 0 }
+  return digit(same)
+}
+
+func with_more(n: int, m: int) -> int {
+  if n < 0 || m < 0 { return 0 }
+  if n + m < 10 { return digit(n) + digit(m) + digit(n + m) }
+  return 0
+}
+
+func same_product(n: int, m: int) -> int {
+  if n * m < 0 || n * m >= 10 { return 0 }
+  return digit(n * m)
+}
+
+func to_the_right(n: int) -> bool = n > 0 && positive(n) > 5 || n <= 0 || positive(n) == 1
+
+func found(n: int) -> int {
+  if let m = some(n), m >= 0, m < 10 { return digit(m) }
+  let m = some(n - 5) else { return 0 }
+  if m.abs() > 100 { return 0 }
+  return percent_of(m.abs())
+}
+
+func tried(n: int) -> int {
+  if let d = Digit.from(n) { return digit(d) }
+  return digit(Digit.from(n / 10) ?? 0)
+}
+
+func letters(c: char) -> int {
+  if c < 'a' || c > 'z' { return 0 }
+  let lower: Lower = c
+  return if lower in 'a'..'f' { 1 } else { 2 }
+}
+
+test "conditions" {
+  for n in -20..200 {
+    let _ = both(n) + leaves(n) + in_range(n) + not_in_range(n) + by_name(n, n % 2 == 0) + found(n) + tried(n)
+    expect by_other_name(n) == both(n) || n < 0 || n > 9
+    let _ = "${by_pattern(n)} ${to_the_right(n)}"
+    for m in -3..3 { let _ = with_more(n, m) + same_product(n, m) }
+  }
+  expect after_other_arms(-7) + after_other_arms(7) == 6
+  expect letters('b') == 1
+  expect letters('B') == 0
+}
+
+// Floats, which can be no number at all.
+
+func share(x: float) -> Share = clamp(x, 0.0, 1.0)
+func radius(x: float) -> Radius = if x >= 0.0 { x } else { 0.0 }
+func fuzz(x: float) -> Fuzz = if x < 1.0 { x } else { 1.0 }
+
+func share_or_none(x: float) -> Share? {
+  if x >= 0.0 && x <= 1.0 { return x }
+  return none
+}
+
+func inside(x: float) -> Share {
+  if !(x in 0.0..1.0) { return 0.5 }
+  return x
+}
+
+test "floats" {
+  expect share(7.0) == 1.0
+  expect radius(-3.0) == 0.0
+  expect fuzz(7.0) == 1.0
+  expect fuzz(0.25) == 0.25
+  expect share_or_none(1.5) == none
+  expect inside(0.0 / 0.0) == 0.5
+}
+
+// Loops.
+
+func squares() -> List<Percent> {
+  var all: List<Percent> = []
+  for i in 0..10 { all.push(i * 10) }
+  return all
+}
+
+func countdown(n: Digit) -> List<Digit> {
+  var all: List<Digit> = []
+  for i in 0..n { all.push(n - i) }
+  return all
+}
+
+func digits(n: int) -> List<Digit> {
+  var left = n.abs()
+  var all: List<Digit> = []
+  while left > 0 {
+    all.push(left % 10)
+    left /= 10
+  }
+  return all
+}
+
+func sum_of_small(xs: List<int>) -> int {
+  var sum = 0
+  for x in xs {
+    if x < 0 { continue }
+    if x > 9 { break }
+    sum += digit(x)
+  }
+  return sum
+}
+
+func steps(n: Positive) -> int {
+  var left = n
+  var count = 0
+  while left > 1 {
+    left = if left % 2 == 0 { max(left / 2, 1) } else { left - 1 }
+    count += 1
+  }
+  return count
+}
+
+test "loops" {
+  expect squares().count == 11
+  expect countdown(3) == [3, 2, 1, 0]
+  expect digits(1907) == [7, 0, 9, 1]
+  expect sum_of_small([1, -5, 2, 30, 4]) == 3
+  expect steps(12) == 4
+}
+
+// Variables that change, and are looked at again.
+
+func again(n: int) -> int {
+  var x = n
+  if x > 9 { x = 9 }
+  if x < 0 { return 0 }
+  if x > 9 { return 0 }
+  let one = digit(x)
+  x += 100
+  let much = x
+  x = 5
+  return one + digit(x) + much
+}
+
+func after_another(n: int, xs: List<int>) -> int {
+  var list = xs
+  if n < 0 || n > 9 { return 0 }
+  list.push(n)
+  list[0] = 100
+  return digit(n) + list.count
+}
+
+func kept(n: int) -> int {
+  var x = n
+  let was = x
+  if was < 0 || was > 9 { return 0 }
+  let here = digit(x)
+  x = 100
+  return here + digit(was) + x
+}
+
+func at_the_end(n: int) -> int {
+  var x = n
+  defer { x = 0 }
+  if x in 0..9 { return digit(x) }
+  return 0
+}
+
+test "variables" {
+  for n in -5..20 {
+    let _ = again(n) + after_another(n, [1]) + kept(n) + at_the_end(n)
+  }
+}
+
+// Lambdas.
+
+func called(n: int) -> int {
+  if n < 0 || n > 9 { return 0 }
+  let give = () => digit(n)
+  return give() + [1, 2, 3].map(i => i * digit(n)).count
+}
+
+func filtered(xs: List<int>) -> List<Digit> = xs.map(x => if x in 0..9 { x } else { 0 })
+
+func applied(xs: List<Digit>, change: (Digit) -> Digit) -> List<Digit> = xs.map(change)
+
+test "lambdas" {
+  expect called(3) == 6
+  expect filtered([5, 50]) == [5, 0]
+  expect applied([1, 2], d => 9 - d) == [8, 7]
+}
+
+test "what a test has shown" {
+  let n = 3 * 3
+  expect n >= 0 && n < 10
+  expect digit(n) == 9
+  expect forall x in [1, 20, -1] where x > 0 { positive(x) > 0 }
+}

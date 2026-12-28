@@ -4,14 +4,14 @@ use std::num::NonZeroU32;
 use std::ops::{Index, IndexMut};
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, Interaction, NodeKind};
+use mosaic_abi::{Align, EventId, Interaction, NodeKind};
 use mosaic_layout::{LayoutStyle, NodeCache, Rect};
 
 use crate::canvas::Drawing;
 use crate::edit::InputNode;
 use crate::layer::LayerNode;
 use crate::lazy::LazyNode;
-use crate::look::{Inherited, Look};
+use crate::look::{Inherited, Look, origin_of};
 use crate::motion::Moving;
 use crate::picture::{IconNode, ImageNode};
 use crate::scroll::ScrollNode;
@@ -106,6 +106,8 @@ impl Flags {
     pub const LIST_CHANGED: Self = Self(1 << 24);
     /// In `Scene::layers` and the other lists of special nodes.
     pub const LISTED: Self = Self(1 << 25);
+    /// The program wants to know whether the pointer, a press or the focus is on it.
+    pub const ASKED: Self = Self(1 << 26);
     /// Not new anymore, so its `autofocus` does nothing.
     pub const MET: Self = Self(1 << 27);
     /// Something about it moves, or did a moment ago: in the list of `motion`.
@@ -457,6 +459,11 @@ impl Node {
         self.own.as_ref().map_or(Point::default(), |own| own.stuck)
     }
 
+    /// Whether it is an icon that is painted the other way round.
+    pub fn is_mirrored(&self) -> bool {
+        matches!(&self.content, Content::Icon(icon) if icon.mirrored)
+    }
+
     /// Whether `inert` is set on the node itself.
     pub fn is_inert(&self) -> bool {
         self.own.as_ref().is_some_and(|own| own.inert)
@@ -472,6 +479,11 @@ impl Node {
             .as_ref()
             .and_then(|own| own.base.as_ref())
             .unwrap_or(&self.layout)
+    }
+
+    /// Which point of its picture lies on the same point of an `Image`, as parts of the width and height from the left and top.
+    pub fn picture_at(&self) -> (f32, f32) {
+        origin_of(self.layout.align.unwrap_or(Align::Center), self.is_rtl())
     }
 
     pub fn is_layer(&self) -> bool {
@@ -498,6 +510,13 @@ impl Node {
         self.own.as_ref().and_then(|own| own.apart)
     }
 
+    /// Whether what a program shows in it goes by one of its sides.
+    pub fn is_watched(&self, side: impl Fn(&Watcher) -> bool) -> bool {
+        self.own
+            .as_ref()
+            .is_some_and(|own| own.watchers.iter().any(side))
+    }
+
     /// Whether it takes up less room than it needs.
     pub fn folds(&self) -> bool {
         self.room() < 1.0
@@ -521,13 +540,19 @@ impl Node {
         };
     }
 
+    /// Whether start is at its right side, in it and for everything that it says about itself. Where it stands goes by
+    /// what is around it.
+    pub fn is_rtl(&self) -> bool {
+        self.inherited.rtl
+    }
+
     /// The box that its content is made for: that of layout, but with all the [`room`](Self::room) it needs.
-    pub fn full_rect(&self, rtl: bool) -> Rect {
+    pub fn full_rect(&self) -> Rect {
         let mut rect = self.rect();
         if self.room() != 1.0 {
             let size = self.cache.full_size();
             // Lines start at the right then, and that is the side that stays.
-            if rtl {
+            if self.is_rtl() {
                 rect.x += rect.width - size.width;
             }
             (rect.width, rect.height) = (size.width, size.height);

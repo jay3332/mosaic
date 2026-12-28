@@ -20,15 +20,17 @@ pub fn text(sources: &SourceMap, d: &Diagnostic, style: Style) -> String {
     let mut out = String::new();
     let head = format!("{}[{}]", d.severity.name(), d.code);
     let head = paint(d.severity, style, &head);
-    let message = format!(": {}", printable(&d.message));
+    let used = d.severity.name().len() + d.code.len() + 4;
+    let message = format!(": {}", style.fitting(&printable(&d.message), used));
     let _ = writeln!(out, "{head}{}", style.bold(&message));
 
     let shown = &d.fixes[..d.fixes.len().min(FIXES)];
     let change = shown.first().map(|fix| change::Change::new(sources, fix));
+    let line = sources.file(d.span.file).line_index(d.span.start);
     let places = [d.span].into_iter().chain(d.labels.iter().map(|l| l.span));
     let last = places
         .map(|span| line_col(sources.file(span.file), span.end).line)
-        .chain(change.iter().map(change::Change::last_line))
+        .chain(change.iter().map(|change| change.last_line(line)))
         .max();
     let frame = Frame {
         style,
@@ -43,6 +45,7 @@ pub fn text(sources: &SourceMap, d: &Diagnostic, style: Style) -> String {
         }
     }
     let mut seen = Vec::new();
+    let last_file = files.last().copied();
     for id in files {
         let file = sources.file(id);
         let mut marks: Vec<Mark> = Vec::new();
@@ -74,7 +77,7 @@ pub fn text(sources: &SourceMap, d: &Diagnostic, style: Style) -> String {
         let _ = writeln!(out, "{}{text}", frame.gutter("", "="));
     }
     if let Some(change) = change {
-        change.text(&mut out, sources, &frame, &shown[0], &seen);
+        change.text(&mut out, sources, &frame, &shown[0], &seen, last_file);
     }
     for fix in shown.iter().skip(1) {
         let _ = writeln!(out, "{}", title(style, fix, true));
@@ -84,12 +87,13 @@ pub fn text(sources: &SourceMap, d: &Diagnostic, style: Style) -> String {
 
 /// `fix: change it to …`
 pub fn title(style: Style, fix: &mosaic_base::Fix, is_other: bool) -> String {
-    let word = match (is_other, fix.status) {
-        (true, _) => style.info("or"),
-        (false, FixStatus::Likely) => style.info("maybe"),
-        (false, _) => style.good("fix"),
+    let (word, painted) = match (is_other, fix.status) {
+        (true, _) => ("or", style.info("or")),
+        (false, FixStatus::Likely) => ("maybe", style.info("maybe")),
+        (false, _) => ("fix", style.good("fix")),
     };
-    format!("{word}: {}", printable(&fix.title))
+    let text = style.fitting(&printable(&fix.title), word.len() + 2);
+    format!("{painted}: {text}")
 }
 
 fn paint(severity: Severity, style: Style, text: &str) -> String {

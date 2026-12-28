@@ -127,7 +127,7 @@ component Services {
     Button(on click => line = storage.get("key") ?? "nothing") { "load" }
     Button(on click => storage.remove("key")) { "forget" }
     Button(on click {
-      clipboard.write_text("copied")
+      let _ = await clipboard.write_text("copied")
       line = await clipboard.read_text() ?? "nothing"
     }) { "copy" }
     Button(on click {

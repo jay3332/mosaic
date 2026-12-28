@@ -164,9 +164,11 @@ mod tests {
         write(&dom, page, Some(&marks), &mut out).expect("HTML");
         assert!(out.starts_with("<div _=0 class=b style=\"background:url(&quot;a;b&quot;)\"><p></p><!--_1+2--><input"), "{out}");
 
-        assert!(read(&mut dom, page, "<div><p></div>").is_none());
-        let more = dom.add(What::Text("x".to_owned()), true);
-        dom.insert(page, more, None);
+        for _ in 0..2 {
+            let more = dom.add(What::Text("x".to_owned()), true);
+            dom.insert(page, more, None);
+        }
         assert!(write(&dom, page, Some(&marks), &mut out).is_none());
+        assert!(read(&mut dom, page, "<div><p></div>").is_none());
     }
 }

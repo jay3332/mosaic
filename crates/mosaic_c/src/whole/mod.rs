@@ -1,6 +1,7 @@
 //! From a checked program to one that runs: takes out what isn't used, improves it, translates it, and builds it with the library that has the
 //! windows, texts and pictures.
 
+mod card;
 mod library;
 
 use std::path::Path;
@@ -9,10 +10,11 @@ use std::{error, fmt};
 use mosaic_base::{Diagnostic, SourceMap, Span, Symbol};
 use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, ThemeId, Window, mono, opt};
 
+pub use card::Card;
 pub use library::{Front, Library};
 
-use crate::context::{Linked, Options};
-use crate::driver::{self, Build, Built, Links};
+use crate::context::{Linked, Options, Renderer};
+use crate::driver::{self, Build, Built, Compiler, Links};
 use crate::file::File;
 use crate::target::System;
 use crate::views::Roots;
@@ -68,6 +70,8 @@ pub enum Error {
         /// What it said.
         message: String,
     },
+    /// The program needs the renderer for graphics cards, and [`Library::Ready`] has none.
+    NoRenderer,
     /// A compiler, a linker or a file.
     Build(driver::Error),
 }
@@ -93,6 +97,9 @@ impl fmt::Display for Error {
             Self::Library { command, message } => {
                 write!(f, "`{command}` didn't work:\n{message}")
             }
+            Self::NoRenderer => {
+                f.write_str("this program needs the renderer for graphics cards, which this Mosaic doesn't have")
+            }
             Self::Build(error) => write!(f, "{error}"),
         }
     }
@@ -112,7 +119,23 @@ impl From<driver::Error> for Error {
 ///
 /// When the compiler or the library isn't there, or the program has something that can't be translated.
 pub fn build(program: Program, sources: &SourceMap, whole: &Whole) -> Result<Built, Error> {
-    let output = translate(program, sources, whole.options, whole.component)?;
+    let system = whole.options.target.system.name();
+    let platform = match whole.fronts {
+        [Front::Window] => Some(system),
+        [Front::Terminal] => Some("terminal"),
+        // It turns out when it runs, or a test compares it with something else.
+        _ => None,
+    };
+    let platform = platform.map(Symbol::new);
+    let has_window = whole.fronts.contains(&Front::Window);
+    let output = translate_for(
+        program,
+        sources,
+        whole.options,
+        whole.component,
+        platform,
+        has_window,
+    )?;
     link(&output, whole)
 }
 
@@ -126,6 +149,18 @@ pub fn translate(
     sources: &SourceMap,
     options: &Options,
     component: Option<Symbol>,
+) -> Result<Output, Error> {
+    translate_for(program, sources, options, component, None, false)
+}
+
+/// The same for one platform, if it is known: then what only others need is left out. Only programs with a window are painted with a card.
+fn translate_for(
+    program: Program,
+    sources: &SourceMap,
+    options: &Options,
+    component: Option<Symbol>,
+    platform: Option<Symbol>,
+    has_window: bool,
 ) -> Result<Output, Error> {
     let mut program = program;
     if options.tests {
@@ -147,13 +182,25 @@ pub fn translate(
     if program.app.is_none() {
         return Err(Error::NothingToShow);
     }
-    let program = ready(program, options)?;
+    if let Some(func) = program.app.as_ref().and_then(|app| app.on_stop) {
+        return Err(Error::Problems(vec![Problem {
+            span: program.funcs[func].span,
+            text: "`on stop` doesn't work in native programs yet".into(),
+        }]));
+    }
+    let program = ready(program, options, platform)?;
+    let mut options = options.clone();
+    let card = has_window.then(|| Card::of(&program, &options)).flatten();
+    if has_window && card.is_none() {
+        // A finished library may have the renderer for cards all the same.
+        options.renderer = Renderer::Software;
+    }
     let roots = Roots::app_of(&program);
-    let output = generate_program(&program, sources, options, roots);
+    let output = generate_program(&program, sources, &options, roots);
     if !output.problems.is_empty() {
         return Err(Error::Problems(output.problems));
     }
-    Ok(output)
+    Ok(Output { card, ..output })
 }
 
 /// The C of a program that runs the `test` blocks: each one in a process of its own, or only one of them with `--run` and its number.
@@ -166,6 +213,7 @@ fn translate_tests(
     let mut app = program.app.take().unwrap_or_else(|| usual_app(&program));
     app.windows.clear();
     app.provides.clear();
+    app.on_stop = None;
     program.app = Some(app);
     let only = mono::MonoOptions {
         tests: true,
@@ -181,7 +229,7 @@ fn translate_tests(
     Ok(output)
 }
 
-/// An app with one window that shows a component, with the themes that programs have usually. What the `app` of the program says stays.
+/// An app with one window that shows a component, with the themes that programs have usually. What the `app` of the program says stays, except for its last moment.
 pub fn app_of(program: &Program, comp: CompId) -> App {
     let shown = &program.comps[comp];
     let windows = vec![Window {
@@ -193,6 +241,7 @@ pub fn app_of(program: &Program, comp: CompId) -> App {
     if let Some(app) = &program.app {
         return App {
             windows,
+            on_stop: None,
             ..app.clone()
         };
     }
@@ -232,6 +281,7 @@ fn usual_app(program: &Program) -> App {
         windows: Vec::new(),
         routes: Vec::new(),
         provides: Vec::new(),
+        on_stop: None,
         span: Span::default(),
     }
 }
@@ -255,6 +305,7 @@ pub fn translate_library(
     let mut app = program.app.take().unwrap_or_else(|| usual_app(&program));
     app.windows.clear();
     app.routes.clear();
+    app.on_stop = None;
     program.app = Some(app);
     crate::exports::keep(&mut program, &exports.funcs);
     let paths: Vec<Symbol> = exports
@@ -316,7 +367,9 @@ pub fn build_library(
     let built = link(&output, whole)?;
     if let Some(header) = &output.header {
         let path = whole.program.with_file_name(format!("{}.h", header.name));
-        let needs = library::needs(whole.options.target.system).join(" ");
+        let needs = library::needs(whole.options.target.system, false)
+            .collect::<Vec<_>>()
+            .join(" ");
         let text = match whole.options.library {
             Some(Linked::Static) => {
                 format!(
@@ -332,16 +385,28 @@ pub fn build_library(
 }
 
 /// Leaves what the program uses, and improves it.
-fn ready(program: Program, options: &Options) -> Result<Program, Error> {
-    let program = mono::mono(program).map_err(Error::Program)?;
+fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Result<Program, Error> {
+    // Who doesn't say the platform compares programs, and may look at everything that is exported.
+    let only = match platform {
+        Some(_) => mono::MonoOptions {
+            target: platform,
+            ..mono::MonoOptions::app()
+        },
+        None => mono::MonoOptions::default(),
+    };
+    let program = mono::mono_with(program, &only).map_err(Error::Program)?;
     Ok(opt::opt(program, &level(options)))
 }
 
 fn level(options: &Options) -> opt::OptOptions {
-    if options.develop {
-        opt::OptOptions::default()
-    } else {
-        opt::OptOptions::release(options.optimize)
+    opt::OptOptions {
+        // The program finds its pictures by their names.
+        address_of: Some(str::to_owned),
+        ..if options.develop {
+            opt::OptOptions::default()
+        } else {
+            opt::OptOptions::release(options.optimize)
+        }
     }
 }
 
@@ -351,19 +416,32 @@ fn level(options: &Options) -> opt::OptOptions {
 ///
 /// When a compiler or the library isn't there, or the parts don't fit together.
 pub fn link(output: &Output, whole: &Whole) -> Result<Built, Error> {
+    link_with(output, whole, &Compiler::find(whole.options.target)?)
+}
+
+/// The same with this compiler.
+///
+/// # Errors
+///
+/// As [`link`].
+pub fn link_with(output: &Output, whole: &Whole, compiler: &Compiler) -> Result<Built, Error> {
     let target = whole.options.target;
     let level = match whole.options.optimize {
         _ if whole.options.develop => Optimize::Balanced,
         level => level,
     };
-    let library = (whole.library).get(target, level, whole.fronts, whole.options, whole.cache)?;
+    let has_card = output.card.is_some();
+    let library = (whole.library).get(
+        target,
+        level,
+        whole.fronts,
+        has_card,
+        whole.options,
+        whole.cache,
+    )?;
     let mut link = vec![library.to_string_lossy().into_owned()];
     link.extend_from_slice(whole.link);
-    link.extend(
-        library::needs(target.system)
-            .iter()
-            .map(|&arg| arg.to_owned()),
-    );
+    link.extend(library::needs(target.system, has_card).map(str::to_owned));
     let options = Options {
         page: target.system == System::Wasm,
         ..whole.options.clone()
@@ -377,5 +455,5 @@ pub fn link(output: &Output, whole: &Whole) -> Result<Built, Error> {
         cache: whole.cache,
         program: whole.program,
     };
-    Ok(built.run()?)
+    Ok(built.run_with(compiler)?)
 }

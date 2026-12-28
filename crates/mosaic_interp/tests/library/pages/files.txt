@@ -1,0 +1,60 @@
+Each file begins behind a line with its path, and ends before the next one.
+// file: posts/rice.md
+---
+title: Rice that never sticks
+day: 2026-11-02
+picture: rice.jpg
+---
+Wash it until the water is clear. After that, [beans](beans.md) are easy.
+
+![A pot of rice](rice.jpg)
+// file: posts/beans.md
+---
+day: 2026-11-09
+---
+# Beans
+
+Soak them.
+// file: posts/soup.md
+---
+day: 2026-11-16
+draft: true
+---
+# Soup
+// file: posts/rice.jpg
+a pot
+// file: chapters/watering.md
+---
+order: 3
+---
+# Watering
+
+The next days in Oslo:
+
+::forecast{city="Oslo" days="5"}
+
+:::note{title="Not at noon"}
+Drops on a leaf in the sun burn it.
+:::
+// file: chapters/sowing.md
+---
+order: 1
+---
+# Sowing
+// file: guide/05-state.md
+---
+summary: What changes.
+---
+# 05 State
+
+## Where it lives
+// file: guide/README.md
+# The guide
+
+Begin with [state](05-state.md).
+// file: tutorials/from-react.md
+# From React
+
+What is different.
+// file: reference.json
+[{ "group": "Reference", "path": "/reference/Button", "title": "Button", "summary": "Something to press.", "text": "", "file": "std/ui/buttons.mos" }]

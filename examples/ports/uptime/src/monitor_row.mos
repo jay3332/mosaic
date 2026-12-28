@@ -113,7 +113,7 @@ export component MonitorRow {
       label: monitor.name,
       checked: tristate(is_chosen),
       selected: is_here,
-      expanded: tristate(line.is_open),
+      expanded: line.is_open,
       height: row_height(monitor, bar_place),
       pad_start: space.sm + 20px * line.depth,
       pad_end: space.sm,
@@ -158,10 +158,15 @@ export component MonitorRow {
           align: .center,
           radius: radius.sm,
           color: color.text_muted,
-          when hovered { set background = color.hover  set color = color.text },
+          when hovered { set background = color.hover; set color = color.text },
           on click => turn(!is_open),
         ) {
-          Icon(.chevron_right, size: 16px, rotate: if is_open { 90deg } else { 0deg }, animate: motion.settle)
+          Icon(
+            .chevron_forward,
+            size: 16px,
+            rotate: if is_open { 90deg } else { 0deg },
+            animate: motion.settle,
+          )
         }
       }
       Column(fill: true, min_width: 0px, gap: space.xxs) {

@@ -115,6 +115,8 @@ pub(super) struct Settings {
     text: Option<f64>,
     /// X11: GNOME makes the resolution of fonts higher for larger text, which our scale comes from. So everything is larger already.
     is_text_scaled: bool,
+    /// GNOME: the middle button doesn't paste.
+    pub(super) no_primary: bool,
     pub(super) style: Style,
 }
 
@@ -139,6 +141,7 @@ pub(super) struct Changed {
 }
 
 impl Settings {
+    #[cfg_attr(not(feature = "x11"), allow(dead_code))]
     pub(super) fn new(is_text_scaled: bool) -> Self {
         Self {
             is_text_scaled,
@@ -165,6 +168,7 @@ impl Settings {
                 }
             }
             (KDE_FONTS, "font", Text(font)) if desktop_is("KDE") => self.text = font_scale(font),
+            (INTERFACE, "gtk-enable-primary-paste", Bool(on)) => self.no_primary = !on,
             (INTERFACE, "cursor-theme", Text(name)) => {
                 style.cursor_theme = Some(name.to_owned()).filter(|n| !n.is_empty());
             }

@@ -1,0 +1,2787 @@
+Programs that chapter-14-15.md names, each below its name.
+To unpack them into an empty folder: awk '/^=== /{close(f); f=$2; d=f; sub("[^/]*$","",d); system("mkdir -p " d); next} f{print >f}' chapter-14-15-programs.txt
+
+=== c/chain.py
+"""`python3 chain.py N` writes a component with N computed values that need each other."""
+import sys
+n = int(sys.argv[1])
+lines = ["component App {", "  state c0 = 1", "  Button(on click => c0 += 1) { \"$c%d\" }" % n]
+lines += [f"  computed c{i} = c{i - 1} + 1" for i in range(1, n + 1)]
+print("\n".join(lines + ["}"]))
+
+=== c/m21a.mos
+component App {
+  property a: bool = true
+  async computed k = if a { f() } else { g() }
+  Text("${k.value ?? 0}")
+  async func f() -> int { return 1 }
+  async func g() -> int { return 2 }
+}
+
+=== c/m21c.mos
+component App {
+  consume clock
+  Button(on click { spawn (tick(), tick()); await clock.sleep(1s) }) { "x" }
+  async func tick() { await clock.sleep(1s) }
+}
+
+=== c/m21d.mos
+component App {
+  consume http
+  async computed page = {
+    let r = await http.get("https://example.com")
+    return r
+  }
+  Text("x ${page.value != none}")
+}
+
+=== c/m21e.mos
+component App {
+  async computed n = load() ?? 0
+  Text("${n.value ?? 0}")
+  async func load() -> int? { return 1 }
+}
+
+=== c/m21f.mos
+component App {
+  consume http
+  async computed page = await http.get("https://example.com")
+  Text("${page is .ready}")
+}
+
+=== c/m21j.mos
+component App {
+  async computed total = load().value + 1
+  Text("${total.value ?? 0}")
+  async func load() -> int { return 1 }
+}
+
+=== c/m21k.mos
+component App {
+  consume http
+  async computed page = (await http.get("https://example.com")).value
+  Text("${page is .ready}")
+}
+
+=== c/m21l.mos
+component App {
+  property id: int? = 3
+  async computed k = if let i = id { load(i) } else { none }
+  Text("${k.value ?? 0}")
+  async func load(i: int) -> int { return i }
+}
+
+=== c/m22d.mos
+component App {
+  consume http
+  state text = ""
+  Column {
+    Button(on click { let r = await http.get("https://example.com"); text = r.value?.body ?? "" }) { "x" }
+    Text(text)
+  }
+}
+
+=== c/m22e.mos
+component App {
+  consume http
+  state text = ""
+  Column {
+    Button(on click { let r = await http.get("https://example.com"); text = r.body }) { "x" }
+    Text(text)
+  }
+}
+
+=== c/m22f.mos
+component App {
+  consume files
+  state text = ""
+  Column {
+    Button(on click { let r = await files.read("a.txt"); text = r }) { "x" }
+    Text(text)
+  }
+}
+
+=== c/m22g.mos
+component App {
+  consume files
+  state lines: List<string> = []
+  Column {
+    Button(on click { let r = await files.read("a.txt"); for line in r.lines() { lines.push(line) } }) { "x" }
+    for l in lines { Text(l) }
+  }
+}
+
+=== c/m23a.mos
+component App {
+  consume clock
+  Button(on click { spawn (async () => { await clock.sleep(1s); print("x") }); await clock.sleep(1s) }) { "x" }
+}
+
+=== c/m23b.mos
+component App {
+  consume clock
+  Button(on click { spawn { await clock.sleep(1s); print("x") }; await clock.sleep(1s) }) { "x" }
+}
+
+=== c/m23c.mos
+component App {
+  consume clock
+  Button(on click { let t = spawn clock.sleep(1s); await clock.sleep(10ms); t.cancel() }) { "x" }
+}
+
+=== c/m23d.mos
+component App {
+  consume clock
+  Button(on click { spawn (async () => { await clock.sleep(1s); print("x") })(); await clock.sleep(1s) }) { "x" }
+}
+
+=== c/m24a.mos
+component App {
+  consume clock
+  state n = 0
+  Button(on click => n = load()) { "$n" }
+  async func load() -> int { await clock.sleep(1s); return 1 }
+}
+
+=== c/m24b.mos
+component App {
+  consume clock
+  state data = load()
+  Text("$data")
+  async func load() -> int { await clock.sleep(1s); return 1 }
+}
+
+=== c/m24c.mos
+component App {
+  consume clock
+  state n = 0
+  mount { n = load() }
+  Text("$n")
+  async func load() -> int { await clock.sleep(1s); return 1 }
+}
+
+=== c/m24d.mos
+component App {
+  consume clock
+  state n = 0
+  Button(on click { n = load() }) { "$n" }
+  async func load() -> int { await clock.sleep(1s); return 1 }
+}
+
+=== c/m24e.mos
+component App {
+  consume clock
+  state n = 0
+  Button(on click { n = load(); await clock.sleep(1s) }) { "$n" }
+  async func load() -> int { await clock.sleep(1s); return 1 }
+}
+
+=== c/m24f.mos
+component App {
+  consume clock
+  computed data = load()
+  Text("${data}")
+  async func load() -> int { await clock.sleep(1s); return 1 }
+}
+
+=== c/m26a.mos
+component App {
+  state n = 0
+  Button(on click => n += 1) { "$n" }
+  watch { print("$n") }
+}
+
+=== c/m26b.mos
+component App {
+  state n = 0
+  Button(on click => n += 1) { "$n" }
+  onMount { print("$n") }
+}
+
+=== c/m26c.mos
+component App {
+  state n = 0
+  Button(on click => n += 1) { "$n" }
+  effect { print("$n") }
+}
+
+=== c/m26d.mos
+component App {
+  state n = 0
+  Button(on click => n += 1) { "$n" }
+  watch n (new, old) { print("$new $old") }
+}
+
+=== c/m26e.mos
+component App {
+  consume clock
+  state n = 0
+  Button(on click => n += 1) { "$n" }
+  async mount { await clock.sleep(1s); n = 1 }
+}
+
+=== c/m26f.mos
+component App {
+  state n = 0
+  Button(on click => n += 1) { "$n" }
+  unmount { print("$n") }
+}
+
+=== c/m26h.mos
+component App {
+  state n = 0
+  Button(on click => n += 1) { "$n" }
+  onMount(() => print("$n"))
+}
+
+=== c/m26i.mos
+component App {
+  state n = 0
+  Button(on click => n += 1) { "$n" }
+  useEffect(() => print("$n"), [n])
+}
+
+=== c/m27a.mos
+component App {
+  consume clock
+  Button(on click => async { await clock.sleep(1s) }) { "x" }
+}
+
+=== c/m27b.mos
+component App {
+  consume clock
+  Button(on click async { await clock.sleep(1s) }) { "x" }
+}
+
+=== c/m27c.mos
+component App {
+  consume clock
+  Button(on click { await clock.sleep(1s), clock.sleep(2s) }) { "x" }
+}
+
+=== c/m27d.mos
+component App {
+  Button(on click => print("x")) { "x" }
+  func async load() { print("x") }
+}
+
+=== c/m27e.mos
+component App {
+  Button(on click => print("x")) { "x" }
+  async load() -> int { return 1 }
+}
+
+=== c/m28a.mos
+component App {
+  consume store
+  Button(on click => store.add()) { "${store.n}" }
+}
+service store { state n = 0; func add() { store.n += 1 } }
+
+=== c/m28b.mos
+component App {
+  consume store
+  Text("${store.n}")
+}
+service store { state n = 0 }
+service Fake for store { }
+test "x" { let v = render App() with { store = Fake() }; expect v.text == "0" }
+
+=== c/m28c.mos
+component App {
+  consume store
+  Text("${store.n}")
+}
+service store { state n = 0 }
+service Fake for store { }
+test "x" { let v = render App() with { Fake() }; expect v.text == "0" }
+
+=== c/m28d.mos
+component App {
+  consume store as s
+  Text("${s.n}")
+}
+service store { state n = 0 }
+
+=== c/m28e.mos
+component App {
+  consume { clock }
+  Text("${clock.now()}")
+}
+
+=== c/m28f.mos
+component App {
+  consume store
+  Text("${store.get()}")
+}
+service store {
+  state n = 0
+  func get() -> int = store.n
+}
+
+=== c/m28g.mos
+component App {
+  consume store
+  Button(on click => store.add()) { "${store.n}" }
+}
+service store {
+  state n = 0
+  func add() { n += 1; print("${store.n}") }
+}
+
+=== c/m29a.mos
+component App { Sub(on done => print("x")) }
+component Sub {
+  event done()
+  Button(on click => emit done()) { "x" }
+}
+
+=== c/m29b.mos
+component App { Sub(on done => print("x")) }
+component Sub {
+  event done()
+  Button(on click { emit done() }) { "x" }
+}
+
+=== c/m30a.mos
+app Main {
+  route "/" => A()
+  route "/b" => B()
+  window Main { Router() }
+}
+component A {
+  consume router
+  mount { router.replace("/b") }
+  Text("a")
+}
+component B {
+  consume router
+  mount { router.replace("/") }
+  Text("b")
+}
+
+=== c/m30b.mos
+component App {
+  consume clock
+  mount { await clock.sleep(0.5) }
+  Text("x")
+}
+
+=== c/m30c.mos
+component App {
+  consume http
+  state text = ""
+  async computed page = http.get("https://example.com")
+  Button(on click { let p = await page; print("$text") }) { "x" }
+}
+
+=== c/m30d.mos
+component App {
+  consume clock
+  Button(on click { let n = 0; n += 1; print("$n") }) { "x" }
+}
+
+=== c/m30e.mos
+component App {
+  async computed n = load()
+  Text(match n { case loading => "…"; case ready(n) => "$n"; case failed(e) => "$e" })
+  async func load() -> int { return 1 }
+}
+
+=== c/m30f.mos
+component App {
+  async computed n = load()
+  Text("${n + 1}")
+  async func load() -> int { return 1 }
+}
+
+=== c/m30g.mos
+component App {
+  async computed n = load()
+  Column { for x in n { Text("$x") } }
+  async func load() -> List<int> { return [1] }
+}
+
+=== c/m32a.mos
+component App {
+  consume clock
+  Button(on click { defer { spawn tick() }; await clock.sleep(1s) }) { "x" }
+  async func tick() { await clock.sleep(1s) }
+}
+
+=== c/model/cancelled.py
+"""A run that is cancelled while it waits for a task by its name: `python3 cancelled.py`, with spec/model in PYTHONPATH."""
+from turns import *
+
+
+def rest(x, ms):
+    yield x.use("clock").sleep(ms)
+
+
+def fetch(x):
+    n = x.n
+
+    def run():
+        t = x.spawn(rest(x, 20))
+        yield Join(t)
+        x.log(f"after {n}")
+        return n
+
+    return run()
+
+
+App = Comp(
+    "App",
+    uses=("clock",),
+    state={"n": 0},
+    loads={"load": Load(("n",), fetch)},
+    watches=[(lambda x: x.load, lambda x: x.log(f"load is {x.load}"))],
+    view=[Node("text", {"text": "add"}, on={"click": lambda x: x.set(n=x.n + 1)})],
+)
+m = Machine()
+m.open(App, provide={"clock": m.clock.impl()})
+m.run()
+m.clock.advance(10)
+m.click("add")
+m.clock.advance(100)
+print("\n".join(map(str, m.trace)))
+
+=== c/model/number_is_an_input.py
+"""The scenario `things_that_wait_for_a_size`, where `number` is an input of `content`: `python3 number_is_an_input.py`, with spec/model in PYTHONPATH."""
+import sys
+
+import check_turns
+
+path = check_turns.__file__
+source = open(path).read()
+old = 'loads={"content": Load((), lambda x: x.log(f"make cell'
+assert source.count(old) == 1
+sys.argv = [path, "-v", "things_that_wait_for_a_size"]
+exec(compile(source.replace(old, old.replace("()", '("number",)')), path, "exec"), {"__name__": "__main__", "__file__": path})
+
+=== c/model/order.py
+"""The program of `../t17a.mos` in the model: `python3 order.py`, with spec/model in PYTHONPATH."""
+from turns import *
+from check_turns import text
+
+
+def panel():
+    return Comp(
+        "Panel",
+        props={"name": ""},
+        loads={"content": Load(("name",), lambda x: x.log(f"load {x.name}"))},
+        view=[text(lambda x: x.name)],
+    )
+
+
+p = panel()
+m = Machine()
+m.open(
+    Comp(
+        "App",
+        state={"open": True, "show": False, "k": 0},
+        view=[
+            text("close", click=lambda x: x.set(open=False, k=1)),
+            If(lambda x: x.open, [text("old", disappear=lambda x: x.set(show=True))]),
+            If(lambda x: x.show and x.k > 0, [Use(p, {"name": "first"})]),
+            If(lambda x: not x.open, [Use(p, {"name": "second"})]),
+        ],
+    )
+)
+m.run()
+m.click("close")
+print("\n".join(map(str, m.trace)))
+
+=== c/model/stops.py
+"""The program of `../s1a.mos` in the model: `python3 stops.py`, with spec/model in PYTHONPATH."""
+from turns import *
+from check_turns import text
+
+m = Machine()
+m.open(
+    Comp(
+        "App",
+        state={"marks": (1, 3)},
+        computed={"average": lambda x: sum(x.marks) // len(x.marks)},
+        view=[
+            text("empty", click=lambda x: x.set(marks=())),
+            If(lambda x: len(x.marks) > 0, [text(lambda x: f"{x.average} on average")]),
+        ],
+    )
+)
+m.run()
+print("before the click:", m.frames[-1])
+try:
+    m.click("empty")
+    print("after the click:", m.frames[-1])
+except ZeroDivisionError as error:
+    print("the computed value that nobody shows any more stops the program:", error)
+
+=== c/s10a.mos
+component App {
+  consume focus
+  Column {
+    Button(on click => focus.to("field")) { "go" }
+    Child()
+  }
+}
+component Child {
+  TextInput(id: "field", value: "", label: "f", on change(_) => {})
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect view.find(.text_field).focused
+}
+
+=== c/s10b.mos
+component App {
+  consume focus
+  Column {
+    Button(on click => focus.to("field")) { "go" }
+    Child(id: "field")
+  }
+}
+component Child {
+  TextInput(value: "", label: "f", on change(_) => {})
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect view.find(.text_field).focused
+}
+
+=== c/s10c.mos
+component App {
+  consume focus
+  Column {
+    Button(on click => focus.to("field")) { "go" }
+    Child(id: "field")
+  }
+}
+component Child {
+  TextInput(id: "field", value: "", label: "f", on change(_) => {})
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect view.find(.text_field).focused
+}
+
+=== c/s11a.mos
+component App {
+  consume clock
+  state n = 0
+  async computed load = fetch(n)
+  Button(on click => n += 1) { "add" }
+  watch show(load) { print("load is ${show(load)}") }
+  async func fetch(n: int) -> int {
+    let t = spawn rest(20ms)
+    await t
+    print("after $n")
+    return n
+  }
+  async func rest(time: Duration) { await clock.sleep(time) }
+}
+func show(l: Load<int, never>) -> string = match l {
+  case .ready(n) => "ready $n"
+  case _ => "loading"
+}
+test "x" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  clock.advance(10ms)
+  view.find(.button).click()
+  clock.advance(100ms)
+  expect false
+}
+
+=== c/s12a.mos
+service a {
+  consume a
+  state n = 1
+  func f() -> int = a.n
+}
+export component App {
+  consume a
+  Text("${a.f()}")
+}
+
+=== c/s12b.mos
+app Main { provide s = I(); window Main { App() } }
+component App { consume s; Button(on click => print("${s.f()}")) { "x" } }
+service s { func f() -> int; func g() -> int = 1 }
+service I for s { consume s; func f() -> int = s.g() }
+
+=== c/s12c.mos
+component App { consume s; Button(on click => print("${s.f()}")) { "x" } }
+service s { state n = 1; func f() -> int = n }
+service I for s { consume s; func f() -> int = s.f() + 1 }
+test "x" { let view = render App() with { s: I() }; view.find(.button).click(); expect false }
+
+=== c/s12d.mos
+app Main { provide s = I(); window Main { App() } }
+component App { consume s; Button(on click => print("${s.f()}")) { "x" } }
+service s { state n = 1; func f() -> int = n }
+service I for s { consume s; func f() -> int = s.f() + 1 }
+
+=== c/s13a.mos
+service a { func f() -> int }
+service I for a {
+  func f() -> int = extra()
+  func extra() -> int
+}
+component App {
+  consume a
+  Button(on click => print("${a.f()}")) { "x" }
+}
+test "x" {
+  let view = render App() with { a: I() }
+  view.find(.button).click()
+}
+
+=== c/s13b.mos
+service a { func f() }
+service I for a {
+  func f() { extra() }
+  func extra()
+}
+component App {
+  consume a
+  Button(on click => a.f()) { "x" }
+}
+test "x" {
+  let view = render App() with { a: I() }
+  view.find(.button).click()
+}
+
+=== c/s13c.mos
+service a { func f() -> int needs { } }
+service I for a {
+  func f() -> int = extra()
+  func extra() -> int
+}
+component App {
+  consume a
+  Button(on click => print("${a.f()}")) { "x" }
+}
+test "x" {
+  let view = render App() with { a: I() }
+  view.find(.button).click()
+}
+
+=== c/s14a.mos
+component App {
+  consume random
+  state n = 0
+  Button(on click { for _ in 1..50 { n = random.int(-2147483648, 2147483647) } }) { "roll" }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+}
+
+=== c/s14b.mos
+component App {
+  consume random
+  func seen(low: int, high: int) -> string {
+    var counts: Map<int, int> = [:]
+    for _ in 0..<400 { let n = random.int(low, high); counts[n] = (counts[n] ?? 0) + 1 }
+    return counts.keys.sorted().map(n => "$n").join(" ")
+  }
+  mount { print(seen(1, 5)); print(seen(5, 1)); print(seen(7, 7)); print(seen(2, 1)); print(seen(3, 1)) }
+  Text("x")
+}
+test "x" { let _ = render App(); expect false }
+
+=== c/s14c.mos
+component App {
+  consume random
+  state n = 0
+  Button(on click { for _ in 1..50 { n = random.int(-1500000000, 1500000000) } }) { "roll" }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+}
+
+=== c/s14d.mos
+component App {
+  consume random
+  mount { print("${random.int(-2147483648, 0)}"); print("${random.int(0, 2147483647)}") }
+  Text("x")
+}
+test "x" { let _ = render App(); expect false }
+
+=== c/s14e.mos
+component App {
+  consume random
+  func pick(low: int, high: int) -> int {
+    let at = random.float() * max(float(high) - float(low) + 1.0, 1.0)
+    if at < 2147483648.0 { return low + at.floor() }
+    return low + 2147483647 + 1 + (at - 2147483648.0).floor()
+  }
+  mount {
+    print((1..6).map(_ => pick(1, 6)).map(n => "$n").join(", "))
+    var counts: Map<int, int> = [:]
+    for _ in 0..<400 { let n = pick(1, 5); counts[n] = (counts[n] ?? 0) + 1 }
+    print(counts.keys.sorted().map(n => "$n").join(" "))
+    print("${pick(5, 1)} ${pick(2, 1)} ${pick(3, 1)} ${pick(7, 7)}")
+    var least = 2147483647
+    var most = -2147483648
+    for _ in 0..<5000 {
+      let n = pick(-2147483648, 2147483647)
+      least = min(least, n)
+      most = max(most, n)
+    }
+    print("$least $most")
+    var small = 2147483647
+    var large = -2147483648
+    for _ in 0..<5000 {
+      let n = pick(-1500000000, 1500000000)
+      small = min(small, n)
+      large = max(large, n)
+    }
+    print("$small $large")
+  }
+  Text("x")
+}
+test "x" { let _ = render App(); expect false }
+
+=== c/s14f.mos
+component App {
+  consume random
+  mount { print((1..6).map(_ => random.int(1, 6)).map(n => "$n").join(", ")) }
+  Text("x")
+}
+test "x" { let _ = render App(); expect false }
+
+=== c/s15a.mos
+component App {
+  consume clock
+  Button(on click { let _ = save(); await clock.sleep(1s) }) { "Save" }
+  async func save() { print("saved") }
+}
+
+=== c/s15b.mos
+async func save() { print("saved") }
+test "x" { save() }
+
+=== c/s15c.mos
+async func save() { print("saved") }
+test "x" { let _ = save() }
+
+=== c/s15d.mos
+component App {
+  Button(on click { save() }) { "Save" }
+  async func save() { print("saved") }
+}
+
+=== c/s1a.mos
+component App {
+  state marks = [4, 2]
+  computed average = marks.sum() / marks.count
+  Column {
+    Button(on click => marks = []) { "clear" }
+    if !marks.is_empty { Text("$average on average") }
+  }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect view.text == "clear"
+}
+
+=== c/s1b.mos
+component App {
+  computed head = xs[0]
+  computed label = if xs.is_empty { "none" } else { "first $head" }
+  state xs = [1]
+  Button(on click { print(label); xs = []; print(label) }) { "clear" }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect false
+}
+
+=== c/s1c.mos
+component App {
+  state xs = [1]
+  computed head = xs[0]
+  computed label = if xs.is_empty { "none" } else { "first $head" }
+  Button(on click { print(label); xs = []; print(label) }) { "clear" }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect false
+}
+
+=== c/s1d.mos
+component App {
+  state name: string? = "Ana"
+  computed sure = name ?? panic("no name")
+  Column {
+    if name != none { Text(sure) }
+    Button(on click => name = none) { "none" }
+  }
+}
+
+=== c/s1e.mos
+component App {
+  state items = ["a", "b"]
+  state sel = 1
+  Column {
+    let current = items[sel]
+    if sel < items.count { Text(current) } else { Text("nothing") }
+    Button(on click => sel += 1) { "next" }
+  }
+}
+
+=== c/s1f.mos
+component App {
+  state people = ["Ana", "Ben"]
+  Column {
+    Button(on click => people.pop()) { "less" }
+    for i in 0..<people.count {
+      let person = people[i]
+      Text("${i + 1}. $person")
+    }
+  }
+}
+
+=== c/s1g.mos
+component App {
+  state people = ["Ana", "Ben"]
+  Column {
+    Button(on click => people.pop()) { "less" }
+    for i in 0..<people.count {
+      Text("${i + 1}. ${people[i]}")
+    }
+  }
+}
+
+=== c/s2a.mos
+component App {
+  state marks: List<int> = []
+  computed average = marks.sum() / marks.count
+  async computed report = write_report()
+  Text(report.value ?? "")
+  async func write_report() -> string {
+    if marks.is_empty { return "nothing yet" }
+    return "$average"
+  }
+}
+test "x" {
+  let view = render App()
+  expect view.text == "nothing yet"
+}
+
+=== c/s2b.mos
+component App {
+  state marks: List<int> = []
+  async computed report = write_report()
+  Text(report.value ?? "")
+  func average() -> int = marks.sum() / marks.count
+  async func write_report() -> string {
+    if marks.is_empty { return "nothing yet" }
+    return "${average()}"
+  }
+}
+test "x" {
+  let view = render App()
+  expect view.text == "nothing yet"
+}
+
+=== c/s2c.mos
+component App {
+  state items: List<string> = []
+  state sel = 2
+  computed current = items[sel]
+  async computed text = load(sel)
+  Text(text.value ?? "…")
+  async func load(n: int) -> string {
+    if n < items.count { return current }
+    return "none"
+  }
+}
+
+=== c/s3a.mos
+component App {
+  state tries = 0
+  computed next = tries + 1
+  async computed data = load()
+  Text("${data.value ?? 0}")
+  async func load() -> int {
+    tries = next
+    return tries
+  }
+}
+test "x" {
+  let view = render App()
+  expect view.text == "1"
+}
+
+=== c/s3b.mos
+component App {
+  state tries = 0
+  async computed data = load()
+  Text("${data.value ?? 0}")
+  func next() -> int = tries + 1
+  async func load() -> int {
+    tries = next()
+    return tries
+  }
+}
+test "x" {
+  let view = render App()
+  expect view.text == "1"
+}
+
+=== c/s3c.mos
+component App {
+  consume clock
+  state items: List<int> = []
+  computed page = items.count / 2
+  async computed more = load()
+  Text("${items.count} items")
+  async func load() -> int {
+    let asked = page
+    print("load the page $asked")
+    await clock.sleep(1s)
+    items.push(asked * 2)
+    items.push(asked * 2 + 1)
+    return asked
+  }
+}
+test "x" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  clock.advance(5s)
+  expect view.text == "2 items"
+}
+
+=== c/s4a.mos
+component App {
+  Box(width: 300px) { Table() }
+}
+component Table {
+  Row(width: 100%) {
+    for from in [0, 600].filter(from => 1px * from < self.width) key from { Part(from: from) }
+  }
+}
+component Part {
+  property from: int
+  async computed rows = load()
+  Text("${rows.value ?? 0}")
+  async func load() -> int { print("load the part from $from"); return 1 }
+}
+test "x" {
+  let _ = render App()
+  expect false
+}
+
+=== c/s4b.mos
+component App {
+  Box(width: 300px) { Table() }
+}
+component Table {
+  func fits(from: int) -> bool = 1px * from < self.width
+  Row(width: 100%) {
+    for from in [0, 600].filter(fits) key from { Part(from: from) }
+  }
+}
+component Part {
+  property from: int
+  async computed rows = load()
+  Text("${rows.value ?? 0}")
+  async func load() -> int { print("load the part from $from"); return 1 }
+}
+test "x" {
+  let _ = render App()
+  expect false
+}
+
+=== c/s4c.mos
+component App { Box(width: 300px) { Panel() } }
+component Panel {
+  Column(width: 100%) {
+    let f = () => self.width > 350px
+    if f() { Cell(n: 1) } else { Cell(n: 2) }
+  }
+}
+component Cell {
+  property n: int
+  async computed x = load(n)
+  Text("${x.value ?? 0}")
+  async func load(n: int) -> int { print("load $n"); return n }
+}
+
+=== c/s5a.mos
+service store {
+  state items = ["a", "b"]
+  func drop_last() { items.pop() }
+}
+component App {
+  consume store
+  Column {
+    Button(on click => store.drop_last()) { "remove the last one" }
+    for i in 0..<store.items.count { Item(i: i) }
+  }
+}
+component Item {
+  property i: int
+  consume store
+  Text(store.items[i])
+  watch store.items[i] { print("changed $i") }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect view.text == "remove the last one\na"
+}
+
+=== c/s5b.mos
+service store {
+  state items = ["a", "b"]
+  func drop_last() { items.pop() }
+}
+component App {
+  consume store
+  Column {
+    Button(on click => store.drop_last()) { "remove the last one" }
+    for i in 0..<store.items.count { Item(i: i) }
+  }
+}
+component Item {
+  property i: int
+  consume store
+  Text(store.items[i])
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect view.text == "remove the last one\na"
+}
+
+=== c/s5c.mos
+service store {
+  state items = ["a", "b"]
+  func drop_last() { items.pop() }
+}
+component App {
+  consume store
+  Column {
+    Button(on click => store.drop_last()) { "remove the last one" }
+    for i in 0..<store.items.count { Item(i: i) }
+  }
+}
+component Item {
+  property i: int
+  consume store
+  async computed length = measure(store.items[i])
+  Text("${store.items[i]} ${length.value ?? 0}")
+  async func measure(s: string) -> int { return s.count }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect view.text == "remove the last one\na 1"
+}
+
+=== c/s6a.mos
+component App {
+  state text = "a"
+  computed query = text.trim()
+  async computed found = search(query)
+  Button(on click => text += " ") { "$query" }
+  async func search(what: string) -> int {
+    print("search \"$what\"")
+    return 1
+  }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  view.find(.button).click()
+  expect false
+}
+
+=== c/s6b.mos
+component App {
+  state text = "a"
+  computed query = text.trim()
+  Column {
+    Button(on click => text += " ") { "$query" }
+    Results(query: query)
+  }
+}
+component Results {
+  property query: string
+  async computed found = search(query)
+  Text("${found.value ?? 0}")
+  async func search(what: string) -> int {
+    print("search \"$what\"")
+    return 1
+  }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  view.find(.button).click()
+  expect false
+}
+
+=== c/s6c.mos
+component App {
+  consume clock
+  state text = "a"
+  computed query = text.trim()
+  async computed found = search(query)
+  Column {
+    Button(on click => text += " ") { "add" }
+    Text(if found is .loading { "loading" } else { "ready" })
+  }
+  async func search(what: string) -> int {
+    print("search \"$what\"")
+    defer print("over")
+    await clock.sleep(1s)
+    return 1
+  }
+}
+test "x" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  clock.advance(900ms)
+  view.find(.button).click()
+  clock.advance(500ms)
+  expect view.text == "add\nready"
+}
+
+=== c/s7a.mos
+service cart {
+  async computed prices = load()
+  async func load() -> int { return 1 }
+}
+component App {
+  consume cart
+  Column {
+    Text("${cart.prices.value ?? 0}")
+    Button(on click => cart.prices.reload()) { "again" }
+    if cart.prices is .loading { "loading" }
+  }
+}
+
+=== c/s7b.mos
+service cart {
+  async computed prices = load()
+  computed shown: int = prices.value ?? 0
+  func again() { prices.reload() }
+  async func load() -> int { return 1 }
+}
+component App {
+  consume cart
+  Column {
+    Text("${cart.shown}")
+    Button(on click => cart.again()) { "again" }
+    if cart.prices is .loading { "loading" }
+  }
+}
+
+=== c/s8a.mos
+component App {
+  consume session
+  async computed mail = load_mail()
+  Column {
+    Button(on click => session.sign_in("Ana")) { "sign in" }
+    Text(mail.value ?? "…")
+  }
+}
+async func load_mail() -> string needs { session } {
+  if let name = session.name { return "mail of $name" }
+  return "nobody is signed in"
+}
+service session {
+  state name: string? = none
+  func sign_in(who: string) { name = who }
+}
+
+=== c/s8b.mos
+component App {
+  consume session
+  async computed mail = load_mail()
+  Column {
+    Button(on click => session.sign_in("Ana")) { "sign in" }
+    Text(mail.value ?? "…")
+  }
+  async func load_mail() -> string {
+    if let name = session.name { return "mail of $name" }
+    return "nobody is signed in"
+  }
+}
+service session {
+  state name: string? = none
+  func sign_in(who: string) { name = who }
+}
+
+=== c/s8c.mos
+component App {
+  consume session
+  computed mail = greeting()
+  Column {
+    Button(on click => session.sign_in("Ana")) { "sign in" }
+    Text(mail)
+  }
+}
+func greeting() -> string needs { session } {
+  if let name = session.name { return "mail of $name" }
+  return "nobody is signed in"
+}
+service session {
+  state name: string? = none
+  func sign_in(who: string) { name = who }
+}
+
+=== c/s8d.mos
+component App {
+  consume session
+  async computed mail = load_mail()
+  Column {
+    Button(on click => session.sign_in("Ana")) { "sign in" }
+    Text(mail.value ?? "…")
+    Text(session.name ?? "nobody")
+  }
+}
+async func load_mail() -> string needs { session } {
+  if let name = session.name { return "mail of $name" }
+  return "nobody is signed in"
+}
+service session {
+  state name: string? = none
+  func sign_in(who: string) { name = who }
+}
+
+=== c/s8e.mos
+component App {
+  consume session
+  async computed mail = load_mail()
+  Column {
+    Button(on click => session.sign_in("Ana")) { "sign in" }
+    Text(mail.value ?? "…")
+  }
+  async func load_mail() -> string { return greeting() }
+}
+func greeting() -> string needs { session } {
+  if let name = session.name { return "mail of $name" }
+  return "nobody is signed in"
+}
+service session {
+  state name: string? = none
+  func sign_in(who: string) { name = who }
+}
+
+=== c/s8f.mos
+component App {
+  consume session
+  async computed mail = load_mail()
+  Column {
+    Button(on click => session.sign_in("Ana")) { "sign in" }
+    Text(mail.value ?? "…")
+  }
+  async func load_mail() -> string { return session.greeting() }
+}
+service session {
+  state name: string? = none
+  func sign_in(who: string) { name = who }
+  func greeting() -> string {
+    if let n = name { return "mail of $n" }
+    return "nobody is signed in"
+  }
+}
+
+=== c/s8g.mos
+context who: string = "nobody"
+component App {
+  state name = "nobody"
+  Column {
+    Button(on click => name = "Ana") { "sign in" }
+    provide who = name { Mail() }
+  }
+}
+component Mail {
+  consume who
+  async computed mail = load_mail()
+  Text(mail.value ?? "…")
+}
+async func load_mail() -> string needs { who } {
+  return "mail of $who"
+}
+
+=== c/s9a.mos
+export component App {
+  consume clock
+  state done = 0
+  Text("$done")
+  mount {
+    for i in 1..20000 {
+      done = i
+      await clock.sleep(0s)
+    }
+    print("counted to $done")
+  }
+}
+
+=== c/s9b.mos
+export component App {
+  consume clock
+  state done = 0
+  Text("$done")
+  mount {
+    await clock.sleep(300ms)
+    for i in 1..20000 {
+      done = i
+      await clock.sleep(0s)
+    }
+    print("counted to $done")
+  }
+}
+
+=== c/t17a.mos
+component App {
+  state open = true
+  state show = false
+  state k = 0
+  Column {
+    Button(on click { open = false; k = 1 }) { "close" }
+    if open { Text("old", on disappear => show = true) }
+    if show && k > 0 { Panel(name: "first") }
+    if !open { Panel(name: "second") }
+  }
+}
+component Panel {
+  property name: string
+  async computed content = load()
+  Text("$name ${content.value ?? 0}")
+  async func load() -> int { print("load $name"); return 0 }
+}
+
+=== c/t17b.mos
+component App {
+  state open = true
+  state show = false
+  state k = 0
+  computed c = show && k > 0
+  Column {
+    Button(on click { open = false; k = 1 }) { "close" }
+    if open { Text("old", on disappear => show = true) }
+    if c { Panel(name: "first") }
+    if !open { Panel(name: "second") }
+  }
+}
+component Panel {
+  property name: string
+  async computed content = load()
+  Text("$name ${content.value ?? 0}")
+  async func load() -> int { print("load $name"); return 0 }
+}
+
+=== c/t17c.mos
+app Main {
+  window First { Panel(name: "first") }
+  window Second { Panel(name: "second") }
+}
+component Panel {
+  consume window
+  property name: string
+  mount { print("$name made"); defer print("$name gone") }
+  Button(on click => window.close()) { name }
+}
+
+=== c/t18a.mos
+component App {
+  state n = 20
+  Column {
+    Button(on click => n = 30) { "30" }
+    Cell(number: n)
+  }
+}
+component Cell {
+  property number: int
+  async computed content = make()
+  Text("${content.value ?? 0}")
+  async func make() -> int { print("make cell $number"); return 1 }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect false
+}
+
+=== c/t19a.mos
+component App {
+  consume clock
+  Button(on click { await go() }) { "x" }
+  async func go() { return spawn tick() }
+  async func tick() { await clock.sleep(1s); print("tick") }
+}
+
+=== c/t19b.mos
+component App {
+  consume clock
+  Button(on click { await go() }) { "x" }
+  async func go() -> int { return spawn tick() }
+  async func tick() -> int { await clock.sleep(1s); print("tick"); return 1 }
+}
+
+=== c/t19c.mos
+component App {
+  consume clock
+  Button(on click { return spawn tick() }) { "x" }
+  async func tick() { await clock.sleep(1s); print("tick") }
+}
+
+=== c/t19d.mos
+component App {
+  consume clock
+  Button(on click { await go() }) { "x" }
+  async func go() { let t = spawn tick(); return t }
+  async func tick() { await clock.sleep(1s); print("tick") }
+}
+
+=== c/t19e.mos
+context unit: int = 0
+component App {
+  state n = 1
+  state open = true
+  state kept: () -> void = () => {}
+  Column {
+    provide unit = n {
+      if open { Child(n: n, on give(f) => kept = f) }
+    }
+    Button(id: "close", on click => open = false) { "close" }
+    Button(id: "more", on click => n += 1) { "more" }
+    Button(id: "call", on click => kept()) { "call" }
+  }
+}
+component Child {
+  property n: int
+  event give(f: () -> void)
+  consume unit
+  Text("$unit")
+  mount { give(() => print("property $n, context $unit")) }
+}
+test "x" {
+  let view = render App()
+  view.by_id("call").click()
+  view.by_id("close").click()
+  view.by_id("more").click()
+  view.by_id("call").click()
+  expect false
+}
+
+=== c/t19f.mos
+context unit: int = 0
+component App {
+  state n = 1
+  state open = true
+  state kept: () -> void = () => {}
+  Column {
+    if open {
+      provide unit = n { Child(n: n, on give(f) => kept = f) }
+    }
+    Button(id: "close", on click => open = false) { "close" }
+    Button(id: "more", on click => n += 1) { "more" }
+    Button(id: "call", on click => kept()) { "call" }
+  }
+}
+component Child {
+  property n: int
+  event give(f: () -> void)
+  consume unit
+  Text("$unit")
+  mount { give(() => print("property $n, context $unit")) }
+}
+test "x" {
+  let view = render App()
+  view.by_id("more").click()
+  view.by_id("call").click()
+  view.by_id("close").click()
+  view.by_id("more").click()
+  view.by_id("call").click()
+  expect false
+}
+
+=== c/t19g.mos
+component App {
+  consume clock
+  Button(on click { await go(); print("the handler goes on") }) { "x" }
+  async func go() { return spawn tick() }
+  async func tick() { await clock.sleep(1s); print("tick") }
+}
+test "x" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button).click()
+  clock.advance(2s)
+  expect false
+}
+
+=== c/t20a.mos
+component App {
+  Button(on click => print("x")) { "up" }
+  watch store.n needs { store } { print("n is ${store.n}") }
+}
+service store { state n = 1 }
+
+=== c/t20b.mos
+component App {
+  state k = 1
+  Button(on click => k += 1) { "up" }
+  watch k needs { store } { print("n is ${store.n}") }
+}
+service store { state n = 1 }
+
+=== c/t20c.mos
+component App {
+  consume clock
+  state step = 0
+  Text("$step")
+  watch step { print("step $step") }
+  mount {
+    let t = spawn work()
+    await t
+    step = 2
+  }
+  async func work() {
+    await clock.sleep(10ms)
+    step = 1
+  }
+}
+test "x" {
+  let clock = TestClock()
+  let _ = render App() with { clock }
+  clock.advance(10ms)
+  expect false
+}
+
+=== c/t38a.mos
+app Main { provide s = I(size: 7); window Main { App() } }
+component App {
+  consume s
+  Text("${s.size}")
+}
+service s { computed size: int = 1 }
+service I for s { property size: int }
+
+=== c/t5a.mos
+app Main { provide s = I(); window Main { App() } }
+component App {
+  consume s
+  Column { Text("${s.shown}"); Button(on click => s.up()) { "up" } }
+}
+service s {
+  state x = 1
+  computed shown = x + 1
+  func up()
+}
+service I for s { func up() { x += 1 } }
+
+=== c/t5b.mos
+app Main { provide s = I(); window Main { App() } }
+component App {
+  consume s
+  Column { Text("${s.shown}"); Button(on click => s.up()) { "up" } }
+}
+service s {
+  state x = 1
+  computed shown: int = x + 1
+  func up()
+}
+service I for s { func up() { x += 1 } }
+
+=== c/t5c.mos
+app Main { provide s = I(); window Main { App() } }
+component App {
+  consume s
+  func f() {
+    let a: string = s.shown
+    let b: List<bool> = s.shown
+    print("$a ${b.count}")
+  }
+  Button(on click => f()) { "up" }
+}
+service s {
+  state x = 1
+  computed shown = x + 1
+  func up()
+}
+service I for s { func up() { x += 1 } }
+
+=== c/t5d.mos
+component App {
+  consume s
+  func f() {
+    let a: string = s.shown
+    print("$a")
+  }
+  Button(on click => f()) { "up" }
+}
+service s {
+  state x = 1
+  computed shown = x + 1
+  func up()
+}
+
+=== c/t5e.mos
+app Main { provide s = I(); window Main { App() } }
+component App {
+  consume s
+  Column { Text("${s.first}"); Button(on click => s.up()) { "up" } }
+}
+service s {
+  state x = 1
+  state first = x + 1
+  func up()
+}
+service I for s { func up() { x += 1 } }
+
+=== c/t6a.mos
+app Main { provide s = I(); window Main { App() } }
+component App {
+  consume s
+  Button(on click => s.up()) { "x" }
+}
+service s {
+  state n = 1
+  func up() { n += 1 }
+  func save()
+}
+service I for s {
+  func up() { n -= 1; print("$n") }
+  func save() { }
+}
+
+=== c/t6b.mos
+app Main { provide s = I(); window Main { App() } }
+component App {
+  consume s
+  Button(on click => s.up()) { "x" }
+}
+service s {
+  state n = 1
+  func up() { n += 1 }
+  func save() { }
+}
+service I for s {
+  func up() { n -= 1; print("$n") }
+  func save() { }
+}
+
+=== c/t6c.mos
+app Main { provide s = I(); window Main { App() } }
+component App {
+  consume s
+  Text("${s.next()}")
+}
+service s {
+  state n = 1
+  func next() -> int { n += 1; return n }
+  func save()
+}
+service I for s {
+  func next() -> int = 3
+  func save() { }
+}
+
+=== c/t7a.mos
+component App {
+  consume s
+  Button(on click => print("${s.go()}")) { "x" }
+}
+service s {
+  func go() -> int = "text" + missing
+  func up()
+}
+service I for s {
+  func go() -> int = 1
+  func up() { }
+}
+
+=== c/t7b.mos
+component App {
+  consume s
+  Button(on click => print("${s.go()}")) { "x" }
+}
+service s {
+  func go() -> int = "text" + missing
+  func up()
+}
+
+=== c/t7c.mos
+app Main { provide s = J(); window Main { App() } }
+component App {
+  consume s
+  Button(on click => print("${s.go()}")) { "x" }
+}
+service s { func go() -> string = helper(); func up() }
+service I for s { func helper() -> string = "mine"; func up() { } }
+service J for s { func up() { } }
+
+=== c/t8a.mos
+component App {
+  consume s
+  Text("${s.first([4, 5]) ?? 0}")
+}
+service s { func first<T>(xs: List<T>) -> T? = xs.first }
+
+=== c/t8b.mos
+component App {
+  consume s
+  Text("${s.n}")
+}
+service s {
+  state n = pick([1], 2)
+  private func pick<T>(xs: List<T>, or: T) -> T = xs.first ?? or
+}
+
+=== c/t9a.mos
+app Main { provide s = I(); window Main { App() } }
+component App {
+  consume s
+  Column { Text("${s.last()}"); Button(on click => s.again()) { "again" } }
+}
+service s {
+  async computed x = load()
+  func last() -> int = x.value ?? 0
+  func again() { x.reload() }
+  async func load() -> int { return 1 }
+}
+service I for s { state x: Load<int, never> = .ready(9) }
+
+=== c/t9b.mos
+app Main { provide s = I(); window Main { App() } }
+component App {
+  consume s
+  Text(match s.x { case .ready(n) => "$n"; case _ => "…" })
+}
+service s {
+  async computed x = load()
+  async func load() -> int { return 1 }
+}
+service I for s { state x: Load<int, never> = .ready(9) }
+
+=== c/t_a_box_with_given_sizes_stands_for_the_root.mos
+component App {
+  Column {
+    Child(width: 300px, height: 50px)
+    Box(width: 200px) { Child(width: 100%, height: 20px) }
+  }
+}
+component Child {
+  if self.width > 250px { Box(width: 100%) { "wide ${self.width / 1px}" } } else { Box(width: 100%) { "narrow ${self.width / 1px}" } }
+  mount { print("${self.width / 1px}") }
+}
+test "x" {
+  let view = render App()
+  print(view.text)
+  expect false
+}
+/* log
+300
+200
+wide 300
+narrow 200
+*/
+
+=== c/t_a_default_service_sees_the_app_level.mos
+service unit { state name = "default"; func what() -> string = name }
+service Other for unit { state name = "other" }
+service Third for unit { state name = "third" }
+service store { consume unit; func what() -> string = unit.what() }
+component App {
+  Column {
+    provide unit = Other() { Child() }
+    Child()
+  }
+}
+component Child {
+  consume store, unit
+  Text("${store.what()} ${unit.what()}")
+}
+test "x" {
+  let view = render App()
+  print(view.text)
+  expect false
+}
+/* log
+default other
+default default
+*/
+
+=== c/t_a_default_service_sees_what_with_gives.mos
+service unit { state name = "default"; func what() -> string = name }
+service Other for unit { state name = "other" }
+service Third for unit { state name = "third" }
+service store { consume unit; func what() -> string = unit.what() }
+component App {
+  Column {
+    provide unit = Other() { Child() }
+    Child()
+  }
+}
+component Child {
+  consume store, unit
+  Text("${store.what()} ${unit.what()}")
+}
+test "x" {
+  let view = render App() with { unit: Third() }
+  print(view.text)
+  expect false
+}
+/* log
+third other
+third third
+*/
+
+=== c/t_a_frame_with_100_turns.mos
+component App {
+  state n = 0
+  Column {
+    for i in 0..<n key i { Step(i: i, on more => n = i + 2) }
+    Button(on click => n = 1) { "go" }
+  }
+}
+component Step {
+  property i: int
+  event more()
+  Text("$i")
+  mount { if i < 99 { more() } }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  print("100")
+  expect false
+}
+/* log
+100
+*/
+
+=== c/t_a_frame_with_101_turns.mos
+component App {
+  state n = 0
+  Column {
+    for i in 0..<n key i { Step(i: i, on more => n = i + 2) }
+    Button(on click => n = 1) { "go" }
+  }
+}
+component Step {
+  property i: int
+  event more()
+  Text("$i")
+  mount { if i < 100 { more() } }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  print("101")
+  expect false
+}
+/* log
+stops: turn.endless
+*/
+
+=== c/t_a_slot_gets_another_view_or_the_same.mos
+component App {
+  state n = 0
+  Column {
+    Button(on click => n += 1) { "more" }
+    Choose(n: n, one: Counter(label: "first")) { Counter(label: "second") }
+  }
+}
+component Choose {
+  property n: int
+  property one: View
+  property children: View
+  Card(children: if n < 2 { one } else { children })
+}
+component Card {
+  property children: View
+  Column { children }
+}
+component Counter {
+  property label: string
+  mount { print("made $label"); defer print("gone $label") }
+  Text(label)
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  print("--")
+  view.find(.button).click()
+  expect false
+}
+/* log
+made first
+--
+gone first
+made second
+*/
+
+=== c/t_blur_outer_because_removed.mos
+component App {
+  state open = true
+  Column(on blur => print("column blur"), on focus => print("column focus")) {
+    if open {
+      Box(on blur => print("box blur")) {
+        TextInput(value: "", label: "name", on change(_) => print("change"), on blur => print("blur"), on focus => print("focus"), on key(e) { print("key ${e.text}"); open = false; return true })
+      }
+    }
+  }
+  watch open { print("watch") }
+}
+test "x" {
+  let view = render App()
+  view.find(.text_field).focus()
+  view.type("a")
+  print("--")
+  expect false
+}
+/* log
+focus
+column focus
+key a
+watch
+column blur
+--
+*/
+
+=== c/t_dropped_operation.mos
+component App {
+  consume clock
+  state on = true
+  Column {
+    Button(on click => on = false) { "off" }
+    if on { Child() }
+  }
+}
+component Child {
+  consume clock
+  mount { defer print("mount defer"); await clock.sleep(1s); print("not reached") }
+  Text("child")
+}
+test "x" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "off").click()
+  clock.advance(2s)
+  expect false
+}
+/* log
+mount defer
+*/
+
+=== c/t_failed_keeps_the_value.mos
+component App {
+  state n = 1
+  async computed data = load(n)
+  Column {
+    Button(on click => n += 1) { "go" }
+    Text("${data.value ?? -1} ${data is .failed}")
+  }
+  async func load(n: int) -> Result<int, string> { if n == 2 { return .error("no") }; return .ok(n) }
+}
+test "x" {
+  let view = render App()
+  print(view.text)
+  view.find(.button).click()
+  print(view.text)
+  view.find(.button).click()
+  print(view.text)
+  expect false
+}
+/* log
+go
+1 false
+go
+1 true
+go
+3 false
+*/
+
+=== c/t_focus_last_call_counts.mos
+component App {
+  consume focus
+  Column {
+    Button(id: "go", on click { focus.to("a"); focus.to("b"); print("over") }) { "go" }
+    TextInput(id: "a", value: "", label: "a", on change(_) => print("change"), on focus => print("focus a"))
+    TextInput(id: "b", value: "", label: "b", on change(_) => print("change"), on focus => print("focus b"))
+  }
+}
+test "x" {
+  let view = render App()
+  view.by_id("go").click()
+  expect false
+}
+/* log
+over
+focus b
+*/
+
+=== c/t_focus_last_call_counts_clear.mos
+component App {
+  consume focus
+  Column {
+    Button(id: "go", on click { focus.to("a"); focus.clear(); print("over") }) { "go" }
+    TextInput(id: "a", value: "", label: "a", on change(_) => print("change"), on focus => print("focus a"))
+  }
+}
+test "x" {
+  let view = render App()
+  view.by_id("go").click()
+  expect false
+}
+/* log
+over
+*/
+
+=== c/t_focus_to_later_turn.mos
+component App {
+  consume focus
+  state n = 0
+  Column {
+    Button(on click { focus.to("f"); print("handler ends"); n += 1 }) { "go" }
+    TextInput(id: "f", value: "", label: "name", on change(_) => print("change"), on focus { print("focus $n") })
+  }
+  watch n { print("watch") }
+}
+test "x" {
+  let view = render App()
+  view.find(.button, "go").click()
+  expect false
+}
+/* log
+handler ends
+watch
+focus 1
+*/
+
+=== c/t_functions_in_inputs_never_differ.mos
+component App {
+  state n = 1
+  Column {
+    Button(on click => n += 1) { "more" }
+    Child(shown: () => print("$n"), n: n / 10)
+  }
+}
+component Child {
+  property shown: () -> void
+  property n: int
+  async computed data = load(shown, n)
+  Text("${data.value ?? 0}")
+  async func load(f: () -> void, n: int) -> int { print("load $n"); return n }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  view.find(.button).click()
+  expect false
+}
+/* log
+load 0
+*/
+
+=== c/t_loads_in_the_order_of_their_declarations.mos
+component App {
+  state n = 0
+  async computed one = load("one", n)
+  async computed two = load("two", n)
+  Button(on click => n += 1) { "${one.value ?? 0} ${two.value ?? 0}" }
+  async func load(name: string, n: int) -> int { print("$name $n"); return n }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect false
+}
+/* log
+one 0
+two 0
+one 1
+two 1
+*/
+
+=== c/t_map_async_edges.mos
+component App {
+  consume clock
+  mount {
+    let nothing = await empty().map_async(async n => n, at_once: 3)
+    print("empty ${nothing.count}")
+    let one = await [1, 2].map_async(async n => { print("begin $n"); await clock.sleep(10ms); print("end $n"); return n }, at_once: 0)
+    print("one ${one.count}")
+    let many = await [1, 2].map_async(async n => { print("begin $n"); await clock.sleep(10ms); print("end $n"); return n }, at_once: 9)
+    print("many ${many.count}")
+  }
+  "app"
+  func empty() -> List<int> = []
+}
+test "x" {
+  let clock = TestClock()
+  let _ = render App() with { clock }
+  clock.advance(1s)
+  expect false
+}
+/* log
+empty 0
+begin 1
+end 1
+begin 2
+end 2
+one 2
+begin 1
+begin 2
+end 1
+end 2
+many 2
+*/
+
+=== c/t_names_of_a_kept_item_in_the_same_pass.mos
+component App {
+  state items = [1]
+  Column {
+    Button(on click => items = [2]) { "go" }
+    for item in items key item % 1 { if item == 2 { Panel(name: "in the item") } }
+    if items[0] == 2 { Panel(name: "behind it") }
+  }
+}
+component Panel {
+  property name: string
+  async computed content = load()
+  Text(name)
+  async func load() -> int { print("$name is made"); return 1 }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect false
+}
+/* log
+in the item is made
+behind it is made
+*/
+
+=== c/t_new_items_before_kept_ones.mos
+component App {
+  state items = [(1, 0), (2, 1)]
+  Column {
+    Button(on click => items = [(1, 5), (3, 1), (11, 2)]) { "go" }
+    for (item, at) in items key item { Row { Text("$item"); if at == 5 { Panel(name: "$item at $at") }; if item > 2 { Panel(name: "new $item") } } }
+  }
+}
+component Panel {
+  property name: string
+  async computed content = load()
+  Text(name)
+  async func load() -> int { print("$name is made"); return 1 }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect false
+}
+/* log
+new 3 is made
+new 11 is made
+1 at 5 is made
+*/
+
+=== c/t_operand_before_await.mos
+component App {
+  consume clock
+  state n = 1
+  Button(on click => n = 10) { "ten" }
+  mount { print("${n + await slow(5) + n}") }
+  mount { let a = n; let b = await slow(5); print("${a + b + n}") }
+  async func slow(x: int) -> int { await clock.sleep(1s); return x }
+}
+test "x" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button).click()
+  clock.advance(2s)
+  expect false
+}
+/* log
+16
+16
+*/
+
+=== c/t_operation_finishes_after_turn.mos
+component App {
+  consume files
+  Button(on click {
+    spawn read("a")
+    spawn read("b")
+    print("handler ends")
+  }) { "go" }
+  watch 1 { print("never") }
+  async func read(name: string) {
+    let r = await files.read(name)
+    if let .ok(t) = r { print("$name $t") } else { print("$name no") }
+  }
+}
+test "x" {
+  let view = render App()
+  view.find(.button, "go").click()
+  expect false
+}
+/* log
+handler ends
+a no
+b no
+*/
+
+=== c/t_resize_comes_after_the_sizes.mos
+component App {
+  state wide = false
+  Column {
+    Button(on click => wide = true) { "go" }
+    Box(width: if wide { 300px } else { 200px }) { Child() }
+  }
+}
+component Child {
+  Box(width: 100%, height: 10px, on resize(size) => print("resize ${size.width / 1px} own ${self.width / 1px}")) { "x" }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect false
+}
+/* log
+resize 200 own 200
+resize 300 own 300
+*/
+
+=== c/t_resize_sets_both_in_one_turn.mos
+component App {
+  "x"
+  watch (window.width, window.height) { print("${window.width} ${window.height}") }
+}
+test "x" {
+  let view = render App()
+  view.resize(500px, 400px)
+  expect false
+}
+/* log
+500px 400px
+*/
+
+=== c/t_return_in_mount.mos
+component App {
+  state open = true
+  Column {
+    Button(on click => open = false) { "close" }
+    if open { Part() }
+  }
+}
+component Part {
+  property done: bool = true
+  Text("part")
+  mount {
+    defer print("first")
+    if done { return }
+    defer print("second")
+  }
+}
+test "x" {
+  let view = render App()
+  print("--")
+  view.find(.button).click()
+  expect false
+}
+
+=== c/t_stop_in_arrange.mos
+layout Bad(n: int) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    print("arrange $n")
+    return Size(10px * (10 / (1 - n)), 10px)
+  }
+}
+component App {
+  state n = 0
+  Column {
+    Button(on click => n += 1) { "go" }
+    Bad(n: n) { Text("a") }
+    Child()
+  }
+  watch n { print("watch $n") }
+}
+component Child {
+  Text("child", on disappear => print("never"))
+  mount { defer print("never"); print("mount") }
+}
+test "x" {
+  let view = render App()
+  print("--")
+  view.find(.button).click()
+  print("never")
+}
+/* log
+arrange 0
+mount
+--
+watch 1
+arrange 1
+stops: int.divide_by_zero
+(`arrange 0` can come more than once)
+*/
+
+=== c/t_stop_in_child_that_goes.mos
+component App {
+  state xs = [1]
+  Column {
+    Button(on click => xs = []) { "go" }
+    if !xs.is_empty { Card { Text("${xs[0]}") } }
+  }
+}
+component Card {
+  property children: View
+  Box { children }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect view.text == "go"
+  expect false
+}
+/* log
+*/
+
+=== c/t_stop_in_condition_that_goes.mos
+component App {
+  state xs = [1]
+  Column {
+    Button(on click => xs = []) { "go" }
+    if !xs.is_empty { Text("${xs[0]}") }
+    if xs.count > 0 { Child(x: xs[0]) }
+    for i in 0..<xs.count { Text("${xs[i]}") }
+  }
+}
+component Child {
+  property x: int
+  Text("$x")
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  expect view.text == "go"
+  expect false
+}
+/* log
+*/
+
+=== c/t_stop_in_defer.mos
+component App {
+  state on = true
+  Column {
+    Button(on click => on = false) { "go" }
+    if on { Child() }
+  }
+}
+component Child {
+  Text("x", on disappear => print("disappear"))
+  mount { defer print("never"); defer { print("before"); panic("in defer") }; defer print("last runs first") }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+}
+/* log
+disappear
+last runs first
+before
+stops: program.panic
+*/
+
+=== c/t_stop_in_defer_of_cancelled.mos
+component App {
+  consume clock
+  state on = true
+  Column {
+    Button(on click => on = false) { "go" }
+    if on { Child() }
+  }
+}
+component Child {
+  consume clock
+  Text("x", on disappear => print("never"))
+  mount { defer print("never"); defer panic("in defer"); await clock.sleep(1s) }
+  mount { defer print("other cancelled first"); await clock.sleep(1s) }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+}
+/* log
+other cancelled first
+stops: program.panic
+*/
+
+=== c/t_stop_in_handler_no_defers.mos
+component App {
+  consume clock
+  state on = true
+  Column(on disappear => print("never")) {
+    Button(on click { defer print("never"); on = false; spawn slow(); boom() }) { "go" }
+    if on { Child() }
+  }
+  async func slow() { defer print("never"); await clock.sleep(1s) }
+  func boom() { defer print("never"); panic("boom") }
+}
+component Child {
+  Text("x", on disappear => print("never"))
+  mount { defer print("never") }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+}
+/* log
+stops: program.panic
+*/
+
+=== c/t_stop_in_paint.mos
+draw Bad(n: int) {
+  func paint(canvas: Canvas, size: Size) {
+    print("paint $n")
+    print("${10 / (1 - n)}")
+  }
+}
+component App {
+  state n = 0
+  Column {
+    Button(on click => n += 1) { "go" }
+    Bad(n: n, width: 10px, height: 10px)
+    Child()
+  }
+  watch n { print("watch $n") }
+}
+component Child {
+  Text("child", on disappear => print("never"))
+  mount { defer print("never"); print("mount") }
+}
+test "x" {
+  let view = render App()
+  print("--")
+  view.find(.button).click()
+  print("after")
+  expect false
+}
+/* log
+mount
+paint 0
+10
+--
+watch 1
+paint 1
+stops: int.divide_by_zero
+*/
+
+=== c/t_strange_times.mos
+component App {
+  consume clock
+  mount { spawn after("nan", 1ms * (0.0 / 0.0)); spawn after("negative", -5ms); spawn after("never", 1ms * (1.0 / 0.0)); spawn after("zero", 0ms) }
+  async func after(name: string, time: Duration) { await clock.sleep(time); print(name) }
+  "app"
+}
+test "x" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  print("--")
+  clock.advance(1s)
+  clock.advance(1ms * 1.0e12)
+  expect false
+}
+/* log
+--
+nan
+negative
+zero
+*/
+
+=== c/t_ten_thousand_and_one_moments.mos
+component App {
+  consume clock
+  "app"
+  mount { for _ in 1..10001 { await clock.sleep(0s) } }
+}
+test "x" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  clock.advance(1ms)
+  print("10001")
+  expect false
+}
+/* log
+stops: turn.endless
+*/
+
+=== c/t_ten_thousand_moments.mos
+component App {
+  consume clock
+  "app"
+  mount { for _ in 1..10000 { await clock.sleep(0s) } }
+}
+test "x" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  clock.advance(1ms)
+  print("10000")
+  expect false
+}
+/* log
+10000
+*/
+
+=== c/t_the_old_block_goes_first.mos
+component App {
+  state n = 0
+  Column {
+    Button(on click => n += 1) { "go" }
+    if n % 2 == 0 { Panel(name: "even") } else { Panel(name: "odd") }
+    match n { case 0 => Panel(name: "zero") case _ => Panel(name: "more") }
+  }
+}
+component Panel {
+  property name: string
+  async computed content = load()
+  Text(name, on disappear => print("$name goes"))
+  async func load() -> int { print("$name is made"); return 1 }
+}
+test "x" {
+  let view = render App()
+  print("--")
+  view.find(.button).click()
+  expect false
+}
+/* log
+even is made
+zero is made
+--
+even goes
+odd is made
+zero goes
+more is made
+*/
+
+=== c/t_two_routes_with_one_component.mos
+app Main {
+  route "/" => Page(name: "a")
+  route "/b" => Page(name: "b")
+  window Main { Frame() }
+}
+component Frame {
+  consume router
+  Column { Button(on click => router.push("/b")) { "b" }; Router() }
+}
+component Page {
+  property name: string
+  state made = name
+  Text("$name $made")
+  mount { print("mount $name"); defer print("end $name") }
+}
+
+=== c/t_views_wait_until_nothing_starts.mos
+component App {
+  state a = 0
+  state b = 0
+  Column {
+    Button(on click => a = 1) { "go" }
+    if b > 0 { Panel() }
+  }
+  watch b { if b == 1 { b = 0 } }
+  watch a { b = 1 }
+}
+component Panel {
+  async computed content = load()
+  Text("${content.value ?? 0}")
+  async func load() -> int { print("made"); return 1 }
+}
+test "x" {
+  let view = render App()
+  view.find(.button).click()
+  print("--")
+  expect false
+}
+/* log
+--
+*/
+
+=== c/t_waits_for_a_cancelled_task.mos
+service keeper {
+  state work: (async () -> int)? = none
+  func keep(f: async () -> int) { work = f }
+}
+component App {
+  state open = true
+  state runs = true
+  Column {
+    Button(id: "close", on click => open = false) { "close" }
+    Button(id: "end", on click => runs = false) { "end" }
+    if open { Editor() }
+    if runs { Runner() }
+  }
+}
+component Editor {
+  consume keeper, clock
+  Text("editor")
+  mount { keeper.keep(async () => { defer print("the work ends"); await clock.sleep(1s); return 1 }) }
+}
+component Runner {
+  consume keeper
+  Text("runner")
+  mount {
+    defer print("the runner ends")
+    if let f = keeper.work { let n = await f(); print("got $n") }
+  }
+}
+test "x" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.by_id("close").click()
+  print("-- closed")
+  clock.advance(2s)
+  print("-- later")
+  view.by_id("end").click()
+  expect false
+}
+
+=== c/terminal.py
+"""Runs a program with `mosaic run --target terminal` in a terminal of its own, ends it after some seconds, and prints what it wrote last:
+`python3 terminal.py FILE SECONDS`. $MOSAIC is the command."""
+import fcntl, os, pty, re, select, struct, subprocess, sys, tempfile, termios, time
+
+file, seconds = sys.argv[1], float(sys.argv[2])
+master, slave = pty.openpty()
+fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+errors = tempfile.TemporaryFile()
+begin, shown = time.time(), b""
+command = [os.environ.get("MOSAIC", "mosaic"), "run", file, "--target", "terminal"]
+child = subprocess.Popen(command, stdin=slave, stdout=slave, stderr=errors, start_new_session=True, env={**os.environ, "TERM": "xterm-256color"})
+os.close(slave)
+while child.poll() is None and time.time() - begin < seconds:
+    if select.select([master], [], [], 0.05)[0]:
+        try:
+            shown += os.read(master, 65536)
+        except OSError:
+            break
+print("it still runs" if child.poll() is None else f"it has ended with {child.returncode}", f"after {time.time() - begin:.0f} s")
+if child.poll() is None:
+    child.terminate()
+try:
+    child.wait(5)
+except subprocess.TimeoutExpired:
+    child.kill()
+errors.seek(0)
+print("errors:", errors.read().decode(errors="replace").strip())
+text = re.sub(rb"\x1b\[[0-9;?<>=]*[a-zA-Z]|\x1b[()][A-Z0-9]|\x1b\][^\x07]*\x07", b" ", shown).decode(errors="replace")
+print("shown last:", re.sub(r"\s+", " ", text)[-60:])
+
+=== c/u1a.mos
+app Main {
+  window Editor { Text("the work of a day") }
+  window Settings { Panel() }
+}
+component Panel {
+  consume window
+  Button(on click => window.close()) { "Close" }
+}
+
+=== c/u1c.mos
+app Main {
+  window Editor { Text("the work of a day") }
+  window Settings { Panel() }
+}
+component Panel {
+  consume window
+  Button(on click => window.set_title("Settings of the app")) { "Name" }
+}
+
+=== c/v32b.mos
+component App {
+  consume clock
+  Button(on click { let _ = spawn tick(); await clock.sleep(1s) }) { "x" }
+  async func tick() { await clock.sleep(1s) }
+}
+async func save() { }
+test "a" { let _ = spawn save() }
+test "b" { spawn save() }
+test "c" { await save() }
+
+=== c/v32d.mos
+component App {
+  consume clock
+  Button(on click { defer tick(); await clock.sleep(1s) }) { "x" }
+  async func tick() { await clock.sleep(1s) }
+}
+
+=== c/w15a.mos
+component App {
+  consume clock
+  state n = 0
+  mount { while true { n += 1; clock.sleep(1s) } }
+  Text("$n")
+}
+
+=== c/w15b.mos
+component App {
+  consume clock
+  state n = 0
+  mount { while true { n += 1; await clock.sleep(1s) } }
+  Text("$n")
+}
+
+=== c/w15e.mos
+component App {
+  consume clock
+  state n = 0
+  mount { clock.sleep(1s); n = 1 }
+  Text("$n")
+}
+
+=== c/w15f.mos
+component App {
+  consume clock
+  state n = 0
+  async func later() { clock.sleep(1s); n = 1 }
+  Button(on click => later()) { "$n" }
+}
+
+=== c/w15g.mos
+component App {
+  state n = 0
+  mount { while true { n += 1 } }
+  Text("$n")
+}
+
+=== c/w15h.mos
+component App {
+  consume clock
+  state n = 0
+  Button(on click { while true { n += 1; clock.sleep(1s) } }) { "$n" }
+}
+
+=== c/x43a.mos
+component App {
+  watch window.height { print("height ${window.height / 1px}") }
+  Box(width: 100%, height: 50px)
+}
+
+=== c/x43d.mos
+app Main { window Main { App() } }
+component App {
+  watch window.height { print("height ${window.height / 1px}") }
+  mount { print("made at ${window.height / 1px}") }
+  Box(width: 100%, height: 50px)
+}

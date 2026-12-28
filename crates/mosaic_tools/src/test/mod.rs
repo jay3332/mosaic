@@ -15,24 +15,22 @@ use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, FileId, SourceMap, Span, obj};
 use mosaic_interp::tools::{Outcome, TestOptions, TestResult, run_tests};
-use mosaic_interp::{Code, Warning};
+use mosaic_interp::{Code, Trap, Warning};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_syntax::ast::ItemKind;
 
-use crate::answer::{Answer, Exit, Failure};
+use crate::answer::{Answer, Exit, Failure, there_are};
 use crate::report::{self, View, count};
-use crate::stage::Refusal;
+use crate::stage::{OwnFonts, Refusal};
 use crate::style::{Style, printable};
-use crate::workspace::{Workspace, one_path};
+use crate::workspace::Workspace;
 
-/// Steps after which a test counts as endless. That is some seconds, and doesn't depend on the machine.
-const STEPS: u64 = 500_000_000;
-/// The same in time, for what isn't counted in steps.
-const TIME: Duration = Duration::from_secs(60);
+/// Steps after which a test counts as endless. That is some seconds. The time itself doesn't count, because it isn't the same on every machine.
+pub(crate) const STEPS: u64 = 500_000_000;
 /// What every test has in place of `clock` and `random`, whether the program names them or not.
-const GIVEN: [&str; 2] = ["TestClock", "TestRandom"];
+pub(crate) const GIVEN: [&str; 2] = ["TestClock", "TestRandom"];
 /// As many lines of a window as a text shows.
 const LINES: usize = 40;
 /// As many characters of a value as a text shows.
@@ -80,7 +78,7 @@ pub fn run(
     place: Option<&Path>,
     filter: Option<&str>,
 ) -> Result<Tested, Refusal> {
-    let files = files(workspace, place);
+    let files = workspace.files_in(place);
     let program = program(workspace, &files)?;
     let own: Vec<&str> = program
         .tests
@@ -92,7 +90,7 @@ pub fn run(
         && !own.is_empty()
         && !own.iter().any(|name| name.contains(filter))
     {
-        return Err(no_such_test(workspace, &own, filter).into());
+        return Err(no_such_test(&workspace.name(), &own, filter).into());
     }
     let subject = format!("{}, {}", workspace.name(), count(files.len(), "file"));
     let mut tested = Tested {
@@ -109,17 +107,14 @@ pub fn run(
     if own.is_empty() {
         return Ok(tested);
     }
-    let folders = files.iter().filter_map(|file| {
-        let folder = workspace.place(*file)?.parent()?;
-        Some((*file, folder.to_owned()))
-    });
-    let folders: HashMap<FileId, PathBuf> = folders.collect();
+    let folders = folders(workspace, &files);
     let options = TestOptions {
         filter: filter.map(str::to_owned),
         files,
-        time_limit: TIME,
+        time_limit: Duration::MAX,
         step_limit: Some(STEPS),
         folders,
+        own_fonts: OwnFonts::of(workspace).read(),
         ..TestOptions::default()
     };
     let report = run_tests(&program, workspace.sources(), &options, &mut |_| {});
@@ -134,25 +129,6 @@ pub fn run(
             || !result.new_pictures.is_empty()
     });
     Ok(tested)
-}
-
-/// The modules of the package that are meant.
-fn files(workspace: &Workspace, place: Option<&Path>) -> Vec<FileId> {
-    let all: Vec<FileId> = workspace.files().collect();
-    let Some(place) = place.map(one_path) else {
-        return all;
-    };
-    let is_meant = |file: &FileId| {
-        let found = workspace.place(*file);
-        found.is_some_and(|found| found.starts_with(&place))
-    };
-    let some: Vec<FileId> = all.iter().copied().filter(is_meant).collect();
-    // `mosaic.toml` stands for the whole package.
-    if some.is_empty() && place.ends_with("mosaic.toml") {
-        all
-    } else {
-        some
-    }
 }
 
 /// All `test` blocks of some files.
@@ -193,22 +169,42 @@ fn program(workspace: &Workspace, files: &[FileId]) -> Result<Program, Refusal> 
     Ok(opt(program, &OptOptions::default()))
 }
 
-fn no_such_test(workspace: &Workspace, all: &[&str], filter: &str) -> Failure {
-    let name = workspace.name();
-    let failure = Failure::usage(format!("no test of {name} has `{filter}` in its name"));
-    if let Some(close) = closest(filter, all.iter().copied()) {
-        return failure.hint(format!("Is it `{close}`?"));
+/// That no test of a package or a file has this in its name.
+pub(crate) fn no_such_test(of: &str, all: &[&str], filter: &str) -> Failure {
+    let failure = Failure::usage(format!("no test of {of} has `{filter}` in its name"));
+    match closest(filter, all.iter().copied()) {
+        Some(close) => failure.hint(format!("Is it `{close}`?")),
+        None => failure.hint(there_are(all.len(), &listed(all))),
     }
-    let named: Vec<String> = all
-        .iter()
-        .take(LISTED)
-        .map(|name| format!("`{name}`"))
-        .collect();
+}
+
+/// The names of tests in a message: `a long name`, `no name` and 3 more.
+pub(crate) fn listed(all: &[&str]) -> String {
+    let named = all.iter().take(LISTED).map(|name| format!("`{name}`"));
+    let named: Vec<String> = named.collect();
     let more = match all.len().saturating_sub(LISTED) {
         0 => String::new(),
         more => format!(" and {more} more"),
     };
-    failure.hint(format!("There are {}{more}.", named.join(", ")))
+    named.join(", ") + &more
+}
+
+/// The folder of each of some files, where the pictures are that tests compare with.
+pub(crate) fn folders(workspace: &Workspace, files: &[FileId]) -> HashMap<FileId, PathBuf> {
+    let folders = files.iter().filter_map(|file| {
+        let folder = workspace.place(*file)?.parent()?;
+        Some((*file, folder.to_owned()))
+    });
+    folders.collect()
+}
+
+/// What stopped a test, for people.
+pub(crate) fn what(trap: &Trap) -> &str {
+    match (trap.code(), trap.sides()) {
+        (Code::TestExpect, _) | (_, Some(_)) => "this isn't true",
+        (Code::Interrupted, _) => "this doesn't end, or needs far too long",
+        _ => trap.message(),
+    }
 }
 
 impl Tested {
@@ -227,16 +223,9 @@ impl Tested {
             return None;
         };
         let trap = &failure.trap;
-        let message = match (trap.code(), trap.sides()) {
-            (Code::TestExpect, _) | (_, Some(_)) => "this isn't true".to_owned(),
-            (Code::Interrupted, _) if result.time < TIME => {
-                "this doesn't end, or needs far too long".to_owned()
-            }
-            _ => trap.message().to_owned(),
-        };
         let span = trap.span().filter(|span| *span != Span::default());
         let span = span.unwrap_or(result.span);
-        let mut found = Diagnostic::error(trap.code().name(), span, message);
+        let mut found = Diagnostic::error(trap.code().name(), span, what(trap));
         let has = |block: &Span, inner: Span| {
             block.file == inner.file && block.start <= inner.start && inner.end <= block.end
         };
@@ -248,16 +237,22 @@ impl Tested {
     }
 
     fn failure_text(&self, result: &TestResult, style: Style) -> String {
-        let (Outcome::Failed(failure), Some(problem)) = (&result.outcome, self.problem(result))
+        let (Outcome::Failed(failure), Some(mut problem)) = (&result.outcome, self.problem(result))
         else {
             return String::new();
         };
+        // What is on the screen stands in lines of its own, below the place.
+        let below = problem.message.find('\n');
+        let below = below.map(|at| problem.message.split_off(at));
         let mut out = format!(
             "{} {}\n",
             style.error("failed:"),
             style.bold(&printable(&result.name))
         );
         out += &report::text(&self.sources, &problem, style);
+        if let Some(below) = below {
+            lines(&mut out, &below[1..]);
+        }
         if let Some([left, right]) = failure.trap.sides() {
             let (left, right) = apart(left, right);
             let _ = writeln!(out, "  left:  {}", printable(&left));
@@ -276,7 +271,7 @@ impl Tested {
         }
         for screen in &failure.screens {
             let _ = writeln!(out, "  on the screen:");
-            lines(&mut out, screen);
+            lines(&mut out, &without_closed(screen));
         }
         out
     }
@@ -310,7 +305,11 @@ impl Tested {
         };
         list("pictures", places(&failure.pictures));
         list("printed", result.printed.clone());
-        list("screens", failure.screens.clone());
+        let screens = failure.screens.iter();
+        list(
+            "screens",
+            screens.map(|screen| without_closed(screen)).collect(),
+        );
         Some(Json::Obj(fields))
     }
 
@@ -435,6 +434,17 @@ fn places(all: &[PathBuf]) -> Vec<String> {
     all.iter().map(|place| crate::files::shown(place)).collect()
 }
 
+/// A screen without its layers that are closed, such as the hint of each button. Nobody sees them, and there are many.
+fn without_closed(screen: &str) -> String {
+    let is_closed = |line: &str| line.ends_with(" closed") || line.ends_with(" closed hidden");
+    let mut out = String::with_capacity(screen.len());
+    for line in screen.lines().filter(|line| !is_closed(line)) {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
 /// Lines of something below a heading, as many as somebody reads.
 fn lines(out: &mut String, text: &str) {
     let all = text.lines().count();
@@ -447,7 +457,7 @@ fn lines(out: &mut String, text: &str) {
 }
 
 /// Both sides of a comparison. Of long ones only the part around the first difference.
-fn apart(left: &str, right: &str) -> (String, String) {
+pub(crate) fn apart(left: &str, right: &str) -> (String, String) {
     let is_long = |text: &str| text.chars().count() > VALUE;
     if !is_long(left) && !is_long(right) {
         return (left.to_owned(), right.to_owned());

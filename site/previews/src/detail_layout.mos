@@ -23,7 +23,6 @@ export component Preview {
         items: boats,
         key: b => b.name,
         row: b => ListRow(title: b.name, text: b.place),
-        selectable: true,
         selected: open,
         on select(b) => open = b.name,
       )

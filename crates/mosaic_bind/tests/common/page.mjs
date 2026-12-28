@@ -2,7 +2,7 @@
 // their names, and nothing from elsewhere. The module calls `end(code, text)`, which is what this program does then.
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, join, sep } from 'node:path';
 
 const [, , folder, script] = process.argv;
@@ -37,7 +37,7 @@ const server = createServer((request, response) => {
   }
   let file;
   try { file = realpathSync(join(project, path)) } catch {}
-  if (!file?.startsWith(project + sep)) return response.writeHead(404).end();
+  if (!file?.startsWith(project + sep) || !statSync(file).isFile()) return response.writeHead(404).end();
   let text = readFileSync(file, extname(file) in types ? 'utf8' : undefined);
   // A page can't load older packages without help. This is what tools make of them.
   const isOld = path.includes('/node_modules/') && /\.c?js$/.test(path) && !/^\s*(import|export)\b/m.test(text) && /\bexports\b/.test(text);

@@ -82,6 +82,8 @@ pub(crate) struct NodeView {
     pub root: Option<Rc<Root>>,
     /// The instances that know their size from this node.
     pub sized: RefCell<Vec<Rc<Scope>>>,
+    /// The instances that know from this node whether the pointer, a press or the focus is in them.
+    pub asking: RefCell<Vec<Rc<Scope>>>,
     /// For what is in it, if it has another theme.
     pub level: Option<Rc<Level>>,
     /// It didn't have its `appear` yet.
@@ -293,6 +295,7 @@ impl Item {
                 item.dissolve();
             }
             node.sized.take();
+            node.asking.take();
             node.gestures.take();
         }
     }

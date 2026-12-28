@@ -14,7 +14,7 @@ cargo run -p mosaic_cli -- check garden --watch
 |---|---|
 | `src/commands.rs` | The table of commands, with their arguments, options, help and example |
 | `src/commands/` | What each command does: usually opening a package and giving an answer of `mosaic_tools` |
-| `src/arguments.rs` | Reads words with that table. What isn't in it is answered with the most similar thing that is |
+| `src/arguments.rs` | Reads words with that table. What isn't in it is answered with the most similar thing that is, and what people know from other tools with what to do here (`dev`, `publish`, `render`) |
 | `src/output.rs` | Writes answers as text or JSON, with colors only on terminals, and stops quietly when nobody reads anymore |
 | `src/help.rs` | `help`, `--help` and `--version`, made from the table |
 | `src/complete.rs`, `src/scripts/` | Completion in bash, zsh and fish. The scripts ask the program itself, so they never go out of date |
@@ -24,10 +24,12 @@ cargo run -p mosaic_cli -- check garden --watch
 1. Write what it does in `mosaic_tools`, as a function that gives a value with the trait `Answer` or a `Failure`.
 2. Add an entry to `COMMANDS`, and a function that takes the `Call` and gives that value to `Output::answer`. Help, completion, suggestions for
    misspelled words, `--json`, colors and the number that the program ends with follow from that.
-   A command that shows a program takes its options from `commands/seeing.rs`, where those for what is around it are defined once.
+   A command that shows a program takes its options from `commands/seeing.rs`, where those for what is around it are defined once. `seeing::open` finds
+   what is meant: something that is shown by itself, or a program that is running.
 3. Test it in `tests/program/`, which runs the real program in folders of its own.
 
-A command that waits for something else to exist isn't in the table until it does.
+A command that waits for something else to exist isn't in the table until it does. `MISSING` in `src/arguments.rs` says what helps until then; a test fails
+when a command is in both.
 
 ## What others rely on
 
@@ -35,6 +37,8 @@ A command that waits for something else to exist isn't in the table until it doe
   couldn't do its work.
 - With `--json`, exactly one JSON value on standard output, also for failures; with `--watch`, one for each check, each on its own line.
 - Without it, answers are on standard output and failures on standard error.
+- `lsp` and `mcp` say on standard error what they wait for if a person has started them in a terminal, and nothing otherwise.
+- `build` says on standard error that it still works, after 5 seconds in a terminal and after 20 elsewhere, but never with `--json`.
 
 ## Tests
 

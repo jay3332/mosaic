@@ -262,6 +262,7 @@ impl Runtime {
         scope: Option<&Rc<Scope>>,
         args: &[Value],
     ) -> Result<bool, Trap> {
+        self.begin_handler(func);
         let mut args = args.to_vec();
         let chunk = self.compiled(func)?;
         if chunk.is_async {
@@ -342,16 +343,21 @@ impl Runtime {
 
     /// `focus.to` and `focus.clear`: remembered until the turn is over. Belongs to the component that called.
     pub(crate) fn request_focus(&mut self, id: Option<Str>) {
-        let caller = self
-            .stack
-            .frames
-            .iter()
-            .rev()
-            .filter_map(|frame| frame.scope.as_ref());
-        let caller = caller
+        self.wanted_focus = Some((id, self.caller().cloned()));
+    }
+
+    /// The window that `window.close` is about: that of the component that called, or the first one without any.
+    pub(crate) fn window_of_caller(&self) -> u32 {
+        self.caller().map_or(0, |caller| caller.inst().window)
+    }
+
+    /// The innermost component whose code runs.
+    fn caller(&self) -> Option<&Rc<Scope>> {
+        let frames = self.stack.frames.iter().rev();
+        let scopes = frames.filter_map(|frame| frame.scope.as_ref());
+        scopes
             .map(|scope| scope.instance())
-            .find(|scope| scope.plan.implements.is_none());
-        self.wanted_focus = Some((id, caller.cloned()));
+            .find(|scope| scope.plan.implements.is_none())
     }
 
     /// Gives the focus to where the turn wanted it.

@@ -95,7 +95,10 @@ impl<'p> Gen<'p> {
                 let fixed = fixed.expect("it was made");
                 self.again(o, "arranging", vec![el.into(), fixed.into()], *func);
             }
-            CompKind::Draw(func) => self.again(o, "drawing", vec![el.into()], *func),
+            CompKind::Draw(func) => match program.comps[comp].pixel {
+                Some(pixel) => self.shading(o, el, comp, pixel),
+                None => self.again(o, "drawing", vec![el.into()], *func),
+            },
             CompKind::Platform(impls) => {
                 let class = class_for_web(impls).expect("others have no instance");
                 self.platform_view(o, el, comp, class);
@@ -129,6 +132,17 @@ impl<'p> Gen<'p> {
         let paint = self.member_func(func).expect("a function of the instance");
         self.declare_functions();
         args.push(paint.into());
+        self.paints_again(o, function, args, func);
+    }
+
+    /// The same for a function with these arguments.
+    pub(in crate::code) fn paints_again(
+        &mut self,
+        o: Var,
+        function: &'static str,
+        args: Vec<js::Expr>,
+        func: FuncId,
+    ) {
         let bits = self.bits_of_function(func);
         let made = self.call(function, args, self.program.funcs[func].span);
         if bits == 0 {

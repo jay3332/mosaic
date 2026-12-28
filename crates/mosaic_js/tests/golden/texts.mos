@@ -1,0 +1,8 @@
+//! How large a text is, which the browser says.
+
+func main_label(text: string) -> string {
+  let size = Font(size: 14px).measure(text, width: 200px, max_lines: 2)
+  return "${size.width} by ${size.height} in ${size.lines} lines"
+}
+
+func main_natural(text: string) -> px = Font("Inter", weight: 600).measure(text).width

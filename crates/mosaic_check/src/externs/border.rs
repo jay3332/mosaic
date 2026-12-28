@@ -55,7 +55,7 @@ impl Checker<'_> {
             }
             Ty::Void if at == At::Result => Ok(()),
             Ty::Char | Ty::Color if lang != Lang::Wasm => Ok(()),
-            Ty::Char | Ty::Color => refused(
+            Ty::Char | Ty::Color | Ty::Opaque(_) if lang == Lang::Wasm => refused(
                 "functions in WebAssembly only know numbers, `bool`, `string` and `Bytes`".into(),
             ),
             Ty::List(item) => {
@@ -172,7 +172,13 @@ impl Checker<'_> {
                     return refused(format!("{name} can't call functions of a Mosaic program"));
                 }
                 if at != At::Argument {
-                    return refused("a function can only be given as an argument".into());
+                    return refused(match lang {
+                        Lang::Js if at != At::Property => {
+                            "a function can only be an argument or a result, not a part of something"
+                                .into()
+                        }
+                        _ => "a function can only be given as an argument".into(),
+                    });
                 }
                 let (params, ret) = (params.clone(), *ret);
                 params.into_iter().try_for_each(&mut inside)?;

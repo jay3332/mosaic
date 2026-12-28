@@ -572,7 +572,7 @@ fn static_styles_are_constants() {
 }
 
 #[test]
-fn a_theme_that_is_also_the_dark_one_keeps_its_dark_form() {
+fn a_theme_that_is_also_the_dark_one_has_no_other_form() {
     let mut b = mono(sample().program).unwrap();
     let dark = make(ExprKind::Token(TokenId(b.tokens.len() as u32)), T::BOOL);
     let accent = if_else(dark, color(0xffff_ffff), color(0x0000_00ff));
@@ -598,14 +598,13 @@ fn a_theme_that_is_also_the_dark_one_keeps_its_dark_form() {
     for options in [OptOptions::default(), release()] {
         let after = run(b.clone(), &options);
         let app = after.app.as_ref().expect("an app");
-        assert_eq!(after.themes.len(), count + 1);
-        let is = |theme: ThemeId, rgba| {
-            let value = &after.themes[theme].values[accent];
-            matches!(value.kind, ExprKind::Const(Const::Color(v)) if v == rgba)
-        };
-        assert!(is(app.theme, 0x0000_00ff) && is(app.dark_theme, 0xffff_ffff));
-        // A second run changes nothing.
-        assert_eq!(run(after.clone(), &options).themes.len(), count + 1);
+        assert_eq!(after.themes.len(), count);
+        assert_eq!(app.dark_theme, app.theme);
+        let value = &after.themes[app.theme].values[accent];
+        assert!(matches!(
+            value.kind,
+            ExprKind::Const(Const::Color(0x0000_00ff))
+        ));
     }
 }
 
@@ -679,6 +678,63 @@ fn constants_wait_for_those_they_need() {
     let text = print::program(&after);
     assert!(text.contains(": int = 43"), "{text}");
     assert!(text.contains("state @s: int = 43"), "{text}");
+}
+
+/// A picture is written as the call that gives it, and is no reason to compute a constant only when the program runs.
+#[test]
+fn constants_with_pictures() {
+    let mut b = Builder::new();
+    let image = b.program.opaques.push(Opaque {
+        name: "image".into(),
+        foreign: None,
+        close: None,
+    });
+    let image = b.ty(Ty::Opaque(image));
+    let asset = b.intrinsic("asset", &[("path", T::STR)], image);
+    let titled = b.ty(Ty::Tuple(vec![T::STR, image]));
+    let name = make(ExprKind::Concat(vec![string("a"), string(".png")]), T::STR);
+    let title = b.global("title", name);
+    let title = || make(ExprKind::Global(title), T::STR);
+    let picture = b.code(|f| f.call(asset, vec![string("a.png")])).expr;
+    let both = make(ExprKind::Tuple(vec![title(), picture]), titled);
+    let both = b.global("both", both);
+    let pick = make(
+        ExprKind::Field(Box::new(make(ExprKind::Global(both), titled)), 1),
+        image,
+    );
+    let again = make(ExprKind::Tuple(vec![title(), pick]), titled);
+    let again = b.global("again", again);
+    let comp = b.component("A");
+    b.state(comp, "s", make(ExprKind::Global(again), titled));
+    let text = print::program(&run(b.finish(), &OptOptions::default()));
+    assert!(
+        text.contains("again#2: (string, image) = (\"a.png\", asset#0(\"a.png\"))"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_large_constant_is_data_if_it_was_as_large_before() {
+    let mut b = Builder::new();
+    let long = "a page of a book ".repeat(60_000);
+    let half = b.global("half", string(&long));
+    let read = || make(ExprKind::Global(half), T::STR);
+    let joined = |a, b| make(ExprKind::Concat(vec![a, b]), T::STR);
+    let twice = b.global("twice", joined(read(), read()));
+    let whole = b.global("whole", joined(string(&long), string(&long)));
+    let comp = b.component("A");
+    for id in [twice, whole] {
+        b.state(comp, "s", make(ExprKind::Global(id), T::STR));
+    }
+    let after = run(b.finish(), &OptOptions::default());
+    let is_data = |name: &str| {
+        let mut globals = after.globals.iter();
+        let found = globals.find(|global| global.name.as_str() == name);
+        matches!(found.unwrap().value.expr.kind, ExprKind::Const(_))
+    };
+    assert!(is_data("whole"));
+    // The program would be larger with it.
+    assert!(!is_data("twice"));
 }
 
 // Components

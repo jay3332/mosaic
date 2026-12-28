@@ -22,7 +22,7 @@ use crate::members::Env;
 use crate::text::similar;
 
 /// Facts that any code of a component can name.
-pub(super) const FACTS: [&str; 3] = ["dark", "reduced_motion", "direction"];
+pub(super) const FACTS: [&str; 4] = ["dark", "reduced_motion", "can_hover", "direction"];
 
 /// What is known of a `Load`.
 struct Loaded {
@@ -198,7 +198,7 @@ impl<'a> Checker<'a> {
 pub(super) struct Waits {
     pub waits: bool,
     pub spawns: bool,
-    /// There is a `return` with a value.
+    /// There is a `return` with a value, or a `go`.
     pub returns: bool,
 }
 
@@ -327,7 +327,7 @@ impl<'a> Body<'_, 'a> {
         let is_name = !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_');
         let name = if is_name { text } else { "value" };
         let all = format!(
-            "it is loading, loaded or failed: `match {} {{ case loading => …; case ready({name}) => …; case failed(e) => … }}` handles each of them",
+            "it is loading, loaded or failed: `match {} {{ case loading => …, case ready({name}) => …, case failed(e) => … }}` handles each of them",
             if text.contains('\n') { "…" } else { text }
         );
         if self.has_last_value(text) {
@@ -335,6 +335,19 @@ impl<'a> Body<'_, 'a> {
         } else {
             all
         }
+    }
+
+    /// Reports `xs ?? []` for something that is loaded, whose `.value` can be `none`.
+    pub(super) fn none_while_loading(&mut self, span: Span, shown: &str) {
+        let message =
+            format!("this is a `{shown}`, which is never `none`, so `??` has nothing to replace");
+        let mut diagnostic =
+            Diagnostic::error("type.not_optional", span, message).note(self.how_to_read(span));
+        if self.has_last_value(self.c.text(span)) {
+            let title = "take what was loaded last, or `none`";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, span.at_end(), ".value");
+        }
+        self.report(diagnostic);
     }
 
     /// Whether this is the name of an `async computed`, which has a `.value`.
@@ -404,6 +417,9 @@ impl<'a> Body<'_, 'a> {
                     "an `async computed` calls an `async` function, and this isn't such a call",
                 );
                 diagnostic = diagnostic.note("a `computed` value without `async` has it at once");
+                if self.only_computes(&call) {
+                    diagnostic = self.with_background(diagnostic, value.span);
+                }
                 self.report(diagnostic);
                 return wrong(self);
             }

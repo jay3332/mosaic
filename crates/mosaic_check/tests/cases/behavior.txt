@@ -99,19 +99,19 @@ func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} in
 func same<T>(value: T) -> T = value
 func plain(a: int?) -> int = a ?? (if same<bool>(true) { same<int>(1) } else { 2 })
 func maybe(a: int?) -> int? = a ?? (if same<bool>(true) { same<int?>(none) } else { 2 })
-func either(a: int?, n: int) -> int? = a ?? (match n { case 1 => 4  case _ => same<int?>(none) })
-func leaves(a: int?) -> int { return a ?? (match 3 { case 3 => return 9  case _ => same<int>(4) }) }
+func either(a: int?, n: int) -> int? = a ?? (match n { case 1 => 4, case _ => same<int?>(none) })
+func leaves(a: int?) -> int { return a ?? (match 3 { case 3 => return 9, case _ => same<int>(4) }) }
 func double(a: int??) -> int? = a ?? (if same<bool>(true) { none } else { same<int?>(2) })
 func wide(a: float?) -> float = a ?? (if same<bool>(false) { 1.5 } else { same<int>(2) })
 const t1 = eq("${plain(none)} ${maybe(none) == none} ${maybe(3) == 3} ${leaves(none)} ${wide(none)}", "1 true true 9 2")
 const t2 = eq("${either(none, 1) == 4} ${either(none, 2) == none}", "true true")
 const t3 = eq("${double(none) == none} ${double(5) == 5}", "true true")
-func first(a: int?) -> int? = same<string?>("x").map(_ => a) ?? 5
+func first(a: int?) -> int? = same<int??>(a) ?? 5
 const t4 = eq("${first(1) == 1} ${first(none) == none}", "true true")
 
 ## matching
 func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
-enum Shape { case circle(r: int)  case box(w: int, h: int)  case dot }
+enum Shape { case circle(r: int), case box(w: int, h: int), case dot }
 func text(s: Shape?) -> string = match s {
   case none => "none"
   case circle(0) => "point"
@@ -123,15 +123,15 @@ func text(s: Shape?) -> string = match s {
 }
 const all: List<Shape?> = [none, .circle(0), .circle(11), .circle(2), .box(5, 1), .box(1, 6), .box(2, 2), .dot]
 const t1 = eq(all.map(text).join(";"), "none;point;big;circle 2;line 5;line 6;box;dot")
-func size(n: int) -> string = match n { case 0 => "0"  case 1..9 => "small"  case 10..<20 | 30 => "mid"  case x => "n${x}" }
+func size(n: int) -> string = match n { case 0 => "0", case 1..9 => "small", case 10..<20 | 30 => "mid", case x => "n${x}" }
 const t2 = eq([0, 9, 10, 20, 30].map(size).join(" "), "0 small mid n20 mid")
 const t3 = eq("${Shape.circle(3) is circle(1..5)} ${Shape.dot is circle}", "true false")
-func pair(p: (bool, int)) -> string = match p { case (true, 1) => "a"  case (_, 1) => "b"  case (true, _) => "c"  case _ => "d" }
+func pair(p: (bool, int)) -> string = match p { case (true, 1) => "a", case (_, 1) => "b", case (true, _) => "c", case _ => "d" }
 const t4 = eq(pair((true, 1)) + pair((false, 1)) + pair((true, 2)) + pair((false, 3)), "abcd")
 
 ## results
 func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
-enum Problem { case parsing(string)  case missing(int) }
+enum Problem { case parsing(string), case missing(int) }
 func parse(s: string) -> Result<int, string> = if let n = int.parse(s) { .ok(n) } else { .error("bad ${s}") }
 func twice(s: string) -> Result<int, Problem> { let n = parse(s)?; return .ok(n * 2) }
 func text(r: Result<int, Problem>) -> string = match r {
@@ -154,11 +154,11 @@ const t5 = eq([[1, 2], [3]].map(xs => xs.map(x => x * 10).sum()).map(x => "${x}"
 
 ## traits and generics
 func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
-trait Named { func title() -> string  func greeting() -> string = "Hello ${title()}" }
+trait Named { func title() -> string; func greeting() -> string = "Hello ${title()}" }
 struct User { name: string }
 struct Robot { id: int }
 extend User: Named { func title() -> string = name }
-extend Robot: Named { func title() -> string = "R${id}"  func greeting() -> string = "Beep" }
+extend Robot: Named { func title() -> string = "R${id}"; func greeting() -> string = "Beep" }
 func both<T: Named>(x: T) -> string = x.greeting() + " " + x.title()
 const t1 = eq(both(User("Ana")) + " " + both(Robot(2)), "Hello Ana Ana Beep R2")
 extend User: Describable { func describe() -> string = "user ${name}" }

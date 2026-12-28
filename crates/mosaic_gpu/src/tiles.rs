@@ -52,8 +52,9 @@ fn kind(mask: &[u8], width: usize, x: usize, rows: std::ops::Range<usize>) -> Ki
     }
 }
 
-/// Cuts a mask of `width` and `height` pixels. Nothing if that isn't worth it.
-pub(crate) fn cut(mask: &[u8], width: usize, height: usize) -> Option<Cut> {
+/// Cuts a mask of `width` and `height` pixels. Nothing if that isn't worth it, or if the pieces would be higher together
+/// than `limit`: rows of tiles are narrow, so that happens to large masks with many edges, although they fit themselves.
+pub(crate) fn cut(mask: &[u8], width: usize, height: usize, limit: usize) -> Option<Cut> {
     if width * height <= SMALL {
         return None;
     }
@@ -144,7 +145,7 @@ pub(crate) fn cut(mask: &[u8], width: usize, height: usize) -> Option<Cut> {
     let lines = line + usize::from(column > 0);
     out.width = if line > 0 { WIDTH } else { column * TILE };
     out.height = lines * TILE;
-    if out.width * out.height * 3 > width * height * 2 {
+    if out.height > limit || out.width * out.height * 3 > width * height * 2 {
         return None;
     }
     out.pixels.resize(out.width * out.height, 0);
@@ -210,7 +211,7 @@ mod tests {
                     }
                 }
             });
-            let cut = cut(&mask, width, height).unwrap();
+            let cut = cut(&mask, width, height, 1024).unwrap();
             assert!(cut.pixels.len() * 3 <= mask.len() * 2);
             assert!(whole(&cut, width, height) == mask);
         }
@@ -221,10 +222,23 @@ mod tests {
         let noise: Vec<u8> = (0..200 * 100_u32)
             .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
             .collect();
-        assert!(cut(&noise, 200, 100).is_none());
-        assert!(cut(&[255; 100], 10, 10).is_none());
-        let solid = cut(&[255; 100 * 100], 100, 100).unwrap();
+        assert!(cut(&noise, 200, 100, 1024).is_none());
+        assert!(cut(&[255; 100], 10, 10, 1024).is_none());
+        let solid = cut(&[255; 100 * 100], 100, 100, 1024).unwrap();
         assert_eq!(solid.pieces.len(), 1);
         assert!(solid.pixels.is_empty());
+    }
+
+    /// Rows of tiles are half as wide as this mask, so the pieces of a fine grid are higher together than the mask is.
+    #[test]
+    fn many_edges_stay_in_one_piece() {
+        let size = 1024;
+        let line = |at: usize| (at + 1) % 40 < 2;
+        let grid: Vec<u8> = (0..size * size)
+            .map(|i| 255 * u8::from(line(i % size) || line(i / size)))
+            .collect();
+        let large = cut(&grid, size, size, 2 * size).unwrap();
+        assert!(large.height > size && whole(&large, size, size) == grid);
+        assert!(cut(&grid, size, size, size).is_none());
     }
 }

@@ -1,0 +1,21 @@
+app Save {
+  title = "Save"
+  window Main(width: 900px, height: 700px) { Main() }
+}
+
+component Main {
+  consume files
+  state said = "nothing yet"
+
+  async func save() {
+    said = match await files.write("a.txt", "hello") {
+      case ok => "saved"
+      case error(e) => e.message
+    }
+  }
+
+  Column(gap: space.sm) {
+    Button(on click => await save()) { "Save" }
+    Text(said)
+  }
+}

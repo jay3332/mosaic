@@ -4,12 +4,17 @@ mod common;
 
 use std::rc::Rc;
 
+use mosaic_abi::Role;
+use mosaic_base::Span;
+use mosaic_base::json::Json;
 use mosaic_interp::data::Data;
 use mosaic_interp::platform::{HttpResponse, Memory, Nowhere, Platform};
-use mosaic_interp::tools::{Action, Given, Recording, Session, Setup, difference, show_items};
-use mosaic_interp::{Code, Look};
-use mosaic_ir::Program;
-use mosaic_scene::{Size, Str};
+use mosaic_interp::tools::{
+    Action, Given, Recording, Session, Setup, Target, difference, show_items,
+};
+use mosaic_interp::{Code, Look, Options, Trap};
+use mosaic_ir::{CompId, Program};
+use mosaic_scene::{Input, Size, Str};
 
 const COUNTER: &str = r#"
 component Line {
@@ -100,6 +105,45 @@ fn actions_change_what_is_on_the_screen() {
     assert_eq!(trap.code(), Code::TestNotFound);
     assert!(trap.message().contains("Add to a"), "{trap}");
     assert_eq!(session.stopped(), None);
+}
+
+#[test]
+fn knows_the_calls_and_values_behind_a_view() {
+    let mut session = start(COUNTER, setup("App"));
+    act(&mut session, r#"click button "Add to b""#);
+    let (window, program) = (session.window(), session.program().clone());
+    // The outermost view of a `Line` is a `Row`, and both are written somewhere.
+    let nodes: Vec<_> = session
+        .lines(&mut |_| None)
+        .iter()
+        .map(|line| line.node)
+        .collect();
+    let is_line = |calls: &[(CompId, Span)]| {
+        calls
+            .iter()
+            .any(|(comp, _)| program.comps[*comp].name == "Line")
+    };
+    let runtime = session.runtime();
+    let of_lines = nodes
+        .iter()
+        .filter(|node| is_line(&runtime.calls_of(window, **node).0));
+    let of_lines: Vec<_> = of_lines.copied().collect();
+    assert_eq!(of_lines.len(), 2);
+    let (calls, own) = runtime.calls_of(window, of_lines[1]);
+    // The programs of these tests only know the places of names.
+    let text = |span: Span| &COUNTER[span.start as usize..span.end as usize];
+    assert_eq!((text(calls[0].1), own.map(text)), ("Line", Some("Row")));
+    let line = calls[0].0;
+    let mut cells = program.comps[line].cells.iter_enumerated();
+    let clicks = cells.find(|(_, cell)| cell.name == "clicks").unwrap().0;
+    let values = of_lines
+        .iter()
+        .map(|node| runtime.cell_for(window, *node, line, clicks));
+    let values: Vec<_> = values
+        .map(|value| format!("{:?}", value.unwrap()))
+        .collect();
+    assert_eq!(values.len(), 2);
+    assert_ne!(values[0], values[1]);
 }
 
 #[test]
@@ -202,6 +246,24 @@ fn goes_back_to_a_state() {
 }
 
 #[test]
+fn a_value_that_would_stop_the_program_is_no_part_of_the_state() {
+    let source = r#"
+component App {
+  state shares = 3
+  computed part = 12 / shares
+  Column {
+    if shares > 0 { Text("$part each") }
+    Button(on click => shares = 0) { "None" }
+  }
+}
+"#;
+    let mut session = start(source, setup("App"));
+    assert_eq!(session.snapshot().cell("App", "part").unwrap().shown, "4");
+    act(&mut session, r#"click "None""#);
+    assert_eq!(session.snapshot().cell("App", "part"), None);
+}
+
+#[test]
 fn a_changed_program_keeps_the_state_that_still_fits() {
     let mut session = start(COUNTER, setup("App"));
     act(
@@ -237,6 +299,45 @@ fn a_changed_program_keeps_the_state_that_still_fits() {
     assert!(wrong.0.contains("there is no component `App`"), "{wrong}");
     act(&mut session, r#"click "Add to a""#);
     assert!(session.tree().contains("a: 3"));
+}
+
+#[test]
+fn a_changed_program_keeps_its_windows() {
+    let source = "\
+component Field {
+  state text = \"\"
+  Column {
+    TextInput(value: bind text, label: \"Name\")
+    Text(\"$text wide\")
+  }
+}
+app Two {
+  window Main() { Field() }
+  window Side() { Field() }
+}
+";
+    let mut session = start(source, Setup::default());
+    for (window, width) in [(0, 500.0), (1, 200.0)] {
+        assert!(session.use_window(window));
+        session.input(Input::Resize {
+            size: Size::new(width, 300.0),
+            scale: 1.0,
+            insets: [0.0; 4],
+        });
+        act(&mut session, "click \"Name\"");
+    }
+    let both = |session: &mut Session| {
+        [0, 1].map(|window| {
+            assert!(session.use_window(window));
+            let has_focus = session.scene().focused().is_some();
+            (session.scene().window_size().width, has_focus)
+        })
+    };
+    let before = [(500.0, true), (200.0, true)];
+    assert_eq!(both(&mut session), before);
+    let changed = source.replace("wide", "long");
+    session.reload(program(&changed)).unwrap();
+    assert_eq!(both(&mut session), before);
 }
 
 /// What an edit does to a program that was used a little: the new source, what is on the screen then, and which state is lost.
@@ -523,7 +624,8 @@ fn time_passes_only_when_it_is_told_to() {
     session.set_look(Look {
         dark: true,
         reduced_motion: false,
-        rtl: false,
+        rtl: None,
+        ..Look::default()
     });
     assert!(session.tree().contains("night"));
 }
@@ -594,6 +696,7 @@ fn answers_have_a_form_outside() {
             status: 200,
             headers: Vec::new(),
             body: Str::new("x"),
+            url: Str::default(),
         }),
     );
     assert_eq!(memory.name(), "web");
@@ -604,10 +707,10 @@ fn answers_have_a_form_outside() {
 fn a_window_begins_with_values_of_the_theme() {
     let source = r#"
 theme Light {
-  color { text = #ff0000  surface = #0000ff  focus = #00ff00 }
+  color { text = #ff0000, surface = #0000ff, focus = #00ff00 }
 }
 theme Dark: Light {
-  color { text = #ffff00  surface = #000000 }
+  color { text = #ffff00, surface = #000000 }
 }
 app Main {
   theme = Light
@@ -634,9 +737,189 @@ component App {
     session.set_look(Look {
         dark: true,
         reduced_motion: false,
-        rtl: false,
+        rtl: None,
+        ..Look::default()
     });
     assert_eq!(count(&mut session, blue), 0);
     assert_eq!(count(&mut session, red), 0);
     assert!(count(&mut session, 0xff00_ffff) > 10);
+}
+
+const DOOR: &str = r#"
+enum Filter { case all, case mine }
+component App {
+  property filter: Filter = .all
+  property chosen: int? = 3
+  state open = false
+  state count = 0
+  Column {
+    Button(on click => open = !open) { "Door" }
+    if open { Button(on click => count += 1) { "Bell" } }
+    if filter == .mine { Text("only mine") }
+    Text("${chosen ?? 0} $count")
+    for name in ["a", "b"] key name { Line(name: name) }
+  }
+}
+component Line {
+  property name: string
+  state clicks = 0
+  Text("$name $clicks")
+}
+"#;
+
+/// Tools find views first, and use them later by their numbers.
+#[test]
+fn a_view_that_was_found_is_used_until_it_is_gone() {
+    let mut session = start(DOOR, setup("App"));
+    let bell = |session: &mut Session| {
+        let bells = session.find(&Target::Role(Role::Button, "Bell".to_owned()));
+        assert!(bells.len() < 2, "{}", session.tree());
+        bells.first().copied().map(Target::View)
+    };
+    act(&mut session, r#"click button "Door""#);
+    let first = bell(&mut session).expect("the door is open");
+    session.act(&Action::Click(first.clone())).unwrap();
+    assert!(spoken(&mut session).contains("3 1"));
+    act(&mut session, r#"click button "Door""#);
+    assert_eq!(bell(&mut session), None);
+    assert!(session.find(&first).is_empty());
+    let gone = session.act(&Action::Click(first.clone())).unwrap_err();
+    assert_eq!(gone.code(), Code::TestGone);
+    // Another one in the same place isn't the one that was found.
+    act(&mut session, r#"click button "Door""#);
+    assert_ne!(bell(&mut session), Some(first.clone()));
+    session.act(&Action::Click(first)).unwrap_err();
+    assert_eq!(session.stopped(), None);
+}
+
+#[test]
+fn states_get_other_values_by_their_paths() {
+    let mut session = start(DOOR, setup("App"));
+    let paths = |session: &mut Session, component: &str| {
+        let all = session.snapshot().instances.into_iter();
+        let all = all.filter(|one| one.component.as_str() == component);
+        all.map(|one| one.path).collect::<Vec<_>>()
+    };
+    let mut set = |path: &str, name: &str, value: Json| {
+        let action = Action::Set(format!("{path}.{name}"), Given::Json(value));
+        let result = session.act(&action);
+        (result, spoken(&mut session), paths(&mut session, "Line"))
+    };
+    let (result, shown, lines) = set("App", "count", Json::from(4));
+    assert_eq!(result, Ok(()));
+    assert!(shown.contains("3 4"), "{shown}");
+    let [a, b] = &lines[..] else {
+        panic!("{lines:?}");
+    };
+    let (result, shown, _) = set(b, "clicks", Json::from(7));
+    assert_eq!(result, Ok(()));
+    assert!(shown.contains("a 0") && shown.contains("b 7"), "{shown}");
+    // Nothing happens if it can't be.
+    for (path, name, value) in [
+        (a.as_str(), "clicks", Json::from("many")),
+        (a, "name", Json::from("c")),
+        (a, "size", Json::from(1)),
+        ("App/Other", "clicks", Json::from(1)),
+    ] {
+        let (result, after, _) = set(path, name, value);
+        assert_eq!(
+            result.unwrap_err().code(),
+            Code::TestNotFound,
+            "{path}.{name}"
+        );
+        assert_eq!(after, shown);
+    }
+}
+
+#[test]
+fn values_are_set_as_a_program_writes_them() {
+    let mut session = start(DOOR, setup("App"));
+    act(&mut session, "set filter .mine; set chosen none");
+    let shown = spoken(&mut session);
+    assert!(
+        shown.contains("only mine") && shown.contains("0 0"),
+        "{shown}"
+    );
+    act(&mut session, "set filter all; set chosen 5");
+    let shown = spoken(&mut session);
+    assert!(
+        !shown.contains("only mine") && shown.contains("5 0"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn turns_are_only_noted_while_somebody_wants_them() {
+    let mut session = start(DOOR, setup("App"));
+    let turns = |session: &mut Session| {
+        act(session, r#"click button "Door""#);
+        session.take_turns().len()
+    };
+    assert_eq!(turns(&mut session), 0);
+    session.trace();
+    let count = turns(&mut session);
+    assert!(count > 0);
+    // Whoever is there already misses nothing when somebody else comes.
+    act(&mut session, r#"click button "Door""#);
+    session.trace();
+    assert_eq!(turns(&mut session), 2 * count);
+    session.stop_tracing();
+    assert_eq!(turns(&mut session), 0);
+    session.trace();
+    assert_eq!(turns(&mut session), count);
+}
+
+const PIECES: &str = r#"
+component App {
+  consume clock
+  property is_endless: bool = false
+  state done = 0
+  mount {
+    while is_endless || done < 25000 {
+      done += 1
+      await clock.sleep(0s)
+    }
+    print("counted to $done")
+  }
+  Text("$done")
+}
+"#;
+
+/// A program that somebody uses, or one of a tool.
+fn begin(source: &str, setup: Setup, is_live: bool) -> Session {
+    let options = Options {
+        is_live,
+        ..common::options()
+    };
+    let platform = Box::new(Memory::default());
+    Session::start(program(source), platform, setup, options).expect("the setup is right")
+}
+
+#[test]
+fn work_in_pieces_goes_on_while_somebody_uses_the_program() {
+    // For a tool this has no end, because nothing says how much time passes.
+    let session = begin(PIECES, setup("App"), false);
+    let code = session.stopped().map(Trap::code);
+    assert_eq!(code, Some(Code::TurnEndless));
+
+    let mut session = begin(PIECES, setup("App"), true);
+    for i in 0..25_000 {
+        // As a window does it before each picture.
+        session.runtime().wake(f64::from(i) / 100.0);
+    }
+    session.resize(Size::new(200.0, 200.0));
+    assert_eq!(session.stopped(), None);
+    assert!(session.tree().contains("25000"), "{}", session.tree());
+}
+
+#[test]
+fn time_passes_beside_work_that_never_ends() {
+    let endless = Setup {
+        props: vec![("is_endless".to_owned(), Given::Data(Data::Bool(true)))],
+        ..setup("App")
+    };
+    let mut session = begin(PIECES, endless, true);
+    session.advance(50.0).unwrap();
+    assert_eq!(session.now(), 50.0);
+    assert_eq!(session.stopped(), None);
 }

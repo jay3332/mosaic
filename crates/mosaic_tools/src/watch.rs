@@ -6,19 +6,25 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, Metadata};
-use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher, Hash};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use mosaic_base::source::is_code_at;
+use mosaic_check::Seen;
 use mosaic_check::package::LANGUAGES;
+
+use crate::Workspace;
 
 /// The shortest pause between two looks.
 const PAUSE: Duration = Duration::from_millis(60);
 
 /// How long nothing must change before a change counts as complete: editors and version control write many files at once.
 const QUIET: Duration = Duration::from_millis(30);
+
+/// The same while one of the changed files is empty. Many programs empty a file before they write it, and an empty file has no mistakes.
+const BETWEEN: Duration = Duration::from_millis(250);
 
 /// Some systems only remember to the second or two when a file was changed. So a file that was changed a moment ago is
 /// also compared by what is in it.
@@ -29,7 +35,9 @@ const RECENT: Duration = Duration::from_millis(2500);
 pub struct Watcher {
     /// Files and folders to look at.
     places: Vec<PathBuf>,
-    /// Which files in folders count.
+    /// Folders in which only the names of the files count.
+    listed: Vec<Seen>,
+    /// Which files in the other folders count.
     filter: fn(&Path) -> bool,
     known: BTreeMap<PathBuf, State>,
 }
@@ -45,38 +53,63 @@ struct State {
 impl Watcher {
     /// Remembers how the files are now. `filter` says which files in folders count; hidden ones never do.
     pub fn new(places: Vec<PathBuf>, filter: fn(&Path) -> bool) -> Self {
-        let known = look(&places, filter, &BTreeMap::new());
+        let known = look(&places, &[], filter, &BTreeMap::new());
         Self {
             places,
+            listed: Vec::new(),
             filter,
             known,
         }
     }
 
-    /// For the sources of a program: files with code or translations, `mosaic.toml`, and whatever is named itself.
+    /// For everything that a program is made of: its sources, and what `asset` names. [`Self::follow`] keeps it right.
+    pub fn for_workspace(workspace: &Workspace) -> Self {
+        let mut watcher = Self::for_sources(Vec::new());
+        watcher.follow(workspace);
+        watcher
+    }
+
+    /// Looks at what the program is made of now. This checks it, if nobody has yet.
+    pub fn follow(&mut self, workspace: &Workspace) {
+        let seen = workspace.seen().into_iter();
+        let (listed, files): (Vec<_>, Vec<_>) = seen.partition(Seen::is_folder);
+        let files = files.iter().map(|seen| seen.place().to_owned());
+        self.look_at(
+            workspace.watched().into_iter().chain(files).collect(),
+            listed,
+        );
+    }
+
+    /// For the sources of a program: files with code, translations or fonts, `mosaic.toml`, and whatever is named itself.
     pub fn for_sources(places: Vec<PathBuf>) -> Self {
         Self::new(places, |place| {
             let folder = place.parent().and_then(Path::file_name);
             let is_translation = folder.is_some_and(|name| name == LANGUAGES);
-            is_code_at(place) || is_translation && place.extension().is_some_and(|e| e == "toml")
+            // Those that are there are watched as every file of a program is, and this is for new ones.
+            let is_font = folder.is_some_and(|name| name == "fonts") || mosaic_font::is_font(place);
+            is_code_at(place)
+                || is_font
+                || is_translation && place.extension().is_some_and(|e| e == "toml")
         })
     }
 
     /// Looks at other files from now on. What has changed in those that were there before is still noticed.
-    pub fn set_places(&mut self, places: Vec<PathBuf>) {
-        if places == self.places {
+    fn look_at(&mut self, places: Vec<PathBuf>, listed: Vec<Seen>) {
+        if (&places, &listed) == (&self.places, &self.listed) {
             return;
         }
-        let now = look(&places, self.filter, &self.known);
+        let now = look(&places, &listed, self.filter, &self.known);
+        // What is still there, but isn't looked at any more, would seem to be gone.
+        (self.known).retain(|place, _| now.contains_key(place) || !place.exists());
         for (place, state) in now {
             self.known.entry(place).or_insert(state);
         }
-        self.places = places;
+        (self.places, self.listed) = (places, listed);
     }
 
     /// What has changed since the last time, without waiting: files that are new, different or gone, sorted.
     pub fn changes(&mut self) -> Vec<PathBuf> {
-        let now = look(&self.places, self.filter, &self.known);
+        let now = look(&self.places, &self.listed, self.filter, &self.known);
         let is_other = |(place, state): &(&PathBuf, &State)| match self.known.get(*place) {
             Some(before) => before.differs(state),
             None => true,
@@ -101,13 +134,19 @@ impl Watcher {
             let look = Instant::now();
             let mut changed = self.changes();
             if !changed.is_empty() {
+                let mut last = Instant::now();
                 loop {
                     thread::sleep(QUIET);
                     let more = self.changes();
-                    if more.is_empty() {
+                    if !more.is_empty() {
+                        changed.extend(more);
+                        last = Instant::now();
+                        continue;
+                    }
+                    let is_empty = |place| self.known.get(place).is_some_and(|now| now.size == 0);
+                    if last.elapsed() >= BETWEEN || !changed.iter().any(is_empty) {
                         break;
                     }
-                    changed.extend(more);
                 }
                 changed.sort();
                 changed.dedup();
@@ -138,6 +177,7 @@ impl State {
 /// The state of every file.
 fn look(
     places: &[PathBuf],
+    listed: &[Seen],
     filter: fn(&Path) -> bool,
     known: &BTreeMap<PathBuf, State>,
 ) -> BTreeMap<PathBuf, State> {
@@ -152,7 +192,21 @@ fn look(
             Err(_) => {}
         }
     }
+    for folder in listed {
+        if let Some(names) = folder.names() {
+            let state = State {
+                changed: None,
+                size: names.len() as u64,
+                content: Some(hash(&names)),
+            };
+            found.insert(folder.place().to_owned(), state);
+        }
+    }
     found
+}
+
+fn hash(value: impl Hash) -> u64 {
+    BuildHasherDefault::<DefaultHasher>::default().hash_one(value)
 }
 
 fn below(
@@ -188,9 +242,7 @@ fn state(place: &Path, data: &Metadata, before: Option<&State>) -> State {
     // A time in the future is one of another clock, and says nothing.
     let is_recent = changed.is_none_or(|time| time.elapsed().map_or(true, |age| age < RECENT));
     let content = if is_recent {
-        fs::read(place)
-            .ok()
-            .map(|bytes| BuildHasherDefault::<DefaultHasher>::default().hash_one(bytes))
+        fs::read(place).ok().map(hash)
     } else {
         // Nothing has changed since it was read.
         let same = before.filter(|b| (b.changed, b.size) == (changed, size));
@@ -254,6 +306,19 @@ mod tests {
     }
 
     #[test]
+    fn a_new_font_is_seen_in_any_folder() {
+        let folder = TestFolder::new(&[("fonts/OFL.txt", "SIL")]);
+        let mut watcher = Watcher::for_sources(vec![folder.join("fonts")]);
+        folder.write("fonts/inter/static/Inter.ttf", "x");
+        folder.write("fonts/inter/readme.html", "x");
+        folder.write("fonts/mono.woff2", "x");
+        assert_eq!(
+            names(&folder, &watcher.changes()),
+            ["fonts/inter/static/Inter.ttf", "fonts/mono.woff2"]
+        );
+    }
+
+    #[test]
     fn old_files_are_not_read() {
         let folder = TestFolder::new(&[("a.mos", "one")]);
         let old = SystemTime::now() - Duration::from_secs(60);
@@ -271,6 +336,36 @@ mod tests {
         // A backup with an older time is a change, too.
         set("two", old - Duration::from_secs(60));
         assert_eq!(names(&folder, &watcher.changes()), ["a.mos"]);
+    }
+
+    #[test]
+    fn an_empty_file_waits_for_its_text() {
+        let folder = TestFolder::new(&[("a.mos", "one")]);
+        let mut watcher = Watcher::for_sources(vec![folder.path().to_owned()]);
+        // On a busy machine the text can come too late, and then this shows nothing.
+        let is_shown = (0..50).any(|_| {
+            let begun = Instant::now();
+            folder.write("a.mos", "");
+            let place = folder.join("a.mos");
+            let writer = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(100));
+                fs::write(place, "two").unwrap();
+                begun.elapsed() < BETWEEN
+            });
+            let changed = watcher.wait(None, &|| true);
+            let found = fs::read(folder.join("a.mos")).unwrap();
+            let is_in_time = writer.join().unwrap();
+            assert_eq!(names(&folder, &changed), ["a.mos"]);
+            assert!(!is_in_time || found == b"two");
+            // What came too late is another change.
+            thread::sleep(PAUSE);
+            watcher.changes();
+            is_in_time
+        });
+        assert!(is_shown);
+        // One that stays empty is a change as well.
+        folder.write("a.mos", "");
+        assert_eq!(names(&folder, &watcher.wait(None, &|| true)), ["a.mos"]);
     }
 
     #[test]
@@ -296,9 +391,12 @@ mod tests {
         let folder = TestFolder::new(&[("a/x.mos", "one"), ("b/y.mos", "one")]);
         let mut watcher = Watcher::for_sources(vec![folder.join("a")]);
         folder.write("a/x.mos", "two");
-        watcher.set_places(vec![folder.join("a"), folder.join("b")]);
+        watcher.look_at(vec![folder.join("a"), folder.join("b")], Vec::new());
         assert_eq!(names(&folder, &watcher.changes()), ["a/x.mos"]);
         folder.write("b/y.mos", "two");
         assert_eq!(names(&folder, &watcher.changes()), ["b/y.mos"]);
+        // To stop looking at a file is no change.
+        watcher.look_at(vec![folder.join("a")], Vec::new());
+        assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
     }
 }

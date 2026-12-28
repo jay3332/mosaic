@@ -54,6 +54,8 @@ export const trim = s => {
   return s.slice(0, end).replace(/^\p{White_Space}+/u, '');
 };
 export const toBytes = s => [...new TextEncoder().encode(s)];
+/** The bytes of a file that is part of the program, in base64. */
+export const bytesFrom = text => Array.from(atob(text), c => c.charCodeAt());
 export const fromBytes = bytes => {
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(bytes));

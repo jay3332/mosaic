@@ -26,6 +26,7 @@ impl Body<'_> {
         if f.is_async
             || f.inout_self
             || facts.recursive
+            || facts.on_cards
             || (f.captures > 0 && !is_value)
             || self.depth >= DEEPEST
             || facts.size > self.room

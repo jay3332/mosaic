@@ -29,7 +29,7 @@ export function BookList({ books, onOpen }) {
 ```
 
 ```mosaic
-struct Book { id: string, title: string }
+export struct Book { id: string, title: string }
 
 export component BookList {
   property books: List<Book>

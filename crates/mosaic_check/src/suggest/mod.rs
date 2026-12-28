@@ -24,8 +24,8 @@ mod views;
 
 pub use looks::{font_weight, look_group, look_token, look_value};
 pub(crate) use testing::TIME;
-pub(crate) use values::OWN_THEME;
-pub(crate) use views::SHOWN;
+pub(crate) use values::{ONLY_CALLED, OWN_THEME};
+pub(crate) use views::{DIRECTION, SHOWN};
 
 #[cfg(test)]
 mod tests;
@@ -105,6 +105,15 @@ const fn gone(name: &'static str, hint: &'static str) -> Foreign {
 ///
 /// Whether the new name exists at this very place is for the caller to know: not every component has an event `close`.
 pub fn foreign(name: &str, used: Use) -> Option<&'static Foreign> {
+    foreign_where(name, used, |_| true)
+}
+
+/// The same for a name that means several things, such as `items`: the first one that fits, or else the first one.
+pub(crate) fn foreign_where(
+    name: &str,
+    used: Use,
+    fits: impl Fn(&str) -> bool,
+) -> Option<&'static Foreign> {
     let tables: &[&[Foreign]] = match used {
         Use::Type => &[types::TYPES],
         Use::Component => &[views::COMPONENTS, values::VALUES],
@@ -116,7 +125,9 @@ pub fn foreign(name: &str, used: Use) -> Option<&'static Foreign> {
         Use::Tested => &[testing::MEMBERS, values::MEMBERS],
     };
     let mut entries = tables.iter().copied().flatten();
-    entries.find(|entry| same_words(entry.name, name))
+    let first = entries.clone().find(|entry| same_words(entry.name, name));
+    let fitting = entries.find(|entry| same_words(entry.name, name) && fits(entry.write));
+    fitting.or(first)
 }
 
 /// The closest of some names, if one is close enough to be meant: one that only differs in how its words are joined,
@@ -134,6 +145,21 @@ pub fn similar<'a>(name: &str, known: impl IntoIterator<Item = &'a str>) -> Opti
         return None;
     }
     known.into_iter().find(|known| sorted_words(known) == words)
+}
+
+/// Puts the names first that have most in common with one that wasn't found: how they begin, and which letters follow each other.
+pub fn nearest_first(name: &str, known: &mut [&str]) {
+    let pairs = |name: &str| -> Vec<(char, char)> {
+        let mut before = '_';
+        let pairs = letters(name).map(|c| (std::mem::replace(&mut before, c), c));
+        pairs.collect()
+    };
+    let wanted = pairs(name);
+    known.sort_by_cached_key(|known| {
+        let pairs = pairs(known);
+        let shared = pairs.iter().filter(|pair| wanted.contains(pair)).count();
+        std::cmp::Reverse(shared * 1000 / (pairs.len() + wanted.len()).max(1))
+    });
 }
 
 fn letters(name: &str) -> impl Iterator<Item = char> {

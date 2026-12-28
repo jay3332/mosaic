@@ -9,7 +9,7 @@ use crate::boxes::NodeId;
 use crate::exec::Machine;
 use crate::math::{Range, is_false, is_true};
 use crate::scene::Foreign;
-use crate::value::Value;
+use crate::value::{List, Value};
 
 /// How many colors one view may have before the contrast isn't known.
 const MOST: usize = 48;
@@ -108,7 +108,7 @@ impl Machine<'_> {
             }
         }
         // What is half transparent, or painted over something that isn't around it.
-        let mut unsure = vec![self.is_painted_over(id)];
+        let mut unsure = vec![self.is_painted_over(id), self.is_moved_out(id)];
         let mut at = Some(id);
         while let Some(node) = at {
             let settings = self.seen(node).settings.clone();
@@ -222,6 +222,69 @@ impl Machine<'_> {
         merged(all)
     }
 
+    /// Whether a node may lie beside something that is around it and has a color, because something moved it.
+    fn is_moved_out(&mut self, id: NodeId) -> Formula {
+        let mut any = Vec::new();
+        let mut moved = Vec::new();
+        let mut at = id;
+        loop {
+            let settings = self.seen(at).settings.clone();
+            let props = [
+                PropId::OffsetX,
+                PropId::OffsetY,
+                PropId::Scale,
+                PropId::Rotate,
+            ];
+            let set = props.iter().filter_map(|prop| settings.get(*prop));
+            moved.extend(set.map(|own| own.set.clone()));
+            if self.g.node(at).kind == NodeKind::Layer {
+                break;
+            }
+            let Some(parent) = self.g.node(at).parent else {
+                break;
+            };
+            at = parent;
+            if moved.is_empty() || self.seen(at).settings.get(PropId::Background).is_none() {
+                continue;
+            }
+            let mut inside = Vec::new();
+            for sideways in [true, false] {
+                let (a, b) = (self.span(id, sideways), self.span(at, sideways));
+                inside.push(self.g.cx.le(&b.0, &a.0));
+                inside.push(self.g.cx.le(&a.1, &b.1));
+            }
+            any.push(Formula::or(moved.iter().cloned()) & !Formula::and(inside));
+        }
+        Formula::or(any)
+    }
+
+    /// How far a node paints out of its box, at most: its shadows. `None` if that isn't known.
+    fn reach(&mut self, id: NodeId) -> Option<Term> {
+        let Some(own) = self.seen(id).settings.get(PropId::Shadow).cloned() else {
+            return Some(Term::zero());
+        };
+        let Value::Parts(shadow) = self.settle(&own.value) else {
+            return None;
+        };
+        let Value::List(List::Known(layers)) = self.settle(shadow.first()?) else {
+            return None;
+        };
+        let mut most = vec![Term::zero()];
+        for layer in layers.iter() {
+            let Value::Parts(parts) = self.settle(layer) else {
+                return None;
+            };
+            let [x, y, blur, spread, ..] = &parts[..] else {
+                return None;
+            };
+            let [x, y, blur, spread] = [x, y, blur, spread].map(|part| self.num(part));
+            let (x, y) = (self.g.cx.abs(x), self.g.cx.abs(y));
+            most.push(self.g.cx.max([x, y]) + blur + spread);
+        }
+        let most = self.g.cx.max(most);
+        Some(self.g.cx.only_if(&own.set, most))
+    }
+
     /// Whether something that isn't around a node is painted where it is, before it.
     fn is_painted_over(&mut self, id: NodeId) -> Formula {
         let mut around = vec![id];
@@ -236,6 +299,11 @@ impl Machine<'_> {
             if around.contains(&other) || (index > id.0 && !layered) {
                 continue;
             }
+            // What is around the node may be painted later and cover it. That the node lies there is asked elsewhere.
+            let mut covers = around.iter().filter(|a| a.0 > other.0 && !layered);
+            if covers.any(|a| self.is_opaque(*a)) {
+                continue;
+            }
             if self.paints(other) && !self.is_inside_of(other, id) {
                 painted.push(other);
             }
@@ -246,14 +314,36 @@ impl Machine<'_> {
         let mut any = Vec::new();
         for other in painted {
             let mut there = vec![self.g.there(other)];
+            let Some(reach) = self.reach(other) else {
+                any.push(Formula::and(there));
+                continue;
+            };
             for sideways in [true, false] {
                 let (a, b) = (self.span(id, sideways), self.span(other, sideways));
-                there.push(self.g.cx.lt(&a.0, &b.1));
-                there.push(self.g.cx.lt(&b.0, &a.1));
+                there.push(self.g.cx.lt(&a.0, &(&b.1 + &reach)));
+                there.push(self.g.cx.lt(&(&b.0 - &reach), &a.1));
             }
             any.push(Formula::and(there));
         }
         Formula::or(any)
+    }
+
+    /// Whether a node always has a background through which nothing shows.
+    fn is_opaque(&mut self, id: NodeId) -> bool {
+        let Some(own) = self.seen(id).settings.get(PropId::Background).cloned() else {
+            return false;
+        };
+        let is_solid = |color: &Rational| color.to_i64().is_some_and(|c| c & 0xff == 0xff);
+        let cases = self.cases(&own.value);
+        let mut cases = cases.iter().filter(|case| !is_false(&case.when));
+        is_true(&own.set)
+            && cases.all(|case| match (case.tag, case.parts.first()) {
+                (0, Some(Value::Num(color))) => {
+                    let colors = self.g.cx.choices(color);
+                    colors.is_some_and(|all| all.iter().all(|(_, color)| is_solid(color)))
+                }
+                _ => false,
+            })
     }
 
     fn is_inside_of(&self, id: NodeId, around: NodeId) -> bool {
@@ -283,7 +373,18 @@ impl Machine<'_> {
         ) {
             return true;
         }
-        let Some(own) = self.seen(id).settings.get(PropId::Background).cloned() else {
+        let lines = [
+            PropId::BorderTop,
+            PropId::BorderEnd,
+            PropId::BorderBottom,
+            PropId::BorderStart,
+            PropId::Shadow,
+        ];
+        let settings = self.seen(id).settings.clone();
+        if lines.iter().any(|prop| settings.get(*prop).is_some()) {
+            return true;
+        }
+        let Some(own) = settings.get(PropId::Background).cloned() else {
             return false;
         };
         let cases = self.cases(&own.value);

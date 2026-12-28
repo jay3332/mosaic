@@ -8,6 +8,7 @@ pub mod closed;
 pub mod command;
 pub mod compare;
 pub mod eval;
+pub mod facts;
 pub mod grammar;
 pub mod machine;
 pub mod make;

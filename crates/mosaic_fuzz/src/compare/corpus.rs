@@ -117,12 +117,27 @@ impl Entry {
                         "it must say {right:?}, but says\n{}",
                         texts.collect::<String>()
                     );
-                    found.push(Finding::new("check: another answer", detail));
+                    found.push(Finding::new(kind_of(&right, &said), detail));
                 }
             }
         }
         found
     }
+}
+
+/// The kind of finding when a program with one mistake gets another answer, by the names that random mistakes have.
+fn kind_of(right: &[(bool, String, usize)], said: &[(bool, String, usize)]) -> String {
+    let [(_, code, _)] = right else {
+        return "check: another answer".to_string();
+    };
+    let is_there = said.iter().any(|(_, other, _)| other == code);
+    let what = match said.iter().find(|(_, other, _)| other != code) {
+        Some((_, other, _)) if is_there => format!("also {other}"),
+        Some((_, other, _)) => format!("it is {other}"),
+        None if is_there => "another place".to_string(),
+        None => "nothing is said".to_string(),
+    };
+    format!("mistake {code}: {what}")
 }
 
 /// The programs in a folder, in the order of their names.

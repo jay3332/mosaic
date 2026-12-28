@@ -27,19 +27,24 @@ Contents: [1 Rules](#1-rules) · [2 Lexical](#2-lexical-structure) · [3 Types](
 
 ## 2 Lexical structure
 
-Files are UTF-8 with extension `.mos`, or `.mosaic`, which means the same. A file is a module. Line ends are LF or CRLF; a byte order mark is skipped. Text isn't normalized.
+Files are UTF-8 with extension `.mos`, or `.mosaic`, which means the same. A file is a module. Line ends are LF or
+CRLF; a byte order mark is skipped. Text isn't normalized: names stay as they are written, with a warning for one that
+isn't in the composed form (NFC) or that mixes Latin letters with Cyrillic or Greek ones that all look like Latin
+ones. A comment or string that turns the direction of what is shown (U+202A to U+202E, U+2066 to U+2069) must turn it
+back before it ends, and a `//` comment can't hold a carriage return, U+0085, U+2028 or U+2029.
 
 **Comments.** `// line`, `/* block, nests */`, `/// doc comment` for the next declaration,
 `//! doc comment` for the enclosing module (top of file).
 
 **Identifiers.** `[A-Za-z_][A-Za-z0-9_]*`, plus Unicode XID. Types, traits, enums, components, themes,
 templates and layouts are `UpperCamelCase`; everything else is `snake_case`. Case matters to the parser in
-exactly one place: a name starting with an upper-case letter may be followed by a children block.
+exactly one place: a name starting with an upper-case letter may be followed by a children block, except
+behind `self.`, because `self.Card` is a view that somebody gave and not a component.
 
 **Hard keywords** (never identifiers): `let var func return if else match case for in while break continue
 import export struct enum trait extend const true false none async await defer is spawn`. Directly after `func`, `.` and `?.` any word is a name, as in `key.is(.enter)`.
 **Contextual keywords** (identifiers everywhere else): `component property event state computed consume
-watch mount semantics spec given assert budget provide template theme context service layout draw gesture
+watch mount semantics page spec given assert budget provide template theme context service layout draw gesture
 platform extern kernel test explore app type where needs key on use when set bind raw go expect render with
 reference impl verify keep vary across judge route window targets forall exists self pure intrinsic
 static private mutating as at out close`. Names start with an upper-case letter for types and a lower-case one for values (an error otherwise); the rest of the style is a warning (`naming.case`).
@@ -70,9 +75,15 @@ String escapes: `\n \r \t \\ \" \' \0 \$ \u{…}`. `$` starts interpolation only
 a new line are `.`, `?.`, `??`, `else`, and every binary operator except `-` (inside `( )`, `[ ]` and `${ }` also `-`). A statement `if`
 or `match` ends at its last `}`. A call's `(`, an index's `[` and a
 children `{` must be on the same line as what they follow. `;` may separate statements on one line; the
-formatter removes it. Two statements may share a line without `;` when the first ends with `)`, `}` or a
-string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an upper-case name or a string (this is what lets
-`Row { Icon(.star) Text("Starred") }` work).
+formatter gives each a line of its own, except in a short `when a { set b = c; set d = e }`. Two statements may share a
+line without `;` when the first ends with `)`, `}` or a string, and the second starts with a hard keyword, `provide`,
+`expect`, `go`, an upper-case name or a string (this is what lets `Row { Icon(.star) Text("Starred") }` work).
+
+**Separators in braces.** On one line, commas separate the things of a list: fields, cases, the arms of a `match` and the
+tokens of a theme, as in `enum Size { case small, case large }`, `match n { case 0 => 1, case _ => 2 }` and
+`color { accent = #ff0000, focus = #00ff00 }`. A comma after the last one is allowed. On lines of their own nothing has to
+stand between them, and the formatter removes what does. Statements, and `set`, `use` and `when` in a style, take `;`
+instead, because such a block often stands between the commas of a call.
 
 ## 3 Types
 
@@ -85,9 +96,9 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
 | `float2` `float3` `float4` | structs of the library with the parts `x`, `y`, `z` and `w`, each a `float`: colors in numbers, directions, shaders |
 | `px fr deg Duration Ratio ByteSize` | dimensions; each is its own type |
 | `Color` | sRGB with alpha, 8 bits per channel, built with `oklch(l, c, h)`, `rgb(r, g, b)`, `#rrggbb` |
-| `T?` | optional: `none` or a value |
+| `T?` | optional: `none` or a value. `x.map(f)` with an `f` that gives a `U?` is a `U?`, not a `U??` |
 | `Result<T, E>` | `.ok(T)` or `.error(E)` |
-| `List<T>` `Map<K, V>` `Set<T>` | values; assignment copies (copy-on-write). `[1, 2]`, `["a": 1]`; a list literal where a `Set` is expected makes a set. `Map` and `Set` iterate in insertion order |
+| `List<T>` `Map<K, V>` `Set<T>` | values; assignment copies (copy-on-write). `[1, 2]`, `["a": 1]`; a list literal where a `Set` is expected makes a set. `Map` and `Set` iterate in insertion order, which `==` ignores |
 | `(A, B)` | tuple; `.0`, `.1` |
 | `(A, B) -> R`, `async (A) -> R` | functions |
 | `View` | a piece of interface. `View` may be empty |
@@ -100,6 +111,8 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
 **Dimension arithmetic.** `d + d`, `d - d`, `-d`, `d * number`, `number * d`, `d / number`, `d / d` (gives
 `float`), `d % d`, comparisons, `min`, `max`, `abs`, `clamp`. `Ratio` also multiplies any dimension and acts as a `float` in
 arithmetic. Everything else (`44px + 2`) is an error.
+`px`, `deg` and `Duration` go to a multiple of a step with `d.floor(to: 8px)`, `d.ceil(to: …)` and `d.rounded(to: …)`. Without
+`to` the step is `1px`, `1deg` or `1s`. Halves go away from zero, as in `x.round()`.
 Angles are `deg`: `sin`, `cos` and `tan` take one, and `atan2`, `atan`, `asin` and `acos` give one, as in `dy.atan2(dx)`.
 `angle.radians()` is the number of radians, and `deg.radians(x)` the way back. On a `float`, `sin`, `cos` and `tan` take
 it as a number of radians.
@@ -112,9 +125,9 @@ points don't, because the product of two lengths is no length. `dot`, `length`, 
 **Implicit conversions** (the complete list, applied only where a type is expected):
 `T → T?`; integer → wider integer; `int` and smaller integers → `float`; `Ratio → float`; a refinement type → its base;
 `never → T`; and the style conversions `px | Ratio | fr → Extent`, `px → Insets`, `px → Corners`, `Color → Paint`,
-`Color → Border` (1px), `bool → Tristate`, `bool → fr` (`fill: true`), `string → Label`, `string → View` (a `Text`), component call → `View`.
-Also `int` and `List<Extent>` → `Tracks` (`columns: 3`) and `float32 → float`. Operands of arithmetic are never converted: with `count: int`, `count * 1.5` is an error and `float(count) * 1.5` is right.
-Literals take the type that is expected, or that of the other side: `const half: float = 1 / 2` is 0.5.
+`Color → Border` (1px), `bool → Tristate`, `bool? → Tristate` (`none` is `.unset`), `bool → fr` (`fill: true`), `string → Label`, `string → View` (a `Text`), component call → `View`.
+Also `int` and `List<Extent>` → `Tracks` (`columns: 3`), `int` → `ColumnSpan` (`column_span: 2`) and `float32 → float`. Operands of arithmetic are never converted: with `count: int`, `count * 1.5` is an error and `float(count) * 1.5` is right.
+Literals take the type that is expected, or that of the other side: `const half: float = 1 / 2` is 0.5. So does what stands in a written list, map or tuple beside `==`: `names == ["a"]` also compares a `Set<string>`, and `averages == [0.5, 1]` a `List<float?>`. If both sides are written out, the right one takes the type of the left one.
 Calling a type converts without loss: `float(n)`, `int64(n)`, `px(x)`. Everything lossy has its own name: `x.round()`, `x.floor()`, `x.ceil()`, `x.truncate()` return `int` and stop on
 overflow; every integer type has `I.from(x)`, which returns `I?`.
 
@@ -142,7 +155,7 @@ A struct with a private field that has no default is made only in its module, wh
 `computed` members are read without parentheses. Only a `mutating func` may assign to `self` and its fields, and it can only be called on a `var` or `state`
 (or a path into one, also through `?.`); it means "compute the new value and store it back", so other copies are unaffected. Arguments are evaluated first, then the current value is taken. `Type.name` reaches constants and static functions, and `.name` does where the type is expected.
 
-**Enums** have cases with optional payloads: `case failed(E)`, or labeled `case moved(from: Point, to: Point)`.
+**Enums** have cases with optional payloads: `case failed(E)`, or labeled `case moved(from: Point, to: Point)`. A part can have a default, `case heading(words: string, number: string = "")`, which `json.decode` uses as well.
 Write `.failed(e)` where the type is known, `Load.failed(e)` elsewhere. Enums whose cases have no payload also have
 `Step.cases`, the list of them, and `step.name`.
 
@@ -209,13 +222,14 @@ func label(load: Load<int, HttpError>) -> string = match load {
   in conditions and inside of parentheses, it is a new name, and a case has its dot: `if let .failed(e) = load`, `case failed(.timeout)`, `case (.idle, _)`.
   A new name that is called like a case of the type gets a warning where the pattern may fail (`match.new_name`). At the top of an arm for an enum,
   a word that is not a case is an error, so a misspelled case can't become a catch-all.
-  A guard is never a lambda, so its `=>` starts the arm. In a `match` on an optional, `case x` binds the value inside. An arm is `case p => expression` or `case p { … }`. `match` must cover every value.
+  A guard is never a lambda, so its `=>` starts the arm. In a `match` on an optional, `case x` binds the value inside. After `match name { case none => …`, `name` itself isn't `none` in the arms below, if nothing can be assigned to it: `case _ => name.upper()`. An arm is `case p => expression` or `case p { … }`. `match` must cover every value.
 - Lambdas: `x => x + 1`, `(a, b) => a + b`, `() => 0`, `(x: int) => x`, `x => { let y = x * 2; return y }`. A lambda returning `View`
   has a view block as its body. Lambdas capture values: of a `var` its value at that moment (`lambda.stale` warns when it is assigned later and the lambda can be kept, so not for `xs.map(x => x * n)`: a pure function gets it for a parameter with a function type, and nothing that is left after the call contains a function or `View`), and they can't assign it.
   A function value of a type that gives nothing (`() -> void`) or is `async` counts as an effect when called; one that gives a value must be pure (`effect.hidden`).
+  The values that a function type takes can have names for those who read it: `cell: (left: T, right: T, at: int) -> R`. They are no part of the type.
   One that takes a `Canvas` must be pure too, also if it gives nothing: `(Canvas) -> void` only paints.
 - Integer `/` truncates toward zero and `%` has the sign of the left side. Dividing an integer by zero stops the program. `float` follows IEEE 754.
-- Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught.
+- Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught. `on stop(problem) { … }` in the `app` (18) is a last moment to save something, not a way back.
 - `xs[i]` stops when `i` is out of range, `xs.get(i)` gives `T?`. `i` can have any whole number type, such as `uint32`, and so can the positions of `slice`, `insert` and `remove`. `map[key]` gives `V?`. `map[key] = v` adds or replaces, keeping the position of an existing key; there is no `map[key] += 1`, since the entry may be missing. `map[key]?.n += 1` changes a part of an entry that is there.
 - `wrapping_add`, `wrapping_sub`, `wrapping_mul`, `saturating_add`, `saturating_sub` are the explicit alternatives to checked arithmetic, as members of all whole numbers: `h.wrapping_mul(31)`.
 
@@ -256,11 +270,53 @@ kernel test explore app`. `export` makes an item visible to other modules, and i
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
 `import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
 from `mosaic.toml`, then a standard module such as `json`. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
-Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Modules may import each other in cycles; constants may not depend on each other in cycles.
+Three parts of the library have to be imported. The names of two are too common to be known everywhere: `code` with its `parts`, and `markdown` with its `parse`. The third is `import std.icons.all.{icons}`: a list of every icon with its `name`, for a program that lets people choose one. A program that doesn't name it gets only the icons that it uses. What such a module is made of, such as `ui.markdown_blocks`, can't be imported.
+Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Where a module has the name of a token group, as `code` has, what stands behind the point decides: `code.parts` is the function, and `code.word` the color. Modules may import each other in cycles; constants may not depend on each other in cycles.
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
+A call of a `const func` with constant arguments is evaluated then too, wherever it stands, and only once: `Regex.of("a(b")` in a function is an error there, and `Regex.of(typed)` runs as always.
+
+**Files of the package.** `asset("logo.png")` is a picture that comes with the program, `asset.text("notes.md")` the text of a file, `asset.bytes("form.pdf")` its `Bytes`, `asset.value<Menu>("menu.toml")` the value in it, and `asset.names("chapters")` a `List<string>` with the files in a folder and in those below it, as `more/end.md`, sorted by code points. Only what systems put there by themselves is left out: `.DS_Store`, `Thumbs.db`, `desktop.ini` and names that start with `._`. All of them are constants. The path is known while the program is built: it is made of constants, and of what a `for` around it gives that goes through a constant. So `asset.names("photos").map(name => asset("photos/$name"))` is a `List<image>`, and `for name in names { Image(asset("photos/$name"), label: name) }` shows them. Conditions don't count: a path in an `if` in the `for` is read for every item. A function that opens a path from its parameter can only be called with something that is known, and a component gets the picture and not its name, since a property isn't known. Everything else is `asset.constant`. A path starts at the folder of `mosaic.toml`, or that of a single file, has `/` between its parts and the capital letters of the file, and can't lead out of the package, also not through a link, which counts for everything in a folder of `asset.names` too. The folder of the package itself has no path: `asset.names("")` is a mistake. All but pictures are read while compiling and are part of the program, so nothing is read while it runs. A file that is read has at most 1 MB. A text is UTF-8; a byte order mark at its start isn't part of it. In a package that another one uses, paths mean its own files.
+
+**Values in files.** `asset.value<T>` reads a file that ends with `.json` or `.toml`, and gives what `json.decode<T>` gives for the same data. `T` is written or expected, and can't depend on a type parameter of a function: otherwise it is `asset.type`. As a `const` the value is made once, and in a function at each call, like a list that is written there. A mistake is `asset.content` at its place in the file, with the call as the second place. Up to 20 of them are reported at once, and up to 20 values that a refinement type refuses. A name that `T` doesn't have, a name that is there twice, and items that nobody reads are warnings with the same code, because these files are written by hand. If a name is unknown and one that is most like it is missing, that is one error, with a fix. The rest holds for the form of the file:
+
+- Lists and objects are at most 100 levels deep. JSON has no comments and no comma after the last item, and no text in it may have half of a character, such as `"\ud83c"`.
+- A TOML file is a table, so it can't be read as a list, which is `asset.type`: write `[[dishes]]` before each item, and read a struct with `dishes: List<Dish>`. A date or time without quotes is the same as with them, for `Date`, `Time`, `Instant` and `string`.
+- Where `T` has an `image`, the file has a text. An address that has `://` in it, or begins with `data:` or with `/`, is the picture at this address, as `image.url` gives it. Every other text is the path of a picture of the package, seen from this file, so that `"photo": "mug.jpg"` in `menu/dishes.json` is `asset("menu/mug.jpg")`. It is checked like that one, and comes with the program. While the program runs, JSON has no pictures: `json.decode` and `json.encode` don't take a type with an `image` in it.
+
+**Folders of texts.** `markdown.files<T>("posts", at: name => "/blog/$name")` reads all files that end with `.md` or `.MD` in a folder and in those below it, and gives a `List<markdown.File<T>>` in the order of `asset.names`. The folder is a path like that of `asset.names`, and `T` is known like that of `asset.value`. A folder without such a file is an empty list and a warning, `asset.missing`. `File<T>` has:
+
+| Field | What it is |
+|---|---|
+| `file` | The path in the package: `posts/2026/rice.md` |
+| `name` | The path in the folder without the ending: `2026/rice` |
+| `address` | What `at` makes of the name, or empty without `at` |
+| `title` | `title` in the head. Without it the heading of level 1, if the text begins with one, without its Markdown. Otherwise the name |
+| `head` | A `T`, which is what stands between two lines `---` at the top of the file |
+| `text` | The rest without the empty lines at its start, and without a heading of level 1 at its start that says the same as `title` |
+
+- **The head** is a part of YAML: `name: value` in each line; a list as `[a, b]`, or with `- a` in the lines below, which needn't be indented; and one level of names below a name, each indented by two spaces. A text can have quotes: in `"…"`, `\"`, `\\`, `\/`, `\n` and `\t` mean what they mean in JSON, and in `'…'` two `'` are one. It needs them if YAML would do something else with it: if it begins with one of ``& * ! | > { } % @ ` # , [ ] ?`` or `- `, ends with `:`, has `: ` or ` #` in it, or is `~` or `-`. All else that YAML can do is `asset.content`, comments and texts over several lines among it.
+- **The type says what a value is.** One without quotes is a number for an `int`, a text for a `string`, and `true` or `false` for a `bool`. So `title: 2026` can be a text, and `country: no` is never `false`. For a `Json` it is a text. One with quotes is always a text. All else is as for `asset.value`: dates, cases, pictures seen from the file, defaults, warnings for names that `T` doesn't have. A name with nothing behind it is as good as no name. `title` can always be there, whether `T` has it or not.
+- A file without a head is read with an empty one. If fields are missing that have no default and no `?`, that is one mistake at the first line of the file, which names all of them.
+- **Links**: with `at`, the path of another file of the folder becomes its address, together with what stands behind `#` or `?`: `[beans](beans.md#cooking)` leads to `/blog/beans#cooking`. The path is seen from the file with the link. Every other link stays as it is, also one to a file that isn't there.
+- **Pictures**: the address of a picture whose path is seen from the file, as in `![A pot](rice.jpg)`, becomes the one that `image.url` shows on the target, and the picture comes with the program. One that isn't there is a warning, `asset.missing`, at its place in the file. An address with a name, as in `[pot]: rice.jpg`, is one of a picture if it has the ending of one. An address of the web stays, and so does one that begins with `/`.
+
+**Folders outside of the package** have a name in `mosaic.toml`:
+
+```toml
+[assets]
+guide = "../docs/guide"
+```
+
+All paths that begin with `guide/` lead into this folder then, for all five functions, and can't lead out of it. The name can't be that of a file or folder beside `mosaic.toml`. Only the package that is built can have `[assets]`. In a package that another one uses, it is `asset.outside`, since that one comes without what is around it, and a stranger's package has nothing to look for there.
 
 **Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single file is a package. Sources are in `src` unless `source` says otherwise.
+
+`renderer` at the top says what programs with a window are painted with: `"gpu"` or `"software"`. Without it, the [build](native.md) decides.
+
+`max_script` at the top says how large the script of a page may be: `"12.5 kB"`, a number of bytes, or `0` for a page without a script. `mosaic build` says what needs more. `--max-script` decides for one build.
+
+`[publish]` holds what packages for systems and stores say about a program, each only needed by what shows it: `publisher`, `maintainer = "Ada Example <ada@example.com>"` (without it there is no `.deb`), `summary`, `description`, `website`, `copyright` and `category`. `[publish.permissions]` has a sentence for each permission that people are asked for, such as `camera = "To scan the codes of parcels."`. The title, icon and identifier are in `app`, and languages follow from the translations.
 
 ```toml
 name = "mail"
@@ -320,7 +376,7 @@ component TrackList {
 |---|---|
 | `property name: T [= default]` | Input from the parent. Read-only here. Without a default it is required, except for a `View`, which is empty then |
 | `event name(p: T)` | Output to the parent, called like a function. Leaving it unhandled is an error at the use site. Only `click()` needs no handler where `href` is given |
-| `event name?(p: T)` | Optional event; calling it with no handler does nothing |
+| `event name?(p: T)` | Optional event; calling it with no handler does nothing. `name != none` says whether there is one; `on name => name()` hands on an event of the component around it, and counts only if that one is handled |
 | `state name[: T] = e` | A slot owned by this instance. `e` runs once, when the instance is created |
 | `computed name[: T] = e` | Pure and cached; always up to date when read |
 | `async computed name = e` | `e` is a call to an async function. Gives `Load<T, E>` (`E` is `never` if the function returns no `Result`). Reruns when its inputs change, cancelling the old run. Has `.value` (the last `ready` value, kept while reloading) and `.reload()` |
@@ -328,10 +384,12 @@ component TrackList {
 | `watch e [needs …] { … }` or `watch e => s` | Runs after `e` changes, cancelling its previous run. Doesn't run at creation |
 | `mount [needs …] { … }` | Runs once after the first layout. `defer` inside runs when the instance is removed |
 | `semantics(role: …, label: …)` | Accessibility of the root view |
+| `page(title: …, description: …)` | What is true of the page it is shown on, and the title of the window. Of several components the innermost counts. Also `picture`, `listed`, `about` and `also` ([websites.md](websites.md#4-what-a-page-says-about-itself)) |
 | `func`, `async func` | Local helpers that may read and write state |
 | `spec { … }` | See [Specs](#14-specs) |
 
 - Exactly one root view follows or mixes with the members. It may be an `if`, `match` or `provide`; branches that show nothing are fine.
+  A component with a `mount` or `watch` needs none: it works in the background, takes no place, and a `gap` doesn't count it.
 - The first declared property may be passed without its name: `Text("Hi")`, `Image(photo, label: "Ana")`.
 - Children in braces fill the property `children: View`. Other `View` properties and view functions are slots: `Card(header: Text("Q3")) { … }`,
   `property row: (T) -> View` is passed as `row: track => TrackRow(track: track)` and used as `row(track)`.
@@ -340,8 +398,11 @@ component TrackList {
 - **`bind`** `value: bind query` passes the value and accepts changes back. A property `p` is bindable when the component declares
   `event change(p: T)` or `event p_change(…: T)`, and `T` fits the target. The target is a path into this component's state, or a bindable property of its own (which forwards the event).
 - Handlers and functions always see current state; they run as part of the component, not as copies of it.
-- Within a component, `name` finds locals, then members, then module names. The token groups (`color`, `space`, `font`, `radius`, `shadow`, `motion`, and
-  groups an app adds) win over members with the same name; use `self.color` for such a member.
+- `History<T>` of the library is a value that can go back: `step()` before a change, `undo()`, `redo()`, `can_undo`, `can_redo`. `TextRange` and `EditedText` are for texts
+  that a program edits itself (`std/core/editing.mos`).
+- Within a component, `name` finds locals, then members, then module names, then the token groups (`color`, `space`, `font`, `radius`, `shadow`, `motion`, `code`, and
+  groups an app adds). A member can have the name of a group: `color.accent` is the token if the group has an `accent`, and `color` alone or
+  `color.faded(50%)` is the member. A package knows the groups of the library, its own, and those of the packages that it depends on, so a group `size` of a program changes nothing in them.
 - Component generics: `component Picker<T: Equatable> { property options: List<T> … }`.
 - A pure function returning `View` is a component without state: `func dot(tint: Color) -> View = Box(width: 8px, height: 8px, radius: 4px, background: tint)`.
 
@@ -358,7 +419,7 @@ component Rows {
     for item in items key item.id {
       let expanded = open == item.id
       Row(gap: space.sm, on click => open = if expanded { none } else { item.id }) {
-        Icon(if expanded { .chevron_down } else { .chevron_right })
+        Icon(if expanded { .chevron_down } else { .chevron_forward })
         item.name
       }
       if expanded { Text(item.detail) }
@@ -367,7 +428,7 @@ component Rows {
 }
 ```
 
-- `for` needs `key` when anything in its body has something to lose: state, a transition, a text field. Otherwise, and for ranges of integers, position is the key. Two items with the same key are told apart by their order, and the tools report them (`view.duplicate_key`).
+- `for` needs `key` when anything in its body has something to lose: state, a transition, a text field. Otherwise, and for ranges of integers and the `indices` of a list, position is the key. Two items with the same key are told apart by their order, and the tools report them (`view.duplicate_key`).
 - `provide locale = "fr" { … }` sets a context for everything inside. The `{` after its value, also after a lambda, opens this block.
 - Views are data describing the screen. Building one twice makes two instances.
 
@@ -390,14 +451,15 @@ Every view accepts these, including your own components, where they apply to the
 
 | Group | Arguments |
 |---|---|
-| Size | `width height: Extent`, `size` (both), `min_width max_width min_height max_height: px`, `fill: true \| 2fr` (fill the parent's main axis), `aspect: float` |
-| Place in parent | `align_self`, `offset_x offset_y: px` (moves without affecting layout), `z: int`, `column_span row_span: int`, `sticky: .top` |
-| Look | `background: Paint`, `border: Border` (and `border_top border_bottom border_start border_end`), `radius: Corners`, `shadow: Shadow`, `opacity: Ratio`, `blur backdrop_blur: px`, `clip: bool`, `cursor`, `blend` |
+| Size | `width height: Extent`, `size` (both), `min_width max_width min_height max_height: Extent` (a length, a percentage or `.hug`, but no share of the free space), `fill: true \| 2fr` (fill the parent's main axis), `aspect: float` |
+| Place in parent | `align_self`, `offset_x offset_y: px` (moves without affecting layout), `z: int`, `column_span: 2 \| .all`, `row_span: int`, `sticky: .top` |
+| Look | `background: Paint`, `border: Border` (and `border_x border_y border_top border_bottom border_start border_end`), `radius: Corners`, `shadow: Shadow`, `opacity: Ratio`, `blur backdrop_blur: px`, `clip: bool`, `cursor`, `blend` |
 | Transform | `scale: float`, `rotate: deg`, `transform_origin` |
 | Text defaults | `color: Color`, `font: Font`, `text_align` — inherited by everything inside. Nothing else is inherited |
-| Motion | `animate: Motion` (animates changes to this view's own look, size and place among its siblings), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
+| Motion | `animate: Motion` (animates changes to this view's own look and size, and its place when siblings come, go or change their order), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
 | Meaning | `role`, `label: Label`, `hint`, `value_text`, `level: int`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden: bool` (from assistive technology), `inert: bool` (nobody can use it or what is inside, and it looks the same) |
 | Focus | `focusable`, `autofocus` (on a component, the first view inside that can have the focus gets it), `tab_index` (-1 can have the focus but is skipped by Tab), `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus. `.clear` draws none, and counts for the view itself only) |
+| Direction | `direction: TextDirection?`: the view and everything inside run this way, and code there reads it as `direction`. `none` changes nothing |
 | Theme | `theme: Theme`: the view, its other arguments and everything inside use another theme, as in `Column(theme: Night)` or `theme: Studio.dark` |
 | Tooling | `id: string` for tests and tools |
 
@@ -406,7 +468,7 @@ Every view also takes space inside: `pad: Insets` with `pad_x pad_y pad_top pad_
 **Transitions.** `enter` runs when a view is added to something that was already there, and `exit` when it is taken out of something that stays. What arrives or leaves together with its surroundings doesn't move on its own, so a new screen isn't a flurry of small motions;
 `Transition(…, with_parent: true)` asks for it anyway, as for the first screen of a site. A view that is leaving no longer reacts to anything, and one that is added again under the same key turns around from where it is. With reduced motion, only opacity changes gradually and nothing repeats.
 `exit` is worked out once more when the view leaves, with the states as they are then: a handler can set `goes = 300px` and take the item out of the list, and the view goes to the right. The item of a `for` keeps its last value, and so do the properties of a component that leaves.
-A component that declares a property or event with one of these names gets it instead of its root view.
+A component that declares a property or event with one of these names gets it instead of its root view. Only what a template for `View` sets still goes to the root view.
 
 ## 9 Style
 
@@ -423,7 +485,7 @@ theme Studio {
 
 theme StudioDark: Studio {
   look { dark = true }
-  color { surface = oklch(0.18, 0.01, 259)  text = oklch(0.95, 0.01, 259) }
+  color { surface = oklch(0.18, 0.01, 259), text = oklch(0.95, 0.01, 259) }
 }
 
 template Primary for Button {
@@ -453,13 +515,14 @@ component SaveBar {
 - **Tokens from tokens.** A token's value may use other tokens, in any order but not in circles, and the theme's own `func`s, which are private to it and to themes that extend it. Replacing a token changes everything made from
   it, including inherited tokens: `theme Orchard { look { hue = 140.0 } }` recolors the whole of `Base`. The first theme to declare a token gives its type (`hue: float = 260.0`, or from the value).
 - **Dark.** `look.dark` is `true` in dark themes. When an app sets `theme` but not `dark_theme`, its dark theme is the same theme with `look.dark = true`.
-- **Pairs.** A color token `on_x` is text shown on `x`, and `text`, `text_muted`, … (every token named `text` or `text_*`) are shown on `surface` and every `surface_*`. Each such pair must reach WCAG AA (4.5:1; 3:1 for `line_strong` on surfaces). A theme that doesn't is an error, with the nearest passing color as the fix.
+- **Pairs.** A color token `on_x` is text shown on `x`, and `text`, `text_muted`, … (every token named `text` or `text_*`) are shown on `surface` and every `surface_*`. Each such pair must reach WCAG AA (4.5:1; 3:1 for `line_strong` and `focus` on surfaces). A theme that doesn't is an error, with the nearest passing color as the fix.
 - **Literals.** Colors, spacing (`pad`, `gap`), radii, fonts, shadows and motion come from tokens. A literal there needs `raw` in front, otherwise the compiler warns (`style.literal`); `0px` is always fine. Structural sizes (`width: 320px`) don't need it.
 - **Templates** set properties of one component type (`for Button`), or universal arguments (`for View`). They take parameters. Templates for different components may share a name; `use Small` means the one for the component it is used on. `use` applies one; several can be used, later ones win.
 - **Conditions.** `when c { set p = e }` works in templates and in a view's arguments. `c` combines `hovered pressed focused focus_visible disabled selected checked`, the
-  component's properties, `self.width`/`self.height` comparisons, `window.width`, `dark`, `reduced_motion` with `&& || !`. Later rules win over earlier ones. A name of the component's own comes first, as everywhere, so after `state hovered` the pointer does nothing; there is a warning for this.
+  component's properties, `self.width`/`self.height` comparisons, `window.width`, `dark`, `reduced_motion`, `can_hover` with `&& || !`. Later rules win over earlier ones. A name of the component's own comes first, as everywhere, so after `state hovered` the pointer does nothing; there is a warning for this.
+- **The whole component.** `self.hovered`, `self.pressed` and `self.focused` say whether the pointer, a press or the focus is somewhere in this component: what `hovered` and the others are for its outermost view. They are values as `self.width` is, so they also work in `if`, in `computed` and after `theme:`: `Text(title, color: if self.hovered { color.accent } else { color.text })` changes with the card around it. A template doesn't have them, because its `hovered` asks the same.
 - **Precedence**, highest first: argument at the call site, then `when` rules and `set`s of templates (last `use` first), then the theme's `use … for`, then the component's own root view.
-- `raw` marks deliberate exceptions so they are easy to find.
+- `raw` marks deliberate exceptions so they are easy to find. It stands in front of the whole value, or in front of that of one branch: `pad: if wide { raw 7px } else { space.sm }`.
 
 ## 10 Layout model
 
@@ -471,7 +534,7 @@ Layout is defined by this section, not by a browser. It was chosen so that it ca
 - `%` is of the parent's content box, in a `Box` or `Grid` of the cell, and in a `Scroll` of the visible part. It counts as `.auto` while a parent that hugs finds its own size.
 - In a `Row`, `Column` or `Flow`, a height in `%` stays `.auto` where the parent's height follows from its content. It doesn't when that height is a length, fills or is stretched, follows from `aspect`, or when the parent is itself in a `Column` whose height doesn't follow from its content, as the outermost view is.
 - `min_*`/`max_*` clamp the result; a minimum beats a maximum. Nothing is smaller than its own padding and border.
-- An `.auto` view acts as `.fill` along an axis when a child fills that axis, directly or in the same way. This goes through `Row`, `Column` and a `Layer` in the window, through a `Box` in which every child fills that axis, through a `Scroll` except along its axis, and through a `Flow` for widths. A `Grid` acts as `width: .fill` when its columns share its width (a count, `.fit`, or any `fr`). So `Row { "Title" Spacer() Button… }` spans its parent.
+- An `.auto` view acts as `.fill` along an axis when a child fills that axis, directly or in the same way. This goes through `Row`, `Column` and a `Layer` in the window, through a `Box` in which every child fills that axis, through a `Scroll` except along its axis, and through a `Flow` for widths. A `Grid` acts as `width: .fill` when its columns share its width (a count, `.fit`, `.fill`, or any `fr`). So `Row { "Title" Spacer() Button… }` spans its parent.
 
 **Boxes.** Size includes padding and border. There are no margins. Border thickness takes up space inside the box.
 
@@ -489,7 +552,7 @@ Row's default `align` is `.center`; Column's is `.stretch`. `align_self` replace
 
 **Column** differs from this in two ways.
 - Where its height follows from its content, nothing grows or shrinks, and `.fill` children have their natural height.
-- Otherwise only a view that cuts or scrolls what doesn't fit becomes lower than its content, and only with a height of `.auto`, `.hug` or `.fill`: a `Scroll` and a view with `clip: true` down to 0, and a `TextInput` with `multiline` down to one line. So does a `Row`, `Column`, `Box` or horizontal `Scroll` that holds one and passes its height on to it, as a `Row` does only to children that it stretches. For all others the least height is the natural height at the width they have.
+- Otherwise only a view that cuts or scrolls what doesn't fit becomes lower than its content, and only with a height of `.auto`, `.hug` or `.fill`: a `Scroll` and a view with `clip: true` down to 0, and a `TextInput` with `multiline` down to one line. So does a `Row`, `Column`, `Box`, horizontal `Scroll` or `Grid` with an `fr` in its `rows` that holds one and passes its height on to it, as a `Row` does only to children that it stretches. For all others the least height is the natural height at the width they have.
 
 So that a vertical `Scroll` gets the space there is, one with the height `.auto`, or an `.auto` view that holds one, is as high as its `Row`, `Box`, cell or line whatever `align` is, unless it sets `align_self` or `max_height`.
 
@@ -500,10 +563,12 @@ Views that are stretched or have a height in `%` don't take part. In a `Column` 
 Children that fill an axis are as large as the others make the box, so a view with `fill: true` is a background or a cover for the rest. Only if all children fill does the box fill, too.
 In a `Row` and a `Column` only the part of these names that is across the axis counts.
 
-**Grid** `columns:` is a count, `.fit(min: 240px)`, or a list of `px`, `fr`, `.hug`.
-- Columns of a count or with `fr` share what the others leave by weight, whatever their content is. `.hug` columns are as wide as the widest child in them. `.fit` makes as many equal columns as there is room for, at least one, also when there are fewer children.
-- Children fill cells in order, and never go back to an earlier gap. `column_span`/`row_span` widen them; a span covers at most all columns, and in a grid with `.fit` any span above 1 covers the whole line.
-- Row heights hug. If the grid is higher than its rows and `align` is `.stretch` (default), each row gets an equal part of the rest. A child is placed in its cell as in a `Box`, or lined up by baseline.
+**Grid** `columns:` is a count, `.fit(min: 240px)`, `.fill(min: 240px)`, or a list of `px`, `fr`, `.hug`. `rows:` is such a list too, or nothing.
+- Columns of a count or with `fr` share what the others leave by weight, whatever their content is. `.hug` columns are as wide as the widest child in them. `.fit` makes as many equal columns as there is room for, at least one, also when there are fewer children. `.fill` does the same and leaves out the columns in which nothing stands, so a few cards share the whole line. In both, `most: 3` is the greatest number.
+- Children fill cells in order, and never go back to an earlier gap. `column_span`/`row_span` widen them; a span covers at most all columns, and `column_span: .all` covers the whole line. In a grid with `.fit` or `.fill` only `1` and `.all` can be written, because nobody knows how many columns there are.
+- Rows are as high as their content, or as `rows: [.hug, 1fr, .hug]` says from the top on. The grid has all rows in this list, also empty ones, and more that hug if its children need them. Rows with `fr` share the height that the others leave by weight, whatever is in them, so a `Scroll` in one scrolls. They don't make the grid fill anything: where its height follows from its content, they are as high as that asks for.
+- If the grid is still higher than its rows and `align` is `.stretch` (default), each row that isn't in `rows` gets an equal part of the rest.
+- `align` and `align_self` say where a child stands in its cell. `.start .center .end .baseline` are the top, the middle, the bottom and the line of text, as in a `Row`, and the child is as wide as the cell. `.stretch` is both ways. `.top_start .top .top_end .bottom_start .bottom .bottom_end` are places in the cell, as in a `Box`.
 
 **Flow** wraps children onto new lines, each at its natural width, or least width if it fills. Each line is then laid out like a `Row`, with the height of its highest child. `gap` applies both ways; `line_gap` overrides it between lines.
 
@@ -520,14 +585,15 @@ With `stick_to_end: true` it follows new content while it is scrolled to the end
 
 **Layer** takes no space in its parent. It is placed next to its parent (its anchor) or the window, moves to the other side when it would leave the window, and hugs its content up to the window's size. Next to its parent or the pointer it does so even if something in it fills; `width: .fill` makes it as wide as the window.
 Percentages in its `width` and `height` are of the anchor, so `width: 100%` makes a list as wide as the field it belongs to. Its `gap` is the distance to its anchor. In the window it stays free at the edges that the anchor names, and at all of them for `.window`. Inside, a layer is a `Column` without a gap.
-The `z` of a layer compares it with all other layers of the window, and of equal ones the last is in front. What lies in front of a modal layer can be used: `Toasts` has `z: 1`, so a message can be read while a dialog is open.
+The `z` of a layer compares it with all other layers of the window, and of equal ones the last is in front. A layer inside of another counts with the highest `z` of its own and of those around it, so it is never behind them. What lies in front of a modal layer can be used: `Toasts` has `z: 1`, so a message can be read while a dialog is open.
 
-**Direction.** `start`/`end` follow the writing direction; rows mirror in right-to-left locales. `offset_x` is positive toward the end. `direction` is `.left_to_right` or `.right_to_left`, and can be read wherever `dark` can.
+**Direction.** `start`/`end` follow the writing direction, which is that of the language that the program is shown in; rows mirror in right-to-left ones. `direction: .right_to_left` on a view gives it another one, with all that is in it: a quotation, or a page in another language. `offset_x` is positive toward the end. `direction` is `.left_to_right` or `.right_to_left`, and can be read wherever `dark` can: inside of such a view, it is the one there. In a `draw`, which measures from the left, it says where the start is; for a key, `k.leads_on(direction)` is true for the arrow toward the end.
 
 **Rounding.** Layout uses exact fractions of a pixel. Edges are rounded to device pixels only when painted, so neighbors always meet. In a terminal, one cell is 8px wide and 16px tall, and lengths are rounded to whole cells before layout. Shares of free space may still be parts of a cell; those are rounded when painted.
 
-**Container size.** In a component, `self.width` and `self.height` are the size its root was last given. They can be read only when that size doesn't depend on its content, wherever the component stands: the root view says `.fill`, a length or a percentage on that axis (otherwise `layout.cyclic`). Being stretched isn't enough, because that is up to the parent.
-Where the root fills and shares a line of a `Row` or `Flow`, it is at least as wide as its content, so `self.width` can't decide how wide that is unless the root has a `min_width`.
+**Container size.** In a component, `self.width` and `self.height` are the size its root was last given. They can be read only when that size doesn't depend on its content, wherever the component stands: the root view says `.fill`, a length or a percentage on that axis (otherwise `layout.cyclic`). Being stretched isn't enough, because that is up to the parent. A `draw`, a `layout` and a `gesture` have no `self.width`: `paint` and `pixel` get `size`, `arrange` gets `limits`, and a pointer has `view_size`.
+What a component shows never decides a size that it uses. One that uses `self.width` counts for the natural and the least width of what is around it as if it showed nothing: only its padding, its border and its limits count. The same goes for `self.height` and heights.
+So it is as wide as there is room, and not as its content. In a parent that hugs, nothing gives it a width unless something beside it does, and `layout.cyclic` says so.
 Views under an `if`, `match` or `for` that depends on them are made after the first layout, when the size is known, so that the wrong ones are never made. When the size changes later, affected views update and layout runs again before anything is drawn.
 
 **Custom layouts** are described under [`layout`](#custom-layout-drawing-and-embedding).
@@ -567,7 +633,10 @@ A `layout` needs `arrange`, and a `draw` needs `paint` or `pixel`, with exactly 
 `func pixel(at: Point, size: Size) -> Color` gives each pixel its color and runs on the graphics card, so it can't use everything (`gpu.unsupported`). With `behind: Layer` as well it is an effect, which sees what is behind it: `behind.at(p)`.
 It reads pictures that the `draw` has as parameters: `picture.at(x, y)` with parts of the width and the height, smooth between the pixels or with `smooth: false` in cells, and `picture.value(x, y)` for a picture of numbers from `image.values`. Only `pixel` and what it calls can read them.
 `Path.parse(text) -> Path?` reads the `d` of a path in SVG, for `canvas.fill_path` and `stroke_path`.
+The corners of a line are pointed. `Stroke(2px, tint, join: .round)` rounds them, `.bevel` cuts them off, and `dash_offset` says where in its `dash` a line begins.
 `canvas.clip` takes a `Rect` or a `Path`. With `fill_rule: .even_odd`, a second outline in the first one is a hole, there and in `fill_path`.
+`font.body.measure("Total", width: 200px, max_lines: 2)` is the `TextSize` of a `Text` with these arguments: `width`, `height` and `lines`. It can be called everywhere, and what depends on it follows when a font arrives. `canvas.measure` gives the same width, in browsers to within a pixel.
+`font.body.longest_word(name)` is how wide its longest word is, for a `min_width` at which no word is broken.
 
 All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`, `Ring(progress: 40, tint: color.accent, width: 48px, height: 48px)`.
 `child.place` measures the child at the given width (or its natural size), after which `child.height` is known. Children that are never placed are hidden.
@@ -578,12 +647,12 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 
 | Built-in event | Parameters |
 |---|---|
-| `click` `double_click` `long_press` `context_menu` | `(p: Pointer)`; `click` also fires for Enter and Space, and from assistive technology |
+| `click` `double_click` `long_press` `context_menu` | `(p: Pointer)`; `click` also fires for Enter and Space, but for a view with `href` only for Enter, and from assistive technology. Then `p.kind` is `.keyboard` or `.assistive`, and not `.mouse`, `.touch` or `.pen` |
 | `hover` | `(inside: bool)` |
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
 | `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, `claimed` (from now on it is no click), and position within the view as `x_ratio`, `y_ratio` |
 | `wheel` | `(w: Wheel)` |
-| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`, `k.text`, which is what it types, and `k.base`, which is the key without Shift and Alt. A shortcut fits either of the two, so `"s"` and `">"` work on every keyboard. A handler that gives `true` has used the key; otherwise it goes on to the parent. After `=>`, `if` and `match` are values. A block needs a `return` with an answer in it (`function.missing_return`), and its end is `false`. A handler with `await` can't give a value (`async.no_wait`) |
+| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`, `k.text`, which is what it types, and `k.base`, which is the key without Shift and Alt. A shortcut fits either of the two, so `"s"` and `">"` work on every keyboard. `Shortcut("s")`, `.types("n")` and `.key(.f5)` are the same as values: `s.fits(k)` asks for one, and `Keys(shortcut: s)` shows it as the system writes it. A handler that gives `true` has used the key; otherwise it goes on to the parent. After `=>`, `if` and `match` are values. A block needs a `return` with an answer in it (`function.missing_return`), and its end is `false`. A handler with `await` can't give a value (`async.no_wait`) |
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
 | `scroll` | `(position: ScrollPosition)` (on `Scroll`) |
@@ -591,7 +660,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 
 - Pointer events go to the topmost view under the pointer, also when it doesn't listen, and then outward. A `click` is handled by the innermost view with an `on click`.
 - A view with `on click` is a control: it is focusable, has `role: .button` unless it sets another, and must have a label (its text, or `label:`). A control with neither is the error `access.no_label`.
-- Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. A `Layer` that is modal, or has something with `autofocus`, takes the focus when it opens and gives it back when it closes; a modal one keeps it inside.
+- Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. A `Layer` that is modal, or has something with `autofocus`, takes the focus when it opens and gives it back when it closes; a modal one keeps it inside. All of that is done before the next key is handed out, so what is typed right after a key that opens a field goes into the field.
 - Events, `hovered` and `focused` inside a `Layer` don't reach the view it is attached to.
 - A handler given at a component's call site and one that its root view has both run, the inner one first.
 - A press outside a layer with `on dismiss` closes it and still does what it does there, except that a modal layer takes the whole press. Escape goes to the front layer.
@@ -625,7 +694,7 @@ component Page {
 }
 ```
 
-The first `when` is the starting phase, and `go` ends the handler. A gesture can also have `computed`, `func` and `consume`, which finds services where the view is. Gestures see everything that is pressed on their view, at the same time as others: a click, a drag, a scroll around it. `claim()` ends that: from then on the press belongs to this gesture alone, wherever the pointer goes.
+The first `when` is the starting phase, and `go` ends the handler. A handler for `key` has used the key then. A gesture can also have `computed`, `func` and `consume`, which finds services where the view is. Gestures see everything that is pressed on their view, at the same time as others: a click, a drag, a scroll around it. `claim()` ends that: from then on the press belongs to this gesture alone, wherever the pointer goes.
 Everyone else gets `pointer_cancel`, nothing scrolls, and no click follows. A gesture whose press is claimed by someone else goes back to its first phase, after `on pointer_cancel` if it has one. A drawing surface claims at once, a swipe when it sees that it is one.
 A `drag` claims after 3px with a mouse and 10px with a finger, and so does a `Scroll` that can move that way with a finger; the innermost wins.
 
@@ -661,12 +730,17 @@ component CartButton {
 - A service may have properties, `state`, `computed`, `consume`, `watch`, `mount` (runs in the first frame after the instance was made) and functions, but no views and events.
 - What a service has no body or value for, each implementation has to have: `func logout()`, `state token: string?`, `computed signed_in: bool`. Values can be left open like this only in a service that has a function without a body, too.
   A `state` of the service is a `state` in the implementation, because the service's functions can change it. A `computed` can be either.
+  A function without a body has no effects if it gives a value, unless it is `async` or says `needs { … }`: `func is_demo() -> bool` can stand in a view, and no implementation of it may change anything. `func next() -> int needs { }` can't, and may.
 - `private` in front of a `property`, `state`, `computed` or `func` of a service keeps it to the module: `private state token: string? = none`. An implementation in another module takes it over as it is, can't use or replace it, and can't implement a service that leaves something private open.
 - Service state is read by anyone who declares the service and written only by the service's own functions. Views that read it update when it changes.
 - Declare use with `consume x` (whole component) or `needs { x }` (one function, `watch` or `mount`). A function that calls a function with `needs` must declare them too. `needs` flows into a component from its members.
 - `provide payments = StripePayments() { … }` supplies an implementation to a subtree, `app` supplies them for the whole app, and tests and previews with `with { payments: FakePayments() }`. A service without a default implementation must be
   provided wherever the app can reach a use (`service.missing`).
 - Built-in services: `clock http random storage files clipboard router window focus notifications share log system`.
+- `http.get(address, query: ["name": name])` adds names and values to an address, whatever characters they have. For everything else there is
+  `http.send(Request(…))`. Addresses are texts there. `Url.parse(text)` gives the parts of one, `Url?`, as browsers do, and its `text()` puts them together. `url.encode(text)` makes a piece
+  of an address of any text, and `url.decode(text)` is the way back, `string?`.
+- What browsers allow only right after a press, `clipboard.write_text(s)` and `notifications.ask()`, says whether it worked, as a `bool`. Nothing else may be awaited before it. `storage.problem` is `.full` or `.refused` while changes can't be kept, and views can read it.
 - `await files.changed(path)` and `await storage.changed(key)` end with the next change by somebody else. What the program itself writes doesn't count, and nothing is lost between two calls.
 - JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`.
 
@@ -675,12 +749,12 @@ and forgetting both is an error (`async.forgotten`); a handler, `watch` or `moun
 
 ## 13 Turns: execution model
 
-The program runs in **turns** on one logical thread. A turn is caused by one event, timer, finished operation, or resumed task.
+The program runs in **turns** on one logical thread. A turn is caused by one event, timer or finished operation. A task that waited for another task goes on in the same turn, before any `watch`.
 
 1. The handler or task runs until it finishes or awaits. State writes are visible immediately to code that runs next.
 2. `computed` values that depend on changed state are recomputed when read, at most once per change.
 3. When no code is left to run, `watch`es whose value changed start, in tree order. If they change state, repeat from 2 (at most 100 rounds, then the program stops with `turn.endless`).
-4. Views that read changed cells update, depth first, each at most once.
+4. Views whose code names changed cells update, depth first, each at most once. A `computed` that has to stop now, as `people[1]` with one item left, stops the program only where it is read, so nothing happens if its view goes away in this step.
 5. Layout runs for what changed, then `self.width`/`self.height` updates, then `mount` and `appear` for new instances, until nothing changes any more.
 6. The frame is drawn.
 
@@ -778,8 +852,10 @@ explore InviteRow {
 ```
 
 `render C(args) [with { service, name: value }] [at (width, height)]` makes a live instance without a window, 1280 by 800 px unless `at` says otherwise. `with` and `at` can come in either order. `std/core/test.mos` lists what a rendered view offers: `find(role, label)`, `find_all`, `text`, `press(key)`, `events`, …,
-and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. `test "…" with { http: FakeHttp() } { … }` gives services to functions that the test calls itself, and to what it renders. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced.
+and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. `test "…" with { http: FakeHttp() } { … }` gives services to functions that the test calls itself, and to what it renders. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced. `clock.skip(1h)` lets time pass in one step, as after a computer has slept: a loop with `sleep(1min)` goes on once and not sixty times.
+`view.restart()` closes the program and opens it again, with the same storage and the services that `with` gives, and a new state. `TestStorage`, `TestClipboard` and `TestNotifications` can refuse what a program wants.
 `view.events` holds the component's events as values of an enum named `C.Event`, with a case per event. `expect e` fails with both sides of a comparison shown. A test may `await`.
+`TestRandom(seed: 7)` stands for the service `random` with numbers that are the same every time. In a program, `var random = Random(seed: 7)` gives the same ones.
 
 ## 18 Apps, targets and fidelity
 
@@ -798,13 +874,27 @@ app Notes {
 }
 ```
 
-A file with no `app` runs its only exported component, or the one called `App`.
-`terminal_theme` is for terminals, and `terminal_dark_theme` for those with a dark background. Without the second, the first is for both.
+A file with no `app` runs the component called `App`, or else its only exported one.
+`terminal_theme` is for terminals, and `terminal_dark_theme` for those with a dark background. Without the second, the dark form of the first is used.
 
-Whoever runs a program can give it a place that begins with `/`, on every target. It goes to `router.push`, as when a person follows an `href`. A push of the place that is already shown adds nothing to the history.
+**The last moment.** `on stop(problem) { … }` in an `app` runs once after the program has stopped, before the window closes, with all states as the stopped code left them:
+
+```mosaic
+component Editor { "Dear diary" }
+
+app Journal {
+  window Main { Editor() }
+  on stop(problem) { storage.set("problem", "${problem.code} at ${problem.place}: ${problem.message}") }
+}
+```
+
+It reads the services of the app by their names, can write with `storage` and `files`, and nothing else of the program runs any more. It isn't `async`: a write that it has started is finished. If it stops too, that is the end. It doesn't run in tests.
+
+Whoever runs a program can give it a place that begins with `/`, on every target. It goes to `router.push`, as when a person follows an `href`. A push of the place that is already shown adds nothing to the history. A text that doesn't begin with `/` is relative to the current place, as the address of a link is in a browser: `router.replace("?sort=name")` keeps the path.
+`router.push`, `replace` and `back` are wishes: they come true after the code that called them, in the order of the calls and in the same turn. So `router.path` and what `Router` shows always change together, and a handler that reads `router.path` right after `push` gets the old place.
 
 **Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. It also matches nothing, so `/files/*path` matches `/files`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.
-`system.platform()` is known when compiling, so views can call it too, and code for other platforms isn't part of a build.
+`system.platform()` is known when compiling, so views can call it too, and code for other platforms isn't part of a build. Such code is the branches of an `if` or `match` that asks for it there, also with `!`, `&&` and `||`: what a state or `computed` was given isn't followed. A program with its own implementation of `system` keeps everything.
 
 **Fidelity** says how alike the targets must be:
 

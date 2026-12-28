@@ -461,6 +461,10 @@ impl Source<'_> {
             let name = window.name.name.to_string();
             add(name.clone(), format!("window {name}"), window.name.span);
         }
+        for handler in &app.handlers {
+            let event = handler.event.name;
+            add(event.to_string(), format!("on {event}"), handler.event.span);
+        }
     }
 
     fn foreign(&self, block: &Extern) -> Vec<Declaration> {
@@ -507,9 +511,15 @@ impl Source<'_> {
     fn case(&self, case: &ast::Case) -> Part {
         let mut text = case.name.name.to_string();
         if !case.payload.is_empty() {
-            let payload = case.payload.iter().map(|(name, ty)| match name {
-                Some(name) => format!("{}: {}", name.name, self.text(ty.span)),
-                None => self.text(ty.span),
+            let payload = case.payload.iter().map(|part| {
+                let mut text = match part.name {
+                    Some(name) => format!("{}: {}", name.name, self.text(part.ty.span)),
+                    None => self.text(part.ty.span),
+                };
+                if let Some(default) = &part.default {
+                    text.push_str(&format!(" = {}", self.value(default.span)));
+                }
+                text
             });
             text.push_str(&format!("({})", payload.collect::<Vec<_>>().join(", ")));
         }
@@ -654,6 +664,7 @@ impl Source<'_> {
         for (is_there, word) in [
             (f.is_async, "async "),
             (f.is_static, "static "),
+            (f.is_const, "const "),
             (f.is_mutating, "mutating "),
         ] {
             if is_there {

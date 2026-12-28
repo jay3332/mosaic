@@ -5,9 +5,13 @@ use mosaic_ir::{BinaryOp, Expr, ExprKind, Pattern, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::Body;
-use super::flexible::is_float_literal;
+use super::flexible::{is_float_literal, is_written};
+use super::operands::PERCENT;
 use super::ops::not;
-use crate::decl::Structural;
+use super::unit_word;
+use crate::checker::Checker;
+use crate::decl::{MemberKind, Structural};
+use crate::members::{Candidate, Written};
 
 impl<'a> Body<'_, 'a> {
     /// Both sides of a comparison, with a type in common, or `None` after a report.
@@ -25,7 +29,9 @@ impl<'a> Body<'_, 'a> {
             }
             (false, true) => {
                 let left = self.value(a, None);
+                let reported = self.c.diagnostics.len();
                 let right = self.beside(b, left.ty);
+                self.is_named_key(op, (left.ty, a), b, reported);
                 (left, right)
             }
             (true, true) => {
@@ -35,6 +41,18 @@ impl<'a> Body<'_, 'a> {
                 }
                 let right = values.pop()?;
                 return Some((values.pop()?, right));
+            }
+            // `(x, y) == point` and `["a"] == names`
+            (false, false) if is_written(a) && !is_written(b) => {
+                let right = self.value(b, None);
+                let want = self.c.shape_of(a, right.ty).then_some(right.ty);
+                (self.value(a, want), right)
+            }
+            (false, false) if is_written(b) => {
+                let left = self.value(a, None);
+                let want = self.c.shape_of(b, left.ty).then_some(left.ty);
+                let right = self.value(b, want);
+                (left, right)
             }
             (false, false) => {
                 let left = self.value(a, None);
@@ -114,6 +132,28 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic.fix(FixStatus::Certain, title, at, new));
             return;
         }
+        if let Some(meant) = self.key_beside_text(op, (left.ty, a.span), b, &diagnostic) {
+            self.report(meant);
+            return;
+        }
+        if let Some(side) =
+            self.value_beside([(left.ty, a.span, right.ty), (right.ty, b.span, left.ty)])
+        {
+            let new = format!("{}.value", self.as_object(side));
+            self.report(diagnostic.fix(FixStatus::Likely, "use its `value`", side, new));
+            return;
+        }
+        // `system.platform == "web"`
+        for (value, other, e) in [(left, right, a), (right, left, b)] {
+            if let Ty::Func { params, ret, .. } = self.c.kind(value.ty)
+                && params.is_empty()
+                && *ret == other.ty
+            {
+                let fixed = diagnostic.fix(FixStatus::Likely, "call it", e.span.at_end(), "()");
+                self.report(fixed);
+                return;
+            }
+        }
         // One side converts to the other.
         for (value, ty, e, name) in [(left, right.ty, a, &y), (right, left.ty, b, &x)] {
             let is_number = matches!(
@@ -128,6 +168,10 @@ impl<'a> Body<'_, 'a> {
                     e.span,
                     format!("{name}({text})"),
                 );
+                break;
+            }
+            if value.ty == TypeTable::RATIO {
+                diagnostic = diagnostic.note(PERCENT);
                 break;
             }
             if let ast::ExprKind::Number(_) = e.kind
@@ -157,6 +201,9 @@ impl<'a> Body<'_, 'a> {
         for (value, none) in [(a, b), (b, a)] {
             if !is_none(none) || is_none(value) {
                 continue;
+            }
+            if let Some(handled) = self.is_handled(value) {
+                return if op == Op::Eq { not(handled) } else { handled };
             }
             let found = self.value(value, None);
             if self.c.has_error(found.ty) {
@@ -231,6 +278,10 @@ impl<'a> Body<'_, 'a> {
             return self.never_both(left, right, span);
         }
         let reported = self.c.diagnostics.len();
+        if let Some(diagnostic) = self.by_what_is_between(op, left.ty, (a, b), span) {
+            self.report(diagnostic);
+            return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
+        }
         if !self.must_be_comparable(left.ty, span) {
             for side in [a.span, b.span] {
                 let ty = self.type_at(side).unwrap_or(TypeTable::ERROR);
@@ -251,21 +302,82 @@ impl<'a> Body<'_, 'a> {
             return true;
         }
         let shown = self.show(ty);
-        let mut diagnostic = Diagnostic::error(
-            "type.not_comparable",
-            span,
-            format!("values of type `{shown}` have no order, because it isn't `Comparable`"),
-        );
-        diagnostic = match self.c.kind(ty) {
+        let diagnostic = self.no_order(ty, span);
+        let diagnostic = match self.c.kind(ty) {
             Ty::Param(..) => self.c.with_bound(diagnostic, ty, "Comparable", span),
             Ty::Optional(_) => diagnostic.note("`??` or `if let` take care of `none` first"),
-            Ty::Struct(..) | Ty::Enum(..) => diagnostic.note(format!(
-                "`extend {shown}: Comparable {{ func compare(other: {shown}) -> Order … }}` gives them one"
-            )),
+            Ty::Struct(..) | Ty::Enum(..) if let Some(of) = self.c.lang.comparable => {
+                if self.c.can_give(ty, of, span) {
+                    diagnostic.note(format!(
+                        "`extend {shown}: Comparable {{ func compare(other: {shown}) -> Order … }}` gives them one"
+                    ))
+                } else {
+                    let parts = self.c.parts_with(ty, (of, &[]), span, &self.env);
+                    diagnostic.note(match parts.is_empty() {
+                        true => self.c.why_foreign(ty, of),
+                        false => format!("{} one", self.c.which_have(ty, &parts)),
+                    })
+                }
+            }
             _ => diagnostic,
         };
         self.report(diagnostic);
         false
+    }
+
+    fn no_order(&self, ty: TyId, span: Span) -> Diagnostic {
+        let shown = self.show(ty);
+        Diagnostic::error(
+            "type.not_comparable",
+            span,
+            format!("values of type `{shown}` have no order, because it isn't `Comparable`"),
+        )
+    }
+
+    /// `a.since(b) >= 0s` for `a >= b`: values without an order, and a function that gives what is between two of them. Its name
+    /// says that it is less than nothing for the earlier one.
+    fn by_what_is_between(
+        &mut self,
+        op: Op,
+        ty: TyId,
+        (a, b): (&ast::Expr, &ast::Expr),
+        span: Span,
+    ) -> Option<Diagnostic> {
+        if self.c.is_comparable(ty, &self.env) {
+            return None;
+        }
+        let names = self.c.member_names(ty, true, Written::Dotted, &self.env);
+        let mut names = names.into_iter();
+        let name = names.find(|n| n.as_str() == "since" || n.as_str().ends_with("_since"))?;
+        let found = self.c.value_members(ty, name, &self.env);
+        let [Candidate::Member { id, .. }] = found[..] else {
+            return None;
+        };
+        let MemberKind::Func(func) = self.c.members[id].kind else {
+            return None;
+        };
+        let sig = self.c.sig(func);
+        let ret = self.c.underlying(sig.ret);
+        let zero = match self.c.kind(ret) {
+            _ if sig.params.len() != 1 || sig.params[0].ty != ty => return None,
+            Ty::Dim(_) if ret == TypeTable::DURATION => "0s".to_owned(),
+            Ty::Dim(_) => unit_word(ret).replace('1', "0"),
+            Ty::Int(_) => "0".to_owned(),
+            Ty::Float => "0.0".to_owned(),
+            _ => return None,
+        };
+        let earlier = match &b.kind {
+            ast::ExprKind::Paren(inner) => inner.span,
+            _ => b.span,
+        };
+        let between = format!("{}.{name}({})", self.object_of(a), self.c.text(earlier));
+        let instead = format!("{between} {} {zero}", op.text());
+        let title = match instead.len() {
+            ..=40 => format!("write `{instead}`"),
+            _ => format!("compare what is between them with `{zero}`"),
+        };
+        let diagnostic = self.no_order(ty, span);
+        Some(diagnostic.fix(FixStatus::Likely, title, span, instead))
     }
 
     /// `<` and the others, for two values of the same type that has an order.
@@ -337,5 +449,20 @@ fn is_none(e: &ast::Expr) -> bool {
         ast::ExprKind::None => true,
         ast::ExprKind::Paren(inner) => is_none(inner),
         _ => false,
+    }
+}
+
+impl Checker<'_> {
+    /// Whether a list, a map or a tuple that is written out can be of this type, whatever its parts are. Only then the type is asked of it, since
+    /// otherwise the message is about the two sides and not about their parts.
+    fn shape_of(&self, e: &ast::Expr, ty: TyId) -> bool {
+        let ty = self.underlying(self.below_optionals(ty));
+        match (&e.kind, self.kind(ty)) {
+            (ast::ExprKind::Paren(e), _) => self.shape_of(e, ty),
+            (ast::ExprKind::List(_), Ty::List(_) | Ty::Set(_)) => true,
+            (ast::ExprKind::Map(_), Ty::Map(..)) => true,
+            (ast::ExprKind::Tuple(parts), Ty::Tuple(types)) => parts.len() == types.len(),
+            _ => false,
+        }
     }
 }

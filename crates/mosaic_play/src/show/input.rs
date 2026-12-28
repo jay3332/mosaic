@@ -93,15 +93,19 @@ pub(super) fn read(event: &Json, start: f64) -> Result<Vec<Input>> {
             };
             let modifiers = modifiers()?;
             let text = match named {
-                NamedKey::Character if command => name.to_lowercase(),
-                NamedKey::Character | NamedKey::Space => name.to_owned(),
-                _ => String::new(),
+                NamedKey::Character | NamedKey::Space => name,
+                _ => "",
+            };
+            let base = match event.get("base") {
+                Some(_) if !text.is_empty() => word("base")?.to_owned(),
+                _ => text.to_lowercase(),
             };
             let key = Input::Key {
                 time: time()?,
                 key: Key {
                     named,
-                    text: Str::new(&text),
+                    text: Str::new(text),
+                    base: Str::new(&base),
                     modifiers,
                     repeated: flag("repeated")?,
                     command,
@@ -110,7 +114,7 @@ pub(super) fn read(event: &Json, start: f64) -> Result<Vec<Input>> {
             if text.is_empty() || command || modifiers.alt {
                 return Ok(vec![key]);
             }
-            return Ok(vec![key, Input::Text(Str::new(&text))]);
+            return Ok(vec![key, Input::Text(Str::new(text))]);
         }
         "text" => Input::Text(Str::new(word("text")?)),
         "compose" => {
@@ -118,6 +122,7 @@ pub(super) fn read(event: &Json, start: f64) -> Result<Vec<Input>> {
             let end = text.chars().count() as u32;
             Input::Compose {
                 text: Str::new(text),
+                over: None,
                 selection: Some((end, end)),
             }
         }

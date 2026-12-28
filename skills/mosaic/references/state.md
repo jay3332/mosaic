@@ -44,7 +44,7 @@ export service cart {
   func add(item: Product) { items.push(item) }
 }
 
-component CartButton {
+export component CartButton {
   consume cart
   property product: Product
   Button(on click => cart.add(product)) { "Add (${cart.items.count})" }
@@ -109,23 +109,11 @@ component Profile {
 - `Instant`, `Date` and `Time` in a struct are texts such as `"2026-12-25T09:30:00Z"`. For what has no fixed shape there is `json.Json`; `image: json.Json?` with `.null` sends a `null`, and with `none` nothing.
 - Show all three cases, and something useful when a list is empty. `user.value` keeps the last result while reloading, without a flash of skeletons.
 - `await f()?` is all that a `?` needs. Anything else goes behind parentheses: `(await http.get(url)).map_error(e => e.message)?`.
+- `http.get(address, query: ["name": name])` for values in an address, never `"$address?name=$name"`: a `&` in a name would break it. `url.encode(text)` does the same for one piece of a path.
+- `Url.parse(text)` is a `Url?` with `scheme`, `host`, `port`, `path`, `query.get("page")`, `fragment`, and `text()` as the way back.
+- `Request(address, method: .put, headers: …, body: …, timeout: 10s, redirects: false)` with `http.send` is for everything else. `answer.url` is the address that has answered.
 - Functions outside of components say which services they use: `needs { http, clock }`.
 - `async computed found = search(query)` asks with every letter. For a field, `watch query { await clock.sleep(300ms); asked = query }` and `search(asked)`.
-- What somebody has typed needs this before it goes into an address, as in `"$url?q=${escaped(query)}"`. The library has no function for it:
-
-  ```mosaic
-  func escaped(text: string) -> string {
-    let hex = "0123456789ABCDEF".chars()
-    return text
-      .to_bytes()
-      .map(b => {
-        let c = char.from_code(int(b)) ?? ' '
-        if b < 128 && (c.is_letter() || c.is_digit() || "-._~".contains("$c")) { return "$c" }
-        return "%${hex[int(b) / 16]}${hex[int(b) % 16]}"
-      })
-      .join("")
-  }
-  ```
 
 ## Doing things
 
@@ -165,10 +153,43 @@ component Editor {
 - A handler starts an `async` function by calling it. In `async` code each call has `await`, or `spawn` to go on without waiting.
 - A `watch` doesn't run at the beginning. For a loop that runs while something holds: `state on_screen = false`, `mount { on_screen = true }` and `watch on_screen && playing { while playing { … } }`.
 - `await (a(), b())` waits for both at once, `await ids.map_async(id => load(id), at_once: 4)` for a whole list.
+- What takes longer than a few milliseconds goes to the background: `rows = await in_background(() => parse(text))`. The lambda, or the name of a function, only computes with the values of the moment of the call: no services, no writing of states, no events, no `await`. Functions, views and services can't go there. `async computed preview = in_background(() => render(photo, exposure))` follows a slider that doesn't rest: `preview.value` keeps getting results.
+- `state = await in_background(() => state.changed())` loses what a handler did to `state` meanwhile. Let the work give only what is new, and add it after: `let more = await …`, then `rows.append(more)`.
+- In a test, a work is done when the action returns. `TestClock(work: 100ms)` lets it take time.
 - What a component does itself stops when it goes away. What has to outlive the screen, as in "save, then close", begins in a function of a service that isn't `async`.
 - Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)`, then `await clock.until(next)`, doesn't.
 - An event that is sent while a component goes away, in the `defer` of a `mount` or on `disappear`, doesn't arrive. A function of a service does: `mount { defer desk.set_typing(false) }`.
 - A component that only does something shows `if false { Spacer() }`.
+
+## Undo
+
+```mosaic
+component Shopping {
+  state items: History<List<string>> = History(["Bread"])
+  Column(gap: space.sm) {
+    for (i, item) in items.value.enumerated() key item {
+      Text(item)
+      IconButton(
+        icon: .x,
+        label: "Remove $item",
+        on click {
+          items.step() // before the change: what is there now can come back
+          items.value.remove(i)
+        },
+      )
+    }
+    Row(gap: space.sm) {
+      Button(disabled: !items.can_undo, on click => items.undo()) { "Undo" }
+      Button(disabled: !items.can_redo, on click => items.redo()) { "Redo" }
+    }
+  }
+}
+```
+
+- One `step()` for all that a person sees as one change: before the first change of a drag, not for each movement. No `step()` for what isn't undone, such as a selection.
+- `History<EditedText>` is for a text that the program edits itself: `text.step(more, over)`, then `text.value.write(more, over)`. Then a word is one step, and so are letters that are deleted one behind the other.
+- What is in one history goes back together. What has to be saved compares: `items.value != saved`.
+- It keeps 200 steps. A `TextInput` has its own undo and needs nothing.
 
 ## Screens
 
@@ -191,13 +212,54 @@ component ProductScreen {
 }
 ```
 
-`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once.
+`page(title: product.name, description: "…")`, a member of a component like `semantics(…)`, says the title of the window and of the tab while the component is there. Of several components the innermost counts, and the title follows the state. Not `window.set_title` in a `mount` and a `watch`.
+
+`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once. All three come true when the handler has ended, so `router.path` is still the old place in the next line.
 
 A `Scroll` around the `Router` stays where it is when the page changes. With `for path in [router.path] key path { Scroll(fill: true) { Router() } }` each page begins at its top.
+
+## What stays after closing
+
+`storage` keeps texts between runs, on the web and in native programs. It needs `consume storage`. In a test it is empty at first and gone at the end, so a second `render` is the next start of the program:
+
+```mosaic
+struct Item { name: string, bought: bool = false }
+
+component Shopping {
+  consume storage
+  state items = json.decode<List<Item>>(storage.get("items") ?? "[]").or([])
+  state draft = ""
+  watch items { storage.set("items", json.encode(items)) }
+
+  func add() {
+    let name = draft.trim()
+    if name != "" && !items.any(item => item.name == name) { items.push(Item(name: name)) }
+    draft = ""
+  }
+
+  Column(gap: space.md) {
+    TextField(label: "Thing to buy", value: bind draft, on submit => add())
+    for (i, item) in items.enumerated() key item.name {
+      Checkbox(label: item.name, value: bind items[i].bought)
+    }
+  }
+}
+
+test "keeps the list after closing" {
+  let today = render Shopping()
+  today.find(.text_field, "Thing to buy").type("Milk")
+  today.press(.enter)
+  today.find(.checkbox, "Milk").click()
+  let tomorrow = render Shopping()
+  expect tomorrow.find(.checkbox, "Milk").checked == true
+}
+```
 
 ## The system
 
 These are services too: `storage` keeps small texts between runs, `files.choose(types: ["png"])` and `files.save_as(name, text.to_bytes())` open the system's dialogs, and there are `clipboard`, `notifications`, `share` and `random`.
+- `await clipboard.write_text(text)` and `await notifications.ask()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
+- `storage.problem` is `none`, `.full` or `.refused`. A program whose texts matter shows it: `if storage.problem != none { Text("Your changes can't be saved on this device.") }`.
 - `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
 - `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count.
 - `share.send(…)` gives `.shared`, `.copied` or `.cancelled`. After `.copied`, say so: nothing else is seen.

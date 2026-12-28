@@ -3,6 +3,7 @@
 use std::fmt;
 
 use mosaic_abi::{NodeKind, PropId, Role};
+use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
 use mosaic_scene::{Modifiers, NamedKey, NodeId, Point, Scene, Size, Value};
 
@@ -35,6 +36,8 @@ pub enum Action {
     Wait(f64),
     /// `resize 390x844`
     Resize(Size),
+    /// `back`: to the place before, as the button of a phone or a browser does it.
+    Back,
     /// `set property value`: a property of the component that is shown, with a value in JSON.
     Set(String, Given),
 }
@@ -61,6 +64,9 @@ pub enum Target {
     Text(String),
     /// `button "Save" 2`: the second one of several that are alike.
     Nth(Box<Target>, usize),
+    /// A view that was found before. Nobody can write this: the number means nothing to people, and is another one when the program runs
+    /// again.
+    View(NodeId),
 }
 
 /// Named keys with what they are called.
@@ -99,6 +105,23 @@ const KEYS: [(&str, NamedKey); 28] = {
 };
 
 impl Action {
+    /// The words that actions begin with.
+    pub const VERBS: [&str; 13] = [
+        "click",
+        "double_click",
+        "hover",
+        "focus",
+        "type",
+        "press",
+        "shortcut",
+        "drag",
+        "scroll",
+        "wait",
+        "resize",
+        "back",
+        "set",
+    ];
+
     /// Reads actions with `;` or line ends between them.
     ///
     /// # Errors
@@ -182,15 +205,17 @@ impl Action {
                 };
                 Self::Resize(size.ok_or_else(|| needs("a size, like `resize 390x844`"))?)
             }
+            "back" => match rest {
+                [] => Self::Back,
+                _ => return Err(Wrong("`back` stands alone".to_owned())),
+            },
             "set" => {
                 let (Some(Word::Plain(name)), true) = (rest.first(), rest.len() > 1) else {
                     return Err(needs("a property and its value: `set count 3`"));
                 };
                 let value = match &rest[1..] {
                     [Word::Quoted(text)] => Json::Str(text.clone()),
-                    [Word::Plain(text)] => {
-                        Json::parse(text).unwrap_or_else(|_| Json::Str(text.clone()))
-                    }
+                    [Word::Plain(text)] => plain(text),
                     words => {
                         let text: Vec<_> = words.iter().map(Word::to_string).collect();
                         Json::parse(&text.join(" ")).map_err(|why| {
@@ -249,14 +274,28 @@ impl Action {
                 session.resize_now(*size);
                 Ok(())
             }
+            Self::Back => session.go_back(),
             Self::Set(name, value) => session.give(name, value),
         }
     }
 }
 
+/// A value without quotes: `none` and `.mine` as they are written in a program, or JSON, or else a text.
+fn plain(text: &str) -> Json {
+    let case = text.strip_prefix('.');
+    match case.filter(|case| case.starts_with(|c: char| c.is_alphabetic())) {
+        Some(case) => Json::Str(case.to_owned()),
+        None if text == "none" => Json::Null,
+        None => Json::parse(text).unwrap_or_else(|_| Json::Str(text.to_owned())),
+    }
+}
+
 fn unknown(verb: &str) -> Wrong {
+    let near = closest(verb, Action::VERBS).map(|near| format!(" Is it `{near}`?"));
     Wrong(format!(
-        "`{verb}` isn't an action. There are: click, double_click, hover, focus, type, press, shortcut, drag, scroll, wait, resize, set"
+        "`{verb}` isn't an action.{} There are: {}",
+        near.unwrap_or_default(),
+        Action::VERBS.join(", ")
     ))
 }
 
@@ -285,8 +324,12 @@ impl fmt::Display for Action {
             Self::Shortcut(key) => write!(f, "shortcut {}", quoted(key)),
             Self::Drag(target, by) => write!(f, "drag {target} {},{}", by.x, by.y),
             Self::Scroll(target, by) => write!(f, "scroll {target} {},{}", by.x, by.y),
+            Self::Wait(ms) if *ms >= 1000.0 && ms % 1000.0 == 0.0 => {
+                write!(f, "wait {}s", ms / 1000.0)
+            }
             Self::Wait(ms) => write!(f, "wait {ms}ms"),
             Self::Resize(size) => write!(f, "resize {}x{}", size.width, size.height),
+            Self::Back => f.write_str("back"),
             Self::Set(name, Given::Json(value)) => write!(f, "set {name} {value}"),
             Self::Set(name, Given::Data(value)) => write!(f, "set {name} {value}"),
         }
@@ -299,7 +342,11 @@ fn quoted(text: &str) -> String {
 }
 
 impl Keys {
-    fn parse(text: &str) -> Result<Self, Wrong> {
+    /// Reads `enter`, `a` or `control+shift+a`.
+    ///
+    /// # Errors
+    /// Says which keys there are.
+    pub fn parse(text: &str) -> Result<Self, Wrong> {
         let mut modifiers = Modifiers::default();
         let mut rest = text;
         while let Some((held, more)) = rest.split_once('+').filter(|(_, more)| !more.is_empty()) {
@@ -416,11 +463,16 @@ impl Target {
                 testing::find(scene, None, *role, label).only(&self.to_string())
             }
             Self::Text(_) => testing::only(scene, self.all(scene), &format!("view {self}")),
+            Self::View(node) if testing::is_there(scene, *node) => Ok(*node),
+            Self::View(_) => {
+                let message = "this view isn't there any more";
+                Err(Trap::new(Code::TestGone, message))
+            }
         }
     }
 
     /// Every view that could be meant.
-    fn all(&self, scene: &Scene) -> Vec<NodeId> {
+    pub(super) fn all(&self, scene: &Scene) -> Vec<NodeId> {
         match self {
             Self::Id(id) => testing::by_id(scene, id).into_iter().collect(),
             Self::Nth(target, nth) => target
@@ -430,6 +482,10 @@ impl Target {
                 .into_iter()
                 .collect(),
             Self::Role(role, label) => testing::find(scene, None, *role, label).found,
+            Self::View(node) => {
+                let is_there = testing::is_there(scene, *node);
+                is_there.then_some(*node).into_iter().collect()
+            }
             Self::Text(text) => {
                 let items = testing::items(scene);
                 let is_control = |item: &&Item| testing::can_focus(scene, item.node);
@@ -453,13 +509,7 @@ impl Target {
     /// The text field that is meant, which can also be called by what it says while it is empty.
     fn find_field(&self, scene: &Scene) -> Result<NodeId, Trap> {
         if let Self::Text(text) = self {
-            let mut fields = Vec::new();
-            for item in testing::items(scene) {
-                let is_field = scene.kind(item.node) == Some(NodeKind::TextInput);
-                if is_field && (item.label == *text || placeholder(scene, item.node) == *text) {
-                    fields.push(item.node);
-                }
-            }
+            let fields = fields(scene, text);
             if let [field] = fields[..] {
                 return Ok(field);
             }
@@ -470,6 +520,16 @@ impl Target {
         let node = self.find(scene)?;
         testing::text_field(scene, node)
     }
+}
+
+/// Text fields that are called this, or say this while they are empty.
+pub(super) fn fields(scene: &Scene, text: &str) -> Vec<NodeId> {
+    let items = testing::items(scene).into_iter();
+    let fields = items.filter(|item| {
+        let is_field = scene.kind(item.node) == Some(NodeKind::TextInput);
+        is_field && (item.label == text || placeholder(scene, item.node) == text)
+    });
+    fields.map(|item| item.node).collect()
 }
 
 fn placeholder(scene: &Scene, node: NodeId) -> String {
@@ -503,6 +563,7 @@ impl fmt::Display for Target {
             Self::Id(id) => write!(f, "#{id}"),
             Self::Text(text) => f.write_str(&quoted(text)),
             Self::Nth(target, nth) => write!(f, "{target} {nth}"),
+            Self::View(node) => write!(f, "the view {}", node.to_u64()),
         }
     }
 }
@@ -643,7 +704,7 @@ mod tests {
 
     #[test]
     fn actions_are_text() {
-        same(r#"type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1000ms"#);
+        same(r#"type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s"#);
         same(
             r##"click #save; double_click "Ana \"A\" de; Vries"; hover button; focus button "x" 2"##,
         );

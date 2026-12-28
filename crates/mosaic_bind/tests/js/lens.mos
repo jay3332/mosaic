@@ -1,0 +1,11 @@
+//! Shapes of packages whose first file only names another one, and that have two names for one thing.
+
+export extern js "lens" version "3" {
+  func focus(by: float) -> float
+
+  /// How strong a lens is that a text describes.
+  func compile(text: string) -> float
+}
+
+// Left out:
+// - is another name for something that is here: `textToLens`

@@ -17,7 +17,7 @@ func t(state: int, on: bool, raw: A) -> int {
   if state is .on { }
   let d = bind
   f(bind x, on: 2, on key(k) { }, when: 3, when hovered { set x = 1 }, use Tap(1), use: 2, raw: raw 4px, render)
-  g(mount, spec, semantics)
+  g(mount, spec, semantics, page)
   key.is(.down).in(.let).if
   spec
   type.x
@@ -34,7 +34,7 @@ struct S { state: int, computed: bool, static func f() -> int
   static: int = 3; pure func g() 
   computed x: int = 3
 }
-theme T { state { on = 1; off: Color = raw #fff }  use = 3; use X(1) for Button 
+theme T { state { on = 1, off: Color = raw #fff }; use = 3; use X(1) for Button 
   static: int = 3 }
 app A { route = 3; route "/" => B; provide x = 3; window = 3; window B { } }
 component C {
@@ -49,6 +49,7 @@ component C {
   mount { }
   mount needs { net } { }
   semantics(role: .button)
+  page(title: "A")
   spec { given on; assert on is .x; budget n < 3 on phone }
   on = false
 }

@@ -32,5 +32,6 @@ This needs [Typst](https://typst.app) 0.14 or later, or Python with its package 
 - Start a chapter with `#import "../lib/spec.typ": *` and give every section a label such as `<types-conversions>`.
 - A rule about a wrong program is an `#error-rule`, with the code of its diagnostic. What stops a program is a `#stop-rule`. Appendices C and E are made from them.
 - Mark programs as `mosaic` if the grammar must accept them, as `mosaic-error` if it must reject them, and as `mosaic-part` if neither should be checked.
+- What an implementation may do as it likes is a `#choice`. Say what this one does in [`docs/design/choices.md`](../docs/design/choices.md), in a row for each.
 - Where the design doesn't decide something, choose, write down the choice, and mark it with `#open`, which lists it at the end of the text. Once it is decided, the mark goes.
 - Run `make check` before committing.

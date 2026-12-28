@@ -9,11 +9,14 @@
 export const STEP = 2;
 const pairs = /** @type {Record<string, string>} */ ({ '(': ')', '[': ']', '{': '}', '"': '"' });
 
-/** What is between two texts: the smallest piece that is different. @param {string} old @param {string} now */
-export const difference = (old, now) => {
-  const most = Math.min(old.length, now.length);
-  let from = 0, same = 0;
-  while (from < most && old.charCodeAt(from) === now.charCodeAt(from)) from++;
+/**
+ * What is between two texts: the smallest piece that is different. Between equal letters nobody can see which one is new, but the caret is right behind it.
+ * @param {string} old @param {string} now @param {number} [caret] In the new text.
+ */
+export const difference = (old, now, caret = now.length) => {
+  const most = Math.min(old.length, now.length), after = now.length - caret;
+  let from = 0, same = after <= most && old.endsWith(now.slice(caret)) ? after : 0;
+  while (from < most - same && old.charCodeAt(from) === now.charCodeAt(from)) from++;
   while (same < most - from && old.charCodeAt(old.length - 1 - same) === now.charCodeAt(now.length - 1 - same)) same++;
   return { from, to: old.length - same, text: now.slice(from, now.length - same) };
 };
@@ -144,4 +147,15 @@ export const deleteBack = (text, at) => {
     const from = at - ((column - 1) % STEP + 1);
     return { from, to: at, text: '', start: from, end: from };
   }
+};
+
+const LETTER = /[\p{L}\p{N}_]/u;
+/** Whether a letter can be in a name. @param {string | undefined} letter */
+export const isLetter = letter => !!letter && LETTER.test(letter);
+/** The name around a place, which is empty if there is none. @param {string} text @param {number} at */
+export const wordAt = (text, at) => {
+  let from = at, to = at;
+  while (isLetter(text[from - 1])) from--;
+  while (isLetter(text[to])) to++;
+  return { from, to };
 };

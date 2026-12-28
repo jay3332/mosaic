@@ -1,0 +1,12 @@
+[
+  { "title": "One", "price": 2.5 },
+  {
+    "title": "Two \u00e9 \ud83d\udc4b '\\\"$x", "price": -3e2, "count": 255, "kind": { "spicy": 4 }, "tags": ["a", "b", "</script>"],
+    "author": { "name": "Ana", "site": null }, "stars": 5, "day": "2026-12-25", "at": "2026-12-25T09:30:00.250Z", "opens": "09:30:00",
+    "color": "#00ff00", "letter": "é", "size": [1, 2], "more": { "b": 1, "a": 2 }, "by_number": { "-4": true, "12": false },
+    "by_side": { "right": 1 }, "sides": ["left", "right", "left"], "wait": 1500, "large": 100000, "data": [0, 255, 7],
+    "any": { "deep": [1, "a", true, {}] }
+  },
+  { "title": "", "price": null, "kind": { "mixed": { "with": "rice" } }, "size": [-7, 1e-7], "any": [null, { "a": null }] },
+  { "title": "Pair", "price": 1.0, "count": 1.0, "kind": { "pair": { "0": 1, "1": 2 } } }
+]

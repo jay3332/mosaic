@@ -75,6 +75,10 @@ ESCAPE = re.compile(r"\\(?:[nrt\\\"'0$]|u\{([0-9a-fA-F]{1,6})\})")
 RAW = re.compile(r'(#+)(?:"""[\s\S]*?"""|"(?!"")[^\n\r]*?")\1')
 
 
+# What ends the characters that turn the direction of the text.
+TURNS = dict.fromkeys("\u202a\u202b\u202d\u202e", "\u202c") | dict.fromkeys("\u2066\u2067\u2068", "\u2069")
+
+
 class Lexer:
     """Chapter 2 of the specification."""
 
@@ -97,6 +101,17 @@ class Lexer:
         self.tokens[-1].newline = True
         return self.tokens
 
+    def turned(self, start, end):
+        """Refuses text that turns its direction and not back."""
+        ends = []
+        for m in re.compile("[\u202a-\u202e\u2066-\u2069]").finditer(self.text, start, end):
+            if m.group() in TURNS:
+                ends.append((TURNS[m.group()], m.start()))
+            elif ends and ends[-1][0] == m.group():
+                ends.pop()
+        if ends:
+            raise Wrong("syntax.character", ends[0][1], "text that isn't turned back")
+
     def until_close(self, string):
         """Tokens up to the end of the file or, in an interpolation, to the `}` that closes it."""
         text, depth = self.text, 0
@@ -112,6 +127,9 @@ class Lexer:
             elif text.startswith("//", at):
                 end = text.find("\n", at)
                 self.pos = len(text) if end < 0 else end - (text[end - 1] == "\r")
+                if m := re.compile("[\r\x85\u2028\u2029]").search(text, at, self.pos):
+                    raise Wrong("syntax.character", m.start(), "a line comment that seems to end")
+                self.turned(at, self.pos)
             elif text.startswith("/*", at):
                 self.block_comment(string)
             elif c == "_" or xid_start(c):
@@ -128,6 +146,7 @@ class Lexer:
             elif raw := RAW.match(text, at):
                 if string == '"' and "\n" in raw.group():
                     raise Wrong("syntax.unclosed_string", at, "a line break in a one-line string")
+                self.turned(at, raw.end())
                 self.push("string", at, raw.end())
             elif c == "#" and re.match(r'#+"', text[at:]):
                 raise Wrong("syntax.unclosed_string", at, "a raw string is not closed")
@@ -160,6 +179,7 @@ class Lexer:
             depth += 1 if m.group() == "/*" else -1
             if depth == 0:
                 self.pos = m.end()
+                self.turned(start, self.pos)
                 return
         raise Wrong("syntax.unclosed_comment", start, "a comment is not closed")
 
@@ -209,6 +229,7 @@ class Lexer:
             self.pos += 1
         if self.text[self.pos:self.pos + 1] != "'":
             raise Wrong("syntax.quotes", start, "not one character")
+        self.turned(start, self.pos)
         self.push("char", start, self.pos + 1)
 
     def string(self):
@@ -220,6 +241,7 @@ class Lexer:
 
         def flush(end):
             if piece < end:
+                self.turned(piece, end)
                 self.push("string-text", piece, end)
 
         while True:
@@ -714,7 +736,8 @@ WRONG = [
     (None, "func f() { g() b() }"),
     (None, "component A { Text(\"a\") state b = 1 }"),
     (None, "func f() { let a = raw 1px }"),
-    (None, "component A { B(c: if d { raw 1px } else { 2px }) }"),
+    (None, "component A { B(c: 1px + raw 2px) }"),
+    (None, "component A { B(c: if d { bind e } else { f }) }"),
     (None, "component A { B(c: raw raw 1px) }"),
     (None, "func f() { g(1) 2 }"),
     (None, "func f() { a b }"),
@@ -735,7 +758,8 @@ WRONG = [
     (None, "func f() { if a = b { } }"),
     (None, "func f() { match a { b => c } }"),
     (None, "func f() { match a { case b: c } }"),
-    (None, "func f() { match a { case b => c, case d => e } }"),
+    (None, "func f() { match a { case b => c,, case d => e } }"),
+    (None, "func f() { match a { , case b => c } }"),
     (None, "func f() { match a { case let b => c } }"),
     (None, 'func f() { match a { case "$b" => c } }'),
     (None, "func f() { let func = 1 }"),
@@ -753,7 +777,16 @@ WRONG = [
     (None, "component A { event b }"),
     (None, "component A { const b = 1 }"),
     (None, "struct A { b }"),
-    (None, "enum A { case b, case c }"),
+    (None, "enum A { case b,, case c }"),
+    (None, "enum A { , case b }"),
+    (None, "enum A { case b, c }"),
+    (None, "enum A { case b, func c() { }, }"),
+    (None, "theme A { b { c = 1,, d = 2 } }"),
+    (None, "theme A { b { c = 1 }, d { e = 2 } }"),
+    (None, "template A for B { set c = 1, set d = 2 }"),
+    (None, "component A { B(when c { set d = 1, set e = 2 }) }"),
+    (None, "func f() { a = 1, b = 2 }"),
+    (None, "func f() { a(), b() }"),
     (None, "struct A { is: bool }"),
     (None, "enum A { b, c }"),
     (None, "theme A { b = 1 }"),
@@ -773,7 +806,8 @@ WRONG = [
     (None, "type A = [int]"),
     (None, "type A = ()"),
     (None, "type A = int | none"),
-    (None, "type A = (a: int) -> int"),
+    (None, "type A = (a: int, int)"),
+    (None, "type A = (in: int) -> int"),
     # Private members
     (None, "struct A { static private func f() {} }"),
     (None, "enum A { private case b }"),
@@ -781,6 +815,24 @@ WRONG = [
     (None, "component A { private state b = 1 }"),
     (None, "service a { private consume b }"),
     (None, "private func f() {}"),
+    ("syntax.number", "const a = 99999999999999999999px"),
+    ("syntax.number", "const a = 18446744073709551616%"),
+    # A component is named by its path
+    (None, "component A { self.B { } }"),
+    (None, "component A { self.B(1) { \"c\" } }"),
+    (None, "component A { self.b.C { } }"),
+    # Characters that make a program look like another one
+    ("syntax.character", "// a \u202e b\nconst a = 1"),
+    ("syntax.character", "/* a \u2067\u202e b \u2069\n */"),
+    ("syntax.character", "const a = \"\u2068$b\u2069\""),
+    ("syntax.character", "const a = \"\"\"\n  \u202a${b}\n  \"\"\""),
+    ("syntax.character", "const a = #\"\u2066 a\"#"),
+    ("syntax.character", "const a = '\u202d'"),
+    ("syntax.character", "// a\rconst a = 1"),
+    ("syntax.character", "// a\u2028const a = 1"),
+    ("syntax.character", "/// a\u2029"),
+    ("syntax.character", "// a\x85\r\n"),
+    ("syntax.character", "// a\r\r\n"),
 ]
 
 # Right programs that are easy to get wrong.
@@ -805,6 +857,7 @@ RIGHT = [
     "const a = () => {}",
     "const a = async (b: int, _) => await c(b)",
     "const a: ((int) -> int?)? = none",
+    "type A = (a: int, (b: string) -> bool) -> int",
     "const a: int?? = none",
     "const a = -b is .c | .d && !e",
     "const a = b * if c { 1 } else { 2 } + 3",
@@ -815,26 +868,44 @@ RIGHT = [
     "component A { B(raw -1px, c: raw (d + e), on: 1, use: 2, when: 3, use, on, when) }",
     "component A { state state = 1\n  Text(\"$state\")\n  state\n  watch }",
     "func f() { if a == B(1) { c() } }",
-    "func f() { match P(1, 2) { case (0, _) => a  case _ {} } }",
-    "func f() { match a { case b if c => d  case _ if (c) => e } }",
+    "func f() { match P(1, 2) { case (0, _) => a, case _ {} } }",
+    "func f() { match a { case b if c => d, case _ if (c) => e } }",
     "func f() { g()\n  .h()\n  let a = 1 - 1; a = 2 }",
     "func f() { return\n  -1 }",
     "func f() { if a { } else { }\n  .b }",
     "func f() { expect (a || b) && c\n  expect(a)\n  expect .a == b\n  expect = 1\n  expect.a() }",
     "struct A { b: int, c: int }",
+    "enum A { case b(c: int = 1, d: int? = none), case e(int = 2,), case f }",
     "func f() { g() let b = 2; g() return }",
     "func f() { g() go b }",
     "component A { B(c: raw if d { 1px } else { 2px }, raw d ?? e) }",
     "template A for B { set c = raw 1px }",
+    "component A { B(c: if d { raw 1px } else { match e { case f => raw -2px, case _ { raw .g } } }) }",
+    "func f() { raw = 1; raw(2)\n  raw - 1\n  raw.a() }",
     "func f() { go = 1\n  go tracking\n  go(1) }",
     "component A { provide b = () => c() { d } }",
     "component A { for x in xs.filter(x => x) key key(x) { x } }",
     "component A { Row { Icon(.star) Text(\"a\") \"b\" if c { } let d = e } }",
     "component A { if let .b(c) = d, let e = f, e > 3 { } }",
-    "struct A { is_b: int  c: int; d: int  static func is(e: int) -> bool = e.is(1) }",
+    "struct A { is_b: int, c: int; d: int static func is(e: int) -> bool = e.is(1) }",
     "func f(a: int = 1)\n  -> int\n  needs { b }\n{ return await await c()?.d()? }",
     "component A { state b = 1 property c: int func d() { } D() }",
-    "extern c \"a.h\" link \"a\" { type B = \"b*\" close: b_close  func b(out c: int, out: int) -> int }",
+    "const a = 18446744073709551615px + 1e20px + 99999999999999999999.0px",
+    "component A { self.B(1)\n self.B\n selfish.B { } }",
+    "// a \u202e\u2067b\u2069\u202c c\r\n/* \u2068 a\n  \u2069 \u2028 */ const a = '\u202c'",
+    "const a = \"\u202ba\u202c $b \\u{202e}\"",
+    "extern c \"a.h\" link \"a\" { type B = \"b*\" close: b_close; func b(out c: int, out: int) -> int }",
+    "enum A { case b, case c(d: int, e: int), case f, }",
+    "enum A {\n  case b,\n  case c,\n  func d() { }\n}",
+    "enum A { case b; case c, case d case e }",
+    "func f() { match a { case b => c, case d => e, } }",
+    "func f() {\n  match a {\n    case b => c,\n    case d { },\n  }\n}",
+    "func f() { match a { case b => c(1, 2), case d => [1, 2], case e => (g, h) => g, case i => match j { case k => l, case m => n } } }",
+    "func f() { g(match a { case b => c, case d => e }, match a { case _ => b, }, c) }",
+    "theme A { b { c = 1, d: int = f(1, 2), e = (g, h) => g, } func i() -> int = 1 }",
+    "theme A {\n  b {\n    c = 1,\n    d = 2,\n  }\n}",
+    "theme A { b { c = () => let d = 1, e = 2 } }",
+    "func f() { match a { case b => let c = 1, case d => return, case e => return f, } }",
 ]
 
 

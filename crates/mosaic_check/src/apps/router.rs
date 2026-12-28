@@ -1,6 +1,6 @@
 //! `Router`, which shows the current route.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, IndexVec, Symbol};
 use mosaic_ir::{
@@ -41,7 +41,7 @@ impl<'a> Checker<'a> {
         self.comps[comp].def = Some(def);
         self.apps.router = Some((comp, def));
         ViewSig {
-            sig: Rc::new(Sig {
+            sig: Arc::new(Sig {
                 name: ast.name.name,
                 generics: Vec::new(),
                 params: Vec::new(),

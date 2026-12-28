@@ -73,7 +73,7 @@ fn a_program_can_have_all_languages() {
 
 #[test]
 fn a_component_can_ask_for_the_locale_of_the_system() {
-    let source = "component App {\n  consume locale\n  Text(locale.tag)\n}\n";
+    let source = "component Shown {\n  consume locale\n  Text(locale.tag)\n}\napp Main {\n  window Main { Shown() }\n}\n";
     let project = Project::single("app.mos", source);
     let checked = mosaic_check::check(&project);
     assert!(checked.is_ok(), "{:?}", checked.diagnostics);

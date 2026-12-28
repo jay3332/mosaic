@@ -9,6 +9,8 @@ pub(crate) enum Length {
     Px(f64),
     /// A part of what percentages mean, 1 for all of it.
     Part(f64),
+    /// So many lines of the font, at least 0.
+    Lines(f64),
     /// Text that stands for a length, such as `var(--a)`.
     Text(String),
     Sum(Vec<Length>),
@@ -18,7 +20,7 @@ pub(crate) enum Length {
     Times(Box<Length>, Box<Length>, bool),
 }
 
-use Length::{Max, Min, Part, Px, Sum, Text, Times};
+use Length::{Lines, Max, Min, Part, Px, Sum, Text, Times};
 
 impl Length {
     pub const ZERO: Self = Px(0.0);
@@ -61,7 +63,31 @@ impl Length {
     }
 
     pub fn max(parts: impl IntoIterator<Item = Self>) -> Self {
-        Self::limit(parts, f64::max, Max)
+        let mut out = Self::limit(parts, f64::max, Max);
+        if let Max(parts) = &mut out
+            && let Some(Px(least)) = parts.last()
+            && parts
+                .iter()
+                .rev()
+                .skip(1)
+                .any(|part| part.least() >= Some(*least))
+        {
+            parts.pop();
+            if parts.len() == 1 {
+                return parts.remove(0);
+            }
+        }
+        out
+    }
+
+    /// A number of pixels that this is never less than, if there is one that can be told.
+    fn least(&self) -> Option<f64> {
+        match self {
+            Px(v) => Some(*v),
+            Lines(_) => Some(0.0),
+            Sum(parts) => parts.iter().map(Self::least).sum(),
+            _ => None,
+        }
     }
 
     pub fn min(parts: impl IntoIterator<Item = Self>) -> Self {
@@ -94,6 +120,7 @@ impl Length {
         match (self, factor) {
             (Px(a), Px(b)) => Px(a * b),
             (Part(a), Px(b)) => Part(a * b),
+            (Lines(a), Px(b)) if b >= 0.0 => Lines(a * b),
             (a, Px(1.0)) => a,
             (a, b) => Times(Box::new(a), Box::new(b), false),
         }
@@ -104,6 +131,7 @@ impl Length {
         match (self, divisor) {
             (Px(a), Px(b)) if b != 0.0 => Px(a / b),
             (Part(a), Px(b)) if b != 0.0 => Part(a / b),
+            (Lines(a), Px(b)) if b > 0.0 => Lines(a / b),
             (a, Px(1.0)) => a,
             (a, b) => Times(Box::new(a), Box::new(b), true),
         }
@@ -114,6 +142,7 @@ impl Length {
         match self {
             Px(v) => px(*v),
             Part(v) => percent(*v),
+            Lines(v) => lines(*v),
             Text(text) => text.clone(),
             Max(_) | Min(_) => self.inner(),
             Sum(_) | Times(..) => format!("calc({})", self.inner()),
@@ -131,6 +160,7 @@ impl Length {
             Part(0.0) => "0%".into(),
             Px(v) => px(*v),
             Part(v) => percent(*v),
+            Lines(v) => lines(*v),
             Text(text) => text.clone(),
             Max(parts) => list("max", parts),
             Min(parts) => list("min", parts),
@@ -161,6 +191,11 @@ impl Length {
     }
 }
 
+/// So many lines of the font.
+fn lines(count: f64) -> String {
+    format!("{}lh", number(count))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,6 +216,11 @@ mod tests {
         );
         assert_eq!(Length::max([a(), Px(0.0)]).text(), "max(var(--a),0px)");
         assert_eq!(Length::min([Px(3.0)]).text(), "3px");
+        assert_eq!(Length::max([Lines(1.0), Px(0.0)]).text(), "1lh");
+        assert_eq!(Length::max([Lines(1.0), Px(8.0)]).text(), "max(1lh,8px)");
+        let framed = Length::sum([Lines(1.0), Px(8.0)]);
+        assert_eq!(Length::max([framed, Px(8.0)]).text(), "calc(1lh + 8px)");
+        assert_eq!(Lines(1.0).times(Px(0.5)).text(), ".5lh");
         let sum = Length::sum([a(), Px(2.0)]);
         assert_eq!(
             sum.clone().times(Px(0.5)).text(),

@@ -96,7 +96,7 @@ export extern js "graphs" version "4" {
 
   /// Whether it follows the size of its element.
   func graph_set_options(graph: Graph, options: GraphOptions) =
-    "(graph, options) => { graph.options = { ...options, scales: options.scales && Object.fromEntries(options.scales) } }"
+    "(graph, options) => { graph.options = { ...options, ...(options.scales && { scales: Object.fromEntries(options.scales) }) } }"
 
   func graph_data(graph: Graph) -> JsValue? = "(graph) => graph.data"
 

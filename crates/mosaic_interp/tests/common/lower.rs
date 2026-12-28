@@ -222,6 +222,7 @@ impl Lower {
                 is_async,
                 params,
                 ret,
+                ..
             } => Ty::Func {
                 is_async: *is_async,
                 params: params.iter().map(|param| self.ty(param)).collect(),
@@ -401,6 +402,7 @@ impl Lower {
                 name: field.name.name,
                 ty,
                 default: None,
+                has_other_default: false,
                 is_private: field.is_private,
             });
             if let Some(default) = &field.default {
@@ -430,11 +432,12 @@ impl Lower {
             let payload = case
                 .payload
                 .iter()
-                .map(|(name, ty)| (name.map(|name| name.name), self.ty(ty)))
+                .map(|part| (part.name.map(|name| name.name), self.ty(&part.ty)))
                 .collect();
             self.b.program.enums[id].cases.push(Case {
                 name: case.name.name,
                 payload,
+                defaults: Vec::new(),
             });
         }
     }
@@ -658,7 +661,8 @@ impl Lower {
                 }
                 let want = decl.ty.as_ref().map(|ty| self.ty(ty));
                 let mut env = Env::new(Some(id), T::VOID);
-                let code = self.code(&mut env, &decl.value, want);
+                let some = want.or_else(|| super::expr::wants_some(&decl.value));
+                let code = self.code(&mut env, &decl.value, some);
                 let ty = match self.kind(code.expr.ty) {
                     // The function of a service.
                     Ty::Task(result) if kind == 1 => self.load(result, T::NEVER),

@@ -62,16 +62,18 @@ impl Scene {
         }
         let path = self.path_at(position);
         let off = self.is_path_off(&path);
-        let mut by = delta;
-        if modifiers.shift && !precise && by.x == 0.0 {
-            // Such a wheel has only one direction. This is how people scroll sideways with it.
-            by = Point::new(if self.rtl { -by.y } else { by.y }, 0.0);
-        }
+        // Such a wheel has only one direction. This is how people scroll sideways with it.
+        let sideways = modifiers.shift && !precise && delta.x == 0.0;
         for &id in path.chain() {
             let Some(ix) = self.there(id) else { continue };
+            let by = match (sideways, self.nodes[ix].is_rtl()) {
+                (false, _) => delta,
+                (true, false) => Point::new(delta.y, 0.0),
+                (true, true) => Point::new(-delta.y, 0.0),
+            };
             if !off && self.nodes[ix].listens(EventId::Wheel) {
                 let data = EventData::Wheel {
-                    delta: self.movement(Point::default(), delta),
+                    delta: self.movement(ix, Point::default(), delta),
                     modifiers,
                 };
                 host.event(self, id, EventId::Wheel, &data);
@@ -114,7 +116,7 @@ impl Scene {
         };
         let step = |by: f32| if by == 0.0 { 0.0 } else { by.signum() * LEAST };
         let least = Point::new(from.x + step(by.x), from.y + step(by.y));
-        by != Point::default() && scroll.clamped(least, self.rtl) == least
+        by != Point::default() && scroll.clamped(least, self.nodes[ix].is_rtl()) == least
     }
 
     fn glide_by(&mut self, ix: u32, by: Point) {
@@ -122,7 +124,7 @@ impl Scene {
     }
 
     fn glide_to(&mut self, ix: u32, to: Point) {
-        let rtl = self.rtl;
+        let rtl = self.nodes[ix].is_rtl();
         let to = self.nodes[ix]
             .scroll()
             .map(|scroll| scroll.clamped(to, rtl));
@@ -147,7 +149,7 @@ impl Scene {
     /// Scrolls by a distance, and pulls the scroll beyond its end by some of what is left of that. The result is what is
     /// left.
     pub(super) fn scroll_with_finger(&mut self, ix: u32, by: Point) -> Point {
-        let rtl = self.rtl;
+        let rtl = self.nodes[ix].is_rtl();
         let Some(scroll) = self.nodes[ix].scroll() else {
             return Point::default();
         };
@@ -276,7 +278,8 @@ impl Scene {
                     NamedKey::End => f32::MAX,
                     _ => return None,
                 };
-                (!sideways, if sideways && self.rtl { -by } else { by })
+                let back = sideways && self.nodes[ix].is_rtl();
+                (!sideways, if back { -by } else { by })
             }
         };
         if axis != Axis::Both && along_y == sideways {
@@ -337,7 +340,7 @@ impl Scene {
         let node = &self.nodes[scroll];
         let state = node.scroll()?;
         let s = self.window.scale;
-        let [top, _, _, left] = geometry.borders(&node.layout).map(|v| v / s);
+        let [top, _, _, left] = geometry.borders(node).map(|v| v / s);
         let now = self.offset_shown(scroll);
         let aim = motion::aim(self, scroll);
         let r = Rect {
@@ -347,7 +350,7 @@ impl Scene {
             height: r.bottom - r.top,
         };
         Some(Point {
-            x: least_move(aim.x, state.viewport.width, r.x, r.width, self.rtl),
+            x: least_move(aim.x, state.viewport.width, r.x, r.width, node.is_rtl()),
             y: least_move(aim.y, state.viewport.height, r.y, r.height, false),
         })
     }

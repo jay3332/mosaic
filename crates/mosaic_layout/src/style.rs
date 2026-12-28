@@ -58,10 +58,22 @@ impl Edges {
 pub enum Tracks {
     /// This many equal columns.
     Count(u16),
-    /// As many equal columns as fit, each at least this wide.
-    Fit(f32),
+    /// As many equal columns as fit.
+    Fit {
+        /// Each is at least this wide.
+        least: f32,
+        /// There are never more. [`Tracks::NO_LIMIT`] is as good as no limit.
+        most: u16,
+        /// Those in which nothing stands are left out.
+        fills: bool,
+    },
     /// One entry per column: [`Extent::Px`], [`Extent::Fill`] for `fr`, and anything else for `.hug`.
     List(Arc<[Extent]>),
+}
+
+impl Tracks {
+    /// The greatest number of columns that there can be.
+    pub const NO_LIMIT: u16 = u16::MAX;
 }
 
 impl Default for Tracks {
@@ -101,11 +113,15 @@ pub struct LayoutStyle {
     pub line_gap: f32,
     /// Columns of a `Grid`.
     pub columns: Tracks,
-    /// Grid columns covered.
+    /// The first rows of a `Grid`, with entries as in [`Tracks::List`]. Those after them hug. Hardly any view has them, so they take one word:
+    /// with two, a style would be larger than 128 bytes, and those are copied by a call.
+    pub rows: Option<Arc<Vec<Extent>>>,
+    /// Grid columns covered. More than there are is all of them.
     pub column_span: u16,
     /// Grid rows covered.
     pub row_span: u16,
-    /// Placement of children across the main axis, or both ways in a `Box` or `Grid`. `None` is the kind's default.
+    /// Placement of children across the main axis, or both ways in a `Box`. In a `Grid` some of them are only about the height. `None` is the
+    /// kind's default.
     pub align: Option<Align>,
     /// Overrides the parent's `align`.
     pub align_self: Option<Align>,
@@ -138,6 +154,7 @@ impl Default for LayoutStyle {
             gap: 0.0,
             line_gap: f32::NAN,
             columns: Tracks::Count(1),
+            rows: None,
             column_span: 1,
             row_span: 1,
             align: None,
@@ -192,6 +209,12 @@ impl LayoutStyle {
         }
     }
 
+    /// The rows of a `Grid` that are written out.
+    #[inline]
+    pub(crate) fn rows(&self) -> &[Extent] {
+        self.rows.as_ref().map_or(&[], |rows| rows.as_slice())
+    }
+
     /// The width of the border alone.
     #[inline]
     pub(crate) fn border_x(&self) -> f32 {
@@ -241,14 +264,7 @@ impl LayoutStyle {
     pub fn quantized(&self, kind: NodeKind, cell: Cell) -> Self {
         let space_x = |v: f32| (v / cell.width + 0.5).floor() * cell.width;
         let space_y = |v: f32| (v / cell.height + 0.5).floor() * cell.height;
-        let whole = |v: f32, unit: f32| {
-            if v > 0.0 {
-                ((v / unit + 0.5).floor()).max(1.0) * unit
-            } else {
-                v
-            }
-        };
-        let size_x = |v: f32| whole(v, cell.width);
+        let size_x = |v: f32| cell.whole_width(v);
         let size_y = |v: f32| whole(v, cell.height);
         let gap_is_vertical = match kind {
             NodeKind::Column => true,
@@ -276,11 +292,17 @@ impl LayoutStyle {
             line_gap: space_y(self.line_gap()),
             columns: match &self.columns {
                 Tracks::Count(n) => Tracks::Count(*n),
-                Tracks::Fit(v) => Tracks::Fit(size_x(*v)),
+                Tracks::Fit { least, most, fills } => Tracks::Fit {
+                    least: size_x(*least),
+                    most: *most,
+                    fills: *fills,
+                },
                 Tracks::List(list) => {
                     Tracks::List(list.iter().map(|e| extent(*e, &size_x)).collect())
                 }
             },
+            rows: (self.rows.as_ref())
+                .map(|rows| Arc::new(rows.iter().map(|e| extent(*e, &size_y)).collect())),
             ..self.clone()
         }
     }
@@ -301,4 +323,18 @@ impl Cell {
         width: 8.0,
         height: 16.0,
     };
+
+    /// A width in whole cells: the nearest, halves up, and not 0 if something is there.
+    #[must_use]
+    pub fn whole_width(self, width: f32) -> f32 {
+        whole(width, self.width)
+    }
+}
+
+fn whole(v: f32, unit: f32) -> f32 {
+    if v > 0.0 {
+        (v / unit + 0.5).floor().max(1.0) * unit
+    } else {
+        v
+    }
 }

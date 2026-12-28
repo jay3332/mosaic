@@ -1,6 +1,6 @@
 // A picture with everything that a shader can get: parameters of all kinds, and a token of the theme.
 
-export enum Look { case soft  case hard  case broken }
+export enum Look { case soft, case hard, case broken }
 
 func paint(at: Point, size: Size, time: Duration, low: Color, steps: int, style: Look, mask: uint32, high: Color) -> Color {
   let x = at.x / size.width

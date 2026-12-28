@@ -27,11 +27,127 @@ pub struct Manifest {
     pub source_span: Span,
     /// `language`: the one that the texts of the package are written in, with its place. English if it isn't there.
     pub language: Option<(String, Span)>,
+    /// `renderer`: one of [`RENDERERS`], for programs with a window. Without it, the build decides.
+    pub renderer: Option<String>,
+    /// `max_script`: how many bytes the script of a page may have at most, for the build. 0 is a page without a script.
+    pub max_script: Option<u64>,
     /// `[dependencies]`, in the order of the file.
     pub dependencies: Vec<Dependency>,
     /// `[link.x]`: how native libraries are found.
     pub links: Vec<Link>,
+    /// `[assets]`: folders outside of the package whose files the program can have.
+    pub assets: Vec<AssetFolder>,
+    /// `[publish]`: what people read about the program before they have it.
+    pub publish: Publish,
 }
+
+/// A folder outside of the package that `asset` and the functions beside it find under a name.
+///
+/// ```toml
+/// [assets]
+/// guide = "../docs/guide"
+/// ```
+///
+/// Then `asset.text("guide/start.md")` is the text of `../docs/guide/start.md`. Only the package that is built can have such folders. One that
+/// others use comes without what is around it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct AssetFolder {
+    /// The first part of the paths.
+    pub name: String,
+    /// The name in the file.
+    pub span: Span,
+    /// Relative to the package.
+    pub path: String,
+    /// The path in the file.
+    pub path_span: Span,
+}
+
+/// What packages for systems and stores say about a program. Everything can be left out until something needs it.
+///
+/// ```toml
+/// [publish]
+/// publisher = "Example"
+/// maintainer = "Ada Example <ada@example.com>"
+/// summary = "Keeps lists of what is left to do"
+/// website = "https://example.com/todo"
+/// category = "productivity"
+///
+/// [publish.permissions]
+/// camera = "To scan the codes of parcels."
+/// ```
+///
+/// What an `app` says itself isn't here: its title, icon, identifier and version. Permissions that follow from the program aren't either.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Publish {
+    /// Who makes it: a person or a company.
+    pub publisher: Option<String>,
+    /// Name and address for mail of whoever takes care of the package. Debian wants to know.
+    pub maintainer: Option<(String, String)>,
+    /// What it is, in a few words.
+    pub summary: Option<String>,
+    /// What it is, in some sentences.
+    pub description: Option<String>,
+    /// Its web site.
+    pub website: Option<String>,
+    /// `© 2026 Example`
+    pub copyright: Option<String>,
+    /// One of [`CATEGORIES`].
+    pub category: Option<String>,
+    /// Each of [`PERMISSIONS`] that it asks people for, with the reason that they read.
+    pub permissions: Vec<(String, String)>,
+}
+
+/// A size as `mosaic build` writes it, in bytes: `812 B`, `12.5 kB`, `4kB`, `3 MB`, and `0`. 1 kB is 1000 bytes.
+pub fn read_size(text: &str) -> Option<u64> {
+    let text = text.trim();
+    let end = text.find(|c: char| !c.is_ascii_digit() && c != '.');
+    let (number, unit) = text.split_at(end.unwrap_or(text.len()));
+    let unit = match unit.trim_start().to_ascii_lowercase().as_str() {
+        "" | "b" => 1.0,
+        "kb" => 1e3,
+        "mb" => 1e6,
+        _ => return None,
+    };
+    let number: f64 = number.parse().ok()?;
+    Some((number * unit).round() as u64)
+}
+
+/// What a program with a window is painted with: the graphics card, or the processor alone.
+pub const RENDERERS: &[&str] = &["gpu", "software"];
+
+/// Where menus and stores put programs.
+pub const CATEGORIES: &[&str] = &[
+    "business",
+    "developer-tools",
+    "education",
+    "entertainment",
+    "finance",
+    "games",
+    "graphics",
+    "health",
+    "music",
+    "news",
+    "photography",
+    "productivity",
+    "reference",
+    "social",
+    "travel",
+    "utilities",
+    "video",
+    "weather",
+];
+
+/// What people are asked for.
+pub const PERMISSIONS: &[&str] = &[
+    "bluetooth",
+    "calendars",
+    "camera",
+    "contacts",
+    "location",
+    "microphone",
+    "notifications",
+    "photos",
+];
 
 /// A package that imports find under a name.
 #[derive(Clone, PartialEq, Debug)]
@@ -156,8 +272,12 @@ impl Reader<'_> {
             source: "src".into(),
             source_span: start,
             language: None,
+            renderer: None,
+            max_script: None,
             dependencies: Vec::new(),
             links: Vec::new(),
+            assets: Vec::new(),
+            publish: Publish::default(),
         };
         let (mut name, mut version) = (false, false);
         for entry in &table.entries {
@@ -185,6 +305,8 @@ impl Reader<'_> {
                     let tag = self.string(value).map(str::to_owned);
                     manifest.language = tag.map(|tag| (tag, value.span));
                 }
+                "renderer" => manifest.renderer = self.renderer(value),
+                "max_script" => manifest.max_script = self.size(value),
                 "dependencies" => {
                     if let Some(table) = self.table(value, "`charts = { path = \"../charts\" }`") {
                         let read = table
@@ -198,6 +320,18 @@ impl Reader<'_> {
                     if let Some(table) = self.table(value, "`[link.sqlite3]`") {
                         let read = table.entries.iter().filter_map(|entry| self.link(entry));
                         manifest.links = read.collect();
+                    }
+                }
+                "assets" => {
+                    if let Some(table) = self.table(value, "`{ guide = \"../docs/guide\" }`") {
+                        let read = table.entries.iter();
+                        let read = read.filter_map(|entry| self.asset_folder(entry));
+                        manifest.assets = read.collect();
+                    }
+                }
+                "publish" => {
+                    if let Some(table) = self.table(value, "`[publish]`") {
+                        manifest.publish = self.publish(table);
                     }
                 }
                 // Everything stands in a table, as in the files of other languages.
@@ -220,8 +354,12 @@ impl Reader<'_> {
                         "version",
                         "source",
                         "language",
+                        "renderer",
+                        "max_script",
                         "dependencies",
                         "link",
+                        "assets",
+                        "publish",
                     ],
                 ),
             }
@@ -482,6 +620,30 @@ impl Reader<'_> {
         Some((place, format!("{line_break}{front}{new}")))
     }
 
+    fn asset_folder(&mut self, entry: &Entry) -> Option<AssetFolder> {
+        let name = &entry.key;
+        if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\', ':']) {
+            let message = format!("`{name}` can't be the name of a folder");
+            let error = Diagnostic::error(CODE, entry.span, message)
+                .note("It is the first part of a path, as `guide` is in `asset.text(\"guide/start.md\")`.");
+            self.errors.push(error);
+            return None;
+        }
+        let path = self.string(&entry.value)?;
+        if path.is_empty() || is_absolute(path) {
+            let message = "the path of a folder is relative to the package";
+            self.errors
+                .push(Diagnostic::error(CODE, entry.value.span, message));
+            return None;
+        }
+        Some(AssetFolder {
+            name: name.clone(),
+            span: entry.span,
+            path: path.to_owned(),
+            path_span: entry.value.span,
+        })
+    }
+
     fn link(&mut self, entry: &Entry) -> Option<Link> {
         let table = self.table(&entry.value, "`[link.sqlite3]`")?;
         let mut link = Link {
@@ -571,6 +733,151 @@ impl Reader<'_> {
             self.wrong(value, &format!("a table such as {example}"));
         }
         table
+    }
+
+    fn publish(&mut self, table: &Table) -> Publish {
+        let mut publish = Publish::default();
+        for entry in &table.entries {
+            let value = &entry.value;
+            let place = match &*entry.key {
+                "publisher" => &mut publish.publisher,
+                "summary" => &mut publish.summary,
+                "description" => &mut publish.description,
+                "website" => &mut publish.website,
+                "copyright" => &mut publish.copyright,
+                "category" => {
+                    publish.category = self.one_of(value, CATEGORIES);
+                    continue;
+                }
+                "maintainer" => {
+                    publish.maintainer = self.maintainer(value);
+                    continue;
+                }
+                "permissions" => {
+                    let example = "`camera = \"To scan codes.\"`";
+                    for entry in self
+                        .table(value, example)
+                        .iter()
+                        .flat_map(|table| &table.entries)
+                    {
+                        if !PERMISSIONS.contains(&&*entry.key) {
+                            self.unknown(entry, PERMISSIONS);
+                        } else if let Some(reason) = self.said(&entry.value) {
+                            publish.permissions.push((entry.key.clone(), reason));
+                        }
+                    }
+                    continue;
+                }
+                _ => {
+                    let known = [
+                        "publisher",
+                        "maintainer",
+                        "summary",
+                        "description",
+                        "website",
+                        "copyright",
+                        "category",
+                        "permissions",
+                    ];
+                    self.unknown(entry, &known);
+                    continue;
+                }
+            };
+            *place = self.said(value);
+        }
+        publish
+    }
+
+    /// A text that says something.
+    fn said(&mut self, value: &Value) -> Option<String> {
+        let text = self.string(value)?.trim();
+        if text.is_empty() {
+            let message = "this is empty; leave it out if there is nothing to say";
+            self.errors
+                .push(Diagnostic::error(CODE, value.span, message));
+            return None;
+        }
+        Some(text.to_owned())
+    }
+
+    fn renderer(&mut self, value: &Value) -> Option<String> {
+        // It is one letter away from its opposite.
+        let better = (value.as_str() == Some("cpu")).then_some("software");
+        self.one_of_or(value, RENDERERS, better)
+    }
+
+    /// A number of bytes, or a text such as `"12.5 kB"`.
+    fn size(&mut self, value: &Value) -> Option<u64> {
+        let size = match &value.kind {
+            toml::Kind::Int(bytes) => u64::try_from(*bytes).ok(),
+            toml::Kind::Str(text) => read_size(text),
+            _ => None,
+        };
+        if size.is_none() {
+            let found = &self.text[value.span.start as usize..value.span.end as usize];
+            let message = format!("this should be a size, but it is `{found}`");
+            self.errors.push(
+                Diagnostic::error(CODE, value.span, message)
+                    .note("Sizes are such as `0`, `\"800 B\"` and `\"12.5 kB\"`."),
+            );
+        }
+        size
+    }
+
+    fn one_of(&mut self, value: &Value, all: &[&str]) -> Option<String> {
+        self.one_of_or(value, all, None)
+    }
+
+    /// `better` is what somebody means who writes something else, if that isn't what looks most like it.
+    fn one_of_or(&mut self, value: &Value, all: &[&str], better: Option<&str>) -> Option<String> {
+        let text = self.string(value)?;
+        if all.contains(&text) {
+            return Some(text.to_owned());
+        }
+        let mut error = Diagnostic::error(CODE, value.span, format!("there is no `{text}` here"));
+        if let Some(better) = better.or_else(|| closest(text, all.iter().copied())) {
+            error = error.fix(
+                FixStatus::Likely,
+                format!("use `{better}`"),
+                value.span,
+                quote(better),
+            );
+        }
+        let all: Vec<String> = all.iter().map(|name| format!("`{name}`")).collect();
+        self.errors
+            .push(error.note(format!("There are {}.", all.join(", "))));
+        None
+    }
+
+    /// `Ada Example <ada@example.com>`
+    fn maintainer(&mut self, value: &Value) -> Option<(String, String)> {
+        let text = self.string(value)?;
+        let parts = text
+            .trim()
+            .strip_suffix('>')
+            .and_then(|text| text.rsplit_once('<'));
+        if let Some((name, mail)) = parts {
+            let is_mail = mail
+                .split_once('@')
+                .is_some_and(|(name, host)| !name.is_empty() && host.contains('.'));
+            let is_plain = |text: &str| !text.contains(['<', '>', '\n', ',']);
+            if is_mail
+                && !name.trim().is_empty()
+                && is_plain(name)
+                && is_plain(mail)
+                && !mail.contains(' ')
+            {
+                return Some((name.trim().to_owned(), mail.to_owned()));
+            }
+        }
+        let error = Diagnostic::error(
+            CODE,
+            value.span,
+            "this should be a name with an address for mail",
+        );
+        self.errors
+            .push(error.note("It looks like `\"Ada Example <ada@example.com>\"`."));
+        None
     }
 
     /// A path to something in the package.

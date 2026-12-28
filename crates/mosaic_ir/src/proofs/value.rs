@@ -11,6 +11,10 @@ use crate::{Dim, EnumId, IntTy, Program, RefinedId, StructId, Ty, TyId, types_ut
 /// Most items of a list, map or set, and characters of a string.
 pub(super) const MOST_ITEMS: i128 = i32::MAX as i128;
 
+/// Most parts of a value that is put into another one, counting shared ones each time. The largest that made a difference for the code of an example
+/// had between 60 and 70.
+const MOST_PARTS: usize = 200;
+
 /// A value at hand: a variable's, or what an expression gave.
 #[derive(Clone, PartialEq, Debug)]
 pub(super) enum Val {
@@ -207,6 +211,26 @@ impl Loose {
         }
     }
 
+    /// Whether there are more parts in it than this, counting those that are shared each time.
+    fn has_more_than(&self, most: usize) -> bool {
+        fn count(value: &Loose, left: &mut usize) -> bool {
+            let Some(rest) = left.checked_sub(1) else {
+                return false;
+            };
+            *left = rest;
+            match value {
+                Loose::Never | Loose::Any | Loose::Num(_) | Loose::Truth(_) => true,
+                Loose::Items { item, .. } => count(item, left),
+                Loose::Parts(parts) => parts.iter().all(|part| count(part, left)),
+                Loose::Cases(cases) => {
+                    let mut parts = cases.iter().flatten().flat_map(|parts| parts.iter());
+                    parts.all(|part| count(part, left))
+                }
+            }
+        }
+        !count(self, &mut { most })
+    }
+
     /// Calls `f` for the bounds of every number in it.
     pub fn each_bounds(&self, f: &mut impl FnMut(&Bounds)) {
         match self {
@@ -245,8 +269,19 @@ impl State {
         Rc::new(bounds)
     }
 
-    /// The same about a value, for putting it into something.
+    /// The same about a value, for putting it into something. Nothing is known about one with more than [`MOST_PARTS`].
+    ///
+    /// A value with others of its type in it, such as a block with a list of blocks, gets one level deeper in each round of a loop that puts what
+    /// it has into the next one. If several cases have such parts, each round would have several times as much to compare as the one before.
     pub fn loosen(&self, value: &Val) -> Loose {
+        let loose = self.loosen_all(value);
+        if loose.has_more_than(MOST_PARTS) {
+            return Loose::Any;
+        }
+        loose
+    }
+
+    fn loosen_all(&self, value: &Val) -> Loose {
         match value {
             Val::Any => Loose::Any,
             Val::Num(x) => Loose::Num(self.describe(*x)),
@@ -255,7 +290,7 @@ impl State {
                 count: self.describe(*count),
                 item: item.clone(),
             },
-            Val::Parts(parts) => Loose::Parts(parts.iter().map(|p| self.loosen(p)).collect()),
+            Val::Parts(parts) => Loose::Parts(parts.iter().map(|p| self.loosen_all(p)).collect()),
             Val::Cases(cases) => Loose::Cases(cases.clone()),
         }
     }

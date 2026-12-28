@@ -20,6 +20,8 @@ pub(super) struct Letters {
     pub paired: u128,
     /// For each character, those that make a pair with it that is left out.
     pub apart: Vec<u128>,
+    /// Whether this is true for text in Latin, and for text without letters. The font can have other rules for each.
+    holds: [bool; 2],
 }
 
 /// What the shaper turns on for any text that is read from the left, and what styles can ask for.
@@ -64,6 +66,7 @@ impl Letters {
             plain: glyphs.all.iter().fold(0, |all, g| all | g.1),
             paired: 0,
             apart: vec![0; 128],
+            holds: [true; 2],
         };
         // A font with rules of an unknown kind is left to the shaper.
         let read = out.read(font, &mut glyphs);
@@ -73,24 +76,37 @@ impl Letters {
         out
     }
 
+    /// Whether this is true for text in a script.
+    pub fn hold_for(&self, script: [u8; 4]) -> bool {
+        match &script {
+            b"Latn" => self.holds[0],
+            b"Zyyy" => self.holds[1],
+            _ => false,
+        }
+    }
+
     fn read(&mut self, font: &Font, glyphs: &mut Glyphs) -> Option<()> {
         let tables = font.tables();
         let mut rules = Vec::new();
         // Older ways to say the same, which the shaper may choose instead. The table `trak` doesn't matter: it adds as
         // much to every glyph.
-        if exists(tables.kern()).is_some()
-            || exists(tables.kerx()).is_some()
-            || exists(tables.morx()).is_some()
-        {
+        if exists(tables.kerx()).is_some() || exists(tables.morx()).is_some() {
             return None;
         }
         if let Some(gsub) = exists(tables.gsub()) {
             let table = Table(gsub.ok()?.offset_data().as_bytes());
+            self.languages(table, glyphs, false)?;
             self.layout(table, glyphs, false, &mut rules)?;
         }
+        // Many fonts have this only for older programs. The shaper uses it where the newer table has no kerning, and moves
+        // both glyphs of a pair then.
+        let old_kerning = exists(tables.kern()).is_some();
         if let Some(gpos) = exists(tables.gpos()) {
             let table = Table(gpos.ok()?.offset_data().as_bytes());
+            self.languages(table, glyphs, old_kerning)?;
             self.layout(table, glyphs, true, &mut rules)?;
+        } else if old_kerning {
+            return None;
         }
         if let Some(gdef) = exists(tables.gdef()) {
             let gdef = Table(gdef.ok()?.offset_data().as_bytes());
@@ -114,6 +130,48 @@ impl Letters {
         Some(())
     }
 
+    /// Finds out for which of the two scripts one of the tables with rules has something in any language that isn't looked
+    /// at here: a feature that is on whatever its name is, or no kerning although the table has to have it.
+    fn languages(&mut self, table: Table<'_>, glyphs: &Glyphs, must_kern: bool) -> Option<()> {
+        let (scripts, features) = (table.follow(4)?, table.follow(6)?);
+        glyphs.spend(scripts.get(0)?)?;
+        let find = |name: &[u8; 4]| {
+            let mut all = (0..scripts.get(0)?).map(|n| 2 + n * 6);
+            all.find(|at| scripts.0.get(*at..at + 4) == Some(name))
+        };
+        for (script, holds) in [b"latn", b"zyyy"].into_iter().zip(&mut self.holds) {
+            // The shaper takes the first of these that the font has.
+            let found = [script, b"DFLT", b"dflt", b"latn"]
+                .into_iter()
+                .find_map(find);
+            let Some(at) = found else {
+                *holds &= !must_kern;
+                continue;
+            };
+            let script = scripts.follow(at + 4)?;
+            glyphs.spend(script.get(2)?)?;
+            for n in 0..=script.get(2)? {
+                // The one for all languages comes first. Without it, those that aren't listed have no features.
+                let at = if n == 0 { 0 } else { 2 + n * 6 };
+                if script.get(at)? == 0 {
+                    *holds &= !must_kern;
+                    continue;
+                }
+                let language = script.follow(at)?;
+                *holds &= language.get(2)? == 0xFFFF;
+                if must_kern {
+                    glyphs.spend(language.get(4)?)?;
+                    let name = |n| {
+                        let at = 2 + language.get(6 + n * 2)? * 6;
+                        features.0.get(at..at + 4)
+                    };
+                    *holds &= (0..language.get(4)?).any(|n| name(n) == Some(b"kern"));
+                }
+            }
+        }
+        Some(())
+    }
+
     /// Goes through the rules of one of the two tables that have them.
     fn layout(
         &mut self,
@@ -127,19 +185,7 @@ impl Letters {
         if minor > 1 || minor == 1 && table.long(10)? != 0 {
             return None;
         }
-        let (scripts, features, lookups) = (table.follow(4)?, table.follow(6)?, table.follow(8)?);
-        for n in 0..scripts.get(0)? {
-            let script = scripts.follow(6 + n * 6)?;
-            glyphs.spend(script.get(2)?)?;
-            for n in 0..=script.get(2)? {
-                // The one for all languages comes first.
-                let at = if n == 0 { 0 } else { 2 + n * 6 };
-                // It has a feature that is on whatever its name is.
-                if script.get(at)? != 0 && script.follow(at)?.get(2)? != 0xFFFF {
-                    return None;
-                }
-            }
-        }
+        let (features, lookups) = (table.follow(6)?, table.follow(8)?);
         let mut wanted = vec![false; lookups.get(0)?];
         let mut steps = 0;
         for n in 0..features.get(0)? {
@@ -579,5 +625,153 @@ mod tests {
             &apart,
             &["th", "5-", "A:"],
         );
+    }
+
+    /// Inter with other tables. Those that are empty are left out.
+    fn with_tables(changed: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let mut tables = tables_of(crate::assets::INTER);
+        for (name, data) in changed {
+            tables.retain(|t| t.0 != **name);
+            tables.push((**name, data.clone()));
+        }
+        tables.retain(|t| !t.1.is_empty());
+        tables.sort();
+        let mut out = vec![0, 1, 0, 0, 0, tables.len() as u8, 0, 0, 0, 0, 0, 0];
+        let mut at = out.len() + tables.len() * 16;
+        for (name, data) in &tables {
+            out.extend(name);
+            out.extend([0; 4]);
+            out.extend((at as u32).to_be_bytes());
+            out.extend((data.len() as u32).to_be_bytes());
+            at += data.len().next_multiple_of(4);
+        }
+        for (_, data) in &tables {
+            out.extend(data);
+            out.resize(out.len().next_multiple_of(4), 0);
+        }
+        out
+    }
+
+    fn tables_of(font: &[u8]) -> Vec<([u8; 4], Vec<u8>)> {
+        let all = Table(font);
+        let table = |n: usize| {
+            let at = 12 + n * 16;
+            let (from, len) = (all.long(at + 8).unwrap(), all.long(at + 12).unwrap());
+            let name = font[at..at + 4].try_into().unwrap();
+            (name, font[from..from + len].to_vec())
+        };
+        (0..all.get(4).unwrap()).map(table).collect()
+    }
+
+    /// The width of texts in a font of one file, which has to be the same when every run is shaped at once.
+    fn widths(font: &[u8]) -> Vec<f32> {
+        let shape = |at_once| {
+            let mut db = crate::FontDb::new();
+            db.shaper.at_once = at_once;
+            db.register(crate::FontData::from(font.to_vec())).unwrap();
+            let style = crate::TextStyle {
+                family: db.family("Inter"),
+                size: 100.0,
+                ..crate::TextStyle::default()
+            };
+            let mut width = |text| {
+                let mut text = crate::Paragraph::plain(text, style);
+                text.layout(&mut db, f32::INFINITY);
+                let glyphs = text.runs(0).flat_map(|run| run.glyphs());
+                let glyphs: Vec<_> = glyphs.collect();
+                (text.natural_width(&mut db), glyphs)
+            };
+            // The second time, everything about the letters is known.
+            ["AV", "AVAVA To", "12-3", "12-3 AVA", "AVAVA To", "12-3"].map(&mut width)
+        };
+        let (parts, whole) = (shape(false), shape(true));
+        assert_eq!(parts, whole);
+        parts.into_iter().map(|p| p.0).collect()
+    }
+
+    /// Most fonts still have the table `kern` for older programs. It counts only where the newer one has no kerning.
+    #[test]
+    fn older_kerning_beside_the_newer_one() {
+        let inter = Font::new(crate::assets::INTER, 0).unwrap();
+        let glyph = |c: char| inter.charmap().map_unicode(c).unwrap().to_u32() as u16;
+        let mut pairs = [
+            (glyph('A'), glyph('V'), -900i16),
+            (glyph('1'), glyph('2'), -900),
+        ];
+        pairs.sort();
+        // Version, one table, its version, length and kind, and how to find a pair in it.
+        let mut kern: Vec<u8> = [0, 1, 0, 26, 1, 2, 12, 1, 0]
+            .into_iter()
+            .flat_map(u16::to_be_bytes)
+            .collect();
+        for (first, second, by) in pairs {
+            kern.extend([first.to_be_bytes(), second.to_be_bytes()].concat());
+            kern.extend(by.to_be_bytes());
+        }
+        let of = |font: &[u8]| {
+            let letters = Letters::of(&Font::new(font.to_vec(), 0).unwrap());
+            (letters.plain != 0).then_some(letters.holds)
+        };
+        let before = widths(crate::assets::INTER);
+
+        let both = with_tables(&[(b"kern", kern.clone())]);
+        assert_eq!(of(&both), Some([true, true]));
+        assert_eq!(widths(&both), before);
+
+        // Without kerning in the newer one.
+        let tables = tables_of(crate::assets::INTER);
+        let gpos = &tables.iter().find(|t| &t.0 == b"GPOS").unwrap().1;
+        let mut other = gpos.clone();
+        let features = Table(gpos).get(6).unwrap();
+        for n in 0..Table(gpos).get(features).unwrap() {
+            let name = &mut other[features + 2 + n * 6..][..4];
+            if name == b"kern" {
+                name.copy_from_slice(b"kerm");
+            }
+        }
+        let old = with_tables(&[(b"kern", kern.clone()), (b"GPOS", other)]);
+        assert_eq!(of(&old), Some([false, false]));
+        let after = widths(&old);
+        assert!(after[0] < before[0] && after[2] < before[2], "{after:?}");
+
+        // Without the newer one.
+        let old = with_tables(&[(b"kern", kern.clone()), (b"GPOS", Vec::new())]);
+        assert_eq!(of(&old), None);
+        widths(&old);
+
+        // With kerning for Latin alone, as Liberation Sans has it: here, that for others has no features.
+        let scripts = Table(gpos).get(4).unwrap();
+        let mut other = gpos.clone();
+        for n in 0..Table(gpos).get(scripts).unwrap() {
+            let at = scripts + 2 + n * 6;
+            if matches!(&gpos[at..at + 4], b"DFLT") {
+                let script = scripts + Table(gpos).get(at + 4).unwrap();
+                other[script..script + 2].fill(0);
+            }
+        }
+        let some = with_tables(&[(b"kern", kern), (b"GPOS", other)]);
+        assert_eq!(of(&some), Some([true, false]));
+        let after = widths(&some);
+        assert_eq!(after[0], before[0]);
+        assert!(after[2] < before[2], "{after:?}");
+    }
+
+    /// DejaVu Sans has one that is only for text without letters.
+    #[test]
+    fn a_feature_that_is_always_on() {
+        let tables = tables_of(crate::assets::INTER);
+        let mut gsub = tables.into_iter().find(|t| &t.0 == b"GSUB").unwrap().1;
+        let all = Table(&gsub);
+        let scripts = all.get(4).unwrap();
+        let mut places = (0..all.get(scripts).unwrap()).map(|n| scripts + 2 + n * 6);
+        let at = places.find(|at| &gsub[*at..at + 4] == b"DFLT").unwrap();
+        // A script with one language, whose first feature is on and which has no others.
+        let end = (gsub.len() - scripts) as u16;
+        gsub[at + 4..at + 6].copy_from_slice(&end.to_be_bytes());
+        gsub.extend([0, 4, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let font = with_tables(&[(b"GSUB", gsub)]);
+        let letters = Letters::of(&Font::new(font.clone(), 0).unwrap());
+        assert_eq!(letters.holds, [true, false]);
+        assert_eq!(widths(&font), widths(crate::assets::INTER));
     }
 }

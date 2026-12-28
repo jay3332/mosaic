@@ -2,6 +2,9 @@
 
 #[cfg(target_vendor = "apple")]
 mod apple;
+#[cfg(test)]
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 
 mod control;
 mod decode;

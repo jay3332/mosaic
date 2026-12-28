@@ -1,15 +1,16 @@
 //! Goes through all functions, constants and defaults, and checks the code of each.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    Code, Expr, FuncBody, FuncId, GenericParam, GlobalId, Local, ThemeId, Ty, TyId, TypeTable,
+    Code, Expr, FuncBody, FuncId, GenericParam, GlobalId, Local, ThemeId, TokenId, Ty, TyId,
+    TypeTable,
 };
 use mosaic_syntax::ast;
 
 use super::{Body, Frame, LocalName, Ret, Want};
-use crate::checker::{Checker, GlobalState, Mention};
+use crate::checker::{Checker, GlobalInfo, GlobalState, Mention};
 use crate::decl::{DefaultOf, FuncInfo, ModuleId, Owner, Source, TypeParams};
 use crate::effects::Effect;
 use crate::index::Meaning;
@@ -29,13 +30,15 @@ impl<'a> Checker<'a> {
             if self.is_stopped() {
                 return;
             }
-            if self.is_looked_at(self.funcs[id].module) && !self.func_waits(id) {
+            let info = &self.funcs[id];
+            if self.is_code_looked_at(info.module, info.source.place()) && !self.func_waits(id) {
                 self.function_body(id);
             }
         }
         for id in (0..self.globals.len()).map(|i| GlobalId(i as u32)) {
-            let module = self.globals[id].module;
-            if self.is_looked_at(module) && !self.is_known_right(module) {
+            let GlobalInfo { module, ast, .. } = self.globals[id];
+            let is_looked_at = self.is_code_looked_at(module, Some(ast.name.span));
+            if is_looked_at && !self.is_known_right(module) {
                 self.global(id);
             }
         }
@@ -61,7 +64,7 @@ impl<'a> Checker<'a> {
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
             let info = &self.funcs[id];
             let has_code = info.source.func().is_none_or(|ast| ast.body.is_some());
-            if has_code || !self.is_looked_at(info.module) {
+            if has_code || !self.is_code_looked_at(info.module, info.source.place()) {
                 continue;
             }
             let Some(sig) = info.sig.clone() else {
@@ -81,12 +84,12 @@ impl<'a> Checker<'a> {
                 continue;
             }
             for cell in 0..self.program.services[id].cells.len() as u32 {
-                self.service_cell_type(id, cell);
+                self.service_cell_type(id, cell, Span::default());
             }
         }
     }
 
-    pub(super) fn env_of(&self, func: FuncId, generics: Rc<[GenericParam]>) -> Env {
+    pub(super) fn env_of(&self, func: FuncId, generics: Arc<[GenericParam]>) -> Env {
         let info = &self.funcs[func];
         Env {
             module: info.module,
@@ -125,7 +128,7 @@ impl<'a> Checker<'a> {
         }
         let names = info.names.clone();
         let needs = info.needs.clone().unwrap_or_default();
-        let generics: Rc<[GenericParam]> = self.program.funcs[id].generics.clone().into();
+        let generics: Arc<[GenericParam]> = self.program.funcs[id].generics.clone().into();
         let env = self.env_of(id, generics);
         let this = self.this_of(owner);
         match source {
@@ -232,9 +235,11 @@ impl<'a> Checker<'a> {
     pub fn token_code(
         &mut self,
         theme: ThemeId,
+        token: TokenId,
         value: &'a ast::Expr,
         ty: Want,
     ) -> (Code, Vec<Effect>, Vec<FuncId>) {
+        let outer = self.tokens.made.replace(token);
         let env = Env::module(self.themes.infos[theme].module);
         let mut body = Body::new(self, env, TypeParams::from([]), None);
         body.is_constant = true;
@@ -245,6 +250,7 @@ impl<'a> Checker<'a> {
             None => body.value(value, None),
         };
         let frame = body.leave();
+        self.tokens.made = outer;
         let code = Code {
             locals: frame.locals,
             expr,
@@ -293,7 +299,7 @@ impl<'a> Checker<'a> {
         body.default_of = Some(of);
         body.func = match of {
             DefaultOf::Param(func, _) => Some(func),
-            DefaultOf::Field(..) => None,
+            DefaultOf::Field(..) | DefaultOf::Part(..) => None,
         };
         body.enter(Ret::Nothing, false);
         let expr = body.check(value, ty);

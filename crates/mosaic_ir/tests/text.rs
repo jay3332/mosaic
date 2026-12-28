@@ -165,6 +165,33 @@ fn inputs_stay_when_nothing_reads_them_anymore() {
     assert_eq!(load(&after), before);
 }
 
+/// `property b: int = a * 2` and `async computed loaded = load(b)`: `a` isn't an input, whether the caller gives a `b` or not.
+#[test]
+fn the_default_of_a_property_is_no_input() {
+    let mut b = Builder::new();
+    let load = b.func("load", &[("n", T::INT)], T::INT, |f| f.param(0));
+    b.program.funcs[load].is_async = true;
+    let page = b.component("Page");
+    let a = b.prop(page, "a", T::INT, None);
+    let double = mul(cell(a, T::INT), int(2));
+    let given = b.prop(page, "b", T::INT, Some(double));
+    let task = b.ty(Ty::Task(T::INT));
+    let call = ExprKind::Call(load, vec![], vec![cell(given, T::INT)]);
+    let call = Code::constant(make(call, task));
+    let kind = CellKind::Async {
+        call,
+        fallible: false,
+        text: None,
+    };
+    let loaded = b.cell(page, "loaded", T::INT, kind);
+    let mut program = b.finish();
+    text::record(&mut program);
+    let CellKind::Async { text, .. } = &program.comps[page].cells[loaded].kind else {
+        panic!("it is one");
+    };
+    assert_eq!(text.as_ref().expect("it is written down").inputs, [given]);
+}
+
 /// `let card = Card(is_wide: self.width > 100px)` as a value: the code around the call waits like the one in it.
 #[test]
 fn a_component_that_is_a_value_waits_as_a_whole() {
@@ -281,4 +308,41 @@ fn what_a_view_as_a_value_gets_can_wait_for_a_size() {
     assert!(value.needs_size);
     assert!(usage.props[0].1.needs_size);
     assert!(!views[1].waits());
+}
+
+/// `if is_so(wide) { … }` has the name of `wide` in it, which needs the size. A lambda is code of its own.
+#[test]
+fn a_function_that_is_given_away_counts() {
+    let mut b = Builder::new();
+    let page = b.component("Page");
+    let width = b.cell(page, "self.width", T::PX, CellKind::SelfWidth);
+    let ty = b.func_ty(&[], T::BOOL);
+    let is_so = b.func("is_so", &[("test", ty)], T::BOOL, |f| {
+        f.call_value(f.param(0), vec![])
+    });
+    for name in ["wide", "lambda"] {
+        let func = b.method(page, ROOT, name, &[], T::BOOL, |_| {
+            lt(px(100.0), cell(width, T::PX))
+        });
+        if name == "wide" {
+            b.program.comps[page].funcs.push((name.into(), func));
+        }
+        let cond = b.code(|f| {
+            let given = f.closure(func, vec![]);
+            f.call(is_so, vec![given])
+        });
+        let then = b.block(page, ROOT);
+        b.view(page, then, text(name));
+        let view = View::If {
+            cond,
+            then,
+            or_else: None,
+            span: Span::default(),
+        };
+        b.view(page, ROOT, view);
+    }
+    let program = mono(b.finish()).expect("nothing is generic");
+    assert_valid(&program, Stage::Mono);
+    let views = &comp(&program, "Page").blocks[ROOT].views;
+    assert_eq!([views[0].waits(), views[1].waits()], [true, false]);
 }

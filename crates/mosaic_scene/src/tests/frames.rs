@@ -187,7 +187,7 @@ fn each_hears_of_one_size_in_a_frame() {
 #[test]
 fn no_size_is_told_as_well() {
     let mut world = World::new(200.0, 100.0);
-    let node = world.add(row().with([row().watch()]));
+    let node = world.add(row().with([block(0.0, 0.0, RED).watch()]));
     let node = world.child(node, 0);
     assert!(world.host.take().is_empty());
     world.check();
@@ -362,6 +362,91 @@ fn fitting_pictures() {
         assert_eq!(painted, expected, "{fit:?}");
         world.scene.remove(node);
     }
+}
+
+#[test]
+fn pictures_at_an_edge() {
+    let mut world = World::new(200.0, 100.0);
+    world.host.images.insert(1, picture(10, 10));
+    let red = u32::from_ne_bytes([0, 0, 255, 255]);
+    let node = world.add(
+        view(NodeKind::Image)
+            .size(40.0, 40.0)
+            .p(PropId::Fit, Value::Enum(Fit::None as u8))
+            .slot(PropId::Align, 0)
+            .p(PropId::Source, Value::Image(ImageRef(1))),
+    );
+    // Left, middle and right, in each of three lines.
+    let mut painted = |align: Align, rtl: bool| {
+        world.scene.set_rtl(rtl);
+        world.set(node, 0, Value::Enum(align as u8));
+        world.check();
+        let [x, y] = [0, 1].map(|side| world.at(node)[side] as i32);
+        [2, 20, 37].map(|dy| [2, 20, 37].map(|dx| world.pixels.get(x + dx, y + dy) == red))
+    };
+    let nothing = [false; 3];
+    assert_eq!(
+        painted(Align::Center, false),
+        [nothing, [false, true, false], nothing]
+    );
+    assert_eq!(
+        painted(Align::Top, false),
+        [[false, true, false], nothing, nothing]
+    );
+    assert_eq!(
+        painted(Align::BottomEnd, false),
+        [nothing, nothing, [false, false, true]]
+    );
+    assert_eq!(
+        painted(Align::BottomEnd, true),
+        [nothing, nothing, [true, false, false]]
+    );
+}
+
+/// An icon that means back or on points the other way where lines begin on the right, and one that means a side doesn't.
+#[test]
+fn icons_that_follow_the_line() {
+    let mut world = World::new(200.0, 100.0);
+    // The left half. It is one text for both, as in the library.
+    let path: crate::Str = "M0 0h10v20h-10z".into();
+    let icon = |mirrored: bool| crate::Icon {
+        name: "test".into(),
+        size: 20.0,
+        path: path.clone(),
+        stroke: 0.0,
+        fill_rule: mosaic_paint::FillRule::NonZero,
+        mirrored,
+    };
+    let node = world.add(
+        view(NodeKind::Icon)
+            .size(20.0, 20.0)
+            .color(BLUE)
+            .slot(PropId::Data, 0),
+    );
+    // The icon is only set where it changes, so that the direction alone has to change what is painted.
+    let mut last = None;
+    let mut is_left = |mirrored: bool, rtl: bool| {
+        world.scene.set_rtl(rtl);
+        if last.replace(mirrored) != Some(mirrored) {
+            world.set(node, 0, Value::Icon(std::rc::Rc::new(icon(mirrored))));
+        }
+        world.check();
+        let [x, y] = [0, 1].map(|side| world.at(node)[side] as i32);
+        let empty = world.pixels.get(199, 99);
+        let [left, right] = [4, 15].map(|dx| world.pixels.get(x + dx, y + 10) != empty);
+        assert_ne!(left, right);
+        left
+    };
+    assert!(is_left(true, false));
+    assert!(!is_left(true, true));
+    assert!(is_left(false, true));
+    assert!(is_left(false, false));
+    assert!(is_left(true, false));
+    assert!(!is_left(true, true));
+    // Two icons that look the same now, and don't after the direction has changed.
+    assert!(is_left(false, false));
+    assert!(is_left(true, false));
+    assert!(!is_left(true, true));
 }
 
 #[test]

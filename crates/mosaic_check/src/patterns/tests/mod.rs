@@ -253,14 +253,14 @@ fn literal(e: &ast::Expr) -> Literal {
 /// Types for the golden cases: see the comments.
 fn types() -> Types {
     Types(vec![
-        // enum Load { case idle  case loading  case ready(int)  case failed(Error) }
+        // enum Load { case idle, case loading, case ready(int), case failed(Error) }
         Def::Enum(vec![
             ("idle", vec![]),
             ("loading", vec![]),
             ("ready", vec![INT]),
             ("failed", vec![ERROR]),
         ]),
-        // enum Error { case offline  case timeout  case server(int, string) }
+        // enum Error { case offline, case timeout, case server(int, string) }
         Def::Enum(vec![
             ("offline", vec![]),
             ("timeout", vec![]),
@@ -281,9 +281,9 @@ fn types() -> Types {
         Def::Tuple(vec![OPTIONAL, BOOL]),
         // enum Never {}
         Def::Enum(vec![]),
-        // enum Result { case ok(int)  case failed(Never) }
+        // enum Result { case ok(int), case failed(Never) }
         Def::Enum(vec![("ok", vec![INT]), ("failed", vec![NEVER])]),
-        // enum Tree { case leaf  case node(Tree, bool, Tree) }
+        // enum Tree { case leaf, case node(Tree, bool, Tree) }
         Def::Enum(vec![("leaf", vec![]), ("node", vec![TREE, BOOL, TREE])]),
         // enum Endless { case more(Endless) }
         Def::Enum(vec![("more", vec![ENDLESS])]),

@@ -552,3 +552,33 @@ fn items_of_lists() {
         assert_eq!(open(&program, &proofs, func), [""; 0]);
     }
 }
+
+/// `for i in 0..<xs.count { xs[i]; open = [.a(open), .b(open), …] }` with `enum Block { a(List<Block>) b(List<Block>) … }`, as in a reader of texts
+/// with quotes and lists in each other. What is known about `open` would be six times as much after each round. It has to end, and not to forget
+/// what has nothing to do with it.
+#[test]
+fn values_inside_of_themselves() {
+    let mut b = Builder::new();
+    let lib = library(&mut b);
+    let names = ["a", "b", "c", "d", "e", "f"];
+    let id = b.enumeration("Block", &[], &names.map(|name| (name, &[][..])));
+    let ty = b.enum_ty(id);
+    let blocks = b.list(ty);
+    for case in &mut b.program.enums[id].cases {
+        case.payload = vec![(None, blocks)];
+    }
+    let func = b.func("nest", &[("xs", lib.ints)], blocks, |f| {
+        let empty = make(ExprKind::List(vec![]), blocks);
+        let (open, first) = f.var("open", empty);
+        let i = f.name("i", T::INT);
+        let item = discard(lib.at(f, f.param(0), f.get(i)));
+        let cases = (0..6).map(|case| make(ExprKind::Variant(case, vec![f.get(open)]), ty));
+        let next = make(ExprKind::List(cases.collect()), blocks);
+        let count = lib.count(f, f.param(0));
+        let all = for_range(i, int(0), count, vec![item, assign(open, next)]);
+        block(vec![first, all], f.get(open))
+    });
+    let program = b.finish();
+    let proofs = Proofs::of(&program);
+    assert_eq!(open(&program, &proofs, func), [""; 0]);
+}

@@ -276,8 +276,16 @@ fn other_files() {
 
 #[test]
 fn what_is_refused() {
-    let error = |json: &str| read(json.as_bytes()).unwrap_err().to_string();
-    assert_eq!(error("nonsense"), "damaged: the file isn't glTF");
+    let refused = |text: &str| read(text.as_bytes()).unwrap_err().to_string();
+    for other in [
+        "nonsense",
+        "{}",
+        r#"{"extensionsRequired":["KHR_draco_mesh_compression"]}"#,
+    ] {
+        assert_eq!(refused(other), "damaged: the file isn't glTF");
+    }
+    // What makes a text glTF, and the rest of it.
+    let error = |json: &str| refused(&json.replacen('{', r#"{"asset":{"version":"2.0"},"#, 1));
     assert_eq!(
         error(r#"{"extensionsRequired":["KHR_draco_mesh_compression"]}"#),
         "not supported: KHR_draco_mesh_compression"

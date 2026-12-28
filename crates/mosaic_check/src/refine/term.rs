@@ -1,11 +1,12 @@
 //! Expressions as the question sees them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use mosaic_base::Symbol;
 use mosaic_ir::types::{Dim, IntTy, Ty};
 
 use super::constant::{Number, fold};
+use crate::hash::Map;
 
 /// An expression. Equal expressions of one [`Terms`] are the same `Term`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -251,12 +252,13 @@ pub(super) struct RefinementInfo {
 #[derive(Clone, Default, Debug)]
 pub struct Terms {
     pub(super) infos: Vec<Info>,
-    ids: HashMap<Info, Term>,
+    ids: Map<Info, Term>,
     /// For each term, a bit for each name in it, by its number modulo 64.
     pub(super) masks: Vec<u64>,
     pub(super) names: Vec<NameInfo>,
     pub(super) refinements: Vec<RefinementInfo>,
     states: Option<Term>,
+    results: HashSet<Term>,
     facts: u32,
 }
 
@@ -332,6 +334,16 @@ impl Terms {
             kind,
             refinement,
         )
+    }
+
+    /// Says that a value is what some function gives back. Not every number of its kind has to be possible then, so no example uses one.
+    pub fn is_given_back(&mut self, term: Term) {
+        self.results.insert(term);
+    }
+
+    /// Whether a function gives this back.
+    pub(crate) fn is_result(&self, term: Term) -> bool {
+        self.results.contains(&term)
     }
 
     /// The value of an expression that isn't pure: a new one at each evaluation.

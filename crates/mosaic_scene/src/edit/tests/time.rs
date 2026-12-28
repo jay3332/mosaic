@@ -210,7 +210,7 @@ fn programs_that_take_the_field_away() {
         let ix = desk.ix();
         let World { scene, host, .. } = &mut desk.world;
         crate::edit::insert(scene, ix, &"x".into(), host);
-        crate::edit::compose(scene, ix, &"abc".into(), None, host);
+        crate::edit::compose(scene, ix, &"abc".into(), None, None, host);
         host.settle(scene, 0.0);
         desk.world.check();
         desk.world.input(Input::WindowFocus(false));

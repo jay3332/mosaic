@@ -1,6 +1,6 @@
 //! Calls of components.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_abi::{EventId, NodeKind};
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -16,10 +16,11 @@ use super::super::private::without;
 use super::super::{Body, Direct, Ret};
 use super::args::{EventOf, Use};
 use super::bind::Bound;
+use super::dead::nones;
 use super::fit::Fitter;
 use super::sheet::{Own, Styling, alone, moved};
 use super::style::Ranked;
-use super::template::has_use;
+use super::template::{has_use, place_of};
 use crate::checker::Checker;
 use crate::comps::{EventSig, ViewSig, ViewTarget};
 use crate::decl::OtherId;
@@ -50,6 +51,9 @@ impl<'a> Body<'_, 'a> {
         let mut children = Vec::new();
         let mut arguments = Styling::default();
         let mut ranked = Ranked::default();
+        // It is reported together with what it should be.
+        let binds_other = self.binds_other(&call);
+        call.is_wrong |= binds_other;
         match call.sig.target {
             ViewTarget::Node(_) | ViewTarget::Every => {
                 self.node_values(&mut call, &mut ranked, &mut children, &mut bounds);
@@ -58,7 +62,6 @@ impl<'a> Body<'_, 'a> {
                 arguments.own = self.own_values(&mut call, &mut bounds);
             }
         }
-        let binds_other = self.binds_other(&call);
         for value in &call.universal {
             let mut ty = call.every.sig.params[value.prop].ty;
             if value.mode == ArgMode::Bind {
@@ -72,8 +75,6 @@ impl<'a> Body<'_, 'a> {
             let code = self.styled(value.name, raw, value.value, ty);
             self.attrs(value.name, code, &mut ranked);
         }
-        // It was reported together with what it should be.
-        call.is_wrong |= binds_other;
         let gestures = self.gestures(&mut call);
         let mut styling = Styling::default();
         let has_templates = !call.templates.is_empty()
@@ -89,16 +90,18 @@ impl<'a> Body<'_, 'a> {
         if has_templates {
             styling = self.theme_templates(&mut call, &mut last);
         }
+        arguments.sheet = ranked.sheet(&self.c.program.types);
+        let mut nones = nones(&arguments.sheet);
         for asked in std::mem::take(&mut call.templates) {
             // `gestures` took the others.
             if let Some(Used::Template(id)) = self.used(&call, asked) {
                 self.weaker_values(&mut call, &std::mem::take(&mut last));
                 let template = self.template(&call, id, asked, false);
+                self.none_over_template(&mut nones, &template.sheet, place_of(&asked.name));
                 last.own.clone_from(&template.own);
                 styling.over(template, &self.c.program.types);
             }
         }
-        arguments.sheet = ranked.sheet(&self.c.program.types);
         styling.over(arguments, &self.c.program.types);
         if call.rules.iter().any(|(_, styles)| has_use(styles)) {
             self.weaker_values(&mut call, &last);
@@ -123,6 +126,9 @@ impl<'a> Body<'_, 'a> {
             .into_iter()
             .partition(|h: &Handler| matches!(h.event, HandlerEvent::Comp(_)));
         if let ViewTarget::Node(kind) = call.sig.target {
+            if kind == NodeKind::TextInput {
+                styling.sheet.hide_passwords(&self.c.program.types);
+            }
             let mut node = self.node(kind, styling, outer_handlers, children, given.span);
             node.gestures = gestures;
             out.push(View::Node(Box::new(node)));
@@ -545,7 +551,8 @@ impl<'a> Body<'_, 'a> {
             .iter()
             .enumerate()
             .filter(|(i, p)| {
-                !p.has_default
+                !self.c.has_error(p.ty)
+                    && !p.has_default
                     && !call.own.iter().any(|v| v.prop == *i)
                     && !(p.name == children && (has_children || call.given.children.is_some()))
             })
@@ -775,7 +782,7 @@ impl<'a> Body<'_, 'a> {
     /// `Payments(key: "…")`, with the values of its properties.
     pub(super) fn service_values(
         &mut self,
-        sig: &Rc<ViewSig>,
+        sig: &Arc<ViewSig>,
         given: Given<'a>,
     ) -> Vec<(CellId, Code)> {
         self.enter(Ret::Nothing, false);
@@ -787,14 +794,14 @@ impl<'a> Body<'_, 'a> {
             .collect()
     }
 
-    fn service_arguments(&mut self, sig: &Rc<ViewSig>, given: Given<'a>) -> Vec<(CellId, Expr)> {
+    fn service_arguments(&mut self, sig: &Arc<ViewSig>, given: Given<'a>) -> Vec<(CellId, Expr)> {
         if let Some(comp) = sig.comp() {
             self.c.uses_comp(comp);
         }
         let Some(hidden) = self.hidden_properties(sig, given) else {
             return Vec::new();
         };
-        let known = Rc::new(without(&sig.sig, &hidden));
+        let known = Arc::new(without(&sig.sig, &hidden));
         let callee = Callee {
             sig: known.clone(),
             known: Vec::new(),
@@ -815,7 +822,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// An implementation of a service as a value, for tests and the app.
-    pub(in crate::body) fn make_service(&mut self, sig: &Rc<ViewSig>, given: Given<'a>) -> Expr {
+    pub(in crate::body) fn make_service(&mut self, sig: &Arc<ViewSig>, given: Given<'a>) -> Expr {
         let values = self.service_arguments(sig, given);
         let Some(comp) = sig.comp() else {
             return self.error(given.span);
@@ -855,7 +862,9 @@ impl Checker<'_> {
         let mut look = |e: &Expr, funcs: &mut Vec<FuncId>| {
             each_expr(e, &mut |e| match &e.kind {
                 ExprKind::Cell(cell) if !read.contains(cell) => read.push(*cell),
-                ExprKind::Call(func, ..) | ExprKind::Closure(func, _) => {
+                ExprKind::Call(func, ..)
+                | ExprKind::Closure(func, _)
+                | ExprKind::Background(func, _) => {
                     let owner = self.program.funcs[*func].owner;
                     if owner.is_some_and(|(of, _)| of == comp) && !funcs.contains(func) {
                         funcs.push(*func);

@@ -34,6 +34,7 @@ fn start(source: &str, size: Size, scale: f32) -> Session {
     };
     let options = Options {
         shaders: Some(&mosaic_gpu::SHADERS),
+        spirv: Some(mosaic_spirv::pixel),
         ..Options::default()
     };
     let session = Session::start(program, Box::new(Memory::default()), setup, options);
@@ -94,8 +95,8 @@ fn shaders_get_the_values_of_the_program() {
         return;
     };
     let source = "
-enum Look { case soft  case hard }
-struct Dot { place: Point  tint: Color  wide: float32 }
+enum Look { case soft, case hard }
+struct Dot { place: Point, tint: Color, wide: float32 }
 draw Dots(dots: (Dot, Dot), kind: Look, mask: uint32, turn: deg, wait: Duration, shift: int, inverse: bool) {
   func near(at: Point, dot: Dot) -> bool = at.distance(dot.place) < 1px * float(dot.wide)
   func pixel(at: Point, size: Size) -> Color {
@@ -143,7 +144,7 @@ fn shaders_read_pictures() {
         return;
     };
     let source = "
-struct Skin { of: image  shine: float }
+struct Skin { of: image, shine: float }
 func bump(heights: image, x: float, y: float) -> float = float(heights.value(x + 0.02, y) - heights.value(x - 0.02, y))
 draw Hills(heights: image, skin: Skin, cells: bool) {
   func pixel(at: Point, size: Size) -> Color {

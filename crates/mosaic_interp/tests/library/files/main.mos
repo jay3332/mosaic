@@ -1,0 +1,147 @@
+//! Files whose path is computed. `files.txt` has all of them, and each has its own path in it.
+
+struct Photo {
+  file: string
+  title: string
+  note: string? = none
+  computed small: image = asset("photos/$file")
+  func picture() -> image = asset("photos/$file")
+}
+struct Shown<T> { item: T, picture: image }
+enum Place { case photos; case texts }
+enum Kind { case picture(name: string); case nothing }
+trait Drawn { func drawn() -> image }
+extend Photo: Drawn { func drawn() -> image = picture() }
+
+const folder = "photos"
+const is_dark = false
+const cat = Photo(file: "cat.png", title: "Cat")
+const all = [cat, Photo(file: "dog.png", title: "Dog")]
+const names = asset.names("photos")
+const photos: List<image> = names.map(name => asset("photos/$name"))
+const pairs = names.map(name => (name, asset("photos/$name")))
+const texts = asset.names("texts").map(name => asset.text("texts/$name"))
+const bytes = asset.names("texts").map(name => asset.bytes("texts/$name"))
+const first = asset.text("texts/${asset.names("texts")[0]}")
+const second = asset.text(first.replace("a.md", with: "b.md"))
+const written = json.decode<List<Photo>>("[{\"file\": \"dog.png\", \"title\": \"Dog\", \"note\": \"b\"}]").or([])
+const by_title = ["Cat": "cat", "Dog": "dog"]
+const some: Set<string> = ["a", "b", "a"]
+
+func path_of(name: string) -> string = "$folder/$name.png"
+func in_folder(name: string) -> image = asset("photos/$name")
+func deeper(name: string) -> image = in_folder("$name.png")
+func text_of(name: string) -> string { return asset.text("texts/$name.md") }
+const func twice(name: string) -> string = text_of(name) + text_of(name)
+func made_by<T>(item: T, path: (T) -> string) -> string = asset.text(path(item))
+func down(i: int) -> string = if i <= 0 { "" } else { down(i - 1) + asset.text("$i.txt") }
+
+func with_a_variable() -> List<string> {
+  var found: List<string> = []
+  var i = 0
+  while i < 3 {
+    i += 1
+    found.push(asset.text("$i.txt"))
+  }
+  return found
+}
+
+func in_a_loop() -> List<image> {
+  var found: List<image> = []
+  for (i, photo) in all.enumerated() {
+    let file = photo.file
+    if i > 0 { found.push(asset("photos/$file")) }
+  }
+  for i in 1..<3 { if asset.text("$i.txt") == "$i.txt" { found.push(asset("photos/cat.png")) } }
+  return found
+}
+
+func in_a_match(place: Place) -> int = match place {
+  case .photos => asset.names(Place.photos.name).count
+  case .texts => asset.names("${Place.texts.name}").count
+}
+
+func usual(name: string = "cat") -> image = asset("photos/$name.png")
+func texts_in(folder: string) -> List<string> = asset.names(folder).map(name => asset.text("$folder/$name"))
+func draw<T: Drawn>(item: T) -> image = item.drawn()
+func shown<T>(item: T, file: (T) -> string) -> Shown<T> = Shown(item: item, picture: asset("photos/${file(item)}"))
+func noted(photo: Photo) -> string? {
+  let note = photo.note?
+  return asset.text("texts/$note.md")
+}
+func titled(title: string) -> image? {
+  let name = by_title[title] else { return none }
+  return asset("photos/$name.png")
+}
+func of_kind(kind: Kind) -> image? = match kind {
+  case .picture(name) => asset("photos/$name.png")
+  case .nothing => none
+}
+
+func in_loops() -> List<string> {
+  var found: List<string> = []
+  for folder in ["photos", "texts"] { for name in asset.names(folder) { found.push(asset.text("$folder/$name")) } }
+  for (title, name) in by_title { if title != "Cat" { found.push(asset.text("photos/$name.png")) } }
+  for name in some { found.push(asset.text("texts/$name.md")) }
+  for i in names.indices { if i > 0 { break }; found.push(asset.text("photos/${names[i]}")) }
+  return found
+}
+
+func from_the_end() -> List<string> {
+  var left = ["1", "2", "3"]
+  var found: List<string> = []
+  while let name = left.pop() { found.push(asset.text("$name.txt")) }
+  return found
+}
+
+test "one path is a constant" {
+  expect asset("$folder/cat.png") == asset("photos/cat.png")
+  expect asset(path_of("dog")) == asset("photos/dog.png")
+  expect asset("photos/${cat.file}") == asset("photos/cat.png")
+  expect asset(if is_dark { "photos/night.png" } else { path_of("cat") }) == asset("photos/cat.png")
+  expect first == "texts/a.md"
+  expect second == "texts/b.md"
+}
+
+test "a list goes through a folder" {
+  expect names == ["cat.png", "dog.png"]
+  expect photos == [asset("photos/cat.png"), asset("photos/dog.png")]
+  expect pairs[1].0 == "dog.png" && pairs[1].1 == asset("photos/dog.png")
+  expect texts == ["texts/a.md", "texts/b.md"]
+  expect bytes == texts.map(text => text.to_bytes())
+  expect names.filter(name => name.starts_with("d")).map(name => asset("photos/$name")) == [asset("photos/dog.png")]
+}
+
+test "a parameter is a path" {
+  expect in_folder("cat.png") == asset("photos/cat.png")
+  expect deeper("dog") == asset("photos/dog.png")
+  expect ["a", "b"].map(text_of) == texts
+  expect twice("b") == "texts/b.mdtexts/b.md"
+  expect ["a", "b"].all(name => twice(name).ends_with("/$name.md"))
+  expect made_by("a", name => "texts/$name.md") == "texts/a.md"
+  expect made_by(2, i => "$i.txt") == "2.txt"
+  expect usual() == asset("photos/cat.png") && usual("dog") == asset("photos/dog.png")
+  expect shown(cat, p => p.file).picture == usual() && shown("dog.png", name => name).picture == usual("dog")
+  expect titled("Cat") == usual() && titled("Cow") == none
+  expect texts_in("texts") == texts
+  let small = (name: string) => asset("$folder/$name.png")
+  expect small("cat") == usual() && small("dog") == usual("dog")
+}
+
+test "a path comes from a value" {
+  expect all.map(p => p.picture()) == photos && all.map(p => p.small) == photos
+  expect all.map(p => draw(p)) == photos && draw(cat) == usual()
+  expect written.map(p => p.picture()) == [usual("dog")]
+  expect written.compact_map(noted) == ["texts/b.md"] && noted(cat) == none
+  expect [Kind.picture(name: "dog"), .nothing].map(of_kind) == [usual("dog"), none]
+}
+
+test "a path in a loop" {
+  expect with_a_variable() == ["1.txt", "2.txt", "3.txt"]
+  expect down(2) == "1.txt2.txt"
+  expect in_a_loop() == [asset("photos/dog.png"), asset("photos/cat.png"), asset("photos/cat.png")]
+  expect in_a_match(.photos) == 2 && in_a_match(.texts) == 2
+  expect in_loops().take(4) == ["photos/cat.png", "photos/dog.png", "texts/a.md", "texts/b.md"]
+  expect in_loops().drop(4) == ["photos/dog.png", "texts/a.md", "texts/b.md", "photos/cat.png"]
+  expect from_the_end() == ["3.txt", "2.txt", "1.txt"]
+}

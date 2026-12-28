@@ -1,0 +1,10 @@
+app Labels {
+  title = "Labels"
+  window Main(width: 900px, height: 700px) {
+    Column(gap: space.sm, align: .start) {
+      Button(on click => print("deleted")) { "Delete account" }
+      Text("Delete account", font: font.body.medium)
+      Text("Delete account")
+    }
+  }
+}

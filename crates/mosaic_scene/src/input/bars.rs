@@ -119,7 +119,7 @@ fn rail(geometry: &Geometry<'_>, node: &Node, edges: IRect, sideways: bool) -> O
     if !(if sideways { across } else { down }) {
         return None;
     }
-    let inside = to_px(geometry.inside(&node.layout, edges));
+    let inside = to_px(geometry.inside(node, edges));
     let margin = MARGIN * s;
     // The two don't meet in the corner.
     let corner = if down && across {
@@ -145,7 +145,7 @@ fn rail(geometry: &Geometry<'_>, node: &Node, edges: IRect, sideways: bool) -> O
         true => (inside.left + margin, inside.right - margin),
         false => (inside.top + margin, inside.bottom - margin),
     };
-    if sideways && geometry.rtl {
+    if sideways && node.is_rtl() {
         from += corner;
     } else {
         to -= corner;
@@ -162,13 +162,13 @@ fn rail(geometry: &Geometry<'_>, node: &Node, edges: IRect, sideways: bool) -> O
     let bar_length = (length * view / content).max(least) - pull.abs() * s;
     let bar_length = bar_length.max(thick * 2.0);
     let range = content - view;
-    let part = match sideways && geometry.rtl {
+    let part = match sideways && node.is_rtl() {
         true => (offset + range) / range,
         false => offset / range,
     };
     let start = round(from + (length - bar_length) * part.clamp(0.0, 1.0));
     let end = start.saturating_add(round(bar_length));
-    let far = match (sideways, geometry.rtl) {
+    let far = match (sideways, node.is_rtl()) {
         (true, _) => round(inside.bottom - margin - thick),
         (false, false) => round(inside.right - margin - thick),
         (false, true) => round(inside.left + margin),
@@ -226,12 +226,12 @@ impl Scene {
         node.scroll()?;
         let geometry = self.geometry();
         let (edges, p) = self.at_scroll(ix, at);
-        let inside = to_px(geometry.inside(&node.layout, edges));
+        let inside = to_px(geometry.inside(node, edges));
         let reach = REACH * self.window.scale;
         [false, true].into_iter().find_map(|sideways| {
             let rail = rail(&geometry, node, edges, sideways)?;
             let bar = to_px(rail.bar);
-            let (at_edge, on_bar) = match (sideways, self.rtl) {
+            let (at_edge, on_bar) = match (sideways, node.is_rtl()) {
                 (true, _) => (
                     p.y >= inside.bottom - reach,
                     bar.left <= p.x && p.x < bar.right,
@@ -310,7 +310,12 @@ impl Scene {
         let mut to = scroll.offset;
         if sideways {
             let range = scroll.content.width - scroll.viewport.width;
-            to.x = range * if self.rtl { part - 1.0 } else { part };
+            to.x = range
+                * if self.nodes[ix].is_rtl() {
+                    part - 1.0
+                } else {
+                    part
+                };
         } else {
             to.y = (scroll.content.height - scroll.viewport.height) * part;
         }
@@ -470,11 +475,11 @@ pub(crate) fn bars_in_cells(walk: &mut CellWalk<'_>, node: &Node, edges: IRect) 
             false => (rail.bar.top, rail.bar.bottom, grid.y),
         };
         let bar = CellsBar {
-            area: walk.cells(walk.geometry.inside(&node.layout, edges)),
+            area: walk.cells(walk.geometry.inside(node, edges)),
             from: from as f32 / f32::from(step),
             to: to as f32 / f32::from(step),
             sideways,
-            rtl: walk.geometry.rtl,
+            rtl: node.is_rtl(),
             wide: bar.wide,
             clip: walk.cells(walk.clip),
             opacity: walk.opacity * bar.opacity,

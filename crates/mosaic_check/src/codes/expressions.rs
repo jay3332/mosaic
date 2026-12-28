@@ -95,12 +95,35 @@ component Stopwatch {
     error(
         "const.stops",
         "Computing the constant fails",
-        "The value of a constant is computed while compiling, and this would stop the program: by an overflow, an index out of range, a division by zero, or `panic`.",
+        "The value of a constant is computed while compiling, and this would stop the program: by an overflow, an index out of range, a division by zero, or `panic`. A call of a `const func` with constant arguments is computed then too, wherever it stands.",
         r#"
 const day: int = 24 * 60 * 60 * 1000 * 1000
 "#,
         r#"
 const day: int64 = 24 * 60 * 60 * 1000 * 1000
+"#,
+    ),
+    warning(
+        "const.too_much",
+        "It is too much work to compute ahead",
+        "A constant, and a call of a `const func` with constant arguments, is computed while compiling, but only as long as it needs at most 2 million calls and rounds of loops. This one needs more, so all of that work is for nothing at every check, and it is done again when the program runs. Give the function less to do, or write the value down. If only calls are too much, leave out the `const` before `func`. There is one warning for each constant and for each function that is called.",
+        r#"
+const func sum(to: int) -> int {
+  var total = 0
+  for n in 1..to { total = (total + n) % 1000 }
+  return total
+}
+
+func total() -> int = sum(100_000_000)
+"#,
+        r#"
+func sum(to: int) -> int {
+  var total = 0
+  for n in 1..to { total = (total + n) % 1000 }
+  return total
+}
+
+func total() -> int = sum(100_000_000)
 "#,
     ),
     error(
@@ -170,7 +193,7 @@ const ports: Map<string, int> = ["http": 80, "https": 443, "test": 8080]
         "The alternatives have different names",
         "What stands after `=>` uses the names of the pattern, whichever alternative fits. So each has the same names, with the same types.",
         r#"
-enum Shape { case circle(radius: px)  case square(side: px)  case dot }
+enum Shape { case circle(radius: px), case square(side: px), case dot }
 
 func size(shape: Shape) -> px = match shape {
   case circle(r) | square(s) => r
@@ -178,7 +201,7 @@ func size(shape: Shape) -> px = match shape {
 }
 "#,
         r#"
-enum Shape { case circle(radius: px)  case square(side: px)  case dot }
+enum Shape { case circle(radius: px), case square(side: px), case dot }
 
 func size(shape: Shape) -> px = match shape {
   case circle(length) | square(length) => length
@@ -236,7 +259,7 @@ func same(pair: (int, int)) -> bool = match pair {
         "Some values have no arm",
         "A `match` says what happens for every value. The message lists what is missing. Add an arm for each, or `case _` for all others. Arms with an `if` don't count, because their condition may not hold.",
         r#"
-enum Phase { case work  case rest  case done }
+enum Phase { case work, case rest, case done }
 
 func title(phase: Phase) -> string = match phase {
   case work => "Work"
@@ -244,7 +267,7 @@ func title(phase: Phase) -> string = match phase {
 }
 "#,
         r#"
-enum Phase { case work  case rest  case done }
+enum Phase { case work, case rest, case done }
 
 func title(phase: Phase) -> string = match phase {
   case work => "Work"
@@ -275,7 +298,7 @@ func failed(result: Result<int, string>) -> string {
         "A new name is called like a case",
         "After `if let` and inside of parentheses, a word without a dot is a new name, which fits every value that is there. The type has a case with the same name. If that is meant, it needs a dot. If not, another name keeps readers from taking it for the case.",
         r#"
-enum Size { case small  case large }
+enum Size { case small, case large }
 
 func is_small(size: Size?) -> bool {
   if let small = size { return true }
@@ -283,7 +306,7 @@ func is_small(size: Size?) -> bool {
 }
 "#,
         r#"
-enum Size { case small  case large }
+enum Size { case small, case large }
 
 func is_small(size: Size?) -> bool {
   if let .small = size { return true }
@@ -313,7 +336,7 @@ func small(n: int) -> bool = match n {
         "The case holds another number of values",
         "A pattern names each value that the case holds, with `_` for those that aren't needed. Without parentheses, the case fits whatever it holds.",
         r#"
-enum Step { case moved(from: Point, to: Point)  case stopped }
+enum Step { case moved(from: Point, to: Point), case stopped }
 
 func moves(step: Step) -> bool = match step {
   case moved(to) => to.x > 0px
@@ -321,7 +344,7 @@ func moves(step: Step) -> bool = match step {
 }
 "#,
         r#"
-enum Step { case moved(from: Point, to: Point)  case stopped }
+enum Step { case moved(from: Point, to: Point), case stopped }
 
 func moves(step: Step) -> bool = match step {
   case moved(_, to) => to.x > 0px
@@ -351,7 +374,7 @@ func value(result: Result<int, string>) -> int {
         "The enum has no such case",
         "At the top of an arm for an enum, a name is that of a case, so that a slip of the pen can't become an arm for everything. `case _` is for all others.",
         r#"
-enum Phase { case work  case rest }
+enum Phase { case work, case rest }
 
 func title(phase: Phase) -> string = match phase {
   case work => "Work"
@@ -359,7 +382,7 @@ func title(phase: Phase) -> string = match phase {
 }
 "#,
         r#"
-enum Phase { case work  case rest }
+enum Phase { case work, case rest }
 
 func title(phase: Phase) -> string = match phase {
   case work => "Work"

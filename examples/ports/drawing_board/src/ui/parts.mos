@@ -20,7 +20,8 @@ export component Part {
 /// One of several choices that stand next to each other, with a small picture.
 export component Choice {
   property name: string
-  property keys: string = ""
+  /// What else can be done with it, for its tooltip.
+  property hint: string = ""
   property is_chosen: bool = false
   property children: View
   event choose(with_alt: bool)
@@ -41,7 +42,7 @@ export component Choice {
     on click(p) => choose(p.modifiers.alt),
   ) {
     children
-    Tooltip(name, keys: keys)
+    Tooltip(if hint == "" { name } else { "$name ($hint)" })
   }
 }
 
@@ -49,7 +50,7 @@ export component Choice {
 export component Tap {
   property icon: IconData
   property name: string
-  property keys: string = ""
+  property keys: Shortcut? = none
   event tap()
   Box(
     role: .button,
@@ -63,7 +64,7 @@ export component Tap {
     color: color.text,
     when hovered { set background = color.surface_sunken.covered(color.hover) },
     when pressed { set background = color.surface_sunken.covered(color.press) },
-    when disabled { set opacity = 40%  set cursor = .not_allowed },
+    when disabled { set opacity = 40%; set cursor = .not_allowed },
     on click => tap(),
   ) {
     Icon(icon, size: control.icon)

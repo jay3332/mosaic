@@ -1,0 +1,1808 @@
+Programs that chapter-12-13.md names, each below its name.
+To unpack them into an empty folder: awk '/^=== /{close(f); f=$2; d=f; sub("[^/]*$","",d); system("mkdir -p " d); next} f{print >f}' chapter-12-13-programs.txt
+driver/ is a crate. If that folder is one of the repository, `cargo build --release --manifest-path driver/Cargo.toml` in it makes driver/target/release/driver.
+c/own_font also needs crates/mosaic_text/tests/fonts/ligatures.ttf in its folder fonts.
+
+=== c/action.mos
+export component App {
+  state n = 0
+  Button(action: () => n += 1) { "Add $n" }
+}
+
+=== c/align_text.mos
+export component App {
+  Text("a", align_text: .center)
+}
+
+=== c/arrows_choose.mos
+export component App {
+  state radio: string? = "one"
+  state part: string? = "left"
+  state tab = "first"
+  state stars = 2
+  Column {
+    RadioGroup("Radio", options: ["one", "two"], name: x => x, value: bind radio)
+    Segments("Part", options: ["left", "right"], name: x => x, value: bind part)
+    Tabs("Tab", options: ["first", "second"], name: x => x, value: bind tab) { "Page" }
+    Rating(value: bind stars)
+    Text("${radio ?? "-"} ${part ?? "-"} $tab $stars", id: "log")
+  }
+}
+
+test "arrows move the focus alone" {
+  let view = render App()
+  view.press(.tab)
+  view.press(.down)
+  view.press(.tab)
+  view.press(.right)
+  view.press(.tab)
+  view.press(.right)
+  view.press(.tab)
+  view.press(.right)
+  expect view.by_id("log").text == "one left first 2"
+}
+
+test "Up in Rating too" {
+  let view = render App()
+  for _ in 1..4 { view.press(.tab) }
+  view.press(.up)
+  expect view.by_id("log").text == "one left first 2"
+}
+
+=== c/autofocus_second.mos
+export component App {
+  state open = false
+  Column {
+    Button(id: "a", on click => open = true) { "a" }
+    if open {
+      Button(id: "b", autofocus: true, disabled: true, on click {}) { "b" }
+      Button(id: "c", autofocus: true, on click {}) { "c" }
+    }
+  }
+}
+
+test "the first new view with autofocus can't have the focus" {
+  let view = render App()
+  view.by_id("a").click()
+  expect !view.by_id("c").focused
+}
+
+=== c/await_inside.mos
+async func ask() -> bool = true
+export component App {
+  state log = ""
+  Column(on key(_) { log += "around "; return false }) {
+    Box(id: "box", focusable: true, size: 40px, on key(k) => k.is(.enter) && await ask())
+    Text(log, id: "log")
+  }
+}
+test "the answer counts" {
+  let view = render App()
+  view.by_id("box").focus()
+  view.press(.enter)
+  expect view.by_id("log").text == ""
+}
+
+=== c/bidi_left.mos
+export component App {
+  state x = "ab \u{5d0}\u{5d1} 12"
+  TextInput(label: "a", value: bind x, multiline: true, width: 40px, font: raw Font(family: "system_mono", size: 10px, line: 20px))
+}
+
+test "Left leads from the end to the start" {
+  let view = render App()
+  view.press(.tab)
+  view.press(.end, Modifiers(control: true))
+  for _ in 1..20 { view.press(.left) }
+  view.type("|")
+  expect view.find(.text_field, "a").value == "|ab \u{5d0}\u{5d1} 12"
+}
+
+=== c/bold_span.mos
+export component App {
+  Text { "a" Span("b", bold: true) }
+}
+
+=== c/border_hit.mos
+export component App {
+  state log = ""
+  Column {
+    Box(align: .top_start, size: 60px, label: "behind", on click => log = "behind") {
+      Box(id: "a", label: "a", size: 40px, clip: true, border: raw Border(#000000, 20px), on click => log = "a")
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "a point on the border isn't in the part that is shown" {
+  let view = render App() at (300px, 300px)
+  view.by_id("a").click()
+  expect view.by_id("log").text == "behind"
+}
+
+=== c/change_twice.mos
+export component App {
+  state size: string? = none
+  state log = ""
+  Column {
+    RadioGroup("Size", options: ["S", "M"], name: x => x, value: size, on change(v) {
+      size = v
+      log += v
+    })
+    Text(log, id: "log")
+  }
+}
+
+test "one click sends change once" {
+  let view = render App()
+  view.press(.tab)
+  // The group is vertical, so this key does nothing.
+  view.press(.right)
+  view.find(.radio, "M").click()
+  expect view.by_id("log").text == "M"
+}
+
+=== c/claim_stays.mos
+gesture Grab {
+  when idle { on hover => claim() }
+}
+export component App {
+  state clicks = 0
+  Row(label: "row", on click => clicks += 1, use Grab()) {
+    Button(disabled: true, on click {}) { "off" }
+    Text("$clicks", id: "clicks")
+  }
+}
+test "the next click counts" {
+  let view = render App()
+  view.find(.button, "off").drag(by: Point(0px, 200px))
+  view.by_id("clicks").click()
+  expect view.by_id("clicks").text == "1"
+}
+
+=== c/claim_word.mos
+gesture Hold {
+  when idle { on pointer_down { claim; go held } }
+  when held { on pointer_up => go idle }
+}
+export component App { Box(use Hold()) }
+
+=== c/claim_word2.mos
+gesture Hold {
+  when idle { on pointer_down => claim }
+}
+export component App { Box(use Hold()) }
+
+=== c/crlf_spans.mos
+export component App {
+  Column(align: .start) {
+    Text("a\r\nb")
+    Text { "a\r" "\nb" }
+  }
+}
+
+=== c/cut_space.mos
+export component App {
+  Column(align: .start, gap: space.sm, font: raw Font(family: "system_mono", size: 20px, line: 40px)) {
+    Text("Bonjour !", width: 100px, text_align: .end, background: color.accent_soft)
+    Text("Bonjour a", width: 100px, text_align: .end, background: color.accent_soft)
+  }
+}
+
+=== c/decorative.mos
+export component App {
+  state count = 0
+  Column {
+    Box(id: "a", size: 24px, label: .decorative, on click => count += 1)
+    Text("$count", id: "log")
+  }
+}
+
+test "Tab goes to something that nobody hears of" {
+  let view = render App()
+  view.press(.tab)
+  view.press(.enter)
+  expect view.by_id("log").text == "0"
+}
+
+=== c/double_beside.mos
+export component App {
+  state log = ""
+  Column(align: .start) {
+    Box(label: "outer", width: 200px, on double_click => log += "outer") {
+      Box(id: "inner", label: "inner", size: 40px, on double_click => log += "inner")
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "the first view of the chain gets it, and the press began in the inner one" {
+  let view = render App()
+  view.by_id("inner").click()
+  view.by_id("inner").drag(Point(60px, 0px))
+  expect view.by_id("log").text == "inner"
+}
+
+=== c/drag_scaled.mos
+export component App {
+  state x = 0px
+  Box(scale: 0.5, transform_origin: .top_start) {
+    Box(id: "card", size: 100px, offset_x: x, on drag(d) => x = d.offset.x)
+  }
+}
+
+test "the card stays under the pointer" {
+  let view = render App() at (400px, 200px)
+  let before = view.by_id("card").bounds.x
+  view.by_id("card").drag(Point(100px, 0px))
+  expect view.by_id("card").bounds.x == before + 100px
+}
+
+=== c/drag_scaled2.mos
+export component App {
+  state log = ""
+  Column {
+    Box(id: "card", size: 100px, scale: 0.5, on drag(d) => log = "${d.position.x - d.start.x} ${d.offset.x}")
+    Text(log, id: "log")
+  }
+}
+
+test "position is start and offset together" {
+  let view = render App() at (400px, 200px)
+  view.by_id("card").drag(Point(20px, 0px))
+  expect view.by_id("log").text == "40px 40px"
+}
+
+=== c/drop_off.mos
+export component App {
+  Column(on drop => print("outer")) {
+    Box(id: "a", size: 40px, disabled: true, on drop => print("inner"))
+  }
+}
+
+=== c/empty_end.mos
+export component App {
+  state x = ""
+  state y = "a"
+  Column(pad: 20px, gap: 10px, width: 200px, font: raw Font(family: "system_mono", size: 20px, line: 40px)) {
+    TextInput(label: "a", value: bind x, placeholder: "0.00", text_align: .end, autofocus: true, background: color.accent_soft)
+    TextInput(label: "b", value: bind y, placeholder: "0.00", text_align: .end, background: color.accent_soft)
+  }
+}
+
+=== c/endless_font.mos
+export component App {
+  let zero = 0.0
+  Column(align: .start) {
+    Text("ab", font: raw Font(family: "system_mono", size: 10px, line: 200000px))
+    Text("ab", font: raw Font(family: "system_mono", size: 10px, line: 1px / zero))
+  }
+}
+
+=== c/feed_font.mos
+const small = Font(family: "system_mono", size: 10px, line: 20px)
+const tall = Font(family: "system_mono", size: 10px, line: 36px)
+
+export component App {
+  Column(align: .start) {
+    Text(font: small) { "one" Span(text: "\n", font: tall) "two" }
+    Text(font: small) { "one" Span(text: "\u{200b}", font: tall) "\ntwo" }
+  }
+}
+
+=== c/field_caret.mos
+export component App {
+  state name = "Ada"
+  TextInput(id: "name", label: "Name", value: bind name)
+}
+
+test "Tab selects everything" {
+  let view = render App()
+  view.press(.tab)
+  view.type("x")
+  expect view.by_id("name").value == "x"
+}
+
+test "from code, the caret is where it was last, and at the end at first" {
+  let view = render App()
+  view.by_id("name").focus()
+  view.type("x")
+  expect view.by_id("name").value == "Adax"
+  view.press(.home)
+  view.by_id("name").focus()
+  view.type("y")
+  expect view.by_id("name").value == "yAdax"
+}
+
+=== c/field_click.mos
+export component App {
+  state name = ""
+  state log = ""
+  Column {
+    TextInput(label: "Name", value: bind name, on click => log += "click", href: "/x")
+    Text(log, id: "log")
+  }
+}
+
+test "a press" {
+  let view = render App()
+  view.find(.text_field, "Name").click()
+  expect view.by_id("log").text == "click"
+}
+
+=== c/field_in_group.mos
+export component App {
+  state name = "Ada"
+  Column(focus_group: .vertical) {
+    TextInput(id: "name", label: "Name", value: bind name)
+    Button(id: "next", on click {}) { "Next" }
+  }
+}
+
+test "Down on the last line goes to the end" {
+  let view = render App()
+  view.by_id("name").focus()
+  view.press(.down)
+  expect view.by_id("name").focused
+}
+
+=== c/field_without_label.mos
+export component App {
+  state x = ""
+  TextInput("Name", value: bind x)
+}
+
+=== c/finger_focus.mos
+export component App {
+  Box(label: "a", size: 40px, on pointer_down => print("down"), on focus => print("focus"), on click => print("click"))
+}
+
+=== c/finger_scroll.mos
+export component App {
+  Scroll(height: 100px, on scroll(p) => print("${p.offset.y}")) { Box(height: 1000px) }
+}
+
+=== c/focus_call.mos
+export component App {
+  consume focus
+  Column {
+    Button(on click => focus("a")) { "go" }
+    Button(id: "a", on click {}) { "a" }
+  }
+}
+
+=== c/focus_in_gesture.mos
+gesture Next {
+  consume focus
+  when idle { on pointer_up => focus.to("next") }
+}
+export component App {
+  Column {
+    Box(id: "a", size: 40px, use Next())
+    Button(id: "next", on click {}) { "Next" }
+  }
+}
+test "the gesture moves the focus" {
+  let view = render App()
+  view.by_id("a").click()
+  expect view.by_id("next").focused
+}
+
+=== c/focus_nowhere.mos
+export component App {
+  consume focus
+  Column {
+    Button(id: "a", on click => focus.to("nowhere")) { "a" }
+    Button(id: "b", on click {}, on pointer_down => focus.to("nowhere")) { "b" }
+  }
+}
+
+test "the handler has called focus.to, so the press moves no focus" {
+  let view = render App()
+  view.by_id("a").focus()
+  view.by_id("b").click()
+  expect view.by_id("a").focused
+}
+
+=== c/focus_nowhere2.mos
+export component App {
+  consume focus
+  state open = false
+  Column {
+    Button(id: "a", on click { open = true; focus.to("nowhere") }) { "a" }
+    if open { Button(id: "b", autofocus: true, on click {}) { "b" } }
+  }
+}
+
+test "there is a call, so autofocus doesn't count" {
+  let view = render App()
+  view.by_id("a").click()
+  expect view.by_id("a").focused
+}
+
+=== c/font_missing.mos
+theme Mine: Base {
+  font { body = Font(family: "Nowhere Sans", size: 14px, line: 20px) }
+}
+
+app Fonts {
+  id = "org.example.fonts"
+  title = "Fonts"
+  fidelity = .exact
+  theme = Mine
+  window Main(title: "Fonts") { "Hello" }
+}
+
+=== c/font_without_name.mos
+export component App {
+  Text("a", font.title)
+}
+
+=== c/glide.mos
+export component App {
+  Scroll(height: 200px) {
+    Box(id: "a", label: "a", height: 4000px, on pointer_down => print("down"), on pointer_up => print("up"), on focus => print("focus"), on click => print("click"))
+  }
+}
+
+=== c/go_call.mos
+gesture Hold {
+  when idle { on pointer_down => go(held) }
+  when held { on pointer_up => go idle }
+}
+export component App { Box(use Hold()) }
+
+=== c/go_escape.mos
+gesture Opens {
+  when open {
+    on key(k) {
+      if k.is(.escape) { go closed }
+      return false
+    }
+  }
+  when closed {}
+}
+export component App {
+  state log = ""
+  Column {
+    Layer(anchor: .window, modal: true, on dismiss => log += "dismiss") {
+      Box(id: "box", label: "box", size: 40px, focusable: true, use Opens())
+    }
+    Text(log, id: "log")
+  }
+}
+test "Escape that ended the mode doesn't close the dialog" {
+  let view = render App()
+  view.by_id("box").focus()
+  view.press(.escape)
+  expect view.by_id("log").text == ""
+}
+
+=== c/go_key.mos
+gesture Opens {
+  when closed {
+    on key(k) {
+      if k.is(.enter) { go open }
+      return false
+    }
+  }
+  when open {}
+}
+export component App {
+  state clicks = 0
+  Box(label: "box", use Opens(), on click => clicks += 1) { Text("$clicks", id: "clicks") }
+}
+test "a key that is left with go is used" {
+  let view = render App()
+  view.find(.button).focus()
+  view.press(.enter)
+  expect view.by_id("clicks").text == "0"
+}
+
+=== c/gone_drag.mos
+export component App {
+  state locked = false
+  state phase = ""
+  Column {
+    Box(id: "card", size: 40px, disabled: locked, on drag(d) {
+      phase = d.phase.name
+      if d.offset.y > 20px { locked = true }
+    })
+    Text(phase, id: "phase")
+  }
+}
+test "a drag ends" {
+  let view = render App()
+  view.by_id("card").drag(by: Point(0px, 100px))
+  expect view.by_id("phase").text == "cancelled"
+}
+
+=== c/gone_press.mos
+gesture Hold {
+  event down()
+  event up()
+  when idle {
+    on pointer_down {
+      down()
+      go held
+    }
+  }
+  when held {
+    on pointer_up {
+      up()
+      go idle
+    }
+  }
+}
+export component App {
+  state busy = false
+  state log = ""
+  Column {
+    Box(id: "card", size: 40px, disabled: busy, use Hold(on down { log += "down "; busy = true }, on up => log += "up "))
+    Button(on click => busy = false) { "ready" }
+    Text(log, id: "log")
+  }
+}
+test "each press begins with down" {
+  let view = render App()
+  view.by_id("card").click()
+  view.find(.button).click()
+  view.by_id("card").click()
+  expect view.by_id("log").text == "down down "
+}
+
+=== c/group_first.mos
+export component App {
+  Column(focus_group: .vertical) {
+    Button(id: "a", on click {}) { "a" }
+    Button(id: "b", tab_index: 1, on click {}) { "b" }
+  }
+}
+
+test "Home goes to the first" {
+  let view = render App()
+  view.press(.tab)
+  view.press(.home)
+  expect view.by_id("b").focused
+}
+
+test "Tab goes to the first item" {
+  let view = render App()
+  view.press(.tab)
+  expect view.by_id("b").focused
+}
+
+=== c/group_in_group.mos
+export component App {
+  Column {
+    Row(focus_group: .horizontal) {
+      Button(id: "a", on click {}) { "a" }
+      Row(focus_group: .horizontal) {
+        Button(id: "b", on click {}) { "b" }
+      }
+      Button(id: "c", on click {}) { "c" }
+    }
+    Button(id: "after", on click {}) { "after" }
+  }
+}
+
+test "a view with focus_group and what is inside form one stop" {
+  let view = render App()
+  view.press(.tab)
+  view.press(.tab)
+  expect view.by_id("after").focused
+}
+
+test "the group inside is one of the stops that would be in it otherwise" {
+  let view = render App()
+  view.press(.tab)
+  view.press(.right)
+  expect view.by_id("b").focused
+}
+
+=== c/group_itself.mos
+export component App {
+  Column {
+    Row(id: "row", label: "Row", focusable: true, focus_group: .horizontal) {
+      Button(id: "a", on click {}) { "a" }
+    }
+    Button(id: "after", on click {}) { "after" }
+  }
+}
+
+test "a view with focus_group and what is inside form one stop" {
+  let view = render App()
+  view.press(.tab)
+  view.press(.tab)
+  expect view.by_id("after").focused
+}
+
+=== c/handler_behind.mos
+export component App {
+  state n = 0
+  Column {
+    Text("Add") on click { n += 1 }
+    Text("$n")
+  }
+}
+
+=== c/hover_layer.mos
+export component App {
+  state log = ""
+  Column {
+    Box(id: "a", label: "a", size: 40px, focusable: true) {
+      Layer(anchor: .below, hover_only: true) {
+        Text("tip")
+        Box { Layer(anchor: .window_bottom) { Button(id: "deep", on click => log = "deep") { "deep" } } }
+      }
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "a layer without hover_only that is inside of one with it" {
+  let view = render App() at (300px, 300px)
+  view.press(.tab)
+  view.by_id("deep").click()
+  expect view.by_id("log").text == "deep"
+}
+
+=== c/hover_order.mos
+export component App {
+  state log = ""
+  Column {
+    Box(id: "a", label: "a", size: 40px, on hover => log += "hover ", on pointer_move => log += "move ")
+    Text(log, id: "log")
+  }
+}
+
+test "hover comes before pointer_move" {
+  let view = render App()
+  view.by_id("a").hover()
+  expect view.by_id("log").text == "hover move "
+}
+
+=== c/inert_copy.mos
+export component App {
+  state typed = ""
+  Column {
+    Text("first", id: "first", selectable: true)
+    Box(inert: true) { Text("second", selectable: true) }
+    TextInput(id: "field", label: "field", value: bind typed)
+  }
+}
+
+=== c/inert_dialog.mos
+export component App {
+  state log = ""
+  Column {
+    Button(id: "page", on click => log = "page") { "Delete everything" }
+    Text(log, id: "log")
+    Layer(anchor: .window, modal: true, inert: true) { "Saving" }
+  }
+}
+
+test "nobody can use what is behind a dialog that saves" {
+  let view = render App() at (300px, 300px)
+  view.press(.tab)
+  view.press(.enter)
+  expect view.by_id("log").text == ""
+}
+
+=== c/inert_layer.mos
+export component App {
+  state log = ""
+  Column {
+    Box(id: "page", label: "page", size: 100px, on click => log = "page") {
+      Layer(anchor: .window_bottom, modal: true, inert: true) { Text("Wait") }
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "the layer isn't attached to something inert, and it is modal" {
+  let view = render App() at (300px, 300px)
+  view.by_id("page").click()
+  expect view.by_id("log").text == ""
+}
+
+=== c/inert_layer2.mos
+export component App {
+  Box(id: "page", label: "page", size: 100px, on click {}) {
+    Layer(anchor: .window_bottom, modal: true, inert: true) { Text("Wait") }
+  }
+}
+
+test "assistive technology and Tab find it as a press does" {
+  let view = render App() at (300px, 300px)
+  view.press(.tab)
+  expect view.by_id("page").focused
+  expect view.find_all(.button).count == 1
+}
+
+=== c/italic.mos
+export component App {
+  Column {
+    Text("a", font: font.body.italic)
+    Text("a", font: font.body.size(20px))
+  }
+}
+
+=== c/key_members.mos
+export component App {
+  state x = 0px
+  Column {
+    Box(focusable: true, on key(k) => k.ctrl && k.key == "s")
+    Box(focusable: true, on key(k) => k == .enter)
+    Box(focusable: true, on key(k) => k.is("a"))
+    Box(on pointer_move(p) => x = p.x)
+    Box(on drag(d) => x = d.dx)
+    Box(on wheel(w) => x = w.deltaY)
+  }
+}
+
+=== c/key_or.mos
+export component App {
+  Box(focusable: true, on key(k) => k.is(.up || .down))
+}
+
+=== c/key_return.mos
+export component App {
+  state log = ""
+  Column(on key(_) { log += "around "; return true }) {
+    Box(id: "a", label: "a", focusable: true, size: 24px, on key(k) {
+      if k.is(.enter) { return }
+      return true
+    })
+    Text(log, id: "log")
+  }
+}
+
+test "a return without a value" {
+  let view = render App()
+  view.by_id("a").focus()
+  view.press(.enter)
+  expect view.by_id("log").text == ""
+}
+
+=== c/keys_scroll.mos
+export component App {
+  state name = ""
+  state log = ""
+  Column {
+    Scroll(height: 100px, on scroll(p) => log += "${p.offset.y} ") {
+      TextInput(id: "name", label: "Name", value: bind name, height: 30px)
+      Box(id: "a", label: "a", focusable: true, height: 500px)
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "how far keys scroll" {
+  let view = render App()
+  view.by_id("a").focus()
+  view.press(.down)
+  view.press(.page_down)
+  view.press(.space)
+  view.press(.space, Modifiers(shift: true))
+  expect view.by_id("log").text == "40px 100px 160px 100px "
+}
+
+test "a one-line field doesn't use Page Down" {
+  let view = render App()
+  view.by_id("name").focus()
+  view.press(.page_down)
+  expect view.by_id("log").text == "60px "
+}
+
+=== c/layer_by_press.mos
+export component App {
+  state open = false
+  state log = ""
+  Column {
+    Box(id: "a", label: "a", size: 40px, on pointer_down => open = true)
+    Box { if open { Layer(anchor: .window_bottom, on dismiss => log = "dismiss") { Text("Menu") } } }
+    Text(log, id: "log")
+  }
+}
+
+test "neither the start nor the end of the press is in the layer" {
+  let view = render App() at (300px, 300px)
+  view.by_id("a").click()
+  expect view.by_id("log").text == "dismiss"
+}
+
+=== c/layer_returns.mos
+export component App {
+  state open = false
+  Column {
+    Button(id: "a", on click => open = true) { "a" }
+    if open {
+      Layer(anchor: .window_bottom) {
+        Button(id: "b", on click => open = false) { "b" }
+      }
+    }
+  }
+}
+
+test "this layer hasn't taken the focus" {
+  let view = render App()
+  view.by_id("a").click()
+  view.by_id("b").click()
+  expect !view.by_id("a").focused
+}
+
+=== c/lazy_end.mos
+export component App {
+  Scroll(height: 100px) {
+    Column(lazy: true, focus_group: .vertical) {
+      for i in 1..100 { Box(id: "$i", label: "$i", focusable: true, height: 40px) }
+    }
+  }
+}
+
+test "End goes to the last" {
+  let view = render App()
+  view.press(.tab)
+  view.press(.end)
+  expect view.by_id("100").focused
+}
+
+=== c/lazy_tab.mos
+export component App {
+  Column {
+    Scroll(height: 100px) {
+      Column(lazy: true) {
+        for i in 1..100 { Box(id: "$i", label: "$i", focusable: true, height: 40px) }
+      }
+    }
+    Button(id: "after", on click {}) { "After" }
+  }
+}
+
+test "Shift Tab from behind the list" {
+  let view = render App()
+  view.by_id("after").focus()
+  view.press(.tab, Modifiers(shift: true))
+  expect view.by_id("100").focused
+}
+
+=== c/leave_in_gesture.mos
+gesture Hold {
+  when idle { on pointer_down => go held }
+  when held { on pointer_leave => go idle }
+}
+
+export component App {
+  Box(use Hold())
+}
+
+=== c/long_press_layer.mos
+export component App {
+  state open = true
+  Column {
+    Box(id: "a", label: "a", size: 40px, on long_press {})
+    Box { if open { Layer(anchor: .window_bottom, on dismiss => open = false) { Text("Menu") } } }
+    Text("$open", id: "log")
+  }
+}
+
+test "a press outside that nobody has claimed closes the layer" {
+  let view = render App() at (300px, 300px)
+  view.by_id("a").drag(Point(0px, 0px), over: 600ms)
+  expect view.by_id("log").text == "false"
+}
+
+=== c/menu_key.mos
+export component App {
+  state log = ""
+  Column(on context_menu(p) => log += "${p.position.x} ${p.position.y} ${p.kind.name} ${p.button.name} ${p.clicks}, ") {
+    Button(id: "a", width: 40px, height: 30px, on click {}) { "a" }
+    Text(log, id: "log")
+  }
+}
+
+test "the middle of the view with the focus" {
+  let view = render App() at (300px, 200px)
+  view.by_id("a").focus()
+  view.press(.menu)
+  expect view.by_id("log").text == "20px 15px mouse secondary 1, "
+}
+
+test "without one, the middle of the view that keys go to" {
+  let view = render App() at (300px, 200px)
+  view.press(.f10, Modifiers(shift: true))
+  expect view.by_id("log").text == "150px 27px mouse secondary 1, "
+}
+
+=== c/no_focus_here.mos
+export component App {
+  Column {
+    Text("a", tab_index: 3)
+    Text("b", autofocus: true)
+  }
+}
+
+=== c/no_name.mos
+export component App {
+  state clicks = 0
+  state name = ""
+  Column {
+    Box(size: 24px, on click => clicks += 1) {
+      Icon(.trash)
+      Layer(anchor: .above, hover_only: true) { Text("Delete") }
+    }
+    Box(on click => clicks += 1) { TextInput(label: "Name", value: bind name) }
+    Box(on click => clicks += 1) { Box(role: .image, label: "Dog", size: 24px) }
+  }
+}
+
+=== c/nowhere_match.mos
+const site = "ftp://example.org"
+
+export component App {
+  property a: bool
+  Column {
+    Text("1", href: if a { "nope" } else { "/x" })
+    Text("2", href: match a { case true => "nope"  case false => "/x" })
+    Text("3", href: site)
+  }
+}
+
+=== c/other_finger.mos
+gesture Both {
+  when idle { on pointer_up => claim() }
+}
+export component App {
+  Box(size: 200px, on drag {}, on pointer_up(p) => print("up ${p.id}"), use Both())
+}
+
+=== c/own_font/mosaic.toml
+name = "own_font"
+version = "0.1.0"
+
+=== c/own_font/src/main.mos
+theme Mine: Base {
+  font { body = Font(family: "Amiri", size: 20px, line: 28px) }
+}
+
+app Fonts {
+  id = "org.example.fonts"
+  title = "Fonts"
+  fidelity = .exact
+  theme = Mine
+  window Main(title: "Fonts") { Page() }
+}
+
+component Page {
+  Column(align: .start) {
+    Text("xoxoxoxo", font: raw Font(family: "Amiri", size: 20px, line: 28px))
+    Text("xoxoxoxo", font: raw Font(family: "system", size: 20px, line: 28px))
+    Text("xoxoxoxo", font: raw Font(family: "Nowhere Sans", size: 20px, line: 28px))
+  }
+}
+
+=== c/password.mos
+export component App {
+  state x = "secret"
+  TextInput(label: "Password", value: bind x, input: .password)
+}
+
+=== c/pressed_disabled.mos
+export component App {
+  state log = ""
+  Column(align: .start) {
+    Box(id: "a", label: "a", size: 50px, disabled: true, on click {}, when pressed { set width = 100px }) {
+      Box(width: .fill, on resize(s) => log += "${s.width} ")
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "it is in the chain, and nobody has claimed the press" {
+  let view = render App()
+  view.by_id("a").drag(Point(0px, 0px), over: 200ms)
+  expect view.by_id("log").text == "50px 100px 50px "
+}
+
+=== c/right_skips.mos
+export component App {
+  state x = "ab cd"
+  TextInput(label: "a", value: bind x, multiline: true, width: 12px, font: raw Font(family: "system_mono", size: 10px, line: 20px))
+}
+
+test "three times Right" {
+  let view = render App()
+  view.press(.tab)
+  view.press(.home, Modifiers(control: true))
+  for _ in 1..3 { view.press(.right) }
+  view.type("|")
+  expect view.find(.text_field, "a").value == "ab |cd"
+}
+
+=== c/ring_below.mos
+export component App {
+  Row(pad: 20px, background: #ffffff, focus_ring: #ff0000) {
+    Box(label: "a", focusable: true, size: 40px, background: #0000ff)
+    Box(size: 40px, background: #00ff00, z: 1)
+  }
+}
+
+=== c/ring_corners.mos
+export component App {
+  Row(pad: 20px, gap: 20px, background: #ffffff, focus_ring: #ff0000) {
+    Box(label: "a", focusable: true, size: 40px, background: #0000ff)
+    Box(label: "b", focusable: true, size: 40px, background: #0000ff, radius: 2px)
+  }
+}
+
+=== c/row_button.mos
+export component App {
+  state name = ""
+  Button(on click {}) { name }
+}
+
+=== c/rtl_edge.mos
+export component App {
+  Row {
+    Box(label: "a", size: 40px, on click => print("a"))
+    Box(label: "b", size: 40px, on click => print("b"))
+  }
+}
+
+=== c/scroll_resized.mos
+export component App {
+  state rows = 20
+  state log = ""
+  Column {
+    Button(on click => rows += 1) { "More" }
+    Scroll(height: 100px, on scroll(p) => log += "${p.offset.y} ") {
+      Column { for i in 0..<rows { Text("$i") } }
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "a Scroll that hasn't moved doesn't call scroll" {
+  let view = render App()
+  view.find(.button, "More").click()
+  expect view.by_id("log").text == ""
+}
+
+=== c/scroll_scaled.mos
+export component App {
+  Box(scale: 0.5, transform_origin: .top_start) {
+    Scroll(id: "s", width: 200px, height: 200px, on scroll(p) => print("${p.offset.y}")) { Box(height: 1000px) }
+  }
+}
+
+=== c/segments_twice.mos
+export component App {
+  state size: string? = none
+  state log = ""
+  Column {
+    Segments("Size", options: ["S", "M"], name: x => x, value: size, on change(v) {
+      size = v
+      log += v
+    })
+    Text(log, id: "log")
+  }
+}
+
+test "one click sends change once" {
+  let view = render App()
+  view.press(.tab)
+  view.press(.down)
+  view.find(.radio, "M").click()
+  expect view.by_id("log").text == "M"
+}
+
+=== c/select_across.mos
+export component App {
+  state typed = ""
+  Column(align: .start) {
+    Row(gap: space.sm) {
+      Text("one", id: "one", selectable: true)
+      Text("two", selectable: true)
+    }
+    Text("not selectable")
+    Text("three", selectable: true)
+    TextInput(id: "field", label: "field", value: bind typed)
+  }
+}
+
+=== c/select_claims.mos
+export component App {
+  state log = ""
+  Column {
+    Row(label: "row", on click => log += "click", on pointer_cancel => log += "cancel") {
+      Text("a text to select", id: "text", selectable: true)
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "nothing in the list has claimed the press, so it is a click" {
+  let view = render App() at (300px, 300px)
+  view.by_id("text").drag(Point(30px, 0px))
+  expect view.by_id("log").text == "click"
+}
+
+=== c/selection_grows.mos
+export component App {
+  state x = "1234"
+  TextInput(label: "a", value: bind x, on key(k) {
+    if k.is(.f1) { x = "abcd"; return true }
+    return false
+  })
+}
+
+test "a new text leaves the caret behind the change" {
+  let view = render App()
+  view.press(.tab)
+  view.press(.home)
+  view.press(.right, Modifiers(shift: true))
+  view.press(.f1)
+  view.type("|")
+  expect view.find(.text_field, "a").value == "abcd|"
+}
+
+=== c/serif.mos
+export component App {
+  Column(align: .start) {
+    Text("Hamburg", font: raw Font(family: "system", size: 40px, line: 50px))
+    Text("Hamburg", font: raw Font(family: "system_serif", size: 40px, line: 50px))
+    Text("Hamburg", font: raw Font(family: "system_rounded", size: 40px, line: 50px))
+  }
+}
+
+=== c/shortcut_text.mos
+export component App {
+  state saved = 0
+  Column {
+    Box(id: "box", label: "a", focusable: true, on key(k) {
+      if !k.shortcut("Cmd+S") { return false }
+      saved += 1
+      return true
+    })
+    Text("$saved", id: "saved")
+  }
+}
+
+test "the shortcut saves" {
+  let view = render App()
+  view.press(.tab)
+  view.shortcut("s")
+  expect view.by_id("saved").text == "1"
+}
+
+=== c/slider_in_group.mos
+export component App {
+  state a = 5.0
+  Column {
+    Column(focus_group: .vertical) {
+      Slider(label: "a", id: "a", value: bind a, low: 0.0, high: 10.0, step: 1.0)
+      Button(id: "b", on click {}) { "b" }
+    }
+    Text("$a", id: "log")
+  }
+}
+
+test "Right in a vertical group" {
+  let view = render App()
+  view.press(.tab)
+  view.press(.right)
+  expect view.by_id("log").text == "5"
+}
+
+=== c/small_scaled.mos
+export component App {
+  Column(pad: 40px, align: .start) { Box(label: "a", width: 60px, height: 40px, scale: 0.5, on click {}) }
+}
+
+=== c/soft_hyphen.mos
+const mono = Font(family: "system_mono", size: 10px, line: 20px)
+
+export component App {
+  Column(align: .start, font: mono) {
+    Text("ab\u{ad}")
+    Text("ab-")
+    Text("ab\u{ad}cd", width: 17px)
+    Text("ab\u{ad}cd", width: 18px)
+  }
+}
+
+=== c/spaces_hang.mos
+const mono = Font(family: "system_mono", size: 10px, line: 20px)
+
+export component App {
+  Column(align: .start, font: mono) {
+    Text("ab cd", width: 12px)
+    Text("ab\u{2003}cd", width: 12px)
+    Text("ab\u{3000}cd", width: 12px)
+    Text("ab\u{1680}cd", width: 12px)
+    Text("ab\u{200b}cd", width: 12px)
+    Text("ab\tcd", width: 12px)
+    Text("ab\u{a0}cd", width: 12px)
+  }
+}
+
+=== c/span_click.mos
+export component App {
+  state log = ""
+  Column {
+    Text(font: raw Font(family: "system_mono", size: 20px, line: 24px)) {
+      "aa "
+      Span(text: "bb", on click(p) => log += "${p.position.x} ")
+      " cc"
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "a click with the mouse, and one with Enter" {
+  let view = render App() at (300px, 300px)
+  view.find(.button, "bb").click()
+  view.press(.enter)
+  expect view.by_id("log").text == "48px 150px "
+}
+
+=== c/span_far.mos
+export component App {
+  state log = ""
+  Column {
+    Scroll(height: 100px, on scroll(p) => log = "${p.offset.y}") {
+      Text {
+        for i in 1..20 { "line $i\n" }
+        Span(text: "terms", on click => log += " click")
+      }
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "the link with the focus is scrolled into sight" {
+  let view = render App()
+  view.press(.tab)
+  expect view.find(.button, "terms").focused
+  expect view.by_id("log").text != ""
+}
+
+test "a test clicks it, as it clicks a button that is out of sight" {
+  let view = render App()
+  view.find(.button, "terms").click()
+  expect view.by_id("log").text != ""
+}
+
+=== c/span_in_span.mos
+export component App {
+  Text { Span(text: "a") { Span(text: "b") } }
+}
+
+=== c/span_no_line.mos
+export component App {
+  Text(underline: true) { "ab " Span(text: "cd", underline: false) " ef" }
+}
+
+=== c/span_no_name.mos
+export component App {
+  Text { "See " Span(text: " ", href: "/terms") }
+}
+
+=== c/span_no_name2.mos
+export component App {
+  Text { "See " Span(text: " ", href: "/terms", label: "terms") }
+}
+
+=== c/span_ring.mos
+export component App {
+  Text(pad: 20px) { "See the " Span(text: "terms", href: "https://example.com/") }
+}
+
+=== c/span_words.mos
+export component App {
+  Text { "m" Span(text: "2", wrap: .off, raise: 6px) }
+  Text { Span(text: "a", pad: 6px) }
+}
+
+=== c/stuck.py
+"""In how many widths of a field does the caret never get from the end to the start? $MOSAIC is the command. Writes stuck.mos into this folder."""
+import os, re, subprocess, resource
+B = os.environ.get("MOSAIC", "mosaic")
+TEXTS = [("The word \\u{5e9}\\u{5dc}\\u{5d5}\\u{5dd} \\u{5e2}\\u{5d5}\\u{5dc}\\u{5dd} is a greeting", ".left", "English with two Hebrew words"),
+         ("\\u{5d0}\\u{5e0}\\u{5d9} \\u{5db}\\u{5d5}\\u{5ea}\\u{5d1} Visual Studio Code \\u{5d4}\\u{5d9}\\u{5d5}\\u{5dd}", ".right", "Hebrew with a name of three Latin words"),
+         ("The word is a greeting in all of the world", ".left", "English only")]
+for text, key, what in TEXTS:
+    widths = list(range(60, 401, 4))
+    src = "export component App {\n  property w: px\n  state x = \"" + text + "\"\n  TextInput(label: \"f\", value: bind x, width: w, multiline: true)\n}\n"
+    for w in widths:
+        src += f'test "w{w}" {{\n  let v = render App(w: {w}px)\n  v.press(.tab)\n  v.press(.end, Modifiers(control: true))\n  for _ in 0..<80 {{ v.press({key}) }}\n  v.type("|")\n  expect v.find(.text_field, "f").value == "|{text}"\n}}\n'
+    open("stuck.mos", "w").write(src)
+    p = subprocess.run([B, "test", "stuck.mos"], capture_output=True, text=True, timeout=300, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (3_000_000_000,) * 2))
+    bad = [int(x) for x in re.findall(r"^failed: w(\d+)", p.stdout + p.stderr, re.M)]
+    print(what, "- stuck at", len(bad), "of", len(widths), "widths:", bad, (p.stdout + p.stderr).strip().splitlines()[-1][:120])
+
+=== c/tab_after_press.mos
+export component App {
+  Column {
+    Button(id: "a", on click {}) { "a" }
+    Text("text", id: "text")
+    Button(id: "b", on click {}) { "b" }
+  }
+}
+
+test "nothing has the focus, so Tab goes to the first stop" {
+  let view = render App()
+  view.by_id("text").click()
+  view.press(.tab)
+  expect view.by_id("a").focused
+}
+
+=== c/text_lost.mos
+export component App {
+  Text(color: color.accent, text: "a") { "b" }
+}
+
+=== c/thumb.mos
+export component App {
+  state log = ""
+  Column {
+    Scroll(width: 100px, height: 100px) {
+      Column(align: .end) {
+        Box(id: "a", label: "a", width: 10px, height: 20px, on click => log = "click")
+        Box(height: 300px)
+      }
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "the topmost view under the pointer is clicked" {
+  let view = render App() at (300px, 300px)
+  view.by_id("a").click()
+  expect view.by_id("log").text == "click"
+}
+
+=== c/tracking_zero.mos
+export component App {
+  Column(align: .start, font: raw Font(family: "system_mono", size: 10px, line: 20px, tracking: 5px)) {
+    Text("ab")
+    Text("a\u{200b}b")
+  }
+}
+
+=== c/turned_contrast.mos
+export component App {
+  Column(pad: 40px, align: .start) { Text("one two", rotate: 10deg) }
+}
+
+=== c/two_menus.mos
+export component App {
+  state a = false
+  state b = false
+  Row(align: .start, gap: space.xxl) {
+    Box(label: "a", size: 40px, on click {}, on context_menu => a = true) {
+      if a { Layer(anchor: .below, on dismiss => a = false) { Text("menu a") } }
+    }
+    Box(label: "b", size: 40px, on click {}, on context_menu => b = true) {
+      if b { Layer(anchor: .below, on dismiss => b = false) { Text("menu b") } }
+    }
+  }
+}
+
+=== c/wheel_disabled.mos
+export component App {
+  state log = ""
+  Column {
+    Scroll(height: 100px, on scroll(p) => log = "scroll ${p.offset.y}") {
+      Box(id: "a", label: "a", disabled: true, height: 1000px, on wheel => log = "wheel")
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "the first view with a handler decides, and nobody gets the event" {
+  let view = render App()
+  view.by_id("a").scroll(Point(0px, 10px))
+  expect view.by_id("log").text == ""
+}
+
+=== c/wheel_in_press.mos
+export component App {
+  Row {
+    Box(id: "a", size: 100px, on pointer_down => print("a down"), on wheel => print("a wheel"))
+    Box(id: "b", size: 100px, on wheel => print("b wheel"))
+  }
+}
+
+=== c/wheel_phase.mos
+gesture Zoom {
+  when idle { on pointer_down => go held }
+  when held {
+    on wheel {}
+    on pointer_up => go idle
+  }
+}
+export component App {
+  Scroll(height: 100px) { Box(id: "a", height: 500px, use Zoom()) }
+}
+test "the page scrolls while the gesture is idle" {
+  let view = render App()
+  view.by_id("a").scroll(by: Point(0px, 10px))
+  expect view.by_id("a").bounds.y == -10px
+}
+
+=== c/wheel_two_ways.mos
+export component App {
+  state log = ""
+  Column {
+    Scroll(id: "a", height: 100px, on scroll(p) => log += "${p.offset.y} ") {
+      Box(height: 1000px)
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "a trackpad that moves to the side and down" {
+  let view = render App()
+  view.by_id("a").scroll(Point(20px, 10px))
+  expect view.by_id("log").text == "10px "
+}
+
+=== c/when_dot.mos
+gesture Hold {
+  when .idle { on pointer_down => go held }
+  when held { on pointer_up => go idle }
+}
+export component App { Box(use Hold()) }
+
+=== c/whole_address.mos
+export component App {
+  Column {
+    Link("a", href: "mailto:")
+    Link("b", href: "https:")
+    Link("c", href: "https://")
+    Link("d", href: "https:x")
+  }
+}
+
+=== c/word_keys.mos
+export component App {
+  state name = "one, two"
+  TextInput(label: "Name", value: bind name, autofocus: true, on change => print(name))
+}
+
+=== c/zero_ratio.mos
+export component App {
+  Text("a", opacity: 0)
+}
+
+=== driver/Cargo.toml
+# A crate of its own. These paths are right if the programs were unpacked into a folder of the repository.
+[package]
+name = "driver"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "driver"
+path = "main.rs"
+
+[workspace]
+
+[dependencies]
+mosaic_abi = { path = "../../crates/mosaic_abi" }
+mosaic_base = { path = "../../crates/mosaic_base" }
+mosaic_check = { path = "../../crates/mosaic_check" }
+mosaic_interp = { path = "../../crates/mosaic_interp" }
+mosaic_ir = { path = "../../crates/mosaic_ir" }
+mosaic_scene = { path = "../../crates/mosaic_scene" }
+mosaic_text = { path = "../../crates/mosaic_text" }
+
+=== driver/main.rs
+//! Runs a component `App` of one file and gives it raw input, one command a line: see `help`.
+
+use std::io::Read as _;
+use std::rc::Rc;
+
+use mosaic_base::{Severity, Symbol};
+use mosaic_check::Project;
+use mosaic_interp::platform::Memory;
+use mosaic_interp::tools::{Action, Session, Setup};
+use mosaic_interp::Options;
+use mosaic_ir::App;
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_scene::*;
+
+const HELP: &str = "options: --size WxH --rtl --dark --motion --scale N --system apple|windows --reduced --comp Name
+down|move|up|cancel|leave x,y [mouse|touch|pen] [#id] [primary|secondary|middle] [shift|control|alt|meta] [p=pressure]
+click|tap x,y | wheel x,y dx,dy [precise] [mods] | key name [mods] [repeat] [text=…] [base=…] | type \"…\" | text \"…\" | compose \"…\" a b | compose end
+select a b | away | back | over x,y | over off | drop x,y \"text\" | assist x,y press|focus|inc|dec|show|set=… | wait ms | frame ms
+act <action> | tree | access | runs | focus | hit x,y | png file | clip | opened | resize WxH | asks";
+
+fn main() {
+    let child = std::thread::Builder::new().stack_size(64 << 20).spawn(run).unwrap();
+    if child.join().is_err() { println!("PANIC"); std::process::exit(101); }
+}
+
+fn point(s: &str) -> Point {
+    let (x, y) = s.split_once(',').unwrap_or_else(|| panic!("a point: {s}"));
+    Point::new(x.parse().unwrap(), y.parse().unwrap())
+}
+
+fn quoted(rest: &str) -> String {
+    let start = rest.find('"').expect("quotes");
+    let end = rest.rfind('"').unwrap();
+    let mut out = String::new();
+    let mut chars = rest[start + 1..end].chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' { out.push(c); continue; }
+        match chars.next() {
+            Some('n') => out.push('\n'), Some('r') => out.push('\r'), Some('t') => out.push('\t'),
+            Some('u') => { let h: String = chars.by_ref().skip(1).take_while(|c| *c != '}').collect(); out.push(char::from_u32(u32::from_str_radix(&h, 16).unwrap()).unwrap()); }
+            Some(c) => out.push(c), None => {}
+        }
+    }
+    out
+}
+
+fn mods(words: &[&str]) -> Modifiers {
+    Modifiers { shift: words.contains(&"shift"), control: words.contains(&"control"), alt: words.contains(&"alt"), meta: words.contains(&"meta") }
+}
+
+fn named(word: &str) -> NamedKey {
+    use NamedKey::*;
+    match word {
+        "enter" => Enter, "tab" => Tab, "space" => Space, "escape" => Escape, "backspace" => Backspace, "delete" => Delete, "up" => Up, "down" => Down,
+        "left" => Left, "right" => Right, "home" => Home, "end" => End, "page_up" => PageUp, "page_down" => PageDown, "insert" => Insert, "menu" => Menu,
+        "f1" => F1, "f10" => F10, "other" => Other, _ => Character,
+    }
+}
+
+fn run() {
+    let mut args = std::env::args().skip(1);
+    let mut file = None;
+    let mut setup = Setup::default();
+    setup.size = Size::new(400.0, 300.0);
+    let mut system = System::Other;
+    let mut commands = Vec::new();
+    let mut comp = "App".to_string();
+    let mut quiet = false;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "help" => { println!("{HELP}"); return; }
+            "para" => return para(args.collect()),
+            "--size" => { let s = args.next().unwrap(); let (w, h) = s.split_once('x').unwrap(); setup.size = Size::new(w.parse().unwrap(), h.parse().unwrap()); }
+            "--rtl" => setup.look.rtl = true,
+            "--dark" => setup.look.dark = true,
+            "--reduced" => setup.look.reduced_motion = true,
+            "--motion" => setup.still = false,
+            "--quiet" => quiet = true,
+            "--scale" => setup.scale = args.next().unwrap().parse().unwrap(),
+            "--comp" => comp = args.next().unwrap(),
+            "--system" => system = match args.next().unwrap().as_str() { "apple" => System::Apple, "windows" => System::Windows, _ => System::Other },
+            "-c" => commands.extend(args.next().unwrap().lines().flat_map(|l| if l.contains('"') { vec![l.to_string()] } else { l.split(';').map(str::to_string).collect() })),
+            _ => file = Some(arg),
+        }
+    }
+    let path = file.expect("a file");
+    let code = std::fs::read_to_string(&path).unwrap();
+    if commands.is_empty() {
+        // What stands in the file after `//> `.
+        commands.extend(code.lines().filter_map(|l| l.strip_prefix("//> ")).map(str::to_string));
+    }
+    if commands.len() == 1 && commands[0] == "-" {
+        let mut text = String::new();
+        std::io::stdin().read_to_string(&mut text).unwrap();
+        commands = text.lines().map(str::to_string).collect();
+    }
+    let project = Project::single("app/main.mos", code);
+    let checked = mosaic_check::check_for(&project, &[]);
+    let mut errors = 0;
+    for d in &checked.diagnostics {
+        let file = project.sources().file(d.span.file);
+        let at = file.line_col(d.span.start);
+        errors += usize::from(d.is_error());
+        if !quiet || d.is_error() {
+            let kind = if d.severity == Severity::Error { "error" } else { "warning" };
+            println!("  {kind} {}:{}:{} {}: {}", file.path, at.line, at.col, d.code, d.message);
+        }
+    }
+    if errors > 0 { return; }
+    let mut program = checked.program;
+    let called = |program: &mosaic_ir::Program, name: &str| program.themes.iter_enumerated().find(|(_, t)| t.name == name).map(|(id, _)| id);
+    if program.app.is_none() && let Some(first) = called(&program, "Base") {
+        let ids = ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"].map(|n| called(&program, n).unwrap_or(first));
+        program.app = Some(App {
+            name: Symbol::new(""), id: String::new(), title: String::new(), titles: Vec::new(), version: String::new(), icon: None, targets: Vec::new(),
+            theme: ids[0], dark_theme: ids[1], terminal_theme: ids[2], terminal_dark_theme: ids[3], fidelity: Default::default(), optimize: Default::default(),
+            provides: Vec::new(), windows: Vec::new(), routes: Vec::new(), span: Default::default(),
+        });
+    }
+    let found = program.comps.iter().find(|c| c.name == comp.as_str()).map(|c| c.path);
+    let mut options = MonoOptions::app();
+    if let Some(found) = found {
+        options.roots.push(found);
+        setup.component = Some(found.to_string());
+        if let Some(app) = &mut program.app { app.windows.clear(); app.routes.clear(); }
+    }
+    let program = match mono_with(program, &options) { Ok(p) => p, Err(d) => { println!("  mono: {}", d.message); return; } };
+    let program = opt(program, &OptOptions { keep_unused: true, ..OptOptions::default() });
+    let options = Options { step_limit: Some(200_000_000), ..Options::default() };
+    let mut s = match Session::start(Rc::new(program), Box::new(Memory::default()), setup.clone(), options) { Ok(s) => s, Err(w) => { println!("  wrong: {w}"); return; } };
+    if system != System::Other { s.scene().set_system(system); }
+    let mut out = Out { opened: 0 };
+    out.tell("start", &mut s);
+    let mut last = Point::default();
+    for line in commands {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') { continue; }
+        command(line, &mut s, &mut last);
+        out.tell(line, &mut s);
+    }
+}
+
+struct Out { opened: usize }
+
+impl Out {
+    fn tell(&mut self, what: &str, s: &mut Session) {
+        let stop = s.stopped().map(|t| format!("  STOPPED {}: {}", t.code().name(), t.message()));
+        let memory = s.platform::<Memory>().unwrap();
+        let mut printed = std::mem::take(&mut memory.printed);
+        if memory.opened.len() > self.opened {
+            printed.extend(memory.opened[self.opened..].iter().map(|o| format!("<opens {o}>")));
+            self.opened = memory.opened.len();
+        }
+        println!("{what:<34} | {}{}", printed.join("; "), stop.unwrap_or_default());
+    }
+}
+
+fn command(line: &str, s: &mut Session, last: &mut Point) {
+    let bare = match line.find('"') { Some(at) => &line[..at], None => line };
+    let words: Vec<&str> = bare.split_whitespace().collect();
+    let has = |w: &str| words.contains(&w);
+    let kind = if has("touch") || words[0] == "tap" { PointerKind::Touch } else if has("pen") { PointerKind::Pen } else { PointerKind::Mouse };
+    let id = words.iter().find_map(|w| w.strip_prefix('#')).map_or(if kind == PointerKind::Touch { 1 } else { 0 }, |n| n.parse().unwrap());
+    let button = if has("secondary") { Button::Secondary } else if has("middle") { Button::Middle } else { Button::Primary };
+    let modifiers = mods(&words);
+    let pressure = words.iter().find_map(|w| w.strip_prefix("p=")).map(|n| n.parse().unwrap());
+    let time = s.now();
+    let mut pointer = |s: &mut Session, action, at: Point| {
+        *last = at;
+        s.input(Input::Pointer { time, action, position: at, kind, id, button, pressure: pressure.unwrap_or(if action == PointerAction::Down || action == PointerAction::Move { 1.0 } else { 0.0 }), modifiers });
+    };
+    match words[0] {
+        "down" => pointer(s, PointerAction::Down, point(words[1])),
+        "move" => pointer(s, PointerAction::Move, point(words[1])),
+        "up" => pointer(s, PointerAction::Up, point(words[1])),
+        "cancel" => pointer(s, PointerAction::Cancel, point(words[1])),
+        "leave" => pointer(s, PointerAction::Leave, Point::default()),
+        "click" | "tap" => { let at = point(words[1]); if words[0] == "click" { pointer(s, PointerAction::Move, at); } pointer(s, PointerAction::Down, at); pointer(s, PointerAction::Up, at); }
+        "wheel" => { s.input(Input::Wheel { time, position: point(words[1]), delta: point(words[2]), precise: has("precise"), modifiers }); }
+        "key" => {
+            let k = named(words[1]);
+            let given = |name: &str| words.iter().find_map(|w| w.strip_prefix(name)).map(str::to_string);
+            let plain = if k == NamedKey::Character { words[1].to_string() } else if k == NamedKey::Space { " ".into() } else { String::new() };
+            let text = given("text=").unwrap_or(if modifiers.shift { plain.to_uppercase() } else { plain.clone() });
+            let base = given("base=").unwrap_or(plain.to_lowercase());
+            let command = if has("apple") { modifiers.meta } else { modifiers.control };
+            let key = Key { named: k, text: Str::new(&text), base: Str::new(&base), modifiers, repeated: has("repeat"), command };
+            let used = s.input(Input::Key { time, key });
+            print!("{}", if used { "used    " } else { "unused  " });
+            if !used && !text.is_empty() && !modifiers.control && !modifiers.meta && !has("only") { s.input(Input::Text(Str::new(&text))); }
+        }
+        "type" => { s.act(&Action::Type(None, quoted(line))).unwrap(); }
+        "text" => { let used = s.input(Input::Text(Str::new(&quoted(line)))); print!("{}", if used { "used    " } else { "unused  " }); }
+        "paste" => { s.input(Input::Paste(Str::new(&quoted(line)))); }
+        "compose" => {
+            if has("end") { s.input(Input::Compose { text: Str::new(""), selection: None }); return; }
+            let rest: Vec<u32> = line[line.rfind('"').unwrap() + 1..].split_whitespace().map(|n| n.parse().unwrap()).collect();
+            let selection = if rest.len() == 2 { Some((rest[0], rest[1])) } else { None };
+            s.input(Input::Compose { text: Str::new(&quoted(line)), selection });
+        }
+        "select" => { s.input(Input::Select(words[1].parse().unwrap(), words[2].parse().unwrap())); }
+        "away" => { s.input(Input::WindowFocus(false)); }
+        "back" => { s.input(Input::WindowFocus(true)); }
+        "over" => { let at = if has("off") { None } else { Some(point(words[1])) }; s.input(Input::DragOver(at)); }
+        "drop" => { s.input(Input::Drop { position: point(words[1]), items: vec![DropItem::Text(Str::new(&quoted(line)))] }); }
+        "assist" => {
+            let node = s.scene().view_at(point(words[1])).expect("a view there");
+            let action = match words[2] {
+                "press" => AssistAction::Press, "focus" => AssistAction::Focus, "inc" => AssistAction::Increment, "dec" => AssistAction::Decrement,
+                "show" => AssistAction::ScrollIntoView, _ => AssistAction::SetText(Str::new(&quoted(line))),
+            };
+            let used = s.input(Input::Assist { node: node.to_u64(), action });
+            print!("{}", if used { "used    " } else { "unused  " });
+        }
+        "wait" => { let _ = s.advance(words[1].parse().unwrap()); }
+        "act" => {
+            match line[4..].parse::<Action>() { Err(w) => println!("  wrong: {w}"), Ok(a) => if let Err(t) = s.act(&a) { println!("  act: {}: {}", t.code().name(), t.message()); } }
+        }
+        "tree" => println!("{}", s.tree()),
+        "access" => access(s),
+        "runs" => runs(s),
+        "problems" => println!("{}", Problem::list(&s.problems(false))),
+        "focus" => { let scene = s.scene(); let f = scene.focused(); println!("  focus: {}", f.map_or("nothing".into(), |f| describe(scene, f))); }
+        "hit" => { let scene = s.scene(); let f = scene.view_at(point(words[1])); println!("  hit: {}", f.map_or("nothing".into(), |f| describe(scene, f))); }
+        "png" => std::fs::write(words[1], s.png()).unwrap(),
+        "clip" => { let c = s.platform::<Memory>().unwrap().clipboard.clone(); println!("  clipboard: {c:?}"); }
+        "setclip" => { let t = quoted(line); s.platform::<Memory>().unwrap().clipboard = Some(Str::new(&t)); }
+        "resize" => { let (w, h) = words[1].split_once('x').unwrap(); s.resize(Size::new(w.parse().unwrap(), h.parse().unwrap())); }
+        "asks" => { let asks = s.scene().take_asks(); println!("  asks: {asks:?}"); }
+        other => println!("  ??? {other}"),
+    }
+}
+
+fn describe(scene: &Scene, node: NodeId) -> String {
+    use mosaic_abi::PropId;
+    let id = match scene.prop(node, PropId::Id) { Value::Str(s) if !s.is_empty() => format!(" #{}", s.as_str()), _ => String::new() };
+    let label = match scene.prop(node, PropId::Label) { Value::Str(s) if !s.is_empty() => format!(" {:?}", s.as_str()), _ => String::new() };
+    format!("{:?}{id}{label} at {:?}", scene.kind(node).unwrap(), scene.rect(node).map(|(p, s)| (p.x, p.y, s.width, s.height)))
+}
+
+fn access(s: &mut Session) {
+    let tree = s.scene().access_tree();
+    for item in &tree.items {
+        let mut depth = 0; let mut at = item.parent;
+        while let Some(p) = at { depth += 1; at = tree.get(p).and_then(|i| i.parent); }
+        let focus = if tree.focus == item.node { " FOCUS" } else { "" };
+        println!("  {:indent$}{:?} label={:?} value={:?} hint={:?} ph={:?} checked={:?} expanded={:?} selected={} disabled={} modal={} level={} live={:?} range={:?} field={:?} actions={:?} pos={:?} count={:?} text_sel={:?} bounds={:?}{focus}", "", item.role, item.label.as_str(), item.value.as_str(), item.hint.as_str(), item.placeholder.as_str(),
+            item.checked, item.expanded, item.selected, item.disabled, item.modal, item.level, item.live, item.range, item.field, item.actions, item.position, item.count, item.text.as_ref().map(|t| t.selection), item.bounds, indent = depth * 2);
+    }
+}
+
+fn runs(s: &mut Session) {
+    let tree = s.scene().access_tree();
+    for item in &tree.items {
+        let Some(text) = &item.text else { continue };
+        println!("  {:?} {:?} at {:?} selection {:?}", item.role, item.label.as_str(), (text.at.x, text.at.y), text.selection);
+        for run in text.runs.iter() {
+            println!("    line {} {:?} {:?} rtl={} x={:.3} y={:.3} w={:.3} h={:.3}", run.line, run.range, run.text.as_str(), run.rtl, run.rect.origin.x, run.rect.origin.y, run.rect.size.width, run.rect.size.height);
+        }
+    }
+}
+
+/// `para "text" width [size=] [line=] [lines=] [overflow=] [align=] [tracking=] [family=] [rtl] [edit] [weight=]`: a paragraph by itself.
+fn para(args: Vec<String>) {
+    use mosaic_text::*;
+    let mut db = FontDb::bundled();
+    let mut style = TextStyle::default();
+    let mut p = ParagraphStyle::default();
+    let mut width = f32::INFINITY;
+    let mut text = String::new();
+    let mut n = 0;
+    let mut places = false;
+    for a in &args {
+        if let Some(v) = a.strip_prefix("size=") { style.size = v.parse().unwrap(); }
+        else if let Some(v) = a.strip_prefix("line=") { style.line = v.parse().unwrap(); }
+        else if let Some(v) = a.strip_prefix("weight=") { style.weight = v.parse().unwrap(); }
+        else if let Some(v) = a.strip_prefix("tracking=") { style.tracking = v.parse().unwrap(); }
+        else if let Some(v) = a.strip_prefix("lines=") { p.max_lines = v.parse().unwrap(); }
+        else if let Some(v) = a.strip_prefix("family=") { style.family = db.family(v); }
+        else if let Some(v) = a.strip_prefix("overflow=") { p.overflow = match v { "clip" => Overflow::Clip, "ellipsis" => Overflow::Ellipsis, _ => Overflow::Wrap }; }
+        else if let Some(v) = a.strip_prefix("align=") { p.align = match v { "end" => Align::End, "center" => Align::Center, "justify" => Align::Justify, _ => Align::Start }; }
+        else if a == "rtl" { p.direction = Direction::RightToLeft; }
+        else if a == "tabular" { style.tabular = true; }
+        else if a == "italic" { style.italic = true; }
+        else if a == "edit" { p.editable = true; }
+        else if a == "places" { places = true; }
+        else if n == 0 { text = quoted(&format!("\"{a}\"")); n = 1; }
+        else { width = a.parse().unwrap(); }
+    }
+    p.text = style;
+    let mut para = Paragraph::new(&[Span { text: &text, style }], p);
+    let natural = para.natural_width(&mut db);
+    let least = para.least_width(&mut db);
+    let size = para.layout(&mut db, width);
+    println!("natural {natural:.4} least {least:.4} at {width}: {:.4} x {:.4} truncated {}", size.width, size.height, para.is_truncated());
+    let chars: Vec<char> = text.chars().collect();
+    for line in para.lines().to_vec() {
+        println!("  {line:?}");
+        let _ = &chars;
+    }
+    if places {
+        for i in 0..=chars.len() { println!("  {i} {:?} caret {:?}", chars.get(i), para.caret(Cursor { index: i, affinity: Affinity::Downstream })); }
+    }
+}

@@ -1,0 +1,390 @@
+//! Parts of a text, a text with a selection, and what can be undone.
+
+/// Writes a text letter by letter behind what is there, as somebody does who types.
+func typed(history: History<EditedText>, more: string) -> History<EditedText> {
+  var now = history
+  for letter in more.graphemes() { now = replaced(now, letter) }
+  return now
+}
+
+/// Writes over what is selected, as one step or as a part of one.
+func replaced(history: History<EditedText>, more: string) -> History<EditedText> {
+  var now = history
+  let over = now.value.selection
+  now.step(more, over)
+  now.value.write(more, over)
+  return now
+}
+
+/// Backspace, a number of times.
+func deleted(history: History<EditedText>, times: int) -> History<EditedText> {
+  var now = history
+  for _ in 0..<times {
+    let caret = now.value.selection.caret
+    let over = TextRange(caret - 1, caret)
+    now.step("", over)
+    now.value.write("", over)
+  }
+  return now
+}
+
+/// The key Delete, a number of times.
+func deleted_after(history: History<EditedText>, times: int) -> History<EditedText> {
+  var now = history
+  for _ in 0..<times {
+    let caret = now.value.selection.caret
+    let over = TextRange(caret, caret + 1)
+    now.step("", over)
+    now.value.write("", over)
+  }
+  return now
+}
+
+func opened(text: string = "") -> History<EditedText> =
+  History(EditedText(text, selection: TextRange.at(text.count)))
+
+/// The texts that `undo` goes through, the newest first.
+func steps(history: History<EditedText>) -> List<string> {
+  var now = history
+  var out: List<string> = []
+  while now.can_undo {
+    now.undo()
+    out.push(now.value.text)
+  }
+  return out
+}
+
+test "a range has a count, and is a caret when it is empty" {
+  expect TextRange(2, 5).count == 3 && !TextRange(2, 5).is_empty
+  expect TextRange.at(4) == TextRange(4, 4) && TextRange.at(4).is_empty && TextRange.at(4).count == 0
+  expect TextRange() == TextRange.at(0)
+}
+
+test "the caret is at the end, or at the start of what was selected backward" {
+  expect TextRange(2, 5).caret == 5
+  expect TextRange(2, 5, caret_first: true).caret == 2
+  expect TextRange.at(3).caret == 3
+}
+
+test "plain ranges are the same whichever way they were selected" {
+  let backward = TextRange(2, 5, caret_first: true)
+  expect backward != TextRange(2, 5) && backward.plain == TextRange(2, 5)
+}
+
+test "a range contains itself, what is inside, and carets at its ends" {
+  let range = TextRange(2, 5)
+  expect range.contains(range) && range.contains(TextRange(3, 4))
+  expect range.contains(TextRange.at(2)) && range.contains(TextRange.at(5))
+  expect !range.contains(TextRange(1, 3))
+  expect !range.contains(TextRange(4, 6))
+  expect !range.contains(TextRange.at(6))
+}
+
+test "what is written puts the caret behind it" {
+  expect TextRange(2, 5).after("ab") == TextRange.at(4)
+  expect TextRange(2, 5, caret_first: true).after("") == TextRange.at(2)
+  expect TextRange.at(1).after("👩‍👩‍👧").caret == 1 + "👩‍👩‍👧".count
+}
+
+test "a range moves with what is written before it, and stays with what comes behind it" {
+  let bold = TextRange(4, 8)
+  expect bold.moved("abc", over: TextRange.at(0)) == TextRange(7, 11)
+  expect bold.moved("", over: TextRange(0, 2)) == TextRange(2, 6)
+  expect bold.moved("abc", over: TextRange(9, 12)) == bold
+}
+
+test "what is written in a range or right behind it belongs to it, but not what is right before it" {
+  let bold = TextRange(4, 8)
+  expect bold.moved("abc", over: TextRange.at(6)) == TextRange(4, 11)
+  expect bold.moved("abc", over: TextRange.at(8)) == TextRange(4, 11)
+  expect bold.moved("abc", over: TextRange.at(4)) == TextRange(7, 11)
+}
+
+test "a range loses what is written over it" {
+  let bold = TextRange(4, 8)
+  expect bold.moved("x", over: TextRange(2, 6)) == TextRange(3, 5)
+  expect bold.moved("x", over: TextRange(6, 10)) == TextRange(4, 6)
+  expect bold.moved("", over: TextRange(4, 8)).is_empty
+  expect bold.moved("", over: TextRange(3, 9)) == TextRange.at(3)
+}
+
+test "a range keeps the side of its caret when it moves" {
+  let moved = TextRange(4, 8, caret_first: true).moved("a", over: TextRange.at(0))
+  expect moved == TextRange(5, 9, caret_first: true)
+}
+
+/// The same rule in the simplest words: each character says itself whether it belongs to the range.
+func moved_one_by_one(range: TextRange, more: string, over: TextRange, count: int) -> TextRange {
+  let marked = (0..<count).map(i => range.start <= i && i < range.end)
+  // Written in place of some of its characters, or behind one of them.
+  let is_inside = range.start <= over.start && over.end <= range.end
+  let belongs = is_inside && (!over.is_empty || range.start < over.start)
+  let now = marked.take(over.start).concat(List.filled(more.count, belongs)).concat(marked.drop(over.end))
+  let first = now.find_index(m => m) else { return TextRange() }
+  return TextRange(first, first + now.filter(m => m).count)
+}
+
+test "ranges move as if each character knew whether it belongs to them" {
+  let count = 7
+  let ranges = (0..count).flat_map(start => (start..count).map(end => TextRange(start, end)))
+  for range in ranges {
+    for over in ranges {
+      for more in ["", "x", "xyz"] {
+        let moved = range.moved(more, over)
+        let expected = moved_one_by_one(range, more, over, count)
+        expect moved == expected || (moved.is_empty && expected.is_empty)
+      }
+    }
+  }
+}
+
+test "a text knows what is selected" {
+  expect EditedText("Hello world", selection: TextRange(6, 11)).selected == "world"
+  expect EditedText("Hello", selection: TextRange.at(2)).selected == ""
+  expect EditedText().text == "" && EditedText().selection == TextRange()
+}
+
+test "writing puts a text in place of another, with the caret behind it" {
+  var note = EditedText("Hello world")
+  note.write("there", over: TextRange(6, 11))
+  expect note == EditedText("Hello there", selection: TextRange.at(11))
+  note.write("Oh, h", over: TextRange(0, 1))
+  expect note == EditedText("Oh, hello there", selection: TextRange.at(5))
+  note.write("", over: TextRange(0, 4))
+  expect note == EditedText("hello there", selection: TextRange.at(0))
+}
+
+test "writing counts as texts do" {
+  var note = EditedText("a👩‍👩‍👧b")
+  let family = "👩‍👩‍👧".count
+  note.write("é", over: TextRange(1, 1 + family))
+  expect note.text == "aéb" && note.selection == TextRange.at(2)
+}
+
+test "a new history has nothing to undo" {
+  var now = History(1)
+  expect now.value == 1 && !now.can_undo && !now.can_redo
+  now.undo()
+  now.redo()
+  expect now.value == 1 && !now.can_undo && !now.can_redo
+}
+
+test "undo and redo go through the steps" {
+  var now = History(1)
+  for value in 2..4 {
+    now.step()
+    now.value = value
+  }
+  now.undo()
+  now.undo()
+  expect now.value == 2 && now.can_undo && now.can_redo
+  now.redo()
+  expect now.value == 3
+  now.undo()
+  now.undo()
+  expect now.value == 1 && !now.can_undo
+}
+
+test "all changes until the next step are one" {
+  var now = History([1])
+  now.step()
+  now.value.push(2)
+  now.value.push(3)
+  now.undo()
+  expect now.value == [1]
+  now.redo()
+  expect now.value == [1, 2, 3]
+}
+
+test "a step forgets what was undone, but a change without one doesn't" {
+  var now = History(1)
+  now.step()
+  now.value = 2
+  now.undo()
+  now.value = 10
+  expect now.can_redo
+  now.step()
+  expect !now.can_redo
+}
+
+test "the history keeps 200 steps" {
+  var now = History(0)
+  for value in 1..250 {
+    now.step()
+    now.value = value
+  }
+  expect now.past.count == 200
+  while now.can_undo { now.undo() }
+  expect now.value == 50
+}
+
+test "each word is a step, with the space behind it" {
+  let now = typed(opened(), "one two  three")
+  expect now.value.text == "one two  three"
+  expect steps(now) == ["one two  ", "one ", ""]
+}
+
+test "a letter in another place begins a step" {
+  var now = typed(opened(), "ab")
+  now.value.selection = TextRange.at(1)
+  now = typed(now, "cd")
+  expect now.value.text == "acdb"
+  expect steps(now) == ["ab", ""]
+}
+
+test "moving the caret and coming back goes on with the word" {
+  var now = typed(opened(), "ab")
+  now.value.selection = TextRange.at(0)
+  now.value.selection = TextRange.at(2)
+  now = typed(now, "c")
+  expect steps(now) == [""]
+}
+
+test "moving the caret doesn't end what can be redone" {
+  var now = typed(opened(), "ab")
+  now.undo()
+  now.value.selection = TextRange.at(0)
+  now.redo()
+  expect now.value.text == "ab"
+}
+
+test "a selection that is typed over is one step with the word" {
+  var now = opened("old text")
+  now.value.selection = TextRange(0, 3)
+  now = typed(now, "new")
+  expect now.value.text == "new text"
+  expect steps(now) == ["old text"]
+}
+
+test "a new line is a step of its own" {
+  let now = typed(opened(), "ab\ncd")
+  expect steps(now) == ["ab\n", "ab", ""]
+}
+
+test "what is pasted is a step of its own" {
+  var now = typed(opened(), "ab")
+  now = replaced(now, "cd")
+  now = typed(now, "ef")
+  expect steps(now) == ["abcd", "ab", ""]
+}
+
+test "a letter of several signs is a letter" {
+  let now = typed(opened(), "é👩‍👩‍👧한")
+  expect steps(now) == [""]
+}
+
+test "letters deleted one behind the other are one step" {
+  let now = deleted(opened("one two"), 5)
+  expect now.value.text == "on" && steps(now) == ["one two"]
+}
+
+test "letters deleted after the caret are one step" {
+  var now = opened("one two")
+  now.value.selection = TextRange.at(0)
+  now = deleted_after(now, 4)
+  expect now.value.text == "two" && steps(now) == ["one two"]
+}
+
+test "deleting after typing begins a step, and typing after deleting too" {
+  var now = typed(opened(), "abc")
+  now = deleted(now, 2)
+  now = typed(now, "xy")
+  expect now.value.text == "axy"
+  expect steps(now) == ["a", "abc", ""]
+}
+
+test "deleting in another place begins a step" {
+  var now = deleted(opened("one two"), 1)
+  now.value.selection = TextRange.at(3)
+  now = deleted(now, 1)
+  expect steps(now) == ["one tw", "one two"]
+}
+
+test "typing after undo or redo begins a step" {
+  var now = typed(opened(), "ab")
+  now.undo()
+  now.redo()
+  now = typed(now, "c")
+  expect steps(now) == ["ab", ""]
+  now.undo()
+  now = typed(now, "d")
+  expect now.value.text == "abd" && !now.can_redo
+  expect steps(now) == ["ab", ""]
+}
+
+test "what was saved is compared" {
+  var now = typed(opened("a"), "b ")
+  let saved = now.value.text
+  now = typed(now, "c")
+  expect now.value.text != saved
+  now.undo()
+  expect now.value.text == saved
+}
+
+// Shortcuts
+
+func held(shift: bool = false, control: bool = false, alt: bool = false, meta: bool = false) -> Modifiers =
+  Modifiers(shift: shift, control: control, alt: alt, meta: meta)
+
+/// A letter that is pressed together with the shortcut key: Control, or Command.
+func pressed(
+  text: string,
+  base: string,
+  shift: bool = false,
+  control: bool = false,
+  alt: bool = false,
+  meta: bool = false,
+) -> Key =
+  Key(named: .character, text: text, base: base, command: true, modifiers: held(shift, control, alt, meta))
+
+test "a letter with the shortcut key" {
+  let save = Shortcut("s")
+  expect save.fits(pressed("s", "s", control: true))
+  expect save.fits(Key(named: .character, text: "s", base: "s", command: true, modifiers: held(meta: true)))
+  // Without the shortcut key, or with Shift or Alt as well, it is another one.
+  expect !save.fits(Key(named: .character, text: "s", base: "s"))
+  expect !save.fits(pressed("S", "s", shift: true, control: true))
+  expect !save.fits(pressed("ß", "s", alt: true, control: true))
+  // Control and Command together are for the system.
+  expect !save.fits(pressed("s", "s", control: true, meta: true))
+}
+
+test "Shift has to be as it is written" {
+  let redo = Shortcut("z", shift: true)
+  expect redo.fits(pressed("Z", "z", shift: true, control: true))
+  expect !redo.fits(pressed("z", "z", control: true))
+}
+
+test "a letter alone" {
+  let new = Shortcut.types("n")
+  expect new.fits(Key(named: .character, text: "n", base: "n"))
+  expect !new.fits(Key(named: .character, text: "N", base: "n", modifiers: held(shift: true)))
+  expect !new.fits(pressed("n", "n", control: true))
+  expect !new.fits(Key(named: .character, text: "n", base: "n", modifiers: held(meta: true)))
+}
+
+test "a sign, whatever is held to type it" {
+  let help = Shortcut.types("?")
+  expect help.fits(Key(named: .character, text: "?", base: "/", modifiers: held(shift: true)))
+  expect help.fits(Key(named: .character, text: "?", base: "ß", modifiers: held(shift: true)))
+  expect help.fits(Key(named: .character, text: "?", base: "?"))
+  expect !help.fits(Key(named: .character, text: "/", base: "/"))
+}
+
+test "keys with a name" {
+  let send = Shortcut.key(.enter, command: true)
+  expect send.fits(Key(named: .enter, command: true, modifiers: held(control: true)))
+  expect !send.fits(Key(named: .enter))
+  expect !send.fits(Key(named: .enter, command: true, modifiers: held(shift: true, control: true)))
+  expect Shortcut.key(.f5).fits(Key(named: .f5)) && !Shortcut.key(.f5).fits(Key(named: .f6))
+  expect !Shortcut.key(.space).fits(Key(named: .character, text: "a", base: "a"))
+  expect Shortcut.key(.space).fits(Key(named: .space, text: " ", base: " "))
+}
+
+test "a command has all of its keys" {
+  let find = Command("Find", keys: Shortcut("f"), more_keys: [Shortcut.types("/")], run: () => {})
+  expect find.fits(pressed("f", "f", control: true))
+  expect find.fits(Key(named: .character, text: "/", base: "7", modifiers: held(shift: true)))
+  expect !find.fits(Key(named: .character, text: "f", base: "f"))
+  expect !Command("Leave", run: () => {}).fits(Key(named: .escape))
+}

@@ -14,26 +14,25 @@ use mosaic_fuzz::grammar::{Grammar, Texts};
 use mosaic_fuzz::make::{Case, Settings, any, interface, pure};
 use mosaic_fuzz::mistake::{Finder, Mistake, Rule, rules};
 
-/// Without the feature in which there are often mistakes that aren't corrected yet. They are in
-/// `corpus/open`.
-fn settings() -> Settings {
-    let mut set = Settings::default();
-    for name in ["nested_none", "none_entries", "refined_blocks"] {
-        assert!(set.allowed.set(name, false));
-    }
-    set
-}
-
-/// What the programs of `corpus/open` still show, except for what any mistake of a backend shows. A
-/// random program can come upon it too.
+/// What the programs of `corpus/open` still show, except for what any mistake of a backend shows.
+/// Random programs and the tables of mistakes can come upon it too.
 fn known() -> Vec<String> {
-    let open = programs(&folder().join("open")).expect("the files can be read");
+    let open = folder().join("open");
+    // Git has no folder without files, so there is none when nothing is open.
+    if !open.is_dir() {
+        return Vec::new();
+    }
+    let open = programs(&open).expect("the files can be read");
     let mut parts = Parts::default();
     let mut kinds: Vec<String> = open
         .iter()
         .flat_map(|(_, entry)| entry.findings(&mut parts))
         .map(|finding| finding.kind)
-        .filter(|kind| kind.starts_with("check: ") || kind.contains("invalid IR"))
+        .filter(|kind| {
+            kind.starts_with("check: ")
+                || kind.starts_with("mistake ")
+                || kind.contains("invalid IR")
+        })
         .collect();
     kinds.sort();
     kinds.dedup();
@@ -42,7 +41,10 @@ fn known() -> Vec<String> {
 
 /// Compares programs, and stops at the first finding that isn't known.
 fn compare(count: u64, make: impl Fn(u64) -> Case) {
-    let mut parts = Parts::default();
+    compare_with(Parts::default(), count, make);
+}
+
+fn compare_with(mut parts: Parts, count: u64, make: impl Fn(u64) -> Case) {
     let known = known();
     let seeds: Vec<u64> = (0..count).collect();
     for seeds in seeds.chunks(TOGETHER) {
@@ -89,12 +91,43 @@ fn right_programs_are_parsed_and_formatted() {
 
 #[test]
 fn programs_do_what_is_known_about_them() {
-    on_large_stack(|| compare(128, |seed| pure(seed, settings())));
+    on_large_stack(|| compare(128, |seed| pure(seed, Settings::default())));
 }
 
 #[test]
 fn interfaces_do_what_is_known_about_them() {
-    on_large_stack(|| compare(96, |seed| interface(seed, settings())));
+    on_large_stack(|| compare(96, |seed| interface(seed, Settings::default())));
+}
+
+/// In Node, with the stand-in for a browser that `mosaic_js` has. It doesn't lay out, so the programs don't ask for sizes.
+#[cfg(feature = "js")]
+#[test]
+fn interfaces_do_the_same_as_pages() {
+    use mosaic_fuzz::compare::page::Page;
+    let mut settings = Settings {
+        measures: false,
+        ..Settings::default()
+    };
+    // Arrow keys do nothing for a slider in a page yet. `mosaic-fuzz run ui --parts interp,page` finds that.
+    settings.allowed.scenes = false;
+    // Pages don't have work in the background yet, so the program leaves it out for them too.
+    settings.allowed.works = false;
+    on_large_stack(move || {
+        let mut parts = Parts::default();
+        for is_dev in [false, true] {
+            parts = parts.with(Page::new(is_dev).expect("Node.js is there"));
+        }
+        compare_with(parts, 48, |seed| interface(seed, settings));
+    });
+}
+
+#[test]
+fn optionals_of_optionals_do_what_is_known_about_them() {
+    let settings = Settings {
+        nested: true,
+        ..Settings::default()
+    };
+    on_large_stack(move || compare(48, |seed| pure(seed, settings)));
 }
 
 #[test]
@@ -103,7 +136,7 @@ fn both_forms_of_a_program_do_the_same() {
         let known = known();
         let mut parts = Parts::default();
         let pair = |seed| {
-            let old = any(seed, settings());
+            let old = any(seed, Settings::default());
             let (new, way) = changed(&old, seed)?;
             Some((seed, Pair::new(old, new, way)))
         };
@@ -128,8 +161,10 @@ fn every_mistake_of_the_tables_is_found() {
             .filter(|rule| rule.finder == Finder::Checker && !rule.is_open)
             .collect();
         let all: Vec<Mistake> = kept.iter().map(Rule::alone).collect();
+        let known = known();
         let found: Vec<String> = (all.chunks(TOGETHER).flat_map(mistakes))
             .flatten()
+            .filter(|finding| !known.contains(&finding.kind))
             .map(|finding| format!("{}\n{}", finding.kind, finding.detail))
             .collect();
         assert!(found.is_empty(), "{}", found.join("\n\n"));
@@ -159,7 +194,7 @@ fn a_mistake_of_a_backend_is_found_and_made_small() {
     on_large_stack(|| {
         be_quiet();
         let mut parts = Parts::new(vec!["check".into(), "wrong".into()]).with(Wrong::default());
-        let cases: Vec<Case> = (0..8).map(|seed| pure(seed, settings())).collect();
+        let cases: Vec<Case> = (0..8).map(|seed| pure(seed, Settings::default())).collect();
         let found = parts.compare(&cases);
         let (i, finding) = (found.iter().enumerate())
             .find_map(|(i, found)| {
@@ -196,7 +231,7 @@ fn a_backend_that_fails_is_found() {
     }
     on_large_stack(|| {
         let mut parts = Parts::new(vec!["nothing".into()]).with(Nothing);
-        let found = parts.compare(&[pure(0, settings())]).remove(0);
+        let found = parts.compare(&[pure(0, Settings::default())]).remove(0);
         let kinds: Vec<&str> = found.iter().map(|f| f.kind.as_str()).collect();
         assert_eq!(kinds, ["nothing: broken: it can't do `…` 0 times"]);
     });
@@ -205,11 +240,14 @@ fn a_backend_that_fails_is_found() {
 /// Programs without an interface, as a generator and its compilers make them. The checker and the
 /// interpreter are asked too, so that a difference is one of the generator.
 #[cfg(any(feature = "js", feature = "c"))]
-fn generated(backend: impl Backend + 'static) {
+fn generated<B: Backend + 'static>(make: impl FnOnce() -> B + Send + 'static) {
     on_large_stack(move || {
+        let backend = make();
         let only = ["check", "interp", backend.name()].map(str::to_owned);
         let mut parts = Parts::new(only.into()).with(backend);
-        let cases: Vec<Case> = (0..32).map(|seed| pure(seed, settings())).collect();
+        let cases: Vec<Case> = (0..32)
+            .map(|seed| pure(seed, Settings::default()))
+            .collect();
         let mut wrong = String::new();
         for (seed, found) in parts.compare(&cases).iter().enumerate() {
             for finding in found {
@@ -225,7 +263,7 @@ fn generated(backend: impl Backend + 'static) {
 fn programs_do_the_same_in_javascript() {
     use mosaic_fuzz::compare::js::JavaScript;
     for is_dev in [false, true] {
-        generated(JavaScript::new(is_dev).expect("there is room for its files"));
+        generated(move || JavaScript::new(is_dev).expect("there is room for its files"));
     }
 }
 
@@ -234,6 +272,26 @@ fn programs_do_the_same_in_javascript() {
 fn programs_do_the_same_in_c() {
     use mosaic_fuzz::compare::c::{C, Way};
     for way in Way::ALL {
-        generated(C::new(way).expect("the compilers are there"));
+        generated(move || C::new(way).expect("the compilers are there"));
     }
+}
+
+/// Every view after each step, at rest and while it moves, and all pixels at the start and at the end. The library is built from its
+/// source if `MOSAIC_TEST_LIBRARY` doesn't name a finished one.
+#[cfg(feature = "c")]
+#[test]
+fn interfaces_do_the_same_as_native_programs() {
+    use mosaic_fuzz::compare::native::{Native, Way};
+    let mut settings = Settings {
+        watched: true,
+        ..Settings::default()
+    };
+    settings.allowed.works = false;
+    on_large_stack(move || {
+        let native = Native::new(Way::ALL[0]).expect("clang is there");
+        let only = ["check", "interp", "native"].map(str::to_owned);
+        compare_with(Parts::new(only.into()).with(native), 64, |seed| {
+            interface(seed, settings)
+        });
+    });
 }

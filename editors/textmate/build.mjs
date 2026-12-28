@@ -485,10 +485,12 @@ const repository = {
         match: re`${START}(${keyword})${NAME_AHEAD}[ \t]+(${NAME})`,
         captures: captures(`storage.type.${keyword}`, scope),
       })),
+      ...words([re`${START}const(?=[ \t]+func\b)`, 'storage.modifier']),
       declaration('const', NAME, 'variable.other.constant'),
       ...words([re`${START}(?:const|let|var)\b`, 'storage.type.variable']),
       ...[
         [re`mount(?=[ \t]*(?:\{|needs\b))`, 'mount'], [re`semantics(?=\()`, 'semantics'],
+        [re`page(?=\([ \t]*(?:$|[\p{L}_]+:))`, 'page'],
         [re`spec${BRACE_AHEAD}`, 'spec'],
       ].map(([word, name]) => ({
         match: re`${STATEMENT}(${word})`,

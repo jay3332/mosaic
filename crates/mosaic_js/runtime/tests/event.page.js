@@ -51,6 +51,20 @@ test('double_click, context_menu', async () => {
   await click(a, { clickCount: 2 }), same(taken(), [1, 2, 'double']);
   await click(a, { button: 'right' }), same(taken(), [m.pointer({ button: 2 , pointerType: 'mouse' }, a).$button]);
 });
+test('presses that follow each other are counted, though browsers count only clicks', async () => {
+  listen();
+  let a;
+  page(`<div id=a ${size}></div>`, (o, find) => { a = find('#a'), a._down = e => log.push(['down', m.pointer(e, a).$clicks]), a._up = e => log.push(['up', m.pointer(e, a).$clicks]) });
+  const [x, y] = middle(a), press = async (x, y, options) => { await input('move', x, y), await input('down', options), await input('up', options), await frames(1) };
+  await press(x, y), await press(x + 2, y), same(taken(), [['down', 1], ['up', 1], ['down', 2], ['up', 2]]);
+  await press(x + 30, y), same(taken(), [['down', 1], ['up', 1]]);
+  await press(x + 30, y, { button: 'right' }), same(taken(), [['down', 1], ['up', 1]]);
+  await pause(600), await press(x + 30, y, { button: 'right' }), same(taken(), [['down', 1], ['up', 1]]);
+});
+test('Tab stops at those with a tab_index above 0 first', () => {
+  const stage = page('<div><button id=a></button><i id=b tabindex=2>b</i><i id=c tabindex=1>c</i><button id=d tabindex=-1></button><button id=e></button><i id=f tabindex=1>f</i></div>');
+  same(m.stopsIn([stage]).map(el => el.id), ['c', 'f', 'b', 'a', 'e']);
+});
 test('long_press, and what follows it is no click', async () => {
   listen();
   let a;
@@ -273,13 +287,14 @@ test('a button whose content changes while it is pressed is clicked', async () =
     await input('click', x + 20, y + 20), same(taken(), ['a']);
   }
 });
-test('Enter and Space that repeat click once', async () => {
+test('Enter and Space click, and only once if they repeat', async () => {
   listen();
   let a, b, l;
   page(`<div><button id=a>a</button><div id=b tabindex=0>b</div><a id=l href="#x" tabindex=0>l</a></div>`, (o, find) => { a = find('#a'), b = find('#b'), l = find('#l'); for (const n of [a, b, l]) n._click = say(n.id) });
+  // Space doesn't click a link.
   for (const [el, key] of [[a, 'Enter'], [a, 'Space'], [b, 'Enter'], [b, 'Space'], [l, 'Enter'], [l, 'Space']]) {
     el.focus(), await input('keydown', key), await input('keydown', key), await input('keydown', key), await input('keyup', key), await frames();
-    same(taken(), [el.id], el.id + key);
+    same(taken(), el === l && key === 'Space' ? [] : [el.id], el.id + key);
   }
   history.replaceState(null, '', location.pathname);
 });
@@ -327,11 +342,41 @@ test('key: from the inside out until one uses it', async () => {
   same(taken(), ['b x', 'b y', 'a y', 'b 4', 'a 4', 'b 1', 'a 1', 'click']);
   b.blur(), await input('press', 'q'), same(taken(), ['a q']);
 });
+test('Key.base: the key without Shift and Alt, in Latin letters', () => {
+  const keys = [['s', 'KeyS'], ['S', 'KeyS', 1], ['a', 'KeyQ'], ['\u0441', 'KeyC'], ['\u0421', 'KeyC', 1], ['>', 'Period', 1], ['\u00df', 'KeyS', 0, 1], ['\u00f6', 'Semicolon'], [' ', 'Space'], ['Enter', 'Enter'], ['F1', 'F1']];
+  same(keys.map(([key, code, shiftKey, altKey]) => { const k = m.keyData(new KeyboardEvent('keydown', { key, code, shiftKey: !!shiftKey, altKey: !!altKey })); return [k.$text, k.$base] }),
+    [['s', 's'], ['S', 's'], ['a', 'a'], ['\u0441', 'c'], ['\u0421', 'c'], ['>', '.'], ['\u00df', 's'], ['\u00f6', '\u00f6'], [' ', ' '], ['', ''], ['', '']]);
+});
 test('Space and Enter press what is no button', async () => {
   listen();
   let a;
   page(`<div id=a role=button tabindex=0 ${size}></div>`, (o, find) => { a = find('#a'), a._click = (e, el) => log.push(m.pointer(e, el).$position) });
   a.focus(), await input('press', 'Space'), await input('press', 'Enter'), same(taken(), [{ $x: 50, $y: 25 }, { $x: 50, $y: 25 }]);
+});
+test('a click says whether it came from the keyboard', async () => {
+  listen();
+  let a, b;
+  const kind = (e, el) => log.push(m.pointer(e, el).$kind);
+  page(`<div><div id=a role=button tabindex=0 ${size}></div><button id=b ${size}><i>B</i></button></div>`, (o, find) => { a = find('#a'), b = find('#b'), a._click = b._click = kind, a._menu = kind });
+  for (const el of [a, b]) {
+    el.focus(), await input('press', 'Enter'), await input('press', 'Space'), same(taken(), [3, 3]);
+    // As a screen reader does it, also when the key before it went elsewhere.
+    el.click(), await input('press', 'x'), el.click(), same(taken(), [4, 4]);
+    await click(el), same(taken(), [0]);
+  }
+  a.focus(), await input('press', 'Enter'), b.click(), same(taken(), [3, 4]);
+  await input('press', 'ContextMenu'), await frames(2), same(taken(), [3]);
+  await click(a, { button: 'right' }), same(taken(), [0]);
+});
+test('Enter and Space press what has the focus when the handlers have run', async () => {
+  listen();
+  const stage = page(`<div tabindex=-1><button id=a>A</button><button id=b>B</button></div>`, (o, find) => {
+    for (const n of [o._n, find('#a'), find('#b')]) n._click = say(n.id || 'root');
+    find('#a')._key = () => find('#b').focus();
+  }), a = stage.querySelector('#a');
+  a.focus(), await input('press', 'Enter'), a.focus(), await input('press', 'Space'), await frames(), same(taken(), ['b', 'b']);
+  // Without a focus there is nothing to press.
+  document.activeElement.blur(), await input('press', 'Enter'), await input('press', 'Space'), await frames(), same(taken(), []);
 });
 test('focus and blur, for things inside too', async () => {
   listen();
@@ -356,6 +401,13 @@ test('focus.to, focus.clear, autofocus', async () => {
   page(`<div id=a><input id=b><div id=c><button id=in>x</button></div><input id=e></div>`, (p, find) => { o = p, a = find('#a'), find('#b')._by = find('#c')._by = o, m.mount(o, () => {}, a), m.autofocus(find('#e')) });
   same(document.activeElement.id, 'e'), turn(() => m.focusTo(o, 'b')), same(document.activeElement.id, 'b'), turn(() => m.focusTo(o, 'c')), same(document.activeElement.id, 'in');
   turn(() => m.focusTo(o, 'nowhere')), same(document.activeElement.id, 'in'), turn(() => m.clearFocus()), same(document.activeElement, document.body);
+});
+test('focus.to and autofocus leave out what a layer in the view shows', () => {
+  listen();
+  let o, layer;
+  page(`<div><div id=a><div popover=manual id=l class=L><button id=in>x</button></div><button id=next>y</button></div></div>`, (p, find) => { o = p, layer = find('#l'), find('#a')._by = layer._by = o });
+  turn(() => m.openLayer(o, layer, { _anchor: 7, _gap: 0 }));
+  turn(() => m.focusTo(o, 'a')), same(document.activeElement.id, 'next'), turn(() => m.focusTo(o, 'l')), same(document.activeElement.id, 'in');
 });
 test('a key without a focus is for the layer in front, or else for the root, not for a service', async () => {
   listen();
@@ -406,11 +458,19 @@ test('focus groups: arrows move, Tab goes on', async () => {
   g._group = 1, document.getElementById('a').focus(), same(await press('ArrowRight'), 'c'), same(await press('ArrowDown'), 'c');
   document.dir = 'rtl', same(await press('ArrowRight'), 'a'), document.dir = '';
 });
+test('a group gets the focus where Tab goes', async () => {
+  let g;
+  page(`<div><button id=x>X</button><p id=p><span id=g><button id=a>A</button><button id=b aria-selected=true>B</button><button id=c>C</button></span></p></div>`, (o, find) => { g = find('#g'), g._group = 0 });
+  const to = el => (m.giveFocus(el), document.activeElement.id), by = id => document.getElementById(id);
+  same(to(by('p')), 'b'), same(to(by('c')), 'c'), same(to(by('p')), 'c'), same(to(by('x')), 'x'), same(to(g), 'b'), same(to(by('a')), 'a');
+  by('b').removeAttribute('aria-selected'), by('x').focus(), same(to(g), 'a');
+});
 test('increment and decrement by arrows', async () => {
   listen();
   let a;
   page(`<div id=a role=slider tabindex=0 ${size}></div>`, (o, find) => { a = find('#a'), a._more = say('+'), a._less = say('-') });
   a.focus(), await input('press', 'ArrowUp'), await input('press', 'ArrowRight'), await input('press', 'ArrowDown'), await input('press', 'ArrowLeft'), same(taken(), ['+', '+', '-', '-']);
+  document.dir = 'rtl', await input('press', 'ArrowUp'), await input('press', 'ArrowRight'), await input('press', 'ArrowDown'), await input('press', 'ArrowLeft'), same(taken(), ['+', '-', '-', '+']), document.dir = '';
 });
 test('drop', async () => {
   listen();
@@ -433,6 +493,20 @@ test('surroundings', async () => {
 test('the number of a slider, and nothing where none was given', () => {
   const el = page('<div role=progressbar></div>').firstChild, at = (...range) => { m.setRange(el, ...range); return ['now', 'min', 'max'].map(n => el.getAttribute('aria-value' + n)) };
   same([at(30, 0, 100), at(0, 0, 100), at(0, 0, 0), at(5, 0, 0), at(0, 7, 7), at(NaN, 0, 1), at(-2.5, -5, Infinity)], [['30', '0', '100'], ['0', '0', '100'], [null, null, null], ['5', '0', '0'], [null, null, null], ['0', '0', '1'], ['-2.5', '-5', '0']]);
+});
+test('lists in which several can be chosen', async () => {
+  const lists = [['true', null, null], ['true', 'false'], ['true', 'true'], [null, null], ['mixed', null]].map(given => {
+    const list = page('<ul role=listbox>' + '<li><p role=option></p></li>'.repeat(given.length) + '</ul>').firstChild;
+    return given.forEach((is, i) => m.setChosen(list.children[i].firstChild, is)), list;
+  });
+  const alone = page('<p role=checkbox></p>').firstChild;
+  m.setChosen(alone, 'false'), await pause(0);
+  same(lists.map(list => list.ariaMultiSelectable), [null, 'true', 'true', null, 'true']);
+  same([lists[1].children[1].firstChild.ariaChecked, lists[3].children[0].firstChild.ariaChecked, alone.ariaChecked], ['false', null, 'false']);
+  // The program stops asking for several, and what isn't an entry of this list doesn't count.
+  m.setChosen(lists[1].children[1].firstChild, null), await pause(0), same(lists[1].ariaMultiSelectable, null);
+  lists[1].children[1].innerHTML = '<p role=checkbox aria-checked=true></p><ul role=listbox><li role=option aria-checked=true></ul>';
+  m.setChosen(lists[1].children[0].firstChild, 'true'), await pause(0), same(lists[1].ariaMultiSelectable, null);
 });
 test('live texts are announced', async () => {
   page(`<p>Saved</p>`, o => m.announce(o._n, false));

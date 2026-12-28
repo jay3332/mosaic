@@ -1,6 +1,8 @@
 //! What `mosaic docs` shows as the example of a component. Each one stands under a line with its name, or several names, and
 //! ends at the next empty line.
 
+import markdown.{Markdown}
+
 struct Person {
   name: string
   age: int
@@ -78,6 +80,9 @@ component Gallery {
 
     // Code
     Code("mosaic check")
+
+    // Markdown
+    Markdown("Wash the rice **three** times, and see [the long version](/rice).")
 
     // CardButton
     CardButton(href: "/trips/1") {
@@ -261,7 +266,7 @@ component Gallery {
     // CommandPalette
     if is_searching {
       CommandPalette(
-        commands: [Command("New trip", icon: .plus, keys: "⌘N", run: () => router.push("/new"))],
+        commands: [Command("New trip", icon: .plus, keys: Shortcut("n"), run: () => router.push("/new"))],
         on close => is_searching = false,
       )
     }

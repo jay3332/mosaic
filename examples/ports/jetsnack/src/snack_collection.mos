@@ -27,7 +27,7 @@ export component SnackCollectionRow {
     Row(min_height: 56px, pad_start: space.xl, pad_end: space.xs) {
       Heading(collection.name, color: color.brand, fill: true, overflow: .ellipsis)
       // It leads nowhere yet, as in the original
-      IconButton(use Round, icon: .arrow_right, label: "All of ${collection.name}", on click {})
+      IconButton(use Round, icon: .arrow_forward, label: "All of ${collection.name}", on click {})
     }
     if highlight && collection.kind is .highlight {
       HighlightedSnacks(

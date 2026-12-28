@@ -2,7 +2,9 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{Align, Axis, Blend, Extent, Justify, LineStyle, PropId, Sticky, TextAlign};
+use mosaic_abi::{
+    Align, Axis, Blend, Extent, Justify, LineStyle, PropId, Sticky, TextAlign, TextDirection,
+};
 use mosaic_layout::{LayoutStyle, Tracks};
 use mosaic_text::{FontDb, TextStyle};
 
@@ -190,6 +192,8 @@ pub(crate) struct Inherited {
     /// The ring of what is inside: the same one, unless it can't be seen. That is only for the node itself.
     pub ring_inside: u32,
     pub align: TextAlign,
+    /// Lines start at the right side. Without a `direction` anywhere around, that is as in the window.
+    pub rtl: bool,
 }
 
 impl Default for Inherited {
@@ -207,6 +211,7 @@ impl Default for Inherited {
             focus_ring: 0,
             ring_inside: 0,
             align: TextAlign::Start,
+            rtl: false,
         }
     }
 }
@@ -238,6 +243,11 @@ impl Inherited {
             PropId::FocusRing => self.set_ring(color(value), parent),
             PropId::TextAlign if unset => self.align = parent.align,
             PropId::TextAlign => self.align = case(value, TextAlign::from_u8, TextAlign::Start),
+            PropId::Direction if unset => self.rtl = parent.rtl,
+            PropId::Direction => {
+                let way = case(value, TextDirection::from_u8, TextDirection::LeftToRight);
+                self.rtl = way == TextDirection::RightToLeft;
+            }
             PropId::Font => match value {
                 Value::Font(font) if Rc::ptr_eq(font, &self.font) => {}
                 Value::Font(font) => {
@@ -255,7 +265,7 @@ impl Inherited {
 
     /// Whether text has to be laid out again when this changes to `new`.
     pub fn reshapes(&self, new: &Self) -> bool {
-        self.text != new.text || self.align != new.align
+        self.text != new.text || (self.align, self.rtl) != (new.align, new.rtl)
     }
 
     /// Whether anything is different.
@@ -279,6 +289,8 @@ pub(crate) fn text_style(font: &Font, fonts: &mut FontDb) -> TextStyle {
         tabular: font.tabular,
         ligatures: font.ligatures,
         color: 0,
+        kept: false,
+        raise: 0.0,
     }
 }
 
@@ -337,10 +349,26 @@ pub(crate) fn set_layout(style: &mut LayoutStyle, prop: PropId, value: &Value) {
             style.columns = match value {
                 Value::Tracks(tracks) => match &**tracks {
                     crate::Tracks::Count(n) => Tracks::Count((*n).clamp(1, 1000) as u16),
-                    crate::Tracks::Fit(v) => Tracks::Fit(*v),
+                    crate::Tracks::Fit { min, most, fills } => Tracks::Fit {
+                        least: *min,
+                        most: match *most {
+                            0 => Tracks::NO_LIMIT,
+                            most => most.min(Tracks::NO_LIMIT.into()) as u16,
+                        },
+                        fills: *fills,
+                    },
                     crate::Tracks::List(list) => Tracks::List(list.as_slice().into()),
                 },
                 _ => Tracks::default(),
+            }
+        }
+        P::Rows => {
+            style.rows = match value {
+                Value::Tracks(tracks) => match &**tracks {
+                    crate::Tracks::List(list) if !list.is_empty() => Some(list.clone().into()),
+                    _ => None,
+                },
+                _ => None,
             }
         }
         P::Axis => style.axis = case(value, Axis::from_u8, Axis::Vertical),

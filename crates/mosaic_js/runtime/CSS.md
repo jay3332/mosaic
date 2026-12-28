@@ -60,9 +60,11 @@ The first line that fits decides. The classes of css-mapping.md are the same wha
 | everything else | `<div>` |
 
 The other roles are attributes: `.text` nothing, `.image` `img`, `.text_field` `textbox` (nothing on `<input>`), `.search_field` `searchbox` (or `type=search`), `.radio_group` `radiogroup`, `.stepper` `spinbutton`, `.progress` `progressbar`, `.list_box` `listbox`, `.tree_item` `treeitem`,
-`.table_row` `row`, `.column_header` `columnheader`, `.tab_list` `tablist`, `.tab_panel` `tabpanel`, `.menu_bar` `menubar`, `.menu_item` `menuitem`, `.alert_dialog` `alertdialog`, `.banner` `banner`, `.footer` `contentinfo`, and the rest by their name. `<header>` and `<footer>` aren't used: what they mean depends on where they are.
+`.table_row` `row`, `.column_header` `columnheader`, `.tab_list` `tablist`, `.tab_panel` `tabpanel`, `.menu_bar` `menubar`, `.menu_item` `menuitem`, or `menuitemcheckbox` while `checked` isn't `.unset`, `.alert_dialog` `alertdialog`, `.banner` `banner`, `.footer` `contentinfo`, and the rest by their name. `<header>` and `<footer>` aren't used: what they mean depends on where they are.
 
 A role that needs a certain element around it (`row`, `option`, `tab`, …) keeps `role` even if that isn't there.
+
+A `Text` that can be empty also has the class `e`, because an empty one is still a line high: `.e:empty::before { content: "\200b" }`.
 
 A `Text` can do without an element of its own if it is the only child of a `Box`, has no arguments besides `text`, and no selector needs it: `<button class="m B box">Save</button>`. The text is then an item of the grid that is placed as an element with the class `m` would be. In a list this saves an element for each item.
 
@@ -71,7 +73,7 @@ A `Text` can do without an element of its own if it is the only child of a `Box`
 | Kind | |
 |---|---|
 | `Image` | `source` → `src`; `label` → `alt`, empty for `.decorative`; `fit` → `object-fit: cover contain fill none`. Without it a picture covers, and browsers don't begin with that, so the sheet has `img{object-fit:cover}`. In a program with `image.pixels`, `n0 = showPicture(n0, source, label)` instead, because pixels are shown on a `<canvas>`, which takes the place of the `<img>` with its class and style. If the image is two elements, all of these are on the `<img>`, with corners as the view has them inside of its border |
-| `Icon` | `<path d>` in something of the class `icon` with `fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round`, which an `<svg>` in the view inherits, or `fill:currentColor` if `stroke` is 0. `aria-hidden=true` without a `label`, otherwise `role=img`. Give each different size a class with `--icon`, `width` and `height` |
+| `Icon` | `<path d>` in something of the class `icon` with `fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round`, which an `<svg>` in the view inherits, or `fill:currentColor` if `stroke` is 0. `aria-hidden=true` without a `label`, otherwise `role=img`. One without a size has `--icon`, `width` and `height` of `1lh`, a line of the font around it. `mirror` → [css-mapping.md](../../../docs/design/css-mapping.md#text-and-its-directions) |
 | `Column` with `lazy` | `eachLazy` |
 | `Scroll` | `on scroll` → `onScroll(n, f)`, `stick_to_end` → `stickToEnd(n)`, where `n` is *what scrolls*, the element with `Sy` or `Sx`, and not the view if that is another one. `overflow-anchor: none` on it: when something above changes its height, the position stays, as the specification says. Browsers would change it so that what is on the screen stays. `eachLazy` sets it itself |
 | `Layer` | `<div popover=manual>` → `openLayer`, or `<dialog>` with `modal` → `openModal`; `anchor`, `gap`, `dismiss` are its arguments. The runtime sets `--aw` and `--ah` where css-mapping.md wants them. `scrim` → `--scrim`, which `::backdrop` inherits. `hover_only` → `hint`, and `pointer-events: none` |
@@ -121,16 +123,16 @@ css-mapping.md says when the children of a container change its classes (*When t
 | `.conic` | `conic-gradient(from <angle> at <x> <y>, …)` |
 | `.layers` | several backgrounds, the first in front. A color that isn't the last is `linear-gradient(<color> 0 0)` |
 | `.picture` | `url(…) center/cover`, with `pictureAddress(…)` in a program with `image.pixels` |
-| `border` | `border: 1px solid #abc`; edges `border-top`, `border-bottom`, `border-inline-start`, `border-inline-end`. Styles `solid`, `dashed`, `dotted` |
+| `border` | `border: 1px solid #abc`; edges `border-block-width: <top> <bottom>`, `border-inline-width: <start> <end>`, and the same for `-color` and `-style`. Styles `solid`, `dashed`, `dotted` |
 | `radius` | `border-radius`; corners of a program that can be mirrored `border-start-start-radius` and so on |
 | `shadow` | `box-shadow: [inset] <x> <y> <blur> <spread> <color>, …` |
 | `opacity`, `blur` | `opacity`, `filter: blur()` |
 | `backdrop_blur` | `backdrop-filter: blur()`, also with `-webkit-` |
 | `clip` | `overflow: clip`. Not `hidden`, which can be scrolled by the browser |
-| `cursor` | `.arrow` `default`, `.resize_horizontal` `ew-resize`, `.resize_vertical` `ns-resize`, `.hidden` `none`, others by their name with `-`. `.auto` says nothing, so that the one of the view around counts. Where a value that is computed has to say so, it is `var(--no)`, a custom property that nobody sets |
+| `cursor` | `.arrow` `default`, `.resize_horizontal` `ew-resize`, `.resize_vertical` `ns-resize`, `.resize_diagonal_up` `nesw-resize`, `.resize_diagonal_down` `nwse-resize`, `.hidden` `none`, others by their name with `-`. `.auto` says nothing, so that the one of the view around counts. Where a value that is computed has to say so, it is `var(--no)`, a custom property that nobody sets |
 | `blend` | `mix-blend-mode`, with `plus-lighter` for `.plus` |
 | `scale`, `rotate` | `scale`, `rotate: 45deg`: the properties of these names and not `transform`, which belongs to enter, exit and moving |
-| `transform_origin` | two words: `top left` for `.top_start`, or `top right` under `[dir=rtl]` |
+| `transform_origin` | `0 0` for `.top_start`. On a page that can be mirrored `calc(50% - 50%*var(--dir,1)) 0` |
 
 ### Text defaults
 
@@ -138,7 +140,12 @@ css-mapping.md says when the children of a container change its classes (*When t
 |---|---|
 | `color` | `color` |
 | `font` | `font: [italic] <weight> <size>/<line> <family>`, `letter-spacing` if `tracking` isn't 0 here or around, `font-variant-numeric: tabular-nums` for `tabular`, and `normal` if something around has it. If some font in the program has no `ligatures`, each says `font-variant-ligatures: none` or `normal`, as `font` sets it back. `system` is `system-ui, sans-serif`, `system_mono` `ui-monospace, Menlo, Consolas, monospace`, `system_serif` `ui-serif, Georgia, serif`, `system_rounded` `ui-rounded, system-ui, sans-serif` |
-| `text_align` | `text-align: start center end justify` |
+| `text_align` | `text-align: left center right justify`. On a page that can be mirrored `var(--start,left)` and `var(--end,right)`, and in every program `text-align-last` where something is justified |
+| `text_direction` | `direction` and `unicode-bidi: normal` on the element in the view |
+| `wrap` | `text-wrap: balance`, or `white-space: pre` for `.off` |
+| `raise` | `position: relative; bottom` |
+
+The direction of a text isn't that of the page: css-mapping.md says [how both are kept](../../../docs/design/css-mapping.md#text-and-its-directions).
 
 ### Meaning and focus
 
@@ -152,7 +159,7 @@ A program that never changes such an attribute writes it into the HTML. If it do
 | `value_now`, `value_min`, `value_max` | `aria-valuenow`, `aria-valuemin`, `aria-valuemax`, none of them when the first is 0 and the others are equal: nothing was given then. `setRange(el, now, min, max)` if one of them can change |
 | `value_text` | `aria-valuetext`. `value_text` of something without a number (a `combobox`, a `button`, an `img`) is added to `aria-label` after a comma |
 | `level` | the heading's element, or `aria-level` |
-| `checked` | `aria-checked`: `true`, `false`, `mixed`; `aria-pressed` on a `button` |
+| `checked` | `aria-checked`: `true`, `false`, `mixed`; `aria-pressed` on a `button`. An `option` or a `treeitem` does it with `setChosen(el, is)`, which also gives the list around it `aria-multiselectable` while an entry says that it isn't chosen, or two are. What an entry says with a constant only counts once another one changes |
 | `selected` | `aria-selected`; `aria-current=page` on a link; `aria-current=true` where a role has neither |
 | `expanded` | `aria-expanded`, and `aria-haspopup` with the role of a layer that is attached to it |
 | `disabled` | `disabled` on `<button>`, `<input>`, `<textarea>`, `<fieldset>`; otherwise `aria-disabled=true` |
@@ -176,6 +183,7 @@ A program that never changes such an attribute writes it into the HTML. If it do
 | `checked`, `selected` | `.d[aria-checked=true]`, `.d[aria-selected=true]`; or a class that the program sets, if the attribute is another one |
 | `dark` | in values of tokens. Elsewhere `@media(prefers-color-scheme:dark)` and `[data-dark="1"] .d`, or a cell |
 | `reduced_motion` | `@media(prefers-reduced-motion:reduce)` |
+| `can_hover` | `@media(hover:hover)` |
 | `window.width < 600px` | `@media(width<600px)` |
 | `self.width < 600px` | `@container(width<600px)`, where css-mapping.md allows it. The view with `container-type` can't use the rule itself: then it is put into an element of its own with that property, or `self.width` is a cell. In something with `container-type` a browser can't find styles without the layout, so whatever reads a style or gives something the focus also lays out the page. For the to-do list that is one more layout each time a field gets the focus or is removed |
 
@@ -187,7 +195,9 @@ A program that never changes such an attribute writes it into the HTML. If it do
 
 and what it passes on to its layers is set back on the layer: `cursor`, `text-align`, `user-select`, and `font` and `color` if they come from its element (`<button>`) and not from a property.
 
-*Conditions of a view that change the classes of the one around it* are asked for with `:has()`, as in `.p:has(>.d:hover)`. `:has()` can't be in itself. So what must not be inside of `.d` is said again from the outside: `.p:has(>.d:hover):not(:has(>.d:hover .L:hover))`.
+*Conditions of a view that change the classes of the one around it* are asked for with `:has()`, as in `.p:has(>.d:hover)`. `:has()` can't be in itself. So what must not be inside of `.d` is said again from the outside: `.p:has(>.d:hover):not(:has(>.d:hover .L:hover))`. And "there is no `.d` that isn't like this" becomes two selectors: there is no `.d`, or there is one that is like this.
+
+Two views in `.p` may never be there together: two branches of an `if`, or what two calls put into the same slot. Then no rule for one of them looks for the other one, and none for `.p` looks for both. What `.p` says of a view that is there once at most is said by the view itself.
 
 *A press that something has claimed* counts for that view alone. If the program has `drag`, or a gesture that calls `claim`, the rules of `pressed` for views in and around it are `.d:active:not([data-held] *,:has([data-held]))`. The view with `drag` has the class `drag`.
 

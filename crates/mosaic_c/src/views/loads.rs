@@ -1,4 +1,4 @@
-//! `watch` and `async computed`.
+//! `watch`, `async computed` and the title of a page.
 
 use mosaic_ir::CellKind;
 
@@ -11,6 +11,22 @@ use crate::code::value::Fx;
 use crate::items::{Item, Needs, Op};
 
 impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
+    /// Gives the title that the instance says for its window.
+    pub(super) fn title(&mut self) -> Text<'v, 'c, 'p> {
+        let (views, plan) = (self.views, self.plan);
+        let mut t = Text::new(views);
+        let Some(title) = plan.title() else {
+            return t;
+        };
+        if super::plan::waits(views.cx, plan.id, title) {
+            t.line("if (!self->has_size) return NULL;");
+        }
+        t.mark(title.expr.span);
+        let value = t.value(&Site::new(views, plan, 0), title, "title");
+        t.line(&format!("return {};", value.text));
+        t
+    }
+
     /// Starts each `watch` whose value is another one.
     pub(super) fn watch(&mut self) -> Text<'v, 'c, 'p> {
         let (views, plan, cx) = (self.views, self.plan, self.views.cx);
@@ -100,12 +116,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 let ty = plan.comp.cells[*cell].ty;
                 let now = site.read_text(&mut t, *cell);
                 let old = format!("self->{}_for_{i}", load.name);
-                let same = cx.op(&mut t.needs, Op::Same, ty, &old, &now);
+                let same = cx.op(&mut t.needs, Op::Unchanged, ty, &old, &now);
                 tests.push(not(&same));
             }
             let start = self.named(&format!("{}_start", load.name));
             let body = t.aside(1, |t| {
-                t.line(&format!("mos_due({});", cx.at(span)));
+                t.line(&format!("mos_due_load({});", cx.at(span)));
                 t.line(&format!("{start}(self);"));
                 t.line("started = true;");
             });

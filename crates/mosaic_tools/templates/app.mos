@@ -16,15 +16,18 @@ export component App {
   // What can be worked out from that.
   computed left = max(goal - glasses, 0)
 
-  Page(title: "Water today", subtitle: if left == 0 { "Well done!" } else { "$left to go" }) {
-    Flow(gap: space.sm) {
-      for number in 1..goal {
-        Glass(number: number, full: number <= glasses, on click => glasses = number)
+  // Without it, what doesn't fit into a small window couldn't be reached.
+  Scroll(width: .fill, height: .fill) {
+    Page(title: "Water today", subtitle: if left == 0 { "Well done!" } else { "$left to go" }) {
+      Flow(gap: space.sm) {
+        for number in 1..goal {
+          Glass(number: number, full: number <= glasses, on click => glasses = number)
+        }
       }
-    }
-    Row(gap: space.sm) {
-      Button(use Primary, icon: .plus, on click => glasses += 1) { "Drink a glass" }
-      Button(disabled: glasses == 0, on click => glasses = 0) { "Start again" }
+      Row(gap: space.sm) {
+        Button(use Primary, icon: .plus, on click => glasses += 1) { "Drink a glass" }
+        Button(disabled: glasses == 0, on click => glasses = 0) { "Start again" }
+      }
     }
   }
 }

@@ -184,13 +184,23 @@ struct S {
   async static func a() { }
   mutating pure func b() { }
   pure static async func c() { }
+  const   static func d() { }
+  const e = 1
+  const pure = 2
+  const pure func f() { }
 }
+const func g() { }
 ---
 struct S {
   async static func a() {}
   mutating pure func b() {}
   async static pure func c() {}
+  static const func d() {}
+  const e = 1
+  const pure = 2
+  const pure func f() {}
 }
+const func g() {}
 
 === structs
 struct Empty { }
@@ -232,8 +242,8 @@ enum Phase {
 }
 enum Many { case first_of_them  case second_of_them  case third_of_them  case fourth_of_them  case fifth_of_them }
 ---
-enum Mode { case light  case dark }
-enum Mode2 { case light  case dark }
+enum Mode { case light, case dark }
+enum Mode2 { case light, case dark }
 enum Phase {
   case idle
   case failed(reason: string, code: int)
@@ -288,6 +298,7 @@ export component Player<T:Equatable>{
   mount needs {net} { b() }
   func f()=1
   semantics(role: .button)
+  page( title:title,listed:false )
   Row{Text(title)}
   spec { given track.id>0  assert !open  budget 2ms on phone }
 }
@@ -312,6 +323,7 @@ export component Player<T: Equatable> {
   mount needs { net } { b() }
   func f() = 1
   semantics(role: .button)
+  page(title: title, listed: false)
   Row { Text(title) }
   spec {
     given track.id > 0
@@ -370,7 +382,7 @@ component C {
   A(on click => a(), on key(k) { return false }, on hover(inside) { hot = inside }, on drag {})
   A(on click => open = !open)
   A(on click => if open { close() })
-  A(on click => match a { case b => c  case d => e })
+  A(on click => match a { case b => c, case d => e })
   A(on pointer_move(p) {
     a()
     b()
@@ -403,9 +415,22 @@ component C {
   Box(
     use Large,
     use Tinted(color.red),
-    when hovered && !pressed { set opacity = 50%  set color = raw #ff0000 },
+    when hovered && !pressed { set opacity = 50%; set color = raw #ff0000 },
     when a {},
     id: "x",
+  )
+}
+
+=== raw in a branch
+component C {
+  Box(pad: if a{raw   7px}else{space.sm}, gap: match b{case none=>raw 3px
+    case _{raw -(1px+x)}})
+}
+---
+component C {
+  Box(
+    pad: if a { raw 7px } else { space.sm },
+    gap: match b { case none => raw 3px, case _ { raw -(1px + x) } },
   )
 }
 
@@ -492,7 +517,7 @@ func f() {
 }
 ---
 func f() {
-  match a { case b => c()  case d => e() }
+  match a { case b => c(), case d => e() }
   match a {
     case b => c()
     case d => e()
@@ -511,7 +536,7 @@ func f() {
     case -1..<2 {}
     case _ => if a { b } else { c }
   }
-  let x = match a { case b => c  case d => e }
+  let x = match a { case b => c, case d => e }
   let message = match self {
     case declined => "The bank declined the payment"
     case offline => "No internet connection"
@@ -647,7 +672,7 @@ const i = xs.map(x => x + 1, y => {
   return z
 })
 const j = xs.sorted(by: a => a.name)
-const k = x => match x { case a => b  case c => d }
+const k = x => match x { case a => b, case c => d }
 
 === chains
 const a = xs.filter(x => x > 1).map(x => x * 2)
@@ -819,14 +844,14 @@ template Primary for Button {
   set background = color.accent
   set pad = raw 3px
   when hovered { set opacity = 50% }
-  when a { set b = 1  set c = 2 }
+  when a { set b = 1; set c = 2 }
   use Large
 }
 template Tinted(tint: Color) for Box {
   set color = tint
 }
 theme Dark: Base {
-  color { accent = #ffffff  text = #000000 }
+  color { accent = #ffffff, text = #000000 }
   space { sm: px = 8px }
   use Primary(1) for Button
   func shade(x: Color) -> Color = x
@@ -1037,4 +1062,224 @@ service s {
   private async computed c = d()
   /// Doc.
   private func e()
+}
+
+=== a try at the end of a key
+func f() -> int? { let a = [ b? :1,c()?:2 ] }
+---
+func f() -> int? { let a = [b?: 1, c()?: 2] }
+
+=== defaults of what a case holds
+enum Block { case heading(words:string,number:string="",int=2)
+  case line(int  =  3,) }
+---
+enum Block { case heading(words: string, number: string = "", int = 2), case line(int = 3) }
+
+=== names in a function type
+type G=async(a:int,(string),rest:List<int>,)->void
+struct A { cell:((left:int , right  :  int)->int)? }
+---
+type G = async (a: int, (string), rest: List<int>) -> void
+struct A { cell: ((left: int, right: int) -> int)? }
+
+=== cases on one line, with every separator
+enum A { case a  case b }
+enum B { case a, case b }
+enum C { case a; case b; }
+enum D { case a case b, }
+enum E { case a,case b(x:int,y:int),case c(string,), }
+enum F { case a }
+enum G { case a, }
+enum H { }
+---
+enum A { case a, case b }
+enum B { case a, case b }
+enum C { case a, case b }
+enum D { case a, case b }
+enum E { case a, case b(x: int, y: int), case c(string) }
+enum F { case a }
+enum G { case a }
+enum H {}
+
+=== cases on lines of their own, with every separator
+enum A {
+  case a,
+  case b(x: int, y: int),
+}
+enum B {
+  case a;
+  case b
+}
+enum C { case a,
+  case b }
+enum D { case a, case b, func c() -> int = 1 }
+struct E { a: int; b: int, }
+---
+enum A {
+  case a
+  case b(x: int, y: int)
+}
+enum B {
+  case a
+  case b
+}
+enum C { case a, case b }
+enum D {
+  case a
+  case b
+  func c() -> int = 1
+}
+struct E { a: int, b: int }
+
+=== arms on one line, with every separator
+func f(n: int) -> int {
+  match n { case 0 => 1  case _ => 2 }
+  match n { case 0 => 1, case _ => 2 }
+  match n { case 0 => 1; case _ => 2; }
+  match n { case 0 => 1 case _ => 2, }
+  match n { case 0 { 1 }, case 1 { 2 } case _ { } }
+  match n {
+    case 0 => 1,
+    case _ => 2,
+  }
+  match n { case 0 => 1, }
+}
+---
+func f(n: int) -> int {
+  match n { case 0 => 1, case _ => 2 }
+  match n { case 0 => 1, case _ => 2 }
+  match n { case 0 => 1, case _ => 2 }
+  match n { case 0 => 1, case _ => 2 }
+  match n { case 0 { 1 }, case 1 { 2 }, case _ {} }
+  match n {
+    case 0 => 1
+    case _ => 2
+  }
+  match n { case 0 => 1 }
+}
+
+=== what an arm can hold
+func f(n: E) {
+  match n { case a => g(1, 2), case b(x, y) => [x, y], case c => ["a": 1, "b": 2], case _ => (1, 2) }
+  match n { case a => x => x + 1, case b => (x, y) => x + y, case _ => () => {} }
+  match n { case a => match m { case c => 1, case d => 2 }, case b => 3 }
+}
+---
+func f(n: E) {
+  match n { case a => g(1, 2), case b(x, y) => [x, y], case c => ["a": 1, "b": 2], case _ => (1, 2) }
+  match n { case a => x => x + 1, case b => (x, y) => x + y, case _ => () => {} }
+  match n { case a => match m { case c => 1, case d => 2 }, case b => 3 }
+}
+
+=== guards, statements and assignments in arms
+func f(n: E) {
+  match n { case a(x) if x > 1 => 1, case b | c if g(1, 2) => 2, case _ => 3 }
+  match n { case a => return, case b => return 1, case c => break, case d => x = 1, case _ => let y = 2 }
+  for x in xs { match x { case a => continue, case b => x += 1, case _ => if y { 1 } else { 2 } } }
+}
+---
+func f(n: E) {
+  match n { case a(x) if x > 1 => 1, case b | c if g(1, 2) => 2, case _ => 3 }
+  match n { case a => return, case b => return 1, case c => break, case d => x = 1, case _ => let y = 2 }
+  for x in xs {
+    match x { case a => continue, case b => x += 1, case _ => if y { 1 } else { 2 } }
+  }
+}
+
+=== a match between other things
+func f(n: int) {
+  g(match n { case 0 => 1, case _ => 2 }, match n { case 0 => 1  case _ => 2, }, 3)
+  let a = [match n { case 0 => 1, case _ => 2 }, 3]
+  let b = Point(x: match n { case 0 => 1, case _ => 2 }, y: 3)
+  let c = match n { case 0 => 1, case _ => 2 } + 1
+  let d = "${match n { case 0 => 1, case _ => 2 }} and ${n}"
+}
+---
+func f(n: int) {
+  g(match n { case 0 => 1, case _ => 2 }, match n { case 0 => 1, case _ => 2 }, 3)
+  let a = [match n { case 0 => 1, case _ => 2 }, 3]
+  let b = Point(x: match n { case 0 => 1, case _ => 2 }, y: 3)
+  let c = match n { case 0 => 1, case _ => 2 } + 1
+  let d = "${match n { case 0 => 1, case _ => 2 }} and ${n}"
+}
+
+=== rules of a style on one line, with every separator
+component C {
+  Box(when hovered { set opacity = 50%  set radius = 4px }, when pressed { set opacity = 50%; set radius = 4px; })
+  Box(when a { use Large set radius = f(1, 2) }, when b { set color = red; when c { set opacity = 1; set radius = 2px } })
+}
+template T for Box { when hovered { set opacity = 50%
+  set radius = 4px } }
+---
+component C {
+  Box(
+    when hovered { set opacity = 50%; set radius = 4px },
+    when pressed { set opacity = 50%; set radius = 4px },
+  )
+  Box(
+    when a { use Large; set radius = f(1, 2) },
+    when b { set color = red; when c { set opacity = 1; set radius = 2px } },
+  )
+}
+template T for Box {
+  when hovered { set opacity = 50%; set radius = 4px }
+}
+
+=== the values of a theme on one line, with every separator
+theme A {
+  color { accent = #ff0000  focus = #00ff00 }
+  color { accent = #ff0000, focus = #00ff00 }
+  color { accent = #ff0000; focus = #00ff00; }
+  color { accent = #ff0000 focus = #00ff00, }
+  space {
+    sm = 8px,
+    md: px = 16px,
+  }
+}
+---
+theme A {
+  color { accent = #ff0000, focus = #00ff00 }
+  color { accent = #ff0000, focus = #00ff00 }
+  color { accent = #ff0000, focus = #00ff00 }
+  color { accent = #ff0000, focus = #00ff00 }
+  space {
+    sm = 8px
+    md: px = 16px
+  }
+}
+
+=== functions as the values of a theme
+theme A {
+  motion { fade = f(1, 2), ease = x => x * x, both = (x, y) => max(x, y), none_of_them = () => 1 }
+  motion { ease = x => match x { case 0 => 1, case _ => 2 }, last = () => let a = 1, more = 2, end = () => g() }
+  size { small = 1px } func double(x: px) -> px = x * 2
+}
+---
+theme A {
+  motion { fade = f(1, 2), ease = x => x * x, both = (x, y) => max(x, y), none_of_them = () => 1 }
+  motion {
+    ease = x => match x { case 0 => 1, case _ => 2 }
+    last = () => let a = 1
+    more = 2
+    end = () => g()
+  }
+  size { small = 1px }
+  func double(x: px) -> px = x * 2
+}
+
+=== values of a theme that take two lines
+theme A {
+  color { accent = #ff0000, focus = f(1, 2), background = #ffffff, foreground = #000000, border = #cccccc }
+  motion { ease = x => { let y = x; return y }, last = 1 }
+}
+---
+theme A {
+  color { accent = #ff0000, focus = f(1, 2), background = #ffffff, foreground = #000000, border = #cccccc }
+  motion {
+    ease = x => {
+      let y = x
+      return y
+    }
+    last = 1
+  }
 }

@@ -339,6 +339,55 @@ fn tests_run_in_the_languages_of_the_program() {
     );
 }
 
+/// The state of the fonts goes the same way as the locale, next to it. Nobody provides it, so tests and constants have the first one.
+#[test]
+fn fonts_are_handed_on_too() {
+    let mut m = Made::new();
+    let fonts = m.b.intrinsic("fonts_now", &[], T::INT);
+    let params = [("text", T::STR), ("fonts", T::INT)];
+    let size = m.b.intrinsic("text_size", &params, T::INT);
+    let measure = m.b.func("measure", &[("n", T::INT)], T::INT, |f| {
+        f.call(size, vec![string("a"), f.call(fonts, vec![])])
+    });
+    let (text, current) = (m.text, m.current);
+    let both = m.b.func("both", &[("n", T::INT)], T::STR, |f| {
+        f.call(text, vec![f.call(measure, vec![f.param(0)])])
+    });
+    let sized = make(ExprKind::Call(measure, vec![], vec![int(1)]), T::INT);
+    let first = m.b.global("first", sized);
+    let page = m.b.component("Page");
+    m.show(page, ROOT, both, 1);
+    let same = m.b.code(|f| f.call(current, vec![]));
+    let inside = m.provide(page, ROOT, same);
+    m.show(page, inside, both, 2);
+    let func = m.b.func("a test", &[], T::VOID, |f| {
+        let read = make(ExprKind::Global(first), T::INT);
+        let sum = add(f.call(measure, vec![int(1)]), read);
+        let (_, set) = f.bind("size", sum);
+        steps(vec![set])
+    });
+    m.b.program.funcs[func].is_async = true;
+    m.b.program.tests.push(Test {
+        name: "a test".into(),
+        func,
+        services: vec![],
+        contexts: vec![],
+        span: Span::default(),
+    });
+    has(
+        &m.done(),
+        &[
+            "(n: int, fonts: int) -> int pure = text_size(\"a\", fonts)",
+            "(n: int, locale: Locale, fonts: int) -> string pure = text(measure(n, fonts), locale)",
+            "environment @fonts: int of fonts",
+            "(1, @locale.3, @fonts)",
+            "(2, @locale.0, @fonts)",
+            "(fonts: int) -> int pure = measure(1, fonts)",
+            "let fonts = 0",
+        ],
+    );
+}
+
 /// Texts for cases that a program never makes are none of its words, unless they can come from elsewhere.
 #[test]
 fn words_are_those_that_can_be_reached() {

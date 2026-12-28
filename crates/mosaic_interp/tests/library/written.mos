@@ -1,0 +1,35 @@
+//! Lists, maps and tuples that are written out beside `==`, which take on the type of the other side.
+
+struct Point {
+  average: float?
+  tags: Set<string>
+  at: (float, int?)
+}
+
+func points() -> List<Point> = [
+  Point(average: 0.5, tags: ["b", "a", "b"], at: (1.0, 2)),
+  Point(average: none, tags: [], at: (0.5, none)),
+]
+
+test "lists of optionals" {
+  let all = points()
+  expect all.map(p => p.average) == [0.5, none]
+  expect [0.5, 1.5] != all.map(p => p.average)
+  expect all.take(1).map(p => p.average) == [0.5]
+}
+
+test "sets, in any order" {
+  let first = points()[0]
+  expect first.tags == ["a", "b"]
+  expect ["b", "a", "a"] == first.tags
+  expect first.tags != ["a"]
+}
+
+test "tuples and maps" {
+  let all = points()
+  let half = 0.5
+  expect all[0].at == (1, 2)
+  expect (half, none) == all[1].at
+  let known: Map<string, float?> = ["a": 0.5, "b": none]
+  expect known == ["b": none, "a": half]
+}

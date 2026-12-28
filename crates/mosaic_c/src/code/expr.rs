@@ -1,6 +1,6 @@
 //! Expressions.
 
-use mosaic_ir::{Expr, ExprKind, JsonOp, Ty, TyId};
+use mosaic_ir::{Const, Expr, ExprKind, JsonOp, Ty, TyId};
 
 use super::args::Want;
 use super::value::{Fx, Own, Stops, Val};
@@ -16,6 +16,12 @@ impl<'p> Fun<'_, 'p> {
             return Val::constant("0", Own::Plain);
         }
         match &e.kind {
+            ExprKind::Const(Const::Bytes(_)) => {
+                let val = self.static_value(e);
+                val.unwrap_or_else(|| {
+                    Val::constant(self.cx.empty(&mut self.needs, e.ty), Own::Static)
+                })
+            }
             ExprKind::Const(value) => self.constant(e.ty, value),
             _ if self.starts_task(e) => self.spawn(e, e),
             ExprKind::Local(id) => self.read_local(*id, e),
@@ -66,6 +72,13 @@ impl<'p> Fun<'_, 'p> {
             ExprKind::CallMut(func, _, place, args) => self.call_mut(*func, place, args, e),
             ExprKind::CallValue(callee, args) => self.call_value(callee, args, e),
             ExprKind::Closure(func, captures) => self.closure(*func, captures, e),
+            ExprKind::Background(..) | ExprKind::Known(_) => {
+                self.problem(
+                    e.span,
+                    "`in_background` isn't supported in compiled programs yet",
+                );
+                Val::constant("0", Own::Plain)
+            }
             ExprKind::Block(..) | ExprKind::If(..) | ExprKind::Match(..) => self.branching(e),
             ExprKind::Try { value, wrap } => self.try_(value, *wrap, e),
             ExprKind::Await(of) => self.await_(of, e),

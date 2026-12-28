@@ -21,7 +21,7 @@ They are often the same, but not for what is passed to another component: in `Ca
 
 Members can be written in any order and mixed with views. A member can be used before the place where it is declared; the first value of a `state` is the exception (#sec("components-state")).
 
-*Names.* The members of a component share one set of names. Within the component a name means, in this order: a local name or parameter; a group of tokens such as `color` (#sec("style-tokens")); a member; a name of the module (#sec("declarations-lookup")).
+*Names.* The members of a component share one set of names. Within the component a name means, in this order: a local name or parameter; a member; a group of tokens such as `color` (#sec("style-tokens")); a name of the module (#sec("declarations-lookup")). If a member has the name of a group, `color.accent` is still the token, provided that the group has one called `accent`. Everything else, such as `color` alone or `color.faded(50%)`, means the member.
 `self.name` always means the member. `self` alone isn't a value.
 
 #error-rule("component.duplicate_member")[Two members have the same name.]
@@ -29,13 +29,14 @@ Members can be written in any order and mixed with views. A member can be used b
 
 *The root view.* The views in the body of a component are its root block. It must show exactly one thing, the #term("root view")[root view]:
 
-+ Of the statements among the members, exactly one isn't a `let`. This is the root statement.
++ Of the statements among the members, exactly one isn't a `let`. This is the root statement. A component with a `mount` or a `watch` can do without: it works in the background and shows nothing.
 + The root statement is a call of a component, a string, a call of a function that returns a `View` and whose own result fits this list, or an `if`, `match` or `provide`.
 + Each block of such an `if`, `match` or `provide` holds `let`s and at most one other statement, which fits this list too.
 
-A branch without a view is allowed. The instance then shows nothing, but it exists, with its state, tasks and watches.
+A branch without a view is allowed. The instance then shows nothing, but it exists, with its state, tasks and watches. It takes no place, and the `gap` of a container isn't put around it.
 
-#error-rule("component.root")[A component shows no view, two views next to each other, a `for`, or a `View` that was passed to it, where its root view belongs.]
+#error-rule("component.root")[A component without `mount` and `watch` shows no view, or one has two views next to each other, a `for`, or a `View` that was passed to it, where its root view belongs.]
+#error-rule("component.endless")[A component always shows itself, directly or through other components. What stands in an `if`, in a `for`, in a `match` with several arms or in a call of another component isn't shown always.]
 
 #example[The first component is right. The second one needs a `Column` around its views.
 ```mosaic
@@ -45,7 +46,7 @@ component Notice {
 }
 ```
 ```mosaic-part
-component Pair { "one"  "two" }        // error component.root
+component Pair { "one"; "two" }        // error component.root
 ```]
 
 === Making and removing instances <components-life>
@@ -63,7 +64,7 @@ component Pair { "one"  "two" }        // error component.root
 What needs the size of the instance waits until it is known (#sec("execution-size")).
 
 #algorithm("Remove an instance", takes: [an instance])[
-  + Remove what its views show, from last to first, and each thing's contents before the thing itself.
+  + Remove the instances in its views, from last to first, in the same way (#sec("execution-life")).
   + Cancel its tasks, the newest first (#sec("async-cancellation")).
   + Send `disappear` to the views it owned that listen to it, in reverse tree order.
   + Run the `defer`s of every `mount` that has ended, the last `mount` first, and in it the last `defer` first.
@@ -162,7 +163,14 @@ A call of an event runs like this:
 Events can be called from handlers, functions, `watch`, `mount` and tasks, but not while a value is computed or views are made (#sec("statements-purity")).
 The name of an event without a call is a function value, as in `run: retry`. Calling that function calls the event.
 
+`back != none` and `back == none` say whether an event declared with `?` is handled. The value is a `bool` that belongs to the call of the component, and can be read wherever a property can, except in the default of one.
+
+- It is `true` if the call has a handler for the event, whatever that handler does.
+- A handler that does nothing but call an optional event of the component that it is written in, as `on back => back()` does, only counts if that event is handled. So a component can pass an event on without claiming that somebody listens.
+- An event without `?` is never `none`, and asking is an error.
+
 #error-rule("event.unhandled")[A call of a component has no handler for an event that isn't optional.]
+#error-rule("event.unheard", severity: "warning")[An event is called directly in a `defer` that stands directly in the block of a `mount`, or in the handler of `disappear` for a view that is there as long as the component: a view that isn't in an `if`, `match`, `for` or in the children of another component. By then the component is removed (#sec("execution-life")).]
 #error-rule("event.unknown")[A handler names an event that neither the component nor a view has.]
 #error-rule("event.duplicate")[Two handlers for the same event are in one call.]
 #error-rule("event.parameters")[A handler has more parameters than the event.]
@@ -268,9 +276,9 @@ In words: reading a computed value gives what its expression gives at that momen
 
 - `e` is pure. It may use everything in the component except `await`.
 - `e` is evaluated only when something reads the value. A computed value that nothing reads can't stop the program.
-- Computed values, defaults of properties, and the functions they call can't need each other in a circle.
+- Computed values, defaults of properties, and the functions they call can't need each other in a circle. Every use in the text counts, also one that is never reached.
 
-#error-rule("computed.cycle")[A computed value or a default needs its own value, directly or through others. The compiler follows every use in the text, also one that would never run.]
+#error-rule("computed.cycle")[A computed value or a default needs its own value, directly or through others. The compiler follows every use in the text, also one that would never run. In a type, only uses of `self` count: a tree can add up the sizes of its children.]
 
 #choice[An implementation may keep the value until something that it was made from changes, and may evaluate `e` again at any time. Only `print` shows the difference.]
 
@@ -378,3 +386,41 @@ If `running` is `true` from the start, nothing counts: a `watch` doesn't run for
 Its arguments are the universal arguments of the group "Meaning" (#sec("views-arguments")). They act as if they were the last arguments of the root view, whichever is shown: they win over what the root view sets itself, and arguments where the component is used win over them.
 
 #error-rule("component.semantics")[A component has more than one `semantics`, or one with an argument that isn't in the group "Meaning".]
+
+== Page <components-page>
+
+`page(title: "Menu", description: "What we cook this month.")` says what is true of the page that the component is shown on. A page is what a window shows. This has no layout and no effect, and each argument can be left out.
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Argument][Type][Meaning],
+  [`title`], [`string`], [The title of the window, on every target],
+  [`description`], [`string`], [What the page is about, in a sentence or two, for search engines and wherever people link to it],
+  [`picture`], [`image?`], [What is shown where people link to it. `none` means that there is no picture],
+  [`listed`], [`bool`], [`false`: search engines don't list the page],
+  [`about`], [`Json?`], [Structured data, as search engines read it],
+  [`also`], [`List<string>`], [Addresses of other forms of the page, such as `/feed.xml`],
+)
+
+*Which one counts.* For each fact, the last component in tree order that says it. A component comes before what it shows, so an inner one wins over the one around it. If no component says a `title`, it is that of the window (#sec("apps-windows")).
+At the end of each turn, a window whose title is another one now gets it. The other facts are for whoever reads the page as a file: a running program doesn't change them.
+
+`page` is a word only in front of a bracket at the start of a member. Everything else can have this name, also a property.
+
+#error-rule("component.page")[A component has more than one `page`, or one with an argument that isn't in this table or has no name.]
+
+#example[The window is called "Mail", "(2) Mail" while there are two unread letters, and "Rice that never sticks" while that letter is open.
+```mosaic
+component Mail {
+  state unread = 2
+  state open: string? = none
+  page(title: if unread == 0 { "Mail" } else { "($unread) Mail" })
+  if let name = open { Letter(name) } else { Text("Choose a letter") }
+}
+
+component Letter {
+  property name: string
+  page(title: name)
+  Heading(name)
+}
+```]

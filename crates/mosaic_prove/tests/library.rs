@@ -95,6 +95,18 @@ fn compile(name: String, mut project: Project) -> Example {
     }
 }
 
+/// No component may take longer than this, on a computer that is several times slower than usual.
+const LONGEST: Duration = Duration::from_secs(20);
+
+/// Components of the examples with a `spec` that isn't decided, and why.
+const OPEN: [&str; 3] = [
+    // Whether one can play from every state: a game has too many.
+    "apps/stack/src/main.mos Main",
+    // The contrast of colors that are data.
+    "ports/syncups/src/meeting_card.mos MeetingCard",
+    "ports/syncups/src/sync_ups_list.mos SyncUpCard",
+];
+
 /// The library by itself, and all examples. Generic components of the library are only in programs that use them.
 fn examples() -> Vec<Example> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
@@ -213,6 +225,9 @@ fn look_at_all(jobs: &[Job<'_>], options: Options) -> Vec<Said> {
     });
     let mut all = all.into_inner().expect("no thread stopped");
     all.sort_by_key(|said| std::cmp::Reverse(said.time));
+    let slow = all.iter().take_while(|said| said.time > LONGEST);
+    let slow: Vec<_> = slow.map(|said| (&said.name, said.time)).collect();
+    assert!(slow.is_empty(), "these take too long: {slow:#?}");
     println!("The slowest ones:");
     for said in all.iter().take(8) {
         println!("  {}: {:?}", said.name, said.time);
@@ -256,8 +271,8 @@ fn examples_do_what_they_say() {
     let refuted = with(&all, "spec.refuted");
     let unknown = with(&all, "spec.unknown");
     println!("{} looked at", all.len());
-    assert!(
-        refuted.is_empty() && unknown.is_empty(),
-        "{refuted:#?}\n{unknown:#?}"
-    );
+    assert!(refuted.is_empty(), "{refuted:#?}");
+    let is_open = |name: &&str| OPEN.iter().any(|open| name.ends_with(open));
+    let new: Vec<_> = unknown.into_iter().filter(|name| !is_open(name)).collect();
+    assert!(new.is_empty(), "{new:#?}");
 }

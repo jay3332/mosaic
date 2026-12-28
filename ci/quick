@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Checks the code while you work on it, and says so when something was not checked in full.
+
+    ci/quick                     all crates with blaze; without it, the crates with changes and those that use them
+    ci/quick mosaic_ir           without blaze: this crate and those that use it
+    ci/quick --cargo [crate]     as if blaze weren't there, for when it refuses something that is right
+
+What blaze can't check in full goes to cargo. It ends with 0 only if everything was checked in full.
+
+This isn't the check before a push: it looks at no tests, no lints, only the default features, and only the code for this
+computer's system. `docs/work/fast-builds.md` says more.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LEFT_OUT = "Tests, lints, other features and other systems were not looked at."
+
+
+def users():
+    """For each crate of the workspace, itself and the crates that use it, directly or through others."""
+    command = ["cargo", "metadata", "--no-deps", "--format-version", "1"]
+    packages = json.loads(subprocess.run(command, cwd=ROOT, capture_output=True, check=True).stdout)["packages"]
+    direct = {p["name"]: set() for p in packages}
+    for p in packages:
+        for d in p["dependencies"]:
+            # What only tests use isn't checked here.
+            if d["name"] in direct and d["kind"] != "dev":
+                direct[d["name"]].add(p["name"])
+    every = {}
+    for name in direct:
+        found, new = {name}, [name]
+        while new:
+            more = direct[new.pop()] - found
+            found |= more
+            new += more
+        every[name] = found
+    return every
+
+
+def changed(names):
+    """The crates with changes that aren't committed. The build scripts of some read folders next to the crates."""
+    command = ["git", "status", "--porcelain", "-uall", "--no-renames"]
+    lines = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
+    read_by = {"std": "mosaic_check", "examples": "mosaic_tools", "skills": "mosaic_mcp"}
+    found = set()
+    for path in (line[3:].strip('"') for line in lines):
+        folder, _, rest = path.partition("/")
+        if path in ("Cargo.toml", "Cargo.lock"):
+            return set(names)
+        found.add(rest.split("/")[0] if folder == "crates" else read_by.get(folder))
+    return found & set(names)
+
+
+def blaze():
+    """Runs it on the whole workspace. Its exit status, and the crates in which it stopped."""
+    place = shutil.which("blaze") or str(Path.home() / ".blaze/bin/blaze")
+    process = subprocess.Popen(
+        [place, "check", "."], cwd=ROOT, text=True, errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    )
+    said = []
+    for line in process.stdout:
+        said.append(line)
+        print(line, end="", flush=True)
+    return process.wait(), set(re.findall(r"crates/(\w+)/", "".join(l for l in said if "-->" in l)))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("crates", nargs="*", metavar="crate")
+    parser.add_argument("--cargo", action="store_true", help="don't use blaze")
+    asked = parser.parse_args()
+
+    every = users()
+    if unknown := set(asked.crates) - set(every):
+        sys.exit("no such crate: " + ", ".join(sorted(unknown)))
+
+    has_blaze = shutil.which("blaze") or (Path.home() / ".blaze/bin/blaze").exists()
+    if has_blaze and not asked.cargo:
+        status, stopped = blaze()
+        if status == 0:
+            print(f"\nChecked in full with blaze: all {len(every)} crates. {LEFT_OUT}")
+            return 0
+        if status == 1:
+            print("\nBlaze found mistakes. If you think that it is wrong: ci/quick --cargo <crate>")
+            return 1
+        # Where it stopped, it knows nothing of the crates above either.
+        stopped &= set(every)
+        crates = set().union(*(every[c] for c in stopped)) if stopped else set(every)
+        print(f"\nBlaze did not check in full: {', '.join(sorted(crates))}. Cargo goes on with these.\n", flush=True)
+    else:
+        crates = set().union(*(every[c] for c in set(asked.crates) or changed(every)))
+        if not crates:
+            print("No crate has changes. Name one to check it with those that use it.")
+            return 0
+
+    status = subprocess.run(["cargo", "check", *(word for c in sorted(crates) for word in ("-p", c))], cwd=ROOT).returncode
+    if status:
+        print("\nNot checked in full: cargo doesn't look at crates that use one with mistakes.")
+        return 1
+    print(f"\nChecked in full with cargo: {', '.join(sorted(crates))}. {LEFT_OUT}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

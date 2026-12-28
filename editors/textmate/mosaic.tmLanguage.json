@@ -1489,6 +1489,10 @@
           }
         },
         {
+          "match": "(?<![\\w.$])const(?=[ \\t]+func\\b)",
+          "name": "storage.modifier.mosaic"
+        },
+        {
           "match": "(?<![\\w.$])(const)[ \\t]+([\\p{L}_]\\w*)",
           "captures": {
             "1": {
@@ -1516,6 +1520,14 @@
           "captures": {
             "1": {
               "name": "storage.type.semantics.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?:^|(?<=[{};]))\\s*(page(?=\\([ \\t]*(?:$|[\\p{L}_]+:)))",
+          "captures": {
+            "1": {
+              "name": "storage.type.page.mosaic"
             }
           }
         },

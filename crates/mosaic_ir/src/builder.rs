@@ -98,6 +98,7 @@ impl Builder {
                     name: (*name).into(),
                     ty: *ty,
                     default: None,
+                    has_other_default: false,
                     is_private: false,
                 })
                 .collect(),
@@ -119,6 +120,7 @@ impl Builder {
                 .map(|(name, payload)| Case {
                     name: (*name).into(),
                     payload: payload.iter().map(|ty| (None, *ty)).collect(),
+                    defaults: Vec::new(),
                 })
                 .collect(),
             span: Span::default(),
@@ -214,6 +216,7 @@ impl Builder {
             funcs: Vec::new(),
             watches: Vec::new(),
             mounts: Vec::new(),
+            page: Vec::new(),
             blocks: [Block {
                 parent: None,
                 params: Vec::new(),

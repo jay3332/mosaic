@@ -11,7 +11,7 @@ enum SaleState {
     case sent => "Sent"
     case late => "Late"
   }
-  computed tone: Tone = match self { case late => .danger  case sent => .success  case _ => .neutral }
+  computed tone: Tone = match self { case late => .danger, case sent => .success, case _ => .neutral }
 }
 
 const orders = [

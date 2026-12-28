@@ -1,19 +1,19 @@
-//! Evaluating constants and themes of a checked program, to find what would stop it, and what tokens look like.
+//! Evaluating constants and themes of a checked program, to find what would stop it, what tokens look like, and which files it opens.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use mosaic_base::{Idx, IndexVec, Span};
+use mosaic_base::{Idx, IndexVec, Span, Symbol};
 
-use super::constants::{global_order, globals_of};
+use super::constants::{global_order, globals_of, is_small};
 use super::eval::{Eval, Stop};
 use super::value::{Value, to_expr};
 use crate::{
-    CellKind, Code, CompId, Expr, ExprKind, FuncId, GlobalId, Program, StmtKind, TokenId,
+    CellKind, Code, CompId, Const, Expr, ExprKind, FuncId, GlobalId, Program, StmtKind, TokenId,
     visit::each_expr,
 };
 
 /// How many calls and rounds of loops the specification asks an implementation to do for one constant (appendix D).
-pub const MOST_WORK: u64 = 10_000_000;
+pub const MOST_WORK: u64 = 2_000_000;
 
 /// Why a program would stop.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,18 +37,47 @@ pub enum Outcome {
     Done,
     /// The program would stop. The first place is where, and each other one is around it or calls the one before.
     Stops(Vec<Span>, Why),
-    /// It is too much work, or something in it can't be evaluated here.
+    /// Something in it can't be evaluated here.
     Unknown,
+    /// It needs more calls and rounds of loops than the limit.
+    TooMuch,
     /// The same, because a call depends on type arguments. After [`crate::mono`] it may be known.
     Generic,
 }
 
+/// A call of a function that opens a file of the package, such as `asset("photos/$name")`, with the path that came out.
+pub struct Opening<'a> {
+    /// The function.
+    pub func: FuncId,
+    /// The path.
+    pub path: &'a str,
+    /// The call.
+    pub span: Span,
+    /// The calls that led there, the outermost first. The last ones can be around the call.
+    pub calls: &'a [Span],
+}
+
+/// Opens files for an [`Evaluator`], which reads none itself.
+pub trait Files: Sync {
+    /// Whether this function takes the path of a file.
+    fn opens(&self, func: FuncId) -> bool;
+    /// Whether the path of this call is still to be found out. Otherwise its argument is a constant that names something the program comes with.
+    fn is_computed(&self, call: Span) -> bool;
+    /// What such a call gives, as an expression made of constants and of calls whose path is known. `None` if there is nothing. Whoever opens
+    /// files remembers why.
+    fn open(&self, opening: &Opening<'_>) -> Option<Expr>;
+}
+
 /// Evaluates constants and conditions, with a limit for the work of each.
 pub struct Evaluator<'a> {
-    program: &'a Program,
-    globals: Vec<Option<Value>>,
-    most: u64,
+    pub(super) program: &'a Program,
+    /// Values of constants that were evaluated and have one.
+    pub(super) globals: Vec<Option<Value>>,
+    /// What came out for the constants that were evaluated.
+    seen: Vec<Option<Outcome>>,
+    pub(super) most: u64,
     language: Option<&'a str>,
+    files: Option<&'a dyn Files>,
 }
 
 impl<'a> Evaluator<'a> {
@@ -58,9 +87,17 @@ impl<'a> Evaluator<'a> {
         Self {
             program,
             globals: vec![None; program.globals.len()],
+            seen: vec![None; program.globals.len()],
             most,
             language: None,
+            files: None,
         }
+    }
+
+    /// Opens files where the path is computed. Without this, nothing that needs one has a value.
+    pub fn with_files(mut self, files: &'a dyn Files) -> Self {
+        self.files = Some(files);
+        self
     }
 
     /// Evaluates what somebody sees who reads the language with this tag. Otherwise nothing that depends on the language has a value.
@@ -86,12 +123,18 @@ impl<'a> Evaluator<'a> {
             &self.globals,
             self.most,
             |eval| {
-                eval.language = self.language;
+                self.prepare(eval);
                 prepare(eval);
             },
             run,
         );
         outcome(eval, result)
+    }
+
+    /// Says what is known besides the program and its constants.
+    pub(super) fn prepare(&self, eval: &mut Eval<'a>) {
+        eval.language = self.language;
+        eval.files = self.files;
     }
 
     /// Evaluates constants and those that they need, and gives what comes out for each, in an order in which every constant
@@ -102,22 +145,55 @@ impl<'a> Evaluator<'a> {
     ) -> Vec<(GlobalId, Outcome)> {
         let order = global_order(self.program, roots);
         let outcomes = order.into_iter().map(|id| {
+            if let Some(seen) = &self.seen[id.index()] {
+                return (id, seen.clone());
+            }
             let (outcome, value) = self.value(&self.program.globals[id].value);
             self.globals[id.index()] = value;
+            self.seen[id.index()] = Some(outcome.clone());
             (id, outcome)
         });
         outcomes.collect()
     }
 
+    /// Evaluates the constants that some code needs, and gives the first one that has no value, with what came out for it.
+    pub(super) fn needed(&mut self, e: &Expr) -> Option<(GlobalId, Outcome)> {
+        let needed = globals_of(self.program, [e]);
+        let outcomes = self.globals(needed);
+        outcomes.into_iter().find(|(_, out)| *out != Outcome::Done)
+    }
+
+    /// The values of all constants that were evaluated, where one without a value is skipped if `can_skip`.
+    pub(super) fn with_skipped(&self, can_skip: impl Fn(GlobalId) -> bool) -> Vec<Option<Value>> {
+        let all = self.program.globals.indices().zip(&self.globals);
+        let values = all.map(|(id, value)| {
+            let skipped = || can_skip(id).then_some(Value::Skipped);
+            value.clone().or_else(skipped)
+        });
+        values.collect()
+    }
+
+    /// Evaluates the constants that expressions need, each only once.
+    fn needed_by<'e>(&mut self, exprs: impl IntoIterator<Item = &'e Expr>) {
+        let needed = globals_of(self.program, exprs);
+        self.globals(needed);
+    }
+
+    /// Evaluates a part of other code that uses nothing from around it, as if it were a constant, and says whether its value is small enough to
+    /// be written into a program.
+    pub fn ahead(&mut self, code: &Code) -> (Outcome, bool) {
+        self.needed_by([&code.expr]);
+        let (outcome, value) = self.value(code);
+        (
+            outcome,
+            value.is_some_and(|value| is_small(&value, &code.expr)),
+        )
+    }
+
     /// Evaluates code without parameters that isn't a constant itself, such as a setting of the app, and gives an
     /// expression that says its value outright.
     pub fn code(&mut self, code: &Code) -> (Outcome, Option<Expr>) {
-        let missing = globals_of(self.program, [&code.expr]);
-        let missing: Vec<GlobalId> = missing
-            .into_iter()
-            .filter(|id| self.globals[id.index()].is_none())
-            .collect();
-        self.globals(missing);
+        self.needed_by([&code.expr]);
         let (outcome, value) = self.value(code);
         let (ty, span) = (code.expr.ty, code.expr.span);
         let value = value.and_then(|value| to_expr(self.program, &value, ty, span));
@@ -128,12 +204,7 @@ impl<'a> Evaluator<'a> {
     /// token that needs itself is [`Outcome::Unknown`].
     pub fn tokens<'e>(&mut self, value: impl Fn(TokenId) -> Option<&'e Expr>) -> TokenValues {
         let written: Vec<Option<&Expr>> = self.program.tokens.indices().map(value).collect();
-        let missing = globals_of(self.program, written.iter().copied().flatten());
-        let missing: Vec<GlobalId> = missing
-            .into_iter()
-            .filter(|id| self.globals[id.index()].is_none())
-            .collect();
-        self.globals(missing);
+        self.needed_by(written.iter().copied().flatten());
         let theme = InTheme {
             evaluator: self,
             written: &written,
@@ -262,6 +333,19 @@ impl TokenValues {
         }
     }
 
+    /// The value of a token, if a literal says it.
+    pub fn constant(&self, id: TokenId) -> Option<Const> {
+        Some(match self.0.get(id)?.1.as_ref()? {
+            Value::Bool(is) => Const::Bool(*is),
+            Value::Int(number) => Const::Int(*number),
+            Value::Float(number) => Const::Float(*number),
+            Value::Char(letter) => Const::Char(*letter),
+            Value::Str(text) => Const::Str(Symbol::new(text)),
+            Value::Color(color) => Const::Color(*color),
+            _ => return None,
+        })
+    }
+
     /// The value of a token that is a `bool`.
     pub fn bool(&self, id: TokenId) -> Option<bool> {
         match self.0.get(id)?.1 {
@@ -317,6 +401,7 @@ fn outcome(eval: Eval<'_>, result: super::eval::Result) -> (Outcome, Option<Valu
             let why = eval.why.unwrap_or(Why::Outside);
             (Outcome::Stops(eval.trap, why), None)
         }
+        Err(_) if eval.too_much => (Outcome::TooMuch, None),
         Err(_) if eval.generic => (Outcome::Generic, None),
         Err(_) => (Outcome::Unknown, None),
     }

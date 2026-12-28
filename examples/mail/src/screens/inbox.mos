@@ -48,7 +48,6 @@ export component Inbox {
       ),
       row: letter => LetterRow(letter: letter),
       name: l => l.subject,
-      selectable: true,
       chosen: bind picked,
       on select(letter) => router.push("/message/${letter.id}"),
     )

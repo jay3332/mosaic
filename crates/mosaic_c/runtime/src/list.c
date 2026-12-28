@@ -1,7 +1,8 @@
 // The parts of lists that are the same for every kind of item.
 #include "mosaic/list.h"
 
-const mos_list mos_no_items = {MOS_STATIC, 0, 0, 0};
+// Aligned as a block is, because it stands for lists of every type, also those with a `double`.
+_Alignas(double) const mos_list mos_no_items = {MOS_STATIC, 0, 0, 0};
 
 static mos_list *no_items(void) { return (mos_list *)(uintptr_t)&mos_no_items; }
 

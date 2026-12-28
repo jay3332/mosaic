@@ -1,8 +1,10 @@
 /* Makes the browser's elements look like nothing. The generator writes the rules for elements that the program has; `@part` names what a rule belongs to. */
 
-/* @part always. The body has the class `C`: the outermost view is laid out as in a Column that is as large as the window. */
+/* @part always. The body has the class `C`: the outermost view is laid out as in a Column that is as large as the window. The first letter of a text says
+   in which direction it runs. Its place in the view follows the page: `left` is `match-parent` in one that can be mirrored. */
+* { unicode-bidi: plaintext; }
 html { height: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-body { height: 100%; margin: 0; overflow: hidden; font: 16px/24px system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: break-word; color: #000; -webkit-tap-highlight-color: transparent; }
+body { height: 100%; margin: 0; overflow: hidden; font: 16px/24px system-ui, sans-serif; text-align: left; white-space: pre-wrap; overflow-wrap: break-word; color: #000; -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 2px; }
 
 /* @part h1-h6 */

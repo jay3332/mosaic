@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 
 use mosaic_ir::Optimize;
 
@@ -9,6 +10,9 @@ use super::Error;
 use crate::context::Options;
 use crate::driver;
 use crate::target::{System, Target};
+
+/// Tests build many programs at once, and all of them need the library. The first one makes it, and the others wait for that.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// Where a program can be seen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -26,29 +30,42 @@ pub enum Front {
 pub enum Library<'a> {
     /// This file. It was made for the same target, with everything that the program needs.
     File(&'a Path),
+    /// The same, without and with the renderer for graphics cards. An installed `mosaic` may not have the second.
+    Ready(&'a Path, Option<&'a Path>),
     /// Cargo builds it from the source of Mosaic, which is in this folder.
     Source(&'a Path),
 }
 
 /// The crates that the library is made of.
 const CRATES: &[&str] = &[
-    "abi", "base", "image", "ir", "layout", "locale", "paint", "rt", "scene", "shell", "text",
-    "tui",
+    "abi", "base", "gpu", "image", "ir", "layout", "locale", "paint", "rt", "scene", "shell",
+    "text", "tui",
 ];
 
 /// What the library is made with. Everything else that it can do isn't in it.
-fn features(system: System, fronts: &[Front], tests: bool, is_library: bool) -> String {
+fn features(
+    system: System,
+    fronts: &[Front],
+    has_card: bool,
+    tests: bool,
+    is_library: bool,
+) -> String {
     if tests {
         return "test,shaping,images".to_owned();
     }
     if system == System::Wasm {
         return "runtime,bundled-fonts".to_owned();
     }
-    let mut all = vec!["shaping", "images"];
+    let mut all = vec!["images"];
+    // A terminal has fonts and shapes text itself.
+    let has_fonts = is_library || fronts.iter().any(|front| *front != Front::Terminal);
+    if has_fonts {
+        all.push("shaping");
+    }
     if is_library {
         all.push("embed");
     }
-    if matches!(system, System::Linux { .. } | System::Android) {
+    if has_fonts && matches!(system, System::Linux { .. } | System::Android) {
         all.push("picture-emoji");
     }
     for front in fronts {
@@ -66,11 +83,40 @@ fn features(system: System, fronts: &[Front], tests: bool, is_library: bool) -> 
             Front::Hidden => all.extend(["headless", "bundled-fonts"]),
         }
     }
+    if has_card {
+        all.push("gpu");
+    }
     all.join(",")
 }
 
+#[test]
+fn installed_libraries_have_what_programs_need() {
+    let script = include_str!("../../../../tools/libraries.py");
+    for (name, system, front) in [
+        ("WINDOW", System::MacOs, Front::Window),
+        ("WINDOW", System::Windows { gnu: false }, Front::Window),
+        ("WINDOW_LINUX", System::Linux { musl: false }, Front::Window),
+        ("TERMINAL", System::MacOs, Front::Terminal),
+        ("TERMINAL", System::Linux { musl: false }, Front::Terminal),
+    ] {
+        let plain = features(system, &[front], false, false, false);
+        if front == Front::Window {
+            let with_card = features(system, &[front], true, false, false);
+            assert_eq!(with_card, format!("{plain},gpu"), "as the script writes it");
+        }
+        let line = format!("\n{name} = \"{plain}\"\n");
+        assert!(script.contains(&line), "tools/libraries.py has no{line}");
+    }
+}
+
 /// What the linker needs besides the library.
-pub(super) fn needs(system: System) -> &'static [&'static str] {
+pub(super) fn needs(system: System, has_card: bool) -> impl Iterator<Item = &'static str> {
+    let is_apple = matches!(system, System::MacOs | System::Ios { .. });
+    let metal = (has_card && is_apple).then_some("-Wl,-framework,Metal");
+    of_all(system).iter().copied().chain(metal)
+}
+
+fn of_all(system: System) -> &'static [&'static str] {
     match system {
         System::Linux { .. } => &["-lm", "-lpthread", "-ldl"],
         System::Android => &["-shared", "-landroid", "-llog", "-ldl", "-lm"],
@@ -121,11 +167,17 @@ impl Library<'_> {
         target: Target,
         level: Optimize,
         fronts: &[Front],
+        has_card: bool,
         options: &Options,
         cache: &Path,
     ) -> Result<PathBuf, Error> {
         let root = match self {
             Self::File(path) => return Ok(path.to_owned()),
+            Self::Ready(_, None) if has_card => return Err(Error::NoRenderer),
+            Self::Ready(plain, card) => {
+                let path = card.filter(|_| has_card).unwrap_or(plain);
+                return Ok(path.to_owned());
+            }
             Self::Source(root) => root,
         };
         let level = match level {
@@ -135,11 +187,13 @@ impl Library<'_> {
             Optimize::Memory => "memory",
         };
         let tests = options.tests;
-        let features = features(target.system, fronts, tests, options.library.is_some());
+        let is_library = options.library.is_some();
+        let features = features(target.system, fronts, has_card, tests, is_library);
         let mut parts = vec![
             target.rust_name().to_owned(),
             level.to_owned(),
             features.clone(),
+            driver::stamp(&root.join("crates/mosaic_rt/tools/build.py")),
         ];
         stamps(root, &mut parts);
         if tests {
@@ -147,10 +201,18 @@ impl Library<'_> {
             stamps_in(root.join("crates/mosaic_interp/src/testing"), &mut parts);
         }
         let library = driver::kept(cache, &parts, "library.a")?;
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         if library.exists() {
             return Ok(library);
         }
-        let made = driver::kept(cache, &[std::process::id().to_string()], "new.a")?;
+        // Whoever wants the same one now waits for it. Where locks don't work, it is built twice, under two names.
+        let lock = std::fs::File::create(library.with_extension("lock")).ok();
+        let _lock = lock.filter(|file| file.lock().is_ok());
+        if library.exists() {
+            return Ok(library);
+        }
+        let own = format!("{} {:?}", std::process::id(), std::thread::current().id());
+        let made = driver::kept(cache, &[own], "new.a")?;
         let mut command = Command::new("python3");
         command
             .arg(root.join("crates/mosaic_rt/tools/build.py"))

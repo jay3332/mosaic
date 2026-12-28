@@ -48,4 +48,5 @@ make cell 20
 now 300 wide
 load 3 columns
 make cell 2
+make cell 30
 */

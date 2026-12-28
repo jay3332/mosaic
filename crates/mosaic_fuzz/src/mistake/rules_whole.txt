@@ -22,9 +22,11 @@ async func alpha() -> int { return 1 }
 === async.no_wait
 async func alpha() -> int { return 1 }
 component Bravo { state n = 0; ‹async ¦›func go_on() { n = «await alpha()» }; Button("$n", on click => { ‹spawn ¦›go_on() }) }
-=== async.forgotten open
+=== async.forgotten
 async func alpha() -> int { return 1 }
 async func bravo() -> int needs { } { let a = ‹await ¦›«alpha()»; return 2 }
+=== async.no_pause warning
+component Bravo { consume clock; state n = 0; mount { ‹await ¦›«clock.sleep(1s)»; n = 1 }; "$n" }
 === async.old_value warning
 async func alpha() -> int { return 1 }
 component Bravo { state n = 0; Button("$n", on click { ‹let a = await alpha(); ¦›«n» += ‹a¦await alpha()› }) }
@@ -37,6 +39,20 @@ async func bravo() needs { } { «‹¦spawn ›print("a")» }
 === async.task_value
 async func alpha() -> int { return 1 }
 async func bravo() -> int needs { } { let a = spawn alpha(); let b = [«‹await a¦a›»]; ‹¦let c = await a; ›return 1 }
+=== background.effect
+component Bravo { state n = 0; Button("$n", on click { ‹n = ¦›await in_background(() => { ‹let a = 1; return a¦«n» = 1› }) }) }
+=== background.effect
+component Bravo { event alpha(n: int); state n = 0; Button("$n", on click { n = await in_background(() => { ‹¦«alpha»(1); ›return 1 })‹; alpha(1)¦› }) }
+=== background.effect
+async func alpha() -> int needs { } { return 1 }
+component Bravo { state n = 0; Button("$n", on click { ‹let a = await alpha(); ¦›n = await in_background(() => { ‹¦let a = «await» alpha(); ›return a }) }) }
+=== background.lambda
+async func alpha(‹n: int¦work: () -> int›) -> int needs { } = await in_background(‹() => n + 1¦«work»›)
+component Bravo { state n = 0; Button("$n", on click { n = await alpha(‹1¦() => 1›) }) }
+=== background.type
+struct Alpha { n: int, name: ‹string¦(int) -> string› }
+async func bravo(a: Alpha) -> int needs { } = await in_background(() => «a».n)
+component Charlie { state n = 0; Button("$n", on click { n = await bravo(Alpha(n: 1, name: ‹"a"¦n => "$n"›)) }) }
 === load.call
 async func alpha(n: int) -> int { return n }
 component Bravo { async computed a = «‹alpha(1)¦1›»; if a.value is none { "a" } else { "b" } }
@@ -66,14 +82,31 @@ component Alpha { state n = 0; "$n ${«‹n¦self.children.count›»}" }
 component Alpha { state a: int? = none; Button(if a is none { "a" } else { "b" }, on click => { a = 1 }); spec { assert exists s in self.states { «s is ‹none¦.nothing›» } } }
 === spec.fact
 component Alpha { "alpha"; spec { assert self.«‹texts¦words›».count == 1 } }
-=== access.small_target view prove
+=== access.small_target view
 Button("alpha", «‹min_width¦width›: 20px», on click => {})
+=== access.line_height warning
+component Alpha { Button("alpha", height: «‹control.target¦16px›», on click => {}) }
+app Bravo { targets { terminal, web }; window Main() { Alpha() } }
+=== access.small_view warning view
+Box(label: "alpha", role: .button, height: 30px, «‹min_width¦width›: 20px», on click => {})
+=== access.in_picture warning view
+Box(label: "alpha", role: ‹.group¦.image›) { «Button("bravo", on click => {})» }
+=== layout.no_size warning view
+‹Column¦Row› { "alpha"; «Divider()» }
+=== access.focus_ring warning view
+Box(label: "alpha", width: 40px, height: 40px, focus_ring: «‹color.focus¦.clear›», on click => {})
+=== access.contrast warning view
+Text("alpha", color: raw «‹#000000¦#eeeeee›», background: raw #ffffff)
+=== access.no_effect warning view
+Button(on click => {}) { Row(‹id¦label›: «"alpha"») { "bravo" } }
 === budget.form
 component Alpha { "alpha"; spec { budget self.update_time ‹<=¦>=› 10ms } }
 === budget.form
 component Alpha { "alpha"; spec { budget self.update_time <= 10ms on .‹mid_android¦no_such_device› } }
 === budget.form
 component Alpha { "alpha"; spec { budget self.‹update_time¦texts.count› <= ‹10ms¦2› } }
+=== kernel.itself
+kernel alpha(n: int) -> int { reference = if n > 0 { ‹n¦alpha(n - 1)› } else { 0 } }
 === kernel.type
 kernel alpha(n: ‹int¦() -> int›) -> int { reference = ‹n¦n()› }
 === kernel.nothing_to_verify warning
@@ -161,7 +194,7 @@ component Alpha { property a: int = 1; "$a" }
 explore Alpha { judge ‹contrast¦beauty› }
 === app.setting
 app Alpha { ‹title¦colour› = "Alpha"; window Main() { "alpha" } }
-=== app.setting open
+=== type.mismatch
 app Alpha { title = ‹"Alpha"¦2›; window Main() { "alpha" } }
 === app.setting
 app Alpha { title = "Alpha"‹¦; title = "Bravo"›; window Main() { "alpha" } }
@@ -200,7 +233,7 @@ app Alpha { targets { web, ‹macos¦beos› }; window Main() { "alpha" } }
 app Alpha { targets { web, ‹macos¦web› }; window Main() { "alpha" } }
 === language.by package
 --- main.mos
-export enum Alpha { case bravo  case charlie }
+export enum Alpha { case bravo, case charlie }
 export func delta(name: string, alpha: Alpha, age: int) -> Words = "$name wrote".«by(‹alpha¦age›)»
 --- languages/en.toml
 === language.form package

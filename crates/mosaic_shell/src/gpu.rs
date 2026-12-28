@@ -55,7 +55,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread::JoinHandle;
 
-use mosaic_gpu::{Gpu, Prepared, Window, window};
+use mosaic_gpu::{Gpu, Prepared, Renderer, Server, Window, window};
 
 use crate::app::Target;
 use crate::geometry::Damage;
@@ -102,6 +102,16 @@ struct Preparation {
 impl Preparation {
     fn start(cx: &Shell, emulated: bool) -> io::Result<Self> {
         let waker = cx.waker();
+        let has_both = cfg!(all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android"))
+        ));
+        let server = if cx.is_wayland() {
+            Server::Wayland
+        } else {
+            Server::X11
+        };
+        let server = has_both.then_some(server);
         let (sender, result) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
@@ -109,7 +119,7 @@ impl Preparation {
             .name("graphics".into())
             .spawn(move || {
                 // Nobody waits for it if the program has ended.
-                let _ = sender.send(Prepared::new(emulated, &stopped));
+                let _ = sender.send(Prepared::new(server, emulated, &stopped));
                 waker.wake();
             })?;
         Ok(Self {
@@ -128,6 +138,11 @@ impl Drop for Preparation {
             let _ = thread.join();
         }
     }
+}
+
+fn watch(gpu: &Gpu, on: bool) {
+    // One that is lost will be made again.
+    let _ = gpu.with_renderer(|renderer| renderer.watch(on));
 }
 
 /// The graphics processor, for all windows of a program.
@@ -157,6 +172,8 @@ pub struct Graphics {
     frames: u32,
     changed: Vec<IRect>,
     stats: Stats,
+    /// Whether the program wants to know where functions for pixels stop.
+    watches: bool,
 }
 
 impl Graphics {
@@ -236,7 +253,8 @@ impl Graphics {
             cfg!(all(unix, not(target_os = "android")))
         };
         let wanted = match self.choice {
-            Choice::Best => window::has_processor(),
+            // An emulated one needs no card.
+            Choice::Best => self.emulated || window::has_processor(),
             Choice::Cpu => false,
             Choice::Gpu => true,
         };
@@ -346,6 +364,7 @@ impl Graphics {
                     return Err(format!("{} is only software", info.name));
                 }
                 let window = connect(&gpu)?;
+                watch(&gpu, self.watches);
                 self.gpus.push(gpu);
                 window
             }
@@ -360,6 +379,28 @@ impl Graphics {
         self.windows.retain(|w| w.0 != window);
         self.new.retain(|&w| w != window);
         self.waiting.retain(|&w| w != window);
+    }
+
+    /// Whether to find out from the next frame on where functions for pixels stop, for [`stops`](Self::stops). Painting them takes twice as
+    /// long then, so this is for programs that are being developed.
+    pub fn watch(&mut self, on: bool) {
+        if std::mem::replace(&mut self.watches, on) != on {
+            self.gpus.iter().for_each(|gpu| watch(gpu, on));
+        }
+    }
+
+    /// Where functions for pixels have stopped in the last frame, which was one of this window: see [`Renderer::stops`]. This waits for the
+    /// graphics processor.
+    pub fn stops(&self, window: WindowId) -> Vec<(u64, u32)> {
+        if !self.watches {
+            return Vec::new();
+        }
+        let window = self.windows.iter().find(|w| w.0 == window);
+        // If it is lost, the next frame tells.
+        window.map_or_else(Vec::new, |(_, window)| {
+            let stops = window.gpu().with_renderer(Renderer::stops);
+            stops.unwrap_or_default()
+        })
     }
 
     /// Frees memory that is only needed when something is painted, for example when no window can be seen. Phones want this

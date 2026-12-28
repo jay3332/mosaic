@@ -43,8 +43,11 @@ export const serve = (at, makes) => {
 export const service = (o, name, make) => {
   let home = top;
   home = o._scope._home || top;       //?HOME
+  return usedBy(o, (o._scope[name] || (home._made[name] ||= keepService(make, home)))());   //?RESTART
   return (o._scope[name] || (home._made[name] ||= keepService(make, home)))();
 };
+/** Whoever uses a service, for a test that closes a window and opens it again. */
+export const usedBy = (o, made) => ((made._users ||= new Set).add(o), made);
 export const keepService = (make, home = top) => {
   const made = make(home);
   home._in.splice(home._services++, 0, home._in.pop());
@@ -57,8 +60,8 @@ export const newHome = o => {
   o._services = 0;
 };
 
-/** Bits of the cells: 1 `window.width`, 2 `window.height`, 4 `dark`, 8 `reduced_motion`, 16 `direction`. */
-export const around = { _on: false, _subs: undefined, _width: 0, _height: 0, _dark: false, _less: false, _mirrored: 0 };
+/** Bits of the cells: 1 `window.width`, 2 `window.height`, 4 `dark`, 8 `reduced_motion`, 16 `direction`, 32 `can_hover`. */
+export const around = { _on: false, _subs: undefined, _width: 0, _height: 0, _dark: false, _less: false, _mirrored: 0, _hovers: false };
 /** Gives the cells, and starts to look after them. */
 export const surroundings = () => {
   if (!around._on) {
@@ -66,7 +69,7 @@ export const surroundings = () => {
     lookAround();
     const again = () => turn(lookAround);
     addEventListener('resize', again);
-    ['(prefers-color-scheme:dark)', '(prefers-reduced-motion:reduce)'].forEach(q => matchMedia(q).addEventListener('change', again));
+    ['(prefers-color-scheme:dark)', '(prefers-reduced-motion:reduce)', '(hover:hover)'].forEach(q => matchMedia(q).addEventListener('change', again));
     new MutationObserver(again).observe(document.documentElement, { attributeFilter: ['dir', 'data-dark'] });
   }
   return around;
@@ -79,6 +82,7 @@ export const lookAround = () => {
     _dark: isDark(),
     _less: surroundings._less ?? matchMedia('(prefers-reduced-motion:reduce)').matches,
     _mirrored: +(document.dir === 'rtl'),   // the number of the case of `TextDirection`
+    _hovers: surroundings._hovers ?? matchMedia('(hover:hover)').matches,
   }).forEach(([name, value], i) => {
     if (around[name] !== value) around[name] = value, changed |= 1 << i;
   });
@@ -97,6 +101,8 @@ export const setDark = dark => {
 // values of the theme that code reads, for example `_dark` for `look.dark`.
 /** The argument `theme` of a view, for its styles and those of everything inside. `undefined` for none. */
 export const setTheme = (el, theme) => { theme ? el.dataset.theme = theme._name : delete el.dataset.theme };
+/** The argument `direction` of a view: the number of the case, or `undefined` for that of what is around it. */
+export const setDirection = (el, way) => { way === undefined ? el.removeAttribute('dir') : el.dir = way ? 'rtl' : 'ltr' };
 /** The theme where no view around has that argument, for code: a context that follows the device. */
 export const ownTheme = { _v: undefined, _subs: undefined, _of: undefined };
 /** Before a program that reads values of its theme is made. */
@@ -117,7 +123,7 @@ export const provideTheme = (at, theme) => {
   };
 };
 
-/** What a test has given in place of the choice of the device: `dark`, `reduced_motion`, `direction` or `theme`. Or `motion`: whether things take time to move. */
+/** What a test has given in place of the choice of the device: `dark`, `reduced_motion`, `can_hover`, `direction` or `theme`. Or `motion`: whether things take time to move. */
 export const setAround = (name, value) => {
   const root = document.documentElement;
   if (name === 'motion') inside._moves = value;
@@ -126,7 +132,8 @@ export const setAround = (name, value) => {
   else if (name === 'theme') {
     setTheme(root, value);
     if (value) ownTheme._of = [value, value];                  //?THEME
-  } else surroundings._less = value;
+  } else if (name === 'can_hover') surroundings._hovers = value;
+  else surroundings._less = value;
   if (around._on) lookAround();
 };
 
@@ -136,8 +143,29 @@ export const setRange = (el, now, min, max) => ['Now', 'Min', 'Max'].forEach((na
   el['ariaValue' + name] = now || min !== max ? x * 0 === 0 ? x : 0 : null;
 });
 
+/** Entries that have just said whether they are chosen. */
+export const chosen = [];
+/**
+ * Whether an entry of a list is chosen. When one says that it isn't, or two are, people can choose several there.
+ * Where only the chosen one says so, as in a list that belongs to a field, choosing another takes its place.
+ */
+export const setChosen = (el, is) => {
+  el.ariaChecked = is;
+  // An entry isn't in its list before the view around it is ready, and many can change at once.
+  if (chosen.push(el) === 1) queueMicrotask(() => {
+    const listOf = el => el.closest('[role=listbox],[role=tree]'), lists = new Set(chosen.splice(0).map(listOf));
+    lists.delete(null);
+    for (const list of lists) {
+      const entries = [...list.querySelectorAll('[role=option][aria-checked],[role=treeitem][aria-checked]')].filter(el => listOf(el) === list);
+      list.ariaMultiSelectable = entries[1] || entries[0] && entries[0].ariaChecked !== 'true' ? 'true' : null;
+    }
+  });
+};
+
 /** Says the text of a `live` view that has just appeared: assistive technology only notices changes in places that it knows already. */
 export const announce = (el, urgent) => {
+  // What is there when a page opens is read with everything else.
+  if (!top._root) return;
   const how = urgent ? 'assertive' : 'polite', id = 'say-' + how;
   if (!document.getElementById(id)) document.body.insertAdjacentHTML('beforeend', `<div id=${id} class=away aria-live=${how}></div>`);
   const line = document.getElementById(id).appendChild(document.createElement('p'));

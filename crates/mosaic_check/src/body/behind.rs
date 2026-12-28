@@ -146,6 +146,58 @@ impl<'a> Body<'_, 'a> {
         })
     }
 
+    /// For `x?.a[i] += e`: what the positions have changed counts for what the place has, so the optionals are looked at once more behind
+    /// them. Then `read` and `place` begin with what is found there. Gives these looks, from the innermost to the outermost.
+    pub(super) fn after_positions(
+        &mut self,
+        read: &mut Expr,
+        place: &mut Place,
+        behind: &mut Behind,
+        span: Span,
+    ) -> Vec<(Expr, LocalId)> {
+        if !self.may_have_changed(behind) {
+            return Vec::new();
+        }
+        let mut locals = Vec::new();
+        for back in &behind.back {
+            let ty = self.frame().locals[back.local].ty;
+            locals.push(self.temporary(ty, span));
+        }
+        starts_with(read, locals[0]);
+        place.root = PlaceRoot::Local(locals[0]);
+        let mut looks = Vec::new();
+        for (i, back) in behind.back.iter_mut().enumerate() {
+            if let Some(outer) = locals.get(i + 1) {
+                starts_with(&mut back.found, *outer);
+                back.place.root = PlaceRoot::Local(*outer);
+            }
+            back.local = locals[i];
+            looks.push((back.found.clone(), locals[i]));
+        }
+        behind.effects = self.frame().effects.len();
+        looks
+    }
+
+    /// Statements that only run if there is a value at each of these looks.
+    pub(super) fn if_still_there(
+        &mut self,
+        looks: Vec<(Expr, LocalId)>,
+        stmts: Vec<Stmt>,
+        span: Span,
+    ) -> Vec<Stmt> {
+        if looks.is_empty() {
+            return stmts;
+        }
+        let mut some = block(stmts, None, span);
+        for (found, local) in looks {
+            some = choose(found, local, some, self.void(span), TypeTable::VOID, span);
+        }
+        vec![Stmt {
+            kind: StmtKind::Expr(some),
+            span,
+        }]
+    }
+
     /// `place = value` or `place += value`, where the place is in an optional.
     pub(super) fn assign_behind(
         &mut self,

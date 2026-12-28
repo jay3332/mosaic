@@ -14,7 +14,7 @@ fn read_trap(json: &Json) -> Option<Trap> {
         return None;
     };
     let code = code.as_str()?;
-    let code = Code::ALL.into_iter().find(|known| known.name() == code)?;
+    let code = Code::from_name(code)?;
     Some(Trap::new(code, message.as_str()?))
 }
 
@@ -58,6 +58,12 @@ pub(in crate::tools) fn outside(outside: &Outside) -> Json {
             self::answer(answer),
         ]),
         Outside::Stored(text) => one("stored", text.as_deref().into()),
+        Outside::StorageProblem(change, problem) => list([
+            "storage_problem".into(),
+            (*change).into(),
+            problem.map(storage_problem).into(),
+        ]),
+        Outside::Copied(done) => one("copied", (*done).into()),
         Outside::Name(name) => one("name", name.as_str().into()),
         Outside::Language(language) => one("language", language.as_str().into()),
         Outside::Matches(done) => one("matches", result(done, |same| (*same).into(), trap)),
@@ -73,15 +79,14 @@ pub(in crate::tools) fn outside(outside: &Outside) -> Json {
         Outside::Picture(Some(picture)) => {
             let pixels = picture.image.pixmap();
             let bytes = pixels.pixels().iter().flat_map(|p| p.to_ne_bytes());
-            one(
-                "picture",
-                list([
-                    pixels.width().into(),
-                    pixels.height().into(),
-                    size(picture.size),
-                    hex(&bytes.collect::<Vec<_>>()).into(),
-                ]),
-            )
+            let mut parts = vec![
+                pixels.width().into(),
+                pixels.height().into(),
+                size(picture.size),
+                hex(&bytes.collect::<Vec<_>>()).into(),
+            ];
+            parts.extend(picture.drawing.as_ref().map(|file| hex(file).into()));
+            one("picture", list(parts))
         }
         Outside::Foreign(done) => one("foreign", result(done, value, trap)),
         Outside::Lost(why) => one("lost", why.as_str().into()),
@@ -102,16 +107,30 @@ pub(in crate::tools) fn read_outside(json: &Json) -> Option<Outside> {
             read_answer(rest.get(2)?)?,
         ),
         "stored" => Outside::Stored(text(first)),
+        "storage_problem" => {
+            let problem = match rest.get(1)? {
+                Json::Null => None,
+                problem => Some(read_storage_problem(problem)?),
+            };
+            Outside::StorageProblem(first.as_i64()?.try_into().ok()?, problem)
+        }
+        "copied" => Outside::Copied(first.as_bool()?),
         "name" => Outside::Name(string(first)?),
         "language" => Outside::Language(string(first)?),
         "matches" => Outside::Matches(read_result(first, Json::as_bool, read_trap)?),
         "picture" => Outside::Picture(match first.as_arr() {
-            Some([width, height, size, bytes]) => Some(outside::picture(
-                read_count(width)?,
-                read_count(height)?,
-                read_size(size)?,
-                &from_hex(bytes.as_str()?)?,
-            )?),
+            Some([width, height, size, bytes, drawing @ ..]) => {
+                let mut picture = outside::picture(
+                    read_count(width)?,
+                    read_count(height)?,
+                    read_size(size)?,
+                    &from_hex(bytes.as_str()?)?,
+                )?;
+                if let [file] = drawing {
+                    picture.drawing = Some(from_hex(file.as_str()?)?.into());
+                }
+                Some(picture)
+            }
             Some([width, bytes]) => {
                 let bytes = from_hex(bytes.as_str()?)?;
                 let values = bytes.as_chunks().0.iter().map(|v| f32::from_le_bytes(*v));
@@ -157,6 +176,21 @@ fn read_file_failure(json: &Json) -> Option<FileFailure> {
     })
 }
 
+fn storage_problem(problem: StorageProblem) -> Json {
+    match problem {
+        StorageProblem::Full => "full".into(),
+        StorageProblem::Refused => "refused".into(),
+    }
+}
+
+fn read_storage_problem(json: &Json) -> Option<StorageProblem> {
+    Some(match json.as_str()? {
+        "full" => StorageProblem::Full,
+        "refused" => StorageProblem::Refused,
+        _ => return None,
+    })
+}
+
 fn http_failure(failure: &HttpFailure) -> Json {
     match failure {
         HttpFailure::Offline => "offline".into(),
@@ -182,6 +216,7 @@ fn answer(answer: &Answer) -> Json {
                     "status" => u32::from(response.status),
                     "headers" => pairs(&response.headers),
                     "body" => &*response.body,
+                    "url" => &*response.url,
                 }
             };
             one("http", result(done, response, http_failure))
@@ -228,6 +263,8 @@ fn read_answer(json: &Json) -> Option<Answer> {
                     status: json.get("status")?.as_i64()?.try_into().ok()?,
                     headers: read_pairs(json.get("headers")?)?,
                     body: text(json.get("body")?)?,
+                    // What was recorded before answers had one.
+                    url: json.get("url").and_then(text).unwrap_or_default(),
                 })
             };
             Answer::Http(read_result(value, response, read_http_failure)?)

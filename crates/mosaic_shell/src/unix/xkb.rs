@@ -271,16 +271,17 @@ impl Drop for Keyboard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::left_out::left_out;
 
     #[test]
     fn accents_and_letters_are_composed() {
         let Some(mut k) = Keyboard::load() else {
-            eprintln!("skipped: libxkbcommon is not installed");
+            left_out("libxkbcommon is not installed");
             return;
         };
         assert_eq!(k.compose(0x65), Composed::No);
         if k.compose(0xfe51) == Composed::No {
-            eprintln!("skipped: there are no compose rules for any locale");
+            left_out("there are no compose rules for any locale");
             return;
         }
         assert_eq!(k.pending, "´");
@@ -303,7 +304,7 @@ mod tests {
         let mut before = 0;
         for i in 0..300 {
             let Some(mut k) = Keyboard::load() else {
-                eprintln!("skipped: libxkbcommon is not installed");
+                left_out("libxkbcommon is not installed");
                 return;
             };
             k.compose(0xfe51);

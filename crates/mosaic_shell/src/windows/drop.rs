@@ -1,27 +1,22 @@
 //! Files and text dragged in from other programs.
 
 use std::cell::Cell;
-use std::ffi::{OsString, c_void};
-use std::os::windows::ffi::OsStringExt;
+use std::ffi::c_void;
 use std::path::PathBuf;
-use std::ptr::{null_mut, without_provenance_mut};
+use std::ptr::null_mut;
 
-use windows_sys::Win32::Foundation::{
-    E_NOINTERFACE, E_POINTER, HGLOBAL, HWND, POINT, POINTL, S_OK,
-};
+use windows_sys::Win32::Foundation::{E_NOINTERFACE, E_POINTER, HWND, POINT, POINTL, S_OK};
 use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use windows_sys::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, STGMEDIUM, TYMED_HGLOBAL};
-use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows_sys::Win32::System::Ole::{
     CF_HDROP, CF_UNICODETEXT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_NONE, OleInitialize,
     RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop,
 };
-use windows_sys::Win32::UI::Shell::DragQueryFileW;
 use windows_sys::core::{GUID, HRESULT, IUnknown_Vtbl};
 
 use super::com::IDataObject;
 use super::window::Window;
-use super::{from_wide, state};
+use super::{clipboard, state};
 use crate::event::{Drop, Event};
 use crate::geometry::Point;
 use crate::options::WindowId;
@@ -291,7 +286,7 @@ unsafe fn has(data: *mut c_void, format: u16) -> bool {
 ///
 /// # Safety
 /// As for `has`.
-unsafe fn with_data<R>(data: *mut c_void, format: u16, f: impl FnOnce(HGLOBAL) -> R) -> Option<R> {
+unsafe fn with_data<R>(data: *mut c_void, format: u16, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
     if data.is_null() {
         return None;
     }
@@ -302,8 +297,9 @@ unsafe fn with_data<R>(data: *mut c_void, format: u16, f: impl FnOnce(HGLOBAL) -
         {
             return None;
         }
-        let result = (medium.tymed == TYMED_HGLOBAL as u32 && !medium.u.hGlobal.is_null())
-            .then(|| f(medium.u.hGlobal));
+        let result = (medium.tymed == TYMED_HGLOBAL as u32)
+            .then(|| clipboard::with_bytes(medium.u.hGlobal, f))
+            .flatten();
         ReleaseStgMedium(&raw mut medium);
         result
     }
@@ -312,38 +308,13 @@ unsafe fn with_data<R>(data: *mut c_void, format: u16, f: impl FnOnce(HGLOBAL) -
 /// # Safety
 /// As for `has`.
 unsafe fn files(data: *mut c_void) -> Vec<PathBuf> {
-    let read = |memory: HGLOBAL| {
-        let list = without_provenance_mut(memory as usize);
-        // SAFETY: the memory has this format. First asks for the number and the lengths, then gives as much room.
-        unsafe {
-            let count = DragQueryFileW(list, u32::MAX, null_mut(), 0);
-            let file = |i| {
-                let mut name = vec![0u16; DragQueryFileW(list, i, null_mut(), 0) as usize + 1];
-                let len = DragQueryFileW(list, i, name.as_mut_ptr(), name.len() as u32);
-                PathBuf::from(OsString::from_wide(&name[..len as usize]))
-            };
-            (0..count).map(file).collect()
-        }
-    };
     // SAFETY: promised by the caller.
-    unsafe { with_data(data, CF_HDROP, read) }.unwrap_or_default()
+    unsafe { with_data(data, CF_HDROP, clipboard::files) }.unwrap_or_default()
 }
 
 /// # Safety
 /// As for `has`.
 unsafe fn text(data: *mut c_void) -> Option<String> {
-    let read = |memory: HGLOBAL| {
-        // SAFETY: the memory is unlocked after use, and is as large as the system says.
-        unsafe {
-            let text = GlobalLock(memory).cast::<u16>();
-            if text.is_null() {
-                return None;
-            }
-            let result = from_wide(std::slice::from_raw_parts(text, GlobalSize(memory) / 2));
-            GlobalUnlock(memory);
-            Some(result.replace("\r\n", "\n"))
-        }
-    };
     // SAFETY: promised by the caller.
-    unsafe { with_data(data, CF_UNICODETEXT, read) }.flatten()
+    unsafe { with_data(data, CF_UNICODETEXT, clipboard::text) }
 }

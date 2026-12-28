@@ -1,0 +1,113 @@
+enum Look {
+  case auto
+  case light
+  case dark
+  computed title: string = match self {
+    case auto => "As the computer"
+    case light => "Light"
+    case dark => "Dark"
+  }
+}
+
+enum Often {
+  case at_once
+  case daily
+  case weekly
+  computed title: string = match self {
+    case at_once => "At once"
+    case daily => "Every morning"
+    case weekly => "On Mondays"
+  }
+}
+
+export component Main {
+  consume toasts
+  state name = "Ana de Vries"
+  state colors = Look.auto
+  state sounds = true
+  state mentions = true
+  state news = false
+  state often = Often.daily
+  state asks = false
+
+  func leave() {
+    asks = false
+    toasts.show("The account is deleted")
+  }
+
+  Column(width: .fill, height: 100%) {
+    Scroll(fill: true) {
+      Page(title: "Settings", max_width: 720px) {
+        Section("You") {
+          RowGroup {
+            ListRow(title: name, text: "ana@example.com", lead: Avatar(name: name)) {
+              Button(use Small, on click {}) { "Change" }
+            }
+            ListRow(title: "Password", text: "Changed in March") {
+              Button(use Small, on click {}) { "Change" }
+            }
+            ListRow(title: "Devices", href: "/settings/devices") { "3" }
+          }
+        }
+        Section("Appearance") {
+          RowGroup {
+            ListRow(title: "Colors") {
+              Select(
+                label: "Colors",
+                hide_label: true,
+                options: Look.cases,
+                name: l => l.title,
+                value: bind colors,
+              )
+            }
+            Switch(label: "Sounds", hint: "Only while the window is open", value: bind sounds)
+          }
+        }
+        Section("Email", text: "What we write about, and how often.") {
+          RowGroup {
+            Switch(label: "Somebody mentions me", value: bind mentions)
+            Switch(label: "News about the product", value: bind news)
+            ListRow(title: "Send them") {
+              Select(
+                label: "How often",
+                hide_label: true,
+                options: Often.cases,
+                name: o => o.title,
+                value: bind often,
+                disabled: !mentions && !news,
+              )
+            }
+          }
+        }
+        Section("Leave") {
+          RowGroup {
+            ListRow(title: "Delete the account", text: "Everything you wrote goes with it.") {
+              Button(use Small, use Danger, on click => asks = true) { "Delete…" }
+            }
+          }
+        }
+      }
+    }
+    if asks {
+      Dialog(
+        title: "Delete the account?",
+        cancel: "Keep it",
+        actions: Button(use Danger, on click => leave()) { "Delete the account" },
+        on close => asks = false,
+      ) {
+        "Your 214 notes are deleted with it. Nobody can bring them back."
+      }
+    }
+    Toasts()
+  }
+}
+
+test "asks before it deletes" {
+  let view = render Main()
+  view.find(.button, "Delete…").click()
+  view.find(.button, "Keep it").click()
+  expect !view.has(.dialog, "Delete the account?")
+  view.find(.button, "Delete…").click()
+  view.find(.button, "Delete the account").click()
+  expect view.text.contains("The account is deleted")
+}

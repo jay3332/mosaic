@@ -19,8 +19,8 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mosaic_interp::platform::{
-    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, decode_picture,
-    picture_from, picture_of_values,
+    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, StorageProblem,
+    decode_picture, picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
@@ -188,10 +188,9 @@ pub struct Around {
     pub wake: Wake,
 }
 
-/// The folder for the files and the storage of a program that is being developed. It isn't the one of the finished program, so that trying
+/// The folder for the files and the storage of the program with this name, while it is being developed. It isn't the one of the finished program, so that trying
 /// something never harms what somebody has in there. `MOSAIC_DATA` names another one.
-pub fn folder_for(program: &Program) -> PathBuf {
-    let id = program.app.as_ref().map_or("", |app| app.id.as_str());
+pub fn folder_for(id: &str) -> PathBuf {
     let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     if let Some(folder) = var("MOSAIC_DATA") {
         return folder.into();
@@ -303,6 +302,7 @@ impl System {
             headers: Vec::new(),
             body: String::new(),
             timeout: 60_000.0,
+            redirects: true,
         };
         let run = self.desk.0.borrow().run;
         self.on_thread(None, move || {
@@ -346,6 +346,7 @@ impl Platform for System {
                 headers,
                 body,
                 timeout,
+                redirects,
             } => {
                 let headers = headers.iter().map(|(n, v)| (n.to_string(), v.to_string()));
                 let mut call = Call {
@@ -354,6 +355,7 @@ impl Platform for System {
                     headers: headers.collect(),
                     body: body.to_string(),
                     timeout,
+                    redirects,
                 };
                 if !call.body.is_empty() && !call.has("content-type") {
                     // A text that nobody has given a type is one, as browsers say.
@@ -386,6 +388,8 @@ impl Platform for System {
             Request::RemoveFile(path) => self.with_file(id, &path, Work::Remove),
             Request::ListFolder(path) => self.with_file(id, &path, Work::List),
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
+            // The program that shows them needs no permission.
+            Request::AskToNotify => self.on_thread(Some(id), || Found::Agreed(true)),
             Request::Notify { title, text } => {
                 let app = self.agent.split('/').next().unwrap_or("").to_owned();
                 let (title, text) = (title.to_string(), text.to_string());
@@ -412,6 +416,7 @@ impl Platform for System {
                         status: reply.status,
                         headers: headers.map(|(n, v)| (Str::new(n), Str::new(v))).collect(),
                         body: Str::new(&reply.body),
+                        url: Str::new(&reply.url),
                     }
                 })),
                 Found::File(Done::Bytes(bytes)) => Answer::Bytes(bytes),
@@ -446,8 +451,13 @@ impl Platform for System {
         }
     }
 
-    fn copy_text(&mut self, text: &str) {
+    fn storage_problem(&self) -> Option<StorageProblem> {
+        self.storage.as_ref()?.problem
+    }
+
+    fn copy_text(&mut self, text: &str) -> bool {
         self.desk.wish(Wish::Copy(text.to_owned()));
+        true
     }
 
     fn set_title(&mut self, window: u32, title: &str) {
@@ -479,11 +489,12 @@ impl Platform for System {
             Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
             Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
             Image::Values(width, values) => picture_of_values(*width, values),
-            Image::Url(url) => {
+            // A text in Markdown has the names of its pictures in it.
+            Image::Url(url) if !self.desk.0.borrow().assets.contains_key(&**url) => {
                 self.fetch(image, url);
                 None
             }
-            Image::Asset(name) => {
+            Image::Url(name) | Image::Asset(name) => {
                 let place = self.desk.0.borrow().assets.get(&**name)?.clone();
                 let file = std::fs::read(&place);
                 match file.map_err(|why| why.to_string()).and_then(|bytes| {
@@ -605,11 +616,22 @@ mod tests {
             (None, Some("2".into()))
         );
         assert_eq!(next.desk.printed(), Vec::<String>::new());
+        // Nothing can be written over a folder.
+        let (file, aside) = (folder.join("storage.json"), folder.join("aside"));
+        std::fs::rename(&file, &aside).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        next.store("b", Some(&"4".into()));
+        assert_eq!(next.stored("b"), Some("4".into()));
+        assert_eq!(next.storage_problem(), Some(StorageProblem::Refused));
+        std::fs::remove_dir(&file).unwrap();
+        next.store("b", Some(&"4".into()));
+        assert_eq!(next.storage_problem(), None);
         folder.write("storage.json", "[]");
         let mut broken = system(&folder);
         assert_eq!(broken.stored("b"), None);
         broken.store("b", Some(&"3".into()));
         assert_eq!(broken.stored("b"), Some("3".into()));
+        assert_eq!(broken.storage_problem(), Some(StorageProblem::Refused));
         assert_eq!(folder.read("storage.json"), "[]");
         assert!(broken.desk.printed()[0].contains("can't be read"));
     }

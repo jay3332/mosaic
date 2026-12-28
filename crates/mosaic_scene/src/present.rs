@@ -11,8 +11,7 @@ use mosaic_layout::Rect;
 use mosaic_paint::{IRect, Point as PxPoint, Rect as PxRect};
 
 use crate::geometry::{Located, Pose, When, blur_reach, grown, reach};
-use crate::look::Look;
-use crate::node::{Content, Flags, NIL, Order};
+use crate::node::{Content, Flags, NIL, Node, Order};
 use crate::place::union;
 use crate::{Move, Scene};
 
@@ -131,7 +130,7 @@ impl Scene {
                 && !node.any(Flags::MOVED.and(Flags::REPAINT).and(Flags::FRESH))
                 && node.shown == node.rect();
             let area = if only_inside {
-                let inside = self.geometry().inside(&node.layout, found.edges);
+                let inside = self.geometry().inside(node, found.edges);
                 inside.grow(blur_reach(node.look.blur * self.window.scale))
             } else {
                 grown(found.edges, node.over, self.window.scale)
@@ -289,7 +288,7 @@ impl Scene {
                 }
             }
         }
-        let all = self.after_effects(&node.look, &pose, &rect, all);
+        let all = self.after_effects(node, &pose, &rect, all);
         let order = if many && !node.has(Flags::HAS_Z) {
             order.done()
         } else {
@@ -338,13 +337,13 @@ impl Scene {
             // What it paints is cut.
             Content::Text(_) | Content::Canvas(_) if node.clips() => {}
             Content::Canvas(drawing) => {
-                let [top, _, _, left] = self.geometry().insets(&node.layout);
+                let [top, _, _, left] = self.geometry().insets(node);
                 let area = drawing.bounds.translate(PxPoint::new(left, top));
                 all = union(&all, &area.inset(-edge, -edge, -edge, -edge));
             }
             Content::Text(text) => {
-                let [top, right, _, left] = self.geometry().insets(&node.layout);
-                let width = node.full_rect(self.rtl).width - left - right;
+                let [top, right, _, left] = self.geometry().insets(node);
+                let width = node.full_rect().width - left - right;
                 text.block.settle(&mut self.fonts.borrow_mut(), width);
                 if text.overflow != mosaic_abi::Overflow::Clip {
                     let [l, t, r, b] = text.block.extent();
@@ -367,7 +366,8 @@ impl Scene {
     }
 
     /// What a node and everything in it paint after its blur, turn and size, relative to its own corner.
-    fn after_effects(&self, look: &Look, pose: &Pose, rect: &Rect, all: PxRect) -> PxRect {
+    fn after_effects(&self, node: &Node, pose: &Pose, rect: &Rect, all: PxRect) -> PxRect {
+        let look = &node.look;
         let mut all = all;
         if look.blur > 0.0 {
             // Some of it is the same in pixels whatever the scale is.
@@ -376,7 +376,7 @@ impl Scene {
         }
         if pose.transforms() {
             let size = (rect.width, rect.height);
-            let turn = pose.turn(look, self.rtl, PxPoint::default(), size);
+            let turn = pose.turn(look, node.is_rtl(), PxPoint::default(), size);
             let edge = self.edge();
             // Boxes are a little larger or somewhere else on whole pixels, which gets larger too.
             let by = edge * 1.05;
@@ -436,7 +436,7 @@ impl Scene {
                 return;
             }
             let pose = self.geometry().pose(parent, When::Now);
-            let area = self.after_effects(&around.look, &pose, &rect, area);
+            let area = self.after_effects(around, &pose, &rect, area);
             let needs = beyond(&rect, &area);
             let mut over = around.over;
             for (has, needs) in over.iter_mut().zip(needs) {
@@ -539,7 +539,7 @@ impl Scene {
         if found.m.is_some() || found.turn.is_some() || found.spread.is_some() {
             return None;
         }
-        let inside = geometry.inside(&node.layout, found.edges);
+        let inside = geometry.inside(node, found.edges);
         let area = inside.intersect(&found.clip);
         let (x, y) = self.nodes[ix].scroll()?.pixels(self.window.scale);
         let before = self.old.get(&ix)?.scrolled;
@@ -647,7 +647,7 @@ impl Scene {
                     .iter()
                     .any(|layers| layers.iter().any(|s| s.inset));
                 let paints = !look.background.is_clear() || inset || self.has_border(at);
-                let inside = geometry.inside(&node.layout, found.edges);
+                let inside = geometry.inside(node, found.edges);
                 if !plain || inset || look.backdrop_blur > 0.0 || (paints && !inside.contains(area))
                 {
                     return None;
@@ -743,7 +743,9 @@ impl Scene {
 
     /// The corners of a node that its radius cuts off.
     fn corners(&self, ix: u32, edges: IRect) -> [IRect; 4] {
-        let shape = self.geometry().shape(&self.nodes[ix].look, edges);
+        let shape = self
+            .geometry()
+            .shape(&self.nodes[ix].look, self.nodes[ix].is_rtl(), edges);
         let size = |n: usize| {
             let r = shape.radii[n];
             (r.x.ceil() as i32 + 1, r.y.ceil() as i32 + 1)

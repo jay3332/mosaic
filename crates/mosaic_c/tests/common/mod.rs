@@ -428,6 +428,21 @@ pub fn difference(ran: &Ran, right: &Ran) -> String {
     }
 }
 
+/// Starts a program that was just written. A process that another thread starts at that moment has the file open for writing too, until it becomes
+/// another program, and until then the system refuses to run it.
+pub fn when_nobody_writes_it<T>(run: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut run = run;
+    for _ in 0..200 {
+        match run() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            done => return done,
+        }
+    }
+    run()
+}
+
 fn run_program(way: &Way, path: &Path, count: usize, cancel_at: f64) -> Vec<Ran> {
     let mut all = Vec::new();
     while all.len() < count {
@@ -436,7 +451,7 @@ fn run_program(way: &Way, path: &Path, count: usize, cancel_at: f64) -> Vec<Ran>
             command = Command::new(EMULATOR);
             command.arg(path);
         }
-        let done = command
+        command
             .args([
                 all.len().to_string(),
                 count.to_string(),
@@ -447,9 +462,8 @@ fn run_program(way: &Way, path: &Path, count: usize, cancel_at: f64) -> Vec<Ran>
                 "ASAN_OPTIONS",
                 "detect_leaks=0:allocator_may_return_null=1:max_allocation_size_mb=256",
             )
-            .env("UBSAN_OPTIONS", "print_stacktrace=1")
-            .output()
-            .expect("the program runs");
+            .env("UBSAN_OPTIONS", "print_stacktrace=1");
+        let done = when_nobody_writes_it(|| command.output()).expect("the program runs");
         let mut text = done.stdout.as_slice();
         let start = all.len();
         while let Some(rest) = text.strip_prefix(b"=== ") {

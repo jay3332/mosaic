@@ -21,8 +21,11 @@ const GLOBALS: [(&str, u32); 6] = [
     ("wl_seat", 5),
 ];
 
+/// The room for a window with its title bar: a screen of 1024 by 768 with a panel.
+const BOUNDS: [u32; 2] = [1024, 738];
+
 /// Requests that make an object, whose number is their first argument.
-const MAKES: [(&str, u16, &str); 19] = [
+const MAKES: [(&str, u16, &str); 21] = [
     ("wl_display", 0, "wl_callback"),
     ("wl_display", 1, "wl_registry"),
     ("wl_compositor", 0, "wl_surface"),
@@ -36,6 +39,16 @@ const MAKES: [(&str, u16, &str); 19] = [
     ("wl_seat", 2, "wl_touch"),
     ("wl_data_device_manager", 0, "wl_data_source"),
     ("wl_data_device_manager", 1, "wl_data_device"),
+    (
+        "zwp_primary_selection_device_manager_v1",
+        0,
+        "zwp_primary_selection_source_v1",
+    ),
+    (
+        "zwp_primary_selection_device_manager_v1",
+        1,
+        "zwp_primary_selection_device_v1",
+    ),
     ("xdg_wm_base", 1, "xdg_positioner"),
     ("xdg_wm_base", 2, "xdg_surface"),
     ("xdg_surface", 1, "xdg_toplevel"),
@@ -194,6 +207,11 @@ impl Server {
         self.read = len;
     }
 
+    /// Looks at all requests again.
+    pub fn rewind(&mut self) {
+        self.read = 0;
+    }
+
     /// Something new that programs can use. Returns its name.
     pub fn announce(&self, interface: &'static str, version: u32) -> u32 {
         let mut state = self.state();
@@ -281,10 +299,13 @@ fn serve(mut stream: UnixStream, more: &[(&'static str, u32)], shared: &Mutex<Op
 impl State {
     fn send(&mut self, object: u32, event: u16, args: &[Arg<'_>]) {
         // The only objects that the server makes.
-        if self.objects.get(&object) == Some(&"wl_data_device")
-            && let (0, [Number(offer)]) = (event, args)
-        {
-            self.objects.insert(*offer, "wl_data_offer");
+        let made = match self.objects.get(&object) {
+            Some(&"wl_data_device") => Some("wl_data_offer"),
+            Some(&"zwp_primary_selection_device_v1") => Some("zwp_primary_selection_offer_v1"),
+            _ => None,
+        };
+        if let (Some(made), 0, [Number(offer)]) = (made, event, args) {
+            self.objects.insert(*offer, made);
         }
         // The program may have ended, which is what the test looks for then.
         let _ = self.stream.write_all(&message(object, event, args));
@@ -338,6 +359,11 @@ impl State {
                     self.send(callback, 0, &[Number(clock())]);
                 }
                 if object == self.window && !std::mem::replace(&mut self.configured, true) {
+                    let objects = self.objects.iter();
+                    let toplevels = objects.filter(|o| *o.1 == "xdg_toplevel");
+                    if let Some(toplevel) = toplevels.map(|o| *o.0).max() {
+                        self.send(toplevel, 2, &BOUNDS.map(Number));
+                    }
                     self.send(self.xdg_surface, 0, &[Number(1)]);
                 }
             }

@@ -1,6 +1,6 @@
 //! What is declared where: the tables that names, types and members are looked up in.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Span, Symbol, define_index};
 use mosaic_ir::{
@@ -41,6 +41,25 @@ pub(crate) struct Module<'a> {
     /// Which imports something in the module has used, by [`Entry::import`].
     pub imports: Vec<Imported>,
     pub def: DefinitionId,
+}
+
+impl Module<'_> {
+    /// Its path as a program writes it: `cards.track_row`, and `json` or `std.icons.all` for the library.
+    pub fn written_path(&self) -> String {
+        match self.path.strip_prefix("core.") {
+            Some(name) if self.is_std => name.to_owned(),
+            None if self.is_std => format!("std.{}", self.path),
+            _ => self.path.clone(),
+        }
+    }
+
+    /// The function with a name.
+    pub fn func(&self, name: Symbol) -> Option<FuncId> {
+        match self.names.get(&name)?.def {
+            Def::Func(id) => Some(id),
+            _ => None,
+        }
+    }
 }
 
 /// A name that an import binds.
@@ -201,7 +220,7 @@ pub(crate) enum AliasState {
 }
 
 /// The names of type parameters by position, with their definitions.
-pub(crate) type TypeParams = Rc<[(Symbol, DefinitionId)]>;
+pub(crate) type TypeParams = Arc<[(Symbol, DefinitionId)]>;
 
 /// Where a struct, enum, trait, service or context is declared.
 #[derive(Clone, Copy)]
@@ -345,6 +364,16 @@ impl<'a> Source<'a> {
         }
     }
 
+    /// The place of something in it that says where it is.
+    pub fn place(self) -> Option<Span> {
+        match self {
+            Self::Func(ast) => Some(ast.name.span),
+            Self::Value(ast) | Self::Keep(ast) => Some(ast.span),
+            Self::Kernel(ast) => Some(ast.name.span),
+            Self::None | Self::Intrinsic | Self::Version(..) => None,
+        }
+    }
+
     /// The written parameters.
     pub fn params(self) -> &'a [ast::Param] {
         match self {
@@ -362,7 +391,7 @@ pub(crate) struct FuncInfo<'a> {
     pub owner: Owner,
     pub def: Option<DefinitionId>,
     /// `None` until signatures are resolved, and for closures.
-    pub sig: Option<Rc<Sig>>,
+    pub sig: Option<Arc<Sig>>,
     /// What stands in `needs`; `None` when it isn't written.
     pub needs: Option<Vec<Need>>,
     /// What the body does besides giving a value.
@@ -413,7 +442,7 @@ impl<'a> FuncInfo<'a> {
             source: Source::Func(ast),
             def: Some(def),
             exported,
-            ..Self::made(module, owner, Rc::from([]))
+            ..Self::made(module, owner, Arc::from([]))
         }
     }
 
@@ -455,7 +484,7 @@ pub(crate) enum Needed {
 }
 
 /// How something is called: a function, the construction of a struct, or a case.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Sig {
     /// For messages: `slice`.
     pub name: Symbol,
@@ -483,6 +512,8 @@ pub(crate) struct ParamSig {
 pub(crate) enum DefaultOf {
     Param(FuncId, u32),
     Field(StructId, u32),
+    /// The number of a case, and that of a part in it.
+    Part(EnumId, u32, u32),
 }
 
 /// Trait-like properties that follow from the structure of a type.

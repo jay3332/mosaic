@@ -43,6 +43,10 @@ impl SourceContext {
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C-unwind" {
     static kCFRunLoopCommonModes: Ref;
+    #[cfg(target_os = "macos")]
+    static kCFRunLoopDefaultMode: Ref;
+    #[cfg(target_os = "macos")]
+    fn CFRunLoopRunInMode(mode: Ref, seconds: f64, one: u8) -> i32;
     fn CFRunLoopGetMain() -> Ref;
     fn CFRunLoopWakeUp(run_loop: Ref);
     fn CFRunLoopAddSource(run_loop: Ref, source: Ref, mode: Ref);
@@ -60,6 +64,59 @@ unsafe extern "C-unwind" {
     ) -> Ref;
     fn CFRunLoopTimerSetNextFireDate(timer: Ref, fire: f64);
     fn CFAbsoluteTimeGetCurrent() -> f64;
+}
+
+/// Lets the main thread do what others have for it, for so many seconds or until one thing is done.
+#[cfg(target_os = "macos")]
+pub(super) fn wait(seconds: f64) {
+    // SAFETY: a constant of the system, and numbers.
+    unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, 1) };
+}
+
+unsafe extern "C" {
+    static _dispatch_main_q: c_void;
+    fn dispatch_async_f(
+        queue: *const c_void,
+        context: *mut c_void,
+        work: extern "C-unwind" fn(*mut c_void),
+    );
+    fn dispatch_time(when: u64, nanoseconds: i64) -> u64;
+    fn dispatch_after_f(
+        when: u64,
+        queue: *const c_void,
+        context: *mut c_void,
+        work: extern "C-unwind" fn(*mut c_void),
+    );
+}
+
+type Work = Box<dyn FnOnce() + Send>;
+
+extern "C-unwind" fn run(context: *mut c_void) {
+    // SAFETY: made below, and used only once.
+    let work = unsafe { Box::from_raw(context.cast::<Work>()) };
+    work();
+}
+
+/// Does something on the main thread, when it is free.
+pub(super) fn on_main(work: impl FnOnce() + Send + 'static) {
+    let work: Box<Work> = Box::new(Box::new(work));
+    // SAFETY: the queue exists as long as the process, and the function takes what it gets.
+    unsafe { dispatch_async_f(&raw const _dispatch_main_q, Box::into_raw(work).cast(), run) };
+}
+
+/// The same, after so many seconds.
+pub(super) fn on_main_after(seconds: u32, work: impl FnOnce() + Send + 'static) {
+    let work: Box<Work> = Box::new(Box::new(work));
+    // SAFETY: as above.
+    unsafe {
+        let when = dispatch_time(0, i64::from(seconds) * 1_000_000_000);
+        dispatch_after_f(
+            when,
+            &raw const _dispatch_main_q,
+            Box::into_raw(work).cast(),
+            run,
+        );
+    }
 }
 
 /// Reaches the main thread from others. There is one for the program.

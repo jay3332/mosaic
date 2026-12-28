@@ -12,7 +12,7 @@ use mosaic_base::{FileId, SourceMap};
 use super::stores::Folder;
 use crate::git::{first_error, run, without_password};
 use crate::process::Limits;
-use crate::{LockedVersion, Packages, Problem, Resolver, Sources, Store, Version, default_cache};
+use crate::{LockedVersion, Packages, Problem, Resolver, Sources, Store, Version};
 
 /// Runs a test of this module as a process of its own.
 fn again(test: &str, variables: &[(&str, &Path)]) -> Output {
@@ -523,6 +523,8 @@ fn a_moment_without_a_network() {
 #[test]
 #[cfg(all(unix, not(target_os = "macos")))]
 fn places_of_the_cache() {
+    use crate::default_cache;
+
     if is_child() {
         env::set_current_dir(variable("AT")).unwrap();
         println!("cache={}", default_cache().display());

@@ -46,7 +46,7 @@ impl Parser<'_> {
             T::LBrace if !self.ctx.head => return self.block_value(),
             T::Func if self.nth(1) == T::LParen => return self.function_literal(),
             T::Lt if self.at_jsx() => return self.jsx(),
-            T::Underscore if self.is_in_reached_pattern() => ExprKind::Name(Symbol::new("_")),
+            T::Underscore if self.ctx.pattern => ExprKind::Name(Symbol::new("_")),
             T::Underscore => {
                 self.report(Diagnostic::error(
                     "syntax.expected",
@@ -92,30 +92,6 @@ impl Parser<'_> {
         Expr { span, kind }
     }
 
-    /// Whether this is a part of the pattern in `s.reaches(.failed(_))`, which is read like the argument of any other call.
-    #[cold]
-    fn is_in_reached_pattern(&self) -> bool {
-        let mut inside = 0;
-        for at in (2..self.pos).rev() {
-            match self.tokens[at].kind {
-                T::RParen => inside += 1,
-                T::LParen if inside > 0 => inside -= 1,
-                T::LParen => {
-                    let name = self.tokens[at - 1].span;
-                    if self.tokens[at - 2].kind != T::Dot {
-                        return false;
-                    }
-                    if self.slice(name) == "reaches" {
-                        return true;
-                    }
-                }
-                T::LBrace | T::RBrace => return false,
-                _ => {}
-            }
-        }
-        false
-    }
-
     /// `.name`
     fn implied(&mut self) -> Expr {
         let start = self.tok.span.start;
@@ -144,10 +120,10 @@ impl Parser<'_> {
             Diagnostic::error(
                 "syntax.mode",
                 span,
-                format!("`{word}` goes right after the name of an argument"),
+                format!("`{word}` goes in front of a whole value"),
             )
             .note(if self.at(T::Raw) {
-                "For example `background: raw if dark { #101010 } else { #f0f0f0 }`."
+                "For example `background: raw #101010`, or in a branch `if dark { raw #101010 } else { color.surface }`."
             } else {
                 "For example `value: bind query`."
             }),
@@ -184,7 +160,11 @@ impl Parser<'_> {
             let triple = raw.starts_with("\"\"\"");
             // Curly quotes are longer than one byte.
             let first = raw.chars().next().map_or(1, char::len_utf8);
-            let quote = if triple { 3 } else { first };
+            let quote = if triple || raw.starts_with("'''") {
+                3
+            } else {
+                first
+            };
             let end = raw.len() - if token.broken { 0 } else { quote };
             let raw = &raw[quote.min(end)..end];
             let text = if triple {
@@ -396,7 +376,8 @@ impl Parser<'_> {
             if !p.starts_operand() {
                 return None;
             }
-            let first = p.expr();
+            let ctx = super::Ctx { key: true, ..p.ctx };
+            let first = p.within(ctx, Self::expr);
             if p.at(T::Colon) {
                 p.bump();
                 let value = p.expr_after("`:`");
@@ -486,6 +467,9 @@ impl Parser<'_> {
     /// `{ … }` where a value is expected: a map from another language, or a misplaced block.
     #[cold]
     fn block_value(&mut self) -> Expr {
+        if self.prev.kind == T::Spawn {
+            return self.spawned_block();
+        }
         if let Some(fields) = self.object_pattern() {
             return fields;
         }
@@ -497,6 +481,35 @@ impl Parser<'_> {
         let message = "a block is not a value here";
         let diagnostic = Diagnostic::error("syntax.block_value", open, message);
         self.block_instead(diagnostic, "")
+    }
+
+    /// `spawn { … }`, as other languages start several statements together.
+    #[cold]
+    fn spawned_block(&mut self) -> Expr {
+        let open = self.tok.span;
+        let block = self.beside(Self::block);
+        self.report_spawned_block(open, block.span);
+        Expr {
+            span: block.span,
+            kind: ExprKind::Block(block),
+        }
+    }
+
+    /// Not a part of [`Self::spawned_block`], because blocks nest, as in [`Self::report_block_instead`].
+    #[cold]
+    #[inline(never)]
+    fn report_spawned_block(&mut self, open: Span, block: Span) {
+        let edits = vec![
+            self.edit(block.start, block.start, "(async () => "),
+            self.edit(block.end, block.end, ")()"),
+        ];
+        let message = "`spawn` starts a call, and this is a block";
+        let diagnostic = Diagnostic::error("syntax.block_value", open, message);
+        self.report(diagnostic.fix_edits(
+            FixStatus::Likely,
+            "start it as an `async` lambda",
+            edits,
+        ));
     }
 
     /// `computed total: int { return a + b }`, at the brace. `word` is `computed` with its backticks.
@@ -514,6 +527,17 @@ impl Parser<'_> {
     #[cold]
     pub(super) fn block_instead(&mut self, diagnostic: Diagnostic, before: &str) -> Expr {
         let block = self.beside(Self::block);
+        self.report_block_instead(&block, diagnostic, before);
+        Expr {
+            span: block.span,
+            kind: ExprKind::Block(block),
+        }
+    }
+
+    /// Not a part of [`Self::block_instead`], because blocks nest: what this needs would be on the stack for each.
+    #[cold]
+    #[inline(never)]
+    fn report_block_instead(&mut self, block: &Block, diagnostic: Diagnostic, before: &str) {
         let span = block.span;
         // The last value, and whether it is given by a `return`. Without one, only an `if` alone can stay as it is.
         let is_alone = block.stmts.len() == 1;
@@ -534,7 +558,30 @@ impl Parser<'_> {
             },
             _ => None,
         });
+        let shows = |stmt: &Stmt| match &stmt.kind {
+            StmtKind::Expr(e) => match &e.kind {
+                ExprKind::Call(_) => self.slice(e.span).starts_with(char::is_uppercase),
+                ExprKind::Str(_) => !is_alone,
+                ExprKind::If(_) => self.slice(e.span).contains(char::is_uppercase),
+                _ => false,
+            },
+            _ => false,
+        };
+        let shows_views = before.is_empty()
+            && (!is_alone || value.is_none())
+            && !block.stmts.is_empty()
+            && block.stmts.iter().all(shows);
         let diagnostic = match value {
+            _ if shows_views => diagnostic
+                .note("One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.")
+                .fix_edits(
+                    FixStatus::Likely,
+                    "show them with a function",
+                    vec![
+                        self.edit(span.start, span.start, "run(() => "),
+                        self.edit(span.end, span.end, ")"),
+                    ],
+                ),
             Some((e, false)) if is_alone => {
                 let new = format!("{before}{}", self.slice(e.span));
                 diagnostic.fix(
@@ -561,10 +608,6 @@ impl Parser<'_> {
             }
         };
         self.report(diagnostic);
-        Expr {
-            span,
-            kind: ExprKind::Block(block),
-        }
     }
 
     /// `{ "a": 1 }` and `{ a: 1 }`
@@ -634,7 +677,12 @@ impl Parser<'_> {
         } else {
             let group = self.pos;
             let start = self.pool::<Arm>().len();
-            self.no_brace("`{` and the cases", |p| p.arm_line(group));
+            self.no_brace("`{` and the cases", |p| {
+                p.arm_line(group);
+                if p.nth(1) == T::Case {
+                    p.eat(T::Comma);
+                }
+            });
             self.take_from(start)
         };
         Expr {
@@ -659,7 +707,7 @@ impl Parser<'_> {
                     continue;
                 }
                 T::Comma => {
-                    self.odd_comma(open, "cases are separated by line breaks, not commas");
+                    self.odd_comma(open);
                     continue;
                 }
                 T::RParen | T::RBracket => {
@@ -681,6 +729,7 @@ impl Parser<'_> {
                 break;
             }
             self.arm_line(open);
+            self.eat(T::Comma);
         }
         self.ctx = outer;
         self.take_from(start)
@@ -725,8 +774,8 @@ impl Parser<'_> {
             self.bump();
             let ctx = super::Ctx {
                 head: true,
-                free: false,
                 guard: true,
+                ..super::Ctx::BLOCK
             };
             Some(self.beside(|p| p.within(ctx, |p| p.expr_after("`if`"))))
         } else {

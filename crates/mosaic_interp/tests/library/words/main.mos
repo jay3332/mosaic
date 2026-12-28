@@ -1,5 +1,5 @@
 /// A small program with everything that a translation can do.
-enum Gender { case female  case male  case unknown }
+enum Gender { case female, case male, case unknown }
 
 func files(count: int) -> Words = "$count files"
 func added(name: string, count: int, gender: Gender) -> Words = "$name added $count photos".by(gender)
@@ -26,7 +26,7 @@ struct Step { number: int, name: Words = "Step" }
 component Bar {
   property title: Words = "Steps"
   property note: Words? = "All of them"
-  Column { Text(title)  if let text = note { Text(text) }  Text(Step(1).name) }
+  Column { Text(title); if let text = note { Text(text) }; Text(Step(1).name) }
 }
 
 component Terms {
@@ -125,5 +125,20 @@ test "in a window in German" {
   view.find(.button, "Bedingungen").click()
   expect view.text.contains("Du hast 2 Teile gelesen") && view.text.contains("rules und terms")
 }
+/// The words as they are in the language of the window.
+component Ruled {
+  Column(align: .start) {
+    Text("Steps", id: "words")
+    Box(width: font.body.measure("Steps").width, height: 1px, id: "line") {}
+  }
+}
+
+test "translated texts are measured" {
+  let (english, german) = (render Ruled(), render Ruled() with { locale: Locale.of("de") })
+  expect english.by_id("line").bounds.width == english.by_id("words").bounds.width
+  expect german.by_id("line").bounds.width == german.by_id("words").bounds.width
+  expect german.by_id("line").bounds.width > english.by_id("line").bounds.width
+}
+
 // One number with two places in a text has one form.
 export func twice(n: int) -> Words = "$n of $n files"

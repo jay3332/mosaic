@@ -59,6 +59,8 @@ struct Sweep {
     loaded: usize,
     /// Values of every gate for 64 inputs at a time.
     values: Vec<Vec<u64>>,
+    /// How many values were computed for inputs that showed a difference.
+    simulated: u64,
     /// Inputs for which two gates differ that looked equal.
     found: Vec<Vec<bool>>,
     /// What each gate is replaced by, once that is known.
@@ -79,6 +81,7 @@ pub(crate) fn sweep(circuit: Circuit, root: Lit, effort: Effort) -> Swept {
         search: Search::new(),
         loaded: 0,
         values: Vec::new(),
+        simulated: 0,
         found: Vec::new(),
         new: vec![None; gates],
         classes: HashMap::new(),
@@ -126,8 +129,8 @@ impl Sweep {
     /// The values of new gates.
     fn simulate(&mut self) {
         for values in &mut self.values {
-            for at in values.len()..self.circuit.gates.len() {
-                let new = self.circuit.gates[at].value(
+            for gate in &self.circuit.gates[values.len()..] {
+                let new = gate.value(
                     |_| unreachable!("there are no new inputs"),
                     |lit| value(values, lit),
                 );
@@ -221,7 +224,8 @@ impl Sweep {
             }
             if self.new[made.gate()].is_none() {
                 let gate = Lit::of(made.gate());
-                let new = if self.search.conflicts < end {
+                let has_time = self.search.conflicts < end && self.simulated < effort.work;
+                let new = if has_time {
                     self.known_equal(gate, effort.pair)
                 } else {
                     None
@@ -287,6 +291,7 @@ impl Sweep {
         let mut values = Vec::with_capacity(self.circuit.gates.len());
         self.circuit.simulate(word, &mut values);
         self.values.push(values);
+        self.simulated += (self.new.len() * self.values.len()) as u64;
         self.classes.clear();
         for gate in 0..self.new.len() {
             if self.new[gate] == Some(Lit::of(gate)) {

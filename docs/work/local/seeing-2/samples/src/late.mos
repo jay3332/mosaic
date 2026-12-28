@@ -1,0 +1,6 @@
+export component Late {
+  consume clock
+  state text = "Waiting"
+  mount { await clock.sleep(5s); text = "Done after five seconds" }
+  Column(pad: space.lg) { Text(text) }
+}

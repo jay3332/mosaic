@@ -25,6 +25,8 @@ enum Step {
     First(TyId),
     /// `true` and `false` become these cases or numbers.
     Bool(TyId),
+    /// The same for a `bool?` and a `Tristate`, whose `.unset` is `none`.
+    MaybeBool(TyId),
 }
 
 impl Checker<'_> {
@@ -118,7 +120,7 @@ impl Checker<'_> {
             ("Extent", TypeTable::PX) => "length",
             ("Extent", TypeTable::RATIO) => "part",
             ("Extent", TypeTable::FR) => "weight",
-            ("Tracks", TypeTable::INT) => "count",
+            ("Tracks" | "ColumnSpan", TypeTable::INT) => "count",
             ("Tracks", _) => match *self.kind(from) {
                 Ty::List(item) if self.is_extent(item) => "list",
                 _ => return None,
@@ -126,6 +128,9 @@ impl Checker<'_> {
             ("Paint", TypeTable::COLOR) => "solid",
             ("Label", TypeTable::STR) => "text",
             ("Tristate", TypeTable::BOOL) => return Some(Step::Bool(to)),
+            ("Tristate", _) if matches!(self.kind(from), Ty::Optional(TypeTable::BOOL)) => {
+                return Some(Step::MaybeBool(to));
+            }
             _ => return None,
         };
         self.case_number(to, case).map(|c| Step::Case(to, c))
@@ -139,7 +144,7 @@ impl Checker<'_> {
     }
 
     /// The number of a case by its name.
-    fn case_number(&self, ty: TyId, name: &str) -> Option<u32> {
+    pub(crate) fn case_number(&self, ty: TyId, name: &str) -> Option<u32> {
         let Ty::Enum(id, _) = self.kind(ty) else {
             return None;
         };
@@ -237,6 +242,23 @@ impl<'a> Body<'_, 'a> {
                     pattern: Pattern::Const(Const::Bool(on)),
                     guard: None,
                     body: result(self.c, on),
+                });
+                Expr::new(ExprKind::Match(Box::new(value), arms.into()), to, span)
+            }
+            Step::MaybeBool(to) => {
+                let on = |on: bool| Pattern::Some(Box::new(Pattern::Const(Const::Bool(on))));
+                let cases = [
+                    ("on", on(true)),
+                    ("off", on(false)),
+                    ("unset", Pattern::None),
+                ];
+                let arms = cases.map(|(name, pattern)| {
+                    let case = self.c.case_number(to, name).unwrap_or(0);
+                    Arm {
+                        pattern,
+                        guard: None,
+                        body: Expr::new(ExprKind::Variant(case, Vec::new()), to, span),
+                    }
                 });
                 Expr::new(ExprKind::Match(Box::new(value), arms.into()), to, span)
             }

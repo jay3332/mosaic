@@ -57,7 +57,7 @@ export enum Position {
 }
 
 /// A side of a toast. Start is left where people read from left to right.
-export enum Side { case top  case end  case bottom  case start }
+export enum Side { case top, case end, case bottom, case start }
 
 /// What a `Toaster` says about all of its toasts, unless they say something else.
 export struct Settings {

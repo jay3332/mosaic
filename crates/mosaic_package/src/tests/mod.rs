@@ -8,6 +8,7 @@ mod locks;
 mod settings;
 mod stores;
 
+use crate::left_out::left_out;
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 use std::thread;
@@ -15,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use mosaic_base::{Diagnostic, FileId};
 
-use super::manifest::{Source, read_manifest};
+use super::manifest::{Source, read_manifest, read_size};
 use super::resolve::{Wanted, choose};
 use super::toml::{Kind, Value};
 use super::{lock, names, sha256, store, toml, version::Version};
@@ -514,6 +515,10 @@ language = "de"
 charts = { git = "https://github.com/ana/charts", version = "2.1" }
 shared = { path = "../shared" }
 
+[assets]
+guide = "../docs/guide"
+"the pictures" = "../pictures"
+
 [link.sqlite3]
 include = ["native"]
 static = true
@@ -536,6 +541,10 @@ static = false
         &manifest.dependencies[0].source,
         Source::Git { url, version, .. } if url == "https://github.com/ana/charts" && *version == Version::new(2, 1, 0)
     ));
+    let folders = manifest.assets.iter().map(|one| (&*one.name, &*one.path));
+    let folders: Vec<(&str, &str)> = folders.collect();
+    let expected = [("guide", "../docs/guide"), ("the pictures", "../pictures")];
+    assert_eq!(folders, expected);
     let link = &manifest.links[0];
     assert_eq!(link.library, "sqlite3");
     let (linux, web) = (link.for_target("linux"), link.for_target("web"));
@@ -548,6 +557,38 @@ static = false
         (Some(true), &["native".to_owned()][..])
     );
     assert!(web.folders.is_empty());
+}
+
+/// In a file with data, dates and times are texts.
+#[test]
+fn moments_in_data() {
+    let value = |text: &str| {
+        let (table, errors) = toml::read_data(FILE, &format!("a = {text}\n"), "asset.content");
+        match (table.get("a"), &errors[..]) {
+            (Some(value), []) => plain(value),
+            (_, [error, ..]) => format!("{}: {}", error.code, error.message),
+            _ => String::new(),
+        }
+    };
+    for (text, found) in [
+        ("2026-12-25", "\"2026-12-25\""),
+        ("09:30:00", "\"09:30:00\""),
+        ("09:30", "\"09:30\""),
+        ("2026-12-25T09:30:00Z", "\"2026-12-25T09:30:00Z\""),
+        (
+            "2026-12-25 09:30:00.5+01:00",
+            "\"2026-12-25T09:30:00.5+01:00\"",
+        ),
+        ("[2026-12-25, 09:30:00]", "[\"2026-12-25\", \"09:30:00\"]"),
+        ("2026-12-25 # Christmas", "\"2026-12-25\""),
+        ("2026", "2026"),
+        ("2026-12", "asset.content: `2026-12` isn't a value"),
+        ("rice", "asset.content: `rice` isn't a value"),
+    ] {
+        assert_eq!(value(text), found, "{text}");
+    }
+    let (_, errors) = toml::read(FILE, "a = 2026-12-25\n");
+    assert_eq!(errors[0].message, "dates and times can't be used here");
 }
 
 #[test]
@@ -580,9 +621,75 @@ fn mistakes_in_manifests() {
             None,
         ),
         (
+            "renderer = \"cpu\"",
+            "\"cpu\"",
+            "there is no `cpu` here",
+            Some("renderer = \"software\""),
+        ),
+        (
+            "max_script = \"4 kg\"",
+            "\"4 kg\"",
+            "this should be a size, but it is `\"4 kg\"`",
+            None,
+        ),
+        (
+            "max_script = -1",
+            "-1",
+            "this should be a size, but it is `-1`",
+            None,
+        ),
+        (
+            "max_script = true",
+            "true",
+            "this should be a size, but it is `true`",
+            None,
+        ),
+        (
+            "[publish]\nmaintainer = \"ada@example.com\"",
+            "\"ada@example.com\"",
+            "this should be a name with an address for mail",
+            None,
+        ),
+        (
+            "[publish]\ncategory = \"game\"",
+            "\"game\"",
+            "there is no `game` here",
+            Some("[publish]\ncategory = \"games\""),
+        ),
+        (
+            "[publish]\nsummary = \" \"",
+            "\" \"",
+            "this is empty; leave it out if there is nothing to say",
+            None,
+        ),
+        (
+            "[publish.permissions]\ncamra = \"To scan codes.\"",
+            "camra",
+            "`camra` has no meaning here",
+            Some("[publish.permissions]\ncamera = \"To scan codes.\""),
+        ),
+        (
             "source = \"../src\"",
             "\"../src\"",
             "the folder with the modules is inside of the package",
+            None,
+        ),
+        (
+            "assets.guide = \"/home/guide\"",
+            "\"/home/guide\"",
+            "the path of a folder is relative to the package",
+            None,
+        ),
+        (
+            "assets.\"docs/guide\" = \"../docs/guide\"",
+            "\"docs/guide\"",
+            "`docs/guide` can't be the name of a folder",
+            None,
+        ),
+        (
+            "assets = [\"../docs/guide\"]",
+            "[\"../docs/guide\"]",
+            "this should be a table such as `{ guide = \"../docs/guide\" }`, but it is a list",
             None,
         ),
         (
@@ -1118,7 +1225,7 @@ fn hashes_are_sha_256() {
     // Every length around the size of a block, against Python.
     let script = "import hashlib\nfor n in range(260): print(hashlib.sha256(bytes(i * 7 % 256 for i in range(n))).hexdigest())";
     let Ok(output) = Command::new("python3").args(["-I", "-c", script]).output() else {
-        return;
+        return left_out("Python isn't there");
     };
     let output = String::from_utf8(output.stdout).unwrap();
     for (n, expected) in output.lines().enumerate() {
@@ -1149,5 +1256,57 @@ fn addresses_of_the_same_repository() {
     assert_ne!(
         same("https://github.com/ana/charts"),
         same("https://github.com/ana/charts2")
+    );
+}
+
+#[test]
+fn what_programs_are_painted_with() {
+    for (line, renderer) in [
+        ("", None),
+        ("renderer = \"gpu\"\n", Some("gpu")),
+        ("renderer = \"software\"\n", Some("software")),
+    ] {
+        let text = format!("name = \"a\"\nversion = \"1.0.0\"\n{line}");
+        let (manifest, errors) = read_manifest(FILE, &text);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(manifest.renderer.as_deref(), renderer);
+    }
+}
+
+#[test]
+fn how_large_scripts_may_be() {
+    for (value, bytes) in [
+        ("0", 0),
+        ("812", 812),
+        ("\"0\"", 0),
+        ("\"812 B\"", 812),
+        ("\"4kB\"", 4_000),
+        ("\"12.5 kB\"", 12_500),
+        ("\"1.5 MB\"", 1_500_000),
+    ] {
+        let text = format!("name = \"a\"\nversion = \"1.0.0\"\nmax_script = {value}\n");
+        let (manifest, errors) = read_manifest(FILE, &text);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(manifest.max_script, Some(bytes), "{value}");
+    }
+    for text in ["", "kB", "4 k", "4 kB 1", "1.2.3 kB", "-1", "four"] {
+        assert_eq!(read_size(text), None, "{text}");
+    }
+}
+
+#[test]
+fn what_packages_say() {
+    let text = "name = \"a\"\nversion = \"1.0.0\"\n[publish]\npublisher = \"Example\"\nmaintainer = \"Ada Example <ada@example.com>\"\n\
+                category = \"music\"\n[publish.permissions]\nmicrophone = \"To record.\"\n";
+    let (manifest, errors) = read_manifest(FILE, text);
+    assert!(errors.is_empty(), "{errors:?}");
+    let publish = manifest.publish;
+    assert_eq!(publish.publisher.as_deref(), Some("Example"));
+    let (name, mail) = publish.maintainer.expect("somebody");
+    assert_eq!((&*name, &*mail), ("Ada Example", "ada@example.com"));
+    assert_eq!(publish.category.as_deref(), Some("music"));
+    assert_eq!(
+        publish.permissions,
+        [("microphone".to_owned(), "To record.".to_owned())]
     );
 }

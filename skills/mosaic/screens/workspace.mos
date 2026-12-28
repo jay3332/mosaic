@@ -108,7 +108,6 @@ export component Main {
                 text: "No ticket fits what you are looking for.",
                 icon: .inbox,
               ),
-              selectable: true,
               selected: chosen,
               on select(t) => chosen = t.id,
             )

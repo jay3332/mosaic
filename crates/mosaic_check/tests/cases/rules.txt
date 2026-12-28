@@ -59,7 +59,7 @@ template Calm for Button {
 component Bar {
   Text(
     "Hi",
-    when window.width < 400px { set color = color.text_muted  set opacity = 60% },
+    when window.width < 400px { set color = color.text_muted; set opacity = 60% },
     when window.width < 600px { set opacity = 80% },
   )
 }

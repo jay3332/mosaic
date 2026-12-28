@@ -134,7 +134,7 @@ fn widest_part(text: &str, font: &str, leaves: &Leaves, part: &str) -> Option<Ra
     if leaves.values().any(from_outside) {
         return None;
     }
-    let size = font.rsplitn(7, ' ').nth(5)?.parse::<Rational>().ok()?;
+    let size = font.rsplit(' ').nth(5)?.parse::<Rational>().ok()?;
     let widths = part.chars().map(|c| Some(widest(c)? * &size));
     let widths: Option<Vec<_>> = widths.collect();
     Some(

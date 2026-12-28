@@ -1,0 +1,36 @@
+//! What `on stop` of the app gets, and what it can read and do.
+
+service drafts {
+  state text = "nothing"
+  state changes = 0
+  func write(new: string) {
+    text = new
+    let list = [1, 2, 3]
+    if new.count > 3 { print("${list[new.count]}") }
+    changes += 1
+  }
+}
+
+service journal {
+  state lines: List<string> = ["made late"]
+  func add(line: string) { lines.push(line) }
+}
+
+component Editor {
+  consume drafts
+  Column {
+    Text(drafts.text)
+    Button("Short", on click => drafts.write("abc"))
+    Button("Long", on click => drafts.write("abcdef"))
+  }
+}
+
+app Notes {
+  window Main { Editor() }
+  on stop(problem) {
+    journal.add("${problem.code} at ${problem.place.is_empty}: ${problem.message}")
+    storage.set("draft", "${drafts.text} ${drafts.changes}")
+    storage.set("problem", journal.lines.join("; "))
+    print("${[1][journal.lines.count]}")
+  }
+}

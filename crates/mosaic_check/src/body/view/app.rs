@@ -1,6 +1,6 @@
 //! What an app shows: the content of its windows, and the views of its routes. Each becomes a component of its own.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
@@ -21,7 +21,7 @@ use crate::text::similar;
 #[derive(Clone)]
 pub(in crate::body) struct InRoute {
     /// The names in the pattern, with their cells.
-    names: Rc<[(Symbol, CellId)]>,
+    names: Arc<[(Symbol, CellId)]>,
     pattern: Span,
     /// A mistake in the pattern was reported, so its names aren't sure.
     is_unclear: bool,

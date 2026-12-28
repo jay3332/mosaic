@@ -7,9 +7,11 @@ import { isBehind } from './layer.js';
 import { insideOf } from './router.js';
 import { sizeOf } from './scroll.js';
 import { readFiles } from './service.js';
+import { lookForStates } from './state.js';
 
 export const on = (type, f) => document.addEventListener(type, f);
-export const isMirrored = () => document.dir === 'rtl';
+/** Whether what is in an element goes from right to left: on such a page, or in a view with that `direction`. */
+export const isMirrored = el => el.closest('[dir]')?.dir === 'rtl';
 /** The nodes that an event is for, from the inside out. A layer is the end: what happens inside doesn't reach what it is attached to. */
 export const chain = node => {
   const list = [];
@@ -32,8 +34,10 @@ export const reached = node => isDisabled(node) ? [] : chain(node);
 export const tell = (nodes, handler, e) => nodes.forEach(n => { if (handler(n)) turn(() => isHere(n) && handler(n)?.(e, n)) });
 export const isHere = n => n.isConnected && !n.closest('[inert]');
 
-/** The presses going on, by pointer: see `onPointerDown`. `_over`: the last one was claimed, or was a long one, so the click after it doesn't count. */
-export const press = { _over: false, _of: new Map };
+/** The presses going on, by pointer: see `onPointerDown`. `_over`: the last one was claimed, or was a long one, so the click after it doesn't count. `_key`: where Enter or Space went. */
+export const press = { _over: false, _of: new Map, _last: undefined, _key: undefined };
+/** These two click what has the focus, and that is how `onClick` knows them from assistive technology. */
+export const noteKey = e => { press._key = e.key === 'Enter' || e.key === ' ' ? e.target : undefined };
 
 /** Whether an element is a link. One with controls in it can't be an `<a>`. */
 export const isLink = el => el.localName === 'a' || el.role === 'link' && el.hasAttribute('href');
@@ -48,11 +52,15 @@ export const onClick = e => {
   const n = nearest(isDisabled(e.target) ? null : e.target, n => n._click
     || isLink(n)                                                //?LINK
   );
-  // A click by a key or by assistive technology has no `detail`.
+  // A click by a key or by assistive technology has no `detail`. Here is what `pointer` says of it.
+  if (!e.detail) e._kind = press._key === e.target ? 3 : 4, press._key = undefined;   //?KIND
   if (press._over && e.detail) return e.preventDefault();       //?PRESS
   const link = e.target.closest?.('a,[role=link][href]');       //?LINK
   // With a modifier the browser opens a link in another tab or window.
-  if (n && link === n && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return followLink(link, true);   //?LINK
+  if (n && link === n && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {   //?LINK
+    followLink(link, true);                                     //?OPENS
+    return;                                                     //?LINK
+  }                                                             //?LINK
   if (n?._click) turn(n._click, e, n);
   // The link around something that was clicked, or that is disabled, isn't followed.
   if (link && link !== n) e.preventDefault();                   //?LINK
@@ -60,7 +68,7 @@ export const onClick = e => {
     e.preventDefault();                                         //?ROUTER
     turn(link._go, insideOf(link));                             //?ROUTER
   }                                                             //?ROUTER
-  else if (link) followLink(link);                              //?LINK
+  else if (link) followLink(link);                              //?OPENS
 };
 export const onDoubleClick = e => {
   if (press._over) return;                                      //?PRESS
@@ -81,7 +89,10 @@ export const onContextMenu = e => {
 };
 export const first = (nodes, listens) => nodes.filter(listens).slice(0, 1);
 /** For `keydown` in programs without `onKeyDown`: a key that is held clicks a button once. */
-export const onRepeat = e => { if (e.repeat && e.key === 'Enter' && e.target.localName !== 'textarea') e.preventDefault() };
+export const onRepeat = e => {
+  noteKey(e);                                                  //?KIND
+  if (e.repeat && e.key === 'Enter' && e.target.localName !== 'textarea') e.preventDefault();
+};
 
 /** What gets the events of a node: its gestures, `{ _el, _down, _move, _up, _cancel }` in `_gestures`, and then the node. */
 export const receivers = n => [
@@ -160,6 +171,7 @@ export const claimPress = (p, r) => {
   try { el.setPointerCapture(p._event.pointerId) } catch {}
   // `pressed` ends for what is inside of it and around it.
   el.setAttribute('data-held', '');
+  lookForStates();                                              //?STATE
   p._hold?.();                                                  //?HOLD
   offer(p, r => r._cancel, p._event, other => other !== r && others.includes(other));
   if (p._drag && p._drag._el !== r) moveDrag(p, p._event, 3);   //?DRAG
@@ -183,7 +195,7 @@ export const startDrag = (p, e) => {
 };
 /** The std's `Drag`, by phase: 0 `.started`, 1 `.moved`, 2 `.ended`, 3 `.cancelled` */
 export const moveDrag = (p, e, phase) => {
-  const d = p._drag, mirror = isMirrored() ? -1 : 1;
+  const d = p._drag, mirror = d && isMirrored(d._el) ? -1 : 1;
   if (!d) return;
   const { _el: el, _last: last, _track: track } = d;
   // Browsers send no useful position when a press is taken away.
@@ -242,7 +254,7 @@ export const placeOf = (e, el) => {
   let x = e.clientX - r.x - r.width / 2, y = e.clientY - r.y - r.height / 2;
   // The middle stays the middle.
   if (el.isConnected) ({ x, y } = turned(el).inverse().transformPoint({ x, y }));   //?TURNED
-  return { $x: width / 2 + (isMirrored() ? -x : x), $y: height / 2 + y };
+  return { $x: width / 2 + (isMirrored(el) ? -x : x), $y: height / 2 + y };
 };
 /** How a view is turned and scaled, with everything around it. */
 export const turned = el => {
@@ -260,26 +272,38 @@ export const pointer = (e, el) => {
     $position: placeOf(at, el),
     $window_position: { $x: at.clientX, $y: at.clientY },
     $view_size: { $width: width, $height: height },
-    $kind: { touch: 1, pen: 2 }[e.pointerType] || 0,
+    // The menu key gives a `contextmenu` without a pointer or without a button.
+    $kind: e._kind || { touch: 1, pen: 2 }[e.pointerType] || (e.type === 'contextmenu' && (e.button < 0 || e.pointerType === '') ? 3 : 0),
     $button: [0, 2, 1][e.button] || 0,
     $pressure: e.pressure || (click ? 1 : 0),
     $modifiers: modifiers(e),
     $id: e.pointerId || 0,
-    $clicks: Math.max(e.detail, 1),
+    $clicks: clicksOf(e),
   };
+};
+/** Browsers count only clicks, so `on pointer_down` and `on pointer_up` ask the press: it follows the one before if that was the same button, near and a moment ago. */
+export const clicksOf = e => {
+  const p = press._of.get(e.pointerId), old = press._last;
+  if (e.detail || !p) return e.detail || 1;
+  if (!p._clicks) {
+    const { button, timeStamp } = p._from;
+    p._clicks = old && old._button === button && timeStamp - old._time <= 500 && !isFar(p, old, 10) ? old._clicks + 1 : 1;
+    press._last = { _button: button, _time: timeStamp, _clicks: p._clicks, clientX: p._from.clientX, clientY: p._from.clientY };
+  }
+  return p._clicks;
 };
 
 /** `wheel`, on the element itself, so that the rest of the page scrolls without waiting for the program. A `Scroll` inside that can still move comes first. */
 export const onWheel = (el, f) => el.addEventListener('wheel', e => {
   if (reached(e.target).find(n => n === el || n._wheels || canScroll(n, e.deltaX, e.deltaY)) !== el) return;
   e.preventDefault();
-  const unit = [1, 20, innerHeight][e.deltaMode];
-  turn(f, { $delta: { $x: e.deltaX * unit * (isMirrored() ? -1 : 1), $y: e.deltaY * unit }, $modifiers: modifiers(e) });
+  const unit = [1, 100 / 3, innerHeight][e.deltaMode];
+  turn(f, { $delta: { $x: e.deltaX * unit * (isMirrored(el) ? -1 : 1), $y: e.deltaY * unit }, $modifiers: modifiers(e) });
 }, { passive: false }, el._wheels = true);
 export const canScroll = (n, x, y) => {
   const { overflowX, overflowY } = getComputedStyle(n), moves = (at, room, by) => by < 0 ? at > 0 : by > 0 && at < room - 1;
   return /auto|scroll/.test(overflowY) && moves(n.scrollTop, n.scrollHeight - n.clientHeight, y) ||
-    /auto|scroll/.test(overflowX) && moves(Math.abs(n.scrollLeft), n.scrollWidth - n.clientWidth, x * (isMirrored() ? -1 : 1));
+    /auto|scroll/.test(overflowX) && moves(Math.abs(n.scrollLeft), n.scrollWidth - n.clientWidth, x * (isMirrored(n) ? -1 : 1));
 };
 
 /** `drop`, for the nodes that listen, which are `hovered` while something is over them. */
@@ -288,6 +312,7 @@ export const onDrop = (el, f) => {
   const over = by => {
     depth = by ? Math.max(depth + by, 0) : 0;
     el.toggleAttribute('data-over', depth > 0);
+    lookForStates();                                            //?STATE
   };
   el.addEventListener('dragenter', e => { isDisabled(el) || (over(1), e.preventDefault(), e.stopPropagation()) });
   el.addEventListener('dragover', e => { isDisabled(el) || (e.preventDefault(), e.stopPropagation()) });
@@ -307,7 +332,7 @@ export const isApple = () => /Mac|iP/.test(navigator.platform);
 /** The number of a key in the std's `NamedKey`. */
 export const keyNumber = key =>
   'Enter,Tab,Space,Escape,Backspace,Delete,ArrowUp,ArrowDown,ArrowLeft,ArrowRight,Home,End,PageUp,PageDown,Insert,ContextMenu,F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12'
-    .split(',').indexOf(key === ' ' ? 'Space' : key) + 1 || ([...key].length === 1 ? 0 : 29);
+    .split(',').indexOf(key === ' ' ? 'Space' : key) + 1 || (/^[A-Z]\w+$/.test(key) ? 29 : 0);
 /** What an American keyboard has where the name of the key doesn't say it. */
 export const SIGNS = {
   Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`',

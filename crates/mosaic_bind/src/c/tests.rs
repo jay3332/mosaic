@@ -1,6 +1,7 @@
 //! Real headers, as far as the system has them: what this reader understands is written as C again, and the compilers say
 //! whether it is the same.
 
+use crate::left_out::left_out;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -68,6 +69,8 @@ fn judge(line: &str, compiler: &str) -> Option<Result<String, String>> {
             "_Static_assert(__builtin_types_compatible_p({ty}, {wanted}), \"{name}\");"
         );
     };
+    // The compiler refuses to talk about a function that this system doesn't have.
+    let is_there = |func: &&super::tree::Func<'_>| !func.said.is_deprecated;
     // A name that is a macro too means something else here.
     let hidden: HashSet<&str> = tree
         .macros
@@ -79,6 +82,7 @@ fn judge(line: &str, compiler: &str) -> Option<Result<String, String>> {
         .funcs
         .iter()
         .filter(|it| !it.name.starts_with('_') && !hidden.contains(it.name))
+        .filter(is_there)
     {
         let ty = Kind::Func(Box::new(func.sig.clone())).plain();
         if is_known(&tree, &ty) {
@@ -295,12 +299,9 @@ const LIBRARY: &[&str] = &[
     "wchar.h",
     "locale.h",
     "inttypes.h",
-    // Only for Windows.
-    "windows.h",
-    "winsock2.h",
-    "d3d11.h",
-    "shlobj.h",
 ];
+
+const WINDOWS: &[&str] = &["windows.h", "winsock2.h", "d3d11.h", "shlobj.h"];
 
 #[test]
 fn real_headers() {
@@ -311,14 +312,10 @@ fn real_headers() {
 /// Other sizes of `long`, of addresses and of `wchar_t`, and `char` without a sign.
 #[test]
 fn other_systems() {
-    all(
-        LIBRARY,
-        &[
-            "aarch64-linux-gnu-gcc",
-            "arm-linux-gnueabihf-gcc",
-            "x86_64-w64-mingw32-gcc",
-        ],
-    );
+    let windows = "x86_64-w64-mingw32-gcc";
+    let arm = ["aarch64-linux-gnu-gcc", "arm-linux-gnueabihf-gcc"];
+    all(LIBRARY, &[arm[0], arm[1], windows]);
+    all(WINDOWS, &[windows]);
 }
 
 /// Judging all headers takes a minute, so this does it only for some of them. With `MOSAIC_BIND_HEADER=all` it takes all,
@@ -344,7 +341,7 @@ fn all(headers: &[&str], compilers: &[&str]) {
     for line in headers.iter().filter(is_wanted) {
         for compiler in compilers {
             match judge(line, compiler) {
-                None => eprintln!("{line} with {compiler}: skipped"),
+                None => left_out(format_args!("{line} isn't there for {compiler}")),
                 Some(Ok(summary)) => eprintln!("{compiler} {summary}"),
                 Some(Err(said)) => wrong.push(format!("{compiler} {said}")),
             }

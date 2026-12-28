@@ -169,7 +169,7 @@ export component LaneAxis {
         label: "Set the value ${level - lane.zero}",
         font: font.caption.numeric,
         color: color.text_muted,
-        when hovered { set background = color.hover  set color = color.text },
+        when hovered { set background = color.hover; set color = color.text },
         on click => commands.set_value(lane, float(level)),
       ) { Text("${level - lane.zero}") }
     }

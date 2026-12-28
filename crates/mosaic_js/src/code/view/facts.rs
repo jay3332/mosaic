@@ -8,12 +8,13 @@ use mosaic_base::{BitSet, Idx};
 use mosaic_ir::style::Constant;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    CellId, CellKind, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody, FuncId,
-    HandlerEvent, Program, ThemeId, Ty,
+    CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody,
+    FuncId, HandlerEvent, Pattern, PatternVar, Program, ThemeId, Ty,
 };
 
-use super::super::calls::{Calls, cells_of, does_something};
+use super::super::calls::{Calls, cells_of, cells_of_expr, does_something};
 use super::Moving;
+use super::values::reads_tokens;
 
 /// Facts about all components.
 pub(in crate::code) struct Facts {
@@ -97,53 +98,6 @@ impl AsksFocus {
 
 impl Facts {
     pub fn of(program: &Program, services: &Calls) -> Self {
-        let mut uses = Uses {
-            program,
-            services,
-            comp: None,
-            is_free: false,
-            found: Vec::new(),
-        };
-        walk::walk_program(&mut uses, program);
-        let mut moving = Moving::new();
-        // Properties of a call in a function have the values that the function has then.
-        for (_, usage) in uses.found.iter().filter(|(comp, _)| comp.is_none()) {
-            moving.extend(usage.iter().map(|(_, _, comp, cell)| (*comp, *cell)));
-        }
-        let mut goes_on = true;
-        while goes_on {
-            goes_on = false;
-            for (from, usage) in &uses.found {
-                let Some(from) = from else { continue };
-                for (reads, asks, comp, cell) in usage {
-                    if !moving.contains(&(*comp, *cell))
-                        && (*asks
-                            || reads.iter().any(|id| {
-                                changes(
-                                    program,
-                                    services,
-                                    &moving,
-                                    *from,
-                                    CellId::new(id),
-                                    &mut BitSet::new(),
-                                )
-                            }))
-                    {
-                        moving.insert((*comp, *cell));
-                        goes_on = true;
-                    }
-                }
-            }
-        }
-        // Routes are shown with new parameters as long as they are the same.
-        for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {
-            moving.extend(
-                program.comps[*comp]
-                    .props
-                    .iter()
-                    .map(|prop| (*comp, prop.cell)),
-            );
-        }
         let mut looks = Looks {
             program,
             has_parts: false,
@@ -167,6 +121,51 @@ impl Facts {
                 varying.insert(token.index());
             }
         }
+        let about = About {
+            program,
+            services,
+            varying: &varying,
+        };
+        let mut uses = Uses {
+            about: &about,
+            comp: None,
+            is_free: false,
+            found: Vec::new(),
+        };
+        walk::walk_program(&mut uses, program);
+        let mut moving = Moving::new();
+        // Properties of a call in a function have the values that the function has then.
+        for (_, usage) in uses.found.iter().filter(|(comp, _)| comp.is_none()) {
+            moving.extend(usage.iter().map(|(_, _, comp, cell)| (*comp, *cell)));
+        }
+        let mut goes_on = true;
+        while goes_on {
+            goes_on = false;
+            for (from, usage) in &uses.found {
+                let Some(from) = from else { continue };
+                for (reads, asks, comp, cell) in usage {
+                    if !moving.contains(&(*comp, *cell))
+                        && (*asks
+                            || reads.iter().any(|id| {
+                                let seen = &mut BitSet::new();
+                                about.changes(&moving, *from, CellId::new(id), seen)
+                            }))
+                    {
+                        moving.insert((*comp, *cell));
+                        goes_on = true;
+                    }
+                }
+            }
+        }
+        // Routes are shown with new parameters as long as they are the same.
+        for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {
+            moving.extend(
+                program.comps[*comp]
+                    .props
+                    .iter()
+                    .map(|prop| (*comp, prop.cell)),
+            );
+        }
         Self {
             moving,
             is_ordered: is_ordered(program),
@@ -176,6 +175,50 @@ impl Facts {
             varying,
             asks_focus: AsksFocus::of(program),
         }
+    }
+
+    /// Whether a code of a component can give another value later.
+    pub fn can_change(
+        &self,
+        program: &Program,
+        services: &Calls,
+        comp: CompId,
+        code: &Code,
+    ) -> bool {
+        self.can_change_expr(program, services, comp, &code.expr)
+    }
+
+    /// The same for an expression.
+    pub fn can_change_expr(
+        &self,
+        program: &Program,
+        services: &Calls,
+        comp: CompId,
+        e: &Expr,
+    ) -> bool {
+        let about = About {
+            program,
+            services,
+            varying: &self.varying,
+        };
+        let read = cells_of_expr(program, e);
+        // Names that a pattern in it gives to something aren't read from elsewhere.
+        let mut named = Named(BitSet::new());
+        named.expr(e);
+        let changes = |id| about.changes(&self.moving, comp, CellId::new(id), &mut BitSet::new());
+        about.asks(e) || (read.iter()).any(|id| !named.0.contains(id) && changes(id))
+    }
+}
+
+/// The cells that patterns give a value to.
+struct Named(BitSet);
+
+impl Visitor for Named {
+    fn pattern(&mut self, pattern: &Pattern) {
+        if let Pattern::Bind(PatternVar::Cell(id)) = pattern {
+            self.0.insert(id.index());
+        }
+        walk::walk_pattern(self, pattern);
     }
 }
 
@@ -223,38 +266,44 @@ impl Visitor for Looks<'_> {
     }
 }
 
-/// Whether a cell can have another value later.
-fn changes(
-    program: &Program,
-    services: &Calls,
-    moving: &Moving,
-    comp: CompId,
-    id: CellId,
-    seen: &mut BitSet,
-) -> bool {
-    if seen.contains(id.index()) {
-        return false;
+/// What decides whether values can be others later.
+struct About<'a> {
+    program: &'a Program,
+    services: &'a Calls,
+    varying: &'a BitSet,
+}
+
+impl About<'_> {
+    /// Whether an expression asks something that isn't a cell of the instance: a service, or the theme.
+    fn asks(&self, e: &Expr) -> bool {
+        !self.services.in_expr(e).is_empty()
+            || reads_tokens(self.program, self.varying, e, &|_| false)
     }
-    seen.insert(id.index());
-    match &program.comps[comp].cells[id].kind {
-        CellKind::Prop => moving.contains(&(comp, id)),
-        CellKind::Computed(code) | CellKind::Let(code) => {
-            let read = cells_of(program, code);
-            !services.in_expr(&code.expr).is_empty()
-                || (read.iter())
-                    .any(|id| changes(program, services, moving, comp, CellId::new(id), seen))
+
+    /// Whether a cell can have another value later.
+    fn changes(&self, moving: &Moving, comp: CompId, id: CellId, seen: &mut BitSet) -> bool {
+        if seen.contains(id.index()) {
+            return false;
         }
-        _ => true,
+        seen.insert(id.index());
+        match &self.program.comps[comp].cells[id].kind {
+            CellKind::Prop => moving.contains(&(comp, id)),
+            CellKind::Computed(code) | CellKind::Let(code) => {
+                let read = cells_of(self.program, code);
+                self.asks(&code.expr)
+                    || (read.iter()).any(|id| self.changes(moving, comp, CellId::new(id), seen))
+            }
+            _ => true,
+        }
     }
 }
 
-/// What a property is given: the cells that it reads, whether it depends on a service through functions, and which property it is.
+/// What a property is given: the cells that it reads, whether it depends on something else that can change, and which property it is.
 type Given = Vec<(BitSet, bool, CompId, CellId)>;
 
 /// Finds every call of a component.
 struct Uses<'p> {
-    program: &'p Program,
-    services: &'p Calls,
+    about: &'p About<'p>,
     comp: Option<CompId>,
     /// In a function, whose variables can be part of the properties.
     is_free: bool,
@@ -274,12 +323,27 @@ impl Visitor for Uses<'_> {
     fn comp_use(&mut self, usage: &CompUse) {
         let from = if self.is_free { None } else { self.comp };
         let given = usage.props.iter().map(|(cell, code)| {
-            let asks = !self.services.in_expr(&code.expr).is_empty();
-            (cells_of(self.program, code), asks, usage.comp, *cell)
+            // Codes of a view that is a value can use locals of the code around them.
+            let asks = self.about.asks(&code.expr) || reads_locals(code);
+            (cells_of(self.about.program, code), asks, usage.comp, *cell)
         });
         self.found.push((from, given.collect()));
         walk::walk_comp_use(self, usage);
     }
+}
+
+/// Whether a code reads a local that isn't its own, as those of a view that is a value do.
+pub(super) fn reads_locals(code: &Code) -> bool {
+    reads_locals_from(&code.expr, code.locals.len())
+}
+
+/// Whether an expression reads a local with this number or a higher one.
+pub(super) fn reads_locals_from(e: &Expr, first: usize) -> bool {
+    let mut found = false;
+    mosaic_ir::visit::each_expr(e, &mut |e| {
+        found |= matches!(e.kind, ExprKind::Local(id) if id.index() >= first);
+    });
+    found
 }
 
 /// Whether something happens when views are made, updated or removed that a person or another part of the program can notice.

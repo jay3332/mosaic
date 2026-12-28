@@ -4,9 +4,10 @@ struct Row { name: string, tags: List<string>, n: int }
 struct Small { a: int, b: uint8, c: bool }
 struct Wide { row: Row, at: Point, more: (float, string)?, small: Small }
 struct Tree { left: Tree?, right: Tree?, value: int }
-enum Color3 { case red  case green  case blue }
-enum Shape { case dot  case box(w: int, h: int)  case named(string, Color3?)  case both(Shape, Shape) }
-enum Task2 { case open(Row)  case done(at: float, by: string?)  case none_yet }
+struct Branch { name: string, below: List<Branch> }
+enum Color3 { case red, case green, case blue }
+enum Shape { case dot, case box(w: int, h: int), case named(string, Color3?), case both(Shape, Shape) }
+enum Task2 { case open(Row), case done(at: float, by: string?), case none_yet }
 type Even = int where self % 2 == 0
 type Short = string where self.count <= 5
 
@@ -187,8 +188,8 @@ func map_loop(m: Map<string, int>) -> string {
 func or_zero(x: int?) -> int = x ?? 0
 func or_text(x: string?, y: string) -> string = x ?? y
 func maybe_bool(x: bool?) -> (bool, bool) = (x ?? true, x == none)
-func maybe_case(x: Color3?) -> int = match x { case none => 0  case .red => 1  case .green => 2  case .blue => 3 }
-func nested(x: int??) -> int = match x { case none => 1  case some => if let y = some { y } else { 2 } }
+func maybe_case(x: Color3?) -> int = match x { case none => 0, case .red => 1, case .green => 2, case .blue => 3 }
+func nested(x: int??) -> int = match x { case none => 1, case some => if let y = some { y } else { 2 } }
 func through(r: Row?) -> (string?, int?) = (r?.name, r?.tags.count)
 func both_there(a: int?, b: string?) -> string { if let a = a, let b = b { return "$a$b" }; return "" }
 func given(a: string?) -> string { let a = a else { return "nothing" }; return a + a }
@@ -203,7 +204,7 @@ func area(s: Shape) -> int = match s {
   case both(a, b) if a is .dot => area(b)
   case both(a, b) => area(a) + area(b)
 }
-func turned(s: Shape) -> Shape = match s { case box(w, h) => .box(h, w)  case both(a, b) => .both(turned(b), turned(a))  case _ => s }
+func turned(s: Shape) -> Shape = match s { case box(w, h) => .box(h, w), case both(a, b) => .both(turned(b), turned(a)), case _ => s }
 func equal_shapes(a: Shape, b: Shape) -> (bool, bool) = (a == b, a == a)
 func depth(t: Tree) -> int = 1 + max(if let l = t.left { depth(l) } else { 0 }, if let r = t.right { depth(r) } else { 0 })
 func grown(t: Tree, x: int) -> Tree {
@@ -216,10 +217,15 @@ func tree_of(xs: List<int>) -> Tree? {
   for x in xs { t = if let old = t { grown(old, x) } else { Tree(none, none, x) } }
   return t
 }
+// Functions that pass themselves on, alone and in a circle. What uses their values comes before them.
+func branches(all: List<Branch>) -> (string, string) = (all.map(branch_text).join(", "), all.map(even_branch).join(", "))
+func branch_text(b: Branch) -> string = "${b.name}(${b.below.map(branch_text).join(" ")})"
+func even_branch(b: Branch) -> string = "+${b.name}${b.below.map(odd_branch).join("")}"
+func odd_branch(b: Branch) -> string = "-${b.name}${b.below.map(even_branch).join("")}"
 func with_field(r: Row, n: int) -> (Row, Row) { var s = r; s.n = n; s.name = "new"; return (r, s) }
 func wide_fields(w: Wide, x: string) -> Wide { var v = w; v.row.tags = [x]; v.more = (1.5, x); v.small.b = 7; v.at.x += 2px; return v }
 func parts(p: (int, (string, bool))) -> (bool, string, int) { let (a, (b, c)) = p; return (c, b, a) }
-func task_text(t: Task2) -> string = match t { case open(row) => row.name  case done(at, who) => "$at ${who ?? "nobody"}"  case none_yet => "-" }
+func task_text(t: Task2) -> string = match t { case open(row) => row.name, case done(at, who) => "$at ${who ?? "nobody"}", case none_yet => "-" }
 func next_task(t: Task2, by: string) -> Task2 { var t = t; if let .open(r) = t { t = .done(at: float(r.n), by: by) }; return t }
 func colors(a: Color3, b: Color3?) -> (bool, Color3) = (a == b, b ?? a)
 func equal_wide(a: Wide, b: Wide) -> bool = a == b
@@ -246,9 +252,9 @@ func words_of(s: string) -> List<string> {
   if word != "" { words.push(word) }
   return words
 }
-func kinds(x: int) -> string = match x { case 0 => "zero"  case 1..9 => "digit"  case n if n < 0 => "negative $n"  case 10 | 100 => "round"  case _ => "large" }
-func text_kind(s: string) -> int = match s { case "" => 0  case "a" | "é" => 1  case "12" => 2  case _ => 3 }
-func two_ways(a: int, b: int) -> int = match (a.modulo(3), b.modulo(2)) { case (0, 0) => 1  case (0, _) => 2  case (_, 1) => 3  case _ => 4 }
+func kinds(x: int) -> string = match x { case 0 => "zero", case 1..9 => "digit", case n if n < 0 => "negative $n", case 10 | 100 => "round", case _ => "large" }
+func text_kind(s: string) -> int = match s { case "" => 0, case "a" | "é" => 1, case "12" => 2, case _ => 3 }
+func two_ways(a: int, b: int) -> int = match (a.modulo(3), b.modulo(2)) { case (0, 0) => 1, case (0, _) => 2, case (_, 1) => 3, case _ => 4 }
 func in_range(x: int, a: int) -> (bool, bool, bool) = (x in a..a + 5, x in a..<a + 5, x in [1, 2, a])
 func logic(a: bool, b: bool, c: int) -> bool = a && (b || c / c == 1) || !b
 func ordered(xs: List<int>, i: int) -> int { var ys = xs; return ys[i] + change_first(ys) + ys[0] }
@@ -285,8 +291,8 @@ func shape_json(s: Shape) -> string = json.encode(s)
 func wide_json(w: Wide) -> string = json.encode(w)
 func map_json(m: Map<string, List<int?>>) -> string = json.encode(m)
 func number_json(a: float, b: int64, c: uint64, d: float32) -> string = json.encode((a, b, c, d))
-func row_back(r: Row) -> bool = match json.decode<Row>(json.encode(r)) { case ok(x) => x == r  case error(_) => false }
-func shape_back(s: Shape) -> bool = match json.decode<Shape>(json.encode(s)) { case ok(x) => x == s  case error(_) => false }
+func row_back(r: Row) -> bool = match json.decode<Row>(json.encode(r)) { case ok(x) => x == r, case error(_) => false }
+func shape_back(s: Shape) -> bool = match json.decode<Shape>(json.encode(s)) { case ok(x) => x == s, case error(_) => false }
 enum SentBy {
   case web_push
   case text_message(phone_number: string, retry_after: int?)
@@ -303,7 +309,18 @@ func camel_json(n: Spelled) -> string = json.encode(n, names: .camel)
 func named_back(n: Spelled, names: json.Names) -> bool = json.decode<Spelled>(json.encode(n, names: names), names: names) == .ok(n)
 func pascal_back(n: Spelled) -> bool = json.decode<Spelled>(json.encode(n, names: .pascal), names: .pascal) == .ok(n)
 /// Names of another kind than expected: what is said about them, and where.
-func named_wrong(n: Spelled, a: json.Names, b: json.Names) -> string = match json.decode<Spelled>(json.encode(n, names: a), names: b) { case ok(x) => "${x == n}"  case error(e) => "${e.message} ${e.path}" }
+func named_wrong(n: Spelled, a: json.Names, b: json.Names) -> string = match json.decode<Spelled>(json.encode(n, names: a), names: b) { case ok(x) => "${x == n}", case error(e) => "${e.message} ${e.path}" }
+enum Piece {
+  case heading(words: string, number: string = "", at: List<int> = [1, 2])
+  case line(string, int = 3)
+  case more(next: Piece = .line("last"), far: int? = 4)
+}
+/// Parts that aren't there have their defaults.
+func pieces_back(s: string, n: int) -> string {
+  let word = json.encode(s)
+  let text = "[{\"heading\":{\"words\":$word}},{\"heading\":{\"words\":$word,\"at\":[$n]}},{\"line\":{\"0\":$word}},{\"more\":{}},{\"more\":{\"next\":{\"more\":{\"far\":$n}},\"far\":null}}]"
+  return match json.decode<List<Piece>>(text) { case ok(pieces) => "${pieces == [.heading(s), .heading(s, at: [n]), .line(s), .more(), .more(next: .more(far: n), far: none)]} ${json.encode(pieces)}", case error(e) => "wrong ${e.path}" }
+}
 /// Two fields with one name in the text.
 struct Dated {
   at: Instant
@@ -312,10 +329,10 @@ struct Dated {
   any: json.Json?
 }
 func dated_json(d: Dated, names: json.Names) -> string = json.encode(d, names: names)
-func dated_back(d: Dated) -> string = match json.decode<Dated>(json.encode(d)) { case ok(x) => json.encode(x, pretty: true)  case error(e) => "${e.message} ${e.path}" }
+func dated_back(d: Dated) -> string = match json.decode<Dated>(json.encode(d)) { case ok(x) => json.encode(x, pretty: true), case error(e) => "${e.message} ${e.path}" }
 func any_json(all: List<json.Json>) -> string = json.encode(all)
-func any_back(all: List<json.Json>) -> string = match json.decode<json.Json>(json.encode(all)) { case ok(x) => json.encode(x)  case error(e) => "${e.message} ${e.path}" }
-func any_text(s: string) -> string = match json.decode<List<json.Json?>>("[$s, {\"a\": $s}, null]") { case ok(x) => json.encode(x)  case error(e) => "${e.message} ${e.path}" }
+func any_back(all: List<json.Json>) -> string = match json.decode<json.Json>(json.encode(all)) { case ok(x) => json.encode(x), case error(e) => "${e.message} ${e.path}" }
+func any_text(s: string) -> string = match json.decode<List<json.Json?>>("[$s, {\"a\": $s}, null]") { case ok(x) => json.encode(x), case error(e) => "${e.message} ${e.path}" }
 /// Texts that are almost right: each moment written in one of the ways of others, with one character changed.
 func moment_near(ms: float, i: int, at: int, c: char) -> string {
   let iso = Instant(ms % 100000000000000.0).iso
@@ -326,11 +343,31 @@ func moment_near(ms: float, i: int, at: int, c: char) -> string {
   return "$text $near ${read.0} ${read.1} ${read.2 ?? "-"} ${read.3 ?? "-"} ${read.4 ?? "-"}"
 }
 // The character that is wrong can be written in several ways.
-func decode_text(s: string) -> string = match json.decode<List<int>>(s) { case ok(xs) => "${xs.count}"  case error(e) => "${e.message.split("' in line").last ?? ""} ${e.path}" }
+func decode_text(s: string) -> string = match json.decode<List<int>>(s) { case ok(xs) => "${xs.count}", case error(e) => "${e.message.split("' in line").last ?? ""} ${e.path}" }
 func nulls_back(n: int) -> string { let read = json.decode<Map<string, int?>>("{\"a\": null, \"b\": $n}").value ?? [:]; return "${json.encode(read)} ${read["a"] == none} ${(read["a"] ?? 7) == none} ${read == ["a": none, "b": n]}" }
 
+// Bytes as text, addresses and numbers that a seed decides.
+func bytes_as_text(a: Bytes) -> (string, string) = (a.base64(), a.hex())
+func bytes_back(a: Bytes) -> bool = Bytes.from_base64(a.base64()) == a && Bytes.from_hex(a.hex().upper()) == a
+func text_as_bytes(a: string) -> (Bytes?, Bytes?) = (Bytes.from_base64(a), Bytes.from_hex(a))
+func address_back(address: string) -> (string?, List<(string, string)>) = (Url.parse(address).map(u => u.text()), Url.parse(address)?.query.pairs ?? [])
+func address_of(name: string, value: string) -> string? {
+  var url = Url.parse("https://ada.dev/${url.encode(name)}") else { return none }
+  url.query = UrlQuery.from([(name, value), (value, name)])
+  return if url.query.get(name) == value && Url.parse(url.text()) == url { url.text() } else { none }
+}
+func encoded(a: string) -> (string, bool, string?) = (url.encode(a), url.decode(url.encode(a)) == a, url.decode(a))
+func drawn(seed: int, low: int, high: int) -> (List<int>, float, string) {
+  var random = Random(seed)
+  var out: List<int> = []
+  for _ in 0..<5 { out.push(random.int(min(low, high), max(low, high))) }
+  return (out, random.float(), random.id())
+}
+func to_steps(a: px, b: deg, c: Duration, step: float) -> (px, deg, Duration, px) = (a.floor(to: 1px * step), b.ceil(to: 1deg * step), c.rounded(to: 1s * step), a.rounded())
+func one_optional(xs: List<string>, i: int) -> (int?, int?) = (xs.get(i).map(int.parse), xs.last.map(x => if x == "" { none } else { x.count }))
+
 // Functions of a trait that change their value.
-trait Hand { mutating func press(n: int) -> int?  mutating func twice(n: int) { press(n); self.press(n) } }
+trait Hand { mutating func press(n: int) -> int?; mutating func twice(n: int) { press(n); self.press(n) } }
 struct Finger { presses: int, names: List<string> }
 extend Finger: Hand { mutating func press(n: int) -> int? { presses = presses.wrapping_add(n); names.push("$n"); return if presses < 0 { none } else { presses } } }
 func pressed<U: Hand>(start: U, n: int) -> (U, int?) { var hands = [start, start]; hands[1].twice(n); let last = hands[1].press(n); return (hands[1], last) }
@@ -355,7 +392,7 @@ func sets_of_sets(xs: List<float>, ys: List<float>) -> (bool, int, int) {
 func unreached(n: int) -> int {
   var out = 0
   for _ in ['a'] { out += 1 }
-  let x = match out { case 6 => 113 >> 42  case 7 => 5 / 0  case 8 => 2147483647 + 1  case _ => out }
+  let x = match out { case 6 => 113 >> 42, case 7 => 5 / 0, case 8 => 2147483647 + 1, case _ => out }
   return x + n % 10
 }
 
@@ -450,7 +487,7 @@ func load_value(n: int) -> int = n % 33
 func names_of_functions(p: Named, others: List<Named>, n: int) -> List<int> {
   let more = [p].concat(others)
   let maybe: Named? = if n > 0 { p } else { none }
-  let back = match json.decode<Named>(json.encode(p)) { case ok(x) => x == p  case error(_) => false }
+  let back = match json.decode<Named>(json.encode(p)) { case ok(x) => x == p, case error(_) => false }
   let counts = [p: 1, Named("a", 2): 2]
   let small = Small3.from(n)
   var out = [more.map(x => x.n % 5).count, Set.from(more).count, counts.count, if maybe == p && back && small != none { 1 } else { 0 }]

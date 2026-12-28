@@ -341,7 +341,12 @@ fn quoted(text: &str) -> String {
             '"' | '\\' | '$' => out.extend(['\\', c]),
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
-            c if c.is_control() => _ = write!(out, "\\u{{{:x}}}", u32::from(c)),
+            // The syntax refuses strings that turn the text around and not back.
+            c if c.is_control()
+                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') =>
+            {
+                _ = write!(out, "\\u{{{:x}}}", u32::from(c));
+            }
             c => out.push(c),
         }
     }
@@ -613,5 +618,6 @@ export extern js "@tiny/js" version "0.3" {
         let mut out = Writer::default();
         out.comment("///", "a\u{202e}b\r\tc\u{0}");
         assert_eq!(out.text, "/// ab c\n");
+        assert_eq!(quoted("a\u{202e}b\u{1}"), "\"a\\u{202e}b\\u{1}\"");
     }
 }

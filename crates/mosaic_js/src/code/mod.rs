@@ -4,29 +4,34 @@
 //! generated, `out` has the statements up to the current point: an expression that needs statements puts them there and gives an expression for
 //! its value. Who asks for several values uses [`Gen::values`], which keeps their order when a later one has statements.
 
+mod again;
 mod call;
 mod calls;
 mod constants;
 mod equal;
 mod expr;
-mod externs;
+pub(crate) mod externs;
+pub(crate) mod given;
 mod intrinsics;
 mod json;
 mod locale;
 mod make;
 mod members;
+pub(crate) mod needs;
 mod ops;
 mod pattern;
 mod place;
+mod shaders;
 mod stmt;
 mod tasks;
 mod testing;
+mod turned;
 mod types;
 pub(crate) mod view;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
+use mosaic_base::{BitSet, Idx, IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::const_intrinsics::JsonNames;
 use mosaic_ir::json::JsonForms;
 use mosaic_ir::proofs::{Proofs, Range};
@@ -39,11 +44,12 @@ use mosaic_ir::{
 use crate::js;
 use crate::js::tree::{Binding, FuncKind, Let};
 use crate::js::{Item, Script, Stmt, Var};
-use crate::runtime::Runtime;
+use crate::runtime::{self, Runtime};
 use crate::{Entry, Options};
 use expr::Dest;
 pub use expr::Want;
 pub use members::{Cells, Outer};
+use needs::{Asks, Needs, Places};
 use types::Types;
 
 /// What is found out about a program before anything is generated.
@@ -81,7 +87,7 @@ impl<'p> Facts<'p> {
             calls: Calls::of(program),
             scope_names,
             has_pixels: program.funcs.iter().any(
-                |f| matches!(&f.body, FuncBody::Intrinsic(name) if name.as_str() == "image.pixels"),
+                |f| matches!(&f.body, FuncBody::Intrinsic(name) if ["image.pixels", "image.values"].contains(&name.as_str())),
             ),
             held: externs::held(program),
         }
@@ -126,14 +132,20 @@ pub struct Gen<'p> {
     facts: &'p Facts<'p>,
     /// What was asked for.
     pub options: &'p Options,
+    /// The sources of the program, for places that are shown to people.
+    pub sources: Option<&'p SourceMap>,
     types: Types<'p>,
     /// The script so far. Functions and constants get there when they are finished, by [`Self::finish`].
     pub script: Script,
     /// What it uses of the runtime.
     pub runtime: Runtime,
+    /// Where the program has asked for that.
+    asks: Asks,
     /// Variables of functions, constants and generated helpers.
     funcs: HashMap<FuncId, Var>,
     globals: HashMap<GlobalId, constants::Place>,
+    /// Long texts, which are variables too.
+    texts: HashMap<Symbol, Var>,
     helpers: HashMap<(Helper, TyId), Var>,
     /// Types that stand in JSON in a way of their own.
     json_forms: JsonForms,
@@ -300,11 +312,14 @@ impl<'p> Gen<'p> {
             program,
             facts,
             options,
+            sources: None,
             types: Types::of(program),
             script: Script::default(),
             runtime: Runtime::default(),
+            asks: Asks::default(),
             funcs: HashMap::new(),
             globals: HashMap::new(),
+            texts: HashMap::new(),
             helpers: HashMap::new(),
             json_forms: JsonForms::of(program),
             names: JsonNames::Same,
@@ -343,7 +358,14 @@ impl<'p> Gen<'p> {
     }
 
     /// The same, before it was made small.
-    pub(crate) fn linked(mut self) -> Result<Script, Vec<Missing>> {
+    pub(crate) fn linked(self) -> Result<Script, Vec<Missing>> {
+        let (mut script, runtime) = self.unlinked()?;
+        runtime.link(&mut script);
+        Ok(script)
+    }
+
+    /// The code of the program, and what has to be linked with it.
+    pub(crate) fn unlinked(mut self) -> Result<(Script, Runtime), Vec<Missing>> {
         self.finish();
         if !self.missing.is_empty() {
             return Err(self.missing);
@@ -351,8 +373,31 @@ impl<'p> Gen<'p> {
         self.add_languages();
         // Other constants can be made of themes.
         self.script.items.splice(0..0, self.views.take_themes());
-        self.runtime.link(&mut self.script);
-        Ok(self.script)
+        if self.options.is_dev {
+            self.runtime.parts.add(runtime::Part::DEV);
+        }
+        if turned::has_turned(self.program) {
+            self.runtime.parts.add(runtime::Part::TURNED);
+        }
+        Ok((self.script, self.runtime))
+    }
+
+    /// Who asks for some parts and functions of the runtime, by their names. `word` is what is written for them, if that is always the same.
+    pub(crate) fn who_asks(&self, word: &str, is_it: impl Fn(&str) -> bool) -> Vec<needs::Need> {
+        let places = Places::new(self.program, self.known_plan(), self.sources);
+        places.askers(word, self.asks.sites(is_it))
+    }
+
+    /// Why the program has a script, as far as that can be seen without running it, and why it has to show its places itself instead of having a page for
+    /// each.
+    pub(crate) fn needs(&self) -> Needs {
+        let places = Places::new(self.program, self.known_plan(), self.sources);
+        let mut comps = self.program.comps.indices();
+        let router = comps.find(|id| self.history_of(*id).is_some());
+        Needs {
+            live: places.needs(needs::live(&places, self.known_silent())),
+            stays: places.needs(needs::stays(&places, &self.asks, router)),
+        }
     }
 
     /// Generates everything that is used and wasn't generated yet.
@@ -425,6 +470,7 @@ impl<'p> Gen<'p> {
 
     /// Something of the runtime.
     pub fn of_runtime(&mut self, name: &'static str) -> js::Expr {
+        self.asks.note(name, self.site());
         self.runtime.var(&mut self.script.vars, name).into()
     }
 
@@ -443,12 +489,16 @@ impl<'p> Gen<'p> {
 
     /// The same value as an expression that can stand in several places and always gives the same.
     fn stable(&mut self, name: &str, value: js::Expr) -> js::Expr {
-        // Who asks uses it several times, but a function is written once.
-        if self.is_stable(&value) && !matches!(value, js::Expr::Func(_)) {
+        if self.can_repeat(&value) {
             value
         } else {
             self.save(name, value)
         }
+    }
+
+    /// Whether an expression can stand in several places and always gives the same. A function is written once: its variables belong to it.
+    fn can_repeat(&self, e: &js::Expr) -> bool {
+        self.is_stable(e) && !matches!(e, js::Expr::Func(_))
     }
 
     /// Whether an expression gives the same whenever it is evaluated, and does nothing else.

@@ -39,5 +39,13 @@ objc2-metal = { version = "0.2", features = [
     "MTLTypes",
 ] }
 
+# Direct3D and its compiler, which every Windows has.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D_Fxc",
+    "Win32_Graphics_Dxgi_Common",
+] }
+
 [lints]
 workspace = true

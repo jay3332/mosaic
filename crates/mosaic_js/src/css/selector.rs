@@ -10,15 +10,15 @@ use super::symbol::{Owner, Symbol, Symbols};
 use super::text::number;
 use super::view::{Meaning, ViewId};
 use super::web::Web;
-use super::when::{All, Fact, Switch, Term, When};
+use super::when::{All, Fact, Marker, Switch, Term, When, unfolded};
 
 /// A selector for one element of a view, with the queries around it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Selector {
     /// `@media`, without the word. Empty for none.
     pub media: String,
-    /// `@container`
-    pub container: String,
+    /// `@container`, one for each component whose width is asked for. All of them have to hold.
+    pub containers: Vec<String>,
     /// What is in front of the outermost element, with `>` or a space at the end.
     pub before: String,
     /// The class of the outermost element.
@@ -260,11 +260,20 @@ impl Selectors<'_, '_, '_> {
             _ => None,
         };
         let mut out = Vec::new();
+        let mut compounds = Vec::with_capacity(when.0.len());
         for all in &when.0 {
-            let Some(compound) = self.compound(view, all, only_parent, switch) else {
-                debug_assert!(false, "a condition that no selector can say: {all:?}");
+            if let Some(compound) = self.compound(view, all, only_parent, switch) {
+                compounds.push((all.clone(), compound));
                 continue;
-            };
+            }
+            for all in unfolded(all).0 {
+                match self.compound(view, &all, only_parent, switch) {
+                    Some(compound) => compounds.push((all, compound)),
+                    None => debug_assert!(false, "a condition that no selector can say: {all:?}"),
+                }
+            }
+        }
+        for (all, compound) in &compounds {
             for around in &arounds {
                 let mut before = page(all);
                 before += if compound.before.is_empty() {
@@ -274,7 +283,7 @@ impl Selectors<'_, '_, '_> {
                 };
                 let mut selector = Selector {
                     media: media(all),
-                    container: self.container(all),
+                    containers: self.containers(all),
                     before,
                     class: format!(".{}", self.symbols.mark(Symbol::Class)),
                     after: compound.after.clone(),
@@ -378,7 +387,7 @@ impl Selectors<'_, '_, '_> {
                         return None;
                     }
                     match &mut parent {
-                        None => parent = Some((id, all.clone())),
+                        None => parent = Some((id, all.to_vec())),
                         Some((other, terms)) if *other == id => terms.extend(all.iter().cloned()),
                         // It is in one view only.
                         Some(_) => return None,
@@ -420,10 +429,12 @@ impl Selectors<'_, '_, '_> {
         let mut simple = All::new();
         let (mut field, mut not_field) = (String::new(), Vec::new());
         let mut others: Vec<(String, String, bool)> = Vec::new();
-        let mut deeper: Vec<(ViewId, &All, bool)> = Vec::new();
+        let mut deeper: Vec<(ViewId, bool, &All, bool)> = Vec::new();
         for term in all {
             match &term.fact {
-                Fact::Content(child, _, all) => deeper.push((ViewId(*child), all, term.holds)),
+                Fact::Content(child, is_once, all) => {
+                    deeper.push((ViewId(*child), *is_once, all, term.holds));
+                }
                 Fact::State(what) => match (self.state(*what, form, &meaning), term.holds) {
                     (Said::Own(_), _) => simple.push(term.clone()),
                     (Said::Field(text, _), true) => field += &text,
@@ -461,7 +472,7 @@ impl Selectors<'_, '_, '_> {
         let mut out = Vec::new();
         for (way, more) in ways {
             let mut each = vec![more];
-            for &(child, all, holds) in &deeper {
+            for &(child, is_once, all, holds) in &deeper {
                 let inside = self.inside(to, child, all, switch)?;
                 if holds {
                     let both = |a: &Inside| {
@@ -474,11 +485,25 @@ impl Selectors<'_, '_, '_> {
                     continue;
                 }
                 for one in inside {
-                    let ([not], []) = (one.has.as_slice(), one.has_not.as_slice()) else {
+                    // Several of them could each say a part of it, and `:has` can't be in itself.
+                    if !is_once && (one.has.len() > 1 || !one.has_not.is_empty()) {
                         return None;
+                    }
+                    // Something of it isn't there, or something is that may not be.
+                    let without = |a: &Inside| {
+                        let missing = one.has.iter().map(|deep| {
+                            let mut a = a.clone();
+                            a.has_not.push(format!("{way}>{deep}"));
+                            a
+                        });
+                        let there = one.has_not.iter().map(|deep| {
+                            let mut a = a.clone();
+                            a.has.push(format!("{way}>{deep}"));
+                            a
+                        });
+                        missing.chain(there).collect::<Vec<_>>()
                     };
-                    each.iter_mut()
-                        .for_each(|a| a.has_not.push(format!("{way}>{not}")));
+                    each = each.iter().flat_map(without).collect();
                 }
             }
             for mut one in each {
@@ -555,23 +580,25 @@ impl Selectors<'_, '_, '_> {
         }
     }
 
-    fn container(&self, all: &All) -> String {
-        let query = |term: &Term| match &term.fact {
-            Fact::Container(comp, widths) => Some((*comp, *widths)),
-            _ => None,
+    /// One query for each component: a query looks at a single element, so two of them can't be joined with `and`.
+    fn containers(&self, all: &All) -> Vec<String> {
+        let mut asked: Vec<(Marker, Widths)> = all
+            .iter()
+            .filter_map(|term| match &term.fact {
+                Fact::Container(comp, widths) => Some((*comp, *widths)),
+                _ => None,
+            })
+            .collect();
+        // The same ones in another order are the same query.
+        asked.sort_by_key(|(comp, _)| *comp);
+        let mut settings = self.cascade.settings.values();
+        let has_names =
+            settings.any(|s| s.container.as_ref().is_some_and(|names| !names.is_empty()));
+        let query = |(comp, widths): (Marker, Widths)| {
+            let name = has_names.then(|| self.symbols.mark(Symbol::Container(comp)) + " ");
+            name.unwrap_or_default() + &range(widths)
         };
-        match all.iter().find_map(query) {
-            None => String::new(),
-            Some((comp, widths)) => {
-                let name = self
-                    .cascade
-                    .settings
-                    .values()
-                    .any(|s| s.container.as_ref().is_some_and(|names| !names.is_empty()));
-                let name = name.then(|| self.symbols.mark(Symbol::Container(comp)) + " ");
-                name.unwrap_or_default() + &range(widths)
-            }
-        }
+        asked.into_iter().map(query).collect()
     }
 
     /// Selectors for what is around a view, for some of the contexts that it can be in.

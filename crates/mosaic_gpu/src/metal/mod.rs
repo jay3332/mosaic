@@ -32,6 +32,7 @@ use crate::device::{
     Buffer, BufferKind, Device, Draw, Edge, Filter, Format, Info, Load, MAX_TEXTURES, MAX_UNIFORMS,
     Pass, Pipeline, PipelineInfo, Target, Texture, TextureInfo,
 };
+use crate::record::bytes;
 use crate::slots::Slots;
 use crate::window::Screen;
 use pipeline::Pipelines;
@@ -164,15 +165,16 @@ impl Painting {
         ];
         let n = uniforms.len().min(MAX_UNIFORMS);
         numbers[1..=n].copy_from_slice(&uniforms[..n]);
-        if self.numbers == Some(numbers) {
+        // The two zeros are equal, but not for a shader.
+        if self.numbers.is_some_and(|n| bytes(&n) == bytes(&numbers)) {
             return;
         }
-        let bytes = NonNull::from(&numbers).cast::<c_void>();
+        let first = NonNull::from(&numbers).cast::<c_void>();
         // SAFETY: as many bytes as `numbers` has are copied.
         unsafe {
             let e = &self.encoder;
-            e.setVertexBytes_length_atIndex(bytes, size_of::<Numbers>(), 0);
-            e.setFragmentBytes_length_atIndex(bytes, size_of::<Numbers>(), 0);
+            e.setVertexBytes_length_atIndex(first, size_of::<Numbers>(), 0);
+            e.setFragmentBytes_length_atIndex(first, size_of::<Numbers>(), 0);
         }
         self.numbers = Some(numbers);
     }

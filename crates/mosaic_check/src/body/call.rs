@@ -1,16 +1,17 @@
 //! Calls of everything that can be called.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, JsonOp, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
-use super::infer::{Called, Callee, Defaults, Given};
+use super::infer::{Called, Callee, Class, Defaults, Given};
 use super::members::{Object, Target};
 use super::private::without;
 use super::target::known_types;
-use super::{Body, Direct, Want};
+use super::{Body, Direct, Ret, VarKind, Want};
+use crate::assets::Wanted;
 use crate::checker::Mention;
 use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
@@ -26,6 +27,9 @@ impl<'a> Body<'_, 'a> {
         let value = self.call_target(target, given, want);
         if self.c.diagnostics.len() > marks {
             self.call_of_hidden(call, e.span, marks);
+            if self.list_before_dot(call, marks) {
+                return self.error(e.span);
+            }
         }
         value
     }
@@ -47,10 +51,14 @@ impl<'a> Body<'_, 'a> {
             parens: call.args_span,
         };
         let target = match &callee.kind {
-            ast::ExprKind::Name(name) => self.named(ast::Ident {
-                name: *name,
-                span: callee.span,
-            }),
+            ast::ExprKind::Name(name) => {
+                let name = ast::Ident {
+                    name: *name,
+                    span: callee.span,
+                };
+                self.open_service(name)
+                    .unwrap_or_else(|| self.named_in_call(name))
+            }
             ast::ExprKind::Member {
                 object,
                 name,
@@ -73,6 +81,7 @@ impl<'a> Body<'_, 'a> {
             Target::Error => {
                 let marks = self.c.diagnostics.len();
                 self.quietly(given);
+                self.called_on_first(given);
                 let goes_on = self.frames.last().and_then(|f| f.goes_on);
                 if goes_on.is_some_and(|name| is_inside(name, given.span)) {
                     // Names of the line above aren't known in itself.
@@ -189,7 +198,7 @@ impl<'a> Body<'_, 'a> {
                 self.no_arguments("reload", given);
                 self.reload(cell, given.span)
             }
-            Target::Over(kernel, value) => self.call_over(kernel, *value, given),
+            Target::Over(kernel, value) => self.call_over(kernel, *value, given, want),
             Target::Relation(value, name) => self.call_relation(*value, name, given),
             Target::NotAValue(crate::decl::Def::Service(id))
                 if self.c.services[id].made.is_some() =>
@@ -210,10 +219,43 @@ impl<'a> Body<'_, 'a> {
     /// Checks arguments of something that is wrong itself, so that names in them count as used.
     pub(super) fn quietly(&mut self, given: Given<'a>) {
         for arg in given.args {
-            if let ast::ArgKind::Value { value, .. } = &arg.kind {
-                self.quietly_expr(value);
+            match &arg.kind {
+                ast::ArgKind::Value { value, .. } | ast::ArgKind::When(value, _) => {
+                    self.quietly_expr(value);
+                }
+                ast::ArgKind::On(handler) => self.quietly_handler(handler),
+                ast::ArgKind::Use(_) => {}
             }
         }
+        if let Some(children) = given.children {
+            let marks = self.c.diagnostics.len();
+            self.view_value(children.span, |b, out| b.views(children, out));
+            self.c.diagnostics.truncate(marks);
+        }
+    }
+
+    /// Checks a handler of an event that nothing has, so that the names in it are known. What it gets can be anything.
+    pub(super) fn quietly_handler(&mut self, handler: &'a ast::Handler) {
+        self.quietly_code(|b| {
+            for name in &handler.params {
+                if name.name != sym().underscore {
+                    let (var, _) = b.declare(*name, TypeTable::ERROR, VarKind::LambdaParam);
+                    b.vars[var].used = true;
+                }
+            }
+            b.steps(&handler.body);
+        });
+    }
+
+    /// Checks code in a wrong place as if it could stand there. What else is wrong in it is said when that is right.
+    pub(super) fn quietly_code(&mut self, check: impl FnOnce(&mut Self)) {
+        let marks = self.c.diagnostics.len();
+        let facts = self.flow.fork();
+        self.enter(Ret::Nothing, true);
+        self.apart(|b| b.scoped(check));
+        self.leave();
+        self.flow.back(facts);
+        self.c.diagnostics.truncate(marks);
     }
 
     /// Checks a value that stands in a wrong place, so that names in it count as used.
@@ -234,7 +276,12 @@ impl<'a> Body<'_, 'a> {
 
     fn call_other(&mut self, id: OtherId, given: Given<'a>) -> Expr {
         if self.c.others[id].is_view() {
-            return self.view_value(given.span, |b, out| b.use_component(id, given, out));
+            let marks = self.c.diagnostics.len();
+            let value = self.view_value(given.span, |b, out| b.use_component(id, given, out));
+            if self.is_for_package(id, given, marks) {
+                return self.error(given.span);
+            }
+            return value;
         }
         if let ast::ItemKind::Service(_) = self.c.others[id].item.kind {
             return match self.c.view_sig(id) {
@@ -261,7 +308,7 @@ impl<'a> Body<'_, 'a> {
             is_async: false,
         };
         let callee = Callee {
-            sig: Rc::new(sig),
+            sig: Arc::new(sig),
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
@@ -271,7 +318,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Notes that a function is called.
-    fn called(&mut self, func: FuncId, given: Given<'a>) {
+    pub(super) fn called(&mut self, func: FuncId, given: Given<'a>) {
         self.effect(EffectKind::Call(func), given.name);
         self.mention(Mention::Func(func), given.name);
     }
@@ -308,6 +355,24 @@ impl<'a> Body<'_, 'a> {
         if self.is_out_of_place(func, given.name) {
             return Expr::new(ExprKind::Error, sig.ret, given.span);
         }
+        if self.c.lang.in_background == Some(func) {
+            return self.in_background(func, sig, known, given, want);
+        }
+        if let Some(value) = &this
+            && given.args.is_empty()
+            && given.children.is_none()
+            && let Some(needed) = sig.params.iter().find(|p| !p.has_default)
+        {
+            let name = ast::Ident {
+                name: sig.name,
+                span: given.name,
+            };
+            if let Some(lacks) = self.c.lacks_without_arguments(value.ty, name, &self.env) {
+                let needed = format!("`{}({}: …)` works without it", sig.name, needed.name);
+                self.report(lacks.note(needed));
+                return self.error(given.span);
+            }
+        }
         let has_self = sig.this.is_some();
         let callee = Callee {
             defaults: Defaults::Func(func, u32::from(has_self)),
@@ -316,12 +381,42 @@ impl<'a> Body<'_, 'a> {
             this: None,
             direct: Direct::To(func),
         };
+        let is_map = self.is_optional_map(func);
+        let want = match want {
+            Some(want) if is_map => self.want_of_map(want, given),
+            _ => want,
+        };
         let called = self.call_with(&callee, given, want);
         if !self.gets_components(func, u32::from(has_self), &called.values) {
             return Expr::new(ExprKind::Error, called.ret, given.span);
         }
         self.called(func, given);
-        self.finish_call(func, this, called, &callee.sig, given)
+        if callee.sig.name == "types" {
+            self.shortcut_given(called.ret, given);
+        }
+        let value = self.finish_call(func, this, called, &callee.sig, given);
+        if is_map {
+            self.joined_optional(value)
+        } else {
+            value
+        }
+    }
+
+    /// `map` of an optional, which never gives an optional of an optional.
+    fn is_optional_map(&self, func: FuncId) -> bool {
+        self.c.program.funcs[func].name == sym().optional_map
+            && self.c.modules[self.c.funcs[func].module].is_std
+    }
+
+    /// What is expected of `map` of an optional, before its two optionals become one. A lambda follows it. Any other function has a type of
+    /// its own, with or without a `?` in its result.
+    fn want_of_map(&mut self, want: TyId, given: Given<'a>) -> Want {
+        let is_lambda = given.args.iter().any(|arg| match &arg.kind {
+            ast::ArgKind::Value { value, .. } => self.class_of(value) == Class::Lambda,
+            _ => false,
+        });
+        let is_optional = matches!(self.c.kind(want), Ty::Optional(_));
+        (is_lambda && is_optional).then(|| self.c.optional(want))
     }
 
     fn finish_call(
@@ -339,8 +434,10 @@ impl<'a> Body<'_, 'a> {
             let expr = Expr::new(ExprKind::Panic(Box::new(message)), TypeTable::NEVER, span);
             return after(called.before, expr);
         }
-        if self.c.lang.asset == Some(func) {
-            return self.asset(func, called, given);
+        match self.takes_asset(func) {
+            Some(Wanted::Texts) => return self.text_files(func, called, given),
+            Some(wanted) => return self.asset(func, wanted, called, given),
+            None => {}
         }
         if self.c.lang.print == Some(func) {
             self.frame().effects.push(crate::effects::Effect {
@@ -416,20 +513,25 @@ impl<'a> Body<'_, 'a> {
         {
             return;
         }
+        let part = self.c.culprit(ty, Structural::Codable, &self.env);
+        self.not_codable(ty, part, given.name, "turned into JSON");
+    }
+
+    /// Reports that a value of a type can't become something, because the type or a part of it isn't `Codable`.
+    pub(super) fn not_codable(&mut self, ty: TyId, part: Option<TyId>, span: Span, what: &str) {
         let shown = self.show(ty);
         let mut diagnostic = Diagnostic::error(
             "generic.bound",
-            given.name,
-            format!("a `{shown}` can't be turned into JSON, because it isn't `Codable`"),
+            span,
+            format!("a `{shown}` can't be {what}, because it isn't `Codable`"),
         );
-        let part = self.c.culprit(ty, Structural::Codable, &self.env);
         if let Some(part) = part {
             diagnostic = diagnostic.note(format!("it holds a `{}`", self.show(part)));
         }
         let part = part.unwrap_or(ty);
         diagnostic = match self.c.with_codable(diagnostic.clone(), part) {
             Some(diagnostic) => diagnostic,
-            None => self.c.with_bound(diagnostic, part, "Codable", given.name),
+            None => self.c.with_bound(diagnostic, part, "Codable", span),
         };
         self.report(diagnostic);
     }
@@ -517,9 +619,24 @@ impl<'a> Body<'_, 'a> {
                     given.name,
                     format!("`{text}` is a `{shown}`, not a function"),
                 );
+                let copy = self.copy_with(&value, given, want);
                 match given.parens {
+                    _ if let Some(edits) = copy => diagnostic.fix_edits(
+                        FixStatus::Likely,
+                        "use `with`, which gives a changed copy",
+                        edits,
+                    ),
                     Some(parens) if given.args.is_empty() && given.children.is_none() => {
-                        diagnostic.fix(FixStatus::Certain, "remove the parentheses", parens, "")
+                        // Where something else is needed, that would only lead to the next mistake.
+                        match self.stands_as(value.ty, given, want) {
+                            true => {
+                                let title = "remove the parentheses";
+                                diagnostic.fix(FixStatus::Certain, title, parens, "")
+                            }
+                            false => diagnostic.note(format!(
+                                "`{text}` without the parentheses gives the `{shown}`"
+                            )),
+                        }
                     }
                     _ if Some(value.ty) == self.c.theme_ty() => diagnostic.note(format!(
                         "a view takes its theme as an argument, and gives it to everything inside: `Column(theme: {text}) {{ … }}`"
@@ -549,7 +666,7 @@ impl<'a> Body<'_, 'a> {
             is_async,
         };
         let callee = Callee {
-            sig: Rc::new(sig),
+            sig: Arc::new(sig),
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
@@ -566,6 +683,58 @@ impl<'a> Body<'_, 'a> {
         );
         let expr = after(called.before, expr);
         self.maybe_task(expr, is_async, given)
+    }
+
+    /// The name of the member that is read of a call: `size` in `style.bold().size`.
+    fn member_after(&self, given: Given<'a>) -> Option<Symbol> {
+        let text = &self.c.project.sources.file(given.span.file).text;
+        let after = text[given.span.end as usize..].trim_start();
+        let after = after
+            .strip_prefix("?.")
+            .or_else(|| after.strip_prefix('.'))?;
+        let end = after.find(|c: char| !c.is_alphanumeric() && c != '_');
+        Some(Symbol::new(&after[..end.unwrap_or(after.len())]))
+    }
+
+    /// Whether a type is right where a call is written, as far as what is around it says.
+    fn stands_as(&mut self, ty: TyId, given: Given<'a>, want: Want) -> bool {
+        match self.member_after(given) {
+            Some(name) => !self.c.value_members(ty, name, &self.env).is_empty(),
+            None => want.is_none_or(|want| self.fits(ty, want)),
+        }
+    }
+
+    /// `.fade.with(with_parent: true)` for `.fade.with_parent()`, and `style.with(size: 4)` for `style.size(4)`: a field of a
+    /// struct is called as if it gave a changed one.
+    fn copy_with(&mut self, value: &Expr, given: Given<'a>, want: Want) -> Option<Vec<Edit>> {
+        let ExprKind::Field(object, at) = &value.kind else {
+            return None;
+        };
+        let parens = given.parens?;
+        let Ty::Struct(id, _) = *self.c.kind(object.ty) else {
+            return None;
+        };
+        let field = self.c.program.structs[id].fields[*at as usize].name;
+        // Not for `(style.size)(4)`.
+        if self.c.text(given.name) != field.as_str() {
+            return None;
+        }
+        let edit = |span: Span, text: String| Edit { span, text };
+        let head = edit(given.name, "with".into());
+        match given.args {
+            _ if given.children.is_some() => None,
+            [] if value.ty == TypeTable::BOOL
+                && !self.stands_as(value.ty, given, want)
+                && self.stands_as(object.ty, given, want) =>
+            {
+                Some(vec![head, edit(parens, format!("({field}: true)"))])
+            }
+            [only] if matches!(only.kind, ast::ArgKind::Value { name: None, .. }) => {
+                let label = edit(only.span.at_start(), format!("{field}: "));
+                Some(vec![head, label])
+            }
+            _ => None,
+        }
     }
 
     /// Of functions with the same name, the one that the arguments are for.
@@ -630,6 +799,7 @@ impl<'a> Body<'_, 'a> {
             direct: Direct::Pure,
         };
         let called = self.call_with(&callee, given, want);
+        self.shortcut_given(called.ret, given);
         let expr = Expr::new(ExprKind::Struct(called.values), called.ret, given.span);
         after(called.before, expr)
     }
@@ -645,6 +815,7 @@ impl<'a> Body<'_, 'a> {
         let mut sig = self.c.case_sig(id, case);
         let mut known = known;
         known.resize(sig.generics.len(), None);
+        let mut void = 0;
         // `.ok()` for a `Result<void, E>`: a part without a value isn't given.
         if let Some(want) = want {
             let below = self.c.below_optionals(want);
@@ -656,9 +827,13 @@ impl<'a> Body<'_, 'a> {
                 let types = self.c.subst_all(&types, &args, None);
                 if types.contains(&TypeTable::VOID) {
                     known = found;
+                    let bits = types.iter().take(64).enumerate();
+                    void = bits.fold(0, |all, (i, ty)| {
+                        all | u64::from(*ty == TypeTable::VOID) << i
+                    });
                     let params = sig.params.iter().zip(&types);
                     let params = params.filter(|(_, ty)| **ty != TypeTable::VOID);
-                    sig = Rc::new(Sig {
+                    sig = Arc::new(Sig {
                         name: sig.name,
                         generics: sig.generics.clone(),
                         params: params.map(|(p, _)| p.clone()).collect(),
@@ -692,7 +867,7 @@ impl<'a> Body<'_, 'a> {
             sig,
             known,
             this: None,
-            defaults: Defaults::None,
+            defaults: Defaults::Case(id, case, void),
             direct: Direct::Pure,
         };
         let called = self.call_with(&callee, given, want);
@@ -750,7 +925,7 @@ impl<'a> Body<'_, 'a> {
             })
             .collect();
         let callee = Callee {
-            sig: Rc::new(Sig {
+            sig: Arc::new(Sig {
                 name: sym().with,
                 generics: Vec::new(),
                 params,

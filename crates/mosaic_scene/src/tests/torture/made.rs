@@ -78,9 +78,8 @@ pub(super) fn picture(size: f32) -> Picture {
     let pixels = (0..64u32).map(|n| 0xff30_60ff ^ (n * 0x0001_0305));
     let pixmap = mosaic_paint::Pixmap::from_pixels(8, 8, pixels.collect()).expect("a picture");
     Picture {
-        image: Rc::new(mosaic_paint::Image::new(pixmap)),
         size: Size::new(size, size),
-        numbers: None,
+        ..Picture::new(mosaic_paint::Image::new(pixmap))
     }
 }
 

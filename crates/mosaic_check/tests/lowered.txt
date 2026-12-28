@@ -28,10 +28,10 @@ component main.Page {
       radius_bottom_start = Corners.all(radius.md).bottom_start
       height = .length(30.0px)
       pad_end = space.sm
+      pad_start = 0.0px
       border_top_width = Border.off.width
       border_top_color = Border.off.color
       border_top_style = Border.off.style
-      pad_start = 0.0px
     }
   }
 }
@@ -309,6 +309,83 @@ component main.Page {
       main.Inner {
         @open: @open deps {@open}
         on open_change => Page.on_open_change
+      }
+    }
+  }
+}
+
+## fields for passwords hide them, and `secure` is stronger
+component Page {
+  property kind: InputKind
+  property shown: bool
+  state x = ""
+  Column {
+    TextInput(value: bind x, label: "a", input: .password)
+    TextInput(value: bind x, label: "b", input: .email)
+    TextInput(value: bind x, label: "c", input: kind)
+    TextInput(value: bind x, label: "d", input: kind, secure: false)
+    TextInput(value: bind x, label: "e", input: .new_password, when shown { set input = .text }, when hovered { set secure = false })
+    TextInput(value: bind x, label: "f", input: if shown { .number } else { .decimal })
+  }
+}
+=>
+component main.Page {
+  property @kind: InputKind
+  property @shown: bool
+  state @x: string = ""
+  block 0() {
+    Column root {
+      TextInput {
+        secure = true
+        label = "a"
+        value = @x deps {@x}
+        input = .password
+        on change => Page.on_change
+      }
+      TextInput {
+        label = "b"
+        value = @x deps {@x}
+        input = .email
+        on change => Page.on_change
+      }
+      TextInput {
+        secure = match @kind {
+          .password | .new_password => true
+          _ => false
+        } deps {@kind}
+        label = "c"
+        value = @x deps {@x}
+        input = @kind deps {@kind}
+        on change => Page.on_change
+      }
+      TextInput {
+        label = "d"
+        value = @x deps {@x}
+        input = @kind deps {@kind}
+        secure = false
+        on change => Page.on_change
+      }
+      TextInput {
+        secure = true
+        label = "e"
+        value = @x deps {@x}
+        input = .new_password
+        when @shown deps {@shown} {
+          secure = false
+        }
+        when @shown deps {@shown} {
+          input = .text
+        }
+        when hovered {
+          secure = false
+        }
+        on change => Page.on_change
+      }
+      TextInput {
+        label = "f"
+        value = @x deps {@x}
+        input = if @shown then .number else .decimal deps {@shown}
+        on change => Page.on_change
       }
     }
   }
@@ -632,9 +709,9 @@ component main.Page {
 }
 
 ## arguments win over templates, templates in arguments over each other, and rules over what is without a condition
-template Plain for Card { set pad = space.lg  set opacity = 80%  when hovered { set opacity = 90% } }
-template Tight for Card { use Plain  set pad = space.sm }
-template Faint(much: Ratio) for Card { set opacity = 100% - much  when pressed { set opacity = 20% } }
+template Plain for Card { set pad = space.lg; set opacity = 80%; when hovered { set opacity = 90% } }
+template Tight for Card { use Plain; set pad = space.sm }
+template Faint(much: Ratio) for Card { set opacity = 100% - much; when pressed { set opacity = 20% } }
 component Card { Column(pad: space.xs, radius: radius.md, when focused { set opacity = 10% }) { Text("a") } }
 component Page {
   state on: bool = false
@@ -751,7 +828,7 @@ component main.Page {
 }
 
 ## templates for every view
-template Dim(much: Ratio = 50%) for View { set opacity = 100% - much  set pad = space.sm }
+template Dim(much: Ratio = 50%) for View { set opacity = 100% - much; set pad = space.sm }
 component Page {
   Column(use Dim) {
     Text("a", use Dim(20%), pad: 0px)
@@ -789,7 +866,7 @@ component main.Page {
 }
 
 ## a theme that uses a template
-template Round for Card { set radius = radius.lg  when hovered { set opacity = 90% } }
+template Round for Card { set radius = radius.lg; when hovered { set opacity = 90% } }
 component Card { Box(width: .fill, radius: 0px) }
 theme Soft { use Round for Card }
 component Page {
@@ -798,7 +875,7 @@ component Page {
     Card(radius: radius.sm)
   }
 }
-app Main { theme = Soft  window Main { Page() } }
+app Main { theme = Soft; window Main { Page() } }
 =>
 component main.Page {
   block 0() {
@@ -836,7 +913,7 @@ component Panel {
 }
 template Narrow(limit: px) for Panel {
   set pad = space.md
-  when self.width < 400px { set pad = space.sm  set dense = true }
+  when self.width < 400px { set pad = space.sm; set dense = true }
   when self.width < limit { set opacity = 90% }
 }
 component Page {
@@ -1005,7 +1082,7 @@ component main.Page {
 }
 
 ## what is said about a component
-enum Step { case review  case failed(string)  case paid }
+enum Step { case review, case failed(string), case paid }
 service payments {
   async func charge(cents: int) -> bool
 }
@@ -1064,8 +1141,8 @@ component Panel {
   property size: px = if big { 40px } else { 20px }
   Column(pad: size) { Text(title) }
 }
-template Large for Panel { when loud { set big = true  set size = 60px } }
-template Small for Panel { set big = false  when window.width < 600px { set size = 10px } }
+template Large for Panel { when loud { set big = true; set size = 60px } }
+template Small for Panel { set big = false; when window.width < 600px { set size = 10px } }
 component Page {
   state on: bool = false
   Column {

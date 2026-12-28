@@ -4,8 +4,9 @@ use mosaic_abi::{NodeKind, PropId, Role, ValueKind};
 use mosaic_base::Symbol;
 use mosaic_ir::builder::{boolean, make, string};
 use mosaic_ir::{
-    Attr, BlockId, CellId, CellKind, Code, CompId, CompKind, CompUse, Const, Conversion, ExprKind,
-    Node, Pattern, PatternVar, Provided, Rule, StyleCond, Ty, TyId, TypeTable as T, View, ViewArm,
+    Attr, BinaryOp, BlockId, CellId, CellKind, Code, CompId, CompKind, CompUse, Const, Conversion,
+    ExprKind, Node, Pattern, PatternVar, Provided, Rule, StyleCond, Ty, TyId, TypeTable as T, View,
+    ViewArm,
 };
 use mosaic_syntax::ast::{self, ArgKind, StmtKind};
 
@@ -390,8 +391,22 @@ impl Lower {
             }
             _ => None,
         };
-        let cond = native
-            .unwrap_or_else(|| StyleCond::Code(self.code(&mut env.clone(), cond, Some(T::BOOL))));
+        let cond = native.unwrap_or_else(|| {
+            let code = self.code(&mut env.clone(), cond, Some(T::BOOL));
+            // `self.width < 500px`, which the scene can look at by itself, as the checker makes it.
+            if let ExprKind::Binary(BinaryOp::Lt, width, most) = &code.expr.kind
+                && let ExprKind::Cell(cell) = width.kind
+                && let ExprKind::Const(Const::Float(most)) = most.kind
+                && let Some(comp) = env.comp
+                && matches!(
+                    self.b.program.comps[comp].cells[cell].kind,
+                    CellKind::SelfWidth
+                )
+            {
+                return StyleCond::SelfWidth(None, Some(most));
+            }
+            StyleCond::Code(code)
+        });
         let attrs = rules.iter().flat_map(|rule| match &rule.kind {
             ast::StyleKind::Set { name, value, .. } => self.attrs(env, name.name.as_str(), value),
             other => panic!("not only a property: {other:?}"),

@@ -170,7 +170,7 @@ func t(state: int, on: bool, raw: A) -> int {
     ,  punctuation.separator
     render  variable.other.readwrite
     )  punctuation.section.parens.end
-  g(mount, spec, semantics)
+  g(mount, spec, semantics, page)
     g  entity.name.function
     (  punctuation.section.parens.begin
     mount  variable.other.readwrite
@@ -178,6 +178,8 @@ func t(state: int, on: bool, raw: A) -> int {
     spec  variable.other.readwrite
     ,  punctuation.separator
     semantics  variable.other.readwrite
+    ,  punctuation.separator
+    page  variable.other.readwrite
     )  punctuation.section.parens.end
   key.is(.down).in(.let).if
     key  variable.other.readwrite
@@ -293,7 +295,7 @@ struct S { state: int, computed: bool, static func f() -> int
     3  constant.numeric.decimal
 }
     }  punctuation.section.block.end
-theme T { state { on = 1; off: Color = raw #fff }  use = 3; use X(1) for Button 
+theme T { state { on = 1, off: Color = raw #fff }; use = 3; use X(1) for Button 
     theme  storage.type.theme
     T  entity.name.type.theme
     {  punctuation.section.block.begin
@@ -302,7 +304,7 @@ theme T { state { on = 1; off: Color = raw #fff }  use = 3; use X(1) for Button
     on  support.type.property-name
     =  keyword.operator.assignment
     1  constant.numeric.decimal
-    ;  punctuation.terminator.statement
+    ,  punctuation.separator
     off  support.type.property-name
     :  punctuation.separator.type
     Color  entity.name.type
@@ -310,6 +312,7 @@ theme T { state { on = 1; off: Color = raw #fff }  use = 3; use X(1) for Button
     raw  storage.modifier
     #fff  constant.other.color.rgb-value.hex
     }  punctuation.section.block.end
+    ;  punctuation.terminator.statement
     use  support.type.property-name
     =  keyword.operator.assignment
     3  constant.numeric.decimal
@@ -430,6 +433,15 @@ component C {
     :  punctuation.separator.key-value
     .  variable.other.enummember
     button  variable.other.enummember
+    )  punctuation.section.parens.end
+  page(title: "A")
+    page  storage.type.page
+    (  punctuation.section.parens.begin
+    title  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    "  string.quoted.double punctuation.definition.string.begin
+    A  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
     )  punctuation.section.parens.end
   spec { given on; assert on is .x; budget n < 3 on phone }
     spec  storage.type.spec

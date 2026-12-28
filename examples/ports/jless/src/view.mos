@@ -53,8 +53,9 @@ export component JsonView {
       case show(text) => page = .text(text)
       case help => page = .help
       case copy(text, name) {
-        clipboard.write_text(text)
-        session.message = Message("Copied $name to clipboard")
+        let is_copied = await clipboard.write_text(text)
+        session.message =
+          Message(if is_copied { "Copied $name to clipboard" } else { "Unable to copy $name to clipboard" })
       }
       case save(name, overwrites) => await save(name, overwrites)
       case quit => window.close()
@@ -185,11 +186,7 @@ component LineView {
     label: line.printed.content.text,
     level: line.level,
     selected: line.is_focused,
-    expanded: match line.is_open {
-      case true => .on
-      case false => .off
-      case none => .unset
-    },
+    expanded: line.is_open,
     hidden: line.row == none,
     background: if line.is_focused { color.accent_soft } else { .clear },
     when hovered && !line.is_focused && line.row != none { set background = color.hover },
@@ -238,7 +235,8 @@ component LastLine {
 
   computed input_width = cell_width * (most_input + 1)
 
-  Row {
+  // As high with a message as with the button, so that the lines above stay where they are.
+  Row(min_height: control.target) {
     if let message = message {
       Text(
         message.text,
@@ -258,7 +256,7 @@ component LastLine {
     } else {
       Text(":", fill: true)
       if input.is_empty {
-        Button(use Quiet, height: cell_height, pad_x: 0px, font: font.code, on click => help()) {
+        Button(use Quiet, height: control.target, pad_x: 0px, font: font.code, on click => help()) {
           "F1 for help"
         }
       } else {

@@ -16,7 +16,7 @@ pub(crate) mod targets;
 mod windows;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::CompId;
+use mosaic_ir::{CompId, ServiceId};
 use mosaic_syntax::ast::{self, Ident, ItemKind};
 
 use crate::checker::Checker;
@@ -37,6 +37,8 @@ pub(crate) struct Apps<'a> {
     router: Option<(CompId, DefinitionId)>,
     /// Components for the content of windows.
     pub windows: Vec<CompId>,
+    /// Services that the app provides something for that has a mistake.
+    pub unclear: Vec<ServiceId>,
     constants: Vec<constants::Constant>,
 }
 
@@ -50,7 +52,7 @@ impl<'a> Checker<'a> {
                 return;
             }
             let of = &self.modules[module];
-            if !self.is_looked_at(module) {
+            if self.is_for_show() || !self.is_looked_at(module) {
                 continue;
             }
             // Those of others are checked where they are built, unless somebody reads them.
@@ -72,6 +74,9 @@ impl<'a> Checker<'a> {
         let ast = self.modules[module].ast;
         let mut names: Map<&str, Span> = Map::default();
         for item in &ast.items {
+            if !self.is_code_looked_at(module, Some(item.span)) {
+                continue;
+            }
             match &item.kind {
                 ItemKind::Test(test) => {
                     self.broken.unit(item.span);

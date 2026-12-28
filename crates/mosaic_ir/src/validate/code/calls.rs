@@ -1,8 +1,23 @@
 //! Checks calls, and code that is about views and specs.
 
 use super::*;
+use crate::FuncBody;
 
 impl<'v, 'a> Body<'v, 'a> {
+    /// The files of a program are known when it was checked. Of the functions that take a path, only `asset` and `asset_address` are left, with the name
+    /// of a file that comes with the program.
+    fn opens_a_file(&mut self, e: &'a Expr, f: &Func, values: &'a [Expr]) {
+        let FuncBody::Intrinsic(name) = &f.body else {
+            return;
+        };
+        let is_known =
+            matches!(values, [path] if matches!(path.kind, ExprKind::Const(Const::Str(_))));
+        let is_left = matches!(name.as_str(), "text" | "names" | "files" | "found");
+        if is_left || matches!(name.as_str(), "asset" | "asset_address") && !is_known {
+            self.error(e, "a file is opened with a path that isn't known");
+        }
+    }
+
     pub(super) fn any_call(&mut self, e: &'a Expr) {
         let program = self.v.program;
         match &e.kind {
@@ -17,6 +32,7 @@ impl<'v, 'a> Body<'v, 'a> {
                     return;
                 }
                 self.callable(e, *func);
+                self.opens_a_file(e, f, values);
                 self.call(e, f, args, values, 0);
             }
             ExprKind::CallMut(func, args, place, values) => {
@@ -119,6 +135,25 @@ impl<'v, 'a> Body<'v, 'a> {
                     if *is_async == f.is_async && *params == param_types(f, 0) && *ret == f.ret);
                 if !fine {
                     self.error(e, "the type isn't that of the function");
+                }
+            }
+            ExprKind::Background(func, captures) => {
+                let f = &program.funcs[*func];
+                self.exprs(captures);
+                self.same_instance(e, f);
+                if f.generics.len() > self.at.generics {
+                    self.error(e, "a work has more type parameters than the code around it");
+                }
+                if captures.len() != f.captures as usize || f.params != 0 || f.is_async {
+                    self.error(e, "a work has parameters, waits, or lacks a captured value");
+                    return;
+                }
+                for (capture, local) in captures.iter().zip(&f.locals) {
+                    self.fits(capture, local.ty, Env::SAME, capture.ty, "a captured value");
+                }
+                self.call_result(e, true, f.ret, Env::SAME);
+                if self.v.stage == Stage::Mono && !crate::background::is_apart(program, *func) {
+                    self.error(e, "a work reads something of the place where it is started");
                 }
             }
             _ => {}

@@ -80,7 +80,7 @@ export component App {
 So values go down, and events go up. The state is in one place, here in `App`, and whoever reads the code finds every change to it there.
 
 - An event is called like a function: `toggle()`.
-- The parent has to say what happens on each event, otherwise `mosaic check` complains. For one that may be ignored, write `event remove?()`.
+- The parent has to say what happens on each event, otherwise `mosaic check` complains. For one that may be ignored, write `event remove?()`. Then `if remove != none { … }` shows something only where somebody listens, such as the button with the bin.
 - An event can have values with it: `event rename(title: string)`. The parent gets them as `on rename(title) => …`. When it doesn't need one, it writes `_`.
 
 ## Changing something for the parent

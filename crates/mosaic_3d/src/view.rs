@@ -7,7 +7,8 @@ use crate::math::{Bounds, Matrix, Place, Projection, Turn, Vec3, tan};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Lens {
     /// As for an eye. The angle is that of the shorter side of the picture, in degrees, so that what fits into a square
-    /// can be seen in every format.
+    /// can be seen in every format. What is nearer than a 5,000th of the way to the farthest thing is cut away, because
+    /// distances aren't exact enough for both.
     Angle(f32),
     /// Not at all: so much fits into the shorter side of the picture.
     Parallel(f32),
@@ -59,7 +60,8 @@ impl Camera {
         };
         let direction = direction.normalized_or(-Vec3::Z);
         let turn = Turn::looking(direction, Vec3::Y);
-        let half = tan(degrees.clamp(1.0, 170.0) * 0.5);
+        // The same limits as those of the lens.
+        let half = tan(degrees.clamp(0.1, 179.0) * 0.5);
         // Every corner has to be within the picture: how far away that is for each of them.
         let (right, up) = (turn.apply(Vec3::X), turn.apply(Vec3::Y));
         let far = bounds.corners().iter().fold(1e-3_f32, |far, &c| {

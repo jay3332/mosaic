@@ -7,10 +7,14 @@ mod clipboard;
 mod com;
 mod dialog;
 mod drop;
+mod forms;
 mod input;
 mod keyboard;
 mod messages;
+mod notes;
 mod pacing;
+mod picture;
+mod session;
 mod settings;
 mod surface;
 #[cfg(test)]
@@ -39,10 +43,11 @@ use windows_sys::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, She
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::App;
+use crate::clipboard::{Board, Content, Form, Offer, Order};
 use crate::event::{Appearance, Notice, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
-    Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
+    Cursor, Dialog, Edge, Notification, Options, Presentation, TextInput, WindowId, WindowOptions,
 };
 use crate::reactor::{self, Item};
 use crate::shell::{Backend, Error, RawWindow, Shell, Waker};
@@ -53,7 +58,7 @@ const WAKE: u32 = WM_APP;
 
 /// What other threads have for the main one.
 enum Delivery {
-    Files(RequestId, Vec<std::path::PathBuf>),
+    Notice(Notice),
     #[cfg(feature = "accessibility")]
     Action(WindowId, Box<accesskit::ActionRequest>),
 }
@@ -101,7 +106,7 @@ impl Wake {
         );
         for delivery in deliveries {
             reactor::queue(match delivery {
-                Delivery::Files(request, files) => Item::Notice(Notice::Dialog(request, files)),
+                Delivery::Notice(notice) => Item::Notice(notice),
                 #[cfg(feature = "accessibility")]
                 Delivery::Action(window, request) => {
                     Item::Event(window, crate::Event::Accessibility(request))
@@ -117,6 +122,10 @@ impl Wake {
 /// Everything about the running program that isn't the program. It is shared between requests of the program and calls from the system, which
 /// can be nested, so nothing stays borrowed while a function of the system runs.
 struct State {
+    /// For what was started at its first use. Programs that never use it don't have the code to end it, either.
+    finish: Cell<Option<fn()>>,
+    /// The thread that has the clipboard, once the program has used it for more than text.
+    board: RefCell<Option<Board>>,
     options: Options,
     wake: Arc<Wake>,
     wake_at: Cell<Option<f64>>,
@@ -198,6 +207,8 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
     window::register()?;
     let helper = create_helper()?;
     let state = Rc::new(State {
+        finish: Cell::new(None),
+        board: RefCell::new(None),
         options,
         wake: Arc::new(Wake {
             window: helper as usize,
@@ -216,6 +227,10 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
     reactor::start(app, Shell::new(Box::new(Native(state.clone()))));
     turn_until_done(&state);
     reactor::end();
+    if let Some(finish) = state.finish.take() {
+        finish();
+    }
+    drop(state.board.take());
     let windows = state.windows.take();
     windows.iter().for_each(|w| w.destroy());
     // SAFETY: our window, on its thread.
@@ -326,13 +341,22 @@ impl State {
 
 /// The hidden window that messages for the whole program go to.
 fn create_helper() -> Result<HWND, Error> {
-    let name = wide("MosaicHelper");
+    create_hidden("MosaicHelper", helper_procedure, HWND_MESSAGE)
+}
+
+/// A window that nobody sees.
+fn create_hidden(
+    class: &str,
+    procedure: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT,
+    parent: HWND,
+) -> Result<HWND, Error> {
+    let name = wide(class);
     // SAFETY: the class and the strings are valid, and the procedure has the right type.
     let window = unsafe {
         let instance = GetModuleHandleW(null());
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(helper_procedure),
+            lpfnWndProc: Some(procedure),
             hInstance: instance,
             lpszClassName: name.as_ptr(),
             ..std::mem::zeroed()
@@ -347,7 +371,7 @@ fn create_helper() -> Result<HWND, Error> {
             0,
             0,
             0,
-            HWND_MESSAGE,
+            parent,
             null_mut(),
             instance,
             null(),
@@ -380,6 +404,41 @@ unsafe extern "system" fn helper_procedure(
 
 fn last_error(what: &str) -> Error {
     Error::new(format!("{what}: {}", std::io::Error::last_os_error()))
+}
+
+pub(crate) fn watch_session(_: &mut dyn Backend) {
+    session::watch();
+}
+
+/// Shows it, or shows it instead of the one that has the number already.
+pub(crate) fn show_notification(
+    _: &mut dyn Backend,
+    request: RequestId,
+    notification: Notification,
+) {
+    notes::show(request, notification);
+}
+
+pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
+    notes::withdraw(request);
+}
+
+pub(crate) fn offer_clipboard(_: &mut dyn Backend, offers: Vec<Offer>) {
+    order(Order::Offer(offers));
+}
+
+pub(crate) fn clipboard_forms(_: &mut dyn Backend, request: RequestId) {
+    order(Order::Forms(request));
+}
+
+pub(crate) fn read_clipboard_as(_: &mut dyn Backend, request: RequestId, form: Form) {
+    order(Order::Read(request, form));
+}
+
+fn order(order: Order) {
+    if let Some(state) = state() {
+        forms::order(&state, order);
+    }
 }
 
 /// What the program asks for.
@@ -537,11 +596,19 @@ impl Backend for Native {
     }
 
     fn read_clipboard(&mut self, request: RequestId) {
+        let board = self.0.board.borrow().clone();
+        if let Some(order) = board {
+            return order(Order::Text(request));
+        }
         let text = clipboard::read(self.0.wake.window as HWND);
         reactor::queue(Item::Notice(Notice::Clipboard(request, text)));
     }
 
     fn write_clipboard(&mut self, text: &str) {
+        let board = self.0.board.borrow().clone();
+        if let Some(order) = board {
+            return order(Order::Offer(vec![Content::Text(text.into()).into()]));
+        }
         clipboard::write(self.0.wake.window as HWND, text);
     }
 
@@ -567,7 +634,7 @@ impl Backend for Native {
         let wake = self.0.wake.clone();
         std::thread::spawn(move || {
             let files = dialog::run(owner as HWND, &dialog);
-            wake.deliver(Delivery::Files(request, files));
+            wake.deliver(Delivery::Notice(Notice::Dialog(request, files)));
         });
     }
 

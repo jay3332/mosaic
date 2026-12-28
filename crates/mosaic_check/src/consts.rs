@@ -13,6 +13,9 @@ use crate::hash::{Map, Set};
 /// always reported here.
 pub(crate) const STEPS: u64 = MOST_WORK;
 
+/// The same for people.
+pub(crate) const STEPS_SHOWN: &str = "2 million";
+
 /// Why a constant can't use a token.
 pub(crate) const CONSTANT: &str = "a constant has its value before there is a theme";
 
@@ -57,6 +60,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        self.const_funcs();
         self.circles();
         self.evaluate();
         self.count_samples();
@@ -79,14 +83,19 @@ impl<'a> Checker<'a> {
             EffectKind::Call(func) | EffectKind::Closure(func) => {
                 self.does[func.0 as usize].effects
             }
-            EffectKind::Print | EffectKind::Read(_) | EffectKind::Token(_) | EffectKind::Local => {
-                false
-            }
+            EffectKind::Print
+            | EffectKind::Read(_)
+            | EffectKind::Token(_)
+            | EffectKind::Local
+            | EffectKind::Refused => false,
             _ => true,
         }
     }
 
     pub fn constant_effects(&mut self, effects: &[Effect], of: &str) {
+        if effects.iter().any(|e| e.kind == EffectKind::Refused) {
+            return;
+        }
         let bad = effects
             .iter()
             .find(|e| self.has_effect(e) || self.prints_or_reads(e));
@@ -205,7 +214,7 @@ impl<'a> Checker<'a> {
         ));
     }
 
-    fn has_view_or_action(&mut self, ty: TyId, seen: &mut Vec<TyId>, bad: &mut Option<TyId>) {
+    pub fn has_view_or_action(&mut self, ty: TyId, seen: &mut Vec<TyId>, bad: &mut Option<TyId>) {
         /// A generic type that contains itself with ever larger types never ends. That is reported elsewhere.
         const MOST: usize = 1000;
         if bad.is_some() || seen.contains(&ty) || seen.len() >= MOST {
@@ -317,29 +326,49 @@ impl<'a> Checker<'a> {
         let own: Vec<GlobalId> = self
             .globals
             .iter_enumerated()
-            .filter(|(_, g)| !self.modules[g.module].is_std)
+            // Others can stop only when the program runs, which is said then.
+            .filter(|(_, g)| !self.modules[g.module].is_std && !self.is_out_of_sight(g.module))
             .map(|(id, _)| id)
             .collect();
-        let proofs = std::mem::take(&mut self.pending_proofs);
-        if own.is_empty() && proofs.is_empty() {
+        if own.is_empty() && self.pending_proofs.is_empty() && self.opener.is_empty() {
             return;
         }
-        let mut found = Vec::new();
+        let mut proofs = Vec::new();
+        let (mut found, mut slow) = (Vec::new(), Vec::new());
         let mut is_generic = false;
-        let mut evaluator = Evaluator::new(&self.program, STEPS);
+        let (mut evaluator, unknown) = loop {
+            // Files that were read have more of them.
+            proofs.append(&mut self.pending_proofs);
+            let mut evaluator = self.evaluator();
+            let unknown = self.open_files(&mut evaluator);
+            if !self.opener.wants_more() {
+                break (evaluator, unknown);
+            }
+            drop(evaluator);
+            self.read_wanted();
+        };
         let everything = !proofs.is_empty();
         let all = self.globals.iter_enumerated();
         // Those of the library that nothing uses may have no value yet.
         let all = all.filter(|(_, g)| g.state == GlobalState::Done);
         let all = all.map(|(id, _)| id);
-        let roots: Vec<GlobalId> = if everything { all.collect() } else { own };
+        let all: Vec<GlobalId> = all.collect();
+        let roots = if everything { all } else { own };
         for (id, outcome) in evaluator.globals(roots) {
             is_generic |= outcome == Outcome::Generic;
-            if let Outcome::Stops(places, why) = outcome {
-                let value = &self.program.globals[id];
-                found.push(self.stops(value.name, value.value.expr.span, &places, &why));
+            let value = &self.program.globals[id];
+            let span = value.value.expr.span;
+            match outcome {
+                Outcome::Stops(places, why) => {
+                    found.push(self.stops(value.name, span, &places, &why));
+                }
+                Outcome::TooMuch if !self.project.is_std(span.file) => {
+                    slow.push(too_much(value.name, span));
+                }
+                _ => {}
             }
         }
+        let mut refused = Vec::new();
         for proof in proofs {
             let mut holds = true;
             let mut otherwise = proof.otherwise;
@@ -355,36 +384,51 @@ impl<'a> Checker<'a> {
                 }
             }
             if !holds {
-                found.push(otherwise);
+                refused.push(otherwise);
             }
         }
+        found.extend(crate::body::limited(refused));
         drop(evaluator);
+        self.put_files_in(&unknown);
         let is_right = found.is_empty() && !self.diagnostics.iter().any(Diagnostic::is_error);
         if is_generic && is_right {
+            // All of them again, with those that were too much work.
             found = self.evaluate_generic();
+        } else {
+            // A path in it that can't be computed says more, and where.
+            slow.retain(|slow| {
+                let of = slow.place_in_code();
+                let is_told = |d: &Diagnostic| {
+                    let at = d.place_in_code();
+                    d.is_error() && at.file == of.file && of.start <= at.start && at.end <= of.end
+                };
+                !self.diagnostics.iter().any(is_told)
+            });
+            found.append(&mut slow);
         }
         self.diagnostics.extend(found);
     }
 
     /// The same for constants that call functions of traits, which are known when all type arguments are put in.
     fn evaluate_generic(&self) -> Vec<Diagnostic> {
-        let options = mosaic_ir::mono::MonoOptions {
-            keep_all: true,
-            ..Default::default()
-        };
-        // A program that this can't handle has a mistake that is reported elsewhere.
-        let Ok(program) = mosaic_ir::mono::mono_with(self.program.clone(), &options) else {
-            return Vec::new();
+        let program = match self.specialized() {
+            Ok(program) => program,
+            Err(problem) => return vec![*problem],
         };
         let mut found = Vec::new();
         let mut evaluator = Evaluator::new(&program, STEPS);
         for (id, outcome) in evaluator.globals(program.globals.indices()) {
             let value = &program.globals[id];
             let span = value.value.expr.span;
-            if let Outcome::Stops(places, why) = outcome
-                && !self.project.is_std(span.file)
-            {
-                found.push(self.stops(value.name, span, &places, &why));
+            if self.project.is_std(span.file) {
+                continue;
+            }
+            match outcome {
+                Outcome::Stops(places, why) => {
+                    found.push(self.stops(value.name, span, &places, &why));
+                }
+                Outcome::TooMuch => found.push(too_much(value.name, span)),
+                _ => {}
             }
         }
         found
@@ -392,6 +436,17 @@ impl<'a> Checker<'a> {
 
     /// A constant that can't be computed. `places` lead from where it stops to the constant.
     pub fn stops(&self, name: Symbol, value: Span, places: &[Span], why: &Why) -> Diagnostic {
+        self.cannot_compute(&format!("the constant `{name}`"), value, places, why)
+    }
+
+    /// The same for anything that is computed while the program is checked: `what` is its name in the message.
+    pub fn cannot_compute(
+        &self,
+        what: &str,
+        value: Span,
+        places: &[Span],
+        why: &Why,
+    ) -> Diagnostic {
         let inside =
             |s: &&Span| s.file == value.file && value.start <= s.start && s.end <= value.end;
         let at = places.iter().find(inside).copied().unwrap_or(value);
@@ -405,7 +460,7 @@ impl<'a> Checker<'a> {
         let mut diagnostic = Diagnostic::error(
             "const.stops",
             at,
-            format!("the constant `{name}` can't be computed, because {why}"),
+            format!("{what} can't be computed, because {why}"),
         );
         let outside = places.iter().find(|s| !self.project.is_std(s.file));
         if let Some(outside) = outside.filter(|s| !inside(s)) {
@@ -413,4 +468,18 @@ impl<'a> Checker<'a> {
         }
         diagnostic
     }
+}
+
+/// The warning for a constant that takes too long.
+fn too_much(name: Symbol, value: Span) -> Diagnostic {
+    let diagnostic = Diagnostic::warning(
+        "const.too_much",
+        value,
+        format!(
+            "the constant `{name}` is too much work to compute before the program runs, so it is computed when it is first used"
+        ),
+    );
+    diagnostic.note(format!(
+        "up to {STEPS_SHOWN} calls and rounds of loops are tried at every check"
+    ))
 }

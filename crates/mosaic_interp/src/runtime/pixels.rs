@@ -17,7 +17,7 @@ use crate::context::Outside;
 use crate::instance::{GIVEN, Inst, Level, Scope};
 use crate::platform::Memory;
 use crate::value::{Handle, Image};
-use crate::{Code, Trap, Value};
+use crate::{Code, Look, Trap, Value};
 
 /// What nobody takes for a part of a picture: the color of a pixel whose function stopped.
 const STOPPED: Color = Color::rgb(255, 0, 255);
@@ -130,10 +130,15 @@ impl Runtime {
         let shader = made.map(|pixel| {
             let mut hasher = DefaultHasher::new();
             (&pixel.glsl, &pixel.metal).hash(&mut hasher);
+            let [vertex, fragment] = &pixel.glsl;
+            // Without them, whoever needs them has these pixels computed by the processor.
+            let words = self.spirv.and_then(|make| make([vertex, fragment]).ok());
+            let words = words.unwrap_or_default();
             let texts = self.shader_runner.map(|runner| {
                 Rc::new(ShaderTexts {
                     glsl: pixel.glsl.clone().map(Into::into),
                     metal: pixel.metal.clone().into(),
+                    spirv: words.map(Into::into),
                     runner,
                 })
             });
@@ -149,11 +154,19 @@ impl Runtime {
 
     fn painter(&mut self) -> Rc<RefCell<Painter>> {
         let make = || {
+            // All of them, because the usual ones would put all fonts into programs that don't need them.
             let options = Options {
+                fonts: self.fonts.clone(),
+                step_limit: None,
                 cancel: self.cancel.clone(),
                 most_calls: self.most_calls,
                 stack_limit: self.stack_limit,
-                ..Options::default()
+                is_live: self.is_live,
+                look: Look::default(),
+                shaders: None,
+                checks_proofs: self.facts.checks_proofs,
+                spirv: None,
+                places: None,
             };
             let platform = Box::new(Memory::default());
             let mut runtime = Self::new(self.program.clone(), platform, options);

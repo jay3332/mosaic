@@ -204,7 +204,8 @@ fn look(around: Around) -> Look {
     Look {
         dark: around.dark,
         reduced_motion: false,
-        rtl: false,
+        rtl: None,
+        ..Look::default()
     }
 }
 

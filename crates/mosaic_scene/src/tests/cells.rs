@@ -1,6 +1,8 @@
 //! Scenes in a terminal.
 
-use mosaic_abi::{Align, Axis, EventId, Extent, Justify, NodeKind, Overflow, PropId, TextAlign};
+use mosaic_abi::{
+    Align, Axis, Blend, EventId, Extent, Justify, NodeKind, Overflow, PropId, TextAlign,
+};
 use mosaic_paint::IRect;
 use mosaic_text::{Cells, FontDb};
 
@@ -9,7 +11,7 @@ use crate::Input;
 use crate::test_util::Random;
 use crate::{
     CellPainter, CellsBar, CellsBox, CellsDrawing, CellsIcon, CellsLines, CellsPicture, CellsText,
-    CellsTint, Key, NamedKey, NodeId, Paint, Point, Value,
+    CellsTint, Checks, Key, NamedKey, NodeId, Paint, Point, ProblemKind, Value,
 };
 
 const RED: u32 = 0xff00_00ff;
@@ -48,8 +50,11 @@ impl CellPainter for Notes {
         self.order.push("layer".into());
     }
 
-    fn open(&mut self, _: IRect, opacity: f32) {
-        self.order.push(format!("open {opacity}"));
+    fn open(&mut self, _: IRect, opacity: f32, blend: Blend) {
+        self.order.push(match blend {
+            Blend::Normal => format!("open {opacity}"),
+            blend => format!("open {opacity} {blend:?}"),
+        });
     }
 
     fn close(&mut self) {
@@ -245,6 +250,40 @@ fn thin_things_keep_what_they_mean() {
     );
 }
 
+/// The part of a bar that is done says that it is as high as the bar.
+#[test]
+fn what_fills_something_thin_is_thin() {
+    let mut world = terminal(20, 6);
+    let all = Value::Extent(Extent::Ratio(1.0));
+    let part = view(NodeKind::Box)
+        .p(PropId::Width, Value::Extent(Extent::Ratio(0.5)))
+        .p(PropId::Height, all.clone())
+        .fill(BLUE);
+    let whole = view(NodeKind::Box)
+        .p(PropId::Width, all.clone())
+        .p(PropId::Height, all)
+        .fill(BLUE);
+    world.add(column().size(160.0, 96.0).with([
+        block(160.0, 6.0, RED).with([part]),
+        block(2.0, 32.0, RED).with([whole.clone()]),
+        block(160.0, 48.0, RED).with([whole]),
+        block(160.0, 4.0, RED).with([block(16.0, 16.0, BLUE)]),
+    ]));
+    let notes = everything(&mut world);
+    let blue = notes.boxes.iter().filter(|(_, color)| *color == BLUE);
+    let seen: Vec<_> = blue.map(|(b, _)| (b.edges, b.meant)).collect();
+    assert_eq!(
+        seen,
+        [
+            (cells(0, 0, 10, 1), [0.0, 6.0]),
+            (cells(0, 1, 1, 3), [2.0, 0.0]),
+            (cells(0, 3, 20, 6), [0.0, 0.0]),
+            // With a size of its own, it says for itself how high it is.
+            (cells(0, 6, 2, 7), [0.0, 0.0]),
+        ]
+    );
+}
+
 #[test]
 fn a_border_takes_cells_if_there_is_room() {
     let mut world = terminal(20, 8);
@@ -367,6 +406,22 @@ fn everything_in_order() {
     );
 }
 
+/// A box that is combined with what is behind it is a group of its own, also with nothing in it.
+#[test]
+fn a_blend_is_told() {
+    let mut world = terminal(20, 6);
+    let blend = |blend: Blend| Value::Enum(blend as u8);
+    let plain = view(NodeKind::Box).fill(RED).size(16.0, 16.0);
+    let darker = plain.clone().p(PropId::Blend, blend(Blend::Darken));
+    world.add(column().with([plain.p(PropId::Blend, blend(Blend::Normal)), darker]));
+    let notes = everything(&mut world);
+    let order: Vec<&str> = notes.order.iter().map(String::as_str).collect();
+    assert_eq!(
+        order,
+        ["fill ff0000ff", "open 1 Darken", "fill ff0000ff", "close"]
+    );
+}
+
 #[test]
 fn the_focus_comes_last() {
     let mut world = terminal(20, 6);
@@ -383,6 +438,39 @@ fn the_focus_comes_last() {
     let notes = everything(&mut world);
     assert_eq!(notes.focus, [cells(0, 0, 10, 1)]);
     assert_eq!(notes.order.last().map(String::as_str), Some("focus"));
+}
+
+/// A line is all that a button in a terminal needs, and the focus is shown in it, also where a scroll cuts off what is
+/// around it.
+#[test]
+fn a_button_in_one_line_is_large_enough() {
+    let button = |name: &str| {
+        view(NodeKind::Row)
+            .size(16.0, 16.0)
+            .fill(0xdddd_ddff)
+            .p(PropId::Focusable, Value::Bool(true))
+            .p(PropId::FocusRing, Value::Color(RED))
+            .on(EventId::Click)
+            .on(EventId::Key)
+            .with([text(name)])
+    };
+    let buttons = || view(NodeKind::Scroll).with([row().with([button("A"), button("B")])]);
+    let mut world = terminal(20, 6);
+    world.add(buttons());
+    world.frame();
+    let found = world.scene.problems(Checks::default());
+    assert!(found.is_empty(), "{found:?}");
+    // In a window, both are too small, and their rings are cut off.
+    let mut world = World::new(160.0, 96.0);
+    world.add(buttons());
+    world.frame();
+    let found = world.scene.problems(Checks::default());
+    for kind in [ProblemKind::Small, ProblemKind::FocusRing] {
+        assert!(
+            found.iter().any(|problem| problem.kind == kind),
+            "{found:?}"
+        );
+    }
 }
 
 #[test]

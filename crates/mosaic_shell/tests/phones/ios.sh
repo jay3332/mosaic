@@ -62,7 +62,8 @@ xcrun simctl install "$phone" "$app"
 
 # By itself, with what it has drawn.
 SIMCTL_CHILD_PROBE_SECONDS=2 SIMCTL_CHILD_PROBE_SAVE=$out/drawn.png xcrun simctl launch --console-pty "$phone" org.mosaic.Probe | tee "$out/alone.log"
-grep -q '^saved ' "$out/alone.log"
+# On a busy machine the last lines don't always arrive when the program ends just after them, but the file does.
+grep -q '^saved ' "$out/alone.log" || [ -s "$out/drawn.png" ]
 
 # How much the program works meanwhile, and at what if it doesn't rest. A simulated program is one of the Mac.
 watch() {
@@ -96,7 +97,7 @@ if [ -n "${failed:-}" ]; then
   xcrun simctl spawn "$phone" log show --last 20m --style compact --predicate 'process == "probe" AND (messageType == error OR messageType == fault) AND subsystem != "com.apple.CoreHaptics"' \
     > "$out/system.log" 2>&1 || true
 fi
-grep -E "^Test |^the probe|error:|not received|frames per second|^a (window|dialog|way home)[ :]|^\\*\\*|^(start|event|frame|notice|text|open|appearance) |^ +(Button|Application|Window|CheckBox|TextField|Switch|Other|Cell|StaticText|TabBar)" "$out/xcodebuild.txt" || tail -60 "$out/xcodebuild.txt"
+grep -E "^Test |^the probe|error:|not received|frames per second|^a (window|dialog|way home|clipboard)[ :]|^\\*\\*|^(start|event|frame|notice|text|open|appearance) |^ +(Button|Application|Window|CheckBox|TextField|Switch|Other|Cell|StaticText|TabBar)" "$out/xcodebuild.txt" || tail -60 "$out/xcodebuild.txt"
 # The user changes the settings meanwhile.
 settings=$out/settings.log
 rm -f "$settings"

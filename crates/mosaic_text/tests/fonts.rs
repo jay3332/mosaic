@@ -17,6 +17,8 @@ const PLAIN: TextStyle = TextStyle {
     tracking: 0.0,
     tabular: false,
     ligatures: true,
+    kept: false,
+    raise: 0.0,
     color: 0,
 };
 

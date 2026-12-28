@@ -1,9 +1,10 @@
 //! Patterns, `match` and `is`.
 
-use mosaic_ir::{Arm, Const, Expr, LocalId, Pattern, PatternVar};
+use mosaic_ir::{Arm, BinaryOp, Const, Expr, LocalId, Pattern, PatternVar};
 
 use super::body::{Body, Val};
 use super::expr::{float, int};
+use super::ops::compared;
 use crate::shape::Shape;
 
 const ALWAYS: &str = "true";
@@ -20,7 +21,7 @@ impl<'a> Body<'a, '_> {
     fn pattern_constant(&mut self, value: &Const, shape: Shape) -> Option<Val> {
         Some(match (value, shape) {
             (Const::Int(value), Shape::Int(ty)) => int(*value as i64, ty),
-            (Const::Float(value), Shape::Float) => float(*value as f32),
+            (Const::Float(value), Shape::Float) => float(*value),
             (Const::Bool(value), Shape::Bool) => Val::new(value.to_string(), shape),
             (Const::Color(value), Shape::Color) => Val::new(format!("{value}u"), shape),
             _ => return None,
@@ -32,7 +33,7 @@ impl<'a> Body<'a, '_> {
         match pattern {
             Pattern::Any | Pattern::Bind(_) => ALWAYS.into(),
             Pattern::Const(expected) => match self.pattern_constant(expected, shape) {
-                Some(expected) => format!("({value} == {})", expected.text),
+                Some(expected) => compared(BinaryOp::Eq, shape, value, &expected.text),
                 None => self.no_pattern(),
             },
             Pattern::Range(first, last, exclusive) => {
@@ -41,10 +42,15 @@ impl<'a> Body<'a, '_> {
                 let (Some(first), Some(last)) = (first, last) else {
                     return self.no_pattern();
                 };
-                let below = if *exclusive { "<" } else { "<=" };
+                let below = if *exclusive {
+                    BinaryOp::Lt
+                } else {
+                    BinaryOp::Le
+                };
                 format!(
-                    "(({value} >= {}) && ({value} {below} {}))",
-                    first.text, last.text
+                    "({} && {})",
+                    compared(BinaryOp::Ge, shape, value, &first.text),
+                    compared(below, shape, value, &last.text)
                 )
             }
             Pattern::Variant(case, parts) if parts.is_empty() && shape == Shape::Case => {
@@ -156,6 +162,9 @@ impl<'a> Body<'a, '_> {
     pub fn bind(&mut self, pattern: &Pattern, value: &Val) {
         self.introduce(pattern, value.shape, false);
         self.assign_names(pattern, &value.text, value.shape);
+        if let Pattern::Bind(PatternVar::Local(local)) = pattern {
+            self.data[*local] = value.is_data;
+        }
     }
 
     pub fn is(&mut self, value: &'a Expr, pattern: &'a Pattern) -> Val {
@@ -215,7 +224,11 @@ impl<'a> Body<'a, '_> {
             });
             shape = self.same(shape, result.shape);
             all_end &= ends;
+            let takes_the_rest = test == ALWAYS && guard.is_none();
             done.push((test, guard, steps, ends, result));
+            if takes_the_rest {
+                break;
+            }
         }
         if !is_known {
             return value;
@@ -223,10 +236,10 @@ impl<'a> Body<'a, '_> {
         let result = self.room(shape);
         let open = self.temp();
         // The last arm has to match if no other does, and an arm needs to know whether one before it did.
-        self.declare(&open, Shape::Bool, "true");
-        let last = done.len() - 1;
+        self.declare(&open, &Val::new("true", Shape::Bool));
+        let count = done.len();
         for (i, (test, guard, steps, ends, value)) in done.into_iter().enumerate() {
-            let is_last = i == last && guard.is_none();
+            let is_last = i + 1 == count && guard.is_none();
             let test = if is_last { ALWAYS.into() } else { test };
             let test = match i {
                 0 => test,
@@ -236,6 +249,11 @@ impl<'a> Body<'a, '_> {
             let is_guarded = guard.is_some();
             if let Some((before, guard)) = guard {
                 self.out += &before;
+                // One that always stops lets nothing through.
+                if !guard.is_there() {
+                    self.emit("}");
+                    continue;
+                }
                 self.emit(&format!("if ({}) {{", guard.text));
             }
             if !is_last {

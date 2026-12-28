@@ -5,6 +5,7 @@ use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_syntax::ast::{self, Ident};
 
 use super::Body;
+use super::expr::called_by_name;
 use crate::collect::is_reserved;
 use crate::comps::{Change, InstanceKind, InstanceName};
 use crate::decl::{Def, Entry, MemberKind};
@@ -55,6 +56,12 @@ impl<'a> Body<'_, 'a> {
         let diagnostic = self.c.diagnostics.remove(marks + found);
         let diagnostic = self.with_hidden(diagnostic, name);
         self.c.diagnostics.insert(marks + found, diagnostic);
+    }
+
+    /// Whether a call by name may be meant for a function that the name hides.
+    pub(super) fn is_hidden_call(&mut self, e: &ast::Expr) -> bool {
+        let empty = Diagnostic::error("async.task_value", e.span, "");
+        called_by_name(e).is_some_and(|name| !self.with_hidden(empty, name).notes.is_empty())
     }
 
     /// Adds to a message about a call which function its name hides.

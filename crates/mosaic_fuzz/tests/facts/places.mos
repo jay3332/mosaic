@@ -1,0 +1,215 @@
+// Right programs that the checker has to accept: values in lists, structs, maps and enums, and the positions in them.
+
+type Digit = int where self >= 0 && self < 10
+type NonNegative = int where self >= 0
+type Positive = int where self > 0
+type Name = string where self.count > 0
+type Some = List<int> where self.count > 0
+type Few = List<int> where self.count <= 3
+
+func digit(d: Digit) -> int = d
+func natural(n: NonNegative) -> int = n
+func positive(n: Positive) -> int = n
+func named(name: Name) -> int = name.count
+
+// Positions in lists. `positive(xs.count - i)` says that there is an item at `i`.
+
+func at(xs: List<int>, i: int) -> int {
+  if i >= 0 && i < xs.count {
+    let left = positive(xs.count - i)
+    return xs[natural(i)] + left
+  }
+  return 0
+}
+
+func or_last(xs: List<int>, i: int) -> int {
+  if xs.count == 0 { return 0 }
+  let i = clamp(i, 0, xs.count - 1)
+  return xs[natural(i)] + positive(xs.count - i)
+}
+
+func pairs(xs: List<int>) -> int {
+  var sum = 0
+  for i in 0..<xs.count - 1 {
+    sum += xs[i] * xs[i + 1] + positive(xs.count - i) + positive(xs.count - (i + 1))
+  }
+  return sum
+}
+
+func numbered(xs: List<int>) -> int {
+  var sum = 0
+  for (i, x) in xs.enumerated() { sum += natural(i) * x + positive(xs.count - i) }
+  return sum
+}
+
+func in_a_short_one(xs: List<int>, wanted: int) -> int {
+  if xs.count > 10 { return -1 }
+  for (i, x) in xs.enumerated() {
+    if x == wanted { return digit(i) }
+  }
+  return -1
+}
+
+func from_the_back(xs: List<int>) -> int {
+  var i = xs.count - 1
+  while i >= 0 {
+    if xs[natural(i)] == 7 { return i }
+    i -= 1
+  }
+  return -1
+}
+
+func halves(xs: List<int>, wanted: int) -> int {
+  var low = 0
+  var high = xs.count
+  while low < high {
+    let middle = low + (high - low) / 2
+    let _ = positive(high - low)
+    if xs[middle] < wanted { low = middle + 1 } else { high = middle }
+  }
+  return low
+}
+
+test "positions" {
+  let xs = [1, 3, 5, 7, 9]
+  for i in -3..8 { let _ = at(xs, i) + or_last(xs, i) + halves(xs, i) }
+  let _ = pairs(xs) + pairs([]) + numbered(xs) + numbered([])
+  expect from_the_back(xs) == 3
+  expect in_a_short_one(xs, wanted: 7) == 3
+  expect halves(xs, 6) == 3
+}
+
+// Lists by their count.
+
+func first(xs: Some) -> int = xs[0]
+
+func sum_of_firsts(lists: List<List<int>>) -> int {
+  var sum = 0
+  for xs in lists {
+    if xs.count == 0 { continue }
+    sum += first(xs)
+  }
+  return sum
+}
+
+func top_three(xs: List<int>) -> Few {
+  if xs.count <= 3 { return xs }
+  return Few.from(xs.slice(0, 3)) ?? []
+}
+
+func with_one(xs: List<int>) -> Some = if xs.count > 0 { xs } else { [0] }
+
+test "counts" {
+  expect sum_of_firsts([[1], [], [2, 3]]) == 3
+  expect top_three([1, 2, 3, 4]).count == 3
+  expect with_one([]).count == 1
+}
+
+// Structs. A test of a part holds until the struct changes.
+
+struct Seat { row: int, column: int }
+
+struct Hall {
+  rows: Digit
+  names: List<string>
+  taken: List<Seat>
+  func is_free(seat: Seat) -> bool = !(seat in taken)
+  mutating func take(seat: Seat) -> bool {
+    if !is_free(seat) || seat.row < 0 || seat.row >= rows { return false }
+    let row = natural(seat.row) + digit(rows)
+    taken.push(seat)
+    return row >= 0
+  }
+  mutating func grow() {
+    if rows < 9 { rows = rows + 1 }
+  }
+}
+
+func seat_row(seat: Seat) -> int {
+  if seat.row < 0 || seat.row > 9 || seat.column < 0 { return -1 }
+  return digit(seat.row) + natural(seat.column)
+}
+
+func moved(seat: Seat) -> int {
+  var seat = seat
+  if seat.row > 9 { seat = seat.with(row: 9) }
+  if seat.row in 0..9 { return digit(seat.row) }
+  seat.row = 0
+  return digit(seat.row)
+}
+
+func label(hall: Hall, i: int) -> int {
+  if i < 0 || i >= hall.names.count { return 0 }
+  let name = hall.names[i]
+  return if name.count > 0 { named(name) + natural(i) } else { named("?") }
+}
+
+test "structs" {
+  var hall = Hall(rows: 8, names: ["a", ""], taken: [])
+  expect hall.take(Seat(2, 3))
+  expect !hall.take(Seat(2, 3))
+  expect !hall.take(Seat(-2, 3))
+  for _ in 0..3 { hall.grow() }
+  expect hall.rows == 9
+  for row in -5..15 {
+    let _ = seat_row(Seat(row, 1)) + moved(Seat(row, 1)) + label(hall, row)
+  }
+}
+
+// Values of a refinement type as parts of others.
+
+struct Bar { name: Name, height: Digit }
+
+enum Step {
+  case wait(Positive)
+  case go(Digit, name: string)
+  case stop
+}
+
+func bars(names: List<string>, heights: List<int>) -> List<Bar> {
+  var all: List<Bar> = []
+  for (name, height) in names.zip(heights) {
+    if name.count == 0 { continue }
+    all.push(Bar(name, height: clamp(height, 0, 9)))
+  }
+  return all
+}
+
+func total(all: List<Bar>) -> int {
+  var sum = 0
+  for bar in all { sum += digit(bar.height) + named(bar.name) }
+  return sum
+}
+
+func step(n: int) -> Step {
+  if n > 0 && n < 10 { return .go(n, name: "$n") }
+  if n >= 10 { return .wait(n / 10) }
+  return .stop
+}
+
+func length(step: Step) -> int = match step {
+  case .wait(n) => positive(n)
+  case .go(n, _) if n > 5 => positive(n - 5)
+  case .go(n, _) => digit(n)
+  case .stop => 0
+}
+
+func grades(points: Map<string, int>) -> Map<string, Digit> {
+  var all: Map<string, Digit> = [:]
+  for (name, sum) in points.entries { all[name] = clamp(sum / 10, 0, 9) }
+  return all
+}
+
+func both(digits: (Digit, Digit)) -> Digit = max(digits.0, digits.1)
+
+func opened(d: Digit?) -> int {
+  if let one = d { return digit(one) }
+  return digit(d ?? 3)
+}
+
+test "parts" {
+  expect total(bars(["a", "", "bcd"], [5, 6, 70])) == 18
+  for n in -5..50 { let _ = length(step(n)) + opened(Digit.from(n)) }
+  expect grades(["a": 45, "b": 200])["b"] == 9
+  expect both((3, 5)) == 5
+}

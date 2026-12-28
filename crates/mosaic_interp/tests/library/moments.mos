@@ -68,3 +68,68 @@ test "a drag that takes its time has a speed" {
   expect clock.now() - Instant(0.0) == 160ms
   if let .let_go(speed) = view.events.get(0) { expect speed > 400.0 && speed < 600.0 } else { expect false }
 }
+
+/// The same transition for both ways, once written and once computed.
+component Both {
+  property shrink: bool = false
+  state is_there = false
+  let way = if shrink { Transition.expand } else { Transition.fade }
+  Column(align: .start) {
+    Button(on click => is_there = !is_there) { "Turn" }
+    if is_there { Text("Written", enter: .fade, exit: .fade) }
+    if is_there { Text("Computed", enter: way, exit: way) }
+  }
+}
+
+test "a view comes and leaves with the motion for that" {
+  let clock = TestClock()
+  for shrink in [false, true] {
+    let view = render Both(shrink) with { clock, motion: true }
+    let button = view.find(.button, "Turn")
+    let start = clock.now()
+    button.click()
+    view.settle()
+    let there = clock.now()
+    expect there - start >= 220ms && there - start < 280ms
+    button.click()
+    view.settle()
+    expect clock.now() - there >= 140ms && clock.now() - there < 200ms
+  }
+}
+
+/// In two of these, all of it is directly in one view. In the other, there is a block around it.
+component Letters {
+  property is_inside: bool = false
+  state letters = ["a", "b"]
+  Column(align: .start) {
+    Button(on click => letters = []) { "Clear" }
+    if is_inside {
+      if letters.is_empty { Text("None", id: "none") }
+      for letter in letters key letter { Letter(letter) }
+    }
+    if !is_inside && letters.is_empty { Text("None", id: "none") }
+    for letter in if is_inside { [] } else { letters } key letter { Letter(letter) }
+    if letters.is_empty { Text("The end", id: "end") }
+  }
+}
+
+component Letter {
+  property letter: string
+  Text(letter, id: letter, exit: Transition(opacity: 0%, collapse: true, motion: steady))
+}
+
+test "what comes is where the source has it, also next to what leaves" {
+  let clock = TestClock()
+  for is_inside in [false, true] {
+    let view = render Letters(is_inside) with { clock, motion: true }
+    let letter = view.by_id("a")
+    let top = letter.shown.box.y
+    view.find(.button, "Clear").click()
+    clock.advance(40ms)
+    expect view.by_id("none").shown.box.y == top
+    expect letter.shown.box.y > top
+    expect view.by_id("end").shown.box.y > letter.shown.box.y
+    view.settle()
+    expect view.by_id("end").shown.box.y == view.by_id("none").shown.box.bottom
+  }
+}

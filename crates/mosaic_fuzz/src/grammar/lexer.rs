@@ -132,6 +132,29 @@ impl Lexer<'_> {
         });
     }
 
+    /// Refuses text that turns the direction of what is shown and not back.
+    fn turned(&self, range: Range<usize>) -> Done {
+        let mut ends = Vec::new();
+        for (i, c) in self.text[range.clone()].char_indices() {
+            match c {
+                '\u{202a}' | '\u{202b}' | '\u{202d}' | '\u{202e}' => ends.push((i, '\u{202c}')),
+                '\u{2066}'..='\u{2068}' => ends.push((i, '\u{2069}')),
+                '\u{202c}' | '\u{2069}' if ends.last().is_some_and(|e| e.1 == c) => {
+                    ends.pop();
+                }
+                _ => {}
+            }
+        }
+        match ends.first() {
+            Some((i, _)) => wrong(
+                "syntax.character",
+                range.start + i,
+                "text that isn't turned back",
+            ),
+            None => Ok(()),
+        }
+    }
+
     /// Tokens up to the end of the text or, in an interpolation of a string with these `quotes`, to
     /// the `}` that closes it.
     fn until_close(&mut self, quotes: Option<&str>) -> Done {
@@ -159,6 +182,15 @@ impl Lexer<'_> {
                     } else {
                         line.len()
                     };
+                    let ends = ['\r', '\u{85}', '\u{2028}', '\u{2029}'];
+                    if let Some(i) = self.text[at..self.at].find(ends) {
+                        return wrong(
+                            "syntax.character",
+                            at + i,
+                            "a line comment that seems to end",
+                        );
+                    }
+                    self.turned(at..self.at)?;
                 }
                 '/' if self.sees("/*") => self.block_comment(quotes)?,
                 '0'..='9' => self.number()?,
@@ -212,7 +244,7 @@ impl Lexer<'_> {
                 depth -= 1;
                 self.at += 2;
                 if depth == 0 {
-                    return Ok(());
+                    return self.turned(start..self.at);
                 }
             } else {
                 if self.sees("\n") {
@@ -346,6 +378,7 @@ impl Lexer<'_> {
         if !self.sees("'") {
             return wrong("syntax.quotes", start, "not one character");
         }
+        self.turned(start..self.at)?;
         self.push(Kind::Char, start..self.at + 1);
         Ok(())
     }
@@ -366,6 +399,7 @@ impl Lexer<'_> {
         if has_break && (!is_long || around == Some("\"")) {
             return unclosed;
         }
+        self.turned(from..from + length)?;
         self.push(Kind::Str, start..from + length + closing.len());
         Ok(())
     }
@@ -388,7 +422,7 @@ impl Lexer<'_> {
                 return wrong("syntax.unclosed_string", start, "a string isn't closed");
             };
             if self.sees(quotes) {
-                self.text_until(piece, at);
+                self.text_until(piece, at)?;
                 self.push(Kind::StrEnd, at..at + quotes.len());
                 break;
             }
@@ -397,7 +431,7 @@ impl Lexer<'_> {
                 self.escape()?;
             } else if c == '$' && after == Some('{') {
                 is_plain = false;
-                self.text_until(piece, at);
+                self.text_until(piece, at)?;
                 self.push(Kind::Symbol, at..at + 2);
                 self.until_close(Some(quotes))?;
                 self.push(Kind::Symbol, self.at..self.at + 1);
@@ -405,7 +439,7 @@ impl Lexer<'_> {
             } else if c == '$' && after.is_some_and(|c| c == '_' || unicode_ident::is_xid_start(c))
             {
                 is_plain = false;
-                self.text_until(piece, at);
+                self.text_until(piece, at)?;
                 let end = self.word_end(at + 1);
                 let word = &self.text[at + 1..end];
                 if word == "_" || HARD.contains(&word) {
@@ -429,9 +463,11 @@ impl Lexer<'_> {
         Ok(())
     }
 
-    fn text_until(&mut self, piece: usize, end: usize) {
+    fn text_until(&mut self, piece: usize, end: usize) -> Done {
         if piece < end {
+            self.turned(piece..end)?;
             self.push(Kind::StrText, piece..end);
         }
+        Ok(())
     }
 }

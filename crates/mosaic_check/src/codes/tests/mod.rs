@@ -5,6 +5,7 @@ mod checked;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mosaic_base::{Diagnostic, FileId};
 use mosaic_syntax::parse;
@@ -15,17 +16,28 @@ use crate::package::Loader;
 /// The codes whose wrong example can't be wrong here, and why.
 const NOT_SHOWN: &[(&str, &str)] = &[
     ("syntax.encoding", "examples are UTF-8 themselves"),
+    (
+        "asset.unreadable",
+        "examples are short, and UTF-8 themselves",
+    ),
     ("syntax.file_size", "it would need 4 GB"),
     ("package.changed", "it needs a repository on the network"),
     ("package.refused", "it needs a repository on the network"),
 ];
 
+/// The chapters of the specification.
+fn chapters() -> Vec<String> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/src/chapters");
+    let files = fs::read_dir(folder).unwrap();
+    files
+        .map(|file| fs::read_to_string(file.unwrap().path()).unwrap())
+        .collect()
+}
+
 /// The codes with a rule in the specification, and whether they are only ever warnings.
 fn rules() -> BTreeMap<String, bool> {
-    let chapters = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/src/chapters");
     let mut found = BTreeMap::new();
-    for chapter in fs::read_dir(chapters).unwrap() {
-        let text = fs::read_to_string(chapter.unwrap().path()).unwrap();
+    for text in chapters() {
         for rule in text.split("#error-rule(\"").skip(1) {
             let (code, rest) = rule.split_once('"').unwrap();
             let settings = rest.split_once(")[").unwrap().0;
@@ -109,9 +121,25 @@ fn every_code_is_explained_once() {
     assert_eq!(explain("type.nothing"), None);
 }
 
+/// So has everything that stops a running program.
+#[test]
+fn every_stop_is_explained_once() {
+    let mut needed: Vec<String> = Vec::new();
+    for text in chapters() {
+        let rules = text.split("#stop-rule(\"").skip(1);
+        needed.extend(rules.map(|rule| rule.split_once('"').unwrap().0.to_owned()));
+    }
+    needed.sort();
+    let mut seen: Vec<&str> = stops().map(|entry| entry.code).collect();
+    assert!(seen.is_sorted(), "they are in the order of their names");
+    seen.sort();
+    assert_eq!(seen, needed);
+    assert!(seen.iter().all(|code| explain(code).is_none()));
+}
+
 #[test]
 fn the_text_is_a_text() {
-    for entry in all() {
+    for entry in all().chain(stops()) {
         let Entry {
             code, title, text, ..
         } = *entry;
@@ -227,9 +255,13 @@ fn fixes_help() {
     );
 }
 
-/// Writes an example into a folder and loads it.
-fn loaded(name: &str, example: &str) -> crate::package::Loaded {
-    let folder = std::env::temp_dir().join(format!("mosaic-codes-{}-{name}", std::process::id()));
+/// Writes an example into a folder, loads it, and looks at it while its files are there.
+fn loaded<T>(name: &str, example: &str, look: impl FnOnce(crate::package::Loaded) -> T) -> T {
+    // Tests that run at the same time each have their own.
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let process = std::process::id();
+    let folder = std::env::temp_dir().join(format!("mosaic-codes-{process}-{count}-{name}"));
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();
     let files = files(example);
@@ -252,11 +284,11 @@ fn loaded(name: &str, example: &str) -> crate::package::Loaded {
         save_lock: false,
         cache: folder.join("cache"),
     };
-    let result = loader.load(&if single {
+    let result = look(loader.load(&if single {
         folder.join(files[0].0)
     } else {
         folder.clone()
-    });
+    }));
     fs::remove_dir_all(folder).unwrap();
     result
 }
@@ -265,14 +297,13 @@ fn loaded(name: &str, example: &str) -> crate::package::Loaded {
 fn examples_are_packages() {
     let mut wrong = Vec::new();
     for entry in all() {
-        let by_loader = matches!(entry.code, "module.name" | "import.unknown_module")
-            || entry.code.starts_with("package.");
+        let by_loader = matches!(
+            entry.code,
+            "asset.outside" | "module.name" | "import.unknown_module"
+        ) || entry.code.starts_with("package.");
         for (which, example) in [("wrong", entry.wrong), ("right", entry.right)] {
-            let found: Vec<&str> = loaded(entry.code, example)
-                .diagnostics
-                .iter()
-                .map(|one| one.code)
-                .collect();
+            let diagnostics = loaded(entry.code, example, |loaded| loaded.diagnostics);
+            let found: Vec<&str> = diagnostics.iter().map(|one| one.code).collect();
             let expected = match entry.code {
                 code if which == "wrong" && by_loader && code != "import.unknown_module" => {
                     vec![code]

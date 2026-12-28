@@ -100,7 +100,7 @@ struct Coordinate { latitude: float, longitude: float }",
         "
 struct Money { cents: int }
 struct Order { id: string }
-enum PayError { case offline(HttpError)  case unreadable(JsonError) }
+enum PayError { case offline(HttpError), case unreadable(JsonError) }
 struct Product {
   name: string
   price: int
@@ -111,7 +111,7 @@ struct Product {
     (
         "component PayButton {",
         "
-enum Pay { case open  case paid }",
+enum Pay { case open, case paid }",
     ),
     (
         "test \"searches once",

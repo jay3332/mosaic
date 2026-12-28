@@ -1,7 +1,7 @@
 //! Programs with an interface: components, services, contexts, tasks, and a script of what somebody
 //! does with them.
 
-use super::{Case, Gen, Local, prediction};
+use super::{Case, Gen, Local, Watch, prediction};
 use crate::ast::*;
 use crate::eval::Eval;
 use crate::program::{LOAD, LOADING, READY};
@@ -37,7 +37,7 @@ impl Gen {
             const WORDS: &[&str] = &[
                 "Add", "Save", "Next", "Open", "Remove", "Up", "Down", "More", "Go",
             ];
-            return Expr::text(self.rng.pick(WORDS));
+            return Expr::text(self.rng.pick::<&str>(WORDS));
         }
         let word = *self.rng.pick(&["at", "is", "now", "with", "of"]);
         let ty =
@@ -515,6 +515,7 @@ impl Gen {
             main: None,
             script,
             expected,
+            watch: Watch::Nothing,
         })
     }
 

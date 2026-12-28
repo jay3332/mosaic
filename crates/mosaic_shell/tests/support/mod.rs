@@ -5,6 +5,8 @@
 pub mod bus;
 #[cfg(target_os = "linux")]
 pub mod desk;
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
 #[cfg(target_os = "macos")]
 pub mod mac;
 #[cfg(target_os = "linux")]
@@ -17,6 +19,8 @@ pub mod wayland_user;
 pub mod wayland_wire;
 #[cfg(target_os = "linux")]
 pub mod x11;
+
+pub use left_out::left_out;
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
@@ -34,20 +38,12 @@ pub fn alone() -> MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Says that a test can't run here. With `MOSAIC_ALL_TESTS=1` it fails instead, for machines that should have everything.
-#[track_caller]
-pub fn skipped(why: impl std::fmt::Display) {
-    let all = std::env::var_os("MOSAIC_ALL_TESTS").is_some();
-    assert!(!all, "skipped: {why}");
-    eprintln!("skipped: {why}");
-}
-
 /// Whether these programs are installed. Says so when a test is skipped.
 pub fn installed(programs: &[&str]) -> bool {
     let paths = std::env::var_os("PATH").unwrap_or_default();
     for program in programs {
         if !std::env::split_paths(&paths).any(|p| p.join(program).exists()) {
-            skipped(format_args!("{program} is not installed"));
+            left_out(format_args!("{program} is not installed"));
             return false;
         }
     }

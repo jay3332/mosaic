@@ -3,11 +3,14 @@
 What `mosaic build --target web` makes, and how. The goal is the page a careful person would write by hand: real HTML elements, plain CSS, and only the JavaScript that the program needs.
 Meaning comes from [language.md](language.md), order of effects from [runtime.md](runtime.md), and layout from [css-mapping.md](css-mapping.md).
 
+`dist` has a folder for each target, or `--out` says where it goes. A build puts a finished folder in place of the one before, so nobody sees half of one.
+Files that no build has made stay, and a folder that has only such files is refused.
+
 ```
-dist/index.html   the first screen as HTML, with the CSS it needs inside
-dist/app.js       one ES module: components and the parts of the runtime they use
-dist/app.css      the rest of the styles, when there is enough to be worth a file
-dist/assets/…     fonts and pictures, named by content
+dist/web/index.html   the first screen as HTML, with the CSS it needs inside
+dist/web/app.js       one ES module: components and the parts of the runtime they use
+dist/web/app.css      the rest of the styles, when there is enough to be worth a file
+dist/web/assets/…     fonts and pictures, named by content
 ```
 
 ## Components
@@ -41,6 +44,15 @@ const Stepper = (up, step, change) => {                  // the owner, the prope
 
 The [README of the runtime](../../crates/mosaic_js/runtime/README.md) has the exact form of all of this, and is what the generator follows. Property names that begin with `_` or `$` are shortened, the same way in the program and in the runtime.
 
+## What a program doesn't need
+
+A release build looks at the whole program and leaves out what can't happen in it. The first two are done for every target.
+
+- **Contexts.** If nothing provides a context with another value than the one that it is declared with, it is a constant, and what components would do for other values goes away. So a `Switch` brings a `ListRow` along only if there is a `RowGroup` somewhere in the program. Where a `provide` stands doesn't matter: behind an `if` or on another route it can be around any instance some day.
+- **Tokens.** One that is the same in every theme that can be in force is a constant. These are the themes of the app and all that the program names, as for the [prover](proving.md#what-is-assumed). A theme that is only declared doesn't count, and `terminal_theme` counts only in a program for terminals.
+- **Numbers.** What is left of a comparison of two numbers that are known is its answer.
+- **Paints.** What writes gradients and pictures while a page runs is there only if a background that is computed can be one. A color is written as a color.
+
 ## Values
 
 - Numbers are JavaScript numbers. `int` results are checked: `(t = a + b) === (t | 0) ? t : stop(…)`. The check disappears where ranges prove it can't fail: loop counters, indexes, additions of small constants after a comparison. `Math.imul` is used for multiplication only when the exact product is known to fit in 53 bits.
@@ -64,10 +76,12 @@ task is cancelled.
 - **The order in the file is the cascade.** The reset of the browser's own elements and the rules of css-mapping.md come first, together in one `@layer{…}`: what is in a layer loses against everything outside of it, however strong its selectors are, except for `!important`. After that each class is one selector of the same strength, and those of a component come before those of the components that use it.
   A condition makes a selector stronger. Where a later class has to win over it, the condition goes into `:where()`: `.d:where(:hover)`.
 - Tokens are custom properties on the root, only those used, computed at build time. Dark is a media query, plus an attribute that overrides it. When a program has one theme and no dark one, tokens are written in directly.
-- Meaning picks the element: `<button>`, `<a href>`, `<h2>`, `<ul>`, `<nav>`, `<input>`, `<fieldset disabled>`, and `role` and `aria-*` for the rest. A few lines of reset make them look like nothing.
+- Meaning picks the element: `<button>`, `<a href>`, `<h2>`, `<ul>`, `<nav>`, `<input>`, `<fieldset disabled>`, and `role` and `aria-*` for the rest. A `<ul>` has `role=list` too, because Safari takes one without bullets for no list. A few lines of reset make them look like nothing.
+- An `<a href>` needs no script: a click, also with a modifier key or the middle button, and Enter are the browser's. The program has a say in links only if it has something else that hears clicks or keys. If nothing on the pages of an app is live, the browser also goes from one page to the next, and the app has no script. [`crates/mosaic_js/README.md`](../../crates/mosaic_js/README.md) says what counts as live.
 - A browser follows any `href`, `javascript:` too. So generated pages only contain addresses that `mosaic_abi::Address` reads, and an address that isn't known while building is set with `setLink`, never as a plain attribute. On the server side it is the same rule: an address that leads nowhere is left out.
 - Changes of size and look, and repeating motion, are CSS transitions and animations. Springs become `linear()` easings computed at build time; interrupted ones continue from the current speed.
 - `enter`, `exit`, `shared` and moving among siblings use the Web Animations API. All of it is read and started once per frame, however many turns there were: from what the last frame showed to what the next one will.
+  The code that moves among siblings is only there for views beside which something can come, go or change its place: an `if`, a `match`, a `for`, a slot or a value, in the same element, also through components and across their borders. A button that stands alone needs nothing but its transitions in CSS. Where the compiler can't tell, the code stays.
   What `exit` and `animate` cost grows with the list in which something changes, because places have to be known before the change: about 1 µs for each view in it, and one or two more layouts of the page in that frame. For 1,000 views that is 5 to 13 ms instead of 1.4, so long lists should be `lazy`.
 - A `Layer` is an element with `popover=manual`, so it is above everything without `z-index`. A modal one is a `<dialog>`, but it isn't opened with `showModal`: that would also shut out what lies in front of it, such as a message. An empty popover behind it catches what the pointer does, and the runtime keeps the focus inside. Layers with a higher `z` are shown again after a new one, as browsers know no other order. Its position is computed as on every other target.
 
@@ -94,8 +108,7 @@ Two cases need more, because an element's state in CSS includes everything that 
 
 ## The first screen
 
-The build runs the program with the interpreter until it is first idle, and writes the resulting tree as HTML with the same classes. In the browser the script adopts those nodes instead of making new ones: the nodes of the root by their place, those of blocks and components in the order in which the program makes them, for which the HTML marks them with the attribute `_`. If they don't fit, because something has changed the page, `runAdopted` makes everything new. Views of the first screen don't enter: `run` and `runAdopted` see to that, and a program with `enter`, `exit` or `animate` that starts with `turn(App, top)` calls `freshNodes().add(document)` before it. What depends on the visitor (time, storage, window size, network) is decided in the browser: such blocks are left out of the HTML or corrected before the first
-frame. `route`s without parameters each get their own HTML file.
+The build runs the finished script until it has made its first views, in a small machine for JavaScript that has nodes but no layout, and writes these nodes as HTML. In the browser the script adopts those nodes instead of making new ones: the nodes of the root by their place, those of blocks and components in the order in which the program makes them, for which the HTML marks them with the attribute `_`. If they don't fit, because something has changed the page, `runAdopted` makes everything new. Views of the first screen don't enter: `run` and `runAdopted` see to that, and a program with `enter`, `exit` or `animate` that starts with `turn(App, top)` calls `freshNodes().add(document)` before it. What depends on the visitor (storage, language, window size) has a likely value there, and the page ends with a small check: whoever it isn't right for gets an empty page, which the script fills. A program that needs the time or the exact size of the window before its first screen has no HTML. The page of a program in which nothing can ever happen has no script. `route`s without parameters each get their own HTML file.
 
 ## Exact
 
@@ -107,7 +120,7 @@ Compressed with brotli. The first four are the examples of the runtime, written 
 
 | Program | JavaScript | HTML with the CSS in it |
 |---|---|---|
-| Hello world | none | 0.5 kB |
+| Hello world, and pages of text, pictures and links | none | 0.5 kB |
 | Counter | 550 bytes | 1.1 kB |
 | A list of rows that are made, changed, swapped and removed | 2.4 kB | 0.9 kB |
 | To-do list with storage | 10.5 kB | 2.4 kB |
@@ -115,5 +128,7 @@ Compressed with brotli. The first four are the examples of the runtime, written 
 | … without canvas, foreign functions, tests, and the library functions for numbers, text, values, colors, styles and JSON | 15.9 kB | |
 
 Output is written without spaces and with short names by the compiler itself. `--dev` writes readable code with source maps to `.mos` files. No npm package or other tool is needed to build.
+
+Packages that an `extern js` names come from `node_modules`, as files of their own in `packages`, with their licenses. Scripts of the program itself are in `scripts`. They stay as they are; only the addresses that they import from become relative paths. Only what is really imported comes along, but nothing is taken out of a file. Packages for `require` are refused, and so is what needs Node.
 
 `bench/web` compares creating, updating, swapping and removing rows, start time and memory with hand-written DOM code, Solid, Svelte and React.

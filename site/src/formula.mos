@@ -64,7 +64,7 @@ export component Equations {
       columns: if is_aligned { [.hug, 1fr] } else { 1 },
       gap: raw sizes.text * 0.28,
       line_gap: raw 6px,
-      align: .start,
+      align: .center,
     ) {
       for line in lines {
         if is_aligned { Formula(terms: line.left, justify: .end) }

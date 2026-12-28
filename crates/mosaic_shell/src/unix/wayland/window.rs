@@ -343,8 +343,14 @@ impl WWindow {
         let mut size = Size::new(asked.width, (asked.height - bar).max(1.0));
         // Zero leaves the choice to us.
         if asked.width <= 0.0 || asked.height <= 0.0 {
-            size = if first && self.options.resizable {
-                self.within_bounds(self.floating)
+            size = if first {
+                // The title bar has to fit in there too. Zero if the server doesn't say.
+                let height = match self.bounds.height > 0.0 {
+                    true => (self.bounds.height - bar).max(1.0),
+                    false => 0.0,
+                };
+                self.options
+                    .first_size(Size::new(self.bounds.width, height))
             } else if old.fills() {
                 self.floating
             } else {
@@ -368,26 +374,6 @@ impl WWindow {
             self.urgent = true;
         }
         (resized || first, old.state() != states.state())
-    }
-
-    /// As much of a size as fits on the screen.
-    fn within_bounds(&self, size: Size) -> Size {
-        let within = |v: f32, bound: f32| {
-            if bound > 0.0 {
-                v.min(bound.max(1.0))
-            } else {
-                v
-            }
-        };
-        let bar = if self.bounds.height > 0.0 {
-            self.bar()
-        } else {
-            0.0
-        };
-        Size::new(
-            within(size.width, self.bounds.width),
-            within(size.height, self.bounds.height - bar),
-        )
     }
 
     /// The nearest size that the window can have at a scale.

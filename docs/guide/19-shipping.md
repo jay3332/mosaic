@@ -2,7 +2,7 @@
 
 `mosaic run` is for you. `mosaic build` makes something for others.
 
-`mosaic build` is being written, and so are `mosaic prove`, `mosaic bench`, `why` and `diff`. `mosaic check` reads the settings of the `app`.
+`mosaic build` makes pages for the web, apps for the system that you are on, for phones and, with the right tools, for other systems, and programs for terminals. All of it is being tested. `mosaic bench` is being written.
 
 ## Describe the program
 
@@ -32,8 +32,14 @@ component Home {
 | Command | Makes |
 |---|---|
 | `mosaic build --target web` | A folder `dist` with HTML, CSS and a little JavaScript. Any web server can deliver it |
-| `mosaic build` | A program for the system that you are on: one file, nothing else needed |
-| `mosaic build --target windows-x64` | One for another system: `macos-arm64`, `linux-x64`, `ios`, `android` and others |
+| `mosaic build --target macos` | An app and a disk image to give away. On a Mac |
+| `mosaic build --target windows`, or `linux` | A program for that system. On another one it needs a compiler for it: `brew install mingw-w64` or `zig` on a Mac |
+| `mosaic build --target ios` | A project for Xcode with the finished program in it, for the simulator, your phone and the App Store. On a Mac |
+| `mosaic build --target android` | An `.apk` to try and an `.aab` for Google Play. Needs the NDK of Android Studio |
+| `mosaic build --target terminal` | One file that runs in a terminal, with nothing else needed |
+| `mosaic build` | All targets of the `app` that can be built on this computer |
+
+An installed `mosaic` makes pages, and programs for the system that it runs on, for which it needs a C compiler. For other systems and phones, Rust builds a part of it first: install it with `cargo install --git https://github.com/jay3332/mosaic mosaic_cli`.
 
 If something is missing on your computer for a system, you read what it is and how to get it. `mosaic doctor` says it for all of them at once.
 
@@ -58,6 +64,32 @@ Every Mosaic program also runs in a terminal, over a slow connection too: `mosai
 ## Small or fast
 
 `optimize` says what counts most: `.balanced`, `.speed`, `.size` or `.memory`. Only what you use is part of the program. `mosaic build --explain-size` lists what costs how much.
+
+### Pages with little JavaScript
+
+A page has a script only if something can happen on it. Texts, pictures, colors, rows and links need none: a browser can do all that alone. So a page that only shows something is HTML and CSS, and so is a site of several places in which nothing but links leads from one to the next. What scrolls inside of a page still needs one: browsers let keys scroll a `Scroll` only after a press in it.
+
+If you want it to stay that way, say so:
+
+```sh
+mosaic build --target web --max-script 0
+```
+
+As soon as something needs a script, nothing is built, and you see what it is:
+
+```text
+error: the script of the page has 3.7 kB, and `--max-script` allows none
+Why there is a script
+  the state `count` in src/main.mos:5:9
+  `on click` of `Button` in src/main.mos:7:5
+What is largest in it
+  what all programs have           2.6 kB
+  std/ui/buttons.mos               310 B
+  the runtime for clicks           262 B
+  src/main.mos                     215 B
+```
+
+With a size such as `--max-script 12.5kB`, a script may be there, but not a larger one. `max_script = "12.5 kB"` in `mosaic.toml` does the same for every build, so you notice the day on which a script grows. `--explain-size` says what the script consists of, and what in your program or in the library asks for each part.
 
 Programs are fast without much thought, because only what depends on a change is done again. If something is slow anyway:
 

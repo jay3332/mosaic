@@ -22,11 +22,12 @@ func demo() -> string {
 | `int` (32 bits, overflow stops the program), `int64`, `float` | `42`, `1_000_000`, `2.5` |
 | `string`, `char`, `bool` | `"a $name and ${a + b}"`, `#"\d+ "$5""#` where nothing is special, `'x'`, `true` |
 | `px`, `Ratio`, `fr`, `deg`, `Duration`, `ByteSize` | `12px`, `50%` or `1.5x`, `2fr`, `90deg`, `300ms`, `2s`, `5min`, `4kb` (also `b`, `mb`, `gb`; `1b * n` for a number `n`) |
-| `Color`, `image` | `#1f2937`, `oklch(0.6, 0.2, 250.0)`; `asset("cat.png")`, `image.url("https://…")` |
+| `Color`, `image` | `#1f2937`, `oklch(0.6, 0.2, 250.0)`; `asset("cat.png")`, `image.url("https://…")`; `asset.text("notes.md")` is the text of a file of the package, `asset.bytes("a.pdf")` its `Bytes`, `asset.names("notes")` the files in a folder. Paths are known while building: made of constants, and of a `for` or `map` over a constant, as `asset.names("photos").map(name => asset("photos/$name"))`; never of state or a property. A folder outside of the package gets a name in `mosaic.toml`, `[assets]` with `guide = "../docs/guide"`, and is then `asset.names("guide")`. Data that people write goes into a file: `const dishes: List<Dish> = asset.value("dishes.json")` reads JSON or TOML as `json.decode` does, while compiling, and an `image` field has the path of a picture seen from that file. A blog or a handbook is a folder with Markdown: `const posts: List<File<Post>> = markdown.files("posts", at: name => "/blog/$name")` after `import markdown` and `import markdown.{File, Markdown}`, where `struct Post { day: Date }` is what stands between `---` and `---` at the top of each file. A `File` has `title`, `address`, `head`, `text`, `name`; links between the files and pictures beside them just work |
 | `T?` | `none`, or any `T` |
 | `List<T>`, `Set<T>`, `Map<K, V>` | `[1, 2]`, `["a": 1]`, `[:]` for an empty map |
 
 Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). `a / b` of two `int`s cuts. Their share is `float(done) / float(count) * 1x`. Operators also work on `Point` and on `float2`, `float3`, `float4` (`x`, `y`, `z`, `w`): `(a + b) * 0.5`. Your own structs have none; give them functions.
+`px`, `deg` and `Duration` round to a step: `width.floor()` to whole pixels, `y.rounded(to: 8px)` to a grid, `time.ceil(to: 5min)`.
 
 ### Texts for people
 
@@ -69,14 +70,19 @@ func first_even(numbers: List<int>) -> int? {
 }
 ```
 
-- One statement per line, or `;` between them, also in `{ … }` on one line.
+- One statement per line, or `;` between them, also in `{ … }` on one line: `when hovered { set opacity = 50%; set radius = 4px }`.
+- Cases, arms, fields and the values of a theme have commas between them on one line, `match n { case 0 => 1, case _ => 2 }`, and nothing on lines of their own.
 - `for (i, x) in xs.enumerated()`, `for (key, value) in map`, `0..<n` without `n` and `1..n` with it.
 - Lambdas: `x => x * 2`, `(a, b) => a + b`, `() => 0`. A pair is one value: `xs.enumerated().map(p => "${p.0}: ${p.1}")`.
 - `let user = found else { return }` leaves when there is nothing. `if let user = found, user.active { … }`.
+- `text.map(int.parse)` on a `string?` is an `int?`: there is only one "nothing", also when the function gives an optional itself.
+- `xs.find_last(test)`, `Map.from(pairs)`, and `a.union(b)`, `a.intersection(b)`, `a.minus(b)`, `filter`, `map`, `any`, `all` of sets.
+- `var random = Random(seed: 7)`, then `random.int(1, 6)`: the same numbers each time. The service `random` has others each time.
+- `bytes.base64()`, `Bytes.from_base64(text)`, `bytes.hex()`, `Bytes.from_hex(text)`; `text.to_bytes()`, `string.from_bytes(bytes)`.
 - `text?.count` is `none` when `text` is. `page?.count += 1` and `pages[id]?.lines.push(x)` do nothing without a value. `value?` at the end of an expression returns early with the `none` or the error.
 - `??` is weaker than a comparison: `(items.last ?? 0.0) > 1.0`.
 - `.value` of a `Result` is what is in `ok`, or `none`. `.or(x)` gives the value or `x`. For a `Result<void, E>` the arm is `case ok => …`.
-- `match (before, after) { case (none, _) => …  case (.up, .down) | (.down, .up) => … }` takes several values at once.
+- `match (before, after) { case (none, _) => …, case (.up, .down) | (.down, .up) => … }` takes several values at once.
 - A value that needs several statements: `run(() => { … return x })`.
 - List tools: `map filter find any all count_where fold sum join sorted(by: x => x.name) reversed take drop take_while enumerated zip grouped min_by unique chunked compact_map concat insert(x, at: 0) remove_where`. `mosaic docs List` shows all.
 
@@ -112,10 +118,11 @@ func describe(step: Step, track: Track) -> string = match step {
 - An enum without values in its cases has a list of them, `Weekday.cases`, and `day.name`.
 - `extend Track { func shout() -> string = title.upper() }` adds to any type. `extend Track: Comparable { func compare(other: Track) -> Order = id.compare(other.id) }` implements a trait.
 - `private` keeps a field or function to its file. A struct with a private field that has no default needs a `static func new(…)`.
+- `const func` asks for calls with constant arguments to be computed while the program is checked, so that a mistake such as `Regex.of("a(b")` is found there and the work is done once.
 - `type Percent = int where self >= 0 && self <= 100` is checked when compiling. `Percent.from(x)` gives `Percent?`.
 
 ## Files
 
-A file is a module. `import cards.track_row.{TrackRow}` reads `src/cards/track_row.mos`. The library needs no import. `export` shows something to other files, and the types that it names need an `export` of their own.
+A file is a module. `import cards.track_row.{TrackRow}` reads `src/cards/track_row.mos`. The library needs no import, except for `markdown`: `import markdown.{Markdown}`. `export` shows something to other files, and the types that it names need an `export` of their own.
 
 `mosaic add github.com/ana/charts` adds a package and names the modules to import, and `mosaic docs` knows it then. Look in the library first, and ask before you add code of somebody else.

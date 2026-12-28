@@ -234,3 +234,39 @@ let q = r < s && t > (u)
         (identifier)
         (parenthesized_expression
           (identifier))))))
+
+================================================================================
+Names in a function type
+================================================================================
+
+const a: (left: int, at: int) -> bool = b
+const c: (int, rest: List<int>) -> void = d
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    (identifier)
+    (function_type
+      (parameter_types
+        (named_type
+          (identifier)
+          (type_identifier))
+        (named_type
+          (identifier)
+          (type_identifier)))
+      (type_identifier))
+    (identifier))
+  (const_declaration
+    (identifier)
+    (function_type
+      (parameter_types
+        (type_identifier)
+        (named_type
+          (identifier)
+          (generic_type
+            (type_identifier)
+            (type_arguments
+              (type_identifier)))))
+      (type_identifier))
+    (identifier)))

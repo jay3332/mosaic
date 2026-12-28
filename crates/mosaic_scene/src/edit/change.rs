@@ -19,11 +19,20 @@ use super::field::{
 };
 use super::history::{Kind, Step, part, replaced};
 use super::moves::Selection;
+use super::told::told;
 
 /// Text and what is selected in it.
 struct Before {
     text: Str,
     selection: Selection,
+    /// The part that text takes the place of, in characters: what is selected, or what was composed again.
+    over: Range<usize>,
+}
+
+/// A part of a text that an input method knows by its numbers.
+fn known(text: &Str, (from, to): (u32, u32)) -> Range<usize> {
+    let at = |place: u32| (place as usize).min(text.char_count());
+    at(from.min(to))..at(from.max(to))
 }
 
 /// Text as it can be put into a field: with the right line breaks, and no longer than there is room.
@@ -111,10 +120,12 @@ fn before(scene: &mut Scene, ix: u32) -> Option<Before> {
         Some(composing) => Before {
             text: composing.base,
             selection: composing.before,
+            over: composing.over,
         },
         None => Before {
             text: input.value.clone(),
             selection,
+            over: selection.range(),
         },
     })
 }
@@ -147,8 +158,13 @@ fn change(
     };
     let after = editor.selection;
     editor.history.add(if taken {
-        let removed = part(&before.text, range.start, range.end).into();
-        Step::new(range.start, removed, by, before.selection, after, kind)
+        // A word that a keyboard took in is no part of the step, as far as it is the same.
+        let (over, by) = match told(&before.text, &value, &before.selection.range()) {
+            Some((over, more)) if kind == Kind::Whole => (over, more.into()),
+            _ => (range, by),
+        };
+        let removed = part(&before.text, over.start, over.end).into();
+        Step::new(over.start, removed, by, before.selection, after, kind)
     } else {
         Step::between(&before.text, &value, before.selection, after, Kind::Whole)
     });
@@ -169,8 +185,27 @@ pub(super) fn insert(scene: &mut Scene, ix: u32, text: &Str, host: &mut dyn Host
     };
     let single = text.chars().count() == 1 && !composed;
     let kind = if single { Kind::Typing } else { Kind::Whole };
-    let range = before.selection.range();
+    let range = before.over.clone();
     change(scene, ix, before, range, text, kind, host);
+}
+
+/// Text of an input method takes the place of a part of the text. What was being composed is forgotten.
+pub(super) fn insert_over(
+    scene: &mut Scene,
+    ix: u32,
+    over: (u32, u32),
+    text: &Str,
+    host: &mut dyn Host,
+) {
+    prepare(scene, ix);
+    if rights(scene, ix).is_none() {
+        return settle(scene, ix);
+    }
+    let Some(before) = before(scene, ix) else {
+        return;
+    };
+    let range = known(&before.text, over);
+    change(scene, ix, before, range, text, Kind::Whole, host);
 }
 
 /// Deletes a part of the text, in characters.
@@ -206,6 +241,7 @@ pub(super) fn compose(
     scene: &mut Scene,
     ix: u32,
     text: &Str,
+    over: Option<(u32, u32)>,
     selection: Option<(u32, u32)>,
     host: &mut dyn Host,
 ) {
@@ -220,6 +256,7 @@ pub(super) fn compose(
     let Some(Before {
         text: base,
         selection: before,
+        ..
     }) = before(scene, ix)
     else {
         return;
@@ -238,13 +275,13 @@ pub(super) fn compose(
     }
     // How long it may be only counts when it is done.
     let by = fitting(text, rights.multiline, usize::MAX);
-    let range = before.range();
+    let over = over.map_or(before.range(), |over| known(&base, over));
     let count = by.chars().count();
-    let shown = replaced(&base, range.start, range.end, &by);
-    let at = |n: u32| range.start + (n as usize).min(count);
+    let shown = replaced(&base, over.start, over.end, &by);
+    let at = |n: u32| over.start + (n as usize).min(count);
     let (from, to) = selection.unwrap_or((u32::MAX, u32::MAX));
     let selection = Selection::new(at(from), at(to));
-    let range = range.start..range.start + count;
+    let range = over.start..over.start + count;
     let Some(editor) = editor(scene, ix) else {
         return;
     };
@@ -253,6 +290,7 @@ pub(super) fn compose(
     editor.composing = Some(Box::new(Composing {
         base,
         before,
+        over,
         shown: shown.clone(),
         range,
     }));
@@ -280,6 +318,7 @@ pub(super) fn settle(scene: &mut Scene, ix: u32) {
     let Composing {
         base,
         before,
+        over,
         shown,
         range,
     } = *composing;
@@ -287,7 +326,7 @@ pub(super) fn settle(scene: &mut Scene, ix: u32) {
     let (new, _, end) = match rights {
         Some(rights) => {
             let by = part(&shown, range.start, range.end);
-            put(&base, &before.range(), by, rights)
+            put(&base, &over, by, rights)
         }
         None => (value.clone(), Str::default(), from_end(&value, 0)),
     };

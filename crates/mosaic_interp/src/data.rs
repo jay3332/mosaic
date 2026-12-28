@@ -309,15 +309,20 @@ impl Data {
                     return Err(format!("`{name}` has no case `{case}` any more"));
                 };
                 let types: Vec<TyId> = decl.cases[number].payload.iter().map(|p| p.1).collect();
-                if types.len() != parts.len() {
+                let can_be_missing = |at: usize| decl.cases[number].default_of(at).is_some();
+                if parts.len() > types.len() || !(parts.len()..types.len()).all(can_be_missing) {
                     return Err(format!("the case `{case}` of `{name}` has other values"));
                 }
-                let parts = types.iter().zip(parts);
-                let parts = parts.map(|(ty, part)| part.to_value(cx, *ty));
-                Value::Enum(
-                    number as u32,
-                    Fields::from(parts.collect::<Result<Vec<_>, _>>()?),
-                )
+                let mut values = Vec::with_capacity(types.len());
+                for (at, ty) in types.iter().enumerate() {
+                    values.push(match parts.get(at) {
+                        Some(part) => part.to_value(cx, *ty)?,
+                        None => cx
+                            .part_default(id, number as u32, at)
+                            .map_err(|trap| trap.to_string())?,
+                    });
+                }
+                Value::Enum(number as u32, Fields::from(values))
             }
             (Ty::List(item), Self::List(items)) => {
                 let values = all(cx, item, items)?;

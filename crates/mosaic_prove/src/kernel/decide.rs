@@ -30,6 +30,9 @@ const ALL: u128 = 1 << 32;
 /// So many are gone through to count those that a condition leaves, to see whether there are too many.
 const FILTERED: u128 = 1 << 34;
 
+/// So many operations are done to try inputs that nobody asked for, about a minute. A loop can make each input cost a million of them.
+const TRIED: u128 = 1 << 36;
+
 /// Trying this many inputs is faster than circuits.
 const FEW: u128 = 1 << 24;
 
@@ -479,7 +482,11 @@ impl Check<'_, '_> {
             Ok(answer) => return answer,
             Err(why) => why,
         };
-        let most = if is_solver { ALL } else { u128::MAX };
+        let most = if is_solver {
+            ALL.min(TRIED / self.g().len().max(1) as u128)
+        } else {
+            u128::MAX
+        };
         self.tried(most).unwrap_or_else(|| {
             Part::Unknown(vec![Reason {
                 span: self.question.span(),

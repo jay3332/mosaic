@@ -4,6 +4,17 @@
 // Out: the same as from `worker.js`, and { said }, what the program wants from the page, and { here }, the answer to { ask }.
 import { Stopped, compile, open } from './module.js';
 
+/** A program that needs more is ended: phones would close the page. An instance needs about 40 MB. */
+const MOST_MEMORY = 512 << 20;
+/** The page would wait for a longer text, so it doesn't get one. */
+const MOST_TEXT = 2000;
+/** More than this in a field isn't shown to the browser, which only has it for the keyboard. */
+const MOST_FIELD = 50_000;
+/** And more than this can't be copied. */
+const MOST_COPIED = 1_000_000;
+/** Of what it prints between two pictures, the last lines are enough. */
+const MOST_LINES = 200;
+
 /** @type {WebAssembly.Module | undefined} */
 let module;
 /** @type {ReturnType<typeof open> | undefined} */
@@ -15,12 +26,33 @@ let context;
 /** What a person did since the last picture. @type {any[]} */
 let events = [];
 let picture = 0, clock = 0, isShown = false;
+/** The files that the module has, by their paths. Whoever asks says all of them, and the module only gets those that are different. @type {Map<string, string> | undefined} */
+let had;
+/** Older modules want all of them. */
+let canKeep = false;
 
 /** Safari 16 has no pictures of the display here. @type {(tell: () => void) => number} */
 const nextPicture = self.requestAnimationFrame?.bind(self) ?? (tell => setTimeout(tell, 16));
 
 const plan = () => {
   if (isShown) picture ||= nextPicture(paint);
+};
+
+/** @param {string} text */
+const short = text => text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT)}…` : text;
+/** What a program says can be as long as it likes. The page gets only as much of it as it can use. @param {any} said */
+const shorten = said => {
+  const { printed, stopped, open, title, copy, field } = said;
+  if (!printed?.length) delete said.printed;
+  else said.printed = [...printed.length > MOST_LINES ? [`… ${printed.length - MOST_LINES} lines before these`] : [], ...printed.slice(-MOST_LINES).map(short)];
+  if (stopped) stopped.message = short(stopped.message);
+  if (title) said.title = short(title);
+  // Half of an address is another address.
+  if (open?.length > MOST_TEXT) delete said.open;
+  if (copy?.length > MOST_COPIED) delete said.copy;
+  if (said.unanswered) said.unanswered = said.unanswered.slice(-MOST_LINES).map(short);
+  if (field?.text.length > MOST_FIELD) said.field = { ...field, text: '', selection: [0, 0] };
+  return said;
 };
 
 const paint = () => {
@@ -36,15 +68,23 @@ const paint = () => {
       const image = new ImageData(player.picture(width * height * 4), width, height);
       for (const [left, top, right, bottom] of areas) context.putImageData(image, 0, 0, left, top, right - left, bottom - top);
     }
-    if (!said.printed?.length) delete said.printed;
-    if (Object.keys(said).length) self.postMessage({ said });
+    if (player.memory > MOST_MEMORY) said.stopped = { message: 'it needs too much memory' }, player = undefined;
+    if (Object.keys(shorten(said)).length) self.postMessage({ said });
     if (said.stopped) isShown = false;
     else if (next !== null) next <= now + 16 ? plan() : clock = setTimeout(plan, Math.min(next - now, 2 ** 31 - 1));
   } catch (error) {
     if (!(error instanceof Stopped)) throw error;
-    self.postMessage({ said: { stopped: { message: error.message } } });
+    self.postMessage({ said: { stopped: { message: short(error.message) } } });
     [player, isShown] = [undefined, false];
   }
+};
+
+/** The question with only those files that are different from before. @param {any} question */
+const shortened = question => {
+  const before = had;
+  had = new Map(question.files.map((/** @type {any} */ { path, text }) => [path, text]));
+  if (!before || !canKeep) return question;
+  return { ...question, files: question.files.filter((/** @type {any} */ { path, text }) => before.get(path) !== text), gone: [...before.keys()].filter(path => !had?.has(path)) };
 };
 
 /** @param {any} event */
@@ -72,11 +112,16 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ failure: error.message });
     }
   } else {
-    const { id, question } = data;
+    let { id, question } = data;
     try {
+      if (!player) had = undefined;
       player ??= open(module);
+      if (question.files) question = shortened(question);
       if (question.do === 'show') Object.assign(question, { now: performance.now(), epoch: Date.now(), offset: -new Date().getTimezoneOffset() * 60_000, seed: Math.random() });
       const answer = player.ask(question);
+      if (question.do === 'version') canKeep = answer.requests.includes('at');
+      // Nobody knows what it has kept of a question that made no sense.
+      if (answer.error !== undefined) had = undefined;
       if (question.do === 'show' && answer.ok) isShown = true, plan();
       self.postMessage({ id, answer });
     } catch (error) {

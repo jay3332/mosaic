@@ -27,15 +27,8 @@ service FakeFiles for files {
     [.file(name: "chosen.json", data: "[1]".to_bytes())]
 }
 
-service FakeClipboard for clipboard {
-  state text = ""
-  func write_text(text: string) { self.text = text }
-}
-
 service FakeWindow for window {
-  state title = ""
   state is_open = true
-  func set_title(title: string) { self.title = title }
   func close() { is_open = false }
 }
 
@@ -45,7 +38,7 @@ test "asks for a file and shows it" {
   expect view.find(.text_field, "File").focused
   view.type("data.json")
   view.find(.button, "Open").click()
-  expect window.title == "data.json - jless"
+  expect view.title == "data.json - jless"
   expect view.find_all(.tree_item).map(line => line.label)
     == [
       "(2) {a: […], text: \"x\\ty\"}",
@@ -108,7 +101,7 @@ test "searches" {
 }
 
 test "copies, and shows a value alone" {
-  let clipboard = FakeClipboard()
+  let clipboard = TestClipboard()
   let view = render JsonView(file: "a", json: parse(small).value ?? panic("no JSON")) with { clipboard }
   view.type("Gys")
   expect clipboard.text == "x\ty" && view.text.contains("Copied string contents to clipboard")

@@ -1,10 +1,17 @@
-//! Pictures as files that aren't packed, since numbers can't be shown or saved as they are.
+//! Pictures as files that aren't packed, since numbers can't be saved as they are.
 
-/// `rows` has red, green and blue of each pixel, and alpha when `has_alpha` is set. Each row begins with a byte that is 0.
-export func png(width: int, height: int, rows: Bytes, has_alpha: bool) -> Bytes {
+/// `colors` has red, green, blue and alpha of each pixel.
+export func png(width: int, colors: Bytes) -> Bytes {
+  let height = colors.count / 4 / width
   var file: Bytes = [137, 80, 78, 71, 13, 10, 26, 10]
-  // Eight bits for each number, and then the kind: 2 without alpha and 6 with it.
-  let kind: Bytes = [8, if has_alpha { 6 } else { 2 }, 0, 0, 0]
+  // Eight bits for each number, and then the kind: colors with alpha.
+  let kind: Bytes = [8, 6, 0, 0, 0]
+  var rows: Bytes = []
+  for y in 0..<height {
+    // No change between neighbors, says this byte before each row.
+    rows.push(0)
+    rows.append(colors.slice(y * width * 4, (y + 1) * width * 4))
+  }
   file.append(chunk("IHDR", big_endian(width).concat(big_endian(height)).concat(kind)))
   file.append(chunk("IDAT", stored(rows)))
   file.append(chunk("IEND", []))
@@ -80,8 +87,7 @@ test "a file of one pixel above another is what another program makes" {
     202, 48, 89, 54,
   ]
   let end: Bytes = [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]
-  let rows: Bytes = [0, 255, 0, 0, 128, 0, 1, 2, 3, 4]
-  expect png(1, 2, rows, has_alpha: true) == head.concat(size).concat(data).concat(end)
+  expect png(1, [255, 0, 0, 128, 1, 2, 3, 4]) == head.concat(size).concat(data).concat(end)
 }
 
 test "long data is cut into blocks of at most 65535 bytes" {

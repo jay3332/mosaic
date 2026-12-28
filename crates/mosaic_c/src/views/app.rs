@@ -3,6 +3,7 @@
 use std::fmt::Write;
 
 use mosaic_base::Idx;
+use mosaic_ir::locale::Directions;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     App, CompId, CompKind, Const, Expr, ExprKind, Fidelity, FuncId, Optimize, Program, ServiceId,
@@ -13,7 +14,7 @@ use super::Views;
 use super::plan::Plan;
 use super::text::Text;
 use crate::code::quoted;
-use crate::context::Cx;
+use crate::context::{Cx, Renderer};
 use crate::exports::Exports;
 use crate::file::Pieces;
 use crate::items::{Item, Needs};
@@ -234,6 +235,10 @@ impl<'c, 'p> Views<'c, 'p> {
             Optimize::Size => 2,
             Optimize::Memory => 3,
         };
+        let renderer = match self.cx.options.renderer {
+            Renderer::Auto | Renderer::Gpu => 0,
+            Renderer::Software => 1,
+        };
         let numbers = [
             ("constant_count", self.sheet.constants.len().to_string()),
             ("theme_count", program.themes.len().to_string()),
@@ -245,6 +250,7 @@ impl<'c, 'p> Views<'c, 'p> {
             ("terminal_dark_theme", themes[3].to_string()),
             ("fidelity", fidelity.to_string()),
             ("optimize", optimize.to_string()),
+            ("renderer", renderer.to_string()),
             ("enter_motion", self.sheet.number_of(program, ENTER)),
             ("exit_motion", self.sheet.number_of(program, EXIT)),
             ("surface_token", self.sheet.number_of(program, SURFACE)),
@@ -257,7 +263,7 @@ impl<'c, 'p> Views<'c, 'p> {
             .filter(|(_, value)| value != "0")
             .map(|(name, value)| format!(".{name} = {value}"))
             .collect();
-        let calls = self.define_library_calls(out);
+        let calls = self.define_library_calls(out) + &self.define_direction(out);
         let or_null = |is_there: bool, name: &'static str| if is_there { name } else { "NULL" };
         let constants = or_null(
             !self.sheet.constants.is_empty(),
@@ -302,7 +308,7 @@ impl<'c, 'p> Views<'c, 'p> {
                 "router",
                 "push",
                 "push",
-                "mos_str path",
+                "mos_frame *window, mos_str path",
                 ["path"].as_slice(),
             ),
             ("time_zone", "travelled", "travelled", "void", &[]),
@@ -318,7 +324,13 @@ impl<'c, 'p> Views<'c, 'p> {
                 .position(|m| program.funcs[*m].name.as_str().rsplit('.').next() == Some(method));
             let Some(at) = at else { continue };
             let mut needs = Needs::default();
-            let Some(pointer) = self.whole(&mut needs, id) else {
+            // Each window of a test can have its own.
+            let place = if field == "push" {
+                "window, 0"
+            } else {
+                "NULL, 0"
+            };
+            let Some(pointer) = self.found(&mut needs, id, place) else {
                 continue;
             };
             let Some(call) = self.call_whole(&mut needs, id, at as u32, &pointer, args) else {
@@ -330,6 +342,27 @@ impl<'c, 'p> Views<'c, 'p> {
             _ = write!(text, ", .{field} = {name}");
         }
         text
+    }
+
+    /// Says which way windows run, if one of the languages of the program is written from right to left.
+    fn define_direction(&self, out: &mut Pieces) -> String {
+        let answer = match self.cx.program.directions() {
+            Directions::LeftToRight => return String::new(),
+            Directions::RightToLeft => "  return true;\n".to_owned(),
+            Directions::Both => {
+                let languages = self.cx.languages_for("locale_right_to_left");
+                let mut needs = Needs::default();
+                needs.add(Item::Languages);
+                out.need_all(self.cx, &needs);
+                format!(
+                    "  mos_str tag = mos_locale_here({languages});\n  bool is_so = mos_locale_right_to_left(tag, {languages});\n  \
+                     mos_str_drop(tag);\n  return is_so;\n"
+                )
+            }
+        };
+        let name = self.global("runs_right_to_left".into());
+        out.push(&format!("static bool {name}(void) {{\n{answer}}}\n"));
+        format!(", .right_to_left = {name}")
     }
 
     /// The windows, and the functions that open them. How many there are.

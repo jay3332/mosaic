@@ -2,7 +2,7 @@
 
 Typing into views of one's own, and shortcuts of the window. It answers [additions](additions.md) 17, "To be designed" 1 and 3, and there under "What is still missing" the numbers 9, 15 and 18, and of 22 `History<T>` and pasting files. The reports that asked for it are [`ports.md`](../work/local/ports.md) (21, 38), [`ports-2.md`](../work/local/ports-2.md), [`ports-3.md`](../work/local/ports-3.md) and the programs `kilo`, `sqlime`, `sheet`, `seven_guis`, `drawing_board` and `piano_roll`.
 
-**Everything here is designed, and nothing is built.** Until a step is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit.
+**Everything here is designed, and only steps 1, 2a and 3 are built.** Until a step is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit.
 
 "Checked" means: the code ran in today's `mosaic check`, with stand-ins for `Key` and `graphemes`, which it doesn't have for constants. "Tried" means: a page that does it by hand ran in Chromium without a window, with composing played through its debugging protocol. Safari, Firefox, a real phone, a real input method and a real screen reader weren't there.
 
@@ -42,26 +42,26 @@ Colors, line numbers, undo, and proposals at the caret, also without a mouse.
 ```mosaic
 component CodeEditor {
   property name: string
-  state code = History(EditedText())
+  state history = History(EditedText())
   /// Which proposal Enter takes.
   state at = 0
   /// Escape was pressed: no proposals, and Tab leaves the editor. Until something is written.
   state is_quiet = false
 
-  computed lines = lines_of(code.value.text)
-  computed proposals = if is_quiet { [] } else { proposals_for(code.value) }
-  computed undo = Command("Undo", keys: Shortcut("z"), disabled: !code.can_undo, run: () => code.undo())
+  computed lines = lines_of(history.value.text)
+  computed proposals = if is_quiet { [] } else { proposals_for(history.value) }
+  computed undo = Command("Undo", keys: Shortcut("z"), disabled: !history.can_undo, run: () => history.undo())
   computed redo = Command(
     "Redo",
     keys: Shortcut("z", shift: true),
     more_keys: [Shortcut("y")],
-    disabled: !code.can_redo,
-    run: () => code.redo(),
+    disabled: !history.can_redo,
+    run: () => history.redo(),
   )
 
   func write(more: string, over: TextRange) {
-    code.step(more, over)
-    code.value.write(more, over)
+    history.step(more, over)
+    history.value.write(more, over)
     at = 0
     is_quiet = false
   }
@@ -73,14 +73,14 @@ component CodeEditor {
       input: .code,
       autofocus: true,
       commands: [undo, redo],
-      selection: bind code.value.selection,
-      copy: code.value.selected,
+      selection: bind history.value.selection,
+      copy: history.value.selected,
       on text(more, over) => write(more, over),
       on key(k) if k.is(.up) && !proposals.is_empty => at = max(at - 1, 0),
       on key(k) if k.is(.down) && !proposals.is_empty => at = min(at + 1, proposals.count - 1),
       on key(k) if k.is(.enter), let one = proposals.get(at) => write(one.word, over: one.over),
       on key(k) if k.is(.escape) && !is_quiet => is_quiet = true,
-      on key(k) if k.is(.tab) && !k.modifiers.shift && !is_quiet => write("  ", over: code.value.selection),
+      on key(k) if k.is(.tab) && !k.modifiers.shift && !is_quiet => write("  ", over: history.value.selection),
     ) {
       for line in lines key line.number {
         Row {
@@ -412,16 +412,16 @@ Column(label: "Letter", selection: bind letter.selection, on text(more, over) =>
 ```mosaic
 /// Goes through what is found, while the focus stays where it is.
 component Finder {
-  state code = EditedText("one\ntwo")
+  state content = EditedText("one\ntwo")
   state query = ""
   state position: ScrollPosition = .start
-  computed places = places_of(query, code.text)
+  computed places = places_of(query, content.text)
   computed next = Command("Next", keys: Shortcut.key(.f3), disabled: places.is_empty, run: () => go())
 
   func go() {
-    let place = places.find(p => p.start >= code.selection.end) ?? places.first else { return }
-    code.selection = place
-    position = .item(code.text.slice(0, place.start).split("\n").count)
+    let place = places.find(p => p.start >= content.selection.end) ?? places.first else { return }
+    content.selection = place
+    position = .item(content.text.slice(0, place.start).split("\n").count)
   }
 
   Column {
@@ -430,8 +430,8 @@ component Finder {
       Button(command: next)
     }
     Scroll(position: bind position, fill: true) {
-      Column(lazy: true, label: "Text", selection: bind code.selection, copy: code.selected) {
-        for line in lines_of(code.text) key line.number {
+      Column(lazy: true, label: "Text", selection: bind content.selection, copy: content.selected) {
+        for line in lines_of(content.text) key line.number {
           Text(line.text, selectable: true, from: line.start)
         }
       }
@@ -635,7 +635,7 @@ component Page {
 
 - For a letter and for a named key, Shift has to be as it is written. For a sign it doesn't matter, because on many keyboards one needs Shift to type `?`.
 - `shortcut.fits(k)` asks it. `k.shortcut("z", shift: true)` and `k.types("n")` of [additions 1](additions.md#1-keys) are short for it.
-- `shortcut.label()` gives the text in the way of the system, such as `⇧⌘Z` or `Ctrl+Shift+Z`. `Keys(shortcut: save.keys)` shows it as a key, and nothing for `none`. `Keys("Esc")` stays for other texts.
+- `shortcut.label()` gives the text in the way of the system, such as `⇧⌘Z` or `Ctrl+Shift+Z`. `Keys(shortcut: save.keys)` shows it as a key, and nothing for `none`. `label` is written in Mosaic and asks `system.platform()`, so every target has it, and code that shows a shortcut can be tested as on any system with a `system` of its own. In a browser the platform is `web`, which doesn't say whose keyboard it is. Until the runtime tells that, a Mac's browser shows `Ctrl+S` too. `Keys("Esc")` stays for other texts.
 
 **`Command`** exists in `std/ui/pickers.mos`. It moves to `std/core`, and gets `disabled`, `more_keys` and a `Shortcut` in place of the text.
 
@@ -1002,7 +1002,7 @@ Errors, unless it says warning. `mosaic fix` makes those marked *certain*.
 | `shortcut.twice` | "“Save” has these keys already, and comes first." In one list | |
 | `shortcut.browser` (warning) | "In a browser, Ctrl+W closes the tab before the program hears it." For W, T and N with the shortcut key, if the program has the target `web`. On a Mac Q, H and M are said in the same way | |
 | `command.unheard` (warning) | "“Find” is only in a menu, so its keys do nothing while that is closed. Add `commands: [find]` to the view around." | *certain*, on the root view of the component |
-| `type.mismatch` | for `keys: "⌘S"`: "`keys` is a `Shortcut` now, which shows itself as the system writes it" | *certain*: `Shortcut("s")` |
+| `type.mismatch` | for `keys: "⌘S"`: "`Shortcut("s")` is shown as ⌘S or Ctrl+S, …". For a text that is none, such as `"Ctrl+Click"`: "other texts at the end of a `MenuItem` are its `detail`" | *certain*: `Shortcut("s")` |
 | `event.guard` | its text gets `paste` as the third event | |
 
 `event.unknown` knows these names: `input`, `type`, `typed`, `beforeinput`, `textInput`, `compositionend`, `insertText` lead to `text`. `copy` leads to the argument `copy`, `select` and `selectionchange` to `selection_change`, `shortcut` to `command`.
@@ -1021,7 +1021,7 @@ While a program is developed, the scene reports with its other problems (`Proble
 | --- | --- | --- | --- |
 | macOS | `NSTextInputClient` | all of it; the rectangle is that of the caret | nothing. Accents by holding a key come only with `selection`; elsewhere the key repeats |
 | iOS | `UITextInput` on a hidden view | all of it, but the rectangles of a selection are empty | `Purpose::Code`: no capital letters, corrections, spelling, curly quotes and dashes |
-| Android | `InputConnection` | commit, compose, delete around, select. A word that is taken in is **deleted first** and then composed | the word stays until the end (below). `Purpose::Code`: `TYPE_TEXT_FLAG_NO_SUGGESTIONS` with `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD`, as terminals there do it, so that keyboards send letters one by one |
+| Android | `InputConnection` | commit, compose, delete around, select. A word that is composed again stays until something else is there | `Purpose::Code`: `TYPE_TEXT_FLAG_NO_SUGGESTIONS` with `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD`, as terminals there do it, so that keyboards send letters one by one |
 | Windows | IMM32 | composing, place of the window | later: `WM_IME_REQUEST`, so that a finished word can be converted again and suggestions see the words around |
 | Wayland | `zwp_text_input_v3`, for ibus and fcitx | words around, kind, place, composing, deleting | purpose `terminal` for `Purpose::Code` |
 | X11 | XIM, for ibus and fcitx | composing in place, place of the window | nothing. XIM isn't told the words around |

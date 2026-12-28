@@ -9,7 +9,7 @@ use crate::client::{Client, Folder, apply, cursor};
 const GARDEN: &str = r#"//! Everything that grows.
 
 /// How a plant feels. More about that.
-export enum Mood { case happy  case thirsty(days: int) }
+export enum Mood { case happy, case thirsty(days: int) }
 
 export struct Plant {
   name: string
@@ -147,6 +147,14 @@ fn first_is(cases: &[(&str, &str)]) {
 }
 
 #[test]
+fn members_of_a_function() {
+    let mut editor = Editor::new();
+    let list = editor.complete("const notes = asset.‸");
+    assert_eq!(list.labels(), ["bytes", "names", "text", "value"]);
+    assert!(editor.complete("const logo = ass‸").has("asset"));
+}
+
+#[test]
 fn the_first_member_is_the_right_one() {
     first_is(&[
         ("func f(items: List<string>) -> int = items.cou‸", "count"),
@@ -157,12 +165,12 @@ fn the_first_member_is_the_right_one() {
         ("func f(name: string) -> string = name.tr‸", "trim"),
         ("func f(name: string) -> bool = name.is_e‸", "is_empty"),
         (
-            "struct P { x: int  y: int }\nfunc f(p: P) -> int = p.‸",
+            "struct P { x: int, y: int }\nfunc f(p: P) -> int = p.‸",
             "x",
         ),
         // The rest of the file doesn't parse.
         (
-            "struct P { x: int  y: int }\nfunc f(p: P) { let a = p.‸\n  let b = (\n}",
+            "struct P { x: int, y: int }\nfunc f(p: P) { let a = p.‸\n  let b = (\n}",
             "x",
         ),
         (
@@ -172,7 +180,7 @@ fn the_first_member_is_the_right_one() {
         ("func f(a: string?) -> string = a.o‸", "or"),
         // A whole number is wanted, and only one of the members is one.
         (
-            "struct P { name: string  size: int }\nfunc f(p: P) -> int { return p.‸ }",
+            "struct P { name: string, size: int }\nfunc f(p: P) -> int { return p.‸ }",
             "size",
         ),
     ]);
@@ -193,19 +201,19 @@ fn the_first_value_fits() {
         ("func f() { let total = 1\n  let b = to‸ }", "total"),
         ("func f() { let total = 1\n  tot‸\n}", "total"),
         (
-            "enum Size { case small  case large }\nfunc f() -> Size = .‸",
+            "enum Size { case small, case large }\nfunc f() -> Size = .‸",
             "small",
         ),
         (
-            "enum Size { case small  case large }\nfunc f() -> Size = .l‸",
+            "enum Size { case small, case large }\nfunc f() -> Size = .l‸",
             "large",
         ),
         (
-            "enum Size { case small  case large }\nfunc f(s: Size) -> bool = s == .‸",
+            "enum Size { case small, case large }\nfunc f(s: Size) -> bool = s == .‸",
             "small",
         ),
         (
-            "enum Size { case small  case large }\nfunc g(size: Size) {}\nfunc f() { g(.‸) }",
+            "enum Size { case small, case large }\nfunc g(size: Size) {}\nfunc f() { g(.‸) }",
             "small",
         ),
         ("func f(on: bool) {}\nfunc g() { f(on: tr‸) }", "true"),
@@ -235,6 +243,10 @@ fn words_come_where_they_fit() {
         ("struct A {\n  a: int\n  priv‸\n}", "private"),
         ("service a {\n  private st‸\n}", "state"),
         ("struct A {\n  a: int\n  private mu‸\n}", "mutating func"),
+        ("con‸", "const"),
+        ("const f‸", "func"),
+        ("struct A {\n  a: int\n  const f‸\n}", "func"),
+        ("extend int {\n  static con‸\n}", "const func"),
         ("component A {\n  spec {\n    a‸\n  }\n}", "assert"),
         ("test \"adds\" {\n  ex‸\n}", "expect"),
         // What has begun goes on.
@@ -273,6 +285,9 @@ fn words_come_where_they_fit() {
     for word in ["return", "if", "state", "component"] {
         assert!(!list.has(word), "`{word}` after a dot");
     }
+    assert!(editor.complete("con‸").has("const func"));
+    let list = editor.complete("struct A {\n  a: int\n  c‸\n}");
+    assert!(list.has("const func") && list.has("static const func"));
     let list = editor.complete("‸");
     for word in [
         "component",
@@ -328,6 +343,49 @@ fn views_know_their_arguments() {
         accepted.contains("PlantCard(on open(name) => )"),
         "{accepted}"
     );
+}
+
+/// What somebody has declared comes before what is there everywhere, and what fits before all that.
+#[test]
+fn what_is_meant_comes_first() {
+    first_is(&[
+        // A component hardly ever has itself inside.
+        (
+            "component Note {\n  Row { No‸ }\n}\ncomponent Notes { }",
+            "Notes",
+        ),
+        (
+            "component A {\n  property items: List<string>\n  property x: int\n  for item in ‸\n}",
+            "items",
+        ),
+        (
+            "func f(name: string, scores: Map<string, int>) { for x in ‸ }",
+            "scores",
+        ),
+        // What a field is for is to have its value changed.
+        (
+            "component A {\n  state name = \"\"\n  TextField(value: ‸)\n}",
+            "bind",
+        ),
+        ("app A {\n  theme = ‸\n}", "Base"),
+        // A type can't begin a view.
+        ("component A {\n  inpu‸\n}", "TextInput"),
+    ]);
+    let mut editor = Editor::new();
+    let list =
+        editor.complete("component A {\n  state count = 0\n  Button(on click => ‸) { \"a\" }\n}");
+    let place = |name: &str| list.labels().iter().position(|label| *label == name);
+    assert!(place("count") < place("dark") && place("count") < place("self"));
+    assert!(place("dark").is_some());
+    // There is no change that could be taken back.
+    let list = editor.complete("component A {\n  Text(value: ‸)\n}");
+    assert!(!list.has("bind"), "{:?}", list.labels());
+    // Only a name can stand after a `$`.
+    let list = editor.complete("component A {\n  property x: int\n  Text(\"$‸\")\n}");
+    assert_eq!(list.first(), "x");
+    for word in ["if", "none", "true", "Text", "Button", "space", "List"] {
+        assert!(!list.has(word), "`{word}` after a `$`");
+    }
 }
 
 #[test]
@@ -422,6 +480,13 @@ fn imports_are_added() {
         list.accept("PlantCard"),
         "import garden.{Plant, PlantCard}\n\ncomponent A { PlantCard($0) }"
     );
+    // The lines are those of the file.
+    let list = editor.complete("// One\r\ncomponent A { PlantC‸ }\r\n");
+    let accepted = list.accept("PlantCard");
+    assert!(
+        accepted.starts_with("import garden.{PlantCard}\r\n\r\n"),
+        "{accepted:?}"
+    );
     let list = editor.complete("//! About this.\n\nfunc f(p: Plan‸) {}");
     assert_eq!(
         list.accept("Plant"),
@@ -436,6 +501,8 @@ fn imports_know_modules_and_names() {
         ("import ga‸", "garden"),
         ("import garden.{Mo‸}", "Mood"),
         ("import garden.{Plant, ‸}", "Mood"),
+        ("import std.icons.‸", "all"),
+        ("import std.icons.all.{‸}", "icons"),
     ]);
     let mut editor = Editor::new();
     let list = editor.complete("import garden.{Plant, ‸}");
@@ -607,7 +674,7 @@ fn first_is_in(around: impl Fn(&str) -> String, cases: &[(&str, &str)]) {
 fn specs_know_their_facts() {
     let pay = |clause: &str| {
         format!(
-            "enum Step {{ case open  case paid(by: string) }}\n\
+            "enum Step {{ case open, case paid(by: string) }}\n\
              component Pay {{\n  property note: string = \"\"\n  state step: Step = .open\n  \
              Text(note)\n  spec {{\n    {clause}\n  }}\n}}"
         )
@@ -662,6 +729,10 @@ fn lines_go_on_with_the_right_word() {
             ("assert exists a ‸", "in"),
             ("assert forall a, b in self.children w‸", "where"),
             ("assert forall t in self.texts { t.overflow i‸ }", "is"),
+            (
+                "assert forall t in self.transitions where t.from is .a {\n      t.from i‸\n    }",
+                "is",
+            ),
             ("budget ‸", "self.update_time"),
             ("budget self.m‸", "memory"),
             ("budget s‸.memory <= 1mb", "self"),
@@ -688,13 +759,26 @@ fn lines_go_on_with_the_right_word() {
         ("type Small = int where ‸", "self"),
         ("type Small = int where s‸", "self"),
         (
-            "enum E { case a  case b }\nfunc f(e: E) -> int = match e { case a => 1  ‸ }",
+            "enum E { case a, case b }\nfunc f(e: E) -> int = match e { case a => 1  ‸ }",
             "case",
         ),
         (
-            "enum E { case a  case b }\nfunc f(e: E) { match e { case a { }  ‸ } }",
+            "enum E { case a, case b }\nfunc f(e: E) { match e { case a { }  ‸ } }",
             "case",
         ),
+        // Also after a comma.
+        ("enum E { case a, ‸ }", "case"),
+        ("enum E { case a, c‸ }", "case"),
+        (
+            "enum E { case a, case b }\nfunc f(e: E) -> int = match e { case a => 1, ‸ }",
+            "case",
+        ),
+        (
+            "enum E { case a, case b }\nfunc f(e: E) { match e { case a { }, c‸ } }",
+            "case",
+        ),
+        ("theme T { color { accent = #ffffff, ‸ } }", "surface"),
+        ("theme T { color { accent = #ffffff, foc‸ } }", "focus"),
         (
             "component A { Text(\"a\") }\nexplore A { vary dark ‸ }",
             "in",

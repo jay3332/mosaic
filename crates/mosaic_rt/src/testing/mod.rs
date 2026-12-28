@@ -33,9 +33,10 @@ use mosaic_scene::NodeId;
 use mosaic_text::unicode::{Graphemes, Props};
 
 use crate::abi::{App, Frame, slice};
-use crate::core::{mos_end, mos_mounted, mos_settle, turn};
-use crate::ops::{self, Answer, Arrival};
-use crate::runtime::{Main, with};
+use crate::core::{mos_begun, mos_end, mos_mounted, mos_settle, turn};
+use crate::host::Program;
+use crate::ops::{self, Answer, Arrival, Sharing};
+use crate::runtime::{Main, at_work, with};
 use crate::services::{self, Wish};
 use crate::turns;
 use tree::{can_focus, describe, is_there};
@@ -62,6 +63,7 @@ pub(crate) struct Tests {
     clock: u32,
     test_clock: *const c_void,
     clock_starts: Option<unsafe extern "C" fn(*const Inst) -> f64>,
+    test_random: *const c_void,
     random_seed: Option<unsafe extern "C" fn(*const Inst) -> i32>,
     language: *const c_char,
 }
@@ -73,6 +75,8 @@ pub(crate) struct Look {
     dark: i8,
     reduced_motion: i8,
     right_to_left: i8,
+    can_hover: i8,
+    motion: i8,
     theme: i16,
 }
 
@@ -83,6 +87,7 @@ unsafe extern "C" {
     fn mos_test_is_over() -> bool;
     fn mos_test_go_on() -> bool;
     fn mos_test_clock_of(window: *const Frame) -> *const Inst;
+    fn mos_test_clock_for(window: *mut Frame) -> *const Inst;
     fn mos_test_leave();
     fn mos_stop(code: *const c_char, message: *const c_char, bytes: usize, at: At) -> !;
 }
@@ -173,6 +178,8 @@ struct Shown {
     seen: u32,
     /// Something was done to its scene since then.
     is_stale: bool,
+    /// Motion takes time in it, by the clock that the test moves.
+    is_moving: bool,
 }
 
 struct State {
@@ -180,6 +187,8 @@ struct State {
     at: At,
     /// What windows have around them, unless a `render` says something else.
     look: Look,
+    /// The window of each `TestView`, which is another one after a `restart`.
+    views: Vec<usize>,
     windows: Vec<Shown>,
     /// What `mos_found` stands for: a window and a view in it.
     found: Vec<(usize, NodeId)>,
@@ -232,6 +241,21 @@ fn leave_test() -> Result<(), Trap> {
     Ok(())
 }
 
+/// A test looks at the program, which first follows what the test has changed itself, such as the state of a service.
+fn follow_test() -> Result<(), Trap> {
+    // SAFETY: only looks.
+    if state(|state| state.is_busy) || unsafe { mos_test_is_settled() } {
+        return Ok(());
+    }
+    do_what_is_left().map(drop)
+}
+
+/// The same for what generated code looks at itself: the events that a view has heard.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_follow() {
+    follow_test().unwrap_or_else(|trap| trap.stop(state(|state| state.at)));
+}
+
 fn endless<T>(message: &str) -> Result<T, Trap> {
     Err(Trap::new(Code::TurnEndless, message))
 }
@@ -258,22 +282,33 @@ fn do_what_is_left() -> Result<bool, Trap> {
         }
         frames += 1;
         if frames > FRAMES {
-            return endless("the program needs one frame after the other, without an end");
+            // SAFETY: it is a text that stays, or null.
+            let begun = unsafe { mos_begun().as_ref().map(|text| CStr::from_ptr(text)) };
+            let begun = begun.and_then(|text| text.to_str().ok());
+            return endless(
+                begun.unwrap_or("the program needs one frame after the other, without an end"),
+            );
         }
         for window in open {
-            let frame = busy(|| turns::layout(window, time::of_window(window)));
+            let mut next = busy(|| turns::layout(window, time::of_window(window))).next;
+            if state(|state| state.windows[window].is_moving) {
+                // What moves gets its frames while time passes.
+                next = at_work(window, |scene| {
+                    scene.next_besides_motion(&Program { window })
+                });
+            }
             state(|state| {
-                state.windows[window] = Shown {
-                    next: frame.next,
-                    seen: turn(),
-                    is_stale: false,
-                };
+                let shown = &mut state.windows[window];
+                (shown.next, shown.seen, shown.is_stale) = (next, turn(), false);
             });
         }
     }
 }
 
 fn needs_frame(window: usize) -> bool {
+    if !with(|rt| rt.windows[window].is_open()) {
+        return false;
+    }
     let next = state(|state| {
         let shown = &state.windows[window];
         if shown.is_stale || shown.seen != turn() {
@@ -302,7 +337,8 @@ fn give_answer() -> bool {
         match came {
             Some(Arrival::Answer(ticket, answer)) => ops::finish(ticket, &answer),
             Some(Arrival::Called(ticket, block)) => crate::foreign::finish(ticket, block),
-            Some(Arrival::Picture(number, pixels)) => crate::images::came(number, pixels),
+            Some(Arrival::Picture(number, made)) => crate::images::came(number, made),
+            Some(Arrival::StorageProblem) => turns::storage_problem(),
             #[cfg(feature = "desktop")]
             Some(Arrival::Drop(..)) => {}
             None if first.is_some() || with(|rt| rt.images.are_coming()) => {
@@ -320,15 +356,16 @@ fn answer_wishes() {
     for wish in services::wishes() {
         let (ticket, answer) = match wish {
             Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) => continue,
-            Wish::Copy(text) => {
+            Wish::Copy { ticket, text } => {
                 state(|state| state.clipboard = Some(text));
-                continue;
+                (ticket, Answer::Done(true))
             }
             Wish::Paste(ticket) => (ticket, Answer::Text(state(|state| state.clipboard.clone()))),
             Wish::Choose { ticket, .. } => (ticket, Answer::Files(Vec::new())),
             Wish::SaveAs { ticket, .. }
-            | Wish::Notify { ticket, .. }
-            | Wish::Share { ticket, .. } => (ticket, Answer::Done(false)),
+            | Wish::AskToNotify(ticket)
+            | Wish::Notify { ticket, .. } => (ticket, Answer::Done(false)),
+            Wish::Share { ticket, .. } => (ticket, Answer::Shared(Sharing::Cancelled)),
         };
         state(|state| state.arrived.push(Arrival::Answer(ticket, answer)));
     }
@@ -369,8 +406,11 @@ fn run(app: &'static App, tests: &'static Tests, test: &'static Test) {
             dark: -1,
             reduced_motion: -1,
             right_to_left: -1,
+            can_hover: -1,
+            motion: -1,
             theme: -1,
         },
+        views: Vec::new(),
         windows: Vec::new(),
         found: Vec::new(),
         clipboard: None,

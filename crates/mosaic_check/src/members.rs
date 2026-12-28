@@ -1,24 +1,21 @@
 //! Finding members of types.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Span, Symbol};
 use mosaic_ir::{EnumId, FuncId, GenericParam, StructId, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::Ident;
 
-use crate::body::{COLORS, is_color_name};
 use crate::checker::Checker;
 use crate::decl::{Head, Member, MemberId, MemberKind, ModuleId, TypeDef, Visibility};
-use crate::suggest::{Foreign, OWN_THEME, Use, foreign};
 use crate::syms::sym;
-use crate::text::{list_of_names, similar};
 
 /// Where code stands, as far as types and members are concerned.
 #[derive(Clone, Debug)]
 pub(crate) struct Env {
     pub module: ModuleId,
     /// Type parameters around the code, whose bounds say what they can do.
-    pub generics: Rc<[GenericParam]>,
+    pub generics: Arc<[GenericParam]>,
     /// In a trait, that trait: `Self` has its functions.
     pub this_trait: Option<TraitId>,
 }
@@ -27,7 +24,7 @@ impl Env {
     pub fn module(module: ModuleId) -> Self {
         Self {
             module,
-            generics: Rc::from([]),
+            generics: Arc::from([]),
             this_trait: None,
         }
     }
@@ -190,7 +187,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether a member can be used on a type in some code: gives what the type parameters of its block are.
-    fn applies(
+    pub(crate) fn applies(
         &mut self,
         member: &Member,
         ty: Option<TyId>,
@@ -215,6 +212,13 @@ impl<'a> Checker<'a> {
         if !self.unify(extend.ty, ty, &mut args) {
             return Err(Unfit::OtherArguments);
         }
+        if self.has_error(self.extends[member.of].ty) {
+            // A part of `extend<T> Cache<Wrong>` that nobody knows could have been the one with `T`.
+            for arg in &mut args {
+                arg.get_or_insert(TypeTable::ERROR);
+            }
+        }
+        let extend = &self.extends[member.of];
         if extend.own || extend.generics.iter().all(|g| g.bounds.is_empty()) {
             return Ok(args);
         }
@@ -398,260 +402,6 @@ impl<'a> Checker<'a> {
         })
     }
 
-    // Messages
-
-    /// Reports that there is no such member, with the best help there is. `object` is what stands before the `.`,
-    /// and `needs_value` says that the member can't be `none` where it stands.
-    pub fn unknown_member(
-        &mut self,
-        ty: TyId,
-        name: Ident,
-        values: bool,
-        object: Span,
-        needs_value: bool,
-        env: &Env,
-    ) {
-        if self.has_error(ty) || name.name == Symbol::EMPTY {
-            return;
-        }
-        let shown = self.show(ty);
-        // Below a `?`?
-        if let Ty::Optional(_) = self.kind(ty) {
-            let below = self.below_optionals(ty);
-            let found = if values {
-                self.value_members(below, name.name, env)
-            } else {
-                Vec::new()
-            };
-            if let Some(first) = found.first() {
-                let diagnostic = Diagnostic::error(
-                    "type.optional",
-                    name.span,
-                    format!(
-                        "this is a `{shown}`, which can be `none` and then has no `{}`",
-                        name.name
-                    ),
-                );
-                let mutates = self.changes_value(first);
-                self.report(if needs_value && !mutates {
-                    diagnostic.note(format!(
-                        "`?.{0}` gives `none` in that case; `?.{0} ?? …` gives another value, and `if let` can do something else",
-                        name.name
-                    ))
-                } else if mutates {
-                    diagnostic
-                        .note(format!(
-                            "`?.{}` changes the value if there is one, and does nothing otherwise",
-                            name.name
-                        ))
-                        .fix(
-                            FixStatus::Likely,
-                            format!("use `?.{}`", name.name),
-                            self.dot_before(name),
-                            "?.",
-                        )
-                } else {
-                    diagnostic
-                        .note(format!(
-                            "`?.{0}` gives `none` in that case; `if let` or `??` say what else to do",
-                            name.name
-                        ))
-                        .fix(
-                            FixStatus::Likely,
-                            format!("use `?.{}`", name.name),
-                            self.dot_before(name),
-                            "?.",
-                        )
-                });
-                return;
-            }
-        }
-        let mut diagnostic = Diagnostic::error(
-            "type.unknown_member",
-            name.span,
-            format!("`{shown}` has no member `{}`", name.name),
-        );
-        if values
-            && matches!(self.kind(ty), Ty::Enum(id, _) if Some(*id) == self.lang.result)
-            && let Some(diagnostic) = self.case_of_result(&shown, name)
-        {
-            self.report(diagnostic);
-            return;
-        }
-        // In the other group?
-        let others = self.members_in_group(ty, name.name, !values, env);
-        if let Some(first) = others.first() {
-            let what = match first {
-                Candidate::Member { id, .. } => self.members[*id].kind.what(),
-                _ => "a function",
-            };
-            let of_type = values && !shown.contains(['<', '(', '?']);
-            let message = if values {
-                format!(
-                    "`{}` is {what} of the type, and is written `{shown}.{}`",
-                    name.name, name.name
-                )
-            } else {
-                format!(
-                    "`{}` is {what} of values, and `{shown}` is the type",
-                    name.name
-                )
-            };
-            diagnostic = Diagnostic::error("type.unknown_member", name.span, message);
-            if !values && ty == TypeTable::COLOR && is_color_name(name.name.as_str()) {
-                diagnostic = diagnostic.note(COLORS);
-            }
-            if of_type {
-                let title = format!("use `{shown}.{}`", name.name);
-                diagnostic = diagnostic.fix(FixStatus::Likely, title, object, shown);
-            }
-            self.report(diagnostic);
-            return;
-        }
-        match self.why_unfit(ty, name.name, values, env) {
-            Some(WhyUnfit::Lacks(arg, of)) => {
-                let shown = self.show(arg);
-                let wanted = self.program.traits[of].name;
-                let diagnostic = Diagnostic::error(
-                    "generic.missing",
-                    name.span,
-                    format!(
-                        "`{}` needs the trait `{wanted}`, which `{shown}` doesn't have",
-                        name.name
-                    ),
-                );
-                let how = self.with_trait(diagnostic, arg, (of, &[]), name.span, env);
-                self.report(how);
-                return;
-            }
-            Some(WhyUnfit::Private(id)) => {
-                let member = self.members[id];
-                let module = self.extends[member.of].module;
-                let diagnostic = self.private_member(name, &shown, member.span, module);
-                self.report(diagnostic);
-                return;
-            }
-            Some(WhyUnfit::Other(reason)) => {
-                self.report(diagnostic.note(reason));
-                return;
-            }
-            None => {}
-        }
-        if values && let Some(meant) = self.meant_elsewhere(&diagnostic, ty, name, object, env) {
-            self.report(meant);
-            return;
-        }
-        if !values
-            && name.name == "cases"
-            && let Ty::Enum(id, _) = self.kind(ty)
-        {
-            let cases = self.program.enums[*id].cases.iter();
-            let with = cases.filter(|case| !case.payload.is_empty());
-            let with = list_of_names(with.map(|case| case.name));
-            self.report(diagnostic.note(format!(
-                "only an enum whose cases all stand alone has `cases`, and {with} has something in it"
-            )));
-            return;
-        }
-        let names = self.member_names(ty, values, Written::Dotted, env);
-        let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-        let is_tested =
-            shown.starts_with("TestView<") || matches!(shown.as_str(), "Found" | "TestClock");
-        let used = match values {
-            true if is_tested => Use::Tested,
-            true => Use::Member,
-            false => Use::Constant,
-        };
-        if let Some(foreign) = foreign(name.name.as_str(), used)
-            && has_what_is_written(foreign, &names)
-        {
-            if !foreign.hint.is_empty() {
-                diagnostic = diagnostic.note(foreign.hint);
-            }
-            if let Some(status) = foreign.fix {
-                let title = format!("use `{}`", foreign.write);
-                let edits = self.renamed(name.span, foreign.write);
-                diagnostic = diagnostic.fix_edits(status, title, edits);
-            } else if !foreign.write.is_empty() && foreign.hint.is_empty() {
-                diagnostic = diagnostic.note(format!("in Mosaic, this is `{}`", foreign.write));
-            }
-        } else if let Some(better) = similar(name.name.as_str(), names.iter().copied()) {
-            diagnostic = diagnostic.fix(
-                FixStatus::Likely,
-                format!("use `{better}`"),
-                name.span,
-                better,
-            );
-        } else if !values
-            && foreign(name.name.as_str(), used).is_some_and(|f| f.write == "greatest")
-            && matches!(self.kind(ty), Ty::Float | Ty::Float32)
-        {
-            diagnostic = diagnostic.note("`float.infinity` is greater than every other number");
-        } else if !values
-            && let Ty::Int(int) = self.kind(ty)
-            && foreign(name.name.as_str(), used)
-                .is_some_and(|f| matches!(f.write, "greatest" | "least"))
-        {
-            let (least, greatest) = int.range();
-            diagnostic = diagnostic.note(format!("`{shown}` goes from {least} to {greatest}"));
-        } else if shown.starts_with("TestView<") {
-            let how = "a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, \"Add\").click()`";
-            diagnostic = diagnostic.note(how);
-        } else if shown == "Theme" {
-            diagnostic = diagnostic.note(OWN_THEME);
-        } else if names.is_empty() {
-            diagnostic = diagnostic.note(match self.kind(ty) {
-                Ty::Param(_, p) => {
-                    format!(
-                        "nothing is known about `{p}`, except what a bound says: `{p}: Comparable`"
-                    )
-                }
-                _ if shown == "View" => {
-                    "a view is only shown; in a `test`, `render` makes one that can be looked at"
-                        .to_owned()
-                }
-                _ => format!(
-                    "`{shown}` has no members{}",
-                    if values { "" } else { " of the type itself" }
-                ),
-            });
-        }
-        self.report(diagnostic);
-    }
-
-    /// What to say about `.ok()` and `.error` on a `Result`, which are its cases and not its members.
-    fn case_of_result(&self, shown: &str, name: Ident) -> Option<Diagnostic> {
-        let text = &self.project.sources.file(name.span.file).text;
-        let is_called = text[name.span.end as usize..].starts_with("()");
-        let whole = Span::new(
-            name.span.file,
-            name.span.start,
-            name.span.end + if is_called { 2 } else { 0 },
-        );
-        let is_ok = match name.name.as_str() {
-            "ok" => true,
-            "error" | "err" => false,
-            _ => return None,
-        };
-        let diagnostic = Diagnostic::error(
-            "type.unknown_member",
-            name.span,
-            format!("`{shown}` has no member `{}`", name.name),
-        );
-        Some(match is_ok {
-            true => {
-                let status = match is_called {
-                    true => FixStatus::Certain,
-                    false => FixStatus::Likely,
-                };
-                diagnostic
-                    .note("`value` is what it holds, or `none` after a failure")
-                    .fix(status, "use `value`", whole, "value")
-            }
-            false => diagnostic.note("`if let .error(reason) = … { … }` takes the error out of it"),
-        })
-    }
-
     /// Whether a member is a mutating function.
     pub fn changes_value(&self, member: &Candidate) -> bool {
         match member {
@@ -666,7 +416,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn members_in_group(
+    pub(crate) fn members_in_group(
         &mut self,
         ty: TyId,
         name: Symbol,
@@ -688,44 +438,6 @@ impl<'a> Checker<'a> {
         Span::new(name.span.file, start as u32, name.span.start)
     }
 
-    /// Why a member that exists can't be used on this type here.
-    fn why_unfit(&mut self, ty: TyId, name: Symbol, values: bool, env: &Env) -> Option<WhyUnfit> {
-        let mut ty = ty;
-        loop {
-            if let Some(head) = self.head(ty) {
-                for id in self.by_name.get(&(head, name)).cloned().unwrap_or_default() {
-                    let member = self.members[id];
-                    if member.kind.is_for_values() != values {
-                        continue;
-                    }
-                    let extend = &self.extends[member.of];
-                    let (on, module) = (extend.ty, extend.module);
-                    match self.applies(&member, Some(ty), Written::Dotted, env) {
-                        Err(Unfit::Bound(arg, of)) => {
-                            return Some(WhyUnfit::Lacks(arg, of));
-                        }
-                        Err(Unfit::OtherArguments) => {
-                            let reason = format!("only `{}` has it", self.show(on));
-                            return Some(WhyUnfit::Other(reason));
-                        }
-                        Err(Unfit::Hidden) => {
-                            let path = &self.modules[module].path;
-                            return Some(WhyUnfit::Other(format!(
-                                "the module `{path}` adds it, only for itself; `export extend` shares it"
-                            )));
-                        }
-                        Err(Unfit::Private) => return Some(WhyUnfit::Private(id)),
-                        Ok(_) => {}
-                    }
-                }
-            }
-            match self.kind(ty) {
-                Ty::Refined(id) => ty = self.program.refined[*id].base,
-                _ => return None,
-            }
-        }
-    }
-
     /// Every name that could stand after the dot, or alone, for suggestions and completion.
     pub fn member_names(
         &mut self,
@@ -740,10 +452,20 @@ impl<'a> Checker<'a> {
             if let Some(head) = self.head(at) {
                 for id in self.by_head.get(&head).cloned().unwrap_or_default() {
                     let member = self.members[id];
-                    if member.kind.is_for_values() == values
-                        && self.applies(&member, Some(at), written, env).is_ok()
-                    {
+                    if member.kind.is_for_values() != values {
+                        continue;
+                    }
+                    let is_for = match self.applies(&member, Some(at), written, env) {
+                        Ok(_) => true,
+                        // `Map` alone says nothing about its keys.
+                        Err(Unfit::Bound(arg, _)) => {
+                            !values && matches!(self.kind(arg), Ty::Param(..))
+                        }
+                        Err(_) => false,
+                    };
+                    if is_for {
                         names.push(member.name);
+                        self.used.lacks_icons |= self.is_part(member.span.file);
                     }
                 }
             }
@@ -777,18 +499,8 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// What to say about a member that isn't for a type.
-enum WhyUnfit {
-    /// This type argument lacks a trait.
-    Lacks(TyId, TraitId),
-    /// It is private in another module.
-    Private(MemberId),
-    /// Something that a note says.
-    Other(String),
-}
-
 /// Why a member isn't for a type.
-enum Unfit {
+pub(crate) enum Unfit {
     /// Its block is for another module or package.
     Hidden,
     /// The member itself is for another module.
@@ -797,16 +509,4 @@ enum Unfit {
     OtherArguments,
     /// This type argument lacks a trait.
     Bound(TyId, TraitId),
-}
-
-/// Whether the member that is written in place of a name from elsewhere is one of `names`.
-fn has_what_is_written(foreign: &Foreign, names: &[&str]) -> bool {
-    let write = foreign.write;
-    let end = write.find(|c: char| !(c.is_alphanumeric() || c == '_'));
-    let (word, rest) = write.split_at(end.unwrap_or(write.len()));
-    let is_member = rest.is_empty() || rest.starts_with(['(', '[', '.']);
-    !is_member
-        || word.is_empty()
-        || names.contains(&word)
-        || matches!(word, "if" | "x" | "int" | "float" | "min" | "max")
 }

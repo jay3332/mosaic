@@ -191,8 +191,8 @@ export component Ruler {
     )
     if let at = menu {
       PointMenu(at: at, label: "Ruler", on close => menu = none) {
-        MenuItem(text: "Set Loop Start", keys: "Ctrl+Click", on click => playback.set_loop_begin(menu_tick))
-        MenuItem(text: "Set Loop End", keys: "Alt+Click", on click => playback.set_loop_end(menu_tick))
+        MenuItem(text: "Set Loop Start", detail: "Ctrl+Click", on click => playback.set_loop_begin(menu_tick))
+        MenuItem(text: "Set Loop End", detail: "Alt+Click", on click => playback.set_loop_end(menu_tick))
         MenuItem(text: "Add Time Signature…", on click => desk.ask(.signature(tick: menu_tick, id: none)))
         MenuItem(text: "Remove Time Signature", disabled: chosen == none, on click => remove_signature())
       }

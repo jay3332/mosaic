@@ -112,6 +112,16 @@ func f(xs: List<int>) -> int {
 >> warning name.unused 7:11 `d`: nothing uses the name `d`
 >>   fix (certain): use `_` where a value isn't needed: 7:11 `d` -> `_`
 
+## functions of a library that need a context
+export context scale: int = 3
+func twice() -> int needs { scale } = scale * 2
+func nobody() -> int needs { scale } = scale
+export component Page { consume scale; Text("${twice()}") }
+>> warning name.unused 3:6 `nobody`: nothing in this module uses the function `nobody`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 3:1 `func nobody() -> int needs { scale } = scale…` -> ``
+>>   fix (likely): export it: 3:1 `` -> `export `
+
 ## unused parameters are fine
 func f(a: int) -> int = 1
 
@@ -177,6 +187,95 @@ export enum Form { case dot }
 >> name.unknown 2:10 `Form`: there is no type `Form` here
 >>   note: the module `shapes` exports it
 >>   fix (certain): import it from `shapes`: 1:1 `` -> `import shapes.{Form}\n\n`
+
+## a missing import in code that is checked in several ways
+// file: main.mos
+func right(xs: List<int>) -> int = xs.first ?? limit
+func left(xs: List<int>) -> int = best(xs) ?? 0
+func looked_for(n: int) -> bool = next(n) in [1, 2]
+func looked_in() -> bool = .up in ways
+func made(o: int?) -> int = o ?? Spot(1).x
+func chosen(o: string?) -> string = o ?? Way.up.name
+func by_module(o: int?) -> int = o ?? sizes.large
+func hidden(o: int?) -> int = o ?? secret
+func in_lambda(o: int?) -> int = o ?? with_one((s: Shape) => s.x)
+func with_one<T>(read: (T) -> int) -> int = 1
+func in_branch(o: int?, c: bool) -> int = o ?? if c { small } else { 0 }
+// file: limits.mos
+export const limit = 5
+export const small = 1
+export const ways: List<Way> = [.up]
+export func best(xs: List<int>) -> int? = xs.first
+export func next(n: int) -> int = n + 1
+export struct Spot { x: int }
+export struct Shape { x: int }
+export enum Way { case up, case down }
+const secret = 3
+// file: sizes.mos
+export const large = 5
+>> name.unknown 1:48 `limit`: there is no name `limit` here
+>>   note: the module `limits` exports it
+>>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{limit}\n\n`
+>> name.unknown 2:35 `best`: there is no name `best` here
+>>   note: the module `limits` exports it
+>>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{best}\n\n`
+>> name.unknown 3:35 `next`: there is no name `next` here
+>>   note: the module `limits` exports it
+>>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{next}\n\n`
+>> name.unknown 4:35 `ways`: there is no name `ways` here
+>>   note: the module `limits` exports it
+>>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{ways}\n\n`
+>> name.unknown 5:34 `Spot`: there is no name `Spot` here
+>>   note: the module `limits` exports it
+>>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{Spot}\n\n`
+>> name.unknown 6:42 `Way`: there is no name `Way` here
+>>   note: the module `limits` exports it
+>>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{Way}\n\n`
+>> name.unknown 7:39 `sizes`: there is no name `sizes` here
+>>   note: `sizes` is a module, which can be imported
+>>   fix (certain): import `sizes`: 1:1 `` -> `import sizes\n\n`
+>> name.unknown 8:36 `secret`: there is no name `secret` here
+>>   limits.mos:9:7 `secret`: declared here
+>>   note: the module `limits` has it, but doesn't `export` it
+>> name.unknown 9:52 `Shape`: there is no type `Shape` here
+>>   note: the module `limits` exports it
+>>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{Shape}\n\n`
+>> name.unknown 11:55 `small`: there is no name `small` here
+>>   note: the module `limits` exports it
+>>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{small}\n\n`
+
+## a missing import is one error, also after code that is checked in several ways
+// file: main.mos
+func first(xs: List<int>) -> int = xs.first ?? limit
+func second(xs: List<int>) -> int = xs.last ?? limit + limit
+const third = limit
+// file: limits.mos
+export const limit = 5
+>> name.unknown 1:48 `limit`: there is no name `limit` here
+>>   note: the module `limits` exports it
+>>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{limit}\n\n`
+
+## a missing import for an event that somebody asks for before its component
+// file: main.mos
+func what(e: Picker.Event) -> int = match e { case .picked(_) => 1 }
+component Picker {
+  event picked(item: Item)
+  Text("a", on click => picked(Item(1)))
+}
+// file: items.mos
+export struct Item { n: int }
+>> name.unknown 3:22 `Item`: there is no type `Item` here
+>>   note: the module `items` exports it
+>>   fix (certain): import it from `items`: 1:1 `` -> `import items.{Item}\n\n`
+
+## a type parameter that nothing declares, in code that is checked in several ways
+func with_one<A>(read: (A) -> int) -> int = 1
+func right(o: int?) -> int = o ?? with_one((x: T) => 1)
+func left() -> int = [with_one((x: T) => 1)].first ?? 0
+>> name.unknown 2:48 `T`: there is no type `T` here, and nothing declares a type parameter with this name
+>>   fix (likely): declare the type parameter `T`: 2:11 `` -> `<T>`
+>> name.unknown 3:36 `T`: there is no type `T` here, and nothing declares a type parameter with this name
+>>   fix (likely): declare the type parameter `T`: 3:10 `` -> `<T>`
 
 ## a private name of a module
 // file: main.mos
@@ -246,8 +345,61 @@ func fine(h: Hidden) -> int = h.x
 import json
 func f(n: int) -> string = json.encode(n)
 
+## importing url
+import url
+func f(text: string) -> string = url.encode(text)
+
+## url without import
+func f(text: string) -> string? = url.decode(url.encode(text))
+
+## a value with the name of a module of the library
+func f(url: string) -> string = url.upper()
+func g(url: string) -> string = url.encode(url)
+func h(json: string) -> string = json.encode(json)
+func i(text: string) -> string = text.encode()
+>> type.unknown_member 2:37 `encode`: `string` has no member `encode`
+>>   note: a value here has the name `url`, so the `url` of the library can't be reached: give the value another name
+>> type.unknown_member 3:39 `encode`: `string` has no member `encode`
+>>   note: a value here has the name `json`, so the `json` of the library can't be reached: give the value another name
+>> type.unknown_member 4:39 `encode`: `string` has no member `encode`
+
 ## json without import
 func f(n: int) -> string = json.encode(n)
+
+## importing code, whose name is also that of a group of tokens
+import code
+func f(text: string) -> int = code.parts(text, "sh").count
+func g() -> Color = code.word
+component A { Text("${code.parts("ls", "sh").count}", color: code.word) }
+
+## a part of the library that isn't imported
+component A { property text: string; Column { Markdown(text); Text(markdown.summary(text)); Markdown("again") } }
+func names(blocks: List<Block>) -> int = blocks.count
+func read(text: string) -> int = parse(text).count
+>> name.unknown 1:47 `Markdown`: there is no name `Markdown` here
+>>   note: the module `markdown` of the library exports it
+>>   fix (certain): import it from `markdown`: 1:1 `` -> `import markdown.{Markdown}\n\n`
+>> name.unknown 1:68 `markdown`: there is no name `markdown` here
+>>   note: `markdown` is a module, which can be imported
+>>   fix (certain): import `markdown`: 1:1 `` -> `import markdown\n\n`
+>> name.unknown 2:25 `Block`: there is no type `Block` here
+>>   note: the module `markdown` of the library exports it
+>>   fix (likely): import it from `markdown`: 1:1 `` -> `import markdown.{Block}\n\n`
+>> name.unknown 3:34 `parse`: there is no name `parse` here
+>>   note: the module `markdown` of the library exports it
+>>   fix (likely): import it from `markdown`: 1:1 `` -> `import markdown.{parse}\n\n`
+
+## a module with the name of one of the library
+// file: markdown.mos
+import markdown.{Markdown}
+export component Note { Markdown("*Rice*") }
+// file: main.mos
+import markdown.{Note}
+component Page { Note() }
+
+## importing items of code
+import code.{CodePart, parts}
+func f(text: string) -> List<CodePart> = parts(text, "sh")
 
 ## types used as values
 struct A { }
@@ -305,7 +457,7 @@ func f() -> string { println(a); return title }
 >> name.unknown 14:41 `title`: there is no name `title` here
 
 ## a case with payload without it
-enum Shape { case circle(int)  case dot }
+enum Shape { case circle(int), case dot }
 const a: Shape = Shape.circle
 >> name.not_a_value 2:18 `Shape.circle`: the case `circle` of `Shape` has a payload, so it needs one here
 >>   1:26 `int`: declared here
@@ -325,7 +477,7 @@ struct S { x: int
 }
 >> function.modifier 1:1 `pure`: `pure` is for functions of an `extern` block; every other function without `needs` is pure anyway
 >>   fix (likely): remove `pure`: 1:1 `pure ` -> ``
->> function.modifier 2:1 `intrinsic`: `intrinsic` functions are part of the compiler, so only the standard library has them
+>> syntax.reserved 2:1 `intrinsic`: what is `intrinsic` is part of the compiler, so only the standard library has it
 >> syntax.modifier 3:1 `static`: only functions inside a type can be `static`
 >>   fix (certain): remove `static`: 3:1 `static ` -> ``
 >> syntax.modifier 4:1 `mutating`: only functions inside a type can be `mutating`
@@ -421,6 +573,30 @@ component Card {
 >> call.not_callable 10:8 `title`: `title` is a `string`, not a function
 >>   note: here, `title` is the property of `Card`, which hides the function in this module, so one of the two needs another name
 
+## a reserved name still means the type after it
+func main() {
+  let int = 1
+  let string = (x: int) => x
+  print("${int(2.5.round())} $int ${int + 1} ${string(3)}")
+}
+>> name.reserved 2:7 `int`: `int` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 2:7 `int` -> `int_value`, 4:31 `int` -> `int_value`, 4:37 `int` -> `int_value`
+>> name.reserved 3:7 `string`: `string` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 3:7 `string` -> `string_value`, 4:48 `string` -> `string_value`
+
+## the static members of a type whose name a variable has taken
+func main() {
+  let int = 1
+  print("${int.parse("red") ?? int} ${int.from(2.0) ?? 0} ${int.abs()}")
+  if let float = float.parse("1.5") {
+    print("${float} ${float.infinity} ${float.round()}")
+  }
+}
+>> name.reserved 2:7 `int`: `int` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 2:7 `int` -> `int_value`, 3:32 `int` -> `int_value`, 3:61 `int` -> `int_value`
+>> name.reserved 4:10 `float`: `float` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 4:10 `float` -> `float_value`, 5:14 `float` -> `float_value`, 5:41 `float` -> `float_value`
+
 ## a function of a type with the name of a built-in type
 struct Layout {
   func all() -> List<int> = image(2)
@@ -435,6 +611,59 @@ struct Layout {
 >> type.mismatch 3:31 `float(2)`: this is a `float`, and a `List<int>` is expected
 >>   note: `float` always means the built-in type, and the function of `Layout` is `self.float`
 >>   fix (likely): call `self.float`: 3:31 `` -> `self.`
+
+## every icon in one list
+import std.icons.all.{icons}
+component Picker {
+  state wanted = ""
+  Column { for icon in icons.filter(it => it.name.contains(wanted)).take(50) { Icon(icon, label: icon.name) } }
+}
+
+## the module with every icon under its own name
+import std.icons.all
+const count = all.icons.count
+
+## what else is imported from the standard library
+import std.icons.all.{icon}
+import std.icons.lucide
+import std.core.asset.{text}
+import std.ui.{Button}
+import std
+const count = icons.count
+>> import.unknown_item 1:23 `icon`: the module `std.icons.all` has no item `icon`
+>>   fix (likely): import `icons`: 1:23 `icon` -> `icons`
+>> import.unknown_module 2:8 `std.icons.lucide`: there is no module `std.icons.lucide`
+>>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>> import.unknown_module 3:8 `std.core.asset`: there is no module `std.core.asset`
+>>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>> import.unknown_module 4:8 `std.ui`: there is no module `std.ui`
+>>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>> import.unknown_module 5:8 `std`: there is no module `std`
+>>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>> name.unknown 6:15 `icons`: there is no name `icons` here
+
+## a module of the program with the name `std`
+// file: main.mos
+import std.icons.all.{icons}
+import std.other
+const count = icons + other.more
+// file: std/icons/all.mos
+export const icons = 3
+// file: std/other.mos
+export const more = 4
+
+## a service in a function that changes its value
+struct Dice {
+  last: int = 1
+  mutating func roll() { last = random.int(1, 6) }
+  func next() -> int = random.int(1, 6)
+}
+>> context.not_consumed 3:33 `random`: the service `random` is used, but nothing here says that it is needed
+>>   note: a `mutating` function only changes its value, so it can't have `needs`
+>>   note: ask `random` where `roll` is called, and give it what comes out as a parameter
+>> context.not_consumed 4:24 `random`: the service `random` is used, but nothing here says that it is needed
+>>   note: `needs` tells callers and tests what a function depends on
+>>   fix (certain): add `random` to `needs`: 4:21 `` -> ` needs { random }`
 
 ## a name after its block
 
@@ -481,8 +710,189 @@ func main() { print("a") }
 >> syntax.reserved 11:1 `intrinsic`: an `intrinsic` type is part of the compiler, so only the standard library has them
 >>   note: `struct`, `enum` and `type` declare types
 
+## every icon in one list
+import std.icons.all.{icons}
+component Picker {
+  state wanted = ""
+  Column { for icon in icons.filter(it => it.name.contains(wanted)).take(50) { Icon(icon, label: icon.name) } }
+}
+
+## the module with every icon under its own name
+import std.icons.all
+const count = all.icons.count
+
+## what else is imported from the standard library
+import std.icons.all.{icon}
+import std.icons.lucide
+import std.core.asset.{text}
+import std.ui.{Button}
+import std
+const count = icons.count
+>> import.unknown_item 1:23 `icon`: the module `std.icons.all` has no item `icon`
+>>   fix (likely): import `icons`: 1:23 `icon` -> `icons`
+>> import.unknown_module 2:8 `std.icons.lucide`: there is no module `std.icons.lucide`
+>>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>> import.unknown_module 3:8 `std.core.asset`: there is no module `std.core.asset`
+>>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>> import.unknown_module 4:8 `std.ui`: there is no module `std.ui`
+>>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>> import.unknown_module 5:8 `std`: there is no module `std`
+>>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>> name.unknown 6:15 `icons`: there is no name `icons` here
+
+## a module of the program with the name `std`
+// file: main.mos
+import std.icons.all.{icons}
+import std.other
+const count = icons + other.more
+// file: std/icons/all.mos
+export const icons = 3
+// file: std/other.mos
+export const more = 4
+
+## intrinsic is for the standard library
+intrinsic type Handle
+extend int { intrinsic computed doubled: int }
+>> syntax.reserved 1:1 `intrinsic`: an `intrinsic` type is part of the compiler, so only the standard library has them
+>>   note: `struct`, `enum` and `type` declare types
+>> syntax.reserved 2:14 `intrinsic`: what is `intrinsic` is part of the compiler, so only the standard library has it
+
 ## values of a type that is there twice
 struct Pair { a: int }
 extend Pair { func same(other: Pair) -> bool = [self, other].count == 2 && self == other }
 struct Pair { a: int }
 func main() { print("${Pair(a: 1) == Pair(a: 1)}") }
+>> name.duplicate 3:8 `Pair`: this module already has something with the name `Pair`
+>>   1:8 `Pair`: the first one is here
+
+## what a module of a library keeps for nothing
+export component Card { Text(title("a")) }
+func title(text: string) -> string = text
+func again(text: string) -> string = again(text)
+/// Not used.
+component Old { property size: int = 1; "$size" }
+service timer { func now() -> int = 1 }
+service Slow for timer { func now() -> int = 2 }
+component Late { consume timer; "${timer.now()}" }
+component Tested { "a" }
+test "a" { expect (render Tested()).text == "a" }
+const spare = 3
+>> warning name.unused 3:6 `again`: nothing in this module uses the function `again`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 3:1 `func again(text: string) -> string = again(text)…` -> ``
+>>   fix (likely): export it: 3:1 `` -> `export `
+>> warning name.unused 5:11 `Old`: nothing in this module uses the component `Old`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 4:1 `/// Not used.…` -> ``
+>>   fix (likely): export it: 5:1 `` -> `export `
+>> warning name.unused 8:11 `Late`: nothing in this module uses the component `Late`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 8:1 `component Late { consume timer; "${timer.now()}" }…` -> ``
+>>   fix (likely): export it: 8:1 `` -> `export `
+>> warning name.unused 11:7 `spare`: nothing in this module uses the constant `spare`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 11:1 `const spare = 3…` -> ``
+>>   fix (likely): export it: 11:1 `` -> `export `
+
+## a module that exports nothing
+component Card { "a" }
+const spare = 3
+
+## a mistyped name in `consume` and `needs`
+component Page {
+  consume storge
+  state shown = ""
+  mount { shown = storage.get("a") ?? "" }
+  Text(shown)
+}
+func stamp() -> string needs { storge } = storage.get("a") ?? ""
+func other() -> string needs { storage } = stamp()
+>> name.unknown 2:11 `storge`: there is no service or context `storge` here
+>>   fix (likely): use `storage`: 2:11 `storge` -> `storage`
+>> name.unknown 7:32 `storge`: there is no service or context `storge` here
+>>   fix (likely): use `storage`: 7:32 `storge` -> `storage`
+
+## an extension of a type that does not exist
+struct Node { id: int }
+extend Nodee {
+  computed value: int = 1
+  func twice() -> int = 2
+  static func make() -> Node = Node(1)
+}
+func main() {
+  let n = Node(1)
+  print("${n.value} ${n.twice()} ${Node.make().id} ${n.other}")
+}
+>> name.unknown 2:8 `Nodee`: there is no type `Nodee` here
+>>   fix (likely): use `Node`: 2:8 `Nodee` -> `Node`
+>> type.unknown_member 9:56 `other`: `Node` has no member `other`
+
+## an extension of a type with a part that does not exist
+struct Cache<T> { items: List<T> = [] }
+extend<T: Equatable> Cache<Unknown9> {
+  func count() -> int = 0
+}
+func main() {
+  let cache = Cache<int>()
+  print("${cache.count()}")
+}
+>> name.unknown 2:28 `Unknown9`: there is no type `Unknown9` here
+
+## traits that do not exist
+struct Fish { id: int }
+trait Animal {
+  func name() -> string
+  func speak() -> string = self.name()
+}
+extend Fish: Anmal { func name() -> string = "Fish" }
+func hear<T: Animal>(x: T) -> string = x.speak()
+func hear_all<T: Animl>(all: List<T>) -> string = all.map(x => x.speak()).join(" ") + (if let x = all.first { hear(x) } else { "" })
+func main() {
+  print(hear(Fish(1)) + Fish(1).speak())
+  print(hear_all([Fish(1)]))
+}
+>> name.unknown 6:14 `Anmal`: there is no trait `Anmal` here
+>>   fix (likely): use `Animal`: 6:14 `Anmal` -> `Animal`
+>> name.unknown 8:18 `Animl`: there is no trait `Animl` here
+>>   fix (likely): use `Animal`: 8:18 `Animl` -> `Animal`
+
+## a struct with a mistake in its fields
+struct Draft { text: string = "", lines: List+string> = [], next: Draft? = none }
+func main() {
+  let d = Draft()
+  print("${d.next?.text ?? ""}")
+}
+>> syntax.expected 1:46 `+`: expected a field, a function or `}`, but found `+`
+
+## a function with the name of a group of tokens
+func look(code: int) -> string = "$code"
+func font() -> string = "x"
+const radius = 3
+export func space(n: int) -> string = "$n"
+func outside() -> string = "${look(1)} ${font()} $radius ${space(2)}"
+component App {
+  state shadow = 3
+  Column {
+    Text(look(3))
+    Text("${look(4)} and $radius")
+    Text(font())
+    Text(space(3))
+    Text("$shadow ${shadow}")
+  }
+}
+>> name.not_a_value 9:10 `look`: `look` is a group of tokens here, not the function with this name
+>>   1:6 `look`: the function needs another name
+>>   theme.mos `look`: the group is declared here
+>>   10:13 `look`: the same here
+>>   fix (likely): give the function another name: 1:6 `look` -> `look_of`, 5:31 `look` -> `look_of`, 9:10 `look` -> `look_of`, 10:13 `look` -> `look_of`
+>> name.not_a_value 10:27 `radius`: `radius` is a group of tokens here, not the constant with this name
+>>   3:7 `radius`: the constant needs another name
+>>   theme.mos `radius`: the group is declared here
+>>   fix (likely): give the constant another name: 3:7 `radius` -> `radius_value`, 5:51 `radius` -> `radius_value`, 10:27 `radius` -> `radius_value`
+>> name.not_a_value 11:10 `font`: `font` is a group of tokens here, not the function with this name
+>>   2:6 `font`: the function needs another name
+>>   theme.mos `font`: the group is declared here
+>>   fix (likely): give the function another name: 2:6 `font` -> `font_of`, 5:42 `font` -> `font_of`, 11:10 `font` -> `font_of`
+>> name.not_a_value 12:10 `space`: `space` is a group of tokens here, not the function with this name
+>>   4:13 `space`: the function needs another name
+>>   theme.mos `space`: the group is declared here

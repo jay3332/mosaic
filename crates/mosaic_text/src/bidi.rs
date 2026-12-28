@@ -16,7 +16,6 @@ pub(crate) fn levels(chars: &[Char], direction: Direction, out: &mut Vec<u8>) ->
         Direction::LeftToRight => 0,
         Direction::RightToLeft => 1,
         Direction::Auto => first_strong(chars).unwrap_or(0),
-        Direction::AutoElseRight => first_strong(chars).unwrap_or(1),
     };
     // Most text has nothing that could go the other way.
     if base == 1
@@ -229,7 +228,6 @@ mod tests {
         let mut out = vec![9];
         let chars: Vec<Char> = "Grüße, 123!".chars().map(Char::new).collect();
         assert_eq!(levels(&chars, Direction::Auto, &mut out), 0);
-        assert_eq!(levels(&chars, Direction::AutoElseRight, &mut out), 0);
         assert!(out.is_empty());
     }
 }

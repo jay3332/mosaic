@@ -1,6 +1,6 @@
 //! Enums, patterns, optionals and results.
 
-enum Light { case red  case yellow  case green }
+enum Light { case red, case yellow, case green }
 
 enum Shape {
   case dot

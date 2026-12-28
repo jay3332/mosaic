@@ -1,7 +1,10 @@
 //! Compares the functions for browsers with those of this crate, for all languages and regions.
 
 mod common;
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 
+use left_out::left_out;
 use std::process::Command;
 
 use mosaic_locale::data::{self, Use};
@@ -153,7 +156,7 @@ fn keys() -> Vec<String> {
 fn browsers_get_the_same_texts() {
     let node = common::node_name();
     if Command::new(&node).arg("--version").output().is_err() {
-        eprintln!("skipped: there is no Node");
+        left_out("there is no Node");
         return;
     }
     // Rules and lines about regions, for a program that calls everything.
@@ -225,7 +228,7 @@ fn browsers_get_the_same_texts() {
 fn browsers_choose_the_same_languages() {
     let node = common::node_name();
     if Command::new(&node).arg("--version").output().is_err() {
-        eprintln!("skipped: there is no Node");
+        left_out("there is no Node");
         return;
     }
     let all: Vec<&str> = data::languages().collect();

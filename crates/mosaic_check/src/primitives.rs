@@ -299,19 +299,26 @@ impl<'a> Checker<'a> {
                 "if `{name}` is meant, it needs this name and these parameters"
             ))
         } else {
-            let end = Span::new(item.span.file, item.span.end - 1, item.span.end - 1);
-            let text = &self.project.sources.file(end.file).text[..end.start as usize];
-            let new = match text.ends_with('\n') {
-                true => format!("  {head} {{ … }}\n"),
-                false => format!(" {head} {{ … }} "),
+            let file = item.span.file;
+            let text = &self.project.sources.file(file).text[..item.span.end as usize - 1];
+            // On one line, a `;` separates it from other functions.
+            let before = text.trim_end_matches(' ');
+            let (at, new) = if text.ends_with('\n') {
+                (text, format!("  {head} {{ … }}\n"))
+            } else {
+                let sign = if before.ends_with('{') { "" } else { ";" };
+                let space = &" "[..usize::from(before.len() == text.len())];
+                (before, format!("{sign} {head} {{ … }}{space}"))
             };
-            diagnostic.fix(FixStatus::Likely, "add it", end, new)
+            let at = Span::new(file, at.len() as u32, at.len() as u32);
+            diagnostic.fix(FixStatus::Likely, "add it", at, new)
         };
         self.report(diagnostic);
     }
 
     /// Functions that neither the layout or drawing itself nor its other functions use.
     fn unused_helpers(&mut self, comp: CompId, ast: &'a ast::Primitive, wanted: &Wanted) {
+        // Nothing of a drawing of the library that waits is checked, so it uses nothing yet.
         if self.is_known_right(self.comps[comp].module) {
             return;
         }

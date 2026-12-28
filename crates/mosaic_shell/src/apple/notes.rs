@@ -1,0 +1,375 @@
+//! Notifications: the notification center of macOS and iOS.
+//!
+//! Its framework is loaded with the first notification, so that other programs don't have it. It answers on threads of its own, and everything here comes
+//! back to the main thread.
+
+use std::cell::RefCell;
+use std::ffi::{CStr, c_char, c_int, c_void};
+use std::time::SystemTime;
+
+use block2::{Block, RcBlock};
+use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject, Bool};
+use objc2::{ClassType, DeclaredClass, class, declare_class, msg_send, msg_send_id, mutability};
+use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSString};
+
+use super::run_loop::on_main;
+use crate::event::{Notice, NotificationEvent, RequestId};
+use crate::options::Notification;
+use crate::reactor::{self, Item};
+use crate::shell::Backend;
+
+const FRAMEWORK: &CStr =
+    c"/System/Library/Frameworks/UserNotifications.framework/UserNotifications";
+
+/// What the system calls a click on the notification itself, and on its cross.
+const CLICK: &str = "com.apple.UNNotificationDefaultActionIdentifier";
+const DISMISS: &str = "com.apple.UNNotificationDismissActionIdentifier";
+
+/// How long the end of the program waits until the last ones are shown.
+#[cfg(target_os = "macos")]
+const LAST: std::time::Duration = std::time::Duration::from_millis(1000);
+
+unsafe extern "C" {
+    fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
+}
+
+/// A notification that isn't gone yet.
+struct Open {
+    request: RequestId,
+    /// The number of what it shows. What the system says about an older one doesn't count.
+    content: u32,
+    /// The system has this content.
+    shown: bool,
+}
+
+struct Notes {
+    center: Option<Center>,
+    /// Tells the numbers of this run from those of others, whose notifications may still be there.
+    run: String,
+    contents: u32,
+    open: Vec<Open>,
+}
+
+impl Notes {
+    /// What the system knows it by.
+    fn name(&self, request: RequestId, content: u32) -> String {
+        format!("{}-{}-{content}", self.run, request.0)
+    }
+
+    fn take_away(&mut self, request: RequestId) {
+        let Some(i) = self.open.iter().position(|o| o.request == request) else {
+            return;
+        };
+        let old = self.open.swap_remove(i);
+        if let Some(center) = &self.center {
+            center.withdraw(&self.name(request, old.content));
+        }
+    }
+}
+
+thread_local! {
+    static NOTES: RefCell<Option<Notes>> = const { RefCell::new(None) };
+}
+
+fn with<R>(f: impl FnOnce(&mut Notes) -> R) -> Option<R> {
+    NOTES.with_borrow_mut(|notes| notes.as_mut().map(f))
+}
+
+/// Shows it, or shows it instead of the one that has the number already.
+pub(crate) fn show_notification(_: &mut dyn Backend, request: RequestId, new: Notification) {
+    let notes = NOTES.take().unwrap_or_else(|| Notes {
+        center: Center::new(),
+        run: format!(
+            "{:x}",
+            SystemTime::UNIX_EPOCH
+                .elapsed()
+                .unwrap_or_default()
+                .as_millis()
+        ),
+        contents: 0,
+        open: Vec::new(),
+    });
+    NOTES.set(Some(notes));
+    with(|notes| {
+        notes.contents += 1;
+        let content = notes.contents;
+        // Each content has a name of its own, so what the system still says about an older one is never taken for the new one.
+        notes.take_away(request);
+        notes.open.push(Open {
+            request,
+            content,
+            shown: false,
+        });
+        let name = notes.name(request, content);
+        match &mut notes.center {
+            Some(center) => center.show(&name, content, &new),
+            None => show_as_script(&new, content),
+        }
+    });
+}
+
+pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
+    with(|notes| notes.take_away(request));
+}
+
+/// Waits a moment for the last ones: the system may not have them yet.
+#[cfg(target_os = "macos")]
+pub(super) fn finish() {
+    let start = std::time::Instant::now();
+    while start.elapsed() < LAST && with(|n| n.open.iter().any(|o| !o.shown)) == Some(true) {
+        super::run_loop::wait(0.01);
+    }
+}
+
+fn is_open(content: u32) -> bool {
+    with(|n| n.open.iter().any(|o| o.content == content)) == Some(true)
+}
+
+/// The system has this content, or won't show it.
+fn answered(content: u32, shown: bool) {
+    let request = with(|notes| {
+        let i = notes.open.iter().position(|o| o.content == content)?;
+        let request = notes.open[i].request;
+        if shown {
+            notes.open[i].shown = true;
+        } else {
+            notes.open.swap_remove(i);
+        }
+        Some(request)
+    });
+    if let Some(Some(request)) = request {
+        let event = if shown {
+            NotificationEvent::Shown
+        } else {
+            NotificationEvent::Refused
+        };
+        tell(request, event);
+    }
+}
+
+/// The user did something with the notification of this name.
+fn used(name: &str, action: &str) {
+    let request = with(|notes| {
+        // Others are from another run, whose program had another idea of their numbers.
+        let is_it = |o: &Open| notes.name(o.request, o.content) == name;
+        let i = notes.open.iter().position(is_it)?;
+        Some(notes.open.swap_remove(i).request)
+    });
+    if let Some(Some(request)) = request {
+        let event = match action {
+            CLICK => NotificationEvent::Clicked,
+            DISMISS => NotificationEvent::Closed,
+            _ => action
+                .parse()
+                .map_or(NotificationEvent::Clicked, NotificationEvent::Action),
+        };
+        tell(request, event);
+    }
+}
+
+fn tell(request: RequestId, event: NotificationEvent) {
+    reactor::post(Item::Notice(Notice::Notification(request, event)));
+}
+
+declare_class!(
+    struct Listener;
+
+    // SAFETY: it has no contents, so it may be used on all threads, and nothing is done when it is freed.
+    unsafe impl ClassType for Listener {
+        type Super = NSObject;
+        type Mutability = mutability::InteriorMutable;
+        const NAME: &'static str = "MosaicNotificationListener";
+    }
+
+    impl DeclaredClass for Listener {}
+
+    // SAFETY: the types are those of the protocol `UNUserNotificationCenterDelegate`.
+    unsafe impl Listener {
+        #[method(userNotificationCenter:willPresentNotification:withCompletionHandler:)]
+        fn will_present(&self, _: &AnyObject, _: &AnyObject, done: &Block<dyn Fn(usize)>) {
+            // Also while the program is in front: on the screen, and in the list.
+            const LIST: usize = 1 << 3;
+            const BANNER: usize = 1 << 4;
+            done.call((LIST | BANNER,));
+        }
+
+        #[method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:)]
+        fn did_receive(&self, _: &AnyObject, response: &AnyObject, done: &Block<dyn Fn()>) {
+            // SAFETY: the methods have these types.
+            let (name, action) = unsafe {
+                let action: Retained<NSString> = msg_send_id![response, actionIdentifier];
+                let notification: Retained<AnyObject> = msg_send_id![response, notification];
+                let request: Retained<AnyObject> = msg_send_id![&notification, request];
+                let name: Retained<NSString> = msg_send_id![&request, identifier];
+                (name.to_string(), action.to_string())
+            };
+            on_main(move || used(&name, &action));
+            done.call(());
+        }
+    }
+);
+
+/// The notification center of the system.
+struct Center {
+    center: Retained<AnyObject>,
+    /// The center doesn't keep it.
+    _listener: Retained<Listener>,
+    /// The buttons of the kinds of notifications that there have been.
+    kinds: Vec<Vec<String>>,
+}
+
+impl Center {
+    /// None for a program that isn't in a bundle: the system ends such programs when they ask for the center.
+    fn new() -> Option<Self> {
+        // SAFETY: plain queries, and the center exists from macOS 10.14 and iOS 10 on.
+        unsafe {
+            NSBundle::mainBundle().bundleIdentifier()?;
+            const LAZY: c_int = 1;
+            dlopen(FRAMEWORK.as_ptr(), LAZY);
+            let class = AnyClass::get("UNUserNotificationCenter")?;
+            let center: Retained<AnyObject> = msg_send_id![class, currentNotificationCenter];
+            let listener: Retained<Listener> = msg_send_id![Listener::class(), new];
+            let _: () = msg_send![&center, setDelegate: &*listener];
+            Some(Self {
+                center,
+                _listener: listener,
+                kinds: Vec::new(),
+            })
+        }
+    }
+
+    fn show(&mut self, name: &str, content: u32, new: &Notification) {
+        let kind = self.kind(&new.actions);
+        let (name, new) = (name.to_owned(), new.clone());
+        let asked = RcBlock::new(move |yes: Bool, _: *mut NSError| {
+            let (name, new) = (name.clone(), new.clone());
+            on_main(move || {
+                if !yes.as_bool() {
+                    answered(content, false);
+                } else if is_open(content) {
+                    // Otherwise it was taken away or replaced meanwhile.
+                    with(|n| n.center.as_ref().map(|c| c.add(&name, kind, content, &new)));
+                }
+            });
+        });
+        const ALERT: usize = 1 << 2;
+        // SAFETY: the method has these types, and copies the block. The user is asked only once; later it answers at once.
+        unsafe {
+            msg_send![&self.center, requestAuthorizationWithOptions: ALERT, completionHandler: &*asked]
+        }
+    }
+
+    fn add(&self, name: &str, kind: usize, content: u32, new: &Notification) {
+        let added = RcBlock::new(move |error: *mut NSError| {
+            let shown = error.is_null();
+            on_main(move || answered(content, shown));
+        });
+        // SAFETY: the methods have these types, and copy what they get.
+        unsafe {
+            let (Some(contents), Some(request)) = (
+                AnyClass::get("UNMutableNotificationContent"),
+                AnyClass::get("UNNotificationRequest"),
+            ) else {
+                return;
+            };
+            let all: Retained<AnyObject> = msg_send_id![contents, new];
+            let _: () = msg_send![&all, setTitle: &*NSString::from_str(&new.title)];
+            let _: () = msg_send![&all, setBody: &*NSString::from_str(&new.text)];
+            let _: () =
+                msg_send![&all, setCategoryIdentifier: &*NSString::from_str(&kind.to_string())];
+            let at_once: *const AnyObject = std::ptr::null();
+            let request: Retained<AnyObject> = msg_send_id![
+                request,
+                requestWithIdentifier: &*NSString::from_str(name),
+                content: &*all,
+                trigger: at_once
+            ];
+            msg_send![&self.center, addNotificationRequest: &*request, withCompletionHandler: &*added]
+        }
+    }
+
+    /// The place of the kind with these buttons, which the system has to know before a notification has it.
+    fn kind(&mut self, actions: &[String]) -> usize {
+        if let Some(i) = self.kinds.iter().position(|k| k == actions) {
+            return i;
+        }
+        self.kinds.push(actions.to_vec());
+        let all = self.kinds.iter().enumerate();
+        // SAFETY: the methods have these types.
+        unsafe {
+            let all = all.filter_map(|(i, actions)| category(i, actions));
+            let all = NSArray::from_vec(all.collect());
+            let all: Retained<NSObject> = msg_send_id![class!(NSSet), setWithArray: &*all];
+            let _: () = msg_send![&self.center, setNotificationCategories: &*all];
+        }
+        self.kinds.len() - 1
+    }
+
+    fn withdraw(&self, name: &str) {
+        let names = NSArray::from_vec(vec![NSString::from_str(name)]);
+        // SAFETY: the methods have these types.
+        unsafe {
+            let _: () =
+                msg_send![&self.center, removePendingNotificationRequestsWithIdentifiers: &*names];
+            let _: () =
+                msg_send![&self.center, removeDeliveredNotificationsWithIdentifiers: &*names];
+        }
+    }
+}
+
+/// What the system has to know about notifications with these buttons.
+fn category(place: usize, actions: &[String]) -> Option<Retained<NSObject>> {
+    // On phones nothing else lets the program come to the front.
+    const IN_FRONT: usize = if cfg!(target_os = "ios") { 1 << 2 } else { 0 };
+    // Only then it says that the user has closed one.
+    const TELL_WHEN_CLOSED: usize = 1 << 0;
+    let action = AnyClass::get("UNNotificationAction")?;
+    let category = AnyClass::get("UNNotificationCategory")?;
+    // SAFETY: the methods have these types.
+    unsafe {
+        let actions = actions.iter().enumerate().map(|(i, label)| {
+            let made: Retained<NSObject> = msg_send_id![
+                action,
+                actionWithIdentifier: &*NSString::from_str(&i.to_string()),
+                title: &*NSString::from_str(label),
+                options: IN_FRONT
+            ];
+            made
+        });
+        Some(msg_send_id![
+            category,
+            categoryWithIdentifier: &*NSString::from_str(&place.to_string()),
+            actions: &*NSArray::from_vec(actions.collect()),
+            intentIdentifiers: &*NSArray::<NSString>::new(),
+            options: TELL_WHEN_CLOSED
+        ])
+    }
+}
+
+/// For a program that isn't in a bundle, as while it is written: a tool of the system shows the message, in its own name and without buttons, and says
+/// nothing more about it.
+#[cfg(target_os = "macos")]
+fn show_as_script(new: &Notification, content: u32) {
+    const SCRIPT: &str = "on run argv
+display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv)
+end run";
+    let name = super::system::name();
+    let mut command = std::process::Command::new("/usr/bin/osascript");
+    // The words can't be taken for options, or for a part of the script.
+    command
+        .args(["-e", SCRIPT, "--", &new.text, &new.title, &name])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    std::thread::spawn(move || {
+        let shown = command.status().is_ok_and(|s| s.success());
+        on_main(move || answered(content, shown));
+    });
+}
+
+/// Programs on phones are always in a bundle.
+#[cfg(target_os = "ios")]
+fn show_as_script(_: &Notification, content: u32) {
+    on_main(move || answered(content, false));
+}

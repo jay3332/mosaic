@@ -22,6 +22,7 @@ use mosaic_solver::{Formula, Rational, Term};
 
 use crate::exec::{Frame, Machine};
 use crate::math::{Range, is_false, is_true};
+use crate::prove::slack_to_prove;
 use crate::scope::Scope;
 use crate::value::{List, Time, Value};
 pub(crate) use facts::{IN_LINE, IS_AT, place_name};
@@ -208,11 +209,24 @@ impl Machine<'_> {
         let mut slack = &judging.slack;
         let mut side = judging.side;
         let none = Rational::ZERO;
-        if self.is_exact(&a, &b) {
+        // What always lies this far apart by the rules of the layout isn't equal. In an example, everything is a number, and the engine has
+        // rounded it.
+        let is_known = judging.slack <= slack_to_prove() && (&a - &b).as_constant().is_some();
+        if is_known || self.is_exact(&a, &b) {
             slack = &none;
         }
         if judging.is_given {
             side = side.map(|side| !side);
+        }
+        // Only what may be equal gets a tolerance. Otherwise something would be smaller than itself, and a statement and its opposite would
+        // both be true.
+        let is_strict = match side {
+            Some(true) => matches!(op, Lt | Gt),
+            Some(false) => matches!(op, Le | Ge),
+            None => false,
+        };
+        if is_strict && !judging.is_given {
+            slack = &none;
         }
         let (op, a, b) = match op {
             Gt => (Lt, b, a),
@@ -221,6 +235,7 @@ impl Machine<'_> {
         };
         let cx = &self.g.cx;
         Some(match (side, op) {
+            (Some(true), Lt) if slack.is_zero() => cx.lt(&a, &b),
             (Some(true), Lt | Le) => cx.le(&a, &(&b + slack)),
             (Some(true), Eq) => cx.le(&a, &(&b + slack)) & cx.le(&b, &(&a + slack)),
             (Some(false), Lt) => cx.lt(&a, &(&b - slack)),

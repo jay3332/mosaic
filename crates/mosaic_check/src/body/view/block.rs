@@ -3,20 +3,16 @@
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Arm, Attr, BlockId, CellKind, Code, Const, Expr, ExprKind, Iter, Node, Provided, Ty, TyId,
-    TypeTable, View, ViewArm,
+    Arm, Attr, BlockId, CellKind, Code, Expr, ExprKind, Iter, Node, Ty, TypeTable, View, ViewArm,
 };
 use mosaic_syntax::ast::{self, Ident, PatternKind, StmtKind};
 
 use super::super::control::{Branch, End};
-use super::super::infer::Given;
 use super::super::ops::Test;
-use super::super::pattern::{Lowered, Role};
+use super::super::pattern::Role;
 use super::super::{Body, LocalName, Ret, VarKind};
 use crate::comps::{Loop, no_code};
-use crate::decl::Def;
 use crate::effects::EffectKind;
-use crate::types::Wanted;
 
 impl<'a> Body<'_, 'a> {
     /// The views of a block, whose names end with it.
@@ -62,7 +58,12 @@ impl<'a> Body<'_, 'a> {
                 self.not_in_views(stmt);
                 self.view(value, out);
             }
-            _ => self.not_in_views(stmt),
+            _ => {
+                self.not_in_views(stmt);
+                self.quietly_code(|b| {
+                    b.statements(std::slice::from_ref(stmt), &mut Vec::new());
+                });
+            }
         }
     }
 
@@ -172,11 +173,17 @@ impl<'a> Body<'_, 'a> {
                     // Nothing was evaluated to find it.
                     self.leave();
                     self.c.index.types.push((e.span, TypeTable::VIEW));
+                    let marks = self.c.diagnostics.len();
                     self.use_component(id, given, out);
+                    self.is_for_package(id, given, marks);
                     return;
                 }
-                let value = self.apart(|b| b.call_target(target, given, Some(TypeTable::VIEW)));
+                let marks = self.c.diagnostics.len();
+                let mut value = self.apart(|b| b.call_target(target, given, Some(TypeTable::VIEW)));
                 self.c.index.types.push((e.span, value.ty));
+                if self.hides_component(call, value.ty, marks) {
+                    value = self.error(e.span);
+                }
                 self.shown_value(value, e, out);
             }
             _ => {
@@ -382,10 +389,9 @@ impl<'a> Body<'_, 'a> {
         self.enter(Ret::Nothing, false);
         let from = self.names.len();
         let reported = self.c.diagnostics.len();
-        let Lowered { ir, pat } =
-            self.apart(|b| b.pattern(pattern, found, has_else, Role::Bind(VarKind::Let)));
+        let lowered = self.apart(|b| b.pattern(pattern, found, has_else, Role::Bind(VarKind::Let)));
         if !has_else {
-            self.must_always_match(pattern, &pat, found, true);
+            self.must_always_match(pattern, &lowered, found, true);
         }
         let is_wrong = has_else || self.c.diagnostics.len() > reported;
         let names: Vec<LocalName> = self.names[from..].iter().map(|(_, n)| *n).collect();
@@ -405,7 +411,7 @@ impl<'a> Body<'_, 'a> {
             } else {
                 let whole = Expr::new(ExprKind::Cell(cell), found, pattern.span);
                 let arm = Arm {
-                    pattern: ir.clone(),
+                    pattern: lowered.ir.clone(),
                     guard: None,
                     body: Expr::new(ExprKind::Local(local), ty, span),
                 };
@@ -556,9 +562,9 @@ impl<'a> Body<'_, 'a> {
         let blocks: Vec<BlockId> = m.arms.iter().map(|_| self.inner_block()).collect();
         self.enter(Ret::Nothing, false);
         let (value, heads, is_complete, before) = self.apart(|b| {
-            let value = b.value(&m.value, None);
+            let mut value = b.value(&m.value, None);
             let before = b.flow.fork();
-            let (heads, is_complete) = b.heads(m, &value, span, Some(&blocks));
+            let (heads, is_complete) = b.heads(m, &mut value, span, Some(&blocks));
             (value, heads, is_complete, before)
         });
         let is_right = is_complete && value.ty != TypeTable::ERROR && value.ty != TypeTable::NEVER;
@@ -595,13 +601,14 @@ impl<'a> Body<'_, 'a> {
         let (items, item) = self.apart(|b| b.items(iter));
         let before = self.flow.fork();
         self.scoped(|b| {
-            let Lowered { ir, pat } = b.apart(|b| {
+            let lowered = b.apart(|b| {
                 b.binding = Some(body);
                 b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern))
             });
             b.are_items(body);
             b.name_item(pattern, iter);
-            b.must_always_match(pattern, &pat, item, false);
+            b.must_always_match(pattern, &lowered, item, false);
+            let ir = lowered.ir;
             if let Some(items) = &items {
                 b.going_through(items, &ir);
             }
@@ -619,6 +626,7 @@ impl<'a> Body<'_, 'a> {
                 None => (None, None),
             };
             let is_right = value.is_some();
+            let is_counted = range.is_some() || value.as_ref().is_some_and(|v| b.are_indices(v));
             let value = value.unwrap_or_else(|| b.error(iter.span));
             let value = b.end_code(value);
             let (comp, outer) = b.here();
@@ -629,7 +637,7 @@ impl<'a> Body<'_, 'a> {
             if !is_right {
                 return;
             }
-            if key.is_none() && range.is_none() {
+            if key.is_none() && !is_counted {
                 let of = &b.c.program.comps[comp];
                 let names = of.blocks[body].params.iter().map(|cell| {
                     let cell = &of.cells[*cell];
@@ -655,6 +663,14 @@ impl<'a> Body<'_, 'a> {
         self.flow.back(before);
     }
 
+    /// Whether a value is `items.indices` of a list: each number is its own position, as in a range.
+    fn are_indices(&self, value: &Expr) -> bool {
+        let ExprKind::Call(func, ..) = value.kind else {
+            return false;
+        };
+        self.c.program.funcs[func].name == "List.indices" && self.c.is_std_func(func)
+    }
+
     /// Notes that the names in a block stand for items, which are copies.
     fn are_items(&mut self, body: BlockId) {
         let (comp, _) = self.here();
@@ -677,189 +693,6 @@ impl<'a> Body<'_, 'a> {
             ));
         }
         self.end_code(value)
-    }
-
-    // Provide
-
-    fn view_provide(
-        &mut self,
-        path: &'a ast::Path,
-        value: &'a ast::Expr,
-        block: &'a ast::Block,
-        span: Span,
-        out: &mut Vec<View>,
-    ) {
-        let entry = self.c.path_entry(path, self.env.module, Wanted::Need);
-        let name = path.parts.last().map_or(span, |p| p.span);
-        let def = entry.map_or(Def::Error, |e| e.def);
-        let view = match def {
-            Def::Context(id) => {
-                let ty = self.c.program.contexts[id].ty;
-                self.enter(Ret::Nothing, false);
-                let value = self.apart(|b| b.context_value(value, ty, name));
-                Some((id, self.end_code(value)))
-            }
-            _ => None,
-        };
-        let provided = match def {
-            Def::Context(_) => None,
-            Def::Service(service) => {
-                self.c.implemented.push((name, service));
-                self.provided(service, value, name)
-            }
-            Def::Error => {
-                self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
-                None
-            }
-            other => {
-                let what = self.c.what(other);
-                let shown = self.c.text(name);
-                let diagnostic = Diagnostic::error(
-                    "service.not_a_service",
-                    name,
-                    format!("`{shown}` is {what}, not a service or context"),
-                );
-                self.report(diagnostic);
-                self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
-                None
-            }
-        };
-        if self.in_text {
-            let word = Span::new(span.file, span.start, span.start + "provide".len() as u32);
-            self.not_in_text(word, "`provide`");
-        }
-        let body = self.inner_block();
-        self.fill(body, |b, out| b.views(block, out));
-        if let Some((context, value)) = view {
-            out.push(View::ProvideContext {
-                context,
-                value,
-                body,
-            });
-        } else if let (Some(value), Def::Service(service)) = (provided, def) {
-            out.push(View::ProvideService {
-                service,
-                value,
-                body,
-            });
-        } else {
-            // Something was reported. The views inside still count as those of this block.
-            out.push(View::If {
-                cond: Code::constant(Expr::new(
-                    ExprKind::Const(Const::Bool(true)),
-                    TypeTable::BOOL,
-                    name,
-                )),
-                then: body,
-                or_else: None,
-                span: name,
-            });
-        }
-    }
-
-    /// The value for a context, which must have its type.
-    pub(in crate::body) fn context_value(
-        &mut self,
-        value: &'a ast::Expr,
-        ty: TyId,
-        name: Span,
-    ) -> Expr {
-        let found = self.value(value, Some(ty));
-        match self.try_convert(found, ty) {
-            Ok(value) => value,
-            Err(found) => {
-                let (shown, wanted) = (self.show(found.ty), self.show(ty));
-                let name = self.c.text(name);
-                let diagnostic = Diagnostic::error(
-                    "context.type",
-                    value.span,
-                    format!("the context `{name}` is a `{wanted}`, and this is a `{shown}`"),
-                );
-                self.report(diagnostic);
-                self.error(value.span)
-            }
-        }
-    }
-
-    /// The implementation that a `provide` gives to the views inside.
-    pub(super) fn provided(
-        &mut self,
-        service: mosaic_ir::ServiceId,
-        value: &'a ast::Expr,
-        name: Span,
-    ) -> Option<Provided> {
-        let mut inner = value;
-        while let ast::ExprKind::Paren(e) = &inner.kind {
-            inner = e;
-        }
-        let wanted = self.c.program.services[service].name;
-        if let ast::ExprKind::Call(call) = &inner.kind
-            && let ast::ExprKind::Name(name) = &call.callee.kind
-            && let Some(sig) = self.c.services[service].made.clone()
-            && let Some(entry) = self.c.lookup(self.env.module, *name)
-            && entry.def == Def::Service(service)
-        {
-            // The implementation that the service has itself.
-            let given = Given {
-                type_args: &call.type_args,
-                args: call.args.as_deref().unwrap_or(&[]),
-                span: inner.span,
-                name: call.callee.span,
-                children: call.children.as_ref(),
-                parens: call.args_span,
-            };
-            self.c.index.refer(call.callee.span, sig.def);
-            let props = self.service_values(&sig, given);
-            let comp = sig.comp()?;
-            return Some(Provided { comp, props });
-        }
-        if let ast::ExprKind::Call(call) = &inner.kind
-            && is_path(&call.callee)
-        {
-            self.enter(Ret::Nothing, false);
-            let (target, given) = self.apart(|b| b.call_head(call, inner.span, None));
-            self.leave();
-            use super::super::members::Target;
-            let id = match target {
-                Target::Error => return None,
-                Target::Other(id) if self.c.others[id].is_service() => Some(id),
-                _ => None,
-            };
-            if let Some(id) = id {
-                let sig = self.c.view_sig(id)?;
-                let comp = sig.comp()?;
-                let implements = self.c.program.comps[comp].implements.as_ref();
-                let of = implements.map(|i| i.service);
-                if of != Some(service) {
-                    let of = of.map(|of| self.c.program.services[of].name);
-                    let of = of.unwrap_or(Symbol::EMPTY);
-                    self.quietly(given);
-                    self.report(Diagnostic::error(
-                        "service.not_a_service",
-                        given.name,
-                        format!(
-                            "`{}` implements the service `{of}`, not `{wanted}`",
-                            sig.sig.name
-                        ),
-                    ));
-                    return None;
-                }
-                let props = self.service_values(&sig, given);
-                return Some(Provided { comp, props });
-            }
-        }
-        let _ = name;
-        self.report(
-            Diagnostic::error(
-                "service.not_a_service",
-                value.span,
-                format!("`provide {wanted} = …` takes an implementation of the service"),
-            )
-            .note(format!(
-                "`service Name for {wanted} {{ … }}` declares one, and `Name()` makes it"
-            )),
-        );
-        None
     }
 
     /// `x.reload()` for an `async computed`.

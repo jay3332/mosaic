@@ -5,6 +5,7 @@ use mosaic_syntax::ast::ItemKind;
 
 use super::*;
 use crate::style::Style;
+use crate::testing::TestFolder;
 
 /// A program of one file or several, each beginning with `# path`.
 fn workspace(files: &[(&str, &str)]) -> Workspace {
@@ -37,7 +38,7 @@ fn refused(workspace: &Workspace, what: &str, settings: &[(&str, &str)]) -> Stri
 }
 
 /// The tree without places and sizes.
-fn words(stage: &Stage) -> String {
+fn words(stage: &mut Stage) -> String {
     let lines = stage.tree().lines.into_iter().map(|line| {
         let view = mosaic_scene::Line {
             place: mosaic_scene::Place::Inline,
@@ -84,11 +85,58 @@ fn what_is_shown() {
         "{text}"
     );
     let text = refused(&small, "Box1", &[]);
-    assert!(text.contains("Box1"), "{text}");
+    assert!(
+        text.contains("`Box1` has type parameters")
+            && text.contains("Make a component that uses it"),
+        "{text}"
+    );
     let text = refused(&small, "other.mos", &[]);
     assert!(text.contains("no file `other.mos`"), "{text}");
     let text = refused(&small, "/one", &[]);
     assert!(text.contains("no `app`"), "{text}");
+
+    // Whoever makes a mistake in the only component wants to hear of the mistake.
+    for (broken, code) in [
+        ("component {\n  Text(\"one\")\n}\n", "syntax."),
+        ("Text(\"one\")\n", "syntax."),
+    ] {
+        let text = refused(&workspace(&[("one.mos", broken)]), "one.mos", &[]);
+        assert!(text.contains(code) && text.contains("one.mos:1:"), "{text}");
+    }
+    let nothing = workspace(&[
+        ("one.mos", ""),
+        ("box.mos", "component Box1<T> { Row() }\n"),
+    ]);
+    let text = refused(&nothing, "one.mos", &[]);
+    assert!(
+        text.contains("no component to show") && text.contains("component App {"),
+        "{text}"
+    );
+    let text = refused(&nothing, "box.mos", &[]);
+    assert!(text.contains("has type parameters"), "{text}");
+}
+
+#[test]
+fn what_is_shown_after_a_change() {
+    let app = "app A { window Main() { One() } }\n";
+    let one = "export component One { Text(\"one\") }\n";
+    let two = "export component Two { Text(\"two\") }\n";
+    let both = format!("{app}{one}");
+    let mut small = workspace(&[("a.mos", &both)]);
+    let whole = Subject::of_package(&small).unwrap();
+    let named = Subject::find(&small, "One").unwrap();
+    assert_eq!(whole, Subject::App(None));
+    small.set_modules(&[("a.mos", one)]);
+    assert_eq!(whole.after_change(&small, None).unwrap(), named);
+    small.set_modules(&[("a.mos", two)]);
+    let now = whole.after_change(&small, None).unwrap();
+    assert_eq!(now.to_string(), "Two");
+    // Somebody has named this one, so nothing takes its place.
+    assert_eq!(named.after_change(&small, Some("One")).unwrap(), named);
+    let several = "component One { Row() }\ncomponent Two { Row() }\n";
+    small.set_modules(&[("a.mos", several)]);
+    let failure = whole.after_change(&small, None).unwrap_err();
+    assert!(failure.message.contains("no `app`"), "{failure:?}");
 }
 
 const APP: &str = "\
@@ -110,17 +158,17 @@ fn addresses() {
     let app = workspace(&[("main.mos", APP)]);
     let mut first =
         Stage::of(Play::new(&app, &Subject::App(None), &Surroundings::default()).unwrap()).unwrap();
-    assert_eq!(words(&first), "First \"first\"");
+    assert_eq!(words(&mut first), "First \"first\"");
     assert_eq!(first.name(), "Places");
     assert_eq!(
         first.session().scene().window_size(),
         Size::new(300.0, 200.0)
     );
     let mut note = open_one(&app, "/note/7", &[]);
-    assert_eq!(words(&note), "Note \"note 7\"");
+    assert_eq!(words(&mut note), "Note \"note 7\"");
     assert_eq!(note.name(), "Places /note/7");
     assert_eq!(
-        words(&open_one(&app, "/files/a/b.txt", &[])),
+        words(&mut open_one(&app, "/files/a/b.txt", &[])),
         "Note \"note a/b.txt\""
     );
     let text = refused(&app, "/not/7", &[]);
@@ -145,7 +193,7 @@ fn errors_elsewhere_do_not_matter() {
     ];
     let mut small = workspace(&files);
     let mut good = open_one(&small, "Good", &[]);
-    assert_eq!(words(&good), "Text \"good\"");
+    assert_eq!(words(&mut good), "Text \"good\"");
     assert_eq!(good.notes().left_out, ["bad.mos", "uses_bad.mos"]);
     for what in ["Bad", "UsesBad"] {
         let text = refused(&small, what, &[]);
@@ -161,6 +209,56 @@ fn errors_elsewhere_do_not_matter() {
         files[2],
     ]);
     assert!(open_one(&small, "UsesBad", &[]).notes().left_out.is_empty());
+}
+
+/// What is wrong in `dishes.json` is wrong with the module that reads it, and with those that import this one.
+#[test]
+fn errors_in_files_with_data_belong_to_who_reads_them() {
+    let folder = TestFolder::package("export component Good { Text(\"good\") }\n");
+    folder.write(
+        "src/dishes.mos",
+        "export struct Dish { name: string }\nexport const dishes: List<Dish> = asset.value(\"dishes.json\")\n",
+    );
+    folder.write(
+        "src/shelf.mos",
+        "import dishes.{dishes}\nexport component Shelf { Column { for dish in dishes key dish.name { Text(dish.name) } } }\n",
+    );
+    folder.write("dishes.json", "[{ \"nome\": \"Rice\" }]");
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    let mut good = open_one(&workspace, "Good", &[]);
+    assert_eq!(words(&mut good), "Text \"good\"");
+    let left_out = good.notes().left_out;
+    assert!(
+        left_out.len() == 2
+            && left_out[0].ends_with("dishes.mos")
+            && left_out[1].ends_with("shelf.mos"),
+        "{left_out:?}"
+    );
+    // The same mistake can belong to several modules.
+    folder.write(
+        "src/tables.mos",
+        "import dishes.{Dish}\nexport const tables: List<Dish> = asset.value(\"dishes.json\")\n",
+    );
+    folder.write(
+        "src/again.mos",
+        "export struct Dish { name: string }\nexport const again: List<Dish> = asset.value(\"dishes.json\")\n",
+    );
+    assert!(workspace.refresh().unwrap());
+    let left_out = open_one(&workspace, "Good", &[]).notes().left_out;
+    assert_eq!(left_out.len(), 4, "{left_out:?}");
+
+    folder.write("dishes.json", "[{ \"name\": \"Rice\" }]");
+    assert!(workspace.refresh().unwrap(), "only a stage has checked it");
+    let mut shelf = open_one(&workspace, "Shelf", &[]);
+    assert!(words(&mut shelf).contains("Text \"Rice\""));
+
+    folder.write("dishes.json", "[{ \"nome\": \"Bread\" }]");
+    assert!(workspace.refresh().unwrap());
+    let text = refused(&workspace, "Shelf", &[]);
+    assert!(
+        text.starts_with("error[asset.content]") && text.contains("dishes.json:1:4"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -181,7 +279,8 @@ component Wrong {
     )]);
     let mut wrong = open_one(&small, "Wrong", &[("props", "{\"list\": [1]}")]);
     let stop = wrong.stop().unwrap();
-    assert_eq!(wrong.place(stop.span.unwrap()), "main.mos:7:18", "{stop:?}");
+    let place = stop.place.as_ref().map(ToString::to_string);
+    assert_eq!(place.as_deref(), Some("main.mos:7:18"), "{stop:?}");
     assert_eq!(wrong.notes().exit(), crate::Exit::Problem);
 
     let mut endless = open_one(&small, "Endless", &[]);
@@ -190,11 +289,11 @@ component Wrong {
     let stop = endless.stop().unwrap();
     assert_eq!(stop.code, "program.interrupted");
     assert!(stop.message.contains("doesn't end"), "{}", stop.message);
-    assert!(endless.place(stop.span.unwrap()).starts_with("main.mos:3:"));
+    assert_eq!(stop.place.unwrap().from.0, 3);
 }
 
 const PEOPLE: &str = "\
-struct Person { name: string  age: int }
+export struct Person { name: string, age: int }
 export component Row1 {
   property person: Person
   property note: string
@@ -215,9 +314,9 @@ fn what_nobody_gives_is_made_up() {
         "{made_up:?}"
     );
     assert!(
-        words(&stage).contains("Ana de Vries, hi, false"),
+        words(&mut stage).contains("Ana de Vries, hi, false"),
         "{}",
-        words(&stage)
+        words(&mut stage)
     );
     let mut again = open_one(&small, "Row1", &[("props", "{\"note\": \"hi\"}")]);
     assert_eq!(again.notes().made_up, made_up);
@@ -247,10 +346,18 @@ service Fine for http {
 fn nothing_gets_out() {
     let small = workspace(&[("main.mos", LETTERS)]);
     let mut stage = open_one(&small, "Letters", &[]);
-    assert!(words(&stage).contains("waiting"), "{}", words(&stage));
+    assert!(
+        words(&mut stage).contains("waiting"),
+        "{}",
+        words(&mut stage)
+    );
     assert_eq!(stage.unanswered(), ["GET https://example.com/letters"]);
-    let fine = open_one(&small, "Letters", &[("with", "http=Fine")]);
-    assert!(words(&fine).contains("there: 200"), "{}", words(&fine));
+    let mut fine = open_one(&small, "Letters", &[("with", "http=Fine")]);
+    assert!(
+        words(&mut fine).contains("there: 200"),
+        "{}",
+        words(&mut fine)
+    );
     let text = refused(&small, "Letters", &[("with", "http=Fin")]);
     assert!(
         text.contains("nothing called `Fin`") && text.contains("`Fine`"),
@@ -261,6 +368,59 @@ fn nothing_gets_out() {
         text.contains("no service `htp`") && text.contains("`http`"),
         "{text}"
     );
+    // A program gives such a value in a test, where it writes the service itself. Here nothing does.
+    let given = LETTERS.replace("for http {\n", "for http {\n  property status: int\n");
+    let small = workspace(&[("main.mos", &given)]);
+    let text = refused(&small, "Letters", &[("with", "http=Fine")]);
+    assert!(
+        text.contains("gives it a value for `status`, a `int`"),
+        "{text}"
+    );
+    let given = given.replace("status: int\n", "status: int = 200\n");
+    let small = workspace(&[("main.mos", &given)]);
+    let mut fine = open_one(&small, "Letters", &[("with", "http=Fine")]);
+    assert!(
+        words(&mut fine).contains("there: 200"),
+        "{}",
+        words(&mut fine)
+    );
+}
+
+/// A problem is where the view is written, also if it is the outermost one of its component. One of the library is where it is used.
+#[test]
+fn problems_are_told_where_they_are_written() {
+    // With numbers in these places, the checker says it already.
+    let source = "\
+app Small {
+  window Main { Shown() }
+}
+component Shown {
+  property height: px = 8px
+  Column(width: .fill, height: .fill) {
+    Around()
+    Button(on click => {}, height: self.height, min_height: 8px, pad: 0px) { \"Go\" }
+  }
+}
+component Around {
+  property size: px = 9px
+  Box(
+    width: size,
+    height: size,
+    label: \"Mark\",
+    role: .button,
+    on click => {},
+  )
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    for what in ["main.mos", "Shown"] {
+        let mut stage = open_one(&small, what, &[]);
+        let said = stage.notes().problems_text(Style::default());
+        let small: Vec<&str> = said.lines().filter(|line| line.contains("small")).collect();
+        assert_eq!(small.len(), 2, "{said}");
+        assert!(small[0].ends_with("main.mos:13:3"), "{said}");
+        assert!(small[1].ends_with("main.mos:8:5"), "{said}");
+    }
 }
 
 #[test]
@@ -281,32 +441,35 @@ export component A {
 ";
     let small = workspace(&[("main.mos", source)]);
     let mut usual = open_one(&small, "A", &[]);
-    assert!(words(&usual).contains("light"), "{}", words(&usual));
+    assert!(words(&mut usual).contains("light"), "{}", words(&mut usual));
     let mut dark = open_one(&small, "A", &[("dark", "")]);
     let light = |stage: &mut Stage| stage.session().picture().get(389, 1) & 0xff;
     assert!(light(&mut usual) > 200 && light(&mut dark) < 60);
     let mut old = open_one(&small, "A", &[("theme", "TerminalTheme"), ("dark", "")]);
     assert!(light(&mut old) < 60);
-    assert!(words(&dark).contains("dark"), "{}", words(&dark));
-    let large = open_one(&small, "A", &[("text-scale", "2")]);
-    let height = |stage: &Stage| match stage.tree().lines[1].view.place {
+    assert!(words(&mut dark).contains("dark"), "{}", words(&mut dark));
+    let mut large = open_one(&small, "A", &[("text-scale", "2")]);
+    let height = |stage: &mut Stage| match stage.tree().lines[1].view.place {
         mosaic_scene::Place::At(_, size) => size.height,
         _ => panic!(),
     };
     assert!(
-        height(&large) > 1.8 * height(&usual),
+        height(&mut large) > 1.8 * height(&mut usual),
         "{} and {}",
-        height(&large),
-        height(&usual)
+        height(&mut large),
+        height(&mut usual)
     );
-    let left = |stage: &Stage| match stage.tree().lines.last().unwrap().view.place {
+    let left = |stage: &mut Stage| match stage.tree().lines.last().unwrap().view.place {
         mosaic_scene::Place::At(at, _) => at.x,
         _ => panic!(),
     };
-    let arabic = open_one(&small, "A", &[("locale", "ar")]);
-    assert!(left(&arabic) > 300.0 && left(&usual) < 100.0);
-    let later = open_one(&small, "A", &[("time", "2030-01-02T03:04")]);
-    assert_ne!(words(&later), words(&usual));
+    let mut mirrored = open_one(&small, "A", &[("rtl", "")]);
+    assert!(left(&mut mirrored) > 300.0 && left(&mut usual) < 100.0);
+    // It has no Arabic, so it is in English for everybody.
+    let mut arabic = open_one(&small, "A", &[("locale", "ar")]);
+    assert_eq!(left(&mut arabic), left(&mut usual));
+    let mut later = open_one(&small, "A", &[("time", "2030-01-02T03:04")]);
+    assert_ne!(words(&mut later), words(&mut usual));
     let text = refused(&small, "A", &[("theme", "Nothing")]);
     assert!(text.contains("no theme `Nothing`"), "{text}");
 }
@@ -334,13 +497,25 @@ fn state_stays_after_an_edit() {
     let mut small = workspace(&[("main.mos", &source("Clicked"))]);
     let mut stage = open_one(&small, "Count", &[]);
     stage.session().act(&click()).unwrap();
-    assert!(words(&stage).contains("Clicked 1"), "{}", words(&stage));
+    assert!(
+        words(&mut stage).contains("Clicked 1"),
+        "{}",
+        words(&mut stage)
+    );
     small.set_modules(&[("main.mos", &source("Pressed"))]);
     stage.reload(&small).unwrap();
-    assert!(words(&stage).contains("Pressed 1"), "{}", words(&stage));
+    assert!(
+        words(&mut stage).contains("Pressed 1"),
+        "{}",
+        words(&mut stage)
+    );
     small.set_modules(&[("main.mos", "component Count { Text(1 + \"\") }")]);
     assert!(matches!(stage.reload(&small), Err(Refusal::Errors(_))));
-    assert!(words(&stage).contains("Pressed 1"), "{}", words(&stage));
+    assert!(
+        words(&mut stage).contains("Pressed 1"),
+        "{}",
+        words(&mut stage)
+    );
 }
 
 /// A component around the current route shows it, also by itself.
@@ -357,8 +532,8 @@ component Home { Text(\"home\") }
 component Frame { Column { Text(\"around\"); Router() } }
 ",
     )]);
-    let stage = open_one(&small, "Frame", &[]);
-    assert_eq!(words(&stage), "Column\nText \"around\"\nHome \"home\"");
+    let mut stage = open_one(&small, "Frame", &[]);
+    assert_eq!(words(&mut stage), "Column\nText \"around\"\nHome \"home\"");
     let stage = open_one(&small, "Home", &[]);
     assert_eq!(stage.play().program.app.as_ref().unwrap().routes.len(), 0);
 }
@@ -412,7 +587,7 @@ component Nothing { if false { Text(\"a\") } }
     let text = of("30").to_string();
     assert_eq!(text.matches("Text \"row").count(), 30, "{text}");
     // A cell and what is written in it are one line.
-    let cell = words(&open_one(&small, "Cell", &[]));
+    let cell = words(&mut open_one(&small, "Cell", &[]));
     assert_eq!(cell, "Row cell \"A1, 3\" text \"3\"");
     let nothing = Subject::find(&small, "Nothing").unwrap();
     let seen = Seen::look(&small, &nothing, &[Surroundings::default()]).unwrap();
@@ -439,6 +614,10 @@ fn components_of_the_library_are_whole() {
             if component.is_intrinsic || !component.generics.is_empty() || !item.exported {
                 continue;
             }
+            // The parts of a `Markdown` get a look with functions, which can't be made up.
+            if path.starts_with("std/ui/markdown_") {
+                continue;
+            }
             let subject = Subject::Component {
                 file: path.clone(),
                 name: component.name.name.to_string(),
@@ -456,4 +635,22 @@ fn components_of_the_library_are_whole() {
     }
     assert!(count > 40, "{count}");
     assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
+fn a_thousand_values_that_need_each_other() {
+    let mut source = "component App {\n  state v0 = 1\n  Text(\"$v1000\")\n".to_owned();
+    for i in 1..=1000 {
+        source += &format!("  computed v{i} = v{} + 1\n", i - 1);
+    }
+    source += "}\n";
+    let look = move || {
+        let mut stage = open_one(&workspace(&[("main.mos", &source)]), "App", &[]);
+        assert_eq!(stage.stop().map(|stop| stop.message), None);
+        let shown = words(&mut stage);
+        assert!(shown.contains("1001"), "{shown}");
+    };
+    // As the command does it.
+    let roomy = std::thread::Builder::new().stack_size(128 << 20);
+    roomy.spawn(look).unwrap().join().unwrap();
 }

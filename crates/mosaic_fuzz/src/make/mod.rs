@@ -12,6 +12,7 @@ pub mod expr;
 pub mod items;
 pub mod library;
 pub mod named;
+pub mod nested;
 pub mod own;
 pub mod parts;
 pub mod patterns;
@@ -40,6 +41,12 @@ pub struct Settings {
     pub stops: u32,
     /// Which features may be there.
     pub allowed: Features,
+    /// Whether programs may print how large views are and where. Some backends don't know.
+    pub measures: bool,
+    /// Whether every program has an optional of an optional, instead of none.
+    pub nested: bool,
+    /// Whether the test of a program with an interface says everything about each view after each step, for parts that show them.
+    pub watched: bool,
 }
 
 impl Default for Settings {
@@ -50,6 +57,9 @@ impl Default for Settings {
             mixing: 75,
             stops: 15,
             allowed: Features::all(),
+            measures: true,
+            nested: false,
+            watched: false,
         }
     }
 }
@@ -144,25 +154,32 @@ features! {
     services,
     /// Tasks, and `async computed`.
     tasks,
+    /// Work in the background. The targets that make programs don't have it yet, so it is left out where they are asked for.
+    works,
     /// Views in slots.
     slots,
     /// Text fields and checkboxes with `bind`.
     bindings,
     /// `watch`.
     watches,
-    /// Every form of `a ?? b` that is still an optional: `a` can be an optional in an optional, and `b`
-    /// `none`, an `if` or a `match`.
-    nested_none,
-    /// `m[k] = none` where the entries of `m` are optionals.
-    none_entries,
-    /// Statements in a block before its value, which has a refinement type.
-    refined_blocks,
     /// Styles, themes, motion and layers. Nothing that is printed depends on them.
     looks,
     /// Layout, themes, layers, focus, gestures and more whose behavior isn't predicted here. Four
     /// of ten programs with an interface have some, and the parts of Mosaic are compared with each
     /// other for them.
     scenes,
+}
+
+/// What a test says after each step about what is on the screen, besides what its script prints.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Watch {
+    /// Nothing.
+    #[default]
+    Nothing,
+    /// What each view says, where it is, and how it is painted. At the start and at the end, all pixels.
+    Views,
+    /// The same, while motion takes time and some passes after each step. Nobody has predicted that.
+    Moving,
 }
 
 /// A program with everything that is known about it.
@@ -178,6 +195,8 @@ pub struct Case {
     pub script: Vec<Action>,
     /// What it prints and how it ends, if that can be known without running it.
     pub expected: Option<(Vec<String>, End)>,
+    /// What the test says besides. That isn't in `expected`.
+    pub watch: Watch,
 }
 
 /// The program of a seed: every other one has an interface.
@@ -197,7 +216,10 @@ impl Case {
 
     /// Finds out again what the program does.
     pub fn predict(&mut self) {
-        self.expected = prediction(&self.program, self.app, &self.script);
+        self.expected = match self.watch {
+            Watch::Moving => None,
+            Watch::Nothing | Watch::Views => prediction(&self.program, self.app, &self.script),
+        };
     }
 }
 
@@ -269,8 +291,15 @@ pub struct Gen {
 
 /// Writes a program without an interface that does more than run it.
 pub fn pure(seed: u64, settings: Settings) -> Case {
-    let mut g = Gen::new(seed, settings);
-    g.pure_program()
+    let mut seed = seed;
+    loop {
+        let mut g = Gen::new(seed, settings);
+        let case = g.pure_program();
+        if nested::has_nested(&case.program) == settings.nested {
+            return case;
+        }
+        seed = g.rng.bits();
+    }
 }
 
 /// Writes a program with an interface and a script for it.
@@ -279,7 +308,18 @@ pub fn interface(seed: u64, settings: Settings) -> Case {
     // Few programs run for so long that even this crate gives up. Those are of no use.
     loop {
         let mut g = Gen::new(seed, settings);
-        if let Some(case) = g.interface_program() {
+        let case = g.interface_program();
+        if let Some(mut case) = case.filter(|c| nested::has_nested(&c.program) == settings.nested) {
+            if settings.watched {
+                case.watch = if g.chance(30) {
+                    Watch::Moving
+                } else {
+                    Watch::Views
+                };
+                if case.watch == Watch::Moving {
+                    case.expected = None;
+                }
+            }
             return case;
         }
         seed = g.rng.bits();

@@ -222,7 +222,9 @@ impl FormatReport {
 
     fn mistakes(&mut self, path: String, text: String, mistakes: Vec<Diagnostic>) {
         let file = self.sources.add(path, text);
-        self.problems.extend(mistakes.into_iter().map(|mut d| {
+        // Warnings don't keep a file from being formatted. `mosaic check` tells them.
+        let errors = mistakes.into_iter().filter(Diagnostic::is_error);
+        self.problems.extend(errors.map(|mut d| {
             let spans = [&mut d.span].into_iter();
             let spans = spans.chain(d.labels.iter_mut().map(|label| &mut label.span));
             let edits = d.fixes.iter_mut().flat_map(|fix| &mut fix.edits);
@@ -442,6 +444,17 @@ fix: run `mosaic fmt`
                 "{after:?}"
             );
         }
+    }
+
+    #[test]
+    fn only_what_keeps_a_file_from_being_formatted_is_said() {
+        // The braces are worth a warning, because `$` is missing, and so is the end.
+        let text = "func f(name: string) -> string = \"{name}\"\nfunc g() {\n";
+        let all = format_text(text).unwrap_err();
+        assert!(all.iter().any(|d| !d.is_error()), "{all:?}");
+        let report = check_text("a.mos", text);
+        assert!(!report.problems.is_empty());
+        assert!(report.problems.iter().all(Diagnostic::is_error));
     }
 
     #[test]

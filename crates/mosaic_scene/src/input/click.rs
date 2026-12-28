@@ -61,21 +61,35 @@ impl Scene {
         let id = self.nodes.id(ix);
         self.tell_with(id, EventId::Click, data, host);
         if let Some(ix) = self.there(id)
-            && let Value::Str(to) = self.value(ix, PropId::Href)
-            && let Some(Address::Inside(to) | Address::Outside(to)) = Address::read(&to)
+            && let Some(to) = self.address(ix)
         {
             self.asks.push(Ask::Open(to.into()));
         }
+    }
+
+    /// Whether a view is a link that is followed.
+    pub(super) fn leads_somewhere(&self, ix: u32) -> bool {
+        self.address(ix).is_some()
+    }
+
+    /// Where a view leads, if it is a link and leads anywhere.
+    fn address(&self, ix: u32) -> Option<String> {
+        let Value::Str(to) = self.value(ix, PropId::Href) else {
+            return None;
+        };
+        let (Address::Inside(to) | Address::Outside(to)) = Address::read(&to)?;
+        Some(to.to_owned())
     }
 
     /// A click by a key or by assistive technology.
     pub(super) fn click_without_pointer(
         &mut self,
         ix: u32,
+        kind: PointerKind,
         modifiers: Modifiers,
         host: &mut dyn Host,
     ) {
-        let data = self.pointer_at_middle(ix, Button::Primary, modifiers);
+        let data = self.pointer_at_middle(ix, kind, Button::Primary, modifiers);
         self.click(ix, &data, host);
     }
 
@@ -83,6 +97,7 @@ impl Scene {
     pub(super) fn pointer_at_middle(
         &self,
         ix: u32,
+        kind: PointerKind,
         button: Button,
         modifiers: Modifiers,
     ) -> EventData {
@@ -91,7 +106,7 @@ impl Scene {
             modifiers,
             ..Moment::default()
         };
-        let mut data = self.pointer_for(ix, (PointerKind::Mouse, 0), button, &now, 1);
+        let mut data = self.pointer_for(ix, (kind, 0), button, &now, 1);
         // Also if it is turned.
         let size = data.view_size;
         data.position = crate::Point::new(size.width / 2.0, size.height / 2.0);

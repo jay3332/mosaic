@@ -49,6 +49,8 @@ const VALUES: &[Look] = &[
     ("infinite", &["forever"]),
     ("alternate", &["back_and_forth"]),
     ("autoreverse", &["back_and_forth"]),
+    ("ltr", &["left_to_right"]),
+    ("rtl", &["right_to_left"]),
     ("vertical", &["y", "vertical"]),
     ("horizontal", &["x", "horizontal"]),
     ("numeric", &["number"]),

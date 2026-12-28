@@ -52,6 +52,10 @@ impl Parser<'_> {
         let next = self.nth_token(1);
         let named = !next.newline_before && next.kind.is_name();
         Some(match self.tok.kind {
+            T::Use if self.at_use_with_choice() => {
+                let (cond, rules) = self.use_with_choice("; ");
+                StyleKind::When { cond, rules }
+            }
             T::Use if named => {
                 self.bump();
                 StyleKind::Use(self.use_rest())
@@ -261,6 +265,7 @@ impl Parser<'_> {
                 self.grouped(open, diagnostic);
             }
             out.push(ThemeEntry::Token(self.theme_token(docs, open)));
+            self.eat(T::Comma);
             return;
         }
         if is_group {
@@ -314,7 +319,9 @@ impl Parser<'_> {
             let func = self.func(docs, modifiers);
             self.need_body(&func);
             out.push(ThemeEntry::Func(func));
-        } else if self.tok.kind.is_name() && (next.newline_before || next.kind == T::RBrace) {
+        } else if self.tok.kind.is_name()
+            && (next.newline_before || matches!(next.kind, T::RBrace | T::Comma))
+        {
             // `accent`, while typing.
             let name = self.ident();
             let binding = self.binding(name, &format!("`{}`", name.name));
@@ -324,6 +331,7 @@ impl Parser<'_> {
                 ty: None,
                 value: binding.value,
             }));
+            self.eat(T::Comma);
         }
     }
 

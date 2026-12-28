@@ -38,8 +38,14 @@ fn lathe(pieces: &[Vec<Ring>]) -> Mesh {
                     .push(vec3(ring.radius * sin, ring.y, ring.radius * cos));
                 let (out, up) = ring.normal;
                 parts.normals.push(vec3(out * sin, up, out * cos));
-                // At a tip all of a row is one point. Half a step keeps textures straight there.
-                parts.uvs.push([u, ring.v]);
+                // At a tip all of a row is one point. Half a step keeps textures straight there: to the right at an upper one,
+                // and to the left at a lower one.
+                let half = if ring.radius == 0.0 {
+                    0.5 / AROUND as f32
+                } else {
+                    0.0
+                };
+                parts.uvs.push([u + half.copysign(up), ring.v]);
             }
         }
         for (row, pair) in piece.windows(2).enumerate() {
@@ -59,7 +65,11 @@ fn lathe(pieces: &[Vec<Ring>]) -> Mesh {
 }
 
 /// Parts that were made here fit together.
-fn finish(parts: Parts) -> Mesh {
+fn finish(mut parts: Parts) -> Mesh {
+    if parts.indices.is_empty() {
+        // A mesh without a list of triangles would take all vertices in their order.
+        parts = Parts::default();
+    }
     Mesh::new(parts).unwrap_or_else(|_| {
         // Sizes that aren't numbers give nothing.
         Mesh::new(Parts::default()).expect("nothing is always right")
@@ -383,6 +393,33 @@ mod tests {
         }
     }
 
+    /// At a tip, the texture goes to the middle of what is on the other side of a triangle.
+    #[test]
+    fn straight_at_tips() {
+        for mesh in [
+            Mesh::sphere(1.0),
+            Mesh::capsule(1.0, 3.0),
+            Mesh::cone(0.0, 1.0, 2.0),
+            Mesh::cone(1.0, 0.0, 2.0),
+        ] {
+            let mut tips = 0;
+            for t in mesh.indices().as_chunks::<3>().0 {
+                let corners = t.map(|i| mesh.vertices()[i as usize]);
+                for i in 0..3 {
+                    let [tip, a, b] = [i, (i + 1) % 3, (i + 2) % 3].map(|i| corners[i]);
+                    // The middle of a flat end is no tip.
+                    let is_end = tip.uv[1] == 0.0 || tip.uv[1] == 1.0;
+                    if tip.at.x == 0.0 && tip.at.z == 0.0 && is_end {
+                        let middle = (a.uv[0] + b.uv[0]) * 0.5;
+                        assert!((tip.uv[0] - middle).abs() < 1e-6);
+                        tips += 1;
+                    }
+                }
+            }
+            assert!(tips >= AROUND, "{tips}");
+        }
+    }
+
     #[test]
     fn senseless_sizes() {
         for v in [f32::NAN, f32::INFINITY, -1.0, 0.0, 1e30] {
@@ -397,6 +434,13 @@ mod tests {
             ] {
                 assert!(mesh.vertices().iter().all(|p| p.at.is_finite()));
             }
+        }
+        for mesh in [
+            Mesh::sphere(-1.0),
+            Mesh::capsule(-1.0, 1.0),
+            Mesh::torus(-2.0, 0.5),
+        ] {
+            assert_eq!(mesh.triangles(), 0);
         }
     }
 }

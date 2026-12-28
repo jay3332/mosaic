@@ -1,7 +1,7 @@
 //! Pure intrinsics on known values.
 //!
-//! What gives different results on different backends, such as the case of letters outside of ASCII (which depends on the version of
-//! Unicode), is left to the program.
+//! What gives different results on different backends, such as the case of a few letters that depends on the version of Unicode, is left to the
+//! program.
 
 use std::sync::Arc;
 
@@ -13,8 +13,62 @@ use crate::{IntTy, Ty, const_intrinsics as c, intrinsics::normalized};
 /// Longest text and list made while compiling. Whoever has less time stops before that, because every item is work.
 pub(super) const LONGEST: usize = 10_000_000;
 
+/// Characters of which every version of Unicode from 10 to 17 says the same: whether they are letters, and their case. Those of most languages are
+/// here, with the signs and pictures that people write between them. What is missing is rare, or has changed.
+const SETTLED: [(char, char); 29] = [
+    ('\0', '\u{19a}'),
+    ('\u{19c}', '\u{263}'),
+    ('\u{296}', '\u{362}'),
+    ('\u{370}', '\u{55e}'),
+    ('\u{561}', '\u{587}'),
+    ('\u{589}', '\u{5ee}'),
+    ('\u{5f0}', '\u{7fc}'),
+    ('\u{8d4}', '\u{9fd}'),
+    ('\u{9ff}', '\u{b54}'),
+    ('\u{b56}', '\u{c03}'),
+    ('\u{c05}', '\u{c3b}'),
+    ('\u{c3d}', '\u{c5b}'),
+    ('\u{c5e}', '\u{cdb}'),
+    ('\u{cde}', '\u{cf2}'),
+    ('\u{cf4}', '\u{d03}'),
+    ('\u{d05}', '\u{d80}'),
+    ('\u{d82}', '\u{e85}'),
+    ('\u{ecf}', '\u{f81}'),
+    ('\u{f84}', '\u{1062}'),
+    ('\u{1100}', '\u{135e}'),
+    ('\u{1735}', '\u{180e}'),
+    ('\u{1e00}', '\u{2c2e}'),
+    ('\u{2c60}', '\u{312e}'),
+    ('\u{3130}', '\u{31ba}'),
+    ('\u{31c0}', '\u{4db5}'),
+    ('\u{4dc0}', '\u{9fea}'),
+    ('\u{ac00}', '\u{fbc1}'),
+    ('\u{fbc3}', '\u{ffff}'),
+    ('\u{1f000}', '\u{1faff}'),
+];
+
+fn is_settled(c: char) -> bool {
+    let mut ranges = SETTLED.iter();
+    ranges.any(|(first, last)| (*first..=*last).contains(&c))
+}
+
 fn i32_of(value: i128) -> Result<i32> {
     i32::try_from(value).map_err(|_| Stop::Unknown)
+}
+
+/// Whether the upper and lower case of each character are the same in Unicode 12.1, which is from 2019, and in 17. They are for all but 196,
+/// which got another case since then, or are new themselves.
+fn has_settled_cases(text: &str) -> bool {
+    !text.chars().any(|c| {
+        matches!(c, '\u{19b}' | '\u{264}' | '\u{1c89}'..='\u{1c8a}' | '\u{2c2f}' | '\u{2c5f}' | '\u{a7c0}'..='\u{a7dc}'
+            | '\u{a7f5}'..='\u{a7f6}' | '\u{10570}'..='\u{105bc}' | '\u{10d50}'..='\u{10d85}' | '\u{16ea0}'..='\u{16ed3}')
+    })
+}
+
+/// Whether the lower case of a text depends on what stands around a letter: `Σ` is `ς` at the end of a word, and what belongs to a word is another
+/// question for Unicode.
+fn has_sigma_in_word(text: &str) -> bool {
+    text.contains('Σ') && text != "Σ"
 }
 
 /// Clamps a position to `0..=count`.
@@ -54,7 +108,10 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             eval.go_through(s.len() / 16)?;
         }
     }
+    known_keys(eval, &name, &args)?;
     match (name.as_str(), args.as_slice()) {
+        // Where a picture of a text is depends on what runs the program. Whoever only wants to know which files it opens takes the name.
+        ("asset_address", [Str(name)]) if eval.files.is_some() => Ok(Str(name.clone())),
         ("panic", [Str(message)]) => {
             eval.why = Some(Why::Panic(message.to_string()));
             Err(Stop::Trap)
@@ -143,7 +200,7 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             Ok(Value::option(value.map(Char)))
         }
         ("char.is_space", [Char(a)]) => Ok(Value::Bool(c::is_space(*a))),
-        ("char.is_letter", [Char(a)]) if a.is_ascii() => Ok(Value::Bool(c::is_letter(*a))),
+        ("char.is_letter", [Char(a)]) if is_settled(*a) => Ok(Value::Bool(c::is_letter(*a))),
 
         ("string.count", [Str(s)]) => int(c::count(s)),
         ("string.chars", [Str(s)]) => {
@@ -163,8 +220,10 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             let found = c::index_of(s, part, i32_of(*from)?);
             Ok(Value::option(found.map(|i| Int(i as i128))))
         }
-        ("string.upper", [Str(s)]) if s.is_ascii() => Ok(Value::text(c::upper(s))),
-        ("string.lower", [Str(s)]) if s.is_ascii() => Ok(Value::text(c::lower(s))),
+        ("string.upper", [Str(s)]) if has_settled_cases(s) => Ok(Value::text(c::upper(s))),
+        ("string.lower", [Str(s)]) if has_settled_cases(s) && !has_sigma_in_word(s) => {
+            Ok(Value::text(c::lower(s)))
+        }
         ("string.replace", [Str(s), Str(part), Str(with)]) => {
             // Never more pieces than characters, each at most as long as `with`.
             if s.len().saturating_mul(with.len().max(1)) > LONGEST * 16 {
@@ -178,6 +237,23 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             Ok(Value::list(pieces.into_iter().map(Value::text).collect()))
         }
         ("string.trim", [Str(s)]) => Ok(Value::text(c::trim(s))),
+        ("string.to_bytes", [Str(s)]) => {
+            eval.go_through(s.len())?;
+            Ok(Value::bytes(s.as_bytes()))
+        }
+        ("string.from_bytes", [List(bytes)]) => {
+            eval.go_through(bytes.len())?;
+            let byte = |v: &Value| {
+                if let Int(b) = v {
+                    u8::try_from(*b).ok()
+                } else {
+                    None
+                }
+            };
+            let all: Option<Vec<u8>> = bytes.iter().map(byte).collect();
+            let found = String::from_utf8(all.ok_or(Stop::Unknown)?);
+            Ok(Value::option(found.ok().map(Value::text)))
+        }
 
         ("list.count", [List(items)]) => int(items.len()),
         ("set.count", [Set(items)]) => int(items.len()),
@@ -246,6 +322,14 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
     }
 }
 
+/// Fails if a function compares keys that aren't known.
+fn known_keys(eval: &Eval<'_>, name: &str, args: &[Value]) -> Result<()> {
+    if name.starts_with("map.") || name.starts_with("set.") {
+        args.iter().try_for_each(|arg| eval.whole(arg))?;
+    }
+    Ok(())
+}
+
 /// Calls an intrinsic that changes its first argument. Gives that and the result.
 pub(super) fn call_mut(
     eval: &mut Eval<'_>,
@@ -255,6 +339,8 @@ pub(super) fn call_mut(
 ) -> Result<(Value, Value)> {
     use Value::{Int, List, Map, Set};
     let name = normalized(name);
+    known_keys(eval, &name, std::slice::from_ref(&this))?;
+    known_keys(eval, &name, &args)?;
     let result = match (name.as_str(), &mut this, args.as_slice()) {
         ("list.push", List(items), [item]) => {
             eval.own(items)?;

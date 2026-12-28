@@ -13,6 +13,8 @@ const [NONE, LOOKING, WEBGPU, WEBGL] = [0, 1, 2, 3];
 // Items in a row of a texture, and in a group. The shaders say the same.
 const ROW = 2048;
 const GROUP = 64;
+// Stands after the numbers that come from a card with WebGL. If the context is lost, browsers give zeros, and only say later that it is.
+const MARK = 0x6d6f7361;
 
 // Things with numbers, which are used again. 0 is none.
 class Slots {
@@ -39,15 +41,17 @@ class WebGpu {
   step = GROUP;
   latency = Infinity;
   isLost = false;
-  last = 0;
-  // Small buffers for numbers, stops, and for reading these.
-  spare = { numbers: [], least: [], word: [] };
+  // Small buffers for numbers, stops, and for reading these, and marks for the beginning and the end.
+  spare = { numbers: [], least: [], word: [], marks: [] };
 
   static async open() {
     const adapter = await navigator.gpu?.requestAdapter();
     if (!adapter) throw new Error('there is no WebGPU');
     const { maxBufferSize, maxStorageBufferBindingSize } = adapter.limits;
-    const device = await adapter.requestDevice({ requiredLimits: { maxBufferSize, maxStorageBufferBindingSize } });
+    const device = await adapter.requestDevice({
+      requiredFeatures: ['timestamp-query'].filter((name) => adapter.features.has(name)),
+      requiredLimits: { maxBufferSize, maxStorageBufferBindingSize },
+    });
     const card = new WebGpu(device);
     const { vendor, architecture, device: model, description } = adapter.info ?? {};
     card.name = ['WebGPU', vendor, architecture, model, description].filter(Boolean).join(' ');
@@ -77,8 +81,22 @@ class WebGpu {
 
   small(kind) {
     const { COPY_DST, COPY_SRC, MAP_READ, STORAGE, UNIFORM } = GPUBufferUsage;
-    const usage = { numbers: UNIFORM | COPY_DST, least: STORAGE | COPY_SRC | COPY_DST, word: MAP_READ | COPY_DST }[kind];
-    return this.spare[kind].pop() ?? this.device.createBuffer({ size: kind === 'numbers' ? 256 : 4, usage });
+    // After the word there are the two marks.
+    const [size, usage] = {
+      numbers: [256, UNIFORM | COPY_DST],
+      least: [4, STORAGE | COPY_SRC | COPY_DST],
+      word: [24, MAP_READ | COPY_DST],
+    }[kind];
+    return this.spare[kind].pop() ?? this.device.createBuffer({ size, usage });
+  }
+
+  // Marks for the beginning and the end of some work, if the card has a clock.
+  marks() {
+    const { device } = this;
+    if (!device.features.has('timestamp-query')) return undefined;
+    const usage = GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC;
+    const make = () => ({ querySet: device.createQuerySet({ type: 'timestamp', count: 2 }), all: device.createBuffer({ size: 16, usage }) });
+    return this.spare.marks.pop() ?? make();
   }
 
   program(text, lists, result) {
@@ -124,33 +142,43 @@ class WebGpu {
     const work = { state: WAITING };
     device.pushErrorScope('out-of-memory');
     device.pushErrorScope('validation');
+    const marks = this.marks();
+    const timestampWrites = marks && { querySet: marks.querySet, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 };
     device.queue.writeBuffer(uniform, 0, numbers);
     device.queue.writeBuffer(least, 0, new Uint32Array([0xffffffff]));
     const all = [uniform, least, out.all, ...lists.map((list) => list.all)];
     const entries = all.map((buffer, binding) => ({ binding, resource: { buffer } }));
     const encoder = device.createCommandEncoder();
-    const pass = encoder.beginComputePass();
+    const pass = encoder.beginComputePass({ timestampWrites });
     pass.setPipeline(program.pipeline);
     pass.setBindGroup(0, device.createBindGroup({ layout: program.layout, entries }));
     pass.dispatchWorkgroups(Math.ceil(numbers[1] / GROUP));
     pass.end();
+    if (marks) {
+      encoder.resolveQuerySet(marks.querySet, 0, 2, marks.all, 0);
+      encoder.copyBufferToBuffer(marks.all, 0, word, 8, 16);
+    }
     this.bring(encoder, least, 0, 4, word);
     const problems = Promise.all([device.popErrorScope(), device.popErrorScope()]);
     this.finish(work, async () => {
       await word.mapAsync(GPUMapMode.READ);
-      const now = performance.now();
-      work.time = now - Math.max(work.since, this.last);
-      this.last = now;
       const problem = (await problems).find(Boolean);
       if (problem) throw problem;
-      let [at] = new Uint32Array(word.getMappedRange());
+      const all = word.getMappedRange();
+      const [at] = new Uint32Array(all);
+      if (marks) {
+        // Browsers round times to a tenth of a millisecond, and they must not be too short.
+        const [first, last] = new BigUint64Array(all, 8);
+        if (last >= first) work.time = Number(last - first) / 1e6 + 0.1;
+        this.spare.marks.push(marks);
+      }
       word.unmap();
       if (at !== 0xffffffff) {
         work.stopped = at;
         // The stop is in place of the result.
         this.bring(device.createCommandEncoder(), out.all, 4 * at * program.result, 4, word);
         await word.mapAsync(GPUMapMode.READ);
-        work.words = new Uint32Array(word.getMappedRange().slice(0));
+        work.words = new Uint32Array(word.getMappedRange().slice(0, 4));
         word.unmap();
       }
       this.spare.numbers.push(uniform);
@@ -163,10 +191,10 @@ class WebGpu {
   read(buffer) {
     const { device } = this;
     const { size } = buffer;
-    const work = { state: WAITING };
     device.pushErrorScope('out-of-memory');
     device.pushErrorScope('validation');
     const here = device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const work = { state: WAITING, end: () => here.destroy() };
     this.bring(device.createCommandEncoder(), buffer.all, 0, size, here);
     const problems = Promise.all([device.popErrorScope(), device.popErrorScope()]);
     this.finish(work, async () => {
@@ -175,14 +203,12 @@ class WebGpu {
       if (problem) throw problem;
       // It stays mapped until the program has taken it.
       work.words = new Uint32Array(here.getMappedRange());
-      work.end = () => here.destroy();
     });
     return work;
   }
 
   // Remembers what becomes of work.
   finish(work, all) {
-    work.since = performance.now();
     all().then(
       () => (work.state = DONE),
       (error) => {
@@ -212,17 +238,25 @@ class WebGl {
   step = ROW;
   latency = Infinity;
   why = 'the graphics card was reset';
+  // Whether the numbers of some work never came.
+  isGone = false;
+  // How often the times of the clock were wrong.
+  stumbles = 0;
 
   static async open() {
     const gl = new OffscreenCanvas(1, 1).getContext('webgl2', { alpha: false, antialias: false, depth: false });
     if (!gl) throw new Error('there is no WebGL 2');
     const card = new WebGl(gl);
+    // Returns to the browser for a moment. With `setTimeout` that would take 4 ms, or a second in a page that nobody sees.
+    const { port1, port2 } = new MessageChannel();
+    const pause = () => new Promise((resolve) => ((port1.onmessage = resolve), port2.postMessage(0)));
     for (let i = 0; i < 3; i++) {
       const before = performance.now();
       const work = { sync: card.fence() };
-      while (card.look(work) === WAITING) await new Promise((resolve) => setTimeout(resolve));
+      while (card.look(work) === WAITING) await pause();
       card.latency = Math.min(card.latency, performance.now() - before);
     }
+    port1.close();
     return card;
   }
 
@@ -231,6 +265,7 @@ class WebGl {
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     this.name = `WebGL 2 ${gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`;
     this.most = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    this.clock = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     this.frame = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.frame);
     gl.bindVertexArray(gl.createVertexArray());
@@ -250,7 +285,7 @@ void main() {
   }
 
   get isLost() {
-    return this.gl.isContextLost();
+    return this.isGone || this.gl.isContextLost();
   }
 
   link(text) {
@@ -316,18 +351,22 @@ void main() {
     if (error && error !== gl.CONTEXT_LOST_WEBGL) throw new Error(`WebGL has the error ${error}`);
   }
 
-  buffer(words, items) {
-    const height = Math.max(Math.ceil(items / ROW), 1);
-    if (height > this.most) throw new Error('a list is too long for the graphics card');
-    const planes = Array.from({ length: Math.ceil(words / 4) }, () => this.texture(words, height));
-    const buffer = { words, items, height, planes };
+  // Gives textures that were just made, or none of them if there is no memory for all.
+  made(planes) {
     try {
       this.check();
     } catch (error) {
-      this.free(buffer);
+      this.free({ planes });
       throw error;
     }
-    return buffer;
+    return planes;
+  }
+
+  buffer(words, items) {
+    const height = Math.max(Math.ceil(items / ROW), 1);
+    if (height > this.most) throw new Error('a list is too long for the graphics card');
+    const planes = this.made(Array.from({ length: Math.ceil(words / 4) }, () => this.texture(words, height)));
+    return { words, items, height, planes };
   }
 
   write({ words, items, planes }, from) {
@@ -348,6 +387,8 @@ void main() {
       const rest = items - whole * ROW;
       if (rest) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, whole, rest, 1, format, gl.UNSIGNED_INT, all, whole * ROW * width);
     });
+    // Some drivers only look for the memory now. Kernels must not read a list that never arrived.
+    this.check();
   }
 
   free({ planes }) {
@@ -377,8 +418,10 @@ void main() {
   pack(x, y, width, height, format, size) {
     const { gl } = this;
     const pixels = gl.createBuffer();
+    const length = 4 * size * width * height;
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pixels);
-    gl.bufferData(gl.PIXEL_PACK_BUFFER, 4 * size * width * height, gl.STREAM_READ);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, length + 4, gl.STREAM_READ);
+    gl.bufferSubData(gl.PIXEL_PACK_BUFFER, length, new Uint32Array([MARK]));
     gl.readPixels(x, y, width, height, format, gl.UNSIGNED_INT, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     return pixels;
@@ -386,12 +429,13 @@ void main() {
 
   unpack(pixels, words) {
     const { gl } = this;
-    const all = new Uint32Array(words);
+    const all = new Uint32Array(words + 1);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pixels);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, all);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     gl.deleteBuffer(pixels);
-    return all;
+    if (all[words] !== MARK) this.isGone = true;
+    return all.subarray(0, words);
   }
 
   fence() {
@@ -401,17 +445,30 @@ void main() {
     return sync;
   }
 
+  // How many milliseconds the card worked, if that is known and right. Nobody waits for it.
+  time(query, stumbles) {
+    const { gl, clock } = this;
+    if (gl.getParameter(clock.GPU_DISJOINT_EXT)) this.stumbles++;
+    const isRight = stumbles === this.stumbles && gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE);
+    const time = isRight ? gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6 : 0;
+    gl.deleteQuery(query);
+    return time;
+  }
+
   run({ program, numbers: place }, numbers, lists, out) {
-    const { gl } = this;
+    const { gl, clock, stumbles } = this;
     const row = numbers[0] / ROW;
     const rows = Math.ceil(numbers[1] / ROW);
     if (!this.stops || this.stops.height < out.height) {
-      if (this.stops) [this.stops.all, this.stops.found].forEach(({ texture }) => gl.deleteTexture(texture));
-      // The other one only needs its first column.
-      this.stops = { height: out.height, all: this.texture(1, out.height), found: this.texture(4, out.height) };
-      this.check();
+      if (this.stops) this.free(this.stops);
+      this.stops = null;
+      // The second one only needs its first column.
+      const planes = this.made([1, 4].map((words) => this.texture(words, out.height)));
+      this.stops = { height: out.height, planes };
     }
-    const { all: stops, found } = this.stops;
+    const [stops, found] = this.stops.planes;
+    const query = clock && gl.createQuery();
+    if (query) gl.beginQuery(clock.TIME_ELAPSED_EXT, query);
     gl.useProgram(program);
     gl.uniform4uiv(place, numbers);
     this.source(lists.flatMap((list) => list.planes.map((plane) => plane.texture)));
@@ -424,8 +481,10 @@ void main() {
     gl.viewport(0, row, 1, rows);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     const pixels = this.pack(0, row, 1, rows, gl.RGBA_INTEGER, 4);
+    if (query) gl.endQuery(clock.TIME_ELAPSED_EXT);
     this.check();
     const end = (work) => {
+      if (query) work.time = this.time(query, stumbles);
       const all = this.unpack(pixels, 4 * rows);
       const y = all.findIndex((why, i) => i % 4 === 0 && why) / 4;
       if (y >= 0) {
@@ -433,7 +492,7 @@ void main() {
         work.words = all.subarray(4 * y, 4 * y + 1);
       }
     };
-    return { sync: this.fence(), end, pixels: [pixels] };
+    return { sync: this.fence(), end, pixels: [pixels], query };
   }
 
   read({ words, items, planes, height }) {
@@ -473,13 +532,14 @@ void main() {
     work.sync = null;
     work.end?.(work);
     work.end = null;
-    return DONE;
+    return this.isLost ? LOST : DONE;
   }
 
+  // What is gone already may be named again.
   forget(work) {
-    if (!work.sync) return;
     this.gl.deleteSync(work.sync);
     work.pixels.forEach((pixels) => this.gl.deleteBuffer(pixels));
+    if (work.query) this.gl.deleteQuery(work.query);
   }
 
   close() {
@@ -490,6 +550,10 @@ void main() {
 export function connect(only) {
   const compute = { imports: {}, memory: null, card: null };
   let state = NONE;
+  // Whether nothing was found, which nobody knows yet.
+  let hasFailed = false;
+  // Whether a `Compute` has the card. Only one can: it gives it back when it goes away, and nobody else could tell its lists from others.
+  let isTaken = false;
   // Goes up when a card is given back, so that one that is found later isn't used.
   let round = 0;
   let why = '';
@@ -527,15 +591,26 @@ export function connect(only) {
     if (mine !== round) return;
     why = problem;
     state = NONE;
+    hasFailed = true;
   };
   Object.assign(compute.imports, {
     mc_now: () => performance.now(),
-    // Looks for a card if nobody does: which kind it is, or 0 if there is none.
+    // Gives a card to a `Compute`: which kind it is, or 0 if there is none for it. Looks for one if nobody does.
     mc_open() {
-      if (state === NONE && !compute.card) {
+      if (isTaken) {
+        why = 'another `Compute` of this page has the graphics card';
+        return NONE;
+      }
+      if (hasFailed) {
+        // Who asks again wants another try.
+        hasFailed = false;
+        return NONE;
+      }
+      if (state === NONE) {
         state = LOOKING;
         look();
       }
+      isTaken = state === WEBGPU || state === WEBGL;
       return state;
     },
     mc_state: () => state,
@@ -544,6 +619,7 @@ export function connect(only) {
       compute.card?.close();
       compute.card = null;
       state = NONE;
+      isTaken = false;
     },
     mc_is_lost: () => Number(!compute.card || compute.card.isLost),
     mc_latency: () => compute.card.latency,
@@ -554,7 +630,11 @@ export function connect(only) {
     mc_program: (text, length, lists, count, result) =>
       attempt(() => slots.programs.add(compute.card.program(read(text, length), [...view(lists, count)], result))),
     mc_buffer: (words, items) => attempt(() => slots.buffers.add(compute.card.buffer(words, items))),
-    mc_write: (buffer, at, count) => attempt(() => compute.card.write(slots.buffers.get(buffer), view(at, count))),
+    mc_write: (buffer, at, count) =>
+      attempt(() => {
+        compute.card.write(slots.buffers.get(buffer), view(at, count));
+        return 1;
+      }),
     mc_free: (buffer) => attempt(() => compute.card.free(slots.buffers.take(buffer))),
     mc_run: (program, numbers, count, lists, length, out) =>
       attempt(() => {
@@ -563,13 +643,19 @@ export function connect(only) {
         return slots.work.add(work);
       }),
     mc_read: (buffer) => attempt(() => slots.work.add(compute.card.read(slots.buffers.get(buffer)))),
-    // Whether work is done. Afterwards the other functions say what became of it.
+    // Whether work is done. Afterwards the other functions say what became of it. What failed keeps its number until it is forgotten.
     mc_answer(ticket) {
       const work = slots.work.get(ticket);
-      const state = compute.card.isLost ? LOST : compute.card.look(work);
-      if (state === WAITING) return state;
-      why = work.why ?? '';
-      last = slots.work.take(ticket);
+      let state = LOST;
+      try {
+        if (!compute.card.isLost) state = compute.card.look(work);
+      } catch (error) {
+        // Such as no memory for the numbers here.
+        state = REFUSED;
+        work.why = String(error.message || error);
+      }
+      if (state === DONE) last = slots.work.take(ticket);
+      else if (state !== WAITING) why = work.why ?? '';
       return state;
     },
     mc_stopped: () => last.stopped ?? -1,

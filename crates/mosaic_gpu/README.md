@@ -14,7 +14,8 @@ Programs with `mosaic_shell` use its feature `gpu`: `mosaic_shell::gpu::Graphics
 
 Loading a driver and compiling the shaders can take half a second. `Prepared::new` does both on any thread, and `Gpu::prepared` uses the result, so that
 `mosaic_shell` can open windows with pixels at once and change them when it is done. With Metal the result is the graphics processor itself; with OpenGL it is
-the compiled programs, if the driver gives them away.
+the compiled programs, if the driver gives them away. On a computer with two graphics processors each may have another driver, so it is told whether
+windows are those of X11 or of Wayland.
 
 ## How it paints
 
@@ -45,7 +46,10 @@ the compiled programs, if the driver gives them away.
 `Device` is what lies underneath: buffers, textures, pipelines and passes, with depth, multisampling, mipmaps, indices and large numbers for shaders and
 3D views. `gl` implements it for OpenGL ES 3.0, OpenGL 3.3 and WebGL 2 with one set of shaders. It loads its 69 functions by name and needs no extension,
 but uses those for resets and for painting on 16-bit numbers. `metal` implements it for macOS and iOS. `build.rs` translates the same shaders for it, so there is
-only one version of them to change, and the system compiles them when they are first used.
+only one version of them to change, and the system compiles them when they are first used. `vulkan` implements it for Linux and Windows, from version 1.3 on.
+It is only there with the feature `vulkan`, and only used if `MOSAIC_RENDERER=vulkan` is in the environment, for pictures that aren't shown. Its shaders are
+`src/shaders/packed.spv`: after each change of a shader, `python3 ci/spirv.py <folder with glslang, spirv-opt and spirv-val>` writes that file again, and a
+test says when somebody has forgotten it.
 
 | System | Context | Where |
 | --- | --- | --- |
@@ -93,6 +97,49 @@ program runs, compiling the shaders adds about 170 ms, and 270 ms at the first b
 
 With a part of a frame's name as an argument, the example paints that frame a thousand times without a driver, for profilers.
 
+With OpenGL on an RTX PRO 6000 Blackwell Max-Q (driver 580.159.04) and a Xeon w5-2465X, 25 December 2026. Middle values of 60 frames, 60 in a second, in
+milliseconds: the processor until the driver has everything (commands), the card by its own clock (`GL_TIME_ELAPSED`), and `mosaic_paint` with one thread, in
+turns. The program had 12 threads with low priority and at most a third of the card. The system saw the card at 345 of 2,280 MHz in the middle for the small
+window, and at 1,102 for the large one, but mostly between two frames: at which clock it worked isn't known.
+
+| Frame | 1920 x 1080: commands | The card | `mosaic_paint` | 3840 x 2160: commands | The card | `mosaic_paint` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| The same again | 0.38 | 0.013 | 3.86 | 1.11 | 0.058 | 16.9 |
+| A list scrolls | 0.17 | 0.0033 | 0.29 | 0.41 | 0.0033 | 0.48 |
+| One card changes | 0.17 | 0.0035 | 0.16 | 0.40 | 0.0035 | 0.35 |
+| A box moves | 0.17 | 0.0033 | 0.44 | 0.42 | 0.0039 | 0.43 |
+| All at half opacity | 0.52 | 0.030 | 4.95 | 1.30 | 0.12 | 21.7 |
+| All blurred by 6 pixels | 0.76 | 0.074 | 13.2 | 1.25 | 0.24 | 84.4 |
+| All blurred by 30 pixels | 0.72 | 0.072 | 12.2 | 1.28 | 0.32 | 64.0 |
+| A bar that blurs what is behind it | 0.76 | 0.041 | 4.32 | 1.28 | 0.14 | 19.0 |
+
+So small changes cost the processor about the same with both, and whole windows, layers and blurs cost it 6 to 70 times less with a card. The spreads, frames
+without a pause and starts at 3840 by 2160 are in [`bench/machines`](../../bench/machines/linux-xeon-w5-2465x.md).
+
+Ten starts there with a window of 1920 by 1080 (`--example bench start`). Times in milliseconds, memory in MB after the first blur:
+
+|  | Another thread | Connecting | First frame | First blur | Memory in MB, its own part | On the card |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| The card, and its driver has kept nothing |  | 285 | 3.45 | 233 | 130, 129 | 53 |
+| The card, and its driver has kept the shaders |  | 80.2 | 3.65 | 3.96 | 52, 52 | 53 |
+| The same, prepared by a thread: nothing was kept | 536 | 42.2 | 3.53 | 5.76 | 119, 118 | 53 |
+| Prepared by a thread, and the shaders were kept | 102 | 36.8 | 3.42 | 3.97 | 55, 54 | 53 |
+| `mosaic_paint` |  |  | 6.93 | 14.5 | 20, 19 |  |
+
+`--example effect` paints `examples/glass.mos` at 1920 by 1080, where functions of the program compute most pixels. In milliseconds, on the same machine:
+
+|  | Least | Middle | By the clock of the card |
+| --- | ---: | ---: | ---: |
+| The interpreter, one thread, everything | 3,752 | 4,013 |  |
+| The interpreter, one thread, the round glass | 48.2 | 49.4 |  |
+| The card, the first frame, if the driver has kept nothing | 2,214 | 3,244 |  |
+| The card, the first frame, if it has kept the shaders | 19.0 | 28.4 |  |
+| The card, everything, until it is painted | 0.12 | 0.15 | 0.079 |
+| The card, the round glass, until it is painted | 0.032 | 0.032 | 0.0092 |
+
+So an effect over a whole window needs a card, and its first frame takes 2 to 3 s once, until the driver has compiled the shaders. The first frames are from ten
+starts for each row, and everything until it is painted from 21. Programs that `mosaic build` makes weren't measured.
+
 What it adds to a program with the software renderer, at `opt-level = "z"`, with fat LTO, one codegen unit, `panic = "abort"`, stripped, with everything of
 `Painter` in use, but without `mosaic_shell`:
 
@@ -101,6 +148,17 @@ What it adds to a program with the software renderer, at `opt-level = "z"`, with
 | Linux x86-64 | 407,792 | 534,248 | 126,456 |
 | macOS arm64 | 402,608 | 520,448 | 117,840 |
 | WebAssembly | 93,922 | 222,529 | 128,607, compressed 57,679 |
+
+## Card or processor
+
+Today `mosaic_shell` changes every window to the card as soon as that is ready. By these numbers it should do this instead:
+
+- **Begin with `mosaic_paint`**, as it does. Its first frame takes 7 ms, and connecting to a card 80 to 285 ms.
+- **Get the card ready when a window needs it**: when frames of `mosaic_paint` took more than a quarter of the time between two pictures (4 ms at 60 Hz) several
+  times, or when there is an effect, a 3D view or a blur. Every other window saves 35 MB of memory (100 if the driver had to compile), 53 to 125 MB on the card,
+  and 0.1 to 0.5 s of another thread at each start. It still has each picture in time, though a whole one takes up to 4 ms of the processor instead of 0.4.
+- **Change while nothing moves.** The thread that paints still needs about 40 ms to connect, which is two or three pictures.
+- **Never take an emulated card**, as it does.
 
 ## Tests
 
@@ -116,20 +174,26 @@ CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn booted" cargo test
 | --- | --- |
 | `pictures` | Compares all scenes of `mosaic_paint` and random pictures with the software renderer |
 | `frames` | Paints parts of windows, counts allocations, loses the context |
-| `device` | Uses what 3D views need, and textures of the program among other views |
+| `device` | Uses what 3D views need, and textures of the program among other views. With Mesa it looks whether freed memory is given back |
 | `programs` | Compares functions as shaders with the interpreter: clips, layers, turned, effects, stops, refused shaders. `programs.glsl` has the texts for browsers, and `MOSAIC_BLESS=1` writes it again after `mosaic_shader` has changed |
-| `torture` | Compares random sequences of all calls, with awkward numbers. What is wrong is made as short as possible and printed |
+| `prepared` | A graphics processor that another thread got ready paints the same |
+| `sessions` | Programs in the interpreter with drawings that have `pixel` show the same with a card |
+| `torture` | Compares random sequences of all calls, with awkward numbers. What is wrong is made as short as possible and printed. Nothing old may be seen: pictures after others in white, black and faint colors are the same to the last bit |
 | `limits` | Full atlases, thousands of clips and layers, all sizes, NaN, pictures longer than a texture, a refused shader, a context lost at any call, memory after huge frames, leaks over thousands of frames |
+| `vulkan` | All of these but `prepared` again, with the device for Vulkan. Without a driver it takes SwiftShader from Chrome |
 | `windows` | On macOS and iOS, without showing any: two windows that change their size, have none, and miss frames show the newest picture |
-| `x11` | Changes the size of a window before the program knows. Needs `Xvfb` |
+| `x11` | Changes the size of a window before the program knows, also with OpenGL 3.3, and prepares the driver that windows have. Needs `Xvfb` |
 
 `torture` and `limits` check for errors after every call of OpenGL, fill new textures with noise, and refuse what other drivers might. Variables:
 
 - `MOSAIC_RANDOM=100000` takes more pictures, and `MOSAIC_FIRST=5000000` other ones. One alone is
-  `MOSAIC_FIRST=<number> cargo test -p mosaic_gpu --test torture one_picture -- --ignored --nocapture`.
+  `MOSAIC_FIRST=<number> cargo test -p mosaic_gpu --test torture one_picture -- --ignored --nocapture`. With `MOSAIC_RANDOM=<count>`, it is painted once more
+  after that many before it, which shows whether something of them stays behind.
 - `MOSAIC_FRAMES=10000` looks for leaks for longer.
 - `MOSAIC_PICTURES=<folder>` saves what is painted.
 - `GALLIUM_DRIVER=softpipe` takes another renderer of Mesa, and `MESA_GLES_VERSION_OVERRIDE=2.0` makes it use OpenGL 3.3.
+- `VK_ICD_FILENAMES` chooses the driver for Vulkan, and `VK_LAYER_PATH` says where the validation layer is. If that is there, everything that it says is a
+  failure.
 
 In a browser, with as many random pictures as the last argument says:
 
@@ -145,6 +209,6 @@ The mean difference over the random pictures is 0.006 of 255 with Mesa, and 0.02
 - Corners of shapes hardly larger than a pixel differ by up to 25 of 255.
 - Blurs differ by up to 4 of 255: both renderers approximate it.
 
-The only real graphics processor that has run this is that of an M1 Max. The others were llvmpipe, SwiftShader and the simulator of iOS. Look at one from every
-vendor first: gaps between neighboring shapes, text while it
+The real graphics processors that have run this are that of an M1 Max and an RTX PRO 6000 of NVIDIA, the second one without a window. The others were llvmpipe,
+SwiftShader and the simulator of iOS. Look at one from every vendor first: gaps between neighboring shapes, text while it
 moves, resizing, sleep and wake (the context may be lost), two displays, and the energy it takes.

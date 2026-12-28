@@ -399,7 +399,7 @@ impl Drawer<'_> {
         true
     }
 
-    fn put_part(&mut self, x: i32, y: i32, letter: char, color: u32, opacity: f32) {
+    pub(super) fn put_part(&mut self, x: i32, y: i32, letter: char, color: u32, opacity: f32) {
         if letter != ' ' {
             self.put(x, y, letter as u32, color, opacity);
             if let Some(cell) = self.grid.get_mut(x, y) {

@@ -3,24 +3,27 @@
 use std::collections::{HashMap, HashSet};
 use std::ptr;
 
+use mosaic_scene::Scene;
+
 use super::random::Random;
 use super::{
-    At, Code, Inst, MOMENTS, Tests, Trap, busy, do_what_is_left, endless, mos_test_clock_of, state,
+    At, Code, Inst, MOMENTS, Tests, Trap, busy, do_what_is_left, endless, mos_test_clock_for,
+    mos_test_clock_of, state,
 };
 use crate::abi::Op;
 use crate::core::mos_finished;
 use crate::ops::Ticket;
-use crate::runtime::with;
+use crate::runtime::{at_work, with};
 
 /// Time between two frames of a `TestClock`, in ms.
-const TEST_FRAME: f64 = 16.0;
+pub(super) const TEST_FRAME: f64 = 16.0;
 
 /// A task that waits for a time.
 struct Timer {
     clock: *const Inst,
     due: f64,
     ticket: Ticket,
-    /// It gets the time since the frame before.
+    /// It gets the time from the call to the frame.
     is_frame: bool,
 }
 
@@ -49,7 +52,7 @@ impl Clocks {
         self.forget_dropped();
         let timed: HashSet<Ticket> = self.timers.iter().map(|timer| timer.ticket).collect();
         with(|rt| {
-            let frames: HashSet<Ticket> = rt.ops.frames.iter().map(|(ticket, _)| *ticket).collect();
+            let frames: HashSet<Ticket> = rt.ops.frames.iter().map(|wait| wait.ticket).collect();
             (rt.ops.all())
                 .filter(|ticket| !timed.contains(ticket) && !frames.contains(ticket))
                 .min()
@@ -78,6 +81,13 @@ fn clock_of(window: usize) -> *const Inst {
     unsafe { mos_test_clock_of(frame) }
 }
 
+/// Makes the clock of a window now if nobody needed it yet.
+pub(super) fn know(window: usize) {
+    let frame = with(|rt| rt.windows[window].frame);
+    // SAFETY: the window is open, and no turn runs.
+    busy(|| unsafe { mos_test_clock_for(frame) });
+}
+
 /// The time of the clock that a window has.
 pub(super) fn of_window(window: usize) -> f64 {
     let clock = clock_of(window);
@@ -104,7 +114,9 @@ fn next_moment(clock: *const Inst) -> Option<f64> {
         (timer.reduce(f64::min), windows)
     });
     let frames = windows.into_iter().enumerate();
-    let frames = frames.filter(|(window, next)| next.is_some() && clock_of(*window) == clock);
+    let frames = frames.filter(|(window, next)| {
+        next.is_some() && with(|rt| rt.windows[*window].is_open()) && clock_of(*window) == clock
+    });
     frames
         .filter_map(|(_, next)| next)
         .chain(timer)
@@ -125,11 +137,11 @@ fn fire(clock: *const Inst) {
     });
     // Those that are due at the same time go on in the order in which they were started.
     due.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (_, ticket, is_frame) in due {
+    for (due, ticket, is_frame) in due {
         let Some(op) = with(|rt| rt.ops.take(ticket)) else {
             continue;
         };
-        let mut result = TEST_FRAME;
+        let mut result = now - due + TEST_FRAME;
         let result = if is_frame {
             (&raw mut result).cast()
         } else {
@@ -154,30 +166,70 @@ fn wait(op: *mut Op, clock: *const Inst, ms: f64, is_frame: bool) {
     });
 }
 
+fn set(clock: *const Inst, time: f64) {
+    state(|state| _ = state.time.now.insert(clock, time));
+}
+
+/// Lets time pass in one step, as after a computer has slept. What was waiting goes on after it.
+fn skip(clock: *const Inst, by: f64) -> Result<(), Trap> {
+    do_what_is_left()?;
+    set(clock, time_of(clock) + by.max(0.0));
+    advance(clock, 0.0)
+}
+
 fn advance(clock: *const Inst, by: f64) -> Result<(), Trap> {
     do_what_is_left()?;
-    let target = time_of(clock) + by.max(0.0);
-    let set = |time: f64| state(|state| _ = state.time.now.insert(clock, time));
+    let start = time_of(clock);
+    let target = start + if by.is_nan() { 0.0 } else { by.max(0.0) };
     let mut moments = 0;
     loop {
         let now = time_of(clock);
-        let Some(next) = next_moment(clock).filter(|next| *next <= target) else {
+        let moving = moving_by(clock, Scene::is_moving);
+        let picture = (!moving.is_empty()).then(|| {
+            let at = start + (((now - start) / TEST_FRAME).floor() + 1.0) * TEST_FRAME;
+            if at > now { at } else { at + TEST_FRAME }
+        });
+        let next = next_moment(clock).into_iter().chain(picture);
+        let Some(next) = next.reduce(f64::min).filter(|next| *next <= target) else {
             break;
         };
+        if picture == Some(next) {
+            need_frames(&moving);
+        }
         moments = if next <= now { moments + 1 } else { 0 };
         if moments > MOMENTS {
             return endless("things that wait for no time come again and again");
         }
-        set(next.max(now));
+        set(clock, next.max(now));
         fire(clock);
         do_what_is_left()?;
     }
-    set(target);
+    set(clock, target);
+    // What repeats has no frames on the way: where it is follows from the time alone.
+    need_frames(&moving_by(clock, |_| true));
     do_what_is_left().map(drop)
+}
+
+/// The windows that go by a clock, have motion that takes time, and are what `is_wanted` says.
+fn moving_by(clock: *const Inst, is_wanted: impl Fn(&Scene) -> bool) -> Vec<usize> {
+    let count = state(|state| state.windows.len());
+    let moving = (0..count).filter(|window| state(|state| state.windows[*window].is_moving));
+    moving
+        .filter(|window| at_work(*window, |scene| is_wanted(scene)) && clock_of(*window) == clock)
+        .collect()
+}
+
+fn need_frames(windows: &[usize]) {
+    state(|state| {
+        for window in windows {
+            state.windows[*window].is_stale = true;
+        }
+    });
 }
 
 /// Lets time pass for a window, in ms.
 pub(super) fn pass_in(window: usize, by: f64) -> Result<(), Trap> {
+    know(window);
     let clock = clock_of(window);
     if clock.is_null() {
         return Err(Trap::new(
@@ -200,6 +252,14 @@ pub(crate) extern "C" fn mos_test_clock_now(clock: *const Inst) -> f64 {
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_test_clock_advance(clock: *const Inst, ms: f64, at: At) {
     if let Err(trap) = advance(clock, ms) {
+        trap.stop(at);
+    }
+}
+
+/// `clock.skip(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_clock_skip(clock: *const Inst, ms: f64, at: At) {
+    if let Err(trap) = skip(clock, ms) {
         trap.stop(at);
     }
 }

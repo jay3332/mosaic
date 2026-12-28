@@ -153,6 +153,7 @@ fn values(value: &Value) -> Vec<(String, String)> {
             found
         }
         Value::Maybe(word) => vec![((*word).into(), String::new())],
+        Value::Each(_) => Vec::new(),
     }
 }
 
@@ -169,6 +170,11 @@ fn here() -> Option<Workspace> {
 /// The components of the package around the current folder.
 pub fn components() -> Vec<(String, String)> {
     here().map_or(Vec::new(), |workspace| stage::components(&workspace))
+}
+
+/// The tests of the package.
+pub fn tests() -> Vec<(String, String)> {
+    here().map_or(Vec::new(), |workspace| stage::test_names(&workspace))
 }
 
 /// The themes that there are.

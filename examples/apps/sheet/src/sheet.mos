@@ -146,13 +146,12 @@ export const rows = 60
 export service sheet {
   consume storage
 
-  state cells: Map<Place, Cell> = kept() ?? example()
-  state past: List<Map<Place, Cell>> = []
-  state future: List<Map<Place, Cell>> = []
+  state history: History<Map<Place, Cell>> = History(kept() ?? example())
 
+  computed cells: Map<Place, Cell> = history.value
   computed values: Map<Place, Value> = solve(cells)
-  computed can_undo = !past.is_empty
-  computed can_redo = !future.is_empty
+  computed can_undo = history.can_undo
+  computed can_redo = history.can_redo
 
   func kept() -> Map<Place, Cell>? {
     let saved = json.decode<List<(Place, Cell)>>(storage.get("sheet") ?? "").value else { return none }
@@ -161,28 +160,23 @@ export service sheet {
     return out
   }
 
-  func show(next: Map<Place, Cell>) {
-    cells = next
-    storage.set("sheet", json.encode(next.entries))
-  }
+  func keep() { storage.set("sheet", json.encode(cells.entries)) }
 
   func change(next: Map<Place, Cell>) {
     if next == cells { return }
-    past = past.concat([cells]).slice(max(past.count - 99, 0))
-    future = []
-    show(next)
+    history.step()
+    history.value = next
+    keep()
   }
 
   func undo() {
-    let last = past.pop() else { return }
-    future.push(cells)
-    show(last)
+    history.undo()
+    keep()
   }
 
   func redo() {
-    let next = future.pop() else { return }
-    past.push(cells)
-    show(next)
+    history.redo()
+    keep()
   }
 
   func write(place: Place, text: string) {

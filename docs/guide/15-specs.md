@@ -2,7 +2,7 @@
 
 A test tries one case. But a title can have any length, and a window any width. In a `spec` you write what must hold in *every* case, and Mosaic proves it or shows you a case in which it doesn't.
 
-`mosaic prove`, `mosaic bench`, `mosaic approve` and `mosaic check --strict` are being written. Until they are there, `mosaic check` finds mistakes in the code of a `spec`, but doesn't prove it.
+`mosaic bench`, `mosaic approve` and `mosaic check --strict` are being written.
 
 ## Nothing sticks out
 
@@ -72,7 +72,7 @@ The other kind of promise is about time: what a person can do, step by step. Her
 ```mosaic
 struct Loan { days: int }
 
-enum LendError { case offline  case lent_out }
+enum LendError { case offline, case lent_out }
 
 service desk {
   async func lend(book: string) -> Result<Loan, LendError>
@@ -119,6 +119,8 @@ export component Borrow {
 ![A blue button 'Borrow "Emma"'](spec-steps.png)
 
 `self.states` are all states that this component can ever be in, by clicks, by answers, by time. The promise says: from each of them, there is a way to `done`. It is proved.
+
+`mosaic states` followed by the name of a component lists these states, and what leads from one to another. Read it when you write such a promise, or when you wonder what else can happen. `nothing leads out of 3` is right for a last page, and a mistake for one where people wait.
 
 Take away the button "Try again", and you read how somebody gets stuck: *click button "Borrow …", then desk.lend answers .error(.offline)*. A form that hangs after an error is easy to miss, because nobody sees it while everything works.
 

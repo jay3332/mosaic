@@ -75,7 +75,7 @@ func c(o: Outer?) -> string? = o?.inner?.n.padded(3)
 
 ## two members with one name
 struct A { x: int, x: string }
-enum B { case a  case a }
+enum B { case a, case a }
 struct C { with: int }
 >> type.duplicate_member 1:20 `x`: there is already a member with the name `x`
 >>   1:12 `x`: the first one is here
@@ -85,7 +85,7 @@ struct C { with: int }
 >>   note: every struct has `with`, which gives a changed copy
 
 ## enum cases
-enum Shape { case circle(radius: float)  case square(float)  case dot }
+enum Shape { case circle(radius: float), case square(float), case dot }
 const a: Shape = .dot
 const b: Shape = .circle(radius: 1)
 const c: Shape = .circle(2)
@@ -94,7 +94,7 @@ const e = Shape.dot
 const f: List<Shape> = [.dot, .square(1)]
 
 ## enum cases wrongly
-enum Shape { case circle(radius: float)  case square(float)  case dot }
+enum Shape { case circle(radius: float), case square(float), case dot }
 const a: Shape = .dott
 const b: Shape = .circle
 const c: Shape = .dot(1)
@@ -112,13 +112,13 @@ const g: int = .dot
 >>   note: the one that isn't given yet is `radius`
 >> type.unknown_member 6:17 `triangle`: `Shape` has no member `triangle`
 >> type.unknown 7:12 `dot`: nothing here says which type `.dot` belongs to
->>   note: write the type before it: `Direction.dot`
+>>   note: write the type before it, as in `Shape.dot`, `IconData.dot`
 >> type.unknown_implied 8:17 `dot`: `int` has nothing named `.dot`
 >>   note: it has `.from`, `.from_float`, `.greatest`, `.least`, `.parse` and `.zero`
 
 ## cases and name
-enum Color2 { case red  case green }
-enum Shape { case circle(float)  case dot }
+enum Color2 { case red, case green }
+enum Shape { case circle(float), case dot }
 const a: List<Color2> = Color2.cases
 const b: string = Color2.red.name
 const c = Shape.dot.name
@@ -129,7 +129,7 @@ const d = Shape.cases
 >>   note: only an enum whose cases all stand alone has `cases`, and `circle` has something in it
 
 ## implied members look through optionals
-enum Level { case low  case high }
+enum Level { case low, case high }
 const a: Level? = .low
 func f(l: Level?) -> bool = l == .low
 func g(l: Level) -> bool = l == .high || l != .low
@@ -376,8 +376,8 @@ struct W { a: int
   func a() -> int = 1
 }
 func k(w: W) -> int = w.a + w.a()
-enum E { case a(int)  case a(string)  case b }
-func l(e: E) -> int = match e { case .a(x) => x  case .b => 0 }
+enum E { case a(int), case a(string), case b }
+func l(e: E) -> int = match e { case .a(x) => x, case .b => 0 }
 func m() -> E = .a(1)
 func n(e: E) -> bool = e == E.a(2)
 struct C { x: int
@@ -415,7 +415,7 @@ func c(text: string) {
 >>   note: `value` is what it holds, or `none` after a failure
 >>   fix (likely): use `value`: 3:61 `ok` -> `value`
 >> type.not_describable 6:43 `reason`: a `JsonError` has no text
->>   note: `extend JsonError: Describable { … }` gives it
+>>   note: `reason.message` and `reason.path` give one
 >> type.unknown_member 7:18 `error`: `Result<Colors, JsonError>` has no member `error`
 >>   note: `if let .error(reason) = … { … }` takes the error out of it
 >> type.unknown_member 7:33 `err`: `Result<Colors, JsonError>` has no member `err`
@@ -486,19 +486,67 @@ func f(w: px, n: int, p: Point) -> px {
 >>   fix (certain): call the function `min`: 11:10 `` -> `min(`, 11:11 `.min(` -> `, `
 
 ## members of a number, on a length
-func f(w: px, t: Duration) -> float {
-  let whole = w.round()
-  let beats = (t * 2).floor()
+func f(w: px, h: px, t: Duration) -> deg {
+  let whole = w.sqrt()
+  let beats = (t * 2).truncate()
   print("$whole $beats")
   return h.atan2(w / 1px)
 }
->> type.unknown_member 2:17 `round`: `px` has no member `round`
->>   note: `round` is a function of a `float`, which a `px` gives divided by `1px`
+>> type.unknown_member 2:17 `sqrt`: `px` has no member `sqrt`
+>>   note: `sqrt` is a function of a `float`, which a `px` gives divided by `1px`
 >>   fix (likely): take its number of `px`: 2:15 `` -> `(`, 2:16 `` -> ` / 1px)`
->> type.unknown_member 3:23 `floor`: `Duration` has no member `floor`
->>   note: `floor` is a function of a `float`, which a `Duration` gives divided by `1ms`
+>> type.unknown_member 3:23 `truncate`: `Duration` has no member `truncate`
+>>   note: `truncate` is a function of a `float`, which a `Duration` gives divided by `1ms`
 >>   fix (likely): take its number of `ms`: 3:15 `` -> `(`, 3:22 `` -> ` / 1ms)`
->> name.unknown 5:10 `h`: there is no name `h` here
+>> type.unknown_member 5:12 `atan2`: `px` has no member `atan2`
+>>   note: `atan2` is a function of a `float`, which a `px` gives divided by `1px`
+>>   fix (likely): take its number of `px`: 5:10 `` -> `(`, 5:11 `` -> ` / 1px)`
+
+## whole numbers of a length
+func f(w: px, t: Duration, x: fr) {
+  print("${w.round()} ${t.floored()} ${w.floor()} ${t.ceil(to: 5min)}")
+  print("${x.round()}")
+}
+>> type.unknown_member 2:14 `round`: `px` has no member `round`
+>>   fix (likely): use `rounded`, which gives a `px`: 2:14 `round` -> `rounded`
+>> type.unknown_member 2:27 `floored`: `Duration` has no member `floored`
+>>   fix (likely): use `floor`, which gives a `Duration`: 2:27 `floored` -> `floor`
+>> type.unknown_member 3:14 `round`: `fr` has no member `round`
+>>   note: `round` is a function of a `float`, which a `fr` gives divided by `1fr`
+>>   fix (likely): take its number of `fr`: 3:12 `` -> `(`, 3:13 `` -> ` / 1fr)`
+
+## names from elsewhere for optionals, sets, maps, bytes and addresses
+func a(text: string?) -> int? = text.and_then(int.parse)
+func b(text: string?) -> int? = text.flatMap(int.parse)
+func c(rows: List<List<int>>) -> List<int> = rows.flatMap(row => row)
+func d(x: Set<int>, y: Set<int>) -> Set<int> = x.difference(y)
+func e(pairs: List<(string, int)>) -> Map<string, int> = Map.from_entries(pairs)
+func f(pairs: List<(string, int)>) -> Map<string, int> = Map.fromm(pairs)
+func g(bytes: Bytes) -> string = bytes.toHex()
+func h(address: Url) -> string = "${address.hostname} ${address.searchParams} ${address.href}"
+func i(text: string) -> Url? = URL.parse(text)
+>> type.unknown_member 1:38 `and_then`: `string?` has no member `and_then`
+>>   note: The `map` of an optional gives one optional, also when the function gives one itself: `text.map(int.parse)`.
+>> type.unknown_member 2:38 `flatMap`: `string?` has no member `flatMap`
+>>   note: The `map` of an optional gives one optional, also when the function gives one itself: `text.map(int.parse)`.
+>> type.unknown_member 3:51 `flatMap`: `List<List<int>>` has no member `flatMap`
+>>   fix (certain): use `flat_map`: 3:51 `flatMap` -> `flat_map`
+>> type.unknown_member 4:50 `difference`: `Set<int>` has no member `difference`
+>>   fix (likely): use `minus`: 4:50 `difference` -> `minus`
+>> type.unknown_member 5:62 `from_entries`: `Map<K, V>` has no member `from_entries`
+>>   fix (likely): use `from`: 5:62 `from_entries` -> `from`
+>> type.unknown_member 6:62 `fromm`: `Map<K, V>` has no member `fromm`
+>>   fix (likely): use `from`: 6:62 `fromm` -> `from`
+>> type.unknown_member 7:40 `toHex`: `List<uint8>` has no member `toHex`
+>>   fix (certain): use `hex`: 7:40 `toHex` -> `hex`
+>> type.unknown_member 8:45 `hostname`: `Url` has no member `hostname`
+>>   note: in Mosaic, this is `host`
+>> type.unknown_member 8:65 `searchParams`: `Url` has no member `searchParams`
+>>   note: in Mosaic, this is `query`
+>> type.unknown_member 8:89 `href`: `Url` has no member `href`
+>>   note: in Mosaic, this is `text()`
+>> name.unknown 9:32 `URL`: there is no name `URL` here
+>>   note: `Url.parse(text)` takes an address apart. What only hands one on keeps it as a `string`.
 
 ## entries of a map that can be `none`
 func main() {
@@ -514,3 +562,164 @@ func main() {
 >>   fix (certain): remove the entry: 5:3 `plain["a"] = none` -> `plain.remove("a")`
 >> assign.target 7:3 `text[0]`: a part of a text isn't a place, so nothing can be assigned to it
 >>   note: a new text can be made of the parts that `slice(a, b)` gives, and assigned to all of it
+
+## a function without its parentheses in front of a member
+func digits(text: string) -> bool = text.chars.all(c => c.is_digit())
+func lines(text: string) -> int = text.lines.count
+func wrong(text: string) -> int = text.lines.size
+struct Item { name: string; run: () -> string }
+func ran(item: Item) -> string = item.run.trim()
+func needs_more(items: List<int>) -> int = items.filter.count
+>> type.unknown_member 1:48 `all`: `chars` is a function, and only what it gives has a member `all`
+>>   1:37 `text.chars`: this gives a `List<char>` when it is called
+>>   fix (certain): call it: `chars()`: 1:47 `` -> `()`
+>> type.unknown_member 2:46 `count`: `lines` is a function, and only what it gives has a member `count`
+>>   2:35 `text.lines`: this gives a `List<string>` when it is called
+>>   fix (certain): call it: `lines()`: 2:45 `` -> `()`
+>> type.unknown_member 3:46 `size`: `() -> List<string>` has no member `size`
+>>   note: `() -> List<string>` has no members
+>> type.unknown_member 5:43 `trim`: `run` is a function, and only what it gives has a member `trim`
+>>   5:34 `item.run`: this gives a `string` when it is called
+>>   fix (certain): call it: `run()`: 5:42 `` -> `()`
+>> type.unknown_member 6:57 `count`: `((int) -> bool) -> List<int>` has no member `count`
+>>   note: `((int) -> bool) -> List<int>` has no members
+
+## a short name where nothing says the type
+struct Level { size: int }
+extend Level { const loud = Level(size: 11) }
+enum Volume { case silent; case loud }
+enum Signal { case on; case off; case warm }
+component Page {
+  state levels = [(.loud, "a")]
+  let signs = [(.warm, "a")]
+  Column {
+    for (icon, word) in [(.wifi, "Wifi")] key word { Icon(icon, label: word) }
+    for (icon, word) in [(.nothing_like_it, "Wifi")] key word { Icon(icon, label: word) }
+    "${levels.count} ${signs.count}"
+  }
+}
+>> type.unknown 6:21 `loud`: nothing here says which type `.loud` belongs to
+>>   note: write the type before it, as in `Level.loud`, `Volume.loud`
+>> type.unknown 7:18 `warm`: nothing here says which type `.warm` belongs to
+>>   fix (likely): write `Signal.warm`: 7:17 `` -> `Signal`
+>> type.unknown 9:28 `wifi`: nothing here says which type `.wifi` belongs to
+>>   fix (likely): write `IconData.wifi`: 9:27 `` -> `IconData`
+>> type.unknown 10:28 `nothing_like_it`: nothing here says which type `.nothing_like_it` belongs to
+>>   note: no type here has a `.nothing_like_it`
+
+## names of icons
+component Page {
+  Row {
+    Icon(.bike, label: "Bikes")
+    Icon(.bicycle, label: "Bikes")
+    Icon(.wify, label: "Wifi")
+    Icon(.zebra_crossing, label: "Street")
+  }
+}
+>> type.unknown_implied 3:11 `bike`: `IconData` has nothing named `.bike`
+>>   note: `.person_cycling` was called `bike` before
+>>   fix (likely): use `.person_cycling`: 3:11 `bike` -> `person_cycling`
+>> type.unknown_implied 4:11 `bicycle`: `IconData` has nothing named `.bicycle`
+>>   fix (likely): use `.person_cycling`, which shows it: 4:11 `bicycle` -> `person_cycling`
+>> type.unknown_implied 5:11 `wify`: `IconData` has nothing named `.wify`
+>>   fix (likely): use `.wifi`: 5:11 `wify` -> `wifi`
+>> type.unknown_implied 6:11 `zebra_crossing`: `IconData` has nothing named `.zebra_crossing`
+>>   note: `mosaic icons zebra crossing` looks for icons by what they show or mean
+
+## words for several icons
+component Page {
+  Row {
+    Icon(.garbage, label: "Remove")
+    Icon(.delete, label: "Remove")
+    Icon(.picture, label: "Picture")
+  }
+}
+>> type.unknown_implied 3:11 `garbage`: `IconData` has nothing named `.garbage`
+>>   note: `mosaic icons garbage` looks for icons by what they show or mean
+>> type.unknown_implied 5:11 `picture`: `IconData` has nothing named `.picture`
+>>   note: for this there is `.image`, `.images`, `.image_down` or `.image_minus`; `mosaic icons picture` shows them all
+
+## what a function takes, instead of its name
+component Keys {
+  Box(focusable: true, label: "k", on key(k) {
+    if k.key == .enter { print("a") }
+    if k.key != "Escape" { print("a") }
+    if k.key == "Plus" { print("a") }
+    match k.key { case .enter => print("a"), case _ => {} }
+    if k.keyCode == 13 { print("a") }
+    return false
+  }) { "x" }
+}
+func a(names: List<string>) -> bool = names.item == "a"
+func b(name: string) -> bool = name.prefix("a")
+>> type.unknown_member 3:10 `key`: `Key` has no member `key`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): write `k.is(.enter)`: 3:8 `k.key == .enter` -> `k.is(.enter)`
+>> type.unknown_member 4:10 `key`: `Key` has no member `key`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): write `!k.is(.escape)`: 4:8 `k.key != "Escape"` -> `!k.is(.escape)`
+>> type.unknown_member 5:10 `key`: `Key` has no member `key`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>> type.unknown_member 6:13 `key`: `Key` has no member `key`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): use `named`: 6:13 `key` -> `named`
+>> type.unknown_member 7:10 `keyCode`: `Key` has no member `keyCode`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>> type.unknown_member 11:45 `item`: `List<string>` has no member `item`
+>>   note: `contains(…)` takes an `item`
+>> type.unknown_member 12:37 `prefix`: `string` has no member `prefix`
+>>   note: a `string` has `trim_prefix`
+
+## the label is a part of the name
+func a(day: Date) -> Date = day.plus(days: 3)
+func b(day: Date) -> Date = day.plus(month: 3)
+func c(day: Date) -> Date = day.minus(days: 3)
+func d(day: Date) -> Date = day.plus(days: 3, months: 4)
+func e(day: Date) -> Date = day.plus(3)
+func f(day: Date, other: Date) -> int = day.since(other)
+struct Timer { left: int, func wait_seconds(seconds: int) -> Timer = self.with(left: seconds) }
+func g(timer: Timer) -> Timer = timer.wait(seconds: 3)
+func h(day: Date) -> Date = day.plus(days: max(3, 4))
+>> type.unknown_member 1:33 `plus`: `Date` has no member `plus`
+>>   fix (certain): use `plus_days`: 1:33 `plus(days: ` -> `plus_days(`
+>> type.unknown_member 2:33 `plus`: `Date` has no member `plus`
+>>   fix (likely): use `plus_months`: 2:33 `plus(month: ` -> `plus_months(`
+>> type.unknown_member 3:33 `minus`: `Date` has no member `minus`
+>>   note: `plus_days` takes `days`
+>> type.unknown_member 4:33 `plus`: `Date` has no member `plus`
+>>   note: `plus_days` takes `days`
+>> type.unknown_member 5:33 `plus`: `Date` has no member `plus`
+>>   note: a `Date` has `plus_days` and `plus_months`
+>> type.unknown_member 6:45 `since`: `Date` has no member `since`
+>>   note: a `Date` has `days_since`
+>> type.unknown_member 8:39 `wait`: `Timer` has no member `wait`
+>>   fix (likely): use `wait_seconds`: 8:39 `wait(seconds: ` -> `wait_seconds(`
+>> type.unknown_member 9:33 `plus`: `Date` has no member `plus`
+>>   fix (certain): use `plus_days`: 9:33 `plus(days: ` -> `plus_days(`
+
+## a name that a type doesn't have, and the nearest ones that it has
+enum Animal { case ant, case bear, case cat, case dog, case eagle, case fox, case goat, case horse, case ibex, case jaguar, case koala, case lion, case sea_lion, case zebra }
+struct Seen { animal: Animal, at: Date }
+func a() -> Animal = .lion_cub
+func b() -> Animal = .zeal
+func c(seen: Seen) -> bool = seen == .bear
+func d(seen: Seen) -> bool = seen == .bee
+component App {
+  Column {
+    Text("a", role: .foo)
+    Box(focusable: true, label: "b", on key(k) { return k == .enter }) { "x" }
+  }
+}
+>> type.unknown_implied 3:23 `lion_cub`: `Animal` has nothing named `.lion_cub`
+>>   note: some of what it has: `.lion`, `.sea_lion`, `.ant`, `.bear`, `.cat`, `.dog`, `.eagle`, `.fox`, `.goat`, `.horse`, `.ibex` and `.jaguar`
+>> type.unknown_implied 4:23 `zeal`: `Animal` has nothing named `.zeal`
+>>   note: some of what it has: `.zebra`, `.sea_lion`, `.bear`, `.eagle`, `.koala`, `.ant`, `.cat`, `.dog`, `.fox`, `.goat`, `.horse` and `.ibex`
+>> type.unknown_implied 5:39 `bear`: `Seen` has nothing named `.bear`
+>>   note: the `animal` of a `Seen` can be `.bear`
+>> type.unknown_implied 6:39 `bee`: `Seen` has nothing named `.bee`
+>>   note: a `Seen` has no cases or constants
+>> type.unknown_implied 9:22 `foo`: `Role` has nothing named `.foo`
+>>   note: some of what it has: `.footer`, `.form`, `.toolbar`, `.tooltip`, `.alert`, `.alert_dialog`, `.article`, `.aside`, `.banner`, `.button`, `.cell` and `.checkbox`
+>> type.unknown_implied 10:63 `enter`: `Key` has nothing named `.enter`
+>>   note: `.enter` is the name of a key, and a `Key` also has what is held with it
+>>   fix (likely): write `k.is(.enter)`: 10:57 `k == .enter` -> `k.is(.enter)`

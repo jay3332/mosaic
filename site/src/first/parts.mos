@@ -1,76 +1,55 @@
 //! What the parts of the first page are made of.
 
-import content.{Words}
 import sizes.{Sizes, sizes}
-import theme.{letters}
-import words.{Program}
+import theme.{ink}
 
-/// A line of a program. It knows how far it is from the edge, so that what doesn't fit goes on below its own beginning.
-export struct CodeLine {
-  indent: string = ""
-  words: List<Words> = []
-}
-
-/// One sentence in large letters.
-export component Say {
-  property text: string
-  /// The level of the heading that it is, or 0 for a text that is none.
-  property level: int = 2
+/// What the page says about one thing: a piece of the floor with a ground of its own, and nothing inside of it is divided.
+export component Topic {
+  property children: View
   consume sizes
-  if level == 0 {
-    Text(text, font: sizes.say_font, color: color.text)
-  } else {
-    Text(text, role: .heading, level: level, font: sizes.say_font, color: color.text)
+  Column(role: .region, gap: raw 24px, pad_x: sizes.edge, pad_y: sizes.above, background: color.surface) {
+    children
   }
 }
 
-/// A few sentences that say more. Its lines aren't longer than one likes to read.
+/// A title, and below it a few sentences that aren't longer than one likes to read.
+export component Says {
+  property title: string
+  property children: View
+  consume sizes
+  Column(gap: space.text, align: .start, max_width: sizes.text * 33) {
+    Text(title, role: .heading, level: 2, font: sizes.head_font, wrap: .balance, color: color.text)
+    children
+  }
+}
+
+/// A few sentences that say more.
 export template Paragraph(sizes: Sizes) for Text {
   set font = sizes.body_font
   set color = color.text_muted
-  set max_width = sizes.text * 34
 }
 
-/// A link in a paragraph, as dark as the headings.
+/// A link in a paragraph.
 export template Lead for Span {
   set color = color.text
   set underline = true
 }
 
-/// Lines of a program.
-export component Lines {
-  property lines: List<CodeLine>
-  consume sizes
-  Column(background: color.surface, pad_x: sizes.tile, pad_y: raw 20px) {
-    for line in lines {
-      Row(align: .start) {
-        // Spaces at the end of a line take no room, unless a line can't end there.
-        if line.indent != "" {
-          Text(line.indent.replace(" ", "\u{a0}"), font: sizes.code_font)
-        }
-        Program(code: line.words, fill: true)
-      }
-    }
+/// Code in a sentence.
+export template InCode(sizes: Sizes) for Span {
+  set font = sizes.inline_code_font
+}
+
+/// A dark place for a program or an answer on a light ground.
+export component Dark {
+  property children: View
+  Box(theme: ink(look.dark), align: .stretch, background: color.surface, pad_x: raw 20px, pad_y: raw 20px) {
+    children
   }
 }
 
-/// Words so large that they fill their tile.
-export component Poster {
+/// What stands below a picture.
+export component Caption {
   property text: string
-  property size: px
-  /// Letters have some space at their left. In this size one sees it, so they move back by this part of their size.
-  property back: float = 0.04
-  /// The space above and below them, in parts of their size too.
-  property above: float = 0.0
-  property below: float = 0.16
-  consume sizes
-  Text(
-    text,
-    font: letters(size, 0.93, -0.037, 600),
-    color: color.text,
-    background: color.surface,
-    pad_start: sizes.tile - size * back,
-    pad_top: size * above,
-    pad_bottom: size * below,
-  )
+  Text(text, font: font.caption, color: color.text_muted, pad_top: raw 2px)
 }

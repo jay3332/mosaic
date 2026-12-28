@@ -20,13 +20,13 @@ use std::sync::Arc;
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::json::Json;
 use mosaic_base::source::is_code;
-use mosaic_base::{Diagnostic, FileId, Fix, FixStatus, Span, obj};
+use mosaic_base::{Diagnostic, FileId, Fix, FixStatus, SourceMap, Span, obj};
 use mosaic_check::package::read_manifest;
 
 use crate::answer::{Answer, Exit, Failure};
 use crate::files::{describe, line_break, replace, with_breaks};
 use crate::position::line_col;
-use crate::report::{Report, View, count};
+use crate::report::{Report, View, count, thousands};
 use crate::style::{Style, printable};
 use crate::workspace::Workspace;
 
@@ -107,6 +107,7 @@ pub fn fix_in_memory(workspace: &mut Workspace, likely: bool) -> Fixes {
         useless: Vec::new(),
         changed: BTreeMap::new(),
         manifests: HashSet::new(),
+        data: BTreeMap::new(),
     };
     let mut applied = Vec::new();
     let mut seen: HashSet<Vec<(FileId, Arc<str>)>> = HashSet::new();
@@ -125,12 +126,13 @@ pub fn fix_in_memory(workspace: &mut Workspace, likely: bool) -> Fixes {
     }
     let changed = state.changed.into_iter().filter_map(|(file, before)| {
         let source = workspace.sources().file(file);
-        (source.text != before).then(|| Changed {
+        let after = state.data.get(&file).unwrap_or(&source.text);
+        (*after != before).then(|| Changed {
             file,
             path: source.path.clone(),
             place: workspace.place(file).map(Into::into).unwrap_or_default(),
             before,
-            after: source.text.clone(),
+            after: after.clone(),
         })
     });
     let changed = changed.collect();
@@ -197,8 +199,11 @@ struct State {
     useless: Vec<Useless>,
     /// Files that were changed, with their first text.
     changed: BTreeMap<FileId, Arc<str>>,
-    /// Files that say which packages there are. They are only read again from the disk, so they are changed once.
+    /// Files that aren't modules: those that say which packages there are, and those with data. They are only read again from the disk, so
+    /// they are changed once.
     manifests: HashSet<FileId>,
+    /// The new texts of those with data.
+    data: BTreeMap<FileId, Arc<str>>,
 }
 
 impl State {
@@ -259,7 +264,11 @@ impl State {
             if !is_code(&workspace.sources().file(file).path) {
                 self.manifests.insert(file);
             }
-            workspace.change(file, text);
+            if SourceMap::is_found(file) {
+                self.data.insert(file, text.into());
+            } else {
+                workspace.change(file, text);
+            }
         }
         let moves = Moves {
             edits: &edits,
@@ -368,7 +377,7 @@ impl State {
                         unformatted = Some(std::mem::replace(&mut after, formatted));
                     }
                 }
-            } else {
+            } else if !SourceMap::is_found(file) {
                 let mistakes = |text: &str| read_manifest(file, text).1.len();
                 if mistakes(&after) > mistakes(before) {
                     return None;
@@ -566,12 +575,21 @@ pub struct FixReport<'a> {
     pub fixes: Fixes,
     /// What is left.
     pub rest: Report<'a>,
+    /// How many of those that were made are listed.
+    pub limit: usize,
+}
+
+impl FixReport<'_> {
+    /// How many fixes aren't listed.
+    fn omitted(&self) -> usize {
+        self.fixes.applied.len().saturating_sub(self.limit)
+    }
 }
 
 impl Answer for FixReport<'_> {
     fn text(&self, style: Style) -> String {
         let mut out = String::new();
-        for fix in &self.fixes.applied {
+        for fix in self.fixes.applied.iter().take(self.limit) {
             let place = format!("{}:{}:{}", printable(&fix.file), fix.line, fix.column);
             let code = style.dim(&format!("({})", fix.code));
             out.push_str(&format!(
@@ -584,7 +602,12 @@ impl Answer for FixReport<'_> {
         if done > 0 {
             let problems = count(done, "problem");
             let files = count(self.fixes.changed.len(), "file");
-            out.push_str(&format!("{problems} fixed in {files}\n"));
+            out.push_str(&format!("{problems} fixed in {files}"));
+            if self.omitted() > 0 {
+                let omitted = thousands(self.omitted());
+                out.push_str(&format!(", {omitted} not shown"));
+            }
+            out.push('\n');
             if !self.rest.problems.is_empty() {
                 out.push('\n');
             }
@@ -598,7 +621,7 @@ impl Answer for FixReport<'_> {
     }
 
     fn json(&self) -> Json {
-        let applied = self.fixes.applied.iter().map(|fix| {
+        let applied = self.fixes.applied.iter().take(self.limit).map(|fix| {
             obj! {
                 "file" => fix.file.as_str(), "line" => fix.line, "column" => fix.column,
                 "code" => fix.code, "title" => fix.title.as_str(),
@@ -610,6 +633,11 @@ impl Answer for FixReport<'_> {
             "fixed" => Json::Arr(applied.collect()),
             "files" => Json::Arr(changed.collect()),
         };
+        if self.omitted() > 0
+            && let Json::Obj(fields) = &mut answer
+        {
+            fields.push(("fixed_omitted".into(), self.omitted().into()));
+        }
         if let (Json::Obj(fields), Json::Obj(rest)) = (&mut answer, self.rest.json()) {
             fields.extend(rest.into_iter().filter(|(key, _)| key != "ok"));
         }

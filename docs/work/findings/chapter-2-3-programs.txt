@@ -1,0 +1,562 @@
+Programs that chapter-2-3.md names, each below its name.
+
+=== a/a18.mos
+component 名 { Text("a") }
+component App { 名 { Text("b") } }
+
+=== a/a26.mos
+struct Token { private secret: string }
+service s { private state a = 1 }
+func f(as: int) -> int = as + 1
+const a = "a ${'"'} e"
+
+=== a/a31.mos
+func assert(ok: bool, why: string) {
+  if !ok { panic(why) }
+}
+component App { Text("a") }
+test "sum" {
+  assert(1 + 1 == 2, "sum")
+}
+
+=== b/b04.mos
+func f(a: int?) {
+  let x = a else {
+    print(名
+
+=== b/b07.mos
+const name = "Ada"
+export component App {
+  Text(f'Hello {name}')
+}
+
+=== b/b16.mos
+struct Some { count: int }
+func f() -> Some = Some(1)
+
+=== b/b19.mos
+func f(move: bool, jump: bool) -> bool = move || jump
+export component App {
+  Text("${f(true, false)}")
+}
+
+=== b/b20.mos
+func f() -> int {
+  var mut: int = 1
+  mut += 1
+  return mut
+}
+
+=== b/b31.mos
+component Card {
+  Column {
+    style { padding: 8px 16px; color: #ffffff }
+    Text("a")
+  }
+}
+
+=== b/b40.mos
+func f(a: bool) -> int {
+  if a is True { return 1 }
+  return 0
+}
+
+=== b/b43.mos
+component App {
+  state a = 1
+  watch a => A { }
+}
+
+=== ed/app1.mos
+app A {;}
+
+=== ed/as1.mos
+func f(as: int) -> int = as + 1
+import a as b
+
+=== ed/comment1.mos
+component B { property /* c */ a: int }
+
+=== ed/comp1.mos
+component 名 { Text("a") }
+
+=== ed/defer1.mos
+func f() { defer return }
+
+=== ed/foreign2.mos
+const a = sanitize("b", Config(ALLOWED_TAGS: ["i"]))
+
+=== ed/quote3.mos
+const a = "a ${'}'} e"
+
+=== ed/quote4.mos
+const a = "x ${/* } */ 1} y" // c
+
+=== ed/start1.mos
+component A {; Text("a") }
+
+=== ed/test1.mos
+test """a""" { }
+
+=== ed/umlaut2.mos
+const über = 1
+
+=== ed/umlaut3.mos
+func f(a: int) -> int = a.über()
+
+=== ed/watch1.mos
+component A { watch state needs { http } { } }
+
+=== mine/cut7.mos
+draw A(a: int = 名
+
+=== mine/f6.mos
+enum Step { case idle  case failed(string) }
+component Upload {
+  state step = Step.idle
+  Button("go", on click { step = .failed("no") })
+  spec { assert forall s in self.states { s.reaches(.failed(_)) } }
+}
+
+=== mine/fn1.mos
+func f(fn: (int) -> bool, xs: List<int>, n: int) -> int {
+  while fn(1) { return 1 }
+  if let x = xs.first, fn(x) { return x }
+  if n > 1 && !fn(3) { return 3 }
+  match n { case a if fn(a) => return 2  case _ => { } }
+  return 0
+}
+
+=== mine/fn2.mos
+func f(fun: (int) -> List<int>, function: (int) -> int) -> int {
+  for x in fun(3) { return x }
+  match function(1) { case 1 => return 1  case _ => { } }
+  return 0
+}
+
+=== mine/fn3.mos
+component App {
+  state n = 1
+  func lambda(x: int) -> int = x
+  watch lambda(n) { n = 2 }
+  Text("$n")
+}
+
+=== mine/fn4.mos
+func f(xs: List<int>) -> List<int> = if xs.filter(fn(x) { return x > 0 }).is_empty { [] } else { xs }
+
+=== mine/lines2.mos
+const a = "a ${1 +
+  2} b"
+
+=== mine/lines3.mos
+const a = "a ${ /* x
+*/ 1} b"
+
+=== mine/map1.mos
+func f(b: int?) -> int? {
+  let m = [b? - 1: 2]
+  return m[1]
+}
+
+=== mine/mut1.mos
+func f(mut: int, xs: List<int>, c: bool) -> bool = if c { mut in xs } else { false }
+
+=== mine/neg1.mos
+const a = -(-2147483647 - 1)
+const b = (-2147483648).abs()
+const m = -2147483647 - 1
+const c = -m
+const d = 2147483647 + 1
+const e = 1 / 0
+const f = [1, 2][5]
+
+=== mine/new1.mos
+struct P { id: int }
+component App {
+  state new: List<P> = [P(1)]
+  for p in new key p.id { Text("${p.id}") }
+}
+
+=== mine/none1.mos
+component None { Text("a") }
+component App { None }
+
+=== mine/num1.mos
+const a = 1_e3
+const b = 1_E5
+const c = 1.5_e3
+const d = 1e_3
+const e = 1e3_
+const f = 1_b
+const g = 1_
+const h = 1__0
+const i = 0x_1
+const j = 0b_1
+const k = 0xf_e
+
+=== mine/private1.mos
+func f(private: int, xs: List<int>, c: bool) -> bool = if c { private in xs } else { false }
+
+=== mine/pub1.mos
+component App {
+  func pub(n: int) -> View { Text("$n") }
+  Column { pub(1) }
+}
+
+=== mine/raise.mos
+func f(raise: string) -> int = if true {
+  raise
+    .count
+} else { 0 }
+
+=== mine/tests.txt
+One program per line. ⏎ is a line break, ␌ a form feed (U+000C) and ␋ a vertical tab (U+000B).
+wrong  import⏎a.b
+wrong  const⏎a = 1
+wrong  struct⏎A { }
+wrong  enum⏎A { case a }
+wrong  enum A { case⏎a }
+wrong  struct A { computed⏎a: int = 1 }
+wrong  trait⏎A { }
+wrong  extern c "a.h" { type⏎A }
+wrong  extern c "a.h" { const⏎a: int }
+wrong  func⏎f() { }
+wrong  func f⏎<T>() { }
+wrong  struct A⏎<T> { }
+wrong  enum A { case a⏎(int) }
+wrong  const a: int⏎?? = none
+wrong  component A { event a⏎() }
+wrong  template⏎a(b: int) for B { }
+wrong  layout⏎A { }
+wrong  draw⏎A { }
+wrong  gesture⏎A { }
+wrong  template a for Button { set⏎b = 1 }
+wrong  template a for Button { use⏎b }
+wrong  theme A { a⏎{ } }
+wrong  gesture A { when⏎b { } }
+wrong  platform A { impl⏎web "a" }
+wrong  component A { provide⏎a = b { } }
+wrong  func f() { let⏎a = 1 }
+wrong  func f() { let a = forall⏎x in b { c } }
+wrong  func f() { let a = exists⏎x in b { c } }
+wrong  func f() { let a = render A()⏎with { } }
+wrong  func f() { match a { case⏎c => b } }
+wrong  func f() { match a { case c⏎if d => b } }
+wrong  func f() { match a { case .c⏎(d) => b } }
+wrong  component A { B(on⏎b => c) }
+wrong  component A { B(on b⏎(c) => c) }
+right  func f(a:⏎int) { }
+right  const a = b - -c
+right  const a = b -/* c */-c
+right  const a = b<C, D, E>(f)
+right  func a(b: C<D, E, F>) { }
+right  enum A { case b(c: int,) }
+right  enum A { case b() }
+right  enum A { case b(c: int, d: int, e: int) }
+right  func f() { match a { case .b(c,) => d case (e, f,) => g } }
+right  enum A { }
+right  theme A { ; }
+right  func f<T: A + B + C>(a: T) { }
+right  component A { B(on c(d,) => e, on f() => g, on h(i, j, k) => l) }
+right  const a = b((c, d,) => e)
+right  platform A { }
+right  component A { spec { } }
+right  theme A { b { } }
+right  const a: (B, C,) = d
+right  extern c "a" { type A }
+right  func f() { g() expect a }
+right  component A { B() provide c = 1 { } }
+right  func f() { match a { case _ => b }⏎.c }
+right  func f() { defer let a = b }
+right  func f() { defer while a { } }
+right  func f() { defer for x in y { } }
+right  func f() { a /*⏎*/ b }
+wrong  func f() { a /* */ b }
+wrong  const a = 0x_1
+wrong  const a = 0b_1
+right  const a = 10px%3px
+right  const a = 50%==c
+right  const a = "b".0
+right  const a = 'b'.0
+right  const a = #112233.0
+right  const a = true.0
+right  const a = b.if.0
+wrong  const a = "${"${⏎a}"}"
+right  const a = 1e3px
+right  const a = 1.5e-3s
+wrong  func f() { match B<c> { } { } }
+wrong  func f() { b<c> { } }
+wrong  func f() { match a { case 1.. => b } }
+wrong  explore B { across a => b }
+wrong  app A { targets web }
+wrong  const a: async (int) = b
+right  component A { Élan { Text("a") } }
+right  component A { f() Élan() }
+wrong  component A { 名前 { } }
+wrong  const a =␌1
+wrong  const a =␋1
+right  func f() { g() /*⏎*/ h() }
+right  const a = 1..b | c
+right  const a = b & c..<d
+right  app A { route "/a" => app => { } }
+
+=== mine/true1.mos
+component True { Text("a") }
+component App { Column { True } }
+
+=== mine/v13b.mos
+func f(a: List<int>?) -> int {
+  var s = 0
+  for (i, x) in enumerate(a ?? []) { s += i * x }
+  return s
+}
+
+=== mine/v14a.mos
+component App {
+  let range = (n: int) => [n, n]
+  Column { for x in range(3) { Text("$x") } }
+}
+
+=== mine/v32b.mos
+func f(a: int?) {
+  func add(a) -> int { return a }
+}
+
+=== mine/v32c.mos
+func f() -> int? {
+  func one() -> int? = none
+  return one()
+}
+
+=== mine/v33a.mos
+concept Shape { func area() -> float }
+
+=== mine/v33b.mos
+func f() {
+  catch e { }
+}
+
+=== mine/v33c.mos
+component App {
+  state name = "a"
+  TextInput(bind name, label: "a", onChanged: (v) { name = v })
+}
+
+=== mine/v33d.mos
+component App {
+  state n = 0
+  Button("a $n", onClick: () -> { n += 1 })
+}
+
+=== mine/v33e.mos
+component App {
+  state n = 0
+  Button("a $n", @click="n += 1")
+}
+
+=== mine/v35c.mos
+func f() -> int {
+  final x: int = 1
+  return x
+}
+
+=== mine/v35e.mos
+func f(xs: List<int>) {
+  for x in xs: { print("$x") }
+}
+
+=== mine/v35f.mos
+theme Dark {
+  color
+  {
+    accent: Color = #ffffff
+  }
+}
+
+=== mine/v37a.mos
+func g(a: int?) -> int = a ?? 0
+func f(a: int?) -> int = g(a ?: 1) + (a ?: 1)
+
+=== mine/v38a.mos
+func f(a: int) -> int {
+  switch (a) { case 1: case 2: return 1; default: return 0; }
+}
+
+=== mine/v39a.mos
+const a = 0B101
+
+=== mine/v39b.mos
+const a = 0o17
+
+=== mine/v39c.mos
+const a = 1,000
+
+=== mine/v39d.mos
+const a = -10 px
+
+=== mine/v39e.mos
+func f(a: int, b: int) -> bool = a <> b
+
+=== mine/v39f.mos
+func f(a: bool) -> int {
+  unless a { return 1 }
+  return 2
+}
+
+=== mine/v39g.mos
+struct P { x: int, y: int }
+func f(p: P) -> int {
+  let { y, x } = p
+  return x
+}
+
+=== mine/v39h.mos
+func f(n: int) -> int {
+  if (n < 2) return n;
+  return 3
+}
+
+=== mine/v40a.mos
+data class Box(val width: int) { fun twice(): int = width * 2 }
+
+=== mine/v40c.mos
+struct Box(width: int) { func twice() -> int = width * 2 }
+
+=== mine/v42a.mos
+enum Dir {
+  val inward
+  val outward
+}
+
+=== mine/v43a.mos
+func f(n: int) -> string = match n {
+  case 0 => "a"
+  case n: int => "some"
+}
+
+=== mine/v44a.mos
+func f(xs: List<int>, ys: List<int>) {
+  'rows: for y in ys { for x in xs { if x == y { break 'rows } } }
+}
+
+=== mine/v44b.mos
+func f(price: float) -> string = "${price:.2f}"
+
+=== mine/v44c.mos
+func f(numbers: ...int) -> int = numbers.sum()
+
+=== mine/v45a.mos
+func pair() -> (int, int) = (1, 2)
+func f() -> int { auto (a, b) = pair(); return a }
+
+=== mine/v47a.mos
+def greet(name: str): print("Hello, $name")
+
+=== mine/v47c.mos
+def f(a: int):
+  if a > 1:
+    del a
+  print("b")
+
+=== mine/v5a.mos
+component Card(
+  title: string, // what the card is about
+) {
+  Text(title)
+}
+
+=== mine/v5b.mos
+func f(n: int) -> int {
+  return n > 10 // why
+    ? 1 // twice
+    : 2
+}
+
+=== mine/v8a.mos
+func q() { }
+func f() -> int {
+  let g = |x: int| x
+  q()
+  return g(1)
+}
+
+=== mine/v9e.mos
+func f() -> int {
+  var i = 0
+  --i;
+  return i
+}
+component App { Text("${f()}") }
+
+=== mine/vuse.mos
+func g(a: int) -> int = a
+func f(use: int?) -> int? {
+  return g(use?)
+}
+
+=== mine/watch1.mos
+struct Kind { type: int }
+func g(watch: Kind) -> int {
+  var a = 0
+  watch .type
+  return a
+}
+
+=== mine/when1.mos
+struct Kind { type: int }
+func twice(n: int) -> int = n * 2
+func g(when: Kind) -> int = twice(when .type)
+
+=== mine/x10.mos
+func f(auto: int?) -> bool = if true { auto is 3 } else { false }
+
+=== mine/x14.mos
+component App {
+  Column {
+    border: 1px solid red
+    Text("a")
+  }
+}
+
+=== mine/x2.mos
+const a: List<int>= [1, 2]
+func f() -> int { let b: List<int>= [1]; return b.count }
+
+=== mine/x3.mos
+component App {
+  <Button data-id="7" onClick={() => print("x")}>x</Button>
+}
+
+=== mine/x5.mos
+const add = (a: int, b: int) -> a + b
+
+=== mine/x6.mos
+func f(in: int) -> int = 1
+
+=== mine/x7.mos
+component Counter {
+  @State var count = 0
+  Text("$count")
+}
+
+=== mine/y2.mos
+func f(n: int) -> int {
+  var i = n
+  return --i
+}
+component App { Text("${f(5)}") }
+
+=== mine/y3.mos
+func f(xs: List<int>) -> int {
+  var i = 3
+  return xs[--i]
+}
+component App { Text("${f([1, 2, 3, 4])}") }
+
+=== mine/z16.mos
+component _Row { Column { Text("a") } }
+component App { _Row() }
+
+=== mine/z41.mos
+component App { Text("${-(-2147483647 - 1)}") }

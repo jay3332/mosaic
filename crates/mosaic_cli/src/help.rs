@@ -31,25 +31,18 @@ impl Answer for Overview {
             "{} {VERSION}, everything for the Mosaic language\n\n",
             style.bold("mosaic")
         );
-        let column = self
-            .0
-            .iter()
-            .map(|command| command.name.len())
-            .max()
-            .unwrap_or(0);
-        for command in self.0 {
-            let name = style.name(&format!("{:column$}", command.name));
-            out.push_str(&format!("  {name}  {}\n", command.about));
-            out.push_str(&format!(
-                "  {:column$}  {}\n",
-                "",
-                style.dim(command.example)
-            ));
-        }
-        out.push_str(&format!(
-            "\n{} shows the options of a command\n",
+        let rows = self.0.iter().flat_map(|command| {
+            [
+                (style.name(command.name), command.about.to_owned()),
+                (String::new(), style.dim(command.example)),
+            ]
+        });
+        out.push_str(&table(&rows.collect::<Vec<_>>(), style, 2));
+        let more = format!(
+            "{} shows the options of a command",
             style.name("mosaic help check")
-        ));
+        );
+        out.push_str(&format!("\n{}\n", style.wrap(&more, 0, 0)));
         out
     }
 
@@ -65,7 +58,7 @@ pub struct Usage(pub &'static Command);
 impl Answer for Usage {
     fn text(&self, style: Style) -> String {
         let command = self.0;
-        let mut out = format!("{}\n\n", prose(command.about, style));
+        let mut out = format!("{}\n\n", style.wrap(&prose(command.about, style), 0, 0));
         let has_options = if command.options.is_empty() {
             ""
         } else {

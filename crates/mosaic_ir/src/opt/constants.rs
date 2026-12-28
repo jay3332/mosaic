@@ -9,22 +9,22 @@ use mosaic_base::{BitSet, Idx};
 use super::eval::{Eval, Tokens};
 use super::evaluate::MOST_WORK;
 use super::shape::binds_cells;
-use super::value::{Value, from_expr, is_constant, to_expr};
+use super::value::{Value, from_expr, is_constant, size_of_text, to_expr};
 use super::{Budget, OptLevel, OptOptions};
 use crate::{
     Attr, Code, Component, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
-    Program, Spec, Token, TokenId, TyId, mono, print,
+    Program, Spec, Token, TokenId, TyId, mono, print, stacks,
     visit::{Visitor, VisitorMut, read, write},
 };
 
-/// Largest constant that is written down as data.
+/// Largest constant that is written down as data, if it isn't smaller than what it is made of.
 const LARGEST: usize = 50_000;
 
 /// Values that are the same wherever they are used.
 pub(super) struct Constants {
     /// By [`GlobalId`].
     pub globals: Vec<Option<Value>>,
-    /// Tokens with the same value in every theme, by [`TokenId`].
+    /// Tokens with the same value in every theme that can be in force, by [`TokenId`].
     pub tokens: Vec<Option<Value>>,
 }
 
@@ -43,7 +43,6 @@ impl Constants {
             is_first,
         };
         let globals = fold_globals(program, &work);
-        split_dark(program);
         let themes = fold_themes(program, &globals, &work);
         let count = program.tokens.len();
         // An exploration can change tokens.
@@ -51,13 +50,11 @@ impl Constants {
             options.level == OptLevel::Release && program.explores.is_empty() && !themes.is_empty();
         let mut tokens = vec![None; count];
         if fixed {
+            let used: Vec<_> = (themes_in_use(program).iter().map(|i| &themes[i])).collect();
             for (i, token) in tokens.iter_mut().enumerate() {
-                let first = themes[0][i].as_ref().filter(|v| v.is_data());
-                let everywhere = |v: &&Value| {
-                    themes
-                        .iter()
-                        .all(|t| t[i].as_ref().is_some_and(|w| w.same(v)))
-                };
+                let first = used[0][i].as_ref().filter(|v| v.is_data());
+                let everywhere =
+                    |v: &&Value| (used.iter()).all(|t| t[i].as_ref().is_some_and(|w| w.same(v)));
                 *token = first.filter(everywhere).cloned();
             }
         }
@@ -102,6 +99,31 @@ impl Constants {
     }
 }
 
+/// The themes that can be in force somewhere: those of the app, and those that the program names. A theme that is only declared doesn't
+/// count, such as `TerminalTheme` in a program for windows, where each length is another one than in all other themes.
+fn themes_in_use(program: &Program) -> BitSet {
+    let all = || program.themes.indices().map(Idx::index).collect();
+    let Some(app) = &program.app else {
+        return all();
+    };
+    let named = stacks::named(program);
+    // `theme.dark` of a theme that is only known while running is one that the program doesn't have as such.
+    if named.iter().any(|(_, form)| form.is_some()) {
+        return all();
+    }
+    let named = named.iter().map(|(theme, _)| *theme);
+    [
+        app.theme,
+        app.dark_theme,
+        app.terminal_theme,
+        app.terminal_dark_theme,
+    ]
+    .into_iter()
+    .chain(named)
+    .map(Idx::index)
+    .collect()
+}
+
 struct Work<'a> {
     steps: u64,
     left: &'a Cell<u64>,
@@ -109,7 +131,7 @@ struct Work<'a> {
 }
 
 impl Work<'_> {
-    /// Evaluates a constant or a token.
+    /// Evaluates a constant, or a token if others are given.
     fn constant(
         &self,
         program: &Program,
@@ -125,7 +147,10 @@ impl Work<'_> {
             program,
             globals,
             MOST_WORK,
-            |eval| eval.tokens = tokens,
+            |eval| {
+                eval.tokens = tokens;
+                eval.has_pictures = tokens.is_none();
+            },
             |eval| eval.run(e, &mut vec![None; locals]),
         );
         result.ok()
@@ -142,6 +167,7 @@ impl Work<'_> {
         let fuel = self.steps.min(self.left.get());
         let mut eval = Eval::new(program, globals, fuel);
         eval.tokens = tokens;
+        eval.has_pictures = tokens.is_none();
         let value = eval.run(e, &mut vec![None; locals]).ok();
         self.left
             .set(self.left.get().saturating_sub(fuel - eval.fuel));
@@ -160,7 +186,8 @@ fn fold_globals(program: &mut Program, work: &Work<'_>) -> Vec<Option<Value>> {
             work.constant(program, &values, None, code.locals.len(), &code.expr)
         };
         let Some(value) = value else { continue };
-        if !is_constant(&code.expr) && value.size(LARGEST).is_some() {
+        let is_written = is_constant(&code.expr);
+        if !is_written && is_small(&value, &code.expr) {
             let written = to_expr(program, &value, program.globals[id].ty, code.expr.span);
             if let Some(e) = written {
                 program.globals[id].value = Code::constant(e);
@@ -171,7 +198,34 @@ fn fold_globals(program: &mut Program, work: &Work<'_>) -> Vec<Option<Value>> {
             values[id.index()] = Some(value);
         }
     }
+    // Only constants can have pictures in them: a token that is made of one couldn't be a variable of a page.
+    for value in &mut values {
+        let has_picture = |value: &Value| value.has(&mut |part| matches!(part, Value::File(..)));
+        *value = value.take().filter(|value| !has_picture(value));
+    }
     values
+}
+
+/// Whether a value can be written down as data in place of the code that it is made of.
+pub(super) fn is_small(value: &Value, code: &Expr) -> bool {
+    value.size(LARGEST).is_some() || value.size(size_of(code)).is_some()
+}
+
+/// How large an expression is, as [`Value::size`] counts it.
+fn size_of(e: &Expr) -> usize {
+    struct Size(usize);
+    impl Visitor for Size {
+        fn expr(&mut self, e: &Expr) {
+            self.0 += match &e.kind {
+                ExprKind::Const(Const::Str(text)) => size_of_text(text.as_str()),
+                _ => 1,
+            };
+            read::walk_expr(self, e);
+        }
+    }
+    let mut size = Size(0);
+    size.expr(e);
+    size.0
 }
 
 /// A constant or a function.
@@ -269,38 +323,6 @@ pub(super) fn global_order(
 
 /// Values of tokens by theme and token.
 type Themes = Vec<Vec<Option<Value>>>;
-
-/// An app without a dark theme uses its own one with `look.dark`. Other tokens can follow from that one, so it becomes a theme of its own before
-/// values are written into the usual one.
-fn split_dark(program: &mut Program) {
-    let Some(app) = &mut program.app else {
-        return;
-    };
-    let mut tokens = program.tokens.iter_enumerated();
-    let look = tokens
-        .find(|(_, token)| token.name.as_str() == "look.dark")
-        .map(|(id, _)| id);
-    let (Some(look), true) = (look, app.dark_theme == app.theme) else {
-        return;
-    };
-    let mut dark = program.themes[app.theme].clone();
-    match dark.values.iter_mut().nth(look.index()) {
-        Some(value) if !matches!(value.kind, ExprKind::Const(Const::Bool(true))) => {
-            value.kind = ExprKind::Const(Const::Bool(true));
-        }
-        _ => return,
-    }
-    let mut name = format!("{}Dark", dark.name);
-    while program
-        .themes
-        .iter()
-        .any(|theme| theme.name.as_str() == name)
-    {
-        name.push('_');
-    }
-    dark.name = name.as_str().into();
-    app.dark_theme = program.themes.push(dark);
-}
 
 /// Evaluates every token in every theme.
 fn fold_themes(program: &mut Program, globals: &[Option<Value>], work: &Work<'_>) -> Themes {

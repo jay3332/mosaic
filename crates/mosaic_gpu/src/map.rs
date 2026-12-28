@@ -20,7 +20,7 @@ impl Map {
         let det = a * d - b * c;
         let k = 1.0 / det;
         let ok = det != 0.0 && k.is_finite() && [a, b, c, d, e, f].iter().all(|v| v.is_finite());
-        ok.then(|| Self {
+        ok.then_some(Self {
             a: d * k,
             b: -b * k,
             c: -c * k,

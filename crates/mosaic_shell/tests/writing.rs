@@ -83,7 +83,7 @@ fn an_input_method_composes_text_in_kde() {
     if !installed(&["fcitx5"])
         || !std::path::Path::new("/usr/share/fcitx5/inputmethod/pinyin.conf").exists()
     {
-        skipped("fcitx5 with pinyin is not installed");
+        left_out("fcitx5 with pinyin is not installed");
         return;
     }
     let profile = "[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=pinyin\n\n\

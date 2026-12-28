@@ -44,6 +44,7 @@ const NOSIGNAL: c_int = 99;
 const TIMEOUT_MS: c_int = 155;
 const PROTOCOLS: c_int = 181;
 const REDIR_PROTOCOLS: c_int = 182;
+const EFFECTIVE_URL: c_int = 0x10_0001;
 const RESPONSE_CODE: c_int = 0x20_0002;
 /// `CURLPROTO_HTTP | CURLPROTO_HTTPS`
 const WEB: c_long = 3;
@@ -134,7 +135,7 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
         let on: c_long = 1;
         set(easy, URL, url.as_ptr());
         set(easy, NOSIGNAL, on);
-        set(easy, FOLLOWLOCATION, on);
+        set(easy, FOLLOWLOCATION, c_long::from(call.redirects));
         set(easy, MAXREDIRS, 20 as c_long);
         set(easy, PROTOCOLS, WEB);
         set(easy, REDIR_PROTOCOLS, WEB);
@@ -191,6 +192,11 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
         let code = (curl.perform)(easy);
         let mut status: c_long = 0;
         (curl.getinfo)(easy, RESPONSE_CODE, &raw mut status);
+        let mut url: *const c_char = std::ptr::null();
+        (curl.getinfo)(easy, EFFECTIVE_URL, &raw mut url);
+        if !url.is_null() {
+            reply.url = CStr::from_ptr(url).to_string_lossy().into_owned();
+        }
         (curl.cleanup)(easy);
         (curl.free_all)(headers);
         reply.status = status as i32;

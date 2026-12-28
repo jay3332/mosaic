@@ -9,18 +9,20 @@ mod checked;
 #[allow(dead_code)]
 mod common;
 
-use calls::{Manner, Random, play};
+use calls::{Call, Manner, Random, play, shrink};
 use checked::checked;
-use common::compare;
+use common::{compare, left_out};
 use mosaic_gpu::device::{Format, TextureInfo};
 use mosaic_gpu::{Canvas, Gpu, Load, Lost, Stats, Target};
 use mosaic_paint::{
     Affine, Blend, Border, Color, FillRule, GlyphMask, Gradient, IRect, Image, ImagePaint, Layer,
-    Paint, Painter, Path, Pixmap, PlacedGlyph, Point, RRect, Rect, Renderer, Shadow, Stop, Stroke,
+    LineStyle, Paint, Painter, Path, Pixmap, PlacedGlyph, Point, RRect, Rect, Renderer, Shadow,
+    Stop, Stroke,
 };
 
 const WHITE: Color = Color::WHITE;
 const RED: Color = Color::rgb(200, 30, 40);
+const RECT: Rect = Rect::new(20.0, 10.0, 60.0, 30.0);
 
 fn software(width: u32, height: u32, draw: &dyn Fn(&mut dyn Painter)) -> Pixmap {
     let mut out = Pixmap::new(width, height);
@@ -121,6 +123,25 @@ fn more_masks_than_fit_on_a_page() {
         // The masks of a frame are 5 MB.
         assert!(most < 24 << 20, "{limit}: {most}");
     }
+}
+
+/// Only pixels along edges take memory, in rows of tiles that are narrower than the window. These would be higher together
+/// than a texture can be.
+#[test]
+fn a_fine_grid_all_over_a_window() {
+    let Some((gpu, _)) = checked(1024) else {
+        return;
+    };
+    let mut grid = Path::new();
+    for i in 0..=25 {
+        let at = 40.0 * i as f32 - 1.0;
+        grid.rect(Rect::new(at, 0.0, 2.0, 1024.0));
+        grid.rect(Rect::new(0.0, at, 1024.0, 2.0));
+    }
+    same(&gpu, 1024, 1024, &|p| {
+        p.fill_rect(Rect::new(0.0, 0.0, 1024.0, 1024.0), WHITE);
+        p.fill_path(&grid, FillRule::NonZero, &RED.into());
+    });
 }
 
 #[test]
@@ -563,6 +584,21 @@ fn far_away_and_huge() {
             });
         }
     }
+    // Dots around something of which hardly anything can be seen, in a view that is turned a little.
+    let turned = Affine::new(-1.1174469, 0.19010925, -0.036392212, 0.27474976, 62.0, 26.0);
+    for m in [Affine::IDENTITY, Affine::rotate(20.0), turned] {
+        for size in [1e3, 1e5, 3e6, 1e9, 1e20, 1e30] {
+            same(&gpu, 110, 90, &|p| {
+                p.transform(&m);
+                let shape = RRect::from(side(-10.087585, -size, 28.0, 103.0));
+                let border = Border {
+                    style: LineStyle::Dotted,
+                    ..Border::solid(1.0)
+                };
+                p.border(&shape, &border, &RED.into());
+            });
+        }
+    }
     // Images and gradients seen from very near and very far.
     let image = &calls::THINGS.images[2];
     for scale in [1e-3_f32, 0.02, 30.0, 4000.0] {
@@ -664,6 +700,116 @@ fn frames_that_are_not_finished() {
     assert!(d.mean < 0.4 && d.flat <= 5, "{d:?}");
 }
 
+/// A picture that isn't finished must not leave anything behind that stays forever, even if none is for a long time.
+#[test]
+fn many_frames_that_are_not_finished() {
+    let Some((gpu, seen)) = checked(16384) else {
+        return;
+    };
+    seen.borrow_mut().gentle = true;
+    let small = target(&gpu, 400, 300);
+    let all = IRect::new(0, 0, 400, 300);
+    let mut marks = Vec::new();
+    for round in 0..3 {
+        for i in 0..100 {
+            let color = 0xff00_0000 | (round * 100 + i) as u32;
+            let image = Image::new(Pixmap::from_pixels(500, 500, vec![color; 250_000]).unwrap());
+            gpu.with_renderer(|r| {
+                let mut p = r.paint(400, 300, all);
+                p.image(&image, Rect::new(5.0, 5.0, 500.0, 500.0), 1.0);
+                let blob = blob(round * 100 + i, 300.0);
+                p.fill_path(&blob, FillRule::NonZero, &RED.into());
+                drop(p);
+                // Or one of which nothing is wanted.
+                if round == 1 {
+                    r.finish(small, &[], Load::Keep);
+                }
+            })
+            .unwrap();
+        }
+        marks.push(seen.borrow().bytes() >> 20);
+    }
+    println!("megabytes of textures: {marks:?}");
+    // 64 for pictures that may come back, and the masks.
+    assert!(marks.iter().all(|m| *m < 100), "{marks:?}");
+    same(&gpu, 100, 80, &|p| everything(100.0, 80.0, p));
+}
+
+/// What is there, what is painted instead, and in which parts.
+type Change = (Vec<Call>, Vec<Call>, Vec<IRect>);
+
+/// The size of the pictures in which something changes.
+const CHANGING: (u32, u32) = (110, 90);
+
+fn random_change(seed: u64) -> Change {
+    let r = &mut Random::seed(seed);
+    let manner = Manner {
+        size: 110.0,
+        wild: r.below(4) == 0,
+        whole: r.below(2) == 0,
+        calls: 2 + r.below(25),
+    };
+    let old = r.calls(&manner);
+    let mut new = old.clone();
+    let at = r.below(new.len());
+    new[at] = r.call(&manner);
+    let parts = (0..1 + r.below(4))
+        .map(|_| {
+            let (x, y) = (r.below(120) as i32 - 10, r.below(100) as i32 - 10);
+            IRect::new(x, y, 1 + r.below(50) as i32, 1 + r.below(40) as i32)
+        })
+        .collect();
+    (old, new, parts)
+}
+
+/// How far a picture of parts is off, and where: from the new picture inside of them, and from the old one elsewhere.
+fn far_in_parts(now: &Pixmap, right: &Pixmap, before: &Pixmap, parts: &[IRect]) -> (u8, i32, i32) {
+    let mut far = (0, 0, 0);
+    for y in 0..now.height() as i32 {
+        for x in 0..now.width() as i32 {
+            let is_inside = parts.iter().any(|r| r.contains(&IRect::new(x, y, 1, 1)));
+            let expected = if is_inside { right } else { before };
+            let pairs = now.get(x, y).to_le_bytes().into_iter();
+            let pairs = pairs.zip(expected.get(x, y).to_le_bytes());
+            let d = pairs.map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
+            far = far.max((d, x, y));
+        }
+    }
+    far
+}
+
+/// Paints a change in its parts, or as many as they need. Returns how far that is off, and the parts.
+fn change(gpu: &Gpu, place: Target, (old, new, parts): &Change) -> ((u8, i32, i32), Vec<IRect>) {
+    let (width, height) = CHANGING;
+    let all = IRect::new(0, 0, width as i32, height as i32);
+    let whole = |calls: &[Call]| {
+        let draw = &mut |p: &mut Canvas| play(calls, p);
+        paint(gpu, (place, width, height), &mut vec![all], draw);
+        read(gpu, place, width, height)
+    };
+    let (right, before) = (whole(new), whole(old));
+    let mut parts = parts.clone();
+    paint(gpu, (place, width, height), &mut parts, &mut |p| {
+        play(new, p)
+    });
+    let now = read(gpu, place, width, height);
+    (far_in_parts(&now, &right, &before, &parts), parts)
+}
+
+/// Whether the software renderer paints parts of a picture like the whole. It doesn't if something is so large that its numbers can't tell where
+/// a pixel is.
+fn has_parts(renderer: &mut Renderer, calls: &[Call], parts: &[IRect]) -> bool {
+    let mut whole = Pixmap::new(CHANGING.0, CHANGING.1);
+    let mut now = whole.clone();
+    let all = whole.bounds();
+    play(calls, &mut renderer.paint(&mut whole, all));
+    for part in parts {
+        play(calls, &mut renderer.paint(&mut now, *part));
+    }
+    let before = Pixmap::new(CHANGING.0, CHANGING.1);
+    far_in_parts(&now, &whole, &before, parts).0 <= 3
+}
+
 #[test]
 fn random_parts_of_random_pictures() {
     let Some((gpu, _)) = checked(16384) else {
@@ -671,56 +817,33 @@ fn random_parts_of_random_pictures() {
     };
     let count = std::env::var("MOSAIC_RANDOM").map_or(300, |n| n.parse().unwrap());
     let first: u64 = std::env::var("MOSAIC_FIRST").map_or(0, |n| n.parse().unwrap());
-    let (width, height) = (110, 90);
-    let place = target(&gpu, width, height);
+    let place = target(&gpu, CHANGING.0, CHANGING.1);
+    let mut renderer = Renderer::new();
+    let mut is_wrong = |c: &Change| {
+        let (far, parts) = change(&gpu, place, c);
+        (far.0 > 3 && has_parts(&mut renderer, &c.1, &parts)).then_some((far, parts))
+    };
+    let mut problems = Vec::new();
     for seed in first..first + count {
-        let r = &mut Random::seed(seed);
-        let manner = Manner {
-            size: 110.0,
-            wild: r.below(4) == 0,
-            whole: r.below(2) == 0,
-            calls: 2 + r.below(25),
-        };
-        let old = r.calls(&manner);
-        let mut new = old.clone();
-        let at = r.below(new.len());
-        new[at] = r.call(&manner);
-        let all = IRect::new(0, 0, width as i32, height as i32);
-        paint(&gpu, (place, width, height), &mut vec![all], &mut |p| {
-            play(&new, p)
-        });
-        let right = read(&gpu, place, width, height);
-        paint(&gpu, (place, width, height), &mut vec![all], &mut |p| {
-            play(&old, p)
-        });
-        let before = read(&gpu, place, width, height);
-        let mut parts: Vec<IRect> = (0..1 + r.below(4))
-            .map(|_| {
-                let (x, y) = (r.below(120) as i32 - 10, r.below(100) as i32 - 10);
-                IRect::new(x, y, 1 + r.below(50) as i32, 1 + r.below(40) as i32)
-            })
-            .collect();
-        paint(&gpu, (place, width, height), &mut parts, &mut |p| {
-            play(&new, p)
-        });
-        let now = read(&gpu, place, width, height);
-        let mut far = (0, (0, 0));
-        for y in 0..height as i32 {
-            for x in 0..width as i32 {
-                let inside = |r: &IRect| r.contains(&IRect::new(x, y, 1, 1));
-                let expected = if parts.iter().any(inside) {
-                    &right
-                } else {
-                    &before
-                };
-                let pairs = now.get(x, y).to_le_bytes().into_iter();
-                let pairs = pairs.zip(expected.get(x, y).to_le_bytes());
-                let d = pairs.map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
-                far = far.max((d, (x, y)));
-            }
+        let (old, new, parts) = random_change(seed);
+        if is_wrong(&(old.clone(), new.clone(), parts.clone())).is_none() {
+            continue;
         }
-        assert!(far.0 <= 3, "{seed}: {far:?} in {parts:?}\n{new:#?}");
+        problems.push(seed);
+        if problems.len() > 5 {
+            continue;
+        }
+        // The same calls are left out of both pictures.
+        let pairs: Vec<(Call, Call)> = old.into_iter().zip(new).collect();
+        let fewer = |pairs: &[(Call, Call)]| {
+            let (old, new) = pairs.iter().cloned().unzip();
+            (old, new, parts.clone())
+        };
+        let pairs = shrink(&pairs, &mut |pairs| is_wrong(&fewer(pairs)).is_some());
+        let c = fewer(&pairs);
+        println!("{seed}: {:?} of {parts:?}\n{:?}", is_wrong(&c), c.1);
     }
+    assert!(problems.is_empty(), "{problems:?}");
 }
 
 #[test]
@@ -742,6 +865,8 @@ fn the_context_goes_away_at_any_time() {
             if r.is_err() {
                 break r;
             }
+            // A picture in which something is missing doesn't come out as if it were right.
+            assert!(seen.borrow().calls <= start + at, "{at}");
             frames += 1;
             assert!(frames < 100);
         };
@@ -752,13 +877,51 @@ fn the_context_goes_away_at_any_time() {
     }
 }
 
-/// Memory of this process, in kilobytes.
-#[cfg(target_os = "linux")]
-fn resident() -> usize {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let line = text.lines().find_map(|l| l.strip_prefix("VmRSS:"));
-    let number = line.and_then(|l| l.split_whitespace().next()?.parse().ok());
-    number.unwrap_or_default()
+/// Drivers say once that there was no memory, and then go on as if nothing had happened.
+#[test]
+fn without_memory_everything_has_to_be_made_again() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    if !gpu.info().software {
+        return left_out("a real graphics processor may find that much memory");
+    }
+    let huge = TextureInfo::new(16384, 16384, Format::Rgba32f);
+    let made = gpu.with_renderer(|r| {
+        r.device().texture(&huge);
+    });
+    // Drivers for Vulkan take memory from the system, which often says yes until somebody writes into it.
+    if common::is_vulkan() && made.is_ok() {
+        return left_out("the driver says that it has that much memory");
+    }
+    assert_eq!(made, Err(Lost));
+    assert_eq!(gpu.picture(10, 10, |_| ()).err(), Some(Lost));
+}
+
+/// There may be textures of 32768 pixels, but quads have smaller numbers.
+#[test]
+fn a_picture_that_is_wider_than_others_can_be() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    let most = gpu.info().max_texture;
+    let width = most + 6;
+    let all = Rect::new(0.0, 0.0, width as f32, 2.0);
+    let is = gpu.picture(width, 2, |p| p.fill_rect(all, WHITE)).unwrap();
+    for (i, pixel) in is.pixels().iter().enumerate() {
+        let right = if i as u32 % width < most { u32::MAX } else { 0 };
+        assert_eq!(*pixel, right, "{most}, {i}");
+    }
+}
+
+/// Nobody can have so many pixels, so nobody looks for the memory.
+#[test]
+fn a_picture_that_is_too_large() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    let is = gpu.picture(100_000, 100_000, |p| p.fill_rect(RECT, WHITE));
+    assert!(is.is_err());
 }
 
 #[test]
@@ -792,15 +955,11 @@ fn nothing_is_left_after_thousands_of_frames() {
         .unwrap();
         if i > 1000 && i % 100 == 99 {
             let seen = seen.borrow();
-            #[cfg(target_os = "linux")]
-            let memory = resident();
-            #[cfg(not(target_os = "linux"))]
-            let memory = 0;
             marks.push((
                 seen.textures.len(),
                 seen.buffers.len(),
                 seen.bytes(),
-                memory,
+                common::resident(),
             ));
         }
     }
@@ -981,4 +1140,36 @@ fn a_refused_shader_does_not_take_the_others_with_it() {
         .unwrap();
     assert_eq!(seen.borrow().refuse, None);
     same(&gpu, 200, 100, &|p| layer(p, Blend::Normal, 5.0));
+}
+
+/// Nothing is painted where the result would be, so nobody may look there: textures begin with whatever was in the memory
+/// before.
+#[test]
+fn what_cannot_be_blurred_is_left_out() {
+    for is_layer in [true, false] {
+        let Some((gpu, seen)) = checked(16384) else {
+            return;
+        };
+        let next = seen.borrow().pipelines;
+        seen.borrow_mut().refuse = Some(next);
+        for _ in 0..2 {
+            let is = gpu
+                .picture(200, 100, |p| {
+                    p.fill_rect(Rect::new(0.0, 0.0, 200.0, 100.0), WHITE);
+                    if is_layer {
+                        p.push_layer(&Layer {
+                            blur: 5.0,
+                            ..Layer::new(Rect::new(0.0, 0.0, 200.0, 100.0))
+                        });
+                        p.fill_rect(RECT, RED);
+                        p.pop_layer();
+                    } else {
+                        p.backdrop_blur(&RECT.into(), 5.0);
+                    }
+                })
+                .unwrap();
+            assert_eq!(seen.borrow().refuse, None);
+            assert!(is.pixels().iter().all(|p| *p == u32::MAX));
+        }
+    }
 }

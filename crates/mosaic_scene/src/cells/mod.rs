@@ -11,7 +11,7 @@ mod painter;
 
 use std::rc::Rc;
 
-use mosaic_abi::{Axis, Extent, Fit, NodeKind, Overflow, PropId};
+use mosaic_abi::{Axis, Blend, Extent, Fit, NodeKind, Overflow, PropId};
 use mosaic_layout::{Cell, LayoutStyle};
 use mosaic_paint::IRect;
 use mosaic_text::FontDb;
@@ -20,7 +20,8 @@ use crate::fill::{Filler, on_screen};
 use crate::geometry::{Geometry, When, grown};
 use crate::glyphs::QuickMap;
 use crate::look::{Fill, Look};
-use crate::node::{Content, Flags, Node};
+use crate::node::{Content, Flags, NIL, Node};
+use crate::picture::MIDDLE;
 use crate::place::{Grid, Place, overlap};
 use crate::sheet::Group;
 use crate::text::{Block, TextNode};
@@ -184,6 +185,7 @@ impl Scene {
             out,
             clip,
             opacity: 1.0,
+            at: self.root,
             work: Vec::new(),
             sorted: Vec::new(),
         };
@@ -224,6 +226,8 @@ pub(crate) struct CellWalk<'a> {
     /// What can be seen, in px.
     pub clip: IRect,
     pub opacity: f32,
+    /// The node that is painted.
+    at: u32,
     work: Vec<Step>,
     sorted: Vec<u32>,
 }
@@ -281,6 +285,7 @@ impl<'a> CellWalk<'a> {
             return;
         }
         let node = &self.geometry.nodes[ix];
+        self.at = ix;
         self.out.layer(ix.wrapping_add(1));
         if !node.look.scrim.is_clear() && node.layer().is_some_and(|l| l.modal) {
             let own = node.extra().map_or(1.0, |extra| extra.opacity);
@@ -339,19 +344,22 @@ impl<'a> CellWalk<'a> {
     fn paint(&mut self, area: &CellsBox, paint: &Paint) {
         match paint {
             Paint::Layers(all) => all.iter().rev().for_each(|p| self.paint(area, p)),
-            Paint::Picture(image) => self.picture(*image, Fit::Cover, area.radii, area.edges),
+            Paint::Picture(image) => {
+                self.picture(*image, Fit::Cover, MIDDLE, area.radii, area.edges)
+            }
             paint => self.out.fill(area, paint),
         }
     }
 
-    fn picture(&mut self, image: ImageRef, fit: Fit, radii: [f32; 4], area: IRect) {
-        if let Some(picture) = self.scene.pictures.get(image)
+    fn picture(&mut self, image: ImageRef, fit: Fit, at: (f32, f32), radii: [f32; 4], area: IRect) {
+        if let Some((image, picture)) = self.scene.pictures.shown(self.at, image)
             && !area.is_empty()
         {
             self.out.picture(&CellsPicture {
                 image,
                 picture,
                 fit,
+                at,
                 radii,
                 area,
                 clip: self.cells(self.clip),
@@ -367,6 +375,7 @@ impl<'a> CellWalk<'a> {
         if !geometry.is_shown(ix, When::Now) || node.kind == NodeKind::Span {
             return;
         }
+        self.at = ix;
         let look: &Look = &node.look;
         let pose = geometry.pose(ix, When::Now);
         let rect = node.rect();
@@ -383,12 +392,14 @@ impl<'a> CellWalk<'a> {
             opacity: self.opacity,
             group: false,
         };
-        if pose.opacity < 1.0 {
-            if node.children.as_slice().is_empty() || node.kind == NodeKind::Text {
+        if pose.opacity < 1.0 || look.blend != Blend::Normal {
+            let is_one = node.children.as_slice().is_empty() || node.kind == NodeKind::Text;
+            if is_one && look.blend == Blend::Normal {
                 self.opacity *= pose.opacity;
             } else {
                 let area = self.around(ink).intersect(&self.cells(self.clip));
-                self.out.open(area, pose.opacity * self.opacity);
+                let opacity = pose.opacity * self.opacity;
+                self.out.open(area, opacity, look.blend);
                 self.opacity = 1.0;
                 end.group = true;
             }
@@ -397,8 +408,7 @@ impl<'a> CellWalk<'a> {
         let has_line = look.border_colors.iter().any(|color| color & 0xff != 0);
         let has_look = has_ring || !look.background.is_clear() || has_line;
         if has_look && !edges.is_empty() {
-            let meant = self.scene.cells.meant.get(&ix).copied();
-            let meant = meant.unwrap_or_default();
+            let meant = self.meant(ix, node);
             let lines = self.lines(node, &meant);
             let (left, top) = (
                 (place.x as f32 + place.rest_x) / f32::from(geometry.grid.x),
@@ -412,7 +422,7 @@ impl<'a> CellWalk<'a> {
                     top + rect.height / f32::from(geometry.grid.y),
                 ],
                 meant: meant.size,
-                radii: self.corners(look),
+                radii: self.corners(look, node.is_rtl()),
                 blurs: look.backdrop_blur > 0.0,
                 leaf: geometry.nodes.is_bar(ix),
                 lines: lines.filter(CellsLines::is_seen),
@@ -427,7 +437,7 @@ impl<'a> CellWalk<'a> {
             }
         }
         if node.clips() {
-            let inside = geometry.inside(&node.layout, edges);
+            let inside = geometry.inside(node, edges);
             self.clip = self.clip.intersect(&inside);
         }
         if !self.clip.is_empty() {
@@ -436,9 +446,31 @@ impl<'a> CellWalk<'a> {
         self.children(ix, node, place, end);
     }
 
-    fn corners(&self, look: &Look) -> [f32; 4] {
+    /// What the sizes and the border of a node mean. What fills something thin is as thin, such as the part of a bar that is
+    /// done.
+    fn meant(&self, ix: u32, node: &Node) -> Meant {
+        let of = |ix: u32| {
+            let known = self.scene.cells.meant.get(&ix).copied();
+            known.unwrap_or_default()
+        };
+        let mut meant = of(ix);
+        if node.parent != NIL {
+            let around = of(node.parent).size;
+            let sizes = [node.layout.width, node.layout.height];
+            for ((size, around), own) in meant.size.iter_mut().zip(around).zip(sizes) {
+                match own {
+                    Extent::Ratio(part) if *size == 0.0 => *size = around * part.clamp(0.0, 1.0),
+                    Extent::Fill(_) if *size == 0.0 => *size = around,
+                    _ => {}
+                }
+            }
+        }
+        meant
+    }
+
+    fn corners(&self, look: &Look, rtl: bool) -> [f32; 4] {
         let [ts, te, be, bs] = look.radii;
-        if self.geometry.rtl {
+        if rtl {
             [te, ts, bs, be]
         } else {
             [ts, te, be, bs]
@@ -449,10 +481,10 @@ impl<'a> CellWalk<'a> {
         if meant.border == [0.0; 4] {
             return None;
         }
-        let rtl = self.geometry.rtl;
+        let rtl = node.is_rtl();
         Some(CellsLines {
             widths: on_screen(meant.border, rtl),
-            room: self.geometry.borders(&node.layout).map(|v| v > 0.0),
+            room: self.geometry.borders(node).map(|v| v > 0.0),
             colors: on_screen(node.look.border_colors, rtl),
             styles: on_screen(node.look.border_styles, rtl),
         })
@@ -470,14 +502,15 @@ impl<'a> CellWalk<'a> {
                 self.picture(
                     image.source,
                     image.fit,
-                    self.corners(&node.look),
+                    node.picture_at(),
+                    self.corners(&node.look, node.is_rtl()),
                     self.cells(area),
                 );
             }
             Content::Icon(icon) => {
                 let (at, area) = self.content_box(node, place);
-                let [_, right, _, left] = self.geometry.insets(&node.layout);
-                let width = (node.full_rect(self.geometry.rtl).width - left - right).max(0.0);
+                let [_, right, _, left] = self.geometry.insets(node);
+                let width = (node.full_rect().width - left - right).max(0.0);
                 let area = self.cells(area.intersect(&edges));
                 if area.is_empty() {
                     return;
@@ -485,6 +518,7 @@ impl<'a> CellWalk<'a> {
                 let start = at.x as f32 + at.rest_x;
                 self.out.icon(&CellsIcon {
                     name: &icon.icon.name,
+                    mirrored: icon.mirrored,
                     area,
                     exact: [start, start + width].map(|x| x / f32::from(self.geometry.grid.x)),
                     clip: self.cells(self.clip),
@@ -501,6 +535,7 @@ impl<'a> CellWalk<'a> {
                     at,
                     filler: Filler {
                         pictures: &self.scene.pictures,
+                        node: self.at,
                         scale: 1.0,
                         opacity: self.opacity,
                     },
@@ -516,8 +551,8 @@ impl<'a> CellWalk<'a> {
 
     /// Where the content of a node starts, and its box without padding and border.
     pub fn content_box(&self, node: &Node, place: Place) -> (Place, IRect) {
-        let [top, right, bottom, mut left] = self.geometry.insets(&node.layout);
-        let rect = node.full_rect(self.geometry.rtl);
+        let [top, right, bottom, mut left] = self.geometry.insets(node);
+        let rect = node.full_rect();
         let (width, height) = (
             (rect.width - left - right).max(0.0),
             (rect.height - top - bottom).max(0.0),
@@ -596,8 +631,8 @@ impl<'a> CellWalk<'a> {
 
     /// Makes sure that the lines of a paragraph are those for its node.
     pub fn settle(&self, block: &Block, node: &Node) {
-        let [_, right, _, left] = self.geometry.insets(&node.layout);
-        let width = node.full_rect(self.geometry.rtl).width;
+        let [_, right, _, left] = self.geometry.insets(node);
+        let width = node.full_rect().width;
         block.settle(&mut self.scene.fonts.borrow_mut(), width - left - right);
     }
 

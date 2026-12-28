@@ -1,0 +1,1415 @@
+Programs that chapter-5-6.md names, each below its name.
+
+=== a/a05.mos
+type Present = int? where self != none
+func f(a: int?) -> Present {
+  let x = a?
+  return Present.from(x) ?? panic("no")
+}
+export component App { Text("${f(1) is none} ${f(none) is none}") }
+
+=== a/a09.mos
+struct G<T> {
+  x: T?
+  n: int
+  const bad: G<T> = G(x: none, n: 1 % 0)
+}
+func f(g: G<int>) -> bool = g.x is none
+export component App { Text("${f(.bad)}") }
+
+=== a/a12.mos
+trait Heavy { func weight() -> int }
+struct X { n: int }
+extend X: Heavy { func weight() -> int { print("weighed"); return n } }
+func plain<T: Heavy>(v: T) -> int = v.weight()
+const a = plain(X(n: 1))
+export component App { Text("$a $a") }
+
+=== a/a16.mos
+type Percent = int where self >= 0 && self <= 100
+type Name = string where self.count > 0
+const a: Percent? = Percent.from(5)
+const b: Percent? = .from(5)
+const c: Name? = .from("x")
+
+=== b/b08.mos
+func f(o: int?) -> int = match o { case x => 1  case none => 0 }
+component App { mount { print("${f(none)} ${f(5)}") } Text("x") }
+
+=== b/b12.mos
+const f: () -> int = () => { print("x"); return 1 }
+const g: int = f()
+component App { mount { print("start"); print("${g + g}"); print("${g}") } Text("x") }
+
+=== b/b15.mos
+func f<A, B>(a: A, b: B) -> A = a
+func bad(n: string) -> int { panic(n) }
+func stop() -> never { panic("b first") }
+component App { mount { print("${f(b: stop(), a: bad("a second"))}") } Text("x") }
+
+=== b/b24.mos
+component App {
+  state n = 0
+  func save() -> Result<int, string> { n += 1; return .error("full") }
+  func run_it(f: () -> void) { f() }
+  Column {
+    Button(on click => save()) { "a" }
+    Button(on click => run_it(() => save())) { "b" }
+    Button(on click => run_it(() => { save() })) { "c" }
+  }
+}
+
+=== fin/a01.mos
+struct Money {
+  cents: int
+  const least: int = 5
+  func shown() -> string = "$cents of $least"
+}
+component App { Text(Money(1).shown()) }
+
+=== fin/a17.mos
+func f(x: (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool)) -> int = match x {
+  case (_, false, false, _, _, _, _, _, _, _, _, false, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, false, _, _, _, _, _, false, _, _, _, _, _, false, _, _) => 0
+  case (_, _, _, _, _, false, _, _, _, false, _, _, _, _, _, _, _, false, _, _, false, _, _, _, _, false, _, _, _, _, _, _, _, _, _, _, _, _, _, _, false, _) => 0
+  case (_, _, _, false, _, _, _, _, _, _, false, _, _, _, _, _, _, _, _, _, _, false, _, false, _, _, _, _, _, _, _, _, _, _, false, _, _, _, false, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, false, _, _, _, false, _, _, _, false, _, _, _, _, _, _, false, _, _, _, _, _, _, _, false, _, _, _, false) => 0
+  case (false, _, _, _, _, _, _, _, _, _, _, _, false, _, _, _, _, _, _, false, _, _, _, _, _, _, false, _, _, _, _, _, false, _, _, false, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, false, _, _, _, _, _, _, false, _, false, _, _, _, _, _, _, _, _, false, _, _, _, false, _, false, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, false, _, _, false, false, _, _, _, _, _, _, _, false, _, _, _, _, _, _, _, _, _, _, _, _, _, _, false, _, _, _, _, false, _, _, _, _, _) => 0
+  case (_, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, true, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, true, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _) => 0
+  case (_, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, true, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, true, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, true, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _) => 0
+  case (_, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, true, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, true, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, true, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, true, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, true, _, _, _, _) => 0
+  case (_, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _) => 0
+  case (_, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, true, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, true, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, true, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, true) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, true, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _) => 0
+  case (_, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, true, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, true, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _) => 0
+  case (_, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, true, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, true, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, true, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, true, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, true, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, true, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, true, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, true, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, true, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (true, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, true, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, true, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (true, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+}
+
+=== fin/b13.mos
+const start: Date = Date.parse("2026-02-30") ?? panic("no such day")
+const count: int = int.parse("4x") ?? panic("no number")
+component App { Text("${start.year}") }
+
+=== fin/b17fixed.mos
+func a(x: float32) -> bool = x == 0.1
+func b(x: float32) -> bool = 0.1 == float(x)
+component App { Text("${a(0.1)} ${b(0.1)}") }
+
+=== fin/b20more.mos
+type Yes = bool where self
+type Two = int where self == 2
+const a: Yes = (1, 2) < (1, 3)
+const b: Two = [3, 1, 2].sorted()[1]
+const c: Yes = 1 < 2
+const d: Two = [3, 1, 2][2]
+
+=== fin/b47.mos
+func f(x: int) -> Result<int, string> { return x }
+func g() -> int { let x: int = f(1); return x }
+
+=== fin/b49.mos
+func f() {
+  for i, x in [5, 6] { print("$i $x") }
+}
+
+=== mine/a01/own.mos
+struct Money {
+  cents: int
+  const least: int = 5
+  func shown() -> string = "at $least"
+}
+component App { Text(Money(1).shown()) }
+
+=== mine/a01/p52/src/halves.mos
+trait Halved { func half() -> int }
+extend int: Halved { func half() -> int = self / 2 }
+
+=== mine/a01/p52/src/main.mos
+extend int { func shown() -> string = "half: $half" }
+export component App { Text(10.shown()) }
+
+=== mine/a01/p52b.mos
+struct Money {
+  cents: int
+  const least: int = 5
+  func shown() -> string = "$cents of $Money.least"
+}
+export component App {
+  state space = 1
+  Text("$self.space ${Money(cents: 1).shown()}")
+}
+
+=== mine/a01/static.mos
+struct Money {
+  cents: int
+  static func least() -> int = 5
+  func shown() -> string = "at $least"
+}
+component App { Text(Money(1).shown()) }
+
+=== mine/a01/w.mos
+component App {
+  Column(width: .fill) { Text("$width wide") }
+}
+
+=== mine/a02/all.mos
+func say(name: string) -> int { print(name); return 1 }
+func f(a: int = say("f default"), b: int) -> int = a + b
+struct S {
+  a: int = say("S default")
+  b: int
+  static func make(a: int = say("make default"), b: int) -> S = S(a: a, b: b)
+  func go(a: int = say("go default"), b: int) -> int = a + b
+  mutating func set(a: int = say("set default"), b: int) { self.a = a + b }
+}
+enum E { case one(a: int = say("case default"), b: int) }
+component App {
+  func inner(a: int = say("inner default"), b: int) -> int = a + b
+  mount {
+    let _ = f(b: say("f argument"))
+    let s = S(b: say("S argument"))
+    let _ = S.make(b: say("make argument"))
+    let _ = s.go(b: say("go argument"))
+    var t = s
+    t.set(b: say("set argument"))
+    let _ = E.one(b: say("case argument"))
+    let _ = inner(b: say("inner argument"))
+    print("${t.a}")
+  }
+  Text("x")
+}
+
+=== mine/a02/stop.mos
+func f(a: int = 1 / 0, b: int) -> int = a + b
+component App { Text("${f(b: [1][5])}") }
+
+=== mine/a03/all.mos
+component App {
+  mount {
+    var n = 20
+    print("x: ${n in (if n > 0 { n = 5; 1 } else { 0 })..10}")
+    var m = 20
+    let kept = m
+    print("x as let: ${kept in (if m > 0 { m = 5; 1 } else { 0 })..10}")
+    var low = 1
+    print("low: ${20 in low..(if low > 0 { low = 30; 25 } else { 0 })}")
+    var a = 20
+    print("written out: ${(if a > 0 { a = 5; 1 } else { 0 }) <= a}")
+    var b = 20
+    print("list: ${b in [if b > 0 { b = 5; 5 } else { 0 }]}")
+    var c = 20
+    print("plus: ${c + (if c > 0 { c = 5; 1 } else { 0 })}")
+    var d = 20
+    print("less: ${d < (if d > 0 { d = 5; 10 } else { 0 })}")
+  }
+  Text("x")
+}
+
+=== mine/a03/param.mos
+struct Reader {
+  at: int
+  mutating func next() -> int { at += 1; return at }
+}
+component App {
+  mount {
+    var r = Reader(at: 0)
+    var high = 9
+    func_like(r.at in 0..r.next())
+    print("${high in 0..(if high > 5 { high = 0; 9 } else { 9 })}")
+  }
+  func func_like(b: bool) { print("$b") }
+  Text("x")
+}
+
+=== mine/a04/index.mos
+struct S { xs: List<int> }
+component App {
+  state w: S? = S(xs: [1])
+  state v = S(xs: [1])
+  state e: S? = S(xs: [])
+  state f = S(xs: [])
+  func first() -> int { w?.xs.insert(10, at: 0); return 0 }
+  func second() -> int { v.xs.insert(10, at: 0); return 0 }
+  func fill() -> int { f.xs.push(10); return 0 }
+  func filled() -> int { e?.xs.push(10); return 0 }
+  mount {
+    w?.xs[first()] += 100
+    print("optional: ${(w?.xs ?? []).map(x => "$x").join(" ")}")
+    v.xs[second()] += 100
+    print("plain: ${v.xs.map(x => "$x").join(" ")}")
+    f.xs[fill()] += 100
+    print("plain, empty before: ${f.xs.map(x => "$x").join(" ")}")
+    e?.xs[filled()] += 100
+    print("optional, empty before: ${(e?.xs ?? []).map(x => "$x").join(" ")}")
+  }
+  Text("x")
+}
+
+=== mine/a04/p30a.mos
+struct S {
+  n: int
+  mutating func add(k: () -> int) { n += k() }
+}
+struct P { s: S, other: int = 0 }
+export component App {
+  state o: P? = P(s: S(n: 1))
+  func change() -> int { o?.other = 7; return 5 }
+  mount { o?.s.add(() => change()) }
+  Text("${o?.s.n ?? -1} ${o?.other ?? -1}")
+}
+
+=== mine/a04/p30b.mos
+struct S {
+  n: int
+  mutating func add(k: () -> int) { n += k() }
+}
+export component App {
+  state o: S? = S(n: 1)
+  func drop() -> int { o = none; return 5 }
+  mount { o?.add(() => drop()) }
+  Text("${o == none}")
+}
+
+=== mine/a04/p30c.mos
+struct S {
+  n: int
+  mutating func add(k: () -> int) { n += k() }
+}
+export component App {
+  state m: Map<string, S> = ["a": S(n: 1), "b": S(n: 2)]
+  func drop() -> int { m.remove("a"); return 5 }
+  mount { m["a"]?.add(() => drop()) }
+  Text("${m.count} ${m["a"]?.n ?? -1}")
+}
+
+=== mine/a04/p30d.mos
+struct P { xs: List<int>, other: int = 0 }
+export component App {
+  state o: P? = P(xs: [1, 2, 3])
+  func change(x: int) -> bool { o?.other = 3; return x > 1 }
+  mount { o?.xs.remove_where(x => change(x)) }
+  Text("${o?.xs.count ?? -1} ${o?.other ?? -1}")
+}
+
+=== mine/a04/plain.mos
+struct S {
+  n: int
+  mutating func add(k: () -> int) { n += k() }
+}
+struct P { s: S, xs: List<int> = [1, 2, 3], other: int = 0 }
+export component App {
+  state o: P = P(s: S(n: 1))
+  func change() -> int { o.other = 7; return 5 }
+  func note(x: int) -> bool { o.other = 3; return x > 1 }
+  mount {
+    o.s.add(() => change())
+    print("${o.s.n} ${o.other}")
+    o.xs.remove_where(x => note(x))
+    print("${o.xs.count} ${o.other}")
+  }
+  Text("x")
+}
+
+=== mine/a05/few.mos
+type Known = string? where self != ""
+func f(a: string?) -> Known {
+  let x = a?
+  return Known.from(x) ?? none
+}
+component App { Text("${f(none) == none}") }
+
+=== mine/a05/result.mos
+type Fine = Result<int, string> where self is .ok
+func g(n: int) -> Result<int, string> = if n > 0 { .ok(n) } else { .error("no") }
+func f(n: int) -> Fine {
+  let x = g(n)?
+  return Fine.from(.ok(x)) ?? panic("no")
+}
+component App { Text("${f(1) is .ok} ${f(0) is .ok}") }
+
+=== mine/a05/ret.mos
+type Present = int? where self != none
+func f(a: int?) -> Present { return a }
+func g() -> Present { return none }
+
+=== mine/a05/smaller.mos
+type Present = int? where self != none
+func f(a: int?) -> Present { return Present.from(a?) ?? 1 }
+component App { Text("${Present.from(f(none)) == none}") }
+
+=== mine/a07/body.mos
+func f() -> int = start
+const start: int = f()
+component App { Text("$start") }
+
+=== mine/a07/case.mos
+enum E { case one(a: int = start) }
+const start: int = if E.one() is .one(5) { 1 } else { 2 }
+component App { Text("$start") }
+
+=== mine/a07/clamp.mos
+type Small = int where self < top
+const top: int = Small.clamp(3)
+component App { Text("$top") }
+
+=== mine/a07/clamp2.mos
+type Small = int where self >= 0 && self <= top
+const top: int = Small.clamp(3)
+component App { Text("$top") }
+
+=== mine/a07/computed.mos
+struct S { x: int  computed a: int = x + start }
+const start: int = S(1).a
+component App { Text("$start") }
+
+=== mine/a07/convert.mos
+type Small = int where self < top
+func g(x: Small) -> int = x
+const top: int = g(3)
+component App { Text("$top") }
+
+=== mine/a07/describe.mos
+type Small = int where self < top
+extend Small: Describable { func describe() -> string = "$top" }
+const top: int = 5
+const text: string = "${Small.from(3) ?? 1}"
+component App { Text("$top") }
+
+=== mine/a07/field.mos
+struct S { a: int = start }
+const start: int = S().a
+component App { Text("$start") }
+
+=== mine/a07/json.mos
+type Small = int where self < top
+const top: int = json.decode<Small>("3").value ?? 1
+component App { Text("$top") }
+
+=== mine/a07/notsimple.mos
+func f(x: int = start + 1) -> int = x + 1
+const start: int = f()
+component App { Text("$start") }
+
+=== mine/a07/proof.mos
+type Small = int where self < top
+const top: Small = 3
+component App { Text("$top") }
+
+=== mine/a07/tuple.mos
+func f(x: (int, int) = (start, 1)) -> int = x.1
+const start: int = f()
+component App { Text("$start") }
+
+=== mine/a07/unused.mos
+func f(x: int = start) -> int = x + 1
+const start: int = f(1)
+component App { Text("$start") }
+
+=== mine/a08/clamp.mos
+type Small = int where self >= 0 && self < 10
+const top: int = Small.clamp(30)
+component App { Text("$top") }
+
+=== mine/a08/from.mos
+type Small = int where self < top
+const top: int = if Small.from(3) is none { 1 } else { 2 }
+component App { Text("$top") }
+
+=== mine/a08/implied.mos
+type Small = int where self < top
+func f(s: Small?) -> int = s ?? 9
+const top: int = f(.from(3))
+component App { Text("$top") }
+
+=== mine/a08/json.mos
+type Small = int where self < top
+func read(t: string) -> int = match json.decode<Small>(t) { case ok(s) => s  case error(_) => 7 }
+const top: int = read("3")
+component App { Text("$top") }
+
+=== mine/a08/json2.mos
+type Small = int where self < top
+func read(t: string) -> string = match json.decode<Small>(t) { case ok(_) => "ok"  case error(e) => e.message }
+const top: int = read("3").count
+component App { Text("$top ${read("3")}") }
+
+=== mine/a08/json3.mos
+type Odd = int where 10 / self > 1
+func read(t: string) -> string = match json.decode<Odd>(t) { case ok(_) => "ok"  case error(e) => e.message }
+component App { Text("${read("3")} ${read("0")}") }
+
+=== mine/a08/stops.mos
+type Odd = int where 10 / self > 1
+func at(n: int) -> bool = Odd.from(n) is none
+component App { Text("${at(3)} ${at(0)}") }
+
+=== mine/a08/through.mos
+type Small = int where self < limit()
+func limit() -> int = top + 1
+const top: int = (Small.from(3) ?? 0) + 1
+component App { Text("$top") }
+
+=== mine/a09/circle.mos
+struct G<T> {
+  x: T?
+  const a: G<T> = .b
+  const b: G<T> = .a
+}
+func f(g: G<int>) -> bool = g.x is none
+component App { Text("${f(.a)}") }
+
+=== mine/a09/plain.mos
+struct G {
+  n: int
+  const bad: G = G(n: 1 % 0)
+}
+component App { Text("x") }
+
+=== mine/a09/plaincircle.mos
+struct G { const a: G = .b  const b: G = .a }
+component App { Text("x") }
+
+=== mine/a09/pure.mos
+struct G<T> {
+  x: T?
+  n: int
+  const a: G<T> = G(x: none, n: say())
+}
+func say() -> int { print("made"); return 1 }
+func f(g: G<int>) -> bool = g.x is none
+component App { Text("${f(.a)}") }
+
+=== mine/a09/simple.mos
+struct G<T> {
+  x: T?
+  const bad: int = 1 / 0
+}
+component App { Text("x") }
+
+=== mine/a10/func.mos
+func f(x: int?) { let y = x?; print("$y") }
+component App { mount { f(none) } Text("x") }
+
+=== mine/a10/known.mos
+func run(f: (int?) -> void) needs { } { f(none) }
+component App { mount { run(x => { print("a${x?}") }) } Text("x") }
+
+=== mine/a10/open.mos
+component App { mount { let f = (x: int?) => { print("a${x?}") }; f(none); let g = (x: int?) => print("b${x?}"); g(none); print("end") } Text("x") }
+
+=== mine/a10/ret.mos
+component App { mount { let f = (x: int?) => { if x? > 1 { return }; print("small") }; f(none); print("end") } Text("x") }
+
+=== mine/a11/and.mos
+type Pos = int where self > 0
+func f(start: int) -> Pos {
+  var k = start
+  if k > 0 {
+    let all = start > 0 && if start > 0 { k = 0; true } else { true }
+    if all { return k }
+  }
+  return 1
+}
+component App { Text("${f(5)}") }
+
+=== mine/a11/facts.mos
+type Pos = int where self > 0
+component App {
+  state n = 5
+  state out = ""
+  func reset() -> bool { n = 0; return true }
+  func show(p: Pos) { out += "$p " }
+  mount {
+    if n > 0 {
+      let _ = forall x in [1] { reset() && x > 0 }
+      show(n)
+    }
+  }
+  Text("out $out")
+}
+
+=== mine/a11/list2.mos
+type Some = List<int> where self.count > 0
+func f() -> Some {
+  var xs = [1, 2]
+  let all = forall x in [1, 2] { xs.pop() == 3 - x }
+  if all { return xs }
+  return [7]
+}
+component App { Text("${f().count}") }
+
+=== mine/a11/local.mos
+type Pos = int where self > 0
+func f() -> Pos {
+  var k = 5
+  let all = forall x in [1] { if x > 0 { k = 0; true } else { true } }
+  if all { return k }
+  return 1
+}
+component App { Text("${f()}") }
+
+=== mine/a11/local2.mos
+type Pos = int where self > 0
+func f(start: int) -> Pos {
+  var k = start
+  if k > 0 {
+    let all = exists x in [1] where if x > 0 { k = 0; true } else { true } { x > 0 }
+    if all { return k }
+  }
+  return 1
+}
+component App { Text("${f(5)}") }
+
+=== mine/a11/more.mos
+component App {
+  state n = 0
+  func up() -> bool { n += 1; return true }
+  async func wait() -> bool { return true }
+  mount {
+    let a = exists x in [1, 2] where up() { x == 5 }
+    let b = forall x in [1, 2] { await wait() && x > 0 }
+    print("$a $b $n")
+  }
+  func helper() -> bool needs { } = forall x in [1, 2] { up() && x > 0 }
+  Text("$n ${n > 5}")
+}
+
+=== mine/a11/view.mos
+component App {
+  state n = 0
+  func up() -> bool { n += 1; return true }
+  Text("${forall x in [1, 2] { up() && x > 0 }}")
+}
+
+=== mine/a12/direct.mos
+func loud(x: int) -> bool { print("loud $x"); return x > 0 }
+type Pos = int where loud(self)
+component App { mount { print("${Pos.from(5) ?? 1}") } Text("x") }
+
+=== mine/a12/lambda.mos
+const f: () -> int = () => { print("x"); return 1 }
+const g: int = f()
+component App { mount { print("start"); print("${g + g}") } Text("x") }
+
+=== mine/a12/p51b.mos
+trait Heavy { func weight() -> int }
+struct X { n: int }
+extend X: Heavy { func weight() -> int { print("weighed"); return n } }
+func weigh<T: Heavy>(v: T) -> int = v.weight()
+type Fine = int where self > weigh(X(n: 1))
+theme Dark { space { md = 1px * weigh(X(n: 1)) } }
+export component App {
+  state k = 0
+  func f(n: int) -> int { if let x = Fine.from(n) { return x }; return 0 }
+  mount { k = f(5) }
+  Text("$k")
+  spec { assert weigh(X(n: 1)) == 1 }
+}
+
+=== mine/a12/stops.mos
+const f: () -> int = () => { print("x"); return 1 / 0 }
+const g: int = f()
+component App { Text("$g") }
+
+=== mine/a12/unused.mos
+const f: () -> int = () => { print("x"); return 1 / 0 }
+const g: int = f()
+component App { Text("x") }
+
+=== mine/a12/values.mos
+func p(x: int) -> int { print("p$x"); return x }
+const g: List<int> = [1, 2].map(p)
+const h: List<int> = [1, 2].map(x => p(x))
+func loud(x: int) -> bool { print("loud $x"); return x > 0 }
+type Pos = int where [self].all(loud)
+component App { mount { print("start"); print("${g.count}"); print("${Pos.from(5) ?? 1}") } Text("x") }
+
+=== mine/a15/branch.mos
+func a(n: int) -> int {
+  let x = if n > 1 { return 3; 5 } else { 2 }
+  return x
+}
+func b(n: int) -> int {
+  let y = n
+  let x = if n > 1 { return 3; 5 } else { y }
+  return x
+}
+func c(n: int) -> int {
+  let x = if n > 1 { print("x"); return 3; } else { 2 }
+  return x
+}
+func d(n: int) -> string {
+  let x = match n { case 1 => { return "3"; 5 }  case _ => "a" }
+  return x
+}
+
+=== mine/a15/more.mos
+func later() -> never = panic("later")
+func a(n: int) -> int {
+  let x = if n > 1 { panic("a") } else { 2 }
+  return x
+}
+func b(n: int) -> int {
+  let x = match n { case 1 => panic("a")  case _ => 2 }
+  return x
+}
+func c() -> List<int> { let xs = [1, later()]; return xs }
+func d() -> List<int> { let xs = [later(), 1]; return xs }
+func e(n: int) -> int { let x = max(n, later()); return x }
+func f() -> int { let x = max(1, later()); return x }
+func g() -> int { let x = 1 + later(); return x }
+func h() -> bool { let x = 1 == later(); return x }
+func i() -> bool { let x = 1 < later(); return x }
+func j(o: int?) -> int { let x = o ?? later(); return x }
+func k() -> bool { let x = 1 in [later()]; return x }
+func l() -> List<int> { let xs = 1..later(); return xs }
+func m() -> Map<string, int> { let xs = ["a": 1, "b": later()]; return xs }
+func n() -> (int, int) { let xs = (1, later()); return xs }
+func o() -> List<int?> { let xs = [none, later(), 2]; return xs }
+
+=== mine/a17/pigeons6_1.mos
+func f(x: (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool)) -> int = match x {
+  case (_, _, _, _, _, _, _, _, _, _, false, false, _, _, _, _, false, _, _, _, _, _, _, false, _, _, false, _, _, _) => 0
+  case (_, false, _, _, _, false, _, false, _, _, _, _, _, _, _, _, _, _, _, _, false, _, _, _, _, _, _, _, _, false) => 0
+  case (false, _, _, _, _, _, _, _, _, false, _, _, _, false, _, _, _, false, _, _, _, _, _, _, _, _, _, _, false, _) => 0
+  case (_, _, _, _, _, _, false, _, _, _, _, _, false, _, _, _, _, _, _, false, _, false, false, _, _, _, _, _, _, _) => 0
+  case (_, _, false, false, _, _, _, _, false, _, _, _, _, _, false, false, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, false, _, _, _, _, _, _, _, _, _, _, _, _, _, false, _, _, _, _, _, false, false, _, false, _, _) => 0
+  case (_, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, true, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, true, _, _, _) => 0
+  case (_, true, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, true, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, true, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, true, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _) => 0
+  case (_, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, true, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, true, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, true, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, true, _, _, _, _) => 0
+  case (_, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _) => 0
+  case (_, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, true, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, true, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, true, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, true, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, true, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, true, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, true, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, true, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, true, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, true) => 0
+  case (_, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true) => 0
+  case (_, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, true) => 0
+  case (_, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, true, _, _) => 0
+  case (_, _, _, true, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _) => 0
+  case (_, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _) => 0
+  case (_, _, _, _, _, _, _, true, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, true, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, true, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, true, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, true, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, true, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, true, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, true, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, true, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, true, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, true, _, _, _, _, _, _) => 0
+  case (true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, true, _, _, _, _, _, _) => 0
+  case (_, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _) => 0
+  case (_, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _) => 0
+  case (true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, true, _, _, _, _, _, _, _, _) => 0
+  case (_, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _, _) => 0
+  case (true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _) => 0
+  case (true, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (true, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+  case (_, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _) => 0
+  case (_, _, _, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, true, _, _, _, _, _, _, _, _) => 0
+  case (_, _, true, _, true, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 0
+}
+
+=== mine/a22/consume.mos
+service store { func change() -> int }
+service top { consume store  func f() -> int = store.change() }
+component App { consume top  state n = 0; Text("$n", on click => n = top.f()) }
+app Shop { title = "x"  route "/" => App() }
+
+=== mine/a22/direct.mos
+service store { func change() -> int }
+service top { func f() -> int needs { store } = store.change() }
+component App { consume top  state n = 0; Text("$n", on click => n = top.f()) }
+app Shop { title = "x"  route "/" => App() }
+
+=== mine/a22/missing.mos
+service store { func change() -> int }
+service top { func f() -> int needs { store } = store.change() }
+func g() -> int needs { top } = top.f()
+component App { consume top  state n = 0; Text("$n", on click => n = g()) }
+app Shop { title = "x"  route "/" => App() }
+
+=== mine/a22/without.mos
+service store { state n = 0  func change() -> int { n += 1; return n } }
+func a() -> int needs { store } = store.change()
+component App {
+  state k = 1
+  watch k { let _ = a() }
+  Text("$k")
+}
+
+=== mine/a24/struct.mos
+struct P {
+  a: int?
+  b: int?
+  computed sum: int? = a? + b?
+}
+service s { state a: int? = 1  computed sum: int? = a? + 1 }
+component App { Text("${P(a: 1, b: none).sum ?? 0} ${P(a: 1, b: 4).sum ?? 0}") }
+
+=== mine/a24/useful.mos
+component App {
+  state a: int? = 1
+  state b: int? = none
+  computed sum: int? = a? + b?
+  Text("${sum ?? 0}")
+}
+
+=== mine/a25/more.mos
+const a = 1 << -1
+const b = int8.least / int8(-1)
+const c = -int8.least
+const d = (int.least).abs()
+const e = [1][3]
+const f = "abc"[5]
+const g = 1.5.to_int() + (1.0 / 0.0).to_int()
+const h = List.filled(-1, 0)
+const i = "ab".repeated(-1)
+const j = [1, 2].chunked(0)
+const k = uint8.from_float(1.0 / 0.0)
+
+=== mine/a25/run.mos
+component App {
+  state least = -2147483648
+  state bits = 32
+  state digits = 101
+  state nothing = 0.0
+  state which = 5
+  mount {
+    if which == 1 { print("${-least}") }
+    if which == 2 { print("${least.abs()}") }
+    if which == 3 { print("${1 << bits}") }
+    if which == 4 { print("${1.5.fixed(digits)}") }
+    if which == 5 { print("${(nothing / nothing).round()}") }
+  }
+  Text("x")
+}
+
+=== mine/a26/more.mos
+func f(n: int) -> int = match n { case 1..<1 => 1  case _ => 3 }
+func g(n: float) -> int = match n { case 2.0..1.0 => 1  case _ => 3 }
+func h(n: char) -> int = match n { case 'z'..'a' => 1  case _ => 3 }
+func i(n: int) -> bool = n is 5..3
+func j(n: int) -> bool = n in 5..3
+func k(n: int) -> int { for x in 5..3 { return x }; return 1 }
+func l(n: (int, int)) -> int = match n { case (5..3, _) => 1  case _ => 3 }
+
+=== mine/a27/more.mos
+func f(u: uint8) -> int = match u { case -1 => 1  case 300 => 3  case 5..400 => 4  case _ => 2 }
+func g(u: int) -> int = match u { case 3_000_000_000 => 1  case _ => 2 }
+func h(u: uint8) -> bool = u is 300
+func i(u: uint8) -> bool = u is -1
+
+=== mine/a28/more.mos
+enum Step { case a  case b }
+func f(s: Step) -> int { match s { case a => 1  case b => 2 } }
+func g(n: int) -> string { let k = n; if k > 1 { "x" } else if k > 0 { "y" } else { "z" } }
+func h(n: int) -> int { if n > 1 { return 5 } else { 6 } }
+func k(n: int) -> int { if n > 1 { return 5 }; 6 }
+func l(xs: List<int>) -> List<int> { xs.map(x => { x + 1 }) }
+func m(xs: List<int>) -> List<int> { return xs.map(x => { if x > 1 { 1 } else { 2 } }) }
+
+=== mine/a31/ascii.mos
+func long(n: int) -> int = "e".repeated(n).count
+component App { mount { print("${long(2_147_483_647 + 0)}") } Text("x") }
+
+=== mine/a31/repeated.mos
+func long(n: int) -> int = "é".repeated(n).count
+component App { mount { print("${long(1_073_741_824)}") } Text("x") }
+
+=== mine/a31/text.mos
+func many(s: string) -> string = "$s$s$s$s$s$s$s$s$s$s$s$s$s$s$s$s$s"
+component App { mount { print("${many("é".repeated(1 << 20)).count}") } Text("x") }
+
+=== mine/a31/text2.mos
+func many(s: string) -> string = "$s$s$s$s$s$s$s$s$s$s$s$s$s$s$s$s$s"
+func twice(s: string, n: int) -> string = if n == 0 { s } else { twice(s + s, n - 1) }
+component App { mount { print("${many(twice("é", 26)).count}") } Text("x") }
+
+=== mine/a41/more.mos
+func stop() -> never = panic("x")
+func a() -> int { match stop() { case _ => { } } }
+func b() -> int { var x = 1; x = stop() }
+func c() -> int { var x: int = stop() }
+func d() -> int { if stop() { } }
+func e() -> int { for x in [stop()] { } }
+func f() -> int { print(stop()) }
+func g() -> int { let (x, y) = (stop(), 1) }
+func h() -> int { return stop() }
+func i() -> int { let x: int = if true { stop() } else { stop() } }
+func j() -> int { let x = stop() else { return 1 } }
+func k() -> int { let x: string = stop(); let y = x.count }
+
+=== mine/a44/mount.mos
+service store { state n = 0 }
+component App {
+  state k = 1
+  mount needs { store } { print("a") }
+  watch k needs { store } { print("b") }
+  Text("x")
+}
+
+=== mine/a47/effect.mos
+func f(p: (int, int)) -> string = match p {
+  case (n, _) | (_, n) if n == 2 => "two"
+  case _ => "other"
+}
+func g(p: (int, int)) -> string {
+  if let (n, 1) | (1, n) = p, n == 2 { return "two" }
+  return "other"
+}
+component App { Text("${f((1, 2))} ${f((2, 1))} ${g((1, 2))} ${g((2, 1))}") }
+
+=== mine/a49/clamp.mos
+type Percent = int where self >= 0 && self <= 100
+func a(xs: List<int>) -> List<Percent> = xs.map(x => Percent.clamp(x))
+func b(xs: List<int>) -> List<Percent?> = xs.map(x => Percent.from(x))
+component App { Text("${a([500]).first ?? 0} ${b([5]).count}") }
+
+=== mine/a49/more.mos
+type Percent = int where self >= 0 && self <= 100
+struct P { x: int  static func of(x: int) -> P = P(x) }
+enum E { case one(int) }
+func a(xs: List<int>) -> List<Percent> = xs.map(Percent.clamp)
+func b(xs: List<int>) -> List<uint8?> = xs.map(uint8.from)
+func c(xs: List<int>) -> List<float> = xs.map(float)
+func d(xs: List<int>) -> List<P> = xs.map(P.of)
+func e(xs: List<int>) -> List<P> = xs.map(P)
+func f(xs: List<int>) -> List<E> = xs.map(E.one)
+func g(xs: List<int>) -> List<Color> = xs.map(Color.rgb)
+
+=== mine/a50/letters.mos
+func f<ª>(ª: int) -> int = ª
+func g<ʰ>(ʰ: int) -> int = ʰ
+
+=== mine/a50/script.mos
+func f<名>(名: int) -> int = 名
+func g<名>(x: 名, 名: int) -> int = 名
+component App { Text("${f<int>(1)}") }
+
+=== mine/b08/after.mos
+func f(o: int?) -> int = match o { case none => 0  case x => 1 }
+component App { Text("${f(none)} ${f(5)}") }
+
+=== mine/b08/alt.mos
+enum E { case one(int?)  case two }
+func f(e: E) -> int = match e { case one(x) => 1  case two => 0 }
+func g(o: (int?, int)) -> int = match o { case (x, 1) => 1  case (none, _) => 2  case _ => 3 }
+component App { Text("${f(.one(none))} ${g((none, 1))} ${g((none, 2))}") }
+
+=== mine/b08/guard.mos
+func f(o: int?, b: bool) -> int = match o { case x if b => 1  case none => 0  case _ => 2 }
+component App { Text("${f(none, true)} ${f(5, true)} ${f(5, false)}") }
+
+=== mine/b08/iflet.mos
+func f(o: int?) -> int { if let x = o { return 1 }; return 0 }
+func g(o: int?) -> int { let x = o else { return 0 }; return 1 }
+func h(o: int?) -> int { var o = o; while let x = o { o = none; return 1 }; return 0 }
+component App { Text("${f(none)} ${f(5)} ${g(none)} ${g(5)} ${h(none)} ${h(5)}") }
+
+=== mine/b10/mask.mos
+const mask: int64 = 1 << 31 | 1
+component App { Text("$mask ${1 << 31}") }
+
+=== mine/b10/masks.mos
+const a: int64 = 1 << 31 | 1
+const b: int64 = (1 << 31) + 1
+const c: int64 = 1 << 20 << 20
+const d: int64 = 1 << 31
+func bit(n: int) -> int64 = 1 << n | 1
+component App { Text("$a $b $c $d ${bit(31)}") }
+
+=== mine/b10/others.mos
+const e: int64 = (1 << 40) - 1
+const f: uint32 = 1 << 31 | 1
+const g: uint8 = !0
+const h: int64 = !0
+const i: int64 = 0xffff_ffff & 0xff
+const j: uint8 = 0xf0 | 0x0f
+const k: int64 = 1 | 1 << 40
+const l: int64 = -(1 << 31)
+const m: uint32 = ~0
+component App { Text("$h $i $j") }
+
+=== mine/b13/day.mos
+const start: Date = Date.parse("2026-02-30") ?? panic("no such day")
+component App { Text("${start.year}") }
+
+=== mine/b13/json.mos
+struct P { x: int }
+const t = json.encode(P(x: 1))
+const b = if t == "{\"x\":1}" { [1][9] } else { 1 }
+
+=== mine/b13/much.mos
+func big() -> string {
+  var s = "x"
+  for _ in 0..<40 { s += s }
+  return s
+}
+const c = big().count
+
+=== mine/b13/others.mos
+const a = if "a".to_bytes().count == 1 { [1][9] } else { 1 }
+const b = if Date.parse("2026-12-25") == none { 1 } else { [1][9] }
+const c = if Instant.parse("2026-12-25T10:00:00Z") == none { 1 } else { [1][9] }
+const d = if "a,b".split(",").count == 2 { [1][9] } else { 1 }
+const e = if "ab".to_upper() == "AB" { [1][9] } else { 1 }
+const f = if 1.5.fixed(2) == "1.50" { [1][9] } else { 1 }
+const g = if (int.parse("5") ?? 0) == 5 { [1][9] } else { 1 }
+
+=== mine/b13/proof.mos
+type Some = int where self > 0
+const a: Some = "abc".to_bytes().count
+const b: Some = "abc".chars().count
+
+=== mine/b15/print.mos
+func f<A, B>(a: A, b: B) -> A = a
+func say(n: int) -> int { print("$n"); return n }
+component App { mount { print("${f(b: panic("b"), a: say(1))}") } Text("x") }
+
+=== mine/b15/state.mos
+func f(a: int, b: int) -> int = a
+func say(n: int) -> int { print("$n"); return n }
+component App { mount { print("${f(b: panic("b"), a: say(1))}") } Text("x") }
+
+=== mine/b27/more.mos
+func half(n: int) -> int = n / 2
+func main() {
+  var c = 1
+  c += 1.5
+  print("${half(c)}")
+  var d = 3
+  d *= 0.5
+  for i in 0..d { print("$i") }
+}
+component App { mount { main() } Text("x") }
+
+=== mine/b29/more.mos
+func a() -> List<int> = [1].map((x: int) -> int { return x + 1 })
+func b() -> List<int> = [1].map((x: int) -> int => x + 1)
+func c() -> List<int> = [1].map((x: int): int => x + 1)
+
+=== mine/b30/forall.mos
+func g(xs: List<int>, ok: bool) -> bool = forall item in xs { ok }
+component App { Text("${g([1], true)}") }
+
+=== mine/b30/used.mos
+func f(xs: List<int>) -> bool = exists _ in xs { xs.count > 3 }
+func g(xs: List<int>) -> bool = forall _ in xs { true }
+
+=== mine/b31/more.mos
+func a() -> px { var d = 4px; d /= 1px; return d }
+func b() -> int { var c = 3; c *= 2px; return c }
+func c() -> Ratio { var e = 50%; e += 1; return e }
+func d(n: int64) -> int { var c = 3; c += n; return c }
+
+=== mine/b32/fixed.mos
+func a(a: int64, m: int64) -> int64 = int64(a) << m
+func b(x: float) -> float = x << float(2)
+func f(a: uint8, m: uint32) -> uint8 = uint32(a) << m
+
+=== mine/b32/more.mos
+func a(a: int64, m: int64) -> int64 = a << m
+func b(x: float) -> float = x << 2
+func c(x: float) -> int = 2 << x
+func d(n: int, x: float) -> int = n & x
+func e(n: int) -> int = n | 1.5
+func f(a: uint8, m: uint32) -> uint8 = a << m
+func g(a: int, m: int64) -> int = a >> m
+
+=== mine/b36/more.mos
+const limit = 5
+enum Way { case left  case right }
+func a(d: int) -> int = match d { case limit => 1  case _ => 3 }
+func b(d: int, top: int) -> int = match d { case top => 1  case _ => 3 }
+func c(w: Way) -> int = match w { case left => 1  case right => 2 }
+func d(n: int) -> int {
+  let zero = 0
+  match n { case zero => { return 1 }  case _ => { return 2 } }
+}
+component App { Text("${a(9)} ${b(9, 1)} ${c(.right)} ${d(9)}") }
+
+=== mine/b36/range.mos
+const limit = 5
+func f(d: int) -> int = match d { case 0..limit => 1  case _ => 3 }
+
+=== mine/b36/used.mos
+const limit = 5
+func a(d: int) -> int = match d { case limit => limit  case _ => 3 }
+component App { Text("${a(9)}") }
+
+=== mine/b40/more.mos
+func a(xs: List<int>) -> List<int> = xs.map(x => { x + 1 })
+func b(xs: List<int>) -> int { let ys = xs.map(x => { x + 1 }); return ys.count }
+func c(xs: List<int>) -> int = xs.filter(x => { x > 1 }).count
+func d(xs: List<int>) -> int { let ys = xs.map(x => { let y = x * 2; y + 1 }); return ys.count }
+func e(xs: List<int>) -> int { let ys = xs.map(x => { x + 1 }); return ys.sum() }
+
+=== mine/b41/fixed.mos
+enum N { case a(int)  case b }
+func f(n: N) -> int { if let a(x) = n { return x }; return 0 }
+component App { Text("${f(.a(1))}") }
+
+=== mine/b45/more.mos
+func a(n: int) -> bool = n ~= 6
+func b(n: uint8) -> uint8 = ~n
+
+=== mine/b45/note.mos
+func b(n: uint8) -> uint8 = n ^ -1
+func c(n: uint8) -> uint8 = !n
+component App { Text("${c(1)}") }
+
+=== mine/b46/more.mos
+func a(a: bool, b: bool) -> bool = a & b
+func b(a: bool, b: bool) -> bool = a | b
+func c(a: bool, b: bool) -> bool = a ^ b
+func d(a: bool, b: bool) -> bool { var c = a; c &= b; c |= a; return c }
+
+=== mine/b50/down.mos
+func f() { for i in 3 downTo 1 { print("$i") } }
+
+=== mine/b50/step.mos
+func f() { for i in 0..10 step 2 { print("$i") } }
+
+=== mine/b50/until.mos
+func f() { for i in 0 until 3 { print("$i") } }
+
+=== mine/b52/casegt.mos
+func f(x: int) -> int = match x { case > 5 => 1  case _ => 2 }
+
+=== mine/b52/format.mos
+func f(x: float) -> string = "${x:.2}"
+
+=== mine/b52/init.mos
+struct P {
+  x: int
+  init(x: int) { self.x = x }
+}
+
+=== mine/b52/nobrace.mos
+func f(a: bool) {
+  if (a) print("x")
+}
+
+=== mine/b52/nolet.mos
+func f() -> int { x = 5; return x }
+
+=== mine/b52/notin.mos
+func f(n: int, xs: List<int>) -> bool = n !in xs
+
+=== mine/b52/outer.mos
+func f(xs: List<int>) {
+  outer: for x in xs {
+    for y in xs { if x == y { break outer } }
+  }
+}
+
+=== mine/b52/swift.mos
+func f(xs: List<int>) -> List<int> = xs.map({ x in x + 1 })
+
+=== mine/b52/then.mos
+func f(a: bool) -> int = if a then 1 else 2
+
+=== mine/b52/thousand.mos
+func main() { let a = 1,000; print("$a") }
+
+=== mine/b52/toint.mos
+func f(s: string) -> int = s.to_int() ?? 0
+
+=== mine/b52/when.mos
+func f(x: int) -> int { when x { 1 -> 2 } return 3 }
+
+=== mine/b53/double.mos
+func a(x: int??) -> string { let y: int? = x else { return "outer none" }; return if y == none { "inner none" } else { "some" } }
+func b(x: int??) -> string { let y: int?? = x else { return "outer none" }; return if y == none { "inner none" } else { "some" } }
+component App { Text("${a(none)} ${a(some(none))} ${b(none)} ${b(some(none))}") }
+func some(x: int?) -> int?? = x
+
+=== mine/b53/float.mos
+func f(x: int?) -> float { let y: float? = x else { return -1 }; return y }
+func g(x: int) -> float { let y: float? = x else { return -1 }; return y }
+func h(x: int?) -> int { if let y: int = x { return y }; return 1 }
+component App { Text("${f(3)}") }
+
+=== mine/b53/types.mos
+func f(x: int?) -> int { let y: int = x else { return -1 }; return y }
+component App { Text("${f(3)} ${f(none)}") }
+
+=== mine/tests/complete.mos
+func a(n: uint64) -> int = match n { case 0..9223372036854775807 => 1  case 9223372036854775808..18446744073709551615 => 2 }
+func b(n: int64) -> int = match n { case -9223372036854775808..9223372036854775806 => 1  case 9223372036854775807 => 2 }
+func c(n: char) -> int = match n { case '\u{0}'..'\u{d7ff}' => 1  case '\u{e000}'..'\u{10ffff}' => 2 }
+func d(x: float) -> int = match x { case 0.0 => 1  case _ => 2 }
+component App { Text("${a(9223372036854775808)} ${b(9223372036854775807)} ${c('é')} ${d(-0.0)} ${d(0.0 / 0.0)}") }
+
+=== mine/tests/copies.mos
+func main() {
+  var n = 1
+  let get = () => n
+  n = 2
+  print("${get()} $n")
+  var xs = [1]
+  let count = () => xs.count
+  xs.push(2)
+  print("${count()} ${xs.count}")
+}
+component App { mount { main() } Text("x") }
+
+=== mine/tests/deep.mos
+func f(n: int) -> int = if n <= 1 { 1 } else { [n].map(k => f(k - 1) + 1)[0] }
+component App { Text("${f(499)}") }
+
+=== mine/tests/each.mos
+struct Box {
+  xs: List<int>
+  mutating func each(f: (int) -> int) { for (i, x) in xs.enumerated() { xs[i] = f(x) } }
+}
+component App {
+  state b = Box(xs: [1, 2])
+  state xs = [1, 2, 3, 4]
+  func up(x: int) -> int { b.xs.push(9); return x * 10 + b.xs.count }
+  mount {
+    b.each(x => up(x))
+    xs.remove_where(x => x > 1 && xs.count == 4)
+    print("${b.xs.map(x => "$x").join(",")} ${xs.map(x => "$x").join(",")}")
+  }
+  Text("x")
+}
+
+=== mine/tests/else_names.mos
+func f(x: int?) -> int { let y = x else { return y }; return y }
+component App { Text("${f(1)}") }
+
+=== mine/tests/ends.mos
+func say(n: int) -> int { print("$n"); return n }
+func list(n: int) -> List<int> { print("list"); return [n] }
+func scale(n: float) -> float { print("number"); return n }
+func size(d: px) -> px { print("size"); return d }
+func one(n: int) -> int { print("one"); return n }
+func other() -> List<int> { print("other"); return [1, 1] }
+func main() {
+  print("${say(0) in say(1)..say(2)}")
+  print("${say(1) in list(1)}")
+  print("${scale(2) * size(3px)}")
+  print("${[one(1), 1] == other()}")
+  print("${50% == 0.5} ${0.5 == 50%} ${50% < 0.6}")
+}
+component App { mount { main() } Text("x") }
+
+=== mine/tests/loops.mos
+func say(a: int, b: int) -> bool { print("$a$b"); return a + b < 4 }
+func main() {
+  var xs = [1, 2, 3]
+  var seen = ""
+  for x in xs { seen += "$x"; xs.push(x * 10); xs[2] = 0 }
+  print("$seen ${xs.map(x => "$x").join(",")}")
+  var n = 1
+  let r = f()
+  print("$r")
+}
+func f() -> int {
+  var n = 1
+  defer print("first")
+  defer { n = 5; print("second") }
+  print("body")
+  return n
+}
+component App { mount { main() } Text("x") }
+
+=== mine/tests/order.mos
+func three(a: int, b: int, c: int) -> string = "$a$b$c"
+func say(n: int) -> int { print("say $n"); return n }
+func leave(q: bool) -> int {
+  var x = 7
+  defer print("deferred")
+  x = say(1) + (if q { return x } else { say(2) }) + say(3)
+  return x
+}
+func main() {
+  var n = 1
+  print(three(n, (if n > 0 { n = 5; 2 } else { 0 }), n))
+  var xs = [1, 2, 3]
+  print("${xs.count * 100 + (xs.pop() ?? 0) * 10 + xs.count}")
+  print("${leave(true)}")
+  var out = ""
+  for i in 0..4 { out += "$i" + (if i == 1 { continue } else if i == 3 { break } else { "." }) + "|" }
+  print(out)
+}
+component App { mount { main() } Text("x") }
+
+=== mine/tests/quantifiers.mos
+func seen(a: int, b: int) -> bool {
+  print("$a$b")
+  return a + b < 4
+}
+func main() {
+  print("${forall a, b in [1, 2, 3] { seen(a, b) }}")
+  print("${exists a, b in [1, 2] where b == 2 { seen(a, b) }}")
+}
+component App { mount { main() } Text("x") }
+
+=== mine/tests/work.mos
+func sum(n: int) -> int { var s = 0; for i in 1..n { s += i % 2 }; return s }
+const a = 1 / (sum(1_000_000) - sum(1_000_000))
+component App { Text("x") }

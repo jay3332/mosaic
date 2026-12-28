@@ -13,8 +13,8 @@ use mosaic_solver::{Formula, Outcome, Rational, Term};
 
 use crate::answer::{Answer, Reason, Stats, Verdict, Why};
 use crate::boxes::Geometry;
-use crate::exec::{Issue, IssueKind, Limits, Machine, all_languages};
-use crate::math::{Cx, is_false};
+use crate::exec::{Issue, IssueKind, Limits, Machine, WorkedOut, all_languages};
+use crate::math::Cx;
 use crate::scene::Names;
 use crate::scope::Scope;
 use crate::spec::{MOST_AT_ONCE, MoreFacts};
@@ -33,9 +33,9 @@ pub(crate) fn slack_to_refute() -> Rational {
     Rational::new(1, 16)
 }
 
-/// How precisely an example has to meet the conditions of a `spec`, in px.
+/// How precisely an example has to meet the conditions of a `spec`, in px. They are about inputs, which no layout has rounded.
 pub(crate) fn slack_of_givens() -> Rational {
-    Rational::new(1, 64)
+    Rational::ZERO
 }
 
 /// The most reasons that an unknown answer names.
@@ -44,8 +44,12 @@ const MOST_REASONS: usize = 4;
 /// The most parts into which a statement is taken apart.
 const MOST_PARTS: usize = 200;
 
-/// All parts of a statement together may take as many steps as this many that are too hard.
-const HARD_PARTS: u64 = 8;
+/// How many facts may be read in the round in which every part of a statement is asked with a few of them. In a view with ten thousands of facts,
+/// a few are thousands, and to read them for each part takes much longer than to think about them.
+const FIRST_ROUND: u64 = 300_000;
+
+/// All parts of a statement together that need more facts may take as many steps as this many that are too hard.
+const HARD_PARTS: u64 = 4;
 
 /// How hard to try, and what else is known.
 #[derive(Clone)]
@@ -75,6 +79,7 @@ pub struct Prover<'p> {
     /// How hard to try.
     pub options: Options,
     pub(crate) names: Rc<Names>,
+    worked_out: Rc<WorkedOut>,
     /// What an answer may take for granted.
     pub(crate) assumed: Assumed,
     /// The languages that answers are about, by their places in the program.
@@ -110,11 +115,14 @@ impl Assumed {
     /// This is about the room for the component. Its root can have a width of its own.
     fn window_is_usual(window: [&Term; 2], given: [&Term; 2]) -> Formula {
         let [least, most] = WIDTHS;
+        // What follows from the others is said as well: `Solver::prove_near` doesn't look for facts about what came later.
         Formula::and([
             given[0].ge(least),
             given[0].le(most),
             window[0].ge(given[0]),
+            window[0].ge(least),
             window[1].ge(given[1]),
+            window[1].ge(LEAST_HEIGHT),
             given[1].ge(LEAST_HEIGHT),
         ])
     }
@@ -204,6 +212,7 @@ impl<'p> Prover<'p> {
             program,
             options: Options::default(),
             names: Rc::new(Names::new(program)),
+            worked_out: Rc::default(),
             assumed: Assumed::default(),
             languages: all_languages(program),
         }
@@ -215,6 +224,7 @@ impl<'p> Prover<'p> {
             program: self.program,
             options: self.options.clone(),
             names: self.names.clone(),
+            worked_out: self.worked_out.clone(),
             assumed,
             languages: self.languages.clone(),
         }
@@ -228,6 +238,13 @@ impl<'p> Prover<'p> {
             ..self.assuming(self.assumed)
         })
         .collect()
+    }
+
+    /// A machine that knows nothing yet but what themes are made of.
+    fn machine(&self) -> Machine<'p> {
+        let mut machine = Machine::new(self.program, Geometry::new(Cx::new()));
+        machine.worked_out = self.worked_out.clone();
+        machine
     }
 
     /// What the views of the program are called.
@@ -290,12 +307,23 @@ impl<'p> Prover<'p> {
         }
         group.cases.resize_with(MOST_AT_ONCE + 1, || None);
         let first = group.cases[1].get_or_insert_with(|| self.case(comp, givens, 1));
-        let met = match first.machine.g.cx.solver.check() {
+        let cx = &mut first.machine.g.cx;
+        let met = match cx.solver.check() {
+            // For products it knows only limits, and proofs look at them more closely.
+            Outcome::Sat(_)
+                if !givens.is_empty()
+                    && matches!(cx.prove_with_all(&Formula::FALSE), Outcome::Unsat(_)) =>
+            {
+                Met::No
+            }
             Outcome::Sat(_) => Met::Yes,
             Outcome::Unsat(_) => Met::No,
             Outcome::Unknown(_) => Met::TooHard,
         };
-        *group.met.insert(met)
+        let is_circular = met == Met::No && first.machine.scene.has_circle;
+        *group
+            .met
+            .insert(if is_circular { Met::TooHard } else { met })
     }
 
     /// Decides one statement about a component, for inputs that meet some conditions. The statement needn't be in a `spec` of the program:
@@ -338,11 +366,11 @@ impl<'p> Prover<'p> {
                 at_once = asked.needs;
                 continue;
             }
-            if self.prove(&mut case, &asked).is_ok() {
+            if self.prove(&mut case, &asked).is_ok() && !case.machine.scene.has_circle {
                 *speaks = case.machine.speaks();
                 return true;
             }
-            if case.machine.changing.is_empty() {
+            if case.machine.changing.is_empty() && !case.machine.scene.has_circle {
                 return false;
             }
             break;
@@ -379,7 +407,7 @@ impl<'p> Prover<'p> {
         limits: Limits,
         over_time: Option<bool>,
     ) -> Case<'p> {
-        let mut machine = Machine::new(self.program, Geometry::new(Cx::new()));
+        let mut machine = self.machine();
         machine.spoken = self.languages.clone();
         machine.scene.may_stop = over_time == Some(true);
         machine.names_answers = over_time.is_none();
@@ -392,6 +420,7 @@ impl<'p> Prover<'p> {
         if self.assumed.usual_texts {
             machine.texts.usual = Some(self.options.measure.clone());
         }
+        machine.has_cells = !self.assumed.usual_window;
         let scope = machine.show(comp);
         if self.assumed.usual_window {
             let g = &mut machine.g;
@@ -517,6 +546,10 @@ impl<'p> Prover<'p> {
                 continue;
             }
             return match self.prove(case, &asked) {
+                Ok(_) if case.machine.scene.has_circle => {
+                    let wrong = self.wrong_in_circles(comp, givens, statement, at_once);
+                    wrong.unwrap_or_else(|| Verdict::Proved(Stats::default()))
+                }
                 Ok(stats) => Verdict::Proved(stats),
                 Err(Some(reasons)) => Verdict::Unknown(reasons),
                 Err(None) => self.refute(comp, givens, statement, case, &asked),
@@ -543,15 +576,19 @@ impl<'p> Prover<'p> {
         let goal = asked.holds.clone() & !&any;
         let mut steps = 0;
         let mut is_too_hard = false;
-        let mut is_wrong = false;
+        let mut wrong = None;
         // Many small questions are easier than a large one. Those that need all facts come last, as far as there is time.
         let mut parts = parts_of(&goal);
-        parts.retain(|part| match cx.prove_near(part) {
-            Some(proof) => {
-                steps += proof.len();
-                false
+        let end = cx.solver.facts_read() + FIRST_ROUND;
+        parts.retain(|part| {
+            let is_in_time = cx.solver.facts_read() < end;
+            match is_in_time.then(|| cx.prove_near(part)).flatten() {
+                Some(proof) => {
+                    steps += proof.len();
+                    false
+                }
+                None => true,
             }
-            None => true,
         });
         let most = self.options.steps.saturating_mul(HARD_PARTS);
         let end = cx.solver.steps_taken().saturating_add(most);
@@ -560,23 +597,29 @@ impl<'p> Prover<'p> {
                 is_too_hard = true;
                 break;
             }
+            if let Some(proof) = cx.prove_beside(&part) {
+                steps += proof.len();
+                continue;
+            }
             match cx.prove_with_all(&part) {
                 Outcome::Unsat(proof) => steps += proof.len(),
                 Outcome::Unknown(_) => is_too_hard = true,
-                Outcome::Sat(_) => {
-                    is_wrong = true;
+                Outcome::Sat(model) => {
+                    wrong = Some(model);
                     break;
                 }
             }
         }
-        if !is_wrong {
+        let Some(model) = wrong else {
             return if is_too_hard {
                 Err(too_hard())
             } else {
                 Ok(stats(cx, steps))
             };
-        }
-        if is_false(&any) {
+        };
+        let is_in_the_way = |issue: &&&Issue| model.holds(&issue.when);
+        let in_the_way: Vec<_> = outside.iter().filter(is_in_the_way).collect();
+        if in_the_way.is_empty() {
             return Err(None);
         }
         // Is it only wrong where the model doesn't follow the program?
@@ -585,16 +628,8 @@ impl<'p> Prover<'p> {
             Outcome::Sat(_) => return Err(None),
             Outcome::Unknown(_) => return Err(too_hard()),
         }
-        let mut reasons = Vec::new();
-        for issue in outside {
-            if reasons.len() == MOST_REASONS {
-                break;
-            }
-            if !matches!(cx.solver.prove(&!&issue.when), Outcome::Unsat(_)) {
-                reasons.push(reason_of(issue));
-            }
-        }
-        Err(Some(reasons))
+        let reasons = in_the_way.into_iter().take(MOST_REASONS);
+        Err(Some(reasons.map(|issue| reason_of(issue)).collect()))
     }
 }
 

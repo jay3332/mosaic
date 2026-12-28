@@ -1,0 +1,151 @@
+//! `Font.measure` says what a `Text` takes.
+
+theme Large: Base {
+  font { body = Font(size: 30px, line: 40px) }
+}
+
+const words = [
+  "",
+  "a",
+  "Rounded words",
+  "office affluent  flow",
+  "one\ntwo and three\n",
+  "unbelievably long words in a small place",
+  "שלום 字型 🦀",
+]
+
+component Shown {
+  property words: string
+  property look: Font
+  property most: int
+  // In a row, a text gets as narrow as it must.
+  Row(width: .fill, align: .start) {
+    Text(words, id: "words", font: self.look, max_lines: most, min_width: 0px)
+  }
+}
+
+test "as large as a text" {
+  for look in [
+    Font(),
+    Font("system_mono", size: 13px, line: 18px),
+    Font(size: 30px, line: 31px, weight: 700, tracking: 1.5px),
+  ] {
+    for text in words {
+      for (width, most) in [(1200px, 0), (90px, 0), (90px, 2), (41.5px, 1)] {
+        let view = render Shown(words: text, look: look, most: most) at (width, 900px)
+        let bounds = view.by_id("words").bounds
+        let size = look.measure(text, width: width, max_lines: most)
+        expect size.height == bounds.height && size.height == look.line * size.lines
+        // A text takes the whole width once it needs more than one line because of it.
+        expect size.width == bounds.width || (bounds.width == width && size.width <= width)
+      }
+    }
+  }
+}
+
+component Wrapped {
+  property words: string
+  property look: Font
+  Column(width: 90px, align: .start) {
+    Text(words, id: "balanced", wrap: .balance, font: self.look)
+    Text(words, id: "kept", wrap: .off, overflow: .clip, font: self.look)
+  }
+}
+
+test "with lines that are broken in another way" {
+  for text in words {
+    let view = render Wrapped(words: text, look: Font())
+    let balanced = view.by_id("balanced").bounds
+    let size = Font().measure(text, width: 90px)
+    expect size.height == balanced.height && balanced.width <= 90px
+    expect view.by_id("kept").bounds.height == Font().measure(text).height
+  }
+}
+
+test "in its own width it has the same lines" {
+  for text in [
+    "one two three",
+    "office affluent flow",
+    "Type of a Tomorrow, AWAY",
+    "a b c d e f g h i j k l m n o",
+  ] {
+    for width in 100..160 {
+      let size = Font().measure(text, width: 1px * width)
+      expect Font().measure(text, width: size.width) == size
+    }
+  }
+}
+
+/// In a constant, an argument that isn't given, and a function.
+const title = Font(size: 20px, line: 24px).measure("Title")
+
+func lines_of(text: string, width: px = Font().measure("20 letters in a line").width) -> int =
+  Font().measure(text, width: width).lines
+
+test "outside of components" {
+  expect title.lines == 1 && title.height == 24px && title.width > 30px && title.width < 60px
+  expect lines_of("20 letters in a line") == 1 && lines_of("20 letters in a line, and more") == 2
+  expect Font().measure("").lines == 1 && Font().measure("").width == 0px
+  expect Font().measure("a\nb\nc").lines == 3 && Font().measure("a\nb\nc", max_lines: 2).lines == 2
+  // Without a width, only the breaks in the text count.
+  expect Font().measure("word ".repeated(1000)).lines == 1
+}
+
+component Label {
+  property name: string
+  state at_start = font.body.measure(name).width
+  computed size = font.body.measure(name, width: 100px)
+  let half = size.width / 2
+  Column(align: .start) {
+    Text("${size.lines} lines, ${size.height}", id: "says")
+    Box(width: font.body.measure(name).width, height: 1px, id: "line") {}
+    Text(if half < at_start { "less" } else { "more" })
+  }
+}
+
+test "with the fonts of a theme" {
+  let view = render Label(name: "Rounded")
+  expect view.by_id("says").text == "1 lines, 24px" && view.text.contains("less")
+  let small = view.by_id("line").bounds.width
+  let large = render Label(name: "Rounded") with { theme: Large }
+  expect large.by_id("says").text == "2 lines, 80px" || large.by_id("says").text == "1 lines, 40px"
+  let width = large.by_id("line").bounds.width
+  expect width > small * 1.7 && width < small * 2.0
+}
+
+component Framed {
+  property name: string
+  Column(align: .start) {
+    Box(width: font.body.measure(name).width, height: 1px, id: "outside") {}
+    Column(theme: Large, align: .start) {
+      Box(width: font.body.measure(name).width, height: 1px, id: "inside") {}
+    }
+  }
+}
+
+test "with the theme of the view that it is in" {
+  let view = render Framed(name: "Rounded")
+  let (outside, inside) = (view.by_id("outside").bounds.width, view.by_id("inside").bounds.width)
+  expect inside > outside * 1.7 && inside < outside * 2.0
+}
+
+draw Measured(text: string) {
+  func paint(canvas: Canvas, size: Size) {
+    if canvas.measure(text, Font()) != Font().measure(text).width { panic("not the same") }
+    canvas.text(text, at: Point(0px, 20px), font: Font(), color: #000000)
+    print("painted")
+  }
+}
+
+test "the same as in a drawing" { let _ = render Measured(text: "Rounded words", size: 200px) }
+
+test "the longest word" {
+  let font = Font()
+  let width = (word: string) => font.measure(word).width
+  expect font.longest_word("") == 0px && font.longest_word("a") == width("a")
+  expect font.longest_word("in unbelievably small places") == width("unbelievably")
+  // Lines break after a hyphen and beside each sign, but not in a number below zero.
+  expect font.longest_word("well-known") == max(width("known"), width("well-"))
+  expect font.longest_word("字型漢") == [width("字"), width("型"), width("漢")].max()
+  expect font.longest_word("a -1200 b") == width("-1200")
+}

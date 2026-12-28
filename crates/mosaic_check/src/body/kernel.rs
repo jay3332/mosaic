@@ -6,7 +6,7 @@ use mosaic_syntax::ast::{self, Ident};
 
 use super::infer::{Defaults, Given};
 use super::members::Target;
-use super::{Body, Ret};
+use super::{Body, Ret, Want};
 use crate::checker::{Checker, Mention};
 use crate::decl::{FuncInfo, Owner, ParamSig, Sig, Source, TypeDef, TypeParams};
 use crate::effects::EffectKind;
@@ -196,7 +196,13 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// `f.over(…)`: each argument is a list, or one value for all.
-    pub(super) fn call_over(&mut self, kernel: KernelId, value: Expr, given: Given<'a>) -> Expr {
+    pub(super) fn call_over(
+        &mut self,
+        kernel: KernelId,
+        value: Expr,
+        given: Given<'a>,
+        want: Want,
+    ) -> Expr {
         let span = given.span;
         let func = self.c.program.kernels[kernel].func;
         let one = self.c.sig(func);
@@ -239,8 +245,13 @@ impl<'a> Body<'_, 'a> {
             order.push(param);
         }
         if !failed && !is_list.contains(&true) {
-            failed = true;
-            self.no_list(one.name, given);
+            let needs_list = want.is_some_and(|want| {
+                let want = self.c.underlying(self.c.below_optionals(want));
+                matches!(self.c.kind(want), Ty::List(_))
+            });
+            self.no_list(one.name, given, needs_list);
+            // A list may not be what is needed here.
+            return self.error(span);
         }
         self.effect(EffectKind::Call(func), given.name);
         self.mention(Mention::Func(func), given.name);
@@ -343,7 +354,7 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn no_list(&mut self, name: Symbol, given: Given<'a>) {
+    fn no_list(&mut self, name: Symbol, given: Given<'a>, needs_list: bool) {
         let mut diagnostic = Diagnostic::error(
             "kernel.over",
             given.name,
@@ -353,13 +364,18 @@ impl<'a> Body<'_, 'a> {
         if let [only] = given.args
             && let ast::ArgKind::Value { value, .. } = &only.kind
         {
-            let text = self.c.text(value.span);
-            diagnostic = diagnostic.fix(
-                FixStatus::Likely,
-                "make it a list",
-                value.span,
-                format!("[{text}]"),
+            // With the dot.
+            let over = Span::new(
+                given.name.file,
+                given.name.start.saturating_sub(1),
+                given.name.end,
             );
+            if needs_list {
+                let new = format!("[{}]", self.c.text(value.span));
+                diagnostic = diagnostic.fix(FixStatus::Likely, "make it a list", value.span, new);
+            } else if self.c.text(over).starts_with('.') {
+                diagnostic = diagnostic.fix(FixStatus::Likely, "remove `over`", over, "");
+            }
         }
         self.report(diagnostic);
     }

@@ -2,16 +2,16 @@
 
 component Person {
   property name: string
-  Row(gap: 8px) { Box(width: 200px, height: 40px)  Text(name) }
+  Row(gap: 8px) { Box(width: 200px, height: 40px); Text(name) }
 }
 
 component Fixed {
-  Row(gap: 8px) { Box(width: 200px, height: 40px)  Box(width: 160px, height: 40px) }
+  Row(gap: 8px) { Box(width: 200px, height: 40px); Box(width: 160px, height: 40px) }
 }
 
 component Fits {
   property name: string
-  Row(gap: 8px) { Box(width: 200px, height: 40px)  Text(name, overflow: .ellipsis) }
+  Row(gap: 8px) { Box(width: 200px, height: 40px); Text(name, overflow: .ellipsis) }
 }
 
 component Actions {
@@ -32,5 +32,5 @@ component Low {
 // It is as wide whatever it gets.
 component Narrow {
   property name: string
-  Row(width: 200px) { Text(name) }
+  Row(width: 200px, gap: 8px) { Box(width: 120px, height: 20px); Text(name) }
 }

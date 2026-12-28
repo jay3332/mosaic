@@ -173,9 +173,10 @@ impl Printer {
                 Op::Lines(text, shift) => self.lines(text, shift),
                 Op::Comment {
                     text,
+                    column,
                     before,
                     after,
-                } => self.comment(text, before, after),
+                } => self.comment(text, column, before, after),
             }
         }
     }
@@ -283,7 +284,7 @@ impl Printer {
     }
 
     #[cold]
-    fn comment(&mut self, text: &str, before: Before, after: After) {
+    fn comment<'t>(&mut self, text: &'t str, from: u32, before: Before, after: After) {
         match (before, self.gap) {
             (Before::Code, Gap::None) => self.spaces(1),
             (Before::Line, gap) if !matches!(gap, Gap::Lines { .. }) => {
@@ -293,22 +294,46 @@ impl Printer {
         }
         self.text("");
         let starts_line = self.column == self.line_indent;
+        let to = self.column;
         let mut line_indent = self.line_indent;
-        // Line breaks are `\n` whatever the file uses.
-        for (i, line) in text.split("\r\n").enumerate() {
+        let content = |line: &'t str| line.trim_start_matches([' ', '\t']);
+        // Stars at the start of all lines, one below the other, stay below the one of the first line. In different columns they
+        // are a drawing or a list, which moves with the first line. Any other text stays where it is.
+        let mut stars = true;
+        let mut places = text.split('\n').skip(1).map(|line| {
+            stars &= content(line).starts_with('*');
+            columns(line) - columns(content(line))
+        });
+        let first = places.next().unwrap_or(0);
+        let (least, most) = places.fold((first, first), |(a, b), at| (a.min(at), b.max(at)));
+        let indent = |line: &'t str| match least == most {
+            true => to + 1,
+            false => {
+                columns(line) - columns(content(line)) - least + (least + to).saturating_sub(from)
+            }
+        };
+        for (i, whole) in text.split('\n').enumerate() {
+            let line = if i > 0 && stars {
+                content(whole)
+            } else {
+                whole
+            };
             if i > 0 {
                 self.out.push('\n');
-            }
-            self.out.push_str(line);
-        }
-        match text.rfind('\n') {
-            Some(at) => {
-                let last = &text[at + 1..];
-                self.column = columns(last);
-                self.line_indent = columns(last) - columns(last.trim_start_matches(' '));
+                self.column = 0;
                 line_indent = 0;
+                if stars {
+                    let indent = indent(whole);
+                    self.out.extend(std::iter::repeat_n(' ', indent as usize));
+                    self.column = indent;
+                }
+                self.line_indent =
+                    self.column + columns(line) - columns(line.trim_start_matches(' '));
             }
-            None => self.column += columns(text),
+            // Line breaks are `\n` whatever the file uses. No comment ends with `\r`, and some files have two in front
+            // of a line feed.
+            self.out.push_str(line.trim_end_matches('\r'));
+            self.column += columns(line);
         }
         self.gap = match after {
             After::Code => Gap::Loose,
@@ -381,11 +406,13 @@ fn reach(doc: &Doc<'_>, from: usize) -> u32 {
         return 0;
     };
     let mut extra = 0;
+    // What is only there on one line: the group around it is broken, or there would be nothing to decide.
+    let mut hidden = 0;
     // Where a comment starts after which there is only a line break.
     let mut comment = None;
     let mut i = from;
     while let Some(entry) = doc.entries.get(i) {
-        let width = entry.width - first.width + extra;
+        let width = entry.width - first.width + extra - hidden;
         match entry.op {
             Op::Line { .. } | Op::Fill => return comment.unwrap_or(width),
             Op::Assign { .. } | Op::Lines(..) => return width,
@@ -397,6 +424,7 @@ fn reach(doc: &Doc<'_>, from: usize) -> u32 {
             }
             Op::Text(_) | Op::Lower(_) | Op::Space => comment = None,
             Op::IfBroken(_) => extra += 1,
+            Op::IfFlat(text) => hidden += columns(text),
             Op::Group {
                 end, rigid: true, ..
             } => {
@@ -410,5 +438,5 @@ fn reach(doc: &Doc<'_>, from: usize) -> u32 {
         }
         i += 1;
     }
-    comment.unwrap_or(doc.width - first.width + extra)
+    comment.unwrap_or(doc.width - first.width + extra - hidden)
 }

@@ -1,0 +1,13 @@
+app Songs {
+  title = "Songs"
+  window Main(width: 900px, height: 700px) {
+    Column(gap: space.lg) {
+      Text("Three buttons in a list")
+      Column(role: .list, gap: space.sm) {
+        for name in ["Low Tide", "Harbor", "Salt"] {
+          Button(on click => print(name)) { name }
+        }
+      }
+    }
+  }
+}

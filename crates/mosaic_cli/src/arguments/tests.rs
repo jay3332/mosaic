@@ -47,12 +47,18 @@ fn misspelled_words_give_the_right_ones() {
         ),
         (
             "a/b.mos",
-            "there is no command `a/b.mos`: To check a program, run `mosaic check a/b.mos`.",
+            "there is no command `a/b.mos`: `mosaic run a/b.mos` runs it, and `mosaic check a/b.mos` finds what is wrong with it.",
         ),
         (
             "qqqqqqq",
             "there is no command `qqqqqqq`: `mosaic help` shows what there is.",
         ),
+        ("start", "there is no command `start`: Is it `mosaic run`?"),
+        (
+            "version",
+            "there is no command `version`: `mosaic --version` shows it.",
+        ),
+        ("-v", "there is no option `-v`: Is it `--version`?"),
         (
             "check --wach",
             "`mosaic check` has no option `--wach`: Is it `--watch`?",
@@ -155,7 +161,13 @@ fn the_table_is_complete() {
         let usage = crate::help::Usage(command);
         assert!(usage.text(Default::default()).contains(command.example));
     }
-    for (_, name) in OTHER_NAMES {
+    for (other, name) in OTHER_NAMES {
         assert!(names.contains(name), "{name}");
+        assert!(!names.contains(other), "{other} is a command");
+    }
+    // Whoever writes one of these commands takes its line away.
+    for (name, _) in MISSING {
+        assert!(!names.contains(name), "{name} is a command");
+        assert!(!OTHER_NAMES.iter().any(|(other, _)| other == name));
     }
 }

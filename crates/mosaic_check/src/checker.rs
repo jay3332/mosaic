@@ -1,6 +1,6 @@
 //! What is known about the program while it is checked, and the order in which everything happens.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::{
@@ -12,7 +12,7 @@ use mosaic_locale::files::{File, Texts};
 use mosaic_syntax::ast;
 
 use crate::apps::Apps;
-use crate::assets::Asset;
+use crate::assets::{Asset, Seen};
 use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
@@ -33,8 +33,11 @@ use crate::templates::Templates;
 use crate::themes::Themes;
 use crate::tokens::Tokens;
 
+/// Nobody writes a type with more parts. But a few names for tuples of tuples lead to more of them than any computer can hold.
+const LARGEST_TYPE: u32 = 2000;
+
 /// What checking a [`Project`] gives.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Checked {
     /// The program, still with type parameters. Without errors among the diagnostics it is valid, and ready for
     /// [`mosaic_ir::mono`].
@@ -49,6 +52,9 @@ pub struct Checked {
     pub texts: Texts,
     /// The translations of the package that was checked, without those of its dependencies.
     pub translations: Vec<File>,
+    /// The other files and folders that matter to the program, as they were. Checking it again after one of them
+    /// [has changed](Seen::has_changed) can give something else.
+    pub seen: Vec<Seen>,
 }
 
 impl Checked {
@@ -91,10 +97,11 @@ pub(crate) struct ServiceInfo<'a> {
     pub place: Place<&'a ast::Service>,
     /// Functions and cells by name.
     pub members: Map<Symbol, ServiceMember>,
-    /// How its own implementation is made, if it has code for everything.
-    pub made: Option<Rc<ViewSig>>,
-    /// Its code belongs to an implementation that is checked, so others that take it over don't report mistakes again.
-    pub is_checked: bool,
+    /// How its own implementation is made, if it has code for everything. Its properties may lack values.
+    pub made: Option<Arc<ViewSig>>,
+    /// Where the code of each member is checked, by the places of the members. Other implementations that take it over don't
+    /// report its mistakes again.
+    pub homes: Map<usize, CompId>,
     /// Stands for the missing implementation, so that the code of the service is checked. It isn't in the program.
     pub shape: Option<CompId>,
 }
@@ -110,6 +117,8 @@ pub(crate) struct Checker<'a> {
     pub project: &'a Project,
     /// What an editor asks.
     pub look: Look<'a>,
+    /// The declarations that [`Look::code`] is about.
+    pub only: Option<Span>,
     /// The answer.
     pub here: Here,
     pub program: Program,
@@ -127,7 +136,7 @@ pub(crate) struct Checker<'a> {
     pub services: IndexVec<ServiceId, ServiceInfo<'a>>,
     pub others: IndexVec<OtherId, Other<'a>>,
     /// What everything that views can call looks like from outside.
-    pub views: Map<OtherId, Rc<ViewSig>>,
+    pub views: Map<OtherId, Arc<ViewSig>>,
     /// Everything with instances, as in [`Program::comps`].
     pub comps: IndexVec<CompId, CompInfo<'a>>,
     pub tokens: Tokens<'a>,
@@ -137,6 +146,8 @@ pub(crate) struct Checker<'a> {
     pub externs: IndexVec<ExternId, ExternInfo<'a>>,
     /// Copies of components for templates that depend on their size.
     pub sized: crate::body::AllSized,
+    /// What tells components whether their optional events are handled.
+    pub heard: crate::heard::Heard,
     pub kernels: Kernels<'a>,
     /// Functions with parameters for components and views, with what each of their first locals takes.
     pub takes_views: Map<FuncId, Vec<Takes>>,
@@ -174,6 +185,8 @@ pub(crate) struct Checker<'a> {
     pub implemented: Vec<(Span, ServiceId)>,
     /// Definitions of the states and computed values of services.
     pub service_cells: Map<(ServiceId, Symbol), DefinitionId>,
+    /// Values of services without a written type that need their own types, and where one is used that isn't known yet.
+    pub service_value_cycles: Vec<(Symbol, Span)>,
     /// Definitions of all members of services, by their names in the text.
     pub service_defs: Map<Span, DefinitionId>,
     /// The enums of the events of components.
@@ -184,8 +197,11 @@ pub(crate) struct Checker<'a> {
     pub test_has_clock: bool,
     pub apps: Apps<'a>,
     pub assets: Vec<Asset>,
-    pub struct_sigs: Map<StructId, Rc<Sig>>,
-    pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
+    pub seen: Vec<Seen>,
+    /// Opens files whose path is computed.
+    pub opener: crate::paths::Opener<'a>,
+    pub struct_sigs: Map<StructId, Arc<Sig>>,
+    pub case_sigs: Map<(EnumId, u32), Arc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
     /// Structs with private fields whose modules say that they are `Codable`, and the blocks that say it.
     pub codable: Set<StructId>,
@@ -214,16 +230,24 @@ pub(crate) struct Checker<'a> {
     pub pending_stale: Vec<crate::kept::PendingStale>,
     /// Functions used as values of types that promise to have no effects.
     pub passed: Vec<crate::effects::Passed>,
+    /// For each quantifier, what its condition and body do.
+    pub quantified: Vec<Vec<Effect>>,
+    /// Calls of `in_background`.
+    pub works: Vec<crate::background::Work>,
+    /// The functions after `await` and `spawn` in works. The word before them is reported.
+    pub waited_in_works: Vec<Span>,
     /// What each function does, found after all code was checked.
     pub does: Vec<crate::effects::Does>,
     /// Values whose fit is decided by evaluating them, when all functions are there.
     pub pending_proofs: Vec<crate::consts::PendingProof>,
     /// Tests and `render`s with an entry after `with` that stands for nothing, so that what they lack isn't known.
     pub unclear_with: Set<Span>,
-    /// Unknown names that were reported, so that one missing import is one error.
-    pub reported: Set<(ModuleId, Symbol)>,
-    /// Type parameters that nothing declares, each with the item in which it was reported.
-    pub undeclared: Set<(Span, Symbol)>,
+    /// Patterns of arms behind an arm for `none`, where `_` matches nothing that a name doesn't.
+    pub behind_none: Set<Span>,
+    /// Unknown names that an import makes known, and where each was reported, so that one missing import is one error.
+    pub reported: Map<(ModuleId, Symbol), Span>,
+    /// Type parameters that nothing declares, each with the item that should, and where it was reported.
+    pub undeclared: Map<(Span, Symbol), Span>,
     /// Facts at each place are only followed when there is a refinement type to prove something for.
     pub follow_facts: bool,
     /// Values as proofs see them.
@@ -237,7 +261,19 @@ pub(crate) struct Checker<'a> {
     /// Mistakes in how files are written.
     pub broken: Broken,
     /// What the program uses of the library, where that decides what is checked.
-    pub used: crate::used::Used,
+    pub used: crate::used::Used<'a>,
+    /// Members of extensions of types that don't exist. They are missing where they were meant to be.
+    pub homeless: Set<Symbol>,
+    /// How many parts each type has.
+    type_sizes: Vec<u32>,
+    /// Somebody asked for a type that is too large, which isn't reported yet.
+    has_too_large: bool,
+    /// Types with an extension for a trait that doesn't exist. Nobody knows which one they were meant to have.
+    pub without_trait: Vec<(TyId, usize)>,
+    /// Names of type parameters with a bound that doesn't exist, in the modules where they are.
+    pub unbound: Set<(ModuleId, Symbol)>,
+    /// Names of a `let` or `var` with a written type, the types and the values.
+    pub typed_lets: Vec<(Span, Span, &'a ast::Expr)>,
     flags: Vec<Flags>,
 }
 
@@ -260,9 +296,11 @@ pub fn check(project: &Project) -> Checked {
 
 impl<'a> Checker<'a> {
     pub fn new(project: &'a Project, look: Look<'a>) -> Self {
+        project.listed.clear();
         Self {
             project,
             look,
+            only: None,
             here: Here::default(),
             program: Program::default(),
             diagnostics: Vec::new(),
@@ -282,6 +320,7 @@ impl<'a> Checker<'a> {
             templates: Templates::default(),
             externs: IndexVec::new(),
             sized: Default::default(),
+            heard: Default::default(),
             kernels: Kernels::default(),
             takes_views: Map::default(),
             allows_views: false,
@@ -305,12 +344,15 @@ impl<'a> Checker<'a> {
             trait_names: IndexVec::new(),
             implemented: Vec::new(),
             service_cells: Map::default(),
+            service_value_cycles: Vec::new(),
             service_defs: Map::default(),
             event_enums: Map::default(),
             settings: Map::default(),
             test_has_clock: false,
             apps: Apps::default(),
             assets: Vec::new(),
+            seen: Vec::new(),
+            opener: crate::paths::Opener::new(project),
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),
@@ -328,11 +370,15 @@ impl<'a> Checker<'a> {
             pending_unused: Vec::new(),
             pending_stale: Vec::new(),
             passed: Vec::new(),
+            quantified: Vec::new(),
+            works: Vec::new(),
+            waited_in_works: Vec::new(),
             does: Vec::new(),
             pending_proofs: Vec::new(),
             unclear_with: Set::default(),
-            reported: Set::default(),
-            undeclared: Set::default(),
+            behind_none: Set::default(),
+            reported: Map::default(),
+            undeclared: Map::default(),
             follow_facts: false,
             terms: crate::refine::Terms::new(),
             refinements: Map::default(),
@@ -340,6 +386,12 @@ impl<'a> Checker<'a> {
             partial: Set::default(),
             broken: Broken::default(),
             used: crate::used::Used::default(),
+            homeless: Set::default(),
+            type_sizes: Vec::new(),
+            has_too_large: false,
+            without_trait: Vec::new(),
+            unbound: Set::default(),
+            typed_lets: Vec::new(),
             flags: Vec::new(),
         }
     }
@@ -347,6 +399,7 @@ impl<'a> Checker<'a> {
     /// Does everything. `None` if it was stopped.
     pub fn run(mut self) -> Option<Looked> {
         self.take_syntax();
+        self.find_only();
         // Names, then types, then code: each step only needs what the ones before it have found.
         self.collect();
         self.signatures();
@@ -358,6 +411,10 @@ impl<'a> Checker<'a> {
         self.theme_values();
         self.used_code();
         self.component_bodies();
+        if self.is_for_show() {
+            // Then it is known whether somebody shows the routes of the app.
+            self.used_code();
+        }
         self.apps_and_tests();
         self.used_code();
         if self.is_stopped() {
@@ -369,31 +426,46 @@ impl<'a> Checker<'a> {
             self.finish_specs();
             self.kernels_in_themselves();
             self.effects();
+            self.background();
             self.endless_copies();
+            self.type_circles();
             self.constants();
+            self.tell_handled();
             self.finish_sized();
             self.finish_apps();
             self.what_targets_have();
-            self.unused_imports();
+            if !self.is_for_show() {
+                self.unused_imports();
+            }
             self.drop_shapes();
             self.drop_template_shapes();
             mosaic_ir::effects::compute(&mut self.program);
-            self.stale_lambdas();
-            self.lost_changes();
+            if !self.is_for_show() {
+                // These only warn.
+                self.stale_lambdas();
+                self.lost_changes();
+                self.idle_watches();
+                self.unheard_events();
+            }
             self.check_themes();
-            self.idle_watches();
-            self.type_circles();
             self.component_rules();
             self.primitives();
             self.shaders();
             self.languages();
+            self.compute_calls();
         }
         self.check_literals();
         self.index.finish();
-        if self.look.files.is_none() {
+        self.leave_out_uses_of_misfits();
+        self.consume_for_all();
+        if self.look.files.is_none() && !self.is_for_show() {
             self.unused_declarations();
         }
         self.finish_diagnostics();
+        if self.used.lacks_icons {
+            return None;
+        }
+        self.assets.extend(self.project.fonts());
         let checked = Checked {
             program: self.program,
             diagnostics: self.diagnostics,
@@ -401,6 +473,7 @@ impl<'a> Checker<'a> {
             assets: self.assets,
             texts: self.texts,
             translations: self.translations,
+            seen: self.seen,
         };
         let here = self.here;
         Some(Looked { checked, here })
@@ -441,10 +514,39 @@ impl<'a> Checker<'a> {
 
     // Types
 
-    /// The id of a type.
+    /// The id of a type. One that is too large is an error instead, which whoever asked for it has to report with
+    /// [`Checker::report_too_large`].
     pub fn ty(&mut self, ty: Ty) -> TyId {
-        self.program.types.intern(ty)
+        let id = self.program.types.intern(ty);
+        while self.type_sizes.len() < self.program.types.len() {
+            let new = TyId(self.type_sizes.len() as u32);
+            let mut size = 1_u32;
+            each_part(self.kind(new), &mut |part| {
+                size = size.saturating_add(self.type_sizes[part.0 as usize]);
+            });
+            self.type_sizes.push(size);
+        }
+        if self.type_sizes[id.0 as usize] > LARGEST_TYPE {
+            self.has_too_large = true;
+            return TypeTable::ERROR;
+        }
+        id
     }
+
+    /// Reports a type that was too large, at the place that asked for it.
+    pub fn report_too_large(&mut self, span: Span) {
+        if std::mem::take(&mut self.has_too_large) {
+            self.report(
+                Diagnostic::error(
+                    "type.too_large",
+                    span,
+                    format!("the type of this has more than {LARGEST_TYPE} parts"),
+                )
+                .note("a tuple of two tuples has the parts of both, so a few steps make very large ones; give what belongs together a name with a `struct`, which counts as one part"),
+            );
+        }
+    }
+
     pub fn optional(&mut self, ty: TyId) -> TyId {
         self.ty(Ty::Optional(ty))
     }
@@ -529,6 +631,19 @@ impl<'a> Checker<'a> {
                 _ => None,
             }
         })
+    }
+
+    /// Which unknowns of a call occur in a type.
+    pub fn unknowns(&mut self, ty: TyId) -> Vec<usize> {
+        let mut seen = Vec::new();
+        self.replace(ty, &mut |c, ty| {
+            if let Ty::Infer(i) = c.kind(ty) {
+                seen.push(*i as usize);
+            }
+            let is_done = !c.is_open(ty) || matches!(c.kind(ty), Ty::Infer(_));
+            is_done.then_some(ty)
+        });
+        seen
     }
 
     /// Makes a type anew from its parts, where `f` doesn't say what a part becomes.
@@ -742,7 +857,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The signature of a function, as callers see it.
-    pub fn sig(&self, func: FuncId) -> Rc<Sig> {
+    pub fn sig(&self, func: FuncId) -> Arc<Sig> {
         self.funcs[func]
             .sig
             .clone()

@@ -28,6 +28,43 @@ test "links inside of the program go to the router" {
   expect view.text.contains("at /books after 4") && view.find(.link, "Books").selected
 }
 
+component Keys {
+  consume router
+  state clicks = 0
+  Column {
+    Box(id: "link", href: "/next", height: 20px, on click => clicks += 1) { "link" }
+    Box(id: "nowhere", href: "", height: 20px, on click => clicks += 1) { "nowhere" }
+    Row(id: "around", href: "/around", label: "around", height: 20px) {
+      Button(on click => clicks += 10) { "inside" }
+    }
+    Text("at ${router.path} after $clicks")
+  }
+}
+
+test "Enter follows a link, and Space doesn't" {
+  let view = render Keys()
+  view.press(.tab)
+  view.press(.space)
+  expect view.by_id("link").focused && view.text.contains("at / after 0")
+  view.press(.enter)
+  expect view.text.contains("at /next after 1")
+  // Without an address it is a button.
+  view.press(.tab)
+  view.press(.space)
+  view.press(.enter)
+  expect view.by_id("nowhere").focused && view.text.contains("at /next after 3")
+  view.press(.tab)
+  view.press(.space)
+  expect view.by_id("around").focused && view.text.contains("at /next after 3")
+  view.press(.enter)
+  expect view.text.contains("at /around after 3")
+  // The button in a link has both keys.
+  view.press(.tab)
+  view.press(.space)
+  view.press(.enter)
+  expect view.text.contains("at /around after 23")
+}
+
 component Start {
   state kind = 0
   Column {
@@ -176,10 +213,10 @@ test "where a scroll starts, and keys that move it" {
 component Far {
   state clicked: List<int> = []
   Column {
-    Scroll(id: "list", width: 200px, height: 200px) {
+    Scroll(id: "list", width: 200px, height: 400px) {
       Column(lazy: true) {
         for i in 0..<5000 {
-          Button(height: 20px, on click => clicked.push(i)) { "item $i" }
+          Button(height: 40px, on click => clicked.push(i)) { "item $i" }
         }
       }
     }
@@ -190,7 +227,7 @@ component Far {
 test "an item with the focus stays, however far away it is" {
   let view = render Far()
   view.find(.button, "item 3").focus()
-  view.by_id("list").scroll(Point(0px, 50000px))
+  view.by_id("list").scroll(Point(0px, 100000px))
   expect view.has(.button, "item 2500")
   view.press(.space)
   expect view.text.contains("clicked: 3")

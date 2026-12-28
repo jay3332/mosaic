@@ -7,18 +7,15 @@
 //! - Lists and objects can be nested 1000 deep, both ways.
 
 mod read;
-mod tape;
 mod write;
 
 use mosaic_ir::const_intrinsics::JsonNames;
-use mosaic_ir::{Ty, TyId};
+use mosaic_ir::json::tape::DEEPEST;
+use mosaic_ir::{Program, Ty, TyId};
 
 use crate::intrinsics::Intrinsic::Now;
 use crate::intrinsics::Table;
 use crate::{Code, Cx, Trap, Value};
-
-/// How deep lists and objects can be nested.
-const DEEPEST: usize = 1000;
 
 pub(crate) const TABLE: &Table = &[
     ("decode", Now(decode_call)),
@@ -72,6 +69,11 @@ pub fn encode(
     names: JsonNames,
 ) -> Result<Value, Trap> {
     write::encode(cx.program(), ty, value, pretty, names).map(Value::from)
+}
+
+/// The same as text for tools, with the names that a program uses if it says nothing.
+pub(crate) fn text_of(program: &Program, ty: TyId, value: &Value) -> Result<String, Trap> {
+    write::encode(program, ty, value, false, JsonNames::Same)
 }
 
 /// `json.decode<T>(text)`, where `ty` is `T`. The result is a `Result<T, JsonError>`.

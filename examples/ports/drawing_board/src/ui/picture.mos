@@ -137,7 +137,7 @@ component Lettering {
       transform_origin: .top_start,
       offset_x: spare
         * self.scale
-        * match element.words.across { case start => 0.0  case center => -0.5  case end => -1.0 },
+        * match element.words.across { case start => 0.0, case center => -0.5, case end => -1.0 },
       width: 1px * element.width / self.scale + spare,
       font: self.font,
       color: self.color,

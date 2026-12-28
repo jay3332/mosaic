@@ -1,5 +1,6 @@
 //! Commands that write files: `new`, `fmt` and `fix`.
 
+use crate::left_out::left_out;
 use std::fs;
 
 use mosaic_base::json::Json;
@@ -174,8 +175,7 @@ fn a_folder_that_is_only_for_reading() {
         .collect();
     fs::set_permissions(&source, PermissionsExt::from_mode(0o755)).unwrap();
     if can_write {
-        // Administrators can write everywhere, so there is nothing to test.
-        return;
+        return left_out("administrators can write everywhere");
     }
     assert_eq!(ran.code, Some(3), "{ran:?}");
     assert!(

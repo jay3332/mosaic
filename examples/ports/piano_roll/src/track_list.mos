@@ -116,7 +116,7 @@ component TrackRow {
     background: if is_chosen { color.hover } else { .clear },
     when hovered { set background = if is_chosen { color.press } else { color.hover } },
     // The row that it is over isn't seen through it.
-    when is_carried { set background = color.surface_raised  set shadow = shadow.md },
+    when is_carried { set background = color.surface_raised; set shadow = shadow.md },
     on click => editor.select_track(track.id),
     on context_menu(p) {
       editor.select_track(track.id)

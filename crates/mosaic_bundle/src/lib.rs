@@ -39,6 +39,7 @@ pub use android::{Signing, classes_dex};
 pub use app::{App, Category, File, FileType, Permission};
 pub use error::Error;
 pub use program::{Arch, Program, System};
+pub use zip::zlib;
 
 use std::path::{Path, PathBuf};
 
@@ -114,6 +115,8 @@ pub struct Options {
     /// The folder for the programs `runtime-x86_64`, `runtime-aarch64` and others of the AppImage project, which start an AppImage. When the one
     /// that is needed is missing, it is downloaded.
     pub appimage_runtimes: PathBuf,
+    /// Downloads nothing. What would have to be is an error.
+    pub offline: bool,
     /// What Mosaic has in Java for Android as a finished `classes.dex`. Without it, it is compiled, which needs a JDK and Android's SDK.
     pub android_dex: Option<PathBuf>,
     /// The time that is written into packages, in seconds since 1970. It doesn't come from the clock, so that the same input gives the same
@@ -141,6 +144,7 @@ impl Default for Options {
             windows_metadata: var("MOSAIC_WINDOWS_METADATA").map(PathBuf::from),
             windows_timestamp: text("MOSAIC_WINDOWS_TIMESTAMP").or_else(|| Some(server())),
             appimage_runtimes: folder("Library/Caches", "XDG_CACHE_HOME", ".cache"),
+            offline: false,
             android_dex: None,
             // The first day of 2026.
             time: 1_767_225_600,

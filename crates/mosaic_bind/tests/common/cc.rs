@@ -1,6 +1,7 @@
 //! Lets the C compiler judge declarations: it gets a call of each function with the types that chapter 18 gives them, in
 //! the same way as in the code that `mosaic_c` writes. A program in C can use these calls as one in Mosaic would.
 
+use super::left_out;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
@@ -115,7 +116,7 @@ pub fn run(
         let output = build(&[]);
         let said = String::from_utf8_lossy(&output.stderr);
         if said.contains("cannot find -l") || said.contains("unable to find library") {
-            eprintln!("{name}: not run, the library isn't there");
+            left_out(format_args!("the library of {name} isn't there"));
             return None;
         }
         assert!(output.status.success(), "{name}: {compiler} says\n{said}");

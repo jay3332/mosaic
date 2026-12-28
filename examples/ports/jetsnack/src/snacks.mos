@@ -44,7 +44,7 @@ export const snacks = [
 
 export func snack_with(id: int) -> Snack? = snacks.find(s => s.id == id)
 
-export enum CollectionKind { case normal  case highlight }
+export enum CollectionKind { case normal, case highlight }
 
 export struct SnackCollection {
   /// Stands in addresses, and tells apart pictures of the same snack in two collections.

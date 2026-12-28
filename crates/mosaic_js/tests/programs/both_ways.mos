@@ -1,0 +1,60 @@
+//! A page from left to right in which parts have a direction of their own, one of them a part of another.
+
+theme Sided {
+  sides { words: TextAlign = .end }
+}
+
+app Ways {
+  theme = Sided
+  window Main { Page() }
+}
+
+component Page {
+  state way: TextDirection? = .right_to_left
+  state volume = 40.0
+  state guests = 40.0
+  state page = 2
+  state day: Words = "Tuesday"
+  state size: Words = "Small"
+  Scroll(size: .fill) {
+    Column(pad: space.lg, gap: space.md, width: 520px) {
+      Row(gap: space.sm) {
+        Button(on click => way = .left_to_right) { "From the left" }
+        Button(on click => way = .right_to_left) { "From the right" }
+        Button(on click => way = none) { "As around it" }
+      }
+      Column(direction: way, gap: space.md, pad_start: 30px, pad_end: 10px, width: 440px, offset_x: 5px) {
+        Way()
+        Text("A longer text that is broken into lines, all of which begin on the same side as the part does")
+        Text("At the end", text_align: .end)
+        Text("Where the theme says", text_align: sides.words)
+        Text("There on the other side", text_align: sides.words, direction: .left_to_right)
+        Slider(label: "Guests", value: bind guests, high: 100.0)
+        Tabs(label: "Days", options: ["Monday", "Tuesday", "Wednesday"], name: d => d, value: bind day) {
+          Text(day)
+        }
+        Pagination(page: bind page, count: 5)
+        Select(label: "Size", options: ["Small", "Large"], name: s => s, value: bind size)
+        Row(direction: .left_to_right, gap: space.sm, pad_start: 40px, width: 300px, text_align: .center) {
+          Button(icon: .skip_back, label: "Back", on click => volume = 0.0)
+          Slider(label: "Volume", value: bind volume, high: 100.0, fill: true)
+          Way()
+        }
+        Scroll(axis: .horizontal, width: 200px, id: "strip") {
+          Row(gap: 10px) {
+            for n in 1..6 { Box(width: 60px, height: 30px) { Text("Box $n") } }
+          }
+        }
+      }
+      Column(text_align: .end) {
+        Text("Outside", width: 200px)
+        Text("Inside", width: 200px, direction: .right_to_left)
+      }
+      Text("The end")
+    }
+  }
+}
+
+component Way {
+  Text(if direction is .right_to_left { "from the right" } else { "from the left" })
+}

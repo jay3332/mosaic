@@ -19,40 +19,56 @@ pub struct Analysis {
     /// The files as they were then.
     pub project: Arc<Project>,
     /// What checking them gave.
-    pub checked: Checked,
+    pub checked: Arc<Checked>,
 }
 
 /// Checks are made on the threads of the server themselves, which have a stack of [`LOOK_STACK`] for that.
 impl Analysis {
     /// Checks the code of some files, and as much of others as they need. `None` if it was stopped.
     pub fn among(project: Arc<Project>, files: &[FileId], stop: &AtomicBool) -> Option<Self> {
+        Self::of(project, files, None, stop)
+    }
+
+    /// The same for the declaration at a place and nothing else in its file, which takes less time the more there is in that.
+    pub fn around(project: Arc<Project>, at: Span, stop: &AtomicBool) -> Option<Self> {
+        Self::of(project, &[at.file], Some(at), stop)
+    }
+
+    fn of(
+        project: Arc<Project>,
+        files: &[FileId],
+        code: Option<Span>,
+        stop: &AtomicBool,
+    ) -> Option<Self> {
         let looked = look_on_this_thread(
             &project,
             &Look {
                 files: Some(files),
+                code,
                 at: None,
                 stop: Some(stop),
             },
         )?;
         Some(Self {
             project,
-            checked: looked.checked,
+            checked: Arc::new(looked.checked),
         })
     }
 
-    /// The same for the file of a place, and what could stand there.
+    /// Checks the declaration at a place, and what could stand there.
     pub fn here(project: Arc<Project>, at: Span, stop: &AtomicBool) -> Option<(Self, Here)> {
         let looked = look_on_this_thread(
             &project,
             &Look {
                 files: Some(&[at.file]),
+                code: Some(at),
                 at: Some(at),
                 stop: Some(stop),
             },
         )?;
         let analysis = Self {
             project,
-            checked: looked.checked,
+            checked: Arc::new(looked.checked),
         };
         Some((analysis, looked.here))
     }
@@ -151,7 +167,7 @@ impl Background {
                     let analysis = looked.map(|looked| {
                         Arc::new(Analysis {
                             project: job.project.clone(),
-                            checked: looked.checked,
+                            checked: Arc::new(looked.checked),
                         })
                     });
                     let is_wanted = done(Done {

@@ -1,0 +1,40 @@
+//! A key with which a gesture changes its phase is used: it neither clicks the view nor closes what is around it.
+
+gesture Mode {
+  event told(what: string)
+  when out {
+    on key(k) {
+      if k.is(.enter) { go inside }
+      return false
+    }
+  }
+  when inside {
+    on key(k) {
+      told(k.named.name)
+      if k.is(.escape) { go out }
+      return false
+    }
+  }
+}
+
+component App {
+  state log: List<string> = []
+  Layer(anchor: .window, modal: true, on dismiss => log.push("dismiss")) {
+    Box(label: "box", size: 40px, use Mode(on told(what) => log.push(what)), on click => log.push("click"))
+    Text(log.join(", "), id: "log")
+  }
+}
+
+test "keys that change the phase, and others" {
+  let view = render App()
+  let log = view.by_id("log")
+  view.find(.button, "box").focus()
+  view.press(.enter)
+  expect log.text == ""
+  view.press(.enter)
+  expect log.text == "enter, click"
+  view.press(.escape)
+  expect log.text == "enter, click, escape"
+  view.press(.escape)
+  expect log.text == "enter, click, escape, dismiss"
+}

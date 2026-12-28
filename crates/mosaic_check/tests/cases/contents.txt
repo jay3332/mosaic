@@ -1,0 +1,530 @@
+Files with data that a program is made of: `asset.value<T>("menu.toml")`.
+
+## everything that a type can have
+// file: main.mos
+type Title = string where count <= 20
+type Stars = int where self >= 1 && self <= 5
+enum Kind { case plain; case spicy(int); case mixed(with: string, share: float); case pair(int, int) }
+struct Author { name: string; site: string? }
+struct Article {
+  title: Title
+  price: float
+  count: uint8 = 3
+  kind: Kind = .plain
+  tags: List<string> = []
+  author: Author?
+  stars: Stars?
+  day: Date?
+  at: Instant?
+  opens: Time?
+  color: Color = #ff0000
+  letter: char = 'a'
+  size: Size = (1, 2)
+  more: Map<string, int> = [:]
+  by_number: Map<int, bool> = [:]
+  by_kind: Map<Side, int> = [:]
+  sides: Set<Side> = []
+  wait: Duration = 2s
+  large: ByteSize?
+  any: Json = .null
+}
+type Size = (int, float)
+enum Side { case left; case right }
+const articles: List<Article> = asset.value("articles.json")
+const same = asset.value<List<Article>>("articles.json")
+const settings: Article = asset.value("settings.toml")
+const maybe = asset.value<Article?>("settings.toml")
+const by_name: Map<string, Article> = asset.value("many.toml")
+const any: Json = asset.value("settings.toml")
+const nothing = asset.value<Json?>("null.json")
+const numbers = asset.value<Bytes>("numbers.json")
+const kind: Kind = asset.value("kind.toml")
+func titles() -> List<string> = articles.map(article => article.title)
+// file: articles.json
+[
+  { "title": "One", "price": 2.5 },
+  {
+    "title": "Two \u00e9", "price": -3e2, "count": 255, "kind": { "spicy": 4 }, "tags": ["a", "b"], "author": { "name": "Ana", "site": null },
+    "stars": 5, "day": "2026-12-25", "at": "2026-12-25T09:30:00.250Z", "opens": "09:30:00", "color": "#00ff00", "letter": "é", "size": [1, 2],
+    "more": { "a": 1 }, "by_number": { "-4": true }, "by_kind": { "left": 1 }, "sides": ["left", "right", "left"], "wait": 1500, "large": 100000,
+    "any": { "deep": [1, "a", null, true, {}] }
+  },
+  { "title": "", "price": null, "kind": { "mixed": { "with": "rice", "share": 0.5 } } },
+  { "title": "Pair", "price": 1.0, "count": 1.0, "kind": { "pair": { "0": 1, "1": 2 } } }
+]
+// file: settings.toml
+title = "Settings" # with a comment
+price = 2
+kind = "plain"
+tags = ["a"]
+day = 2026-12-25
+at = 2026-12-25 09:30:00Z
+opens = 09:30:00
+wait = 0.5
+any.deep = [1, 2.5, "a"]
+
+[author]
+name = "Ana"
+
+[by_number]
+12 = true
+// file: many.toml
+[first]
+title = "First"
+price = 1
+[second]
+title = "Second"
+price = inf
+// file: null.json
+null
+// file: numbers.json
+[1, 2, 255]
+// file: kind.toml
+mixed = { with = "beans", share = 1 }
+
+## mistakes in a file
+// file: main.mos
+type Title = string where count <= 5
+enum Kind { case plain; case spicy(int); case mixed(with: string, share: float) }
+struct Author { name: string }
+struct Article {
+  title: Title
+  price: float
+  count: uint8 = 3
+  kind: Kind = .plain
+  tags: List<string> = []
+  author: Author?
+  day: Date?
+  at: Instant?
+  color: Color = #ff0000
+  letter: char = 'a'
+  size: Size = (1, 2)
+  by_number: Map<int, bool> = [:]
+  is_new: bool = false
+}
+type Size = (int, float)
+const articles: List<Article> = asset.value("articles.json")
+const others: List<Article> = asset.value("others.json")
+// file: articles.json
+[
+  { "title": "Longer", "price": "2.5", "count": 256 },
+  { "title": "One", "price": 1, "count": 1.5, "kind": "plan", "tags": "a", "author": { }, "day": "25.12.2026", "at": "2026-12-25" },
+  { "titel": "One", "price": 1, "colour": "#ff0000", "color": "red", "letter": "ab", "size": [1], "by_number": { "a": true } },
+  { "price": 1, "is_new": 1, "kind": { "spicy": "a" }, "tags": ["a", 1, null] },
+  { "title": "One", "price": true }
+]
+// file: others.json
+[
+  { "title": "One", "title": "Two", "price": 1, "size": [1, 2, 3], "nothing_like_it": 1 },
+  { "title": "One", "price": 1, "kind": "spicy" },
+  { "title": "One", "price": 1, "kind": { "plain": 1 } },
+  { "title": "One", "price": 1, "kind": { "mixed": { "with": "a", "shares": 1 } } },
+  { "title": "One", "price": 1, "kind": { "spicy": 1, "plain": 1 } },
+  { "title": "One", "price": 1, "kind": { } },
+  { "title": "One", "price": 1, "kind": 1 },
+  7
+]
+>> asset.content articles.json:2:14 `"Longer"`: `title` has to be a `Title`, which is only for `count <= 5`
+>>   20:39 `value("articles.json")`: read here
+>> asset.content articles.json:2:33 `"2.5"`: `price` has to be a number, and this is a text
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:2:49 `256`: `count` has to be from 0 to 255
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:3:42 `1.5`: `count` has to be a whole number
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:3:55 `"plan"`: `Kind` has no case `plan`
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>>   fix (likely): write `plain`: articles.json:3:55 `"plan"` -> `"plain"`
+>> asset.content articles.json:3:71 `"a"`: `tags` has to be a list, and this is a text
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:3:86 `{`: there is no `name` here, which an `Author` needs
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:3:98 `"25.12.2026"`: `day` has to be a day such as 2026-12-25
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:3:118 `"2026-12-25"`: `at` has to be a moment such as 2026-12-25T09:30:00.250Z
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:4:5 `"titel"`: `Article` has no field `titel`, and `title` is missing
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>>   fix (likely): write `title`: articles.json:4:5 `"titel"` -> `"title"`
+>> warning asset.content articles.json:4:33 `"colour"`: `Article` has no field `colour`, so nobody reads this
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:4:63 `"red"`: `color` has to be a color such as "#ff8000"
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:4:80 `"ab"`: `letter` has to be a single character
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:4:94 `[`: `size` has to have 2 items, and these are too few
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:4:114 `"a"`: the key `a` has to be a whole number from -2147483648 to 2147483647
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:5:3 `{`: there is no `title` here, which an `Article` needs
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:5:27 `1`: `is_new` has to be `true` or `false`, and this is a number
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:5:49 `"a"`: `spicy` has to be a number, and this is a text
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:5:70 `1`: an item of `tags` has to be a text, and this is a number
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:5:73 `null`: an item of `tags` has to be a text, and this is `null`
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:6:30 `true`: `price` has to be a number, and this is a boolean
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> warning asset.content others.json:2:5 `"title"`: `title` is there again below, and only the last one counts
+>>   others.json:2:21 `"title"`: this one counts
+>>   21:37 `value("others.json")`: read as a `List<Article>` here
+>> warning asset.content others.json:2:64 `3`: `size` has 2 items, so nobody reads this one
+>>   21:37 `value("others.json")`: read as a `List<Article>` here
+>> warning asset.content others.json:2:68 `"nothing_like_it"`: `Article` has no field `nothing_like_it`, so nobody reads this
+>>   21:37 `value("others.json")`: read as a `List<Article>` here
+>> asset.content others.json:3:41 `"spicy"`: `spicy` needs values
+>>   21:37 `value("others.json")`: read as a `List<Article>` here
+>> asset.content others.json:4:43 `"plain"`: `plain` has no values, so it is written as a text
+>>   21:37 `value("others.json")`: read as a `List<Article>` here
+>> asset.content others.json:5:67 `"shares"`: `mixed` has no field `shares`, and `share` is missing
+>>   21:37 `value("others.json")`: read as a `List<Article>` here
+>>   fix (likely): write `share`: others.json:5:67 `"shares"` -> `"share"`
+>> warning asset.content others.json:6:55 `"plain"`: the case is `spicy`, so nobody reads this
+>>   21:37 `value("others.json")`: read as a `List<Article>` here
+>> asset.content others.json:7:41 `{`: this is empty, and has to name a case
+>>   21:37 `value("others.json")`: read as a `List<Article>` here
+>> asset.content others.json:8:41 `1`: `kind` has to be a text or an object, and this is a number
+>>   21:37 `value("others.json")`: read as a `List<Article>` here
+>> asset.content others.json:9:3 `7`: an item has to be an object, and this is a number
+>>   21:37 `value("others.json")`: read as a `List<Article>` here
+
+## mistakes in a table
+// file: main.mos
+struct Dish { name: string; price: float; is_hot: bool = false }
+struct Menu { dishes: List<Dish>; opens: Time }
+const menu: Menu = asset.value("menu.toml")
+// file: menu.toml
+opens = 25:00:00
+
+[[dishes]]
+name = "Rice"
+prise = 4.5
+
+[[dishes]]
+name = 4
+price = "4"
+is-hot = true
+
+[[dishes]]
+name = "Beans"
+price = 3
+is_hot = {}
+>> asset.content menu.toml:1:9 `25:00:00`: `opens` has to be a time such as 09:30:00
+>>   3:26 `value("menu.toml")`: read as a `Menu` here
+>> asset.content menu.toml:5:1 `prise`: `Dish` has no field `prise`, and `price` is missing
+>>   3:26 `value("menu.toml")`: read as a `Menu` here
+>>   fix (likely): write `price`: menu.toml:5:1 `prise` -> `price`
+>> asset.content menu.toml:8:8 `4`: `name` has to be a text, and this is a number
+>>   3:26 `value("menu.toml")`: read as a `Menu` here
+>> asset.content menu.toml:9:9 `"4"`: `price` has to be a number, and this is a text
+>>   3:26 `value("menu.toml")`: read as a `Menu` here
+>> warning asset.content menu.toml:10:1 `is-hot`: `Dish` has no field `is-hot`, so nobody reads this
+>>   3:26 `value("menu.toml")`: read as a `Menu` here
+>>   fix (likely): write `is_hot`: menu.toml:10:1 `is-hot` -> `is_hot`
+>> asset.content menu.toml:15:10 `{}`: `is_hot` has to be `true` or `false`, and this is a table
+>>   3:26 `value("menu.toml")`: read as a `Menu` here
+
+## files that aren't JSON or TOML
+// file: main.mos
+struct Dish { name: string }
+const a: List<Dish> = asset.value("comment.json")
+const b: List<Dish> = asset.value("comma.json")
+const c: List<Dish> = asset.value("quotes.json")
+const d: List<Dish> = asset.value("end.json")
+const e: List<Dish> = asset.value("word.json")
+const f: List<Dish> = asset.value("empty.json")
+const g: List<Dish> = asset.value("line.json")
+const h: Dish = asset.value("twice.toml")
+const i: List<Dish> = asset.value("no_comma.json")
+// file: comment.json
+[
+  // The best one
+  { "name": "Rice" }
+]
+// file: comma.json
+[
+  { "name": "Rice" },
+]
+// file: quotes.json
+[{ 'name': "Rice" }]
+// file: end.json
+[{ "name": "Rice"
+// file: word.json
+[{ "name": True }]
+// file: empty.json
+
+// file: line.json
+[{ "name": "Rice
+and beans" }]
+// file: twice.toml
+name = "Rice"
+name = "Beans"
+other = 2 3
+// file: no_comma.json
+[{ "name": "Rice" } { "name": "Beans" }]
+>> asset.content comment.json:2:3 `// The best one`: JSON has no comments
+>>   2:29 `value("comment.json")`: read as a `List<Dish>` here
+>>   note: TOML has them, as in `# This is one`, and `asset.value` reads it as well
+>> asset.content comma.json:2:21 `,`: JSON has no comma after the last entry
+>>   3:29 `value("comma.json")`: read as a `List<Dish>` here
+>>   fix (certain): leave the comma out: comma.json:2:21 `,` -> ``
+>> asset.content quotes.json:1:4 `'`: a text in JSON is between `"`
+>>   4:29 `value("quotes.json")`: read as a `List<Dish>` here
+>> asset.content end.json:2:1 ``: the file ends too early
+>>   5:29 `value("end.json")`: read as a `List<Dish>` here
+>> asset.content word.json:1:12 `True`: `True` isn't a value of JSON
+>>   6:29 `value("word.json")`: read as a `List<Dish>` here
+>> asset.content empty.json:2:1 ``: the file ends too early
+>>   7:29 `value("empty.json")`: read as a `List<Dish>` here
+>> asset.content line.json:1:17 ``: a text ends in the line where it begins
+>>   8:29 `value("line.json")`: read as a `List<Dish>` here
+>>   note: `\n` is a line break in it
+>> asset.content twice.toml:2:1 `name`: `name` already has a value
+>>   twice.toml:1:1 `name`: it is here
+>>   9:23 `value("twice.toml")`: read as a `Dish` here
+>> asset.content twice.toml:3:11 `3`: expected the end of the line
+>>   9:23 `value("twice.toml")`: read as a `Dish` here
+>> asset.content no_comma.json:1:21 `{`: JSON has no `{` here
+>>   10:29 `value("no_comma.json")`: read as a `List<Dish>` here
+
+## what a file is read as
+// file: main.mos
+struct Dish { name: string }
+struct Plain { name: string; draw: () -> int }
+const a = asset.value("dishes.json")
+const b = asset.value<List<Dish>>("dishes.toml")
+const c = asset.value<int>("dishes.toml")
+const d = asset.value<List<Dish>>("dishes.yaml")
+const e = asset.value<Plain>("dishes.json")
+const f = asset.value<List<Dish>>("dishs.json")
+func read<T: Codable>() -> T = asset.value("dishes.json")
+func at(path: string) -> List<Dish> = asset.value(path)
+const g: List<Dish> = asset.value("dishes.json")
+// file: dishes.json
+[{ "name": "Rice" }]
+// file: dishes.toml
+[[dishes]]
+name = "Rice"
+// file: dishes.yaml
+- name: Rice
+>> asset.type 3:17 `value`: nothing says what this file is read as
+>>   note: write the type in `< >`, as in `asset.value<Menu>(…)`, or give the constant one: `const menu: Menu = asset.value(…)`
+>> asset.type 4:35 `"dishes.toml"`: a TOML file is a table with names, and never a `List<Dish>`
+>>   note: write `[[items]]` before each item in the file, and read it as a struct with a field `items: List<Dish>`; or take a JSON file, which can be a list
+>> asset.type 5:28 `"dishes.toml"`: a TOML file is a table with names, and never an `int`
+>>   note: read it as a struct, with a field for each name in the file
+>> asset.type 6:35 `"dishes.yaml"`: nothing says what this file is, because its ending isn't known here
+>>   note: `asset.value` reads files that end with `.json` and `.toml`
+>>   note: `asset.text("dishes.yaml")` is the text of a file
+>> generic.bound 7:17 `value<Plain>("dishes.json")`: a `Plain` can't be read from a file, because it isn't `Codable`
+>>   note: it holds a `() -> int`
+>> asset.missing 8:35 `"dishs.json"`: the package has no file `dishs.json`
+>>   fix (likely): write `dishes.json`: 8:35 `"dishs.json"` -> `"dishes.json"`
+>> asset.type 9:38 `value("dishes.json")`: what a file is read as has to be known here, and `T` depends on who calls this
+
+## many mistakes
+// file: main.mos
+const numbers: List<int> = asset.value("numbers.json")
+// file: numbers.json
+["a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a"]
+>> asset.content numbers.json:1:2 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:7 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:12 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:17 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:22 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:27 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:32 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:37 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:42 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:47 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:52 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:57 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:62 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:67 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:72 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:77 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:82 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:87 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:92 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>> asset.content numbers.json:1:97 `"a"`: an item has to be a number, and this is a text
+>>   1:34 `value("numbers.json")`: read as a `List<int>` here
+>>   note: there are 3 more in this file
+
+## defaults of the parts of a case
+// file: main.mos
+enum Kind { case plain; case mixed(with: string, share: float = 0.5); case twice(int, int = 7) }
+const kinds: List<Kind> = asset.value("kinds.json")
+// file: kinds.json
+[
+  { "mixed": { "with": "rice" } },
+  { "twice": { "0": 1 } },
+  { "mixed": {} }
+]
+>> asset.content kinds.json:4:14 `{`: there is no `with` here, which a `mixed` needs
+>>   2:33 `value("kinds.json")`: read as a `List<Kind>` here
+
+## many values that a type refuses
+// file: main.mos
+type Stars = int where self >= 1 && self <= 5
+const all: List<Stars> = asset.value("stars.json")
+const other: Map<string, Stars> = asset.value("stars.toml")
+// file: stars.json
+[9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
+// file: stars.toml
+soup = 0
+rice = 3
+>> asset.content stars.json:1:2 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:5 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:8 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:11 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:14 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:17 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:20 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:23 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:26 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:29 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:32 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:35 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:38 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:41 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:44 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:47 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:50 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:53 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:56 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:59 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>>   note: there are 2 more in this file
+>> asset.content stars.toml:1:8 `0`: `soup` has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   3:41 `value("stars.toml")`: read here
+
+## half of a character
+// file: main.mos
+struct Dish { name: string; emoji: string = "" }
+const dishes: List<Dish> = asset.value("dishes.json")
+const all: Map<string, int> = asset.value("names.json")
+const json: Json = asset.value("json.json")
+// file: dishes.json
+[{ "name": "Soup \ud83c" }, { "name": "Tea \ud83c\udf75", "emoji": "\udf75" }]
+// file: names.json
+{ "a\ud83c": 1, "b": 2 }
+// file: json.json
+[{ "\udf75": 1 }, "\ud83c\ud83c"]
+>> asset.content dishes.json:1:12 `"Soup \ud83c"`: the text has half of a character in it
+>>   2:34 `value("dishes.json")`: read as a `List<Dish>` here
+>> asset.content dishes.json:1:68 `"\udf75"`: the text has half of a character in it
+>>   2:34 `value("dishes.json")`: read as a `List<Dish>` here
+>> asset.content names.json:1:3 `"a\ud83c"`: the text has half of a character in it
+>>   3:37 `value("names.json")`: read as a `Map<string, int>` here
+>> asset.content json.json:1:4 `"\udf75"`: the text has half of a character in it
+>>   4:26 `value("json.json")`: read as a `Json` here
+>> asset.content json.json:1:19 `"\ud83c\ud83c"`: the text has half of a character in it
+>>   4:26 `value("json.json")`: read as a `Json` here
+
+## pictures in a file
+// file: main.mos
+struct Dish { name: string; photo: image; more: List<image> = [] }
+enum Block { case text(string); case picture(image) }
+const dishes: List<Dish> = asset.value("menu/dishes.json")
+const blocks: List<Block> = asset.value("blocks.json")
+const logo: Map<string, image?> = asset.value("logos.toml")
+const wrong: List<Dish> = asset.value("menu/wrong.json")
+component Cover { Column { for dish in dishes { Image(dish.photo, label: dish.name) } } }
+// file: menu/dishes.json
+[
+  { "name": "Tea", "photo": "mug.png", "more": ["../logo.png", "./mug.png", "https://example.com/tea.png", "/tea.png", "data:image/gif;base64,R0lGODlhAQABAAAAACw="] }
+]
+// file: menu/mug.png
+// file: logo.png
+// file: blocks.json
+[{ "text": "Tea" }, { "picture": "menu/mug.png" }]
+// file: logos.toml
+small = "logo.png"
+// file: menu/wrong.json
+[
+  { "name": "Tea", "photo": "mugs.png" },
+  { "name": "Tea", "photo": "logo.png" },
+  { "name": "Tea", "photo": "../../logo.png" },
+  { "name": "Tea", "photo": "dishes.json" },
+  { "name": "Tea", "photo": "..\\logo.png" },
+  { "name": "Tea", "photo": "" },
+  { "name": "Tea", "photo": 1 },
+  { "name": "Tea" }
+]
+>> asset.missing wrong.json:2:29 `"mugs.png"`: the package has no file `menu/mugs.png`
+>>   6:33 `value("menu/wrong.json")`: read as a `List<Dish>` here
+>>   fix (likely): write `mug.png`: wrong.json:2:29 `"mugs.png"` -> `"mug.png"`
+>> asset.missing wrong.json:3:29 `"logo.png"`: the package has no file `menu/logo.png`
+>>   6:33 `value("menu/wrong.json")`: read as a `List<Dish>` here
+>>   fix (likely): write `../logo.png`: wrong.json:3:29 `"logo.png"` -> `"../logo.png"`
+>> asset.missing wrong.json:4:29 `"../../logo.png"`: an asset is a file inside of the package
+>>   6:33 `value("menu/wrong.json")`: read as a `List<Dish>` here
+>>   note: the path is seen from this file, and can't lead out of the folder of `mosaic.toml`
+>> asset.kind wrong.json:5:29 `"dishes.json"`: no kind of asset has the ending `.json`
+>>   6:33 `value("menu/wrong.json")`: read as a `List<Dish>` here
+>>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>> asset.missing wrong.json:6:29 `"..\\logo.png"`: an asset is a file inside of the package
+>>   6:33 `value("menu/wrong.json")`: read as a `List<Dish>` here
+>>   note: the path is seen from this file, and can't lead out of the folder of `mosaic.toml`
+>> asset.missing wrong.json:7:29 `""`: this names no file
+>>   6:33 `value("menu/wrong.json")`: read as a `List<Dish>` here
+>> asset.content wrong.json:8:29 `1`: `photo` has to be a text, and this is a number
+>>   6:33 `value("menu/wrong.json")`: read as a `List<Dish>` here
+>> asset.content wrong.json:9:3 `{`: there is no `photo` here, which a `Dish` needs
+>>   6:33 `value("menu/wrong.json")`: read as a `List<Dish>` here
+
+## pictures are only for files
+// file: main.mos
+struct Dish { name: string; photo: image }
+struct Plain { photo: image; draw: () -> int }
+const a: Result<List<Dish>, JsonError> = json.decode("[]")
+const b = asset.value<List<Plain>>("dishes.json")
+const c = asset.value<Map<image, int>>("dishes.json")
+// file: dishes.json
+[]
+>> generic.bound 3:47 `decode`: `decode` needs a type with the trait `Codable` for `T`, and `List<Dish>` doesn't have it
+>>   note: a type has `Codable` when all its parts do; functions, views and handles don't
+>> generic.bound 4:17 `value<List<Plain>>("dishes.json")`: a `List<Plain>` can't be read from a file, because it isn't `Codable`
+>>   note: it holds a `() -> int`
+>> generic.bound 5:17 `value<Map<image, int>>("dishes.json")`: a `Map<image, int>` can't be read from a file, because it isn't `Codable`

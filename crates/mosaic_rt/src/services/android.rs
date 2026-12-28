@@ -79,6 +79,35 @@ pub(crate) fn files_folder() -> Option<PathBuf> {
     })
 }
 
+pub(crate) fn ask() -> bool {
+    java(|env, class| {
+        env.call_static_method(class, jni_str!("ask"), jni_sig!(() -> jboolean), &[])?
+            .z()
+    })
+    .unwrap_or(false)
+}
+
+/// A file that comes with the program. It isn't in a folder: it is still in the package.
+pub(crate) fn read_asset(name: &str) -> Option<Vec<u8>> {
+    java(|env, class| {
+        let name = env.new_string(name)?;
+        let found = env
+            .call_static_method(
+                class,
+                jni_str!("asset"),
+                jni_sig!((name: JString) -> jbyte[]),
+                &[(&name).into()],
+            )?
+            .l()?;
+        if found.is_null() {
+            return Ok(None);
+        }
+        let bytes = env.cast_local::<JByteArray>(found)?;
+        env.convert_byte_array(bytes).map(Some)
+    })
+    .flatten()
+}
+
 pub(crate) fn notify(_: &str, title: &str, text: &str) -> bool {
     java(|env, class| {
         let (title, text) = (env.new_string(title)?, env.new_string(text)?);
@@ -155,16 +184,18 @@ fn request<'a>(env: &mut Env<'a>, class: &JClass, call: &Call) -> Result<JObject
     }
     let body = env.byte_array_from_slice(&call.body)?;
     let timeout = call.timeout.clamp(1.0, 1e9) as i32;
+    let redirects: jni::sys::jboolean = call.redirects;
     env.call_static_method(
         class,
         jni_str!("send"),
-        jni_sig!((url: JString, method: JString, headers: [JString], body: [jbyte], timeout: jint) -> [java.lang.Object]),
+        jni_sig!((url: JString, method: JString, headers: [JString], body: [jbyte], timeout: jint, redirects: jboolean) -> [java.lang.Object]),
         &[
             (&url).into(),
             (&method).into(),
             (&headers).into(),
             (&body).into(),
             timeout.into(),
+            redirects.into(),
         ],
     )?
     .l()
@@ -190,10 +221,13 @@ fn read(env: &mut Env, answer: JObject) -> Result<Reply> {
     }
     let body = answer.get_element(env, 2)?;
     let body = env.cast_local::<JByteArray>(body)?;
+    let url = answer.get_element(env, 3)?;
+    let url = env.cast_local::<JString>(url)?;
     Ok(Reply {
         status: number[0],
         headers,
         body: env.convert_byte_array(body)?,
+        url: url.try_to_string(env)?,
     })
 }
 

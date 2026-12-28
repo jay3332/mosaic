@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use mosaic_interp::platform::HttpFailure;
 
-/// Written behind everything else on the error output of `curl`, with the length of all headers.
+/// Written behind everything else on the error output of `curl`, with the length of all headers and the address that has answered.
 const MARK: &str = "mosaic-headers:";
 
 /// What is sent.
@@ -21,6 +21,8 @@ pub(super) struct Call {
     pub body: String,
     /// ms until the last byte.
     pub timeout: f64,
+    /// Whether an answer that leads elsewhere is followed.
+    pub redirects: bool,
 }
 
 /// What comes back.
@@ -29,6 +31,8 @@ pub(super) struct Reply {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: String,
+    /// The address that has answered, without what stood behind its `#`, which was never sent.
+    pub url: String,
 }
 
 /// A call that is under way, which can be given up.
@@ -82,8 +86,11 @@ impl Call {
     /// The options for `curl`. It reads them from its input, because everybody on this computer can see the arguments of a program.
     fn options(&self, body: Option<&Path>) -> String {
         let mut out = String::from(
-            "silent\nshow-error\ninclude\nlocation\ncompressed\ngloboff\nsuppress-connect-headers\nmax-redirs = 20\n",
+            "silent\nshow-error\ninclude\ncompressed\ngloboff\nsuppress-connect-headers\n",
         );
+        if self.redirects {
+            out.push_str("location\nmax-redirs = 20\n");
+        }
         let mut option = |name: &str, value: &str| {
             let value = value.replace('\\', "\\\\").replace('"', "\\\"");
             out.push_str(&format!("{name} = \"{value}\"\n"));
@@ -93,14 +100,16 @@ impl Call {
         option("proto-redir", "=http,https");
         option(
             "write-out",
-            &format!("%{{stderr}}{MARK}%{{size_header}}\\n"),
+            &format!("%{{stderr}}{MARK}%{{size_header}} %{{url_effective}}\\n"),
         );
         if self.timeout.is_finite() {
             let seconds = self.timeout.clamp(1.0, 1e9) / 1000.0;
             option("max-time", &format!("{seconds:.3}"));
         }
-        if let Some(body) = body {
-            option("data-binary", &format!("@{}", body.display()));
+        match body {
+            Some(body) => option("data-binary", &format!("@{}", body.display())),
+            None if self.method == "POST" => option("data-binary", ""),
+            None => {}
         }
         // What it adds by itself is about forms.
         for name in ["Content-Type", "Expect"] {
@@ -117,7 +126,8 @@ impl Call {
         }
         match (self.method, body.is_some()) {
             ("HEAD", _) => out.push_str("head\n"),
-            ("GET", false) | ("POST", true) => {}
+            // With `request`, a POST would also be sent to where the answer leads, where everybody else sends a GET.
+            ("GET", false) | ("POST", _) => {}
             (method, _) => option("request", method),
         }
         out
@@ -183,9 +193,13 @@ fn exchange(call: &Call, under_way: &UnderWay) -> Result<(Reply, Vec<u8>), HttpF
         _ => return Err(HttpFailure::Other(reason(&told))),
     }
     let heads = told.lines().find_map(|line| line.strip_prefix(MARK));
-    let heads = heads.and_then(|length| length.trim().parse::<usize>().ok());
-    let body = output.split_off(heads.unwrap_or(0).min(output.len()));
-    Ok((read(&String::from_utf8_lossy(&output)), body))
+    let (length, url) = heads
+        .and_then(|line| line.split_once(' '))
+        .unwrap_or_default();
+    let body = output.split_off(length.parse().unwrap_or(0).min(output.len()));
+    let mut reply = read(&String::from_utf8_lossy(&output));
+    reply.url = url.split('#').next().unwrap_or_default().to_owned();
+    Ok((reply, body))
 }
 
 /// `curl: (35) Something` as `Something`.
@@ -284,6 +298,7 @@ mod tests {
             headers: Vec::new(),
             body: String::new(),
             timeout: 20_000.0,
+            redirects: true,
         }
     }
 
@@ -339,6 +354,7 @@ mod tests {
         assert_eq!(reply.body, "HTTP/1.1 \"grüße\"\n");
         let header = |name: &str| reply.headers.iter().find(|h| h.0 == name).map(|h| &*h.1);
         assert_eq!((header("x-a"), header("x-old")), (Some("1, 2"), None));
+        assert_eq!(reply.url, format!("{address}/b"));
         let asked = asked.join().unwrap();
         assert!(
             asked[0].starts_with("GET /a?b=[1] HTTP/1.1\r\n"),
@@ -346,6 +362,26 @@ mod tests {
             asked[0]
         );
         assert!(asked[1].starts_with("GET /b HTTP/1.1\r\n"), "{}", asked[1]);
+    }
+
+    #[test]
+    fn an_answer_that_leads_elsewhere() {
+        const MOVED: &str = "HTTP/1.1 302 Found\r\nLocation: /b\r\nConnection: close\r\n\r\nmoved";
+        const FINE: &str = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n";
+        let (address, asked) = server(&[MOVED, MOVED, FINE]);
+        let post = |redirects| Call {
+            redirects,
+            ..call("POST", &format!("{address}/a?b#c"))
+        };
+        let send = |redirects| send(&post(redirects), &UnderWay::default()).unwrap();
+        let stayed = send(false);
+        assert_eq!((stayed.status, &*stayed.body), (302, "moved"));
+        assert_eq!(stayed.url, format!("{address}/a?b"));
+        assert_eq!(send(true).url, format!("{address}/b"));
+        let asked = asked.join().unwrap();
+        for (asked, first) in asked.iter().zip(["POST /a?b ", "POST /a?b ", "GET /b "]) {
+            assert!(asked.starts_with(first), "{asked}");
+        }
     }
 
     #[test]

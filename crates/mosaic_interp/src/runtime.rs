@@ -14,6 +14,7 @@ mod locale;
 mod make;
 mod names;
 mod nodes;
+mod page;
 mod pixels;
 mod remove;
 mod routes;
@@ -26,6 +27,7 @@ mod trace;
 mod turns;
 mod update;
 mod windows;
+mod works;
 
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -35,8 +37,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use mosaic_base::{Idx, IndexVec, Span};
+use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::{CellId, CompId, FuncId, Program, ServiceId, TokenId};
-use mosaic_scene::{ImageRef, Picture, Scene, Str};
+use mosaic_scene::{ImageRef, Picture, Ruler, Scene, Str};
 use mosaic_text::FontDb;
 
 use crate::cells::Facts;
@@ -49,7 +52,6 @@ use crate::plan::{Plans, ProvidePlan};
 use crate::platform::Platform;
 use crate::stack::Stack;
 use crate::task::Task;
-use crate::value::Theme;
 use crate::views::NodeView;
 use crate::{Trap, Value};
 
@@ -62,6 +64,7 @@ pub use self::windows::{Look, WindowInfo};
 
 use self::cells::Global;
 use self::theme::InForce;
+pub(crate) use self::windows::Seat;
 use self::windows::{Around, Window};
 
 /// A running program: its instances, tasks and windows.
@@ -91,7 +94,11 @@ pub struct Runtime {
     /// Where the native stack was when the runtime was entered, and how much of it may be used.
     pub(crate) stack_start: Option<usize>,
     pub(crate) stack_limit: usize,
+    pub(crate) is_live: bool,
     stopped: Option<Trap>,
+    /// What the app does when the program has stopped, until then.
+    on_stop: Option<FuncId>,
+    places: Option<Rc<dyn Fn(Span) -> String>>,
 
     // Values
     pub(crate) now: Changes,
@@ -100,6 +107,7 @@ pub struct Runtime {
     speech: locale::Speech,
     shaders: pixels::Shaders,
     shader_runner: Option<&'static (dyn Any + Send + Sync)>,
+    spirv: Option<Translate>,
     /// What tokens are for the drawing whose pixels are being computed.
     given_tokens: Rc<[(TokenId, Value)]>,
 
@@ -107,11 +115,18 @@ pub struct Runtime {
     /// Services that aren't provided to only a part of the tree, in the order in which they were made.
     services: Vec<Rc<Scope>>,
     windows: Vec<Window>,
+    /// What the windows of the app were before the program was changed.
+    seats: Vec<Seat>,
+    /// Measures texts for services without any window.
+    ruler: Option<Ruler>,
     /// What the app or a test provides.
     root: Rc<Level>,
     /// Facts for services without any window.
     nowhere: Around,
+    storage: windows::Storage,
     look: Look,
+    /// Instances that give their page a title, in no order.
+    titled: Vec<Weak<Scope>>,
     /// Instances that are gone, but that something may still hold on to.
     removed: Vec<Weak<Scope>>,
     removed_before: usize,
@@ -123,8 +138,9 @@ pub struct Runtime {
     theme_now: InForce,
     themes: Vec<Rc<theme::Table>>,
     themes_changed: u64,
-    computing: Option<Theme>,
-    dark_token: Option<TokenId>,
+    /// The pile for which the value of a token is made.
+    computing: Option<PileId>,
+    stacks: Rc<Stacks>,
     enter_token: Option<TokenId>,
     exit_token: Option<TokenId>,
     settle_token: Option<TokenId>,
@@ -136,6 +152,8 @@ pub struct Runtime {
     is_in_turn: bool,
     /// Rounds that this turn may still have.
     rounds_left: u32,
+    /// What the program has begun by itself last, for saying what doesn't come to an end.
+    begun: Option<turns::Begun>,
     /// How many passes over the views there have been.
     pass: u32,
     has_worked: bool,
@@ -155,6 +173,20 @@ pub struct Runtime {
     known: VecDeque<(u64, Rc<Task>, Value)>,
     frame_waiters: Vec<Rc<Task>>,
     operations: BTreeMap<u64, Rc<Task>>,
+
+    // Works in the background
+    /// Those that haven't arrived, by the numbers that timers and operations have too: in the order in which they were started.
+    works: BTreeMap<u64, works::Work>,
+    /// The calls of the one that has begun. While it runs, this is the stack of everything else.
+    work_stack: Stack,
+    /// How long the one that runs may go on, if it may not run to its end.
+    pub(crate) slice: Option<works::Slice>,
+    /// What the one that runs has printed.
+    printed: Option<Vec<String>>,
+    /// The time at which they last had their part of a picture.
+    sliced_at: f64,
+    /// Works wait until somebody says so: see [`Runtime::hold_works`].
+    holds_works: bool,
 
     // Frames
     /// Which window's scene is outside, while it calls.
@@ -191,6 +223,9 @@ pub struct Runtime {
     recorder: Option<Box<trace::Recorder>>,
 }
 
+/// Makes words for Vulkan of both texts for OpenGL.
+pub type Translate = fn([&str; 2]) -> Result<[Vec<u32>; 2], String>;
+
 /// Settings of a [`Runtime`].
 #[derive(Clone)]
 pub struct Options {
@@ -202,28 +237,40 @@ pub struct Options {
     pub cancel: Arc<AtomicBool>,
     /// How many calls may be active at the same time.
     pub most_calls: usize,
-    /// How many bytes of the stack of the thread may be used.
+    /// How many bytes of the stack of the thread may be used. 1000 computed values that need each other, which every program may have, take 2 MB.
+    /// That is all that a thread has which doesn't ask for more, so the usual limit is lower.
     pub stack_limit: usize,
+    /// Somebody uses the program while it runs, and it goes on between two pictures. So it may go on and on without any time passing: that is how
+    /// `clock.sleep(0s)` does long work in pieces. Without this, as for a tool, it counts as endless and stops the program.
+    pub is_live: bool,
     /// What the person prefers.
     pub look: Look,
     /// What runs shaders in the windows of the program: `mosaic_gpu::SHADERS`. Without it, the functions `pixel` of drawings run here.
     pub shaders: Option<&'static (dyn Any + Send + Sync)>,
+    /// For testing the checker: runs the condition of a refinement type also where the checker has proved it, and stops with
+    /// [`Code::Unsupported`](crate::Code::Unsupported) if it doesn't hold. Tests do, because it is on in builds with `debug_assertions`.
+    /// Without it, nothing of this is in the code that runs.
+    pub checks_proofs: bool,
+    /// Makes their words for Vulkan: `mosaic_spirv::pixel`. Only those who paint with it need this.
+    pub spirv: Option<Translate>,
+    /// How a place in the source is written, `app.mos:12:3`, for `on stop` of the app. Without it, no place is known there.
+    pub places: Option<Rc<dyn Fn(Span) -> String>>,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Self {
+            places: None,
             fonts: Rc::new(FontDb::bundled),
             step_limit: None,
             cancel: Arc::default(),
             most_calls: 10_000,
             stack_limit: 1 << 20,
-            look: Look {
-                dark: false,
-                reduced_motion: false,
-                rtl: false,
-            },
+            is_live: false,
+            look: Look::default(),
             shaders: None,
+            checks_proofs: cfg!(debug_assertions),
+            spirv: None,
         }
     }
 }
@@ -282,8 +329,10 @@ impl Runtime {
         let (clock_service, test_clock_comp) = Self::find_clock(&program);
         let token = |name: &str| theme::token_named(&program, name);
         let look = options.look;
-        Self {
-            facts: Facts::new(&program),
+        let mut facts = Facts::new(&program);
+        facts.checks_proofs = options.checks_proofs;
+        let mut runtime = Self {
+            facts,
             code: Compiled::default(),
             plans: Plans::default(),
             mounts: HashMap::new(),
@@ -297,28 +346,38 @@ impl Runtime {
             most_calls: options.most_calls,
             stack_start: None,
             stack_limit: options.stack_limit,
+            is_live: options.is_live,
             stopped: None,
+            on_stop: None,
+            places: options.places,
             now: Changes::default(),
             globals: program.globals.iter().map(|_| Global::default()).collect(),
             images: Images::default(),
             speech: locale::Speech::default(),
             shaders: pixels::Shaders::default(),
             shader_runner: options.shaders,
+            spirv: options.spirv,
             given_tokens: Rc::new([]),
             services: Vec::new(),
             windows: Vec::new(),
+            seats: Vec::new(),
+            ruler: None,
             root: Level::outermost(None, Vec::new()),
+            storage: windows::Storage::default(),
             nowhere: Around {
                 width: 0.0,
                 height: 0.0,
                 dark: look.dark,
                 reduced_motion: look.reduced_motion,
-                rtl: look.rtl,
+                can_hover: look.can_hover,
+                rtl: false,
+                fonts: 0,
                 theme: None,
                 changed: 0,
             },
             look,
             removed: Vec::new(),
+            titled: Vec::new(),
             removed_before: 0,
             going: Default::default(),
             routes: Vec::new(),
@@ -326,7 +385,7 @@ impl Runtime {
             themes: Vec::new(),
             themes_changed: 0,
             computing: None,
-            dark_token: token("look.dark"),
+            stacks: Rc::new(Stacks::of(&program)),
             enter_token: token("motion.enter"),
             exit_token: token("motion.exit"),
             settle_token: token("motion.settle"),
@@ -334,6 +393,7 @@ impl Runtime {
             is_terminal: platform.name() == "terminal",
             is_in_turn: false,
             rounds_left: turns::ROUNDS,
+            begun: None,
             pass: 0,
             has_worked: false,
             ready: VecDeque::new(),
@@ -346,6 +406,12 @@ impl Runtime {
             known: VecDeque::new(),
             frame_waiters: Vec::new(),
             operations: BTreeMap::new(),
+            works: BTreeMap::new(),
+            work_stack: Stack::default(),
+            slice: None,
+            printed: None,
+            sliced_at: f64::NEG_INFINITY,
+            holds_works: false,
             lent: None,
             spare: None,
             frame_rounds: 0,
@@ -365,7 +431,9 @@ impl Runtime {
             recorder: None,
             platform,
             program,
-        }
+        };
+        runtime.nowhere.rtl = runtime.is_right_to_left(look);
+        runtime
     }
 
     /// Only for trying library functions.
@@ -436,6 +504,7 @@ impl Runtime {
     pub fn set_picture(&mut self, image: ImageRef, picture: Option<Picture>) {
         for window in &mut self.windows {
             window.scene.set_image(image, picture.clone());
+            window.is_stale = true;
         }
     }
 

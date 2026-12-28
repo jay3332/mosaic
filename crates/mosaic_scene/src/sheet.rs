@@ -42,13 +42,14 @@ impl Group {
             P::Width | P::Height | P::MinWidth | P::MaxWidth | P::MinHeight | P::MaxHeight => {
                 Self::Layout
             }
+            P::MinWidthSize | P::MaxWidthSize | P::MinHeightSize | P::MaxHeightSize => Self::Layout,
             P::Fill | P::Aspect | P::AlignSelf | P::ColumnSpan | P::RowSpan | P::Sticky => {
                 Self::Layout
             }
             P::PadTop | P::PadEnd | P::PadBottom | P::PadStart | P::Gap | P::LineGap => {
                 Self::Layout
             }
-            P::Align | P::Justify | P::Columns | P::Axis | P::Clip => Self::Layout,
+            P::Align | P::Justify | P::Columns | P::Rows | P::Axis | P::Clip => Self::Layout,
             P::BorderTop | P::BorderEnd | P::BorderBottom | P::BorderStart => Self::Layout,
             P::OffsetX | P::OffsetY | P::Z | P::Background | P::Scrim | P::Shadow => Self::Look,
             P::BorderTopColor
@@ -67,9 +68,12 @@ impl Group {
             | P::Blur
             | P::BackdropBlur => Self::Look,
             P::Blend | P::Scale | P::Rotate | P::TransformOrigin => Self::Look,
-            P::Color | P::Font | P::TextAlign | P::FocusRing | P::Theme => Self::Inherited,
+            P::Color | P::Font | P::TextAlign | P::FocusRing | P::Theme | P::Direction => {
+                Self::Inherited
+            }
             P::Lazy | P::StickToEnd | P::Anchor | P::HoverOnly | P::Modal => Self::Content,
             P::Text | P::Overflow | P::MaxLines | P::Underline | P::Strikethrough => Self::Content,
+            P::TextDirection | P::Wrap | P::Raise | P::Mirror => Self::Content,
             P::Value | P::Placeholder | P::Multiline | P::Secure => Self::Content,
             P::CaretColor | P::SelectionColor | P::PlaceholderColor => Self::Content,
             P::Source | P::Fit | P::Data | P::StrokeWidth => Self::Content,
@@ -109,6 +113,13 @@ pub(crate) struct Entry {
     pub source: Source,
 }
 
+impl Entry {
+    /// Whether it counts for a node for which these rules hold.
+    pub fn applies(&self, holding: &Holding) -> bool {
+        self.rule == ALWAYS || holding.has(self.rule)
+    }
+}
+
 /// A condition, and which groups have entries under it.
 #[derive(Clone, Debug)]
 pub(crate) struct Rule {
@@ -143,6 +154,7 @@ pub(crate) struct Asks {
     pub state: u8,
     pub dark: bool,
     pub reduced_motion: bool,
+    pub can_hover: bool,
     pub self_width: bool,
     pub window_width: bool,
 }
@@ -244,6 +256,7 @@ impl Stack {
                     Cond::Interaction(what) => stack.asks.state |= 1 << *what as u8,
                     Cond::Dark => stack.asks.dark = true,
                     Cond::ReducedMotion => stack.asks.reduced_motion = true,
+                    Cond::CanHover => stack.asks.can_hover = true,
                     Cond::SelfWidth(..) => stack.asks.self_width = true,
                     Cond::WindowWidth(..) => stack.asks.window_width = true,
                     Cond::Slot(n) => {
@@ -291,9 +304,7 @@ impl Stack {
         group: Group,
         holding: &'a Holding,
     ) -> impl DoubleEndedIterator<Item = &'a Entry> {
-        self.entries(group)
-            .iter()
-            .filter(|e| e.rule == ALWAYS || holding.has(e.rule))
+        self.entries(group).iter().filter(|e| e.applies(holding))
     }
 
     /// Completes the bits from [`holding`](Self::holding) with the rules that have none.

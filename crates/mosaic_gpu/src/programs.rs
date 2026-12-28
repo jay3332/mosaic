@@ -8,7 +8,7 @@ use mosaic_paint::{Affine, Computed, IRect, PixelShader};
 use crate::canvas::Canvas;
 use crate::device::{
     Cull, Depth, Device, Draw, Load, MAX_TEXTURES, MAX_UNIFORMS, Mix, Pass, Pipeline, PipelineInfo,
-    Primitive, Shader, Texture,
+    Primitive, Shader, Spirv, Texture,
 };
 use crate::record::Capture;
 use crate::renderer::Stats;
@@ -210,6 +210,11 @@ impl Programs {
             shader: Shader {
                 glsl: shader.glsl,
                 metal: &[shader.metal],
+                spirv: if shader.spirv[1].is_empty() {
+                    Spirv::None
+                } else {
+                    Spirv::Words(shader.spirv)
+                },
             },
             layouts: &[],
             primitive: Primitive::Strip,

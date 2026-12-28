@@ -1,0 +1,35 @@
+//! `can_hover`, which is false where people use fingers.
+
+component Help {
+  property text: string
+  /// Read by code that isn't a condition.
+  computed how = if can_hover { "rest" } else { "tap" }
+  Column(
+    id: "help",
+    width: 100px,
+    height: 100px,
+    opacity: 100%,
+    when can_hover && !hovered { set opacity = 50% },
+    when !can_hover { set height = 140px },
+  ) {
+    if !can_hover { Text(text) }
+    Text(how)
+  }
+}
+
+test "a mouse can hover, and that is the usual one" {
+  let view = render Help("What it is")
+  expect view.text == "rest"
+  expect view.by_id("help").bounds.height == 100px
+}
+
+test "a finger can't" {
+  let view = render Help("What it is") with { can_hover: false }
+  expect view.text == "What it is\ntap"
+  expect view.by_id("help").bounds.height == 140px
+}
+
+test "for a whole test" with { can_hover: false } {
+  expect (render Help("a")).text == "a\ntap"
+  expect (render Help("a") with { can_hover: true }).text == "rest"
+}

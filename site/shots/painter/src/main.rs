@@ -248,7 +248,7 @@ fn paint(args: &Args) -> Result<()> {
     let look = Look {
         dark: args.has("--dark"),
         reduced_motion: args.has("--less-motion"),
-        rtl: args.has("--rtl"),
+        rtl: args.has("--rtl").then_some(true),
     };
     let around = Around {
         now: args.get("--now").map_or(Ok(run::USUAL_NOW), run::moment)?,

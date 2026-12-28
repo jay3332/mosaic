@@ -3,7 +3,7 @@
 use mosaic_abi::EventId;
 
 use crate::node::Flags;
-use crate::{Button, EventData, Host, Key, Modifiers, NamedKey, Scene, edit};
+use crate::{Button, EventData, Host, Key, Modifiers, NamedKey, PointerKind, Scene, edit};
 
 impl Scene {
     /// The layer in front that Escape closes, and that gets keys if nothing has the focus: a modal one, or one with a
@@ -38,7 +38,7 @@ impl Scene {
 
     /// True if a handler or something in the scene has used it.
     pub(super) fn key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
-        self.input.by_key = true;
+        self.input.by_press = false;
         if self.offer_key(key, host) {
             return true;
         }
@@ -101,11 +101,19 @@ impl Scene {
     /// What a key does without Control, Alt and Meta if no handler has used it.
     fn plain_key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
         let focused = self.focused_ix();
-        if matches!(key.named, NamedKey::Enter | NamedKey::Space)
-            && let Some(ix) = focused.filter(|&ix| self.can_click(ix))
-        {
+        let presses = |ix: u32| match key.named {
+            NamedKey::Enter => self.can_click(ix),
+            // A link is only followed by Enter, as in browsers. Space scrolls there.
+            NamedKey::Space => {
+                self.can_click(ix)
+                    && self.nodes[ix].listens(EventId::Click)
+                    && !self.leads_somewhere(ix)
+            }
+            _ => false,
+        };
+        if let Some(ix) = focused.filter(|&ix| presses(ix)) {
             if !key.repeated {
-                self.click_without_pointer(ix, key.modifiers, host);
+                self.click_without_pointer(ix, PointerKind::Keyboard, key.modifiers, host);
             }
             return true;
         }
@@ -123,9 +131,14 @@ impl Scene {
         if self.focus_in_group(key.named, key.modifiers.shift) {
             return true;
         }
+        // More is where the line goes on.
+        let rtl = focused.is_some_and(|ix| self.nodes[ix].is_rtl());
         let step = match key.named {
-            NamedKey::Up | NamedKey::Right => Some(EventId::Increment),
-            NamedKey::Down | NamedKey::Left => Some(EventId::Decrement),
+            NamedKey::Up => Some(EventId::Increment),
+            NamedKey::Down => Some(EventId::Decrement),
+            NamedKey::Right if !rtl => Some(EventId::Increment),
+            NamedKey::Left if rtl => Some(EventId::Increment),
+            NamedKey::Right | NamedKey::Left => Some(EventId::Decrement),
             _ => None,
         };
         if let Some((event, ix)) = step.zip(focused)
@@ -160,7 +173,8 @@ impl Scene {
             return false;
         };
         // It opens at what has the focus, also if something around that has the handler.
-        let mut data = self.pointer_at_middle(from, Button::Secondary, modifiers);
+        let mut data =
+            self.pointer_at_middle(from, PointerKind::Keyboard, Button::Secondary, modifiers);
         if let EventData::Pointer(pointer) = &mut data
             && ix != from
         {

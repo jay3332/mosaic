@@ -2,7 +2,7 @@
 
 import vec3.{Point3, Vec3}
 
-export enum Axis { case x  case y  case z }
+export enum Axis { case x, case y, case z }
 
 /// A box from one corner to the opposite one. The usual one is empty, and is no part of any other.
 export struct Aabb {

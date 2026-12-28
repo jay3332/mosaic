@@ -1,0 +1,802 @@
+//! Writing a whole program.
+
+use std::collections::BTreeSet;
+
+use super::expr::{Flag, Gives, Route};
+use super::known::{Facts, Known};
+use super::places::{Base, Home, Kind, Place, Refined, SAFE, Var, read};
+use super::{Ask, Ways, Written};
+use crate::rng::Rng;
+
+/// A value whose condition is tested, and for which its type is asked.
+#[derive(Clone, Debug)]
+pub(super) struct Focus {
+    pub place: Place,
+    /// Its refinement type, as a position in [`Writer::types`].
+    pub ty: usize,
+    /// If it is a name for another value: which, and how often that had changed then.
+    pub name_of: Option<(usize, u32)>,
+    /// Whether the expression that gave the name has changed the other value after it was read, so that they are two different ones.
+    pub is_old: bool,
+}
+
+/// What can be written at one point of the program.
+#[derive(Clone, Debug)]
+pub(super) struct Here {
+    /// In a loop: the only variable that may change, or none.
+    pub may_change: Option<Option<usize>>,
+    /// The only way in which something may change, if a loop or a `defer` around this has chosen one.
+    pub route: Option<Route>,
+    /// Whether nothing can change, because this is in a lambda without effects.
+    pub is_pure: bool,
+    /// Whether this is in a lambda, which can't change the variables of the function.
+    pub is_lambda: bool,
+    pub is_async: bool,
+    pub can_leave: bool,
+    /// How many loops are around it in the same function.
+    pub loops: u32,
+    /// In a `defer`: how many of the values are from around it.
+    pub outside: usize,
+    /// The statement that leaves the function.
+    pub leave: String,
+}
+
+/// A value for which its type is asked.
+#[derive(Clone, Debug)]
+pub(super) struct Asked {
+    doubt: Option<Ways>,
+    /// The variables that it depends on, and the number of the whole expression around it.
+    pub vars: Vec<usize>,
+    pub whole: u32,
+    pub is_early: bool,
+}
+
+/// Writes one program.
+pub(super) struct Writer {
+    pub rng: Rng,
+    pub seed: u64,
+    pub ways: Ways,
+    /// Where the function is that has all the code.
+    pub home: Home,
+    pub here: Here,
+    pub vars: Vec<Var>,
+    pub types: Vec<Refined>,
+    pub foci: Vec<Focus>,
+    pub facts: Facts,
+    pub flags: Vec<Flag>,
+    /// The names of functions, computed values and conditions, with the variables that they read.
+    pub readers: Vec<(String, Vec<usize>)>,
+    /// How many calls may have changed any state or field.
+    pub calls: u32,
+    pub tests: u32,
+    /// The expression around each expression, and the one that is written now.
+    pub parents: Vec<u32>,
+    pub expression: u32,
+    /// How many expressions that aren't a part of another there are so far.
+    pub whole: u32,
+    /// How many conditions are around what is written now.
+    pub conditions: u32,
+    /// How many values may still be asked for that are doubtful, and how many statements may come.
+    pub doubts: u32,
+    pub left: u32,
+    /// What the `defer`s of the block change at its end.
+    pub deferred: Vec<(usize, Ways)>,
+    /// Variables whose names stand for something else here.
+    pub shadows: Vec<usize>,
+    /// The type of the function's result, if that is one of the refinement types.
+    pub returns: Option<usize>,
+    // What is declared around the function because something uses it.
+    pub changers: BTreeSet<(Kind, Gives)>,
+    pub setters: BTreeSet<(usize, Gives, bool)>,
+    pub boxes: BTreeSet<usize>,
+    pub kept: BTreeSet<usize>,
+    pub grows: bool,
+    needed: BTreeSet<usize>,
+    declared: String,
+    pub members: String,
+    pub asks: Vec<Asked>,
+    names: u32,
+    pub indent: usize,
+    pub top: usize,
+    lines: String,
+}
+
+/// Declarations that are only there if their name is.
+const SHARED: &[(&str, &str)] = &[
+    ("Inner", "struct Inner { level: int }\n"),
+    (
+        "Stock",
+        "struct Stock {\n  left: int\n  rows: List<int>\n  part: float\n  sign: char\n  inner: Inner\n  func size() -> int = left\n}\n",
+    ),
+    (
+        "Safe",
+        "type Digit = int where self in 0..9\ntype Share = float where self in 0.0..1.0\ntype Small = char where self in 'a'..'z'\nstruct Safe { one: Digit, all: List<Share>, map: Map<string, Small> }\n",
+    ),
+    (
+        "Way",
+        "enum Way {\n  case one(int)\n  case two(int, int)\n}\n",
+    ),
+    (
+        "some(",
+        "func some(n: int) -> int? = if n > 0 { n } else { none }\n",
+    ),
+    ("real(", "func real(n: int) -> float = float(n) * 0.5\n"),
+    (
+        "letter(",
+        "func letter(n: int) -> char = if n in 0..9 { 'c' } else { 'Z' }\n",
+    ),
+    ("twice(", "func twice(n: int) -> int = n * 2\n"),
+    (
+        "run(",
+        "func run(act: () -> void) -> int needs { } { act(); return 1 }\n",
+    ),
+    (
+        "runs(",
+        "func runs(act: () -> void) -> bool needs { } { act(); return true }\n",
+    ),
+    (
+        "ran(",
+        "func ran(act: () -> void) -> int? needs { } { act(); return none }\n",
+    ),
+    (
+        "Leaves(",
+        "component Leaves {\n  property act: () -> void\n  mount { defer act() }\n  Text(\"\")\n}\n",
+    ),
+    (
+        "Loads(",
+        "component Loads {\n  event started()\n  async computed it = load()\n  async func load() -> int { started(); return 1 }\n  Text(\"\")\n}\n",
+    ),
+    (
+        "Runs(",
+        "component Runs {\n  event ready()\n  mount { ready() }\n  Text(\"\")\n}\n",
+    ),
+    (
+        "shop",
+        "service shop {\n  func sell(act: () -> void) -> int { act(); return 1 }\n  func sells(act: () -> void) -> bool { act(); return true }\n  func sold(act: () -> void) -> int? { act(); return none }\n}\n",
+    ),
+];
+
+/// Marks where a value is that is asked for: this and its number before it, and the last one behind it.
+const FIRST: u32 = 0xE000;
+const BEHIND: char = '\u{F8FF}';
+
+pub(super) fn program(seed: u64, ways: Ways) -> Written {
+    let mut rng = Rng::new(seed);
+    let home = match rng.weighted([3, 2, 7]) {
+        0 => Home::Local,
+        1 => Home::Field,
+        _ => Home::State,
+    };
+    let is_async = home == Home::State && rng.chance(60);
+    let mut writer = Writer {
+        here: Here {
+            may_change: None,
+            route: None,
+            is_pure: false,
+            is_lambda: false,
+            is_async,
+            can_leave: true,
+            loops: 0,
+            outside: 0,
+            leave: "return 0".to_string(),
+        },
+        seed,
+        ways,
+        home,
+        vars: Vec::new(),
+        types: Vec::new(),
+        foci: Vec::new(),
+        facts: Vec::new(),
+        flags: Vec::new(),
+        readers: Vec::new(),
+        calls: 0,
+        tests: 0,
+        parents: vec![0],
+        expression: 0,
+        whole: 0,
+        conditions: 0,
+        doubts: rng.weighted([20, 45, 25, 10]) as u32,
+        left: rng.range(3, 12) as u32,
+        deferred: Vec::new(),
+        shadows: Vec::new(),
+        returns: None,
+        changers: BTreeSet::new(),
+        setters: BTreeSet::new(),
+        boxes: BTreeSet::new(),
+        kept: BTreeSet::new(),
+        grows: false,
+        needed: BTreeSet::new(),
+        declared: String::new(),
+        members: String::new(),
+        asks: Vec::new(),
+        names: 0,
+        indent: if home == Home::Local { 0 } else { 1 },
+        top: if home == Home::Local { 1 } else { 2 },
+        lines: String::new(),
+        rng,
+    };
+    writer.declare_variables();
+    if writer.home == Home::State {
+        // The checker takes properties for something that can change with any state.
+        let states = writer.all_at(Home::State);
+        for number in ["a", "b"] {
+            writer.readers.push((number.to_string(), states.clone()));
+        }
+    }
+    for _ in 0..writer.rng.range(1, 3) {
+        writer.add_focus();
+    }
+    if writer.rng.chance(25) {
+        let ty = writer.rng.below(writer.types.len());
+        writer.returns = Some(ty);
+        writer.here.leave = format!("return {}", writer.types[ty].certain());
+    }
+    writer.body();
+    writer.finished(is_async)
+}
+
+impl Writer {
+    fn declare_variables(&mut self) {
+        let count = self.rng.range(2, 4) as usize;
+        let mut kinds: Vec<Kind> = Vec::new();
+        for _ in 0..count {
+            let kind = match self.rng.weighted([5, 2, 1, 5, 4, 2, 1, 2]) {
+                0 => Kind::Int,
+                1 => Kind::Float,
+                2 => Kind::Char,
+                3 => Kind::Stock,
+                4 => Kind::List,
+                5 => Kind::Tuple,
+                6 => Kind::Map,
+                _ => Kind::Safe,
+            };
+            kinds.push(kind);
+        }
+        if kinds.contains(&Kind::List) && self.rng.chance(50) {
+            kinds.push(Kind::Index);
+        }
+        for (i, kind) in kinds.iter().enumerate() {
+            let same = kinds[..i].iter().filter(|other| *other == kind).count();
+            let number = if same == 0 {
+                String::new()
+            } else {
+                (same + 1).to_string()
+            };
+            let home = if self.rng.chance(30) {
+                Home::Local
+            } else {
+                self.home
+            };
+            self.vars.push(Var {
+                name: format!("{}{number}", kind.name()),
+                kind: *kind,
+                home,
+                changes: 0,
+            });
+        }
+    }
+
+    /// Chooses a value and a refinement type for it.
+    fn add_focus(&mut self) {
+        let var = self.rng.below(self.vars.len());
+        let mut place = read(&mut self.rng, &self.vars, var);
+        if place.base == Base::Int && self.rng.chance(20) {
+            let text = match self.rng.below(4) {
+                0 => format!("twice({})", place.text),
+                1 => format!("({} - 3)", place.text),
+                2 => format!("({} / 2)", place.text),
+                _ => {
+                    let ints = self.vars.iter().position(|v| v.kind == Kind::Int);
+                    match ints {
+                        Some(other) if other != var => {
+                            place.vars.push(other);
+                            format!("({} - {})", place.text, self.vars[other].name)
+                        }
+                        _ => format!("({} + 1)", place.text),
+                    }
+                }
+            };
+            place = place.read_by(|_| text);
+        }
+        let mut ty = Refined::random(&mut self.rng, place.base);
+        // Some value is in both types, if the place has one of its own.
+        while (place.within).is_some_and(|within| !within.iter().any(|n| ty.fits(*n))) {
+            ty = Refined::random(&mut self.rng, place.base);
+        }
+        let homes: Vec<Home> = place.vars.iter().map(|var| self.vars[*var].home).collect();
+        let is_own = homes.iter().all(|home| *home == self.home) && self.home != Home::Local;
+        let has_state = homes.contains(&Home::State);
+        match self.rng.below(100) {
+            // A lambda keeps the values that variables have now, but reads states when it is called.
+            roll if roll < 8 || (roll >= 75 && has_state) => {
+                let name = self.fresh("read");
+                let head = format!("let {name} = () => {}\n", place.text);
+                self.declared_in_head(&head);
+                place = place.read_by(|_| format!("{name}()"));
+                place.vars.retain(|var| self.vars[*var].home == Home::State);
+                place.is_function_value = !place.vars.is_empty();
+                self.readers.push((name, place.vars.clone()));
+            }
+            // In a component, the checker takes every call of a function for one that can change the states (4.41).
+            8..18 if is_own && self.home == Home::Field => {
+                let name = self.fresh("size");
+                let base = ty.base_type();
+                let member = format!("  func {name}() -> {base} = {}\n", place.text);
+                self.members.push_str(&member);
+                place = place.read_by(|_| format!("{name}()"));
+                self.readers.push((name, place.vars.clone()));
+            }
+            // For the checker, a computed value may read any state.
+            18..26 if is_own && self.home == Home::State => {
+                let name = self.fresh("whole");
+                let member = format!("  computed {name} = {}\n", place.text);
+                self.members.push_str(&member);
+                place = place.read_by(|_| name.clone());
+                place.vars = self.all_at(Home::State);
+                place.is_computed = true;
+                self.readers.push((name, place.vars.clone()));
+            }
+            26..36 if place.base == Base::Int => {
+                let (name, other) = (format!("pick_{}", self.seed), ty.bad(&mut self.rng));
+                if !self.declared.contains(&name) {
+                    self.declared.push_str(&format!(
+                        "extend int {{ func {name}(x: int) -> int = self }}\nextend int {{ func {name}(y: int) -> int = {other} }}\n"
+                    ));
+                }
+                let twin = format!("{}.{name}(y: 1)", place.text);
+                place = place.read_by(|text| format!("{text}.{name}(x: 1)"));
+                place.twin = Some(twin);
+            }
+            _ => {}
+        }
+        let ty = self.type_of(ty);
+        self.foci.push(Focus {
+            place,
+            ty,
+            name_of: None,
+            is_old: false,
+        });
+        let known = match self.is_certain(self.foci.len() - 1) {
+            true => self.just_known(Vec::new()),
+            false => Known::No,
+        };
+        self.facts.push(known);
+    }
+
+    /// Whether the place of a value has a type of its own that fits already, so that nothing ends what is known.
+    pub fn is_certain(&self, focus: usize) -> bool {
+        let Focus { place, ty, .. } = &self.foci[focus];
+        let fits = |n: &i64| self.types[*ty].fits(*n);
+        place.within.is_some_and(|within| within.iter().all(fits))
+    }
+
+    /// All variables that are declared in the same place.
+    pub fn all_at(&self, home: Home) -> Vec<usize> {
+        let vars = 0..self.vars.len();
+        vars.filter(|var| self.vars[*var].home == home).collect()
+    }
+
+    /// The position of a refinement type, which is declared if it is a new one.
+    pub fn type_of(&mut self, ty: Refined) -> usize {
+        let at = self.types.iter().position(|other| *other == ty);
+        at.unwrap_or_else(|| {
+            self.types.push(ty);
+            self.types.len() - 1
+        })
+    }
+
+    pub fn type_name(&self, ty: usize) -> String {
+        format!("T{ty}")
+    }
+
+    /// What is known about a value whose condition holds without a test, as long as nothing changes these variables.
+    pub fn just_known(&mut self, vars: Vec<usize>) -> Known {
+        self.tests += 1;
+        Known::Yes {
+            test: self.tests,
+            expression: 0,
+            vars,
+        }
+    }
+
+    /// A name that nothing has yet.
+    pub fn fresh(&mut self, start: &str) -> String {
+        self.names += 1;
+        format!("{start}{}", self.names)
+    }
+
+    /// Writes a line of the function.
+    pub fn line(&mut self, text: &str) {
+        self.lines.push_str(&"  ".repeat(self.indent));
+        self.lines.push_str(text);
+        self.lines.push('\n');
+    }
+
+    fn declared_in_head(&mut self, line: &str) {
+        self.lines.push_str(&"  ".repeat(self.indent + 1));
+        self.lines.push_str(line);
+    }
+
+    /// Declares something beside the function.
+    pub fn declare(&mut self, text: String) {
+        self.declared.push_str(&text);
+    }
+
+    /// The same for something that several places need.
+    pub fn declare_once(&mut self, text: String) {
+        if !self.declared.contains(&text) {
+            self.declare(text);
+        }
+    }
+
+    /// The function that takes a value of this type.
+    pub fn needing(&mut self, ty: usize) -> String {
+        self.needed.insert(ty);
+        format!("need{ty}")
+    }
+
+    /// The text with marks for where its value is.
+    pub fn marked(&mut self, text: &str, vars: Vec<usize>, doubt: Option<Ways>) -> String {
+        let mark = char::from_u32(FIRST + self.asks.len() as u32).unwrap_or(BEHIND);
+        self.asks.push(Asked {
+            doubt,
+            vars,
+            whole: self.whole,
+            is_early: false,
+        });
+        format!("{mark}{text}{BEHIND}")
+    }
+
+    /// Where the next line begins.
+    pub fn line_start(&self) -> usize {
+        self.lines.len()
+    }
+
+    /// What was written since then.
+    pub fn written_since(&self, start: usize) -> &str {
+        &self.lines[start..]
+    }
+
+    /// A loop ends here. Its text and the values that are asked for in it began there. In a loop the checker of today takes the call of a
+    /// function value, and of any function on something with a name, for one that may change every state. It takes an assignment to a
+    /// variable of the body for one to a state or field, and one to a state for one to all of them. So it may refuse what is known
+    /// (`tests/facts/refused.txt`).
+    pub fn may_refuse_in_loop(&mut self, line: usize, ask: usize) {
+        let text = self.written_since(line).to_string();
+        self.may_refuse_in(&text, ask);
+    }
+
+    /// The same for the text of a quantifier, which is a loop too.
+    pub fn may_refuse_in(&mut self, text: &str, ask: usize) {
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let is_known = |name: &str| {
+            self.vars.iter().any(|var| var.name == name)
+                || self.foci.iter().any(|focus| focus.place.text == name)
+                || self.readers.iter().any(|(reader, _)| reader == name)
+        };
+        let has_call = text.match_indices('(').any(|(at, _)| {
+            let start_of = |text: &str| text.trim_end_matches(is_word).len();
+            let called = &text[..at];
+            // What stands before the dot, if there is one.
+            let name = called[..start_of(called)].strip_suffix('.');
+            let name = name.unwrap_or(called);
+            let start = start_of(name);
+            !name[..start].ends_with('.') && is_known(&name[start..])
+        });
+        let has_var = text.contains("var ");
+        // Only here something is assigned that isn't one of the variables.
+        let has_kept = text.contains("kept");
+        for home in [Home::State, Home::Field] {
+            if !has_var && !((has_call || has_kept) && home == Home::State) {
+                continue;
+            }
+            for asked in &mut self.asks[ask..] {
+                let mut vars = asked.vars.iter();
+                if vars.any(|var| self.vars[*var].home == home) {
+                    asked.doubt = asked.doubt.or(Some(Ways::NONE));
+                }
+            }
+            self.may_refuse(home);
+        }
+    }
+
+    /// The function that all values of a kind have for this program. Extensions are seen in all files, so its name has the seed.
+    pub fn changer(&self, kind: Kind, gives: Gives) -> String {
+        let kind = if kind == Kind::Index { "at_" } else { "" };
+        format!("{}_{kind}{}", gives.function().0, self.seed)
+    }
+
+    /// Whether the text must not show what changes.
+    pub fn is_hiding(&self) -> bool {
+        self.here.route.is_some_and(|route| route != Route::Direct)
+    }
+
+    /// Whether a variable may be changed here.
+    pub fn is_changeable(&self, var: usize) -> bool {
+        let home = self.vars[var].home;
+        !self.here.is_pure
+            && !self.shadows.contains(&var)
+            && self.here.may_change.is_none_or(|may| may == Some(var))
+            && (home == Home::State || (!self.here.is_lambda && !self.is_hiding()))
+    }
+
+    /// A variable to change, most often one about which something is known.
+    pub fn changeable(&mut self) -> Option<usize> {
+        let all: Vec<usize> = (0..self.vars.len())
+            .filter(|var| self.is_changeable(*var))
+            .collect();
+        let is_known = |var: &&usize| {
+            let mut both = self.foci.iter().zip(&self.facts);
+            both.any(|(focus, known)| {
+                matches!(known, Known::Yes { .. }) && focus.place.vars.contains(var)
+            })
+        };
+        let known: Vec<usize> = all.iter().filter(is_known).copied().collect();
+        let from = if !known.is_empty() && self.rng.chance(80) {
+            known
+        } else {
+            all
+        };
+        (!from.is_empty()).then(|| *self.rng.pick(&from))
+    }
+
+    /// A value for a variable of a kind for which something doesn't hold any more.
+    pub fn spoil(&mut self, kind: Kind) -> String {
+        let of_kind = |focus: &&Focus| {
+            let mut vars = focus.place.vars.iter();
+            vars.any(|var| self.vars[*var].kind == kind)
+        };
+        let types: Vec<Refined> = (self.foci.iter().filter(of_kind))
+            .map(|focus| self.types[focus.ty])
+            .collect();
+        let rng = &mut self.rng;
+        let number = |rng: &mut Rng| {
+            let ints = types
+                .iter()
+                .filter(|ty| ty.base == Base::Int || ty.base == Base::Stock);
+            let ints: Vec<Refined> = ints.copied().collect();
+            if ints.is_empty() || rng.chance(20) {
+                *rng.pick(&[100, -100, 0])
+            } else {
+                rng.pick(&ints).bad(rng)
+            }
+        };
+        let of = |rng: &mut Rng, base: Base, other: &str| {
+            let ty = types.iter().find(|ty| ty.base == base);
+            ty.map_or(other.to_string(), |ty| ty.literal(ty.bad(rng)))
+        };
+        match kind {
+            Kind::Int => number(rng).to_string(),
+            Kind::Index => rng.below(3).to_string(),
+            Kind::Float => of(rng, Base::Float, "50.0"),
+            Kind::Char => of(rng, Base::Char, "'Z'"),
+            Kind::Stock => {
+                let first = if rng.chance(50) {
+                    rng.below(2) as i64
+                } else {
+                    number(rng)
+                };
+                let [left, item, level] = [(); 3].map(|()| number(rng));
+                let part = of(rng, Base::Float, "50.0");
+                let sign = of(rng, Base::Char, "'Z'");
+                format!("Stock({left}, [{first}, {item}], {part}, {sign}, Inner({level}))")
+            }
+            Kind::List => {
+                let first = if rng.chance(50) {
+                    rng.below(2) as i64
+                } else {
+                    number(rng)
+                };
+                let mut items = vec![first];
+                items.extend((0..rng.below(4)).map(|_| number(rng)));
+                if rng.chance(20) {
+                    items.clear();
+                }
+                let items: Vec<String> = items.iter().map(i64::to_string).collect();
+                format!("[{}]", items.join(", "))
+            }
+            Kind::Tuple => format!("({}, {})", number(rng), of(rng, Base::Float, "50.0")),
+            Kind::Safe => {
+                let [one, all, map] = SAFE.map(|(_, base, [first, last])| {
+                    let ty = types.iter().find(|ty| ty.base == base);
+                    let n = ty.map_or(first, |ty| ty.bad(rng).clamp(first, last));
+                    base.literal(n)
+                });
+                format!("Safe({one}, [{all}], [\"a\": {map}])")
+            }
+            Kind::Map if rng.chance(50) => "[:]".to_string(),
+            Kind::Map => format!("[\"a\": {}]", number(rng)),
+        }
+    }
+
+    /// Puts everything together.
+    fn finished(mut self, is_async: bool) -> Written {
+        let mut text = String::new();
+        for (i, ty) in self.types.iter().enumerate() {
+            text.push_str(&ty.declared(&self.type_name(i)));
+        }
+        let home = self.at_home(is_async);
+        for ty in &self.needed {
+            text.push_str(&format!("func need{ty}(it: T{ty}) -> int = 1\n"));
+        }
+        for ty in &self.boxes {
+            text.push_str(&format!("struct Box{ty} {{ other: int, part: T{ty} }}\n"));
+        }
+        for (kind, gives) in self.changers.clone() {
+            let value = match kind {
+                Kind::Index => "(self + 1) % 3".to_string(),
+                _ => self.spoil(kind),
+            };
+            let (_, result, end) = gives.function();
+            text.push_str(&format!(
+                "extend {} {{ mutating func {}() -> {result} {{ self = {value}; {end} }} }}\n",
+                kind.type_name(),
+                self.changer(kind, gives),
+            ));
+        }
+        if self.grows {
+            let seed = self.seed;
+            text.push_str(&format!(
+                "trait Grow{seed} {{ func grown_{seed}() -> Self }}\nextend int: Grow{seed} {{ func grown_{seed}() -> int = 50 - self * 100 }}\n"
+            ));
+        }
+        text.push_str(&self.declared);
+        text.push_str(&home);
+        let mut shared = String::new();
+        for (name, declaration) in SHARED.iter().rev() {
+            if text.contains(name) || shared.contains(name) {
+                shared.insert_str(0, declaration);
+            }
+        }
+        self.unmarked(&(shared + &text))
+    }
+
+    /// The function with what is around it, and the tests.
+    fn at_home(&mut self, is_async: bool) -> String {
+        let result = match self.returns {
+            Some(ty) => self.type_name(ty),
+            None => "int".to_string(),
+        };
+        let is_service = self.home == Home::State && self.rng.chance(35);
+        let views = if self.home == Home::State && !is_service {
+            self.views()
+        } else {
+            String::new()
+        };
+        let root = if views.is_empty() {
+            "  Text(\"\")\n".to_string()
+        } else {
+            format!("  Column {{\n{views}    Text(\"\")\n  }}\n")
+        };
+        let (mut outer, mut inner) = (String::new(), String::new());
+        let mut starts = Vec::new();
+        for var in self.vars.clone() {
+            let (name, ty) = (var.name, var.kind.type_name());
+            let numbers = *self.rng.pick(&[["a", "b"], ["b", "a"]]);
+            let start = var.kind.start(&mut self.rng, numbers);
+            let indent = "  ".repeat(self.top);
+            match var.home {
+                Home::Local => inner.push_str(&format!("{indent}var {name}: {ty} = {start}\n")),
+                Home::Field => {
+                    outer.push_str(&format!("  {name}: {ty}\n"));
+                    starts.push(start);
+                }
+                Home::State if is_service => {
+                    // A service doesn't know the two numbers when it begins.
+                    let first = var.kind.start(&mut self.rng, ["1", "2"]);
+                    outer.push_str(&format!("  state {name}: {ty} = {first}\n"));
+                    inner.push_str(&format!("{indent}{name} = {start}\n"));
+                }
+                Home::State => outer.push_str(&format!("  state {name}: {ty} = {start}\n")),
+            }
+        }
+        for ty in &self.kept {
+            let good = self.types[*ty].certain();
+            match self.home {
+                Home::State => outer.push_str(&format!("  state kept{ty}: T{ty} = {good}\n")),
+                _ => inner.push_str(&format!(
+                    "{}var kept{ty}: T{ty} = {good}\n",
+                    "  ".repeat(self.top)
+                )),
+            }
+        }
+        outer.push_str(&self.members);
+        for (var, gives, is_later) in self.setters.clone() {
+            let Var {
+                name, kind, home, ..
+            } = self.vars[var].clone();
+            let (function, result, end) = gives.function();
+            let value = self.spoil(kind);
+            let (start, later, wait) = match (home, is_later) {
+                (Home::Field, _) => ("mutating ", "", ""),
+                (_, true) => ("async ", "_later", "await clock.sleep(1ms); "),
+                _ => ("", "", ""),
+            };
+            outer.push_str(&format!(
+                "  {start}func {function}_{name}{later}() -> {result} {{ {wait}{name} = {value}; {end} }}\n"
+            ));
+        }
+        let lines = self.lines.clone();
+        let (start, call) = if is_async {
+            ("async ", "await ")
+        } else {
+            ("", "")
+        };
+        let end = format!("{}{}\n", "  ".repeat(self.top), self.here.leave);
+        let inputs: Vec<(i64, i64)> = (0..6).map(|_| self.inputs()).collect();
+        let mut text = match self.home {
+            Home::Local => {
+                format!("func work(a: int, b: int) -> {result} {{\n{inner}{lines}{end}}}\n")
+            }
+            Home::Field => format!(
+                "struct Home {{\n{outer}  mutating func work(a: int, b: int) -> {result} {{\n{inner}{lines}{end}  }}\n}}\n"
+            ),
+            Home::State if is_service => format!(
+                "service store {{\n  consume clock, shop\n{outer}  {start}func work(a: int, b: int) -> {result} {{\n{inner}{lines}{end}  }}\n}}\n\
+                 component App {{\n  property a: int\n  property b: int\n  consume store\n  mount {{ let _ = {call}store.work(a, b) }}\n  Text(\"\")\n}}\n"
+            ),
+            Home::State => format!(
+                "component App {{\n  property a: int\n  property b: int\n  consume clock, shop\n{outer}  {start}func work() -> {result} {{\n{inner}{lines}{end}  }}\n  mount {{ let _ = {call}work() }}\n{root}}}\n"
+            ),
+        };
+        for (i, (a, b)) in inputs.into_iter().enumerate() {
+            let run = match self.home {
+                Home::Local => format!("let _ = work({a}, {b})"),
+                Home::Field => format!(
+                    "let (a, b) = ({a}, {b})\n  var home = Home({})\n  let _ = home.work(a, b)",
+                    starts.join(", ")
+                ),
+                Home::State => format!(
+                    "let clock = TestClock()\n  let _ = render App(a: {a}, b: {b}) with {{ clock }}\n  clock.advance(1s)"
+                ),
+            };
+            text.push_str(&format!("test \"{i}\" {{\n  {run}\n}}\n"));
+        }
+        text
+    }
+
+    /// Two numbers for a run of the program, most of which fit the types.
+    fn inputs(&mut self) -> (i64, i64) {
+        let mut number = || {
+            let numbers = self
+                .types
+                .iter()
+                .filter(|ty| !matches!(ty.base, Base::Char | Base::List));
+            let numbers: Vec<Refined> = numbers.copied().collect();
+            let rng = &mut self.rng;
+            match rng.below(5) {
+                0..3 if !numbers.is_empty() => rng.pick(&numbers).good(rng),
+                3 if !numbers.is_empty() => rng.pick(&numbers).bad(rng),
+                _ => rng.range(0, 12),
+            }
+        };
+        (number(), number())
+    }
+
+    /// Takes the marks out of the text.
+    fn unmarked(&self, marked: &str) -> Written {
+        let (mut text, mut asks) = (String::new(), Vec::new());
+        let mut open: Vec<(usize, &Asked)> = Vec::new();
+        for c in marked.chars() {
+            let number = u32::from(c).wrapping_sub(FIRST) as usize;
+            if c == BEHIND {
+                if let Some((start, asked)) = open.pop() {
+                    let Asked {
+                        doubt, is_early, ..
+                    } = *asked;
+                    asks.push(Ask {
+                        at: start..text.len(),
+                        doubt,
+                        is_early,
+                    });
+                }
+            } else if let Some(asked) = self.asks.get(number) {
+                open.push((text.len(), asked));
+            } else {
+                text.push(c);
+            }
+        }
+        asks.sort_by_key(|ask| ask.at.start);
+        Written { text, asks }
+    }
+}

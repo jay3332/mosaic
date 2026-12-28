@@ -35,8 +35,8 @@ if (inBrowser.length) {
       // For tests of `http`.
       let body = '';
       request.on('data', part => body += part).on('end', () => {
-        const status = +rest || 200, wait = rest === 'slow' ? 5000 : 0;
-        setTimeout(() => answer.writeHead(status, { 'content-type': 'text/plain', 'x-method': request.method }).end(request.headers['x-test'] + ':' + body), wait);
+        const status = rest === 'moved' ? 302 : +rest || 200, wait = rest === 'slow' ? 5000 : 0;
+        setTimeout(() => answer.writeHead(status, { 'content-type': 'text/plain', 'x-method': request.method, ...rest === 'moved' && { location: '/echo/200?moved' } }).end(request.headers['x-test'] + ':' + body), wait);
       });
     } else answer.writeHead(200, { 'content-type': 'text/html' }).end(pages.get(page) || pages.get(request.headers.referer?.split('/')[3]) || '');
   });
@@ -45,7 +45,7 @@ if (inBrowser.length) {
   for (const f of inBrowser) for (const small of [false, true]) {
     const [first] = readFileSync(join(here, f), 'utf8').split('\n'), without = /without ([A-Z, ]+)/.exec(first)?.[1].split(/, */) || ['DEV'];
     const sheet = first.includes('with the real sheet') ? `@layer { ${css} ${layout} }`
-      : css + ' #stage * { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid } .L { position: fixed; inset-block-start: 0; inset-inline-start: 0; max-width: 100%; max-height: 100% }';
+      : css + ' #stage * { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid } .L { position: fixed; inset: 0 auto auto 0; max-width: 100%; max-height: 100% }';
     const code = await bundle('start', Object.keys(parts).filter(p => !without.includes(p)), {
       small, contents: `import ${JSON.stringify(join(here, f))}; import { runTests } from ${JSON.stringify(join(here, 'check.js'))}; globalThis.runTests = runTests;`,
     });

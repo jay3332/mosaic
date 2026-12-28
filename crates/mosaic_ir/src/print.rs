@@ -318,11 +318,15 @@ impl<'a> Printer<'a> {
                 put!(p, "{}", case.name);
                 if !case.payload.is_empty() {
                     p.out.push('(');
-                    p.commas(&case.payload, |p, (name, ty)| {
+                    p.commas(case.payload.iter().enumerate(), |p, (i, (name, ty))| {
                         if let Some(name) = name {
                             put!(p, "{name}: ");
                         }
                         p.ty(*ty);
+                        if let Some(default) = case.default_of(i) {
+                            p.out.push_str(" = ");
+                            p.code(default);
+                        }
                     });
                     p.out.push(')');
                 }
@@ -504,6 +508,7 @@ impl<'a> Printer<'a> {
                     crate::DimensionKind::Dark => p.out.push_str("dark"),
                     crate::DimensionKind::Direction => p.out.push_str("direction"),
                     crate::DimensionKind::ReducedMotion => p.out.push_str("reduced_motion"),
+                    crate::DimensionKind::CanHover => p.out.push_str("can_hover"),
                     crate::DimensionKind::Property(cell) => p.cell_of(x.comp, *cell),
                 }
                 p.out.push_str(" in ");
@@ -576,6 +581,11 @@ impl<'a> Printer<'a> {
             self.line();
             put!(self, "provide {} = ", program.services[*service].name);
             self.provided(provided);
+        }
+        if let Some(func) = app.on_stop {
+            self.line();
+            self.out.push_str("on stop ");
+            self.func_name(func);
         }
         self.indent -= 1;
         self.line();

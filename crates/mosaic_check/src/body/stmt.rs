@@ -1,7 +1,7 @@
 //! Statements.
 
 use mosaic_base::{Diagnostic, FixStatus, Span};
-use mosaic_ir::{Const, Expr, ExprKind, Iter, Stmt, StmtKind, Ty, TyId, TypeTable};
+use mosaic_ir::{Const, Expr, ExprKind, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
 use super::assigned::Assigned;
@@ -116,6 +116,9 @@ impl<'a> Body<'_, 'a> {
                 or_else,
             } => {
                 let kind = if *mutable { VarKind::Var } else { VarKind::Let };
+                if let Some(ty) = ty {
+                    self.c.typed_lets.push((pattern.span, ty.span, value));
+                }
                 let ty = ty.as_ref().map(|t| {
                     let written = self.written(t);
                     if matches!(written, TypeTable::VOID | TypeTable::NEVER) {
@@ -210,17 +213,33 @@ impl<'a> Body<'_, 'a> {
     // Let
 
     /// The value of a `let`, which can be a task that was spawned.
-    fn bound_value(&mut self, value: &'a ast::Expr, ty: Option<TyId>) -> Expr {
+    fn bound_value(
+        &mut self,
+        pattern: &ast::Pattern,
+        value: &'a ast::Expr,
+        ty: Option<TyId>,
+    ) -> Expr {
         let outer = std::mem::replace(&mut self.task_ok, false);
         let found = self.expr(value, ty);
         self.task_ok = outer;
-        let must_wait = self.frame().must_wait && !self.frame().in_defer;
+        let must_wait = matches!(self.c.kind(found.ty), Ty::Task(_))
+            && self.frame().must_wait
+            && !self.frame().in_defer
+            && !self.is_hidden_call(value);
         let found = match (self.c.kind(found.ty), &found.kind) {
             (Ty::Task(_), ExprKind::Spawn(_)) if ty.is_none() => found,
             (Ty::Task(_), ExprKind::Spawn(_) | ExprKind::Local(_)) => self.as_value(found, value),
-            (Ty::Task(_), _) if must_wait => {
-                // The name of a task has no type that can be written.
-                self.forgotten(found.span, ty.is_none())
+            (Ty::Task(result), _) if must_wait => {
+                let result = *result;
+                let is_task = match &pattern.kind {
+                    // The name of a task has no type that can be written.
+                    _ if ty.is_some() => Some(false),
+                    // What is awaited later is the task, and what is used otherwise is its result.
+                    PatternKind::Name(name) => self.is_awaited_later(*name, found.span),
+                    PatternKind::Any => None,
+                    _ => Some(false),
+                };
+                self.forgotten(found.span, Some(result), is_task)
             }
             _ => self.as_value(found, value),
         };
@@ -231,13 +250,13 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The value in `let _ = …`, which nobody looks at. `let _ = store.save()` starts a task that nobody waits for.
-    fn unnamed_value(&mut self, value: &'a ast::Expr) -> Expr {
+    fn unnamed_value(&mut self, pattern: &ast::Pattern, value: &'a ast::Expr) -> Expr {
         let mut inner = value;
         while let ast::ExprKind::Paren(e) = &inner.kind {
             inner = e;
         }
         if !matches!(inner.kind, ast::ExprKind::Call(_)) {
-            return self.bound_value(value, None);
+            return self.bound_value(pattern, value, None);
         }
         let outer = std::mem::replace(&mut self.task_ok, true);
         let found = self.expr(inner, None);
@@ -257,8 +276,8 @@ impl<'a> Body<'_, 'a> {
         span: Span,
     ) -> (Stmt, bool) {
         let value = match pattern.kind {
-            PatternKind::Any if ty.is_none() => self.unnamed_value(value),
-            _ => self.bound_value(value, ty),
+            PatternKind::Any if ty.is_none() => self.unnamed_value(pattern, value),
+            _ => self.bound_value(pattern, value, ty),
         };
         let found = value.ty;
         let stmt = |kind| Stmt { kind, span };
@@ -291,16 +310,16 @@ impl<'a> Body<'_, 'a> {
             self.pattern(pattern, TypeTable::ERROR, false, Role::Bind(kind));
             return (stmt(StmtKind::Expr(value)), false);
         }
-        let Lowered { ir, pat } = self.pattern(pattern, found, false, Role::Bind(kind));
+        let lowered = self.pattern(pattern, found, false, Role::Bind(kind));
         if found == TypeTable::NEVER {
             return (stmt(StmtKind::Expr(value)), true);
         }
         if matches!(pattern.kind, PatternKind::Any | PatternKind::Error) {
             return (stmt(StmtKind::Expr(value)), false);
         }
-        self.must_always_match(pattern, &pat, found, true);
-        self.matched(&value, &ir, false);
-        (stmt(StmtKind::LetPattern(ir, value, None)), false)
+        self.must_always_match(pattern, &lowered, found, true);
+        self.matched(&value, &lowered.ir, false);
+        (stmt(StmtKind::LetPattern(lowered.ir, value, None)), false)
     }
 
     /// `let p = e else { … }`
@@ -331,7 +350,7 @@ impl<'a> Body<'_, 'a> {
             self.else_continues(block, &otherwise, found, value_span);
         }
         let errors = self.c.diagnostics.len();
-        let Lowered { ir, pat } = self.pattern(pattern, found, true, Role::Bind(kind));
+        let Lowered { ir, pat, .. } = self.pattern(pattern, found, true, Role::Bind(kind));
         if found == TypeTable::NEVER {
             let kind = StmtKind::Expr(value);
             return (Stmt { kind, span }, true);
@@ -504,10 +523,16 @@ impl<'a> Body<'_, 'a> {
     /// The call of an async function stands alone. Its result, of the type given, is lost, and with it whether it has failed.
     fn start_and_forget(&mut self, call: Expr, result: TyId) -> Expr {
         let span = call.span;
+        let only_waits = self.only_waits(&call);
         let started = self.start(call);
-        if started.ty != TypeTable::ERROR
-            && let Some(lost) = self.lost_error(span, result, true)
-        {
+        if started.ty == TypeTable::ERROR {
+            return started;
+        }
+        if only_waits {
+            let message =
+                "this only lets time pass, and nothing waits for it, so the code goes on at once";
+            self.report(self.no_pause(span, message));
+        } else if let Some(lost) = self.lost_error(span, result, true) {
             self.report(lost);
         }
         started
@@ -685,196 +710,6 @@ impl<'a> Body<'_, 'a> {
             kind: StmtKind::Return(result),
             span,
         });
-    }
-
-    fn no_loop(&mut self, word: &str, span: Span) {
-        let frame = self.frame();
-        if frame.in_defer && frame.defer_in_loop {
-            self.report(Diagnostic::error(
-                "defer.leaves",
-                span,
-                format!("code after `defer` can't `{word}` a loop around it"),
-            ));
-            return;
-        }
-        let diagnostic = Diagnostic::error(
-            "statement.no_loop",
-            span,
-            format!("there is no loop here for `{word}`"),
-        );
-        let outer = &self.frames[..self.frames.len() - 1];
-        let is_outside = outer.iter().any(|f| !f.loops.is_empty());
-        self.report(if is_outside {
-            diagnostic.note("a lambda can't leave the loop around it; `return` ends the lambda")
-        } else {
-            diagnostic
-        });
-    }
-
-    // Loops
-
-    fn while_(
-        &mut self,
-        condition: &'a ast::Condition,
-        body: &'a ast::Block,
-        span: Span,
-        out: &mut Vec<Stmt>,
-    ) -> bool {
-        if self.flow.is_on() {
-            let mut assigned = Assigned::default();
-            assigned.condition(condition, &self.c.mutating);
-            assigned.in_block(body, &self.c.mutating);
-            self.forget_assigned(&assigned);
-        }
-        let before = self.flow.fork();
-        let (condition, body, broke) = self.scoped(|b| {
-            let condition = b.condition_list(condition, None);
-            b.frame().loops.push(false);
-            let body = b.steps(body);
-            let broke = b.frame().loops.pop().unwrap_or(true);
-            (condition, body, broke)
-        });
-        self.flow.back(before);
-        let is_endless = matches!(condition.kind, ExprKind::Const(Const::Bool(true))) && !broke;
-        out.push(Stmt {
-            kind: StmtKind::While(condition, body),
-            span,
-        });
-        is_endless
-    }
-
-    fn for_(
-        &mut self,
-        pattern: &'a ast::Pattern,
-        iter: &'a ast::Expr,
-        key: Option<&'a ast::Expr>,
-        body: &'a ast::Block,
-        span: Span,
-        out: &mut Vec<Stmt>,
-    ) {
-        let iter_ast = iter;
-        let (iter, item) = self.items(iter);
-        if self.flow.is_on() {
-            let mut assigned = Assigned::default();
-            assigned.in_block(body, &self.c.mutating);
-            self.forget_assigned(&assigned);
-        }
-        let before = self.flow.fork();
-        let (pattern, body) = self.scoped(|b| {
-            let Lowered { ir, pat } = b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern));
-            b.must_always_match(pattern, &pat, item, false);
-            b.name_item(pattern, iter_ast);
-            if let Some(key) = key {
-                b.report(
-                    Diagnostic::error(
-                        "statement.key",
-                        key.span,
-                        "`key` tells the views of a loop apart, and this loop makes none",
-                    )
-                    .fix(
-                        FixStatus::Certain,
-                        "remove it",
-                        b.with_word_before(key.span, "key"),
-                        "",
-                    ),
-                );
-                b.run(key);
-            }
-            if let Some(iter) = &iter {
-                b.going_through(iter, &ir);
-            }
-            b.frame().loops.push(false);
-            let body = b.steps(body);
-            b.frame().loops.pop();
-            (ir, body)
-        });
-        self.flow.back(before);
-        let Some(iter) = iter else {
-            return;
-        };
-        out.push(Stmt {
-            kind: StmtKind::For {
-                pattern,
-                iter,
-                body,
-            },
-            span,
-        });
-    }
-
-    /// A place with the word and the spaces before it.
-    fn with_word_before(&self, span: Span, word: &str) -> Span {
-        let text = &self.c.project.sources.file(span.file).text[..span.start as usize];
-        let start = text
-            .trim_end()
-            .strip_suffix(word)
-            .map_or(span.start, |t| t.trim_end().len() as u32);
-        Span::new(span.file, start, span.end)
-    }
-
-    /// What a `for` goes through, with the type of an item.
-    pub(super) fn items(&mut self, e: &'a ast::Expr) -> (Option<Iter>, TyId) {
-        let mut inner = e;
-        while let ast::ExprKind::Paren(e) = &inner.kind {
-            inner = e;
-        }
-        if let ast::ExprKind::Range {
-            exclusive,
-            start,
-            end,
-        } = &inner.kind
-        {
-            let Some((start, end, ty)) = self.range_ends(start, end, inner.span, None) else {
-                return (None, TypeTable::ERROR);
-            };
-            let iter = Iter::Range {
-                start,
-                end,
-                exclusive: *exclusive,
-            };
-            return (Some(iter), ty);
-        }
-        let value = self.value(e, None);
-        let value = self.without_refinement(value);
-        let ty = value.ty;
-        if self.c.has_error(ty) || ty == TypeTable::NEVER {
-            return (None, TypeTable::ERROR);
-        }
-        if let Some(item) = self.item_type(ty) {
-            return (Some(Iter::Value(value)), item);
-        }
-        let shown = self.show(ty);
-        let text = self.c.text(e.span).to_string();
-        let mut diagnostic = Diagnostic::error(
-            "type.not_iterable",
-            e.span,
-            format!("`for` can't go through a `{shown}`"),
-        );
-        let below = self.c.below_optionals(ty);
-        let has_items = self.item_type(below).is_some();
-        diagnostic = match self.c.kind(ty) {
-            Ty::Int(_) => diagnostic.fix(
-                FixStatus::Likely,
-                format!("go through the numbers below `{text}`"),
-                e.span.at_start(),
-                "0..<",
-            ),
-            Ty::Optional(_) if has_items => diagnostic.note("`if let` takes care of `none` first"),
-            _ if let Some(loaded) = self.loaded_type(ty) => {
-                let diagnostic = diagnostic.note(self.how_to_read(e.span));
-                let has_items = self.item_type(loaded).is_some();
-                match self.loaded_or_empty(loaded, e.span) {
-                    Some(new) if has_items => {
-                        let title = "go through what is loaded, and through nothing before that";
-                        diagnostic.fix(FixStatus::Likely, title, e.span, new)
-                    }
-                    _ => diagnostic,
-                }
-            }
-            _ => diagnostic.note("lists, sets, maps, texts and ranges of integers have items"),
-        };
-        self.report(diagnostic);
-        (None, TypeTable::ERROR)
     }
 
     /// `defer e`

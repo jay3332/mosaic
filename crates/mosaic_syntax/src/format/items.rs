@@ -139,14 +139,14 @@ impl<'a> Walker<'a> {
                         w.equals(default);
                     }
                     field = fields.next();
-                    w.comma_if_flat(field.is_some());
+                    w.separate(",", field.is_some());
                 } else if let Some(member) = members.next() {
                     w.type_member(member);
+                    w.skip_semis();
                 } else {
                     w.lost = true;
                     break;
                 }
-                w.skip_semis();
             }
         });
         self.doc.close(group);
@@ -200,22 +200,21 @@ impl<'a> Walker<'a> {
             if w.next_is_on_new_line() || !item.members.is_empty() {
                 w.doc.force();
             }
-            let mut flat = 1;
             w.skip_semis();
             while !matches!(w.next(), T::RBrace | T::Eof) {
-                w.line_in_row(flat);
-                flat = 2;
+                w.line_between(1);
                 if w.next() == T::Case
                     && let Some(case) = cases.next()
                 {
                     w.case(case);
+                    w.separate(",", cases.len() > 0);
                 } else if let Some(member) = members.next() {
                     w.type_member(member);
+                    w.skip_semis();
                 } else {
                     w.lost = true;
                     break;
                 }
-                w.skip_semis();
             }
         });
         self.doc.close(group);
@@ -226,13 +225,16 @@ impl<'a> Walker<'a> {
         self.space();
         self.any();
         if self.next() == T::LParen {
-            self.list(T::LParen, T::RParen, &case.payload, |w, (name, ty)| {
-                if name.is_some() {
+            self.list(T::LParen, T::RParen, &case.payload, |w, part| {
+                if part.name.is_some() {
                     w.any();
                     w.tok(T::Colon);
                     w.space();
                 }
-                w.ty(ty);
+                w.ty(&part.ty);
+                if let Some(default) = &part.default {
+                    w.equals(default);
+                }
             });
         }
     }
@@ -327,7 +329,7 @@ impl<'a> Walker<'a> {
                 self.any();
                 self.space();
                 let group = self.open();
-                self.row(2, tokens, Self::theme_entry);
+                self.row(",", tokens, Self::theme_entry);
                 self.doc.close(group);
             }
             ThemeEntry::Token(token) => {
@@ -500,6 +502,7 @@ impl<'a> Walker<'a> {
         let mut routes = item.routes.iter();
         let mut provides = item.provides.iter();
         let mut windows = item.windows.iter();
+        let mut handlers = item.handlers.iter();
         self.body(|w| {
             w.parts(|w| {
                 let start = w.next_start();
@@ -549,6 +552,12 @@ impl<'a> Walker<'a> {
                         }
                         w.space();
                         w.block(&window.body);
+                    }
+                    T::On => {
+                        let Some(handler) = handlers.next() else {
+                            return false;
+                        };
+                        w.handler(handler);
                     }
                     _ => return false,
                 }

@@ -3,7 +3,7 @@
 //! A kernel becomes a [`Kernel`] and several functions: the one that callers see, whose body is the kernel, and one for its
 //! `reference`, each `impl`, and the condition after `keep if`. Those are checked like all other functions.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
@@ -61,7 +61,7 @@ impl<'a> Checker<'a> {
             source: Source::Kernel(ast),
             def: Some(def),
             exported,
-            ..FuncInfo::made(module, Owner::Module, Rc::from([]))
+            ..FuncInfo::made(module, Owner::Module, Arc::from([]))
         };
         let func = self.new_func(ast.name.name, ast.name.span, info);
         self.program.funcs[func].body = FuncBody::Kernel(id);
@@ -69,7 +69,7 @@ impl<'a> Checker<'a> {
         let mut version = |name: &str, span: Span, source: Source<'a>| {
             let info = FuncInfo {
                 source,
-                ..FuncInfo::made(module, Owner::Module, Rc::from([]))
+                ..FuncInfo::made(module, Owner::Module, Arc::from([]))
             };
             let name = format!("{}.{name}", ast.name.name);
             self.new_func(Symbol::new(&name), span, info)
@@ -188,7 +188,7 @@ impl<'a> Checker<'a> {
         func.defaults = vec![None; params.len()];
         func.ret = ret;
         let name = func.name;
-        self.funcs[id].sig = Some(Rc::new(Sig {
+        self.funcs[id].sig = Some(Arc::new(Sig {
             name,
             generics: Vec::new(),
             params: params.to_vec(),

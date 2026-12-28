@@ -612,7 +612,7 @@ component Bar {
         "There is an input for which the assertion doesn't hold. The message shows the smallest one that was found, with what goes wrong, and a change that was proved to help if there is one.",
         r#"
 component Pair {
-  Row(gap: space.sm) { Box(width: 40px, height: 40px)  Box(width: 40px, height: 40px) }
+  Row(gap: space.sm) { Box(width: 40px, height: 40px); Box(width: 40px, height: 40px) }
   spec {
     given self.width in 60px..400px
     assert forall v in self.children { v.right <= self.right }
@@ -621,7 +621,7 @@ component Pair {
 "#,
         r#"
 component Pair {
-  Row(gap: space.sm) { Box(width: 40px, height: 40px)  Box(width: 40px, height: 40px) }
+  Row(gap: space.sm) { Box(width: 40px, height: 40px); Box(width: 40px, height: 40px) }
   spec {
     given self.width in 100px..400px
     assert forall v in self.children { v.right <= self.right }
@@ -682,7 +682,7 @@ component Bar {
         "It isn't clear which state is meant",
         "`s is .paid` asks the one state of the component whose type has this case. Here several have it, or none. The message lists them. Give the cases different names, or put what belongs together into one state.",
         r#"
-enum Step { case open  case done }
+enum Step { case open, case done }
 
 component Two {
   state first: Step = .open
@@ -695,7 +695,7 @@ component Two {
 }
 "#,
         r#"
-enum Step { case open  case done }
+enum Step { case open, case done }
 
 component One {
   state first: Step = .open

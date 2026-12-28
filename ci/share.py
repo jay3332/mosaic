@@ -51,18 +51,43 @@ def processors(percent):
 
 def marked():
     """All processes of this kind, of every command that runs now."""
-    found = {}
-    for path in glob.glob("/proc/[0-9]*/environ"):
+    every, found = {}, set()
+    for path in glob.glob("/proc/[0-9]*"):
+        pid = int(path.split("/")[2])
         try:
-            with open(path, "rb") as file:
+            with open(path + "/stat") as stat:
+                fields = stat.read().rsplit(")", 1)[1].split()
+            every[pid] = {"parent": int(fields[1]), "session": int(fields[3]), "pages": int(fields[21])}
+            with open(path + "/environ", "rb") as file:
                 if MARK.encode() + b"=" in file.read():
-                    pid = int(path.split("/")[2])
-                    with open(f"/proc/{pid}/stat") as stat:
-                        fields = stat.read().rsplit(")", 1)[1].split()
-                    found[pid] = {"session": int(fields[3]), "pages": int(fields[21])}
+                    found.add(pid)
         except (OSError, ValueError, IndexError):
             pass
-    return found
+    # Browsers write the names of their processes over the environment, so the mark is gone there. But every command has a
+    # session of its own, and what leaves it still has a parent.
+    sessions = {every[pid]["session"] for pid in found}
+    found |= {pid for pid, one in every.items() if one["session"] in sessions}
+    more = found
+    while more:
+        more = {pid for pid, one in every.items() if one["parent"] in more} - found
+        found |= more
+    return {pid: every[pid] for pid in found}
+
+
+def opens_card(pid):
+    """Whether a program, or one that it has started, has an NVIDIA card open."""
+    every = [pid]
+    for one in every:
+        try:
+            with open(f"/proc/{one}/maps") as file:
+                if "/dev/nvidia" in file.read():
+                    return True
+            for path in glob.glob(f"/proc/{one}/task/*/children"):
+                with open(path) as file:
+                    every += [int(child) for child in file.read().split()]
+        except OSError:
+            pass
+    return False
 
 
 def busy(pids):
@@ -120,6 +145,10 @@ def main():
     signal.signal(signal.SIGINT, end)
     signal.signal(signal.SIGTERM, end)
 
+    # Most commands are over in a moment and never open the card, so there is nothing to look at.
+    while time.time() - began < 1 and child.poll() is None and not opens_card(child.pid):
+        time.sleep(0.02)
+
     seen = collections.deque()
     is_stopped, stopped_for, highest, total, looks, most_memory = False, 0.0, 0.0, 0.0, 0, 0.0
     page = os.sysconf("SC_PAGE_SIZE")
@@ -157,7 +186,10 @@ def main():
             elif is_stopped and average < options.gpu * 0.5:
                 is_stopped = False
                 tell(signal.SIGCONT)
-        time.sleep(max(0.0, 1 - (time.time() - turn)))
+        try:
+            child.wait(max(0.0, 1 - (time.time() - turn)))
+        except subprocess.TimeoutExpired:
+            pass
         if is_stopped:
             stopped_for += time.time() - turn
     status = child.wait()
@@ -171,7 +203,7 @@ def main():
         "memory_gb": round(most_memory, 1),
         "status": status,
     }
-    card = f"{said['card_percent']}% of the card, at most {said['card_percent_highest_30s']}% in 30 s" if looks else "no NVIDIA card"
+    card = f"{said['card_percent']}% of the card, at most {said['card_percent_highest_30s']}% in 30 s" if looks else "the card wasn't used"
     print(
         f"share: {said['seconds']} s on {len(cpus)} of {os.cpu_count()} processors; {card}; "
         f"paused for {said['paused_seconds']} s; {said['memory_gb']} GB",

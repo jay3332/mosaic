@@ -25,7 +25,6 @@ pub(crate) const SEES: Fx = Fx {
 
 /// Functions that give their result at once.
 const NOW: &[(&str, &str, Fx)] = &[
-    ("clipboard.write_text", "mos_clipboard_write_text", ACTS),
     ("clock.now", "mos_clock_now", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
     ("random.float", "mos_random_float", ACTS),
@@ -41,6 +40,7 @@ const NOW: &[(&str, &str, Fx)] = &[
 /// Functions that give it later, to a `mos_op`, with the type that the library gives.
 const LATER: &[(&str, &str, &str)] = &[
     ("clipboard.read_text", "mos_clipboard_read_text", "mos_str"),
+    ("clipboard.write_text", "mos_clipboard_write_text", "bool"),
     ("clock.frame", "mos_clock_frame", "double"),
     ("files.changed", "mos_files_changed", "uint8_t"),
     ("files.choose", "mos_files_choose", "mos_drop_items"),
@@ -56,6 +56,7 @@ const LATER: &[(&str, &str, &str)] = &[
         "mos_file_done",
     ),
     ("http.send", "mos_http_send", "mos_http_result"),
+    ("notifications.ask", "mos_notifications_ask", "bool"),
     ("notifications.show", "mos_notifications_show", "bool"),
     ("share.send", "mos_share_send", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
@@ -153,14 +154,10 @@ impl<'p> Fun<'_, 'p> {
     /// A function of the platform that gives its result at once.
     pub(crate) fn platform(&mut self, name: &str, args: &'p [Expr], e: &'p Expr) -> Val {
         // Without a component around it, these are about the first window.
-        let start = match name {
-            "focus.to" => "mos_focus_to(0, 0, ",
-            "window.set_title" => "mos_window_set_title(0, ",
-            _ => "",
-        };
-        if !start.is_empty() {
-            let text = self.wanted(&args[0], Want::Lent);
-            return self.called(format!("{start}{})", text.text), e.ty, text.fx.and(ACTS));
+        if name == "focus.to" {
+            let id = self.wanted(&args[0], Want::Lent);
+            let call = format!("mos_focus_to(0, 0, {})", id.text);
+            return self.called(call, e.ty, id.fx.and(ACTS));
         }
         if name == "window.close" {
             return self.called("mos_window_close(0)".into(), e.ty, ACTS);
@@ -196,6 +193,36 @@ impl<'p> Fun<'_, 'p> {
                 self.called(format!("{function}({})", texts.join(", ")), e.ty, fx)
             }
         }
+    }
+
+    /// `Font.measure`, which the scene answers. The last argument only says that the answer depends on the fonts.
+    pub(crate) fn text_size(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
+        let wants: Vec<_> = args[..4].iter().map(|a| (a, Want::Pass)).collect();
+        let vals = self.operands(&wants);
+        if self.is_dead {
+            return Val::constant("0", Own::Plain);
+        }
+        let fx = vals.iter().fold(Fx::NONE, |fx, v| v.fx.and(fx));
+        let mut texts: Vec<String> = (vals.iter().zip(args))
+            .map(|(val, arg)| self.passed(val, arg.ty))
+            .collect();
+        texts[1] = format!("(const mos_font *){}", texts[1]);
+        let c_type = self.cx.ty(&mut self.needs, e.ty).to_owned();
+        let (name, key) = self.temp();
+        let (place, head) = self.declare(&name, key, &c_type);
+        // Both are written by hand after the same declaration in std/core.
+        self.line(&format!("MOS_SAME_LAYOUT({c_type}, mos_text_size);"));
+        if !head.is_empty() {
+            self.line(&format!("{head}{place};"));
+        }
+        self.stmt(
+            &format!(
+                "mos_text_measure({}, (mos_text_size *)&{place})",
+                texts.join(", ")
+            ),
+            fx,
+        );
+        Val::place(place, Own::Plain, Fx::NONE)
     }
 
     /// Starts a function of a service that gives its result later.

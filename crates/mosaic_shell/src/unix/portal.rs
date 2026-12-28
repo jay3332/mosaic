@@ -6,14 +6,14 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use super::bus::{Bus, DAEMON, Kind, Message, Reader, Writer};
+use super::exchange::{FilesDone, Keyed};
 use super::settings::{self, Changed, Settings};
 use super::{Item, Wake, now, uri};
-use crate::event::{Appearance, Drop, Event, Notice, RequestId};
-use crate::geometry::Point;
-use crate::options::{Dialog, DialogKind, WindowId};
+use crate::event::{Appearance, Notice, RequestId};
+use crate::options::{Dialog, DialogKind};
 
-const PORTAL: &str = "org.freedesktop.portal.Desktop";
-const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+pub(super) const PORTAL: &str = "org.freedesktop.portal.Desktop";
+pub(super) const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const SETTINGS: &str = "org.freedesktop.portal.Settings";
 /// KDE's news about its files.
 const KDE_NEWS: &str = "org.kde.kconfig.notify";
@@ -36,13 +36,6 @@ const SILENT: f64 = 2_000.0;
 /// How long a service may take to answer, in milliseconds. That is enough to start it.
 const LATE: f64 = 25_000.0;
 
-/// Files that were dropped at a place in a window, but only as a key.
-pub(super) struct Keyed {
-    pub(super) window: WindowId,
-    pub(super) position: Point,
-    pub(super) key: String,
-}
-
 /// A call without an answer yet.
 enum Pending {
     /// Who the portal is.
@@ -51,8 +44,8 @@ enum Pending {
     Settings(Option<f64>),
     /// Also the time when we don't wait any longer.
     Dialog(RequestId, Dialog, f64),
-    /// Files that were dropped here, and until when we wait for them.
-    Files(WindowId, Point, f64),
+    /// Files that came as a key: who wants them, and until when we wait for them.
+    Files(FilesDone, f64),
     #[cfg(feature = "accessibility")]
     A11yRunning,
     #[cfg(feature = "accessibility")]
@@ -65,7 +58,7 @@ impl Pending {
     fn deadline(&self) -> Option<f64> {
         match self {
             Self::Settings(end) => *end,
-            Self::Dialog(_, _, end) | Self::Files(_, _, end) => Some(*end),
+            Self::Dialog(_, _, end) | Self::Files(_, end) => Some(*end),
             _ => None,
         }
     }
@@ -320,9 +313,7 @@ impl Portal {
                 }
                 self.dialog_program(request, dialog);
             }
-            Pending::Files(window, _, _) => {
-                queue.push_back(Item::Event(window, Event::Drop(Drop::Left)));
-            }
+            Pending::Files(done, _) => queue.push_back(done(Vec::new())),
             _ => {}
         }
     }
@@ -418,18 +409,9 @@ impl Portal {
                     path.clone_into(&mut open.0);
                 }
             }
-            Pending::Files(window, position, _) => {
+            Pending::Files(done, _) => {
                 let files = strings(&mut answer.body()).unwrap_or_default();
-                let drop = if files.is_empty() {
-                    Drop::Left
-                } else {
-                    Drop::Dropped {
-                        position,
-                        files: files.into_iter().map(PathBuf::from).collect(),
-                        text: None,
-                    }
-                };
-                queue.push_back(Item::Event(window, Event::Drop(drop)));
+                queue.push_back(done(files.into_iter().map(PathBuf::from).collect()));
             }
             #[cfg(feature = "accessibility")]
             Pending::A11yRunning => {
@@ -482,14 +464,10 @@ impl Portal {
     }
 
     /// Asks for files that were dropped. The answer is an event of the window.
-    pub(super) fn retrieve_files(&mut self, dropped: Keyed, queue: &mut VecDeque<Item>) {
-        let Keyed {
-            window,
-            position,
-            key,
-        } = dropped;
+    pub(super) fn retrieve_files(&mut self, files: Keyed, queue: &mut VecDeque<Item>) {
+        let Keyed { key, done } = files;
         let Some(bus) = &mut self.bus else {
-            queue.push_back(Item::Event(window, Event::Drop(Drop::Left)));
+            queue.push_back(done(Vec::new()));
             return;
         };
         let call = bus.call(
@@ -504,7 +482,7 @@ impl Portal {
             },
         );
         let end = now() + LATE;
-        let pending = Pending::Files(window, position, end);
+        let pending = Pending::Files(done, end);
         self.pending.push((call, pending));
     }
 
@@ -597,7 +575,7 @@ pub(super) fn is_sandboxed() -> bool {
 }
 
 /// The name in the bus's news that it belongs to somebody else, and who that is.
-fn new_owner(message: &Message) -> Option<(&str, &str)> {
+pub(super) fn new_owner(message: &Message) -> Option<(&str, &str)> {
     // Everybody can send such a signal.
     if message.sender != DAEMON || !message.is_signal(DAEMON, "NameOwnerChanged") {
         return None;
@@ -616,7 +594,7 @@ fn ask_owner(bus: &mut Bus, name: &str) -> u32 {
 }
 
 /// Asks the bus for signals of the portal.
-fn listen_to(bus: &mut Bus, interface: &str, member: &str) {
+pub(super) fn listen_to(bus: &mut Bus, interface: &str, member: &str) {
     bus.listen(&format!(
         "type='signal',sender='{PORTAL}',interface='{interface}',member='{member}'"
     ));

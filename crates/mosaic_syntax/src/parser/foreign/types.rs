@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 use super::super::Parser;
 use super::super::func::Modifiers;
 use super::super::naming::Case;
-use crate::ast::{Func, Ident, Type};
+use crate::ast::{CasePart, Func};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -17,62 +17,36 @@ impl Parser<'_> {
         }
     }
 
-    /// `case a, b`, at `,`.
-    #[cold]
-    pub(in super::super) fn several_cases(&mut self, group: usize) {
-        let span = self.tok.span;
+    /// Whether the name of another case follows a `,`, and not a member such as `computed a: int = 1`.
+    pub(in super::super) fn at_case_name(&self) -> bool {
         let next = self.nth_token(1);
-        let text = if next.span.start == span.end {
+        let is_member = next.kind.is_word() && next.kind != T::Case && !next.newline_before;
+        self.tok.kind.is_name() && !is_member
+    }
+
+    /// `red` instead of `case red`, also after the `,` of `case green, red`.
+    #[cold]
+    pub(in super::super) fn missing_case_word(&mut self, group: usize, message: &str) {
+        let span = self.tok.span;
+        let text = if self.prev.kind == T::Comma && self.prev.span.end == span.start {
             " case "
         } else {
-            " case"
+            "case "
         };
-        let edit = self.edit(span.start, span.end, text);
         self.grouped(
             group,
-            Diagnostic::error("syntax.case", span, "each `case` declares one case").fix_edits(
+            Diagnostic::error("syntax.case", span, message).fix(
                 FixStatus::Certain,
-                "write `case` before each",
-                vec![edit],
+                "add `case`",
+                span.at_start(),
+                text,
             ),
         );
-        self.bump();
-    }
-
-    /// `red` instead of `case red`.
-    #[cold]
-    pub(in super::super) fn missing_case_word(&mut self, group: usize) {
-        let span = self.tok.span;
-        self.grouped(
-            group,
-            Diagnostic::error(
-                "syntax.case",
-                span,
-                "each case of an enum starts with `case`",
-            )
-            .fix(FixStatus::Certain, "add `case`", span.at_start(), "case "),
-        );
-    }
-
-    /// The `,` after a case without `case`.
-    #[cold]
-    pub(in super::super) fn comma_after_case(&mut self, group: usize) {
-        let span = self.tok.span;
-        self.grouped(
-            group,
-            Diagnostic::error("syntax.case", span, "cases are separated by line breaks").fix(
-                FixStatus::Certain,
-                "remove the commas",
-                span,
-                "",
-            ),
-        );
-        self.bump();
     }
 
     /// `circle { radius: float }`, from Rust, at `{`.
     #[cold]
-    pub(in super::super) fn braces_payload(&mut self) -> Vec<(Option<Ident>, Type)> {
+    pub(in super::super) fn braces_payload(&mut self) -> Vec<CasePart> {
         let from = self.prev.span.end;
         let open = self.tok.span;
         let payload = self.list("a name and type", |p| {
@@ -82,7 +56,11 @@ impl Parser<'_> {
             let name = p.ident();
             p.declare(name, Case::Snake, "payload");
             p.bump();
-            Some((Some(name), p.ty_after("`:`")))
+            Some(CasePart {
+                name: Some(name),
+                ty: p.ty_after("`:`"),
+                default: None,
+            })
         });
         if self.prev.kind == T::RBrace {
             let close = self.prev.span;

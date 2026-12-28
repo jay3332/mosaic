@@ -6,13 +6,15 @@ use mosaic_paint::{
 };
 
 use crate::look::{Fill, Look};
-use crate::picture::{Picture, Pictures, fitted};
+use crate::picture::{MIDDLE, Picture, Pictures, fitted};
 use crate::{ImageRef, Paint, ShadowLayer, Stop};
 
 /// What fills need besides a painter.
 #[derive(Clone, Copy)]
 pub(crate) struct Filler<'a> {
     pub pictures: &'a Pictures,
+    /// The node that is painted.
+    pub node: u32,
     /// Device pixels per px.
     pub scale: f32,
     /// Times every color's opacity.
@@ -42,8 +44,15 @@ impl Filler<'_> {
                 }
             }
             Paint::Picture(image) => {
-                if let Some(picture) = self.pictures.get(*image) {
-                    self.picture(painter, picture, shape, area, mosaic_abi::Fit::Cover);
+                if let Some((_, picture)) = self.pictures.shown(self.node, *image) {
+                    self.picture(
+                        painter,
+                        picture,
+                        shape,
+                        area,
+                        mosaic_abi::Fit::Cover,
+                        MIDDLE,
+                    );
                 }
             }
             _ => {
@@ -88,7 +97,7 @@ impl Filler<'_> {
             .collect()
     }
 
-    /// Paints a picture in a shape, spread over `area`.
+    /// Paints a picture in a shape, spread over `area`. `at` is as in [`fitted`].
     pub fn picture(
         &self,
         painter: &mut dyn Painter,
@@ -96,14 +105,16 @@ impl Filler<'_> {
         shape: &RRect,
         area: &PxRect,
         fit: mosaic_abi::Fit,
+        at: (f32, f32),
     ) {
-        let rect = fitted(fit, picture.size, area, self.scale);
+        let rect = fitted(fit, at, picture.size, area, self.scale);
         let inside = rect.left <= shape.rect.left
             && rect.top <= shape.rect.top
             && rect.right >= shape.rect.right
             && rect.bottom >= shape.rect.bottom;
+        let zoom = painter.current_transform().max_scale();
         let paint = ImagePaint {
-            image: &picture.image,
+            image: picture.for_width(rect.width() * zoom),
             rect,
             opacity: self.opacity,
         };

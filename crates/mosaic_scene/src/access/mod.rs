@@ -145,6 +145,8 @@ pub struct AccessNode {
     pub checked: Tristate,
     /// Whether what it opens is open.
     pub expanded: Tristate,
+    /// It is a list in which several entries can be chosen.
+    pub several: bool,
     /// It is the chosen one.
     pub selected: bool,
     /// It, or something around it, can't be used.
@@ -260,7 +262,12 @@ pub(crate) fn moved(scene: &mut Scene) {
 impl Scene {
     /// The accessibility tree as of the last frame.
     pub fn access_tree(&self) -> AccessTree {
-        walk::tree(self, &mut Known::default())
+        walk::tree(self, &mut Known::default(), front(self))
+    }
+
+    /// The same with what is behind a modal layer, for tools.
+    pub(crate) fn access_tree_of_all(&self) -> AccessTree {
+        walk::tree(self, &mut Known::default(), None)
     }
 
     /// What is different in the accessibility tree since the last call. Call it after a [`frame`](Self::frame). The first
@@ -275,7 +282,7 @@ impl Scene {
         }
         state.wanted = true;
         state.stale = false;
-        let new = walk::tree(self, &mut state.known);
+        let new = walk::tree(self, &mut state.known, front(self));
         let old = state.last.take();
         let old = old.unwrap_or_else(|| AccessTree::empty(new.focus));
         let is_new = |item: &&AccessNode| old.get(item.node) != Some(item);

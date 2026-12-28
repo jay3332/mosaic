@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::opt::evaluate::{Evaluator, Outcome, TokenValues, Why};
+use mosaic_ir::stacks::{Stacks, Window};
 use mosaic_ir::visit::Visitor;
 use mosaic_ir::{FuncId, ThemeId, TokenId};
 use mosaic_syntax::ast::{self, ItemKind, ThemeEntry};
@@ -234,10 +235,10 @@ impl Checker<'_> {
             let better_name = self.program.themes[*better].name;
             diagnostic = diagnostic.note(format!("the theme `{better_name}` has a value"));
             if theme.is_implied
-                && let Some(edit) = self.app_theme_edit(&format!("theme = {better_name}"))
+                && let Some(edits) = self.app_theme_edits(*better)
             {
                 let title = format!("use the theme `{better_name}` for the app");
-                diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, vec![edit]);
+                diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
             } else if !theme.is_implied && !is_own && place != at {
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
@@ -251,27 +252,35 @@ impl Checker<'_> {
     }
 
     /// The edit that adds a setting at the start of the `app`.
-    fn app_theme_edit(&self, line: &str) -> Option<Edit> {
+    fn app_theme_edits(&self, theme: ThemeId) -> Option<Vec<Edit>> {
         let app = self.others.iter().find(|other| {
             matches!(other.item.kind, ItemKind::App(_)) && !self.modules[other.module].is_std
         })?;
         let ItemKind::App(ast) = &app.item.kind else {
             return None;
         };
-        self.first_line_edit(ast.name.span, "  ", line)
+        let name = self.program.themes[theme].name;
+        let def = self.others[self.themes.infos[theme].item?].def;
+        let mut edits = self.reach(app.module, name, def)?;
+        edits.push(self.first_line_edit(ast.name.span, "  ", &format!("theme = {name}"))?);
+        Some(edits)
     }
 
-    /// The edit that puts a line behind the first `{` after a place.
+    /// The edit that puts a line behind the first `{` after a place, or on that line if there is more on it.
     fn first_line_edit(&self, after: Span, indent: &str, line: &str) -> Option<Edit> {
         let text = &self.project.sources.file(after.file).text;
         let rest = &text[after.end as usize..];
         let brace = after.end + rest.find('{')? as u32 + 1;
-        let is_open = text[brace as usize..]
-            .trim_start_matches([' ', '\t'])
-            .starts_with('\n');
-        let new = match is_open {
-            true => format!("\n{indent}{line}"),
-            false => format!(" {line} "),
+        let inside = &text[brace as usize..];
+        let first = inside.trim_start_matches([' ', '\t']);
+        let new = if first.starts_with('\n') {
+            format!("\n{indent}{line}")
+        } else if inside.starts_with('}') {
+            format!(" {line} ")
+        } else if first.starts_with('}') {
+            format!(" {line}")
+        } else {
+            format!(" {line};")
         };
         Some(Edit {
             span: Span::new(after.file, brace, brace),
@@ -326,7 +335,7 @@ impl Checker<'_> {
         let indent = &before[start..];
         let text = match indent.trim().is_empty() {
             true => format!("\n{indent}{line}"),
-            false => format!("  {line}"),
+            false => format!(", {line}"),
         };
         Some(Edit {
             span: value.span.at_end(),
@@ -340,11 +349,13 @@ impl Checker<'_> {
     fn evaluate_themes(&mut self, circles: &Map<ThemeId, BTreeSet<TokenId>>) {
         let mut stops: Vec<(Span, Diagnostic)> = Vec::new();
         let mut all = Vec::new();
+        let stacks = Stacks::of(&self.program);
+        let window = stacks.window(Window::default());
         {
             let mut evaluator = Evaluator::new(&self.program, STEPS);
             for theme in self.checked_themes() {
-                let of = &self.program.themes[theme].values;
-                let values = evaluator.tokens(|id| of.get(id));
+                let pile = stacks.on(window, theme, None);
+                let values = stacks.table(&self.program, &mut evaluator, pile);
                 for token in self.program.tokens.indices() {
                     let Outcome::Stops(places, why) = values.outcome(token) else {
                         continue;
@@ -361,14 +372,17 @@ impl Checker<'_> {
                 let is_dark = self.dark_token().and_then(|id| values.bool(id));
                 all.push(Colors {
                     theme,
+                    pile,
                     values,
                     is_dark: is_dark.unwrap_or(false),
                 });
             }
         }
         self.diagnostics.extend(stops.into_iter().map(|(_, d)| d));
-        let low = self.contrasts(&all);
+        let low = self.contrasts(&stacks, &all);
         self.check_shades(&all, &low);
+        let themes: Vec<TokenValues> = all.into_iter().map(|colors| colors.values).collect();
+        self.problems(&themes);
     }
 
     fn token_stops(

@@ -16,10 +16,10 @@ No picture, font or logo of the original is in this folder.
 | --- | --- | --: |
 | Original | `script.js` | 1,369 |
 | Original, the page and its styles | `index.html` | 190 |
-| Mosaic | the 13 files in `src/` without tests | 835 |
+| Mosaic | the 13 files in `src/` without tests | 841 |
 | Mosaic, tests | at the end of the same files, and `model_tests.mos` | 503 |
 
-Counted the same way on both sides: no blank lines, and no lines that are only a comment. The original has no tests. It also loads two libraries that aren't counted, dat.GUI for the panel and one for statistics. 350 lines of `script.js` are shaders, and more than 300 others are about their programs, textures and frame buffers. Of the 835 lines, 64 are the kernels that nothing calls yet.
+Counted the same way on both sides: no blank lines, and no lines that are only a comment. The original has no tests. It also loads two libraries that aren't counted, dat.GUI for the panel and one for statistics. 350 lines of `script.js` are shaders, and more than 300 others are about their programs, textures and frame buffers. Of the 841 lines, 64 are the kernels that nothing calls yet.
 
 ## What became what
 
@@ -37,7 +37,7 @@ Counted the same way on both sides: no blank lines, and no lines that are only a
 | `resizeDoubleFBO`, `initFramebuffers` | `Fluid.fitted` | Asked in every frame. When the window and the settings are the same, it gives back the same smoke. |
 | `applyBloom` with a list of frame buffers and blending | `bloom` in `bloom.mos` | Adding up the levels is a `fold`. |
 | `displayShaderSource` with `#ifdef`, `Material`, `setKeywords`, `hashCode` | `display` in `display.mos` with three `if` | The original makes up to eight programs, so that the card has no `if` to ask for each pixel. |
-| `captureScreenshot`, `render(target)`, `framebufferToTexture`, `normalizeTexture`, `textureToCanvas` | `painted` in `smoke.mos`, `picture` in `display.mos`, and `png.mos` | The window and the file are the same function with another size. |
+| `captureScreenshot`, `render(target)`, `framebufferToTexture`, `normalizeTexture`, `textureToCanvas` | `painted` in `smoke.mos`, `colors` in `display.mos`, and `png.mos` | The window and the file are the same function with another size. The window shows its colors with `image.pixels`, without a file in between. |
 | `pointers`, `splatStack`, `colorUpdateTimer`, `Math.random()` | `struct Inputs` and `struct Dice` in `inputs.mos` | With a seed as part of the value, a test knows which colors come. |
 | seven listeners for the mouse, touches and keys | four handlers on the smoke, one for keys | A mouse, a finger and a pen are all pointers with an `id`. Keys only reach what is around the focus, so the window takes it back when a button goes away. |
 | `startGUI`, and `onFinishChange` on five of its items | `controls` in `smoke.mos`, with `bind settings.…` | What depends on a setting reads it. Nothing has to be told that it changed. |

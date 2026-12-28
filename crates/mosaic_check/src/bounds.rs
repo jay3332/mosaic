@@ -33,6 +33,11 @@ impl<'a> Checker<'a> {
         {
             return diagnostic;
         }
+        if self.show(ty).starts_with("Lanes<") {
+            return diagnostic.note(
+                "lanes have functions of their own, which the functions for single values can't use: `a.min(b)`",
+            );
+        }
         diagnostic.note(if structural.is_some() {
             format!("a type has `{name}` when all its parts do; functions, views and handles don't")
         } else {

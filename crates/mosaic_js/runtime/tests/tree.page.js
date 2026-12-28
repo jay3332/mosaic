@@ -368,6 +368,44 @@ test('a default service is made once, when it is first needed', () => {
   same([taken(), made], [[1, 1], 1]);
 });
 
+test('services stand after those that they use and before the windows, whoever gives them, and end in one turn from the last to the first', () => {
+  for (let seed = 0; seed < 60; seed++) {
+    const { below, pick, chance } = dice(seed), names = [...'abcdef'], uses = {}, wanted = [], done = new Set;
+    // Each uses some of those that follow it, and one that is given may use the one that it stands for.
+    names.forEach((name, i) => { uses[name] = names.slice(i + 1).filter(() => chance(.4)) });
+    const given = names.filter(() => chance(.4)), around = given.filter(() => chance(.5));
+    const place = (name, isOuter) => {
+      const id = isOuter ? name + ' by default' : name;
+      if (done.has(id)) return;
+      done.add(id);
+      if (!isOuter && around.includes(name)) place(name, true);
+      uses[name].forEach(n => place(n));
+      wanted.push(id);
+    };
+    const make = (name, isOuter) => up => {
+      const o = child(up), id = isOuter ? name + ' by default' : name;
+      if (!isOuter && around.includes(name)) service(o, name, make(name, true));
+      uses[name].forEach(n => service(o, n, make(n)));
+      o._name = id, gone(o, () => log.push([id, m.now._pass]));
+      return o;
+    };
+    const given_too = Object.fromEntries(given.map(name => [name, make(name)])), first = pick(names), second = pick(names);
+    // In a test, what `with` gives belongs to what `render` makes, and there can be several of those.
+    const isInTest = chance(.5);
+    let home = top, root;
+    begin(up => {
+      log = [];
+      if (isInTest) m.newHome(home = up = child(top));
+      serve(home, given_too), root = child(up), root._n = box(), root._name = 'window', service(root, first, make(first));
+      return root;
+    });
+    place(first), turn(() => service(root, second, make(second))), place(second);
+    same([home._in.map(o => o._name ?? o._in.at(-1)._name), home._services], [[...wanted, 'window'], wanted.length], `seed ${seed}`);
+    turn(() => { while (home._in.length) kill(home._in.pop()) });
+    same(log.map(l => l[0]), wanted.toReversed(), `seed ${seed}`), same(new Set(log.map(l => l[1])).size, 1);
+    if (isInTest) top._in.length = 0;
+  }
+});
 test('views update in tree order: what is in a child comes before what follows it', () => {
   let act;
   program(up => {

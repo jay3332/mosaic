@@ -30,7 +30,7 @@ pub fn sheet<'p>(program: &'p Program, options: Options<'p>) -> Sheet {
     let mut walk = Walk {
         program,
         css: Css::new(program, options),
-        styles: Styles::new(program),
+        styles: Styles::for_queries(program),
         known: HashMap::new(),
         given: HashMap::new(),
     };
@@ -203,6 +203,49 @@ impl<'p> Walk<'p> {
     }
 }
 
+/// What fills a box has no say in how wide it is when something beside it has a width of its own, also where one component is in several places.
+#[test]
+fn what_fills_a_box_has_no_say_in_every_place() {
+    const PARTS: &str = "
+component Panel {
+  property has_cross: bool
+  property children: View
+  Box {
+    Column { children }
+    if has_cross { Box(width: 30px, height: 30px) }
+  }
+}
+component Piece {
+  property children: View
+  Column { children }
+}
+app Test { window Main(width: 400px, height: 300px) { Main() } }
+";
+    const IN_TWO: &str = "
+component Main {
+  state on = true
+  Column(align: .start, on click => on = !on) {
+    Panel(has_cross: on, radius: 3px) { Box(width: .fill, height: 9px) }
+    Row { Panel(has_cross: on, pad: 4px) { Text(\"abc\") } }
+  }
+}";
+    const TWICE_IN_ONE: &str = "
+component Main {
+  state on = true
+  Box(on click => on = !on) {
+    Piece(radius: 3px) { if on { Box(width: .fill, height: 9px) } else { Text(\"a\") } }
+    Piece(pad: 4px) { if on { Box(width: .fill, height: 5px) } else { Text(\"b\") } }
+    if on { Box(width: 30px, height: 30px) }
+  }
+}";
+    for main in [IN_TWO, TWICE_IN_ONE] {
+        let program = program(&format!("{PARTS}{main}"));
+        let text = sheet(&program, Options::default()).text;
+        let is_there = text.contains("min-width:min(100%,100%);width:0px");
+        assert!(is_there, "{main}\n{text}");
+    }
+}
+
 /// The style sheets of all examples and of random programs. A browser understands every word of them, and they are the same each time.
 #[test]
 fn every_style_sheet_is_right() {
@@ -276,4 +319,94 @@ fn every_style_sheet_is_right() {
         print!("{}", browser::run(&folder, "valid.js"));
     }
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Columns that are written down are in the sheet, with nothing for the program to do. If one of `min` and `most` changes, both are set.
+#[test]
+fn columns_that_are_known_are_constants() {
+    let columns = |columns: &str| {
+        let source = format!(
+            "export component App {{
+  state wide = false
+  Column {{
+    Button(on click => wide = !wide) {{ \"Wide\" }}
+    Grid(columns: {columns}, gap: 8px) {{ \"a\" \"b\" }}
+  }}
+}}"
+        );
+        let program = program(&source);
+        let options = Options {
+            is_readable: true,
+            ..Options::default()
+        };
+        let sheet = sheet(&program, options);
+        let line = |line: &&str| line.contains("grid-template-columns");
+        let lines: Vec<&str> = sheet.text.lines().filter(line).map(str::trim).collect();
+        (
+            lines.join("\n"),
+            sheet.views.iter().map(|v| v.values.len()).sum::<usize>(),
+        )
+    };
+    let is = |written, wanted: &str, values| {
+        let (text, count) = columns(written);
+        assert!(text.contains(wanted), "{written} is {text}");
+        assert_eq!(count, values, "what `{written}` sets");
+    };
+    let none = columns("2").1;
+    is(
+        ".fit(min: 240px)",
+        "repeat(auto-fill,minmax(min(240px,100%),1fr))",
+        none,
+    );
+    is(
+        ".fill(min: 240px)",
+        "repeat(auto-fit,minmax(min(240px,100%),1fr))",
+        none,
+    );
+    is(
+        ".fit(min: 240px, most: 3)",
+        "minmax(max(min(240px,100%),(100% + 8px)/3.5 - 8px),1fr)",
+        none,
+    );
+    is(
+        "[1fr, 200px, .hug]",
+        "minmax(0,1fr) 200px max-content",
+        none,
+    );
+    is(
+        ".fit(min: if wide { 240px } else { 120px })",
+        "auto-fill",
+        none + 2,
+    );
+}
+
+/// A component covers columns of a grid whose number is another one in each theme, also when others of its kind are in the same grid.
+#[test]
+fn columns_of_a_theme_are_covered() {
+    let program = program(
+        "theme Few: Base { cells { columns: Tracks = .fill(min: 90px) } }
+theme Many: Few { cells { columns = [.hug, 1fr, 60px] } }
+component Cell { Box(height: 20px) }
+export component App {
+  Column(theme: Many) {
+    Grid(columns: cells.columns) {
+      Cell(column_span: 2)
+      Cell()
+    }
+  }
+}
+app Main { theme = Few; window Main { App() } }",
+    );
+    let mut themes = program.themes.iter_enumerated();
+    let many = themes.find(|(_, theme)| theme.name.as_str() == "Many");
+    let options = Options {
+        is_readable: true,
+        themes: vec![many.expect("the theme").0],
+        ..Options::default()
+    };
+    let text = sheet(&program, options).text;
+    for (theme, says) in [("not", "--col: 1/-1"), ("is", "--in: 3")] {
+        let start = format!(":{theme}([data-theme=Many], [data-theme=Many] *) {{ {says}; }}");
+        assert!(text.contains(&start), "no `{start}` in\n{text}");
+    }
 }

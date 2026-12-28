@@ -1,0 +1,1458 @@
+diff --git a/crates/mosaic_check/src/again.rs b/crates/mosaic_check/src/again.rs
+index 95dcf0bf47..c28a89ec05 100644
+--- a/crates/mosaic_check/src/again.rs
++++ b/crates/mosaic_check/src/again.rs
+@@ -14,6 +14,8 @@ pub(crate) struct Before {
+     definitions: usize,
+     unused: usize,
+     stale: usize,
++    crosswise: usize,
++    straight: usize,
+     passed: usize,
+     quantified: usize,
+     works: usize,
+@@ -29,6 +31,8 @@ impl Checker<'_> {
+             definitions: self.index.definitions.len(),
+             unused: self.pending_unused.len(),
+             stale: self.pending_stale.len(),
++            crosswise: self.pending_crosswise.len(),
++            straight: self.straight.len(),
+             passed: self.passed.len(),
+             quantified: self.quantified.len(),
+             works: self.works.len(),
+@@ -63,6 +67,12 @@ impl Checker<'_> {
+         keep(&mut self.pending_stale, before.stale, |p| {
+             outside(p.diagnostic.span)
+         });
++        keep(&mut self.pending_crosswise, before.crosswise, |p| {
++            outside(p.0.span)
++        });
++        keep(&mut self.straight, before.straight, |call| {
++            outside(call.span)
++        });
+         keep(&mut self.passed, before.passed, |p| outside(p.span));
+         keep(&mut self.quantified, before.quantified, |effects| {
+             effects.iter().all(|e| outside(e.span))
+diff --git a/crates/mosaic_check/src/body/arguments.rs b/crates/mosaic_check/src/body/arguments.rs
+index 8a187ce0c2..f92cb1c4be 100644
+--- a/crates/mosaic_check/src/body/arguments.rs
++++ b/crates/mosaic_check/src/body/arguments.rs
+@@ -223,7 +223,7 @@ impl<'a> Body<'_, 'a> {
+             _ => "arguments without a name can't follow one with a name",
+         };
+         let diagnostic = Diagnostic::error("call.order", *first, message);
+-        let diagnostic = name_them(diagnostic, &named);
++        let diagnostic = name_them(diagnostic, FixStatus::Likely, &named);
+         self.report(diagnostic);
+     }
+ 
+@@ -381,7 +381,11 @@ impl<'a> Body<'_, 'a> {
+ }
+ 
+ /// The fix that writes the names of arguments in front of them.
+-pub(super) fn name_them(diagnostic: Diagnostic, named: &[(Span, Symbol)]) -> Diagnostic {
++pub(super) fn name_them(
++    diagnostic: Diagnostic,
++    status: FixStatus,
++    named: &[(Span, Symbol)],
++) -> Diagnostic {
+     if named.is_empty() || named.iter().any(|(_, name)| *name == Symbol::EMPTY) {
+         return diagnostic;
+     }
+@@ -394,5 +398,5 @@ pub(super) fn name_them(diagnostic: Diagnostic, named: &[(Span, Symbol)]) -> Dia
+         span: at.at_start(),
+         text: format!("{name}: "),
+     });
+-    diagnostic.fix_edits(FixStatus::Likely, title, edits.collect())
++    diagnostic.fix_edits(status, title, edits.collect())
+ }
+diff --git a/crates/mosaic_check/src/body/background.rs b/crates/mosaic_check/src/body/background.rs
+index 869ac97eda..7c4d19dd9b 100644
+--- a/crates/mosaic_check/src/body/background.rs
++++ b/crates/mosaic_check/src/body/background.rs
+@@ -221,7 +221,7 @@ impl<'a> Body<'_, 'a> {
+     }
+ }
+ 
+-fn without_parens(mut e: &ast::Expr) -> &ast::Expr {
++pub(super) fn without_parens(mut e: &ast::Expr) -> &ast::Expr {
+     while let ast::ExprKind::Paren(inner) = &e.kind {
+         e = inner;
+     }
+diff --git a/crates/mosaic_check/src/body/collections.rs b/crates/mosaic_check/src/body/collections.rs
+index 93ad306ea1..f35ca5f840 100644
+--- a/crates/mosaic_check/src/body/collections.rs
++++ b/crates/mosaic_check/src/body/collections.rs
+@@ -11,6 +11,7 @@ use crate::hash::Map;
+ 
+ impl<'a> Body<'_, 'a> {
+     pub(super) fn list(&mut self, items: &'a [ast::Expr], span: Span, want: Want) -> Expr {
++        self.note_items(items.iter());
+         let expected = want.map(|w| {
+             let below = self.c.below_optionals(w);
+             self.c.underlying(below)
+@@ -118,6 +119,7 @@ impl<'a> Body<'_, 'a> {
+             self.c.underlying(below)
+         });
+         self.duplicate_keys(entries);
++        self.note_items(entries.iter().map(|(_, value)| value));
+         let known = match expected.map(|w| self.c.kind(w).clone()) {
+             Some(Ty::Map(k, v)) if !self.c.is_open(k) && !self.c.is_open(v) => Some((k, v)),
+             _ => None,
+diff --git a/crates/mosaic_check/src/body/crosswise.rs b/crates/mosaic_check/src/body/crosswise.rs
+new file mode 100644
+index 0000000000..2a40068bb8
+--- /dev/null
++++ b/crates/mosaic_check/src/body/crosswise.rs
+@@ -0,0 +1,193 @@
++//! Arguments whose names lie crosswise: `area(h, w)` for `func area(w: int, h: int)`.
++
++use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
++use mosaic_ir::Ty;
++use mosaic_syntax::ast::{self, ArgKind, ExprKind};
++
++use super::Body;
++use super::background::without_parens;
++use super::infer::Defaults;
++use super::unnamed::{Matched, Unnamed, names_of};
++use crate::checker::Checker;
++
++/// What a call gives to some of its parameters.
++pub(crate) struct Order<'a> {
++    /// The place of the call.
++    pub span: Span,
++    /// The body that it stands in.
++    body: u32,
++    /// Where the parameters are declared.
++    declared: Span,
++    /// Parameters with the texts of their arguments.
++    args: Vec<(usize, &'a str)>,
++}
++
++impl Order<'_> {
++    fn has_all_of(&self, other: &Self) -> bool {
++        self.body == other.body
++            && self.declared == other.declared
++            && other.args.iter().all(|arg| self.args.contains(arg))
++    }
++}
++
++impl Checker<'_> {
++    /// Reports arguments that lie crosswise. If the same body has the call the straight way, too, both are meant: it does something in
++    /// both directions.
++    pub fn crosswise_calls(&mut self) {
++        for (straight, diagnostic) in std::mem::take(&mut self.pending_crosswise) {
++            if !self.straight.iter().any(|call| call.has_all_of(&straight)) {
++                self.report(diagnostic);
++            }
++        }
++    }
++}
++
++impl<'a> Body<'_, 'a> {
++    /// Remembers the lambda whose code is a call: `(a, b) => order(b, a)`.
++    pub(super) fn note_lambda(&mut self, lambda: &'a ast::Lambda) {
++        let body = without_parens(&lambda.body);
++        if matches!(body.kind, ExprKind::Call(_)) {
++            self.calling.insert(body.span, lambda);
++        }
++    }
++
++    /// Warns if each of some arguments carries the name of the parameter of another one, in a ring.
++    pub(super) fn crosswise(&mut self, call: &Matched<'_, 'a>, unnamed: &[Unnamed<'a>]) {
++        self.note_straight(call);
++        let name_of = |param: usize| call.sig.params[param].name;
++        // For each argument, the one whose parameter has the name that it carries.
++        let other = |i: usize| {
++            let name = carried(unnamed[i].value)?;
++            let at = unnamed.iter().position(|arg| name_of(arg.param) == name);
++            at.filter(|at| *at != i)
++        };
++        let is_in_ring = |i: &usize| {
++            let ring = std::iter::successors(Some(*i), |at| other(*at));
++            ring.skip(1).take(unnamed.len()).any(|at| at == *i)
++        };
++        let ring: Vec<usize> = (0..unnamed.len()).filter(is_in_ring).collect();
++        let Some(first) = ring.first() else {
++            return;
++        };
++        let Some(names) = names_of(call.sig, &unnamed[*first..]) else {
++            return;
++        };
++        // What lies crosswise, each with the one whose place it could have.
++        let moves: Vec<(Unnamed<'a>, Unnamed<'a>)> = ring
++            .iter()
++            .filter_map(|i| Some((unnamed[*i], unnamed[other(*i)?])))
++            .collect();
++        if self.is_in_own_body(call.defaults) || self.turns(call, &moves) {
++            return;
++        }
++        if !moves
++            .iter()
++            .all(|(arg, to)| self.would_fit(call, arg, to.param))
++        {
++            return;
++        }
++        let parts = moves.iter().enumerate().map(|(i, (arg, to))| {
++            let goes = if i == 0 { " goes" } else { "" };
++            format!("`{}`{goes} to `{}`", name_of(to.param), name_of(arg.param))
++        });
++        let parts: Vec<String> = parts.collect();
++        let (last, before) = parts.split_last().expect("a ring has two or more");
++        let message = format!("{}, and {last}", before.join(", "));
++        let swapped = moves.iter().map(|(arg, to)| Edit {
++            span: to.value.span,
++            text: self.c.text(arg.value.span).to_owned(),
++        });
++        let title = match moves.len() {
++            2 => "swap them",
++            _ => "put them in the order of the names",
++        };
++        let named = names.iter().map(|(at, name)| Edit {
++            span: at.at_start(),
++            text: format!("{name}: "),
++        });
++        let place = |i: usize| moves[i].0.value.span;
++        let span = place(0).to(place(moves.len() - 1));
++        let diagnostic = Diagnostic::warning("call.swapped", span, message)
++            .fix_edits(FixStatus::Likely, title, swapped.collect())
++            .fix_edits(
++                FixStatus::Likely,
++                "write the names, if it is meant",
++                named.collect(),
++            );
++        let args = moves.iter().map(|(arg, to)| (to.param, arg.value));
++        let straight = self.order(call, args.collect());
++        self.c.pending_crosswise.push((straight, diagnostic));
++    }
++
++    /// Remembers a call in which arguments carry the names of their own parameters.
++    fn note_straight(&mut self, call: &Matched<'_, 'a>) {
++        let args = call.given.args.iter().zip(call.order);
++        let straight = args.filter_map(|(arg, param)| match &arg.kind {
++            ArgKind::Value { value, .. }
++                if carried(value) == Some(call.sig.params[*param].name) =>
++            {
++                Some((*param, value))
++            }
++            _ => None,
++        });
++        let straight: Vec<(usize, &ast::Expr)> = straight.collect();
++        if straight.len() > 1 {
++            let order = self.order(call, straight);
++            self.c.straight.push(order);
++        }
++    }
++
++    fn order(&self, call: &Matched<'_, 'a>, args: Vec<(usize, &'a ast::Expr)>) -> Order<'a> {
++        let args = args.into_iter();
++        Order {
++            span: call.given.span,
++            body: self.number,
++            declared: call.sig.params[0].span,
++            args: args.map(|(p, e)| (p, self.c.text(e.span))).collect(),
++        }
++    }
++
++    /// Whether the code belongs to what is called: a function that calls itself, or a type that makes one of its values.
++    fn is_in_own_body(&self, called: Defaults) -> bool {
++        let this = self.scope.this.map(|this| self.c.kind(this));
++        match (called, this) {
++            (Defaults::Func(func, _), _) => self.func == Some(func),
++            (Defaults::Struct(id) | Defaults::Known(id), Some(Ty::Struct(this, _))) => *this == id,
++            (Defaults::Case(id, ..), Some(Ty::Enum(this, _))) => *this == id,
++            _ => false,
++        }
++    }
++
++    /// Whether a lambda is only this call, and turns its own parameters: `xs.sorted_with((a, b) => order(b, a))`. Without that,
++    /// `order` would do.
++    fn turns(&self, call: &Matched<'_, 'a>, moves: &[(Unnamed<'a>, Unnamed<'a>)]) -> bool {
++        let Some(lambda) = self.calling.get(&call.given.span) else {
++            return false;
++        };
++        let is_name = |arg: &Unnamed| matches!(without_parens(arg.value).kind, ExprKind::Name(_));
++        let mut names: Vec<usize> = moves.iter().map(|(arg, _)| arg.param).collect();
++        names.sort_unstable();
++        let names: Vec<Symbol> = names.iter().map(|p| call.sig.params[*p].name).collect();
++        let own = lambda.params.iter().map(|param| param.name.name);
++        let own: Vec<Symbol> = own.filter(|name| names.contains(name)).collect();
++        moves.iter().all(|(arg, _)| is_name(arg)) && own == names
++    }
++
++    /// Whether an argument would also be right for another parameter.
++    fn would_fit(&mut self, call: &Matched<'_, 'a>, arg: &Unnamed<'a>, param: usize) -> bool {
++        if call.types[arg.param] == call.types[param] {
++            return true;
++        }
++        let found = self.quietly_expr(arg.value).ty;
++        self.fits(found, call.types[param])
++    }
++}
++
++/// The name that an argument has by itself: `height` of `height`, `size.height` and `sizes[0]?.height`.
++fn carried(value: &ast::Expr) -> Option<Symbol> {
++    match &without_parens(value).kind {
++        ExprKind::Name(name) => Some(*name),
++        ExprKind::Member { name, .. } => Some(name.name),
++        _ => None,
++    }
++}
+diff --git a/crates/mosaic_check/src/body/infer.rs b/crates/mosaic_check/src/body/infer.rs
+index 8ba162adda..21da3b47f3 100644
+--- a/crates/mosaic_check/src/body/infer.rs
++++ b/crates/mosaic_check/src/body/infer.rs
+@@ -11,6 +11,7 @@ use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
+ 
+ use super::flexible::{is_flexible, is_float_literal};
+ use super::raw::RAW_ELSEWHERE;
++use super::unnamed::Matched;
+ use super::{Body, Direct, Part, Passing, Want};
+ use crate::checker::Checker;
+ use crate::decl::{DefaultOf, Sig};
+@@ -143,10 +144,24 @@ impl<'a> Body<'_, 'a> {
+         if let Some(declared) = declared {
+             self.c.broken.used(declared, given.head());
+         }
++        let marks = self.c.diagnostics.len();
+         let mut failed = false;
+         let mut args = self.arguments(given, &mut failed);
+         let filled = self.match_arguments(&sig, &mut args, given, &mut failed);
++        let in_row = self.in_row;
++        self.in_row |= self.is_row(callee.defaults, given.span);
+         let mut found = self.infer(callee, args, given, want, failed);
++        self.in_row = in_row;
++        self.missed_names(
++            Matched {
++                sig: &sig,
++                types: &found.types,
++                defaults: callee.defaults,
++                given,
++                order: &found.order,
++            },
++            marks,
++        );
+         let mut before = Vec::new();
+         self.keep_order(&mut found.values, &found.order, &mut before);
+         let values = std::mem::take(&mut found.values).into_iter().enumerate();
+diff --git a/crates/mosaic_check/src/body/kernel.rs b/crates/mosaic_check/src/body/kernel.rs
+index 0866c2e616..6b05013da7 100644
+--- a/crates/mosaic_check/src/body/kernel.rs
++++ b/crates/mosaic_check/src/body/kernel.rs
+@@ -6,6 +6,7 @@ use mosaic_syntax::ast::{self, Ident};
+ 
+ use super::infer::{Defaults, Given};
+ use super::members::Target;
++use super::unnamed::Matched;
+ use super::{Body, Ret, Want};
+ use crate::checker::{Checker, Mention};
+ use crate::decl::{FuncInfo, Owner, ParamSig, Sig, Source, TypeDef, TypeParams};
+@@ -227,6 +228,7 @@ impl<'a> Body<'_, 'a> {
+                 "`over` has no type parameters",
+             ));
+         }
++        let marks = self.c.diagnostics.len();
+         let mut args = self.arguments(given, &mut failed);
+         self.match_arguments(&many, &mut args, given, &mut failed);
+         let mut is_list = vec![false; one.params.len()];
+@@ -258,6 +260,17 @@ impl<'a> Body<'_, 'a> {
+         if failed || value.ty == TypeTable::ERROR {
+             return Expr::new(ExprKind::Error, many.ret, span);
+         }
++        let types: Vec<TyId> = many.params.iter().map(|p| p.ty).collect();
++        self.missed_names(
++            Matched {
++                sig: &one,
++                types: &types,
++                defaults: Defaults::Func(func, 0),
++                given,
++                order: &order,
++            },
++            marks,
++        );
+         let mut before = Vec::new();
+         self.keep_order(&mut values, &order, &mut before);
+         let func_ty = value.ty;
+diff --git a/crates/mosaic_check/src/body/lambda.rs b/crates/mosaic_check/src/body/lambda.rs
+index 2d51de4ebb..5980877936 100644
+--- a/crates/mosaic_check/src/body/lambda.rs
++++ b/crates/mosaic_check/src/body/lambda.rs
+@@ -449,6 +449,7 @@ impl<'a> Body<'_, 'a> {
+     }
+ 
+     fn lambda_body(&mut self, l: &'a ast::Lambda, shape: &Shape, known: Want) -> Expr {
++        self.note_lambda(l);
+         let body = &l.body;
+         if let ast::ExprKind::Block(block) = &body.kind {
+             return match known {
+diff --git a/crates/mosaic_check/src/body/mod.rs b/crates/mosaic_check/src/body/mod.rs
+index f959e882c8..7ef7c0469a 100644
+--- a/crates/mosaic_check/src/body/mod.rs
++++ b/crates/mosaic_check/src/body/mod.rs
+@@ -23,6 +23,7 @@ mod compare;
+ mod content;
+ mod control;
+ mod convert;
++mod crosswise;
+ mod css;
+ mod expr;
+ mod flexible;
+@@ -77,6 +78,7 @@ mod texts;
+ mod type_args;
+ mod type_call;
+ mod unknown;
++mod unnamed;
+ mod unused;
+ mod variables;
+ mod vectors;
+@@ -92,6 +94,7 @@ use mosaic_syntax::ast;
+ 
+ pub(crate) use call::unit_word;
+ pub(crate) use content::limited;
++pub(crate) use crosswise::Order;
+ pub(crate) use meant::{COLORS, is_color_name};
+ pub(crate) use proof::has_errors;
+ pub(crate) use simple::Default as DefaultValue;
+@@ -369,6 +372,14 @@ pub(crate) struct Body<'c, 'a> {
+     raws: Vec<Span>,
+     /// The members behind each `?.` of the chains around the code whose objects were evaluated, inner ones last.
+     chain: Vec<behind::Link>,
++    /// Calls that stand directly in a list or map that is written out.
++    items: Set<Span>,
++    /// The code stands in the arguments of a row of a table.
++    in_row: bool,
++    /// Calls that are all that a lambda does.
++    calling: Map<Span, &'a ast::Lambda>,
++    /// Stands for this body among all of them.
++    number: u32,
+     /// How much of the code around is checked again.
+     attempts: attempt::Attempts,
+     flow: proof::Flow,
+@@ -381,6 +392,8 @@ impl<'c, 'a> Body<'c, 'a> {
+             names,
+             this,
+         };
++        c.bodies += 1;
++        let number = c.bodies;
+         let flow = proof::Flow::new(c.follow_facts && !c.modules[env.module].is_std);
+         Self {
+             c,
+@@ -426,6 +439,10 @@ impl<'c, 'a> Body<'c, 'a> {
+             assigning: None,
+             raws: Vec::new(),
+             chain: Vec::new(),
++            items: Set::default(),
++            in_row: false,
++            calling: Map::default(),
++            number,
+             attempts: Default::default(),
+             flow,
+         }
+diff --git a/crates/mosaic_check/src/body/unnamed.rs b/crates/mosaic_check/src/body/unnamed.rs
+new file mode 100644
+index 0000000000..16ede08979
+--- /dev/null
++++ b/crates/mosaic_check/src/body/unnamed.rs
+@@ -0,0 +1,115 @@
++//! Arguments without a name where the call doesn't show what they are for.
++
++use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
++use mosaic_ir::{Ty, TyId, TypeTable};
++use mosaic_syntax::ast::{self, ArgKind};
++
++use super::Body;
++use super::arguments::name_them;
++use super::background::without_parens;
++use super::infer::{Defaults, Given};
++use crate::decl::Sig;
++
++/// A call whose arguments have found their parameters.
++pub(super) struct Matched<'s, 'a> {
++    pub sig: &'s Sig,
++    /// The types of the parameters in this call.
++    pub types: &'s [TyId],
++    pub defaults: Defaults,
++    pub given: Given<'a>,
++    /// The parameter of each argument.
++    pub order: &'s [usize],
++}
++
++/// An argument without a name.
++#[derive(Clone, Copy)]
++pub(super) struct Unnamed<'a> {
++    pub span: Span,
++    pub value: &'a ast::Expr,
++    pub param: usize,
++}
++
++impl<'a> Body<'_, 'a> {
++    /// Remembers which calls stand directly in a list or map that is written out.
++    pub(super) fn note_items(&mut self, items: impl Iterator<Item = &'a ast::Expr>) {
++        let items = items.map(without_parens);
++        let calls = items.filter(|item| matches!(item.kind, ast::ExprKind::Call(_)));
++        self.items.extend(calls.map(|call| call.span));
++    }
++
++    /// Whether a call makes a row of a table: a struct or a case that is an item itself, or stands in the arguments of one. The
++    /// declaration is the head of the table, so nobody needs the names in it.
++    pub(super) fn is_row(&self, defaults: Defaults, call: Span) -> bool {
++        use Defaults as D;
++        let makes = matches!(defaults, D::Struct(_) | D::Known(_) | D::Case(..));
++        makes && (self.in_row || self.items.contains(&call))
++    }
++
++    /// Warns about arguments that are right, but whose names are missed. What was said about them starts at `marks`.
++    pub(super) fn missed_names(&mut self, call: Matched<'_, 'a>, marks: usize) {
++        if call.order.len() < 2 || !self.c.is_own(self.env.module) {
++            return;
++        }
++        let said = self.c.diagnostics.get(marks..).unwrap_or_default();
++        if said.iter().any(Diagnostic::is_error) {
++            return;
++        }
++        let unnamed = call.given.args.iter().zip(call.order);
++        let unnamed = unnamed.map_while(|(arg, param)| match &arg.kind {
++            ArgKind::Value {
++                name: None, value, ..
++            } => Some(Unnamed {
++                span: arg.span,
++                value,
++                param: *param,
++            }),
++            _ => None,
++        });
++        let unnamed: Vec<Unnamed<'a>> = unnamed.collect();
++        if !self.is_row(call.defaults, call.given.span) {
++            self.bare_bools(call.sig, &unnamed);
++        }
++        self.crosswise(&call, &unnamed);
++    }
++
++    /// `save("a", true)`: nobody sees what is true.
++    fn bare_bools(&mut self, sig: &Sig, unnamed: &[Unnamed<'a>]) {
++        let is_bool = |param: usize| match *self.c.kind(sig.params[param].ty) {
++            Ty::Optional(inner) => inner == TypeTable::BOOL,
++            _ => sig.params[param].ty == TypeTable::BOOL,
++        };
++        let bare = |arg: &Unnamed| match without_parens(arg.value).kind {
++            ast::ExprKind::Bool(value) if is_bool(arg.param) => Some(value),
++            _ => None,
++        };
++        let Some(first) = unnamed.iter().position(|arg| bare(arg).is_some()) else {
++            return;
++        };
++        let unnamed = &unnamed[first..];
++        let Some(names) = names_of(sig, unnamed) else {
++            return;
++        };
++        let all = unnamed.iter().filter_map(|arg| Some((bare(arg)?, arg)));
++        let all = all.map(|(value, arg)| format!("`{value}` is `{}`", sig.params[arg.param].name));
++        let message = format!("nobody sees here that {}", listed(&all.collect::<Vec<_>>()));
++        let diagnostic = Diagnostic::warning("call.unnamed", unnamed[0].value.span, message);
++        self.report(name_them(diagnostic, FixStatus::Certain, &names));
++    }
++}
++
++/// The places of arguments with the names that they could have. `None` if one of the parameters has no name.
++pub(super) fn names_of(sig: &Sig, unnamed: &[Unnamed]) -> Option<Vec<(Span, Symbol)>> {
++    let names = unnamed.iter().map(|arg| {
++        let name = sig.params[arg.param].name;
++        (name != Symbol::EMPTY).then_some((arg.span, name))
++    });
++    names.collect()
++}
++
++/// `a, b and c`
++fn listed(parts: &[String]) -> String {
++    match parts {
++        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
++        _ => parts.concat(),
++    }
++}
+diff --git a/crates/mosaic_check/src/body/view/args.rs b/crates/mosaic_check/src/body/view/args.rs
+index 8580cf39e3..7c70327563 100644
+--- a/crates/mosaic_check/src/body/view/args.rs
++++ b/crates/mosaic_check/src/body/view/args.rs
+@@ -362,7 +362,7 @@ impl<'a> Body<'_, 'a> {
+         if !is_missing {
+             let all = call.given.args.iter().enumerate().filter(is_wrong);
+             let named = all.zip(free).map(|((_, arg), p)| (arg.span, p.name));
+-            diagnostic = name_them(diagnostic, &named.collect::<Vec<_>>());
++            diagnostic = name_them(diagnostic, FixStatus::Likely, &named.collect::<Vec<_>>());
+         }
+         self.report(diagnostic);
+         None
+diff --git a/crates/mosaic_check/src/body/view/call.rs b/crates/mosaic_check/src/body/view/call.rs
+index 8153aa63dd..35ad2fb464 100644
+--- a/crates/mosaic_check/src/body/view/call.rs
++++ b/crates/mosaic_check/src/body/view/call.rs
+@@ -13,6 +13,7 @@ use mosaic_syntax::ast::{self, ArgKind, ArgMode};
+ 
+ use super::super::infer::{Arg, Callee, Defaults, Given};
+ use super::super::private::without;
++use super::super::unnamed::Matched;
+ use super::super::{Body, Direct, Ret};
+ use super::args::{EventOf, Use};
+ use super::bind::Bound;
+@@ -809,10 +810,21 @@ impl<'a> Body<'_, 'a> {
+             defaults: Defaults::None,
+             direct: Direct::No,
+         };
++        let marks = self.c.diagnostics.len();
+         let mut failed = false;
+         let mut args = self.arguments(given, &mut failed);
+         self.match_arguments(&known, &mut args, given, &mut failed);
+         let found = self.infer(&callee, args, given, None, failed);
++        self.missed_names(
++            Matched {
++                sig: &known,
++                types: &found.types,
++                defaults: callee.defaults,
++                given,
++                order: &found.order,
++            },
++            marks,
++        );
+         let cells = sig.cells.iter().copied().enumerate();
+         let cells = cells.filter(|(i, _)| !hidden.contains(i)).map(|(_, c)| c);
+         let values = cells.zip(found.values);
+diff --git a/crates/mosaic_check/src/body/view/template.rs b/crates/mosaic_check/src/body/view/template.rs
+index 54c18601a4..2b3c3c3008 100644
+--- a/crates/mosaic_check/src/body/view/template.rs
++++ b/crates/mosaic_check/src/body/view/template.rs
+@@ -7,6 +7,7 @@ use mosaic_ir::{Code, Expr, ExprKind, FuncId, StyleCond, ThemeId, TyId, TypeTabl
+ use mosaic_syntax::ast::{self, ArgKind, StyleKind};
+ 
+ use super::super::infer::{Callee, Defaults, Given};
++use super::super::unnamed::Matched;
+ use super::super::{Body, Direct, Ret};
+ use super::args::Use;
+ use super::fit::Fitter;
+@@ -292,10 +293,21 @@ impl<'a> Body<'_, 'a> {
+             defaults: Defaults::None,
+             direct: Direct::No,
+         };
++        let marks = self.c.diagnostics.len();
+         let mut failed = false;
+         let mut args = self.arguments_with(given, true, &mut failed);
+         self.match_arguments(sig, &mut args, given, &mut failed);
+         let found = self.infer(&callee, args, given, None, failed);
++        self.missed_names(
++            Matched {
++                sig,
++                types: &found.types,
++                defaults: callee.defaults,
++                given,
++                order: &found.order,
++            },
++            marks,
++        );
+         (!found.failed).then_some(found.values)
+     }
+ 
+diff --git a/crates/mosaic_check/src/checker.rs b/crates/mosaic_check/src/checker.rs
+index 11871f93cb..09f120650a 100644
+--- a/crates/mosaic_check/src/checker.rs
++++ b/crates/mosaic_check/src/checker.rs
+@@ -228,6 +228,12 @@ pub(crate) struct Checker<'a> {
+     pub pending_unused: Vec<crate::effects::PendingUnused>,
+     /// Warnings about variables that change after lambdas have copied them.
+     pub pending_stale: Vec<crate::kept::PendingStale>,
++    /// Warnings about calls whose arguments lie crosswise, with the same arguments the straight way.
++    pub pending_crosswise: Vec<(crate::body::Order<'a>, Diagnostic)>,
++    /// Calls whose arguments carry the names of their parameters.
++    pub straight: Vec<crate::body::Order<'a>>,
++    /// How many pieces of code were checked, each on its own.
++    pub bodies: u32,
+     /// Functions used as values of types that promise to have no effects.
+     pub passed: Vec<crate::effects::Passed>,
+     /// For each quantifier, what its condition and body do.
+@@ -369,6 +375,9 @@ impl<'a> Checker<'a> {
+             context_effects: Vec::new(),
+             pending_unused: Vec::new(),
+             pending_stale: Vec::new(),
++            pending_crosswise: Vec::new(),
++            straight: Vec::new(),
++            bodies: 0,
+             passed: Vec::new(),
+             quantified: Vec::new(),
+             works: Vec::new(),
+@@ -443,6 +452,7 @@ impl<'a> Checker<'a> {
+             if !self.is_for_show() {
+                 // These only warn.
+                 self.stale_lambdas();
++                self.crosswise_calls();
+                 self.lost_changes();
+                 self.idle_watches();
+                 self.unheard_events();
+@@ -499,6 +509,13 @@ impl<'a> Checker<'a> {
+         self.diagnostics.push(diagnostic);
+     }
+ 
++    /// Whether a module belongs to the package that is checked, so that its author reads what could be better in it. That is the
++    /// library if there is nothing else.
++    pub fn is_own(&self, module: ModuleId) -> bool {
++        let package = self.modules[module].package;
++        self.project.root().is_none_or(|root| root == package)
++    }
++
+     /// The text of a place in the program.
+     pub fn text(&self, span: Span) -> &'a str {
+         let file = self.project.sources.file(span.file);
+diff --git a/crates/mosaic_check/src/codes/expressions.rs b/crates/mosaic_check/src/codes/expressions.rs
+index 0aa23d16d5..e94246f78d 100644
+--- a/crates/mosaic_check/src/codes/expressions.rs
++++ b/crates/mosaic_check/src/codes/expressions.rs
+@@ -49,6 +49,19 @@ func one() -> int = area(width: 2, 3)
+         r#"
+ func area(width: int, height: int) -> int = width * height
+ func one() -> int = area(width: 2, height: 3)
++"#,
++    ),
++    warning(
++        "call.swapped",
++        "Two arguments look swapped",
++        "In `area(height, width)`, each argument has the name of the other's parameter, so the height is taken for the width. Swap them, or write the names if it is meant: `area(width: height, height: width)`. An argument has a name by itself if it is one, `height`, or ends in one, `size.height`. Nothing is said in the function itself and in the type that is made, about a lambda that is only this call and turns its own parameters, and where the same code calls the function the straight way with the same arguments.",
++        r#"
++func area(width: int, height: int) -> string = "$width by $height"
++func label(width: int, height: int) -> string = area(height, width)
++"#,
++        r#"
++func area(width: int, height: int) -> string = "$width by $height"
++func label(width: int, height: int) -> string = area(width, height)
+ "#,
+     ),
+     error(
+@@ -62,6 +75,19 @@ func one() -> int = area(width: 2, heigth: 3)
+         r#"
+ func area(width: int, height: int) -> int = width * height
+ func one() -> int = area(width: 2, height: 3)
++"#,
++    ),
++    warning(
++        "call.unnamed",
++        "Nobody sees what is `true`",
++        "In `save(\"notes\", true)`, only the declaration of `save` says what is true. With the name of the parameter in front, everybody who reads the call sees it. The arguments behind it need their names then, too. Where `true` or `false` is the only argument, the name of the function says enough, as in `set_bold(true)`. And in a list or map that is written out, structs and cases are the rows of a table, which need no names.",
++        r#"
++func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "new $name" }
++func again() -> string = save("notes", true)
++"#,
++        r#"
++func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "new $name" }
++func again() -> string = save("notes", overwrite: true)
+ "#,
+     ),
+     error(
+diff --git a/crates/mosaic_check/src/themes/shades.rs b/crates/mosaic_check/src/themes/shades.rs
+index 9e08ea7e6b..0851deaaae 100644
+--- a/crates/mosaic_check/src/themes/shades.rs
++++ b/crates/mosaic_check/src/themes/shades.rs
+@@ -239,7 +239,7 @@ impl<'a> Checker<'a> {
+         let shown = self.theme_shown(theme);
+         let front = self.token_name(shade.front);
+         let package = self.modules[shade.module].package;
+-        let is_own = self.project.root().is_none_or(|root| root == package);
++        let is_own = self.is_own(shade.module);
+         let at = shade.behind.span;
+         let place = match (is_own, self.giver(theme, from)) {
+             (true, _) => at,
+diff --git a/crates/mosaic_check/tests/cases/control.txt b/crates/mosaic_check/tests/cases/control.txt
+index 27f3d2fee1..fa564a1c0c 100644
+--- a/crates/mosaic_check/tests/cases/control.txt
++++ b/crates/mosaic_check/tests/cases/control.txt
+@@ -654,6 +654,8 @@ func c(todo: Todo) -> string {
+ }
+ >> warning statement.lost_change 10:5 `todo.done = true`: nothing reads `todo` after this, so the change is lost
+ >>   8:9 `todo`: this is a copy, and what it was copied from stays as it is
++>> warning call.unnamed 12:37 `false`: nobody sees here that `false` is `done`
++>>   fix (certain): name them `done` and `tags`: 12:37 `` -> `done: `, 12:44 `` -> `tags: `
+ >> warning statement.lost_change 13:3 `new.finish()`: nothing reads `new` after this, so the change is lost
+ >> warning statement.lost_change 15:20 `count += 1`: nothing reads `count` after this, so the change is lost
+ >> warning statement.lost_change 26:3 `n = 5`: nothing reads `n` after this, so the change is lost
+diff --git a/crates/mosaic_check/tests/cases/crosswise.txt b/crates/mosaic_check/tests/cases/crosswise.txt
+new file mode 100644
+index 0000000000..a5b5d71016
+--- /dev/null
++++ b/crates/mosaic_check/tests/cases/crosswise.txt
+@@ -0,0 +1,218 @@
++Arguments that carry the names of each other's parameters.
++
++## names the wrong way round
++struct Box { width: int, height: int, inner: Box2? = none }
++struct Box2 { width: int, height: int }
++func area(width: int, height: int) -> int = width - height
++func a(width: int, height: int) -> int = area(height, width)
++func b(of: Box) -> int = area(of.height, (of.width))
++func c(of: List<Box>, height: int) -> int = area(of[0].height, of[1].width) + area(height, of[0].width)
++func d(of: Box) -> int? { let inner = of.inner; return if let i = inner { area(i.height, i.width) } else { none } }
++func e(width: int?, height: int?) -> int = maybe(height, width)
++func f(of: Box) -> int = maybe(of.inner?.height, of.inner?.width)
++func maybe(width: int?, height: int?) -> int = (width ?? 0) - (height ?? 0)
++>> warning call.swapped 4:47 `height, width`: `height` goes to `width`, and `width` to `height`
++>>   fix (likely): swap them: 4:55 `width` -> `height`, 4:47 `height` -> `width`
++>>   fix (likely): write the names, if it is meant: 4:47 `` -> `width: `, 4:55 `` -> `height: `
++>> warning call.swapped 5:31 `of.height, (of.width)`: `height` goes to `width`, and `width` to `height`
++>>   fix (likely): swap them: 5:42 `(of.width)` -> `of.height`, 5:31 `of.height` -> `(of.width)`
++>>   fix (likely): write the names, if it is meant: 5:31 `` -> `width: `, 5:42 `` -> `height: `
++>> warning call.swapped 6:50 `of[0].height, of[1].width`: `height` goes to `width`, and `width` to `height`
++>>   fix (likely): swap them: 6:64 `of[1].width` -> `of[0].height`, 6:50 `of[0].height` -> `of[1].width`
++>>   fix (likely): write the names, if it is meant: 6:50 `` -> `width: `, 6:64 `` -> `height: `
++>> warning call.swapped 6:84 `height, of[0].width`: `height` goes to `width`, and `width` to `height`
++>>   fix (likely): swap them: 6:92 `of[0].width` -> `height`, 6:84 `height` -> `of[0].width`
++>>   fix (likely): write the names, if it is meant: 6:84 `` -> `width: `, 6:92 `` -> `height: `
++>> warning call.swapped 7:80 `i.height, i.width`: `height` goes to `width`, and `width` to `height`
++>>   fix (likely): swap them: 7:90 `i.width` -> `i.height`, 7:80 `i.height` -> `i.width`
++>>   fix (likely): write the names, if it is meant: 7:80 `` -> `width: `, 7:90 `` -> `height: `
++>> warning call.swapped 8:50 `height, width`: `height` goes to `width`, and `width` to `height`
++>>   fix (likely): swap them: 8:58 `width` -> `height`, 8:50 `height` -> `width`
++>>   fix (likely): write the names, if it is meant: 8:50 `` -> `width: `, 8:58 `` -> `height: `
++>> warning call.swapped 9:32 `of.inner?.height, of.inner?.width`: `height` goes to `width`, and `width` to `height`
++>>   fix (likely): swap them: 9:50 `of.inner?.width` -> `of.inner?.height`, 9:32 `of.inner?.height` -> `of.inner?.width`
++>>   fix (likely): write the names, if it is meant: 9:32 `` -> `width: `, 9:50 `` -> `height: `
++
++## one side alone, and other names
++func area(width: int, height: int) -> int = width - height
++struct Box { width: int, height: int }
++func a(height: int) -> int = area(height, 3)
++func b(width: int, h: int) -> int = area(h, width)
++func c(width: int, height: int) -> int = area(height, height) + area(width, height) + area(-height, width) + area(height + 0, width)
++func d(width: int, height: int) -> int = area(width: height, height: width) + area(height, height: width)
++func e(height: Box, width: Box) -> int = area(height.width, width.height)
++
++## a ring of three, and two rings
++func three(a: int, b: int, c: int) -> int = a - b * c
++func four(a: int, b: int, c: int, d: int) -> int = a - b * c / d
++func u(a: int, b: int, c: int) -> int = three(c, a, b) + three(b, c, a) + three(a, c, b)
++func v(a: int, b: int, c: int, d: int) -> int = four(b, a, d, c) + four(b, a, 1, c) + four(d, c, b, a) + four(b, c, a, a)
++>> warning call.swapped 3:47 `c, a, b`: `c` goes to `a`, `a` to `b`, and `b` to `c`
++>>   fix (likely): put them in the order of the names: 3:53 `b` -> `c`, 3:47 `c` -> `a`, 3:50 `a` -> `b`
++>>   fix (likely): write the names, if it is meant: 3:47 `` -> `a: `, 3:50 `` -> `b: `, 3:53 `` -> `c: `
++>> warning call.swapped 3:64 `b, c, a`: `b` goes to `a`, `c` to `b`, and `a` to `c`
++>>   fix (likely): put them in the order of the names: 3:67 `c` -> `b`, 3:70 `a` -> `c`, 3:64 `b` -> `a`
++>>   fix (likely): write the names, if it is meant: 3:64 `` -> `a: `, 3:67 `` -> `b: `, 3:70 `` -> `c: `
++>> warning call.swapped 3:84 `c, b`: `c` goes to `b`, and `b` to `c`
++>>   fix (likely): swap them: 3:87 `b` -> `c`, 3:84 `c` -> `b`
++>>   fix (likely): write the names, if it is meant: 3:84 `` -> `b: `, 3:87 `` -> `c: `
++>> warning call.swapped 4:54 `b, a, d, c`: `b` goes to `a`, `a` to `b`, `d` to `c`, and `c` to `d`
++>>   fix (likely): put them in the order of the names: 4:57 `a` -> `b`, 4:54 `b` -> `a`, 4:63 `c` -> `d`, 4:60 `d` -> `c`
++>>   fix (likely): write the names, if it is meant: 4:54 `` -> `a: `, 4:57 `` -> `b: `, 4:60 `` -> `c: `, 4:63 `` -> `d: `
++>> warning call.swapped 4:73 `b, a`: `b` goes to `a`, and `a` to `b`
++>>   fix (likely): swap them: 4:76 `a` -> `b`, 4:73 `b` -> `a`
++>>   fix (likely): write the names, if it is meant: 4:73 `` -> `a: `, 4:76 `` -> `b: `, 4:79 `` -> `c: `, 4:82 `` -> `d: `
++>> warning call.swapped 4:92 `d, c, b, a`: `d` goes to `a`, `c` to `b`, `b` to `c`, and `a` to `d`
++>>   fix (likely): put them in the order of the names: 4:101 `a` -> `d`, 4:98 `b` -> `c`, 4:95 `c` -> `b`, 4:92 `d` -> `a`
++>>   fix (likely): write the names, if it is meant: 4:92 `` -> `a: `, 4:95 `` -> `b: `, 4:98 `` -> `c: `, 4:101 `` -> `d: `
++>> warning call.swapped 4:111 `b, c, a`: `b` goes to `a`, `c` to `b`, and `a` to `c`
++>>   fix (likely): put them in the order of the names: 4:114 `c` -> `b`, 4:117 `a` -> `c`, 4:111 `b` -> `a`
++>>   fix (likely): write the names, if it is meant: 4:111 `` -> `a: `, 4:114 `` -> `b: `, 4:117 `` -> `c: `, 4:120 `` -> `d: `
++
++## with defaults, arguments behind them, and names
++func area(width: int, height: int, by: int = 2, also: int = 1) -> int = width - height * by - also
++func a(width: int, height: int, by: int) -> int = area(height, width, 3, 4) + area(height, width, also: 3) + area(1, by, height)
++>> warning call.swapped 2:56 `height, width`: `height` goes to `width`, and `width` to `height`
++>>   fix (likely): swap them: 2:64 `width` -> `height`, 2:56 `height` -> `width`
++>>   fix (likely): write the names, if it is meant: 2:56 `` -> `width: `, 2:64 `` -> `height: `, 2:71 `` -> `by: `, 2:74 `` -> `also: `
++>> warning call.swapped 2:84 `height, width`: `height` goes to `width`, and `width` to `height`
++>>   fix (likely): swap them: 2:92 `width` -> `height`, 2:84 `height` -> `width`
++>>   fix (likely): write the names, if it is meant: 2:84 `` -> `width: `, 2:92 `` -> `height: `
++>> warning call.swapped 2:118 `by, height`: `by` goes to `height`, and `height` to `by`
++>>   fix (likely): swap them: 2:122 `height` -> `by`, 2:118 `by` -> `height`
++>>   fix (likely): write the names, if it is meant: 2:118 `` -> `height: `, 2:122 `` -> `by: `
++
++## everything that has names
++struct Span { from: int, to: int }
++enum Step { case move(from: int, to: int); case jump(int, int); case mixed(from: int, to: int, int) }
++extend int {
++  func between(from: int, to: int) -> bool = self >= from && self < to
++  mutating func fit(from: int, to: int) { self = if self < from { from } else { to } }
++}
++extern c "./lines.h" { func line(from: int, to: int) -> int }
++service lines { func draw(from: int, to: int) { } }
++kernel mix(from: uint8, to: uint8) -> uint8 { reference { return if from > to { from } else { to } } }
++component Lines {
++  property from: int
++  property to: int
++  consume lines
++  event moved(from: int, to: int)
++  Button("a", on click => { lines.draw(to, from); moved(to, from) })
++}
++func a(from: int, to: int) -> Span = Span(to, from)
++func b(from: int, to: int) -> Step = .move(to, from)
++func c(from: int, to: int) -> Step = .jump(to, from)
++func d(from: int, to: int) -> Step = .mixed(to, from, 3)
++func e(from: int, to: int) -> int { var x = 3; x.fit(to, from); return if x.between(to, from) { x } else { 0 } }
++func f(from: List<uint8>, to: List<uint8>) -> List<uint8> = mix.over(to, from)
++func g(act: (int, int) -> int, from: int, to: int) -> int = act(to, from)
++func h(from: int, to: int) -> List<Span> = [Span(to, from)]
++func i(from: int, to: int) -> int needs { } = line(to, from)
++>> warning call.swapped 15:40 `to, from`: `to` goes to `from`, and `from` to `to`
++>>   fix (likely): swap them: 15:44 `from` -> `to`, 15:40 `to` -> `from`
++>>   fix (likely): write the names, if it is meant: 15:40 `` -> `from: `, 15:44 `` -> `to: `
++>> warning call.swapped 15:57 `to, from`: `to` goes to `from`, and `from` to `to`
++>>   fix (likely): swap them: 15:61 `from` -> `to`, 15:57 `to` -> `from`
++>>   fix (likely): write the names, if it is meant: 15:57 `` -> `from: `, 15:61 `` -> `to: `
++>> warning call.swapped 17:43 `to, from`: `to` goes to `from`, and `from` to `to`
++>>   fix (likely): swap them: 17:47 `from` -> `to`, 17:43 `to` -> `from`
++>>   fix (likely): write the names, if it is meant: 17:43 `` -> `from: `, 17:47 `` -> `to: `
++>> warning call.swapped 18:44 `to, from`: `to` goes to `from`, and `from` to `to`
++>>   fix (likely): swap them: 18:48 `from` -> `to`, 18:44 `to` -> `from`
++>>   fix (likely): write the names, if it is meant: 18:44 `` -> `from: `, 18:48 `` -> `to: `
++>> warning call.swapped 21:54 `to, from`: `to` goes to `from`, and `from` to `to`
++>>   fix (likely): swap them: 21:58 `from` -> `to`, 21:54 `to` -> `from`
++>>   fix (likely): write the names, if it is meant: 21:54 `` -> `from: `, 21:58 `` -> `to: `
++>> warning call.swapped 21:85 `to, from`: `to` goes to `from`, and `from` to `to`
++>>   fix (likely): swap them: 21:89 `from` -> `to`, 21:85 `to` -> `from`
++>>   fix (likely): write the names, if it is meant: 21:85 `` -> `from: `, 21:89 `` -> `to: `
++>> warning call.swapped 22:70 `to, from`: `to` goes to `from`, and `from` to `to`
++>>   fix (likely): swap them: 22:74 `from` -> `to`, 22:70 `to` -> `from`
++>>   fix (likely): write the names, if it is meant: 22:70 `` -> `from: `, 22:74 `` -> `to: `
++>> warning call.swapped 24:50 `to, from`: `to` goes to `from`, and `from` to `to`
++>>   fix (likely): swap them: 24:54 `from` -> `to`, 24:50 `to` -> `from`
++>>   fix (likely): write the names, if it is meant: 24:50 `` -> `from: `, 24:54 `` -> `to: `
++>> warning call.swapped 25:52 `to, from`: `to` goes to `from`, and `from` to `to`
++>>   fix (likely): swap them: 25:56 `from` -> `to`, 25:52 `to` -> `from`
++>>   fix (likely): write the names, if it is meant: 25:52 `` -> `from: `, 25:56 `` -> `to: `
++
++## only where the other way fits, too
++func take(count: int, limit: int?) -> int = if let some = limit { some } else { count }
++func pair<A, B>(first: A, second: B) -> (A, B) = (first, second)
++func a(count: int?, limit: int) -> int = take(limit, count)
++func b(count: int, limit: int) -> int = take(limit, count)
++func c(first: int, second: string) -> (string, int) = pair(second, first)
++func d(first: int, second: int) -> (int, int) = pair(second, first)
++>> warning call.swapped 4:46 `limit, count`: `limit` goes to `count`, and `count` to `limit`
++>>   fix (likely): swap them: 4:53 `count` -> `limit`, 4:46 `limit` -> `count`
++>>   fix (likely): write the names, if it is meant: 4:46 `` -> `count: `, 4:53 `` -> `limit: `
++>> warning call.swapped 6:54 `second, first`: `second` goes to `first`, and `first` to `second`
++>>   fix (likely): swap them: 6:62 `first` -> `second`, 6:54 `second` -> `first`
++>>   fix (likely): write the names, if it is meant: 6:54 `` -> `first: `, 6:62 `` -> `second: `
++
++## the body of the function itself, and of the type
++func area(width: int, height: int) -> int {
++  if height > width { return area(height, width) }
++  return [1].map(x => area(height, width) + x).sum()
++}
++struct Step {
++  before: int
++  after: int
++  computed back: Step = Step(after, before)
++  func turned() -> Turn = .left(second, first)
++  computed first: int = before
++  computed second: int = after
++}
++extend Step { func again() -> Step = Step(after, before) }
++enum Turn {
++  case left(first: int, second: int)
++  func other() -> Turn = match self { case .left(first, second) => .left(second, first) }
++}
++func outside(before: int, after: int) -> Step = Step(after, before)
++>> warning call.swapped 9:33 `second, first`: `second` goes to `first`, and `first` to `second`
++>>   fix (likely): swap them: 9:41 `first` -> `second`, 9:33 `second` -> `first`
++>>   fix (likely): write the names, if it is meant: 9:33 `` -> `first: `, 9:41 `` -> `second: `
++>> warning call.swapped 18:54 `after, before`: `after` goes to `before`, and `before` to `after`
++>>   fix (likely): swap them: 18:61 `before` -> `after`, 18:54 `after` -> `before`
++>>   fix (likely): write the names, if it is meant: 18:54 `` -> `before: `, 18:61 `` -> `after: `
++
++## both ways in one body
++func on_one_side(a1: int, a2: int, b1: int, b2: int) -> bool = (a1 - b1) * (a2 - b2) > 0
++func crosses(a1: int, a2: int, b1: int, b2: int) -> bool = !on_one_side(a1, a2, b1, b2) && !on_one_side(b1, b2, a1, a2)
++func turned(a1: int, a2: int, b1: int, b2: int) -> bool {
++  let one = on_one_side(b1, b2, a1, a2)
++  return one || on_one_side(a1: a1, a2: a2, b2: b2, b1: b1)
++}
++func half(a1: int, a2: int, b1: int, b2: int) -> bool = on_one_side(b1, b2, a1, a2) || on_one_side(a1, a2, 0, 0)
++func other(a1: int, a2: int, b1: int, b2: int) -> bool = on_one_side(b1, b2, a1, a2)
++>> warning call.swapped 7:69 `b1, b2, a1, a2`: `b1` goes to `a1`, `b2` to `a2`, `a1` to `b1`, and `a2` to `b2`
++>>   fix (likely): put them in the order of the names: 7:77 `a1` -> `b1`, 7:81 `a2` -> `b2`, 7:69 `b1` -> `a1`, 7:73 `b2` -> `a2`
++>>   fix (likely): write the names, if it is meant: 7:69 `` -> `a1: `, 7:73 `` -> `a2: `, 7:77 `` -> `b1: `, 7:81 `` -> `b2: `
++>> warning call.swapped 8:70 `b1, b2, a1, a2`: `b1` goes to `a1`, `b2` to `a2`, `a1` to `b1`, and `a2` to `b2`
++>>   fix (likely): put them in the order of the names: 8:78 `a1` -> `b1`, 8:82 `a2` -> `b2`, 8:70 `b1` -> `a1`, 8:74 `b2` -> `a2`
++>>   fix (likely): write the names, if it is meant: 8:70 `` -> `a1: `, 8:74 `` -> `a2: `, 8:78 `` -> `b1: `, 8:82 `` -> `b2: `
++
++## a lambda that turns its parameters
++struct Item { size: int }
++func by_size(a: Item, b: Item) -> Order = a.size.compare(b.size)
++func area(width: int, height: int) -> int = width - height
++func all(xs: List<Item>, act: ((int, int) -> int) -> int) -> List<Item> = if act((height, width) => area(height, width)) > 0 { xs.sorted_with((a, b) => by_size(b, a)) } else { xs.sorted_with((b, a) => by_size(b, a)) }
++>> warning call.swapped 4:106 `height, width`: `height` goes to `width`, and `width` to `height`
++>>   fix (likely): swap them: 4:114 `width` -> `height`, 4:106 `height` -> `width`
++>>   fix (likely): write the names, if it is meant: 4:106 `` -> `width: `, 4:114 `` -> `height: `
++>> warning call.swapped 4:210 `b, a`: `b` goes to `a`, and `a` to `b`
++>>   fix (likely): swap them: 4:213 `a` -> `b`, 4:210 `b` -> `a`
++>>   fix (likely): write the names, if it is meant: 4:210 `` -> `a: `, 4:213 `` -> `b: `
++
++## mistakes come first
++func area(width: int, height: int) -> int = width - height
++func both(width: int, height: string) -> int = width + height.count
++func a(width: int, height: int) -> int = area(height, width, 3)
++func b(width: string, height: int) -> int = area(height, width)
++func c(width: int, height: string) -> int = both(height, width)
++>> call.arguments 3:62 `3`: `area` takes 2 arguments, and is given 3
++>>   note: its parameters: `width: int`, `height: int`
++>> type.mismatch 4:58 `width`: this is a `string`, and an `int` is expected
++>>   note: `int.parse(width)` reads a number, and gives `none` for other texts
++>> type.mismatch 5:50 `height`: `both` takes `width` before `height`
++>>   fix (certain): put them in this order: 5:50 `height` -> `width`, 5:58 `width` -> `height`
+diff --git a/crates/mosaic_check/tests/cases/events.txt b/crates/mosaic_check/tests/cases/events.txt
+index 5d59063683..ccbf57060a 100644
+--- a/crates/mosaic_check/tests/cases/events.txt
++++ b/crates/mosaic_check/tests/cases/events.txt
+@@ -104,6 +104,8 @@ component Page {
+ >>   fields.mos `change`: declared here
+ >>   note: `change` brings the new value, and nothing stores it
+ >>   fix (likely): let it change `name`: 5:37 `` -> `bind `
++>> warning call.unnamed 13:29 `false`: nobody sees here that `false` is `done`
++>>   fix (certain): name it `done`: 13:29 `` -> `done: `
+ >> event.unhandled 17:5 `TextField`: nothing here handles the event `change` of `TextField`
+ >>   fields.mos `change`: declared here
+ >>   note: `change` brings the new value, and nothing stores it
+diff --git a/crates/mosaic_check/tests/cases/generics.txt b/crates/mosaic_check/tests/cases/generics.txt
+index b39ba0cf10..c62b8e2060 100644
+--- a/crates/mosaic_check/tests/cases/generics.txt
++++ b/crates/mosaic_check/tests/cases/generics.txt
+@@ -122,9 +122,15 @@ const c: int? = pick(true, 1, none)
+ const d = pick(true, 1, 2.5)
+ const e = pick(true, "a", 1)
+ const f = pick(true, none, none)
++>> warning call.unnamed 2:23 `true`: nobody sees here that `true` is `ok`
++>>   fix (certain): name them `ok`, `a` and `b`: 2:23 `` -> `ok: `, 2:29 `` -> `a: `, 2:32 `` -> `b: `
++>> warning call.unnamed 3:29 `true`: nobody sees here that `true` is `ok`
++>>   fix (certain): name them `ok`, `a` and `b`: 3:29 `` -> `ok: `, 3:35 `` -> `a: `, 3:40 `` -> `b: `
+ >> type.mismatch 4:31 `none`: an `int` is always there, so it can't be `none`
+ >>   note: `int?` is the type of an `int` or `none`
+ >>   fix (likely): write the type: `pick<int?>(…)`: 4:21 `` -> `<int?>`
++>> warning call.unnamed 5:16 `true`: nobody sees here that `true` is `ok`
++>>   fix (certain): name them `ok`, `a` and `b`: 5:16 `` -> `ok: `, 5:22 `` -> `a: `, 5:25 `` -> `b: `
+ >> type.mismatch 6:27 `1`: this is an `int`, and a `string` is expected
+ >>   fix (likely): write it as a text: 6:27 `1` -> `"1"`
+ >> type.unknown 7:22 `none`: nothing here says which type `none` has
+diff --git a/crates/mosaic_check/tests/cases/private.txt b/crates/mosaic_check/tests/cases/private.txt
+index b9276a3380..1f45c8dbf5 100644
+--- a/crates/mosaic_check/tests/cases/private.txt
++++ b/crates/mosaic_check/tests/cases/private.txt
+@@ -93,6 +93,8 @@ export struct Box<T> {
+ >> type.mismatch 5:30 `3`: this is an `int`, and a `bool` is expected
+ >> export.private_member 6:30 `seen`: `seen` of `Page` is private, so only the module `a` knows it
+ >>   a.mos:7:11 `seen`: declared here
++>> warning call.unnamed 7:30 `true`: nobody sees here that `true` is `wide`
++>>   fix (certain): name it `wide`: 7:30 `` -> `wide: `
+ >> call.arguments 10:25 `)`: `Page` also needs `title: string`
+ >>   a.mos:6:3 `title`: declared here
+ >> export.private_member 11:41 `seen`: `seen` of `Page` is private, so only the module `a` knows it
+diff --git a/crates/mosaic_check/tests/cases/unnamed.txt b/crates/mosaic_check/tests/cases/unnamed.txt
+new file mode 100644
+index 0000000000..a301da415b
+--- /dev/null
++++ b/crates/mosaic_check/tests/cases/unnamed.txt
+@@ -0,0 +1,186 @@
++Arguments that are right, and whose names are missed: a bare `true` or `false`.
++
++## a bare true beside another argument
++func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "new $name" }
++func sure(name: string, answer: bool?) -> string = if answer ?? false { name } else { "" }
++func a() -> string = save("a", true)
++func b() -> string = save("a", (false))
++func c() -> string = sure("a", true)
++func d() -> string = save("a", overwrite: true)
++func e(is_new: bool) -> string = save("a", is_new) + save("a", !is_new) + save("a", is_new == true)
++func f() -> string = sure("a", none)
++>> warning call.unnamed 3:32 `true`: nobody sees here that `true` is `overwrite`
++>>   fix (certain): name it `overwrite`: 3:32 `` -> `overwrite: `
++>> warning call.unnamed 4:32 `(false)`: nobody sees here that `false` is `overwrite`
++>>   fix (certain): name it `overwrite`: 4:32 `` -> `overwrite: `
++>> warning call.unnamed 5:32 `true`: nobody sees here that `true` is `answer`
++>>   fix (certain): name it `answer`: 5:32 `` -> `answer: `
++
++## the only argument
++struct Pen { bold: bool = false, wide: bool = false }
++extend Pen { func set_bold(on: bool) -> Pen = with(bold: on) }
++func a() -> Pen = Pen(true)
++func b() -> Pen = Pen().set_bold(true)
++
++## one warning for a call, and names for all that follow
++func show(text: string, loud: bool, size: px = 3px, wrap: bool = false, change: (string) -> string = t => t) -> string = if loud && wrap && size > 1px { change(text) } else { text }
++func a() -> string = show("a", true, 4px, false)
++func b() -> string = show("a", true, 4px, wrap: true)
++func c() -> string = show("a", true, 4px, false, t => t + "b")
++func d() -> string = show("a", false, 4px)
++>> warning call.unnamed 2:32 `true`: nobody sees here that `true` is `loud` and `false` is `wrap`
++>>   fix (certain): name them `loud`, `size` and `wrap`: 2:32 `` -> `loud: `, 2:38 `` -> `size: `, 2:43 `` -> `wrap: `
++>> warning call.unnamed 3:32 `true`: nobody sees here that `true` is `loud`
++>>   fix (certain): name them `loud` and `size`: 3:32 `` -> `loud: `, 3:38 `` -> `size: `
++>> warning call.unnamed 4:32 `true`: nobody sees here that `true` is `loud` and `false` is `wrap`
++>>   fix (certain): name them `loud`, `size`, `wrap` and `change`: 4:32 `` -> `loud: `, 4:38 `` -> `size: `, 4:43 `` -> `wrap: `, 4:50 `` -> `change: `
++>> warning call.unnamed 5:32 `false`: nobody sees here that `false` is `loud`
++>>   fix (certain): name them `loud` and `size`: 5:32 `` -> `loud: `, 5:39 `` -> `size: `
++
++## a call over several lines, with comments
++func save(name: string, overwrite: bool, done: (string) -> string) -> string = if overwrite { done(name) } else { name }
++func a() -> string = save(
++  "a", // the name
++  /* sure */ true,
++  // then
++  name => {
++    return name
++  },
++)
++>> warning call.unnamed 4:14 `true`: nobody sees here that `true` is `overwrite`
++>>   fix (certain): name them `overwrite` and `done`: 4:14 `` -> `overwrite: `, 6:3 `` -> `done: `
++
++## a type parameter that is bool
++struct Pair<A, B> { first: A, second: B }
++func a() -> List<bool> = List.filled(9, false)
++func b() -> Pair<int, bool> = Pair(1, true)
++func c(all: List<bool>) -> bool = all.fold(true, (a, b) => a && b)
++func d() -> List<bool> {
++  var all = [true]
++  all.push(true)
++  all.insert(false, 0)
++  return all
++}
++
++## everything that has names
++struct Row { name: string, done: bool }
++enum Step { case walk(far: int, fast: bool); case rest }
++extend Row {
++  func marked(by: string, done: bool) -> Row = with(name: name + by, done: done)
++  static func made(name: string, done: bool) -> Row = Row(name, done)
++  mutating func mark(name: string, done: bool) { self = Row(name, done) }
++}
++trait Marked { func marked_as(name: string, done: bool) -> string }
++extend int: Marked { func marked_as(name: string, done: bool) -> string = "$self$name$done" }
++func a() -> Row = Row("a", true)
++func b() -> Step = .walk(3, true)
++func c() -> Row = Row(name: "a", done: false).marked("b", true)
++func d() -> Row = Row.made("a", true)
++func e() -> string = 3.marked_as("a", true)
++func f() -> Row {
++  var row = Row("a", done: false)
++  row.mark("b", true)
++  return row
++}
++func g(self_made: Row) -> Row = self_made.with(done: true, name: "a")
++>> warning call.unnamed 10:28 `true`: nobody sees here that `true` is `done`
++>>   fix (certain): name it `done`: 10:28 `` -> `done: `
++>> warning call.unnamed 11:29 `true`: nobody sees here that `true` is `fast`
++>>   fix (certain): name it `fast`: 11:29 `` -> `fast: `
++>> warning call.unnamed 12:59 `true`: nobody sees here that `true` is `done`
++>>   fix (certain): name it `done`: 12:59 `` -> `done: `
++>> warning call.unnamed 13:33 `true`: nobody sees here that `true` is `done`
++>>   fix (certain): name it `done`: 13:33 `` -> `done: `
++>> warning call.unnamed 14:39 `true`: nobody sees here that `true` is `done`
++>>   fix (certain): name it `done`: 14:39 `` -> `done: `
++>> warning call.unnamed 17:17 `true`: nobody sees here that `true` is `done`
++>>   fix (certain): name it `done`: 17:17 `` -> `done: `
++
++## the library, services and events
++import json
++extern c "./marks.h" { func mark(at: int, on: bool) -> int }
++service marks { func set(at: int, on: bool) }
++component Row {
++  event change(at: int, on: bool)
++  consume marks
++  Button("a", on click => { marks.set(1, true); change(1, false) })
++}
++func a() -> string = json.encode([1, 2], true)
++func b() -> int needs { } = mark(1, true)
++>> warning call.unnamed 7:42 `true`: nobody sees here that `true` is `on`
++>>   fix (certain): name it `on`: 7:42 `` -> `on: `
++>> warning call.unnamed 7:59 `false`: nobody sees here that `false` is `on`
++>>   fix (certain): name it `on`: 7:59 `` -> `on: `
++>> warning call.unnamed 9:42 `true`: nobody sees here that `true` is `pretty`
++>>   fix (certain): name it `pretty`: 9:42 `` -> `pretty: `
++>> warning call.unnamed 10:37 `true`: nobody sees here that `true` is `on`
++>>   fix (certain): name it `on`: 10:37 `` -> `on: `
++
++## templates, kernels and what implements a service
++template Tag(size: px, active: bool) for Row {
++  when active { set width = size }
++}
++component Tags { Row(use Tag(30px, true)) { "a" } }
++kernel chosen(a: uint8, on: bool) -> uint8 { reference { return if on { a } else { 0 } } }
++func b(all: List<uint8>) -> List<uint8> = chosen.over(all, true)
++service store { func get(name: string) -> string }
++service Memory for store {
++  property prefix: string
++  property loud: bool
++  func get(name: string) -> string = if loud { prefix + name } else { name }
++}
++app A { provide store = Memory("a", true); window Main { Tags() } }
++>> warning call.unnamed 4:36 `true`: nobody sees here that `true` is `active`
++>>   fix (certain): name it `active`: 4:36 `` -> `active: `
++>> warning name.unused 6:6 `b`: nothing in this program uses the function `b`
++>>   fix (likely): remove it: 6:1 `func b(all: List<uint8>) -> List<uint8> = chosen.over(all, true)…` -> ``
++>> warning call.unnamed 6:60 `true`: nobody sees here that `true` is `on`
++>>   fix (certain): name it `on`: 6:60 `` -> `on: `
++>> warning call.unnamed 13:37 `true`: nobody sees here that `true` is `loud`
++>>   fix (certain): name it `loud`: 13:37 `` -> `loud: `
++
++## where nothing has a name
++enum Step { case walk(int, bool); case run(far: int, bool); case swim(far: bool, int) }
++func a(act: (int, bool) -> int) -> int = act(1, true)
++func b() -> (int, bool) = (1, true)
++func c() -> List<Step> { let walk: Step = .walk(1, true); let run: Step = .run(1, true); let swim: Step = .swim(true, 1); return [walk, run, swim] }
++func d(step: Step) -> bool = match step { case .walk(1, true) => true; case .swim(false, 2) => true; case _ => false }
++
++## rows of a table
++struct Cell { width: int, fixed: bool }
++struct Row { name: string, done: bool, cell: Cell = Cell(1, fixed: true), more: List<Cell> = [] }
++enum Step { case walk(far: int, fast: bool); case rest(Row) }
++func made(name: string, done: bool, cell: Cell = Cell(1, fixed: false)) -> Row = Row(name, done, cell)
++const rows = [Row("a", true), Row("b", false, Cell(1, false)), (Row("c", true, more: [Cell(2, true)]))]
++const steps: List<Step> = [.walk(1, true), .rest(Row("a", false))]
++const by_name: Map<string, Row> = ["a": Row("a", true), "b": made("b", true)]
++const calls = [made("a", true), made("b", done: true, cell: Cell(1, false))]
++const inside = [Row("a", true, made("b", true, Cell(3, true)).cell)]
++const further = [Row("a", true).with(name: "b")]
++const alone = Row("a", true)
++>> warning call.unnamed 7:72 `true`: nobody sees here that `true` is `done`
++>>   fix (certain): name it `done`: 7:72 `` -> `done: `
++>> warning call.unnamed 8:26 `true`: nobody sees here that `true` is `done`
++>>   fix (certain): name it `done`: 8:26 `` -> `done: `
++>> warning call.unnamed 8:69 `false`: nobody sees here that `false` is `fixed`
++>>   fix (certain): name it `fixed`: 8:69 `` -> `fixed: `
++>> warning call.unnamed 9:42 `true`: nobody sees here that `true` is `done`
++>>   fix (certain): name them `done` and `cell`: 9:42 `` -> `done: `, 9:48 `` -> `cell: `
++>> warning call.unnamed 10:27 `true`: nobody sees here that `true` is `done`
++>>   fix (certain): name it `done`: 10:27 `` -> `done: `
++>> warning call.unnamed 11:24 `true`: nobody sees here that `true` is `done`
++>>   fix (certain): name it `done`: 11:24 `` -> `done: `
++
++## only the mistake is said
++func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "new $name" }
++func a() -> string = save(3, true)
++func b() -> string = save("a", true, 3)
++func c() -> string = save(naem, true)
++func d() -> string = save(["a"].map(x => x + 1).join(""), true)
++>> type.mismatch 2:27 `3`: this is an `int`, and a `string` is expected
++>>   fix (likely): write it as a text: 2:27 `3` -> `"3"`
++>> call.arguments 3:38 `3`: `save` takes 2 arguments, and is given 3
++>>   note: its parameters: `name: string`, `overwrite: bool`
++>> name.unknown 4:27 `naem`: there is no name `naem` here
++>> type.operator 5:42 `x + 1`: `+` doesn't work between a `string` and a number
++>>   note: other values go into a text with an interpolation: `"…${1}"`
+diff --git a/crates/mosaic_check/tests/certain.rs b/crates/mosaic_check/tests/certain.rs
+index 8c8d0a43a6..8bf324ddf7 100644
+--- a/crates/mosaic_check/tests/certain.rs
++++ b/crates/mosaic_check/tests/certain.rs
+@@ -130,9 +130,10 @@ fn converts(project: &Project, fix: &Fix) -> bool {
+         let words = new.split(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '%' | '.'));
+         let mut words = words.filter(|word| {
+             let unit = word.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+-            // In `.min()` and `.x`, the letters are a name.
++            // In `.min()` and `.x`, the letters are a name, and in `b: `, which goes in front of an argument.
+             let number = &word[..word.len() - unit.len()];
+-            let is_after_number = number.is_empty() && old(project, edit).is_empty();
++            let is_after_number =
++                number.is_empty() && old(project, edit).is_empty() && !new.ends_with(": ");
+             let share = number.parse::<f64>().ok().filter(|_| unit == "%");
+             let is_same = share.is_some_and(|s| old(project, edit).parse() == Ok(s / 100.0));
+             let has_number = is_after_number || number.contains(|c: char| c.is_ascii_digit());
+diff --git a/crates/mosaic_check/tests/certain.txt b/crates/mosaic_check/tests/certain.txt
+index 3acdb0e44e..07f6842c37 100644
+--- a/crates/mosaic_check/tests/certain.txt
++++ b/crates/mosaic_check/tests/certain.txt
+@@ -14,6 +14,10 @@ background.effect: do it here, without `…`
+ budget.form: turn it around
+ call.arguments: ask a list of them
+ call.not_callable: remove the parentheses
++call.unnamed: name it `…`
++call.unnamed: name them `…` and `…`
++call.unnamed: name them `…`, `…` and `…`
++call.unnamed: name them `…`, `…`, `…` and `…`
+ component.unknown_argument: handle the event
+ component.unknown_argument: name it `…`
+ component.unknown_argument: use `…`
+diff --git a/crates/mosaic_check/tests/library.rs b/crates/mosaic_check/tests/library.rs
+index dac1ae6aaa..f5f2e558c8 100644
+--- a/crates/mosaic_check/tests/library.rs
++++ b/crates/mosaic_check/tests/library.rs
+@@ -267,6 +267,32 @@ fn an_extend_changes_nothing_in_the_packages_below() {
+     );
+ }
+ 
++/// What a call could say better in a package that a program uses is for the authors of that package.
++#[test]
++fn names_that_other_packages_miss() {
++    let mut project = Project::new();
++    let main = project.add_package("main", "main/");
++    let boxes = project.add_package("boxes", "boxes/");
++    project.add_dependency(main, "boxes", boxes);
++    let own = "import boxes.{area, turned}\n\
++               func all(width: int, height: int) -> int = area(height, width, true) + turned(width, height)\n";
++    project.add_file(main, "main.mos", own);
++    let below = "export func area(width: int, height: int, full: bool) -> int = if full { width - height } else { 0 }\n\
++                 export func turned(width: int, height: int) -> int = area(height, width, true)\n";
++    project.add_file(boxes, "boxes.mos", below);
++    let found = check_all(&project).diagnostics;
++    let found = found
++        .iter()
++        .map(|d| (d.code, &*project.sources().file(d.span.file).path));
++    assert_eq!(
++        found.collect::<Vec<_>>(),
++        [
++            ("call.swapped", "main/main.mos"),
++            ("call.unnamed", "main/main.mos")
++        ]
++    );
++}
++
+ /// Something that can't be made is wrong once it is used. Until then, a program that needs all type arguments, such as the one of `sorted` in a
+ /// constant, is checked as if it weren't there, whether it belongs to the program or to a package that this uses.
+ #[test]
+diff --git a/crates/mosaic_fuzz/src/compare/check.rs b/crates/mosaic_fuzz/src/compare/check.rs
+index a84953f976..e6694b536f 100644
+--- a/crates/mosaic_fuzz/src/compare/check.rs
++++ b/crates/mosaic_fuzz/src/compare/check.rs
+@@ -204,8 +204,10 @@ pub(super) fn is_foreseen(source: &str, d: &Diagnostic) -> bool {
+         // Whether children fit is a question for the prover, and the generator doesn't know the
+         // answer. Nor does it know whether something reads a variable after its last change, whether
+         // the condition of a `watch` can become true, or whether a `watch` still waits after it has
+-        // changed what it watches, it drops results, and it sends events where the component is gone.
+-        "event.unheard"
++        // changed what it watches, it drops results, it sends events where the component is gone,
++        // and it gives `x.b` and `x.a` to a struct with the fields `a` and `b`.
++        "call.swapped"
++        | "event.unheard"
+         | "layout.overflow"
+         | "statement.lost_change"
+         | "statement.lost_error"
+diff --git a/crates/mosaic_fuzz/src/mistake/rules_types.txt b/crates/mosaic_fuzz/src/mistake/rules_types.txt
+index 4fc757c8b1..b8f8d62182 100644
+--- a/crates/mosaic_fuzz/src/mistake/rules_types.txt
++++ b/crates/mosaic_fuzz/src/mistake/rules_types.txt
+@@ -190,6 +190,12 @@ func bravo() -> int = «alpha(‹a¦b›: 1)»
+ === call.order
+ func alpha(a: int, b: int) -> int = a + b
+ func bravo() -> int = alpha(‹1¦a: 1›, «2»)
++=== call.swapped warning
++func alpha(a: int, b: int) -> int = a - b
++func bravo(a: int, b: int) -> int = alpha(‹a, b¦b, a›)
++=== call.unnamed warning
++func alpha(a: int, b: bool) -> int = if b { a } else { 0 }
++func bravo() -> int = alpha(1, ‹b: true¦true›)
+ === call.not_callable
+ const seventeen = 1
+ func alpha() -> int = ‹seventeen¦seventeen()›
+diff --git a/crates/mosaic_fuzz/src/print/expr.rs b/crates/mosaic_fuzz/src/print/expr.rs
+index a8803b5667..b50ccc9ae9 100644
+--- a/crates/mosaic_fuzz/src/print/expr.rs
++++ b/crates/mosaic_fuzz/src/print/expr.rs
+@@ -190,9 +190,15 @@ impl<'p> Printer<'p> {
+ 
+     /// Arguments in parentheses. `names` are those of the parameters.
+     pub(super) fn args(&mut self, args: &'p [Arg], params: &[Field]) {
++        // A bare `true` or `false` beside other arguments gets a warning, so it has its name, and
++        // then those behind it need theirs.
++        let is_bare = |arg: &Arg| matches!(arg.value.kind, Kind::Lit(Value::Bool(_), _));
++        let bare = args.iter().position(is_bare).unwrap_or(args.len());
++        let can_have = |arg: &Arg| params[arg.param].name.is_some();
++        let is_missed = args.len() > 1 && args[bare..].iter().all(can_have);
+         self.put("(");
+-        self.list(args, |p, arg| {
+-            if arg.named
++        self.list(args.iter().enumerate(), |p, (i, arg)| {
++            if (arg.named || is_missed && i >= bare)
+                 && let Some(name) = params[arg.param].name
+             {
+                 p.name(name);
+diff --git a/crates/mosaic_tools/src/fix/tests.rs b/crates/mosaic_tools/src/fix/tests.rs
+index baaf14756c..3ef90b1a42 100644
+--- a/crates/mosaic_tools/src/fix/tests.rs
++++ b/crates/mosaic_tools/src/fix/tests.rs
+@@ -113,6 +113,31 @@ fn likely_fixes_only_when_asked_for() {
+     );
+ }
+ 
++/// Everything behind a bare `true` gets its name too, comments stay where they are, and lines that get too long are broken.
++#[test]
++fn a_bare_true_gets_its_name() {
++    let text = r#"func save(name: string, overwrite: bool, change: (string) -> string) -> string =
++  if overwrite { change(name) } else { name }
++
++func again() -> string = save("the notes of yesterday evening", true, name => name.upper())
++
++func inside() -> string = save("a", true, name => save(name, false, x => x))
++
++func once() -> string = save(
++  "a", // the name
++  /* sure */ true,
++  // then
++  name => {
++    return name
++  },
++)
++"#;
++    let after = r#""#;
++    let (fixes, found) = fix_text(text, false);
++    assert_eq!(fixes.applied.len(), 4);
++    assert_eq!(found, after);
++}
++
+ #[test]
+ fn an_import_stays_while_there_are_errors() {
+     let files = [
+diff --git a/docs/design/language.md b/docs/design/language.md
+index 7201aa5aa8..706be2db1a 100644
+--- a/docs/design/language.md
++++ b/docs/design/language.md
+@@ -251,6 +251,8 @@ async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
+ - `while`, `break`, `continue`, `return`, `defer e` (runs when the enclosing block ends, after the result is computed, last first; it can't contain `return`, `?` or `await`).
+ - A function body is `= expression` or a block. A block needs `return` to give a value; the compiler offers a fix when it is missing.
+ - Parameters may have defaults, which can use tokens and names of the module but not other parameters. Arguments are positional or `name: value`; positional ones come first.
++  `save("a", true)` gives the warning `call.unnamed`, because nobody sees there what is true: `save("a", overwrite: true)`. A single argument is free, as in `set_bold(true)`, and so are structs and cases in a list or map that is written out, `[Todo("Pack", false)]`, which are the rows of a table.
++  `area(height, width)` for `func area(width: int, height: int)` gives `call.swapped`, because each argument has the name of the other's parameter. If that is meant, the names say so: `area(width: height, height: width)`. It is free in `area` itself, in a lambda `(a, b) => order(b, a)`, and beside the same call the straight way.
+ - Functions are pure unless they declare `needs { … }`, belong to a component or service, or are extern without `pure`.
+   Views, `computed`, `spec`, theme and default-value expressions may only call pure code. The first value of a `state` may also ask a service (`state today = clock.now()`), since it is evaluated once.
+ - Painting and arranging are pure, except that `paint` paints on its canvas and `arrange` calls `place`. A function with a parameter `Canvas` may paint on it without `needs`, and can be called only by those who have one: `func dot(canvas: Canvas)`.
+diff --git a/docs/guide/04-values.md b/docs/guide/04-values.md
+index cbc650bb80..3722a343c4 100644
+--- a/docs/guide/04-values.md
++++ b/docs/guide/04-values.md
+@@ -28,7 +28,7 @@ export component App {
+ 
+ A function says which kind of value it wants and which it gives: `(pages: int, per_day: int) -> int`. In a block, `return` gives the result. A function that is only one expression is written with `=`.
+ 
+-You may write the name of an argument, `per_day: 25`, and should when a number alone wouldn't say what it is. What stands behind `//` is a note for people, and Mosaic skips it.
++You may write the name of an argument, `per_day: 25`, and should when a number alone wouldn't say what it is. For a `true` or `false` beside other arguments, `mosaic check` asks for the name, because in `save("Emma", true)` nobody sees what is true. It also says so when two arguments look swapped. What stands behind `//` is a note for people, and Mosaic skips it.
+ 
+ ## Kinds of values
+ 
+diff --git a/spec/src/chapters/05-expressions.typ b/spec/src/chapters/05-expressions.typ
+index 89bae7143c..cb5bf2d4c0 100644
+--- a/spec/src/chapters/05-expressions.typ
++++ b/spec/src/chapters/05-expressions.typ
+@@ -233,6 +233,33 @@ A call `f(…)` calls a function, a function value, a member, a case or a type.
+ #error-rule("call.unknown_name")[No parameter has the name of an argument.]
+ #error-rule("call.order")[An argument without a name follows one with a name.]
+ #error-rule("call.not_callable")[Something is called that isn't a function, a case, a type or a component.]
++#error-rule("call.unnamed", severity: "warning")[A call has two or more arguments, and one without a name is the literal `true` or `false`, also in parentheses, for a parameter that is declared as `bool` or `bool?`. There is one warning for each call.]
++#error-rule("call.swapped", severity: "warning")[Two or more arguments without a name _lie crosswise_: each of them carries the name of the parameter of another one, in a ring, and would also fit that parameter. There is one warning for each call.]
++
++An argument _carries a name_ if it is one, or ends in the name of a member, also in parentheses and behind `?.`: `height`, `size.height` and `sizes[0]?.height` all carry `height`.
++In a ring of two, each has the name of the other's parameter: `area(height, width)` for `func area(width: int, height: int)`.
++
++Both warnings are given only in the package that is built, and only if nothing is wrong with the arguments. Neither is given for a call of a component, or if an argument without a name from the first of these on can't get one, because its parameter has none, as in a case without labels.
++
++`call.unnamed` isn't given for a _row of a table_: a call of a struct or a case that is itself an item of a list or a value of a map that is written out, and calls of structs and cases among its arguments. The declaration is the head of the table.
++
++`call.swapped` isn't given where it is meant:
++- in the body of the function that is called, and in the body or an `extend` of the type that is made;
++- for a call directly behind the `=>` of a lambda that turns its own parameters, which stand in the order of the function: `(a, b) => order(b, a)`;
++- if the same body also calls the function with the same arguments for the parameters whose names they carry.
++
++#example[
++```mosaic
++func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "new $name" }
++func area(width: int, height: int) -> string = "$width by $height"
++
++func notes() -> string = save("notes", overwrite: true)
++func turned(width: int, height: int) -> string = area(width: height, height: width)
++```
++```mosaic-part
++func notes() -> string = save("notes", true)                                      // warning call.unnamed
++func turned(width: int, height: int) -> string = area(height, width)              // warning call.swapped
++```]
+ 
+ #infer(
+   name: "T-Call",

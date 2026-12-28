@@ -9,7 +9,7 @@ These tables are made from the sources of the standard library by `spec/properti
 
 Every universal argument and every property of a built-in view, in alphabetical order.
 "Every view" means that the property is a universal argument (#sec("views-arguments")).
-"Affects" says what a change can alter: _layout_ is boxes and what is painted, _paint_ only what is painted, and _meaning_ neither.
+"Affects" says what a change can alter: _layout_ is boxes and what is painted, _paint_ only what is painted, and _meaning_ neither, except that `hover_only` and `modal` decide whether a layer and its scrim are shown.
 A property that _moves_ changes gradually when `animate` is set (#sec("views-motion")), and one that is _inherited_ passes to what is inside (#sec("style-precedence")).
 
 A default in slanted type isn't a value that a program could write. _unset_ means that the property has no effect. A default in `code` that is the name of a property means "whatever that property is".

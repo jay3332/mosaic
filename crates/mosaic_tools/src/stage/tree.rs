@@ -7,11 +7,8 @@ use std::fmt;
 
 use mosaic_abi::{NodeKind, Role};
 use mosaic_base::json::Json;
-use mosaic_base::{SourceMap, Span};
-use mosaic_interp::tools::Session;
-use mosaic_scene::{Called, Line, Place, Point, Size, Str};
-
-use super::{Play, Subject};
+use mosaic_live::{Place as Source, Spot, View};
+use mosaic_scene::{Line, NodeId, Place, Point, Scrolled, Size, Str};
 
 /// How many views in a row that the program makes at the same place are written as text, such as the rows of a long list. If there are
 /// only a few more, all are.
@@ -41,10 +38,13 @@ pub struct Tree {
 /// One view of a [`Tree`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct TreeLine {
-    /// Everything about it. As text, that is a line without an end.
+    /// Its number in the program, which means no other view as long as the program runs.
+    pub number: u64,
+    /// Everything about it. As text, that is a line without an end. Its node means nothing here, because programs count their views in ways
+    /// of their own.
     pub view: Line,
     /// Where the program makes it.
-    pub source: Option<Span>,
+    pub source: Option<Source>,
     /// The same thing in other places next to it, such as the lines of a grid.
     pub more: Option<More>,
 }
@@ -60,60 +60,40 @@ pub struct More {
 
 /// A line while it isn't decided yet what is left out.
 struct Draft {
+    number: u64,
     view: Line,
-    source: Option<Span>,
+    source: Option<Source>,
     /// The program makes it, or the file that somebody looks at.
     is_own: bool,
     is_left_out: bool,
 }
 
 impl Tree {
-    /// What the window of a stage shows now.
-    pub(super) fn of(session: &Session, play: &Play) -> Self {
-        let looked_at = match &play.subject {
-            Subject::Component { file, .. } => Some(file.as_str()),
-            Subject::App(_) => None,
-        };
-        let is_own = |span: Span| {
-            let path = &play.sources.file(span.file).path;
-            !path.starts_with("std/") || Some(path.as_str()) == looked_at
-        };
-        // Its name is above the tree already.
-        let shown = session.component().filter(|_| looked_at.is_some());
-        let program = session.program();
-        let all = session.lines(&mut |comps| {
-            let comps = comps.iter().filter(|comp| Some(**comp) != shown);
-            let comps = comps
-                .map(|comp| &program.comps[*comp])
-                .filter(|comp| !is_made(comp.name.as_str()));
-            let comps: Vec<_> = comps.collect();
-            // Those of the program, and which one of the library the innermost of them has around everything.
-            let first = comps
-                .iter()
-                .rposition(|comp| is_own(comp.span))
-                .map_or(0, |last| last + 1);
-            let names = comps
-                .iter()
-                .enumerate()
-                .filter(|(at, comp)| is_own(comp.span) || *at == first);
-            let names =
-                names.map(|(_, comp)| comp.name.as_str().split('<').next().unwrap_or_default());
-            let names: Vec<_> = names.collect();
-            (!names.is_empty()).then(|| Called {
-                name: Str::new(&names.join(" ")),
-                closed: false,
-            })
-        });
-        let drafts = all.into_iter().skip(1).map(|mut view| {
-            let source = session.source_of(view.node);
-            let is_own = source.is_none_or(is_own);
-            if !is_own && view.role == Role::None && &*view.name == NodeKind::TextInput.name() {
+    /// What somebody can read of the views on a window, of which the first is the window itself.
+    pub(super) fn of(views: &[View]) -> Self {
+        Self::with_all(views).folded()
+    }
+
+    /// One line for several views in a row that are the same but for their places.
+    pub(super) fn folded(self) -> Self {
+        Self {
+            lines: fold(self.lines),
+        }
+    }
+
+    /// What somebody can read, with a line for each of several views in a row that are the same.
+    pub(super) fn with_all(views: &[View]) -> Self {
+        let drafts = views.iter().skip(1).map(|about| {
+            let mut view = line_of(about);
+            if !about.is_own && view.role == Role::None && &*view.name == NodeKind::TextInput.name()
+            {
                 // The name says so, but it will be gone.
                 view.role = Role::TextField;
             }
             Draft {
-                source,
-                is_own,
+                number: about.number,
+                source: about.place.clone(),
+                is_own: about.is_own,
                 is_left_out: false,
                 view,
             }
@@ -135,6 +115,7 @@ impl Tree {
             around.push(view.depth);
             view.depth = around.len();
             lines.push(TreeLine {
+                number: draft.number,
                 view,
                 source: draft.source,
                 more: None,
@@ -146,13 +127,19 @@ impl Tree {
                 .is_none_or(|next| next.view.depth <= lines[at].view.depth);
             shorten(&mut lines[at].view, is_last);
         }
-        Self { lines: fold(lines) }
+        Self { lines }
+    }
+
+    /// The line of a view, if it has one.
+    pub(crate) fn line_of(&self, view: u64) -> Option<&TreeLine> {
+        let mut lines = self.lines.iter();
+        lines.find(|line| line.number == view)
     }
 
     /// As text, with where each view is in the source at the end of its line.
-    pub fn with_places(&self, sources: &SourceMap) -> String {
+    pub fn with_places(&self) -> String {
         let place = |line: &TreeLine| {
-            let place = line.source.map(|span| sources.locate(span));
+            let place = line.source.as_ref();
             place.map_or_else(String::new, |place| format!("  at {place}"))
         };
         let mut out = String::new();
@@ -170,15 +157,15 @@ impl Tree {
             at + 1 + inside.take_while(|line| line.view.depth > depth).count()
         };
         // For each depth, the place that views come from now and how many there have been.
-        let mut rows: Vec<(Option<Span>, usize)> = Vec::new();
+        let mut rows: Vec<(Option<&Source>, usize)> = Vec::new();
         let mut at = 0;
         while let Some(line) = lines.get(at) {
             let depth = line.view.depth;
             rows.resize(depth + 1, (None, 0));
             let row = &mut rows[depth];
-            *row = match line.source {
+            *row = match &line.source {
                 Some(source) if row.0 == Some(source) => (row.0, row.1 + 1),
-                source => (source, 1),
+                source => (source.as_ref(), 1),
             };
             if row.1 == ROWS + 1 {
                 let is_like = |next: usize| {
@@ -228,9 +215,41 @@ impl fmt::Display for TreeLine {
     }
 }
 
-/// Whether a component only stands for the content of a window or a route, which the checker calls `App.Main`, or for the current route.
-fn is_made(name: &str) -> bool {
-    name == "Router" || name.contains('.')
+/// A view as the scene writes it.
+fn line_of(view: &View) -> Line {
+    let point = |[x, y]: [f32; 2]| Point::new(x, y);
+    Line {
+        node: NodeId::from_u64(u64::MAX).expect("it isn't 0"),
+        depth: view.depth as usize,
+        name: Str::new(&view.name),
+        role: view.role,
+        id: Str::new(&view.id),
+        label: view.label.clone(),
+        label_is_inside: view.label_is_inside,
+        text: view.text.clone(),
+        value: view.value.clone(),
+        placeholder: view.placeholder.clone(),
+        hint: view.hint.clone(),
+        place: match view.spot {
+            Spot::At([x, y, width, height]) => {
+                Place::At(Point::new(x, y), Size::new(width, height))
+            }
+            Spot::Inline => Place::Inline,
+            Spot::Away => Place::Away,
+            Spot::Closed => Place::Closed,
+            Spot::None => Place::None,
+        },
+        pad: view.pad,
+        gap: view.gap,
+        states: view.states.clone(),
+        opacity: view.opacity,
+        scroll: view.scroll.map(|scroll| Scrolled {
+            at: point(scroll.at),
+            most: point(scroll.most),
+        }),
+        items: view.items.clone(),
+        events: view.events.clone(),
+    }
 }
 
 /// Leaves out what says nothing: what components of the library are made of, and texts that the line around them has too.
@@ -387,7 +406,6 @@ fn fold(lines: Vec<TreeLine>) -> Vec<TreeLine> {
                 off(a.x, from_a.x, b.x, from_b.x) || off(a.y, from_a.y, b.y, from_b.y)
             });
             let mut other = b.view.clone();
-            other.node = a.view.node;
             if let (Place::At(at, _), Place::At(other, _)) = (a.view.place, &mut other.place) {
                 *other = at;
             }
@@ -433,6 +451,18 @@ fn is_plain_text(view: &Line) -> bool {
         && (view.place == Place::Inline || &*view.name == NodeKind::Text.name())
 }
 
+/// Whether a view is only a container of the language that puts others in their places.
+fn is_only_place(view: &Line) -> bool {
+    use NodeKind::{Box, Column, Custom, Flow, Grid, Row, Scroll};
+    let kinds = [Row, Column, Box, Grid, Flow, Scroll, Custom];
+    let words = [&view.label, &view.text, &view.value, &view.hint];
+    view.role == Role::None
+        && kinds.iter().any(|kind| *view.name == *kind.name())
+        && view.id.is_empty()
+        && view.events.is_empty()
+        && words.into_iter().all(String::is_empty)
+}
+
 /// Whether a line has the words of a text already.
 fn says(line: &Line, text: &str) -> bool {
     let all = [&line.label, &line.value, &line.hint, &line.placeholder];
@@ -473,7 +503,7 @@ fn shorten(view: &mut Line, is_last: bool) {
 
 impl TreeLine {
     /// For programs, without what is inside.
-    fn json(&self, sources: &SourceMap) -> Json {
+    fn json(&self) -> Json {
         let view = &self.view;
         let mut fields: Vec<(String, Json)> = Vec::new();
         let mut add = |name: &str, value: Json| fields.push((name.into(), value));
@@ -555,8 +585,8 @@ impl TreeLine {
                 Json::Arr(vec![number(more.last.x), number(more.last.y)]),
             );
         }
-        if let Some(span) = self.source {
-            add("source", sources.locate(span).into());
+        if let Some(source) = &self.source {
+            add("source", source.to_string().into());
         }
         Json::Obj(fields)
     }
@@ -568,9 +598,43 @@ fn number(value: f32) -> Json {
 }
 
 impl Tree {
+    /// One view with what is inside, by itself. Containers of the language that only put other views in their places are left out, and
+    /// so is what nobody sees.
+    pub(super) fn part(lines: &[TreeLine]) -> Self {
+        let mut part: Vec<TreeLine> = Vec::new();
+        // How deep the views around the next one are, before and now.
+        let mut around: Vec<(usize, usize)> = Vec::new();
+        let mut hidden = None;
+        for (at, line) in lines.iter().enumerate() {
+            let depth = line.view.depth;
+            if hidden.is_some_and(|hidden| depth > hidden) {
+                continue;
+            }
+            hidden = line.view.states.contains(&"hidden").then_some(depth);
+            if hidden.is_some() {
+                continue;
+            }
+            while around.last().is_some_and(|(before, _)| *before >= depth) {
+                around.pop();
+            }
+            let now = around.last().map_or(0, |(_, now)| now + 1);
+            let has_more = lines
+                .get(at + 1)
+                .is_some_and(|next| next.view.depth > depth);
+            if has_more && is_only_place(&line.view) {
+                continue;
+            }
+            around.push((depth, now));
+            let mut line = line.clone();
+            line.view.depth = now;
+            part.push(line);
+        }
+        Self { lines: fold(part) }
+    }
+
     /// For programs: a list of views, each with those `inside` it.
-    pub fn json(&self, sources: &SourceMap) -> Json {
-        fn level(lines: &[TreeLine], sources: &SourceMap) -> Json {
+    pub fn json(&self) -> Json {
+        fn level(lines: &[TreeLine]) -> Json {
             let mut views = Vec::new();
             let mut rest = lines;
             while let Some((first, after)) = rest.split_first() {
@@ -578,15 +642,15 @@ impl Tree {
                     .iter()
                     .take_while(|line| line.view.depth > first.view.depth);
                 let (inside, others) = after.split_at(inside.count());
-                let mut view = first.json(sources);
+                let mut view = first.json();
                 if let (Json::Obj(fields), false) = (&mut view, inside.is_empty()) {
-                    fields.push(("inside".into(), level(inside, sources)));
+                    fields.push(("inside".into(), level(inside)));
                 }
                 views.push(view);
                 rest = others;
             }
             Json::Arr(views)
         }
-        level(&self.lines, sources)
+        level(&self.lines)
     }
 }

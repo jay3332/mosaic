@@ -41,6 +41,29 @@ layout Steps(by: px) {
 }
 component Page { Steps(by: 4px) { "a"; "b" } }
 
+## the own size of a drawing, of a layout and of a gesture
+draw Dot {
+  func paint(canvas: Canvas, area: Size) { canvas.fill_circle(area.center, self.width / 4, #ff0000); more(canvas) }
+  func more(canvas: Canvas) { canvas.fill_circle(Point(1px, 1px), self.height, #ff0000) }
+}
+layout Wide { func arrange(children: List<Child>, limits: Limits) -> Size { return Size(self.width / 2, self.height / 2) } }
+gesture Edge {
+  event reached()
+  when idle { on pointer_down(p) { if p.position.x > self.width - 8px { reached() } } }
+}
+component Page { Column { Dot(size: 20px); Wide { "a" } } }
+>> layout.no_component 2:76 `self.width`: a drawing has no `self.width`
+>>   note: `paint(canvas, size)` and `pixel(at, size)` get the size, as in `size.width`, and can give it to other functions
+>>   fix (likely): use `area.width`: 2:76 `self.width` -> `area.width`
+>> layout.no_component 3:67 `self.height`: a drawing has no `self.height`
+>>   note: `paint(canvas, size)` and `pixel(at, size)` get the size, as in `size.height`, and can give it to other functions
+>> layout.no_component 5:89 `self.width`: a layout has no `self.width`
+>>   note: a `layout` decides its size itself: `arrange(children, limits)` gets what there is room for, as in `limits.width`, and gives the size
+>> layout.no_component 5:105 `self.height`: a layout has no `self.height`
+>>   note: a `layout` decides its size itself: `arrange(children, limits)` gets what there is room for, as in `limits.height`, and gives the size
+>> layout.no_component 8:54 `self.width`: a gesture has no `self.width`
+>>   note: the pointer brings the size of the view: `p.view_size.width` in `on pointer_down(p) { … }`
+
 ## a shader
 draw Aurora(time: Duration, low: Color, high: Color) {
   func pixel(at: Point, size: Size) -> Color {
@@ -63,6 +86,19 @@ draw Waves(time: float) {
   func amount(at: Point, size: Size) -> Ratio = if at.y > size.height - 4px { 50% } else { 0% }
 }
 component Page { Waves(time: 0.5, width: 100px, height: 100px) }
+
+## an effect that uses its function as a value
+draw Itself {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color {
+    let again = pixel
+    return behind.at(at)
+  }
+}
+component Page { Itself(width: 100px, height: 100px) }
+>> warning name.unused 3:9 `again`: nothing uses the name `again`
+>>   fix (likely): use `_` where a value isn't needed: 3:9 `again` -> `_`
+>> gpu.unsupported 3:17 `pixel`: a function value can't be used on a graphics card
+>>   note: Every call has to be known when the program is built.
 
 ## what is behind an effect in a loop
 draw Soft(far: px) {
@@ -219,7 +255,7 @@ draw Helped(time: float) {
 >>   fix (likely): remove it: 3:3 `func pixel(at: Point, size: Size) -> Color = #ff0000…` -> ``
 
 ## what a graphics card can't do
-enum Shape { case dot(px)  case line }
+enum Shape { case dot(px), case line }
 func rounds(n: int) -> int {
   var left = n
   while left > 1 { left = left / 2 }
@@ -263,7 +299,7 @@ component Page {
 >>   note: It has no memory that grows. A list can be used where its number of items is known when the program is built, as in `[0.25, 0.5, 0.25]`.
 
 ## pictures in a shader
-struct Skin { of: image  bumps: image }
+struct Skin { of: image, bumps: image }
 func high(bumps: image, x: float) -> float = float(bumps.value(x, 0.5))
 draw Ground(skin: Skin, sky: image, night: bool) {
   func pixel(at: Point, size: Size) -> Color {
@@ -297,10 +333,223 @@ test "a picture" { expect light(image.pixels([0, 0, 0, 255], width: 1)) == 0.0 }
 >> gpu.unsupported 4:102 `of.at(0.0, 0.0)`: pictures can only be read in `pixel`
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 9:20 `twice(sky)`: pictures can only be read in `pixel`
+>>   1:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 12:55 `light(sky)`: pictures can only be read in `pixel`
+>>   1:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 16:27 `light(image.pixels([0, 0, 0, 255], width: 1))`: pictures can only be read in `pixel`
+>>   1:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
+## pictures through a trait
+trait Bright {
+  func bright() -> float
+  func twice() -> float = self.bright() * 2.0
+}
+extend image: Bright { func bright() -> float = float(self.value(0.1, 0.2)) }
+extend int: Bright { func bright() -> float = float(self) }
+func any<T: Bright>(x: T) -> float = x.bright()
+func all<T: Bright>(xs: List<T>) -> List<float> = xs.map(x => x.bright())
+struct Named { of: image, name: string }
+extend Named: Comparable { func compare(other: Named) -> Order = any(self.of).compare(any(other.of)) }
+component Show<T: Bright> { property x: T; Text("${x.bright()}") }
+draw Lit(of: image) { func pixel(at: Point, size: Size) -> Color = #ffffff.mix(#000000, 100% * (any(of) + of.twice())) }
+component Page {
+  property sky: image
+  property named: List<Named>
+  Column {
+    Text("${any(3)} ${any(sky)} ${sky.twice()} ${all([sky]).count} ${all([1, 2]).count}")
+    for one in named.sorted() { Text(one.name) }
+    Show(3)
+    Show(sky)
+    Lit(sky, size: 10px)
+  }
+}
+>> gpu.unsupported 17:23 `any(sky)`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 17:35 `sky.twice()`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 17:50 `all([sky])`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 18:16 `named.sorted()`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 20:5 `Show(sky)`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
+## pictures through a trait in views for many types
+trait Bright { func bright() -> float }
+extend image: Bright { func bright() -> float = float(self.value(0.1, 0.2)) }
+extend int: Bright { func bright() -> float = float(self) }
+func shown<T: Bright>(x: T) -> View = Text("${x.bright()}")
+component Show<T: Bright> { property x: T; state last = 0.0; Button(on click { last = x.bright() }) { "$last" } }
+component Outer<T: Bright> { property x: T; Column { Show(x); shown(x) } }
+component Page {
+  property sky: image
+  Column {
+    shown(3)
+    shown(sky)
+    Outer(4)
+    Outer(sky)
+  }
+}
+test "in a test" { let page = render Show(x: image.pixels([0, 0, 0, 255], width: 1)); print(page.text) }
+>> gpu.unsupported 11:5 `shown(sky)`: pictures can only be read in `pixel`
+>>   2:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 13:5 `Outer(sky)`: pictures can only be read in `pixel`
+>>   2:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 16:31 `render Show(x: image.pixels([0, 0, 0, 255], width: 1))`: pictures can only be read in `pixel`
+>>   2:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
+## a picture through a trait beside something that can't be made, and that nobody calls
+trait Bright { func bright() -> float }
+extend image: Bright { func bright() -> float = float(self.value(0.1, 0.2)) }
+func any<T: Bright>(x: T) -> float = x.bright()
+/// A number of stars.
+export type Stars = int where self >= 0 && self <= 5
+/// What can be counted up.
+export trait Steps { mutating func step() }
+extend int: Steps { mutating func step() { self += 1 } }
+func twice<T: Steps>(x: T) -> T { var next = x; next.step(); next.step(); return next }
+/// Two more.
+export func better(stars: Stars) -> Stars = twice(stars)
+component Page { property sky: image; Text("${any(sky)}") }
+>> gpu.unsupported 12:47 `any(sky)`: pictures can only be read in `pixel`
+>>   2:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
+## functions that read pictures as values, and ones that change something
+func light(of: image) -> float = float(of.value(0.5, 0.5))
+struct Sum { all: float = 0.0, mutating func add(of: image) { self.all += light(of) } }
+draw Summed(sky: image) {
+  func pixel(at: Point, size: Size) -> Color { var sum = Sum(); sum.add(sky); return #ffffff.mix(#000000, 100% * sum.all) }
+}
+component Page {
+  property skies: List<image>
+  property sky: image
+  state sum = Sum()
+  Column {
+    Text("${skies.map(light).sum()}")
+    Button(on click { sum.add(sky) }) { "${sum.all}" }
+    Summed(sky, size: 9px)
+  }
+}
+>> gpu.unsupported 11:23 `light`: pictures can only be read in `pixel`
+>>   1:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 12:23 `sum.add(sky)`: pictures can only be read in `pixel`
+>>   1:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
+## a default that reads a picture, used and not used
+const sample: image = image.pixels([0, 0, 0, 255], width: 1)
+func light(of: image) -> float = float(of.value(0.5, 0.5))
+func first(x: float, other: () -> float = () => light(sample)) -> float = if x > 0.0 { x } else { other() }
+func more(x: float, by: float = light(sample)) -> float = x + by
+component Given { Text("${first(1.0, other: () => 1.0)} ${more(1.0, by: 2.0)}") }
+component Missing { Text("${more(1.0)}") }
+>> gpu.unsupported 6:29 `more(1.0)`: pictures can only be read in `pixel`
+>>   2:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
+## pictures read where nothing is called
+import json
+const sample: image = image.pixels([0, 0, 0, 255], width: 1)
+func light(of: image) -> float = float(of.value(0.5, 0.5))
+struct Seen { name: string, level: float = light(sample) }
+enum Kind { case lit(level: float = light(sample)), case dark }
+struct Unread { level: float = light(sample) }
+type Lit = image where light(self) > 0.5
+service lamp { func level() -> float }
+service Real for lamp { property at: float; func level() -> float = at }
+component Page {
+  consume lamp
+  property text: string
+  property sky: image
+  Column {
+    Text(match json.decode<Seen>(text) { case ok(seen) => seen.name; case error(_) => "bad" })
+    Text(match json.decode<List<Kind>>(text) { case ok(all) => "${all.count}"; case error(_) => "bad" })
+    Text(if Lit.from(sky) != none { "lit" } else { "${lamp.level()} ${Unread(level: 1.0).level}" })
+  }
+}
+component Level { property level: float; Text("$level") }
+explore Level { vary level in [light(sample), 1.0] }
+app A { title = "a"; provide lamp = Real(at: light(sample)); window Main(title: "Main") { Page("", sky: sample) } }
+test "with" with { lamp: Real(at: light(sample)) } { let page = render Page("", sky: sample); print(page.text) }
+>> gpu.unsupported 15:16 `json.decode<Seen>(text)`: pictures can only be read in `pixel`
+>>   4:29 `level`: its default is used if the text doesn't have it
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 16:16 `json.decode<List<Kind>>(text)`: pictures can only be read in `pixel`
+>>   5:22 `level`: its default is used if the text doesn't have it
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 17:13 `Lit.from(sky)`: pictures can only be read in `pixel`
+>>   7:24 `light(self) > 0.5`: this condition is checked
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 21:32 `light(sample)`: pictures can only be read in `pixel`
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 22:46 `light(sample)`: pictures can only be read in `pixel`
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 23:35 `light(sample)`: pictures can only be read in `pixel`
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
+## a default that reads a picture, for one of the types that a text is decoded into
+import json
+const sample: image = image.pixels([0, 0, 0, 255], width: 1)
+func light(of: image) -> float = float(of.value(0.5, 0.5))
+struct Seen { name: string, level: float = light(sample) }
+func read<T: Codable>(text: string) -> T? = match json.decode<T>(text) { case ok(all) => all; case error(_) => none }
+component Read<T: Codable> { property text: string; Text(match json.decode<T>(text) { case ok(_) => "good"; case error(_) => "bad" }) }
+component Page {
+  property text: string
+  Column {
+    Text("${read<int>(text) ?? 0}")
+    Text(match read<Seen>(text) { case none => "bad"; case seen => seen.name })
+    Read<int>(text)
+    Read<Seen>(text)
+  }
+}
+>> gpu.unsupported 11:16 `read<Seen>(text)`: pictures can only be read in `pixel`
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 13:5 `Read<Seen>(text)`: pictures can only be read in `pixel`
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
+## a condition that reads a picture, for types that a text is decoded into
+import json
+const sample: image = image.pixels([0, 0, 0, 255], width: 1)
+func light(of: image) -> float = float(of.value(0.5, 0.5))
+type Level = float where self >= light(sample)
+struct Seen { name: string, level: Level }
+func read<T: Codable>(text: string) -> T? = match json.decode<T>(text) { case ok(all) => all; case error(_) => none }
+component Page {
+  property text: string
+  Column {
+    Text(if read<int>(text) == none { "bad" } else { "good" })
+    Text(if read<Level>(text) == none { "bad" } else { "good" })
+    Text(match json.decode<List<Seen>>(text) { case ok(all) => "${all.count}"; case error(_) => "bad" })
+  }
+}
+>> gpu.unsupported 11:13 `read<Level>(text)`: pictures can only be read in `pixel`
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 12:16 `json.decode<List<Seen>>(text)`: pictures can only be read in `pixel`
+>>   4:26 `self >= light(sample)`: this condition is checked
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 
 ## what pictures can't do in a shader
@@ -460,3 +709,58 @@ draw Dots(levels: List<float>, on_painted: () -> void, scale: (float) -> px) {
 >>   note: it calls a function value that can have effects
 >>   note: a `draw` only paints, and does it again whenever something that it uses has changed
 >> warning statement.unused 5:55 `level * 2.0`: nothing uses this value, and making it does nothing else
+
+## functions of shaders in other languages
+draw Glow(center: Point = Point(0px, 0px), light: float3 = float3(0.0, 1.0, 0.0)) {
+  func pixel(at: Point, size: Size) -> Color {
+    let near = distance(at, center) / 100px
+    let up = light.normalize()
+    let bright = length(light) + dot(up, light) + mix(up, light, 0.5).x + light.xy.y
+    let edge = smoothstep(0.0, 1.0, near) + fract(bright)
+    gl_FragColor = vec4(1.0, 1.0, 1.0, edge)
+    return Color.rgb(1, 2, 3)
+  }
+}
+>> name.unknown 3:16 `distance`: there is no name `distance` here
+>>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
+>>   fix (likely): call it on the `Point`: 3:16 `distance(at, center)` -> `at.distance(center)`
+>> type.unknown_member 4:20 `normalize`: `float3` has no member `normalize`
+>>   fix (likely): use `normalized`: 4:20 `normalize()` -> `normalized`
+>> name.unknown 5:18 `length`: there is no name `length` here
+>>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
+>>   fix (likely): call it on the `float3`: 5:18 `length(light)` -> `light.length`
+>> name.unknown 5:34 `dot`: there is no name `dot` here
+>>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
+>> name.unknown 5:51 `mix`: there is no name `mix` here
+>>   note: `a.mix(b, 50%)` is for colors, `a.mix(b, 0.5)` for `float2`, `float3` and `float4`, and `a.lerp(b, 0.5)` for a `float`.
+>> type.unknown_member 5:81 `xy`: `float3` has no member `xy`
+>>   note: `float2` has the parts `x` and `y`, `float3` also `z`, and `float4` also `w`; each stands alone, as in `float2(v.x, v.y)`
+>> name.unknown 6:16 `smoothstep`: there is no name `smoothstep` here
+>>   note: It is `t * t * (3.0 - 2.0 * t)` for `let t = ((x - low) / (high - low)).clamp(0.0, 1.0)`.
+>> name.unknown 6:45 `fract`: there is no name `fract` here
+>>   note: it is `x - x.floor()` in Mosaic
+>> name.unknown 7:5 `gl_FragColor`: there is no name `gl_FragColor` here
+>>   note: A shader gives a `Color`, which comes from `rgb(204, 40, 39)`, `oklch(0.6, 0.15, 30.0)`, a token such as `color.accent`, or `a.mix(b, 50%)`.
+>> name.unknown 7:20 `vec4`: there is no name `vec4` here
+>>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
+>> type.unknown_member 8:18 `rgb`: `Color` has no member `rgb`
+>>   fix (certain): use `rgb` alone: 8:12 `Color.` -> ``
+
+## words of shaders that stand for something else
+func walk(xs: List<int>) -> int {
+  print("${step} ${distance}")
+  return length
+}
+>> name.unknown 2:12 `step`: there is no name `step` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
+>> name.unknown 2:20 `distance`: there is no name `distance` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
+>> name.unknown 3:10 `length`: there is no name `length` here
+
+## a mistake in a function that `pixel` calls
+func faded(a: Color, by: flot) -> Color = a
+draw Glow {
+  func pixel(at: Point, size: Size) -> Color = faded(#ff0000, by: 0.5)
+}
+>> name.unknown 1:26 `flot`: there is no type `flot` here
+>>   fix (likely): use `float`: 1:26 `flot` -> `float`

@@ -39,6 +39,25 @@ impl Scene {
         if host.wake_at().is_some_and(|at| at <= now) {
             host.settle(self, now);
         }
+        self.settle(host);
+        motion::after_layout(self);
+        self.arrange(host);
+        self.draw_canvases(host);
+        self.want_larger(host);
+        edit::finish(self);
+        input::update_bars(self);
+        let (moves, damage) = self.present();
+        self.in_frame = false;
+        Frame {
+            moves,
+            damage,
+            next: self.next_frame(host),
+        }
+    }
+
+    /// Lays out what has changed, and lets the program and the focus react to it, until nothing changes anymore.
+    fn settle(&mut self, host: &mut dyn Host) {
+        let now = self.now;
         let mut scrolls_told = false;
         let mut looks = 0;
         let mut endless = false;
@@ -81,18 +100,18 @@ impl Scene {
         if looks == MOST_LOOKS {
             input::keep_states(self);
         }
-        motion::after_layout(self);
-        self.arrange(host);
-        self.draw_canvases(host);
-        edit::finish(self);
-        input::update_bars(self);
-        let (moves, damage) = self.present();
-        self.in_frame = false;
-        Frame {
-            moves,
-            damage,
-            next: self.next_frame(host),
+    }
+
+    /// Does what a frame does before it paints, for a key that comes before the next frame but after a turn that moves the
+    /// focus. `time` is that of the key, if it is known: what begins to move now begins then.
+    pub(crate) fn settle_early(&mut self, time: Option<f64>, host: &mut dyn Host) {
+        if let Some(time) = time.filter(|time| time.is_finite()) {
+            self.now = self.now.max(time);
         }
+        self.in_frame = true;
+        self.deliver(host);
+        self.settle(host);
+        self.in_frame = false;
     }
 
     /// When something will be different without anything happening.
@@ -107,6 +126,8 @@ impl Scene {
     pub fn next_besides_motion(&self, host: &dyn Host) -> Option<f64> {
         let waiting = !self.is_settled()
             || !self.raised.is_empty()
+            || !self.changed.is_empty()
+            || !self.unsure.is_empty()
             || !self.resized.is_empty()
             || !self.redraw.is_empty()
             || !self.pictures.wanted.is_empty();
@@ -141,6 +162,9 @@ impl Scene {
         self.layers_stale = true;
         access::moved(self);
         self.damage.all();
+        if old.insets != new.insets {
+            self.adjust_layout(self.root);
+        }
         if old.scale != new.scale {
             // That depends on how large a pixel is.
             self.recount();
@@ -188,6 +212,7 @@ impl Scene {
             }
             motion::start_exits(self);
             self.update_styles();
+            self.sort_layers();
             motion::start_enters(self);
             self.update_paragraphs();
             let laid_out = self.update_layout(host) || unknown;
@@ -259,7 +284,6 @@ impl Scene {
             nodes: &self.nodes,
             fonts: &self.fonts,
             pictures: &self.pictures,
-            rtl: self.rtl,
             host: Some(RefCell::new(host)),
             ran: Some(&ran),
         };
@@ -440,8 +464,14 @@ impl Scene {
     pub(crate) fn deliver(&mut self, host: &mut dyn Host) -> bool {
         let mut any = false;
         for _ in 0..MOST_TURNS {
-            if self.raised.is_empty() {
+            if self.raised.is_empty() && self.changed.is_empty() {
                 break;
+            }
+            for node in std::mem::take(&mut self.changed) {
+                if self.there(node).is_some() {
+                    host.state_changed(self, node);
+                    any = true;
+                }
             }
             for (node, event, data) in std::mem::take(&mut self.raised) {
                 if self.there(node).is_some() {
@@ -464,8 +494,8 @@ impl Scene {
     /// Size of the content box of a node.
     fn drawing_size(&self, ix: u32) -> Size {
         let node = &self.nodes[ix];
-        let [top, right, bottom, left] = self.geometry().insets(&node.layout);
-        let rect = node.full_rect(self.rtl);
+        let [top, right, bottom, left] = self.geometry().insets(node);
+        let rect = node.full_rect();
         Size {
             width: (rect.width - left - right).max(0.0),
             height: (rect.height - top - bottom).max(0.0),
@@ -484,8 +514,8 @@ impl Scene {
                 continue;
             }
             let size = self.drawing_size(ix);
-            let fonts = self.fonts.get_mut();
-            let mut canvas = Canvas::new(size, fonts, &mut self.pictures, self.rtl);
+            let rtl = self.nodes[ix].is_rtl();
+            let mut canvas = Canvas::new(size, &self.fonts, &mut self.pictures, rtl);
             host.draw(self.nodes.id(ix), &mut canvas, size);
             let drawing = canvas.finish();
             let node = &mut self.nodes[ix];

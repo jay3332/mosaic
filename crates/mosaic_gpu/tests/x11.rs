@@ -8,9 +8,10 @@ use std::ffi::{CStr, c_char, c_int, c_uint, c_ulong, c_void};
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::ptr::NonNull;
+use std::sync::atomic::AtomicBool;
 
-use common::compare;
-use mosaic_gpu::{Gpu, Window};
+use common::{compare, left_out};
+use mosaic_gpu::{Gpu, Prepared, Window};
 use mosaic_paint::{Color, IRect, Painter, Pixmap, RRect, Rect, Renderer};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, XlibDisplayHandle, XlibWindowHandle};
 
@@ -79,6 +80,8 @@ impl Drop for Server {
 
 struct Desktop {
     x: Xlib,
+    /// For `DISPLAY`.
+    name: String,
     display: *mut c_void,
     window: c_ulong,
     _server: Server,
@@ -102,6 +105,7 @@ impl Desktop {
         let name = format!(":{}\0", line.trim());
         // SAFETY: the name ends with a zero byte.
         let display = unsafe { (x.XOpenDisplay)(name.as_ptr().cast()) };
+        let name = name.trim_end_matches('\0').into();
         if display.is_null() {
             return None;
         }
@@ -116,6 +120,7 @@ impl Desktop {
         };
         Some(Self {
             x,
+            name,
             display,
             window,
             _server: server,
@@ -182,11 +187,24 @@ fn right(size: (u32, u32), picture: (u32, u32), at: f32) -> Pixmap {
     out
 }
 
+/// What the context does after a reset: 0x8252 is `GL_LOSE_CONTEXT_ON_RESET`, and 0x8261 that nobody hears of it.
+fn reset_strategy(gpu: &Gpu) -> c_int {
+    assert!(gpu.make_current());
+    let get = NonNull::new(gpu.find(c"glGetIntegerv").cast_mut()).unwrap();
+    let mut strategy = 0;
+    // SAFETY: the function with this name has this type, the context is current, and there is room for a number.
+    unsafe {
+        let get: unsafe extern "system" fn(c_uint, *mut c_int) = std::mem::transmute(get);
+        get(0x8256, &raw mut strategy);
+    }
+    strategy
+}
+
 #[test]
 fn a_window_that_is_resized_early() {
     let (mut width, mut height) = (300, 200);
     let Some(desktop) = Desktop::start(width, height) else {
-        eprintln!("skipped: no X server");
+        left_out("no X server");
         return;
     };
     let display = NonNull::new(desktop.display);
@@ -195,8 +213,14 @@ fn a_window_that_is_resized_early() {
     // SAFETY: display and window exist until the end of the test.
     let gpu = match unsafe { Gpu::new(display, handle) } {
         Ok(gpu) => gpu,
-        Err(reason) => return eprintln!("skipped: {reason}"),
+        Err(reason) => return left_out(reason),
     };
+    let driver = gpu.info().driver;
+    eprintln!("painted by {driver}");
+    if driver.contains("Mesa") {
+        // It can tell when it was reset. Others may not know how.
+        assert_eq!(reset_strategy(&gpu), 0x8252);
+    }
     // SAFETY: as above, and nothing else paints there.
     let mut window = unsafe { Window::new(&gpu, handle, width, height) }.unwrap();
     let mut real = (width, height);
@@ -227,4 +251,58 @@ fn a_window_that_is_resized_early() {
         );
         assert!(d.mean < 0.2 && d.flat <= 2, "{i}: {real:?} {d:?}");
     }
+}
+
+/// OpenGL that isn't ES paints on another buffer of the window, or on none, if nobody chooses. It is used where a driver
+/// has no OpenGL ES 3.0, which Mesa can be told, but only before it starts: so this is a program of its own.
+#[test]
+fn a_window_without_es() {
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_window_that_is_resized_early", "--nocapture"])
+        .env("MESA_GLES_VERSION_OVERRIDE", "2.0")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    eprint!("{said}");
+    assert!(out.status.success(), "nothing or the wrong thing is shown");
+}
+
+/// What another thread prepares is for the driver that paints in windows here. On a computer with two graphics processors, the
+/// one that needs no server may be the other one.
+#[test]
+fn what_is_prepared_fits_the_windows() {
+    let Some(desktop) = Desktop::start(100, 100) else {
+        left_out("no X server");
+        return;
+    };
+    let display = NonNull::new(desktop.display);
+    let display = RawDisplayHandle::Xlib(XlibDisplayHandle::new(display, 0));
+    let handle = RawWindowHandle::Xlib(XlibWindowHandle::new(desktop.window));
+    // SAFETY: display and window exist until the end of the test.
+    let gpu = match unsafe { Gpu::new(display, handle) } {
+        Ok(gpu) => gpu,
+        Err(reason) => return left_out(reason),
+    };
+    // The environment is the same for all threads, so this needs a process.
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "says_what_is_prepared",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("DISPLAY", &desktop.name)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    let wanted = format!("prepared by {}", gpu.info().driver);
+    assert!(said.contains(&wanted), "{wanted}: {said}");
+}
+
+#[test]
+#[ignore = "a part of the test above"]
+fn says_what_is_prepared() {
+    let server = Some(mosaic_gpu::Server::X11);
+    let prepared = Prepared::new(server, true, &AtomicBool::new(false));
+    println!("prepared by {}", prepared.unwrap().info().driver);
 }

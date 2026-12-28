@@ -6,7 +6,7 @@ mod tests;
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::visit::each_expr;
 use mosaic_ir::{
-    BlockId, CellKind, Code, CompId, CompUse, Component, ExprKind, Program, ServiceId, View,
+    Block, BlockId, CellKind, Code, CompId, CompUse, Component, ExprKind, Program, ServiceId, View,
 };
 
 use crate::checker::Checker;
@@ -34,18 +34,25 @@ pub fn missing_services(program: &Program, root: CompId, provided: &[ServiceId])
     let mut reach = Reach {
         program,
         seen: Set::default(),
+        given: Set::default(),
         missing: Vec::new(),
     };
     let mut provided = provided.to_vec();
     provided.sort_unstable();
-    let span = program.comps[root].span;
-    reach.instance(root, &provided, &provided, span);
+    let of = &program.comps[root];
+    // An implementation that uses its own service gets the one around.
+    let own = of.implements.as_ref().map(|i| i.service);
+    let around = provided.iter().copied().filter(|s| Some(*s) != own);
+    let around: Vec<ServiceId> = around.collect();
+    reach.instance(root, &around, &provided, of.span);
     reach.missing
 }
 
 struct Reach<'p> {
     program: &'p Program,
     seen: Set<(CompId, Vec<ServiceId>)>,
+    /// Blocks in values, also with the services there: a function can show itself.
+    given: Set<(*const Block, Vec<ServiceId>)>,
     missing: Vec<Missing>,
 }
 
@@ -163,7 +170,10 @@ impl<'p> Reach<'p> {
         let mut look = Look::new(self.program);
         look.views_in(&value.expr);
         for block in look.blocks {
-            self.block(comp, block, provided, top, at);
+            let of = std::ptr::from_ref(&comp.blocks[block]);
+            if self.given.insert((of, provided.to_vec())) {
+                self.block(comp, block, provided, top, at);
+            }
         }
         for usage in &look.comps {
             self.instance(usage.comp, provided, top, at.unwrap_or(usage.span));
@@ -215,6 +225,8 @@ fn around_slots(program: &Program, id: CompId, depth: usize) -> Option<Vec<Servi
         });
     };
     let mut open: Vec<(BlockId, Vec<ServiceId>)> = Vec::new();
+    // Blocks that were given to other components: a function can show itself.
+    let mut seen: Set<(BlockId, Vec<ServiceId>)> = Set::default();
     if !comp.blocks.is_empty() {
         open.push((BlockId(0), Vec::new()));
     }
@@ -253,7 +265,8 @@ fn around_slots(program: &Program, id: CompId, depth: usize) -> Option<Vec<Servi
                         if passes_on {
                             add(&inside);
                         }
-                        open.extend(look.blocks.into_iter().map(|b| (b, inside.clone())));
+                        let blocks = look.blocks.into_iter().map(|b| (b, inside.clone()));
+                        open.extend(blocks.filter(|of| seen.insert(of.clone())));
                     }
                 }
                 View::ProvideService { service, body, .. } => {
@@ -339,7 +352,38 @@ impl Checker<'_> {
         let level: Vec<(ServiceId, CompId)> = services
             .filter_map(|(id, service)| Some((id, service.default?)))
             .collect();
+        for (service, comp) in &level {
+            let uses = self.uses_of(*comp);
+            let Some((_, span)) = uses.iter().find(|(used, _)| used == service) else {
+                continue;
+            };
+            let name = self.program.services[*service].name;
+            self.report(
+                Diagnostic::error(
+                    "service.cycle",
+                    *span,
+                    format!("`{name}` can't be made, because it needs itself"),
+                )
+                .note(format!(
+                    "inside of `{name}`, its members are known without `{name}.`"
+                )),
+            );
+        }
         self.circles_among(&level);
+        for (name, span) in std::mem::take(&mut self.service_value_cycles) {
+            // Services that need each other to be made are the larger mistake.
+            if self.diagnostics.iter().any(|d| d.code == "service.cycle") {
+                break;
+            }
+            self.report(
+                Diagnostic::error(
+                    "computed.cycle",
+                    span,
+                    format!("`{name}` needs its own value"),
+                )
+                .note("what it is computed from uses it again"),
+            );
+        }
     }
 
     /// Reports implementations on the same level, such as all of an `app`, that need each other to be made. An

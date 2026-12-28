@@ -98,6 +98,15 @@ pub(super) fn each_code<'p>(program: &'p Program, f: Found<'_, 'p>) {
             }
         }
     }
+    for (id, e) in program.enums.iter_enumerated() {
+        for (case, c) in e.cases.iter().enumerate() {
+            for i in 0..c.defaults.len() {
+                if let Some(code) = c.default_of(i) {
+                    f(None, code, Slot::Payload(id, case as u32, i as u32).into());
+                }
+            }
+        }
+    }
     for context in &program.contexts {
         f(None, &context.default, Goes::Nowhere);
     }
@@ -120,6 +129,9 @@ fn component<'p>(id: CompId, comp: &'p Component, f: Found<'_, 'p>) {
     }
     for watch in &comp.watches {
         f(Some(id), &watch.value, Goes::Nowhere);
+    }
+    for (_, code) in &comp.page {
+        f(Some(id), code, Goes::Nowhere);
     }
     for block in &comp.blocks {
         block.views.iter().for_each(|v| view(id, v, f));

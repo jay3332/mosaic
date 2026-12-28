@@ -1,7 +1,8 @@
 //! Calls, tasks, and values that are made of code.
 
 use mosaic_ir::{
-    Expr, ExprKind, Func, FuncBody, FuncId, IntTy, LocalId, Place, Ty, TyId, intrinsics::normalized,
+    Expr, ExprKind, Func, FuncBody, FuncId, IntTy, LocalId, Place, Ty, TyId,
+    intrinsics::{is_from_library, normalized},
 };
 
 use super::Compiler;
@@ -161,6 +162,7 @@ impl<'p> Compiler<'p> {
         }
         if self.source.facts.quick_math
             && let Some(quick) = intrinsics::quick_math(func.name.as_str())
+            && is_from_library(func)
         {
             return self.call_native(id, quick, args, ty, want);
         }
@@ -511,9 +513,26 @@ impl<'p> Compiler<'p> {
                 stmts.iter().for_each(|s| self.stmt(s));
                 self.task(value, d);
             }
+            ExprKind::Background(func, captures) => {
+                let outer = std::mem::replace(&mut self.span, e.span);
+                self.background(*func, captures, true, d);
+                self.span = outer;
+            }
             _ => self.value_into(e, d),
         }
         self.top = mark;
+    }
+
+    /// Starts a work in the background.
+    fn background(&mut self, func: FuncId, captures: &'p [Expr], awaited: bool, d: V) {
+        let (at, n) = self.values_in_a_row(captures);
+        self.emit(Op::Background {
+            d,
+            func,
+            at,
+            n,
+            awaited,
+        });
     }
 
     // Values made of code
@@ -531,6 +550,7 @@ impl<'p> Compiler<'p> {
                     hops,
                 });
             }
+            ExprKind::Background(func, captures) => self.background(*func, captures, false, d),
             ExprKind::ViewBlock(block) => {
                 let (comp, from) = self.home.expect("view blocks are in components");
                 let parent = self.program.comps[comp].blocks[*block].parent;

@@ -69,6 +69,8 @@ pub(crate) enum Pending {
     Timer(u64),
     /// Nothing, but it goes on in a later turn.
     Known(u64),
+    /// It is a work in the background, with this number.
+    Work(u64),
     /// The next frame of the display.
     Frame {
         /// The time of the call.
@@ -87,6 +89,8 @@ pub(crate) enum Told {
     Nobody,
     /// The `async computed` with this number in its owner.
     Load(u32),
+    /// It is no call of its own, but keeps the value of a function that is [worked out once](crate::value::Callee::Once).
+    Once,
 }
 
 /// `items.map_async(change, at_once)`

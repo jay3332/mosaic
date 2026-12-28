@@ -64,8 +64,26 @@ impl<'a> Validator<'a> {
             if let Some(name) = repeated(e.cases.iter().map(|c| c.name)) {
                 self.error(format!("has two cases `{name}`"));
             }
-            for (_, ty) in e.cases.iter().flat_map(|c| &c.payload) {
-                self.value_type(*ty);
+            for case in &e.cases {
+                for (i, (_, ty)) in case.payload.iter().enumerate() {
+                    self.value_type(*ty);
+                    if let Some(default) = case.default_of(i) {
+                        let at = At {
+                            generics: e.generics.len(),
+                            ..At::NOWHERE
+                        };
+                        self.code(at, default, *ty);
+                    }
+                }
+                self.ensure(
+                    case.defaults.is_empty() || case.defaults.len() == case.payload.len(),
+                    || {
+                        format!(
+                            "has another number of defaults than parts in `{}`",
+                            case.name
+                        )
+                    },
+                );
             }
         }
         for (id, r) in program.refined.iter_enumerated() {
@@ -485,7 +503,9 @@ impl<'a> Validator<'a> {
                             "gives sizes that aren't lengths".into()
                         });
                     }
-                    DimensionKind::Dark | DimensionKind::ReducedMotion => {
+                    DimensionKind::Dark
+                    | DimensionKind::ReducedMotion
+                    | DimensionKind::CanHover => {
                         self.ensure(item == TypeTable::BOOL, || {
                             "gives a preference that isn't `true` or `false`".into()
                         });
@@ -505,6 +525,12 @@ impl<'a> Validator<'a> {
             for (_, value) in &window.args {
                 self.plain(At::NOWHERE, value, value.ty);
             }
+        }
+        if let Some(func) = app.on_stop {
+            let func = &program.funcs[func];
+            self.ensure(func.params == 1 && func.ret == TypeTable::VOID, || {
+                "has an `on stop` that doesn't take one problem".into()
+            });
         }
         for (pattern, comp) in &app.routes {
             self.is_view(*comp);

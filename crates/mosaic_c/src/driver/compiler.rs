@@ -354,6 +354,26 @@ mod tests {
     }
 
     #[test]
+    fn libraries_of_windows_have_the_name_that_a_compiler_takes() {
+        let named = |kind| {
+            let compiler = Compiler {
+                kind,
+                path: Vec::new(),
+                version: String::new(),
+                target: Target::parse("x86_64-pc-windows-msvc").expect("a target"),
+                has_lld: false,
+            };
+            ["ntdll.lib", "/defaultlib:msvcrt", "C:/own/a.lib", "-lm"]
+                .map(|arg| compiler.as_link_argument(arg))
+        };
+        assert_eq!(
+            named(Kind::Clang),
+            ["-lntdll", "-Wl,/defaultlib:msvcrt", "C:/own/a.lib", "-lm"]
+        );
+        assert_eq!(named(Kind::Msvc)[..2], ["ntdll.lib", "/defaultlib:msvcrt"]);
+    }
+
+    #[test]
     fn commands_are_asked_what_they_are() {
         assert!(Compiler::at(words("no_such_compiler"), Target::host()).is_none());
         if let Some(gcc) =

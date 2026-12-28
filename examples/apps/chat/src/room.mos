@@ -125,7 +125,7 @@ export component RoomView {
   Column(width: .fill, height: .fill, role: .main) {
     Row(height: control.bar, pad_x: space.lg, gap: space.md, border_bottom: color.line) {
       if alone {
-        IconButton(icon: .arrow_left, label: "All conversations", on click => back())
+        IconButton(icon: .arrow_back, label: "All conversations", on click => back())
       }
       Column(fill: true) {
         Heading(room.title, level: 1, font: font.heading)

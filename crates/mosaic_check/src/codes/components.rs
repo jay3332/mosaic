@@ -37,6 +37,128 @@ component Save {
 }
 "#,
     ),
+    warning(
+        "access.small_view",
+        "What can be pressed is too small to hit",
+        "A view with `on click` is as hard to hit as a small button. Make it at least 24px wide and high. What is painted inside may be smaller.",
+        r#"
+component Mark {
+  event change()
+  Box(width: 12px, height: 12px, role: .button, label: "Mark", background: color.accent, on click => change())
+}
+"#,
+        r#"
+component Mark {
+  event change()
+  Box(width: 24px, height: 24px, role: .button, label: "Mark", align: .center, on click => change()) {
+    Box(width: 12px, height: 12px, background: color.accent)
+  }
+}
+"#,
+    ),
+    warning(
+        "access.line_height",
+        "The control is high enough in a terminal, but not elsewhere",
+        "A line of a terminal is 16px high, and so is a button in it. In a window or a browser, controls need at least 24px. A token of the theme can be both: `control.target` is 16px in `TerminalTheme` and 24px in `Base`, and a theme may have tokens of its own for each. An app whose only target is `terminal` can write `16px`.",
+        r#"
+app Notes {
+  targets { terminal, linux }
+  window Main() { Page() }
+}
+
+component Page {
+  Button(height: 16px, on click => print("saved")) { "Save" }
+}
+"#,
+        r#"
+app Notes {
+  targets { terminal, linux }
+  window Main() { Page() }
+}
+
+component Page {
+  Button(height: control.target, on click => print("saved")) { "Save" }
+}
+"#,
+    ),
+    warning(
+        "access.in_picture",
+        "The control is inside of a picture",
+        "People who only hear the program are told what a picture shows, and nothing about what is inside. Give the role `.image` only to the part that shows something, and put the controls next to it.",
+        r#"
+component Map {
+  event zoom()
+  Box(role: .image, label: "The way to the station", width: 300px, height: 200px) {
+    Button("Closer", on click => zoom())
+  }
+}
+"#,
+        r#"
+component Map {
+  event zoom()
+  Box(width: 300px, height: 200px) {
+    Box(role: .image, label: "The way to the station", fill: true)
+    Button("Closer", on click => zoom())
+  }
+}
+"#,
+    ),
+    warning(
+        "access.focus_ring",
+        "Nothing shows who has the keyboard focus",
+        "Whoever uses the keyboard has to see which view the next key is for. If the ring of the focus doesn't fit, change the view `when focus_visible` instead.",
+        r#"
+component Tile {
+  event open()
+  Box(label: "Open", width: 80px, height: 80px, focus_ring: .clear, on click => open())
+}
+"#,
+        r#"
+component Tile {
+  event open()
+  Box(
+    label: "Open",
+    width: 80px,
+    height: 80px,
+    focus_ring: .clear,
+    when focus_visible { set background = color.accent },
+    on click => open(),
+  )
+}
+"#,
+    ),
+    warning(
+        "access.contrast",
+        "The text can't be read well",
+        "A text needs a contrast of 4.5 to what is behind it, and one that is large at least 3. The colors of a theme are looked at in the theme, so they are the easier way.",
+        r#"
+component Note {
+  Box(background: raw #ffffff) { Text("Closed on Monday", color: raw #dddddd) }
+}
+"#,
+        r#"
+component Note {
+  Box(background: color.surface) { Text("Closed on Monday", color: color.text_muted) }
+}
+"#,
+    ),
+    warning(
+        "access.no_effect",
+        "Nobody hears what is said here",
+        "A button is called by its own `label`, or by the texts in it, and people who only hear the program aren't told more about what is inside. The value of a field is always the text in it.",
+        r#"
+component Save {
+  event save()
+  Button(on click => save()) { Row(label: "Save the letter") { "Save" } }
+}
+"#,
+        r#"
+component Save {
+  event save()
+  Button(label: "Save the letter", on click => save()) { "Save" }
+}
+"#,
+    ),
     error(
         "bind.property",
         "The property can't be bound",
@@ -216,7 +338,7 @@ component Header {
 "#,
         r#"
 component Header {
-  Column { "Mosaic"  Divider() }
+  Column { "Mosaic"; Divider() }
 }
 "#,
     ),
@@ -255,6 +377,23 @@ component Name {
   property name: string
   computed me = self.name
   Text(me)
+}
+"#,
+    ),
+    error(
+        "component.page",
+        "`page` has something that doesn't belong there",
+        "A component says once with `page(…)` what is true of the page that it is shown on: `title`, `description`, `picture`, `listed`, `about` and `also`. `title` is the title of the window too, on every target. What the page looks like is said by its views.",
+        r#"
+component Menu {
+  page(titel: "Menu", background: color.surface)
+  Text("Soup")
+}
+"#,
+        r#"
+component Menu {
+  page(title: "Menu")
+  Text("Soup", background: color.surface)
 }
 "#,
     ),
@@ -349,7 +488,7 @@ component Page {
     error(
         "event.duplicate",
         "The event has two handlers",
-        "Put both into one handler: `on click { save()  close() }`.",
+        "Put both into one handler: `on click { save(); close() }`.",
         r#"
 component Save {
   event save()
@@ -398,6 +537,32 @@ component Page {
 }
 "#,
     ),
+    warning(
+        "event.unheard",
+        "Nobody hears this event",
+        "A `defer` in `mount` and a handler of `disappear` run when the component is removed already, and then its events do nothing. Tell a service instead, or let the parent do it where it removes the component.",
+        r#"
+component Editor {
+  event closed()
+  "Text"
+  mount { defer closed() }
+}
+"#,
+        r#"
+service desk {
+  state is_open = false
+  func set_open(open: bool) { is_open = open }
+}
+component Editor {
+  consume desk
+  "Text"
+  mount {
+    desk.set_open(true)
+    defer desk.set_open(false)
+  }
+}
+"#,
+    ),
     error(
         "event.unknown",
         "There is no such event",
@@ -416,9 +581,32 @@ component Save {
 "#,
     ),
     error(
+        "layout.column_span",
+        "Nobody knows whether there are so many columns",
+        "With `.fit` and `.fill`, a `Grid` has as many columns as fit, and that can be one. So a view in it covers one column, or the whole line with `.all`. For any other number, say how many columns there are: `columns: 3`, and another number in a `when` for narrow windows.",
+        r#"
+component Shelf {
+  Grid(columns: .fit(min: 200px), gap: space.md) {
+    Text("New books", column_span: 2)
+    "Dune"
+    "Emma"
+  }
+}
+"#,
+        r#"
+component Shelf {
+  Grid(columns: .fit(min: 200px), gap: space.md) {
+    Text("New books", column_span: .all)
+    "Dune"
+    "Emma"
+  }
+}
+"#,
+    ),
+    error(
         "layout.cyclic",
         "The size depends on the content, and the content on the size",
-        "`self.width` and `self.height` can be read only if the root view says that its size comes from outside: with `.fill`, a length or a percentage. Otherwise the content could decide the size that decides the content. Being stretched by the parent isn't enough, because another parent might not do that. A view that fills a `Row` is still at least as wide as its content, so if `self.width` decides how wide that is, the root view needs `min_width: 0px` too.",
+        "`self.width` and `self.height` can be read only if the root view says that its size comes from outside: with `.fill`, a length or a percentage. Otherwise the content could decide the size that decides the content. Being stretched by the parent isn't enough, because another parent might not do that. What a component shows has no say in a size that it reads, so it takes the space that there is and asks for none. In a view that is only as wide as what is in it, as with `width: .hug`, nothing gives it a width.",
         r#"
 component Name {
   Row(width: .hug) { if self.width > 200px { "Ana Lopez" } else { "Ana" } }
@@ -449,20 +637,54 @@ draw Bar(part: Ratio, tint: Color) {
 }
 "#,
     ),
+    error(
+        "layout.no_component",
+        "Only a component knows its own size",
+        "`self.width` and `self.height` are the size of a component. A `draw` gets its size as a parameter of `paint` and `pixel`, a `layout` gets the limits and says how large it is, and the handlers of a `gesture` find the size of the view in `view_size` of the pointer.",
+        r#"
+draw Dot(tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_circle(size.center, self.width / 4, tint)
+  }
+}
+"#,
+        r#"
+draw Dot(tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_circle(size.center, size.width / 4, tint)
+  }
+}
+"#,
+    ),
+    warning(
+        "layout.no_size",
+        "The line has no length",
+        "A `Divider` is as long as the view around it lets it be. In a `Row` that is nothing, unless it stands upright with `axis: .vertical`, or takes the free space with `fill: true`. In a `Column` it lies, and is as wide as the `Column` if that stretches it.",
+        r#"
+component Tools {
+  Row(gap: space.sm) { "Pen"; Divider(); "Paper" }
+}
+"#,
+        r#"
+component Tools {
+  Row(gap: space.sm) { "Pen"; Divider(axis: .vertical); "Paper" }
+}
+"#,
+    ),
     warning(
         "layout.overflow",
         "The children can stick out",
-        "For some texts and sizes of the window, the children need more space than there is. The message shows an example. Let one of them shrink with `overflow: .ellipsis` and `fill: true`, wrap them with `Flow`, or put them into a `Scroll`.",
+        "For some texts and sizes of the window, the children need more space than there is. The message shows an example. Let one of them shrink with `overflow: .ellipsis` and `fill: true`, wrap them with `Flow`, or put them into a `Scroll`. A list that gets longer in a window needs a `Scroll` around it too, because what doesn't fit is cut off.",
         r#"
 component Person {
   property name: string
-  Row(width: .fill) { Box(width: 400px, height: 40px)  Text(name) }
+  Row(width: .fill) { Box(width: 400px, height: 40px); Text(name) }
 }
 "#,
         r#"
 component Person {
   property name: string
-  Row(width: .fill) { Box(width: 40px, height: 40px)  Text(name, fill: true, overflow: .ellipsis) }
+  Row(width: .fill) { Box(width: 40px, height: 40px); Text(name, fill: true, overflow: .ellipsis) }
 }
 "#,
     ),

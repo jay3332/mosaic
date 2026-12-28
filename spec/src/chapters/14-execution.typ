@@ -44,7 +44,7 @@ A program runs in #term("turn")[turns]. Each turn has one #term[cause]. These ar
 - the program starts, or a window is opened or closed;
 - the scene sends an event to one node (#sec("input-events"));
 - a timer is due, or another operation has finished (#sec("async-await"));
-- the size or a setting of the window has changed: `window.width`, `window.height`, `dark`, `reduced_motion`, `direction`;
+- the size or a setting of the window has changed: `window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`;
 - the person has followed a link to a place in the app (#sec("apps-routes")), or is in another time zone now (#sec("async-builtin"));
 - layout has found new sizes, or there are new instances to mount (#sec("execution-layout"));
 - a test calls something (#sec("tests-running")).
@@ -113,7 +113,8 @@ A #term[cell] holds one value of an instance or a block instance. These are the 
   [`consume` of a context], [What the provider's expression gives now],
   [names that `for`, `match`, `if let` and slots bind], [Set when the block instance is made or updated],
   [`self.width`, `self.height`], [The size of the root view, set in #sec("execution-layout"). #Sec("execution-size") says what holds before that],
-  [`window.width`, `window.height`, `dark`, `reduced_motion`, `direction`], [Set by the platform],
+  [`self.hovered`, `self.pressed`, `self.focused`], [What holds for the root view (#sec("style-conditions")). They are set in a turn of their own, before the events that belong to it],
+  [`window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`], [Set by the platform],
 )
 
 *Changes.* A cell has a #term[version], which counts its changes. To set a cell to a value $v$ means:
@@ -124,14 +125,29 @@ A #term[cell] holds one value of an instance or a block instance. These are the 
 In words: the cell has the new value afterwards. It counts as a change only if the value isn't #t[identical] to the last one.
 "Differs" always has this meaning in this chapter and the next one: NaN doesn't differ from NaN, and `0.0` differs from `-0.0`.
 
-*Dependencies.* Code _depends_ on the cells that it read when it ran last, directly, in functions that it called, or through computed values. It is #term[out of date] if one of these cells has another version now.
+*Dependencies.* Code _depends_ on the cells that its text names, directly or in functions that it calls, whatever ran last. A computed value counts as one cell. The code is #term[out of date] if one of these cells has another version now than when it ran last.
 
-- A computed value, a `let` in a view block and a default are evaluated when they are read and out of date, or were never evaluated. Then their own cell is set to the result as above. So a computed value whose result stays the same doesn't make anything out of date.
+- A computed value, a `let` in a view block and a default are evaluated when they are read and out of date, or were never evaluated. Then their own cell is set to the result as above, and the first result isn't a change. So a computed value whose result stays the same doesn't make anything out of date.
+- To find out whether such a cell has another version now, it is evaluated in the same way, but this isn't reading. If its code would stop the program, the program goes on. The cell has no value from then on, which is a change like another value, and the program stops when code reads it.
 - View code, which gives the arguments of views and the conditions, subjects and items of `if`, `match` and `for`, runs again when the views are updated.
 - Watches and `async computed` start again as #sec("execution-watches") and #sec("async-load") say.
 - Handlers, functions, tasks, `mount` and the first value of a `state` never run again because of a change.
 
 #choice[Pure code may run more often than this, or less often if its result can't be different. Whatever stops the program must still stop it, at the same step. `print` in pure code may therefore print more or fewer times.]
+
+#example[The click takes the last name away. To find out whether the text is out of date, `people[1]` is evaluated and would stop the program. But the text is removed in the same update, so nothing reads `person` any more, and the program goes on.
+```mosaic
+component Names {
+  state people = ["Ana", "Ben"]
+  Column {
+    Button(on click => people.pop()) { "Less" }
+    for i in 0..<people.count {
+      let person = people[i]
+      Text("${i + 1}. $person")
+    }
+  }
+}
+```]
 
 === Waiting for a size <execution-size>
 
@@ -218,10 +234,10 @@ All of this happens within the step of the turn that caused it. For the program,
 
 No task is ready while something is removed, because views are updated only when the ready queue is empty. A window that is closed is removed in a turn of its own.
 
-*What is left.* Function values can refer to an instance that is removed, and tasks of services can call them. The cells of a removed instance keep their last values. Code that belongs to it reads and writes them as before, and computed values follow. But nothing reacts: no watch and no `async computed` of it starts, and none of its views are updated.
+*What is left.* Function values can refer to an instance that is removed, and tasks of services can call them. The cells of a removed instance keep their last values. Code that belongs to it reads and writes them as before, and computed values follow. A context isn't among these cells: such code gets what its `provide` gave last, also if this was after the instance was removed. But nothing reacts: no watch and no `async computed` of it starts, and none of its views are updated.
 A task that such code starts is cancelled at its first wait (#rule("T-Late")).
 
-*The end of the program.* When the last window is closed, or the platform asks the program to end, the windows are removed from the last to the first, and then the services, from the last to the first in the tree, all in one turn. Each window is a turn. If the platform ends the program without asking, as when a page is closed or a process is killed, nothing runs.
+*The end of the program.* When the last window or the first one is closed, or the platform asks the program to end, the windows are removed from the last to the first, each in a turn of its own. Then the services are removed, from the last to the first in the tree, all in one turn. If the platform ends the program without asking, as when a page is closed or a process is killed, nothing runs.
 
 == Updating views <execution-updates>
 
@@ -274,7 +290,7 @@ component Panel {
 }
 ```]
 
-#choice[An implementation may skip pieces that aren't out of date in any way it likes, may find out ahead of time which cells a piece can read, and may move nodes in any order. The order in which instances and block instances are made and removed is fixed, because their tasks and handlers can be observed.]
+#choice[An implementation may skip pieces that aren't out of date in any way it likes, and may move nodes in any order. The order in which instances and block instances are made and removed is fixed, because their tasks and handlers can be observed.]
 
 == Layout and mounting <execution-layout>
 
@@ -316,13 +332,47 @@ A program #t("stop")[stops] when code of the program does something that #sec("a
 
 In words: wherever the program is, it ends with a code $k$, a message $m$ and a place $p$ in the source. There is no step from there.
 
-- Nothing of the program runs any more: no `defer`, no `disappear`, no other task. Files and connections are closed by the platform.
+- Nothing of the program runs any more: no `defer`, no `disappear`, no other task. Only `on stop` of the app follows (#sec("execution-last-moment")). Files and connections are closed by the platform.
 - What the code had done before in the same turn stays done, such as requests that were sent. No other frame of the program is painted.
 - In a development build, the message, the place and the cause of the turn are shown. In a test, the test fails (#sec("tests-running")).
 
 #choice[What a release build shows after a stop is up to the platform: it may end the process or show a message. It must report the code, the message and the place where the platform keeps such reports, such as the console or the standard error output.]
 
 Too many active calls and full memory are stops like the others (#sec("statements-functions")). They are the only ones that can happen at different places on different targets.
+
+=== The last moment <execution-last-moment>
+
+An `app` can have a block `on stop(p) { … }`. It isn't a way back: the program has stopped, and stays so. It can save what would be lost, and note what has happened.
+
+```mosaic
+service drafts {
+  state text = ""
+  func write(new: string) { text = new }
+}
+component Editor {
+  consume drafts
+  TextArea(label: "Text", value: drafts.text, on change(new) => drafts.write(new))
+}
+app Notes {
+  window Main { Editor() }
+  on stop(problem) {
+    storage.set("draft", drafts.text)
+    storage.set("problem", "${problem.code} at ${problem.place}: ${problem.message}")
+  }
+}
+```
+
+#algorithm("The last moment", takes: [a stop $(k, m, p)$ of a program whose app has `on stop`])[
+  + Run the block once, before a window closes. Its parameter has the type `Problem` of the library, with the code $k$, the message $m$ and the place $p$ as texts. The place is empty where a build doesn't know it.
+  + If it stops too, it ends there, and nothing is reported about that.
+  + What it has started with calls of the functions of `files` that write or remove is finished by the platform. Nothing else that it has started goes on.
+]
+
+The block reads services by their names, without a declaration. They are those of the app: what its `provide` gives, or their defaults. A service that the program hasn't used until then is made now. States are as the code that stopped has left them, also in the middle of a function that wanted to change two of them.
+The block can call functions with effects. No `watch` and no view follows what it changes. It isn't `async`: there is nothing left that could wait.
+It doesn't run in tests, which have no app, and not when somebody ends the program from outside.
+
+An `on` for something else than `stop` in an `app` is the error #code-ref("event.unknown"), and a second one for `stop` is #code-ref("event.duplicate").
 
 == What can be observed <execution-observable>
 

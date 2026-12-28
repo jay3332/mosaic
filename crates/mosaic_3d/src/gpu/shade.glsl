@@ -108,10 +108,11 @@ float largest(vec3 v) {
     return max(v.x, max(v.y, v.z));
 }
 
-// A direction with length 1, or another one if there is none.
+// A direction with length 1, or another one if there is none. The largest part first, so that squares neither vanish nor
+// become infinite.
 vec3 unit(vec3 v, vec3 other) {
-    float k = dot(v, v);
-    return k > 1e-30 ? v * inversesqrt(k) : other;
+    float k = largest(abs(v));
+    return k > 0.0 ? normalize(v / k) : other;
 }
 
 Layer layer(vec3 normal, float roughness, vec3 f0) {
@@ -131,17 +132,16 @@ Layer layer(vec3 normal, float roughness, vec3 f0) {
 }
 
 vec3 facets(Layer l, vec3 light, float nl, float a) {
-    vec3 h = normalize(s_view + light);
-    float nh = clamp(dot(l.normal, h), 0.0, 1.0);
-    float vh = clamp(dot(s_view, h), 0.0, 1.0);
+    vec3 h = s_view + light;
+    float hh = dot(h, h);
     float a2 = l.a * l.a;
     vec3 c = cross(l.normal, h);
-    float k = nh * l.a;
-    k = l.a / (dot(c, c) + k * k);
+    float k = max(dot(l.normal, h), 0.0) * l.a;
+    k = l.a * hh / max(dot(c, c) + k * k, 1e-20);
     float less = l.a / a;
     float d = k * k / PI * less * less;
     float v = 0.5 / max(nl * sqrt((l.nv - a2 * l.nv) * l.nv + a2) + l.nv * sqrt((nl - a2 * nl) * nl + a2), 1e-7);
-    float edge = 1.0 - vh;
+    float edge = 1.0 - sqrt(hh) * 0.5;
     edge = edge * edge * edge * edge * edge;
     float f90 = min(largest(l.f0) * 50.0, 1.0);
     return (l.f0 + (f90 - l.f0) * edge) * l.more * (d * v);

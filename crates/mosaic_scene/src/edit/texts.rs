@@ -45,15 +45,16 @@ impl Marked {
     }
 }
 
-/// Selectable texts in the same layer as a node, or in the window without its layers, in the order of the tree.
+/// Selectable texts in the same layer as a node, or in the window without its layers, in the order of the tree. Those that
+/// are `inert` can only be seen.
 fn all_around(scene: &Scene, ix: u32) -> Vec<u32> {
     let mut found = Vec::new();
     let top = scene.layer_of(ix).unwrap_or(scene.root);
     let mut work = vec![top];
     while let Some(ix) = work.pop() {
         let node = &scene.nodes[ix];
-        let other_layer = ix != top && node.is_layer();
-        if other_layer || node.has(Flags::LEAVING) || !scene.geometry().is_shown(ix, When::Now) {
+        let is_out = ix != top && node.is_layer() || node.is_inert() || node.has(Flags::LEAVING);
+        if is_out || !scene.geometry().is_shown(ix, When::Now) {
             continue;
         }
         if super::is_text(scene, ix) {
@@ -92,8 +93,8 @@ pub(super) fn is_before(scene: &Scene, a: u32, b: u32) -> bool {
     list.iter().find(|&ix| ix == a || ix == b) == Some(a)
 }
 
-/// The selectable text closest to a point of the window, and the position in it. Those that can't be seen don't count.
-/// What is on the same height as the point is closer than what is above or below.
+/// The selectable text closest to a point of the window, and the position in it. Those that can't be seen or are `inert`
+/// don't count. What is on the same height as the point is closer than what is above or below.
 pub(super) fn nearest(scene: &Scene, node: u32, at: Point) -> Option<(u32, Cursor)> {
     if let Some(ix) = scene.hit(at)
         && scene.nodes[ix].kind == NodeKind::Text
@@ -131,7 +132,8 @@ pub(super) fn nearest(scene: &Scene, node: u32, at: Point) -> Option<(u32, Curso
         }
         for &child in scene.nodes.children(ix) {
             let node = &scene.nodes[child];
-            if node.is_layer() || node.has(Flags::LEAVING) || !geometry.is_shown(child, When::Now) {
+            let is_out = node.is_layer() || node.is_inert() || node.has(Flags::LEAVING);
+            if is_out || !geometry.is_shown(child, When::Now) {
                 continue;
             }
             let mut found = inside;
@@ -233,6 +235,10 @@ fn mark(scene: &mut Scene) {
         return;
     };
     let (anchor, caret) = (marked.anchor, marked.caret);
+    let mut around = std::iter::successors(Some(anchor.node), |&at| scene.nodes.parent(at));
+    if around.any(|at| scene.nodes[at].is_inert()) {
+        return clear(scene);
+    }
     let selected = if anchor.node == caret.node {
         if !super::is_text(scene, anchor.node) {
             return clear(scene);

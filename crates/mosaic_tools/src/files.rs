@@ -9,6 +9,8 @@ use std::path::{Component, Path, PathBuf};
 
 use mosaic_base::source::is_code;
 
+use crate::workspace::one_path;
+
 /// Every file with code in a folder and the folders in it, sorted. Hidden ones are left out, and `node_modules`.
 ///
 /// Folders that can't be read are given with the reason.
@@ -46,7 +48,8 @@ pub fn modules_below(folder: &Path) -> (Vec<PathBuf>, Vec<(PathBuf, io::Error)>)
 
 /// A path as messages show it: seen from the current folder, if that isn't far away.
 pub fn shown(place: &Path) -> String {
-    let here = env::current_dir().and_then(fs::canonicalize);
+    // In the form that places have, which on Windows isn't the one that the system gives.
+    let here = env::current_dir().map(|here| one_path(&here));
     shown_from(place, &here.unwrap_or_default())
 }
 

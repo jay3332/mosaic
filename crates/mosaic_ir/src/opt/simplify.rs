@@ -398,7 +398,7 @@ impl<'a> Body<'a> {
             ExprKind::Closure(id, captures) => {
                 let captures = captures.iter().map(|c| self.value(c));
                 let captures: Option<Vec<Value>> = captures.collect();
-                Some(Value::Func(*id, captures?.into()))
+                Some(Value::Func(*id, captures?.into(), Default::default()))
             }
             _ if is_constant(e) => from_expr(self.cx.program, e),
             _ => None,

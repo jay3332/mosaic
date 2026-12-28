@@ -61,8 +61,8 @@ func e(x: int?) -> int = if let y = x { 1 } else { 0 }
 >>   fix (certain): only test whether there is a value: 5:29 `let y = x` -> `x != none`
 
 ## a word is a case only at the top of an arm and after is
-enum Size { case s  case m  case l }
-enum Load { case ready(Size)  case failed(why: string) }
+enum Size { case s, case m, case l }
+enum Load { case ready(Size), case failed(why: string) }
 func top(size: Size?) -> int = match size {
   case s | m => 1
   case l => 2
@@ -88,8 +88,8 @@ func plain(size: Size, sizes: List<Size>) -> int {
 }
 
 ## a new name that is called like a case
-enum Size { case s  case m  case l }
-enum Load { case ready(Size)  case failed(why: string) }
+enum Size { case s, case m, case l }
+enum Load { case ready(Size), case failed(why: string) }
 func unused(size: Size?) -> bool {
   if let m = size { return true }
   return false
@@ -178,8 +178,8 @@ func f(name: string?, state: State, on: bool) -> int {
 >>   note: `let … = …` alone gives names to a value
 
 ## a case without its dot
-enum Size { case s  case m  case l }
-enum Load { case ready(Size)  case failed(why: string) }
+enum Size { case s, case m, case l }
+enum Load { case ready(Size), case failed(why: string) }
 func payload(load: Load) -> string {
   if let failed(why) = load { return why }
   let ready(size) = load else { return "" }
@@ -237,7 +237,7 @@ func d(xs: List<int?>) -> int {
   for x in xs { let y = x else { continue }; sum += y }
   return sum
 }
-enum Shape { case circle(int)  case dot }
+enum Shape { case circle(int), case dot }
 func e(s: Shape) -> int { let .circle(r) = s else { return 0 }; return r }
 func f(s: Shape) -> int { let circle(r) = s else { return 0 }; return r }
 >> statement.else_continues 2:54 `}`: the block after `else` must leave, because the names before it have no value then
@@ -249,7 +249,7 @@ func f(s: Shape) -> int { let circle(r) = s else { return 0 }; return r }
 >>   fix (certain): add the dot: 11:31 `` -> `.`
 
 ## match on an enum
-enum Shape { case circle(int)  case box(w: int, h: int)  case dot }
+enum Shape { case circle(int), case box(w: int, h: int), case dot }
 func a(s: Shape) -> int = match s {
   case circle(r) => r
   case box(w, h) => w * h
@@ -280,8 +280,23 @@ func e(s: Shape) -> int = match s {
 >> match.missing 20:27 `match s`: no arm is for `circle(_)`
 >>   fix (likely): add the arm: 23:16 `` -> `\n  case circle(_) => panic("not written yet")`
 
+## arms that are missing on one line, with a comma at its end and without
+enum Shape { case circle(int), case box(w: int, h: int), case dot }
+func a(s: Shape) -> int = match s { case circle(r) => r, case dot => 0 }
+func b(s: Shape) -> int = match s { case circle(r) => r, }
+func c(s: Shape) -> int = match s {
+  case circle(r) => r,
+  case dot => 0,
+}
+>> match.missing 2:27 `match s`: no arm is for `box(_, _)`
+>>   fix (likely): add the arm: 2:71 `` -> `, case box(_, _) => panic("not written yet")`
+>> match.missing 3:27 `match s`: no arm is for `box(_, _)` and `dot`
+>>   fix (likely): add the arms: 3:56 `` -> `, case box(_, _) => panic("not written yet"), case dot => panic("not written yet")`
+>> match.missing 4:27 `match s`: no arm is for `box(_, _)`
+>>   fix (likely): add the arm: 6:16 `` -> `\n  case box(_, _) => panic("not written yet")`
+
 ## wrong patterns for an enum
-enum Shape { case circle(int)  case box(w: int, h: int)  case dot }
+enum Shape { case circle(int), case box(w: int, h: int), case dot }
 func a(s: Shape) -> int = match s {
   case circl(r) => r
   case _ => 0
@@ -313,7 +328,7 @@ func c(s: Shape) -> int = match s {
 >> match.pattern_type 16:8 `(a, b)`: this pattern is for a tuple, and the value is a `Shape`
 
 ## unreachable arms
-enum Shape { case circle(int)  case dot }
+enum Shape { case circle(int), case dot }
 func a(s: Shape) -> int = match s {
   case circle(_) => 1
   case circle(2) => 2
@@ -341,6 +356,49 @@ func c(n: int) -> int = match n {
 >> warning match.unreachable 16:8 `1`: no value gets here, because the arms before match all of them
 >>   15:8 `_`: this matches them
 >>   fix (likely): remove the arm: 16:3 `case 1 => 1…` -> ``
+
+## a name that nothing uses says that an optional has a value
+func guarded(o: int?, b: bool) -> int = match o {
+  case x if b => 1
+  case none => 0
+  case _ => 2
+}
+func first(o: int?) -> int = match o {
+  case x => 1
+  case none => 0
+}
+func behind(o: int?) -> int = match o {
+  case none => 0
+  case x => 1
+}
+func behind_some(o: int?, b: bool) -> int = match o {
+  case none if b => 0
+  case x => 1
+  case none => 2
+}
+func behind_both(o: int?) -> int = match o {
+  case none | 1 => 0
+  case x => 1
+}
+component Shown {
+  property o: int?
+  match o {
+    case x => Text("there")
+    case none => Text("not there")
+  }
+}
+>> warning name.unused 2:8 `x`: nothing uses the name `x`
+>>   note: `_` would match `none`, too, so it can stand here only behind an arm for `none`
+>> warning name.unused 7:8 `x`: nothing uses the name `x`
+>>   note: `_` would match `none`, too, so it can stand here only behind an arm for `none`
+>> warning name.unused 12:8 `x`: nothing uses the name `x`
+>>   fix (likely): use `_` where a value isn't needed: 12:8 `x` -> `_`
+>> warning name.unused 16:8 `x`: nothing uses the name `x`
+>>   note: `_` would match `none`, too, so it can stand here only behind an arm for `none`
+>> warning name.unused 21:8 `x`: nothing uses the name `x`
+>>   fix (likely): use `_` where a value isn't needed: 21:8 `x` -> `_`
+>> warning name.unused 26:10 `x`: nothing uses the name `x`
+>>   note: `_` would match `none`, too, so it can stand here only behind an arm for `none`
 
 ## numbers, texts and bools
 func a(n: int) -> int = match n {
@@ -388,7 +446,7 @@ func a(x: int?) -> int = match x {
 func b(x: int?) -> int = match x {
   case none => 0
 }
-enum Shape { case circle(int)  case dot }
+enum Shape { case circle(int), case dot }
 func c(s: Shape?) -> int = match s {
   case none => 0
   case circle(r) => r
@@ -406,7 +464,7 @@ func d(s: Shape?) -> int = match s {
 >>   fix (likely): add the arm: 17:16 `` -> `\n  case none => panic("not written yet")`
 
 ## alternatives
-enum Shape { case circle(int)  case box(int, int)  case name(string)  case dot }
+enum Shape { case circle(int), case box(int, int), case name(string), case dot }
 func a(s: Shape) -> int = match s {
   case circle(n) | box(n, _) => n
   case _ => 0
@@ -427,15 +485,13 @@ func d(s: Shape) -> int = match s {
 >>   fix (certain): use `_` where a value isn't needed: 7:15 `n` -> `_`
 >> match.alternatives 7:27 `m`: only this alternative binds `m`
 >>   note: all alternatives bind the same names, so that the code can use them
->> warning name.unused 11:15 `n`: nothing uses the name `n`
->>   fix (certain): use `_` where a value isn't needed: 11:15 `n` -> `_`, 11:25 `n` -> `_`
 >> match.alternatives 11:25 `n`: `n` is a `string` here, and an `int` in the first alternative
 >>   11:15 `n`: an `int`
 >> match.duplicate_name 15:15 `a`: this pattern binds `a` twice
 >>   15:12 `a`: the first time here
 
 ## is
-enum Shape { case circle(int)  case dot }
+enum Shape { case circle(int), case dot }
 func a(s: Shape) -> bool = s is circle
 func b(s: Shape) -> bool = s is .circle(3)
 func c(s: Shape) -> bool = s is circle(r)
@@ -451,11 +507,11 @@ func g(n: int) -> bool = n is 1..3
 >>   fix (likely): use `circle`: 5:33 `circl` -> `circle`
 
 ## the values of arms
-enum Shape { case circle(int)  case dot }
+enum Shape { case circle(int), case dot }
 func f(s: Shape) {
-  let a = match s { case circle(r) => r  case dot => "a" }
-  let b = match s { case circle(r) => r  case dot => none }
-  let c = match s { case circle(r) => { print("x"); r }  case dot => 1 }
+  let a = match s { case circle(r) => r, case dot => "a" }
+  let b = match s { case circle(r) => r, case dot => none }
+  let c = match s { case circle(r) => { print("x"); r }, case dot => 1 }
   print("${b ?? c}")
 }
 >> type.no_join 3:54 `"a"`: this is a `string`, and the values before it are an `int`
@@ -523,7 +579,7 @@ func c(x: int) -> int { if x > 0 { return 1 } else { return 2 } }
 func d(x: int) -> int { while true { if x > 0 { return 1 } } }
 func e(x: int) { return 1 }
 func f(x: int) -> int { return }
-func g(x: bool) -> int { match x { case true => { return 1 }  case false => { return 2 } } }
+func g(x: bool) -> int { match x { case true => { return 1 }, case false => { return 2 } } }
 func h() -> int { panic("no") }
 func i(x: int) -> int { print("a") }
 >> function.missing_return 1:47 `}`: `a` must give an `int`, and its end can be reached without one
@@ -726,7 +782,7 @@ func g() -> (int, int) = (1, 2)
 ## a value from an `if` without `else`
 const empty: List<int> = if 1 < 2 { [] }
 
-enum Way { case left  case right }
+enum Way { case left, case right }
 
 func main() {
   let way: Way = if 1 < 2 { .left }
@@ -774,8 +830,58 @@ func main() {
 >> type.missing_else 2:15 `(if 1 < 2 { match 3 { case 1 => []; case _ => ["a"] } })`: without `else`, this `if` has no value when its condition is false
 >>   note: add `else { … }` with the value for that case
 
+## changes in the values of views
+context level: int = 0
+component Leaf { consume level; Text("$level") }
+component Home {
+  state on = true
+  computed a: int = if on {
+    var alpha = [1, 2]
+    alpha.push(3)
+    4
+  } else { 5 }
+  Column {
+    provide level = if on {
+      var beta = [1, 2]
+      beta.push(3)
+      4
+    } else { 5 } {
+      Leaf()
+      Box(width: if on {
+        var gamma = [1, 2]
+        gamma.push(3)
+        4px
+      } else { 5px })
+    }
+    provide level = match 3 {
+      case 6 | _ if true => {
+        var delta = [1, 2]
+        delta.push(3)
+        4
+      }
+      case _ => 5
+    } { Leaf() }
+    provide level = match a {
+      case 6 => {
+        var epsilon = [1, 2]
+        epsilon.push(3)
+        4
+      }
+      case _ => 5
+    } { Leaf() }
+    Text("$a")
+    Button(on click => { on = !on }) { "a" }
+  }
+}
+test "t" { render Home() }
+>> warning statement.lost_change 7:5 `alpha.push(3)`: nothing reads `alpha` after this, so the change is lost
+>> warning statement.lost_change 13:7 `beta.push(3)`: nothing reads `beta` after this, so the change is lost
+>> warning statement.lost_change 19:9 `gamma.push(3)`: nothing reads `gamma` after this, so the change is lost
+>> warning statement.lost_change 26:9 `delta.push(3)`: nothing reads `delta` after this, so the change is lost
+>> warning statement.lost_change 34:9 `epsilon.push(3)`: nothing reads `epsilon` after this, so the change is lost
+
 ## a condition after `let` that is joined with `&&`
-enum Load2 { case ready(int)  case failed }
+enum Load2 { case ready(int), case failed }
 func main() {
   let items = [1.0]
   if let x = items.first && x > 0.5 && items.count > 1 { print("$x") }
@@ -783,3 +889,52 @@ func main() {
   let (a, b) = (true, false)
   if let c = a && b { print("$c") }
 }
+>> match.always 4:26 `&&`: `&&` joins two values here, and not two conditions
+>>   note: a comma joins conditions: `if let name = name, name != "" { … }`
+>>   fix (certain): write a comma: 4:25 ` &&` -> `,`
+>> match.always 5:37 `&&`: `&&` joins two values here, and not two conditions
+>>   note: a comma joins conditions: `if let name = name, name != "" { … }`
+>>   fix (certain): write a comma: 5:36 ` &&` -> `,`
+>> match.always 7:10 `c`: this matches every `bool`, so there is nothing to test
+>>   note: `let … = …` alone gives names to a value
+
+## `some` where nothing is chosen
+func sum(items: List<int?>) -> int {
+  var n = 0
+  for .some(x) in items { n += x }
+  return n
+}
+func first(items: List<int>) -> int {
+  let .some(x) = items.first
+  return x
+}
+>> match.pattern_type 3:7 `.some(x)`: `some` is a case of an enum, and the value is an `int`
+>>   note: a value that is there has no case of its own: `if let x = …` and `let x = … else { … }` take it out
+>> match.pattern_type 7:7 `.some(x)`: `some` is a case of an enum, and the value is an `int`
+>>   note: a value that is there has no case of its own: `if let x = …` and `let x = … else { … }` take it out
+
+## `&&` and `||` between values
+func name(first: string, last: string) -> string = first || last
+func size(a: int, b: int) -> int = a && b
+func both(a: int, b: int) -> bool = a && b
+func sum(a: bool, b: int) -> bool = a || b
+>> type.mismatch 1:52 `first || last`: `||` joins two conditions and gives a `bool`, and a `string` is expected
+>>   note: `a ?? b` gives `b` where `a` is `none`, and `if a { b } else { c }` chooses between two values
+>> type.mismatch 2:36 `a && b`: `&&` joins two conditions and gives a `bool`, and an `int` is expected
+>>   note: `if a { b } else { c }` chooses between two values
+>> type.mismatch 3:37 `a`: a condition is a `bool`, and this is an `int`
+>>   fix (likely): compare it with 0: 3:38 `` -> ` != 0`
+>> type.mismatch 3:42 `b`: a condition is a `bool`, and this is an `int`
+>>   fix (likely): compare it with 0: 3:43 `` -> ` != 0`
+>> type.mismatch 4:42 `b`: a condition is a `bool`, and this is an `int`
+>>   fix (likely): compare it with 0: 4:43 `` -> ` != 0`
+
+## a range of texts
+func main() {
+  for i in "a"..<3 { print("$i") }
+  for i in "a".."c" { print("$i") }
+}
+>> type.range 2:12 `"a"..<3`: a range of `string` has no list of values, only one of integers has
+>>   note: `x in a..b` tests whether a value is between two others
+>> type.range 3:12 `"a".."c"`: a range of `string` has no list of values, only one of integers has
+>>   note: `x in a..b` tests whether a value is between two others

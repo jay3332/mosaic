@@ -6,8 +6,8 @@ use mosaic_abi::Role;
 use mosaic_base::json::Json;
 use mosaic_base::{Symbol, obj};
 use mosaic_scene::{
-    AssistAction, Button, DropItem, Input, Key, Modifiers, Point, PointerAction, PointerKind, Size,
-    Str,
+    AssistAction, Button, DropItem, Input, Key, Modifiers, NodeId, Point, PointerAction,
+    PointerKind, Size, Str,
 };
 
 use super::action::{Action, Keys, Target};
@@ -16,7 +16,7 @@ use super::recording::Step;
 use super::session::{Given, Setup};
 use crate::data::{Data, from_hex, hex};
 use crate::intrinsics::KEYS;
-use crate::platform::{Answer, FileFailure, HttpFailure, HttpResponse, Sharing};
+use crate::platform::{Answer, FileFailure, HttpFailure, HttpResponse, Sharing, StorageProblem};
 use crate::runtime::{CellRole, CellState, InstanceState, Snapshot};
 use crate::{Code, Look, Trap, Value};
 
@@ -89,18 +89,21 @@ fn read_size(json: &Json) -> Option<Size> {
 }
 
 fn look(look: Look) -> Json {
-    list([look.dark, look.reduced_motion, look.rtl].map(Json::from))
+    let rtl = look.rtl.map_or(Json::Null, Json::from);
+    let (dark, reduced_motion) = (look.dark.into(), look.reduced_motion.into());
+    list([dark, reduced_motion, rtl, look.can_hover.into()])
 }
 
 fn read_look(json: &Json) -> Option<Look> {
-    match all(json, Json::as_bool)?[..] {
-        [dark, reduced_motion, rtl] => Some(Look {
-            dark,
-            reduced_motion,
-            rtl,
-        }),
-        _ => None,
-    }
+    let [dark, reduced_motion, rtl, can_hover] = json.as_arr()? else {
+        return None;
+    };
+    Some(Look {
+        dark: dark.as_bool()?,
+        reduced_motion: reduced_motion.as_bool()?,
+        rtl: rtl.as_bool(),
+        can_hover: can_hover.as_bool()?,
+    })
 }
 
 fn given(given: &Given) -> Json {
@@ -220,6 +223,7 @@ fn action(action: &Action) -> Json {
         Action::Scroll(target, by) => list(["scroll".into(), self::target(target), point(*by)]),
         Action::Wait(ms) => list(["wait".into(), num(*ms)]),
         Action::Resize(size) => list(["resize".into(), self::size(*size)]),
+        Action::Back => list(["back".into()]),
         Action::Set(name, value) => list(["set".into(), name.as_str().into(), given(value)]),
     }
 }
@@ -243,6 +247,7 @@ fn read_action(json: &Json) -> Option<Action> {
         ("scroll", [target, by]) => Action::Scroll(read_target(target)?, read_point(by)?),
         ("wait", [ms]) => Action::Wait(read_num(ms)?),
         ("resize", [size]) => Action::Resize(read_size(size)?),
+        ("back", []) => Action::Back,
         ("set", [name, value]) => Action::Set(string(name)?, read_given(value)?),
         _ => return None,
     })
@@ -256,6 +261,8 @@ fn target(target: &Target) -> Json {
         Target::Id(id) => list(["id".into(), id.as_str().into()]),
         Target::Text(text) => list(["text".into(), text.as_str().into()]),
         Target::Nth(target, nth) => list(["nth".into(), self::target(target), (*nth).into()]),
+        // As text, because it can have more digits than JSON keeps.
+        Target::View(node) => list(["view".into(), node.to_u64().to_string().into()]),
     }
 }
 
@@ -268,6 +275,7 @@ fn read_target(json: &Json) -> Option<Target> {
         ("nth", [target, nth]) => {
             Target::Nth(Box::new(read_target(target)?), read_count(nth)? as usize)
         }
+        ("view", [node]) => Target::View(NodeId::from_u64(node.as_str()?.parse().ok()?)?),
         _ => return None,
     })
 }

@@ -126,3 +126,18 @@ export function highlighter(root) {
       .join('');
   };
 }
+
+/**
+ * Each line of colored code in an element of its own, which knows how far the line is indented. Where the window is too narrow for a
+ * line, it goes on below its own beginning.
+ */
+export function lines(html) {
+  let open = [];
+  return html.split('\n').map(line => {
+    const before = open.join('');
+    for (const [tag, end] of line.matchAll(/<(\/)?\w+[^>]*>/g)) end ? open.pop() : (open = [...open, tag]);
+    const after = open.map(tag => `</${/\w+/.exec(tag)[0]}>`).reverse().join('');
+    const indent = Math.min(12, line.replace(/<[^>]+>/g, '').search(/\S|$/) & ~1);
+    return `<span class=l${indent}>${before}${line}${after}\n</span>`;
+  }).join('');
+}

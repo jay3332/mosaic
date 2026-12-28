@@ -1,6 +1,6 @@
 //! The arguments of a call of a component, sorted by what they are for.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, Symbol};
@@ -15,16 +15,16 @@ use super::block::is_path;
 use crate::comps::{Change, EventSig, InstanceKind, ViewSig, ViewTarget};
 use crate::decl::{Def, OtherId, ParamSig};
 use crate::hash::Map;
-use crate::suggest::{SHOWN, Use as Place, foreign};
+use crate::suggest::{SHOWN, Use as Place, foreign, foreign_where};
 use crate::text::{list_of_names, similar};
 
 /// A call of a component.
 pub(super) struct Use<'a> {
     /// What is called. `None` after a mistake in the head of a template.
     pub on: Option<OtherId>,
-    pub sig: Rc<ViewSig>,
+    pub sig: Arc<ViewSig>,
     /// What every view takes.
-    pub every: Rc<ViewSig>,
+    pub every: Arc<ViewSig>,
     pub given: Given<'a>,
     /// The types of its properties, with its type arguments in them.
     pub types: Vec<TyId>,
@@ -106,7 +106,7 @@ impl Use<'_> {
 
 impl<'a> Body<'_, 'a> {
     /// Finds out what each argument is for.
-    pub(super) fn sorted(&mut self, on: OtherId, sig: Rc<ViewSig>, given: Given<'a>) -> Use<'a> {
+    pub(super) fn sorted(&mut self, on: OtherId, sig: Arc<ViewSig>, given: Given<'a>) -> Use<'a> {
         let every = self.c.every_of(&sig);
         let mut call = Use {
             on: Some(on),
@@ -128,10 +128,14 @@ impl<'a> Body<'_, 'a> {
         for (i, arg) in given.args.iter().enumerate() {
             match &arg.kind {
                 ArgKind::Value { name, mode, value } => {
+                    self.raw_in_branches(value);
+                    let marks = self.c.diagnostics.len();
                     let Some(name) = self.argument_name(&mut call, *name, value, i, arg.span)
                     else {
                         call.is_wrong = true;
+                        let end = self.c.diagnostics.len();
                         self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
+                        self.other_than_a_value(value, marks, end);
                         continue;
                     };
                     let own = call.sig.prop(name.name);
@@ -196,6 +200,7 @@ impl<'a> Body<'_, 'a> {
                     let Some(event) = event else {
                         call.is_wrong = true;
                         self.unknown_event(&call, handler);
+                        self.quietly_handler(handler);
                         continue;
                     };
                     self.c.index.refer(name.span, call.event(event).def);
@@ -244,6 +249,44 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// `align .center` without the `:`, and `use Big, Loud`: what stands there isn't a value in a wrong place. `marks` is
+    /// where the messages about its place start, and `end` where those about itself do.
+    fn other_than_a_value(&mut self, value: &ast::Expr, marks: usize, end: usize) {
+        let is_no_value = |d: &Diagnostic| {
+            matches!(d.code, "name.unknown" | "name.not_a_value")
+                && d.span.start == value.span.start
+        };
+        let own = self.c.diagnostics[end..].iter().position(is_no_value);
+        let (Some(own), true) = (own, end > marks) else {
+            return;
+        };
+        if self.names_template(value) {
+            let at = value.span.at_start();
+            let title = format!("write `use {}`", self.c.text(value.span));
+            let diagnostic = &mut self.c.diagnostics[end + own];
+            *diagnostic = (diagnostic.clone()).fix(FixStatus::Certain, title, at, "use ");
+        }
+        if self.c.diagnostics[end - 1].code == "call.order" {
+            self.c.diagnostics.remove(end - 1);
+        }
+    }
+
+    /// Whether a value is the name of a template, or a call of one.
+    fn names_template(&self, value: &ast::Expr) -> bool {
+        let of = match &value.kind {
+            ast::ExprKind::Call(call) => &call.callee,
+            _ => value,
+        };
+        let ast::ExprKind::Name(of) = of.kind else {
+            return false;
+        };
+        let entry = self.c.modules[self.env.module].names.get(&of).copied();
+        entry.is_some_and(|entry| match entry.def {
+            Def::Other(id) => matches!(self.c.others[id].item.kind, ast::ItemKind::Template(_)),
+            _ => false,
+        })
+    }
+
     /// The name of an argument. The first one can do without, and then it is for the first property.
     fn argument_name(
         &mut self,
@@ -260,8 +303,9 @@ impl<'a> Body<'_, 'a> {
         if place == 0
             && let Some(first) = params.first()
         {
+            let first = first.name;
             return Some(Ident {
-                name: first.name,
+                name: self.for_another(call, first, value).unwrap_or(first),
                 span: value.span,
             });
         }
@@ -324,6 +368,69 @@ impl<'a> Body<'_, 'a> {
         None
     }
 
+    /// The property that the first argument is meant for, if it has no name and isn't for the `first` one: in
+    /// `Progress(40%, label: "Bread")`, `label` has its value already.
+    fn for_another(
+        &mut self,
+        call: &Use<'a>,
+        first: Symbol,
+        value: &'a ast::Expr,
+    ) -> Option<Symbol> {
+        let names = call.given.args.iter().filter_map(|arg| match &arg.kind {
+            ArgKind::Value { name, .. } => *name,
+            _ => None,
+        });
+        let names: Vec<Symbol> = names.map(|name| name.name).collect();
+        let params = &call.sig.sig.params;
+        let is_free =
+            |p: &&ParamSig| p.name != "children" && p.name != first && !names.contains(&p.name);
+        let mut free = params.iter().filter(is_free);
+        // Without the other name, a number is all that surely isn't meant for a text.
+        let is_given = names.contains(&first);
+        if !is_given && !matches!(value.kind, ast::ExprKind::Number(_))
+            || free.clone().next().is_none()
+        {
+            return None;
+        }
+        let ty = self.code(|b| b.quietly_expr(value)).expr.ty;
+        if self.c.has_error(ty) {
+            return None;
+        }
+        let wanted = params.iter().find(|p| p.name == first).map(|p| p.ty)?;
+        if !is_given && (wanted != TypeTable::STR || self.fits(ty, wanted)) {
+            return None;
+        }
+        let mut fitting: Vec<(bool, Symbol)> = Vec::new();
+        for param in free.by_ref() {
+            if self.fits(ty, param.ty) {
+                fitting.push((param.has_default, param.name));
+            }
+        }
+        // One that is needed is meant more likely than one that has a value anyway.
+        let needed = fitting.iter().filter(|(has_default, _)| !has_default);
+        let needed: Vec<Symbol> = needed.map(|(_, name)| *name).collect();
+        let meant = match (&needed[..], &fitting[..]) {
+            ([one], _) => *one,
+            ([], [(_, one)]) if is_given => *one,
+            _ => return None,
+        };
+        let of = call.sig.sig.name;
+        self.report(
+            Diagnostic::error(
+                "component.unknown_argument",
+                value.span,
+                format!("only `{first}` of `{of}` can be given without its name"),
+            )
+            .fix(
+                FixStatus::Certain,
+                format!("name it `{meant}`"),
+                value.span.at_start(),
+                format!("{meant}: "),
+            ),
+        );
+        Some(meant)
+    }
+
     /// Reports `template: Loud`, which is written `use Loud`.
     fn meant_as_use(
         &mut self,
@@ -348,12 +455,7 @@ impl<'a> Body<'_, 'a> {
         let ast::ExprKind::Name(of) = of.kind else {
             return false;
         };
-        let entry = self.c.modules[self.env.module].names.get(&of).copied();
-        let is_template = entry.is_some_and(|entry| match entry.def {
-            Def::Other(id) => matches!(self.c.others[id].item.kind, ast::ItemKind::Template(_)),
-            _ => false,
-        });
-        if !is_template || !WORDS.contains(&name.name.as_str()) {
+        if !self.names_template(value) || !WORDS.contains(&name.name.as_str()) {
             return false;
         }
         // It is known, so that nothing says that it is never used.
@@ -426,7 +528,6 @@ impl<'a> Body<'_, 'a> {
             let names = names.filter(|n| !is_given(sig, args, *n));
             names.map(Symbol::as_str).collect()
         };
-        let own = sig.sig.params.iter().map(|p| p.name.as_str());
         let (free, known) = (free(&sig.sig.params), free(&every.sig.params));
         let free = free.into_iter();
         // What is close to a property of the component itself is meant more likely than what the name says elsewhere.
@@ -439,8 +540,14 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         if close.is_none()
-            && let Some(found) = foreign(text, Place::Argument)
+            && let Some(found) = foreign_where(text, Place::Argument, has)
         {
+            // What it is called in other components says nothing about this one.
+            let may_have = |name: &str| {
+                let is_name = name.chars().all(|c| c.is_alphanumeric() || c == '_');
+                let name = Symbol::new(name);
+                !is_name || sig.prop(name).is_some() || every.prop(name).is_some()
+            };
             if let Some(status) = found.fix
                 && has(found.write)
             {
@@ -455,8 +562,10 @@ impl<'a> Body<'_, 'a> {
                     name.span,
                     found.write,
                 );
-            } else if !found.write.is_empty() {
+            } else if !found.write.is_empty() && may_have(found.write) {
                 diagnostic = diagnostic.note(format!("here it is written as `{}`", found.write));
+            } else if found.hint.is_empty() {
+                diagnostic = diagnostic.note(what_it_has(sig));
             }
             if found.hint == SHOWN {
                 diagnostic = diagnostic.note(self.only_sometimes(sig, name, args));
@@ -474,21 +583,7 @@ impl<'a> Body<'_, 'a> {
                 better,
             );
         } else {
-            let is_gesture = matches!(sig.target, ViewTarget::Gesture(_));
-            let own: Vec<String> = own.map(|n| format!("`{n}`")).collect();
-            diagnostic = diagnostic.note(if is_gesture && own.is_empty() {
-                "it has none".to_string()
-            } else if is_gesture {
-                format!("it has {}", own.join(", "))
-            } else if own.is_empty() {
-                "it takes the arguments that every view has, such as `width`, `pad` and `label`"
-                    .to_string()
-            } else {
-                format!(
-                    "it has {}, and the arguments that every view takes, such as `width` and `pad`",
-                    own.join(", ")
-                )
-            });
+            diagnostic = diagnostic.note(what_it_has(sig));
         }
         self.report(diagnostic);
     }
@@ -571,7 +666,10 @@ impl<'a> Body<'_, 'a> {
             return None;
         }
         let font = named(&|n| n.name == "font");
-        let base = font.map_or("font.body", |(_, text)| text);
+        // `font: bold` and `font: "Inter"` aren't fonts.
+        let base = font.map(|(_, text)| text);
+        let base = base.filter(|text| text.contains('.') && !text.contains('"'));
+        let base = base.unwrap_or("font.body");
         let shown = format!("font: {base}.{}", made.as_deref().unwrap_or("bold"));
         let diagnostic = diagnostic
             .clone()
@@ -739,4 +837,20 @@ pub(super) fn is_given(sig: &ViewSig, args: &[ast::Arg], name: Symbol) -> bool {
         ArgKind::On(handler) => handler.event.name == name,
         _ => false,
     })
+}
+
+/// What can be given to a component, for a message about something else.
+fn what_it_has(sig: &ViewSig) -> String {
+    let own = sig.sig.params.iter().map(|p| format!("`{}`", p.name));
+    let own = own.collect::<Vec<_>>().join(", ");
+    match (matches!(sig.target, ViewTarget::Gesture(_)), &own[..]) {
+        (true, "") => "it has none".into(),
+        (true, own) => format!("it has {own}"),
+        (_, "") => {
+            "it takes the arguments that every view has, such as `width`, `pad` and `label`".into()
+        }
+        (_, own) => format!(
+            "it has {own}, and the arguments that every view takes, such as `width` and `pad`"
+        ),
+    }
 }

@@ -1,0 +1,932 @@
+Programs that chapter-18-20.md names, each below its name.
+To unpack them into an empty folder: awk '/^=== /{close(f); f=$2; d=f; sub("[^/]*$","",d); system("mkdir -p " d); next} f{print >f}' chapter-18-20-programs.txt
+The scripts in Python run `mosaic` from the path, or the command that MOSAIC names.
+
+=== c/app-event.mos
+component App { event e(); Button("send", on click => e()) }
+app A { window Main { App() } }
+
+=== c/app-quoted.mos
+component Home { "a" }
+app "Notes" { window Main { Home() } }
+
+=== c/app-router.mos
+component App { Column { "above"; Router() } }
+app A { window Main { App() } }
+
+=== c/app-theme-dark.mos
+theme Big { space { md = 99px } }
+component Home { Text("${space.md / 1px} $dark") }
+app A { theme = Big; window M { Home() } }
+test "dark" { let v = render Home() with { dark: true }; print(v.text); expect false }
+
+=== c/app-title.mos
+app Shop {
+  title = 3
+  window Main { "a" }
+}
+
+=== c/asset-constant.mos
+component App { property n: string; Image(asset(n), label: "a") }
+
+=== c/asset-kind.mos
+component App { Image(asset("asset-kind.mos"), label: "a") }
+
+=== c/async-callback.mos
+extern js "x" version "1" { func each(f: async (int) -> int) }
+extern rust "x" version "1" { func each2(f: async (int) -> int) }
+
+=== c/behind-modal.mos
+component App { state open = true; Column { Text("behind", id: "t"); if open { Layer(modal: true) { "in front" } } } }
+test "a" { let v = render App(); print("[${v.text}] [${v.by_id("t").text}]"); expect false }
+
+=== c/bounds-scale.mos
+component App { Column { Box(id: "b", width: 40px, height: 40px, scale: 0.5); Box(id: "c", width: 40px, height: 40px, offset_x: 7px); Box(id: "d", width: 40px, height: 40px, rotate: 45deg) } }
+test "a" { let v = render App(); print("${v.by_id("b").bounds.width} ${v.by_id("c").bounds.x} ${v.by_id("d").bounds.width}"); expect false }
+
+=== c/build-target.mos
+component Home { "a" }
+app A { targets { web }; window Main { Home() } }
+
+=== c/clock-in-a-handler.mos
+test "a clock" {
+  let clock = TestClock()
+  let w = render Button("b", on click => clock.advance(1s))
+  w.find(.button).click()
+}
+
+=== c/close-pure.mos
+extern c "a.h" {
+  type H = "h*" close: shut
+  func open() -> H
+  pure func shut(h: H)
+}
+
+=== c/computed.py
+# N computed values that use each other, and a test that reads the last one: python3 c/computed.py 503 > c/computed-503.mos
+import sys
+n = int(sys.argv[1])
+print('component App {\n  state a = 1\n  computed c1 = a')
+for k in range(2, n + 1):
+    print(f'  computed c{k} = c{k - 1} + 1')
+print(f'  Text("$c{n}")\n}}\ntest "t" {{ let v = render App(); expect v.text == "{n}" }}')
+
+=== c/deep-ifs.py
+# Views in N blocks of `if` inside each other, around the limit of 256: python3 c/deep-ifs.py      $MOSAIC is the command, `mosaic` without it.
+import os, shutil, subprocess, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__)); MOSAIC = os.path.abspath(shutil.which(os.environ.get("MOSAIC", "mosaic")))
+for n in (100, 250, 251, 252, 253, 256):
+    with tempfile.TemporaryDirectory(dir=HERE) as folder:
+        with open(f"{folder}/a.mos", "w") as file:
+            file.write("component App { state n = 1; Column { " + "if n > 0 { " * n + '"a"' + " }" * n + ' Button("b", on click => n += 1) } }\n')
+        for command in ("check", "tree"):
+            said = subprocess.run([MOSAIC, command, "a.mos"], cwd=folder, capture_output=True, text=True, timeout=60)
+            print(f"{n} blocks: {command} [{said.returncode}]", next((l.strip() for l in (said.stdout + said.stderr).splitlines() if "error" in l or "broken" in l or "problems" in l), "?")[:150])
+
+=== c/describe-it.mos
+describe("a list") {
+  it("adds") { expect 1 == 1 }
+}
+
+=== c/drag-time.mos
+component App {
+  consume clock
+  state done = false
+  mount { await clock.sleep(300ms); done = true }
+  Box(id: "b", width: 40px, height: 40px, on drag(p) { }) { "$done" }
+}
+test "a drag of 300ms" {
+  let clock = TestClock()
+  let v = render App() with { clock }
+  v.by_id("b").drag(by: Point(10px, 0px), over: 300ms)
+  print("${clock.now().since(Instant(0.0)) / 1ms}")
+  expect v.text == "true"
+}
+
+=== c/dup-key-tree.mos
+component App {
+  state xs = ["a", "a"]
+  Column {
+    for x in xs key x {
+      Row1(name: x)
+    }
+  }
+}
+component Row1 {
+  property name: string
+  state n = 0
+  Button("$name $n", on click => n += 1)
+}
+test "t" {
+  let v = render App()
+  expect v.find_all(.button).count == 2
+}
+
+=== c/empty-names.mos
+extern js "" version "1" { func a() }
+extern c "" link "" { func b() }
+extern rust "" version "1" features "" { func c() }
+
+=== c/explore-box.mos
+explore Box { vary dark in [true, false] }
+
+=== c/explore-forms.mos
+component Card { property n: int = 0; "a $n" }
+theme Red { color { accent = #ff0000 } }
+explore Card { across theme in [Base, Red]; vary n in [] }
+
+=== c/explore-generic.mos
+component Card<T> { property n: int = 0; "a $n" }
+explore Card { vary n in [1, 2] }
+
+=== c/explore-hue-right.mos
+component Card { property n: int = 0; "a $n" }
+explore Card { vary theme.look.hue in [20, 200] }
+
+=== c/explore-hue.mos
+component Card { property n: int = 0; "a $n" }
+explore Card { vary colour in [1, 2] }
+
+=== c/extern-body.mos
+extern c "a.h" { func b() -> int => 1 }
+
+=== c/extern-c-quoted.mos
+extern "C" { func a() }
+
+=== c/extern-no-language.mos
+extern "sqlite3" { func a() }
+
+=== c/foreign-async-test.mos
+extern js "x" version "1" {
+  async func later() -> int
+  func now() -> int
+}
+test "async" { let a = await later(); expect a == 1 }
+test "not async" { expect now() == 1 }
+test "http" { let r = await http.get("https://example.com"); expect r is .ok(_) }
+
+=== c/foreign-const.mos
+extern c "sqlite3.h" link "sqlite3" { const SQLITE_OK: int }
+test "a constant" { expect SQLITE_OK == 0 }
+
+=== c/forever.mos
+func fib(n: int) -> int = if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+test "takes long" { expect fib(45) == 1134903170 }
+
+=== c/func-in-struct.mos
+struct WithFunc { f: () -> int }
+extern js "x" version "1" {
+  func a(a: WithFunc)
+  func b(f: (() -> int) -> int)
+  func c(a: Result<int, string>)
+  func d(a: List<() -> int>)
+  func e(a: Map<string, int>)
+  func f(a: Set<int>)
+}
+
+=== c/generic-role.mos
+component App {
+  Column {
+    Row(role: .generic, on click => print("x")) { "one" }
+    Row(role: .generic, label: "a label") { "two" }
+    Text("three", role: .generic)
+  }
+}
+test "roles" {
+  let v = render App()
+  expect v.has(.button)
+  expect v.has(.group)
+  expect v.has(.text, "three")
+}
+
+=== c/generic-struct-inside.mos
+extern js "x" version "1" { struct Gen<T> { x: T } }
+
+=== c/generic-struct.mos
+struct Box2<T> { value: T }
+extern js "x" version "1" { func a(a: Box2<int>) }
+
+=== c/guard-reach-func.mos
+extern c "a.h" { pure func beep() -> int }
+func f(n: int) -> int needs { system } {
+  return match n {
+    case 1 if system.platform() == "linux" => beep()
+    case _ => 0
+  }
+}
+component App { consume system; Button("a", on click { print("${f(1)}") }) }
+app Small { id = "com.example.a"; targets { web }; window Main { App() } }
+
+=== c/guard-reach-if.mos
+extern c "a.h" { pure func beep() -> int }
+component App {
+  consume system
+  property n: int = 1
+  if n == 1 && system.platform() == "linux" { Text("${beep()}") } else { Text("a") }
+}
+app Small { id = "com.example.a"; targets { web }; window Main { App() } }
+
+=== c/guard-reach.mos
+extern c "a.h" { pure func beep() -> int }
+component App {
+  consume system
+  property n: int = 1
+  match n {
+    case 1 if system.platform() == "linux" => Text("${beep()}")
+    case _ => Text("a")
+  }
+}
+app Small { id = "com.example.a"; targets { web }; window Main { App() } }
+
+=== c/half.mos
+func half(n: int where self != 0) -> int { return 10 / n }
+component App { "${half(2)}" }
+
+=== c/hidden-click.mos
+component App { Button("b", id: "b", hidden: true, on click => print("clicked")) }
+test "hidden" { let v = render App(); v.by_id("b").click(); v.by_id("b").focus(); print("${v.by_id("b").focused}"); expect false }
+
+=== c/holes.py
+# A text with N values in it: python3 c/holes.py 32768 > c/holes.mos
+import sys
+print('func f(i: int) -> string = "' + '$i ' * int(sys.argv[1]) + '"')
+print('component App { Text("${f(3).count}") }')
+
+=== c/id-underscore.mos
+app Shop {
+  id = "com.my_shop.app"
+  window Main { "a" }
+}
+
+=== c/impl-terminal.mos
+platform Chart {
+  property url: string = ""
+  impl web "./chart.js"
+  impl terminal "./chart.js"
+}
+component App { Chart(url: "a") }
+
+=== c/in-a-handler.mos
+component Card { "a card" }
+test "in a handler" {
+  let v = render Card()
+  let w = render Button("b", on click => print(v.text))
+  w.find(.button).click()
+}
+test "in a service" {
+  let v = render Card()
+  let w = render Button("b", on click => v.resize(100px, 100px))
+  w.find(.button).click()
+}
+
+=== c/inert-focus.mos
+component App {
+  state s = "old"
+  Column(inert: true) {
+    TextInput(id: "f", label: "f", value: bind s)
+    Button("b", id: "b", on click => print("clicked"))
+  }
+}
+test "focus" { let v = render App(); v.by_id("b").focus(); print("focused: ${v.by_id("b").focused}"); expect false }
+test "type" { let v = render App(); v.by_id("f").type("new"); expect v.by_id("f").value == "new" }
+test "click" { let v = render App(); v.by_id("b").click() }
+
+=== c/inert-text.mos
+component App { Button("Save", inert: true, on click => print("x")) }
+test "a" { let v = render App(); print("[${v.text}] [${v.spoken.join(" | ")}]"); expect v.has(.button, "Save") }
+
+=== c/intrinsics.py
+# Which functions of the library that are marked `intrinsic` no chapter names: python3 c/intrinsics.py <folder of the repository>
+import glob, re, sys
+root = sys.argv[1].rstrip("/") + "/"
+words = set(re.findall(r"[A-Za-z_][A-Za-z_0-9]*", "".join(open(f).read() for f in glob.glob(root + "spec/src/chapters/*.typ"))))
+total, lost = 0, {}
+for f in sorted(glob.glob(root + "std/**/*.mos", recursive=True)):
+    text = open(f).read()
+    for m in re.finditer(r"intrinsic (?:mut |const |pure )*func (\w+)", text):
+        total += 1
+        if m.group(1) in words: continue
+        start = text.rfind("\n", 0, m.start()) + 1
+        is_seen = "export" in text[start:m.start()] or text[start] == " "
+        lost.setdefault(f[len(root):], []).append(f"{m.group(1)}:{text.count(chr(10), 0, m.start()) + 1}" + ("" if is_seen else " (private)"))
+print(total, "functions,", sum(map(len, lost.values())), "in no chapter")
+for f, names in lost.items(): print(f, ", ".join(names))
+
+=== c/json-same.mos
+struct A { a_b: int; aB: int }
+component App { Text(json.encode(A(a_b: 1, aB: 2), names: .camel)) }
+
+=== c/kernel-half.mos
+kernel half(a: int, b: int) -> int {
+  reference { return (a + b) / 2 }
+  impl portable { return a / 2 + b / 2 }
+  verify exhaustive
+}
+component App { state a = 1; Button("${half(a, -2)}", on click => a += 2) }
+test "the reference says 0" { let v = render App(); expect v.text == "0" }
+
+=== c/label-layer.mos
+component App { Button(on click => print("x")) { "a"; Layer(z: 1) { Text("tip") } } }
+test "a" { let v = render App(); print("[${v.text}] [${v.spoken.join(" | ")}] [${v.find(.button).label}]"); expect false }
+
+=== c/layout-hides.mos
+layout OnlyFirst() {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[0].place(x: 0px, y: 0px, width: limits.width)
+    return Size(limits.width, children[0].height)
+  }
+}
+component App { OnlyFirst { Button("one", on click => print("1")); Button("two", id: "two", on click => print("2")) } }
+test "click" { let v = render App(); v.by_id("two").click() }
+test "focus" { let v = render App(); v.by_id("two").focus() }
+
+=== c/lets-sum.py
+# N names in one function: python3 c/lets-sum.py 4000 > c/lets-sum.mos
+import sys
+n = int(sys.argv[1])
+print('func f(i: int) -> int {')
+for k in range(n):
+    print(f'  let a{k} = i + {k}')
+print(f'  return a{n - 1}\n}}\ncomponent App {{ "${{f(1)}}" }}')
+
+=== c/lets-time.py
+# How long `mosaic check` takes for 500 to 4000 names, in seconds of the processor, the best of three runs: python3 c/lets-time.py      $MOSAIC is the command, `mosaic` without it.
+import os, resource, shutil, subprocess, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__)); MOSAIC = os.path.abspath(shutil.which(os.environ.get("MOSAIC", "mosaic")))
+def function(name, n, value): return f"func {name}(i: int) -> int {{\n  let a0 = i\n" + "".join(f"  let a{k} = {value(k)}\n" for k in range(1, n)) + f"  return a{n - 1}\n}}\n"
+def program(*functions): return "".join(functions) + "component App { \"" + " ".join(f"${{{f.split('(')[0][5:]}(1)}}" for f in functions) + "\" }\n"
+unused, used = lambda k: f"i + {k}", lambda k: f"a{k - 1} + 1"
+KINDS = {
+    "names that nobody uses": lambda n: program(function("f", n, unused)),
+    "names that the next one uses": lambda n: program(function("f", n, used)),
+    "the same behind `type Positive = int where self > 0`": lambda n: "type Positive = int where self > 0\n" + program(function("f", n, used)),
+    "100 names in each function": lambda n: program(*(function(f"f{j}", 100, used) for j in range(n // 100))),
+}
+def spent(): times = resource.getrusage(resource.RUSAGE_CHILDREN); return times.ru_utime + times.ru_stime
+with tempfile.TemporaryDirectory(dir=HERE) as folder:
+    for kind, text in KINDS.items():
+        row = []
+        for n in (500, 1000, 2000, 4000):
+            with open(f"{folder}/a.mos", "w") as file: file.write(text(n))
+            times = []
+            for _ in range(3):
+                began = spent(); done = subprocess.run([MOSAIC, "check", "a.mos"], cwd=folder, capture_output=True, text=True, timeout=60)
+                times.append(spent() - began); assert done.returncode == 0, done.stdout + done.stderr
+            row.append(f"{n}: {min(times):.2f} s")
+        print(f"{kind}:", ", ".join(row))
+
+=== c/long-lists.py
+# A list with 65,536 items that are written out, in three kinds: python3 c/long-lists.py      $MOSAIC is the command, `mosaic` without it.
+import os, shutil, subprocess, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__)); MOSAIC = os.path.abspath(shutil.which(os.environ.get("MOSAIC", "mosaic")))
+for kind, type_, item in (("texts with a value", "string", '"$i"'), ("plain texts", "string", '"a"'), ("numbers", "int", "i")):
+    with tempfile.TemporaryDirectory(dir=HERE) as folder:
+        with open(f"{folder}/a.mos", "w") as file:
+            file.write(f"func f(i: int) -> List<{type_}> = [" + ", ".join([item] * 65536) + "]\ncomponent App { Text(\"${f(3).count}\") }\n")
+        for command in ("check", "tree"):
+            said = subprocess.run([MOSAIC, command, "a.mos"], cwd=folder, capture_output=True, text=True, timeout=100)
+            print(f"{kind}: {command} [{said.returncode}]", next((l.strip() for l in (said.stdout + said.stderr).splitlines() if "65536" in l or "error" in l or "problems" in l), "?")[:150])
+
+=== c/lower-box.mos
+component App { property off: px; Row(align: .top) { Text("a", height: 20px); Box(pad_top: off) { Text("b", height: 40px) } } }
+test "a" { let v = render App(off: 9px); print(v.text); let w = render App(off: 10px); print(w.text); let x = render App(off: 11px); print(x.text); expect false }
+
+=== c/min-window-2.mos
+component Home { "a" }
+app A { window M(width: 100px, height: 0px, min_width: -10px) { Home() } }
+
+=== c/min-window.mos
+component Home { "a" }
+app A { window M(width: -10px, height: 100px) { Home() } }
+
+=== c/mixed.mos
+component App { Box(id: "b", role: .group, label: "g", expanded: .mixed) }
+test "a" { let v = render App(); print(v.spoken.join(" | ")); expect false }
+
+=== c/negative.mos
+component App { consume window; consume clock; state n = 0; mount { while true { await clock.sleep(1s); n += 1 } }; Text("${window.width} ${window.height} $n") }
+test "a" {
+  let clock = TestClock()
+  let v = render App() with { clock } at (-5px, -7px)
+  print(v.text)
+  v.resize(-5px, -7px)
+  print(v.text)
+  clock.advance(-5s)
+  clock.advance(2s)
+  print(v.text)
+  expect false
+}
+
+=== c/never.mos
+template Never for Button { when hovered && !hovered { set opacity = 80% } }
+component App { Button("a", use Never, on click => print("x")) }
+
+=== c/noapp-event.mos
+component App { event e(); Button("send", on click => e()) }
+
+=== c/noapp-generic.mos
+component App<T> { property xs: List<T> = []; "n ${xs.count}" }
+
+=== c/noapp-property.mos
+component App { property n: int; "$n" }
+
+=== c/noapp-router.mos
+component App { Column { "above"; Router() } }
+
+=== c/not-found.mos
+component App { Column { Button("Send", on click => print("a\nb")); Button("Save", on click => print("x")) } }
+test "a" { let v = render App(); v.find(.button, "Nothing").click() }
+test "b" { panic("one\ntwo") }
+
+=== c/one-window-async.mos
+service shared {
+  state n = 0
+  state doubled = 0
+  func add() { n += 1 }
+  watch n { doubled = n * 2 }
+}
+async func load() -> int needs { shared } { shared.add(); return 1 }
+component Loads { consume shared; async computed x = load(); "loads ${x.value ?? 0}" }
+component Second {
+  consume shared
+  state at_start = shared.doubled
+  "at the start $at_start, now ${shared.doubled}"
+}
+app A { window One { Column { Loads(); Second() } } }
+
+=== c/out-types.mos
+extern c "a.h" {
+  struct P { x: int }
+  func a(out x: px) -> int
+  func b(out x: Color) -> int
+  func c(out x: Duration) -> int
+  func d(out x: Ratio) -> int
+  func e(out x: string) -> int
+  func f(out x: List<int>) -> int
+  func g(out x: P) -> int
+  func h(x: List<px>) -> int
+  func i(x: List<Color>) -> int
+  func j(x: List<P>) -> int
+  func k(x: List<bool>) -> int
+}
+
+=== c/overridden.mos
+component App { Text("a", color: #ff0000, use Red); }
+template Red for Text { set color = #00ff00; set color = #0000ff }
+
+=== c/own-system.mos
+extern swift "Sw" { func a1() }
+service Phone for system {
+  func platform() -> string = "ios"
+  func language() -> string = "en"
+}
+component Home {
+  consume system
+  Button("x", on click { if system.platform() == "ios" { a1() } })
+}
+app A {
+  targets { web }
+  provide system = Phone()
+  window Main { Home() }
+}
+
+=== c/parens.mos
+component App { state a = true; if (a) { "x" } }
+
+=== c/pics.py
+# The same two tests in 40 new folders, three times in each: which of them fail? python3 c/pics.py      $MOSAIC is the command, `mosaic` without it.
+import collections, os, shutil, subprocess, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__)); MOSAIC = os.path.abspath(shutil.which(os.environ.get("MOSAIC", "mosaic")))
+count = collections.Counter()
+for _ in range(40):
+    with tempfile.TemporaryDirectory(dir=HERE) as folder:
+        shutil.copy(f"{HERE}/picture-names/a.mos", folder)
+        outcome = []
+        for _ in range(3):
+            said = subprocess.run([MOSAIC, "test", "a.mos"], cwd=folder, capture_output=True, text=True, timeout=30)
+            failed = [line.split(": ")[1] for line in (said.stdout + said.stderr).splitlines() if line.startswith("failed: ")]
+            outcome.append("+".join(failed) or "none")
+        count[", ".join(outcome)] += 1
+for outcome, times in count.most_common(): print(times, "folders, failed in the three runs:", outcome)
+
+=== c/picture-folder/a.mos
+component App { Box(width: 10px, height: 10px, background: #ff0000) }
+test "a folder" { let v = render App(); expect v.matches_picture("golden/card") }
+
+=== c/picture-names/a.mos
+component A { Box(width: 40px, height: 40px, background: color.accent) }
+component B { Box(width: 40px, height: 20px, background: color.accent) }
+test "one" { expect (render A() at (40px, 40px)).matches_picture("same") }
+test "two" { expect (render B() at (40px, 40px)).matches_picture("same") }
+
+=== c/picture-zero/a.mos
+component C { "a" }
+test "above" { expect (render C()).matches_picture("../one") }
+test "empty" { expect (render C()).matches_picture("") }
+test "nothing to see" { expect (render C() at (0px, 0px)).matches_picture("zero") }
+
+=== c/platform-in-a-terminal.mos
+app Shop {
+  targets { terminal }
+  window Main { App() }
+}
+platform MapView {
+  property zoom: float = 10.0
+  impl web "./map.js"
+}
+component App {
+  Column {
+    MapView(label: "Map of the trip", width: 200px, height: 100px)
+    "below"
+  }
+}
+test "it has its label" {
+  let v = render App()
+  expect v.text == "below"
+  expect v.has(.image, "Map of the trip")
+}
+
+=== c/platform-picture.mos
+platform MapView {
+  property zoom: float = 10.0
+  impl web "./map.js"
+}
+component App {
+  Column {
+    MapView(label: "Map of the trip", width: 200px, height: 100px, background: #ddeeff)
+    MapView(width: 200px, height: 40px)
+    "below"
+  }
+}
+
+=== c/platform-target.mos
+platform ios MapView { }
+
+=== c/provide-twice.mos
+component Home { "a" }
+app A { provide clock = TestClock(); provide clock = TestClock(); window M { Home() } }
+
+=== c/random-range.mos
+test "all numbers" { let n = random.int(-2147483648, 2147483647); expect n >= -2147483648 }
+
+=== c/render-block.mos
+test "a" { let v = render { Text("a") }; expect v.text == "a" }
+
+=== c/render-event-right.mos
+component Counter { event add(by: int); Button("more", on click => add(by: 2)) }
+test "what it sent" {
+  let v = render Counter()
+  v.find(.button).click()
+  expect v.events.count == 1
+}
+
+=== c/render-event.mos
+component Counter { event add(by: int); Button("more", on click => add(by: 2)) }
+test "a handler with a var" {
+  var n = 0
+  let v = render Counter(on add(by) { n += by })
+  v.find(.button).click()
+  expect n == 2
+}
+
+=== c/route-open.mos
+component Open { property url: string; Text("open $url") }
+component Missing { Text("not found") }
+component Note { property id: string; Text("note $id") }
+app Reader {
+  route "/open/*url" => Open(url: route.url)
+  route "/notes/:id" => Note(id: route.id)
+  route "/*rest" => Missing()
+}
+component Links {
+  Column {
+    Link("an address", href: "/open/https://example.com/a")
+    Link("not UTF-8", href: "/notes/%FF")
+    Link("an empty part", href: "/notes//17")
+    Router()
+  }
+}
+test "an address in a place" {
+  let v = render Links()
+  v.find(.link, "an address").click()
+  expect v.has(.text, "open https://example.com/a")
+}
+test "a part that isn't UTF-8 has no match" {
+  let v = render Links()
+  v.find(.link, "not UTF-8").click()
+  expect !v.has(.text, "note %FF")
+}
+test "an empty part is a part" {
+  let v = render Links()
+  v.find(.link, "an empty part").click()
+  expect v.has(.text, "not found")
+}
+
+=== c/route-percent.mos
+component Note { property id: string; Text("note $id") }
+component Missing { Text("not found") }
+app Reader {
+  route "/notes/:id" => Note(id: route.id)
+  route "/*rest" => Missing()
+}
+component Links {
+  consume router
+  Column { Text(router.path); Router() }
+}
+test "zz" { let v = render Links(); router.push("/notes/%zz"); print(v.text); expect false }
+test "a percent sign alone" { let v = render Links(); router.push("/notes/100%"); print(v.text); expect false }
+test "half a sign" { let v = render Links(); router.push("/notes/%C3"); print(v.text); expect false }
+test "a slash" { let v = render Links(); router.push("/notes/a%2Fb"); print(v.text); expect false }
+test "at the end" { let v = render Links(); router.push("/notes/17/"); print(v.text); expect false }
+test "only slashes" { let v = render Links(); router.push("//"); print(v.text); expect false }
+
+=== c/route-value.mos
+app Small { window Main { Router() }; route "/e/:x" => Place(a: route) }
+component Place { property a: string; "$a" }
+
+=== c/router-loop.mos
+component Frame { Column { "frame"; Router() } }
+component Home { consume router; Frame() }
+app A { route "/" => Home(); window Main { Home() } }
+
+=== c/router-needs.mos
+func go() needs { router } { router.push("/a") }
+test "t" { go() }
+
+=== c/router-odd.mos
+app Small { window Main { Router() }; route "/" => Home() }
+component Home { consume router; Text("home [${router.path}] ${router.history.count}") }
+component Shell { Column { Router() } }
+test "empty" { let v = render Shell(); router.push(""); print(v.text); expect false }
+test "a question" { let v = render Shell(); router.push("?q=1"); print(v.text); expect false }
+test "an address" { let v = render Shell(); router.push("https://example.com/x y"); print("[${v.text}] ${router.path}"); expect false }
+
+=== c/router-test-consumed.mos
+component Uses { consume router; "at ${router.path}" }
+test "the router starts at /" { expect router.path == "/" }
+
+=== c/router-test.mos
+test "the router starts at /" { expect router.path == "/" }
+
+=== c/secure-escaped.mos
+component App { state s = ""; TextInput(label: "p", value: bind s, secure: true) }
+test "one for each" {
+  let v = render App()
+  v.find(.text_field, "p").type("a\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}e\u{301}")
+  expect v.find(.text_field, "p").value == "•••"
+}
+
+=== c/service-mount-2.mos
+service store { state n = 1; mount { n = 10 } }
+component App { state k = 0; Button("k $k", on click => k += 1) }
+test "only the test uses it" { expect store.n == 10 }
+test "after a look at a view" { let v = render App(); let _ = store.n; let _ = v.text; expect store.n == 10 }
+test "after a click" { let v = render App(); let _ = store.n; v.find(.button).click(); expect store.n == 10 }
+test "after a second render" { let _ = store.n; let v = render App(); expect store.n == 10 }
+
+=== c/service-watch.mos
+service store {
+  state n = 0
+  state double = 0
+  watch n { double = n * 2 }
+  func up() { n += 1 }
+}
+component App { consume store; "${store.double}" }
+test "read at once" { store.up(); expect store.double == 2 }
+test "read after a look at the view" {
+  let v = render App()
+  store.up()
+  let _ = v.text
+  expect store.double == 2
+}
+test "read with a view, but without a look at it" {
+  let v = render App()
+  store.up()
+  expect store.double == 2
+}
+
+=== c/share-table.mos
+component App { "a" }
+test "share" {
+  let sent = await share.send("a text")
+  expect sent == .cancelled
+}
+
+=== c/spec-wrong.mos
+component App {
+  Row(width: 100px) { Box(width: 60px, height: 10px); Box(width: 60px, height: 10px) }
+  spec { assert forall v in self.children { v.right <= 50px } }
+}
+
+=== c/targets-none.mos
+component Home { "a" }
+app A { targets { }; window Main { Home() } }
+
+=== c/test-call.mos
+test("adds") { expect 1 == 1 }
+
+=== c/test-skip.mos
+test.skip "adds" { expect 1 == 1 }
+
+=== c/test-with-twice.mos
+component App { "a" }
+test "t" with { dark: true, dark: false } {
+  let v = render App()
+  expect v.text == "a"
+}
+
+=== c/theme-dark-2.mos
+theme Night { look { dark = true }; space { md = 99px } }
+theme Big { space { md = 99px } }
+component App { Text("${space.md / 1px} $dark") }
+test "dark" { let v = render App() with { dark: true }; print(v.text); expect false }
+test "a dark theme" { let v = render App() with { theme: Night }; print(v.text); expect false }
+test "the dark form" { let v = render App() with { theme: Big.dark }; print(v.text); expect false }
+test "a theme and dark" { let v = render App() with { theme: Big, dark: true }; print(v.text); expect false }
+test "a dark theme and not dark" { let v = render App() with { theme: Night, dark: false }; print(v.text); expect false }
+
+=== c/theme-dark.mos
+theme Big { space { md = 99px } }
+component App { Text("${space.md / 1px} $dark") }
+test "both" { let v = render App() with { theme: Big, dark: true }; expect v.text == "99 true" }
+test "only dark" { let v = render App() with { dark: true }; expect v.text.ends_with("true") }
+
+=== c/toasts-test.mos
+test "says it" { toasts.show("Saved") }
+
+=== c/trait-reach.mos
+extern c "a.h" { pure func beep() -> int }
+trait T { func n() -> int }
+struct A { x: int }
+struct B { x: int }
+extend A: T { func n() -> int = beep() }
+extend B: T { func n() -> int = 1 }
+func f<S: T>(s: S) -> int = s.n()
+component Home { Text("${f(B(1))}") }
+app Small { id = "com.example.a"; targets { web }; window Main { Home() } }
+
+=== c/try-in-test.mos
+func f() -> Result<int, string> = .ok(1)
+test "a" { let x = try f(); expect x == 1 }
+
+=== c/two-apps.mos
+component App { "first" }
+export component Other { "second" }
+
+=== c/two-clocks.mos
+component App { Button(on click => print("x"), id: "b") { "a"; Layer(hover_only: true) { Text("tip", id: "tip") } } }
+test "two clocks" with { clock: TestClock() } {
+  let clock = TestClock()
+  let v = render App() with { clock }
+  v.by_id("b").hover()
+  clock.advance(400ms)
+  expect v.text.contains("tip")
+}
+
+=== c/two-windows-async.mos
+service shared {
+  state n = 0
+  state doubled = 0
+  func add() { n += 1 }
+  watch n { doubled = n * 2 }
+}
+async func load() -> int needs { shared } { shared.add(); return 1 }
+component Loads { consume shared; async computed x = load(); "loads ${x.value ?? 0}" }
+component Second {
+  consume shared
+  state at_start = shared.doubled
+  "at the start $at_start, now ${shared.doubled}"
+}
+app A {
+  window One { Loads() }
+  window Two { Second() }
+}
+
+=== c/type-keys.mos
+component App {
+  state s = "old"
+  Column(on key(k) { return k.shortcut("a") }) { TextInput(label: "f", value: bind s) }
+}
+test "types over it" { let v = render App(); v.find(.text_field, "f").type("new"); expect v.find(.text_field, "f").value == "new" }
+
+=== c/unused-app.mos
+component App { "app" }
+export component Card { "card" }
+
+=== c/up-file.mos
+extern js "../up.js" { func a() }
+
+=== c/use-module.mos
+use shared/lib { Card }
+component App { Card() }
+
+=== c/value-now.mos
+component App { Box(role: .slider, label: "a", value_now: 16777217.0) }
+test "a" { let v = render App(); expect v.find(.slider, "a").value == "16777217" }
+
+=== c/version-banana.mos
+extern js "x" version "banana" { func a() }
+
+=== c/version-empty.mos
+extern js "x" version "" { func a() }
+
+=== c/waits.mos
+component App { "a" }
+test "a clock that nobody moves" {
+  let clock = TestClock()
+  let v = render App()
+  await clock.sleep(1s)
+  expect v.text == "a"
+}
+
+=== c/wasm-types.mos
+extern wasm "./f.wasm" {
+  type Handle = "Handle"
+  struct P { x: int }
+  func make() -> Handle
+  func use(a: Handle)
+  func size(a: px) -> px
+  func list(a: List<int>) -> int
+  func text(a: string) -> string
+  func color(a: Color)
+  func pair(a: (int, int))
+  func maybe(a: int?)
+  func point(a: P)
+  func letter(a: char)
+}
+
+=== c/web-const.mos
+const web = "web"
+extern swift "Sw" { func a1() }
+component Home {
+  consume system
+  Button("x", on click { if system.platform() != web { a1() } })
+}
+app A { targets { web }; window Main { Home() } }
+
+=== c/window-consume.mos
+context size: int = 1
+component Home { "a" }
+app A { window Main { consume size; Home() } }
+
+=== c/window-for.mos
+component Home { property n: int = 0; "a" }
+app A { window Main { for n in 0..<3 { Home(n: n) } } }
+
+=== c/window-quoted.mos
+component Home { "a" }
+app Notes { window "Main" { Home() } }
+
+=== c/window-state.mos
+component Home { property n: int = 0; "a" }
+app A { window Main { state n = 1; Home(n: n) } }
+
+=== c/with-level-2.mos
+service notes { state count = 0; func add() { count += 1 } }
+component Page { consume notes; Button("n ${notes.count}", on click => notes.add()) }
+test "without `with`" { let v = render Page(); v.find(.button).click(); expect notes.count == 1 }
+test "with dark" { let v = render Page() with { dark: true }; v.find(.button).click(); expect notes.count == 1 }
+test "with a clock" { let clock = TestClock(); let v = render Page() with { clock }; v.find(.button).click(); expect notes.count == 1 }
+test "with a theme" { let v = render Page() with { theme: Base }; v.find(.button).click(); expect notes.count == 1 }
+test "two views, one with dark" {
+  let v = render Page()
+  let w = render Page() with { dark: true }
+  v.find(.button).click()
+  expect w.find(.button, "n 1").text == "n 1"
+}
+test "the clock at the test" with { clock: TestClock() } { let v = render Page(); v.find(.button).click(); expect notes.count == 1 }
+
+=== c/with-level-3.mos
+service notes { consume clock; state made: float = clock.now().ms }
+component Page { consume notes; Text("${notes.made}") }
+test "the view asks first" {
+  let v = render Page() with { clock: TestClock(at: Instant(7.0)) }
+  print("view: ${v.text}; test: ${notes.made}")
+  expect false
+}
+test "the test asks first" {
+  let made = notes.made
+  let v = render Page() with { clock: TestClock(at: Instant(7.0)) }
+  print("test: $made; view: ${v.text}; test: ${notes.made}")
+  expect false
+}
+
+=== c/with-level.mos
+service notes {
+  state count = 0
+  func add() { count += 1 }
+}
+component Page {
+  consume notes
+  Button("Add", on click => notes.add())
+}
+test "dark" {
+  let view = render Page() with { dark: true }
+  view.find(.button).click()
+  expect notes.count == 1
+}
+test "light" {
+  let view = render Page()
+  view.find(.button).click()
+  expect notes.count == 1
+}

@@ -1,0 +1,20 @@
+//! A context that nothing in the program provides.
+
+context word: string = first(["none", "other"])
+
+func first(words: List<string>) -> string {
+  for word in words { return word }
+  return ""
+}
+
+component App {
+  consume word
+  watch word.count { print("never") }
+  Column(on click => print(word)) { "in a view: $word" }
+}
+
+test "the default of a context counts where nothing provides it" {
+  let view = render App()
+  expect view.text == "in a view: none"
+  view.find(.button).click()
+}

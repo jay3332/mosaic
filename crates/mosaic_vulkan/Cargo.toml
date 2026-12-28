@@ -1,0 +1,21 @@
+[package]
+name = "mosaic_vulkan"
+description = "Graphics cards through Vulkan: devices, memory and submissions, for painting and for kernels"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# For tests: the validation layer looks at everything, if it is installed, and what it says ends the test.
+check = []
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+mosaic_vulkan = { path = ".", features = ["check"] }
+
+[lints]
+workspace = true

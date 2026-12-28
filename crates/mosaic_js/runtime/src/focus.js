@@ -1,7 +1,7 @@
 // The keyboard: which view has it, and what keys do that no handler used.
 import { now, top, turn } from './tree.js';
-import { chain, nearest, outOf, reached, tell, isHere, isLink, isApple, isDisabled, keyNumber, isMirrored } from './event.js';
-import { frontLayer, dismissTop, isBehind, placing, tabAround } from './layer.js';
+import { chain, nearest, outOf, reached, tell, isHere, isLink, isApple, isDisabled, keyNumber, isMirrored, noteKey } from './event.js';
+import { frontLayer, dismissTop, isBehind, layerOf, placing, tabAround } from './layer.js';
 
 /** `_nodes`: the element that has the focus and those around it. `_asked`: what the program gave the focus to since a pointer went down, or `null` for nothing. */
 export const focusing = { _nodes: [], _asked: undefined };
@@ -34,13 +34,24 @@ export const FOCUSABLE = 'button,input,textarea,a[href],[tabindex]';
 export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ? [el] : [], ...el.querySelectorAll(FOCUSABLE)]).filter(el => !el.closest(':disabled,[aria-disabled=true],[inert]')
   && !isBehind(el)                                                                                                  //?LAYER
 );
-/** Where Tab stops in some elements, which may be inside of each other. */
-export const stopsIn = list => [...new Set(focusables(list))].filter(el => el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }));
-/** To an element, or the first one in it that takes it. Asking whether one can be seen would lay out the page once more. */
-export const giveFocus = el => focusables([el]).some(el => {
-  el.focus();
-  return document.activeElement === el && (focusing._asked = el);
-});
+/** Where Tab stops in some elements, which may be inside of each other: those with a `tab_index` above 0 come first. */
+export const stopsIn = list => [...new Set(focusables(list))].filter(el => el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }))
+  .sort((a, b) => (a.tabIndex || 1 / 0) - (b.tabIndex || 1 / 0) || 0);
+/**
+ * To an element, or the first one in it that takes it: in a focus group in there, the one that Tab goes to. What a layer in it shows is in front of it, and not in it.
+ * Asking whether one can be seen would lay out the page once more.
+ */
+export const giveFocus = el => {
+  const list = focusables([el])
+    .filter(n => layerOf(n) === layerOf(el))                                                                        //?LAYER
+  ;
+  const group = list[0] && groupOf(list[0]);                                                                        //?GROUP
+  if (group && el.contains(group)) list.unshift(...stopOf(group));                                                  //?GROUP
+  return list.some(el => {
+    el.focus();
+    return document.activeElement === el && (focusing._asked = el);
+  });
+};
 /** The component `o` uses another one, which has `n` as its root. */
 export const rootOf = (n, o) => { (n._of ||= []).push(o) };
 /** `focus.to(id)` in the component `o`, once the turn has updated the views. The nodes with an `id` that it makes have `o` as `_by`, and roots of components that it uses have it in `_of`. */
@@ -68,6 +79,7 @@ export const autofocus = el => { now._auto ||= () => { if (el.isConnected) giveF
 export const onKeyDown = e => {
   // An input method is still at work.
   if (e.isComposing || e.keyCode === 229) return;
+  noteKey(e);                                                                                                       //?KIND
   let at = document.activeElement;
   if (!at || at === document.body) {
     // Without a focus it is for the layer in front, or the root of the program.
@@ -76,29 +88,28 @@ export const onKeyDown = e => {
     while (at && at.nodeType !== 1) at = at.nextSibling;
   }
   const nodes = reached(at);
-  if (nodes.some(n => n._key && isHere(n) && turn(n._key, e, n) === true) || defaultKey(e, nodes)) e.preventDefault();
+  if (nodes.some(n => n._key && isHere(n) && turn(n._key, e, n) === true) || defaultKey(e)) e.preventDefault();
 };
-/** True when the key did something. */
-export const defaultKey = (e, nodes) => {
-  const [el] = nodes, key = keyNumber(e.key), plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-  if (!el) return false;
+/** True when the key did something. It is for what has the focus now, which a handler may have moved. */
+export const defaultKey = e => {
+  const el = document.activeElement || document.body, key = keyNumber(e.key), plain = !e.ctrlKey && !e.metaKey && !e.altKey;
   // In a field with several lines, Enter alone begins a new one.
   if (key === 1 && el._submit && (el.localName === 'input' ? plain : isApple() ? e.metaKey : e.ctrlKey)) return turn(el._submit, e, el), true;   //?FIELD
   if (!plain) return false;
   if (key === 1 || key === 3) {
-    const name = el.localName;
-    // The browser clicks these itself, and goes on while the key is held.
-    if (name === 'a' && key === 1) return e.repeat;             //?LINK
-    if (name === 'button') return e.repeat;
-    if (el._click && !/^(input|textarea)$/.test(name)
-      || isLink(el)                                             //?LINK
-    ) return e.repeat || el.click(), true;
+    let itself = el.localName === 'button', clicks = el._click && !/^(input|textarea)$/.test(el.localName);
+    // Enter follows a link. Space doesn't, it scrolls.
+    if (isLink(el) && el.hasAttribute('href')) clicks = key === 1, itself = clicks && el.localName === 'a';         //?LINK
+    // The browser clicks these itself if the key went down there, and goes on while it is held.
+    if (el === e.target && itself) return e.repeat;
+    if (clicks) return e.repeat || el.click(), true;
   }
   if (key === 4) return dismissTop();                                                                               //?LAYER
   if (key === 2) prepareTab();                                                                                      //?GROUP
   if (key === 2 && tabAround(e.shiftKey)) return true;                                                              //?LAYER
   if (moveInGroup(el, key)) return true;                                                                            //?GROUP
-  if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 ? el._more : el._less), true;   //?STEPS
+  // More is up, and where the line goes on.
+  if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 - isMirrored(el) ? el._more : el._less), true;   //?STEPS
   return false;
 };
 
@@ -110,16 +121,20 @@ export const moveInGroup = (el, key) => {
   // 7 and 8 are up and down, 9 and 10 left and right, 11 and 12 the first and the last. In a field the last four move the caret.
   if (!group || key < 7 || key > 12 || el.localName === 'textarea'
     || (key < 9 ? axis === 1 : key < 11 && !axis || el.localName === 'input' && el.type !== 'checkbox' && el.type !== 'radio')) return false;
-  const items = itemsOf(group), to = key > 10 ? 11 - key : items.indexOf(el) + (key % 2 ^ (key > 8 && isMirrored()) ? -1 : 1);
+  const items = itemsOf(group), to = key > 10 ? 11 - key : items.indexOf(el) + (key % 2 ^ (key > 8 && isMirrored(group)) ? -1 : 1);
   if (!items.length) return false;
   giveFocus(items.at(to % items.length));
   return true;
 };
-/** Before Tab moves the focus: only one view of each group can get it, the one that had it, is chosen, or is the first. */
+/** The one that Tab goes to, in a list, and then all of the group: the one that has the focus, is chosen, had it, or is the first. */
+export const stopOf = group => {
+  const items = itemsOf(group), chosen = items.find(el => el.matches(':checked,[aria-checked=true],[aria-selected=true]'));
+  return [...[document.activeElement, chosen, group._stop].filter(el => items.includes(el)), ...items];
+};
+/** Before Tab moves the focus: only one view of each group can get it. */
 export const prepareTab = () => new Set(Array.from(document.querySelectorAll(FOCUSABLE), groupOf)).forEach(group => {
   if (!group) return;
-  const items = itemsOf(group), has = el => items.includes(el),
-    stop = [document.activeElement, items.find(el => el.matches(':checked,[aria-checked=true],[aria-selected=true]')), group._stop].find(has) || items[0];
-  if (has(document.activeElement)) group._stop = stop;
+  const items = stopOf(group), [stop] = items;
+  if (stop === document.activeElement) group._stop = stop;
   items.forEach(el => el.tabIndex = el === stop ? el._tab : -1);
 });

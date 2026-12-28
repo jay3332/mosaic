@@ -25,6 +25,12 @@ const fn word(text: &'static str, insert: &'static str, about: &'static str) -> 
     }
 }
 
+const CONST_FUNC: Word = word(
+    "const func",
+    "const func $0",
+    "A function that is called before the program runs if its arguments are known",
+);
+
 const ITEMS: &[Word] = &[
     word("component", "component $0", "A part of the interface"),
     word("import", "import $0", "Names from other modules"),
@@ -42,6 +48,7 @@ const ITEMS: &[Word] = &[
         "const $0",
         "A value that is known before the program runs",
     ),
+    CONST_FUNC,
     word(
         "service",
         "service $0",
@@ -135,6 +142,11 @@ const COMPONENT: &[Word] = &[
         "semantics",
         "semantics($0)",
         "What assistive technology hears",
+    ),
+    word(
+        "page",
+        "page(title: $0)",
+        "What is true of the page it is shown on, such as its title",
     ),
     word("spec", "spec {\n  $0\n}", "What always has to be true"),
 ];
@@ -234,6 +246,12 @@ const TYPE: &[Word] = &[
     ),
     word("computed", "computed $0", "What follows from the value"),
     word("const", "const $0", "A constant of the type"),
+    CONST_FUNC,
+    word(
+        "static const func",
+        "static const func $0",
+        "The same as a function of the type itself",
+    ),
 ];
 
 const CODE: &[Word] = &[
@@ -275,6 +293,48 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("optimize", "Optimize"),
 ];
 
+/// What a setting of an app does, or an argument of one of its windows.
+pub fn about_setting(name: &str, is_window: bool) -> Option<&'static str> {
+    let about = match (name, is_window) {
+        ("title", true) => "What the window is called. Without it, this is the `title` of the app.",
+        ("width", true) => "How wide the window is when it opens.",
+        ("height", true) => "How high the window is when it opens.",
+        ("min_width", true) => "People can't make the window narrower than this.",
+        ("min_height", true) => "People can't make the window lower than this.",
+        (_, true) => return None,
+        ("id", _) => {
+            "The name that no other app in the world has, such as `com.example.notes`. Systems know the app by it."
+        }
+        ("title", _) => "What people call the app.",
+        ("version", _) => "The version that people see.",
+        ("icon", _) => "The path of the picture for the app.",
+        ("theme", _) => "How the app looks. It is also for the dark if there is no `dark_theme`.",
+        ("dark_theme", _) => "How the app looks where people want it dark.",
+        ("terminal_theme", _) => "How the app looks in a terminal.",
+        ("terminal_dark_theme", _) => {
+            "How the app looks in a terminal with a dark background. Without it, this is `terminal_theme`."
+        }
+        ("fidelity", _) => {
+            "How alike the app has to be everywhere: `.native` follows each platform, `.balanced` has the same theme and \
+             layout, and `.exact` has the same pixels."
+        }
+        ("optimize", _) => {
+            "What a build for people is best at: `.balanced`, `.speed`, `.size` or `.memory`."
+        }
+        _ => return None,
+    };
+    Some(about)
+}
+
+/// The type of a setting of an app, or of an argument of one of its windows.
+pub fn type_of_setting(name: &str, is_window: bool) -> Option<&'static str> {
+    let list = match is_window {
+        true => fixed(Fixed::WindowArgument),
+        false => SETTINGS,
+    };
+    list.iter().find(|(n, _)| *n == name).map(|(_, ty)| *ty)
+}
+
 /// Names that only mean something in one place, with their type or what they are.
 pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
     match of {
@@ -300,6 +360,7 @@ pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
             ("dark", "bool"),
             ("direction", "TextDirection"),
             ("reduced_motion", "bool"),
+            ("can_hover", "bool"),
         ],
         Fixed::Measure => &[
             ("contrast", ""),
@@ -402,6 +463,11 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     const ROUTE: &Word = &word("route", "route \"/$0\" => ", "A page at an address");
     const WINDOW: &Word = &word("window", "window $0 {\n}", "A window with a view");
     const TARGETS: &Word = &word("targets", "targets { $0 }", "What is built");
+    const ON_STOP: &Word = &word(
+        "on stop",
+        "on stop(problem) {\n  $0\n}",
+        "What is still saved when the program has stopped",
+    );
     const PROVIDE: &Word = &word("provide", "provide $0", "Which service is used");
     const REFERENCE: &Word = &word("reference", "reference $0", "The simple version");
     const IMPL: &Word = &word("impl", "impl $0", "A fast version");
@@ -411,6 +477,8 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
         Place::Next(Next::For) => vec![IN],
         Place::Next(Next::Key) => vec![KEY],
         Place::Next(Next::Async) => vec![FUNC, COMPUTED],
+        Place::Next(Next::Const) => vec![FUNC],
+        Place::Next(Next::Static) => vec![FUNC, &CONST_FUNC],
         Place::Next(Next::Signature) => vec![NEEDS],
         Place::Next(Next::Name) => vec![FOR],
         Place::Next(Next::Rendered { with, at }) => {
@@ -454,7 +522,7 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
         }
         Place::Member(Inside::Template) => vec![SET, WHEN, USE],
         Place::Member(Inside::Theme) => vec![USE, FUNC],
-        Place::Member(Inside::App) => vec![ROUTE, WINDOW, TARGETS, PROVIDE],
+        Place::Member(Inside::App) => vec![ROUTE, WINDOW, TARGETS, PROVIDE, ON_STOP],
         Place::Member(Inside::Gesture) => GESTURE.iter().collect(),
         Place::Member(Inside::Phase) => vec![ON],
         Place::Member(Inside::Platform) => PLATFORM.iter().collect(),

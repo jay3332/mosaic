@@ -1,6 +1,6 @@
 //! A row that is proved to fit at every width from 320px up, for every name and every wording of the button.
 
-struct Person { name: string, photo: image? = none }
+export struct Person { name: string, photo: image? = none }
 
 export component InviteRow {
   property person: Person

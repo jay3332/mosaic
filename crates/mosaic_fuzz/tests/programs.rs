@@ -1,6 +1,6 @@
 //! What this crate promises about the programs that it writes, without any other part of Mosaic.
 
-use mosaic_fuzz::ast::{Expr, Kind, Type};
+use mosaic_fuzz::ast::{Expr, Kind, Stmt, Type};
 use mosaic_fuzz::change::WAYS;
 use mosaic_fuzz::command::{be_quiet, on_large_stack};
 use mosaic_fuzz::machine::End;
@@ -9,6 +9,7 @@ use mosaic_fuzz::mistake::changes::BREAKS;
 use mosaic_fuzz::mistake::rules;
 use mosaic_fuzz::rng::Rng;
 use mosaic_fuzz::shrink::{Limits, shrink};
+use mosaic_fuzz::ui::Member;
 use mosaic_fuzz::walk::Visit;
 
 fn case(seed: u64) -> Case {
@@ -51,6 +52,40 @@ fn unsigned_numbers_have_no_minus() {
         }
         assert_eq!(found.unsigned, 0);
         assert!(found.signed > 0);
+    });
+}
+
+/// No event is called in a `defer` directly in a `mount`: the component is removed when it runs, and the checker warns.
+#[test]
+fn no_event_is_called_when_nobody_hears_it() {
+    #[derive(Default)]
+    struct Events(usize);
+    impl Visit for Events {
+        fn expr(&mut self, e: &Expr) {
+            self.0 += usize::from(matches!(e.kind, Kind::Emit(..)));
+        }
+    }
+    on_large_stack(|| {
+        let (mut all, mut defers) = (Events::default(), 0);
+        for seed in 0..400 {
+            let case = interface(seed, Settings::default());
+            for member in case.program.parts.iter().flat_map(|part| &part.members) {
+                let Member::Mount(block) = member else {
+                    continue;
+                };
+                all.walk_block(block);
+                for stmt in block {
+                    let Stmt::Defer(inner) = stmt else {
+                        continue;
+                    };
+                    let mut late = Events::default();
+                    late.walk_block(inner);
+                    assert_eq!(late.0, 0, "seed {seed}");
+                    defers += 1;
+                }
+            }
+        }
+        assert!(all.0 > 0 && defers > 0);
     });
 }
 
@@ -136,6 +171,9 @@ fn features_appear_often() {
         "view.press(",
         "on key(",
         ".drag(by: ",
+        ".fill(min: ",
+        "rows: [",
+        "column_span: .all",
     ];
     on_large_stack(|| {
         const COUNT: u64 = 400;
@@ -306,7 +344,7 @@ fn shrinking_leaves_what_matters() {
     on_large_stack(|| {
         be_quiet();
         let (mut tried, mut large) = (0, 0);
-        for seed in 0..200 {
+        for seed in 0..3000 {
             let case = pure(seed, Settings::default());
             let fails = |case: &Case| {
                 let printed = case
@@ -315,7 +353,7 @@ fn shrinking_leaves_what_matters() {
                     .is_some_and(|(lines, _)| lines.iter().any(|line| line.contains("true")));
                 printed && case.source().contains("match ")
             };
-            if !fails(&case) || tried == 5 {
+            if !fails(&case) || tried == 100 {
                 continue;
             }
             tried += 1;
@@ -323,15 +361,17 @@ fn shrinking_leaves_what_matters() {
                 cases.iter().map(fails).collect()
             });
             assert!(fails(&small));
-            // A trait or a struct that something still needs stays whole, so not every program gets as small as most do.
+            // A trait or a struct that something still needs stays whole, so not every program gets as small as most do: about
+            // 20 of 100 keep 450 characters or more. A few programs say nothing about that.
             let size = small.source().len();
+            assert!(size < 1000, "seed {seed} is still\n{}", small.source());
             large += usize::from(size >= 450);
             assert!(
-                size < 1000 && large < 2,
+                size < 1000 && large <= 30,
                 "seed {seed} is still\n{}",
                 small.source()
             );
         }
-        assert_eq!(tried, 5);
+        assert_eq!(tried, 100);
     });
 }

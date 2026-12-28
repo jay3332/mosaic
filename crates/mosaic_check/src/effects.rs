@@ -49,6 +49,8 @@ pub(crate) enum EffectKind {
     Token(TokenId),
     /// Changes a variable of the function itself.
     Local,
+    /// Waits where nothing can wait, which was reported. Other effects would only repeat it.
+    Refused,
 }
 
 impl EffectKind {
@@ -125,6 +127,7 @@ impl<'a> Checker<'a> {
         let does = self.follow_calls(false);
         self.component_effects(&does);
         self.hidden_effects(&does);
+        self.quantified_effects(&does);
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
             if !self.func_waits(id) {
                 self.function_effects(id, &does);
@@ -199,7 +202,7 @@ impl<'a> Checker<'a> {
         let needs = info.needs.is_some();
         match info.owner {
             Owner::Service(_) => Does {
-                effects: !has_code && !self.is_platform(id),
+                effects: !has_code && self.may_do_more(id) && !self.is_platform(id),
                 prints: false,
                 reads: true,
             },
@@ -214,9 +217,10 @@ impl<'a> Checker<'a> {
                 prints: false,
                 reads: true,
             },
-            // An `intrinsic` function of a service that has its own implementation.
+            // An `intrinsic` function of a service that has its own implementation. Others without code are only there while
+            // nothing implements the service.
             Owner::Component(comp)
-                if matches!(info.source, Source::Func(_))
+                if info.source.func().is_some_and(|ast| ast.is_intrinsic)
                     && !has_code
                     && matches!(self.comps[comp].sort, Sort::Service(_)) =>
             {
@@ -237,6 +241,17 @@ impl<'a> Checker<'a> {
                 reads: needs,
             },
         }
+    }
+
+    /// Whether a function of a service that has no body there may do more than give a value: then an implementation can have effects. Those of the
+    /// library that have no body at all are part of the platform, and are taken as they are.
+    fn may_do_more(&self, id: FuncId) -> bool {
+        let info = &self.funcs[id];
+        let func = &self.program.funcs[id];
+        func.ret == TypeTable::VOID
+            || func.is_async
+            || info.needs.is_some()
+            || info.source.func().is_some_and(|ast| ast.is_intrinsic)
     }
 
     /// Whether this is `system.platform`. It asks nothing, since it is fixed when the program is built.
@@ -285,6 +300,15 @@ impl<'a> Checker<'a> {
             );
             match passed.directly_to {
                 Some(to) if !does[to.0 as usize].effects => continue,
+                // It runs during a call that is an effect itself, and foreign objects can only be read with foreign functions.
+                Some(to) if self.is_foreign(to) && self.only_asks_foreign(passed.func, does) => {
+                    continue;
+                }
+                Some(to) if self.is_foreign(to) => {
+                    diagnostic = diagnostic.note(
+                        "a lambda for foreign code can call foreign functions without `needs`, and do nothing else",
+                    );
+                }
                 Some(to) => {
                     diagnostic = diagnostic.note(format!(
                         "`{}` has effects itself, so nobody could tell when those of the lambda happen",
@@ -302,6 +326,64 @@ impl<'a> Checker<'a> {
             }
             self.report(diagnostic);
         }
+    }
+
+    /// Whether an error is reported at a place already.
+    fn is_wrong_at(&self, span: Span) -> bool {
+        let mut all = self.diagnostics.iter();
+        all.any(|d| d.is_error() && d.span == span)
+    }
+
+    /// Reports effects in the condition and the body of a quantifier.
+    fn quantified_effects(&mut self, does: &[Does]) {
+        for effects in std::mem::take(&mut self.quantified) {
+            let Some(effect) = effects.iter().find(|e| self.is_effect(e, does)) else {
+                continue;
+            };
+            // The code around it may have to be pure too, and a quantifier can stand in another one.
+            if self.is_wrong_at(effect.span) {
+                continue;
+            }
+            let diagnostic = self.not_pure(effect, does);
+            self.report(diagnostic.note(
+                "`forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens",
+            ));
+        }
+    }
+
+    fn is_foreign(&self, func: FuncId) -> bool {
+        matches!(self.funcs[func].owner, Owner::Extern(_))
+    }
+
+    /// Whether calls of foreign functions are the only effects of a function. Those with `needs` reach something outside of the program.
+    fn only_asks_foreign(&self, func: FuncId, does: &[Does]) -> bool {
+        let mut seen = vec![func];
+        let mut at = 0;
+        while let Some(&func) = seen.get(at) {
+            at += 1;
+            for effect in &self.funcs[func].effects {
+                if !self.is_effect(effect, does) {
+                    continue;
+                }
+                let Some(called) = effect.kind.calls() else {
+                    return false;
+                };
+                let info = &self.funcs[called];
+                match info.owner {
+                    Owner::Extern(_) if info.needs.is_none() => {}
+                    Owner::Module | Owner::Extend(_) | Owner::Component(_) | Owner::Made
+                        if !info.effects.is_empty() =>
+                    {
+                        if !seen.contains(&called) {
+                            seen.push(called);
+                        }
+                    }
+                    // Services change what is outside of the lambda, and nobody knows what stands behind a trait.
+                    _ => return false,
+                }
+            }
+        }
+        true
     }
 
     /// The chain of calls that leads from a function to an effect: `` `save` calls `store`, which waits ``.
@@ -375,7 +457,9 @@ impl<'a> Checker<'a> {
             return;
         }
         let effects = self.funcs[id].effects.iter();
-        let Some(effect) = effects.copied().find(|e| self.is_effect(e, does)) else {
+        let mut effects = effects.copied().filter(|e| self.is_effect(e, does));
+        // An effect in a quantifier is wrong in every function.
+        let Some(effect) = effects.find(|e| !self.is_wrong_at(e.span)) else {
             return;
         };
         let mut diagnostic = self.not_pure(&effect, does);
@@ -492,10 +576,12 @@ impl<'a> Checker<'a> {
                 continue;
             }
             for need in self.funcs[*func].needs.clone().unwrap_or_default() {
+                let own = self.funcs[id].needs.as_mut();
                 if need.what == Needed::Error {
+                    // It may be any of them.
+                    own.into_iter().flatten().for_each(|own| own.used = true);
                     continue;
                 }
-                let own = self.funcs[id].needs.as_mut();
                 let own = own.and_then(|n| n.iter_mut().find(|o| o.what == need.what));
                 if let Some(own) = own {
                     own.used = true;
@@ -554,6 +640,10 @@ impl<'a> Checker<'a> {
                 FixStatus::Certain,
                 format!("add {what} to `needs`"),
                 vec![edit],
+            );
+        } else if matches!(self.funcs[id].source, Source::Value(_)) {
+            diagnostic = diagnostic.note(
+                "a `computed` value has no `needs`; a `func` can say that it needs something",
             );
         }
         self.report(diagnostic);
@@ -675,5 +765,6 @@ pub(crate) fn does_what(kind: EffectKind) -> &'static str {
         EffectKind::Token(_) => "uses a token",
         EffectKind::Call(_) | EffectKind::Closure(_) => "calls a function",
         EffectKind::Local => "changes a variable",
+        EffectKind::Refused => "waits where nothing can wait",
     }
 }

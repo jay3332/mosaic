@@ -167,24 +167,24 @@ pub fn play(calls: &[Call], p: &mut dyn Painter) {
     calls.iter().for_each(|c| c.play(p));
 }
 
-/// Leaves out calls, but not the first, as long as `fails` stays true.
-pub fn shrink(calls: &[Call], fails: &mut dyn FnMut(&[Call]) -> bool) -> Vec<Call> {
-    let mut calls = calls.to_vec();
-    let mut size = calls.len() / 2;
+/// Leaves out calls or something else, but not the first, as long as `fails` stays true.
+pub fn shrink<T: Clone>(all: &[T], fails: &mut dyn FnMut(&[T]) -> bool) -> Vec<T> {
+    let mut all = all.to_vec();
+    let mut size = all.len() / 2;
     loop {
         let mut i = 1;
         let mut found = false;
-        while i < calls.len() {
-            let mut fewer = calls.clone();
-            fewer.drain(i..(i + size.max(1)).min(calls.len()));
+        while i < all.len() {
+            let mut fewer = all.clone();
+            fewer.drain(i..(i + size.max(1)).min(all.len()));
             if fails(&fewer) {
-                (calls, found) = (fewer, true);
+                (all, found) = (fewer, true);
             } else {
                 i += size.max(1);
             }
         }
         if size <= 1 && !found {
-            return calls;
+            return all;
         }
         size /= 2;
     }

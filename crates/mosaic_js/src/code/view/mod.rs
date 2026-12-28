@@ -9,12 +9,14 @@ mod attrs;
 mod component;
 mod element;
 mod events;
-mod facts;
+pub(super) mod facts;
 pub(crate) mod html;
 mod meaning;
+mod motions;
 mod parts;
 mod place;
 pub(super) mod plan;
+mod silent;
 mod special;
 pub(crate) mod start;
 mod surroundings;
@@ -25,15 +27,19 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::{BitSet, Span};
-use mosaic_ir::{BlockId, CellId, Code, CompId, TokenId};
+use mosaic_ir::{BlockId, CellId, Code, CompId, Expr, FuncId, TokenId};
 
-use super::{Gen, Order};
+use super::needs::Site;
+use super::{Gen, Missing, Order};
 use crate::js::tree::{Binary, StmtKind as Js};
 use crate::js::walk::{VisitMut, write as walk_mut};
 use crate::js::{self, Item, Name, Stmt, Var};
 use crate::runtime::Part;
 use html::Hole;
-use plan::Plan;
+use plan::Beside;
+pub(in crate::code) use plan::Plan;
+#[cfg(test)]
+pub(crate) use special::INPUT_KINDS;
 pub(super) use surroundings::Size;
 
 /// What the generator knows about views while it works.
@@ -41,6 +47,8 @@ pub(super) use surroundings::Size;
 pub(super) struct Views<'p> {
     plan: Option<Rc<Plan<'p>>>,
     facts: Option<Rc<facts::Facts>>,
+    beside: Option<Rc<Beside>>,
+    silent: Option<Rc<HashSet<FuncId>>>,
     /// Views whose code is being generated, the innermost last.
     frames: Vec<Frame>,
     /// Functions that make components.
@@ -50,10 +58,16 @@ pub(super) struct Views<'p> {
     pub(super) ends: HashMap<usize, values::End>,
     /// What the page has to listen to.
     listeners: BTreeSet<events::Listener>,
+    /// The view whose code is being generated.
+    at: Option<Span>,
+    /// Something has an address, or can have one.
+    has_links: bool,
+    /// Some addresses are written into the page by the script.
+    sets_links: bool,
+    /// Something is disabled, or can be.
+    has_disabled: bool,
     /// Themes that code uses as values.
     themes: HashMap<u32, Var>,
-    /// Views that are values and were made already, by the address of their expression.
-    made: HashMap<usize, js::Expr>,
     /// Views for calls in functions, by the address of the call.
     calls: HashMap<usize, Var>,
     /// The view of a text.
@@ -110,6 +124,8 @@ pub(super) struct Frame {
     loud: bool,
     /// What is generated now belongs to a node that a piece makes.
     is_late: bool,
+    /// Owners that a piece makes, so what belongs to them has to wait for it.
+    late_owners: Vec<Var>,
     /// The bits of a theme that a view around gives.
     theme_bits: u32,
     /// Its outermost views are those of the component.
@@ -122,6 +138,9 @@ pub(super) struct Frame {
     holes: Vec<(Var, Hole)>,
     /// `let`s with functions that compute them at any time.
     lets: Vec<(CellId, Var, Rc<std::cell::Cell<bool>>)>,
+    /// Views that are values and were made already, by the address of their expression. The same block can be generated again for another place, which
+    /// doesn't see these.
+    made: HashMap<usize, js::Expr>,
 }
 
 impl Frame {
@@ -155,6 +174,10 @@ impl<'p> Gen<'p> {
         }
         let wanted = self.wanted();
         let plan = Rc::new(Plan::of(self.program, self.options, wanted));
+        self.missing.extend(plan.too_much.iter().map(|at| Missing {
+            what: "a style with so many conditions for the size of one view".into(),
+            at: *at,
+        }));
         self.views.plan = Some(plan.clone());
         plan
     }
@@ -171,6 +194,32 @@ impl<'p> Gen<'p> {
         let facts = Rc::new(facts::Facts::of(self.program, &self.services));
         self.views.facts = Some(facts.clone());
         facts
+    }
+
+    /// Which views something can come, go or change its place beside.
+    fn beside(&mut self) -> Rc<Beside> {
+        if let Some(beside) = &self.views.beside {
+            return beside.clone();
+        }
+        let (plan, facts) = (self.plan(), self.view_facts());
+        let beside = Rc::new(Beside::of(&plan, &facts, &self.services));
+        self.views.beside = Some(beside.clone());
+        beside
+    }
+
+    /// Handlers that nothing would happen without.
+    fn silent(&mut self) -> Rc<HashSet<FuncId>> {
+        if let Some(silent) = &self.views.silent {
+            return silent.clone();
+        }
+        let silent = Rc::new(silent::silent(&self.plan()));
+        self.views.silent = Some(silent.clone());
+        silent
+    }
+
+    /// The same, if any views have been generated.
+    pub(super) fn known_silent(&self) -> Option<&HashSet<FuncId>> {
+        self.views.silent.as_deref()
     }
 
     /// Whether effects can be noticed in the middle of an update, so that views have to be made and updated exactly in their order.
@@ -210,12 +259,14 @@ impl<'p> Gen<'p> {
             is_lazy: false,
             loud: false,
             is_late: false,
+            late_owners: Vec::new(),
             theme_bits,
             is_root,
             at_root: is_root,
             knows_size,
             holes: Vec::new(),
             lets: Vec::new(),
+            made: HashMap::new(),
         });
         let result = f(self);
         self.declare_lets();
@@ -226,13 +277,6 @@ impl<'p> Gen<'p> {
     /// A statement that makes something.
     fn make(&mut self, stmt: Stmt) {
         self.frame().make.push(stmt);
-    }
-
-    /// Statements that `f` generates, among those that make the views.
-    fn making<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        let (stmts, value) = self.apart(f);
-        self.frame().make.extend(stmts);
-        value
     }
 
     /// Something that is done when the views are made, and again when one of these cells has changed.
@@ -285,6 +329,16 @@ impl<'p> Gen<'p> {
     fn when_new(&mut self, stmts: Vec<Stmt>) {
         if self.frame().is_loud() {
             self.piece(0, stmts);
+        } else {
+            self.once(stmts);
+        }
+    }
+
+    /// [`Gen::once`] for something that belongs to the owner.
+    fn once_owned(&mut self, stmts: Vec<Stmt>) {
+        let owner = self.frame().owner;
+        if self.frame().late_owners.contains(&owner) {
+            self.when_new(stmts);
         } else {
             self.once(stmts);
         }
@@ -355,6 +409,11 @@ impl<'p> Gen<'p> {
 
     /// The bits of the cells that the value of a code depends on.
     fn bits_of(&self, code: &Code) -> u32 {
+        self.bits_besides(code, &|_| false)
+    }
+
+    /// The same without the theme if only parts of it ask for that which `skips` finds.
+    fn bits_besides(&self, code: &Code, skips: &dyn Fn(&Expr) -> bool) -> u32 {
         let Some(comp) = self.body.cells.comp() else {
             return 0;
         };
@@ -365,7 +424,7 @@ impl<'p> Gen<'p> {
         for id in cells {
             bits |= self.sources(comp, id, &mut BitSet::new());
         }
-        bits | self.bits_of_tokens(code)
+        bits | self.bits_of_tokens(code, skips)
     }
 
     /// A template, which equal ones share.
@@ -392,8 +451,26 @@ impl<'p> Gen<'p> {
     }
 
     /// Notes that the program uses a part of the runtime.
-    fn uses(&mut self, part: Part) {
+    pub(in crate::code) fn uses(&mut self, part: Part) {
+        self.asks.note(part.name(), self.site());
         self.runtime.parts.add(part);
+    }
+
+    /// What code is being generated for.
+    pub(in crate::code) fn site(&self) -> Site {
+        let at = match self.views.at {
+            Some(at) if !self.views.frames.is_empty() => at,
+            _ => self.at,
+        };
+        Site {
+            comp: self.body.cells.comp(),
+            at,
+        }
+    }
+
+    /// The plan, if anything that was generated shows views.
+    pub(in crate::code) fn known_plan(&self) -> Option<Rc<Plan<'p>>> {
+        self.views.plan.clone()
     }
 
     /// `owner._name`

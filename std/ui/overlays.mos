@@ -8,8 +8,9 @@
 export component Tooltip {
   /// A few words. Say the same with a `label`, because screen readers don't get this.
   property text: Words
-  /// A shortcut for the same thing, such as "⌘C".
-  property keys: string = ""
+  /// A shortcut for the same thing, such as `Shortcut("c")`.
+  property keys: Shortcut? = none
+  consume system
   Layer(
     anchor: .above_center,
     hover_only: true,
@@ -31,8 +32,10 @@ export component Tooltip {
       text_align: .start,
       shadow: shadow.md,
     ) {
-      Text(text)
-      if keys != "" { Text(keys, color: color.surface.faded(70%)) }
+      Text(text, max_lines: 8, overflow: .ellipsis)
+      if let shown = keys {
+        Text(shown.label(), overflow: .ellipsis, color: color.surface.faded(70%))
+      }
     }
   }
 }
@@ -254,8 +257,10 @@ export component MenuItem {
   property text: Words
   /// Before the words.
   property icon: IconData? = none
-  /// Its shortcut, such as "⌘C". Handling the shortcut is up to the app.
-  property keys: string = ""
+  /// Its shortcut, such as `Shortcut("c")`. Handling the shortcut is up to the app.
+  property keys: Shortcut? = none
+  /// A few more words at the end, such as how many there are. They stand in front of the shortcut.
+  property detail: Words = ""
   /// Destroys something.
   property danger: bool = false
   /// For what can be switched on and off, or is one of several to choose from. `none` for everything else.
@@ -264,7 +269,7 @@ export component MenuItem {
   property disabled: bool = false
   /// It was chosen. The menu gets `close` before.
   event click()
-  consume menu, focus
+  consume menu, focus, system
   Row(
     id: "entry",
     role: .menu_item,
@@ -284,8 +289,8 @@ export component MenuItem {
     },
     focus_ring: color.focus_edge,
     when focus_visible { set shadow = shadow.focus },
-    when focus_visible && menu.is_by_pointer { set focus_ring = .clear  set shadow = .off },
-    when disabled { set opacity = 50%  set cursor = .not_allowed },
+    when focus_visible && menu.is_by_pointer { set focus_ring = .clear; set shadow = .off },
+    when disabled { set opacity = 50%; set cursor = .not_allowed },
     on appear => menu.enter(MenuEntry(
       text: () => text,
       is_disabled: () => disabled,
@@ -315,8 +320,22 @@ export component MenuItem {
     }
     Text(text, overflow: .ellipsis)
     Spacer()
-    if keys != "" {
-      Text(keys, pad_start: space.sm, font: font.caption, color: color.text_muted, hidden: true)
+    if detail != "" {
+      Text(detail, overflow: .ellipsis, pad_start: space.sm, font: font.caption, color: color.text_muted)
+    }
+    if let shown = keys {
+      Text(
+        shown.label(),
+        // As many as an entry is high.
+        max_lines: max((control.entry / font.caption.line).floor(), 1),
+        overflow: .ellipsis,
+        // Only a shortcut that is longer than this gets shorter than its longest word.
+        min_width: min(space.sm + font.caption.longest_word(shown.label()), 160px),
+        pad_start: space.sm,
+        font: font.caption,
+        color: color.text_muted,
+        hidden: true,
+      )
     }
     if menu.has_checks {
       Box(size: control.icon) {
@@ -385,7 +404,7 @@ export component MenuButton {
   property hide_label: bool = false
   /// Stands in it instead of the label, such as the picture of a person.
   property shows: View? = none
-  /// `use Small` and `use Large` set it.
+  /// From `control.small` to 64px. `use Small` and `use Large` set it.
   property height: px = control.height
   /// `use Small` and `use Large` set it.
   property icon_size: px = control.icon
@@ -395,6 +414,8 @@ export component MenuButton {
   property children: View
   state open = false
   state width = 0px
+  /// Neither lower than a line of its words nor too large for a narrow window.
+  computed high = height.clamp(control.small, 64px)
 
   func open_by_key(k: Key) -> bool {
     if open || !k.is(.down) { return false }
@@ -407,11 +428,11 @@ export component MenuButton {
       IconButton(
         icon: icon ?? .ellipsis,
         label: label,
-        size: height,
+        size: high,
         // One that is alone is a little larger than one beside words.
-        icon_size: if height < control.height { icon_size } else { icon_size + 2px },
+        icon_size: min(if height < control.height { icon_size } else { icon_size + 2px }, high),
         expanded: open,
-        when open { set background = color.hover  set color = color.text },
+        when open { set background = color.hover; set color = color.text },
         on click => open = !open,
       )
       if open {
@@ -422,7 +443,7 @@ export component MenuButton {
     Button(
       icon: icon,
       icon_end: .chevron_down,
-      height: height,
+      height: high,
       icon_size: icon_size,
       room: room,
       label: if shows == none { "" } else { label },
@@ -432,13 +453,36 @@ export component MenuButton {
       on key(k) => open_by_key(k),
       on resize(size) => width = size.width,
     ) {
-      if let view = shows { view } else { label }
+      if let view = shows {
+        view
+      } else if font.label.longest_word(label) > 200px {
+        // The button would be wider than a phone if this didn't break.
+        Text(label, min_width: 200px, overflow: .ellipsis, max_lines: 0)
+      } else {
+        label
+      }
       if open {
         // What the menu keeps free at its end comes on top.
-        Menu(label: label, min_width: width + space.sm, on close => open = false) { children }
+        Menu(label: label, min_width: min(width + space.sm, window.width), on close => open = false) {
+          children
+        }
       }
     }
   }
+}
+
+component LongMenuButton {
+  Column(align: .start) {
+    MenuButton(label: "Donaudampfschifffahrtsgesellschaftskapitänsmützenfabrikant", id: "button") {
+      MenuItem(text: "Rename", on click {})
+    }
+  }
+}
+
+test "a word that is wider than a phone breaks in a menu button" {
+  let view = render LongMenuButton()
+  view.resize(width: 320px, height: 200px)
+  expect view.by_id("button").bounds.width <= 320px
 }
 
 /// A question or a small task that must be finished first. Show it with `if`.
@@ -620,7 +664,7 @@ export component Sheet {
   computed at: Anchor = edge ?? if window.width < 600px { .window_bottom } else { .window_end }
   computed from_bottom = at is .window_bottom
   computed hidden_at = Transition(
-    offset_x: match at { case window_end => 420px  case window_start => -420px  case _ => 0px },
+    offset_x: match at { case window_end => 420px, case window_start => -420px, case _ => 0px },
     offset_y: if from_bottom { 420px } else { 0px },
   )
   Layer(
@@ -774,16 +818,18 @@ component ToastCard {
       case _ {}
     }
     // An action that has no room behind the words goes below them.
-    Flow(fill: true, gap: space.md, line_gap: space.xs, justify: .between) {
+    Flow(fill: true, min_width: 0px, gap: space.md, line_gap: space.xs, justify: .between) {
       Text(toast.text, pad_y: (control.small - font.small.line) / 2, overflow: .ellipsis, max_lines: 3)
       if toast.action != "" {
         Button(
           use Small,
+          // Only a word that is longer than the line breaks.
+          min_width: 0px,
           on click {
             toasts.close(toast.id)
             toast.run()
           },
-        ) { toast.action }
+        ) { Text(toast.action, min_width: 0px) }
       }
     }
     if toast.stays {
@@ -818,4 +864,22 @@ test "a message with the same key takes the place of the one before" {
   expect view.text.contains("2 in the cart")
   clock.advance(3s)
   expect !view.text.contains("in the cart")
+}
+
+test "a long action of a message goes to a second line" {
+  let view = render ToastCard(toast: Toast(
+    id: 1,
+    text: "Couldn't reach the server",
+    action: "Open the settings of the network",
+  ))
+  view.resize(width: 240px, height: 200px)
+  expect view.find(.button, "Open the settings of the network").bounds.height > control.small
+}
+
+test "the label of a menu button is never cut" {
+  let words = "Donaudampfschifffahrtsgesellschaftskapitänsmützenfabrikant "
+  let short = render MenuButton(label: words.repeated(2)) {}
+  let long = render MenuButton(label: words.repeated(4)) {}
+  for view in [short, long] { view.resize(width: 320px, height: 400px) }
+  expect long.find(.button).bounds.height > short.find(.button).bounds.height
 }

@@ -26,9 +26,9 @@ export component Preview {
         shadow: shadow.sm,
         cursor: .pointer,
         animate: motion.quick,
-        when checked { set background = color.accent_soft  set border = color.accent },
-        when hovered { set shadow = shadow.md  set offset_y = -4px },
-        when disabled { set opacity = 50%  set shadow = .off },
+        when checked { set background = color.accent_soft; set border = color.accent },
+        when hovered { set shadow = shadow.md; set offset_y = -4px },
+        when disabled { set opacity = 50%; set shadow = .off },
         on click => chosen = boat.name,
       ) {
         Icon(boat.icon, size: 28px, color: color.text_accent)

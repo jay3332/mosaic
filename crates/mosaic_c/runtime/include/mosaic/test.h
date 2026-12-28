@@ -13,7 +13,8 @@ typedef uint32_t mos_found;     // a number of the library for a window and a no
 
 // Facts about a window after `with`. Those that nobody gives are -1.
 typedef struct mos_test_look {
-  int8_t dark, reduced_motion, right_to_left;
+  int8_t dark, reduced_motion, right_to_left, can_hover;
+  int8_t motion; // motion takes time, by the clock that the test moves
   int16_t theme;
 } mos_test_look;
 
@@ -44,6 +45,7 @@ typedef struct mos_tests {
   uint32_t clock;                              // the number of the service that tells the time
   const mos_kind *test_clock;                  // the implementation that tests move, or null
   double (*clock_starts)(const mos_inst *clock); // the time that it has at first
+  const mos_kind *test_random;                 // the same for random numbers
   int32_t (*random_seed)(const mos_inst *random);
   const char *language; // the first one of the program
 } mos_tests;
@@ -69,9 +71,13 @@ mos_test_service *mos_test_use(mos_frame *up, uint32_t pos, uint32_t number, con
 void mos_test_made(mos_test_service *service, mos_inst *made);
 // A service that a test makes: it is removed after all windows, and those that were made later before it.
 mos_inst *mos_test_own(mos_inst *service);
+// Keeps a service for an instance that uses it, and knows of both until the instance is removed.
+mos_frame *mos_test_keep(mos_inst *service, mos_inst *user);
 
 // The list of events that a window heard.
 const void *mos_test_events(mos_test_view view);
+mos_str mos_test_title(mos_test_view view, mos_at at);
+mos_str mos_title_in(const mos_frame *main); // what components say with `page` below this one, or an empty text
 
 // `expect`
 MOS_NORETURN MOS_COLD void mos_test_wrong(mos_at at);
@@ -87,11 +93,14 @@ mos_list *mos_test_find_all(mos_test_view view, uint32_t role, mos_at at);
 mos_found mos_test_by_id(mos_test_view view, mos_str id, mos_at at);
 bool mos_test_has(mos_test_view view, uint32_t role, mos_str label, mos_at at);
 mos_str mos_test_text(mos_test_view view, mos_at at);
+void mos_test_follow(void); // the program follows what the test has changed itself
 mos_list *mos_test_spoken(mos_test_view view, mos_at at);
 void mos_test_press(mos_test_view view, uint32_t key, bool shift, bool control, bool alt, bool meta, mos_at at);
 void mos_test_shortcut(mos_test_view view, mos_str text, mos_at at);
 void mos_test_type(mos_test_view view, mos_str text, mos_at at);
+void mos_test_settle(mos_test_view view, mos_at at);
 void mos_test_resize(mos_test_view view, double width, double height, mos_at at);
+void mos_test_restart(mos_test_view view, mos_at at);
 bool mos_test_matches_picture(mos_test_view view, mos_str name, mos_at at); // `at` says beside which file the picture is
 
 void mos_found_click(mos_found of, mos_at at);
@@ -114,10 +123,16 @@ typedef struct mos_bounds {
   double x, y, width, height;
 } mos_bounds;
 mos_bounds mos_found_bounds(mos_found of, mos_at at);
+typedef struct mos_painted {
+  mos_bounds box;
+  double opacity, scale, rotate;
+} mos_painted;
+mos_painted mos_found_shown(mos_found of, mos_at at);
 
 // TestClock and TestRandom, whose state the library has.
 double mos_test_clock_now(const mos_inst *clock);
 void mos_test_clock_advance(const mos_inst *clock, double ms, mos_at at);
+void mos_test_clock_skip(const mos_inst *clock, double ms, mos_at at);
 void mos_test_clock_sleep(mos_op *op, const mos_inst *clock, double ms);
 void mos_test_clock_frame(mos_op *op, const mos_inst *clock);
 double mos_test_random(const mos_inst *random);
@@ -140,6 +155,11 @@ bool mos_tell_next(mos_str *to, uint32_t *count);
 
 // Opens a window for a `render`, as mos_window_open does.
 mos_frame *mos_test_open(mos_view view, const mos_test_level *level, mos_node root, const mos_surroundings *around);
+// For `view.restart()`, when the window has closed: ends the services that the program had for itself there and that nothing on another screen uses, the
+// last made first, each in a turn. What the test has given belongs to the test, and so do the clock and the random numbers.
+void mos_test_end_services(mos_test_view view);
+// Opens another window with the same, which takes the place of the one that has closed.
+mos_frame *mos_test_open_again(mos_test_view view, mos_node root, const mos_surroundings *around);
 // The body, which is outside of turns.
 bool mos_test_is_settled(void); // the code of the test has changed nothing that the program has to follow
 void mos_test_start(mos_task *(*run)(void));
@@ -147,6 +167,8 @@ bool mos_test_is_over(void);
 bool mos_test_go_on(void); // false when it, and all that it waits for, wait for something
 // The clock that a window goes by, when it is one that the test moves and somebody has needed it already.
 const mos_inst *mos_test_clock_of(const mos_frame *window);
+// The same, made now if nobody needed it yet.
+const mos_inst *mos_test_clock_for(mos_frame *window);
 extern const mos_tests *mos_test_all;
 // For mos_provided and mos_end.
 const void *mos_test_provided(uint32_t id);

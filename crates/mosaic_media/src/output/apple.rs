@@ -361,6 +361,7 @@ pub(super) fn open(fill: impl FnOnce() -> Fill) -> Option<Box<dyn Device>> {
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
+    use crate::left_out::left_out;
     use std::sync::Arc;
     use std::sync::atomic::AtomicU64;
 
@@ -397,8 +398,7 @@ mod tests {
     #[test]
     fn the_whole_way_to_the_ear_counts() {
         let Some((speaker, count, latency)) = listen(0.3) else {
-            println!("there is no output here");
-            return;
+            return left_out("there is no output for sound");
         };
         assert!(!speaker.is_lost());
         // A loaded machine may be late, but nothing asks for much more than it plays.

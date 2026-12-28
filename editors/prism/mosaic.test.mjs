@@ -74,9 +74,11 @@ test('code that isn\'t finished doesn\'t color the lines after it', () => {
 
 test('stays fast on text that never closes', () => {
   for (const piece of ['/*', '"${', '"', '"""${', '{"', '${"', '/* */', '(<', 'a<b ', '\\"', "'"]) {
-    const start = performance.now();
-    tokens(piece.repeat(2000));
-    const time = performance.now() - start;
+    // The time of the processor, because the machine can be busy. What looks to the end of the text from each piece takes more.
+    const start = process.cpuUsage();
+    tokens(piece.repeat(20_000));
+    const { user, system } = process.cpuUsage(start);
+    const time = (user + system) / 1000;
     assert.ok(time < 3000, `${piece} took ${Math.round(time)} ms`);
   }
 });

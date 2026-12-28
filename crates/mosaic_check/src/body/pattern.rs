@@ -25,13 +25,15 @@ pub(super) struct Lowered {
     pub ir: Pattern,
     /// For questions about what it covers.
     pub pat: Pat,
+    /// A mistake in it was reported.
+    pub is_wrong: bool,
 }
 
 /// Names that a pattern has bound so far.
 pub(super) struct Names {
     role: Role,
     /// It is fine if the pattern doesn't match.
-    can_fail: bool,
+    pub(super) can_fail: bool,
     /// The whole pattern.
     whole: Span,
     bound: Vec<Bound>,
@@ -98,6 +100,16 @@ impl Checker<'_> {
 
     /// What arms do with the values of a type.
     pub fn coverage(&mut self, ty: TyId, arms: &[patterns::Arm]) -> patterns::Coverage {
+        fn has_none(kind: &PatKind) -> bool {
+            match kind {
+                PatKind::None => true,
+                PatKind::Or(all) => all.iter().any(|p| has_none(&p.kind)),
+                _ => false,
+            }
+        }
+        let is_none = |arm: &patterns::Arm| !arm.guarded && has_none(&arm.pattern.kind);
+        let behind = arms.iter().skip_while(|arm| !is_none(arm));
+        self.behind_none.extend(behind.map(|arm| arm.pattern.span));
         patterns::check(&mut |ty| self.shape(ty), ty, arms)
     }
 }
@@ -119,6 +131,7 @@ impl<'a> Body<'_, 'a> {
             bound: Vec::new(),
             first: None,
         };
+        let reported = self.c.diagnostics.len();
         let (ir, kind) = if opens {
             self.opened(p, ty, &mut names)
         } else {
@@ -127,6 +140,7 @@ impl<'a> Body<'_, 'a> {
         Lowered {
             ir,
             pat: Pat::new(p.span, kind),
+            is_wrong: self.c.diagnostics[reported..].iter().any(|d| d.is_error()),
         }
     }
 
@@ -153,6 +167,11 @@ impl<'a> Body<'_, 'a> {
             }
             _ => {
                 let (ir, kind) = self.one(p, inner, true, names);
+                if let (Role::Arm, Pattern::Bind(_), Some(bound)) =
+                    (names.role, &ir, names.bound.last())
+                {
+                    self.vars[bound.var].opened = true;
+                }
                 some(p.span, ir, kind)
             }
         }
@@ -612,11 +631,11 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn must_always_match(
         &mut self,
         p: &'a ast::Pattern,
-        pat: &Pat,
+        Lowered { pat, is_wrong, .. }: &Lowered,
         ty: TyId,
         is_let: bool,
     ) {
-        if self.c.always_matches(ty, pat) {
+        if *is_wrong || self.c.always_matches(ty, pat) {
             return;
         }
         let arm = patterns::Arm {

@@ -27,11 +27,12 @@ fn code(e: Expr) -> StyleCond {
 
 const HOVERED: StyleCond = StyleCond::Interaction(Interaction::Hovered);
 
-/// The styles of a program that didn't go through `mono`.
+/// The styles of a program that didn't go through `mono`. The nodes here aren't in the program, so nothing is known about what is around them.
+/// `passed.rs` is about that.
 fn styles_of(program: &Program) -> Styles {
     let mut program = program.clone();
     text::record(&mut program);
-    Styles::new(&program)
+    Styles::for_queries(&program)
 }
 
 /// A program with a component `Card`, its cells, and a component `Page` that uses it.
@@ -133,6 +134,30 @@ when hovered { pad_top: 9.0px }
 when !$1 && (dark || hovered) && window.width in 600..<inf { opacity: 0.5  clip: $1 }
 $0 as F32 = @size
 $1 as Bool = @open";
+    shows(&f, &node, same, same);
+}
+
+/// `enter` and `exit` have different motions when the transition says none, so the same code has a slot for each.
+#[test]
+fn coming_and_leaving_are_different() {
+    let f = fixture();
+    let node = bare(
+        vec![
+            attr(PropId::Enter, f.size.clone()),
+            attr(PropId::Exit, f.size.clone()),
+            attr(PropId::PadTop, f.size.clone()),
+            attr(PropId::PadEnd, f.size.clone()),
+        ],
+        vec![],
+    );
+    let same = "\
+pad_top: $2
+pad_end: $2
+enter: $0
+exit: $1
+$0 as Transition = @size
+$1 as Transition = @size
+$2 as F32 = @size";
     shows(&f, &node, same, same);
 }
 
@@ -353,6 +378,7 @@ struct World {
     interactions: Vec<Interaction>,
     dark: bool,
     reduced: bool,
+    can_hover: bool,
     window: f32,
     /// Width of the instance that a layer belongs to, by layer.
     widths: Vec<f32>,
@@ -397,6 +423,7 @@ impl World {
             StyleCond::Interaction(what) => self.interactions.contains(what),
             StyleCond::Dark => self.dark,
             StyleCond::ReducedMotion => self.reduced,
+            StyleCond::CanHover => self.can_hover,
             StyleCond::SelfWidth(from, below) => Self::within(self.widths[layer], *from, *below),
             StyleCond::WindowWidth(from, below) => Self::within(self.window, *from, *below),
             StyleCond::Code(code) => self.eval(&code.expr) == V::Bool(true),
@@ -456,6 +483,7 @@ impl World {
             Cond::Interaction(what) => self.interactions.contains(what),
             Cond::Dark => self.dark,
             Cond::ReducedMotion => self.reduced,
+            Cond::CanHover => self.can_hover,
             Cond::SelfWidth(range) => range.contains(self.scene_width),
             Cond::WindowWidth(range) => range.contains(self.window),
             Cond::Slot(i) => slots[usize::from(*i)] == Some(V::Bool(true)),
@@ -642,6 +670,7 @@ impl Maker {
                 .collect(),
             dark: self.rng.below(2) == 0,
             reduced: self.rng.below(2) == 0,
+            can_hover: self.rng.below(2) == 0,
             window: self.rng.below(5) as f32 * 100.0,
             // The nearest component outward that uses its size.
             scene_width: widths[usize::from(!card_uses_size)],
@@ -669,6 +698,7 @@ impl Maker {
             interactions: vec![],
             dark: false,
             reduced: false,
+            can_hover: false,
             window: 0.0,
             widths: vec![],
             scene_width: 0.0,

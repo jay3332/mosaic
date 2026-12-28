@@ -173,8 +173,11 @@ impl Parser<'_> {
                 edits.push(self.edit(from, self.prev.span.end, ""));
                 continue;
             }
+            let count = self.pool::<Stmt>().len();
             self.beside(Self::stmt);
             if self.pos == at {
+                // A value that is missing stands behind the braces.
+                self.pool::<Stmt>().truncate(count);
                 break;
             }
             end = self.prev.span.end;

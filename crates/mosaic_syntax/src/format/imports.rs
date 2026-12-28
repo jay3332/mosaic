@@ -308,7 +308,7 @@ impl<'a> Group<'a> {
 
     fn print(&self, src: &'a str, doc: &mut Doc<'a>) {
         for comment in &self.before {
-            doc.comment(text(src, comment), Before::Line, After::Line);
+            doc.comment(src, comment.span, Before::Line, After::Line);
             doc.line(1, false);
         }
         doc.text("import ");
@@ -333,7 +333,7 @@ impl<'a> Group<'a> {
                     doc.line(u8::from(i > 0), false);
                 }
                 for comment in &name.before {
-                    doc.comment(text(src, comment), Before::Line, After::Line);
+                    doc.comment(src, comment.span, Before::Line, After::Line);
                     doc.line(1, false);
                 }
                 doc.text(name.name);
@@ -350,12 +350,12 @@ impl<'a> Group<'a> {
                     if n > 0 {
                         doc.line(1, false);
                     }
-                    doc.comment(text(src, comment), Before::Code, After::Line);
+                    doc.comment(src, comment.span, Before::Code, After::Line);
                 }
             }
             for comment in &self.last {
                 doc.line(1, false);
-                doc.comment(text(src, comment), Before::Line, After::Line);
+                doc.comment(src, comment.span, Before::Line, After::Line);
             }
             doc.dedent(1);
             doc.line(0, false);
@@ -363,7 +363,7 @@ impl<'a> Group<'a> {
             doc.close(group);
         }
         if let Some(comment) = &self.after {
-            doc.comment(text(src, comment), Before::Code, After::Line);
+            doc.comment(src, comment.span, Before::Code, After::Line);
         }
     }
 }

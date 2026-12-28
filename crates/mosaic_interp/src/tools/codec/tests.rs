@@ -71,11 +71,18 @@ fn input_can_be_read_again() {
         Input::Text(name.clone()),
         Input::Compose {
             text: name.clone(),
+            over: Some((0, 5)),
             selection: Some((1, 2)),
         },
         Input::Compose {
             text: Str::new(""),
+            over: None,
             selection: None,
+        },
+        Input::Replace {
+            from: 1,
+            to: 2,
+            text: name.clone(),
         },
         Input::Select(3, 4),
         Input::WindowFocus(false),
@@ -112,6 +119,7 @@ fn answers_can_be_read_again() {
         status: 404,
         headers: vec![(text("a"), text("b"))],
         body: text("no"),
+        url: text("https://a.example/b"),
     };
     let stop = Trap::new(Code::ExternFailed, "why");
     let answers = [
@@ -135,6 +143,8 @@ fn answers_can_be_read_again() {
         same(&Outside::Finished(7, 9, one), outside, read_outside);
     }
     let picture = outside::picture(1, 2, Size::new(0.5, 1.0), &[1, 2, 3, 4, 5, 6, 7, 8]);
+    let mut drawing = picture.clone();
+    drawing.as_mut().unwrap().drawing = Some([60, 0, 255].into());
     let numbers = mosaic_paint::Numbers::new(2, vec![0.5, -3.0, f32::INFINITY, 1e-9]);
     let numbers = numbers.map(mosaic_scene::Picture::of_numbers);
     let rest = [
@@ -143,6 +153,7 @@ fn answers_can_be_read_again() {
         Outside::Started(Err(stop)),
         Outside::Stored(None),
         Outside::Picture(picture),
+        Outside::Picture(drawing),
         Outside::Picture(numbers),
         Outside::Matches(Ok(false)),
         Outside::Lost("why".into()),

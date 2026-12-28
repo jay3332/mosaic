@@ -269,11 +269,12 @@ pub fn truncate(value: f64) -> Option<i32> {
     to_int(value.trunc())
 }
 
-/// The value of a number in JSON if it is a whole one, however it is written: `1e3` is 1000. Numbers with more than 30 digits are left out: they fit no type.
+/// The value of a number in JSON or in the head of a text if it is a whole one, however it is written: `1e3` is 1000. Numbers with more than 30 digits
+/// are left out: they fit no type.
 pub fn parse_whole(written: &str) -> Option<i128> {
     let (sign, digits) = match written.strip_prefix('-') {
         Some(rest) => (-1, rest),
-        None => (1, written),
+        None => (1, written.strip_prefix('+').unwrap_or(written)),
     };
     if digits.len() < 20 && digits.bytes().all(|b| b.is_ascii_digit()) {
         return digits.parse::<i128>().ok().map(|value| sign * value);
@@ -509,6 +510,8 @@ mod tests {
         for (written, value) in [
             ("0", Some(0)),
             ("-0", Some(0)),
+            ("+0", Some(0)),
+            ("+12", Some(12)),
             ("-0.0e5", Some(0)),
             ("0e99999999999999999999", Some(0)),
             ("12", Some(12)),

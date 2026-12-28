@@ -3,15 +3,17 @@
 use mosaic_compute::{Compute, Shader};
 use mosaic_ir::Program;
 
-use super::shader::{Case, End, Judge, compile, find};
+use super::shader::{Case, End, Judge, compile, find, limit};
 use super::{Order, Outcome, STOP, lists};
 
 /// What the runtime needs of a kernel.
 pub fn shader_of(kernel: &mosaic_shader::Kernel) -> Shader {
     let lists = kernel.params.iter().filter(|p| p.is_list());
+    let spirv = mosaic_spirv::kernel(&kernel.wgsl);
     Shader {
         metal: kernel.metal.clone().into(),
         compute: kernel.compute.clone().into(),
+        spirv: spirv.unwrap_or_else(|why| panic!("{why}")).into(),
         wgsl: kernel.wgsl.clone().into(),
         pixels: kernel.pixels.clone().into(),
         result: kernel.words(),
@@ -21,13 +23,28 @@ pub fn shader_of(kernel: &mosaic_shader::Kernel) -> Shader {
 }
 
 /// The kernels for [`lists`].
-pub fn shaders() -> Vec<Shader> {
+pub fn kernels() -> Vec<mosaic_shader::Kernel> {
     let program = compile(lists::SOURCE);
     let kernels = lists::KERNELS.iter().map(|(name, each)| {
         let made = mosaic_shader::Kernel::new(&program, find(&program, name), each);
-        shader_of(&made.unwrap_or_else(|problems| panic!("{problems:#?}")))
+        made.unwrap_or_else(|problems| panic!("{problems:#?}"))
     });
     kernels.collect()
+}
+
+/// What the runtime needs of them.
+pub fn shaders() -> Vec<Shader> {
+    kernels().iter().map(shader_of).collect()
+}
+
+/// Why a card may refuse a kernel.
+const REFUSALS: [&str; 2] = ["too many numbers for WebGL", "may round in another way"];
+
+/// The item and the reason, if a report says that only the card stopped.
+fn only_there(report: &str) -> Option<(usize, u32)> {
+    let rest = report.strip_prefix("only the card stopped: item ")?;
+    let (at, reason) = rest.split_once(", reason ")?;
+    Some((at.parse().ok()?, reason.parse().ok()?))
 }
 
 /// An order, and what it is about.
@@ -45,7 +62,7 @@ pub struct Tasks<'a> {
 }
 
 impl<'a> Tasks<'a> {
-    pub fn new(program: &Program, cases: &'a [Case]) -> Self {
+    pub fn new(program: &Program, cases: impl IntoIterator<Item = &'a Case>) -> Self {
         let mut all = Self {
             tasks: Vec::new(),
             orders: Vec::new(),
@@ -66,7 +83,15 @@ impl<'a> Tasks<'a> {
             let made = mosaic_shader::Kernel::new(program, case.func, &each).ok()?;
             Some((made, same))
         });
-        let (made, same) = made.unwrap_or_else(|| panic!("{} is no kernel", case.name));
+        let (mut made, same) = made.unwrap_or_else(|| panic!("{} is no kernel", case.name));
+        limit(&mut made, case.most);
+        let mut shaders = vec![shader_of(&made)];
+        if shaders[0].compute.contains("mo_more") {
+            // What only some versions of Mesa get has to be right with every driver.
+            let mut shader = shaders[0].clone();
+            shader.compute = format!("#define mo_more 1\n{}", shader.compute).into();
+            shaders.push(shader);
+        }
         let widths: Vec<_> = made.params.iter().map(|p| p.words()).collect();
         let first = &case.inputs[0];
         let split: usize = widths[..count - same].iter().sum();
@@ -86,16 +111,19 @@ impl<'a> Tasks<'a> {
                     (None, first[part].to_vec())
                 }
             });
-            self.orders.push(Order {
-                shader: shader_of(&made),
-                args: args.collect(),
-                stops: rows.iter().position(is_stop),
-            });
-            self.tasks.push(Task {
-                case,
-                made: made.clone(),
-                rows,
-            });
+            let args: Vec<_> = args.collect();
+            for shader in &shaders {
+                self.orders.push(Order {
+                    shader: shader.clone(),
+                    args: args.clone(),
+                    stops: rows.iter().position(is_stop),
+                });
+                self.tasks.push(Task {
+                    case,
+                    made: made.clone(),
+                    rows: rows.clone(),
+                });
+            }
         };
         // The runs that go to their end, all at once.
         if !goes.is_empty() {
@@ -110,59 +138,154 @@ impl<'a> Tasks<'a> {
         }
     }
 
-    /// Compares what became of the orders. Cards that have room for less may refuse some.
-    pub fn compare(&self, judge: &mut Judge, outcomes: &[Outcome]) {
+    /// Gives cards something else of each kernel. `make` also gets the name of its function.
+    pub fn change(&mut self, make: impl Fn(&str, &mosaic_shader::Kernel) -> Shader) {
+        for (order, task) in self.orders.iter_mut().zip(&self.tasks) {
+            order.shader = make(&task.case.name, &task.made);
+        }
+    }
+
+    /// Runs all orders on a card, and compares.
+    pub fn run(&self, compute: &mut Compute, judge: &mut Judge) -> usize {
+        let mut outcomes = Vec::new();
+        super::block_on(async {
+            for order in &self.orders {
+                outcomes.push(super::run(compute, order).await);
+            }
+        });
+        self.compare(judge, &outcomes)
+    }
+
+    /// Compares what became of the orders. Cards that have room for less, or promise less about rounding, may refuse some: how many that were.
+    pub fn compare(&self, judge: &mut Judge, outcomes: &[Outcome]) -> usize {
         assert_eq!(outcomes.len(), self.orders.len());
         let mut refused = 0;
         for ((task, order), outcome) in self.tasks.iter().zip(&self.orders).zip(outcomes) {
             let name = &task.case.name;
-            let stop = match outcome {
-                Outcome::Trouble(why) if why.contains("too many numbers for WebGL") => {
+            let (at, stop) = match outcome {
+                Outcome::Trouble(why) if REFUSALS.iter().any(|one| why.contains(one)) => {
                     refused += 1;
                     continue;
                 }
-                Outcome::Trouble(why) => panic!("{name}: {why}"),
+                Outcome::Trouble(why) => {
+                    let (at, code) = only_there(why).unwrap_or_else(|| panic!("{name}: {why}"));
+                    (Some(at), task.made.stop(code))
+                }
                 Outcome::Words(words) if order.stops.is_none() => {
                     judge.compare_words(task.case, &task.rows, &task.made.result, words);
                     continue;
                 }
-                Outcome::Words(_) => None,
-                Outcome::Stopped(_, code, true) => task.made.stop(*code),
-                Outcome::Stopped(..) => None,
+                Outcome::Words(_) => (order.stops, None),
+                Outcome::Stopped(at, _) => (Some(*at), None),
             };
             judge.stops += 1;
             let is_right = order
                 .stops
-                .is_some_and(|at| *outcome == Outcome::Stopped(at, STOP, false));
+                .is_some_and(|at| *outcome == Outcome::Stopped(at, STOP));
             if !is_right {
                 let expected = order.stops;
+                let input = at.and_then(|at| task.rows.get(at));
+                let input = input.map(|row| {
+                    let words = task.case.inputs[*row].iter();
+                    words
+                        .map(|w| format!("{w:#x}/{:?}", f32::from_bits(*w)))
+                        .collect::<Vec<_>>()
+                });
                 judge.problems.push(format!(
-                    "{name}: {outcome:?} {stop:?} and not a stop at {expected:?}"
+                    "{name}: {outcome:?} {stop:?} and not a stop at {expected:?}, for {input:?}"
                 ));
             }
         }
         if refused > 0 {
-            println!("{refused} of {} kernels are too big", self.orders.len());
+            println!("{refused} of {} kernels can't run there", self.orders.len());
         }
+        refused
     }
 }
 
-/// Runs every function as a kernel on a card, and compares results and stops with those of the interpreter.
-pub fn compare(compute: &mut Compute, judge: &mut Judge, program: &Program, cases: &[Case]) {
-    let tasks = Tasks::new(program, cases);
-    let mut outcomes = Vec::new();
-    super::block_on(async {
-        for order in &tasks.orders {
-            outcomes.push(super::run(compute, order).await);
-        }
-    });
-    tasks.compare(judge, &outcomes);
+/// Runs every function as a kernel on a card, and compares results and stops with those of the interpreter. Returns how many kernels the card refused.
+pub fn compare<'a>(
+    compute: &mut Compute,
+    judge: &mut Judge,
+    program: &Program,
+    cases: impl IntoIterator<Item = &'a Case>,
+) -> usize {
+    Tasks::new(program, cases).run(compute, judge)
 }
 
-/// Every way to a graphics card that there is here, with its name, and whether it is a real one, whose arithmetic also follows the
-/// standard exactly.
-pub fn cards() -> Vec<(&'static str, bool, Compute)> {
-    let mut all = vec![("this system's", true, Compute::new())];
+/// A way to a graphics card.
+pub struct Way {
+    pub name: &'static str,
+    /// Whether it is a real one, and not software that does its work.
+    pub is_card: bool,
+    /// Whether its arithmetic follows the standard, and whether its other functions are nearly exact: see [`Judge`].
+    pub strict: bool,
+    pub near: bool,
+    /// Whether it ends the loops of several items after 65,535 rounds together, and says nothing. Mesa's software did that before version 25.
+    pub ends_loops: bool,
+    /// Whether it promises how sums and products are rounded. If not, exact kernels with them stay on the processor.
+    pub rounds: bool,
+    pub compute: Compute,
+}
+
+impl Way {
+    fn new(name: &'static str, strict: bool, near: bool, compute: Compute) -> Self {
+        Self {
+            name,
+            is_card: false,
+            strict,
+            near,
+            ends_loops: false,
+            rounds: true,
+            compute,
+        }
+    }
+
+    /// Whether it can run a function: not one with so many rounds if it [ends loops](Self::ends_loops).
+    pub fn can_run(&self, case: &Case) -> bool {
+        !(self.ends_loops && case.name.starts_with("too_many"))
+    }
+
+    pub fn judge(&self) -> Judge {
+        Judge {
+            near: self.near,
+            ..Judge::new(self.name, self.strict)
+        }
+    }
+
+    /// Finds out what is known about its card. No if there is none.
+    fn is_there(&mut self) -> bool {
+        super::block_on(super::look(&mut self.compute));
+        let card = self.compute.card_name();
+        println!("{}: {card:?} {:?}", self.name, self.compute.reports());
+        let Some(card) = card else {
+            return false;
+        };
+        // The Macs of GitHub are virtual, and so is what they have as a card.
+        let is_virtual = card.contains("Paravirtual");
+        self.strict &= !is_virtual;
+        self.near &= !is_virtual;
+        let software = ["llvmpipe", "softpipe", "SwiftShader"];
+        self.is_card = !is_virtual && !software.iter().any(|one| card.contains(one));
+        let mesa = card
+            .split_once("Mesa ")
+            .and_then(|(_, it)| it.split_once('.'));
+        let is_old = mesa.is_some_and(|(it, _)| it.parse::<u32>().is_ok_and(|it| it < 25));
+        self.ends_loops = is_old && card.contains("llvmpipe");
+        self.rounds = !card.contains("SwiftShader");
+        true
+    }
+}
+
+/// Every way that there is here.
+pub fn cards() -> Vec<Way> {
+    let is_apple = cfg!(target_vendor = "apple");
+    let name = if is_apple { "Metal" } else { "Vulkan" };
+    let mut all = vec![Way::new(name, true, is_apple, Compute::new())];
+    if !is_apple {
+        let software = Compute::with_vulkan(|card| card.is_software);
+        all.push(Way::new("Vulkan without a card", true, false, software));
+    }
     // The context that paints.
     #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
     match mosaic_gpu::Gpu::offscreen() {
@@ -172,7 +295,7 @@ pub fn cards() -> Vec<(&'static str, bool, Compute)> {
             let compute = unsafe {
                 Compute::with_opengl(move || gpu.make_current(), move |name| same.find(name))
             };
-            all.push(("OpenGL", false, compute));
+            all.push(Way::new("OpenGL", false, false, compute));
         }
         Err(problem) => println!("OpenGL: {problem}"),
     }
@@ -181,16 +304,8 @@ pub fn cards() -> Vec<(&'static str, bool, Compute)> {
         // SAFETY: the context stays, and is made current whenever that is asked for.
         let compute =
             unsafe { Compute::with_opengl(move || angle.enter(), move |name| angle.find(name)) };
-        all.push(("OpenGL ES", false, compute));
+        all.push(Way::new("OpenGL ES", false, false, compute));
     }
-    all.retain_mut(|(name, is_card, compute)| {
-        let card = compute.card_name();
-        // The Macs of GitHub are virtual, and so is what they have as a card.
-        *is_card &= !card
-            .as_ref()
-            .is_some_and(|card| card.contains("Paravirtual"));
-        println!("{name}: {card:?} {:?}", compute.reports());
-        card.is_some()
-    });
+    all.retain_mut(Way::is_there);
     all
 }

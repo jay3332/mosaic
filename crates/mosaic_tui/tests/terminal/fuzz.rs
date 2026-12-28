@@ -10,7 +10,7 @@ use mosaic_abi::{
     PropId, TextAlign,
 };
 use mosaic_scene::{
-    Cap, ImageRef, Input, NamedKey, NodeId, Paint, Point, Rect, Size, Stroke, Value,
+    Cap, ImageRef, Input, Join, NamedKey, NodeId, Paint, Point, Rect, Size, Stroke, Value,
 };
 use mosaic_tui::{Depth, Graphics};
 
@@ -426,7 +426,9 @@ pub fn play(seed: u64, real: Option<Abilities>) -> World {
             width: 1.0,
             color: 0xeeee_eeff,
             cap: Cap::Round,
+            join: Join::Miter,
             dash: Vec::new(),
+            dash_offset: 0.0,
         };
         canvas.line(
             Point::new(0.0, 0.0),

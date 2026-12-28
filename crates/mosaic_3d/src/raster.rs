@@ -65,7 +65,8 @@ impl Screen {
                 area.x0 as f32 + size[0] * 0.5,
                 area.y0 as f32 + size[1] * 0.5,
             ],
-            guard: 16384.0 / size[0].max(size[1]).max(1.0),
+            // Never less than the picture, also if that is larger. Numbers are large enough for it.
+            guard: (16384.0 / size[0].max(size[1]).max(1.0)).max(1.0),
         }
     }
 

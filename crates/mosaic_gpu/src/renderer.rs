@@ -10,7 +10,7 @@ use crate::canvas::Canvas;
 use crate::damage;
 use crate::device::{
     Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw, Filter, Format, Info, Layout, Load,
-    Mix, Pass, Pipeline, PipelineInfo, Primitive, Shader, Target, Texture, TextureInfo,
+    Mix, Pass, Pipeline, PipelineInfo, Primitive, Shader, Spirv, Target, Texture, TextureInfo,
 };
 use crate::record::{Combine, Extra, Layer, Plain, Quad, Recorder, Uses, bytes};
 use crate::sheet::Sheet;
@@ -20,13 +20,21 @@ const DATA_WIDTH: u32 = 1024;
 /// How many frames may be on their way at once without waiting for each other.
 const FRAMES: usize = 3;
 
+/// The shaders for Vulkan, which `ci/spirv.py` has made of the others.
+const PACKED: &[u8] = if Spirv::ARE_USED {
+    include_bytes!("shaders/packed.spv")
+} else {
+    &[]
+};
+
 /// A shader in the language of this system's device. The others are left out.
 macro_rules! shader {
-    ($name:literal) => {
+    ($name:literal, $spirv:expr) => {
         if cfg!(target_vendor = "apple") {
             Shader {
                 glsl: ["", ""],
                 metal: &[include_str!(concat!(env!("OUT_DIR"), "/", $name, ".metal"))],
+                spirv: Spirv::None,
             }
         } else {
             Shader {
@@ -35,15 +43,18 @@ macro_rules! shader {
                     include_str!(concat!(env!("OUT_DIR"), "/", $name, ".frag")),
                 ],
                 metal: &[],
+                spirv: $spirv,
             }
         }
     };
 }
 
-const QUAD: Shader = shader!("quad");
-const BLUR: Shader = shader!("blur");
+const QUAD: Shader = shader!("quad", Spirv::Packed(PACKED, 0, Some(1)));
+const BLUR: Shader = shader!("blur", Spirv::Packed(PACKED, 3, Some(4)));
 /// Comes before a shader for quads that see what is behind them.
 const BEHIND: &str = "#define BEHIND\n";
+/// The same for Vulkan.
+const QUAD_BEHIND: Spirv = Spirv::Packed(PACKED, 0, Some(2));
 
 const QUAD_LAYOUT: Layout = Layout {
     stride: size_of::<Quad>() as u32,
@@ -208,6 +219,8 @@ pub struct Renderer {
     /// The rectangles that are painted.
     parts: Vec<IRect>,
     size: (u32, u32),
+    /// Whether a picture was started that isn't finished.
+    is_open: bool,
     stats: Stats,
     /// Whether [`Stats::pixels`] is wanted.
     counts: bool,
@@ -274,6 +287,7 @@ impl Renderer {
             starts: Vec::new(),
             parts: Vec::new(),
             size: (0, 0),
+            is_open: false,
             stats: Stats::default(),
             counts: false,
             watches: false,
@@ -324,6 +338,14 @@ impl Renderer {
     ///
     /// Nothing is painted beyond [`Info::max_texture`], which is also the largest size that devices can paint on.
     pub fn paint(&mut self, width: u32, height: u32, area: IRect) -> Canvas<'_> {
+        if std::mem::replace(&mut self.is_open, true) {
+            // The one before was given up. If that happens again and again, what they needed must not stay.
+            self.next();
+        }
+        self.start(width, height, area)
+    }
+
+    fn start(&mut self, width: u32, height: u32, area: IRect) -> Canvas<'_> {
         let (width, height) = (width.min(self.r.limit), height.min(self.r.limit));
         self.size = (width, height);
         let all = IRect::new(0, 0, width as i32, height as i32);
@@ -351,7 +373,11 @@ impl Renderer {
             damage::tidy(parts, &all, &mut self.parts);
             std::mem::swap(parts, &mut self.parts);
             let area = parts.iter().fold(IRect::EMPTY, |all, r| all.union(r));
-            draw(&mut self.paint(width, height, area));
+            draw(&mut if round == 0 {
+                self.paint(width, height, area)
+            } else {
+                self.start(width, height, area)
+            });
             if !damage::complete(parts, &all, &self.r.backdrops) {
                 return;
             }
@@ -392,14 +418,25 @@ impl Renderer {
             self.paint_root(target, &parts, load);
         }
         self.parts = parts;
-        self.r.masks.next(&mut *self.device);
-        self.r.colors.next(&mut *self.device);
-        self.r.pictures.next(&mut *self.device);
-        if let Some(programs) = &mut self.r.programs {
-            programs.next(&mut *self.device);
-        }
+        self.next();
         self.r.forget();
+        self.is_open = false;
         self.stats
+    }
+
+    /// Ends a frame, after which what isn't needed any more can go.
+    fn next(&mut self) {
+        let device = &mut *self.device;
+        self.r.masks.next(device);
+        self.r.colors.next(device);
+        self.r.pictures.next(device);
+        if let Some(programs) = &mut self.r.programs {
+            programs.next(device);
+        }
+        // Something large may never be painted again.
+        let needed = std::mem::take(&mut self.r.needed);
+        self.r.scratch.clear();
+        shrink(&mut self.r.scratch, needed.max(1 << 17));
     }
 
     /// Lets go of a device whose functions can't be called any more, not even to free something.
@@ -481,9 +518,12 @@ impl Renderer {
                     behind.push_str(BEHIND);
                     behind.push_str(QUAD.glsl[1]);
                     metal = [BEHIND, QUAD.metal.first().copied().unwrap_or_default()];
-                    let glsl = [QUAD.glsl[0], &behind];
-                    let metal = &metal[..];
-                    (Shader { glsl, metal }, &[QUAD_LAYOUT][..])
+                    let shader = Shader {
+                        glsl: [QUAD.glsl[0], &behind],
+                        metal: &metal,
+                        spirv: QUAD_BEHIND,
+                    };
+                    (shader, &[QUAD_LAYOUT][..])
                 }
                 _ => (QUAD, &[QUAD_LAYOUT][..]),
             };
@@ -932,8 +972,9 @@ impl Renderer {
         let page = |page: u16| page.checked_sub(1);
         let masks = |p| self.r.masks.texture(page(p)?);
         let result = |blur: Option<u32>| {
-            let job = &self.jobs[blur? as usize];
-            blur::texture(&self.blurs, (0, job.result().0))
+            // Without the shader nothing is painted there, and what was in that memory before isn't for anybody's eyes.
+            let job = blur.filter(|_| !self.refused[Program::Blur as usize])?;
+            blur::texture(&self.blurs, (0, self.jobs[job as usize].result().0))
         };
         let extra = match uses.extra {
             Extra::None => None,
@@ -992,7 +1033,10 @@ impl Renderer {
                 Combine::Fixed(_) => Program::Over,
                 Combine::Behind(_) => Program::Behind,
             };
-            let Some(pipeline) = self.pipeline(program) else {
+            // Without the shader that blurs there is nothing to put in the place of what is behind.
+            let is_missing = matches!(batch.uses.extra, Extra::Behind(..))
+                && self.refused[Program::Blur as usize];
+            let Some(pipeline) = self.pipeline(program).filter(|_| !is_missing) else {
                 continue;
             };
             let textures = self
@@ -1040,13 +1084,14 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::left_out::left_out;
 
     /// If one of them doesn't work, the rest of a picture is still painted. So this says why it is wrong.
     #[test]
     fn all_programs_work() {
         let gpu = match crate::Gpu::offscreen() {
             Ok(gpu) => gpu,
-            Err(reason) => return eprintln!("skipped: {reason}"),
+            Err(reason) => return left_out(reason),
         };
         let work = gpu.with_renderer(|r| Program::ALL.map(|program| r.pipeline(program).is_some()));
         let error = gpu.with_renderer(|r| r.error.take()).unwrap();
