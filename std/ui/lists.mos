@@ -200,8 +200,7 @@ layout ChoiceParts(room: px) {
 /// Things of one kind, each in a row of its own, with lines between them on one surface. Rows that come and go make room and close it
 /// again gradually. For rows that are written one by one, use a `RowGroup`.
 ///
-/// It doesn't scroll by itself. With more than 200 rows, only those near the visible part of the page or of the `Scroll` around it exist, as in
-/// a `Column(lazy: true)`: a component in a row loses its state when it is scrolled far away. Page Up and Page Down go on by ten rows then.
+/// It doesn't scroll by itself, and makes all rows at once. For more than a thousand, show pages with `Pagination`.
 ///
 /// If its rows can be pressed or chosen, say with `label` what is in it: `RowList(label: "Invoices", …)`. People who only hear the program get to the
 /// list with Tab then, and hear that first.
@@ -233,18 +232,12 @@ export component RowList<T> {
   /// A row was pressed. A button in a row still does only what it does.
   event select?(item: T)
   event chosen_change?(chosen: Set<string>)
-  consume focus
+  consume focus, only_near
   state choosing = Choosing()
-  /// There are many, or there were. What is in the rows would begin anew if this changed back.
-  state is_long = items.count > most_at_once
-  /// The row that gets the keyboard, if there are many.
+  /// The row that gets the keyboard, if it may not exist yet.
   state wanted: int? = none
   computed opens = selectable ?? (select != none)
   computed pressable = opens || chosen != none
-
-  watch items.count > most_at_once {
-    if items.count > most_at_once { is_long = true }
-  }
 
   /// Whether some of the items are chosen. Keys of others don't count.
   computed some = if let keys_of = chosen { items.any(item => keys_of.contains(key(item))) } else { false }
@@ -256,7 +249,7 @@ export component RowList<T> {
     if shift {
       chosen_change(choosing.walk(from, next: to, chosen: chosen ?? [], keys: keys()))
     }
-    if is_long { wanted = to } else { focus.to("row-${key(items[to])}") }
+    if only_near != none { wanted = to } else { focus.to("row-${key(items[to])}") }
   }
 
   func choice(i: int, item: T, chosen: Set<string>) -> View =
@@ -284,17 +277,8 @@ export component RowList<T> {
   ) {
     Column {
       if items.is_empty { Nothing(shown: empty) }
-      if is_long {
-        ManyRows(
-          items: items,
-          key: key,
-          can_focus: pressable,
-          wanted: bind wanted,
-          row: (i, item) => Column(
-            role: if pressable { .generic } else { .list_item },
-            border_top: line_above(i),
-          ) { line(i, item) },
-        )
+      if let show = only_near {
+        show(items.count, i => key(items[i]), pressable, wanted, row => wanted = row, i => near_row(i))
       } else {
         for (i, item) in items.enumerated() key key(item) {
           // The same motion for both, so that the list keeps its height when some rows take the place of others.
@@ -309,6 +293,14 @@ export component RowList<T> {
       }
     }
   }
+
+  func near_row(i: int) -> View =
+    Column(role: if pressable { .generic } else { .list_item }, border_top: line_above(i)) {
+      // A list inside of a row is one of its own.
+      provide only_near = none {
+        if let item = items.get(i) { line(i, item) }
+      }
+    }
 
   func line_above(at: int) -> Border = if at > 0 && look.ruled { Border(color.line) } else { .off }
 
@@ -337,7 +329,27 @@ export component RowList<T> {
   }
 }
 
-/// With more rows than this, a `RowList` and a `Table` make only those near the visible part.
+/// Set around the `RowList` of a long `Table`: what makes only the rows near the visible part. It isn't in `RowList` itself, so that programs
+/// without a `Table` don't bring it along.
+context only_near: ((int, (int) -> string, bool, int?, (int?) -> void, (int) -> View) -> View)? = none
+
+func many_rows(
+  count: int,
+  key: (int) -> string,
+  can_focus: bool,
+  wanted: int?,
+  want: (int?) -> void,
+  row: (int) -> View,
+) -> View = ManyRows(
+  count: count,
+  key: key,
+  can_focus: can_focus,
+  wanted: wanted,
+  on wanted_change(row) => want(row),
+  row: row,
+)
+
+/// With more rows than this, a `Table` makes only those near the visible part.
 const most_at_once: int = 200
 
 /// How many rows Page Up and Page Down go on by.
@@ -347,10 +359,10 @@ const rows_of_page: int = 10
 ///
 /// The arrow keys, Page Up, Page Down, Home and End go from row to row, also to one that doesn't exist yet. Then something empty stands in for
 /// it about where it will be, and gets the keyboard. That scrolls there, so the row is made, and it takes the keyboard.
-component ManyRows<T> {
-  property items: List<T>
-  property key: (T) -> string
-  property row: (int, T) -> View
+component ManyRows {
+  property count: int
+  property key: (int) -> string
+  property row: (int) -> View
   /// The rows can have the keyboard.
   property can_focus: bool
   /// The row that is to get the keyboard.
@@ -362,19 +374,19 @@ component ManyRows<T> {
   state has_it = false
   /// The height of all rows. For those that don't exist it is a guess.
   state height = 0px
-  computed usual = height / max(items.count, 1)
+  computed usual = height / max(count, 1)
   /// The place of the first and of the last row is known, and that of others is guessed best from the row that has the keyboard.
-  computed from_last = has_it && wanted != 0 && wanted != items.count - 1
+  computed from_last = has_it && wanted != 0 && wanted != count - 1
 
   func press(k: Key, at: int) -> bool {
     if !can_focus || k.command || k.modifiers != Modifiers() || focus.is_typing { return false }
     wanted_change(match k.named {
-      case down => row_after(at, by: 1, shift: false, count: items.count)
-      case up => row_after(at, by: -1, shift: false, count: items.count)
-      case page_down => min(at + rows_of_page, items.count - 1)
+      case down => row_after(at, by: 1, shift: false, count: count)
+      case up => row_after(at, by: -1, shift: false, count: count)
+      case page_down => min(at + rows_of_page, count - 1)
       case page_up => max(at - rows_of_page, 0)
       case home => 0
-      case end => items.count - 1
+      case end => count - 1
       case _ => return false
     })
     return true
@@ -387,9 +399,9 @@ component ManyRows<T> {
 
   Box {
     Column(lazy: true, on resize(size) => height = size.height) {
-      for (i, item) in items.enumerated() key key(item) {
+      for i in 0..<count key key(i) {
         OneOfMany(
-          id: "line-${key(item)}",
+          id: "line-${key(i)}",
           wanted: wanted == i,
           on key(k) => press(k, at: i),
           on focus {
@@ -398,11 +410,11 @@ component ManyRows<T> {
           },
           on blur => has_it = false,
           on here {
-            focus.to("line-${key(item)}")
+            focus.to("line-${key(i)}")
             wanted_change(none)
           },
         ) {
-          row(i, item)
+          row(i)
           if from_last && last == i, let to = wanted {
             Box(height: 0px, align: .top) { stand_in(to, by: usual * (to - i)) }
           }
@@ -1494,19 +1506,21 @@ export component Table<T> {
             on sort(column) => press(column),
           )
         }
-        RowList(
-          label: label,
-          items: shown,
-          key: key,
-          row: row,
-          empty: empty,
-          selectable: opens,
-          selected: selected,
-          chosen: chosen,
-          name: item => name(item),
-          on select,
-          on chosen_change,
-        )
+        provide only_near = if is_long { many_rows } else { none } {
+          RowList(
+            label: label,
+            items: shown,
+            key: key,
+            row: row,
+            empty: empty,
+            selectable: opens,
+            selected: selected,
+            chosen: chosen,
+            name: item => name(item),
+            on select,
+            on chosen_change,
+          )
+        }
       },
     ) { table() }
   } else {
@@ -1526,11 +1540,11 @@ export component Table<T> {
         Scroll(axis: .horizontal, position: bind side) {
           Column(min_width: least, width: .fill, focus_group: .vertical) {
             ManyRows(
-              items: shown,
-              key: key,
+              count: shown.count,
+              key: i => key(shown[i]),
               can_focus: opens || chosen != none,
               wanted: bind wanted,
-              row: (i, item) => line(i, item),
+              row: i => near_row(i),
             )
           }
         }
@@ -1579,6 +1593,10 @@ export component Table<T> {
         focus_group: .horizontal,
       ) { titles() }
     }
+  }
+
+  func near_row(i: int) -> View {
+    if let item = shown.get(i) { line(i, item) }
   }
 
   func line(i: int, item: T) -> View {
