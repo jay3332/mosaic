@@ -47,7 +47,7 @@ fn functions_of_tests(source: &str) -> String {
         } else if let Some(what) = line.trim_start().strip_prefix("expect ") {
             let mut what = what.to_owned();
             let goes_on = |line: &&str| {
-                ["&&", "||"]
+                ["&&", "||", "== ", "!= "]
                     .iter()
                     .any(|op| line.trim_start().starts_with(op))
             };
