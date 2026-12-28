@@ -84,8 +84,10 @@ component Page {
         "A fixed value where the theme has one",
         "Colors, space, fonts, radii, shadows and motion come from the theme, so that everything fits together and can be changed in one place. Take the token that comes closest. If the value is meant exactly so, write `raw` in front.",
         r#"
+import std.ui.{Base}
+
 component Note {
-  Text("Hi", pad: 13px)
+  Text("Hi", pad: 13px, color: color.text_muted)
 }
 "#,
         r#"

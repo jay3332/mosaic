@@ -414,6 +414,10 @@ impl<'a> Checker<'a> {
             }
             return;
         }
+        // Whatever is meant by it, an import that brings tokens isn't in the way.
+        if self.imports_ui(module) {
+            self.tokens.through_import.insert(module);
+        }
         let names = self.token_names(module, of);
         let mut diagnostic = Diagnostic::error(
             "token.unknown",

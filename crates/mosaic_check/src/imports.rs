@@ -470,7 +470,13 @@ impl<'a> Checker<'a> {
     pub fn unused_imports(&mut self) {
         let mut found = Vec::new();
         for (id, module) in self.modules.iter_enumerated() {
-            if self.is_known_right(id) {
+            // What couldn't be understood may well use them.
+            let is_broken = self
+                .parsed(module.file)
+                .diagnostics
+                .iter()
+                .any(Diagnostic::is_error);
+            if self.is_known_right(id) || is_broken {
                 continue;
             }
             let for_tokens = self.import_for_tokens(id);

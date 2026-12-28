@@ -53,14 +53,14 @@ func has(names: List<string>, name: string) -> bool = names.contains(name)
         "Two fields would have the same name in JSON",
         "With `names`, a field such as `line_2` is written as `line2`. If the type has a field `line2` as well, nobody could tell them apart when the text is read. So rename one of them, or leave out `names`.",
         r#"
-import json
+import std.json
 
 struct Address { line2: string, line_2: string }
 
 func saved(address: Address) -> string = json.encode(address, names: .camel)
 "#,
         r#"
-import json
+import std.json
 
 struct Address { line2: string, line3: string }
 

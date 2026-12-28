@@ -222,11 +222,15 @@ component Notes {
         "It isn't known what this reads",
         "Everything that a work reads goes to the background at the moment of the call, so it has to be known there. Write the lambda in the call, or the name of a function. A function value can come from anywhere.",
         r#"
+import std.threads.{in_background}
+
 async func later(work: () -> int) -> int needs { } {
   return await in_background(work)
 }
 "#,
         r#"
+import std.threads.{in_background}
+
 async func later(numbers: List<int>) -> int needs { } {
   return await in_background(() => numbers.sum())
 }

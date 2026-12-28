@@ -272,6 +272,8 @@ extern c "math.h" link "m" {
 const pi: string = "3.14159265358979"
 "#,
         r#"
+import std.files.{FileError}
+
 async func pi() -> Result<string, FileError> needs { files } = await files.read("pi.txt")
 "#,
     ),
