@@ -157,6 +157,8 @@ pub(crate) struct Checker<'a> {
     pub takes_views: Map<FuncId, Vec<Takes>>,
     /// The type that is being resolved can be `Component` or `ViewFacts`.
     pub allows_views: bool,
+    /// The type of a property of a component, which alone can be a `TextPart`.
+    pub allows_part: Option<Span>,
     pub aliases: IndexVec<AliasId, AliasDecl<'a>>,
     pub opaque_decls: IndexVec<OpaqueDeclId, OpaqueDecl<'a>>,
     /// The declaration and type arguments of each opaque type.
@@ -350,6 +352,7 @@ impl<'a> Checker<'a> {
             kernels: Kernels::default(),
             takes_views: Map::default(),
             allows_views: false,
+            allows_part: None,
             aliases: IndexVec::new(),
             opaque_decls: IndexVec::new(),
             opaques: IndexVec::new(),

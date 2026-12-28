@@ -47,6 +47,7 @@ pub const PRELUDE: [&str; 58] = [
     "Set",
     // What a component shows.
     "View",
+    "TextPart",
     // Traits that are needed in bounds, or that operators stand for.
     "Equatable",
     "Hashable",

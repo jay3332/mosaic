@@ -1546,6 +1546,11 @@ fn the_date_of_today() {
 }
 
 #[test]
+fn components_in_a_text() {
+    check("text_parts.mos", include_str!("library/text_parts.mos"), "");
+}
+
+#[test]
 fn braces_as_arguments() {
     check("braces.mos", include_str!("library/braces.mos"), "");
 }

@@ -91,6 +91,7 @@ impl<'a> Checker<'a> {
             ("Ratio", TypeTable::RATIO),
             ("ByteSize", TypeTable::BYTES),
             ("View", TypeTable::VIEW),
+            (crate::body::TEXT_PART, TypeTable::VIEW),
             (crate::language::NAME, TypeTable::STR),
             ("ViewFacts", TypeTable::VIEW_REF),
         ] {

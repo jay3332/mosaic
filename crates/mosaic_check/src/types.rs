@@ -297,6 +297,21 @@ impl<'a> Checker<'a> {
             self.report(diagnostic);
             return TypeTable::ERROR;
         }
+        if matches!(def, TypeDef::Plain(TypeTable::VIEW))
+            && name.name.as_str() == crate::body::TEXT_PART
+            && self.allows_part != Some(span)
+        {
+            self.report(
+                Diagnostic::error(
+                    "text.children",
+                    span,
+                    "only a property of a component can be a `TextPart`",
+                )
+                .fix(FixStatus::Likely, "use `View`", span, "View")
+                .note("it is what stands in the braces of a `Text`: strings and `Span`s"),
+            );
+            return TypeTable::ERROR;
+        }
         let duty = match def {
             TypeDef::Map => Some(Duty::Key(ids[0], args[0].span)),
             TypeDef::Set => Some(Duty::Item(ids[0], args[0].span)),

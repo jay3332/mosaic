@@ -190,13 +190,15 @@ A selection can go over several of these texts in the same layer, in the order o
 
 == Spans <text-spans>
 
-A `Text` shows either its `text` or its children. The children block of a `Text` can contain only strings, `Span` views and `let`, and `if`, `match` and `for` with these. A string is a `Span` with that `text`.
+A `Text` shows either its `text` or its children. The children block of a `Text` can contain only strings, `Span` views, parts and `let`, and `if`, `match` and `for` with these. A string is a `Span` with that `text`.
+A _part_ is a call of a component whose outermost view (#sec("components-instances")) is a `Span` or a part, in every case of an `if` or `match` that shows a view there; in a case beside such a one, a string counts as a `Span`, and strings alone make no part. It has the state and events of any component. The arguments that every view takes are those that a `Span` can have. Where a part stands outside of a `Text`, it is the only child of a `Text` without arguments.
+A property of a component can have the type `TextPart`. In the braces for it stands what can stand in the children block of a `Text`, and it is shown there by its name. It has no default: if none is given, nothing is there. `TextPart` is no type for anything else, and the name can only be shown in a `Text` or be given to another `TextPart`.
 All of them are joined to a single text, in order and with nothing in between. So a line can only break between two spans where it could in the joined text.
 
 A `Span` can set `color`, `font`, `underline`, `strikethrough`, `wrap`, `raise`, `href`, and `on click`. What it leaves out is that of the `Text`. A larger `line` of its font makes the lines higher that it is on (#sec("text-measuring")).
 Other universal arguments have no effect on a `Span` and are the error below. A `Span` has no box: it is hit where its glyphs are, from the top to the bottom of the line. A `Span` with `href` or `on click` is a control (#sec("input-controls")).
 
-#error-rule("text.children")[Something other than strings, `Span`s and `let` is in the children block of a `Text`, or a `Text` has both `text` and children, or a `Span` is outside a `Text`, or it has an argument that has no effect.]
+#error-rule("text.children")[Something other than what is named above is in the children block of a `Text` or in the braces for a `TextPart`, or a `Text` has both `text` and children, or a `Span` is outside a `Text` and not the outermost view of a component, or it or a part has an argument that has no effect, or a component that is a part has `semantics` or asks for `self.width` or `self.height`, or a `TextPart` has a default, or `TextPart` or a property with this type is used in another way than above.]
 
 #example[Here "terms" can be clicked, and the full stop never starts a line.
 ```mosaic
