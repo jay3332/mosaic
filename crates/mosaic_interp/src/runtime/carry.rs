@@ -150,7 +150,7 @@ impl Runtime {
         view: &Rc<NodeView>,
         carried: &Carried,
     ) -> Result<(), Trap> {
-        self.let_go = None;
+        self.last_drop = None;
         let Some((func, scope, takes)) = view.takers().into_iter().nth(carried.handler) else {
             return Ok(());
         };
@@ -169,7 +169,7 @@ impl Runtime {
         if takes.is_asked {
             args.push(Value::Bool(false));
         }
-        self.let_go = Some(LetGo { key, value });
+        self.last_drop = Some(LetGo { key, value });
         self.call_handler(func, scope.as_ref(), &args)?;
         Ok(())
     }
@@ -282,7 +282,7 @@ impl Runtime {
         view: &Rc<NodeView>,
         handler: usize,
     ) -> Result<Option<NodeId>, Trap> {
-        let let_go = self.let_go.take();
+        let let_go = self.last_drop.take();
         let Some((_, _, takes)) = view.takers().into_iter().nth(handler) else {
             return Ok(None);
         };
