@@ -106,6 +106,8 @@ const TESTED: &[&str] = &[
     "std/ui/pickers.mos",
     "crates/mosaic_interp/tests/library/tests.mos",
     "crates/mosaic_interp/tests/library/titles.mos",
+    "crates/mosaic_interp/tests/library/presses.mos",
+    "crates/mosaic_interp/tests/library/guarded.mos",
     "crates/mosaic_c/tests/programs/blocks.mos",
 ];
 /// These ask where something is, which needs a browser.
