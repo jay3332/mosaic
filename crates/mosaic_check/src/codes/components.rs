@@ -130,7 +130,7 @@ component Tile {
     warning(
         "access.contrast",
         "The text can't be read well",
-        "A text needs a contrast of 4.5 to what is behind it, and one that is large at least 3. The colors of a theme are looked at in the theme, so they are the easier way.",
+        "A text needs a contrast of 4.5 to what is behind it. For a large one 3 is enough: from 24px, or from 18.66px if it is bold. The colors of a theme are looked at in the theme, so they are the easier way.",
         r#"
 component Note {
   Box(background: raw #ffffff) { Text("Closed on Monday", color: raw #dddddd) }

@@ -1316,15 +1316,18 @@ component Page {
     Text("l", color: raw #eeeeee, background: raw #ffffff, opacity: if faint { 50% } else { 100% })
   }
 }
->> warning access.contrast 5:26 `#777777`: this text can't be read well: its contrast is 1.26, and it needs 3
+>> warning access.contrast 5:26 `#777777`: this text can't be read well: its contrast is 1.26, and it needs 4.5
 >>   5:51 `#888888`: this is behind it
 >>   fix (likely): use `#212121`, the nearest color that can be read: 5:26 `#777777` -> `#212121`
->> warning access.contrast 6:57 `#eeeeee`: this text can't be read well: its contrast is 1.16, and it needs 3
+>> warning access.contrast 6:57 `#eeeeee`: this text can't be read well: its contrast is 1.16, and it needs 4.5
 >>   6:25 `#ffffff`: this is behind it
 >>   fix (likely): use `#767676`, the nearest color that can be read: 6:57 `#eeeeee` -> `#767676`
->> warning access.contrast 7:45 `#eeeeee`: this text can't be read well: its contrast is 1.16, and it needs 3
+>> warning access.contrast 7:45 `#eeeeee`: this text can't be read well: its contrast is 1.16, and it needs 4.5
 >>   7:25 `#ffffff`: this is behind it
 >>   fix (likely): use `#767676`, the nearest color that can be read: 7:45 `#eeeeee` -> `#767676`
+>> warning access.contrast 12:26 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
+>>   12:51 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 12:26 `#8a8a8a` -> `#767676`
 >> warning access.contrast 13:26 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
 >>   13:51 `#ffffff`: this is behind it
 >>   fix (likely): use `#767676`, the nearest color that can be read: 13:26 `#8a8a8a` -> `#767676`
@@ -1336,6 +1339,32 @@ component Page {
 >>   note: the nearest token is `font.title`
 >>   fix (likely): use `font.title`: 14:66 `Font(size: 32px)` -> `font.title`
 >>   fix (likely): say that it is meant to be the same in every theme: 14:66 `` -> `raw `
+
+## how much contrast a text needs, depending on its font
+component Large { property children: View; Column(font: font.display) { children } }
+component Plain { property children: View; Column(gap: space.sm) { children } }
+component Quiet { Text("a", color: raw #8a8a8a, background: raw #ffffff) }
+component Loud { Text("b", color: raw #8a8a8a, background: raw #ffffff) }
+component Page {
+  state big = false
+  Column {
+    Quiet()
+    Large { Loud(); Text("c", color: raw #8a8a8a, background: raw #ffffff) }
+    Plain { Text("d", color: raw #8a8a8a, background: raw #ffffff) }
+    Text("e", color: raw #8a8a8a, background: raw #ffffff, font: if big { font.display } else { font.body })
+    Text("f", color: raw #8a8a8a, background: raw #ffffff, font: font.caption)
+    Column(font: font.display) { Text("g", color: raw #8a8a8a, background: raw #ffffff) }
+  }
+}
+>> warning access.contrast 3:40 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
+>>   3:65 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 3:40 `#8a8a8a` -> `#767676`
+>> warning access.contrast 10:34 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
+>>   10:59 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 10:34 `#8a8a8a` -> `#767676`
+>> warning access.contrast 12:26 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
+>>   12:51 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 12:26 `#8a8a8a` -> `#767676`
 
 ## words that nobody hears
 component Name { property name: string; Row(label: name) { "a" } }

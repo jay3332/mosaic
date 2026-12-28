@@ -142,8 +142,6 @@ impl Look<'_> {
 
     /// 3 for text that is large, or that may be.
     fn least_contrast(&self, node: &Node, around: &[Step<'_>]) -> f64 {
-        let font = self.inherited(node, around, PropId::Font);
-        let fonts = font.and_then(|font| self.in_each(&font.value.expr));
         let is_small = |font: &Expr| {
             let ExprKind::Struct(fields) = &font.kind else {
                 return false;
@@ -158,9 +156,53 @@ impl Look<'_> {
                 _ => false,
             }
         };
-        match fonts.is_some_and(|fonts| fonts.iter().all(is_small)) {
-            true => TEXT,
-            false => LARGE,
+        match self.fonts(node, around) {
+            Some(fonts) if fonts.iter().all(is_small) => TEXT,
+            _ => LARGE,
         }
+    }
+
+    /// The font of a text in each theme, if nothing else decides it.
+    fn fonts(&self, node: &Node, around: &[Step<'_>]) -> Option<Vec<Expr>> {
+        const FONT: PropId = PropId::Font;
+        let mut at = Some(node);
+        for step in around.iter().rev().map(Some).chain([None]) {
+            if let Some(node) = at {
+                let is_open = has_any(&[], &node.rules, &[FONT])
+                    || has_any(&node.attrs, &node.rules, &[PropId::Theme])
+                    || self.facts.is_given(self.of, node, &[FONT, PropId::Theme]);
+                if is_open {
+                    return None;
+                }
+                if let Some(font) = node.attrs.iter().find(|attr| attr.prop == FONT) {
+                    return self.in_each(&font.value.expr);
+                }
+            }
+            at = match step {
+                Some(Step::Node(node)) => Some(node),
+                Some(Step::Given(usage)) => {
+                    let props = [FONT, PropId::Theme];
+                    if has_any(&usage.outer, &usage.outer_rules, &props)
+                        || self.facts.sets_font(usage.comp)
+                    {
+                        return None;
+                    }
+                    None
+                }
+                Some(Step::Unknown) => return None,
+                None => None,
+            };
+        }
+        if self.facts.is_in_font(self.of) {
+            return None;
+        }
+        // Around everything stands `font.body`.
+        let mut tokens = self.program.tokens.iter_enumerated();
+        let (body, token) = tokens.find(|(_, token)| token.name.as_str() == "font.body")?;
+        self.in_each(&Expr {
+            kind: ExprKind::Token(body),
+            ty: token.ty,
+            span: node.span,
+        })
     }
 }
