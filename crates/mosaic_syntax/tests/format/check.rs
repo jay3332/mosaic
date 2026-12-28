@@ -212,8 +212,10 @@ fn separators(text: &str, tokens: &[Token]) -> Result<(), String> {
             Set => kind(i + 2).is_some_and(TokenKind::is_word) && kind(i + 3) == Some(Eq),
             _ => matches!(second, Use | When),
         };
+        // `; /// a` documents nothing.
+        let after = &text[pair[0].span.end as usize..];
         let is_right = match first {
-            Semi => second == Dot || is_same_line && is_rule,
+            Semi => second == Dot || is_same_line && is_rule || after.starts_with(" ///"),
             Comma if is_same_line => !matches!(second, RParen | RBracket | RBrace),
             Comma => second != Case,
             _ if is_same_line && second == Case => matches!(first, LBrace | Dot),

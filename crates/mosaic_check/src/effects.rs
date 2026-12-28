@@ -326,6 +326,16 @@ impl<'a> Checker<'a> {
                         "a lambda for foreign code can call foreign functions without `needs`, and do nothing else",
                     );
                 }
+                // Not the usual words, because nobody means an effect here.
+                Some(to)
+                    if self.is_until(to)
+                        && (self.why(passed.func, does))
+                            .is_some_and(|why| why.contains("`clock.")) =>
+                {
+                    diagnostic = diagnostic.note(
+                        "`until` asks again when a state changes that the condition reads, and never because time has passed: `await clock.until(moment)` waits for a time",
+                    );
+                }
                 Some(to) => {
                     diagnostic = diagnostic.note(format!(
                         "`{}` has effects itself, so nobody could tell when those of the lambda happen",

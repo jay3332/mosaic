@@ -44,13 +44,7 @@ impl Checker<'_> {
     pub fn unmet_conditions(&mut self) {
         let until = {
             let mut all = self.program.funcs.iter_enumerated();
-            all.find(|(id, func)| {
-                func.name == "until"
-                    && matches!(self.funcs[*id].owner, Owner::Module)
-                    && self.is_std_func(*id)
-                    && self.modules[self.funcs[*id].module].path == "core.tasks"
-            })
-            .map(|(id, _)| id)
+            all.find(|(id, _)| self.is_until(*id)).map(|(id, _)| id)
         };
         let Some(until) = until else {
             return;
@@ -61,6 +55,11 @@ impl Checker<'_> {
         };
         read::walk_program(&mut finder, &self.program);
         for asked in finder.found {
+            // One that asks the clock itself has effects, which is reported.
+            let mut known = self.diagnostics.iter();
+            if known.any(|known| known.code == "effect.hidden" && known.span == asked.span) {
+                continue;
+            }
             let Some(asks_clock) = self.never_changes(&asked) else {
                 continue;
             };
@@ -74,6 +73,14 @@ impl Checker<'_> {
                     .note("to wait for a time, use `await clock.sleep(300ms)` or `await clock.until(moment)`"),
             );
         }
+    }
+
+    /// Whether this is `until` of `std.tasks`.
+    pub fn is_until(&self, id: FuncId) -> bool {
+        self.program.funcs[id].name == "until"
+            && matches!(self.funcs[id].owner, Owner::Module)
+            && self.is_std_func(id)
+            && self.modules[self.funcs[id].module].path == "core.tasks"
     }
 
     /// Whether nothing that a condition reads can change, and then whether it asks for the time. `None` also where that isn't certain.
