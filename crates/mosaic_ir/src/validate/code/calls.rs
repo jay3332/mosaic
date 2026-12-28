@@ -107,6 +107,13 @@ impl<'v, 'a> Body<'v, 'a> {
             }
             ExprKind::CallService(service, method, values) => {
                 match program.services[*service].methods.get(*method as usize) {
+                    // What its type arguments are is found out by `mono`.
+                    Some(func) if !program.funcs[*func].generics.is_empty() => {
+                        self.exprs(values);
+                        if values.len() != program.funcs[*func].params as usize {
+                            self.error(e, "the wrong number of arguments");
+                        }
+                    }
                     Some(func) => self.call(e, &program.funcs[*func], &[], values, 0),
                     None => {
                         self.exprs(values);
