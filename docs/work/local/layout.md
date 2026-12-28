@@ -25,7 +25,7 @@ By the eighth machine, on top of `local/repairs`. **Taken from the list:** steps
 
 - A part as an argument of a function that isn't put into its caller is still copied. That needs a second version of the function.
 - `part.first`, `part.last` and `part.get(i)`, a part of a list in a field of a local, and parts in functions that wait.
-- Files are read straight into their list.
+- Files are read straight into their list: moved to step 8. Only the thread of the program may make blocks (`runtime/src/pools.h`), and a file is read on another one. It would save one copy of the file.
 
 ## How it was tested
 
