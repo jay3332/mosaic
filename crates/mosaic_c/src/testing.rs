@@ -232,7 +232,7 @@ impl NewComp {
 
 impl Maker<'_> {
     fn is_fact(&self, context: ContextId) -> bool {
-        FACTS.contains(&self.program.contexts[context].name.as_str())
+        self.program.contexts[context].setting().is_some()
     }
 
     fn next(&self, span: Span) -> NewComp {

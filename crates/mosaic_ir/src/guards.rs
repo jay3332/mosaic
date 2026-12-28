@@ -149,7 +149,7 @@ impl Pass<'_> {
 }
 
 /// What the program knows for certain while a condition holds, or while it doesn't: a code that is true then.
-fn known(cond: &StyleCond, holds: bool) -> Option<Code> {
+pub(crate) fn known(cond: &StyleCond, holds: bool) -> Option<Code> {
     match cond {
         StyleCond::Code(code) if holds => Some(code.clone()),
         StyleCond::Code(code) => {
