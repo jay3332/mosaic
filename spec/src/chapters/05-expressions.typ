@@ -49,6 +49,9 @@ What the parameters of a lambda are depends on what is done with it. There the c
 
 `markdown.files<T>(folder, at: f)` is a list with the files of a folder and of those below it that end with `.md`, sorted like `asset.names`. `T` is what stands in the head of each, between two lines `---` at its top, and holds no type parameter. A value without quotes there is what `T` wants: a number, a boolean or a text.
 
+#error-rule("markdown.html", severity: "warning")[A text that `markdown.files` reads has HTML outside of code: a name that HTML has, between `<` and `>`, or a comment `<!--`. `Markdown` shows it as the text that it is.]
+#error-rule("markdown.unknown", severity: "warning")[A text that `markdown.files` reads has a tag, `::name` or `:::name`, whose name is no literal of the program and none of the five that `markdown.notes` shows.]
+
 #limit("Paths of one call", "200,000 combinations, 2 million rounds")[An implementation finds the paths of a call for up to 200,000 combinations of the values that the names in it can have, if the evaluations for all of them together need at most 2 million calls and rounds of loops.]
 
 #error-rule("asset.constant")[The path of a file isn't known while compiling, or an implementation may give up on finding it.]

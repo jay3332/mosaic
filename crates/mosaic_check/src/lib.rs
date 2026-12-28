@@ -71,6 +71,7 @@ mod signs;
 mod standards;
 pub mod suggest;
 mod syms;
+mod tags;
 mod templates;
 mod text;
 mod themes;
