@@ -793,6 +793,9 @@ component App {
     Keys(handle: k => k == "b", on key(k) => n += k.count)
   }
 }
+>> event.unhandled 14:5 `Keys`: nothing here handles the event `key` of `Keys`
+>>   4:9 `key`: declared here
+>>   fix (likely): handle it: 14:50 `` -> `, on key(_) { }`
 >> effect.hidden 14:18 `k =>`: this lambda has effects, and the type that is expected here is for functions without
 >>   note: `Keys` asks `handle` whenever it needs the answer, so nobody could tell how often this happens; what is done belongs into its event: `on key`
 >>   note: it changes `n`

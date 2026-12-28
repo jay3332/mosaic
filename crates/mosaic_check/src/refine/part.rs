@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use mosaic_base::Symbol;
 
-use super::term::{Node, Term, Terms};
+use super::term::{HIDDEN, Node, Term, Terms};
 
 /// A variable, or a field of it, or a field of that.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -25,6 +25,12 @@ impl Part {
     }
 }
 
+/// Whether an operation reads a field. A function that is called on a value is written with a dot too, but may read all fields.
+fn is_field(operation: Symbol) -> bool {
+    let name = operation.as_str();
+    name.starts_with('.') && !name.contains(HIDDEN)
+}
+
 impl Terms {
     /// What a new value for a path changes: `x.rows` for `x.rows[2].size`.
     pub fn part(&self, place: Term) -> Option<Part> {
@@ -40,7 +46,7 @@ impl Terms {
                     });
                 }
                 Node::Unknown(operation, operands) => {
-                    if operation.as_str().starts_with('.') && operands.len() == 1 {
+                    if is_field(*operation) && operands.len() == 1 {
                         fields.push(*operation);
                     } else {
                         fields.clear();

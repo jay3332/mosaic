@@ -64,8 +64,17 @@ impl<'p> Gen<'p> {
         let mut read = BitSet::new();
         mosaic_ir::visit::each_code(of, &mut |_, code| self.reads(code, &mut read));
         for (_, cell) in of.cells.iter_enumerated() {
-            if let CellKind::LastValue(of) = &cell.kind {
-                read.insert(of.index());
+            match &cell.kind {
+                CellKind::LastValue(of) => drop(read.insert(of.index())),
+                // What its text names counts, also where the optimizer has found out that nothing needs it.
+                CellKind::Async {
+                    text: Some(text), ..
+                } => {
+                    for id in &text.inputs {
+                        read.insert(id.index());
+                    }
+                }
+                _ => {}
             }
         }
         if let CompKind::Layout(func) | CompKind::Draw(func) = of.kind {
