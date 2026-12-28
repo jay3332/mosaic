@@ -688,7 +688,7 @@ kernel darken(a: uint8, by: Weight) -> uint8 {
 }
 ```
 
-## extern, pure, out, close
+## extern, pure, out, close, cancel
 
 Calls functions written in C, Rust or JavaScript. The C compiler compares declarations in C with the header. A function has effects unless it is `pure`. In C, `out` marks what comes back through a parameter, `close:` says how to close a handle, `cancel:` how to end a call that runs, and `keep` that C uses a value after the call.
 

@@ -474,7 +474,7 @@ impl<'a> Body<'_, 'a> {
                 _ => value,
             };
             let value = then(b, value);
-            b.after_defers(block);
+            b.after_defers(&stmts);
             if stmts.is_empty() {
                 return value;
             }

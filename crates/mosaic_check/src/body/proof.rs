@@ -11,6 +11,7 @@ use mosaic_ir::{
 
 use super::assigned::Assigned;
 use super::call::unit_word;
+use super::order::Proved;
 use super::terms::{Reader, Subject};
 use super::{Body, LocalName, VarId};
 use crate::comps::Change;
@@ -26,6 +27,8 @@ pub(super) struct Flow {
     facts: Facts,
     vars: Map<VarId, Term>,
     cells: Map<CellId, Term>,
+    /// What was proved with these facts, for code that runs in another order than that in which it is checked.
+    pub proved: Vec<Proved>,
 }
 
 impl Flow {
@@ -35,6 +38,7 @@ impl Flow {
             facts: Facts::new(),
             vars: Map::default(),
             cells: Map::default(),
+            proved: Vec::new(),
         }
     }
 
@@ -486,6 +490,15 @@ impl<'a> Body<'_, 'a> {
         };
         let term = self.value_term(value);
         let Err(misfit) = fits(&mut self.c.terms, &self.flow.facts, term, refinement) else {
+            if self.flow.on && !self.flow.facts.is_empty() {
+                self.flow.proved.push(Proved {
+                    id,
+                    value: value.clone(),
+                    span,
+                    term,
+                    facts: self.flow.facts.clone(),
+                });
+            }
             return;
         };
         let diagnostic = self.unproved(id, &misfit, value, span);
@@ -524,7 +537,13 @@ impl<'a> Body<'_, 'a> {
         format!("{text} isn't a `{name}`, which is only for `{condition}`")
     }
 
-    fn unproved(&self, id: RefinedId, misfit: &Misfit, value: &Expr, span: Span) -> Diagnostic {
+    pub(super) fn unproved(
+        &self,
+        id: RefinedId,
+        misfit: &Misfit,
+        value: &Expr,
+        span: Span,
+    ) -> Diagnostic {
         let refined = &self.c.program.refined[id];
         let name = refined.name;
         let condition = self.c.condition_text(id);
@@ -542,7 +561,8 @@ impl<'a> Body<'_, 'a> {
         let known = known.filter(|range| range.low.is_some() || range.high.is_some());
         let message = match (&known, misfit.verdict) {
             (Some(known), Verdict::Never) if is_same => {
-                format!("{known}{unit} isn't a `{name}`, which is only for `{condition}`")
+                let sign = if misfit.is_minus_zero { "-" } else { "" };
+                format!("{sign}{known}{unit} isn't a `{name}`, which is only for `{condition}`")
             }
             (Some(known), Verdict::Never) => {
                 format!(
@@ -647,23 +667,30 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// The least and greatest value of a refinement type, if everything between them is one.
-    pub(super) fn limits(&mut self, id: RefinedId) -> Option<(Option<Const>, Option<Const>)> {
-        let refinement = self.c.refinement(id)?;
+    /// The least and greatest value of a refinement type, if everything between them is one. Otherwise why there are none.
+    pub(super) fn limits(
+        &mut self,
+        id: RefinedId,
+    ) -> Result<(Option<Const>, Option<Const>), &'static str> {
+        const NO_RANGE: &str = "its condition isn't a range";
+        let refinement = self.c.refinement(id).ok_or(NO_RANGE)?;
         let base = self.c.program.refined[id].base;
         let kind = self.c.kind_of(base);
         if !kind.is_number() {
-            return None;
+            return Err(NO_RANGE);
         }
         let terms = &mut self.c.terms;
         let value = terms.fresh(kind, None);
         let Err(misfit) = fits(terms, &Facts::new(), value, refinement) else {
-            return Some((None, None));
+            return Ok((None, None));
         };
-        let range = misfit.allowed?;
+        let range = misfit.allowed.ok_or(NO_RANGE)?;
         if range.above_low && range.low.is_some() || range.below_high && range.high.is_some() {
-            return None;
+            return Err(NO_RANGE);
         }
+        let range = range
+            .with_values(kind)
+            .ok_or("no value fits its condition")?;
         let mut facts = Facts::new();
         for (how, limit) in [(Compare::Ge, range.low), (Compare::Le, range.high)] {
             if let Some(limit) = limit {
@@ -679,7 +706,7 @@ impl<'a> Body<'_, 'a> {
             }
         }
         if fits(terms, &facts, value, refinement).is_err() {
-            return None;
+            return Err(NO_RANGE);
         }
         let constant = |limit: Option<Number>| {
             limit.map(|limit| match limit {
@@ -693,7 +720,7 @@ impl<'a> Body<'_, 'a> {
                 Number::Float(f) => Const::Float(f),
             })
         };
-        Some((constant(range.low), constant(range.high)))
+        Ok((constant(range.low), constant(range.high)))
     }
 }
 

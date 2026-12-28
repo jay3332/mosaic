@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use mosaic_ir::types::IntTy;
 use mosaic_solver::{Best, Model, Outcome, Rational, Term as Sum};
 
 use super::constant::Number;
@@ -93,6 +94,8 @@ pub struct Misfit {
     pub example: Vec<(Term, Number)>,
     /// Whether a condition can make it fit. A constant is what it is.
     pub can_fit: bool,
+    /// It is the constant -0, which `known` has as 0.
+    pub is_minus_zero: bool,
 }
 
 /// Whether `value`, which was just evaluated, fits the refinement type `into`.
@@ -299,8 +302,11 @@ fn explain(
         value: None,
         example: Vec::new(),
         can_fit: false,
+        is_minus_zero: false,
     };
     let asked = question.value.unwrap_or(value);
+    misfit.is_minus_zero =
+        matches!(terms.node(asked), Node::Float(bits) if *bits == (-0.0_f64).to_bits());
     let mut known = Vec::new();
     {
         let kind = terms.kind(asked);
@@ -459,6 +465,41 @@ fn allowed(terms: &mut Terms, of: Refinement) -> Option<Range> {
 }
 
 impl Range {
+    /// The same values of a kind, with ends that are such values too. `None` if there are none.
+    pub fn with_values(mut self, kind: Kind) -> Option<Self> {
+        let limits = match kind {
+            Kind::Bytes => Some(IntTy::I64.range()),
+            _ => kind.whole_range(),
+        };
+        if let Some((least, greatest)) = limits {
+            // The numbers of surrogates belong to no character.
+            let is_gap = |n: i128| kind == Kind::Char && (0xd800..=0xdfff).contains(&n);
+            if let Some(Number::Whole(low)) = self.low {
+                let low = if is_gap(low) { 0xe000 } else { low };
+                if low > greatest {
+                    return None;
+                }
+                self.low = (low > least).then_some(Number::Whole(low));
+            }
+            if let Some(Number::Whole(high)) = self.high {
+                let high = if is_gap(high) { 0xd7ff } else { high };
+                if high < least {
+                    return None;
+                }
+                self.high = (high < greatest).then_some(Number::Whole(high));
+            }
+        }
+        // Nothing is on one side of NaN.
+        let is_nan = |end: Number| end.compare(&end).is_none();
+        if self.low.is_some_and(is_nan) || self.high.is_some_and(is_nan) {
+            return None;
+        }
+        let ends = self.low.zip(self.high);
+        let is_crossed =
+            ends.is_some_and(|(low, high)| low.compare(&high) == Some(Ordering::Greater));
+        (!is_crossed).then_some(self)
+    }
+
     /// Leaves only what compares with `limit` like this. `None` if that isn't a range.
     fn narrow(&mut self, how: Compare, limit: Number) -> Option<()> {
         // Whole numbers have a next one, so ends can always be included.

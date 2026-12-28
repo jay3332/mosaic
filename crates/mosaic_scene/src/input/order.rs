@@ -63,7 +63,10 @@ impl Scene {
     /// Everything that Tab or arrow keys can go to in a part of the tree.
     fn stops_in(&self, from: u32) -> Stops {
         let modal = self.front_modal();
-        let place = self.input.focus.place.as_ref().and_then(|p| self.find(p));
+        let focused = self.focused_ix();
+        let place = (self.input.focus.place.as_ref())
+            .filter(|_| focused.is_none())
+            .and_then(|p| self.find(p));
         let mut stops = Stops {
             all: Vec::new(),
             place: None,
@@ -89,6 +92,10 @@ impl Scene {
                 group = None;
             }
             rank += 1;
+            // One that Tab leaves out can have the focus, and Tab goes on from there.
+            if focused == Some(ix) {
+                stops.place = Some(rank);
+            }
             let part = self.part(ix);
             if allowed && part.tab_index >= 0 && self.wants_keys_with(ix, &part) {
                 stops.all.push(Stop {

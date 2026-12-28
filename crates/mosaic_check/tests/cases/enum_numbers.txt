@@ -132,3 +132,5 @@ enum B: uint8 { case a = 254, case b }
 ## the type behind an equals sign
 enum Level = uint8 { case low = 1, case high = 2 }
 func f(level: Level) -> uint8 = level.number
+>> syntax.expected 1:12 `=`: the type of the numbers of an enum stands behind a `:`
+>>   fix (certain): write `:`: 1:11 ` =` -> `:`

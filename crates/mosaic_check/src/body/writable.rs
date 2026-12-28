@@ -164,8 +164,22 @@ impl<'a> Body<'_, 'a> {
         let variable = &self.vars[var];
         let (name, declared) = (variable.name, variable.span);
         if variable.kind.is_mutable() {
-            if variable.frame == frame {
+            if variable.frame == frame && var >= self.quantified_from {
                 return true;
+            }
+            if variable.frame == frame {
+                self.report(
+                    Diagnostic::error(
+                        "effect.not_pure",
+                        span,
+                        format!("this changes `{name}`, which pure code can't do"),
+                    )
+                    .label(declared, "the variable is outside of the `forall` or `exists`")
+                    .note(
+                        "`forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens",
+                    ),
+                );
+                return false;
             }
             self.report(
                 Diagnostic::error(

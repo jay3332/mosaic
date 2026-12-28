@@ -35,7 +35,7 @@ export const WORDS = {
 };
 export const TAGS = {
   __proto__: null, button: 'button', a: 'link', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading', ul: 'list',
-  li: 'list_item', main: 'main', nav: 'navigation', aside: 'aside', article: 'article', section: 'region', search: 'search', dialog: 'dialog',
+  li: 'list_item', main: 'main', nav: 'navigation', aside: 'aside', article: 'article', section: 'region', search: 'search',
   textarea: 'text_field',
 };
 /** Those whose name is the text in them. */

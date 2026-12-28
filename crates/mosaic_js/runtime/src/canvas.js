@@ -268,10 +268,6 @@ export const measureText = (c, text, font) => {
   useFont(c, font);
   return widthOf(c, piecesOf(text, font));
 };
-export const drawImage = (c, address, r) => {
-  const image = picture(c, address);
-  if (image) c.drawImage(image, r.$x, r.$y, r.$width, r.$height);
-};
 /** Whole pixels of a picture that is `size` long: the first one, and how many. */
 export const pixelsFrom = (at, length, size) => {
   const low = Math.max(at, 0), high = Math.min(at + length, size), first = Math.min(Math.round(low), size - 1);

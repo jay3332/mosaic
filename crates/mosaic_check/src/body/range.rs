@@ -38,20 +38,23 @@ impl<'a> Body<'_, 'a> {
         {
             return self.in_range(x, start, end, *exclusive, span);
         }
+        let mut parts = self.parts_begin();
         // Items such as `.name` take on the type of what is looked for, if that has one without them.
         let mut found = None;
         let mut want = None;
         let is_flexible =
             self.is_flexible(s) && !self.is_flexible(x) && (needs_type(s) || !needs_type(x));
         if is_flexible || self.lacks_type(s, None) && !self.lacks_type(x, None) {
-            let value = self.first_right(
-                x.span,
-                &[&|b| b.value(x, None), &|b| {
-                    // Or the other way round, if what is looked for has no type of its own.
-                    let item = b.items_of(s);
-                    b.value(x, item)
-                }],
-            );
+            let value = self.ordered(&mut parts, x.span, |b| {
+                b.first_right(
+                    x.span,
+                    &[&|b| b.value(x, None), &|b| {
+                        // Or the other way round, if what is looked for has no type of its own.
+                        let item = b.items_of(s);
+                        b.value(x, item)
+                    }],
+                )
+            });
             want = Some(if self.c.has_error(value.ty) {
                 TypeTable::ERROR
             } else {
@@ -63,17 +66,19 @@ impl<'a> Body<'_, 'a> {
             // `-2` in `small in [-2, 5]` isn't a `uint8`. By themselves, the items have a type that holds what is looked for.
             (Some(value), Some(own)) if own != TypeTable::ERROR => {
                 let looked_for = value.ty;
-                self.first_right(
-                    s.span,
-                    &[&|b| b.value(s, Some(own)), &|b| {
-                        let item = b.items_of(s);
-                        let item = item.filter(|item| b.fits(looked_for, *item));
-                        let place = item.map_or(own, |item| b.c.list(item));
-                        b.value(s, Some(place))
-                    }],
-                )
+                self.ordered(&mut parts, s.span, |b| {
+                    b.first_right(
+                        s.span,
+                        &[&|b| b.value(s, Some(own)), &|b| {
+                            let item = b.items_of(s);
+                            let item = item.filter(|item| b.fits(looked_for, *item));
+                            let place = item.map_or(own, |item| b.c.list(item));
+                            b.value(s, Some(place))
+                        }],
+                    )
+                })
             }
-            _ => self.value(s, want),
+            _ => self.ordered(&mut parts, s.span, |b| b.value(s, want)),
         };
         let place = self.without_refinement(place);
         let (item, needed) = match self.c.kind(place.ty) {
@@ -112,9 +117,10 @@ impl<'a> Body<'_, 'a> {
             }
         };
         let value = match found {
-            Some(value) => self.convert(value, item, x.span),
-            None => self.check(x, item),
+            Some(value) => self.part_again(&mut parts, x.span, |b| b.convert(value, item, x.span)),
+            None => self.ordered(&mut parts, x.span, |b| b.check(x, item)),
         };
+        self.parts_end(&parts);
         if self.c.has_error(value.ty) || self.c.has_error(place.ty) {
             return failed;
         }
@@ -201,6 +207,7 @@ impl<'a> Body<'_, 'a> {
 
     /// Several values with one type, where literals follow the others: also `1` beside a `float`, and a ratio.
     fn together(&mut self, sides: &[&'a ast::Expr]) -> (Vec<Expr>, TyId) {
+        let mut order = self.parts_begin();
         let mut found: Vec<Option<Expr>> = Vec::new();
         let mut parts = Vec::new();
         for side in sides {
@@ -208,7 +215,7 @@ impl<'a> Body<'_, 'a> {
                 found.push(None);
                 continue;
             }
-            let value = self.value(side, None);
+            let value = self.ordered(&mut order, side.span, |b| b.value(side, None));
             parts.push(Part {
                 ty: value.ty,
                 span: side.span,
@@ -223,10 +230,14 @@ impl<'a> Body<'_, 'a> {
             return (Vec::new(), ty);
         }
         let values = sides.iter().zip(found).map(|(side, found)| match found {
-            Some(value) => self.convert(value, ty, side.span),
-            None => self.check(side, ty),
+            Some(value) => {
+                self.part_again(&mut order, side.span, |b| b.convert(value, ty, side.span))
+            }
+            None => self.ordered(&mut order, side.span, |b| b.check(side, ty)),
         });
-        (values.collect(), ty)
+        let values = values.collect();
+        self.parts_end(&order);
+        (values, ty)
     }
 
     /// `a..b` where a list is meant.
@@ -241,21 +252,36 @@ impl<'a> Body<'_, 'a> {
         let Some((start, end, ty)) = self.range_ends(start, end, span, want) else {
             return self.error(span);
         };
-        let list = self.c.list(ty);
-        // `{ var out: List<T> = []; for i in a..b { out.push(i) }; out }`
-        let Some(push) = self.c.func_named(list, "push") else {
-            return self.error(span);
+        let item = self.temporary(ty, span);
+        let pattern = Pattern::Bind(PatternVar::Local(item));
+        let iter = Iter::Range {
+            start,
+            end,
+            exclusive,
         };
+        let value = Expr::new(ExprKind::Local(item), ty, span);
+        self.list_from((pattern, iter), value, span)
+            .unwrap_or_else(|| self.error(span))
+    }
+
+    /// `{ var out: List<T> = []; for pattern in iter { out.push(value) }; out }`
+    pub(super) fn list_from(
+        &mut self,
+        (pattern, iter): (Pattern, Iter),
+        value: Expr,
+        span: Span,
+    ) -> Option<Expr> {
+        let ty = value.ty;
+        let list = self.c.list(ty);
+        let push = self.c.func_named(list, "push")?;
         let out = self.temporary(list, span);
         self.frame().locals[out].mutable = true;
-        let item = self.temporary(ty, span);
         let empty = Expr::new(ExprKind::List(Vec::new()), list, span);
         let place = Place {
             root: PlaceRoot::Local(out),
             path: Vec::new(),
             ty: list,
         };
-        let value = Expr::new(ExprKind::Local(item), ty, span);
         let add = Expr::new(
             ExprKind::CallMut(push, vec![ty], Box::new(place), vec![value]),
             TypeTable::VOID,
@@ -264,17 +290,14 @@ impl<'a> Body<'_, 'a> {
         let stmt = |kind| Stmt { kind, span };
         let body = ExprKind::Block(vec![stmt(StmtKind::Expr(add))], None);
         let fill = StmtKind::For {
-            pattern: Pattern::Bind(PatternVar::Local(item)),
-            iter: Iter::Range {
-                start,
-                end,
-                exclusive,
-            },
+            pattern,
+            iter,
             body: Expr::new(body, TypeTable::VOID, span),
         };
         let result = Expr::new(ExprKind::Local(out), list, span);
         let stmts = vec![stmt(StmtKind::Let(out, empty)), stmt(fill)];
-        Expr::new(ExprKind::Block(stmts, Some(Box::new(result))), list, span)
+        let block = ExprKind::Block(stmts, Some(Box::new(result)));
+        Some(Expr::new(block, list, span))
     }
 
     /// Both ends of a range of integers.
