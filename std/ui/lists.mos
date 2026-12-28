@@ -391,15 +391,10 @@ export component TileList<T> {
     }
   }
 
-  Column {
+  // A tile can have buttons in it, and an option of a list box can't.
+  Column(role: if pressable { .table } else { .list }, focus_group: if pressable { .both } else { none }) {
     if items.is_empty { Nothing(shown: empty) }
-    Grid(
-      role: if pressable { .table } else { .list },
-      focus_group: if pressable { .both } else { none },
-      columns: .fit(min: narrowest),
-      gap: gap,
-      on resize(size) => width = size.width,
-    ) {
+    Grid(columns: .fit(min: narrowest), gap: gap, on resize(size) => width = size.width) {
       for (i, item) in items.enumerated() key key(item) {
         if pressable {
           Tile(
@@ -1785,6 +1780,7 @@ component Bills {
     Text("chosen: ${bills.filter(b => picked.contains(b.id)).map(b => b.client).join(" ")}")
     if narrow {
       RowList(
+        label: "Bills",
         items: bills,
         key: b => b.id,
         name: b => b.client,
@@ -1957,6 +1953,7 @@ component Album {
   Column {
     Text("chosen: ${names.filter(n => picked.contains(n)).join(" ")}")
     TileList(
+      label: "Letters",
       items: names,
       key: n => n,
       name: n => n,
@@ -1967,6 +1964,11 @@ component Album {
       on select(n) => open(n),
     )
   }
+}
+
+test "the label of a list of tiles is that of the rows" {
+  let view = render Album(on open(_) {}) at (340px, 600px)
+  expect view.has(.table, "Letters") && view.find_all(.table_row).count == 8
 }
 
 test "a press opens a tile, and one on its box chooses it" {

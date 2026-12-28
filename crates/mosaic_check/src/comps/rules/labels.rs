@@ -1,4 +1,4 @@
-//! Controls that nobody can name: a button with only a picture, without a `label`.
+//! Controls that nobody can name: a button with only a picture, and a list to choose from, without a `label`.
 
 use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::{Diagnostic, Span};
@@ -8,6 +8,7 @@ use mosaic_ir::{
     FuncId, Handler, HandlerEvent, Node, Program, Rule, TypeTable, View,
 };
 
+use super::lists::{is_unnamed_call, is_unnamed_node};
 use super::walk::{Look, attr, blocks_of, parts};
 use crate::checker::Checker;
 use crate::hash::{Map, Set};
@@ -377,9 +378,18 @@ impl Names<'_> {
     }
 }
 
+/// What has no name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum What {
+    Control,
+    /// The texts in it are those of its rows.
+    List,
+}
+
 /// A call without a name for the control that it makes.
 struct Bare {
     of: CompId,
+    what: What,
     /// The component with the call, if the call is its root.
     root_of: Option<CompId>,
     span: Span,
@@ -394,9 +404,9 @@ impl Checker<'_> {
             followed: Set::default(),
             defaults: Vec::new(),
         };
-        let mut wrong: Vec<Span> = Vec::new();
+        let mut wrong: Vec<(What, Span)> = Vec::new();
         // Controls at the root of a component can also get their label where it is used.
-        let mut bare_roots: Vec<(CompId, Span)> = Vec::new();
+        let mut bare_roots: Vec<(CompId, What, Span)> = Vec::new();
         let mut bare: Vec<Bare> = Vec::new();
         let mut labeled: Set<CompId> = Set::default();
         let mut under: Vec<(CompId, CompId)> = Vec::new();
@@ -415,16 +425,23 @@ impl Checker<'_> {
                     labeled.extend(copy_of);
                 }
                 if copy_of.is_some()
-                    || !is_control(Some(node.kind), &node.attrs, &node.rules, &node.handlers)
                     || is_hidden(&node.attrs)
                     || unheard.nodes.contains(&std::ptr::from_ref(node))
-                    || !names.node(comp, node).is_empty()
                 {
                     continue;
                 }
+                let what = if is_unnamed_node(comp, node) {
+                    What::List
+                } else if is_control(Some(node.kind), &node.attrs, &node.rules, &node.handlers)
+                    && names.node(comp, node).is_empty()
+                {
+                    What::Control
+                } else {
+                    continue;
+                };
                 match node.is_root {
-                    true => bare_roots.push((id, node.span)),
-                    false => wrong.push(node.span),
+                    true => bare_roots.push((id, what, node.span)),
+                    false => wrong.push((what, node.span)),
                 }
             }
             let at_root = roots(comp);
@@ -439,11 +456,19 @@ impl Checker<'_> {
                 if attr(&usage.outer, &usage.outer_rules, PropId::Label).is_some() {
                     labeled.insert(of);
                 } else if copy_of.is_none()
+                    && !is_hidden(&usage.outer)
                     && !unheard.comps.contains(&std::ptr::from_ref(usage))
-                    && names.controls(comp, usage).iter().any(Name::is_empty)
                 {
+                    let what = if is_unnamed_call(program, comp, usage) {
+                        What::List
+                    } else if names.controls(comp, usage).iter().any(Name::is_empty) {
+                        What::Control
+                    } else {
+                        continue;
+                    };
                     bare.push(Bare {
                         of,
+                        what,
                         root_of: is_root.then_some(id),
                         span: usage.span,
                     });
@@ -463,12 +488,25 @@ impl Checker<'_> {
             }
         }
         let mut blamed: Set<CompId> = Set::default();
-        for (comp, span) in bare_roots {
+        for (comp, what, span) in bare_roots {
             if !labeled.contains(&comp) {
                 blamed.insert(comp);
-                wrong.push(span);
+                wrong.push((what, span));
             }
         }
+        // A list of the library that is the root of a component is wrong there, and not at each place where that is used.
+        bare.retain(|bare| {
+            let is_of_library = self.is_known_right(self.comps[bare.of].module);
+            let Some(comp) = bare.root_of.filter(|comp| !labeled.contains(comp)) else {
+                return true;
+            };
+            if bare.what == What::Control || !is_of_library {
+                return true;
+            }
+            blamed.insert(comp);
+            wrong.push((bare.what, bare.span));
+            false
+        });
         loop {
             let before = blamed.len();
             for (outer, inner) in &under {
@@ -483,20 +521,24 @@ impl Checker<'_> {
         for of in bare {
             let others_say_it = of.root_of.is_some_and(|comp| labeled.contains(&comp));
             if !blamed.contains(&of.of) && !others_say_it {
-                wrong.push(of.span);
+                wrong.push((of.what, of.span));
             }
         }
-        for span in wrong {
+        for (what, span) in wrong {
             let name = self.text(span).split(|c: char| !c.is_alphanumeric()).next();
             let name = name.unwrap_or("").to_string();
-            self.report(
-                Diagnostic::error(
-                    "access.no_label",
-                    Span::new(span.file, span.start, span.start + name.len() as u32),
+            let (message, note) = match what {
+                What::Control => (
                     "this can be used, and has no name for people who only hear the program",
-                )
-                .note("put a text inside, or say what it is with `label: \"…\"`"),
-            );
+                    "put a text inside, or say what it is with `label: \"…\"`",
+                ),
+                What::List => (
+                    "this list can be used, and has no name for people who only hear the program",
+                    "say what is in it with `label: \"…\"`",
+                ),
+            };
+            let name = Span::new(span.file, span.start, span.start + name.len() as u32);
+            self.report(Diagnostic::error("access.no_label", name, message).note(note));
         }
     }
 }

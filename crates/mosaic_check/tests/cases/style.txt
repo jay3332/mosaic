@@ -523,6 +523,64 @@ component Lonely { event close(); Row(on click => close()) { Icon(.x) } }
 >> access.no_label 14:35 `Row`: this can be used, and has no name for people who only hear the program
 >>   note: put a text inside, or say what it is with `label: "…"`
 
+## lists that can be used need a label
+component Names {
+  property can_press: bool = false
+  property choice: Set<string>? = none
+  event open?(name: string)
+  state picked: Set<string> = []
+  state at = ""
+  computed names = ["Ana", "Ben"]
+  Column {
+    RowList(items: names, key: n => n, row: n => ListRow(title: n))
+    RowList(items: names, key: n => n, row: n => ListRow(title: n), on select(n) => at = n)
+    RowList(label: "People", items: names, key: n => n, row: n => ListRow(title: n), on select(n) => at = n)
+    RowList(items: names, key: n => n, row: n => ListRow(title: n), selectable: false, on select(n) => at = n)
+    RowList(items: names, key: n => n, row: n => ListRow(title: n), selectable: can_press)
+    RowList(items: names, key: n => n, row: n => ListRow(title: n), chosen: bind picked)
+    RowList(items: names, key: n => n, row: n => ListRow(title: n), chosen: choice)
+    RowList(items: names, key: n => n, row: n => ListRow(title: n), on select(n) => open(n))
+    TileList(items: names, key: n => n, tile: n => Text(n), on select(n) => at = n)
+    Card { RowList(items: names, key: n => n, row: n => ListRow(title: n), on select(n) => at = n) }
+    Column(role: .list_box, focus_group: .vertical) { Text("a", role: .option, on click => at = "a") }
+    Column(role: .list_box, label: "Some") { Text("a", role: .option, on click => at = "a") }
+    Column(role: .table) { Row(role: .table_row) { Text("a", role: .cell) } }
+    Text(at)
+  }
+}
+>> access.no_label 10:5 `RowList`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+>> access.no_label 14:5 `RowList`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+>> access.no_label 16:5 `RowList`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+>> access.no_label 17:5 `TileList`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+>> access.no_label 18:12 `RowList`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+>> access.no_label 19:5 `Column`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+
+## the label of a list through components
+component Inner { event pick(n: string); RowList(items: ["a"], key: n => n, row: n => ListRow(title: n), on select(n) => pick(n)) }
+component Outer { event pick(n: string); Inner(on pick(n) => pick(n)) }
+component Never { event pick(n: string); RowList(items: ["a"], key: n => n, row: n => ListRow(title: n), on select(n) => pick(n)) }
+component Maybe { property can: bool; event pick(n: string); RowList(items: ["a"], key: n => n, row: n => ListRow(title: n), selectable: can, on select(n) => pick(n)) }
+component Page {
+  state at = ""
+  Column {
+    Outer(label: "Letters", on pick(n) => at = n)
+    Never(on pick(n) => at = n)
+    Maybe(can: true, on pick(n) => at = n)
+    Maybe(can: false, on pick(n) => at = n)
+    Text(at)
+  }
+}
+>> access.no_label 3:42 `RowList`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+>> access.no_label 10:5 `Maybe`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+
 ## sizes that depend on themselves
 component Fixed { Row(width: 300px) { if self.width > 200px { "a" } else { "b" } } }
 component Filled { Row(width: .fill) { if self.width > 200px { "a" } else { "b" } } }

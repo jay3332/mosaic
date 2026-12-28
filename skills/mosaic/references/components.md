@@ -97,7 +97,7 @@ func tags(block: Block, usual: View) -> View = match block {
 
 **Slots.** An argument of type `View` takes one view, `Page(title: "Team", actions: Button(on click => invite()) { "Invite" }) { … }`, or several in a `Row(gap: space.sm) { … }`. For more than a few lines, write a `func details() -> View { … }`: in there, several views and an `if` are fine.
 
-**Lists.** A `RowList` shows many of the same, and with `on select(item)` one of them can be pressed; without a handler, rows don't answer. A row of your own brings its padding: `Row(pad_x: space.lg, pad_y: space.row) { … }`. A person outside of a list is `Row(gap: space.md) { Avatar(…); Column { … } }`, because a `ListRow` is indented. `RowList` and `Table` make all rows at once, so show pages for more than a thousand.
+**Lists.** A `RowList` shows many of the same, and with `on select(item)` one of them can be pressed; without a handler, rows don't answer. One that can be pressed or chosen needs a `label` that says what is in it. A row of your own brings its padding: `Row(pad_x: space.lg, pad_y: space.row) { … }`. A person outside of a list is `Row(gap: space.md) { Avatar(…); Column { … } }`, because a `ListRow` is indented. `RowList` and `Table` make all rows at once, so show pages for more than a thousand.
 
 **Choosing several.** The set holds keys, and the list draws the boxes. Shift and a press, Shift and the arrow keys, Control+A and Escape are there without another line.
 
@@ -122,6 +122,7 @@ component Inbox {
       }
     }
     RowList(
+      label: "Letters",
       items: letters,
       key: l => l.id,
       name: l => l.subject,

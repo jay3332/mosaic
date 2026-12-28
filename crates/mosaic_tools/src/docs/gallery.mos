@@ -179,6 +179,7 @@ component Gallery {
 
     // TileList
     TileList(
+      label: "People",
       items: people,
       key: p => p.name,
       tile: p => Column(pad: space.lg, align: .center) { Avatar(name: p.name) },

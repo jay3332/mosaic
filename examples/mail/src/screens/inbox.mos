@@ -39,6 +39,7 @@ export component Inbox {
       }
     }
     RowList(
+      label: "Letters",
       items: letters,
       key: l => l.id,
       empty: EmptyState(

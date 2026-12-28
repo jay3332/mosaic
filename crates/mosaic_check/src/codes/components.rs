@@ -6,7 +6,7 @@ pub const ENTRIES: &[Entry] = &[
     error(
         "access.no_label",
         "The control has no name",
-        "People who can't see the screen hear what a control is called. A text inside is enough. For a control with only a picture, say it with `label:`.",
+        "People who can't see the screen hear what a control is called. A text inside is enough. For a control with only a picture, say it with `label:`. A list whose rows can be pressed or chosen always needs a `label`, because the texts in it are those of its rows.",
         r#"
 component Close {
   event close()
