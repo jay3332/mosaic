@@ -115,11 +115,22 @@ impl<'a> Walker<'a> {
         if start >= end {
             return 0;
         }
-        self.src.as_bytes()[start as usize..end as usize]
-            .iter()
-            .filter(|b| **b == b'\n')
-            .take(2)
-            .count() as u8
+        let (mut breaks, mut most) = (0, 0);
+        for byte in &self.src.as_bytes()[start as usize..end as usize] {
+            match byte {
+                b'\n' => {
+                    breaks += 1;
+                    most = breaks.max(most);
+                    if most == 2 {
+                        break;
+                    }
+                }
+                // A line with nothing but a sign isn't empty.
+                b',' | b';' => breaks = 0,
+                _ => {}
+            }
+        }
+        most
     }
 
     /// True if there is a comment before the next token.
@@ -391,7 +402,9 @@ impl<'a> Walker<'a> {
 
     #[cold]
     fn settle_line(&mut self, at_line_end: bool) {
-        if self.prev == T::Eof || self.breaks_between(self.prev_end, self.comment_start) > 0 {
+        let is_below = self.breaks_between(self.prev_end, self.comment_start) > 0;
+        // `, /// a` in a line of its own goes to the end of the line above.
+        if self.prev == T::Eof || is_below && (self.line_ended || !self.is_behind_sign()) {
             return;
         }
         let (end, ends_line) = self.comments_on_line();
@@ -479,8 +492,18 @@ impl<'a> Walker<'a> {
         }
     }
 
-    fn add_comment(&mut self, before: Before, after: After) {
+    fn add_comment(&mut self, mut before: Before, after: After) {
         let span = self.comments[self.comment].span;
+        let is_first = before == Before::Line
+            || self.line_ended
+            || self.src[..self.prev_end as usize].ends_with('{');
+        let documents = !self.context.joined && !is_closing(self.next());
+        if is_first && documents && self.is_behind_sign() {
+            // Without the `;` it would be about what follows.
+            self.doc.space();
+            self.doc.text(";");
+            before = Before::Code;
+        }
         // `raw .a` is not `raw.a`, and a comment is as good as a space. A line break is not.
         let is_last = self
             .comments
@@ -496,6 +519,14 @@ impl<'a> Walker<'a> {
         self.soft = false;
         self.line_ended = after != After::Code;
         self.pass_comment();
+    }
+
+    /// True if the next comment looks like documentation and is none, because a `,` or `;` stands in front of it.
+    fn is_behind_sign(&self) -> bool {
+        let comment = self.comments[self.comment];
+        let before = &self.src[..comment.span.start as usize];
+        comment.kind == CommentKind::Doc
+            && before.trim_end_matches([' ', '\t']).ends_with([',', ';'])
     }
 
     /// True between a word such as `raw`, which can stand before a value, and a member of something with that name.
@@ -668,6 +699,8 @@ fn ends_value(kind: T) -> bool {
                 | T::RParen
                 | T::RBracket
                 | T::RBrace
+                // `List<int>`
+                | T::Gt
                 | T::Question
                 | T::QuestionQuestion
         )
