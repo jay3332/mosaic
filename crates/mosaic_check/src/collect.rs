@@ -516,6 +516,10 @@ impl<'a> Checker<'a> {
                 names.retain(|(name, _)| ![sym().encode, sym().decode].contains(name));
             }
             for (name, entry) in names {
+                // Only themes of files with the small prelude extend it.
+                if name == "Plain" && !self.is_strict() {
+                    continue;
+                }
                 let old = self.library.insert(name, entry);
                 if let Some(old) = old
                     && name != sym().image

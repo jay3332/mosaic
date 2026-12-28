@@ -11,6 +11,7 @@ use crate::declarations::{Declaration, Kind, PartKind, first_sentence};
 use crate::outline::head;
 use crate::style::{Style, printable, prose, table};
 
+use super::modules::Which;
 use super::{Entry, Example, Library, Page, Topic};
 
 /// An answer from the documentation.
@@ -26,6 +27,8 @@ enum View {
     Overview,
     /// Every token of every theme.
     Tokens,
+    /// The public modules of the library, or one of them.
+    Modules(Which),
     Found {
         question: String,
         /// What is shown completely.
@@ -48,6 +51,11 @@ impl<'a> Docs<'a> {
 
     pub(super) fn tokens(library: &'a Library<'a>) -> Self {
         let view = View::Tokens;
+        Self { library, view }
+    }
+
+    pub(super) fn modules(library: &'a Library<'a>, which: Which) -> Self {
+        let view = View::Modules(which);
         Self { library, view }
     }
 
@@ -568,6 +576,7 @@ impl Answer for Docs<'_> {
         let (question, shown, others, found) = match &self.view {
             View::Overview => return self.overview_text(style),
             View::Tokens => return self.tokens_text(style),
+            View::Modules(which) => return self.library.modules_text(*which, style),
             View::Found {
                 question,
                 shown,
@@ -620,6 +629,7 @@ impl Answer for Docs<'_> {
                 let found = found.map(|topic| self.topic_json(topic, false));
                 obj! { "ok" => true, "found" => Json::Arr(found.collect()) }
             }
+            View::Modules(which) => self.library.modules_json(*which),
             View::Tokens => {
                 let sources = self.library.sources();
                 let mut themes = BTreeMap::new();
