@@ -101,10 +101,16 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic.fix(FixStatus::Certain, title, name.span, named));
             return;
         }
+        // `.window_top_left`, which looks more like `window_top_end` than what it means
+        if let Some(entry) = foreign(text, Use::Member)
+            && let Some(status) = entry.fix
+            && names.contains(&entry.write)
+        {
+            let title = format!("use `.{}`", entry.write);
+            self.report(diagnostic.fix(status, title, name.span, entry.write));
+            return;
+        }
         let gone = match shown.as_str() {
-            "Anchor" => foreign(text, Use::Member)
-                .filter(|f| f.write.is_empty())
-                .map(|f| f.hint),
             "Color" | "Paint" | "Border" => is_color_name(text).then_some(COLORS),
             // `direction: .column`
             "TextDirection" => {
