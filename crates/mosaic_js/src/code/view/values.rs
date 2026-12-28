@@ -8,6 +8,7 @@ use mosaic_ir::{
     BlockId, Code, CompKind, CompUse, Expr, ExprKind, FuncId, ThemeId, TokenId, Ty, TyId,
 };
 
+use super::attrs::is_there;
 use super::component::{Bound, Maker, Shape};
 use super::facts::reads_locals;
 use super::html::{self, Element, NodeRef, Part};
@@ -53,6 +54,9 @@ impl<'p> Gen<'p> {
             End::Fixed(value) => value,
             End::Test(test) => {
                 let value = self.value(e, Want::Read);
+                if test == Test::Some {
+                    return Some(is_there(value));
+                }
                 self.scripted(value, |v, _| test.script(v))
             }
             End::Text { reading, unset } => {
