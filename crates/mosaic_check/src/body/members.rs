@@ -515,6 +515,7 @@ impl<'a> Body<'_, 'a> {
             self.c
                 .unknown_member(value.ty, name, true, object.span, needs_value, &self.env);
             self.with_other_words(object.span, value.ty, name);
+            self.unfound = Some((object, value.ty, name));
             return Target::Error;
         }
         self.candidates(value, Object::Written(object), found, name)

@@ -123,7 +123,7 @@ struct PathReader {
             let first = if letter == 'C' || letter == 'c' {
               point(base)?
             } else if last == 'C' {
-              from.plus(from.minus(control))
+              from + (from - control)
             } else {
               from
             }
@@ -136,7 +136,7 @@ struct PathReader {
             control = if letter == 'Q' || letter == 'q' {
               point(base)?
             } else if last == 'Q' {
-              from.plus(from.minus(control))
+              from + (from - control)
             } else {
               from
             }

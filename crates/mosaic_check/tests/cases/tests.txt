@@ -85,7 +85,7 @@ test "waits" {
   let clock = TestClock()
   let before = clock.now()
   clock.advance(2s)
-  expect clock.now().since(before) == 2s
+  expect clock.now() - before == 2s
 }
 
 ## a component with type parameters

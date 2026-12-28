@@ -413,11 +413,44 @@ func late(a: Instant, b: Instant) -> bool = a >= b
 func soon(a: Shot, b: Shot?) -> bool = a.at + 3s < (b?.at ?? a.at)
 func again(all: List<Shot>, one: Instant) -> List<Shot> = all.filter(x => x.at > one)
 >> type.not_comparable 2:45 `a >= b`: values of type `Instant` have no order, because it isn't `Comparable`
->>   fix (likely): write `a.since(b) >= 0s`: 2:45 `a >= b` -> `a.since(b) >= 0s`
+>>   fix (likely): write `a - b >= 0s`: 2:45 `a >= b` -> `a - b >= 0s`
 >> type.not_comparable 3:40 `a.at + 3s < (b?.at ?? a.at)`: values of type `Instant` have no order, because it isn't `Comparable`
->>   fix (likely): write `(a.at + 3s).since(b?.at ?? a.at) < 0s`: 3:40 `a.at + 3s < (b?.at ?? a.at)` -> `(a.at + 3s).since(b?.at ?? a.at) < 0s`
+>>   fix (likely): write `a.at + 3s - (b?.at ?? a.at) < 0s`: 3:40 `a.at + 3s < (b?.at ?? a.at)` -> `a.at + 3s - (b?.at ?? a.at) < 0s`
 >> type.not_comparable 4:75 `x.at > one`: values of type `Instant` have no order, because it isn't `Comparable`
->>   fix (likely): write `x.at.since(one) > 0s`: 4:75 `x.at > one` -> `x.at.since(one) > 0s`
+>>   fix (likely): write `x.at - one > 0s`: 4:75 `x.at > one` -> `x.at - one > 0s`
+
+## names for what a sign does
+struct Money {
+  cents: int
+  func +(other: Money) -> Money = Money(cents + other.cents)
+  func *(by: float) -> Money = Money((float(cents) * by).round())
+}
+func a(from: Instant, to: Instant) -> bool = to.since(from) > 1s
+func b(from: Instant) -> Instant = from.plus(1s + 2s)
+func c(at: Point, by: Point) -> px = at.minus(by).x
+func d(all: List<Money>) -> Money = all[0].plus(all[1].times(0.5))
+func e(one: Money) -> Money = one.plus(5)
+func f(at: Point, by: Point) -> Point = at.minus(by.plus(by))
+func g<T: Summable>(x: T, y: T) -> T = x.adding(y)
+>> type.unknown_member 6:49 `since`: `Instant` has no member `since`
+>>   note: an `Instant` has `-`
+>>   fix (certain): write `to - from`: 6:46 `to.since(from)` -> `to - from`
+>> type.unknown_member 7:41 `plus`: `Instant` has no member `plus`
+>>   note: an `Instant` has `+`
+>>   fix (certain): write `from + (1s + 2s)`: 7:36 `from.plus(1s + 2s)` -> `from + (1s + 2s)`
+>> type.unknown_member 8:41 `minus`: `Point` has no member `minus`
+>>   note: a `Point` has `-`
+>>   fix (certain): write `(at - by)`: 8:38 `at.minus(by)` -> `(at - by)`
+>> type.unknown_member 9:44 `plus`: `Money` has no member `plus`
+>>   note: a `Money` has `+`
+>>   fix (certain): write `all[0] + all[1].times(0.5)`: 9:37 `all[0].plus(all[1].times(0.5))` -> `all[0] + all[1].times(0.5)`
+>> type.unknown_member 10:35 `plus`: `Money` has no member `plus`
+>> type.unknown_member 11:44 `minus`: `Point` has no member `minus`
+>>   note: a `Point` has `-`
+>>   fix (certain): write `at - by.plus(by)`: 11:41 `at.minus(by.plus(by))` -> `at - by.plus(by)`
+>> type.unknown_member 12:42 `adding`: `T` has no member `adding`
+>>   note: a `T` has `+`
+>>   fix (certain): write `x + y`: 12:40 `x.adding(y)` -> `x + y`
 
 ## types of the library and traits of the library
 func newest(all: List<Instant>) -> Instant? = all.max()

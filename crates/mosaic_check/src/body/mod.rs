@@ -52,6 +52,7 @@ mod members;
 mod mismatch;
 mod moments;
 mod motions;
+mod named_signs;
 mod names;
 mod operands;
 mod ops;
@@ -381,6 +382,8 @@ pub(crate) struct Body<'c, 'a> {
     skipping: (Span, Vec<u32>),
     /// The member that was last found to stand where no `none` can.
     needs_value: Span,
+    /// The last member that a type doesn't have: what stands before the `.`, its type, and the name.
+    unfound: Option<(&'a ast::Expr, TyId, ast::Ident)>,
     /// The variable whose new value is being checked.
     growing: Option<LocalId>,
     /// The place that is assigned to, while it is looked at.
@@ -453,6 +456,7 @@ impl<'c, 'a> Body<'c, 'a> {
             quiet_implied: false,
             skipping: (Span::default(), Vec::new()),
             needs_value: Span::default(),
+            unfound: None,
             growing: None,
             assigning: None,
             raws: Vec::new(),

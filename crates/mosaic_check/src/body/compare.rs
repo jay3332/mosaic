@@ -339,8 +339,8 @@ impl<'a> Body<'_, 'a> {
         )
     }
 
-    /// `a.since(b) >= 0s` for `a >= b`: values without an order, and a function that gives what is between two of them. Its name
-    /// says that it is less than nothing for the earlier one.
+    /// `a - b >= 0s` for `a >= b`: values without an order, and a `-` that gives how much is between two of them. A function whose
+    /// name says that it is less than nothing for the earlier one does the same.
     fn by_what_is_between(
         &mut self,
         op: Op,
@@ -350,6 +350,12 @@ impl<'a> Body<'_, 'a> {
     ) -> Option<Diagnostic> {
         if self.c.is_comparable(ty, &self.env) {
             return None;
+        }
+        if let Some(between) = self.with_sign(ty, Op::Sub, ty, span)
+            && let Some(zero) = self.nothing_of(between)
+        {
+            let instead = format!("{} {} {zero}", self.signed(a, Op::Sub, b), op.text());
+            return Some(self.between(ty, span, instead, &zero));
         }
         let names = self.c.member_names(ty, true, Written::Dotted, &self.env);
         let mut names = names.into_iter();
@@ -362,27 +368,38 @@ impl<'a> Body<'_, 'a> {
             return None;
         };
         let sig = self.c.sig(func);
-        let ret = self.c.underlying(sig.ret);
-        let zero = match self.c.kind(ret) {
-            _ if sig.params.len() != 1 || sig.params[0].ty != ty => return None,
-            Ty::Dim(_) if ret == TypeTable::DURATION => "0s".to_owned(),
-            Ty::Dim(_) => unit_word(ret).replace('1', "0"),
-            Ty::Int(_) => "0".to_owned(),
-            Ty::Float => "0.0".to_owned(),
-            _ => return None,
-        };
+        if sig.params.len() != 1 || sig.params[0].ty != ty {
+            return None;
+        }
+        let zero = self.nothing_of(sig.ret)?;
         let earlier = match &b.kind {
             ast::ExprKind::Paren(inner) => inner.span,
             _ => b.span,
         };
         let between = format!("{}.{name}({})", self.object_of(a), self.c.text(earlier));
         let instead = format!("{between} {} {zero}", op.text());
+        Some(self.between(ty, span, instead, &zero))
+    }
+
+    fn between(&self, ty: TyId, span: Span, instead: String, zero: &str) -> Diagnostic {
         let title = match instead.len() {
             ..=40 => format!("write `{instead}`"),
             _ => format!("compare what is between them with `{zero}`"),
         };
         let diagnostic = self.no_order(ty, span);
-        Some(diagnostic.fix(FixStatus::Likely, title, span, instead))
+        diagnostic.fix(FixStatus::Likely, title, span, instead)
+    }
+
+    /// `0s` for a `Duration`, and the same for other numbers.
+    fn nothing_of(&self, ty: TyId) -> Option<String> {
+        let ty = self.c.underlying(ty);
+        Some(match self.c.kind(ty) {
+            Ty::Dim(_) if ty == TypeTable::DURATION => "0s".to_owned(),
+            Ty::Dim(_) => unit_word(ty).replace('1', "0"),
+            Ty::Int(_) => "0".to_owned(),
+            Ty::Float => "0.0".to_owned(),
+            _ => return None,
+        })
     }
 
     /// `<` and the others, for two values of the same type that has an order.

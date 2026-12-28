@@ -304,32 +304,60 @@ export trait Summable {
   /// Adding this one changes nothing. It is the sum of an empty list.
   static func zero() -> Self
   /// Both together.
-  func adding(other: Self) -> Self
+  func +(other: Self) -> Self
 }
 extend int: Summable {
   static func zero() -> int = 0
-  func adding(other: int) -> int = self + other
+}
+extend int8: Summable {
+  static func zero() -> int8 = 0
+}
+extend int16: Summable {
+  static func zero() -> int16 = 0
 }
 extend int64: Summable {
   static func zero() -> int64 = 0
-  func adding(other: int64) -> int64 = self + other
+}
+extend uint8: Summable {
+  static func zero() -> uint8 = 0
+}
+extend uint16: Summable {
+  static func zero() -> uint16 = 0
+}
+extend uint32: Summable {
+  static func zero() -> uint32 = 0
+}
+extend uint64: Summable {
+  static func zero() -> uint64 = 0
 }
 extend float: Summable {
   static func zero() -> float = 0.0
-  func adding(other: float) -> float = self + other
+}
+extend float32: Summable {
+  static func zero() -> float32 = 0.0
 }
 extend px: Summable {
   static func zero() -> px = 0px
-  func adding(other: px) -> px = self + other
+}
+extend fr: Summable {
+  static func zero() -> fr = 0fr
+}
+extend deg: Summable {
+  static func zero() -> deg = 0deg
 }
 extend Duration: Summable {
   static func zero() -> Duration = 0s
-  func adding(other: Duration) -> Duration = self + other
+}
+extend Ratio: Summable {
+  static func zero() -> Ratio = 0%
+}
+extend ByteSize: Summable {
+  static func zero() -> ByteSize = 0b
 }
 
 export extend<T: Summable> List<T> {
   /// All items added up.
-  func sum() -> T = fold(T.zero(), (a, b) => a.adding(b))
+  func sum() -> T = fold(T.zero(), (a, b) => a + b)
 }
 
 export extend List<string> {
