@@ -153,11 +153,30 @@ extern c "alpha.h" ‹link¦colour› "alpha" { func alpha() -> int }
 === extern.version
 extern js "alpha"‹ version "1.0"¦› { func alpha() -> int }
 === extern.out
-extern c "alpha.h" { func alpha(out a: ‹int¦string›) -> int }
+extern c "alpha.h" { func alpha(out a: ‹int¦Map<int, int>›) -> int }
 === extern.out
 extern ‹c "alpha.h"¦js "./alpha.js"› { func alpha(«out a: int») -> int }
 === extern.type
 extern c "alpha.h" { func alpha(a: ‹int¦Map<int, int>›) -> int }
+=== extern.callback_result
+extern c "alpha.h" { func alpha(a: () -> ‹int¦string›) }
+=== extern.callback_result
+extern c "alpha.h" { type Alpha = "alpha*"; func alpha(b: Alpha, ‹¦keep ›a: («int») -> ‹void¦int›) }
+=== extern.keep
+extern c "alpha.h" { type Alpha = "alpha*"; func alpha(«keep» a: ‹string¦int›, b: Alpha) }
+=== extern.keep
+extern c "alpha.h" { type Alpha = "alpha*"; func alpha(«keep» a: string, b: ‹Alpha¦int›) }
+=== extern.keep
+extern ‹c "alpha.h"¦js "./alpha.js"› { type Alpha; func alpha(«keep» a: string) -> Alpha }
+=== extern.keep
+func alpha(‹¦keep ›a: string) -> string = a
+=== extern.cancel
+extern c "alpha.h" { type Alpha = "alpha*" cancel: ‹alpha¦bravo›; func alpha(a: Alpha); func bravo(a: Alpha) -> int }
+=== extern.cancel
+extern c "alpha.h" { type Alpha = "alpha*" cancel: ‹alpha¦charlie›; func alpha(a: Alpha) }
+=== extern.cancel
+extern c "alpha.h" { type Alpha = "alpha*"‹¦ cancel: alpha›; func alpha(a: Alpha) }
+func bravo(a: Alpha) { «alpha»(a) }
 === extern.close
 extern c "alpha.h" { type Alpha = "alpha*" close: ‹alpha¦bravo›; func alpha(a: Alpha); func bravo(a: Alpha, b: int) }
 === extern.close

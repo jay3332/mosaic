@@ -115,7 +115,7 @@ Where a word could be read as a keyword and as a name, the productions in #sec("
   [Statements], words("provide", "expect", "go", "key"),
   [Expressions], words("forall", "exists", "where", "render", "with", "at"),
   [Arguments and style], words("on", "use", "when", "set", "bind", "raw"),
-  [Foreign code and kernels], words("out", "close", "reference", "impl", "verify", "keep"),
+  [Foreign code and kernels], words("out", "keep", "close", "cancel", "reference", "impl", "verify"),
   [Imports, exploration and apps], words("as", "vary", "across", "judge", "targets", "route", "window"),
 )
 

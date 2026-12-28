@@ -1371,6 +1371,14 @@ impl Parser<'_> {
     /// `$name` outside a string, or `@`.
     #[cold]
     pub(in super::super) fn sigil(&mut self) -> Expr {
+        if self.at(T::AtSign) && self.is_annotation() {
+            self.misplaced_annotation();
+            if is_closer(self.tok.kind) {
+                self.hush();
+                return self.missing_expr();
+            }
+            return self.primary_again();
+        }
         let span = self.tok.span;
         let dollar = self.at(T::Dollar);
         let mut diagnostic = Diagnostic::error(
@@ -1401,6 +1409,7 @@ impl Parser<'_> {
 fn plain_param(name: Ident) -> Param {
     Param {
         is_out: false,
+        is_kept: false,
         is_mutating: false,
         name,
         ty: None,

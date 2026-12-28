@@ -78,14 +78,15 @@ impl<'a> Body<'_, 'a> {
                     arg.lent = Some(at);
                 }
                 (false, Some(sign)) => {
+                    // The parameters of function values and the parts of cases can be without names.
+                    let message = match name.as_str() {
+                        "" => "this value is only read, so there is no `&`".to_owned(),
+                        name => format!("`{name}` only reads what it is given, so there is no `&`"),
+                    };
                     self.report(
-                        Diagnostic::error(
-                            "lend.needless",
-                            sign,
-                            format!("`{name}` only reads what it is given, so there is no `&`"),
-                        )
-                        .label(param.span, "declared here")
-                        .fix(FixStatus::Certain, "remove `&`", sign, ""),
+                        Diagnostic::error("lend.needless", sign, message)
+                            .label(param.span, "declared here")
+                            .fix(FixStatus::Certain, "remove `&`", sign, ""),
                     );
                     arg.lent = None;
                 }
@@ -134,7 +135,8 @@ impl<'a> Body<'_, 'a> {
         for (i, one) in all.iter().enumerate() {
             for other in &all[i + 1..] {
                 if meet(one.outermost(), other.outermost()) {
-                    self.lent_twice(one.read.span, other.read.span);
+                    let (first, second) = (self.lent_text(one), self.lent_text(other));
+                    self.lent_twice((one.read.span, first), (other.read.span, second));
                     return true;
                 }
             }
@@ -153,16 +155,30 @@ impl<'a> Body<'_, 'a> {
         let Some(other) = lent.find(|lent| meet(optional, lent.outermost())) else {
             return false;
         };
-        self.lent_twice(read, other.read.span);
+        let texts = (self.c.text(read).to_owned(), self.lent_text(other));
+        self.lent_twice((read, texts.0), (other.read.span, texts.1));
         true
     }
 
-    fn lent_twice(&mut self, first: Span, second: Span) {
-        let texts = (self.c.text(first), self.c.text(second));
-        let message = if texts.0 == texts.1 {
-            format!("`{}` is lent twice in one call", texts.0)
+    /// How a place is written. A call such as `grow(&items)` in a type lends `self` without saying it.
+    fn lent_text(&self, lent: &Lent) -> String {
+        let text = self.c.text(lent.read.span);
+        let frame = self.frames.last().expect("code is in a function");
+        match lent.place.root {
+            PlaceRoot::Local(local)
+                if lent.place.path.is_empty() && frame.locals[local].name == "self" =>
+            {
+                "self".to_owned()
+            }
+            _ => text.to_owned(),
+        }
+    }
+
+    fn lent_twice(&mut self, (first, one): (Span, String), (second, other): (Span, String)) {
+        let message = if one == other {
+            format!("`{one}` is lent twice in one call")
         } else {
-            format!("`{}` and `{}` may be the same place", texts.0, texts.1)
+            format!("`{one}` and `{other}` may be the same place")
         };
         self.report(
             Diagnostic::error("lend.twice", second, message)

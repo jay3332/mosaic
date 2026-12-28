@@ -14,6 +14,44 @@ mos_foreign mos_foreign_new(void *handle, void (*close)(void *handle)) {
   return f;
 }
 
+// A value that a library goes on using.
+typedef struct mos_kept {
+  struct mos_kept *next;
+  void *value; // counted
+  void (*drop)(void *value);
+} mos_kept;
+static void hold(mos_kept **all, const void *value, void (*drop)(void *value)) {
+  mos_kept *one = (mos_kept *)mos_alloc(sizeof *one);
+  mos_keep(value);
+  *one = (mos_kept){*all, (void *)(uintptr_t)value, drop};
+  *all = one;
+}
+static void drop_kept(mos_kept **all) {
+  while (*all) {
+    mos_kept *one = *all;
+    *all = one->next;
+    one->drop(one->value);
+    mos_free(one, sizeof *one);
+  }
+}
+static void hold_until_closed(mos_foreign f, const void *value, void (*drop)(void *value)) {
+  if (f && f->handle && value) hold(&f->kept, value, drop);
+}
+
+static void drop_str(void *value) { mos_str_drop((mos_str)value); }
+static void drop_list(void *value, const mos_type *type) {
+  if (mos_left(value)) mos_list_free((mos_list *)value, type);
+}
+static void drop_list1(void *value) { drop_list(value, &mos_plain1); }
+static void drop_list2(void *value) { drop_list(value, &mos_plain2); }
+static void drop_list4(void *value) { drop_list(value, &mos_plain4); }
+static void drop_list8(void *value) { drop_list(value, &mos_plain8); }
+void mos_foreign_hold_str(mos_foreign f, mos_str s) { hold_until_closed(f, s, drop_str); }
+void mos_foreign_hold_list(mos_foreign f, const void *list, uint32_t item_size) {
+  hold_until_closed(f, list, item_size == 1 ? drop_list1 : item_size == 2 ? drop_list2 : item_size == 4 ? drop_list4 : drop_list8);
+}
+void mos_foreign_closed(mos_foreign f) { drop_kept(&f->kept); }
+
 // Those at the top, which is the handle itself if there is nothing above it.
 static uint32_t mos_foreign_tops(mos_foreign *f, mos_foreign **tops) {
   mos_foreign one = *f;
@@ -54,6 +92,7 @@ static void mos_foreign_close(mos_foreign f) {
   mos_foreign_alone(f);
   void *handle = mos_foreign_unlink(f);
   if (f->close) f->close(handle);
+  drop_kept(&f->kept);
 }
 
 mos_foreign mos_foreign_from(void *handle, void (*close)(void *handle), const mos_foreign *given, uint32_t count) {
@@ -120,6 +159,14 @@ void *mos_foreign_take(mos_foreign f, mos_at at) {
     }
   }
   return mos_foreign_unlink(f);
+}
+
+// What C gives to a function stays its own: nobody closes it here. If the program has this handle already, it is the same one.
+static mos_foreign mos_foreign_lent(void *handle, void (*close)(void *handle)) {
+  for (mos_foreign f = mos_newest; f; f = f->older) {
+    if (f->handle == handle && f->close == close) return mos_foreign_keep(f);
+  }
+  return mos_foreign_new(handle, NULL);
 }
 
 void mos_foreign_end(void) {
@@ -274,7 +321,8 @@ bool mos_unpack_handle(mos_unpack *u, mos_foreign *to, void (*close)(void *handl
   void *handle;
   if (!MOS_UNPACK(u, handle) || !handle) return false;
   const mos_pack *above = u->above;
-  if (!above) *to = mos_foreign_new(handle, close);
+  if (u->is_lent) *to = mos_foreign_lent(handle, close);
+  else if (!above) *to = mos_foreign_new(handle, close);
   else *to = mos_foreign_from(handle, close, (const mos_foreign *)(const void *)above->at, (uint32_t)(above->count / sizeof(mos_foreign)));
   return true;
 }
@@ -291,7 +339,7 @@ mos_unpack mos_answer_given(const mos_answer *answer, const char *function, cons
     value[bytes] = 0;
     mos_stop_result(function, value, type, at);
   }
-  return (mos_unpack){answer->at, answer->at + answer->count, NULL};
+  return (mos_unpack){answer->at, answer->at + answer->count, NULL, false};
 }
 
 // Async functions -----------------------------------------------------------------------------------------------------
@@ -303,7 +351,31 @@ mos_foreign_call *mos_foreign_call_new(uint32_t size, void (*run)(mos_work *work
   c->size = size;
   c->at = at;
   mos_pack_start(&c->lines);
+  mos_pack_start(&c->cancels);
   return c;
+}
+
+typedef struct {
+  void (*cancel)(void *handle);
+  void *handle;
+} ending;
+// Notes how a handle and those above it make a call end, each once.
+static void note_cancels(mos_foreign f, mos_pack *to) {
+  if (f->cancel) {
+    ending one = {f->cancel, f->handle};
+    const ending *all = (const ending *)(const void *)to->at;
+    for (size_t i = 0; i < to->count / sizeof one; i++) {
+      if (all[i].cancel == one.cancel && all[i].handle == one.handle) return; // and those above it
+    }
+    MOS_PACK(to, one);
+  }
+  for (uint32_t i = 0; i < f->above_count; i++) note_cancels(f->above[i], to);
+}
+// While the call runs on its thread, which doesn't look at `cancels`.
+static void cancel_call(mos_work *work) {
+  const mos_foreign_call *c = (const mos_foreign_call *)(const void *)work;
+  const ending *all = (const ending *)(const void *)c->cancels.at;
+  for (size_t i = 0; i < c->cancels.count / sizeof *all; i++) all[i].cancel(all[i].handle);
 }
 
 void *mos_foreign_lend(mos_foreign f, mos_foreign_call *call, mos_at at) {
@@ -316,6 +388,7 @@ void *mos_foreign_lend(mos_foreign f, mos_foreign_call *call, mos_at at) {
     if (!tops[i]->line) tops[i]->line = ++last;
     MOS_PACK(&call->lines, tops[i]->line);
   }
+  note_cancels(f, &call->cancels);
   return f->handle;
 }
 
@@ -323,12 +396,14 @@ mos_task *mos_foreign_call_start(mos_foreign_call *call, const mos_task_kind *ki
   mos_task *op = mos_op_new(kind);
   call->work.lines = (const uint64_t *)(const void *)call->lines.at;
   call->work.line_count = (uint32_t)(call->lines.count / sizeof(uint64_t));
+  call->work.cancel = call->cancels.count ? cancel_call : NULL;
   mos_work_start(op, &call->work);
   return op;
 }
 
 void mos_foreign_call_free(mos_foreign_call *call) {
   mos_pack_end(&call->lines);
+  mos_pack_end(&call->cancels);
   mos_free(call, call->size);
 }
 
@@ -354,12 +429,16 @@ void mos_foreign_uncopy(const void *copy) { free((void *)(uintptr_t)copy); }
 mos_callback *mos_callback_new(mos_fn *fn, void (*run)(mos_callback *callback, const uint8_t *args, size_t count, mos_pack *result), bool has_result, const char *name, mos_at at) {
   mos_callback *c = (mos_callback *)mos_alloc(sizeof *c);
   mos_keep(fn);
-  *c = (mos_callback){fn, run, name, at, has_result, true, false, 0};
+  *c = (mos_callback){.owners = 1, .fn = fn, .run = run, .name = name, .at = at, .has_result = has_result, .during = true};
   return c;
 }
 
+static void forget_number(const mos_callback *callback);
 static void mos_callback_free(mos_callback *c) {
   mos_fn *fn = c->fn;
+  if (!mos_left(c)) return;
+  if (c->number) forget_number(c);
+  drop_kept(&c->given);
   mos_free(c, sizeof *c);
   if (mos_left(fn)) mos_fn_free(fn);
 }
@@ -435,4 +514,208 @@ void mos_callback_end(mos_callback *callback, bool is_here) {
   if (!is_here || callback->coming) send_news(callback, ENDED, NULL, 0); // after its calls
   else if (callback->during) callback->ended = true;
   else mos_callback_free(callback);
+}
+
+// C -------------------------------------------------------------------------------------------------------------------
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#define PER_THREAD __declspec(thread)
+static long far_calls;
+static void count_far_call(void) { _InterlockedIncrement(&far_calls); }
+static uint32_t count_of_far_calls(void) { return (uint32_t)_InterlockedOr(&far_calls, 0); }
+#else
+#define PER_THREAD _Thread_local
+static uint32_t far_calls;
+static void count_far_call(void) { __atomic_fetch_add(&far_calls, 1, __ATOMIC_SEQ_CST); }
+static uint32_t count_of_far_calls(void) { return __atomic_load_n(&far_calls, __ATOMIC_SEQ_CST); }
+#endif
+
+// Each thread has one of its own, so its address says which thread this is.
+static PER_THREAD char here;
+static const char *home; // that of the program, from the first function for C on
+
+// Those that C can call, in the order of their numbers. Only the thread of the program looks here.
+static mos_callback **numbered;
+static uint32_t numbered_count, numbered_room;
+
+// Where the first one is that hasn't a smaller number.
+static uint32_t place_of(uint64_t number) {
+  uint32_t from = 0, to = numbered_count;
+  while (from < to) {
+    uint32_t middle = from + (to - from) / 2;
+    if (numbered[middle]->number < number) from = middle + 1;
+    else to = middle;
+  }
+  return from;
+}
+static mos_callback *with_number(uint64_t number) {
+  uint32_t i = place_of(number);
+  return i < numbered_count && numbered[i]->number == number ? numbered[i] : NULL;
+}
+static void forget_number(const mos_callback *callback) {
+  uint32_t i = place_of(callback->number);
+  numbered_count--;
+  memmove(numbered + i, numbered + i + 1, (numbered_count - i) * sizeof *numbered);
+  if (numbered_count) return;
+  mos_free(numbered, numbered_room * sizeof *numbered);
+  numbered = NULL;
+  numbered_room = 0;
+}
+
+mos_callback *mos_callback_for_c(mos_fn *fn, void (*run)(mos_callback *callback, const uint8_t *args, size_t count, mos_pack *result), bool has_result, bool is_kept, const char *name, mos_at at) {
+  static uint64_t last;
+  mos_callback *c = mos_callback_new(fn, run, has_result, name, at);
+  if (!home) home = &here;
+  c->is_kept = is_kept;
+  c->far_calls = count_of_far_calls();
+  c->number = ++last;
+  if (numbered_count == numbered_room) {
+    uint32_t room = numbered_room ? numbered_room * 2 : 8;
+    mos_callback **more = (mos_callback **)mos_alloc(room * sizeof *more);
+    if (numbered) {
+      memcpy(more, numbered, numbered_count * sizeof *more);
+      mos_free(numbered, numbered_room * sizeof *more);
+    }
+    numbered = more;
+    numbered_room = room;
+  }
+  numbered[numbered_count++] = c;
+  return c;
+}
+
+// The last bit says whether C keeps it, for when it is gone.
+void *mos_callback_number(const mos_callback *c) { return (void *)((uintptr_t)c->number * 2 + c->is_kept); }
+
+static void drop_callback(void *value) { mos_callback_free((mos_callback *)value); }
+void mos_foreign_hold_callback(mos_foreign f, mos_callback *callback) { hold_until_closed(f, callback, drop_callback); }
+
+static void drop_foreign(void *value) { mos_foreign_drop((mos_foreign)value); }
+void mos_callback_lend(mos_callback *callback, mos_foreign f) {
+  if (f && callback->number) hold(&callback->given, f, drop_foreign);
+}
+
+void mos_callback_over(mos_callback *c) {
+  c->during = false;
+  drop_kept(&c->given);
+  // Its calls from other threads arrive first.
+  if (!c->is_kept && count_of_far_calls() != c->far_calls) send_news(c, ENDED, NULL, 0);
+  else mos_callback_free(c);
+}
+
+// Bytes on any thread, where a program can't stop.
+typedef struct {
+  uint8_t *at;
+  size_t count, room;
+  uint8_t first[256];
+} packed;
+static void add(packed *p, const void *from, size_t bytes) {
+  if (bytes > p->room - p->count) {
+    size_t room = p->count + bytes;
+    if (room < bytes || room > SIZE_MAX / 2) abort();
+    room *= 2;
+    uint8_t *at = realloc(p->at == p->first ? NULL : p->at, room);
+    if (!at) abort();
+    if (p->at == p->first) memcpy(at, p->first, p->count);
+    p->at = at;
+    p->room = room;
+  }
+  if (bytes) memcpy(p->at + p->count, from, bytes);
+  p->count += bytes;
+}
+// False for a value that the type doesn't have. Then the bytes end, and whoever takes them out stops the program.
+static bool add_from_c(packed *p, const mos_from_c *x) {
+  bool is_there = x->at != NULL;
+  uint32_t position = 0;
+  if (x->what == MOS_FROM_CASE) {
+    memcpy(&position, x->at, sizeof position);
+    is_there = position <= INT32_MAX; // -1 is for a number that no case has
+  }
+  if (x->what == MOS_FROM_ITEMS) is_there = x->count == 0 || (x->at && x->count > 0 && x->count <= UINT32_MAX);
+  if (x->is_optional) add(p, &is_there, sizeof is_there);
+  if (!is_there) return x->is_optional;
+  size_t bytes = x->size;
+  switch (x->what) {
+    case MOS_FROM_PLAIN: add(p, x->at, bytes); break;
+    case MOS_FROM_HANDLE: add(p, &x->at, sizeof x->at); break;
+    case MOS_FROM_CASE: add(p, &position, sizeof position); break;
+    default: {
+      size_t items = x->what == MOS_FROM_TEXT ? strlen((const char *)x->at) : (size_t)x->count;
+      uint32_t count = (uint32_t)items;
+      if (count != items || (bytes && items > SIZE_MAX / 4 / bytes)) return false;
+      add(p, &count, sizeof count);
+      add(p, x->at, items * bytes);
+    }
+  }
+  return true;
+}
+
+static MOS_NORETURN void called_too_late(const char *name, const char *function, mos_at at) {
+  mos_stop_parts("extern.callback", (const char *const[]){"`", name, "` was called after `", function, "` had ended"}, 5, at);
+}
+static void run_from_c(mos_callback *c, const uint8_t *args, size_t count, void *result, size_t size) {
+  mos_pack given;
+  mos_pack_start(&given);
+  mos_keep(c); // it can end itself
+  c->run(c, args, count, size ? &given : NULL);
+  // Before an optional handle stands whether there is one.
+  if (size && given.count >= size) memcpy(result, given.at + (given.count - size), size);
+  mos_pack_end(&given);
+  mos_callback_free(c);
+}
+
+// A call that runs later, with what is needed if there is no such function any more.
+typedef struct {
+  mos_work work;
+  uint64_t number;
+  const char *name, *function;
+  mos_at at;
+  bool is_kept, has_result;
+  size_t count; // of the bytes of the arguments, which follow
+} news_from_c;
+static void news_from_c_arrived(mos_work *work, mos_op *op) {
+  news_from_c *n = (news_from_c *)(void *)work;
+  mos_callback *c = with_number(n->number);
+  MOS_UNUSED(op);
+  if (c && n->has_result) no_result(c);
+  if (c) run_from_c(c, (const uint8_t *)(n + 1), n->count, NULL, 0);
+  else if (!n->is_kept) called_too_late(n->name, n->function, n->at);
+  free(n);
+  mos_settle();
+}
+
+void mos_callback_from_c(void *number, const char *name, const char *function, mos_at at, const mos_from_c *args, uint32_t count, void *result, size_t size) {
+  uintptr_t given = (uintptr_t)number;
+  bool is_here = home == &here, is_kept = given & 1;
+  mos_callback *c = is_here ? with_number(given / 2) : NULL;
+  if (size) memset(result, 0, size);
+  if (is_here && !c) {
+    if (is_kept) return; // the handle is closed
+    called_too_late(name, function, at);
+  }
+  if (is_here && size && !c->during) no_result(c);
+  packed p;
+  p.at = p.first;
+  p.count = 0;
+  p.room = sizeof p.first;
+  for (uint32_t i = 0; i < count && add_from_c(&p, &args[i]); i++) {}
+  if (is_here && c->during) {
+    run_from_c(c, p.at, p.count, result, size);
+  } else {
+    news_from_c *n = malloc(sizeof *n + p.count);
+    if (!n) abort();
+    memset(n, 0, sizeof *n);
+    n->work.done = news_from_c_arrived;
+    n->number = given / 2;
+    n->name = name;
+    n->function = function;
+    n->at = at;
+    n->is_kept = is_kept;
+    n->has_result = size > 0;
+    n->count = p.count;
+    if (p.count) memcpy(n + 1, p.at, p.count);
+    if (!is_here) count_far_call();
+    mos_work_post(&n->work);
+  }
+  if (p.at != p.first) free(p.at);
 }

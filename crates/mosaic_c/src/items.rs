@@ -131,7 +131,7 @@ pub enum Item {
     Extern(FuncId),
     /// The function that foreign code calls for function values of this type.
     Callback(TyId),
-    /// The function that closes a handle of a library in Rust or JavaScript.
+    /// The functions that close a handle, and end its calls.
     Close(OpaqueId),
     /// The kind of an operation of the platform that gives this type.
     Operation(TyId),

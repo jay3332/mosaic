@@ -2,15 +2,15 @@
 
 use std::collections::HashSet;
 
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, FixStatus, Symbol};
 
 use super::Parser;
 use super::expr::RANGE;
 use super::func::{Hiding, Modifiers};
 use super::naming::Case;
 use crate::ast::{
-    App, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Kernel, StrLit, StrPart,
-    Window,
+    App, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Ident, Kernel, StrLit,
+    StrPart, Window,
 };
 use crate::token::TokenKind as T;
 
@@ -20,6 +20,8 @@ impl Parser<'_> {
         self.bump();
         let lang = if self.tok.kind.is_name() && self.same_line() {
             self.ident()
+        } else if self.at(T::Str) && self.same_line() {
+            self.quoted_language()
         } else {
             self.expected("a language such as `c`, `rust` or `js` after `extern`");
             self.missing_ident()
@@ -67,6 +69,26 @@ impl Parser<'_> {
             options,
             items,
         }
+    }
+
+    /// `extern "C" { … }`, from Rust and C++, at the text.
+    #[cold]
+    fn quoted_language(&mut self) -> Ident {
+        let span = self.tok.span;
+        let name = self.word().trim_matches('"').to_lowercase();
+        let mut diagnostic = Diagnostic::error(
+            "syntax.extern",
+            span,
+            "the language stands without quotes, and the header or package in quotes behind it: `extern c \"lib.h\" { … }`",
+        );
+        if ["c", "js", "rust"].contains(&name.as_str()) {
+            let title = format!("write `{name}`");
+            diagnostic = diagnostic.fix(FixStatus::Certain, title, span, name.clone());
+        }
+        self.report(diagnostic);
+        self.bump();
+        let name = Symbol::new(&name);
+        Ident { name, span }
     }
 
     fn check_option(&mut self, value: &Expr) {
@@ -132,42 +154,53 @@ impl Parser<'_> {
                 let foreign = self
                     .eat(T::Eq)
                     .then(|| self.str_lit("the foreign type in quotes"));
-                let close = if self.at(T::Close) && self.same_line() {
-                    self.bump();
-                    if !self.eat(T::Colon) && self.tok.kind.is_name() {
-                        let at = self.missing();
-                        self.report(
-                            Diagnostic::error(
-                                "syntax.extern",
-                                self.tok.span,
-                                format!("`close` is written `close: {}`", self.word()),
-                            )
-                            .fix(
-                                FixStatus::Certain,
-                                "add `:`",
-                                at,
-                                ":",
-                            ),
-                        );
+                let (mut close, mut cancel) = (None, None);
+                while self.same_line() {
+                    let word = self.tok.span;
+                    let (of, wanted) = match self.slice(word) {
+                        "close" => (&mut close, "the function that frees it"),
+                        "cancel" => (&mut cancel, "the function that ends a call with it"),
+                        _ => break,
+                    };
+                    let is_again = of.is_some();
+                    let func = self.handle_function(wanted);
+                    *of = func.or(of.take());
+                    if is_again {
+                        self.twice(word);
                     }
-                    if self.tok.kind.is_name() {
-                        Some(self.ident())
-                    } else {
-                        self.expected("the function that frees it");
-                        None
-                    }
-                } else {
-                    None
-                };
+                }
                 Some(ExternItem::Type {
                     docs,
                     name,
                     foreign,
                     close,
+                    cancel,
                 })
             }
             _ => None,
         }
+    }
+
+    /// `close: f` or `cancel: f`, at the first word.
+    fn handle_function(&mut self, wanted: &str) -> Option<Ident> {
+        let word = self.word();
+        self.bump();
+        if !self.eat(T::Colon) && self.tok.kind.is_name() {
+            let at = self.missing();
+            self.report(
+                Diagnostic::error(
+                    "syntax.extern",
+                    self.tok.span,
+                    format!("`{word}` is written `{word}: {}`", self.word()),
+                )
+                .fix(FixStatus::Certain, "add `:`", at, ":"),
+            );
+        }
+        if self.tok.kind.is_name() {
+            return Some(self.ident());
+        }
+        self.expected(wanted);
+        None
     }
 
     /// Takes the string after `=` out of a foreign function.

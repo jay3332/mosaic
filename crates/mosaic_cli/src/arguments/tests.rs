@@ -77,7 +77,7 @@ fn misspelled_words_give_the_right_ones() {
         ),
         (
             "new x --template ap",
-            "`--template` can't be `ap`: Is it `app`? There are `app`, `site`, `terminal`, `library`.",
+            "`--template` can't be `ap`: Is it `app`? There are `app`, `phone`, `dashboard`, `site`, `terminal`, `library`.",
         ),
         (
             "completions tcsh",

@@ -44,6 +44,10 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
     ("export.name", "only building a library says it"),
     ("export.type", "only building a library says it"),
     (
+        "extern.context",
+        "it needs the header of a library and a C compiler",
+    ),
+    (
         "extern.library",
         "only building for a target looks for the library",
     ),

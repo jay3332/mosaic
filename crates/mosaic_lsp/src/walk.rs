@@ -525,9 +525,15 @@ fn external<'a>(it: &'a Extern, v: Visitor<'_, 'a>) {
     }
     for item in &it.items {
         match item {
-            ExternItem::Type { name, close, .. } => {
+            ExternItem::Type {
+                name,
+                close,
+                cancel,
+                ..
+            } => {
                 v(Node::Ident(name));
-                close.iter().for_each(|name| v(Node::Ident(name)));
+                let funcs = close.iter().chain(cancel);
+                funcs.for_each(|name| v(Node::Ident(name)));
             }
             ExternItem::Struct(_, it) => structure(it, v),
             ExternItem::Enum(_, it) => enumeration(it, v),

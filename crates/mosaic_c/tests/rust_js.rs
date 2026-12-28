@@ -202,6 +202,7 @@ fn counters(
         name: "Counter".into(),
         foreign: Some("Counter".into()),
         close: None,
+        cancel: None,
     });
     let handle = b.ty(Ty::Opaque(opaque));
     let maybe_handle = b.optional(handle);

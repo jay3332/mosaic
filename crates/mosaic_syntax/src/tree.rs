@@ -285,11 +285,17 @@ impl From<&FuncBody> for Tree {
 
 impl From<&Param> for Tree {
     fn from(param: &Param) -> Self {
-        if param.ty.is_none() && param.default.is_none() && !param.is_out && !param.is_mutating {
+        if param.ty.is_none()
+            && param.default.is_none()
+            && !param.is_out
+            && !param.is_kept
+            && !param.is_mutating
+        {
             return (&param.name).into();
         }
         Tree::new("param")
             .flag(param.is_out, "out")
+            .flag(param.is_kept, "keep")
             .flag(param.is_mutating, "mutating")
             .with(&param.name)
             .group(":", &param.ty)
@@ -642,11 +648,13 @@ impl From<&ExternItem> for Tree {
                 name,
                 foreign,
                 close,
+                cancel,
             } => Tree::new("type")
                 .with(name)
                 .docs(docs.as_ref())
                 .group("=", foreign)
-                .group("close", close),
+                .group("close", close)
+                .group("cancel", cancel),
             ExternItem::Struct(docs, s) => Tree::from(s).docs(docs.as_ref()),
             ExternItem::Enum(docs, e) => Tree::from(e).docs(docs.as_ref()),
             ExternItem::Const(docs, name, ty) => {

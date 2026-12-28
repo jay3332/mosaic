@@ -31,6 +31,7 @@ use mosaic_ir::{FuncId, Program};
 
 pub use code::Problem;
 pub use code::externs::Library;
+pub use code::externs::called::NO_CONTEXT;
 pub use context::{Cx, Linked, Options, Param, Renderer};
 pub use exports::Exports;
 pub use file::{File, Pieces};

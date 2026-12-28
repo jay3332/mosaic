@@ -275,6 +275,7 @@ fn a_default_that_is_not_constant_keeps_it() {
             foreign: None,
             outs: vec![],
             memory: vec![],
+            keeps: vec![],
             is_const: false,
         }],
         span: Span::default(),
@@ -451,6 +452,7 @@ fn theme_ty(b: &mut Builder) -> TyId {
     let theme = b.program.opaques.push(Opaque {
         name: "Theme".into(),
         close: None,
+        cancel: None,
         foreign: None,
     });
     b.ty(Ty::Opaque(theme))

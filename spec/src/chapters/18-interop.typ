@@ -100,16 +100,22 @@ A function with `async` is an #t[operation] (#sec("async-await")). The turn goes
 
 - In `js`, `swift` and `kotlin`, the foreign function is itself `async`, gives a promise, or is `suspend`. It is started at once in the turn.
 - In `c`, `rust` and `wasm`, it is an ordinary function that runs on another thread, with copies of its arguments. Two calls that were given the same handle, or handles that need the same one, never run at the same time: the later one waits, also if it isn't `async`.
-- If the task that waits is cancelled, the foreign code isn't told. Its result is dropped, and handles in it are closed.
+- If the task that waits is cancelled, the result is dropped, and handles in it are closed. The foreign code is only told if a handle of the call has a function for `cancel:` (#sec("interop-handles")).
 
-A function can have parameters of function types, except in `c` and `wasm`. In `js`, such a parameter can also be optional. When the foreign code calls such a function value $f$:
+A function can have parameters of function types, except in `wasm`. In `js`, such a parameter can also be optional. When the foreign code calls such a function value $f$:
 
 - _During the call it was given to, on the same thread_, $f$ runs at once, as a part of the turn, and gives its result.
-- _Later, or from another thread_, the call is the cause of a new turn, and the foreign code doesn't wait. This works only for a function without a result. If the instance around $f$ has been removed by then, #sec("execution-life") says what $f$ can still do.
+- _Later, or from another thread_, the call is the cause of a new turn, and the foreign code doesn't wait. This works only for a function without a result. If the instance around $f$ has been removed by then, #sec("execution-life") says what $f$ can still do. In `c`, only a function with `keep` (#sec("interop-memory")) can be called after the end of the call that it was given to.
+
+In `c`, a parameter of a function type stands for two: a pointer to a function, and right behind it a `void *`. C gives this back in each call, as the first or as the last argument, and the C compiler says which of the two it is. The parameters of $f$ have the types that a result of a foreign function can have (#sec("interop-types")), without structs and functions, and also `Bytes` and lists of numbers, which are an address and then a count. If such a type isn't optional and C gives no value of it, that is #code-ref("extern.result"). Texts and lists are copied before C goes on. A handle that $f$ gets still belongs to the library: the program never closes it by itself, and if it has an open handle with the same address and the same `close:`, it is this one.
+What $f$ gives is nothing, a number, a dimension, `bool`, `char` or an optional handle. C can use such a handle until the call that $f$ was given to ends.
+
+#error-rule("extern.callback_result")[A function for `c` gives something else, or it gives something and has `keep` in front of it or is given to an `async` function.]
+#error-rule("extern.context")[The function in the header has no `void *` behind the pointer to a function, or the function that it wants gets none as its first or last argument, or both. This is reported when the program is built for a target.]
 
 In `js`, a function can also give a function, on its own, in `T?` or in `Result<T, string>`. This is a value like others, and nobody has to free it. Each call of it is a call of a foreign function. If its type isn't one of #t("action")[actions], calling it never counts as an effect (#sec("statements-function-values")), so the function that gives it must be `pure`, which promises the same for what it gives. A lambda that is given to a foreign function runs because of that call, which counts already. What comes back can run at any time, and nothing would show that it does something. It isn't `async`.
 
-#stop-rule("extern.callback")[Foreign code calls a function value that gives a result, after the call that it was given to or from another thread.]
+#stop-rule("extern.callback")[Foreign code calls a function value that gives a result, after the call that it was given to or from another thread. Or C calls one without `keep` after that call.]
 
 == Values across the border <interop-types>
 
@@ -134,7 +140,7 @@ In `js`, a function can also give a function, on its own, in `T?` or in `Result<
   [other enums], [no], [no], [no],
   [`T?`], [for handles and `string`: null; for an enum as a result: a number that no case has], [`undefined` or `null`], [`Option`],
   [`Result<T, string>`], [no], [an exception, for the error], [`Result`, whose error can be shown],
-  [function], [no], [function; also as a result], [`impl Fn`],
+  [function], [a pointer to a function, then a `void *`], [function; also as a result], [`impl Fn`],
   [handle], [the type in quotes], [any value but `undefined` and `null`], [the type in quotes],
   [`void`], [`void`], [nothing; any result is ignored], [`()`],
 )
@@ -145,7 +151,7 @@ In `js`, a function can also give a function, on its own, in `T?` or in `Result<
 - Swift and Kotlin have the types of these languages that correspond to the ones of Rust. `wasm` has numbers, dimensions and `bool`, but no handles; its `string` and `Bytes` are an address and a count, in memory that is given by the exported function `alloc(count)` and freed by the foreign code.
 - A `struct` in an extern block has the name, the fields and the order of fields of the foreign one. Its fields have types from this table. In Mosaic it is like any other struct. It has no type parameters, and a struct with type arguments can't cross the border.
 - An `enum` in a block for `c` gives names to numbers of the header. `enum Answer = "int" { case ok = "SQLITE_OK" }` crosses as an `int`, and `ok` is the value of the constant expression `SQLITE_OK` there, which can be a macro. Without a text in quotes, the name in Mosaic is the one in the header. If two cases have the same number, a result with this number is the first of them. In Mosaic it is like any other enum without payloads, but it has no `number` and no `from`. It has nothing but cases, and `extend` can add functions to it.
-- A result, an `out` value or a field from C that has a number which no case has is `none` if its type is an optional, and otherwise not a value of the type (#sec("interop-checks")). An optional enum is only for results and `out` values.
+- A result, an `out` value or a field from C that has a number which no case has is `none` if its type is an optional, and otherwise not a value of the type (#sec("interop-checks")). An optional enum is only for results, `out` values and what C gives to a function.
 - A function value is a parameter or a result, as #sec("interop-threads") says, and not a part of a list, a struct or another function type. A `Result` is only the result of a function.
 
 #error-rule("extern.type")[A signature, constant or field in an extern block, or a property or event of a platform view, has a type that can't cross the border to the other language, or a function that isn't `pure` gives one that would have to be. Functions in an extern block have no type parameters.]
@@ -153,7 +159,7 @@ In `js`, a function can also give a function, on its own, in `T?` or in `Result<
 
 *Ownership.* No side ever changes a value of the other one, or keeps it after the call:
 
-- What Mosaic gives as an argument is lent for the length of the call. The foreign code must copy what it wants to keep. A JavaScript array or object is made for the call, so there it can be kept.
+- What Mosaic gives as an argument is lent for the length of the call. The foreign code must copy what it wants to keep, unless `keep` stands in front of the parameter (#sec("interop-memory")). A JavaScript array or object is made for the call, so there it can be kept.
 - What the foreign code gives as a result is copied before the caller goes on. Memory from C is only freed where `free:` says so.
 - Handles are the exception, and have their own section.
 
@@ -181,6 +187,25 @@ It is evaluated once, right after the call and on the same thread, before the me
 
 If the count is negative or doesn't fit into 64 bits, or the address is null, the type has no `?` and the count isn't 0, the program stops with #code-ref("extern.result"). A wrong count that is too large can't be noticed.
 
+*What C keeps.* `keep` in front of a parameter of a function in `c` says that C goes on using the memory, or the function, after the call (#nt("ExternParam")):
+
+```mosaic
+extern c "sqlite3.h" link "sqlite3" {
+  type Database = "sqlite3*" close: sqlite3_close cancel: sqlite3_interrupt
+  func sqlite3_close(db: Database) -> int
+  func sqlite3_interrupt(db: Database)
+  func deserialize(db: Database, schema: string, keep file: Bytes, room: int64, flags: uint32) -> int = "sqlite3_deserialize"
+  func on_change(db: Database, keep changed: (int, string, string, int64) -> void) = "sqlite3_update_hook"
+}
+```
+
+- The parameter is a `string`, a `string?`, `Bytes`, a list of numbers or a function.
+- The program holds the value until the handles are closed that the call gives. If the call can't give any, it is the first handle that the call gets. If there is no handle when the call ends, because it is `none`, the value is let go.
+- C can only read the memory, which never changes: if the program changes its value, it does so in a copy. Memory that C frees or changes has to be its own. A function in C that copies does that.
+- A function that C calls when its handle is closed doesn't run.
+
+#error-rule("extern.keep")[`keep` stands in another language, outside of an extern block or in front of a parameter of another type. Or no part of the signature is a handle, so nothing says how long the value is needed.]
+
 #error-rule("extern.count")[`Bytes` or a list from C has no `count:`. Or `count:` or `free:` stands behind another type or in another language, or the count isn't one of the expressions above.]
 #error-rule("extern.free")[What stands after `free:` isn't a name in C.]
 
@@ -200,6 +225,16 @@ If the count is negative or doesn't fit into 64 bits, or the address is null, th
 
 #choice[When the call without a request happens. It may be at any moment after the last use, in the middle of a turn or much later, but not after the end of the program. Who needs a definite moment calls the function, for example with `defer sqlite3_close(db)`.]
 
+`cancel:` names another function of the block in `c` or `rust`, which has this handle as its only parameter and gives nothing. It makes a call end soon that runs on another thread.
+
+- When a task is cancelled that waits for an `async` call, and the call runs, the program calls this function once for each handle that the call was given, and for each that one of these needs, directly or through others. So cancelling a step of a statement interrupts its database.
+- If the call hasn't begun, because another one has the same handle, it never begins.
+- It runs on the thread of the program, beside the call. So the library must allow that, and in `rust` the type is `Sync`. It is never called for a handle that is closed.
+- The program can't use this function in any other way.
+
+It can be called right before the foreign function begins or after it has ended. What it does to such a call is up to the library.
+
+#error-rule("extern.cancel")[What stands after `cancel:` isn't a function of the block that has the handle as its only parameter, gives nothing and isn't `async`, or it is the one after `close:`. Or the block is for another language than `c` and `rust`. Or the program uses such a function itself.]
 #error-rule("extern.close")[What stands after `close:` isn't a function of the block that has the handle as its only parameter and isn't `async`.]
 #stop-rule("extern.closed")[A closed handle is given to a foreign function.]
 
