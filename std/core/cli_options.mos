@@ -103,7 +103,7 @@ func read_command(
   if is_help(word) { return .error(.help(help(shape, tool))) }
   let command = shape.commands.find(c => written(c.name) == word) else {
     let what = if word.starts_with("-") { "option" } else { "command" }
-    let nearest = nearest(word, known).map(name => "Is it `$name`?") ?? "There is ${list_of(known)}."
+    let nearest = nearest_word(word, known).map(name => "Is it `$name`?") ?? "There is ${list_of(known)}."
     return .error(.mistake("`$tool` has no $what `$word`", hint: nearest, tool: tool))
   }
   let name = json.encode(command.name)
@@ -219,7 +219,7 @@ func no_option(options: List<Place>, outer: List<Place>, name: string, tool: str
     return .mistake("`$tool` has no option `$name`", hint: "Write it before the command.", tool: tool)
   }
   let known = options.map(o => "--${written(o.name)}").concat(["--help"])
-  let hint = nearest(name, known).map(near => "Is it `$near`?") ?? ""
+  let hint = nearest_word(name, known).map(near => "Is it `$near`?") ?? ""
   return .mistake("`$tool` has no option `$name`", hint: hint, tool: tool)
 }
 
@@ -235,7 +235,7 @@ func read_value(place: Place, word: string, called: string, tool: string) -> Res
     case choice {
       if let found = place.choices.find(c => written(c) == word) { return .ok(json.encode(found)) }
       let known = place.choices.map(written)
-      let hint = nearest(word, known).map(near => "Is it `$near`?") ?? "There is ${list_of(known)}."
+      let hint = nearest_word(word, known).map(near => "Is it `$near`?") ?? "There is ${list_of(known)}."
       return .error(.mistake("$called can't be `$word`", hint: hint, tool: tool))
     }
     case text | commands => .ok(json.encode(word))
@@ -269,7 +269,7 @@ func list_of(names: List<string>) -> string {
 }
 
 /// The name that is most likely meant, if one is close.
-export func nearest(word: string, names: List<string>) -> string? {
+export func nearest_word(word: string, names: List<string>) -> string? {
   let near = names.map(name => (name, distance(word, name)))
   let best = near.min_by(pair => pair.1)
   let bare = word.replace("-", "").count
@@ -460,6 +460,6 @@ test "the help" {
 test "names that are nearly right" {
   expect distance("mots", "most") == 1
   expect distance("", "abc") == 3
-  expect nearest("--most-of", ["--most", "--other"]) == none
-  expect nearest("x", ["a", "b"]) == none
+  expect nearest_word("--most-of", ["--most", "--other"]) == none
+  expect nearest_word("x", ["a", "b"]) == none
 }

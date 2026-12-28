@@ -57,7 +57,7 @@ embed = ["runtime"]
 # Running the `test` blocks of a program: only for programs that were translated for it.
 test = ["headless", "bundled-fonts", "mosaic_image?/png"]
 # Only for the tests of this crate: crates/mosaic_c/runtime/tests/fake_scene.h with the real scene behind it.
-test-host = ["headless"]
+test-host = ["headless", "command-line"]
 
 [dependencies]
 mosaic_abi = { workspace = true, optional = true }
