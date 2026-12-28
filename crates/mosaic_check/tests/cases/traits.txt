@@ -90,6 +90,9 @@ struct Box<T> { x: T }
 extend<T> Box<T>: Source<T> { }
 extend Box<int>: Source<string> { }
 extend Box<bool>: Source<bool> { }
+>> warning trait.parameter 1:14 `T`: a type can have `Source` only once, so `T` follows from it
+>>   1:24 `read`: no type can have two members with this name
+>>   note: write `type T` in the trait and `type T = …` in each `extend`; for `T: Source` it is `T.T` then
 >> trait.overlap 5:8 `Box<bool>`: `Box<bool>` gets the trait `Source` twice
 >>   3:11 `Box<T>`: the first time here
 
@@ -163,7 +166,7 @@ func total<T: Zero>(xs: List<T>) -> T = xs.fold(T.zero(), (a, b) => a.plus(b))
 const a = total([1, 2, 3])
 const b = total(["a", "b"])
 >> extend.clash 2:32 `zero`: `int` already has a member with the name `zero`
->>   collections.mos `zero`: the other one is here
+>>   num.mos `zero`: the other one is here
 
 ## extending with members
 extend int { computed squared: int = self * self }
@@ -394,6 +397,9 @@ extend<N: Named> Of<N>: Shows {
   func two<A: Named, B>(a: A, b: B) -> string = a.name() + value.name()
   func pairs<A, B: Paired<A>>(a: A, b: B) -> string = b.with(a)
 }
+>> warning trait.parameter 2:14 `T`: a type can have `Paired` only once, so `T` follows from it
+>>   2:24 `with`: no type can have two members with this name
+>>   note: write `type T` in the trait and `type T = …` in each `extend`; for `T: Paired` it is `T.T` then
 >> trait.missing_member 9:8 `show`: `T` can't need `Named`, because `Shows.show` takes types without it
 >>   4:8 `show`: `Shows.show` is declared here
 >> trait.missing_member 15:8 `two`: `B` can't need `Named`, because `Shows.two` takes types without it
@@ -433,25 +439,25 @@ func d(all: List<Money>) -> Money = all[0].plus(all[1].times(0.5))
 func e(one: Money) -> Money = one.plus(5)
 func f(at: Point, by: Point) -> Point = at.minus(by.plus(by))
 func g<T: Summable>(x: T, y: T) -> T = x.adding(y)
->> type.unknown_member 6:49 `since`: `Instant` has no member `since`
+>> type.unknown_member 7:49 `since`: `Instant` has no member `since`
 >>   note: an `Instant` has `-`
->>   fix (certain): write `to - from`: 6:46 `to.since(from)` -> `to - from`
->> type.unknown_member 7:41 `plus`: `Instant` has no member `plus`
+>>   fix (certain): write `to - from`: 7:46 `to.since(from)` -> `to - from`
+>> type.unknown_member 8:41 `plus`: `Instant` has no member `plus`
 >>   note: an `Instant` has `+`
->>   fix (certain): write `from + (1s + 2s)`: 7:36 `from.plus(1s + 2s)` -> `from + (1s + 2s)`
->> type.unknown_member 8:41 `minus`: `Point` has no member `minus`
+>>   fix (certain): write `from + (1s + 2s)`: 8:36 `from.plus(1s + 2s)` -> `from + (1s + 2s)`
+>> type.unknown_member 9:41 `minus`: `Point` has no member `minus`
 >>   note: a `Point` has `-`
->>   fix (certain): write `(at - by)`: 8:38 `at.minus(by)` -> `(at - by)`
->> type.unknown_member 9:44 `plus`: `Money` has no member `plus`
+>>   fix (certain): write `(at - by)`: 9:38 `at.minus(by)` -> `(at - by)`
+>> type.unknown_member 10:44 `plus`: `Money` has no member `plus`
 >>   note: a `Money` has `+`
->>   fix (certain): write `all[0] + all[1].times(0.5)`: 9:37 `all[0].plus(all[1].times(0.5))` -> `all[0] + all[1].times(0.5)`
->> type.unknown_member 10:35 `plus`: `Money` has no member `plus`
->> type.unknown_member 11:44 `minus`: `Point` has no member `minus`
+>>   fix (certain): write `all[0] + all[1].times(0.5)`: 10:37 `all[0].plus(all[1].times(0.5))` -> `all[0] + all[1].times(0.5)`
+>> type.unknown_member 11:35 `plus`: `Money` has no member `plus`
+>> type.unknown_member 12:44 `minus`: `Point` has no member `minus`
 >>   note: a `Point` has `-`
->>   fix (certain): write `at - by.plus(by)`: 11:41 `at.minus(by.plus(by))` -> `at - by.plus(by)`
->> type.unknown_member 12:42 `adding`: `T` has no member `adding`
+>>   fix (certain): write `at - by.plus(by)`: 12:41 `at.minus(by.plus(by))` -> `at - by.plus(by)`
+>> type.unknown_member 13:42 `adding`: `T` has no member `adding`
 >>   note: a `T` has `+`
->>   fix (certain): write `x + y`: 12:40 `x.adding(y)` -> `x + y`
+>>   fix (certain): write `x + y`: 13:40 `x.adding(y)` -> `x + y`
 
 ## names for what a sign does, changed as one would write it by hand
 type Radius = float where self >= 0.0

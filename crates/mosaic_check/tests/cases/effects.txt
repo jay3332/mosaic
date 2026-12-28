@@ -128,6 +128,9 @@ func given(xs: List<int>, act: (int) -> void) -> bool = forall x in xs { if x > 
 >> effect.not_pure 11:58 `up`: `up` has effects, so it can't be called in pure code
 >>   note: `up` changes a state
 >>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
+>> effect.not_pure 14:40 `sum`: this changes `sum`, which pure code can't do
+>>   13:9 `sum`: the variable is outside of the `forall` or `exists`
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 >> state.in_view 16:41 `up`: `up` changes `n`, and is called while views are made
 >>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
 >> effect.not_pure 18:85 `act`: this calls a function value that can have effects, which pure code can't do
@@ -704,6 +707,15 @@ func f(xs: List<int>) -> bool {
   let c = forall x in xs { [x].map(y => { var own = y; return bump(&own) }).sum() > 0 }
   return a && b && c && xs.all(x => bump(&n) > x)
 }
+>> effect.not_pure 5:34 `n`: this changes `n`, which pure code can't do
+>>   3:7 `n`: the variable is outside of the `forall` or `exists`
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
+>> effect.not_pure 6:32 `log`: this changes `log`, which pure code can't do
+>>   4:7 `log`: the variable is outside of the `forall` or `exists`
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
+>> lambda.captured 8:43 `n`: a lambda has its own copy of `n`, so it can't change it
+>>   3:7 `n`: the variable is outside of the lambda
+>>   note: a `state` can be changed from a lambda, or the lambda can give back the new value
 
 ## a lambda that a mutating function could keep
 struct Kept {

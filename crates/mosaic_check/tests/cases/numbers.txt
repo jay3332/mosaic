@@ -619,5 +619,5 @@ func c(x: uint8) -> bool = x in [1, 2.5]
 func d(x: uint8) -> bool = x in [1, none]
 func e(x: uint8) -> bool = x in [.one, 300]
 >> type.unknown_implied 6:35 `one`: `uint8` has nothing named `.one`
->>   note: it has `.clamped`, `.from` and `.wrapping`
+>>   note: it has `.clamped`, `.from`, `.wrapping` and `.zero`
 >> number.range 6:40 `300`: `300` doesn't fit in `uint8`, which goes from 0 to 255
