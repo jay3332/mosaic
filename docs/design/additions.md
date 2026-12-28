@@ -14,12 +14,12 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [5](#5-the-date-of-today) | `clock.today` | not built | 1 | small |
 | [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | partly: `mosaic fmt` doesn't shorten the long form | 1 | small |
 | [7](#7-a-key-for-one-view) | `key room.id { … }` | built | 1 | small |
-| [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | partly: kept lambdas are missing, and one proposal for `key` | 1 | small |
+| [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | partly: kept lambdas are missing | 1 | small |
 | [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | not built | 2 | large |
 | [10](#10-storage-keeps-values) | `storage` keeps values, not only text | not built | 2 | small |
 | [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | partly: only `service.missing` is there | 2 | medium |
 | [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | not built | 3 | large |
-| [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | partly: `step` of `NumberField` and typing into `TimeField` are missing | 3 | small |
+| [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | partly: typing into `TimeField` is missing | 3 | small |
 | [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | built | 3 | medium |
 | [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | not built | 4 | large |
 | [16](#16-later-steps) | Second halves: several things, folders; sound on native systems, video, microphone | designed in outline | 5 | large |
@@ -224,7 +224,7 @@ key room.id { RoomView(room: room) }
 
 ## 8 Three rules made exact
 
-*Missing:* a `mutating` function can still keep a lambda with effects, and for an item with one struct that has an `id`, the whole item is proposed as the `key`. The `;` between statements and the rest of the help are built.
+*Missing:* a `mutating` function can still keep a lambda with effects. The `;` between statements and the help for a missing `key` are built; where only the position is left, the help asks for an `id` and doesn't propose the position.
 
 **Lambdas that are kept.** `effect.hidden` and `lambda.stale` use the same words from now on. A lambda is *used at once* if it is an argument of a call, and:
 
@@ -512,7 +512,7 @@ Terminal: 3px are one cell, 48px three rows. Where the terminal keeps Alt with a
 
 ## 13 Fields for numbers and times
 
-*Missing:* `step` of `NumberField`, and the text of a `TimeField`: it opens hours and minutes to choose from, and nothing can be typed. Typing into a `NumberField` is built.
+*Missing:* the text of a `TimeField`: it opens hours and minutes to choose from, and nothing can be typed. `NumberField` is built.
 
 **What for.** Nobody can type 1250 into `NumberField`. For a time of day, `calendar` has a `Combobox` with 96 entries. `TimeField` is also in the task `first-steps`; this is what it should be.
 
