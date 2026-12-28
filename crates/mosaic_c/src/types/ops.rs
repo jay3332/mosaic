@@ -57,7 +57,7 @@ impl Cx<'_> {
             if wanted(&self.layouts.get(ty).repr) {
                 return true;
             }
-            match self.program.types.get(ty) {
+            match self.program.types.get(self.layouts.listed(ty)) {
                 Ty::Func { .. } => {}
                 Ty::Optional(of) | Ty::List(of) | Ty::Set(of) => {
                     waiting.push(self.layouts.base(*of))
@@ -251,6 +251,7 @@ impl Cx<'_> {
         out.need(self, Item::Type(self.layouts.base(ty)));
         let mut needs = Needs::default();
         let text = match op {
+            _ if self.layouts.is_held(ty) => self.fixed_op(&mut needs, ty, op),
             Op::Write | Op::WriteKey => self.json_write(&mut needs, ty, op),
             Op::Read | Op::ReadKey => self.json_read(&mut needs, ty, op),
             Op::Pack => self.pack(&mut needs, ty),
