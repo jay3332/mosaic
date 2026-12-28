@@ -5,7 +5,7 @@ import { randomFrom } from './service.js';
 import { sight } from './env.js';
 import { focusing } from './focus.js';
 import { resume, wait } from './task.js';
-import { child, kill, now, top, turn } from './tree.js';
+import { child, endRemoved, kill, now, top, turn } from './tree.js';
 
 /**
  * Runs a test from the list `tests`, outside of all turns, until its end. `given` puts what the test has after `with` into the scope of the owner that it
@@ -35,7 +35,7 @@ export const runTest = async (test, given) => {
   turn(kill, o);
   top._in.splice(top._in.indexOf(o), 1);
   // Its services end in one turn, the last first. The next test makes new ones.
-  turn(() => { while (top._services) kill(top._in.splice(--top._services, 1)[0]) });   //?SCOPE
+  turn(() => { while (top._services) kill(top._in.splice(--top._services, 1)[0]), endRemoved() });   //?SCOPE
   top._made = {}, top._scope = scope;                                        //?SCOPE
 };
 /** `expect` isn't true. Of a comparison, both sides are shown. */

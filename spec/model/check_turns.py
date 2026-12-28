@@ -707,7 +707,7 @@ def values_that_nobody_needs():
 
 @scenario
 def disappearing_changes_what_comes_later():
-    """What has to run is noted when the update of App starts, so `n` counts from the next round on."""
+    """The handler for `disappear` runs when the views are up to date, so `n` counts from the next round on."""
     noisy = Comp("Noisy", props={"name": ""}, state={"s": lambda x: x.log(f"make {x.name}")}, view=[text(lambda x: x.name)])
     m = Machine()
     m.open(

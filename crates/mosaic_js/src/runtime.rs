@@ -35,7 +35,7 @@ macro_rules! parts {
     };
 }
 parts! {
-    SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
+    SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
     LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TITLE STATE LATE RELEASE DEV
 }
 
@@ -49,10 +49,10 @@ const FOLLOW: &[(Part, &[Part])] = {
         (THEME, &[SCOPE]),
         (PROBLEM, &[SCOPE]),
         (PLACES, &[ENTER, AFTER, STAGE]),
-        (LAYER, &[FIRST, GONE, AFTER, SHOW]),
-        (SHARED, &[GONE, AFTER, SHOW]),
+        (LAYER, &[FIRST, UNDO, AFTER, SHOW]),
+        (SHARED, &[UNDO, AFTER, SHOW]),
         (SIZE, &[FIRST]),
-        (STATE, &[GONE]),
+        (STATE, &[UNDO]),
         (ENTER, &[SHOW]),
         (DRAG, &[PRESS]),
         (CLAIM, &[PRESS]),
@@ -64,7 +64,8 @@ const FOLLOW: &[(Part, &[Part])] = {
         (RELEASE, &[AFTER]),
         (WATCH, &[SETTLE, LOOP]),
         (ASYNC, &[SETTLE, LOOP, TASKS]),
-        (TASKS, &[LOOP]),
+        (TASKS, &[LOOP, ENDS]),
+        (GONE, &[LOOP, ENDS]),
         (UNTIL, &[TASKS]),
         (OPENS, &[LINK]),
         (ROUTER, &[LINK]),
@@ -106,7 +107,8 @@ const NEEDS: &[(&str, Part)] = {
         ("eachKeyed", KEYS),
         ("eachVarying", KEYS),
         ("gone", GONE),
-        ("platformView", GONE),
+        ("undo", UNDO),
+        ("platformView", UNDO),
         ("parked", PARK),
         ("mount", MOUNT),
         ("arranging", FIRST),

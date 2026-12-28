@@ -200,15 +200,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 self.named(&format!("{}_told", load.name))
             ));
             if !load.waits {
-                t.line(&format!(
-                    "{}(self);",
-                    self.named(&format!("{}_start", load.name))
-                ));
+                let field = &plan.cells[load.cell].field;
+                t.line(&format!("self->reload_{field} = true;"));
             }
         }
-        if has_show && plan.loads.iter().any(|load| !load.waits) {
-            // One that is over already has changed something, which the views below see anyway.
-            t.line("f->dirty = 0;");
+        if plan.loads.iter().any(|load| !load.waits) {
+            t.line("mos_loads_new(&self->inst);");
         }
         self.fill(&mut t, &make.out, has_show);
         self.behind(&mut t);

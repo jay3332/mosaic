@@ -92,14 +92,14 @@ fn errors(project: &Project) -> Vec<Diagnostic> {
 fn what_is_known_without_an_import() {
     let known =
         "bool char string int int8 int16 int64 uint8 uint16 uint32 uint64 float float32 void never
-        px fr deg Color Duration Ratio ByteSize List Map Set View
+        px fr deg Color Duration Ratio ByteSize List Map Set View TextPart
         Equatable Hashable Codable Comparable Order Describable Result Load image asset
         min max run panic print
         Row Column Box Grid Flow Scroll Spacer Text Span TextInput Image Icon Layer Router
         Border Font Transition";
     let sorted = |names: Vec<&'static str>| BTreeSet::from_iter(names);
     let known: Vec<&str> = known.split_whitespace().collect();
-    assert_eq!(known.len(), 58);
+    assert_eq!(known.len(), 59);
     assert_eq!(sorted(PRELUDE.to_vec()), sorted(known));
     let behind = "clock random http storage files notifications share clipboard router window focus system log locale";
     let behind: Vec<&str> = behind.split(' ').collect();

@@ -28,8 +28,14 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     pub(super) fn disappears(&mut self) -> Text<'v, 'c, 'p> {
         let mut t = Text::new(self.views);
         let frame = self.frame();
-        self.nodes_disappear(&mut t, &frame.views);
-        if self.is_instance() && self.plan.is_dressed && frame.yields == Yield::One {
+        self.nodes_disappear(&mut t, &frame.views, false);
+        t
+    }
+
+    /// Tells the use that the root is gone, if it is always the same.
+    pub(super) fn undressed(&mut self) -> Text<'v, 'c, 'p> {
+        let mut t = Text::new(self.views);
+        if self.is_instance() && self.plan.is_dressed && self.frame().yields == Yield::One {
             t.line("if (self->dress) self->dress(self->cx, f, 0);");
         }
         t
@@ -43,7 +49,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         is_root: bool,
     ) {
         self.remove_contents(t, views, Some("nodes"));
-        self.nodes_disappear(t, views);
+        self.nodes_disappear(t, views, true);
         if is_root {
             return;
         }
@@ -101,7 +107,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 )),
                 Piece::Provide(provide) => {
                     self.remove_contents(t, &provide.views, nodes);
-                    self.nodes_disappear(t, &provide.views);
+                    self.nodes_disappear(t, &provide.views, true);
                     self.remove_provided(t, provide, in_branch);
                 }
             }
@@ -109,11 +115,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// `on disappear` for the nodes of these views that aren't in anything that comes and goes by itself.
-    fn nodes_disappear(&mut self, t: &mut Text<'v, 'c, 'p>, views: &'v [Piece<'p>]) {
+    fn nodes_disappear(&mut self, t: &mut Text<'v, 'c, 'p>, views: &'v [Piece<'p>], waits: bool) {
         for piece in views.iter().rev() {
             if let Piece::Node(node) = piece {
-                self.nodes_disappear(t, &node.children);
-                self.disappear(t, &node.layer);
+                self.nodes_disappear(t, &node.children, waits);
+                self.disappear(t, &node.layer, waits);
             }
         }
     }

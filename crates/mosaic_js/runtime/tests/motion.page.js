@@ -414,7 +414,7 @@ test('shared: a view moves between places with the same name', () => {
     o = p;
     const place = (left, size) => b => {
       const n = b._n = m.template(`<i style="position:absolute;left:${left}px;top:0;width:${size}px;height:${size}px"></i>`)();
-      m.gone(b, m.shareView(n, 'photo', slow));
+      m.undo(b, m.shareView(n, 'photo', slow));
     }, r = m.spot(o, undefined, o._n, [place(0, 50), place(200, 100)]);
     m.choose(r, 0, 0), o._u = d => m.choose(r, where, d);
   }), box = () => { const r = stage.querySelector('i').getBoundingClientRect(); return [r.x, r.width] };
@@ -428,7 +428,7 @@ const photos = (names, more) => {
     o = p;
     const place = left => b => {
       const n = b._n = m.template(`<i style="position:absolute;left:${left}px;top:0;width:50px;height:50px"></i>`)(), name = shows[left / 100];
-      more?.(n), m.gone(b, m.shareView(n, name, slow));
+      more?.(n), m.undo(b, m.shareView(n, name, slow));
     }, at = [o._n.firstChild, o._n.lastChild].map((at, i) => m.spot(o, at, undefined, [place(i * 100), place(i * 100), place(i * 100)]));
     (o._u = d => at.forEach((r, i) => m.choose(r, shows[i] === undefined ? 9 : names.indexOf(shows[i]), d)))(-1);
   });
@@ -452,7 +452,7 @@ test('shared: neither of the two enters or exits', async () => {
 });
 test('shared: a new name for a view that stays', async () => {
   let o, name = 's', stop;
-  page('<i style="display:block"></i>', p => { o = p, m.gone(o, () => stop()), stop = m.shareView(o._n, name, slow), o._u = () => { stop(), stop = m.shareView(o._n, name, slow) } });
+  page('<i style="display:block"></i>', p => { o = p, m.undo(o, () => stop()), stop = m.shareView(o._n, name, slow), o._u = () => { stop(), stop = m.shareView(o._n, name, slow) } });
   await frames(), turn(() => { name = 't', mark(o, 1) }), same([document.getAnimations().length, [...m.shared._live.values()]], [0, ['t']]);
 });
 test('from right to left: a view that stays on the screen does not seem to move', () => {
