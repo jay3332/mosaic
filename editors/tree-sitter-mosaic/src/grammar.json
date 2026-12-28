@@ -69,19 +69,10 @@
           "value": "@"
         },
         {
-          "type": "FIELD",
-          "name": "name",
+          "type": "IMMEDIATE_TOKEN",
           "content": {
-            "type": "ALIAS",
-            "content": {
-              "type": "IMMEDIATE_TOKEN",
-              "content": {
-                "type": "STRING",
-                "value": "allow"
-              }
-            },
-            "named": true,
-            "value": "identifier"
+            "type": "STRING",
+            "value": "allow"
           }
         },
         {

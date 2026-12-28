@@ -420,7 +420,6 @@
 ; Annotations
 
 (annotation
-  "@" @attribute
-  name: (identifier) @attribute)
+  ["@" "allow"] @attribute)
 
 (warning_name) @constant
