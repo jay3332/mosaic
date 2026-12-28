@@ -444,7 +444,7 @@ impl Parser<'_> {
             let word = self.word();
             let message = format!("a parameter is written `name: T`, without `{word}`");
             let note = (word != "_")
-                .then_some("Parameters never change; copy one with `var` to change it.");
+                .then_some("A parameter keeps its value; copy it with `var` to change the copy.");
             self.drop_word("syntax.parameter", message, note);
         }
         false

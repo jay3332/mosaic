@@ -39,6 +39,9 @@ import.unused: remove the import
 language.unused: call `…` `…`
 layout.function: call `…` so
 layout.function: put them in this order
+lend.missing: write `…`
+lend.needless: remove `…`
+lend.place: make `…` a `…`
 load.call: leave out the word
 match.always: use `…`
 match.always: write a comma

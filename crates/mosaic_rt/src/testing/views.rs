@@ -235,6 +235,8 @@ pub(crate) unsafe extern "C" fn mos_test_render(
                 != Some(0),
             fonts: 0,
             storage_problem: rt.storage_problem as u8,
+            visible: true,
+            active: true,
         }
     });
     let view = state(|state| {
@@ -282,7 +284,11 @@ pub(crate) extern "C" fn mos_test_restart(view: u32, at: At) {
     let restart = || {
         do_what_is_left()?;
         let window = window_of(view);
-        let around = with(|rt| rt.windows[window].around);
+        let around = Surroundings {
+            visible: true,
+            active: true,
+            ..with(|rt| rt.windows[window].around)
+        };
         let is_moving = state(|state| state.windows[window].is_moving);
         busy(|| {
             turns::close(window);
@@ -343,10 +349,15 @@ fn settle(window: usize, at: At) -> Result<(), Trap> {
 /// `view.resize(…)`
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_test_resize(view: u32, width: f64, height: f64, at: At) {
-    let window = window_of(view);
+    let size = resize(Size::new(width as f32, height as f32));
+    tell(window_of(view), size, at);
+}
+
+/// Tells the window of a test something that isn't only for its scene, and lets the program run until it is idle.
+fn tell(window: usize, input: Input, at: At) {
     let change = || {
         leave_test()?;
-        busy(|| turns::input(window, resize(Size::new(width as f32, height as f32))));
+        busy(|| turns::input(window, input));
         state(|state| state.windows[window].is_stale = true);
         do_what_is_left().map(drop)
     };
@@ -490,6 +501,18 @@ pub(crate) extern "C" fn mos_test_hold(
 pub(crate) extern "C" fn mos_test_release(view: u32, key: u32, at: At) {
     let (named, text) = key_of(key);
     Rendered::hands(window_of(view), at, |hands| hands.release(named, text));
+}
+
+/// `view.hide()`: the window is in the background.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_hide(view: u32, at: At) {
+    tell(window_of(view), Input::WindowShown(false), at);
+}
+
+/// `view.show()`: it is in front again, with the keyboard.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_show(view: u32, at: At) {
+    tell(window_of(view), Input::WindowShown(true), at);
 }
 
 /// `view.shortcut(…)`

@@ -19,6 +19,14 @@ func b(xs: int[4]) -> int[3] = xs
 func c(xs: List<int>) -> int[3] = xs
 func d() -> int[3] = List.filled(4, 0)
 func e(xs: int[3]) -> int[3] = xs.filter((x) => x > 0)
+>> refine.unproved 1:22 `[1, 2]`: `[1, 2]` isn't an `int[3]`, which is only for `self.count == 3`
+>> refine.unproved 2:32 `xs`: this is never an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `if xs.count == 3 { … }`
+>> refine.unproved 3:35 `xs`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `if xs.count == 3 { … }`
+>> refine.unproved 4:22 `List.filled(4, 0)`: `List.filled(4, 0)` isn't an `int[3]`, which is only for `self.count == 3`
+>> refine.unproved 5:32 `xs.filter((x) => x > 0)`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = xs.filter((x) => x > 0)`, and then `if list.count == 3 { … }`
 
 ## places
 func a() {
@@ -36,6 +44,11 @@ func c() {
   var xs: int[3] = [1, 2, 3]
   xs = [1, 2]
 }
+>> warning statement.lost_change 6:3 `xs = [4, 5, 6]`: nothing reads `xs` after this, so the change is lost
+>> assign.refined 10:3 `xs`: a part of an `int[3]` can't change alone, because its condition is about the whole value
+>>   note: give the whole a new value, as in `range = range.with(end: 5)`
+>> warning statement.lost_change 14:3 `xs = [1, 2]`: nothing reads `xs` after this, so the change is lost
+>> refine.unproved 14:8 `[1, 2]`: `[1, 2]` isn't an `int[3]`, which is only for `self.count == 3`
 
 ## an index outside
 func a(xs: int[3]) -> int = xs[3]
@@ -47,12 +60,34 @@ func e() {
   xs[3] = 1
 }
 func f(xs: int[0]) -> int = xs[0]
+>> list.outside 1:32 `3`: an `int[3]` has no item 3
+>>   note: its items are 0 to 2
+>>   fix (likely): take the last one, 2: 1:32 `3` -> `2`
+>> list.outside 2:32 `-1`: an `int[3]` has no item -1
+>>   note: its items are 0 to 2
+>>   fix (likely): take the last one, 2: 2:32 `-1` -> `2`
+>> list.outside 3:32 `7`: an `int[3]` has no item 7
+>>   note: its items are 0 to 2
+>> list.outside 4:46 `2`: an `int[2][3]` has no item 2
+>>   note: its items are 0 to 1
+>>   fix (likely): take the last one, 1: 4:46 `2` -> `1`
+>> list.outside 7:6 `3`: an `int[3]` has no item 3
+>>   note: its items are 0 to 2
+>>   fix (likely): take the last one, 2: 7:6 `3` -> `2`
+>> list.outside 9:32 `0`: an `int[0]` has no item 0
 
 ## what can't be counted
 func a<T>(xs: T[4]) -> int = 4
 struct Grid<T> { cells: T[9] }
 func b(xs: int[4294967296]) -> int = 4
 func c(xs: void[2]) -> int = 2
+>> type.fixed 1:15 `T`: a list of `T` can't have a fixed length, because `T` stands for different types
+>>   note: `List<T>` can have any length, and `T[4]` a type that is known, such as `float32[4]`
+>> type.fixed 2:25 `T`: a list of `T` can't have a fixed length, because `T` stands for different types
+>>   note: `List<T>` can have any length, and `T[9]` a type that is known, such as `float32[9]`
+>> type.fixed 3:16 `4294967296`: the number of items is a whole number from 0 to 2147483647
+>>   note: `float32[16]` is a list of 16 numbers, and `List<float32>` one of any length
+>> type.void 4:12 `void`: `void` has no values, so it can't be part of a list
 
 ## more conditions
 type Rising = int[3] where self[0] < self[1]
@@ -62,6 +97,11 @@ func c() {
   var xs: Rising = [1, 2, 3]
   xs[0] = 5
 }
+>> list.outside 3:32 `3`: a `Rising` has no item 3
+>>   note: its items are 0 to 2
+>>   fix (likely): take the last one, 2: 3:32 `3` -> `2`
+>> assign.refined 6:3 `xs[0]`: a part of a `Rising` can't change alone, because its condition is about the whole value
+>>   note: give the whole a new value, as in `range = range.with(end: 5)`
 
 ## the count of a filled list
 type Size = int where self >= 0

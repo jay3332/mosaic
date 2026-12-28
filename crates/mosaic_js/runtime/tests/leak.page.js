@@ -34,7 +34,7 @@ test('left behind: components, handlers, effects', () => cycles(b => {
   let n = 0;
   const o = child(b), el = b._n = o._n = div('<button>a</button><i></i>');
   el.firstChild._click = () => { n++, mark(o, 1) }, m.gone(o, () => n--), m.watch(o, () => n, () => {}), inTurn(o, () => { n = 1, mark(o, 1) }), o._u = () => {};
-  m.follow(o, m.surroundings(), 31, 1), m.follow(o, m.provide(o, 'level', 1), 1, 2);
+  m.follow(o, m.surroundings(), 31, 1), m.follow(o, m.sightOf(o), 3, 1), m.follow(o, m.provide(o, 'level', 1), 1, 2);
 }, { times: 5000 }));
 test('left behind: tasks and timers', async () => {
   await cycles(b => {

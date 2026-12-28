@@ -356,8 +356,14 @@ impl<'a> Body<'_, 'a> {
     /// Notes what `window` has.
     pub(super) fn window_here(&mut self, name: Span) {
         if self.c.is_here(name) {
-            let out = ["width", "height"].map(|name| fact(name, TypeTable::PX));
-            self.found_members(out.into());
+            let (px, bool) = (TypeTable::PX, TypeTable::BOOL);
+            let all = [
+                ("width", px),
+                ("height", px),
+                ("visible", bool),
+                ("active", bool),
+            ];
+            self.found_members(all.map(|(name, ty)| fact(name, ty)).into());
         }
     }
 

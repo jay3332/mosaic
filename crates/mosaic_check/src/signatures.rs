@@ -228,7 +228,10 @@ impl<'a> Checker<'a> {
         self.settle(from, &mut generics);
         self.program.enums[id].cases = cases;
         self.program.enums[id].generics = generics;
-        self.case_numbers(ast, ty);
+        // Those of a header get their numbers from there, and what is wrong with them is said there.
+        if self.program.enums[id].foreign.is_none() {
+            self.case_numbers(ast, ty);
+        }
     }
 
     // Traits

@@ -75,6 +75,7 @@ export component BookList {
 | CSS files, Tailwind, `styled` | Arguments, `template`, and the tokens of a theme | [8](08-look.md) |
 | `:hover` | `when hovered { … }` | [8](08-look.md) |
 | Media queries | `if self.width < 600px { … }` | [7](07-layout.md) |
+| `visibilitychange`, `document.hidden` | `window.visible`, `window.active` | [9](09-input.md) |
 | Framer Motion | `animate`, `enter`, `exit`, `shared` | [13](13-motion.md) |
 | Testing Library | `test`, `render`, `view.find` | [14](14-tests.md) |
 | TypeScript | It is part of the language, and also true while the program runs | [4](04-values.md) |

@@ -97,6 +97,7 @@ export component BookList {
 | `ListView.builder` | `LazyColumn` | `Column(lazy: true)` in a `Scroll` | [6](06-lists.md) |
 | `ValueKey` | `key` | `for x in list key x.id { … }` | [6](06-lists.md) |
 | `LayoutBuilder` | `BoxWithConstraints` | `self.width` | [7](07-layout.md) |
+| `AppLifecycleListener` | `Lifecycle` | `window.active`, `window.visible` | [9](09-input.md) |
 | `InheritedWidget` | `CompositionLocal` | `context`, `provide`, `consume` | [10](10-shared-state.md) |
 | Provider, Riverpod, Bloc | `ViewModel`, `StateFlow` | `service` | [10](10-shared-state.md) |
 | `initState`, `dispose` | `DisposableEffect` | `mount { … }`, and `defer` in it | [11](11-async.md) |

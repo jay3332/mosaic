@@ -139,6 +139,25 @@ export component Horn {
 }
 ```
 
+A game should also pause when nobody plays it. `window.active` says whether the window has the keyboard, and `window.visible` whether it can be seen: it isn't minimized, and not in a tab or an app in the background. Both work wherever `self.width` does, and in services:
+
+```mosaic
+export component Game {
+  state is_paused = false
+  watch window.active {
+    if !window.active { is_paused = true }
+  }
+  Column(gap: space.md) {
+    Text(if is_paused { "Paused" } else { "Run!" })
+    if is_paused {
+      Button(on click => is_paused = false) { "Go on" }
+    }
+  }
+}
+```
+
+On a phone, `window.visible` becomes false before the system stops your app. So a `watch` is the place to put into `storage` what shouldn't be lost. In a test, `view.hide()` and `view.show()` do what a person does who goes to another app and comes back.
+
 If nothing has the focus, the outermost view of the program gets the keys. So that is the place for shortcuts of the whole program:
 
 ```mosaic

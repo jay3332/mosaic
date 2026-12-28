@@ -16,6 +16,7 @@ func a(m: Message) -> uint8 = m.number
 func b(m: Message) -> int = m.number
 >> type.mismatch 2:31 `m.number`: this is a `uint16`, and a `uint8` is expected
 >>   note: `uint8.from(m.number)` gives a `uint8?`, which is `none` for a number that doesn't fit
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 
 ## not all cases have one
 enum A { case a = 1, case b, case c = 5, case d }
