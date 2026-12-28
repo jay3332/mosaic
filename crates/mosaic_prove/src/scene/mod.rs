@@ -163,6 +163,16 @@ struct Layer<'a> {
 }
 
 impl At {
+    /// When they are on the screen.
+    pub(crate) fn there(&self) -> &Formula {
+        &self.there
+    }
+
+    /// What is provided there.
+    pub(crate) fn surroundings(&self) -> Rc<Surroundings> {
+        self.around.clone()
+    }
+
     /// The same place under one more condition.
     fn only(&self, when: &Formula) -> Self {
         Self {
@@ -674,6 +684,10 @@ impl Machine<'_> {
             root_of: Rc::default(),
         };
         self.views(&node.children, scope, &inside, &[]);
+        if let (NodeKind::Custom, Some(usage)) = (node.kind, &node.comp) {
+            self.g.cx.at = node.span;
+            self.follow_layout(id, usage, scope, at);
+        }
     }
 
     fn add_node(

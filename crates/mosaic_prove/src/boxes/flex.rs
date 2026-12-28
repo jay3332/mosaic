@@ -68,7 +68,7 @@ fn nearly_nothing() -> Rational {
 /// The most views with weights that are compared with each other.
 const MOST_COMPARED: usize = 6;
 
-impl Geometry {
+impl Geometry<'_> {
     /// A child of a row or column, before sharing.
     pub(crate) fn item(&mut self, id: NodeId, sideways: bool) -> Rc<Item> {
         if let Some(item) = self.items.get(&(id, sideways)) {

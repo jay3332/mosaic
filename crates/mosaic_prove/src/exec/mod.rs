@@ -9,6 +9,7 @@
 //! - Loops whose number of rounds isn't known are replaced by what always holds in them; see `loops`.
 //! - Everything code does besides computing goes through [`Effects`].
 
+mod arrange;
 mod callable;
 mod cells;
 mod expr;
@@ -245,7 +246,7 @@ pub struct Machine<'p> {
     /// The component that is looked at.
     pub(crate) shown: Option<mosaic_ir::CompId>,
     /// Constraints on everything, and the boxes.
-    pub g: Geometry,
+    pub g: Geometry<'p>,
     /// Strings.
     pub texts: Texts,
     /// The view, if it was made.
@@ -256,6 +257,8 @@ pub struct Machine<'p> {
     pub(crate) is_applying_laws: bool,
     /// Facts in assertions that the view doesn't give.
     pub more_facts: Option<Rc<dyn MoreFacts>>,
+    /// The `arrange` of a `layout` runs, and gets children.
+    arranging: Option<arrange::Arranging>,
     /// What isn't computing.
     pub effects: Rc<dyn Effects>,
     /// When the code that runs is reached.
@@ -325,10 +328,14 @@ pub struct Machine<'p> {
 
 impl<'p> Machine<'p> {
     /// Nothing is known yet.
-    pub fn new(program: &'p Program, g: Geometry) -> Self {
+    pub fn new(program: &'p Program, g: Geometry<'p>) -> Self {
+        Self::with(program, Rc::new(Stacks::of(program)), g)
+    }
+
+    fn with(program: &'p Program, stacks: Rc<Stacks>, g: Geometry<'p>) -> Self {
         Self {
             program,
-            stacks: Rc::new(Stacks::of(program)),
+            stacks,
             worked_out: Rc::default(),
             computed: HashMap::new(),
             orders: HashMap::new(),
@@ -340,6 +347,7 @@ impl<'p> Machine<'p> {
             judging: None,
             is_applying_laws: false,
             more_facts: None,
+            arranging: None,
             effects: Rc::new(Ignore),
             path: Formula::TRUE,
             issues: Vec::new(),

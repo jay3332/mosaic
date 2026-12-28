@@ -9,7 +9,7 @@ use super::{
 };
 use crate::math::{Range, is_false, is_true};
 
-impl Geometry {
+impl Geometry<'_> {
     /// Distance from the start of the parent's box.
     pub(crate) fn x(&mut self, id: NodeId) -> Term {
         self.remember(id, Metric::X, |g| {
@@ -22,7 +22,10 @@ impl Geometry {
                 _ if g.is_unknown(parent) => g.anywhere(),
                 Model::Row | Model::ScrollX => lead + g.along(id, parent, true),
                 Model::Flow => lead + g.flow_x(id, parent),
-                Model::Free | Model::Leaf => lead + g.anywhere(),
+                Model::Free | Model::Leaf => match g.spot(id, parent) {
+                    Some(spot) => lead + spot.x,
+                    None => lead + g.anywhere(),
+                },
                 Model::Grid => {
                     let cell = g.grid_cell(id, parent);
                     let width = g.width(id);
@@ -47,7 +50,10 @@ impl Geometry {
             let model = g.model(parent);
             match model {
                 _ if g.is_unknown(parent) => g.anywhere(),
-                Model::Free | Model::Leaf => lead + g.anywhere(),
+                Model::Free | Model::Leaf => match g.spot(id, parent) {
+                    Some(spot) => lead + spot.y,
+                    None => lead + g.anywhere(),
+                },
                 Model::Column | Model::ScrollY | Model::ScrollBoth | Model::Layer => {
                     lead + g.along(id, parent, false)
                 }

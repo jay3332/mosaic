@@ -211,7 +211,10 @@ impl Machine<'_> {
         for index in 0..self.scene.nodes.len() {
             let id = NodeId(index as u32);
             let around = self.g.node(id).parent;
-            if let (Foreign::Passed, Some(around)) = (self.scene.nodes[index].foreign, around) {
+            // Where a `layout` puts its children is up to its code, so nobody else is responsible for that.
+            if let (Foreign::Passed, Some(around)) = (self.scene.nodes[index].foreign, around)
+                && self.g.arranged(around).is_none()
+            {
                 for sideways in [true, false] {
                     let own = self.span(id, sideways);
                     let (from, to, free) = self.room_in(around, id, sideways);
@@ -260,8 +263,11 @@ impl Machine<'_> {
         let mut all = Vec::new();
         let mut at = Some(parent);
         while let Some(around) = at {
+            let is_followed = self.g.arranged(around).is_some();
             for child in self.g.inside(around) {
-                if let Child::One(id) = child {
+                if let Child::One(id) = child
+                    && !is_followed
+                {
                     let own = self.span(id, false);
                     let (_, to, free) = self.room_in(around, id, false);
                     let within = self.g.cx.le(&own.1, &to);

@@ -30,6 +30,9 @@ impl Machine<'_> {
             // The function that it is given gives the same each time.
             return (args.into_iter().next().unwrap_or(Value::Void), None);
         }
+        if let Some(value) = self.on_child(&name, &args) {
+            return (value, None);
+        }
         if let Some(value) = self.on_constants(&name, &args) {
             return (value, None);
         }

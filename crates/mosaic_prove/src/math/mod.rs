@@ -309,6 +309,28 @@ impl Cx {
         range
     }
 
+    /// Whether a constant above a limit is among the numbers that a term is made or chosen from.
+    pub(crate) fn has_constant_above(&self, term: &Term, limit: &Rational) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut left = vec![term];
+        while let Some(term) = left.pop() {
+            if term.constant().abs() > *limit {
+                return true;
+            }
+            for (var, _) in term.parts() {
+                if !seen.insert(*var) {
+                    continue;
+                }
+                match &self.solver.vars().info(*var).definition {
+                    Some(Definition::Ite(_, terms)) => left.extend(terms),
+                    Some(Definition::Max(terms) | Definition::Min(terms)) => left.extend(terms),
+                    None => {}
+                }
+            }
+        }
+        false
+    }
+
     /// True when every value of the term is a whole number.
     pub fn is_whole(&self, term: &Term) -> bool {
         term.constant().is_integer()

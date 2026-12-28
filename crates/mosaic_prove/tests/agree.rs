@@ -9,6 +9,8 @@ mod small;
 
 use std::rc::Rc;
 
+use mosaic_check::Project;
+use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::{Code, CompId, Program};
 use mosaic_prove::answer::Verdict;
 use mosaic_prove::exec::{Ask, Leaf, Leaves};
@@ -206,16 +208,23 @@ fn from_env(name: &str, otherwise: u64) -> u64 {
 /// They are proved because nothing changes the state. The runs here start in any state.
 const OF_STATES: [&str; 2] = ["!open", "count < 100"];
 
-#[test]
-fn what_is_proved_holds_in_random_runs() {
-    let runs = from_env("MOSAIC_PROVE_RUNS", 150);
-    let from = from_env("MOSAIC_PROVE_FROM", 1);
-    let (mut statements, mut checks, mut tried, mut rare) = (0, 0u64, 0u64, Vec::new());
-    for (file, source) in FILES {
-        let program = small::compile(source);
-        let prover = Prover::new(&program);
-        let names = Rc::new(Names::new(&program));
-        for comp in own_comps(&program) {
+/// What was looked at.
+#[derive(Default)]
+struct Tally {
+    statements: usize,
+    checks: u64,
+    tried: u64,
+    rare: Vec<String>,
+}
+
+impl Tally {
+    /// Checks everything that is proved about these components.
+    fn look_at(&mut self, file: &str, source: &str, program: &Program, comps: &[CompId]) {
+        let runs = from_env("MOSAIC_PROVE_RUNS", 150);
+        let from = from_env("MOSAIC_PROVE_FROM", 1);
+        let prover = Prover::new(program);
+        let names = Rc::new(Names::new(program));
+        for &comp in comps {
             let name = program.comps[comp].name;
             for (index, spec) in program.comps[comp].specs.iter().enumerate() {
                 let SpecAnswer::Answers(answers) = prover.spec(comp, index) else {
@@ -233,17 +242,17 @@ fn what_is_proved_holds_in_random_runs() {
                 if proved.is_empty() {
                     continue;
                 }
-                statements += proved.len();
+                self.statements += proved.len();
                 let mut dice = Dice((from * 0x9e37_79b9_7f4a_7c15) ^ comp.0 as u64 ^ 0x5bd1_e995);
                 let mut done = 0;
                 for _ in 0..runs * 20 {
-                    tried += 1;
-                    let run = random_run(&program, comp, &spec.givens, &proved, &names, &mut dice);
+                    self.tried += 1;
+                    let run = random_run(program, comp, &spec.givens, &proved, &names, &mut dice);
                     let Some(mut run) = run else { continue };
                     for code in &proved {
                         // What the model doesn't follow in a run, it doesn't follow in a proof either.
                         match run.holds(code, &Rational::new(1, 16), false) {
-                            Ok(true) => checks += 1,
+                            Ok(true) => self.checks += 1,
                             other => {
                                 let span = code.expr.span;
                                 let statement = &source[span.start as usize..span.end as usize];
@@ -260,13 +269,55 @@ fn what_is_proved_holds_in_random_runs() {
                     }
                 }
                 if done < runs / 4 {
-                    rare.push(format!(
+                    self.rare.push(format!(
                         "{file}.{name}: only {done} runs meet its conditions"
                     ));
                 }
             }
         }
     }
-    println!("{statements} proved statements, {checks} checks, {tried} runs tried");
-    assert!(rare.is_empty(), "{}", rare.join("\n"));
+
+    fn done(self) {
+        let Self {
+            statements,
+            checks,
+            tried,
+            rare,
+        } = self;
+        println!("{statements} proved statements, {checks} checks, {tried} runs tried");
+        assert!(rare.is_empty(), "{}", rare.join("\n"));
+    }
+}
+
+#[test]
+fn what_is_proved_holds_in_random_runs() {
+    let mut tally = Tally::default();
+    for (file, source) in FILES {
+        let program = small::compile(source);
+        tally.look_at(file, source, &program, &own_comps(&program));
+    }
+    tally.done();
+}
+
+/// The small language of the other cases has no `layout`, so these are compiled with the real library.
+#[test]
+fn what_is_proved_about_layouts_holds_in_random_runs() {
+    let (file, source) = ("layouts.mos", include_str!("honest/layouts.mos"));
+    let project = Project::single(file, source);
+    let checked = mosaic_check::check(&project);
+    let options = MonoOptions {
+        keep_all: true,
+        ..MonoOptions::default()
+    };
+    let program = mono_with(checked.program, &options).expect("a program that ends");
+    let is_own = |comp: &CompId| {
+        let comp = &program.comps[*comp];
+        project.sources().file(comp.span.file).path == file && !comp.specs.is_empty()
+    };
+    let comps: Vec<_> = program.comps.iter_enumerated().map(|(id, _)| id).collect();
+    let own: Vec<_> = comps.into_iter().filter(is_own).collect();
+    let mut tally = Tally::default();
+    tally.look_at(file, source, &program, &own);
+    assert!(tally.statements > 15, "only {}", tally.statements);
+    tally.done();
 }
