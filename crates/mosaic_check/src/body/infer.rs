@@ -88,7 +88,7 @@ pub(super) struct Called {
 pub(super) enum Class {
     Plain,
     Flexible,
-    /// It waits, because the type of its parameter belongs to another type argument: `List<T.Item>`.
+    /// Flexible, for a parameter whose type belongs to another type argument: `List<T.Item>`.
     Behind,
     Lambda,
 }
@@ -266,8 +266,9 @@ impl<'a> Body<'_, 'a> {
 
         let marks = self.c.diagnostics.len();
         let from_want = self.use_expected(ret, want, &mut known);
+        // A written `T` says what `T.Item` is.
+        self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
         let mut parts = self.parts_begin();
-        let behind = self.behind_others(&sig, &mut args, &types, &known);
         self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed, &mut parts);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
         let mut without_none = None;
@@ -278,17 +279,13 @@ impl<'a> Body<'_, 'a> {
                 without_none = want.filter(|want| *want != below);
             }
         }
+        let behind = self.behind_others(&sig, &mut args, &types, &known);
         self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed, &mut parts);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
         if !behind.is_empty() {
-            for arg in args.iter_mut().filter(|a| a.class != Class::Lambda) {
-                arg.class = Class::Behind;
+            for i in behind {
+                args[i].class = Class::Flexible;
             }
-            for (i, class) in behind {
-                args[i].class = class;
-            }
-            self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed, &mut parts);
-            self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
             self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed, &mut parts);
             self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
         }
@@ -636,6 +633,7 @@ impl<'a> Body<'_, 'a> {
         parts: &mut Parts,
     ) {
         let mut notes: Vec<Vec<Part>> = vec![Vec::new(); known.len()];
+        let following = self.can_follow(sig);
         // Float literals come after the others, because they could be `float32`s.
         let mut order: Vec<usize> = (0..args.len()).collect();
         order.sort_by_key(|i| is_float_literal(args[*i].value));
@@ -673,6 +671,14 @@ impl<'a> Body<'_, 'a> {
             if found.is_none() && self.lacks_type(arg.value, Some(ty)) {
                 arg.class = Class::Flexible;
                 continue;
+            }
+            // `[1.5]` for a `T.Item` is a set if that is one, and only `T` says so.
+            if found.is_none() && is_open {
+                let unknowns = self.c.unknowns(ty);
+                if unknowns.iter().any(|i| following[*i]) {
+                    arg.class = Class::Flexible;
+                    continue;
+                }
             }
             self.passing = Some(Passing {
                 must_be_pure: must_be_pure(self.c, sig, param),
@@ -814,17 +820,37 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Sets the arguments aside whose type is one that belongs to another, as in `Shelf(3, [])` with a `T` and a `List<T.Item>`. What `T` is
-    /// may only be known after the others, and `T.Item` says what such a literal is: `['a']` can be a `Set<char>`.
+    /// Which type parameters can follow from the trait of another, as the types of `T` do, and `X` in `T: Kept<Item = X>`.
+    fn can_follow(&mut self, sig: &Sig) -> Vec<bool> {
+        let count = sig.generics.len();
+        let mut following = vec![false; count];
+        if count < 2 {
+            return following;
+        }
+        let unknowns: Vec<TyId> = (0..count).map(|i| self.c.ty(Ty::Infer(i as u32))).collect();
+        for (i, param) in sig.generics.iter().enumerate() {
+            for (_, args) in &param.bounds {
+                for arg in self.c.subst_all(args, &unknowns, None) {
+                    for at in self.c.unknowns(arg) {
+                        following[at] |= at != i;
+                    }
+                }
+            }
+        }
+        following
+    }
+
+    /// Sets the literals aside whose type can follow from another, as in `Shelf(3, [])` with a `T` and a `List<T.Item>`. What `T` is may
+    /// only be known after the other literals.
     fn behind_others(
         &mut self,
         sig: &Sig,
         args: &mut [Arg<'a>],
         types: &[TyId],
         known: &[Option<TyId>],
-    ) -> Vec<(usize, Class)> {
-        let is_behind =
-            |at: usize| known[at].is_none() && sig.generics[at].name.as_str().contains('.');
+    ) -> Vec<usize> {
+        let following = self.can_follow(sig);
+        let is_behind = |at: usize| known[at].is_none() && following[at];
         if !(0..known.len()).any(is_behind) {
             return Vec::new();
         }
@@ -834,13 +860,13 @@ impl<'a> Body<'_, 'a> {
             .collect();
         let mut behind = Vec::new();
         for (i, arg) in args.iter_mut().enumerate() {
-            let is_here = arg.lent.is_some() || arg.found.is_some() || arg.class == Class::Lambda;
-            let Some(param) = arg.param.filter(|_| !is_here) else {
+            let Some(param) = arg.param.filter(|_| arg.class == Class::Flexible) else {
                 continue;
             };
             let ty = self.c.fill(types[param], &others);
             if self.c.is_open(ty) {
-                behind.push((i, std::mem::replace(&mut arg.class, Class::Behind)));
+                arg.class = Class::Behind;
+                behind.push(i);
             }
         }
         behind

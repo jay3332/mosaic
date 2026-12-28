@@ -378,6 +378,8 @@ trait Lines: Source<Item = int> {
 func f<L: Lines<Other: Lines>>(x: L) -> int = x.other().next() + L.Other.first
 func g<L: Source + Lines>(x: L) -> int = x.next()
 func h<L: Lines + Source>(x: L) -> L.Item = x.next() + 1
+>> trait.unclear_type 12:38 `Item`: `L` has two types with the name `Item`
+>>   note: a type parameter of its own says which one is meant: `<K, T: Stored<Item = K> + …>`
 
 ## literals for the type of another literal
 trait Kept { type Item }
@@ -420,3 +422,31 @@ const c = Shelf(all: [0.5, 1], of: true)
 const names = ["a"]
 const d = count(names, Letters(1))
 const e = count(all: [['a']], of: false)
+
+## what is written out takes on the type that follows
+trait Kept { type Item }
+extend string: Kept { type Item = Set<float> }
+extend bool: Kept { type Item = float32 }
+extend char: Kept { type Item = (float32, Set<string>) }
+extend int: Kept { type Item = List<float32> }
+func one<T: Kept>(of: T, item: T.Item) -> T.Item = item
+func two<X, T: Kept<Item = X>>(item: X, of: T) -> X = item
+const a = one("a", [1.4, 2.0])
+const b = one(true, 1.5)
+const c = one('a', (1.5, ["a", "b"]))
+const d = one(3, [1.5, 2.5])
+const e = one("x", if a.count > 2 { [1.5] } else { [2.5] })
+const f = two([1.4, 2.0], "a")
+const g = two([1.4, 2.0], 3)
+const h = one<string>("a", [1.4])
+const i = one("a", ["b"])
+func small(x: float) -> float32 = x.to_float32()
+func all<T: Kept>(of: T, items: List<T.Item>) -> int = items.count
+extend px: Kept { type Item = float }
+const k = all<px>(1px, [1.5, 2].map(x => small(x)))
+const l = all(1px, [1.5, 2].map(x => small(x)))
+const m = all(items: [1.5, 2].map(x => small(x)), of: 1px)
+const j = two(1.5, "a")
+>> type.mismatch 16:21 `"b"`: this is a `string`, and a `float` is expected
+>>   note: `float.parse("b")` reads a number, and gives `none` for other texts
+>> type.mismatch 23:15 `1.5`: this is a `float`, and a `Set<float>` is expected
