@@ -123,6 +123,9 @@ impl Mono<'_> {
         if self.old.traits[of].methods.is_empty() || self.find(of, args, ty).is_some() {
             return true;
         }
+        if self.is_binary(of) {
+            return self.binary_size(ty, Span::default()).is_some();
+        }
         match self.new.types.get(ty) {
             Ty::Refined(id) => {
                 let base = self.new.refined[*id].base;
@@ -150,8 +153,11 @@ impl Mono<'_> {
 
     /// Makes `compare` or `describe` for a type that has it without an implementation.
     fn built_in(&mut self, of: TraitId, method: u32, ty: TyId, at: Span) -> Option<FuncId> {
-        if let Some(made) = self.made.get(&(of, ty)) {
+        if let Some(made) = self.made.get(&(of, method, ty)) {
             return Some(*made);
+        }
+        if self.is_binary(of) {
+            return self.binary(of, method, ty, at);
         }
         let declared = &self.old.traits[of];
         let name = declared.name;
@@ -166,9 +172,9 @@ impl Mono<'_> {
         }
         let old_ret = self.old.funcs[declared.methods[0]].ret;
         let ret = self.ty(old_ret, &Args::default(), at);
-        let method = if compares { "compare" } else { "describe" };
+        let called = if compares { "compare" } else { "describe" };
         let id = self.new.funcs.push(Func {
-            name: format!("{}.{method}", print::ty(&self.new, ty))
+            name: format!("{}.{called}", print::ty(&self.new, ty))
                 .as_str()
                 .into(),
             span: at,
@@ -188,7 +194,7 @@ impl Mono<'_> {
             is_pure: true,
         });
         // A tuple never contains itself, but this also stops the search for the parts from starting over.
-        self.made.insert((of, ty), id);
+        self.made.insert((of, method, ty), id);
         let e = |kind, ty| Expr::new(kind, ty, at);
         let local = |i| e(ExprKind::Local(LocalId(i)), ty);
         let body = match (&actual, compares) {

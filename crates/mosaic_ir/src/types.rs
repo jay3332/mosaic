@@ -302,6 +302,8 @@ pub struct Enum {
     pub generics: Vec<GenericParam>,
     /// Cases in order.
     pub cases: Vec<Case>,
+    /// The number of each case and their type, if they have some: `enum Kind: uint8 { case hello = 1 }`.
+    pub numbers: Option<(IntTy, Vec<i128>)>,
     /// Where it is declared.
     pub span: Span,
 }

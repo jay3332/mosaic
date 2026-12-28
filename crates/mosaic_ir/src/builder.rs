@@ -123,6 +123,7 @@ impl Builder {
                     defaults: Vec::new(),
                 })
                 .collect(),
+            numbers: None,
             span: Span::default(),
         })
     }

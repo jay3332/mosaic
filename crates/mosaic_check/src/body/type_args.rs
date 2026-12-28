@@ -140,6 +140,11 @@ impl<'a> Body<'_, 'a> {
                 if self.c.implements(*arg, *of, &args, &self.env) {
                     continue;
                 }
+                let not_binary = self.c.not_binary(*arg, *of, given.name, &self.env);
+                if let Some(diagnostic) = not_binary {
+                    self.report(diagnostic);
+                    return;
+                }
                 let shown = self.show(*arg);
                 let name = self.c.show_trait(*of, &args);
                 let diagnostic = Diagnostic::error(

@@ -1,0 +1,100 @@
+//! Values as bytes: `std.binary`.
+
+import std.binary.{BinaryError, Reader, decode, encode, size}
+
+enum Kind: uint8 { case note = 0x90, case program = 0xc0, case end = 0xff }
+enum Level { case low = -1, case high = 1 }
+
+struct Head {
+  kind: Kind
+  is_last: bool
+  length: uint16
+  offset: int
+}
+struct Point { x: float32, y: float32 }
+struct Mesh { head: Head, corners: (Point, Point), level: Level, weight: float }
+struct Pair<A, B> { first: A, second: B }
+
+func why<T>(result: Result<T, BinaryError>) -> string = match result {
+  case ok(_) => "no mistake"
+  case error(e) => "${e.at}: ${e.message}"
+}
+
+test "numbers of every size, in both orders" {
+  let a: uint32 = 0x01020304
+  expect encode(a, order: .big) == [1, 2, 3, 4]
+  expect encode(a, order: .little) == [4, 3, 2, 1]
+  let b: int16 = -2
+  expect encode(b, order: .big) == [255, 254]
+  expect decode<int16>([255, 254], order: .big) == .ok(-2)
+  expect decode<int8>([128], order: .big) == .ok(-128)
+  expect decode<int>([254, 255, 255, 255], order: .little) == .ok(-2)
+  let c: int64 = -9007199254740993
+  expect decode<int64>(encode(c, order: .big), order: .big) == .ok(c)
+  expect decode<int64>(encode(c, order: .little), order: .little) == .ok(c)
+  let d: uint64 = 18446744073709551615
+  expect encode(d - 1, order: .big) == [255, 255, 255, 255, 255, 255, 255, 254]
+  expect encode(1.5, order: .big) == [0x3f, 0xf8, 0, 0, 0, 0, 0, 0]
+  expect encode(float32(1.5), order: .little) == [0, 0, 0xc0, 0x3f]
+  expect decode<float>([0xc0, 0, 0, 0, 0, 0, 0, 0], order: .big) == .ok(-2)
+  expect encode(true, order: .big) == [1]
+}
+
+test "the bits of floats" {
+  expect 1.0.to_bits() == 0x3ff0000000000000
+  expect float.from_bits(0x4000000000000000) == 2
+  expect float32(1).to_bits() == 0x3f800000
+  expect float32.from_bits(0xbf800000) == -1
+  expect (0.0 / 0.0).to_bits() == 0x7ff8000000000000
+  expect (-0.0).to_bits() == 0x8000000000000000
+}
+
+test "a struct has its fields one after the other" {
+  let head = Head(.program, is_last: true, length: 258, offset: -1)
+  let bytes = encode(head, order: .big)
+  expect bytes == [0xc0, 1, 1, 2, 255, 255, 255, 255]
+  expect decode<Head>(bytes, order: .big) == .ok(head)
+  expect encode(head, order: .little) == [0xc0, 1, 2, 1, 255, 255, 255, 255]
+  expect size<Head>() == 8
+}
+
+test "structs in structs, tuples, and an enum without a type" {
+  let mesh = Mesh(
+    Head(.end, is_last: false, length: 1, offset: 2),
+    corners: (Point(1, 2), Point(3, 4)),
+    level: .low,
+    weight: 0.1,
+  )
+  expect size<Mesh>() == 8 + 16 + 4 + 8
+  expect decode<Mesh>(encode(mesh, order: .big), order: .big) == .ok(mesh)
+  expect decode<Mesh>(encode(mesh, order: .little), order: .little) == .ok(mesh)
+  let pair = Pair(Level.high, second: (1, true))
+  expect encode(pair, order: .big) == [0, 0, 0, 1, 0, 0, 0, 1, 1]
+}
+
+test "what the bytes can't be" {
+  expect why(decode<Head>([7, 0, 0, 0, 0, 0, 0, 0], order: .big))
+    == "0: `kind` is 7, and no `Kind` has this number"
+  expect why(decode<Head>([0x90, 2, 0, 0, 0, 0, 0, 0], order: .big))
+    == "1: `is_last` is 2, and a `bool` is 0 or 1"
+  expect why(decode<Kind>([1], order: .big)) == "0: this is 1, and no `Kind` has this number"
+  expect why(decode<int>([1, 2], order: .big)) == "0: 4 bytes are expected here, and 2 are left"
+  expect why(decode<uint8>([1, 2], order: .big)) == "1: the value ends here, and 1 byte follows"
+  expect why(decode<uint8>([1, 2, 3], order: .big)) == "1: the value ends here, and 2 bytes follow"
+}
+
+test "a reader goes on where it was" {
+  var reader = Reader([2, 0, 1, 0, 2, 0, 0x90, 7], order: .little)
+  let count = reader.read<uint16>().value ?? 0
+  expect reader.items<uint16>(int(count)) == .ok([1, 2])
+  expect reader.at == 6
+  expect why(reader.items<Kind>(2)) == "7: this is 7, and no `Kind` has this number"
+  expect reader.at == 6
+  expect why(reader.read<uint32>()) == "6: 4 bytes are expected here, and 2 are left"
+  expect why(reader.items<uint32>(-1)) == "6: -1 values of 4 bytes are expected here, and 2 bytes are left"
+  reader.skip(5)
+  expect reader.left == 0
+  expect why(reader.read<bool>()) == "11: 1 byte is expected here, and 0 are left"
+  reader.at = 0
+  expect reader.read<uint8>() == .ok(2)
+}

@@ -17,6 +17,7 @@
 //! implementation; the functions are made here where needed. A refinement type uses the implementation of the type it narrows
 //! unless it has its own.
 
+mod binary;
 mod rewrite;
 mod target;
 mod traits;
@@ -182,8 +183,8 @@ struct Mono<'a> {
     origins: Origins,
     /// New ids of types without type parameters.
     closed: Vec<Option<TyId>>,
-    /// Functions made for `Comparable` and `Describable`, by type.
-    made: HashMap<(crate::TraitId, TyId), FuncId>,
+    /// Functions made for `Comparable`, `Describable` and `Binary`, by their places in the trait and the type.
+    made: HashMap<(crate::TraitId, u32, TyId), FuncId>,
     /// Implementations by trait.
     impls: Vec<Vec<usize>>,
     /// Functions of traits that change their `self`, with the trait and their number in it.
@@ -475,6 +476,7 @@ impl<'a> Mono<'a> {
             name: self.specialized(name, &params),
             generics: Vec::new(),
             cases: Vec::new(),
+            numbers: old.numbers.clone(),
             span,
         });
         let extent = self.extent_of_all(&params);

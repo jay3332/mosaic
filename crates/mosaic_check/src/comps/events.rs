@@ -33,6 +33,7 @@ impl Checker<'_> {
             name,
             generics: generics.clone(),
             cases: Vec::new(),
+            numbers: None,
             span: ast.name.span,
         });
         self.enums.push(Place {

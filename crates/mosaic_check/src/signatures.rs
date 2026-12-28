@@ -215,6 +215,8 @@ impl<'a> Checker<'a> {
                 defaults: Vec::new(),
             });
         }
+        let ty = ast.number_type.as_ref().map(|ty| self.written(ty, &scope));
+        self.program.enums[id].numbers = self.numbers_of(ast, ty);
         let mut generics = std::mem::take(&mut self.program.enums[id].generics);
         self.settle(from, &mut generics);
         self.program.enums[id].cases = cases;

@@ -2,12 +2,30 @@
 //! `number` and `from` for them.
 
 use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_ir::{IntTy, Ty, TyId};
 use mosaic_syntax::ast;
 
 use crate::checker::Checker;
 use crate::hash::Map;
 
 impl Checker<'_> {
+    /// The type and the numbers of the cases, if all have one that is right.
+    pub(crate) fn numbers_of(
+        &self,
+        of: &ast::Enum,
+        ty: Option<TyId>,
+    ) -> Option<(IntTy, Vec<i128>)> {
+        let kind = match ty.map(|ty| self.kind(ty)) {
+            None => IntTy::I32,
+            Some(Ty::Int(kind)) => *kind,
+            Some(_) => return None,
+        };
+        let numbers: Option<Vec<i128>> = of.cases.iter().map(value_of).collect();
+        numbers
+            .filter(|numbers| !numbers.is_empty())
+            .map(|numbers| (kind, numbers))
+    }
+
     /// Reports numbers that some cases lack, that stand twice, or that a case with a payload has.
     pub(crate) fn case_numbers(&mut self, of: &ast::Enum) {
         let numbered = of.cases.iter().find(|case| case.number.is_some());

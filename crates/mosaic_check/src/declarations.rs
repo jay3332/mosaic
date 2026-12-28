@@ -79,6 +79,14 @@ impl<'a> Checker<'a> {
             self.extends[block].implements = None;
             return false;
         }
+        if self.lang.binary == Some(of) && !self.modules[module].is_std {
+            let message = format!(
+                "`{trait_name}` always means the same, so no type can have its own: numbers have it, and everything that consists of them"
+            );
+            self.report(Diagnostic::error("trait.overlap", trait_span, message));
+            self.extends[block].implements = None;
+            return false;
+        }
         // Who may.
         let package = self.modules[module].package;
         let trait_module = self.traits[of].as_ref().map(|t| t.module);
@@ -610,6 +618,10 @@ impl<'a> Checker<'a> {
                     for (of, trait_args) in &param.bounds {
                         let trait_args = self.subst_all(trait_args, &args, None);
                         if self.implements(args[i], *of, &trait_args, &env) {
+                            continue;
+                        }
+                        if let Some(diagnostic) = self.not_binary(args[i], *of, spans[i], &env) {
+                            self.report(diagnostic);
                             continue;
                         }
                         let shown = self.show(args[i]);

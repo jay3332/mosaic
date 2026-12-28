@@ -1,0 +1,244 @@
+//! Numbers, structs and enums as the bytes of a file or a protocol: `decode<Head>(data, order: .big)`.
+//!
+//! The fields stand in the order of the struct, without gaps. A `bool` takes one byte, a number as many as its type says, and an enum with numbers as
+//! many as its numbers. If the format has a gap, it is a field.
+
+/// Which byte of a number comes first. There is no default, because it would be wrong for half of all formats, and nobody would notice.
+export enum ByteOrder {
+  /// The lowest byte: WAV, ZIP, BMP, and the memory of nearly every computer.
+  case little
+  /// The highest byte: PNG, JPEG, MIDI, and most protocols of the internet.
+  case big
+}
+
+/// Why bytes couldn't be read as a value.
+export struct BinaryError {
+  /// What is wrong, for people.
+  message: string
+  /// At which byte, counted from 0.
+  at: int
+}
+
+/// What takes the same number of bytes for every value: numbers, `bool`, enums with numbers, and structs and tuples of these. They have it by themselves,
+/// and nothing else can. Its functions are for this module: use `encode`, `decode` and `Reader`.
+export trait Binary {
+  /// How many bytes a value takes.
+  static func binary_size() -> int
+  /// The bytes with those of this value behind them.
+  func write_binary(out: Bytes, order: ByteOrder) -> Bytes
+  /// What is wrong with the bytes at this place, which are there.
+  static func check_binary(name: string, data: Bytes, at: int, order: ByteOrder) -> BinaryError? = none
+  /// The value at this place, once nothing is wrong with it.
+  static func read_binary(data: Bytes, at: int, order: ByteOrder) -> Self
+  /// The mistake for a number that no case has.
+  static func no_such_number(name: string, number: string, of: string, at: int) -> BinaryError? =
+    BinaryError("$name is $number, and no `$of` has this number", at)
+}
+
+/// The bytes of one value.
+export func encode<T: Binary>(value: T, order: ByteOrder) -> Bytes = value.write_binary([], order)
+
+/// The value that these bytes are, no more and no less. For one after the other there is `Reader`.
+export func decode<T: Binary>(data: Bytes, order: ByteOrder) -> Result<T, BinaryError> {
+  var reader = Reader(data, order)
+  let value = reader.read<T>()?
+  if reader.left > 0 {
+    let more = if reader.left == 1 { "1 byte follows" } else { "${reader.left} bytes follow" }
+    return .error(BinaryError("the value ends here, and $more", at: reader.at))
+  }
+  return .ok(value)
+}
+
+/// How many bytes `encode` makes of any value of a type: `size<Head>()`.
+export func size<T: Binary>() -> int = T.binary_size()
+
+/// Reads one value after the other.
+///
+/// ```mosaic
+/// var reader = Reader(file, order: .little)
+/// let head = reader.read<Head>()?
+/// let samples = reader.items<int16>(head.count)?
+/// ```
+export struct Reader {
+  /// What is read.
+  data: Bytes
+  /// Which byte of a number comes first.
+  order: ByteOrder
+  /// The next byte to read, counted from 0. It can be set, to go on somewhere else.
+  at: int = 0
+
+  /// How many bytes come after this place.
+  computed left: int = max(data.count.saturating_sub(max(at, 0)), 0)
+
+  /// The next value. After an error, the reader is still in front of it.
+  mutating func read<T: Binary>() -> Result<T, BinaryError> {
+    let from = at
+    let size = T.binary_size()
+    if from < 0 || size > left { return .error(too_short(size, left, from)) }
+    if let error = T.check_binary("this", data, from, order) { return .error(error) }
+    at = from + size
+    return .ok(T.read_binary(data, from, order))
+  }
+
+  /// The next `count` values. After an error, the reader is still in front of the first.
+  mutating func items<T: Binary>(count: int) -> Result<List<T>, BinaryError> {
+    let from = at
+    let size = T.binary_size()
+    if from < 0 || count < 0 || count > left / size {
+      return .error(BinaryError(
+        "$count values of $size bytes are expected here, and $left bytes are left",
+        at: from,
+      ))
+    }
+    var all: List<T> = []
+    for i in 0..<count {
+      let place = from + i * size
+      if let error = T.check_binary("this", data, place, order) { return .error(error) }
+      all.push(T.read_binary(data, place, order))
+    }
+    at = from + count * size
+    return .ok(all)
+  }
+
+  /// Leaves out so many bytes. If there are fewer, the next `read` says so.
+  mutating func skip(count: int) { at = at.saturating_add(count) }
+}
+
+func too_short(size: int, left: int, at: int) -> BinaryError {
+  let expected = if size == 1 { "1 byte is" } else { "$size bytes are" }
+  return BinaryError("$expected expected here, and $left are left", at)
+}
+
+// The numbers
+
+extend uint8: Binary {
+  static func binary_size() -> int = 1
+  func write_binary(out: Bytes, order: ByteOrder) -> Bytes {
+    var all = out
+    all.push(self)
+    return all
+  }
+  static func read_binary(data: Bytes, at: int, order: ByteOrder) -> uint8 = data[at]
+}
+
+extend int8: Binary {
+  static func binary_size() -> int = 1
+  func write_binary(out: Bytes, order: ByteOrder) -> Bytes = to_bits().write_binary(out, order)
+  static func read_binary(data: Bytes, at: int, order: ByteOrder) -> int8 = int8.from_bits(data[at])
+}
+
+extend bool: Binary {
+  static func binary_size() -> int = 1
+  func write_binary(out: Bytes, order: ByteOrder) -> Bytes {
+    let byte: uint8 = if self { 1 } else { 0 }
+    return byte.write_binary(out, order)
+  }
+  static func check_binary(name: string, data: Bytes, at: int, order: ByteOrder) -> BinaryError? =
+    if data[at] > 1 {
+      BinaryError("$name is ${data[at]}, and a `bool` is 0 or 1", at)
+    } else {
+      none
+    }
+  static func read_binary(data: Bytes, at: int, order: ByteOrder) -> bool = data[at] == 1
+}
+
+extend uint16: Binary {
+  static func binary_size() -> int = 2
+  func write_binary(out: Bytes, order: ByteOrder) -> Bytes {
+    let (low, high) = (byte_of(int(self)), byte_of(int(self) >> 8))
+    var all = out
+    all.push(if order == .little { low } else { high })
+    all.push(if order == .little { high } else { low })
+    return all
+  }
+  static func read_binary(data: Bytes, at: int, order: ByteOrder) -> uint16 {
+    let (first, second) = (uint16(data[at]), uint16(data[at + 1]))
+    return if order == .little { first | (second << 8) } else { (first << 8) | second }
+  }
+}
+
+extend int16: Binary {
+  static func binary_size() -> int = 2
+  func write_binary(out: Bytes, order: ByteOrder) -> Bytes = to_bits().write_binary(out, order)
+  static func read_binary(data: Bytes, at: int, order: ByteOrder) -> int16 =
+    int16.from_bits(uint16.read_binary(data, at, order))
+}
+
+extend uint32: Binary {
+  static func binary_size() -> int = 4
+  func write_binary(out: Bytes, order: ByteOrder) -> Bytes {
+    let bits = int.from_bits(self)
+    var all = out
+    if order == .little {
+      all.push(byte_of(bits))
+      all.push(byte_of(bits >> 8))
+      all.push(byte_of(bits >> 16))
+      all.push(byte_of(bits >> 24))
+    } else {
+      all.push(byte_of(bits >> 24))
+      all.push(byte_of(bits >> 16))
+      all.push(byte_of(bits >> 8))
+      all.push(byte_of(bits))
+    }
+    return all
+  }
+  static func read_binary(data: Bytes, at: int, order: ByteOrder) -> uint32 {
+    let (first, second) = (uint32(data[at]), uint32(data[at + 1]))
+    let (third, fourth) = (uint32(data[at + 2]), uint32(data[at + 3]))
+    return if order == .little {
+      first | (second << 8) | (third << 16) | (fourth << 24)
+    } else {
+      (first << 24) | (second << 16) | (third << 8) | fourth
+    }
+  }
+}
+
+extend int: Binary {
+  static func binary_size() -> int = 4
+  func write_binary(out: Bytes, order: ByteOrder) -> Bytes = to_bits().write_binary(out, order)
+  static func read_binary(data: Bytes, at: int, order: ByteOrder) -> int =
+    int.from_bits(uint32.read_binary(data, at, order))
+}
+
+extend uint64: Binary {
+  static func binary_size() -> int = 8
+  func write_binary(out: Bytes, order: ByteOrder) -> Bytes {
+    let (low, high) = (low_half(self), low_half(self >> 32))
+    return if order == .little {
+      high.write_binary(low.write_binary(out, order), order)
+    } else {
+      low.write_binary(high.write_binary(out, order), order)
+    }
+  }
+  static func read_binary(data: Bytes, at: int, order: ByteOrder) -> uint64 {
+    let first = uint64(uint32.read_binary(data, at, order))
+    let second = uint64(uint32.read_binary(data, at + 4, order))
+    return if order == .little { first | (second << 32) } else { (first << 32) | second }
+  }
+}
+
+extend int64: Binary {
+  static func binary_size() -> int = 8
+  func write_binary(out: Bytes, order: ByteOrder) -> Bytes = to_bits().write_binary(out, order)
+  static func read_binary(data: Bytes, at: int, order: ByteOrder) -> int64 =
+    int64.from_bits(uint64.read_binary(data, at, order))
+}
+
+extend float32: Binary {
+  static func binary_size() -> int = 4
+  func write_binary(out: Bytes, order: ByteOrder) -> Bytes = to_bits().write_binary(out, order)
+  static func read_binary(data: Bytes, at: int, order: ByteOrder) -> float32 =
+    float32.from_bits(uint32.read_binary(data, at, order))
+}
+
+extend float: Binary {
+  static func binary_size() -> int = 8
+  func write_binary(out: Bytes, order: ByteOrder) -> Bytes = to_bits().write_binary(out, order)
+  static func read_binary(data: Bytes, at: int, order: ByteOrder) -> float =
+    float.from_bits(uint64.read_binary(data, at, order))
+}
+
+/// The lowest 8 bits.
+func byte_of(bits: int) -> uint8 = uint8.clamped(bits & 255)
+
+func low_half(bits: uint64) -> uint32 = uint32.from((bits & 4294967295).to_int64() ?? 0) ?? 0

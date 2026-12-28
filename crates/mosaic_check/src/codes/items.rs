@@ -4,6 +4,29 @@ use super::{Entry, error, warning};
 
 pub const ENTRIES: &[Entry] = &[
     error(
+        "binary.type",
+        "This type has no fixed size in bytes",
+        "`encode`, `decode` and `Reader` of `std.binary` take what has the same size for every value: numbers, `bool`, enums with numbers, and structs and tuples of these. A text or a list has none, so formats write its length before it.",
+        r#"
+import std.binary.{encode}
+
+struct Track { id: uint32; title: string }
+
+func save(track: Track) -> Bytes = encode(track, order: .little)
+"#,
+        r#"
+import std.binary.{encode}
+
+struct Head { id: uint32; length: uint16 }
+struct Track { id: uint32; title: string }
+
+func save(track: Track) -> Bytes {
+  let title = track.title.to_bytes()
+  return encode(Head(track.id, length: uint16.clamped(title.count)), order: .little) + title
+}
+"#,
+    ),
+    error(
         "enum.number",
         "A case lacks its number, or can't have the one it has",
         "Every case of an enum has a number, or none has. Nothing is counted on, because a new case in the middle would change all numbers behind it, and with them what files and other programs mean. No number stands twice, and a case that holds something has none.",

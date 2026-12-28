@@ -76,6 +76,9 @@ impl Checker<'_> {
                 return true;
             }
         }
+        if self.lang.binary == Some(of) {
+            return self.is_binary(ty, of, env) || self.may_have_more(ty, env);
+        }
         let comparable = self.lang.comparable == Some(of);
         let describable = self.lang.describable == Some(of);
         match self.kind(ty).clone() {

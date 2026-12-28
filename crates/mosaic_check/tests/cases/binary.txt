@@ -1,0 +1,54 @@
+Values with a fixed size in bytes: `std.binary`.
+
+## what has one
+import std.binary.{BinaryError, Reader, encode, decode, size}
+enum Kind: uint8 { case a = 1, case b = 2 }
+struct Head { kind: Kind; length: uint16; at: (int, float32); is_last: bool }
+struct Pair<A, B> { first: A; second: B }
+func a(head: Head) -> Bytes = encode(head, order: .big)
+func b(data: Bytes) -> Result<Head, BinaryError> = decode<Head>(data, order: .little)
+func c(data: Bytes) -> Result<Head, BinaryError> = decode(data, order: .little)
+const d: int = size<Pair<Kind, int64>>()
+
+## the order has to be said
+import std.binary.{encode}
+func a(n: int) -> Bytes = encode(n)
+
+## what has none
+import std.binary.{encode}
+enum Way { case left, case right }
+enum Found { case nothing, case some(at: int) }
+struct Track { id: uint32; title: string }
+struct Album { best: Track; count: int }
+struct Empty {}
+func a(x: Track) -> Bytes = encode(x, order: .big)
+func b(x: Album) -> Bytes = encode(x, order: .big)
+func c(x: Way) -> Bytes = encode(x, order: .big)
+func d(x: List<int>) -> Bytes = encode(x, order: .big)
+func e(x: (int, string)) -> Bytes = encode(x, order: .big)
+func f(x: Found) -> Bytes = encode(x, order: .big)
+func g(x: Empty) -> Bytes = encode(x, order: .big)
+func h(x: int?) -> Bytes = encode(x, order: .big)
+func i(x: Length) -> Bytes = encode(x, order: .big)
+
+## a refinement type needs a check
+import std.binary.{encode}
+type Percent = int where value >= 0 && value <= 100
+func a(x: Percent) -> Bytes = encode(x, order: .big)
+
+## a private field
+import std.binary.{decode, BinaryError}
+struct Account { id: int; private balance: int }
+func a(data: Bytes) -> Result<Account, BinaryError> = decode<Account>(data, order: .big)
+
+## a type parameter needs the trait
+import std.binary.{Binary, encode}
+func a<T>(x: T) -> Bytes = encode(x, order: .big)
+func b<T: Binary>(x: T) -> Bytes = encode((x, x), order: .big)
+
+## nobody gives it to a type
+import std.binary.{Binary}
+struct Track { id: uint32 }
+struct Name { text: string }
+extend Track: Binary {}
+extend Name: Binary {}

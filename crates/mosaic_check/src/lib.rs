@@ -7,6 +7,7 @@ pub mod allow;
 mod apps;
 mod assets;
 mod background;
+mod binary;
 mod body;
 mod bounds;
 mod case_numbers;
