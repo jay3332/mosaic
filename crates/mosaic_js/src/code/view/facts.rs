@@ -8,8 +8,8 @@ use mosaic_base::{BitSet, Idx};
 use mosaic_ir::style::Constant;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Const, Expr, ExprKind, Func,
-    FuncBody, FuncId, HandlerEvent, Pattern, PatternVar, Program, ThemeId, Ty, View,
+    BlockId, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Const, Expr, ExprKind,
+    Func, FuncBody, FuncId, HandlerEvent, Pattern, PatternVar, Program, ThemeId, Ty, View,
 };
 
 use super::super::calls::{Calls, cells_of, cells_of_expr, does_something};
@@ -348,14 +348,16 @@ impl Visitor for Uses<'_> {
     }
     fn comp_use(&mut self, usage: &CompUse) {
         let from = if self.is_free { None } else { self.comp };
-        self.found.push((from, self.given(usage.comp, &usage.props)));
+        self.found
+            .push((from, self.given(usage.comp, &usage.props)));
         walk::walk_comp_use(self, usage);
     }
     fn view(&mut self, block: BlockId, view: &View) {
         // What the app or a test provides keeps its first values, and isn't among the views.
         if let View::ProvideService { value, .. } = view {
             let from = if self.is_free { None } else { self.comp };
-            self.found.push((from, self.given(value.comp, &value.props)));
+            self.found
+                .push((from, self.given(value.comp, &value.props)));
         }
         walk::walk_view(self, block, view);
     }
