@@ -1525,6 +1525,11 @@ fn what_goes_by_its_own_size() {
 }
 
 #[test]
+fn offsets_in_parts_of_the_own_size() {
+    check("own_parts.mos", include_str!("library/own_parts.mos"), "");
+}
+
+#[test]
 fn presses_that_end_early() {
     check("presses.mos", include_str!("library/presses.mos"), "");
 }
