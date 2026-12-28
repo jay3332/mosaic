@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SMALL = {**os.environ, "MOSAIC_PRELUDE": "small"}
 # What the titles of the fixes begin with that are about the library.
-WANTED = re.compile(r"import .*`std\.|import it from `std\.|import `Document`|use `Document`|write `theme \w+: Base`|write `\w+\.\w+`")
+WANTED = re.compile(r"import .*`std\.|import it from `std\.|import `Document`|use `Document`|write `theme \w+: Base`|write `(?!self\.)\w+\.\w+`")
 IMPORT = re.compile(r"(\s*)import (std\.\w+)(?:\.\{(.*)\})?(\s*)", re.S)
 ITEM = re.compile(
     r"^\s*(export )?(app|component|const|context|draw|enum|explore|extend|func|gesture|import|kernel|layout|service|struct|template|test|theme"
