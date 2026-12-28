@@ -362,7 +362,31 @@ func area(a: Point, b: Point) -> Point = a * b             // error type.operato
 func moved(a: Point) -> Point = a + 4px                    // error type.operator
 ```]
 
-No other struct has operators, and none can be declared.
+*Types of a program.* A struct, an enum or a type parameter has the operators that are declared for it (#sec("declarations-signs")). For `a + b`, and in the same way for `-`, `*`, `/`, `%`, `&`, `|` and `^`, let $A$ and $B$ be the types of the operands, each found by itself, where a refinement type counts as its base:
+
++ If a rule above, or in #sec("expressions-bits"), has the operator for $A$ and $B$, it is that.
++ Otherwise it calls the function of $A$ with this sign whose parameter is a $B$. If there is none, $B$ is a number type or `Ratio`, and exactly one function has a number type as its parameter that $B$ can be converted to, it calls that one.
++ Otherwise, if $A$ is a number type or `Ratio` and the operator is `*` or `+`, it is the previous rule with $A$ and $B$ exchanged: $n #code("*") v$ means $v #code("*") n$. $n$ is still evaluated first.
++ Otherwise it is #code-ref("type.operator").
+
+`-a` and `!a` call the function of the type of `a` with this sign and without a parameter. For a type parameter, the functions are those of its bounds.
+The operands are evaluated once, the left one first, and then the function is called. The type that is expected of the whole plays no part.
+
+A literal without a unit beside such a type has the number type that a function of the other side with this sign takes, if one does. A literal with a fraction is a `float`, or a `float32` if that is what the function takes. A name such as `.append` belongs to the type of the other side. No literal becomes a value of a declared type.
+
+#example[
+```mosaic
+struct Meters {
+  number: float
+  func +(other: Meters) -> Meters = Meters(number + other.number)
+  func *(by: float) -> Meters = Meters(number * by)
+}
+func far(a: Meters) -> Meters = a + 2 * a
+```
+```mosaic-part
+func area(a: Meters) -> Meters = a * a                    // error type.operator
+func more(a: Meters) -> Meters = a + 2                    // error type.operator
+```]
 
 === Bits and shifts <expressions-bits>
 

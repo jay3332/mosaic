@@ -351,7 +351,7 @@ func shown(title: string?) -> string = title ?? "Untitled"
     error(
         "type.operator",
         "The operator doesn't work on these types",
-        "Both sides of an operator have the same type, except that lengths and points can be multiplied by numbers. Structs of your own have no operators: give them functions. Nothing is converted on the way: write `float(count) * 1.5`. Something goes into a text by `\"$count tracks\"`, and two lists are joined with `concat`.",
+        "Both sides of an operator have the same type, except that lengths and points can be multiplied by numbers. A struct or an enum of your own has the operators that it declares: `func +(other: Money) -> Money`. Nothing is converted on the way: write `float(count) * 1.5`. Something goes into a text by `\"$count tracks\"`, and two lists are joined with `concat`.",
         r#"
 func label(count: int) -> string = "Tracks: " + count
 "#,
