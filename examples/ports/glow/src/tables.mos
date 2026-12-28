@@ -123,8 +123,7 @@ struct Notes {
     let list = (notes: List<Note>, is_picture: bool) => {
       if notes.is_empty { return [] }
       let digits = "${notes.count}".count
-      return [Line()].concat(notes.enumerated().map(entry => {
-        let (i, note) = entry
+      return [Line()].concat(notes.enumerated().map((i, note) => {
         let name = "[${i + 1}]: ".pad_start(digits + 4)
         let start = if is_picture {
           [Piece("${name}Image: ${note.text} →", Style(ink: .image_text))]

@@ -3,7 +3,8 @@
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::visit::VisitorMut;
 use mosaic_ir::{
-    BlockId, Cell, CellKind, Expr, ExprKind, FuncBody, FuncId, LocalId, Ty, TyId, TypeTable,
+    BlockId, Cell, CellKind, Expr, ExprKind, FuncBody, FuncId, LocalId, Stmt, StmtKind, Ty, TyId,
+    TypeTable,
 };
 use mosaic_syntax::ast;
 
@@ -22,6 +23,8 @@ pub(super) const ONLY_ASYNC: &str = "only a function that takes an `async` one w
 /// What the place of a lambda says about it.
 struct Shape {
     params: Vec<TyId>,
+    /// `(i, name) => …` where a function of one tuple is expected: the types of its parts. There is one parameter then.
+    parts: Option<Vec<TyId>>,
     /// The result, if it is known.
     ret: Want,
     is_async: bool,
@@ -100,6 +103,9 @@ impl<'a> Body<'_, 'a> {
                 found
             }
         };
+        if shape.parts.is_some() {
+            code = taken_apart(l, &frame, code);
+        }
         let is_wrong = shape.is_wrong
             || frame.is_wrong
             || ret == TypeTable::ERROR
@@ -151,6 +157,7 @@ impl<'a> Body<'_, 'a> {
         let expected = want.map(|w| self.c.kind(w).clone());
         let mut shape = Shape {
             params: Vec::with_capacity(l.params.len()),
+            parts: None,
             ret: None,
             is_async: l.is_async,
             is_short: false,
@@ -159,6 +166,7 @@ impl<'a> Body<'_, 'a> {
             is_work: false,
         };
         let mut wanted = None;
+        let mut is_apart = false;
         match expected {
             Some(Ty::Func {
                 is_async,
@@ -169,6 +177,9 @@ impl<'a> Body<'_, 'a> {
                 shape.ret = Some(ret).filter(|r| !matches!(self.c.kind(*r), Ty::Infer(_)));
                 if params.len() == l.params.len() {
                     wanted = Some(params);
+                } else if let Some(parts) = self.parts_for(l, &params) {
+                    wanted = Some(parts);
+                    is_apart = true;
                 } else {
                     shape.is_wrong = true;
                     self.wrong_count(l, &params, span);
@@ -264,7 +275,22 @@ impl<'a> Body<'_, 'a> {
             };
             shape.params.push(ty);
         }
+        if is_apart {
+            let whole = self.c.ty(Ty::Tuple(shape.params.clone()));
+            shape.parts = Some(std::mem::replace(&mut shape.params, vec![whole]));
+        }
         shape
+    }
+
+    /// The parts of the one tuple that a lambda gets, if it has a parameter for each of them.
+    fn parts_for(&self, l: &ast::Lambda, params: &[TyId]) -> Option<Vec<TyId>> {
+        let [one] = params else {
+            return None;
+        };
+        match self.c.kind(*one) {
+            Ty::Tuple(parts) if parts.len() == l.params.len() => Some(parts.clone()),
+            _ => None,
+        }
     }
 
     fn unknown_param(&mut self, l: &ast::Lambda, param: &ast::Param, in_call: bool) {
@@ -386,19 +412,11 @@ impl<'a> Body<'_, 'a> {
         );
         if let [one] = params
             && let Ty::Tuple(parts) = self.c.kind(*one)
-            && parts.len() == given
         {
-            let names: Vec<&str> = l.params.iter().map(|p| p.name.name.as_str()).collect();
-            let names = names.join(", ");
-            let old = self.c.text(l.body.span);
-            let start = format!("pair => {{ let ({names}) = pair");
-            let body = match (&l.body.kind, old.strip_prefix('{')) {
-                (ast::ExprKind::Block(_), Some(rest)) => format!("{start};{rest}"),
-                _ => format!("{start}; return {old} }}"),
-            };
-            diagnostic = diagnostic
-                .note(format!("it gets one tuple with {given} parts, and `let ({names}) = pair` takes it apart"))
-                .fix(FixStatus::Certain, "take one tuple", span, body);
+            let parts = parts.len();
+            diagnostic = diagnostic.note(format!(
+                "it gets one tuple with {parts} parts, and {parts} parameters take it apart"
+            ));
         } else if given < wanted {
             let mut names: Vec<&str> = l
                 .params
@@ -445,11 +463,15 @@ impl<'a> Body<'_, 'a> {
         frame.lambda = Some(span);
         frame.sync_wanted = shape.sync_wanted;
         frame.is_work = shape.is_work;
-        frame.params = l.params.len() as u32;
+        frame.params = shape.params.len() as u32;
         // It runs later, when states can have other values. Variables keep theirs.
         self.states_changed();
         let code = self.scoped(|b| {
-            for (param, ty) in l.params.iter().zip(&shape.params) {
+            if shape.parts.is_some() {
+                b.temporary(shape.params[0], span);
+            }
+            let types = shape.parts.as_ref().unwrap_or(&shape.params);
+            for (param, ty) in l.params.iter().zip(types) {
                 if param.name.name == crate::syms::sym().underscore {
                     b.temporary(*ty, param.name.span);
                 } else {
@@ -468,6 +490,7 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn waiting_code(&mut self, block: &'a ast::Block, handler: Brings) -> Expr {
         let shape = Shape {
             params: Vec::new(),
+            parts: None,
             ret: Some(TypeTable::VOID),
             is_async: true,
             is_short: false,
@@ -750,6 +773,37 @@ impl<'a> Body<'_, 'a> {
         frame.uses.push((Mention::Func(id), span));
         id
     }
+}
+
+/// The code of a lambda that gets one tuple, with its parts in the variables that come after it.
+fn taken_apart(l: &ast::Lambda, frame: &Frame, code: Expr) -> Expr {
+    let (whole, span) = (&frame.locals[LocalId(0)], code.span);
+    let mut stmts = Vec::with_capacity(l.params.len() + 1);
+    for (i, param) in l.params.iter().enumerate() {
+        if param.name.name == crate::syms::sym().underscore {
+            continue;
+        }
+        let part = LocalId(i as u32 + 1);
+        let at = param.name.span;
+        let tuple = Expr::new(ExprKind::Local(LocalId(0)), whole.ty, at);
+        let kind = ExprKind::Field(Box::new(tuple), i as u32);
+        let value = Expr::new(kind, frame.locals[part].ty, at);
+        stmts.push(Stmt {
+            kind: StmtKind::Let(part, value),
+            span: at,
+        });
+    }
+    let ty = code.ty;
+    let value = if ty == TypeTable::VOID {
+        stmts.push(Stmt {
+            kind: StmtKind::Expr(code),
+            span,
+        });
+        None
+    } else {
+        Some(Box::new(code))
+    };
+    Expr::new(ExprKind::Block(stmts, value), ty, span)
 }
 
 /// Gives locals their new numbers.
