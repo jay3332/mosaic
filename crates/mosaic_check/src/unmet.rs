@@ -48,6 +48,7 @@ impl Checker<'_> {
                 func.name == "until"
                     && matches!(self.funcs[*id].owner, Owner::Module)
                     && self.is_std_func(*id)
+                    && self.modules[self.funcs[*id].module].path == "core.tasks"
             })
             .map(|(id, _)| id)
         };
@@ -88,7 +89,7 @@ impl Checker<'_> {
                 let kind = &cells.raw[cell].kind;
                 !matches!(kind, CellKind::Service(id, _) if self.is_clock(*id))
             };
-            if func.reads.iter().any(|cell| changes(cell)) {
+            if func.reads.iter().any(changes) {
                 return None;
             }
         }

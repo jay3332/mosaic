@@ -8,9 +8,9 @@
 #include "inst.h"
 #include "json.h"
 #include "map.h"
+#include "work.h"
 #if defined(MOS_LIBRARY)
 #include "library.h"
-#include "work.h"
 #endif
 #if defined(MOS_TESTS)
 #include "test.h"
