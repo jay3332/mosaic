@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-28 20:37 UTC
+Updated: 2026-12-28 21:00 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -18,10 +18,17 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 ### For the ninth machine
 - The fix for an unknown `nme` beside a state `name` also adds `import std.paths.{name}` (case *events, what can't be bound*).
 - The order of a `watch` on a context. Chapter 14 says that `consume` of a context has what the provider's expression gives now. So with `provide level = n { … }` a `watch level` is due in the first round after `n` has changed. Native programs do that. The interpreter and pages set contexts only when the views are updated, one round later. This is close to `view-names`, so nothing was changed here.
-- In `mosaic_fuzz`, `random_programs_have_no_wrong_value` of `facts` finds no wrong value any more, but program 52 is refused though it is right: `read1()` in line 53, after a function value in the same statement has changed `stock2`.
 
 ### Repaired here since then, so that nobody does it again
 - On pages, what a `provide` in a view gives to a service never followed its changes: `provide shop = Store(size: n * 10)` kept the first size, and `Menu` the first `has_icons`. It was also computed when nobody needed the service. Both are right now, and `provided_service_follows.mos` in the corpus asks for it.
+- In native programs (each with a program in the corpus):
+  - A service computed its values before it told its followers of a change, also those that nobody would ask for. So `if shop.stock > 0 { shop.price_of_each }` stopped the program when the stock was 0. Followers now ask for a value whose computation can stop, and the others are still compared first.
+  - With more than 30 computed values in a service, or more than 30 provided contexts in a component, some showed old values: they share a bit, and the first one took it away from all.
+  - A service that somebody consumes and nobody reads wasn't made, and so its `mount` and `watch` never ran.
+  - The value of a `provide` that nobody reads wasn't evaluated, also if it stops the program.
+  - The arguments of an event that nobody listens to weren't evaluated.
+  - The C didn't compile when an `async computed` had a computed tuple or struct as its input, and with views more than seven levels deep in one component.
+- The test of the corpus only ran C for programs without views. It builds native apps now, too.
 - In native programs, a function in the condition of a view read what the branch had before, and not what the pattern gave (`patterns_and_functions.mos`). A function in a key could make C that doesn't compile (`keys_and_functions.mos`), and the guard of an arm with variables of its own could stop the compiler (`guards_with_variables.mos`). `mosaic_c/src/early.rs` changes these before the views are written.
 - On pages, an `async computed` missed changes of what its text names if the optimizer had found out that nothing needs it, as the value behind `??` (`named_but_not_needed.mos`).
 - On pages, a service was made when somebody used it for the first time, also if its states begin with what another service or a property has. They began with later values then. It is made with who consumes it now (`service_starts_with_its_user.mos`).
