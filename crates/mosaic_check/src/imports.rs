@@ -261,6 +261,13 @@ impl<'a> Checker<'a> {
         } else {
             let names = self.modules[target].names.iter();
             let names = names.filter(|(_, e)| e.exported && e.import.is_none());
+            // What the same line imports already isn't meant.
+            let written = match &item.kind {
+                ItemKind::Import(import) => import.names.as_deref().unwrap_or_default(),
+                _ => &[],
+            };
+            let names =
+                names.filter(|(name, _)| !written.iter().any(|one| one.name.name == **name));
             let mut names: Vec<&str> = names.map(|(name, _)| name.as_str()).collect();
             names.sort_unstable();
             if let Some(better) = crate::text::similar(name.name.as_str(), names.iter().copied()) {

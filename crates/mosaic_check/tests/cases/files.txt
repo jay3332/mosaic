@@ -267,6 +267,13 @@ export func area(size: int) -> int = size * size
 >>   note: here, `area` is the function of `Room`, which hides the one from `requests`
 >>   fix (likely): call `requests.area`, with `import requests`: 2:1 `` -> `import requests\n`, 13:24 `area` -> `requests.area`
 
+## a name that is imported beside the wrong one
+import tracks.{encode_items, decode_items}
+func f() -> int = encode_items()
+// file: tracks.mos
+export func encode_items() -> int = 1
+>> import.unknown_item 1:30 `decode_items`: the module `tracks` has no item `decode_items`
+
 ## names that have moved to another module
 // file: main.mos
 import tracks.{Track}
