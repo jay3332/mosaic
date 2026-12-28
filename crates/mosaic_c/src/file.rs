@@ -265,6 +265,7 @@ impl<'a> Pieces<'a> {
             Item::MapAsync(ty) => cx.define_map_async(self, ty),
             Item::First(ty) => cx.define_first(self, ty),
             Item::Work(ty) => cx.define_work(self, ty),
+            Item::WorkMark(func) => cx.define_work_mark(self, func),
             Item::ResultDrop(ty) => {
                 if self.shared.insert(cx.result_drop_name(ty)) {
                     cx.define_result_drop(self, ty);
@@ -469,6 +470,7 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
         problems: pieces.problems,
         header: None,
         card: None,
+        threads: !cx.apart.is_empty(),
     }
 }
 
@@ -550,6 +552,7 @@ fn assemble_parts(
         problems,
         header: None,
         card: None,
+        threads: !cx.apart.is_empty(),
     }
 }
 
@@ -590,6 +593,17 @@ fn finish(cx: &Cx, paths: &[String], name: &str, text: &str) -> String {
     out.push_str(
         "// Made by the Mosaic compiler. Changes are lost.\n#include \"mosaic/program.h\"\n",
     );
+    let of_works = [
+        "mos_background",
+        "mos_work_kind",
+        "mos_mark_",
+        "mos_say(",
+        "mos_late",
+        "mos_may_go_on(",
+    ];
+    if of_works.iter().any(|name| text.contains(name)) {
+        out.push_str("#include \"mosaic/work.h\"\n");
+    }
     if text.contains("mos_lanes16_") {
         out.push_str("#include \"mosaic/lanes.h\"\n");
     }

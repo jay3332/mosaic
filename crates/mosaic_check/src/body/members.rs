@@ -375,6 +375,16 @@ impl<'a> Body<'_, 'a> {
                 };
                 Target::Value(Expr::new(kind, ty, name.span))
             }
+            None if let Some(func) = self.c.beside_service(id, name.name) => {
+                if let Some(def) = self.c.funcs[func].def {
+                    self.c.index.refer(name.span, def);
+                }
+                Target::Func {
+                    func,
+                    known: Vec::new(),
+                    this: None,
+                }
+            }
             None => {
                 let own = service.place.module == self.env.module;
                 let names = service

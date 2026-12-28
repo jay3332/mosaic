@@ -302,6 +302,7 @@ impl Lower {
             windows,
             routes,
             on_stop: None,
+            is_command: false,
             provides,
             span,
         });

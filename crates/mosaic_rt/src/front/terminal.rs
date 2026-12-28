@@ -77,7 +77,7 @@ impl Program {
             }
             Wish::Copy { ticket, text } => {
                 cx.write_clipboard(&text);
-                ops::finish(ticket, &Answer::Done(true));
+                ops::finish(ticket, Answer::Done(true));
             }
             Wish::Paste(ticket) => {
                 let request = cx.read_clipboard();
@@ -93,7 +93,7 @@ impl Program {
                 ticket, text, url, ..
             } => {
                 cx.write_clipboard(&services::shared_text(&text, &url));
-                ops::finish(ticket, &Answer::Shared(Sharing::Copied));
+                ops::finish(ticket, Answer::Shared(Sharing::Copied));
             }
             // Nobody can be asked for a file here.
             wish @ (Wish::Choose { .. } | Wish::SaveAs { .. }) => services::refuse(&wish),
@@ -192,7 +192,7 @@ impl App for Program {
                 let at = self.pastes.iter().position(|paste| paste.0 == request);
                 let waits = at.map(|at| self.pastes.swap_remove(at).1);
                 match waits {
-                    Some(Some(ticket)) => ops::finish(ticket, &Answer::Text(text)),
+                    Some(Some(ticket)) => ops::finish(ticket, Answer::Text(text)),
                     Some(None) => {
                         let text = mosaic_scene::Str::new(&text.unwrap_or_default());
                         turns::input(0, Input::Paste(text));

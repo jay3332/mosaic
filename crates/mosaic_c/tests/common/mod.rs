@@ -142,6 +142,15 @@ pub const WAYS: &[Way] = &[
     },
 ];
 
+/// With the sanitizer that finds races. It needs more memory than some computers give a program.
+pub const RACES: Way = Way {
+    name: "clang with threads checked",
+    command: "clang -fsanitize=thread -DCHECKED",
+    optimize: Optimize::Balanced,
+    sanitize: false,
+    develop: false,
+};
+
 impl Way {
     fn is_for_arm(&self) -> bool {
         self.command.starts_with("aarch64")
@@ -462,7 +471,8 @@ fn run_program(way: &Way, path: &Path, count: usize, cancel_at: f64) -> Vec<Ran>
                 "ASAN_OPTIONS",
                 "detect_leaks=0:allocator_may_return_null=1:max_allocation_size_mb=256",
             )
-            .env("UBSAN_OPTIONS", "print_stacktrace=1");
+            .env("UBSAN_OPTIONS", "print_stacktrace=1")
+            .env("TSAN_OPTIONS", "allocator_may_return_null=1");
         let done = when_nobody_writes_it(|| command.output()).expect("the program runs");
         let mut text = done.stdout.as_slice();
         let start = all.len();

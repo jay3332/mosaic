@@ -1,0 +1,170 @@
+// Works in the background on real threads, for `threads.rs`: a component `Run0` and so on shows a function `case0` and so on.
+
+struct Row { name: string, tags: List<string>, more: Map<string, List<int>>, note: string? }
+enum Shape {
+  case dot
+  case line(string, List<float>)
+  case group(List<Shape>)
+}
+struct Tree { value: string, left: Tree?, right: Tree? }
+
+func rows(count: int) -> List<Row> = (0..<count).map(i => Row(name: "row number $i", tags: ["tag ${i % 7}", "é$i"], more: ["a$i": [i, i + 1], "b": []], note: if i % 3 == 0 { "note $i" } else { none }))
+
+func told(row: Row) -> string = "${row.name} ${row.tags.join("+")} ${row.more.count} ${row.note ?? "-"}"
+
+func tree(depth: int, name: string) -> Tree? = if depth == 0 { none } else { Tree(value: name, left: tree(depth - 1, "${name}l"), right: tree(depth - 1, "${name}r")) }
+
+func size(tree: Tree?) -> int {
+  let tree = tree else { return 0 }
+  return tree.value.count + size(tree.left) + size(tree.right)
+}
+
+func ink(shape: Shape) -> float = match shape {
+  case dot => 1
+  case line(name, at) => at.fold(float(name.count), (sum, x) => sum + x)
+  case group(all) => all.fold(0.0, (sum, s) => sum + ink(s))
+}
+
+func busy(n: int) -> int = (0..<n).fold(7, (h, i) => (h * 31 + i) % 1000003)
+
+// A value goes in and comes out, and everything in it has owners here and there.
+async func case0() needs { } {
+  let all = rows(300)
+  let texts = await in_background(() => all.map(told))
+  print("${texts.count} ${texts[17]} ${all[17].name}")
+  let same = await in_background(() => all)
+  print("${same == all} ${same[299].tags.join("+")}")
+  print("done")
+}
+
+// The window goes on with the value that three threads read, and changes it.
+async func changed(given: List<Row>) -> List<Row> needs { } {
+  var all = given
+  for i in 0..<all.count {
+    all[i].tags.push("new")
+    all[i].name = "changed"
+  }
+  all.push(all[0])
+  return all
+}
+
+async func case1() needs { } {
+  let all = rows(200)
+  let (a, b, c, d) = await (
+    in_background(() => all.map(r => r.tags.count + r.name.count).fold(0, (a, b) => a + b)),
+    in_background(() => all.filter(r => r.note != none)),
+    in_background(() => all.map(r => r.more["b"] ?? [1]).count),
+    changed(all),
+  )
+  print("$a ${b.count} ${b[1].name} ${b[1].tags.join("+")} $c")
+  print("${d.count} ${d[3].tags.join("+")} ${d[200].name} ${all[3].tags.join("+")}")
+  print("done")
+}
+
+// What a work prints comes with its value.
+async func case2() needs { } {
+  print("before")
+  let n = await in_background(() => {
+    print("in the work")
+    let name = "a text ${busy(1000)}"
+    print(name)
+    return name.count
+  })
+  print("$n")
+  print("done")
+}
+
+async func case3() needs { } {
+  let xs = [1, 2, 3]
+  let at = 7
+  print("before")
+  let x = await in_background(() => {
+    print("this comes before it stops")
+    return xs[at]
+  })
+  print("$x never")
+}
+
+async func case4() needs { } {
+  let name = "é and more"
+  let x = await in_background(() => { if name.count > 3 { panic("too long: $name") }; return 1 })
+  print("$x never")
+}
+
+// Types with themselves in them, sets, and payloads.
+async func case5() needs { } {
+  let t = tree(10, "t")
+  let shape = Shape.group([.dot, .line("a line", [1, 2.5]), .group([.line("another", []), .dot])])
+  let names: Set<string> = ["one", "two", "three"]
+  let (s, i, n) = await (in_background(() => size(t)), in_background(() => ink(shape)), in_background(() => names.to_list().sorted()))
+  print("$s ${size(t)} $i ${n.join("+")}")
+  let made = await in_background(() => tree(9, "new"))
+  print("${size(made)} ${made?.left?.value ?? "?"}")
+  let bigger = await in_background(() => Shape.group([shape, shape, .line("$i", [1])]))
+  print("${ink(bigger)} ${ink(shape)}")
+  print("done")
+}
+
+// Function values that a work makes for itself.
+async func case6() needs { } {
+  let factor = 3
+  let words = ["b", "a", "c"]
+  let out = await in_background(() => {
+    let times = (x: int) => x * factor
+    let all = [times, (x: int) => x + words.count]
+    return words.sorted().map(w => "$w${all.map(f => f(5)).fold(0, (a, b) => a * 100 + b)}")
+  })
+  print(out.join("+"))
+  print("done")
+}
+
+// Many, more than run at once.
+async func case7() needs { } {
+  let all = rows(40)
+  let sums = await (0..<100).map(i => i).map_async(async i => await in_background(() => busy(500 + i) + all[i % 40].name.count))
+  print(sums.map(x => "$x").join("+"))
+  print("done")
+}
+
+// The last owner of what went in is the work.
+async func total(all: List<Row>) -> int needs { } = await in_background(() => all.map(r => told(r).count).fold(0, (a, b) => a + b))
+
+async func case8() needs { } {
+  print("${await total(rows(500))}")
+  print("done")
+}
+
+// Two after the other, with what the first made.
+async func case9() needs { } {
+  var now = rows(50)
+  for round in 0..<20 {
+    let before = now
+    now = await in_background(() => before.map(r => Row(name: "${r.name}$round", tags: r.tags, more: r.more, note: r.note)))
+    now[round].tags.push("$round")
+  }
+  print(told(now[4]))
+  print("${now.map(r => r.name.count + r.tags.count).fold(0, (a, b) => a + b)}")
+  print("done")
+}
+
+// What takes long, and values that nobody knows any more when the program goes on.
+async func case10() needs { } {
+  let all = rows(100)
+  for i in 0..<8 {
+    let (a, b) = await (in_background(() => all.map(r => "${r.name} $i")), in_background(() => busy(20000 * i)))
+    if i == 7 { print("${a[99]} $b") }
+  }
+  print("done")
+}
+
+export component Run0 { mount { await case0() } }
+export component Run1 { mount { await case1() } }
+export component Run2 { mount { await case2() } }
+export component Run3 { mount { await case3() } }
+export component Run4 { mount { await case4() } }
+export component Run5 { mount { await case5() } }
+export component Run6 { mount { await case6() } }
+export component Run7 { mount { await case7() } }
+export component Run8 { mount { await case8() } }
+export component Run9 { mount { await case9() } }
+export component Run10 { mount { await case10() } }

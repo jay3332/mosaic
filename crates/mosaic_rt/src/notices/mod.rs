@@ -93,6 +93,10 @@ fn all_features<'a>(features: &[&'a str]) -> Vec<&'a str> {
     if features.contains(&"images") {
         all.extend(["png", "jpeg", "webp", "gif", "svg"]);
     }
+    // It takes the same crates along.
+    if features.contains(&"command-line") {
+        all.push("terminal");
+    }
     all
 }
 
@@ -182,6 +186,16 @@ mod tests {
         assert!(shaped.contains(&"harfrust".into()) && shaped.contains(&"accesskit".into()));
         assert!(!shaped.contains(&"windows-sys".into()));
         assert!(names("x86_64-pc-windows-msvc", &["desktop"]).contains(&"windows-sys".into()));
+    }
+
+    /// Without `mosaic_tui`, nothing would need this one.
+    #[test]
+    fn programs_for_the_command_line_have_all_of_theirs() {
+        for target in ["linux", "windows", "macos"] {
+            let line = names(target, &["command-line"]);
+            assert_eq!(line, names(target, &["terminal", "command-line"]));
+            assert!(line.contains(&"unicode-bidi".into()), "{line:?}");
+        }
     }
 
     #[test]

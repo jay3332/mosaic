@@ -450,7 +450,7 @@ extern "C" fn fake_wait(ms: f64) {
         });
         let some_came = !frames.is_empty();
         for wait in frames {
-            ops::finish(wait.ticket, &Answer::Frame(now - wait.since));
+            ops::finish(wait.ticket, Answer::Frame(now - wait.since));
         }
         if some_came {
             fake_layout();

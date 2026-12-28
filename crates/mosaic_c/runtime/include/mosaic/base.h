@@ -67,6 +67,9 @@ typedef uint32_t mos_at;
 // allocator needs no headers of its own. Blocks are aligned for `double` and pointers.
 
 void *mos_alloc(size_t size); // never null: stops the program when there is no memory
+// A block of zeros for something large, which every thread can make, also where the core has only one. Null when there is no memory, and in tests
+// that count blocks. `mos_free` takes it back, on the thread of the program.
+void *mos_alloc_aside(size_t size);
 void *mos_realloc(void *block, size_t old_size, size_t size);
 void mos_free(void *block, size_t size);
 
@@ -114,7 +117,10 @@ MOS_INLINE bool mos_mark(const void *block) {
   return true;
 }
 
-// Must be the last thing of the runtime that a thread calls: gives its free blocks to the others.
+// The thread that called `mos_start`.
+extern MOS_PER_THREAD bool mos_is_main;
+
+// Gives the free blocks of a thread to the others. A thread calls it before it ends or rests, and can go on afterwards.
 void mos_thread_ends(void);
 #else
 #define MOS_PER_THREAD
@@ -282,6 +288,17 @@ void mos_stack_ends(const char *end); // says it for the thread that calls
   MOS_LOCAL bool Name(T x) { return condition(x); }
 #else
 #include <setjmp.h>
+#if defined(MOS_THREADS)
+// A stop on another thread is kept, and the program stops when the work arrives.
+typedef struct mos_stop_kept {
+  jmp_buf goal;
+  const char *code;
+  char *message; // made with malloc
+  size_t bytes;
+  mos_at at;
+} mos_stop_kept;
+extern MOS_PER_THREAD mos_stop_kept *mos_stop_keeps; // null where a stop ends the program
+#endif
 extern MOS_PER_THREAD jmp_buf *mos_trying; // where a stop goes on; null when it ends the program
 #define MOS_TRY(Name, T, condition) \
   MOS_LOCAL bool Name(T x) { \

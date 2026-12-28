@@ -20,6 +20,7 @@ typedef struct mos_foreign_data {
   struct mos_foreign_data **above; // those that it keeps, and behind them those at the top
   uint32_t above_count, top_count, above_room;
   bool is_marked; // while one above it is closed
+  struct mos_foreign_data *next; // the same
 } *mos_foreign;
 
 mos_foreign mos_foreign_new(void *handle, void (*close)(void *handle)); // `handle` isn't null
@@ -43,6 +44,14 @@ MOS_INLINE void mos_foreign_set(mos_foreign *slot, mos_foreign value) {
 void *mos_foreign_get(mos_foreign f, mos_at at); // stops when it is closed, and waits until no other thread has it
 // The same, for the function that closes it: from now on it is closed, and so are those below it, the newest first.
 void *mos_foreign_take(mos_foreign f, mos_at at);
+#if defined(MOS_THREADS)
+// Works in the background on other threads. One that can call foreign functions has a line of its own, for the handles that it makes, and the lines at
+// the top of those that it gets, so nobody else uses one of them until it has ended.
+extern MOS_PER_THREAD uint64_t mos_work_line; // one of the work which runs on this thread, or 0
+uint64_t mos_foreign_new_line(void); // only on the thread of the program, as the next one
+#endif
+struct mos_pack;
+void mos_foreign_lines(mos_foreign f, struct mos_pack *lines); // adds those at the top of a handle, and makes them if there are none yet
 void mos_foreign_end(void); // at the end of the program: closes all that are open, the newest first
 
 const char *mos_foreign_text(mos_str s, mos_at at); // for C, with a zero at its end: stops when there is one in it

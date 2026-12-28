@@ -4,6 +4,7 @@ mod agents;
 mod bind;
 mod build;
 mod check;
+mod command_line;
 mod common;
 mod depend;
 mod diff;

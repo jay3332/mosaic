@@ -1,6 +1,6 @@
 # How far Mosaic reaches: command line, devices, phones, games
 
-**A direction of December 2026. Nothing is built**, except for what it calls "today". Jay asked for these goals: programs for the command line with parts in the terminal, small devices down to microcontrollers, games in 2D and 3D from an official library, and phones as complete as with Flutter. What follows from that was worked out here in one go, from the code and the other designs, without trials. Numbers called *goals* aren't measurements. The examples pass `mosaic check` with stand-ins for what is new: `std.cli`, `game` and the setting `run`. Whoever builds a part begins with its first step, which finds out whether the rest holds.
+**A direction of December 2026. Nothing is built**, except for what it calls "today" and the first step of the command line. Jay asked for these goals: programs for the command line with parts in the terminal, small devices down to microcontrollers, games in 2D and 3D from an official library, and phones as complete as with Flutter. What follows from that was worked out here in one go, from the code and the other designs, without trials. Numbers called *goals* aren't measurements. The examples pass `mosaic check` with stand-ins for what is new: `std.cli`, `game` and the setting `run`. Whoever builds a part begins with its first step, which finds out whether the rest holds.
 
 - [In short](#in-short)
 - [1 What stays as it is](#1-what-stays-as-it-is)
@@ -35,7 +35,7 @@ A language that promises all of this and does nothing of it well is worth less t
 
 ## 2 The command line
 
-**Today** a program can't read its arguments, can't read from a pipe and can't choose its exit code. Terminal programs paint the whole window. The [approved design](low-level.md#5-the-system-and-memory-that-isnt-yours) has `app Lines { run = main }`, where `main` takes the arguments as texts and gives the exit code.
+**Today** `run`, `cli.parse` and the service `cli` work as described here, with `mosaic run` and in built programs: see the [guide](../guide/21-command-line.md). What is missing are the views below the prompt. Terminal programs paint the whole window. The [approved design](low-level.md#5-the-system-and-memory-that-isnt-yours) has `app Lines { run = main }`, where `main` takes the arguments as texts and gives the exit code.
 
 **Typed arguments** come on top, in `std.cli`, because every tool needs help texts, wrong values and spelling mistakes handled, and everyone writes them differently:
 
@@ -75,7 +75,7 @@ async func main(args: List<string>) -> int needs { cli, files } {
 
 - A field without a value is an argument by position, one with a value an option, `--over 20`. The comments are the help, `--help` shows it, and an enum with values in its cases is a set of subcommands.
 - `cli.parse` reads the struct as `json.decode` does, so nothing new is needed in the language. It has written the help or the mistake already when it gives a code to end with: 0 after `--help`, 2 after a mistake, with the nearest name that exists.
-- `cli` is a service, so a test puts another one in its place. It also has `print`, `complain` for standard error, `input` (a line, or all of a pipe), `is_terminal`, and colors that go away in a pipe.
+- `cli` is a service, so a test puts another one in its place. It also has `print`, `complain` for standard error, `line` and `input` (all of a pipe), `is_terminal`, and colors that go away in a pipe.
 
 **Views below the prompt.** Between two lines of a tool, a component can ask or show something, and then becomes lines of the history:
 

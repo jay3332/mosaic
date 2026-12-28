@@ -21,9 +21,9 @@ Mistakes are made in two ways: from the tables `src/mistake/rules_*.txt`, in whi
 ## Command
 
 ```sh
-cargo run --release -p mosaic_fuzz -- run pure --count 10000
-cargo run --release -p mosaic_fuzz -- show ui 42
-cargo run --release -p mosaic_fuzz -- shrink pure 42
+cargo run --profile fuzz -p mosaic_fuzz -- run pure --count 10000
+cargo run --profile fuzz -p mosaic_fuzz -- show ui 42
+cargo run --profile fuzz -p mosaic_fuzz -- shrink pure 42
 ```
 
 Without arguments it lists everything. `run` ends with 0 if nothing was found; otherwise it lists each kind of finding once, with how often it came and the first seed. `--shrink` makes these programs small, and `--save folder` writes them as files for the corpus. `--size`, `--depth`, `--mixing` and `--stops` say how large programs are and how much is in them; `--only` and `--without` choose features, whose names are in `make::Features`.
@@ -31,7 +31,7 @@ Without arguments it lists everything. `run` ends with 0 if nothing was found; o
 `hunt` does the same as `run` with as many processes as the machine has cores, for hours. A program can end its process, by asking for all memory for example; then the programs of that process are looked at again in halves until one is left. Each new kind of finding is told at once, and every minute how many programs there were since the last one:
 
 ```sh
-cargo run --release -p mosaic_fuzz -- hunt ui --from 1000000 --count 1000000 --memory 6
+cargo run --profile fuzz -p mosaic_fuzz -- hunt ui --from 1000000 --count 1000000 --memory 6
 ```
 
 A mistake that random programs come upon all the time hides others. Until it is corrected, its feature can be left out with `--without`. What is known to be wrong is in `corpus/open`.
@@ -67,7 +67,7 @@ These need the features `js` and `c` of the crate, and run only when they are na
 | `js`, `js-dev` | JavaScript of a release and for development, in Node |
 | `page`, `page-dev` | The same for programs with an interface: a page of a release and for development, whose test clicks and types in a small stand-in for a browser |
 | `c` | C of a release, built by clang with checks of memory and of what C leaves undefined; blocks that nobody frees are found too |
-| `c-gcc`, `c-dev` | C of a release by GCC, and C for development by clang |
+| `c-gcc`, `c-dev`, `c-apart` | C of a release by GCC, C for development by clang, and a release in which the program runs as a work in the background, on a thread of its own |
 
 The program for `c` is the core of the runtime with the stand-ins of its own tests for a screen, and with one for texts in English (`compare/english.c`): the part of the runtime that is written in Rust isn't needed.
 
@@ -76,8 +76,8 @@ All but `page` run programs without an interface. The generators can say what th
 `page` compares what a program does: what it prints, the texts in it, what a screen reader is told, and how it stops. The stand-in is `crates/mosaic_js/runtime/dom`. It doesn't lay out, so the programs of such a run never print where something is and how large, and are others than without `page`. How a page looks is a question for the tests in a real browser.
 
 ```sh
-cargo run --release -p mosaic_fuzz --features js,c -- run pure --count 10000 --parts interp,js,c
-cargo run --release -p mosaic_fuzz --features js -- run ui --count 1000 --parts interp,page
+cargo run --profile fuzz -p mosaic_fuzz --features js,c -- run pure --count 10000 --parts interp,js,c
+cargo run --profile fuzz -p mosaic_fuzz --features js -- run ui --count 1000 --parts interp,page
 ```
 
 ## Adding a backend

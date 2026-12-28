@@ -1,0 +1,246 @@
+//! Programs for the command line: their arguments, what goes through a pipe, and how they end.
+//!
+//! ```mosaic
+//! import std.cli.{cli}
+//!
+//! app Count { run = main }
+//!
+//! /// Counts the lines that it reads.
+//! struct Options {
+//!   /// Leaves out empty lines
+//!   filled: bool = false
+//! }
+//!
+//! async func main(args: List<string>) -> int needs { cli } {
+//!   let options = match cli.parse<Options>(args) {
+//!     case ok(options) => options
+//!     case error(code) => return code
+//!   }
+//!   var count = 0
+//!   while let line = await cli.line() {
+//!     if !options.filled || line != "" { count += 1 }
+//!   }
+//!   cli.print("$count")
+//!   return 0
+//! }
+//! ```
+
+import core.cli_options.{Shape, Stop, read, written}
+
+/// Colors that every terminal has. Which red it is, the person has chosen.
+export enum Ink {
+  case red
+  case green
+  case yellow
+  case blue
+  case magenta
+  case cyan
+  /// For what matters less.
+  case gray
+}
+
+/// What a program for the command line has around it.
+export service cli {
+  /// What was written after the name of the program. `main` gets the same.
+  computed arguments: List<string> = given().drop(1)
+  /// How the program was called, without folders, for messages: `names`.
+  computed name: string = given().first ?? "program"
+  /// Whether somebody sees the output at once. It is `false` when the output goes into a file or a pipe.
+  computed is_terminal: bool = fact(.output_is_terminal)
+  /// Whether the input is somebody at a keyboard, and not a file or a pipe.
+  computed is_typed: bool = fact(.input_is_terminal)
+
+  /// Writes a line to the output.
+  func print(text: string) { put("$text\n", false) }
+  /// Writes a text to the output, without a line break after it.
+  func write(text: string) { put(text, false) }
+  /// Writes a line to where mistakes go, which is seen also when the output goes into a file or a pipe.
+  func complain(text: string) { put("$text\n", true) }
+
+  /// The next line of the input, without its line break. `none` at the end.
+  ///
+  /// ```mosaic
+  /// while let line = await cli.line() { cli.print(line.upper()) }
+  /// ```
+  async func line() -> string? {
+    while next >= lines.count {
+      let more = await chunk()
+      // Meanwhile somebody else may have got one, or left some.
+      if let more = more {
+        lines = lines.drop(next).concat(more.trim_suffix("\n").split("\n"))
+        next = 0
+      } else if next >= lines.count {
+        return none
+      }
+    }
+    next += 1
+    return lines[next - 1].trim_suffix("\r")
+  }
+  /// All of the input that wasn't read yet. Bytes that aren't UTF-8 become U+FFFD.
+  async func input() -> string {
+    var parts: List<string> = []
+    if next < lines.count { parts.push("${lines.drop(next).join("\n")}\n") }
+    lines = []
+    next = 0
+    while let more = await chunk() { parts.push(more) }
+    return parts.join("")
+  }
+
+  /// A text in a color, or bold. It stays plain where nobody could see that: in a pipe or a file, in a terminal without colors, and when
+  /// `NO_COLOR` is set. For `complain`, write `for_complaint: true`, because its lines may go elsewhere.
+  func styled(text: string, ink: Ink? = none, bold: bool = false, for_complaint: bool = false) -> string {
+    let codes = (if bold { ["1"] } else { [] }).concat(if let ink = ink { [code_of(ink)] } else { [] })
+    if codes.is_empty || !fact(if for_complaint { .errors_have_colors } else { .output_has_colors }) {
+      return text
+    }
+    return "\u{1b}[${codes.join(";")}m$text\u{1b}[0m"
+  }
+
+  /// Everything that was written to the output so far, in a test with a [TestCli]. Elsewhere nobody keeps it, and it is empty.
+  computed written: string = ""
+  /// The same for what `complain` has written.
+  computed complaints: string = ""
+
+  /// Ends the program with this code when `main` has given it. A program doesn't call it.
+  func end(code: int) {
+    finish(if code >= 0 && code <= 255 { code } else { 1 })
+  }
+
+  /// What was read and not given out yet.
+  private state lines: List<string> = []
+  private state next: int = 0
+
+  /// The name of the program, and its arguments.
+  private intrinsic func given() -> List<string>
+  private intrinsic func fact(about: Fact) -> bool
+  private intrinsic func put(text: string, is_complaint: bool)
+  /// The next part of the input. It ends with a line break, unless it is the last one. `none` at the end.
+  private async intrinsic func chunk() -> string?
+  private intrinsic func finish(code: int)
+}
+
+/// What can be known of the surroundings. (abi)
+enum Fact {
+  case input_is_terminal
+  case output_is_terminal
+  case output_has_colors
+  case errors_have_colors
+}
+
+func code_of(ink: Ink) -> string = match ink {
+  case red => "31"
+  case green => "32"
+  case yellow => "33"
+  case blue => "34"
+  case magenta => "35"
+  case cyan => "36"
+  case gray => "90"
+}
+
+/// Reads arguments into a struct, whose comments are the help:
+///
+/// ```mosaic
+/// /// Lists what is in a folder.
+/// struct Options {
+///   /// The folder to look in
+///   folder: string
+///   /// How many names at most
+///   most: int = 100
+/// }
+///
+/// let options = match cli.parse<Options>(args) {
+///   case ok(options) => options
+///   case error(code) => return code
+/// }
+/// ```
+///
+/// A field without a default is an argument by its position, and one with a default an option: `--most 20` or `--most=20`. A `bool` is on with its
+/// name alone, and off with `--no-` before it. A list takes several. An enum with values in its cases is a set of subcommands, alone or as a field.
+///
+/// `.error(0)` comes after `--help`, and `.error(2)` after a mistake. What there is to say was written then, so the program only has to end with it.
+export func parse<T: Codable>(args: List<string>) -> Result<T, int> needs { cli } {
+  let shape = match json.decode<Shape>(shape_of<T>()) {
+    case ok(shape) => shape
+    case error(problem) => panic("${problem.path}: ${problem.message}")
+  }
+  let stop = match read(shape, args, cli.name) {
+    case ok(text) => match json.decode<T>(text) {
+      case ok(value) => return .ok(value)
+      case error(problem) => Stop.mistake(meant(problem, shape), hint: "", tool: cli.name)
+    }
+    case error(stop) => stop
+  }
+  match stop {
+    case help(text) {
+      cli.print(text)
+      return .error(0)
+    }
+    case mistake(message, hint, tool) {
+      cli.complain("${cli.styled("error", .red, bold: true, for_complaint: true)}: $message")
+      if hint != "" { cli.complain(hint) }
+      cli.complain("`$tool --help` shows how it is used.")
+      return .error(2)
+    }
+  }
+}
+
+/// What a type looks like on the command line, as the JSON of a [Shape]. The compiler puts it in the place of the call.
+intrinsic func shape_of<T: Codable>() -> string
+
+/// What is wrong with a value that has the right form, such as one that a refined type refuses.
+func meant(problem: JsonError, shape: Shape) -> string {
+  let name = problem.path.split(".").find_last(part => int.parse(part) == none) ?? ""
+  let option = shape.fields.any(p => p.name == name && p.is_option)
+  if name == "" { return problem.message }
+  return "`${if option { "--${written(name)}" } else { "<${written(name)}>" }}`: ${problem.message}"
+}
+
+/// What `run = main` shows in place of a window: it calls the function, and ends the program with what comes back.
+component Program {
+  property run: async (List<string>) -> int
+  consume cli
+  mount { cli.end(await run(cli.arguments)) }
+}
+
+/// The same for a function that never waits.
+component PlainProgram {
+  property run: (List<string>) -> int
+  consume cli
+  mount { cli.end(run(cli.arguments)) }
+}
+
+/// A command line for tests, which has an input and remembers what is written:
+///
+/// ```mosaic
+/// test "counts lines" with { cli: TestCli(reads: "a\n\nb\n") } {
+///   expect await main(["--filled"]) == 0
+///   expect cli.written == "2\n"
+/// }
+/// ```
+export service TestCli for cli {
+  /// What the program reads.
+  property reads: string = ""
+  /// Whether somebody seems to sit there. Then texts have colors too.
+  property at_terminal: bool = false
+  /// What the program was called with, for `cli.arguments`.
+  property called_with: List<string> = []
+
+  state written: string = ""
+  state complaints: string = ""
+  state is_read: bool = false
+  func given() -> List<string> = ["program"].concat(called_with)
+  func fact(about: Fact) -> bool = at_terminal
+  func put(text: string, is_complaint: bool) {
+    if is_complaint {
+      complaints = "$complaints$text"
+    } else {
+      written = "$written$text"
+    }
+  }
+  async func chunk() -> string? {
+    if is_read || reads == "" { return none }
+    is_read = true
+    return reads
+  }
+  func finish(code: int) {}
+}

@@ -100,6 +100,7 @@ impl Screen {
             place: Place {
                 name: "linux",
                 language: "en-US".to_owned(),
+                files_in: None,
                 bell: Bell::default(),
             },
             dog: Watchdog::new(PATIENCE).ok().map(Rc::new),

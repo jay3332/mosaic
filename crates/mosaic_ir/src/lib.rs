@@ -41,6 +41,7 @@ pub mod opt;
 pub mod outside;
 pub mod print;
 pub mod proofs;
+pub mod shape;
 pub mod stacks;
 pub mod stops;
 pub mod style;
@@ -150,6 +151,8 @@ pub struct Program {
     /// The languages that the program speaks, as tags such as `de-AT`. The first one is its own, the one that it is written in. None means
     /// [`locale::DEFAULT_LANGUAGE`].
     pub languages: Vec<Symbol>,
+    /// Comments and defaults, for a program that reads its arguments. Not used after [`mono`].
+    pub shown: shape::Sources,
 }
 
 /// Well-known declarations of the standard library, by name: `Result`, `Load`, `Font`, `Pointer`, …
@@ -518,6 +521,9 @@ pub struct App {
     pub provides: Vec<(ServiceId, Provided)>,
     /// `on stop(problem) { … }`: a function that gets a `Problem`, and runs once when the program has stopped.
     pub on_stop: Option<FuncId>,
+    /// `run = main`: a program for the command line. Its only window shows nothing. It calls the function when it opens, and ends the program
+    /// with `cli.finish`.
+    pub is_command: bool,
     /// Where it is.
     pub span: Span,
 }

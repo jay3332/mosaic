@@ -165,6 +165,13 @@ impl Cx<'_> {
     /// Declares what [`Self::define_op`] or [`Self::define_at`] writes.
     pub(super) fn op_ahead(&self, item: Item, ty: TyId, op: Op) -> String {
         match item {
+            _ if op == Op::Mark => format!(
+                "{};\n",
+                match item {
+                    Item::At(..) => self.mark_box_head(ty),
+                    _ => self.mark_head(ty),
+                }
+            ),
             _ if op == Op::See => format!(
                 "{};\n",
                 match item {
@@ -192,6 +199,12 @@ impl Cx<'_> {
     pub(crate) fn define_at(&self, out: &mut Pieces, ty: TyId, op: Op) {
         out.need(self, Item::Type(ty));
         let mut needs = Needs::default();
+        if op == Op::Mark {
+            let text = self.define_mark_box(&mut needs, ty);
+            out.push(&format!("{};\n", self.mark_box_head(ty)));
+            out.need_all(self, &needs);
+            return out.push(&text);
+        }
         if op == Op::See {
             let text = self.define_see_box(&mut needs, ty);
             out.push(&format!("{};\n", self.see_box_head(ty)));
@@ -219,6 +232,7 @@ impl Cx<'_> {
         };
         match op {
             Op::See => self.see_head(self_ty),
+            Op::Mark => self.mark_head(self_ty),
             Op::Hash => format!("MOS_LOCAL uint32_t {name}({})", param("x")),
             Op::Order => format!("MOS_LOCAL int {name}({}, {})", param("x"), param("y")),
             Op::Write | Op::WriteKey => {
@@ -244,6 +258,7 @@ impl Cx<'_> {
             Op::Show => self.show(&mut needs, ty),
             Op::Tell => self.tell(&mut needs, ty),
             Op::See => self.define_see(&mut needs, ty),
+            Op::Mark => self.define_mark(&mut needs, ty),
             _ => self.compare(&mut needs, ty, op),
         };
         // A type that has itself as a part needs this function while it is made.

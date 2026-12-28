@@ -1,0 +1,83 @@
+// Works in the background that call functions of C, for `later.rs`.
+
+extern c "store.h" {
+  type Store = "Store*" close: close_store
+  func open_store(n: int) -> Store
+  func close_store(store: Store)
+  type Page = "Page*" close: close_page
+  func open_page(store: Store) -> Page
+  func close_page(page: Page)
+  func open_stores() -> int
+  func take(store: Store) -> int
+  func slow_take(store: Store) -> int
+  func slow_add(a: int, b: int) -> int
+}
+
+struct Shelf { store: Store, name: string }
+
+func taken(store: Store, times: int) -> int needs { } {
+  var sum = 0
+  for _ in 0..<times { sum += slow_take(store) }
+  return sum
+}
+
+// Numbers only.
+async func case0() needs { } {
+  let (a, b, c) = await (in_background(() => slow_add(1, 2)), in_background(() => slow_add(3, 4)), in_background(() => slow_add(5, 6)))
+  print("$a $b $c")
+}
+
+// Four works and the window with one handle: one after the other.
+async func case1() needs { } {
+  let store = open_store(100)
+  let (a, b, c, d) = await (
+    in_background(() => taken(store, 10)),
+    in_background(() => taken(store, 10)),
+    in_background(() => taken(store, 10)),
+    in_background(() => taken(store, 10)),
+  )
+  print("${a + b + c + d} ${take(store)} ${open_stores()}")
+}
+
+// A handle in a struct, and one that the work makes.
+async func case2() needs { } {
+  let shelf = Shelf(store: open_store(5), name: "shelf")
+  let (n, made) = await (in_background(() => take(shelf.store) + shelf.name.count), in_background(() => Shelf(store: open_store(7), name: "made")))
+  print("$n ${take(made.store)} ${take(shelf.store)} ${open_stores()} ${made.name}")
+}
+
+// Handles that a work makes and nobody gets, and the last owner is a work.
+async func last(store: Store) -> int needs { } = await in_background(() => {
+  let other = open_store(3)
+  return slow_take(store) * 10 + slow_take(other)
+})
+
+async func case3() needs { } {
+  let n = await last(open_store(4))
+  print("$n ${open_stores()}")
+}
+
+// Two handles that belong together, made by one work: the window lets go of one while another work has the other.
+func opened() -> (Store, Page) needs { } {
+  let store = open_store(100)
+  return (store, open_page(store))
+}
+
+async func gone(page: Page) -> int needs { } {
+  let shown = [page].count
+  return shown + await in_background(() => slow_add(1, 2))
+}
+
+async func case5() needs { } {
+  let (store, page) = await in_background(() => opened())
+  let (sum, n) = await (in_background(() => taken(store, 10)), gone(page))
+  print("$sum $n ${take(store)}")
+}
+
+// Closed in a work, and used afterwards.
+async func case4() needs { } {
+  let store = open_store(4)
+  await in_background(() => { close_store(store) })
+  print("${open_stores()}")
+  print("${take(store)} never")
+}

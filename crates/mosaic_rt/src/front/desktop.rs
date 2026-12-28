@@ -273,7 +273,7 @@ impl Program {
             }
             Wish::Copy { ticket, text } => {
                 cx.write_clipboard(&text);
-                finish(ticket, &Answer::Done(true));
+                finish(ticket, Answer::Done(true));
             }
             Wish::Paste(ticket) => {
                 let request = cx.read_clipboard();
@@ -342,7 +342,7 @@ impl Program {
             } => {
                 if !services::tell::share(ticket, &title, &text, &url) {
                     cx.write_clipboard(&services::shared_text(&text, &url));
-                    finish(ticket, &Answer::Shared(Sharing::Copied));
+                    finish(ticket, Answer::Shared(Sharing::Copied));
                 }
             }
         }
@@ -364,7 +364,7 @@ impl Program {
         };
         let (_, place, what) = self.waiting.swap_remove(at);
         match what {
-            Waiting::Text(ticket) => finish(ticket, &Answer::Text(text)),
+            Waiting::Text(ticket) => finish(ticket, Answer::Text(text)),
             Waiting::Paste => {
                 if let Some(text) = text {
                     turns::input(place, Input::Paste(mosaic_scene::Str::new(&text)));
@@ -377,7 +377,7 @@ impl Program {
                 ));
             }),
             Waiting::Save(ticket, data) => match paths.into_iter().next() {
-                None => finish(ticket, &Answer::Done(false)),
+                None => finish(ticket, Answer::Done(false)),
                 Some(path) => ops::work("files", move || {
                     let done = files::replace(&path, &data)
                         .inspect_err(|why| {
@@ -388,7 +388,7 @@ impl Program {
                     arrive(Arrival::Answer(ticket, Answer::Done(done)));
                 }),
             },
-            Waiting::Notification(ticket) => finish(ticket, &Answer::Done(false)),
+            Waiting::Notification(ticket) => finish(ticket, Answer::Done(false)),
         }
     }
 
@@ -400,7 +400,7 @@ impl Program {
         if let Some(at) = at
             && let (.., Waiting::Notification(ticket)) = self.waiting.swap_remove(at)
         {
-            finish(ticket, &Answer::Done(shown));
+            finish(ticket, Answer::Done(shown));
         }
     }
 

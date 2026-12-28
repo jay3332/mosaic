@@ -6,11 +6,36 @@ static mos_foreign mos_newest;
 // `mos_work_wait`, from the first async call on: programs without any don't need this part of the library.
 static void (*mos_foreign_wait)(uint64_t line);
 
-mos_foreign mos_foreign_new(void *handle, void (*close)(void *handle)) {
-  mos_foreign f = (mos_foreign)mos_alloc(sizeof *f);
-  *f = (struct mos_foreign_data){.owners = 1, .handle = handle, .close = close, .older = mos_newest};
+static uint64_t mos_last_line;
+
+// Three things belong to all threads, and change only with this lock: the list of open handles, `below`, and whether a handle is closed. Everything
+// else in a handle stays as it was made, or belongs to whoever has the lines at its top.
+#if defined(MOS_THREADS)
+MOS_PER_THREAD uint64_t mos_work_line;
+static bool list_is_busy;
+static void lock_list(void) {
+  while (__atomic_test_and_set(&list_is_busy, __ATOMIC_ACQUIRE)) {} // for a few instructions
+}
+static void leave_list(void) { __atomic_clear(&list_is_busy, __ATOMIC_RELEASE); }
+#define MOS_WORK_LINE mos_work_line
+#else
+#define lock_list() ((void)0)
+#define leave_list() ((void)0)
+#define MOS_WORK_LINE 0
+#endif
+
+static void mos_foreign_link(mos_foreign f) { // with the lock
+  f->older = mos_newest;
   if (mos_newest) mos_newest->newer = f;
   mos_newest = f;
+}
+
+mos_foreign mos_foreign_new(void *handle, void (*close)(void *handle)) {
+  mos_foreign f = (mos_foreign)mos_alloc(sizeof *f);
+  *f = (struct mos_foreign_data){.owners = 1, .line = MOS_WORK_LINE, .handle = handle, .close = close};
+  lock_list();
+  mos_foreign_link(f);
+  leave_list();
   return f;
 }
 
@@ -29,8 +54,9 @@ static uint32_t mos_foreign_add(mos_foreign *to, uint32_t count, mos_foreign f) 
   return count + 1;
 }
 
-// Waits until no other thread has it, or another one with the same at the top.
+// Waits until no other thread has it, or another one with the same at the top. A work never waits, because it has the lines of all its handles.
 static void mos_foreign_alone(mos_foreign f) {
+  if (!mos_foreign_wait || MOS_WORK_LINE) return;
   mos_foreign *tops;
   uint32_t count = mos_foreign_tops(&f, &tops);
   for (uint32_t i = 0; i < count; i++) {
@@ -39,32 +65,34 @@ static void mos_foreign_alone(mos_foreign f) {
 }
 
 static void *mos_foreign_unlink(mos_foreign f) {
+  lock_list();
   void *handle = f->handle;
-  if (!handle) return NULL;
-  f->handle = NULL;
-  if (f->newer) f->newer->older = f->older;
-  else mos_newest = f->older;
-  if (f->older) f->older->newer = f->newer;
-  for (uint32_t i = 0; i < f->above_count; i++) f->above[i]->below--;
+  if (handle) {
+    f->handle = NULL;
+    if (f->newer) f->newer->older = f->older;
+    else mos_newest = f->older;
+    if (f->older) f->older->newer = f->newer;
+    for (uint32_t i = 0; i < f->above_count; i++) f->above[i]->below--;
+  }
+  leave_list();
   return handle;
 }
 
 static void mos_foreign_close(mos_foreign f) {
-  if (!f->handle) return;
   mos_foreign_alone(f);
   void *handle = mos_foreign_unlink(f);
-  if (f->close) f->close(handle);
+  if (handle && f->close) f->close(handle);
 }
 
 mos_foreign mos_foreign_from(void *handle, void (*close)(void *handle), const mos_foreign *given, uint32_t count) {
-  mos_foreign f = mos_foreign_new(handle, close);
   uint32_t most = 0;
   bool is_late = false;
   for (uint32_t i = 0; i < count; i++) {
     mos_foreign one = given[i], *tops;
     if (one) most += 1 + mos_foreign_tops(&one, &tops);
   }
-  if (!most) return f;
+  if (!most) return mos_foreign_new(handle, close);
+  mos_foreign f = (mos_foreign)mos_alloc(sizeof *f);
   mos_foreign *above = (mos_foreign *)mos_alloc(most * sizeof *above), *top;
   uint32_t above_count = 0, top_count = 0;
   for (uint32_t i = 0; i < count; i++) {
@@ -76,13 +104,16 @@ mos_foreign mos_foreign_from(void *handle, void (*close)(void *handle), const mo
     uint32_t more = mos_foreign_tops(&above[i], &tops);
     for (uint32_t j = 0; j < more; j++) top_count = mos_foreign_add(top, top_count, tops[j]);
     mos_keep(above[i]);
+  }
+  *f = (struct mos_foreign_data){.owners = 1, .handle = handle, .close = close, .above = above,
+                                 .above_count = above_count, .top_count = top_count, .above_room = most};
+  lock_list();
+  for (uint32_t i = 0; i < above_count; i++) {
     above[i]->below++;
     is_late |= !above[i]->handle;
   }
-  f->above = above;
-  f->above_room = most;
-  f->above_count = above_count;
-  f->top_count = top_count;
+  mos_foreign_link(f);
+  leave_list();
   // It was made on another thread, and before it arrived, the program has closed what it needs.
   if (is_late) mos_foreign_close(f);
   return f;
@@ -99,13 +130,15 @@ static void mos_foreign_free_one(void *block, const void *how) {
 void mos_foreign_free(mos_foreign f) { mos_free_deep(f, NULL, mos_foreign_free_one); }
 
 void *mos_foreign_get(mos_foreign f, mos_at at) {
+  mos_foreign_alone(f); // before the look: another thread can have closed it
   if (MOS_UNLIKELY(!f->handle)) mos_stop_text("extern.closed", "a closed handle was given to a foreign function", at);
-  if (mos_foreign_wait) mos_foreign_alone(f);
   return f->handle;
 }
 
 void *mos_foreign_take(mos_foreign f, mos_at at) {
   mos_foreign_get(f, at);
+  mos_foreign first = NULL, *end = &first;
+  lock_list();
   if (f->below) {
     // Everything below is newer, and what is above comes before what is below.
     for (mos_foreign one = f->newer; one; one = one->newer) {
@@ -113,16 +146,23 @@ void *mos_foreign_take(mos_foreign f, mos_at at) {
         one->is_marked = one->above[i] == f || one->above[i]->is_marked;
       }
     }
-    for (mos_foreign one = mos_newest, older; one != f; one = older) {
-      older = one->older;
-      if (one->is_marked) mos_foreign_close(one);
+    for (mos_foreign one = mos_newest; one != f; one = one->older) {
+      if (one->is_marked) *end = one, end = &one->next;
       one->is_marked = false;
     }
+  }
+  leave_list();
+  // Nobody else has any of these, because all have the lines of `f`.
+  while (first) {
+    mos_foreign one = first;
+    first = one->next, one->next = NULL;
+    mos_foreign_close(one);
   }
   return mos_foreign_unlink(f);
 }
 
 void mos_foreign_end(void) {
+  if (mos_foreign_wait) mos_foreign_wait(0); // from now on there is only this thread
   while (mos_newest) mos_foreign_close(mos_newest);
 }
 
@@ -306,18 +346,28 @@ mos_foreign_call *mos_foreign_call_new(uint32_t size, void (*run)(mos_work *work
   return c;
 }
 
-void *mos_foreign_lend(mos_foreign f, mos_foreign_call *call, mos_at at) {
-  static uint64_t last;
-  if (MOS_UNLIKELY(!f->handle)) mos_stop_text("extern.closed", "a closed handle was given to a foreign function", at);
+void mos_foreign_lines(mos_foreign f, mos_pack *lines) {
   mos_foreign_wait = mos_work_wait;
   mos_foreign *tops;
   uint32_t count = mos_foreign_tops(&f, &tops);
   for (uint32_t i = 0; i < count; i++) {
-    if (!tops[i]->line) tops[i]->line = ++last;
-    MOS_PACK(&call->lines, tops[i]->line);
+    if (!tops[i]->line) tops[i]->line = ++mos_last_line;
+    MOS_PACK(lines, tops[i]->line);
   }
+}
+
+void *mos_foreign_lend(mos_foreign f, mos_foreign_call *call, mos_at at) {
+  if (MOS_UNLIKELY(!f->handle)) mos_stop_text("extern.closed", "a closed handle was given to a foreign function", at);
+  mos_foreign_lines(f, &call->lines);
   return f->handle;
 }
+
+#if defined(MOS_THREADS)
+uint64_t mos_foreign_new_line(void) {
+  mos_foreign_wait = mos_work_wait;
+  return ++mos_last_line;
+}
+#endif
 
 mos_task *mos_foreign_call_start(mos_foreign_call *call, const mos_task_kind *kind) {
   mos_task *op = mos_op_new(kind);

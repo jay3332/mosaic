@@ -1,0 +1,62 @@
+//! How often each line comes, the most frequent one first, as `sort | uniq -c | sort -rn` says it:
+//!
+//!     cut -d' ' -f1 access.log | mosaic run examples/command_line/tally.mos -- --most 5
+
+import std.cli.{TestCli, cli}
+
+app Tally {
+  run = main
+}
+
+/// Counts how often each line of the input comes.
+struct Options {
+  /// Only so many of the most frequent lines
+  most: int? = none
+  /// Only lines that have this in them
+  having: string? = none
+  /// Takes upper and lower case for the same
+  any_case: bool = false
+  /// Says at the end how many lines there were
+  sum: bool = false
+}
+
+async func main(args: List<string>) -> int needs { cli } {
+  let options = match cli.parse<Options>(args) {
+    case ok(options) => options
+    case error(code) => return code
+  }
+  if cli.is_typed { cli.complain("Write lines, and Ctrl+D at the end.") }
+  var counts: Map<string, int> = [:]
+  var lines = 0
+  while let line = await cli.line() {
+    if let part = options.having, !line.contains(part) { continue }
+    let key = if options.any_case { line.lower() } else { line }
+    counts[key] = (counts[key] ?? 0) + 1
+    lines += 1
+  }
+  let sorted = counts.entries.sorted(by: entry => entry.0).sorted(by: entry => -entry.1)
+  for (line, count) in sorted.take(options.most ?? sorted.count) {
+    cli.print("${cli.styled("$count".pad_start(7), .yellow)} $line")
+  }
+  if options.sum {
+    cli.complain("$lines lines, ${counts.count} of them different")
+  }
+  return 0
+}
+
+test "the most frequent line comes first" with { cli: TestCli(reads: "b\na\nb\nc\n") } {
+  expect await main(["--most", "2"]) == 0
+  expect cli.written == "      2 b\n      1 a\n"
+}
+
+test "only some of the lines" with { cli: TestCli(reads: "Error 1\nfine\nERROR 1\n") } {
+  expect await main(["--any-case", "--having", "rror", "--sum"]) == 0
+  expect cli.written == "      1 error 1\n"
+  expect cli.complaints == "1 lines, 1 of them different\n"
+}
+
+test "a mistake gives the code 2" with { cli: TestCli() } {
+  expect await main(["--mots", "2"]) == 2
+  expect cli.written == ""
+  expect cli.complaints.contains("Is it `--most`?")
+}
