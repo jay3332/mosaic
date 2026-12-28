@@ -474,7 +474,7 @@ impl<'a> Checker<'a> {
         let (shown, found) = (self.show(this), self.show(same.ret));
         let trait_name = self.program.traits[of].name;
         let mut diagnostic = Diagnostic::error(
-            "trait.missing_function",
+            "trait.missing_member",
             ast.ty.span,
             format!(
                 "`{sign}` of a `{shown}` gives a `{found}`, and with `{trait_name}` it must be a `{}`",
