@@ -2,9 +2,10 @@
 //! now, so what was read before such a change says nothing about them: in `n > 0 && take(&n) > 1`, the first half is about a
 //! value that is gone.
 
+use mosaic_base::Symbol;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    CellId, Conversion, Expr, ExprKind, FuncId, LocalId, Place, PlaceRoot, PlaceStep, Ty, TypeTable,
+    Conversion, Expr, ExprKind, FuncId, Place, PlaceRoot, PlaceStep, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
