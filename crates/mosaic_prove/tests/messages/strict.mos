@@ -61,3 +61,9 @@ component Sometimes {
     Row { Box(width: 400px, height: 20px) }
   }
 }
+
+// Neither does a condition around nothing.
+component Silent {
+  property there: bool
+  if there {}
+}
