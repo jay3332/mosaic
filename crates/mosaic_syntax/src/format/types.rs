@@ -162,6 +162,12 @@ impl<'a> Walker<'a> {
             }
             self.any();
             self.bounds(&generic.bounds);
+            if let Some(default) = &generic.default {
+                self.space();
+                self.tok(T::Eq);
+                self.space();
+                self.ty(default);
+            }
         }
         self.tok(T::Gt);
     }

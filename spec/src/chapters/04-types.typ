@@ -672,7 +672,7 @@ extend Square: Shape {
 ```
 
 - `Self` is the type that has the trait, and has the trait itself. A function with a body is a default, for types that don't write their own, and so is a constant with a value.
-- `extend T: A { … }` gives the type `T` the trait `A`. It has every type of the trait, every constant that has no value there, and every function that has no body, with the same parameters, labels, result and `needs`, and nothing else. A sign that the type has already is left out (#sec("declarations-signs")). Its type parameters can't have bounds that those of the trait don't have.
+- `extend T: A { … }` gives the type `T` the trait `A`. It has every type of the trait that has no default, every constant that has no value there, and every function that has no body, with the same parameters, labels, result and `needs`, and nothing else. A sign that the type has already is left out (#sec("declarations-signs")). Its type parameters can't have bounds that those of the trait don't have.
 - `extend<X: B> List<X>: A { … }` gives it to every such type whose arguments have the bounds.
 - A constant has the type that the trait says, so the `extend` can leave it out. Its value is a constant expression, worked out for each type that it is used with. In a value that the trait gives, `Self` is that type.
 - A trait isn't a type. It can stand only after `:` in a bound, an `extend` or another trait.
@@ -727,7 +727,20 @@ func collect<S: Source>(from: S) -> List<S.Item> {
 - In a bound, `<S: Source<Item = int>>` asks for a certain type, and `<S: Source<Item: Hashable>>` for one with a trait. They stand behind the type arguments of the trait, if it has any.
 - A trait that has different operands for the same type has a type for each: with `T: Multiply<float> + Multiply<Rate>`, where `Multiply` has an `Output`, `T.Output` would be two types. A name in the bound tells them apart: `Multiply<Rate, Output = R>`.
 
-A type of a trait has no type parameters, and a trait can't say what it is if an `extend` doesn't.
+*Defaults.* `type X = U` in a trait says what `X` is in an `extend` that doesn't, and `trait A<P = U>` what its type parameter is where the trait stands without it. In such a `U`, `Self` is the type that has the trait, and the type parameters and types in front of it can be named.
+A default says nothing about others: the functions of the trait, and code with a type parameter that has it, only know that `T.X` is a type.
+
+```mosaic
+trait Scaled<By = Self> {
+  type Output = Self
+  func scaled(by: By) -> Output
+}
+
+extend Duration: Scaled<float> { func scaled(by: float) -> Duration = self * by }
+func twice<T: Scaled<float>>(x: T) -> T.Output = x.scaled(2.0)
+```
+
+A type of a trait has no type parameters.
 
 #error-rule("trait.parameter", severity: "warning")[A trait has a type parameter, and a constant or a function that isn't a sign. A type can have such a trait only once, so the type parameter follows from the type.]
 #error-rule("trait.unclear_type")[`T.X` is written, and two traits of `T` have a type `X` that aren't known to be the same.]

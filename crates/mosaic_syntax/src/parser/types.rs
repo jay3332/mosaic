@@ -41,6 +41,7 @@ impl Parser<'_> {
                 self.tok.kind,
                 T::LParen | T::Async | T::LBracket | T::Amp | T::Star | T::None
             )
+            || self.at_type_as_trait()
     }
 
     fn ty_here(&mut self) -> Type {
@@ -192,6 +193,7 @@ impl Parser<'_> {
                 }
             }
             kind if kind.is_name() => self.named_type(),
+            T::Lt if self.at_type_as_trait() => self.type_as_trait(),
             _ => {
                 self.expected("a type");
                 self.missing_type()
@@ -252,6 +254,27 @@ impl Parser<'_> {
 
     /// `<T: A + B, U>` if there is one.
     pub(super) fn generics(&mut self) -> Vec<Generic> {
+        let all = self.generics_of_trait();
+        for generic in &all {
+            let Some(default) = &generic.default else {
+                continue;
+            };
+            let name = generic.bounds.last().map_or(generic.name.span, |b| b.span);
+            let span = Span::new(name.file, name.end, default.span.end);
+            self.report(
+                Diagnostic::error(
+                    "syntax.misplaced",
+                    default.span,
+                    "only a type parameter of a trait has a type of its own when none is given",
+                )
+                .fix(FixStatus::Likely, "remove it", span, ""),
+            );
+        }
+        all
+    }
+
+    /// The same for a trait, whose type parameters can have a default: `<By = Self>`.
+    pub(super) fn generics_of_trait(&mut self) -> Vec<Generic> {
         if !(self.at(T::Lt) && self.same_line()) {
             return Vec::new();
         }
@@ -269,7 +292,12 @@ impl Parser<'_> {
             } else {
                 Vec::new()
             };
-            Some(Generic { name, bounds })
+            let default = p.eat(T::Eq).then(|| p.ty_after("`=`"));
+            Some(Generic {
+                name,
+                bounds,
+                default,
+            })
         })
     }
 

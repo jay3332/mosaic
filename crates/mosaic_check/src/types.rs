@@ -346,7 +346,11 @@ impl<'a> Checker<'a> {
             )
         };
         let mut diagnostic = Diagnostic::error("type.arguments", span, message);
-        if wanted == 0 && given > 0 {
+        if name.name == sym().self_type {
+            diagnostic = diagnostic.note(
+                "a trait can't say \"the same type with other items\", so each type has a function of its own for that",
+            );
+        } else if wanted == 0 && given > 0 {
             let args = Span::new(span.file, name.span.end, span.end);
             diagnostic = diagnostic.fix(FixStatus::Likely, "remove the types in `< >`", args, "");
         }
@@ -539,6 +543,13 @@ impl<'a> Checker<'a> {
                             "to take every type that has the trait, use a type parameter: `func f<T: {}>(value: T)`",
                             name.name
                         ));
+                        // `List<Shape>`
+                        let text = &self.project.sources.file(name.span.file).text;
+                        let is_item = text[..name.span.start as usize].ends_with('<')
+                            && text[name.span.end as usize..].starts_with('>');
+                        if is_item {
+                            diagnostic = diagnostic.note("for values of several types side by side, declare an enum with a case for each: `case circle(Circle)`");
+                        }
                     }
                     Def::Other(id) if self.others[id].is_view() => {
                         let text = &self.project.sources.file(name.span.file).text;
@@ -750,11 +761,13 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `Comparable`, `Into<int>`: the trait with the type arguments that are written, without its types.
+    /// `Comparable`, `Into<int>`: the trait with the type arguments that are written, without its types. `this` is what has the trait,
+    /// for `By = Self`.
     pub fn trait_ref(
         &mut self,
         ty: &'a ast::Type,
         scope: &TypeScope,
+        this: Option<TyId>,
     ) -> Option<(TraitId, Vec<TyId>)> {
         let TypeKind::Named(path, args) = &ty.kind else {
             if !matches!(ty.kind, TypeKind::Error) {
@@ -787,8 +800,13 @@ impl<'a> Checker<'a> {
         let is_type =
             |ty: &&ast::Type| !matches!(ty.kind, TypeKind::Given(..) | TypeKind::Asked(..));
         let args = args.iter().filter(is_type);
-        let args: Vec<TyId> = args.map(|a| self.written(a, scope)).collect();
+        let mut args: Vec<TyId> = args.map(|a| self.written(a, scope)).collect();
         let wanted = self.written_params(id);
+        while args.len() < wanted
+            && let Some(default) = self.default_param(id, args.len())
+        {
+            args.push(self.subst(default, &args, this));
+        }
         if wanted != args.len() {
             if !(wanted == 0 && self.names_its_type(id, ty)) {
                 self.wrong_args(ty.span, name, wanted, args.len());

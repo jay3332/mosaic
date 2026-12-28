@@ -12,9 +12,11 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{GenericParam, Origin, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, ItemKind, TraitMember, TypeKind, TypeMember};
 
-use crate::checker::Checker;
-use crate::decl::{Def, ModuleId, TypeParams};
+use crate::checker::{Checker, each_part};
+use crate::decl::{Def, ExtendId, ModuleId, TypeParams};
+use crate::hash::Set;
 use crate::index::{DefinitionId, DefinitionKind};
+use crate::look::{Choice, ChoiceKind};
 use crate::members::Env;
 use crate::text::list_of_names;
 use crate::types::{Obligation, TypeScope};
@@ -89,6 +91,8 @@ pub(crate) struct TypesOfTraits<'a> {
     pub givers: Vec<Giver<'a>>,
     of_trait: crate::hash::Map<TraitId, Vec<usize>>,
     by_place: crate::hash::Map<Span, usize>,
+    /// What a trait says that its type parameters and types are when nobody else does, by the place of the type.
+    defaults: crate::hash::Map<Span, TyId>,
     /// Traits whose bounds are done, or being done.
     bounded: crate::hash::Set<TraitId>,
     /// The traits that a trait needs, with their type arguments.
@@ -367,6 +371,9 @@ impl<'a> Checker<'a> {
             of: Some(of),
         };
         self.bounds(&place.ast.generics, &mut params, &scope);
+        for at in 0..place.ast.generics.len() {
+            self.default_param(of, at);
+        }
         for member in &place.ast.members {
             let TraitMember::Type(ast) = member else {
                 continue;
@@ -375,6 +382,9 @@ impl<'a> Checker<'a> {
             let Some(at) = scope.names.iter().position(|(n, _)| *n == name) else {
                 continue;
             };
+            if let Some(default) = &ast.default {
+                self.default_of(of, default, at);
+            }
             let root = (place.def, "Self");
             self.bounds_at(at, root, name, &ast.bounds, &mut params, &scope);
         }
@@ -450,7 +460,11 @@ impl<'a> Checker<'a> {
         params: &mut [GenericParam],
         scope: &TypeScope,
     ) -> Option<(TraitId, Vec<TyId>)> {
-        let (id, mut args) = self.trait_ref(bound, scope)?;
+        let own = match at {
+            Some(at) => self.ty(Ty::Param(at as u32, name)),
+            None => self.ty(Ty::SelfTy),
+        };
+        let (id, mut args) = self.trait_ref(bound, scope, Some(own))?;
         let types = self.types_of_trait(id);
         let said = said(bound);
         self.are_types_of(id, &said, &types);
@@ -459,10 +473,6 @@ impl<'a> Checker<'a> {
         }
         self.bounds_of_trait(id);
         let written = args.len();
-        let own = match at {
-            Some(at) => self.ty(Ty::Param(at as u32, name)),
-            None => self.ty(Ty::SelfTy),
-        };
         // The path behind the name of the written one: `Item` of `S.Item`.
         let before = name.as_str().strip_prefix(root.1).unwrap_or_default();
         let before = before.trim_start_matches('.').to_owned();
@@ -750,7 +760,9 @@ impl<'a> Checker<'a> {
             of: None,
         };
         let implements = ast.implements.as_ref().expect("it gives types for it");
-        let args = self.trait_ref(implements, &scope).map(|(_, args)| args);
+        let args = self
+            .trait_ref(implements, &scope, Some(head.ty))
+            .map(|(_, args)| args);
         let mut args = args.unwrap_or_else(|| vec![TypeTable::ERROR; written]);
         let given = said(implements);
         for name in given
@@ -822,15 +834,39 @@ impl<'a> Checker<'a> {
             TraitMember::Type(own) if own.name.name == ty.path => own.default.as_ref(),
             _ => None,
         })?;
+        let known = args.len();
+        let default = self.default_of(of, default, known);
+        Some(self.subst(default, args, scope.this))
+    }
+
+    /// What a type parameter of a trait is when nobody writes it, with the type parameters in front of it and `Self`.
+    pub fn default_param(&mut self, of: TraitId, at: usize) -> Option<TyId> {
+        let default = self.traits[of]?.ast.generics.get(at)?.default.as_ref()?;
+        Some(self.default_of(of, default, at))
+    }
+
+    /// A type that a trait gives itself. It can name the first `known` type parameters.
+    fn default_of(&mut self, of: TraitId, default: &'a ast::Type, known: usize) -> TyId {
+        if let Some(ty) = self.trait_types.defaults.get(&default.span) {
+            return *ty;
+        }
+        self.trait_types
+            .defaults
+            .insert(default.span, TypeTable::ERROR);
+        let place = self.traits[of].expect("it is written");
         let this = self.ty(Ty::SelfTy);
-        let of_trait = TypeScope {
+        let names = &self.trait_names[of];
+        let scope = TypeScope {
             module: place.module,
-            names: self.trait_names[of].clone(),
+            names: TypeParams::from(&names[..known.min(names.len())]),
             this: Some(this),
             of: Some(of),
         };
-        let default = self.written(default, &of_trait);
-        Some(self.subst(default, args, scope.this))
+        let outer = std::mem::take(&mut self.obligations);
+        let ty = self.written(default, &scope);
+        self.obligations = outer;
+        self.trait_types.defaults.insert(default.span, ty);
+        ty
     }
 
     /// The type arguments with which a type has a trait, the types of the trait last. For the heads of declarations, where the
@@ -1091,6 +1127,12 @@ impl<'a> Checker<'a> {
 
     /// The type that a type has under a name. Reports it if there is none, or more than one.
     fn one_type_named(&mut self, ty: TyId, name: Ident, scope: &TypeScope) -> Option<TyId> {
+        if self.is_here(name.span) {
+            self.types_behind_here(ty, scope);
+        }
+        if name.name == Symbol::EMPTY {
+            return None;
+        }
         let found = self.types_named(ty, name.name, scope);
         if let Some((found, def)) = found.first().copied() {
             if let Some(def) = def {
@@ -1139,6 +1181,23 @@ impl<'a> Checker<'a> {
         None
     }
 
+    /// The types behind a type, when an editor asks what can follow its dot.
+    fn types_behind_here(&mut self, ty: TyId, scope: &TypeScope) {
+        let mut choices = Vec::new();
+        for name in self.type_names(ty, scope) {
+            if let Some((found, definition)) = self.types_named(ty, name, scope).first().copied() {
+                choices.push(Choice {
+                    name,
+                    kind: ChoiceKind::Type,
+                    ty: Some(found),
+                    definition,
+                    origin: crate::look::Origin::Member,
+                });
+            }
+        }
+        self.found_here(None, choices);
+    }
+
     /// The names of the types that a type has by its traits.
     pub fn type_names(&mut self, ty: TyId, scope: &TypeScope) -> Vec<Symbol> {
         let mut names: Vec<Symbol> = Vec::new();
@@ -1171,15 +1230,21 @@ impl<'a> Checker<'a> {
 
     // Whether everything is there
 
-    /// Checks what an `extend` gives for the types of its trait. `args` are all type arguments of the trait.
-    pub fn given_types_fit(
-        &mut self,
-        ast: &'a ast::Extend,
-        of: TraitId,
-        args: &[TyId],
-        this: TyId,
-        env: &Env,
-    ) {
+    /// Checks what an `extend` gives for the types of its trait, and whether the type has the traits above.
+    pub fn given_types_fit(&mut self, block: ExtendId, wrong: &Set<ExtendId>) {
+        let extend = &self.extends[block];
+        let (Some((of, args)), Some(ast)) = (extend.implements.clone(), extend.ast) else {
+            return;
+        };
+        let (this, args) = (extend.ty, &args[..]);
+        let env = &Env {
+            module: extend.module,
+            generics: extend.generics.clone().into(),
+            this_trait: None,
+        };
+        if wrong.contains(&block) {
+            return;
+        }
         let types = self.types_of_trait(of);
         let written = self.written_params(of);
         let trait_name = self.program.traits[of].name;
@@ -1257,6 +1322,35 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Why a function of an `extend` must have a type that the trait writes with types of its own.
+    pub fn because_of_types(
+        &self,
+        params: &[GenericParam],
+        ty: TyId,
+        args: &[TyId],
+    ) -> Option<String> {
+        let mut said = Vec::new();
+        for (i, param) in params.iter().enumerate() {
+            if param.origin == Origin::Own && self.names_param(ty, i) {
+                let shown = self.show(*args.get(i)?);
+                said.push(format!("`{}` is `{shown}` here", param.name));
+            }
+        }
+        (!said.is_empty()).then(|| said.join(", and "))
+    }
+
+    /// Whether a type of a declaration has its type parameter with this number in it.
+    pub fn names_param(&self, ty: TyId, param: usize) -> bool {
+        if let Ty::Param(i, _) = self.kind(ty) {
+            return *i as usize == param;
+        }
+        let mut found = false;
+        each_part(self.kind(ty), &mut |part| {
+            found = found || self.names_param(part, param);
+        });
+        found
+    }
+
     fn has_default_type(&self, of: TraitId, name: Symbol) -> bool {
         self.traits[of].is_some_and(|place| {
             place.ast.members.iter().any(|member| {
@@ -1296,7 +1390,17 @@ impl<'a> Checker<'a> {
             let text = &self.project.sources.file(file).text;
             if let Some(brace) = text[from as usize..].find('{') {
                 let at = from + brace as u32 + 1;
-                let line = format!("\n  type {} = {found}", ty.path);
+                let rest = text[at as usize..]
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim();
+                let line = match rest {
+                    "" => format!("\n  type {} = {found}", ty.path),
+                    "}" => format!(" type {} = {found}", ty.path),
+                    _ if rest.starts_with("//") => format!("\n  type {} = {found}\n ", ty.path),
+                    _ => format!(" type {} = {found};", ty.path),
+                };
                 diagnostic = diagnostic.fix(
                     FixStatus::Certain,
                     format!("write `type {} = {found}`", ty.path),

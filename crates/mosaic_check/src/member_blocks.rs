@@ -158,7 +158,7 @@ impl<'a> Checker<'a> {
                     this: Some(ty),
                     ..self.declared_scope(module, &names)
                 };
-                let implements = self.trait_ref(implements, &scope);
+                let implements = self.trait_ref(implements, &scope, Some(ty));
                 self.settle(from, &mut generics);
                 Some(implements)
             }

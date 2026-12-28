@@ -31,23 +31,23 @@ const both = Square.sides + Circle.corners
 const halves = half<Square>()
 
 trait Zero {
-  const zero: Self
+  const nothing: Self
   func more(other: Self) -> Self
 }
 extend int: Zero {
-  const zero = 0
+  const nothing = 0
   func more(other: int) -> int = self + other
 }
 extend string: Zero {
-  const zero = ""
+  const nothing = ""
   func more(other: string) -> string = self + other
 }
 extend<A: Zero> List<A>: Zero {
-  const zero: List<A> = [A.zero]
-  func more(other: List<A>) -> List<A> = self + other
+  const nothing: List<A> = [A.nothing]
+  func more(other: List<A>) -> List<A> = concat(other)
 }
 
-func all<T: Zero>(of: List<T>) -> T = of.fold(T.zero, (sum, x) => sum.more(x))
+func all<T: Zero>(of: List<T>) -> T = of.fold(T.nothing, (sum, x) => sum.more(x))
 
 test "a type gives the constants of its trait" {
   expect Square.sides == 4

@@ -203,6 +203,7 @@ export default grammar({
     type_parameter: $ => seq(
       field('name', $.type_identifier),
       optional($._bounds),
+      optional(seq('=', field('default', $.type))),
     ),
     _bounds: $ => seq(':', field('bound', $.type), repeat(seq('+', field('bound', $.type)))),
 

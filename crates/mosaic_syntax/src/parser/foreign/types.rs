@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 use super::super::Parser;
 use super::super::func::Modifiers;
 use super::super::naming::Case;
-use crate::ast::{CasePart, Path, TraitMember};
+use crate::ast::{CasePart, Path, TraitMember, Type, TypeKind};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -187,6 +187,55 @@ impl Parser<'_> {
             });
             self.bump();
             self.skip_line();
+        }
+    }
+
+    /// Whether `<T as Source>::Item` from Rust starts here.
+    #[inline]
+    pub(in super::super) fn at_type_as_trait(&self) -> bool {
+        self.at(T::Lt) && self.nth(1).is_name() && self.nth(2) == T::As
+    }
+
+    /// `<T as Source>::Item`, which is `T.Item`.
+    #[cold]
+    pub(in super::super) fn type_as_trait(&mut self) -> Type {
+        let start = self.tok.span.start;
+        self.bump();
+        let mut path = Path {
+            parts: vec![self.ident()],
+        };
+        self.bump();
+        self.ty();
+        if !self.eat(T::Gt) {
+            self.expected("`>`");
+            return self.missing_type();
+        }
+        let has_name = self.at(T::Colon) && self.nth(1) == T::Colon && self.nth(2).is_name();
+        if !has_name {
+            self.expected("`::` and the name of a type of the trait");
+            return self.missing_type();
+        }
+        self.bump();
+        self.bump();
+        path.parts.push(self.path_part());
+        let span = self.span_from(start);
+        let better = format!("{}.{}", path.parts[0].name, path.parts[1].name);
+        self.report(
+            Diagnostic::error(
+                "syntax.type",
+                span,
+                "a type that belongs to another one stands behind a `.`",
+            )
+            .fix(
+                FixStatus::Certain,
+                format!("write `{better}`"),
+                span,
+                better,
+            ),
+        );
+        Type {
+            span,
+            kind: TypeKind::Named(path, Vec::new()),
         }
     }
 
