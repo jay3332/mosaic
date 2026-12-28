@@ -4333,7 +4333,17 @@ struct A { func +<T>(b: T) -> A = self }
 === a shift without a sign
 func f(x: int) -> int = x >>> 3 | 1
 ---
+1:27 error syntax.operator at `>>>`: `>>` is the only shift to the right
+    note: It keeps the sign of a number. `x.to_bits() >> 3` fills with zeros from the left, and so does a type without a sign, such as `uint32`.
+    fix (Likely): write `>>`
+---
+func f(x: int) -> int = x >> 3 | 1
 
 === the same as an assignment
 func f(x: int) -> int { var y = x; y >>>= 2; return y >> 1 }
 ---
+1:38 error syntax.operator at `>>>=`: `>>=` is the only shift to the right
+    note: It keeps the sign of a number. `x.to_bits() >> 3` fills with zeros from the left, and so does a type without a sign, such as `uint32`.
+    fix (Likely): write `>>=`
+---
+func f(x: int) -> int { var y = x; y >>= 2; return y >> 1 }
