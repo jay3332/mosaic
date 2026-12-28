@@ -78,7 +78,8 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
         ptr::from_ref(value).cast()
     }
     match data {
-        EventData::None => f(ptr::null()),
+        // Compiled programs don't say yet what their views carry.
+        EventData::None | EventData::Carried(_) => f(ptr::null()),
         EventData::Pointer(p) => f(at(&abi::Pointer {
             position: point(p.position),
             window_position: point(p.window_position),

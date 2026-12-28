@@ -188,6 +188,12 @@ impl Scene {
         places_moved(self);
     }
 
+    /// The number of the type of what a view carries, or 0.
+    pub fn carries(&self, node: NodeId) -> i32 {
+        let ix = self.nodes.find(node);
+        ix.map_or(0, |ix| self.nodes[ix].carried())
+    }
+
     /// The view that is carried now.
     pub fn carried(&self) -> Option<NodeId> {
         let carry = self.input.carrying.now.as_ref()?;
@@ -517,7 +523,12 @@ impl Scene {
         let Some(ix) = self.nodes.find(list) else {
             return;
         };
-        if room_of(self, list).is_some() {
+        let kind = self.nodes[ix].kind;
+        let has_room = matches!(
+            kind,
+            NodeKind::Column | NodeKind::Row | NodeKind::Flow | NodeKind::Grid
+        );
+        if !has_room || room_of(self, list).is_some() {
             return;
         }
         let style = self.style_of_room(ix, item);

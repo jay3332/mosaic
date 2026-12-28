@@ -211,21 +211,25 @@ impl NodeView {
         })
     }
 
-    /// The handlers of an event, and where they belong: those of the node, then those that calls add.
-    pub(crate) fn handlers(&self, event: EventId) -> Vec<(FuncId, Option<Rc<Scope>>)> {
-        let mut found = Vec::new();
-        let mut add = |layer: &LayerPlan, scope: Option<&Rc<Scope>>| {
-            let matching = layer.handlers.iter().filter(|(e, _)| *e == event);
-            found.extend(matching.map(|(_, func)| (*func, scope.cloned())));
-        };
+    /// Calls `f` for what is written on the node, then for what calls add, with where their code belongs.
+    pub(crate) fn each_layer(&self, f: &mut dyn FnMut(&LayerPlan, Option<&Rc<Scope>>)) {
         if let Some(plan) = &self.plan {
-            add(&plan.layer, Some(&self.scope));
+            f(&plan.layer, Some(&self.scope));
         }
         for root in self.root.iter().flat_map(|root| root.chain()) {
             if let Some(outer) = root.outer() {
-                add(outer, root.site.as_ref());
+                f(outer, root.site.as_ref());
             }
         }
+    }
+
+    /// The handlers of an event, and where they belong: those of the node, then those that calls add.
+    pub(crate) fn handlers(&self, event: EventId) -> Vec<(FuncId, Option<Rc<Scope>>)> {
+        let mut found = Vec::new();
+        self.each_layer(&mut |layer, scope| {
+            let matching = layer.handlers.iter().filter(|(e, _)| *e == event);
+            found.extend(matching.map(|(_, func)| (*func, scope.cloned())));
+        });
         found
     }
 

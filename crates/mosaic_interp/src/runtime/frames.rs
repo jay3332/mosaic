@@ -5,7 +5,7 @@ use std::rc::Rc;
 use mosaic_abi::{EventId, Interaction};
 use mosaic_ir::outside::FromOutside;
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Scene, Size,
+    ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, Items, NodeId, Scene, Size,
 };
 
 use super::Runtime;
@@ -283,6 +283,35 @@ impl Host for Runtime {
                 return false;
             }
             rt.event_for(&view, event, data)
+        })
+    }
+
+    fn may_drop(
+        &mut self,
+        scene: &mut Scene,
+        target: NodeId,
+        handler: usize,
+        from: Option<NodeId>,
+    ) -> bool {
+        self.with_scene(scene, |rt, window| {
+            rt.about_target(window, target, |rt, view| {
+                rt.would_take(window, view, handler, from)
+            })
+        })
+    }
+
+    fn drop_items(&mut self, scene: &mut Scene, target: NodeId, handler: usize) -> Option<Items> {
+        self.with_scene(scene, |rt, window| {
+            let view = rt.view_of(window, target)?;
+            rt.places_in(window, &view, handler)
+        })
+    }
+
+    fn dropped(&mut self, scene: &mut Scene, target: NodeId, handler: usize) -> Option<NodeId> {
+        self.with_scene(scene, |rt, window| {
+            rt.about_target(window, target, |rt, view| {
+                rt.shows_let_go(window, view, handler)
+            })
         })
     }
 

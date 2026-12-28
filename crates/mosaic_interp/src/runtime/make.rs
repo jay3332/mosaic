@@ -533,6 +533,7 @@ impl Runtime {
             let held = view.asking.borrow().iter().any(holds);
             self.scene_of(window).watch_state(id, held);
         }
+        self.begin_carrying(window, view)?;
         if view.listens(EventId::Appear) || view.listens(EventId::Disappear) {
             view.is_fresh.set(true);
             view.scope.flag(Flags::FRESH);
