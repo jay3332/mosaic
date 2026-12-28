@@ -146,7 +146,12 @@ impl<'a> Checker<'a> {
         }
         // `url.encode(url)`: the value has the name of the module, and the nearer name counts.
         let module = self.text(object);
-        if ["json", "url"].contains(&module) && [sym().encode, sym().decode].contains(&name.name) {
+        let of_module = match module {
+            "json" => &["encode", "decode"][..],
+            "url" => &["encode", "decode", "full", "slug"],
+            _ => &[],
+        };
+        if of_module.contains(&name.name.as_str()) {
             let hidden = match self.is_strict() {
                 true => format!("the module `std.{module}`"),
                 false => format!("the `{module}` of the library"),

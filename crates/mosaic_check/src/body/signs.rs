@@ -342,7 +342,13 @@ impl<'a> Body<'_, 'a> {
         };
         let sign = Symbol::new(op.text());
         let methods = self.c.trait_methods.get(&sign).cloned();
-        for (of, method) in methods.unwrap_or_default() {
+        let mut methods = methods.unwrap_or_default();
+        // One of the program's own goes before one that has to be imported.
+        methods.sort_by_key(|(of, _)| {
+            let module = self.c.traits[*of].map(|place| place.module);
+            module.is_none_or(|module| self.c.modules[module].is_std)
+        });
+        for (of, method) in methods {
             let asking = &self.c.program.traits[of];
             let (name, func) = (asking.name, asking.methods[method as usize]);
             // `Multiply<float>` of `std.num`: its operand is its only type parameter.

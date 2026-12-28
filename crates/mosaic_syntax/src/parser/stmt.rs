@@ -326,19 +326,19 @@ impl Parser<'_> {
             self.tok.span,
             format!("expected an operator or a new line, but {}", self.found()),
         );
-        let diagnostic = match self.key_behind() {
-            Some(edits) => diagnostic.fix_edits(
-                FixStatus::Likely,
-                "put the view into the braces of a `key`",
-                edits,
-            ),
-            None => diagnostic.fix(
-                FixStatus::Likely,
-                "separate the statements",
-                self.missing(),
-                ";",
-            ),
-        };
+        if let Some(edits) = self.key_behind() {
+            // The repair is about the rest of the line, too.
+            self.recovery.crowded = None;
+            let how = "put the view into the braces of a `key`";
+            self.grouped(first, diagnostic.fix_edits(FixStatus::Likely, how, edits));
+            return self.skip_line();
+        }
+        let diagnostic = diagnostic.fix(
+            FixStatus::Likely,
+            "separate the statements",
+            self.missing(),
+            ";",
+        );
         self.grouped(first, diagnostic);
         self.hush();
     }

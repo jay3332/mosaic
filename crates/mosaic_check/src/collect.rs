@@ -512,8 +512,8 @@ impl<'a> Checker<'a> {
                     import: None,
                 };
                 self.library.insert(name, entry);
-                // `json.encode` is only there with its module.
-                names.retain(|(name, _)| ![sym().encode, sym().decode].contains(name));
+                // `json.encode` and `url.slug` are only there with their module.
+                names.retain(|(_, entry)| !matches!(entry.def, Def::Func(_)));
             }
             for (name, entry) in names {
                 // Only themes of files with the small prelude extend it.

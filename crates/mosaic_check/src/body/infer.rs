@@ -173,6 +173,13 @@ impl<'a> Body<'_, 'a> {
             (Defaults::Struct(_) | Defaults::Known(_), Ty::Struct(_, args)) => args.clone(),
             _ => std::mem::take(&mut found.type_args),
         };
+        // Beside a place that is lent, a lambda can go into a variable of its own.
+        let lambdas = std::mem::take(&mut found.lambdas).into_iter();
+        let lambdas = lambdas.filter_map(|(param, span)| {
+            let func = closure_in(found.values[param].as_ref()?)?;
+            Some((func, span))
+        });
+        let lambdas: Vec<(FuncId, Span)> = lambdas.collect();
         let mut before = Vec::new();
         let mut lent = Vec::new();
         if sig.params.iter().any(|param| param.is_mutating) {
@@ -206,12 +213,10 @@ impl<'a> Body<'_, 'a> {
         let known = callee.known.iter().flatten().count();
         let is_inferred = known < sig.generics.len() && self.c.has_params(sig.ret);
         // The effects of lambdas belong to the call, which comes after all arguments.
-        if !found.lambdas.is_empty() {
+        if !lambdas.is_empty() {
             let left = self.left_after(callee, &type_args, &found.types, found.ret);
-            for (param, span) in found.lambdas {
-                if let Some(func) = closure_in(&values[param]) {
-                    self.lambda_runs(func, callee.direct, &left, span, given.name);
-                }
+            for (func, span) in lambdas {
+                self.lambda_runs(func, callee.direct, &left, span, given.name);
             }
         }
         Called {
