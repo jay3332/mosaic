@@ -95,7 +95,7 @@ async func pick(names: List<string>) -> string? needs { cli } =
   await cli.show<string>(answer => Picker(names, on choose(name) => answer(name)))
 ```
 
-`mosaic_tui` paints whole windows today. It needs a second way that keeps its lines at the cursor, grows, and leaves its last picture behind. If the output isn't a terminal, or somebody presses Escape, `show` gives `none`, so a tool has to say what happens in a script. A view in this place has tests like any other.
+*Being built on `local/cli-show`.* `mosaic_tui` could already keep its lines at the cursor, grow, and leave its last picture behind. With the output in a pipe, the view is drawn where complaints go, as `fzf` does, so `cd "$(pick)"` works. If neither is a terminal, or somebody presses Escape, `show` gives `none`, so a tool has to say what happens in a script. The type of the answer has to be `Codable`. A view in this place has tests like any other: `render cli.Shown()`.
 
 **Proof:** a rewrite of three known tools in examples: one that filters lines from a pipe, one with subcommands, one that picks from a list as `fzf` does. Each starts in under 10 ms and is smaller than 1 MB (goals).
 

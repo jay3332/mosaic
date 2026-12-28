@@ -112,6 +112,38 @@ If somebody writes something wrong, `cli.parse` has already said so, with the ne
 
 Paths for `files` begin in the folder in which the program was started.
 
+## Ask with a view
+
+A program can show a component between two of its lines, and wait for an answer:
+
+```mosaic
+component Picker {
+  property names: List<string>
+  event choose(name: string)
+  Column(focus_group: .vertical) {
+    for name in names { Button(name, on click => choose(name)) }
+  }
+}
+
+async func pick(names: List<string>) -> string? needs { cli } =
+  await cli.show<string>(answer => Picker(names, on choose(name) => answer(name)))
+```
+
+It takes as many lines as it needs, not the whole window, and stays there when the answer has come. If somebody presses Escape, the result is `none`. It is the same in a script that runs at night, where nobody can be asked, so say what happens then.
+
+The view doesn't get into the result: in `cd "$(pick)"`, the list is in the terminal and only the name goes to `cd`. [`pick.mos`](../../examples/command_line/pick.mos) picks one of the lines that it reads.
+
+In a test, `render cli.Shown()` is what is shown at the moment. `TestCli(at_terminal: true)` is a command line where somebody can answer:
+
+```mosaic
+test "the second one" with { cli: TestCli(at_terminal: true) } {
+  let view = render cli.Shown()
+  let name = pick(["Ada", "Bob"])
+  view.find(.button, "Bob").click()
+  expect await name == "Bob"
+}
+```
+
 ## The end
 
 When `main` is done, the program ends, also if tasks are still running. If somebody presses Ctrl+C, everything with a `defer` still runs, for at most a second. The same happens when nobody reads the output any more, as in `names . | head -1`.
