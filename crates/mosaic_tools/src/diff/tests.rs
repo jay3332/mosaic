@@ -497,15 +497,18 @@ fn a_warning_that_is_allowed_now() {
     let main = "\
 func save(name: string, overwrite: bool) -> string = if overwrite { name } else { \"new $name\" }
 component Page {
-  @allow(call.unnamed, \"was here\")
-  Text(save(\"a\", true))
+  Column {
+    @allow(call.unnamed, \"was here\")
+    Text(save(\"a\", true))
+    // More.
+  }
 }
 ";
     let folder = repository(main);
-    let more = "  @allow(call.unnamed, \"is new\")\n  Text(save(\"b\", true))\n}\n";
+    let more = "@allow(call.unnamed, \"is new\")\n    Text(save(\"b\", true))";
     folder.write(
         "src/main.mos",
-        format!("// Moved.\n{}{more}", main.trim_end().trim_end_matches('}')),
+        format!("// Moved.\n{}", main.replace("// More.", more)),
     );
     let diff = diff(&folder);
     let [one] = &diff.allowed[..] else {
@@ -513,7 +516,7 @@ component Page {
     };
     assert_eq!(
         (&*one.code, &*one.reason, &*one.place),
-        ("call.unnamed", "is new", "src/main.mos:6:3")
+        ("call.unnamed", "is new", "src/main.mos:7:5")
     );
     assert_eq!(diff.exit(), Exit::Fine);
     let text = diff.text(Default::default());

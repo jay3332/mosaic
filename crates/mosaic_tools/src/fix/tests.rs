@@ -132,7 +132,22 @@ func once() -> string = save(
   },
 )
 "#;
-    let after = r#""#;
+    let after = r#"func save(name: string, overwrite: bool, change: (string) -> string) -> string =
+  if overwrite { change(name) } else { name }
+
+func again() -> string = save("the notes of yesterday evening", overwrite: true, change: name => name.upper())
+
+func inside() -> string = save("a", overwrite: true, change: name => save(name, overwrite: false, change: x => x))
+
+func once() -> string = save(
+  "a", // the name
+  /* sure */ overwrite: true,
+  // then
+  change: name => {
+    return name
+  },
+)
+"#;
     let (fixes, found) = fix_text(text, false);
     assert_eq!(fixes.applied.len(), 4);
     assert_eq!(found, after);
