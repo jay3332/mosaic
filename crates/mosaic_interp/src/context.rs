@@ -6,7 +6,7 @@ use mosaic_base::Span;
 use mosaic_ir::{EnumId, Func, FuncId, Program, StructId, Ty, TyId};
 use mosaic_locale::Languages;
 use mosaic_paint::{Backdrop, Sampled};
-use mosaic_scene::{ArrangeCx, Canvas, Host, Scene, Size, Str};
+use mosaic_scene::{ArrangeCx, Canvas, Host, Scene, Size};
 
 use crate::drawing::Images;
 use crate::instance::Scope;

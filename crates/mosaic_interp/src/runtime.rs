@@ -39,7 +39,7 @@ use std::sync::atomic::AtomicBool;
 use mosaic_base::{Idx, IndexVec, Span};
 use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::{CellId, CompId, FuncId, Program, ServiceId, TokenId};
-use mosaic_scene::{ImageRef, Picture, Ruler, Scene, Str};
+use mosaic_scene::{ImageRef, Picture, Ruler, Scene};
 use mosaic_text::FontDb;
 
 use crate::cells::Facts;
