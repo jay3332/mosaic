@@ -70,11 +70,12 @@ pub fn parse(file: FileId, text: &str) -> Parsed {
     let items = parser.items();
     let mut annotations = std::mem::take(&mut parser.annotations);
     annotations.sort_by_key(|annotation| annotation.span.start);
+    let has_fixed = parser.has_fixed;
     parser.finish(Module {
         items,
         docs,
         annotations,
-        has_fixed: parser.has_fixed,
+        has_fixed,
     })
 }
 
