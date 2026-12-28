@@ -2,8 +2,8 @@ Folders of texts with heads, which `markdown.files<T>("posts")` reads.
 
 ## everything that a head can have
 // file: main.mos
-import markdown.{File}
-import markdown
+import std.markdown.{Document as File}
+import std.markdown
 struct Post {
   day: Date
   title: string
@@ -31,6 +31,8 @@ const either = markdown.files<Post?>("posts")
 const json = markdown.files<Json>("posts")
 const texts = markdown.files<Map<string, Json>>("posts", at: none)
 func titles() -> List<string> = posts.map(post => "${post.title}: ${post.address}, ${post.head.day}")
+import std.json.{Json}
+import std.time.{Date, Instant, Time}
 // file: posts/all.md
 ---
 day: 2026-12-25
@@ -68,9 +70,10 @@ day: "2026-12-25"
 
 ## a title needs no field
 // file: main.mos
-import markdown
+import std.markdown
 struct Post { day: Date? }
 const posts = markdown.files<Post>("posts")
+import std.time.{Date}
 // file: posts/a.md
 ---
 title: Rice
@@ -96,9 +99,10 @@ Text
 
 ## a head is written wrong
 // file: main.mos
-import markdown
+import std.markdown
 struct Post { day: Date?; tags: List<string> = [] }
 const posts = markdown.files<Post>("posts")
+import std.time.{Date}
 // file: posts/a.md
 ---
 day 2026-12-25
@@ -144,7 +148,7 @@ draft: true # soon
 
 ## a head has something else than its type
 // file: main.mos
-import markdown
+import std.markdown
 struct Post {
   day: Date
   order: int
@@ -160,6 +164,7 @@ type Name = string where count > 2
 enum Kind { case plain; case spicy }
 struct Place { country: string }
 const posts = markdown.files<Post>("posts")
+import std.time.{Date}
 // file: posts/a.md
 ---
 day: tomorrow
@@ -229,9 +234,10 @@ tag: [a]
 
 ## what a head needs is missing
 // file: main.mos
-import markdown
+import std.markdown
 struct Post { day: Date; author: string; draft: bool = false; place: string? }
 const posts = markdown.files<Post>("posts")
+import std.time.{Date}
 // file: posts/empty.md
 // file: posts/none.md
 # A title
@@ -256,8 +262,8 @@ Text
 
 ## types that a head can't have
 // file: main.mos
-import markdown.{File}
-import markdown
+import std.markdown.{Document as File}
+import std.markdown
 struct Post { run: () -> void }
 const a = markdown.files<string>("posts")
 const b = markdown.files<List<int>>("posts")
@@ -280,7 +286,7 @@ const g = [1].map(_ => markdown.files)
 
 ## folders that aren't there
 // file: main.mos
-import markdown
+import std.markdown
 struct Post {}
 const a = markdown.files<Post>("post")
 const b = markdown.files<Post>("posts/a.md")
@@ -306,7 +312,7 @@ const h = markdown.files<Post>("https://example.com/posts")
 
 ## pictures that aren't there
 // file: main.mos
-import markdown
+import std.markdown
 struct Post { cover: image? }
 const posts = markdown.files<Post>("posts")
 // file: posts/a.md
@@ -353,8 +359,8 @@ cover: ric.jpg
 
 ## a folder whose path is computed
 // file: main.mos
-import markdown.{File, Markdown}
-import markdown
+import std.markdown.{Document as File, Markdown}
+import std.markdown
 struct Post { day: Date?; more: string? }
 const years = ["2025", "2026"]
 const posts = years.map(year => markdown.files<Post>("posts/$year", at: name => "/$year/$name"))
@@ -373,6 +379,7 @@ component App {
 }
 // The names of folders in the head of another text.
 const named = posts.flat_map(all => all).flat_map(post => markdown.files<Post>(post.head.more ?? "posts/2025"))
+import std.time.{Date}
 // file: posts/2025/a.md
 ---
 more: others
@@ -387,8 +394,8 @@ Text
 
 ## a folder whose path is computed, with mistakes
 // file: main.mos
-import markdown.{File}
-import markdown
+import std.markdown.{Document as File}
+import std.markdown
 struct Post { day: Date }
 const years = ["2025", "2026", "2027", "2028"]
 const posts = years.map(year => markdown.files<Post>("posts/$year"))
@@ -397,6 +404,7 @@ component App {
   Column { for text in markdown.files<Post>("posts/$year") key text.name { Text(text.title) } }
 }
 func any<T: Codable>(year: string) -> List<File<T>> = markdown.files("posts/$year")
+import std.time.{Date}
 // file: posts/2025/a.md
 ---
 day: today

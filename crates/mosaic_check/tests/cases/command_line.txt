@@ -83,6 +83,7 @@ app A {
   theme = Base
 }
 func main(args: List<string>) -> int = args.count
+import std.ui.{Base}
 
 ## lambdas, and functions of other modules
 app A { run = args => args.count }

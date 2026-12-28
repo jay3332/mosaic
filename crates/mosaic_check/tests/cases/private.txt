@@ -156,6 +156,7 @@ func g(open: Open) -> string = json.encode(open)
 func h(box: Box<int>) -> string = json.encode([box])
 func i(box: Box<() -> int>) -> string = json.encode(box)
 extend Token: Codable { }
+import std.json
 // file: a.mos
 export struct Token {
   private secret: string
@@ -175,6 +176,7 @@ struct Button {
 }
 extend Button: Codable { }
 func j(token: Token) -> string = json.encode(token)
+import std.json
 >> generic.bound 3:39 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Token` doesn't have it
 >>   note: `Token` has the private field `secret`, which JSON would show; `extend Token: Codable { }` in its module allows it
 >> generic.bound 6:46 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Box<() -> int>` doesn't have it
@@ -188,7 +190,7 @@ func j(token: Token) -> string = json.encode(token)
 >>   note: `Token` has the private field `secret`, which JSON would show; `extend Token: Codable { }` in its module allows it
 
 ## a private map in JSON
-import json
+import std.json
 struct Store<K: Hashable, V> {
   private entries: Map<K, V> = [:]
 }
@@ -237,6 +239,7 @@ test "it" {
   expect made.token == none
   let _ = session(prefix: "x")
 }
+import std.ui.{Button}
 // file: a.mos
 export service session {
   private property prefix: string = ""

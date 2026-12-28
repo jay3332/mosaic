@@ -66,6 +66,9 @@ gesture Tap {
     on pointer_cancel => go idle
   }
 }
+import std.drawing.{Point}
+import std.input.{claim}
+import std.style.{Axis}
 
 ## phases that are missing or wrong
 
@@ -206,6 +209,7 @@ extend int: Held { func hold() -> int { claim(); return 1 } }
 func a() { go idle; print("a") }
 func b() { if true { break; print("b") }; print("c") }
 component C { "c"; mount { claim(); print("d") } }
+import std.input.{claim}
 >> gesture.claim 2:41 `claim`: `claim` takes a press for a gesture, and this isn't in one
 >>   note: a `gesture` has handlers that can, and `use` attaches it to a view
 >> gesture.go 3:12 `go`: `go` changes the phase of a gesture, and this isn't in one
@@ -236,6 +240,7 @@ gesture Good {
 component Other {
   Box(label: "Pad", use Good)
 }
+import std.input.{claim}
 >> gesture.claim 2:26 `claim`: `claim` takes a press for a gesture, and this isn't in one
 >>   note: a `gesture` has handlers that can, and `use` attaches it to a view
 >> gesture.claim 5:40 `claim`: `claim` takes a press for a gesture, and this isn't in one
@@ -274,6 +279,7 @@ func made() -> int {
 }
 
 template Held for Box { use Hold(least: 3px) }
+import std.drawing.{Point}
 >> component.missing_property 11:27 `Hold`: `Hold` also needs `least: px`
 >>   2:14 `least`: declared here
 >> event.unhandled 11:27 `Hold`: nothing here handles the event `done` of `Hold`

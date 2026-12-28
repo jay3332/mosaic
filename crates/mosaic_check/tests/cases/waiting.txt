@@ -59,6 +59,7 @@ component Search {
     debounce(() => load(1), 300)
   })
 }
+import std.ui.{Button}
 >> name.unknown 5:46 `Promise`: there is no name `Promise` here
 >>   note: `await (a(), b())` waits for several at once, and `await items.map_async(load)` does something for each part of a list. `first` from `std.tasks` waits for the first of several.
 >> name.unknown 6:46 `withTimeout`: there is no name `withTimeout` here

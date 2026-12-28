@@ -263,6 +263,7 @@ type Percent = int where self >= 0
 extend Percent {
   func +(other: Percent) -> int = 1
 }
+import std.drawing.{Point}
 >> operator.foreign 6:8 `*`: `float` belongs to the language, and so do its signs
 >>   note: `Vector` can have it: with `func *(by: float)` there, `n * v` means `v * n`
 >> operator.foreign 9:8 `%`: `Point` is declared in another package, so its signs are, too

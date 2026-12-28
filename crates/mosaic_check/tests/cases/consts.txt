@@ -156,6 +156,7 @@ component App {
   consume sizes
   Box(width: sizes.width, height: wide(3))
 }
+import std.ui.{Base}
 >> token.no_theme 5:15 `gap`: `gap` uses the token `space.md`, and a constant has its value before there is a theme
 >>   1:26 `md`: the token is used here
 >>   note: components, templates and functions that they call can use tokens
@@ -178,6 +179,7 @@ func gap() -> px = space.md
 func wide() -> px = gap() * 2.0
 const near = gap()
 const far = wide()
+import std.ui.{Base}
 >> token.no_theme 3:14 `gap`: `gap` uses the token `space.md`, and a constant has its value before there is a theme
 >>   1:26 `md`: the token is used here
 >>   note: components, templates and functions that they call can use tokens
@@ -193,6 +195,7 @@ component Page { Column(background: shade()) { badge("a"); badge("b", tint: colo
 const dark = shade()
 const look = Look(size: 3px)
 service painter { computed tint = Look().tint; func paint() -> Color = shade(Look(tint: #ffffff)) }
+import std.ui.{Base}
 >> token.no_theme 5:14 `shade()`: `shade.look` uses the token `color.accent`, and a constant has its value before there is a theme
 >>   1:35 `accent`: the token is used here
 >>   note: components, templates and functions that they call can use tokens

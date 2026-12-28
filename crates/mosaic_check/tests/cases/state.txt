@@ -137,6 +137,7 @@ component App {
     kept(Text("e"))
   }
 }
+import std.ui.{Button}
 >> state.view 20:5 `Keep(x: Text("a"), show: v => v)`: `T` is a `View` here, and the state `kept` of `Keep` can't hold a `View`, which belongs to the place where it is made
 >>   4:9 `kept`: the state is here
 >>   note: give it what the view shows, and a function that makes the view from it
@@ -332,6 +333,7 @@ component A {
     "${known.count} ${all.value ?? 0}"
   }
 }
+import std.ui.{Button}
 
 ## loading what isn't a call that waits
 async func count() -> int needs { } { return 3 }
@@ -440,6 +442,7 @@ component A {
     if n.reload() { "x" }
   }
 }
+import std.ui.{Button}
 >> type.operator 4:20 `n * 2`: `*` doesn't work between a `Load<int, never>` and a number
 >>   note: it is loading, loaded or failed: `match n { case loading => …, case ready(n) => …, case failed(e) => … }` handles each of them, and `n.value` is what was loaded last, or `none`
 >> type.unknown_member 6:17 `valu`: `n` has no member `valu`
@@ -526,6 +529,7 @@ component A {
   watch text { text = stamp() }
   Column { text; Button(on click => f()) { "f" }; Button(on click => text = stamp()) { "g" }; Button(on click { g(); h() }) { "h" } }
 }
+import std.ui.{Button}
 
 ## one consume helps all members
 func stamp() -> string needs { storage } = storage.get("a") ?? ""
@@ -555,6 +559,7 @@ component A {
   state now = ""
   Column { now; Button(on click => now = storage.get("a") ?? "") { "a" }; Button(on click => print(random.id())) { "b" } }
 }
+import std.ui.{Button}
 >> context.not_consumed 3:42 `storage`: the service `storage` is used, but nothing here says that it is needed
 >>   fix (certain): let `A` use `storage`: 2:3 `` -> `consume storage\n  `
 >> context.not_consumed 3:100 `random`: the service `random` is used, but nothing here says that it is needed
@@ -572,6 +577,7 @@ component A {
     Button(on click { n = step() }) { "c" }
   }
 }
+import std.ui.{Button}
 >> async.task_value 9:27 `step()`: a task can only be named, awaited or left alone, not used as a value
 >>   fix (likely): wait for its result, an `int`: 9:27 `` -> `await `
 
@@ -592,6 +598,7 @@ component App {
     Box(label: "c", use Hold())
   }
 }
+import std.ui.{Button}
 >> async.task_value 4:37 `load()`: a task can only be named, awaited or left alone, not used as a value
 >>   note: its result, an `int`, is there after `await`, and this handler can't wait; an `async` function that it calls can
 >> async.task_value 8:16 `load()`: a task can only be named, awaited or left alone, not used as a value
@@ -721,6 +728,7 @@ component A {
   mount { text = stamp() }
   Column { text; Button(on click => f()) { "f" }; Button(on click => text = stamp()) { "g" } }
 }
+import std.ui.{Button}
 >> needs.missing 4:21 `stamp`: `stamp` needs `storage`, and `f` doesn't have it
 >>   fix (certain): let `A` use `storage`: 3:3 `` -> `consume storage\n  `
 
@@ -730,6 +738,7 @@ component A {
   func f() needs { storage } { text = storage.get("a") ?? "" }
   Column { text; Button(on click => f()) { "f" }; Button(on click => storage.remove("a")) { "g" } }
 }
+import std.ui.{Button}
 >> context.not_consumed 4:70 `storage`: the service `storage` is used, but nothing here says that it is needed
 >>   fix (certain): let `A` use `storage`: 2:3 `` -> `consume storage\n  `
 
@@ -766,6 +775,7 @@ component A {
     }
   }
 }
+import std.ui.{Button}
 >> warning watch.stops_itself 16:70 `unsent.remove(at: 0)`: this changes `unsent`, which starts this `watch` again and stops what it still does
 >>   16:10 `await http.post("https://example.com", body: text)`: the run that has made the change stops here
 >>   note: change `unsent` as the last thing, or watch another state, such as a number that goes up when there is something to do
@@ -871,6 +881,7 @@ component A {
   }
   watch timer.pace { while running { await clock.sleep(timer.pace); timer.left -= 1; timer = Timer(3, 5ms) } }
 }
+import std.ui.{Button}
 
 ## using what is loaded without looking whether it is there
 component Names { property all: Load<List<string>, string>; Column { for name in all { Text(name) } } }
@@ -997,6 +1008,7 @@ component Names {
     "${names.count}"
   }
 }
+import std.ui.{Button}
 >> type.operator 4:31 `names += ["Ben"]`: `+` doesn't work on a `List<string>`
 >>   fix (certain): use `push`: 4:31 `names += ["Ben"]` -> `names.push("Ben")`
 >> type.operator 5:36 `names += ["Ben", "Cleo"]`: `+` doesn't work on a `List<string>`
@@ -1032,6 +1044,7 @@ component Page {
     Button("Set", on click => item_count.set(3))
   }
 }
+import std.ui.{Button}
 >> name.unknown 5:39 `setItemCount`: there is no name `setItemCount` here
 >>   note: a `state` is assigned like a variable: `item_count = …`
 >>   fix (likely): assign `item_count`: 5:39 `setItemCount(item_count + 1)` -> `item_count = item_count + 1`
@@ -1052,6 +1065,7 @@ component Page {
   state count = 0
   Button("$count", on click => setCount(c => c + 1))
 }
+import std.ui.{Button}
 >> name.unknown 3:32 `setCount`: there is no name `setCount` here
 >>   note: a `state` is assigned like a variable: `count = …`
 
@@ -1063,5 +1077,6 @@ component App {
   func twice() -> int = b * 2
   Button("$a $b $n", on click => n += 1)
 }
+import std.ui.{Button}
 >> computed.cycle 3:16 `twice()`: `a` needs its own value
 >>   note: `a` uses `b` through `twice`, which uses `a`

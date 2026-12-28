@@ -11,6 +11,7 @@ component A {
     font: font.body, color: color.text, text_align: .center, align_self: .end,
   ) { "$n" }
 }
+import std.ui.{Base}
 
 ## sizes
 component A {
@@ -54,6 +55,8 @@ component A {
     Box(background: .linear(90deg, [Stop(color.accent, 0%), Stop(color.surface, 100%)]))
   }
 }
+import std.style.{Corners, Insets, Stop}
+import std.ui.{Base}
 
 ## optional arguments
 component A {
@@ -63,6 +66,7 @@ component A {
   property axis: Axis? = none
   Column(focus_group: axis, color: tint, width: wide, pad: inset) { "x" }
 }
+import std.style.{Axis}
 >> type.optional 6:36 `tint`: this is a `Color?`, which can be `none`, and a `Color` is expected
 >>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
 >> type.optional 6:49 `wide`: this is a `px?`, which can be `none`, and an `Extent` is expected
@@ -84,6 +88,8 @@ component A {
     Box(pad: if 1 < 2 { 3px } else { space.md })
   }
 }
+import std.style.{Shadow}
+import std.ui.{Base}
 >> warning style.literal 2:15 `8px`: this distance is written out, so no theme can change it
 >>   note: the nearest token is `space.sm`, which is `8px`
 >>   fix (likely): use `space.sm`: 2:15 `8px` -> `space.sm`
@@ -124,6 +130,7 @@ component A {
     Box(pad: if 1 < 2 { 300px } else { 16px }, radius: 7.5px)
   }
 }
+import std.ui.{Base}
 >> warning style.literal 3:15 `2px`: this distance is written out, so no theme can change it
 >>   note: the nearest token is `space.xxs`, which is `2px`
 >>   fix (likely): use `space.xxs`: 3:15 `2px` -> `space.xxs`
@@ -168,6 +175,7 @@ component A {
 
 ## raw where nothing is literal
 component A { Text("x", color: raw color.accent, width: raw 30px) }
+import std.ui.{Base}
 
 ## raw in a branch
 template Tinted(c: Color, strong: bool = false) for Row { set background = if strong { raw #ff0000 } else { c } }
@@ -183,6 +191,7 @@ component A {
     Own(size: if wide { raw 7px } else { 3px })
   }
 }
+import std.ui.{Base}
 >> warning style.literal 3:33 `#ff0000`: this color is written out, so no theme can change it
 >>   note: there are `color.line`, `color.line_strong`, `color.fill`, `color.track`, `color.accent` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 3:33 `` -> `raw `
@@ -238,6 +247,7 @@ component A {
     Text("x", font: font)
   }
 }
+import std.ui.{Base}
 >> token.unknown 2:21 `huge`: there is no token `huge` in the group `space`
 >>   note: `space` has `xxs`, `xs`, `sm`, `md`, `lg`, `xl`, `xxl`, `row`, `group` and `section`
 >> token.unknown 2:45 `accnt`: there is no token `accnt` in the group `color`
@@ -256,6 +266,7 @@ const main = color.accent
 const size = twice()
 func twice() -> px = space.md * 2
 component A { Text("x", color: tint(true), pad: twice()) }
+import std.ui.{Base}
 >> token.no_theme 2:20 `accent`: `accent` is a token, and a constant has its value before there is a theme
 >>   note: components, templates and functions that they call can use tokens
 >> token.no_theme 3:14 `twice`: `twice` uses the token `space.md`, and a constant has its value before there is a theme
@@ -279,6 +290,7 @@ component A {
     when open { set color = color.accent; when hovered { set color = color.accent_strong } },
   ) { if is_wide { "a" } else { "b" } }
 }
+import std.ui.{Button}
 >> layout.cyclic 4:22 `self.width`: `self.width` is only known if the width of `A` doesn't depend on what it shows
 >>   5:3 `Button`: the width depends on what is inside here
 >>   fix (likely): let the parent decide the width: 14:93 `` -> `, width: .fill`
@@ -297,6 +309,7 @@ component Wrong {
   Row(when can_hover == "yes" { set opacity = 50% }, on click => can_hover = false) { "$own" }
 }
 func outside() -> bool = can_hover
+import std.ui.{Base}
 >> name.unknown 10:15 `can_hovr`: there is no name `can_hovr` here
 >> type.operator 11:12 `can_hover == "yes"`: `==` can't compare a `bool` with a `string`
 >> assign.target 11:66 `can_hover`: this is a fact, which the program can't change, so nothing can be assigned to it
@@ -323,6 +336,7 @@ component A {
     when hovered { set pad = 13px },
   ) { "x" }
 }
+import std.ui.{Button}
 >> name.unknown 6:10 `hover`: there is no name `hover` here
 >>   fix (certain): use `hovered`: 6:10 `hover` -> `hovered`
 >> style.condition 7:10 `hovered == true`: `hovered` is a condition itself, and nothing can be compared with it
@@ -376,6 +390,7 @@ export component App {
     Column(theme: Tight) { Text("h", max_lines: none) }
   }
 }
+import std.ui.{Button}
 >> warning style.none 1:30 `max_lines`: this never has an effect: a value that is `none` counts as not given
 >>   fix (likely): write `0`, which is any number of lines: 1:42 `none` -> `0`
 >> warning style.none 13:45 `max_lines`: this never has an effect: a value that is `none` counts as not given
@@ -438,6 +453,7 @@ component Row2 {
   Text("a", when selected || checked { set color = color.text_accent }, on click => checked = true)
 }
 template Quiet for Row2 { when selected && hovered { set opacity = 50% } }
+import std.ui.{Base}
 >> warning style.own_name 3:16 `hovered`: `hovered` is a state of `A` here, and not whether the pointer is on this view
 >>   note: if it has another name, such as `is_hovered`, `when hovered` asks the view
 >> warning style.own_name 4:28 `(hovered)`: `hovered` is a state of `A` here, and not whether the pointer is on this view
@@ -475,6 +491,7 @@ component A {
     IconButton(.x, label: "Close", on click => print("x"))
   }
 }
+import std.ui.{Button, IconButton}
 >> access.no_label 4:5 `Box`: this can be used, and has no name for people who only hear the program
 >>   note: put a text inside, or say what it is with `label: "…"`
 >> access.no_label 7:5 `Box`: this can be used, and has no name for people who only hear the program
@@ -548,6 +565,7 @@ component Names {
     Text(at)
   }
 }
+import std.ui.{Card, ListRow, RowList, TileList}
 >> access.no_label 10:5 `RowList`: this list can be used, and has no name for people who only hear the program
 >>   note: say what is in it with `label: "…"`
 >> access.no_label 14:5 `RowList`: this list can be used, and has no name for people who only hear the program
@@ -574,6 +592,7 @@ component Page {
     Text(at)
   }
 }
+import std.ui.{ListRow, RowList}
 >> access.no_label 3:42 `RowList`: this list can be used, and has no name for people who only hear the program
 >>   note: say what is in it with `label: "…"`
 >> access.no_label 10:5 `Maybe`: this list can be used, and has no name for people who only hear the program
@@ -622,10 +641,12 @@ component Inner { property color: Color = color.accent; Row(pad: space.sm, on cl
 component Page {
   Column { Inner(pad: space.lg, color: color.text, on click => print("out"), when hovered { set opacity = 50% }) }
 }
+import std.ui.{Base}
 
 ## arguments of a root that is an if
 component Either { property on_: bool; if on_ { Row { "a" } } else { "b" } }
 component Page { Either(true, width: .fill, pad: space.sm) }
+import std.ui.{Base}
 
 ## intrinsic components of the library
 component A {
@@ -642,6 +663,7 @@ component A {
     Text("a", max_lines: 2, overflow: .ellipsis, selectable: true)
   }
 }
+import std.ui.{Base}
 
 ## columns, rows, and views that cover them
 component A {
@@ -655,6 +677,7 @@ component A {
     Grid(columns: .fit(min: 200px, most: 3), rows: if count > 2 { few } else { [] }) { "a" }
   }
 }
+import std.style.{Extent}
 
 ## how many columns a view covers where nobody knows how many there are
 const two = 2
@@ -686,6 +709,7 @@ component A {
     Grid(columns: 4) { Card(column_span: 2) }
   }
 }
+import std.style.{ColumnSpan}
 >> layout.column_span 12:30 `2`: nobody knows whether the `Grid` around this has 2 columns
 >>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
 >>   fix (likely): cover the whole line: 12:30 `2` -> `.all`
@@ -810,6 +834,7 @@ component A {
     Column(weight: 1) { "a" }
   }
 }
+import std.ui.{Base}
 >> component.unknown_argument 3:15 `weight`: `Text` has no property `weight`
 >>   note: it is a part of the font: `font: font.body.bold`
 >>   fix (likely): write `font: font.body.bold`: 3:15 `weight: .bold` -> `font: font.body.bold`
@@ -843,6 +868,7 @@ component A {
     Button(icon: "x", on click => { }) { "Close" }
   }
 }
+import std.ui.{Button, IconButton}
 >> type.mismatch 4:10 `"trash"`: this is a `string`, and an `IconData` is expected
 >>   fix (certain): use `.trash`: 4:10 `"trash"` -> `.trash`
 >> type.mismatch 5:10 `"arrow-left"`: this is a `string`, and an `IconData` is expected
@@ -897,6 +923,7 @@ component A {
     Button(on click => open = !open) { "x" }
   }
 }
+import std.ui.{Button}
 >> style.condition 4:14 `hovered == true`: `hovered` is a condition itself, and nothing can be compared with it
 >>   fix (certain): write `hovered`: 4:14 `hovered == true` -> `hovered`
 >> style.condition 5:14 `false == pressed`: `pressed` is a condition itself, and nothing can be compared with it
@@ -913,6 +940,7 @@ component Card {
     Button(on click => print("${self.focused}")) { "a" }
   }
 }
+import std.ui.{Button}
 >> warning style.literal 4:108 `2px`: this distance is written out, so no theme can change it
 >>   note: the nearest token is `space.xxs`, which is `2px`
 >>   fix (likely): use `space.xxs`: 4:108 `2px` -> `space.xxs`
@@ -930,6 +958,7 @@ component A {
   }
 }
 func outside() -> bool = self.hovered
+import std.ui.{Button}
 >> type.unknown_member 1:41 `hovered`: `looks` has no member `hovered`
 >> style.condition 2:46 `hovered`: `hovered` is only known in the condition of a `when`
 >>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
@@ -965,6 +994,8 @@ component Page {
     Text("b", min_height: if is_wide { 10px } else { 20px })
   }
 }
+import std.style.{Extent}
+import std.ui.{Base}
 
 ## limits that share the free space
 component Page {
@@ -1009,6 +1040,8 @@ component Hello {
     Box(enter: Transition(opacity: 0%, motion: Motions(opacity: motion.quick)))
   }
 }
+import std.style.{Motion, Motions}
+import std.ui.{Base}
 >> motion.part 5:41 `background`: `background` belongs to the part `color`
 >>   note: the parts are `place`, `size`, `color` and `opacity`
 >>   fix (likely): use `color`: 5:41 `background` -> `color`
@@ -1042,6 +1075,8 @@ component Page {
   }
 }
 func shown(text: string) -> Shortcut = Shortcut(text)
+import std.input.{Shortcut}
+import std.ui.{Keys, Tooltip}
 >> type.mismatch 3:27 `"⌘S"`: this is a `string`, and a `Shortcut?` is expected
 >>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
 >>   fix (certain): write `Shortcut("s")`: 3:27 `"⌘S"` -> `Shortcut("s")`
@@ -1070,8 +1105,9 @@ func shown(text: string) -> Shortcut = Shortcut(text)
 
 ## a theme that only brings tokens
 theme Brand { color { sea = #0000ff } }
-theme Loose { color { accent = #0000ff } }
+theme Loose: Base { color { accent = #0000ff } }
 export component Page { Box(background: color.sea, width: 10px, height: 10px) }
+import std.ui.{Base}
 >> warning name.unused 2:7 `Loose`: nothing in this module uses the theme `Loose`
 >>   note: without `export`, others can't use it either
 >>   fix (likely): remove it: 2:1 `theme Loose { color { accent = #0000ff } }…` -> ``
@@ -1079,9 +1115,10 @@ export component Page { Box(background: color.sea, width: 10px, height: 10px) }
 
 ## a theme that brings tokens for a program
 theme Brand { color { sea = #0000ff } }
-theme Loose { color { accent = #0000ff } }
+theme Loose: Base { color { accent = #0000ff } }
 component Page { Box(background: color.sea, width: 10px, height: 10px) }
 app Main { theme = Base; window Main { Page() } }
+import std.ui.{Base}
 >> warning name.unused 2:7 `Loose`: nothing in this program uses the theme `Loose`
 >>   fix (likely): remove it: 2:1 `theme Loose { color { accent = #0000ff } }…` -> ``
 
@@ -1112,6 +1149,7 @@ component Page {
     Text("a", font: title)
   }
 }
+import std.ui.{Base}
 >> name.unknown 3:21 `bold`: there is no name `bold` here
 >>   fix (likely): use `font.body.bold`: 3:21 `bold` -> `font.body.bold`, 6:21 `bold` -> `font.body.bold`
 >> type.unknown_implied 4:22 `bold`: `Font` has nothing named `.bold`
@@ -1126,12 +1164,13 @@ component Page {
 >>   fix (certain): use `font.title`: 8:21 `title` -> `font.title`
 
 ## tokens made from themselves
-theme A { color { accent = accent; line = color.lin; danger = color.danger; link = color.accent } }
+theme A: Base { color { accent = accent; line = color.lin; danger = color.danger; link = color.accent } }
 theme B { color { accent: Color = if look.dark { accent } else { #112233 } } }
->> name.unknown 1:28 `accent`: there is no name `accent` here
->> token.unknown 1:49 `lin`: there is no token `lin` in the group `color`
->>   fix (likely): use `link`: 1:49 `lin` -> `link`
->> theme.cycle 1:69 `danger`: the token `color.danger` can't be made from itself
+import std.ui.{Base}
+>> name.unknown 1:34 `accent`: there is no name `accent` here
+>> token.unknown 1:55 `lin`: there is no token `lin` in the group `color`
+>>   fix (likely): use `link`: 1:55 `lin` -> `link`
+>> theme.cycle 1:75 `danger`: the token `color.danger` can't be made from itself
 >> name.unknown 2:50 `accent`: there is no name `accent` here
 
 ## values of css in quotes

@@ -213,6 +213,7 @@ app Buzz {
   targets { ios, web, android }
   window Main(title: "Buzz") { Buzzer() }
 }
+import std.ui.{Button}
 >> extern.target 44:18 `web`: the app calls `native_beep`, which is written in C and can't run on `web`
 >>   38:24 `native_beep()`: called here
 >>   note: C runs on `macos`, `windows`, `linux`, `ios`, `android` and `terminal`; call something else when `system.platform()` is `"web"`

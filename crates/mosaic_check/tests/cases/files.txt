@@ -141,11 +141,13 @@ export const b = 1
 ## a template of another module
 // file: main.mos
 component Page { Column { Text("a", use Loud); Button("b", on click => {}, use Quiet); Text("c", use Hidden) } }
+import std.ui.{Button}
 
 // file: looks.mos
 export template Loud for Text { set color = color.accent }
 export template Quiet for Button { set opacity = 50% }
 template Hidden for Text { set color = color.accent }
+import std.ui.{Button}
 >> template.unknown 1:41 `Loud`: there is no template `Loud` for `Text`
 >>   note: the module `looks` exports it
 >>   fix (certain): import it from `looks`: 1:1 `` -> `import looks.{Loud}\n\n`
@@ -161,6 +163,7 @@ component Home {
   consume rates
   Button("a", on click => print("${rates.now()}"))
 }
+import std.ui.{Button}
 
 // file: rates.mos
 export service rates { func now() -> float }
@@ -181,6 +184,7 @@ component Home {
   consume rates
   Button("a", on click => print("${rates.now()}"))
 }
+import std.ui.{Button}
 
 // file: rates.mos
 export service rates { func now() -> float }
@@ -200,6 +204,7 @@ component Home {
   consume rates
   Button("a", on click => print("${rates.now()}"))
 }
+import std.ui.{Button}
 >> service.not_a_service 3:19 `3`: `provide rates = …` takes an implementation of the service
 >>   note: `service Name for rates { … }` declares one, and `Name()` makes it
 
@@ -381,6 +386,7 @@ export theme Look: Base {
     third: Color = color.other
   }
 }
+import std.ui.{Base}
 >> warning name.unused parts.mos:11:12 `side`: nothing in this program gives the property `side` of `Own`, so it always has its default
 >> warning name.unused parts.mos:23:13 `unasked`: nothing in this program uses the function `unasked`
 >>   fix (likely): remove it: parts.mos:21:1 `/// Says three.…` -> ``

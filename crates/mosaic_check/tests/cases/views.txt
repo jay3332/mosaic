@@ -68,6 +68,7 @@ component A {
     if on_ { count }
   }
 }
+import std.time.{Date}
 >> view.type 10:5 `count`: this is an `int`, and only views and texts can be shown
 >>   fix (certain): put it into a text: 10:5 `count` -> `"$count"`
 >> view.type 11:5 `price`: this is a `float`, and only views and texts can be shown
@@ -130,6 +131,7 @@ component Page {
     nothing(5)
   }
 }
+import std.ui.{Base}
 >> view.statement 4:14 `return`: every view in a block is shown, so there is nothing to return
 >>   fix (likely): remove `return`: 4:14 `return ` -> ``
 >> view.statement 6:3 `return`: every view in a block is shown, so there is nothing to return
@@ -188,6 +190,7 @@ component Page {
     for (i, item) in items.enumerated() { Memory() }
   }
 }
+import std.ui.{TextField}
 >> view.key 12:5 `for item in items`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
 >>   fix (likely): use `item.id` to tell the items apart: 12:22 `` -> ` key item.id`
 >> view.key 13:5 `for item in items`: this shows `Around`, which holds `Memory`, which has the state `n`, and nothing says which item it belongs to
@@ -340,6 +343,7 @@ component Page {
     Column(lazy: true) { for i in 0..<9 { for k in 0..<i { Text("$k") } } }
   }
 }
+import std.ui.{Divider}
 >> warning view.lazy 10:18 `true`: this has no effect, and all items are made at once: an item of the `for` is more than one view
 >>   note: put one view around everything that belongs to an item, such as a `Column`
 >> warning view.lazy 11:18 `true`: this has no effect, and all items are made at once: an item of the `for` is an `if`
@@ -368,6 +372,7 @@ component Page {
   }
 }
 context size: int = 1
+import std.ui.{Base}
 >> text.children 7:12 `Row`: `Row` can't stand in a `Text`, which holds only strings and `Span`s
 >>   note: a `Row` or `Flow` puts views next to a text
 >> text.children 8:12 `view`: a value of the type `View` can't stand in a `Text`, which holds only strings and `Span`s
@@ -433,6 +438,7 @@ component Page {
   Button(on click => act()) { "$more" }
 }
 component Other { Text("$size ${twice()}") }
+import std.ui.{Button}
 >> context.not_consumed 9:26 `size`: the context `size` is used, but nothing here says that it is needed
 >>   fix (certain): let `Other` use `size`: 9:19 `` -> `consume size; `
 
@@ -556,6 +562,7 @@ component Rooms {
     Button(on click => chosen = "z") { "z" }
   }
 }
+import std.ui.{Button}
 
 ## a view after `&&`
 struct User { name: string }
@@ -719,6 +726,7 @@ component Main {
     Button(on click => window.open_url("https://example.org")) { "a" }
   }
 }
+import std.ui.{Button, Link}
 >> warning link.nowhere 11:28 `"#"`: `"#"` leads nowhere
 >>   note: a `Button` with `on click` does something without leading anywhere
 >> warning link.nowhere 12:28 `"about"`: `"about"` leads nowhere
@@ -785,6 +793,7 @@ component A {
     for i in Own().indices { TextField(label: "$i", value: bind tasks[i].name) }
   }
 }
+import std.ui.{Checkbox, TextField}
 >> view.key 10:5 `for i in odd`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
 >>   fix (likely): use `i` to tell the items apart: 10:17 `` -> ` key i`
 >> view.key 11:5 `for i in Own().indices`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
@@ -807,6 +816,8 @@ component Page {
     Row(when dark { set direction = .right_to_left })
   }
 }
+import std.style.{TextDirection}
+import std.ui.{Base}
 >> component.unknown_argument 11:9 `dir`: `Row` has no property `dir`
 >>   fix (certain): use `direction`: 11:9 `dir` -> `direction`
 >> type.unknown_implied 12:21 `rtl`: `TextDirection` has nothing named `.rtl`
@@ -828,6 +839,7 @@ component Page {
     for item in items { D() }
   }
 }
+import std.ui.{Button}
 >> view.key 9:5 `for item in items`: this shows `B`, which holds `A`, which holds `Counter`, which has the state `n`, and nothing says which item it belongs to
 >>   fix (likely): use `item` to tell the items apart: 9:22 `` -> ` key item`
 >> view.key 10:5 `for item in items`: this shows `D`, which holds `C`, and so on to `Counter`, which has the state `n`, and nothing says which item it belongs to
@@ -852,6 +864,7 @@ component Rooted {
 func show(id: int) {
   key id { print("a") }
 }
+import std.ui.{Button}
 >> name.unknown 8:9 `idd`: there is no name `idd` here
 >>   fix (likely): use `id`: 8:9 `idd` -> `id`
 >> view.key 9:9 `act`: a `() -> void` can't tell items apart, because its values can't be compared
@@ -885,6 +898,7 @@ component Page {
     for x in shares { Memory(); "$x" }
   }
 }
+import std.time.{Date}
 >> view.key 16:5 `for x in entries`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
 >>   fix (likely): use `x.song.id` to tell the items apart: 16:21 `` -> ` key x.song.id`
 >> view.key 17:5 `for (i, x) in entries.enumerated()`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to

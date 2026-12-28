@@ -18,6 +18,7 @@ component Cart {
     Button(on click => cart.add(Item(name: "Pen", price: 3))) { "Add" }
   }
 }
+import std.ui.{Button}
 
 ## unknown members of services
 service cart { state items: List<int> = []; func clear() { items = [] } }
@@ -79,6 +80,7 @@ component Pay {
     provide payments = FakePayments() { "d" }
   }
 }
+import std.ui.{Button}
 >> warning statement.lost_error 23:68 `payments.charge(3)`: this gives a `Result<string, PayError>`, and nothing looks at whether it has failed
 >>   note: `let _ = await …` says that it doesn't matter
 >>   fix (likely): say what happens then: 23:68 `` -> `if let .error(e) = await `, 23:86 `` -> ` { … }`
@@ -224,6 +226,7 @@ test "a" {
   own.up()
   expect own.n == fresh()
 }
+import std.ui.{Button}
 >> name.not_a_value 3:13 `Mine`: `Mine` can only make a service for a place of the program, or in a test
 >>   note: `provide store = Mine(…) { … }` makes one for the views inside, and `app` one for the whole program
 >> name.not_a_value 5:13 `Mine`: `Mine` can only make a service for a place of the program, or in a test
@@ -273,6 +276,7 @@ service look {
   func small() -> Font = font.small
   func icon() -> View = Icon(.x, color: color.accent)
 }
+import std.ui.{Base}
 >> token.no_theme 2:25 `accent`: `accent` is a token, and a service belongs to no place on the screen, so it has no theme
 >>   note: components, templates and functions that they call can use tokens
 >> token.no_theme 3:31 `small`: `small` is a token, and a service belongs to no place on the screen, so it has no theme
@@ -305,6 +309,7 @@ service player {
   func toggle() { playing = !playing }
 }
 component A { consume player; Button(on click => player.toggle()) { if player.playing { "on" } else { "off" } } }
+import std.ui.{Button}
 
 ## code of a service without an implementation
 service store {
@@ -332,6 +337,7 @@ component A {
   consume store
   Column { match store.n { case loading => "…"; case ready(n) => "$n" }; "${store.shown}"; Button(on click => store.again()) { "x" } }
 }
+import std.ui.{Button}
 
 ## a wrong name of a service that is consumed
 component A {
@@ -343,6 +349,7 @@ component B {
   consume storage
   Button(on click => print(clock.now())) { "b" }
 }
+import std.ui.{Button}
 >> name.unknown 4:29 `storag`: there is no name `storag` here
 >>   fix (likely): use `storage`: 4:29 `storag` -> `storage`
 >> warning needs.unused 7:11 `storage`: the component `B` doesn't use `storage`
@@ -391,6 +398,7 @@ component A {
 }
 component B { provide session = Local() { A() } }
 component C { provide session = Fake() { A() } }
+import std.ui.{Button}
 
 ## an implementation without the values that a service asks for
 service session {
@@ -564,6 +572,7 @@ component App {
     Button(on click => shelf.save("a")) { "${shelf.next()}" }
   }
 }
+import std.ui.{Button}
 >> effect.not_pure 19:14 `next`: `shelf.next` has effects, so it can't be called in pure code
 >>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
 >> effect.not_pure 20:52 `next`: `shelf.next` has effects, so it can't be called in pure code
@@ -600,6 +609,7 @@ service Sizes {
   func most() -> px = gaps().max()
 }
 component Home { consume Sizes; Text("a", width: Sizes.first() + gap()) }
+import std.ui.{Base}
 >> token.no_theme 5:24 `wide`: `wide` uses the token `space.md`, and a service belongs to no place on the screen, so it has no theme
 >>   1:26 `md`: the token is used here
 >>   note: components, templates and functions that they call can use tokens
@@ -630,6 +640,7 @@ component Other {
   mount { print("${clock.now()}") }
   Button("a", on click => { first(); second() })
 }
+import std.ui.{Button}
 >> context.not_consumed 2:24 `system`: the service `system` is used, but nothing here says that it is needed
 >>   3:25 `system`: the same here
 >>   4:16 `system`: the same here
@@ -904,6 +915,7 @@ test "what a test gives is shown too" {
   let row = () => Child()
   let _ = render Panel(header: row(), children: "a")
 }
+import std.ui.{Button}
 >> service.missing 12:37 `render Wrong()`: `Child` needs the service `store`, and nothing provides it
 >>   8:27 `store`: it is needed here
 >>   1:9 `store`: it has functions without a body, so it needs an implementation
@@ -928,6 +940,7 @@ test "the default one is no part of it" { let _ = render App() with { a: A2() } 
 test "through a default one" with { a: A3() } { let _ = render App() }
 test "on two levels" with { a: A4() } { let _ = render App() with { a: A2(), b: B2() } }
 test "one inside of the other" with { b: B2(), a: A4() } { let _ = render App() with { a: A2() } }
+import std.ui.{Button}
 >> service.cycle 4:28 `b`: `a` can't be made, because it needs itself
 >>   9:5 `Main`: with what is provided here
 >>   note: `a` uses `b`, which uses `a`
@@ -1020,6 +1033,7 @@ component App {
   watch store.n needs { store } { print("n is ${store.n}") }
   watch title needs { title } { print("now") }
 }
+import std.ui.{Button}
 
 ## `self.name` finds what is consumed
 context title: string = "a"
@@ -1050,6 +1064,7 @@ component Idle {
   consume clock
 }
 component App { Column { Editor(); Idle() } }
+import std.ui.{Button}
 >> warning needs.unused 8:23 `clock`: `save` doesn't use `clock`
 >>   fix (certain): remove `clock`: 8:14 ` needs { clock }` -> ``
 
@@ -1073,6 +1088,7 @@ component App {
   Column { Text("${store.next()}"); Button("$store.shown", on click => print("${store.next()}")) }
 }
 app Main { provide store = File(); window Main { App() } }
+import std.ui.{Button}
 >> name.unknown 7:31 `missing`: there is no name `missing` here
 >> effect.not_pure 17:26 `next`: `store.next` has effects, so it can't be called in pure code
 >>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
@@ -1085,6 +1101,7 @@ service store { consume log; state n = 0; func save(text: string) { n += 1 } }
 service File for store { func save(text: string) { log.write(text) } }
 service cache { consume log; func save(text: string) }
 component App { consume store, cache; Button("Save", on click { store.save("a"); cache.save("a") }) }
+import std.ui.{Button}
 >> warning needs.unused 4:25 `log`: the service `cache` doesn't use `log`
 >>   fix (certain): remove `log`: 4:17 `consume log` -> ``
 
@@ -1099,6 +1116,7 @@ service feed {
 service Fixed for feed { state all: Load<int, never> = .ready(9); state count = 2 }
 service Other for feed { async computed all = twice(); async func twice() -> int { return 2 } }
 component App { consume feed; Button("${feed.last()} ${feed.count}", on click => feed.again()) }
+import std.ui.{Button}
 >> service.signature 8:32 `all`: `all` is an `async computed` of the service `feed`, so it is one here, too
 >>   note: functions of `feed` can use its `value` and reload it. A `computed` of the service can be any kind of value here
 
@@ -1115,6 +1133,7 @@ component Page {
     Button("next", on click => print("${shelf.next()}"))
   }
 }
+import std.ui.{Button}
 
 ## a value of a service that asks itself
 service a {
@@ -1189,6 +1208,7 @@ component Page { consume a
   Button("a", on click => print("${a.one()}")) }
 app Demo { provide a = A1()
   window Main { Page() } }
+import std.ui.{Button}
 >> service.missing 6:5 `Demo`: `A1` needs the service `a`, and nothing provides it
 >>   2:28 `a`: it is needed here
 >>   note: an implementation of `a` that uses `a` gets the one that is provided around it, and there is none; its own members are known without `a.`

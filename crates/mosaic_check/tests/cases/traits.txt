@@ -96,6 +96,7 @@ extend Box<bool>: Source<bool> { }
 ## for types of others
 extend int: Describable { func describe() -> string = "" }
 extend Date: Describable { func describe() -> string = "" }
+import std.time.{Date}
 >> trait.foreign 1:13 `Describable`: neither `int` nor `Describable` is declared in this package, so it can't give one to the other
 >>   note: two packages could do this differently; a struct of your own around `int` can have the trait
 >> trait.foreign 2:14 `Describable`: neither `Date` nor `Describable` is declared in this package, so it can't give one to the other
@@ -412,6 +413,7 @@ struct Shot { at: Instant }
 func late(a: Instant, b: Instant) -> bool = a >= b
 func soon(a: Shot, b: Shot?) -> bool = a.at + 3s < (b?.at ?? a.at)
 func again(all: List<Shot>, one: Instant) -> List<Shot> = all.filter(x => x.at > one)
+import std.time.{Instant}
 >> type.not_comparable 2:45 `a >= b`: values of type `Instant` have no order, because it isn't `Comparable`
 >>   fix (likely): write `a - b >= 0s`: 2:45 `a >= b` -> `a - b >= 0s`
 >> type.not_comparable 3:40 `a.at + 3s < (b?.at ?? a.at)`: values of type `Instant` have no order, because it isn't `Comparable`
@@ -472,6 +474,7 @@ func g(from: Instant) -> Instant {
   at = at.plus(1h + 2s)
   return at
 }
+import std.time.{Instant}
 >> type.unknown_member 8:38 `divided`: `Vec` has no member `divided`
 >>   note: a `Vec` has `/`
 >>   fix (likely): write `v / r`: 8:36 `v.divided(by: r)` -> `v / r`
@@ -506,6 +509,8 @@ func now(at: Instant) -> string = "at $at"
 func place(at: Point) -> string = "at $at"
 func weekday(of: Weekday) -> string = "on $of"
 func longest(all: List<List<int>>) -> List<int>? = all.max()
+import std.drawing.{Point}
+import std.time.{Instant, Weekday}
 >> generic.missing 1:51 `max`: `max` needs the trait `Comparable`, which `Instant` doesn't have
 >>   note: `ms` of an `Instant` has it
 >>   note: `max_by(x => x.ms)` works without it

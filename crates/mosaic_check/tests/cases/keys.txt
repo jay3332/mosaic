@@ -30,4 +30,5 @@ func b(p: Page) -> string = p.hash()
 ## nobody gives their own
 struct Point { x: int; y: int }
 extend Point: Hashed { func hash() -> int = x }
+import std.hash.{Hashed}
 >> trait.overlap 2:15 `Hashed`: `Hashed` always means the same, so no type can have its own: everything `Hashable` has it

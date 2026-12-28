@@ -1,7 +1,7 @@
 Values with a fixed size in bytes: `std.binary`.
 
 ## what has one
-import std.binary.{BinaryError, encode, decode, size}
+import std.binary.{BinaryError, encode, decode, size, Bytes}
 enum Kind: uint8 { case a = 1, case b = 2 }
 struct Head { kind: Kind; length: uint16; at: (int, float32); is_last: bool }
 struct Pair<A, B> { first: A; second: B }
@@ -11,13 +11,13 @@ func c(data: Bytes) -> Result<Head, BinaryError> = decode(data, order: .little)
 const d: int = size<Pair<Kind, int64>>()
 
 ## the order has to be said
-import std.binary.{encode}
+import std.binary.{encode, Bytes}
 func a(n: int) -> Bytes = encode(n)
 >> call.arguments 2:35 `)`: `encode` also needs `order: ByteOrder`
 >>   binary.mos `order`: declared here
 
 ## what has none
-import std.binary.{encode}
+import std.binary.{encode, Bytes}
 enum Way { case left, case right }
 enum Found { case nothing, case some(at: int) }
 struct Track { id: uint32; title: string }
@@ -52,7 +52,7 @@ func i(x: (Album, int)) -> Bytes = encode(x, order: .big)
 >>   note: write the number of its bytes and then `text.to_bytes()`, as most formats do
 
 ## a refinement type needs a check
-import std.binary.{encode, decode, BinaryError}
+import std.binary.{encode, decode, BinaryError, Bytes}
 type Percent = int where self >= 0 && self <= 100
 func a(x: Percent) -> Bytes = encode(x, order: .big)
 func b(data: Bytes) -> Result<Percent, BinaryError> = decode<Percent>(data, order: .big)
@@ -60,14 +60,14 @@ func b(data: Bytes) -> Result<Percent, BinaryError> = decode<Percent>(data, orde
 >>   note: bytes can hold any `int`: read that, and check it with `Percent.from`
 
 ## a private field
-import std.binary.{decode, BinaryError}
+import std.binary.{decode, BinaryError, Bytes}
 struct Account { id: int; private balance: int }
 func a(data: Bytes) -> Result<Account, BinaryError> = decode<Account>(data, order: .big)
 >> binary.type 3:55 `decode`: an `Account` has no fixed size in bytes
 >>   note: `balance` of an `Account` is private, so bytes from somewhere else can't say what it is
 
 ## a type parameter needs the trait
-import std.binary.{Binary, encode}
+import std.binary.{Binary, encode, Bytes}
 func a<T>(x: T) -> Bytes = encode(x, order: .big)
 func b<T: Binary>(x: T) -> Bytes = encode((x, x), order: .big)
 >> generic.bound 2:28 `encode`: `encode` needs a type with the trait `Binary` for `T`, and `T` doesn't have it
@@ -83,7 +83,7 @@ extend Name: Binary {}
 >> trait.overlap 5:14 `Binary`: `Binary` always means the same, so no type can have its own: numbers have it, and everything that consists of them
 
 ## what is too large
-import std.binary.{encode, size}
+import std.binary.{encode, size, Bytes}
 struct Big { a: uint8[2147483647]; b: bool }
 struct Held { at: int; big: Big }
 func a() -> int = size<Big>()

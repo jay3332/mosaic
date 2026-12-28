@@ -32,6 +32,7 @@ func other_order(row: List<uint8>, t: List<Weight>) -> List<uint8> = fade.over(t
 
 func apply(change: (uint8, uint8, Weight) -> uint8) -> uint8 = change(1, 2, 3)
 func as_value() -> uint8 = apply(fade)
+import std.num.{Lanes}
 >> warning name.unused 24:6 `use`: nothing in this module uses the function `use`
 >>   note: without `export`, others can't use it either
 >>   fix (likely): remove it: 24:1 `func use() -> uint8 = fade(1, 2, 3)…` -> ``

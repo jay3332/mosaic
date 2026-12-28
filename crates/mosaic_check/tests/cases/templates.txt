@@ -7,6 +7,7 @@ component Bar {
     Button("Delete", use Danger, use Small, on click => { })
   }
 }
+import std.ui.{Button}
 
 ## a template of its own
 template Calm for Button {
@@ -17,6 +18,7 @@ template Calm for Button {
 component Bar {
   Button("Save", use Calm, on click => { })
 }
+import std.ui.{Button}
 
 ## a template for everything
 template Card for View {
@@ -31,6 +33,7 @@ component Bar {
     Button("Save", use Card, on click => { })
   }
 }
+import std.ui.{Button}
 
 ## parameters
 template Tag(active: bool, wide: px = 2 * space.sm) for Button {
@@ -47,6 +50,7 @@ component Bar {
     Button("Three", use Tag(false), on click => { })
   }
 }
+import std.ui.{Button}
 
 ## properties of the component
 component Badge {
@@ -71,6 +75,7 @@ component Bar {
     Badge("Three", strong: true, level: 5, use Loud)
   }
 }
+import std.ui.{Base}
 
 ## a template that uses others
 template Soft for View {
@@ -87,6 +92,7 @@ template Calm(quiet: bool = true) for Button {
 component Bar {
   Button("Save", use Calm, on click => { })
 }
+import std.ui.{Button}
 
 ## a template in a rule
 component Bar {
@@ -94,6 +100,7 @@ component Bar {
 
   Button("Save", when narrow { use Small }, on click => { })
 }
+import std.ui.{Button}
 
 ## a function in a template
 template Labelled(names: List<string>) for Button {
@@ -103,6 +110,7 @@ template Labelled(names: List<string>) for Button {
 component Bar {
   Button("Save", use Labelled(["a", "b"]), on click => { })
 }
+import std.ui.{Button}
 
 ## properties of a built-in view
 template Short for Text {
@@ -116,6 +124,7 @@ component Bar {
     Text("Two", use Short)
   }
 }
+import std.ui.{Base}
 
 ## the same name for different components
 template Calm for Button { set opacity = 90% }
@@ -129,11 +138,13 @@ component Bar {
     Row(use Calm) { }
   }
 }
+import std.ui.{Button}
 
 ## an unknown template
 component Bar {
   Button("Save", use Primry, on click => { })
 }
+import std.ui.{Button}
 >> template.unknown 2:22 `Primry`: there is no template `Primry` for `Button`
 >>   fix (likely): use `Primary`: 2:22 `Primry` -> `Primary`
 
@@ -143,6 +154,7 @@ template Calm for Button { set opacity = 90% }
 component Bar {
   Text("Hi", use Calm)
 }
+import std.ui.{Button}
 >> template.unknown 4:18 `Calm`: there is no template `Calm` for `Text`
 >>   1:10 `Calm`: this one is for `Button`
 >>   note: there is only `Outline`
@@ -161,6 +173,7 @@ component Bar {
 template Calm for Button { set opacity = 90% }
 template Calm for Text { set opacity = 90% }
 template Calm for Button { set opacity = 80% }
+import std.ui.{Button}
 >> template.duplicate 3:10 `Calm`: this module already has a template `Calm` for `Button`
 >>   1:10 `Calm`: the first one is here
 >>   note: templates for different components can have the same name
@@ -169,6 +182,7 @@ template Calm for Button { set opacity = 80% }
 template Calm for Button {
   set colour = color.text
 }
+import std.ui.{Button}
 >> template.property 2:7 `colour`: `Button` has no property `colour`
 >>   fix (certain): use `color`: 2:7 `colour` -> `color`
 
@@ -180,6 +194,7 @@ template Calm for Button {
 template Quiet for View {
   when hovered { set when = 1 }
 }
+import std.ui.{Button}
 >> template.property 2:7 `when`: `Button` has no property `when`
 >>   note: it has `children`, `icon`, `icon_end`, `height`, `icon_size`, `room`, `href`, `active`, `busy`, and the arguments that every view takes, such as `width` and `pad`
 >> name.unknown 2:14 `hover`: there is no name `hover` here
@@ -194,6 +209,7 @@ theme Sea {
 template Calm for Button {
   set theme = Sea
 }
+import std.ui.{Button}
 >> template.property 6:7 `theme`: a template can't set the theme, which decides what tokens and templates mean
 >>   note: give the view an argument `theme: …` where the template is used
 
@@ -208,18 +224,21 @@ template Quoted for View {
 template Calm for Button {
   set opacity = "half"
 }
+import std.ui.{Button}
 >> type.mismatch 2:17 `"half"`: this is a `string`, and a `Ratio` is expected
 
 ## a template that uses itself
 template Calm for Button {
   use Calm
 }
+import std.ui.{Button}
 >> template.cycle 2:7 `Calm`: the template `Calm` uses itself
 
 ## a circle of templates
 template One for Button { use Two }
 template Two for Button { use Three }
 template Three for Button { use One }
+import std.ui.{Button}
 >> template.cycle 3:33 `One`: the template `One` uses itself through others
 >>   1:31 `Two`: `One` uses `Two` here
 >>   2:31 `Three`: `Two` uses `Three` here
@@ -236,6 +255,7 @@ component Bar {
     Button("Three", use Tag(on: true), on click => { })
   }
 }
+import std.ui.{Button}
 >> call.arguments 7:23 `Tag`: `Tag` also needs `active: bool`
 >>   1:14 `active`: declared here
 >> type.mismatch 8:27 `"yes"`: this is a `string`, and a `bool` is expected
@@ -259,6 +279,7 @@ component Bar { Badge(use Named) }
 template Calm for Button {
   when hovered { set busy = true }
 }
+import std.ui.{Button}
 >> style.rule_property 2:22 `busy`: `busy` is a property of the component, whose code can't know about the pointer and the focus
 
 ## a template that sets a property, under the pointer
@@ -267,6 +288,7 @@ template Busy for Button { set busy = true }
 component Bar {
   Button("Save", when hovered { use Busy }, on click => { })
 }
+import std.ui.{Button}
 >> style.rule_property 4:37 `Busy`: the template sets `busy`, a property of `Button`, whose code can't know about the pointer and the focus
 
 ## for something that is no component
@@ -289,6 +311,7 @@ component Bar {
 
   Button("Save", use Calm, on click => { })
 }
+import std.ui.{Button}
 >> name.unknown 2:8 `wide`: there is no name `wide` here
 
 ## a view in a template
@@ -333,6 +356,7 @@ app Mosaic {
     }
   }
 }
+import std.ui.{Button}
 
 ## a theme that uses what isn't there
 theme Sea {
@@ -342,6 +366,7 @@ theme Sea {
   use Round for Buton
 }
 template Round for Button { set radius = radius.full }
+import std.ui.{Button}
 >> template.unknown 2:7 `Rond`: there is no template `Rond` for `Button`
 >>   fix (likely): use `Round`: 2:7 `Rond` -> `Round`
 >> template.unknown 3:17 `View`: a theme uses templates for one component, and `View` is every view
@@ -378,6 +403,7 @@ component Bar {
     Panel(title: "Three", use Narrow(limit), on close => limit += 10px, when open { set opacity = 50% })
   }
 }
+import std.ui.{Button}
 
 ## the size of a component that its content decides
 component Panel {
@@ -391,6 +417,7 @@ template Narrow for Panel {
 }
 
 component Bar { Panel(title: "One", use Narrow) }
+import std.ui.{Base}
 >> layout.cyclic 11:41 `Narrow`: `self.width`, which a template needs, is only known if the width of `Panel` doesn't depend on what it shows
 >>   4:3 `Column`: the width depends on what is inside here
 >>   fix (likely): let the parent decide the width: 4:9 `` -> `(width: .fill)`
@@ -403,6 +430,7 @@ template Narrow for Column {
 template Low for View {
   when self.height < 400px { set opacity = 50% }
 }
+import std.ui.{Base}
 >> template.property 2:8 `self.width`: only components know their size, and `Column` is a view that is built in
 >>   note: make a component that shows it, which can use its own `self.width`, or use `window.width`
 >> template.property 6:8 `self.height`: only components know their size, and `View` is a view that is built in
@@ -436,6 +464,7 @@ template Narrow for Panel {
 }
 
 component Bar { Panel(title: "One", use Narrow) }
+import std.ui.{Base}
 >> layout.cyclic 4:18 `self.width`: `self.width` is only known if the width of `Panel` doesn't depend on what it shows
 >>   4:3 `Column`: the width depends on what is inside here
 >>   fix (likely): let the parent decide the width: 4:62 `` -> `, width: .fill`
@@ -460,6 +489,7 @@ component Page {
   let look = Low
   Button("a", use look)
 }
+import std.ui.{Button}
 >> name.not_a_value 2:24 `Low`: `Low` is a template, not a value
 >>   note: `use Low(…)` in the arguments of a view gives it this look
 >> name.not_a_value 4:14 `Low`: `Low` is a template, not a value

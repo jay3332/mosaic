@@ -23,6 +23,7 @@ func h(n: int) -> Percent = clamp(n, 0, 100)
 func i(n: int) -> Percent? = Percent.from(n)
 func j(n: int) -> Percent = Percent.clamp(n)
 func k(p: Percent, q: Percent) -> Percent = (p + q) / 2
+import std.num.{clamp}
 >> refine.unproved 2:29 `n`: nothing here shows that this is a `Percent`, which is only for `self >= 0 && self <= 100`
 >>   note: for example, 101 doesn't fit
 >>   note: an `if` with the condition shows it, and `Percent.from(n)` gives a `Percent?`, which is `none` for other values
@@ -151,6 +152,7 @@ const c: Unit2 = 1.5
 func d(x: float) -> Unit2 = x
 func e(x: float) -> Unit2 = clamp(x, 0.0, 1.0)
 func f(x: float) -> Unit2 = if x >= 0.0 && x <= 1.0 { x } else { 0.0 }
+import std.num.{clamp}
 >> refine.unproved 4:18 `1.5`: `1.5` isn't a `Unit2`, which is only for `self >= 0.0 && self <= 1.0`
 >> refine.unproved 5:29 `x`: nothing here shows that this is a `Unit2`, which is only for `self >= 0.0 && self <= 1.0`
 >>   note: for example, 2 doesn't fit
@@ -360,6 +362,7 @@ func more(start: Percent) -> Percent {
   part *= 2
   return part
 }
+import std.ui.{Button}
 >> refine.unproved 5:30 `part += 10`: this can be up to 110, and `Percent` is only for `self >= 0 && self <= 100`
 >>   note: for example, it is 101 when `part` is 91
 >>   note: an `if` with the condition shows it, and `Percent.from(part + 10)` gives a `Percent?`, which is `none` for other values
@@ -511,6 +514,7 @@ component Counter {
   })
 }
 func show(n: Pos) { print("$n") }
+import std.ui.{Button}
 >> refine.unproved 5:38 `n`: nothing here shows that this is a `Pos`, which is only for `self > 0`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(n)` gives a `Pos?`, which is `none` for other values
@@ -607,6 +611,7 @@ func last(from: Grid) -> Pos {
   grid.cells[grid.cells.count - 1] = first
   return grid.cells[grid.cells.count - 1]
 }
+import std.ui.{Button}
 >> refine.unproved 5:10 `t[t[0]]`: nothing here shows that this is a `Pos`, which is only for `self > 0`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(t[t[0]])` gives a `Pos?`, which is `none` for other values
