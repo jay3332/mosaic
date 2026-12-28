@@ -857,6 +857,7 @@ component Page {
     Text("$n")
   }
 }
+import std.ui.{Button, TextField}
 >> component.unknown_argument 4:17 `click`: `Button` has no property `click`
 >>   note: `click` is an event, which is handled with `on click => …`
 >>   fix (certain): handle the event: 4:17 `click: () => ` -> `on click => `

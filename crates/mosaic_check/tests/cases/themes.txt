@@ -152,6 +152,7 @@ theme Wide: Narrow {
 }
 
 theme Narrow: Wide { }
+import std.ui.{Base}
 >> theme.cycle 1:13 `Narrow`: the theme `Wide` extends `Narrow`, which extends it in turn
 >>   note: a theme takes the values that it doesn't give from the one that it extends
 

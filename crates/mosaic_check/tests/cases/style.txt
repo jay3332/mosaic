@@ -774,6 +774,7 @@ component A {
     Column(border: "1px solid red", shadow: "md", radius: "8px") { "a" }
   }
 }
+import std.ui.{Base}
 >> type.mismatch 4:18 `1px`: this is a `px`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >>   fix (likely): write `color.line`: 4:18 `1px` -> `color.line`
@@ -1190,6 +1191,7 @@ component Page {
     Text("a", pad: [8px, 16px], margin_top: 8px, rotate: "45deg", scale: "1.5")
   }
 }
+import std.ui.{Base}
 >> type.mismatch 3:22 `"100%"`: this is a `string`, and an `Extent` is expected
 >>   fix (certain): write it without quotes: 3:22 `"100%"` -> `100%`
 >> type.mismatch 3:38 `"50%"`: this is a `string`, and an `Extent` is expected
@@ -1285,6 +1287,7 @@ component Page {
     Text("a", pad: "3px\n", radius: "$count", width: "wide")
   }
 }
+import std.ui.{Base}
 >> type.mismatch 2:24 `"0.5"`: this is a `string`, and a `float` is expected
 >>   fix (likely): write it without quotes: 2:24 `"0.5"` -> `0.5`
 >> type.mismatch 3:22 `"3"`: this is a `string`, and an `int` is expected

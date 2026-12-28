@@ -372,6 +372,7 @@ import std.code
 func f(text: string) -> int = code.parts(text, "sh").count
 func g() -> Color = code.word
 component A { Text("${code.parts("ls", "sh").count}", color: code.word) }
+import std.ui.{Base}
 
 ## a part of the library that isn't imported
 component A { property text: string; Column { Markdown(text); Text(markdown.summary(text)); Markdown("again") } }
@@ -853,20 +854,20 @@ export component App {
   Text("${turned()} $dark ${direction()} $window", hidden: reduced_motion)
 }
 
-## a function with the name of a group of tokens
+## a function with the name of a group of tokens goes first
 func look(code: int) -> string = "$code"
 func font() -> string = "x"
 const radius = 3
 export func space(n: int) -> string = "$n"
-func outside() -> string = "${look(1)} ${font()} $radius ${space(2)}"
-component App {
+export func outside() -> string = "${look(1)} ${font()} $radius ${space(2)}"
+export component App {
   state shadow = 3
   Column {
     Text(look(3))
     Text("${look(4)} and $radius")
     Text(font())
     Text(space(3))
-    Text("$shadow ${shadow}")
+    Text("$shadow ${shadow}", color: color.accent)
   }
 }
 import std.ui.{Base}

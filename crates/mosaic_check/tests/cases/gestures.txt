@@ -298,6 +298,7 @@ func act(f: () -> void) needs { } { f() }
 component Pad {
   Box(label: "Pad", on pointer_down => act(claim))
 }
+import std.input.{claim}
 >> gesture.claim 3:31 `claim`: `claim` can only be called, and isn't a value
 >>   fix (certain): call it in a lambda: 3:31 `claim` -> `() => claim()`
 >> gesture.claim 4:53 `claim`: `claim` can only be called, and isn't a value
@@ -322,6 +323,7 @@ func act(f: () -> void) needs { } { f() }
 component Pad {
   Box(label: "Pad", use Hold([]))
 }
+import std.input.{claim}
 >> gesture.claim 3:23 `claim`: `claim` can only be called, and isn't a value
 >>   fix (certain): call it: 3:28 `` -> `()`
 >> gesture.claim 4:51 `claim`: `claim` can only be called, and isn't a value

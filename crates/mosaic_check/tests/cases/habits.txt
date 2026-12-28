@@ -237,8 +237,9 @@ import std.ui.{Base}
 >>   fix (likely): make it large enough: 1:46 `3px` -> `24px`
 
 ## a misspelled token
-theme Mine { color { acent = #aa0000; brand = #aa0000 }; space { medium = 12px } }
+theme Mine: Base { color { acent = #aa0000; brand = #aa0000 }; space { medium = 12px } }
 app A { theme = Mine; window Main { Box(background: color.brand) } }
+import std.ui.{Base}
 >> warning name.unused 1:22 `acent`: this is a new token, and nothing uses `color.acent`
 >>   note: `color.accent` is another one
 >>   fix (likely): use `accent`: 1:22 `acent` -> `accent`
@@ -301,11 +302,12 @@ import std.ui.{Base}
 >>   note: a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.
 
 ## tokens with other names
-theme Mine {
+theme Mine: Base {
   color { surfce = if look.dark { #222222 } else { #fafafa }; accennt = #aa0000; brand = #112233; primary = #112233 }
   space { mdd = 3px; medium = 12px }
 }
 app A { theme = Mine; window Main { Text("a", color: color.brand) } }
+import std.ui.{Base}
 >> warning name.unused 2:11 `surfce`: this is a new token, and nothing uses `color.surfce`
 >>   note: `color.surface` is another one
 >>   fix (likely): use `surface`: 2:11 `surfce` -> `surface`
@@ -578,6 +580,7 @@ component Home { Link("a", to: "/user/3") }
 component User { property id: string; Text(id) }
 component Num { property n: int; Text("$n") }
 component Lost { property path: string; Text(path) }
+import std.ui.{Link}
 >> type.conversion 1:95 `int`: a text doesn't always hold an `int`
 >>   note: `int.parse(route.n)` gives an `int?`, which is `none` for other texts
 >>   fix (likely): use `none` where there is no such number: 1:95 `int(route.n)` -> `int.parse(route.n)`
@@ -662,6 +665,7 @@ import std.ui.{TextField}
 
 ## tokens like members
 component Page { Column(gap: .md, pad: .lg, radius: .lg, shadow: .md, background: .accent) { Text("a", font: .title, color: .muted); Text("b", color: .primary, font: .headline); Box(animate: .spring, border: .accent) { "a" } } }
+import std.ui.{Base}
 >> type.unknown_implied 1:31 `md`: `px` has nothing named `.md`
 >>   fix (likely): use `space.md`: 1:30 `.md` -> `space.md`
 >> type.unknown_implied 1:41 `lg`: `Insets` has nothing named `.lg`
@@ -688,6 +692,7 @@ component Page { Column(gap: .md, pad: .lg, radius: .lg, shadow: .md, background
 
 ## tokens as texts
 component Page { Column(gap: "md", pad: "lg", radius: "lg", shadow: "md", background: "accent") { Text("a", font: "title", color: "muted"); Box(animate: "spring", border: "1px solid red") { "a" } } }
+import std.ui.{Base}
 >> type.mismatch 1:30 `"md"`: this is a `string`, and a `px` is expected
 >>   fix (likely): use `space.md`: 1:30 `"md"` -> `space.md`
 >> type.mismatch 1:41 `"lg"`: this is a `string`, and an `Insets` is expected
@@ -709,6 +714,7 @@ component Page { Column(gap: "md", pad: "lg", radius: "lg", shadow: "md", backgr
 
 ## tokens without their group
 component Page { Column(gap: md, pad: lg, radius: full, background: accent) { Text("a", font: title, color: muted) } }
+import std.ui.{Base}
 >> name.unknown 1:30 `md`: there is no name `md` here
 >>   fix (likely): use `space.md`: 1:30 `md` -> `space.md`
 >> name.unknown 1:39 `lg`: there is no name `lg` here

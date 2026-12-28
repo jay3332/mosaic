@@ -74,6 +74,7 @@ component C {
   }
 }
 func faded(color: Color) -> Color = color.faded(50%)
+import std.ui.{Base}
 
 ## neither a token nor a member of what is named like a group
 component A {
@@ -82,6 +83,7 @@ component A {
   Text("$space", color: color.accnt, on click { space.md = 3; space.halves(); color = color.text })
 }
 component B { Text("Hi", color: color) }
+import std.ui.{Base}
 >> type.unknown_member 2:33 `accnt`: `Color` has no member `accnt`
 >>   fix (likely): use the token `color.accent`: 2:33 `accnt` -> `accent`
 >> type.unknown_member 4:31 `accnt`: `Color` has no member `accnt`
@@ -910,6 +912,7 @@ draw Bars {
 }
 component A { Bars(levels: [1.0], gap: 3px) }
 import std.drawing.{Canvas, Rect, Size}
+import std.ui.{Base}
 >> syntax.misplaced 2:3 `property`: what a `draw` takes stands in its parentheses: `draw Bars(levels: List<float>, gap: px = 2px)`
 >>   3:3 `property`: and this
 >>   fix (certain): move it there: 1:10 `` -> `(levels: List<float>, gap: px = 2px)`, 2:1 `  property levels: List<float>…` -> ``, 3:1 `  property gap: px = 2px…` -> ``
@@ -944,6 +947,7 @@ component Save {
 component Page {
   Save(on_submit: () => print("sent"), on save { print("saved") })
 }
+import std.ui.{Button, TextField}
 >> syntax.handler 12:12 `on_click`: a handler is written `on click => …`
 >>   fix (likely): write `on click`: 12:12 `on_click: ` -> `on click => `, 12:26 `` -> `()`
 >> syntax.handler 13:12 `on_click`: a handler is written `on click => …`
@@ -1021,6 +1025,7 @@ component People {
   state chosen = "Ada"
   Select(label: "Name", items: ["Ada"], name: name => name, value: bind chosen)
 }
+import std.ui.{Select}
 >> component.unknown_argument 3:25 `items`: `Select` has no property `items`
 >>   fix (certain): use `options`: 3:25 `items` -> `options`
 
@@ -1438,6 +1443,7 @@ component Page {
     Text("l", color: raw #eeeeee, background: raw #ffffff, opacity: if faint { 50% } else { 100% })
   }
 }
+import std.ui.{Base}
 >> warning access.contrast 5:26 `#777777`: this text can't be read well: its contrast is 1.26, and it needs 3
 >>   5:51 `#888888`: this is behind it
 >>   fix (likely): use `#212121`, the nearest color that can be read: 5:26 `#777777` -> `#212121`
