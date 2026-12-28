@@ -89,7 +89,7 @@ mod used;
 pub use apps::{Exports, exports, start};
 pub use assets::{Asset, Seen, is_picture};
 pub use checker::{Checked, check};
-pub use import_place::{ImportPlace, import_place};
+pub use import_place::{ImportPlace, add_import, import_place};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
 pub use library::imports_for;
 pub use look::{
