@@ -176,12 +176,15 @@ impl<'a> Checker<'a> {
             .or(common);
         // Or something that has to be imported.
         let imported = || similar(text, accepted(&self.library));
+        let is_here = better.is_some();
         if let Some(better) = better.or_else(imported) {
             let mut edits = vec![Edit {
                 span: name.span,
                 text: better.to_owned(),
             }];
-            edits.extend(self.reach_library(module, better).unwrap_or_default());
+            if !is_here {
+                edits.extend(self.reach_library(module, better).unwrap_or_default());
+            }
             let title = format!("use `{better}`");
             diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
         } else if is_in_text {

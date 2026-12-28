@@ -462,6 +462,7 @@ impl<'a> Contrasts<'_, 'a, '_> {
                     let tokens = [shade.front, from];
                     tokens.into_iter().any(comes_from)
                         && !has_another(tokens)
+                        && self.c.answers_for(colors.theme, shade.front, from)
                         && self.c.is_low(shade, self.surface, &new)
                 })
         })

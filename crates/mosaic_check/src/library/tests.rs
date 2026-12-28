@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus};
-use mosaic_syntax::ast::{ItemKind, ThemeEntry};
+use mosaic_syntax::ast::{ItemKind, Template, ThemeEntry, TypeKind};
 
 use super::{
     BEHIND_WORDS, ELSEWHERE, EVERYTHING, FORMER, Home, INSIDE, MODULES, OTHER_WORDS, PRELUDE,
@@ -71,6 +71,14 @@ fn strict(text: &str) -> Project {
     let mut project = Project::single("main.mos", text);
     project.use_small_prelude();
     project
+}
+
+/// Whether a template is for every view.
+fn is_for_any(template: &Template) -> bool {
+    match &template.target.kind {
+        TypeKind::Named(path, _) => path.parts.len() == 1 && path.parts[0].name == "View",
+        _ => false,
+    }
 }
 
 fn errors(project: &Project) -> Vec<Diagnostic> {
@@ -173,7 +181,9 @@ fn no_type_has_two_modules() {
     let project = Project::new();
     for (_, name, kind) in exports(&project) {
         let is_func = matches!(kind, ItemKind::Func(_) | ItemKind::Template(_));
-        let homes = homes(name);
+        let mut homes = homes(name);
+        // `files` is a service, and a function of `std.markdown`.
+        homes.retain(|home| *home != Home::Behind);
         assert!(is_func || homes.len() <= 1, "{name}: {homes:?}");
     }
 }
@@ -249,13 +259,18 @@ fn every_name_gets_its_import() {
     let library = Project::new();
     let exports = exports(&library);
     for module in MODULES.iter().filter(|module| module.name != EVERYTHING) {
-        let names = module.names().filter(|name| homes(name).len() == 1);
-        let names: Vec<&str> = names.collect();
         let kind = |name: &str| {
             let mut exports = exports.iter();
             let found = exports.find(|(_, of, _)| name_in(module.name, of) == name);
             found.map(|(_, _, kind)| *kind)
         };
+        // Templates of a component come with it.
+        let comes_along = |name: &str| match kind(name) {
+            Some(ItemKind::Template(template)) => !is_for_any(template),
+            _ => false,
+        };
+        let names = module.names().filter(|name| homes(name).len() == 1);
+        let names: Vec<&str> = names.filter(|name| !comes_along(name)).collect();
         let lines = names.iter().map(|name| using(name, kind(name)));
         let text = lines.collect::<Vec<_>>().join("\n");
         let found = errors(&strict(&text));

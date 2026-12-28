@@ -308,8 +308,10 @@ fn own_names_are_not_those_of_the_library() {
         assert_eq!(called.next().map(|(first, _)| first), Some(id), "{name}");
         assert!(called.next().is_some(), "the own `{name}`");
     }
-    assert!(program.services.iter().any(|s| s.name == "router"));
-    assert!(program.library_service("router").is_none());
+    let routers = program.services.iter().filter(|s| s.name == "router");
+    let mut of_library: Vec<bool> = routers.map(|s| s.is_library).collect();
+    of_library.sort_unstable();
+    assert_eq!(of_library, [false, true]);
 }
 
 /// With the small prelude, a package without `Base` can have a token with a name of the library. Both are in the program.
