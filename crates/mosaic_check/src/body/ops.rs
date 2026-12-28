@@ -469,8 +469,13 @@ impl<'a> Body<'_, 'a> {
                     false => self.is_number(w),
                 });
                 let ty = Some(want.filter(|_| is_number).unwrap_or(TypeTable::INT));
+                let reported = self.c.diagnostics.len();
                 let left = left(self, ty);
-                (left, self.value(b, ty))
+                let right = self.value(b, ty);
+                if !is_number && is_implied(a.ast) && is_implied(b) {
+                    self.untyped_names(reported);
+                }
+                (left, right)
             }
             (true, false) => {
                 let right = self.value(b, None);
@@ -499,6 +504,22 @@ impl<'a> Body<'_, 'a> {
                 let left = left(self, None);
                 (left, self.value(b, None))
             }
+        }
+    }
+
+    /// `.one + .one`, where both sides were tried as an `int` because nothing says what they are. What was found after the first
+    /// `reported` would be about a type that nobody has written.
+    fn untyped_names(&mut self, reported: usize) {
+        for i in reported..self.c.diagnostics.len() {
+            let found = &self.c.diagnostics[i];
+            if found.code != "type.unknown_implied" {
+                continue;
+            }
+            let span = found.span;
+            let name = self.c.text(span);
+            let message = format!("nothing here says which type `.{name}` belongs to");
+            self.c.diagnostics[i] = Diagnostic::error("type.unknown", span, message)
+                .note("beside an operator, a name takes the type of the other side: write the type in front of one of them");
         }
     }
 

@@ -4283,6 +4283,23 @@ func f() {
 ---
 2:27 error syntax.expected at ``: expected a statement, but the line ends
 
+=== an annotation that has no comma, or something else
+@allow(name.unused "a")
+const a = 1
+@allow(name.unused, 'b')
+const b = 1
+---
+
+=== annotations in front of what they can't be about
+func f(@allow(name.unused, "a") a: int) -> int {
+  let b = @allow(call.unnamed, "b") g(a)
+  return match b { @allow(call.unnamed, "c") case 1 => 2, case _ => b }
+}
+component A {
+  Text("a", @allow(style.literal, "d") color: red)
+}
+---
+
 === an annotation in front of an import
 @allow(import.unused, "a")
 import a
@@ -4418,6 +4435,14 @@ component B {
     note: In `extend A { … }`, what stands before the sign is `self`.
 3:8 error operator.shape at `-`: `-` belongs to a type, so it stands in a struct, an enum, a trait or an `extend`
     note: In `extend A { … }`, what stands before the sign is `self`.
+
+=== a sign for a type of the language in a component
+component A {
+  func +(b: int) -> int = b
+  "a"
+}
+---
+2:8 error operator.shape at `+`: `+` belongs to a type, so it stands in a struct, an enum, a trait or an `extend`
 
 === a sign with type parameters
 struct A { func +<T>(b: T) -> A = self }
