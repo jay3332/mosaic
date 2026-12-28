@@ -177,10 +177,14 @@ export const stopOf = group => {
   const items = itemsOf(group), chosen = items.find(el => el.matches(':checked,[aria-checked=true],[aria-selected=true]'));
   return [...[document.activeElement, chosen, group._stop].filter(el => items.includes(el)), ...items];
 };
+/** `focusin`: Tab comes back to the item of a group that had the focus last, however it left. */
+export const onGroupFocus = e => {
+  const el = e.target, group = groupOf(el);
+  if (group && itemsOf(group).includes(el)) group._stop = el;
+};
 /** Before Tab moves the focus: only one view of each group can get it. */
 export const prepareTab = () => new Set(Array.from(document.querySelectorAll(FOCUSABLE), groupOf)).forEach(group => {
   if (!group) return;
   const items = stopOf(group), [stop] = items;
-  if (stop === document.activeElement) group._stop = stop;
   items.forEach(el => el.tabIndex = el === stop ? el._tab : -1);
 });
