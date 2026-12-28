@@ -1,0 +1,179 @@
+// A `let` of a view keeps what the views were updated with last, also for handlers, function values and tasks.
+
+type Small = int where self < 10
+
+component Refill {
+  state left = 5
+  state said = ""
+  Column {
+    if left < 10 {
+      let few: Small = left
+      let next = few + 1
+      Button(on click => { left = 100; said = "$few $next $left" }) { "Refill" }
+      Button(on click => { left += 1; left += 1; said = "$few $next $left" }) { "More" }
+    }
+    Text("said $said.")
+  }
+}
+
+test "a handler reads what its views showed" {
+  let view = render Refill()
+  view.find(.button, "More").click()
+  expect view.text.contains("said 5 6 7.")
+  view.find(.button, "More").click()
+  expect view.text.contains("said 7 8 9.")
+  view.find(.button, "Refill").click()
+  expect view.text == "said 9 10 100."
+}
+
+component Asks {
+  property change: () -> void
+  property ask: () -> void
+  Button(on click => { change(); ask() }) { "Ask" }
+}
+
+component Parent {
+  state left = 5
+  state said = 0
+  Column {
+    if left < 10 {
+      let few: Small = left
+      Asks(change: () => { left += 4 }, ask: () => { said = few })
+    }
+    Text("said $said.")
+  }
+}
+
+test "function values of one view that a child calls one after the other" {
+  let view = render Parent()
+  view.find(.button).click()
+  expect view.text == "Ask\nsaid 5."
+  view.find(.button).click()
+  expect view.text == "said 9."
+}
+
+component Holds {
+  state n = 1
+  state said = 0
+  Column {
+    let double = n * 2
+    let give = () => double
+    let sum = (more: int) => double + n + more
+    Button(on click => { n = 10; said = give() }) { "Give" }
+    Button(on click => { n = 20; said = sum(100) }) { "Sum" }
+    Text("$double ${give()} ${sum(0)}, said $said.")
+  }
+}
+
+test "a function value in a `let`" {
+  let view = render Holds()
+  expect view.text.contains("2 2 3, said 0.")
+  view.find(.button, "Give").click()
+  expect view.text.contains("20 20 30, said 2.")
+  // A state is what it is now, also in a function value.
+  view.find(.button, "Sum").click()
+  expect view.text.contains("40 40 60, said 140.")
+}
+
+component Waits {
+  consume clock
+  state n = 1
+  state said = ""
+  Column {
+    let shown = n * 10
+    Button(on click => {
+      n += 1
+      let before = shown
+      await clock.sleep(1s)
+      let after = shown
+      n += 1
+      said = "$before $after $shown $n"
+    }) { "Wait" }
+    Button(on click => n += 5) { "More" }
+    Text("$shown, said $said.")
+  }
+}
+
+test "after an `await`, code reads what the views show then" {
+  let clock = TestClock()
+  let view = render Waits() with { clock }
+  view.find(.button, "Wait").click()
+  expect view.text.contains("20, said .")
+  view.find(.button, "More").click()
+  clock.advance(1s)
+  expect view.text.contains("80, said 10 70 70 8.")
+}
+
+component Items {
+  state items = [1, 2, 3]
+  state said = ""
+  Column {
+    for (i, item) in items.enumerated() {
+      let double = item * 2
+      let place = i + 1
+      Button(on click => { items[i] = 50; items.push(items.count * 3); said = "$place: $item $double" }) { "item $item" }
+    }
+    Text("said $said.")
+  }
+}
+
+test "a `let` in the block of an item" {
+  let view = render Items()
+  view.find(.button, "item 2").click()
+  expect view.text.contains("said 2: 2 4.")
+  view.find(.button, "item 50").click()
+  expect view.text.contains("said 2: 50 100.")
+  view.find(.button, "item 9").click()
+  expect view.text.contains("said 4: 9 18.")
+}
+
+component Leaves {
+  consume clock
+  state left = 5
+  state said = ""
+  Column {
+    if left < 10 {
+      let few: Small = left
+      Text("few $few", on disappear => said += "gone $few, ")
+      Button(on click => { left += 1; await clock.sleep(1s); said += "later $few, " }) { "One" }
+      Button(on click => { left = 100; await clock.sleep(1s); said += "later $few, " }) { "Many" }
+    }
+    Text("said $said.")
+  }
+}
+
+test "a block that is gone keeps its last values" {
+  let clock = TestClock()
+  let view = render Leaves() with { clock }
+  view.find(.button, "One").click()
+  clock.advance(1s)
+  expect view.text.contains("few 6") && view.text.contains("said later 6, .")
+  view.find(.button, "Many").click()
+  expect view.text == "said later 6, gone 6, ."
+  clock.advance(1s)
+  expect view.text == "said later 6, gone 6, later 6, ."
+}
+
+component Chain {
+  state n = 1
+  state said = ""
+  Column {
+    let a = n + 1
+    let b = a * 10
+    let (c, d) = (b + 1, b + 2)
+    let nobody = 10 / (n - 3)
+    Button(on click => { n += 1; said = "$b $d" }) { "Next" }
+    Text("$c, said $said.")
+    if n != 3 { Text("nobody $nobody") }
+  }
+}
+
+test "a `let` that reads others, and one that only views read" {
+  let view = render Chain()
+  expect view.text.contains("21, said .") && view.text.contains("nobody -5")
+  view.find(.button).click()
+  expect view.text.contains("31, said 20 22.") && view.text.contains("nobody -10")
+  // `nobody` can't be computed now, and nobody asks for it.
+  view.find(.button).click()
+  expect view.text.contains("41, said 30 32.") && !view.text.contains("nobody")
+}
