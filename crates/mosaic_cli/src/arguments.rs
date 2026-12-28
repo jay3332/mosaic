@@ -133,6 +133,9 @@ pub const COMMON: &[Opt] = &[
     },
 ];
 
+/// The command that hands on what stands after `--` to the program that it runs.
+const HANDS_ON: &str = "run";
+
 /// Words that other programs use for a command.
 const OTHER_NAMES: &[(&str, &str)] = &[
     ("completion", "completions"),
@@ -194,6 +197,8 @@ pub struct Call {
     pub version: bool,
     options: Vec<(&'static str, Option<OsString>)>,
     arguments: Vec<OsString>,
+    /// What is for the program that `mosaic run` runs.
+    for_program: Vec<OsString>,
 }
 
 impl Call {
@@ -210,6 +215,7 @@ impl Call {
             version: false,
             options: Vec::new(),
             arguments: Vec::new(),
+            for_program: Vec::new(),
         };
         let mut words = words.into_iter().peekable();
         let mut only_arguments = false;
@@ -221,6 +227,10 @@ impl Call {
                     None => call.command = Some(command(commands, &word)?),
                 }
             } else if text == "--" {
+                if call.command.is_some_and(|command| command.name == HANDS_ON) {
+                    call.for_program.extend(words);
+                    break;
+                }
                 only_arguments = true;
             } else {
                 call.option(commands, text, &mut words)?;
@@ -442,6 +452,12 @@ impl Call {
     /// All arguments as text.
     pub fn names(&self) -> Vec<String> {
         let words = self.arguments.iter().map(|word| word.to_string_lossy());
+        words.map(std::borrow::Cow::into_owned).collect()
+    }
+
+    /// What stands after `--` for the program that is run.
+    pub fn for_program(&self) -> Vec<String> {
+        let words = self.for_program.iter().map(|word| word.to_string_lossy());
         words.map(std::borrow::Cow::into_owned).collect()
     }
 

@@ -89,6 +89,7 @@ impl Parser<'_> {
             || matches!(self.tok.kind, T::Semi | T::Eof | T::RBrace)
             || self.starts_item()
             || self.at_func()
+            || self.at(T::AtSign) && self.is_annotation()
         {
             return;
         }

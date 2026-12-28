@@ -352,9 +352,8 @@ impl Element {
         }
         if facts.kind == NodeKind::Layer {
             out.tag = if facts.is_modal { "dialog" } else { "div" };
-            out.role = role
-                .filter(|role| !(facts.is_modal && *role == R::Dialog))
-                .and_then(known);
+            // Also `dialog` is said, so that a test knows it from one that the program doesn't call that.
+            out.role = role.and_then(known);
             out.is_stop = other_stop;
             return out;
         }

@@ -606,13 +606,45 @@ fn far_away_and_huge() {
             p.transform(&Affine::scale(scale, scale));
             let side = 100.0 / scale;
             let rect = Rect::new(-side * 0.2, -side * 0.3, side, side);
-            let paint = ImagePaint {
-                image,
-                rect,
-                opacity: 1.0,
-            };
+            let paint = ImagePaint::new(image, rect, 1.0);
             p.fill_rrect(&RRect::uniform(rect, side * 0.3), &Paint::Image(paint));
         });
+    }
+}
+
+/// Small ones from the atlas, and large ones with a texture of their own.
+#[test]
+fn pictures_flipped_and_tinted_and_with_hard_pixels() {
+    let Some((gpu, _)) = checked(16384) else {
+        return;
+    };
+    for image in &calls::THINGS.images {
+        for n in 0..8 {
+            let is = |bit: i32| n & bit != 0;
+            let size = [image.width(), image.height()].map(|v| v as f32 * 3.7);
+            let rect = Rect::new(12.0, 9.0, size[0].round(), size[1].round());
+            same(&gpu, 400, 300, &|p| {
+                p.fill_rect(Rect::new(0.0, 0.0, 400.0, 150.0), RED);
+                let paint = ImagePaint {
+                    tint: if is(1) {
+                        Color::rgba(255, 170, 40, 200)
+                    } else {
+                        Color::WHITE
+                    },
+                    flipped: [is(2), is(4)],
+                    hard: true,
+                    ..ImagePaint::new(image, rect, 0.8)
+                };
+                p.fill_rrect(&rect.into(), &paint.into());
+                // Beside it a smooth one from the same picture.
+                let smooth = ImagePaint {
+                    hard: false,
+                    ..paint
+                };
+                p.transform(&Affine::translate(150.0, 40.0));
+                p.fill_rrect(&rect.into(), &smooth.into());
+            });
+        }
     }
 }
 
@@ -1009,11 +1041,8 @@ fn pictures_that_are_longer_than_a_texture_stay_sharp() {
             });
             // Its last texels go on beyond its edges.
             same(&gpu, 400, 300, &|p| {
-                let paint = Paint::Image(ImagePaint {
-                    image: &image,
-                    rect: Rect::new(x - 500.0, y - 450.0, w, h),
-                    opacity: 1.0,
-                });
+                let far = Rect::new(x - 500.0, y - 450.0, w, h);
+                let paint = Paint::Image(ImagePaint::new(&image, far, 1.0));
                 p.fill_rrect(
                     &RRect::uniform(Rect::new(20.0, 20.0, 300.0, 200.0), 9.0),
                     &paint,

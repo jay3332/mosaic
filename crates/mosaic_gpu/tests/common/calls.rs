@@ -79,11 +79,9 @@ impl Ink {
         match self {
             Self::Color(color) => (*color).into(),
             Self::Gradient(gradient) => gradient.into(),
-            &Self::Image(i, rect, opacity) => Paint::Image(ImagePaint {
-                image: &THINGS.images[i],
-                rect,
-                opacity,
-            }),
+            &Self::Image(i, rect, opacity) => {
+                Paint::Image(ImagePaint::new(&THINGS.images[i], rect, opacity))
+            }
         }
     }
 }

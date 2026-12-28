@@ -32,6 +32,7 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::Notify { title, .. } => ("showed", format!("the message {title:?} of the system")),
         Request::Share { text, .. } => ("shared", format!("{text:?}")),
         Request::ReadClipboard => ("read", "the clipboard".to_owned()),
+        Request::ReadInput => ("read", "the input".to_owned()),
         Request::Foreign { function, .. } => (
             "called",
             format!("`{}` of {}", function.name, function.source),
@@ -193,6 +194,26 @@ impl<P: Platform> Platform for Watched<P> {
             self.trace.note("printed", || line.to_owned());
         }
         self.inner.print(line);
+    }
+
+    fn arguments(&self) -> Vec<Str> {
+        self.inner.arguments()
+    }
+
+    fn is_so(&self, fact: u32) -> bool {
+        self.inner.is_so(fact)
+    }
+
+    fn write(&mut self, text: &str, is_complaint: bool) {
+        for line in text.strip_suffix('\n').unwrap_or(text).split('\n') {
+            self.trace.note("wrote", || line.to_owned());
+        }
+        self.inner.write(text, is_complaint);
+    }
+
+    fn finish(&mut self, code: u8) {
+        self.trace.note("ended", || format!("with the code {code}"));
+        self.inner.finish(code);
     }
 
     fn matches_picture(

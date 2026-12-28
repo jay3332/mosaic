@@ -394,7 +394,7 @@ impl<'a> Walker<'a> {
 
     /// Adds the comments after the last token that have code after them on the same line. Those at the end of
     /// the line wait for the comma.
-    fn settle_inside(&mut self) {
+    pub fn settle_inside(&mut self) {
         if self.has_comment() {
             self.settle_line(false);
         }

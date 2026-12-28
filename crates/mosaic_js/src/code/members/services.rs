@@ -124,6 +124,7 @@ impl<'p> Gen<'p> {
                 }
             }
         }
+        self.declare_sight(comp);
         self.declare_cells(comp);
         if (of.cells.iter()).any(|cell| matches!(cell.kind, CellKind::Async { .. })) {
             let start = self.call("startLoads", vec![o.into()], Span::default());

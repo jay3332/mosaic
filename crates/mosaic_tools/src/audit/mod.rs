@@ -232,9 +232,14 @@ fn row(
     });
     let mut findings: Vec<Finding> = found.collect();
     for (number, finding) in &ran.findings {
-        // The compiler has said it already, for all states.
-        let is_known = findings.iter().any(|other| other.span == finding.span);
-        if *number == criterion.number && !(finding.span.is_some() && is_known) {
+        // The compiler has said it already, for all states: about the view, or about an argument of it.
+        let is_known = finding.span.is_some_and(|whole| {
+            let mut said = findings.iter().filter_map(|other| other.span);
+            said.any(|part| {
+                part.file == whole.file && whole.start <= part.start && part.end <= whole.end
+            })
+        });
+        if *number == criterion.number && !is_known {
             findings.push(finding.clone());
         }
     }

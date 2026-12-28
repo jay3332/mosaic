@@ -123,6 +123,15 @@ impl Compiler {
         flags
     }
 
+    /// For programs that have other threads. The core of the Visual C++ compiler has no atomics, so its programs do everything in place.
+    pub(super) fn thread_flags(&self, output: &crate::Output) -> Vec<String> {
+        if output.threads && !self.is_msvc() {
+            texts(&["-DMOS_THREADS", "-pthread"])
+        } else {
+            Vec::new()
+        }
+    }
+
     /// For the files of the core alone.
     pub(super) fn core_flags(&self, options: &Options) -> Vec<String> {
         if options.sanitize {

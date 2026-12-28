@@ -527,7 +527,11 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         provides: Vec::new(),
         windows: Vec::new(),
         routes: Vec::new(),
+        files: Vec::new(),
+        own_answer: None,
+        site: None,
         on_stop: None,
+        is_command: false,
         span: Default::default(),
     });
     program.app = Some(App {

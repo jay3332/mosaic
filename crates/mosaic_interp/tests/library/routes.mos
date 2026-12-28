@@ -1,0 +1,124 @@
+//! Routes for each item of a list, routes that are files, old addresses, and the address of the site.
+
+struct Post {
+  name: string
+  text: string
+  tags: List<string> = []
+}
+
+const posts = [
+  Post("rice", "Wash it", ["dinner", "quick"]),
+  Post("Crème brûlée", "Burn it"),
+  Post("100% :rye*", "Bake it"),
+]
+const moved = [("/old", "/rice"), ("/older/one", "/Crème brûlée")]
+
+app Kitchen {
+  site = "https://ana.example/kitchen/"
+  route "/" => Text("Start")
+  for post in posts {
+    route "/${post.name}" => PostPage(post: post)
+    route "/${url.slug(post.name)}.txt" => "${post.name}: ${post.text}"
+    for tag in post.tags { route "/$tag/${post.name}/:tab" => Text("${post.name} for $tag, ${route.tab}") }
+  }
+  for sign in [":a", "*b"] { route "/signs/$sign" => Text("sign $sign") }
+  for (old, now) in moved { route "$old" => Redirect(to: now) }
+  route "/all.json" => json.encode(posts.map(post => url.full("/${url.slug(post.name)}")))
+  route "/two.bin" => "ab".to_bytes()
+  route "/*rest" => Text("Nothing at ${route.rest}")
+  window Main(width: 600px, height: 400px) { Links() }
+}
+
+component Links {
+  Column {
+    Link("Rice", href: "/rice")
+    Link("Cream", href: "/Cr%C3%A8me%20br%C3%BBl%C3%A9e")
+    Link("Rye", href: "/100%25%20:rye*")
+    Link("Quick", href: "/quick/rice/steps")
+    Link("Old", href: "/old")
+    Link("Older", href: "/older/one")
+    Link("Colon", href: "/signs/:a")
+    Link("Star", href: "/signs/*b")
+    Link("Other sign", href: "/signs/c")
+    Router()
+  }
+}
+
+component PostPage {
+  property post: Post
+  state count = 0
+  Column {
+    Text("${post.name}: ${post.text}, $count")
+    Button("More", on click => count += 1)
+  }
+}
+
+test "a page for each item" {
+  let view = render Links()
+  expect view.text.contains("Start")
+  view.find(.link, "Rice").click()
+  expect view.text.contains("rice: Wash it, 0")
+  view.find(.link, "Cream").click()
+  expect view.text.contains("Crème brûlée: Burn it, 0")
+  view.find(.link, "Rye").click()
+  expect view.text.contains("100% :rye*: Bake it, 0")
+  view.find(.link, "Quick").click()
+  expect view.text.contains("rice for quick, steps")
+}
+
+test "each page has a state of its own" {
+  let view = render Links()
+  view.find(.link, "Rice").click()
+  view.find(.button, "More").click()
+  expect view.text.contains("rice: Wash it, 1")
+  view.find(.link, "Cream").click()
+  expect view.text.contains("Crème brûlée: Burn it, 0")
+}
+
+test "signs in a value mean themselves" {
+  let view = render Links()
+  view.find(.link, "Colon").click()
+  expect view.text.contains("sign :a")
+  view.find(.link, "Star").click()
+  expect view.text.contains("sign *b")
+  view.find(.link, "Other sign").click()
+  expect view.text.contains("Nothing at signs/c")
+}
+
+test "old addresses lead on" {
+  let view = render Links()
+  view.find(.link, "Old").click()
+  expect view.text.contains("rice: Wash it, 0")
+  view.find(.link, "Older").click()
+  expect view.text.contains("Crème brûlée: Burn it, 0")
+}
+
+/// What `http` finds at an address, and the status.
+async func found(address: string) -> string needs { http } {
+  return match await http.get(address) {
+    case ok(answer) => "${answer.status} ${answer.body}"
+    case error(_) => "nothing"
+  }
+}
+
+test "http finds the files of the program" {
+  expect await found("/rice.txt") == "200 rice: Wash it"
+  expect await found("/crème-brûlée.txt?again=1#here") == "200 Crème brûlée: Burn it"
+  expect await found("/cr%C3%A8me-br%C3%BBl%C3%A9e.txt") == "200 Crème brûlée: Burn it"
+  expect await found("/100-rye.txt") == "200 100% :rye*: Bake it"
+  expect await found("/two.bin") == "200 ab"
+  let all = await found("/all.json")
+  expect all.starts_with("200 [\"https://ana.example/kitchen/rice\",")
+}
+
+test "whole addresses" {
+  expect url.full("/menu") == "https://ana.example/kitchen/menu"
+  expect url.full("//other.example/a") == "//other.example/a"
+  expect url.full("https://other.example") == "https://other.example"
+}
+
+test "a part of an address out of any text" {
+  expect url.slug("Crème brûlée, twice") == "crème-brûlée-twice"
+  expect url.slug("What's new?") == "whats-new"
+  expect url.slug("?!") == ""
+}

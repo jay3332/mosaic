@@ -699,7 +699,12 @@ macro_rules! visitor {
                         v.comp_id(&$($m)? w.comp, None);
                         for (_, e) in &$($m)? w.args { v.expr(e) }
                     }
-                    for (_, comp) in &$($m)? app.routes { v.comp_id(comp, None) }
+                    for route in &$($m)? app.routes {
+                        if let Some(items) = &$($m)? route.items { v.global_id(items) }
+                        v.comp_id(&$($m)? route.comp, None);
+                    }
+                    for file in &$($m)? app.files { v.global_id(&$($m)? file.content) }
+                    if let Some(func) = &$($m)? app.own_answer { v.func_id(func, None) }
                     for (service, provided) in &$($m)? app.provides {
                         v.service_id(service);
                         v.provided(provided);

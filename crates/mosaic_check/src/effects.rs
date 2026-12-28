@@ -271,9 +271,11 @@ impl<'a> Checker<'a> {
             || info.source.func().is_some_and(|ast| ast.is_intrinsic)
     }
 
-    /// Whether this is `system.platform`. It asks nothing, since it is fixed when the program is built.
+    /// Whether this is `system.platform`, or what a program for the command line was called with. It asks nothing, since it never changes while
+    /// the program runs.
     fn is_platform(&self, id: FuncId) -> bool {
-        self.is_std_func(id) && self.program.funcs[id].name == "system.platform"
+        const FIXED: [&str; 3] = ["cli.fact", "cli.given", "system.platform"];
+        self.is_std_func(id) && FIXED.contains(&self.program.funcs[id].name.as_str())
     }
 
     /// Whether a function is one that must have no effects because it doesn't say that it has some.
@@ -380,6 +382,12 @@ impl<'a> Checker<'a> {
 
     fn is_foreign(&self, func: FuncId) -> bool {
         matches!(self.funcs[func].owner, Owner::Extern(_))
+    }
+
+    /// Whether a function is written in another language and may give something else each time.
+    pub fn asks_foreign(&self, func: FuncId) -> bool {
+        let ast = self.funcs[func].source.func();
+        self.is_foreign(func) && ast.is_some_and(|ast| !ast.is_pure)
     }
 
     /// Whether calls of foreign functions are the only effects of a function. Those with `needs` reach something outside of the program.

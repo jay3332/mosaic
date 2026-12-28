@@ -63,8 +63,11 @@ impl Scene {
         let part = |at: u8| (f32::from(at) + 0.5) / 5.0;
         !(0..5).any(|y| {
             (0..5).any(|x| {
-                let (x, y) = (size.width * part(x), size.height * part(y));
-                is_in(self.hit(Point::new(corner.x + x, corner.y + y)))
+                let x = corner.x + size.width * part(x);
+                let y = corner.y + size.height * part(y);
+                let is_inside = (0.0..self.window.size.width).contains(&x)
+                    && (0.0..self.window.size.height).contains(&y);
+                is_inside && is_in(self.hit(Point::new(x, y)))
             })
         })
     }

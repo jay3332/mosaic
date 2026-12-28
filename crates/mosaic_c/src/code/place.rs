@@ -81,6 +81,24 @@ impl<'p> Fun<'_, 'p> {
         )
     }
 
+    /// Evaluates those indexes and keys of a place now that do something, or with `all` those that something else can change. Then the place can
+    /// be followed several times, and is the same each time.
+    pub(crate) fn settle_steps(&mut self, target: &mut Target<'p>, all: bool, waits: bool) {
+        let mut fx = Fx::NONE;
+        for step in &mut target.steps {
+            let (val, ty) = match step {
+                Step::Field(_) => continue,
+                Step::Index(val, e) => (val, e.ty),
+                Step::Key(val, ty) => (val, *ty),
+            };
+            if val.fx.is_active() || all && !val.is_fixed() {
+                *val = self.spill_as(val.clone(), ty, waits);
+            }
+            fx = fx.and(val.fx);
+        }
+        target.fx = fx;
+    }
+
     /// Where the way starts, its type, and what reading it does.
     pub(crate) fn root(&mut self, root: PlaceRoot) -> (String, TyId, Fx) {
         match root {

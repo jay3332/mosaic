@@ -381,6 +381,8 @@ impl<'p> Gen<'p> {
             Some(known) => js::Expr::cond(known.clone(), items, js::Expr::Array(Vec::new())),
             None => items,
         };
+        // What can change the key of an item that stays the same.
+        let key_bits = key.map_or(0, |key| self.bits_of(key));
         // A function that gives the key of an item.
         let key = key.map(|key| {
             let item = self.var("item");
@@ -413,7 +415,7 @@ impl<'p> Gen<'p> {
         } = made;
         let has_key = key.is_some();
         let r = self.spot(place, func, is_owner, Some(uses | in_place), key);
-        let all = bits | uses;
+        let all = bits | uses | key_bits;
         let mut before = Vec::new();
         self.up_to(r, &mut before);
         let items = self.kept(stmts, items, bits, all, &mut before);
@@ -423,7 +425,16 @@ impl<'p> Gen<'p> {
             _ => "each",
         };
         let d = self.changed_cells();
-        let each = self.call(name, vec![r.into(), items, d], iter.expr.span);
+        let each = if key_bits == 0 {
+            self.call(name, vec![r.into(), items, d], iter.expr.span)
+        } else {
+            let each = self.of_runtime(name);
+            self.call(
+                "eachVarying",
+                vec![r.into(), each, items, d],
+                iter.expr.span,
+            )
+        };
         before.push(Stmt::expr(each));
         self.loud_piece(all, before);
     }

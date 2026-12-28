@@ -4,7 +4,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 
 use super::Parser;
 use super::naming::Case;
-use crate::ast::{Block, Expr, ExprKind, Lambda, Param, Quantifier, StmtKind};
+use crate::ast::{Block, Expr, ExprKind, Ident, Lambda, Param, Quantifier, StmtKind};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -318,12 +318,52 @@ impl Parser<'_> {
 
     // Quantifiers.
 
+    /// `(k, v) in` behind `forall` or `exists`, as in a `for`.
+    pub(super) fn at_pair_of_names(&self) -> bool {
+        self.nth(1) == T::LParen
+            && self.nth(2).is_name()
+            && self.nth(3) == T::Comma
+            && self.nth(4).is_name()
+            && self.nth(5) == T::RParen
+            && self.nth(6) == T::In
+    }
+
+    /// Goes past `(k, v)`, after saying that it can't be taken apart here.
+    #[cold]
+    fn pair_of_names(&mut self, word: &str) {
+        let start = self.tok.span.start;
+        for _ in 0..5 {
+            self.bump();
+        }
+        let span = self.span_from(start);
+        self.report(
+            Diagnostic::error(
+                "syntax.expected",
+                span,
+                format!("`{word}` gives each item one name"),
+            )
+            .note(format!(
+                "`{word} k in map.keys {{ map[k] == 0 }}` goes through a map, and `{word} pair in pairs {{ pair.1 == 0 }}` through a list of pairs"
+            )),
+        );
+    }
+
     /// `forall a, b in e where c { e }`
     #[inline(never)]
     pub(super) fn quantifier(&mut self) -> Expr {
         let start = self.tok.span.start;
         let exists = self.at(T::Exists);
+        let takes_apart = self.at_pair_of_names();
         self.bump();
+        if takes_apart {
+            self.pair_of_names(if exists { "exists" } else { "forall" });
+            // What follows is read as with one name, and nothing more is said about it.
+            self.quantified(start, exists, Vec::new());
+            return Expr {
+                span: self.span_from(start),
+                ..self.missing_expr()
+            };
+        }
         let mut names = Vec::new();
         loop {
             if self.at(T::Underscore) {
@@ -340,6 +380,11 @@ impl Parser<'_> {
                 break;
             }
         }
+        self.quantified(start, exists, names)
+    }
+
+    /// The rest, from `in` on.
+    fn quantified(&mut self, start: u32, exists: bool, names: Vec<Ident>) -> Expr {
         let domain = if self.expect(T::In) {
             self.beside(|p| p.head(|p| p.expr_after("`in`")))
         } else {

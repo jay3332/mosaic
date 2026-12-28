@@ -268,17 +268,21 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn quietly_code(&mut self, check: impl FnOnce(&mut Self)) {
         let marks = self.c.diagnostics.len();
         let facts = self.flow.fork();
+        let proved = self.flow.proved.len();
         self.enter(Ret::Nothing, true);
         self.apart(|b| b.scoped(check));
         self.leave();
         self.flow.back(facts);
+        self.flow.proved.truncate(proved);
         self.c.diagnostics.truncate(marks);
     }
 
     /// Checks a value that stands in a wrong place, so that names in it count as used.
     pub(super) fn quietly_expr(&mut self, value: &'a ast::Expr) -> Expr {
         let marks = self.c.diagnostics.len();
+        let proved = self.flow.proved.len();
         let checked = self.expr(value, Some(TypeTable::ERROR));
+        self.flow.proved.truncate(proved);
         // What only follows from the missing function isn't worth a word, but unknown names are.
         let new = self.c.diagnostics.split_off(marks);
         let kept = new.into_iter().filter(|d| {
@@ -521,6 +525,9 @@ impl<'a> Body<'_, 'a> {
                 .filter(|_| called.given.last() == Some(&true));
             let names = names.filter(|_| json.is_none());
             self.must_have_different_names(called.type_args[0], names);
+        }
+        if self.c.lang.cli_parse == Some(func) {
+            self.must_be_options(called.type_args[0], given.name);
         }
         if let Some(op) = json {
             let value = called.values.into_iter().next();

@@ -35,6 +35,8 @@ accessibility = ["mosaic_shell?/accessibility", "mosaic_scene?/accesskit"]
 gpu = ["mosaic_shell?/gpu", "dep:mosaic_gpu"]
 # Running in a terminal.
 terminal = ["runtime", "dep:mosaic_tui"]
+# Reading and writing on the command line, for programs that show nothing. The other is there for addresses and the language.
+command-line = ["runtime", "dep:mosaic_tui"]
 # Arabic, Hindi and others, ligatures, and text from right to left.
 shaping = ["mosaic_scene?/shaping"]
 # Fonts whose emoji are pictures, as on many Linux systems and Android.
@@ -55,7 +57,7 @@ embed = ["runtime"]
 # Running the `test` blocks of a program: only for programs that were translated for it.
 test = ["headless", "bundled-fonts", "mosaic_image?/png"]
 # Only for the tests of this crate: crates/mosaic_c/runtime/tests/fake_scene.h with the real scene behind it.
-test-host = ["headless"]
+test-host = ["headless", "command-line"]
 
 [dependencies]
 mosaic_abi = { workspace = true, optional = true }

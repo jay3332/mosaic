@@ -47,3 +47,9 @@ lto = "thin"
 codegen-units = 4
 panic = "abort"
 strip = true
+
+# For `mosaic_fuzz`, which goes on after a panic in a program that it tries.
+[profile.fuzz]
+inherits = "release"
+lto = false
+panic = "unwind"

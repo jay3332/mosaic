@@ -7,6 +7,16 @@ export component Spacer {
   Box(fill: true, hidden: true)
 }
 
+/// Leads on to another place in the program as soon as it is shown, and shows nothing itself. It is for old addresses:
+/// `route "/start" => Redirect(to: "/")`. Nobody comes back to the old address with `router.back()`.
+export component Redirect {
+  /// Where it leads, such as `/menu`.
+  property to: string
+  consume router
+  mount { router.replace(to) }
+  Box(width: 0px, height: 0px, hidden: true)
+}
+
 /// A hairline between things. `Divider(label: "or")` has a word in its middle.
 export component Divider {
   /// `.horizontal` separates what is above and below. Use `.vertical` in a `Row`.

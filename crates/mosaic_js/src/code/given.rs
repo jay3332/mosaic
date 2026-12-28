@@ -145,8 +145,8 @@ impl<'p> LeftOut<'p> {
             found: HashSet::new(),
         };
         // An address gives only what stands in it.
-        for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {
-            out.used(*comp, &[]);
+        for route in program.app.iter().flat_map(|app| &app.routes) {
+            out.used(route.comp, &[]);
         }
         read::walk_program(&mut out, program);
         out.found

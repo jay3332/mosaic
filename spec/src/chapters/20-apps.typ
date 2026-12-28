@@ -29,12 +29,14 @@ Settings have the form `name = e`, with a constant expression:
   [`title`], [`string`], [the name of the `app`], [Its name for people],
   [`version`], [`string`], [that of the package], [Its version for people],
   [`icon`], [`string`], [a plain icon], [A PNG or SVG file, relative to the package],
+  [`site`], [`string`], [none], [Where the app is on the web, such as `https://ana.example` or `https://example.com/notes`. See `url.full` in #sec("apps-files")],
   [`theme`], [`Theme`], [`Base`], [See #sec("style-themes")],
   [`dark_theme`], [`Theme`], [made from `theme`], [See #sec("style-themes")],
   [`terminal_theme`], [`Theme`], [`TerminalTheme`], [The theme for the target `terminal`],
   [`terminal_dark_theme`], [`Theme`], [made from `terminal_theme`], [The same for terminals that say that their background is dark. `dark` says there what the terminal says, and is true if it says nothing],
   [`fidelity`], [`Fidelity`], [`.balanced`], [See #sec("apps-fidelity")],
   [`optimize`], [`Optimize`], [`.balanced`], [See #sec("apps-optimize")],
+  [`run`], [a function], [windows], [The program is this function, for the command line: see #sec("apps-run")],
 )
 
 `provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")).
@@ -53,7 +55,7 @@ Settings have the form `name = e`, with a constant expression:
 
 == Routes <apps-routes>
 
-A #term[route] is a pattern for places in the app, and the view that is shown there.
+A #term[route] is a pattern for places in the app, and the view that is shown there. A route can also be a file (#sec("apps-files")).
 
 The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`, `replace` and `back` change it.
 A text for them that doesn't begin with `/` is relative to the current place, as the address of a link is on a page of a browser (RFC 3986). At this place, `?sort=name` means `/notes/17?sort=name`, `#top` means `/notes/17?sort=date#top`, `18` means `/notes/18`, and `../` means `/`. So the current place always begins with `/`.
@@ -65,7 +67,7 @@ A pattern starts with `/`. Between its `/`s, each part is either a fixed text or
 #algorithm("Match a route", takes: [a pattern and a place], gives: [the values of the names, or no match])[
   + Cut off the place at the first `?` or `#`. If more than `/` is left and it ends with `/`, cut that off too.
   + Split both at each `/`. The numbers of parts must be equal. If the pattern ends with a `*` part, the parts before this one are matched with as many parts of the place, which can't have fewer.
-  + Decode the `%` sequences in each part of the place. If one isn't valid UTF-8 afterwards, there is no match.
+  + Decode the `%` sequences in each part of the place, and in the fixed parts of a pattern with values (see below). If one isn't valid UTF-8 afterwards, there is no match.
   + A fixed part must be equal to the part of the place, also in upper and lower case. A name after `:` takes the part, which can't be empty. A name after `*` takes all parts that are left, joined by `/`, or `""` if there are none.
 ]
 
@@ -82,6 +84,20 @@ The built-in component `Router` shows the view of the current route. It has no r
 #error-rule("route.unreachable", severity: "warning")[An earlier pattern matches every place that this one matches.]
 #error-rule("route.none")[`Router` is used, and the app has no route.]
 
+*Routes for each item of a list* stand in a `for`, which can stand in another one: `for p in e { route … }`. The list and the values in the patterns, such as `route "/${post.name}" => …`, are constant expressions. They can use the names of the loops around them, and so can the expression after `=>`.
+
+- The route stands for one pattern for each item, in the order of the items, at the place where it is written. A value is put into its pattern as it is: a `/` in it begins another part, and any other sign means itself, also `:`, `*` and `%`. So a pattern can begin with a value that begins with `/`.
+- The view of each item is a page of its own. When the place changes from one item to another, the old view is removed and a new one is made.
+- `if` and `match` can't stand around routes. `for post in posts.filter(p => !p.draft)` leaves some out.
+
+#error-rule("route.constant")[The list of a `for` around routes, or a value in a pattern, isn't a constant expression or can't be computed by the compiler. This is also the error for what is in a file.]
+#error-rule("route.address")[With its values, a pattern isn't an address: it doesn't begin with `/`, has nothing between two `/` or behind the last one, has a part `.` or `..`, or has a `?`, a `#`, a `\` or a control character.]
+#error-rule("route.duplicate")[A route in a `for` gives an address that it or another route has given, or one that differs from such an address only in upper and lower case. Or a route has an address inside of that of a file, as `/a/b` is inside of `/a`.]
+
+*`Redirect(to: p)`* of the library is a view that calls `router.replace(p)` when it is made and shows nothing. `for (old, now) in moved { route "$old" => Redirect(to: now) }` keeps old addresses alive.
+
+#error-rule("route.circle")[Routes that show only a `Redirect`, with addresses that are written out, lead to each other in a circle.]
+
 *On the web* the place is the part of the address after the host. The program starts at the place that was opened. Each entry of `router.history` is one in the history of the browser. If the user goes back or forward there, this is a cause that sets `router.history`.
 *Elsewhere* the program starts at `/`, or at the place that a link to the app gives it.
 
@@ -91,6 +107,35 @@ route "/" => Home()
 route "/files/*path" => Folder(path: route.path)
 route "/*rest" => NotFound()
 ```]
+
+=== Routes that are files <apps-files>
+
+If the expression after `=>` is no call of a component, the route is a #term[file] of the program: a constant expression with a `string` or `Bytes`. In a `for` there is one for each item.
+
+```mosaic
+struct Post { name: string, title: string, text: string }
+const posts = [Post("rice", "Rice", "Wash it first.")]
+component PostPage { property post: Post; Text(post.text) }
+app Blog {
+  site = "https://ana.example"
+  for post in posts {
+    route "/${post.name}" => PostPage(post: post)
+    route "/${post.name}.txt" => post.text
+  }
+  route "/all.json" => json.encode(posts.map(post => url.full("/${post.name}")))
+}
+```
+
+- `http.get(a)` with an address $a$ of a file gives a `Response` with the status 200 and what is in the file, on every target and in tests, without a network. A query and a fragment of $a$ don't count. Bytes that aren't UTF-8 give an empty `body`.
+- On the web each file is also written beside the pages, at its address, and the browser opens a link to it. The type that a server gives it follows from the end of its name.
+- A file is no place in the app: `Router` never shows one.
+
+`url.full(p)` is the setting `site` without a `/` at its end, followed by $p$, if $p$ begins with a single `/`, and otherwise $p$. For an address that begins with `/` and is that of no file, `http.get` and `http.post` ask the server that the page came from on the web, and elsewhere `url.full` of the address. Without `site`, the answer elsewhere is the error `status` with 404.
+
+#error-rule("route.kind")[The expression of a route is neither a view nor a `string` or `Bytes`.]
+#error-rule("route.file_name")[The pattern of a file has a part with `:` or `*`.]
+#error-rule("site.address")[`site` doesn't begin with `https://` or `http://` and the name of a host, or has a `?`, a `#` or white space.]
+#error-rule("site.missing")[The package uses `url.full`, and its `app` has no `site`.]
 
 == Windows <apps-windows>
 
@@ -115,6 +160,78 @@ An app without a `window` has one with `Router()` as its content.
 - Both are `true` when a window opens in front. They change in a turn of the window. If the window loses the keyboard with that, keys are let go (#sec("input-keys")) after this turn. Where the system stops programs in the background, as on phones, it does so after the turn in which `window.visible` becomes `false`: what a `watch` gives to `storage` there is kept.
 - In a terminal both are `true`, except while the terminal reports that it doesn't have the keyboard, or the program is suspended.
 - Closing a window removes its content (#sec("execution-life")). When the last one is closed, or the first one, the program ends.
+
+== Programs for the command line <apps-run>
+
+With `run = f`, the program has no window and no routes. $f$ is a function or a lambda of the type `async (List<string>) -> int` or `(List<string>) -> int`. It can have `needs`.
+
+- The program calls $f$ in its first turn. The list has the words that the program was called with, without its own name.
+- When $f$ has given a number, the program ends: running tasks are cancelled and their `defer`s run. The number is the exit code. If it is below 0 or above 255, the code is 1.
+- The app runs on `linux`, `macos` and `windows`. Without `targets`, these are all.
+- A relative path of `files` begins in the folder in which the program was started. `storage` is where it is for every app.
+- `print` and `log` write to the standard error, so that the output has only what `cli` writes.
+
+The program also ends, with the code that is the custom of the system, when it gets one of these signals or when nobody reads its output any more. Tasks are cancelled as above. If the program hasn't ended a second later, or if a second signal comes, it is ended at once.
+
+#table(
+  columns: (1fr, auto),
+  table.header[Cause][Code],
+  [Ctrl+C (`SIGINT`)], [130],
+  [`SIGTERM`], [143],
+  [`SIGHUP`], [129],
+  [The output is a pipe that is closed], [141],
+  [The output can't be written for another reason. The program says why], [1],
+)
+
+#error-rule("app.run")[The function takes or gives something else, an app with `run` has a window or a route too, or it names a target without a command line.]
+
+=== The module `std.cli` <apps-cli>
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Of the service `cli`][Meaning],
+  [`arguments`, `name`], [What $f$ gets, and how the program was called, without folders],
+  [`is_terminal`, `is_typed`], [Whether the output is a terminal, and whether the input is one],
+  [`print(s)`, `write(s)`], [Write to the output, with and without a line break at the end],
+  [`complain(s)`], [Writes a line to the standard error],
+  [`line()`], [Waits for the next line of the input, and gives it without its line break (`\n` or `\r\n`), or `none` at the end],
+  [`input()`], [Waits for all that is left of the input. Bytes that aren't UTF-8 become U+FFFD],
+  [`styled(s, ink, bold)`], [`s` in one of the colors of the terminal. It is `s` itself if the output isn't a terminal with colors or `NO_COLOR` is set],
+)
+
+In a program without `run`, there are no arguments and no input, `is_terminal` and `is_typed` are `false`, and what is written goes where `print` writes.
+
+`cli.parse<T>(args)` reads the arguments into a value of `T`, which is a struct, or an enum with a value in at least one case.
+
+- A field without a default is an argument by its position. It may be missing if its type is optional.
+- A field with a default is an option. `dry_run` is written `--dry-run`, with its value in the next word or after `=`. A `bool` has no value: `--dry-run` is `true` and `--no-dry-run` is `false`.
+- A list takes several arguments, or an option several times.
+- An enum with a value in at least one case is a subcommand: the name of the case, and then the arguments for its values. Options of what is around it come before that name.
+- After the word `--`, no word is an option.
+- `--help` writes the help, which is made from the documentation comments, to the output and gives `.error(0)`.
+- A mistake is written to the standard error, and gives `.error(2)`.
+
+#error-rule("cli.options")[`T` isn't such a type, or a field has a type that can't be written as one word, comes after an argument that takes all others, or is an option whose name is taken.]
+
+#example[`remind --count=3 "Water the plants"`
+```mosaic
+import std.cli.{cli}
+app Remind { run = main }
+struct Options {
+  /// What to say
+  text: string
+  /// How often
+  count: int = 1
+}
+func main(args: List<string>) -> int needs { cli } {
+  let options = match cli.parse<Options>(args) {
+    case ok(options) => options
+    case error(code) => return code
+  }
+  for _ in 0..<options.count { cli.print(options.text) }
+  return 0
+}
+```]
 
 == Targets <apps-targets>
 
@@ -184,7 +301,7 @@ A page contains the first screen as HTML, so that it can be seen before the scri
   + Write the rest as HTML, with the styles that it needs.
 ]
 
-There is one page for each route without names, at its pattern, and one for all other places, for which `router.path` is unknown.
+There is one page for each pattern of a route without names, also for each item of a `for`, and one for all other places, for which `router.path` is unknown.
 
 #choice[An implementation may write a block that depends on the size of the window or on `dark` in several forms, of which the styles show the right one. It may leave out more than it must, up to an empty page. It must not write anything that is only true for some visitors.]
 
