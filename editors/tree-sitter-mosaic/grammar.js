@@ -192,8 +192,8 @@ export default grammar({
     operator_name: _ => /[-+*\/%&|^!]/,
     parameters: $ => seq('(', commaSep($.parameter), ')'),
     parameter: $ => seq(
-      optional(choice('out', 'mutating')),
-      field('name', choice($._any_name, alias('out', $.identifier))),
+      optional(choice('out', 'keep', 'mutating')),
+      field('name', choice($._any_name, alias(choice('out', 'keep'), $.identifier))),
       $._type_annotation,
       optional(seq('=', field('default', $.expression))),
     ),
@@ -264,7 +264,8 @@ export default grammar({
       optional(seq('=', choice(field('type', $.type), field('foreign', $.string)))),
       optional(choice(
         seq('where', field('condition', $.expression)),
-        seq('close', optional(':'), field('close', $._any_name)),
+        seq('close', optional(':'), field('close', $._any_name), optional(seq('cancel', ':', field('cancel', $._any_name)))),
+        seq('cancel', ':', field('cancel', $._any_name), optional(seq('close', ':', field('close', $._any_name)))),
       )),
     )),
 
