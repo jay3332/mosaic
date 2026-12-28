@@ -448,3 +448,16 @@ const j = two(1.5, "a")
 >> type.mismatch 16:21 `"b"`: this is a `string`, and a `float` is expected
 >>   note: `float.parse("b")` reads a number, and gives `none` for other texts
 >> type.mismatch 23:15 `1.5`: this is a `float`, and a `Set<float>` is expected
+
+## a trait that says what a type of the trait above is
+trait Cabin { type Gable; func reed() -> Self.Gable }
+trait Dune2: Cabin<Gable = int> { func more() -> Self? }
+trait Plain2: Cabin { func less() -> int }
+struct Ember<Quarry: Cabin> { vine: Quarry }
+extend string: Cabin { type Gable = int; func reed() -> int = 1 }
+func maple<T>(x: T) -> T = x
+func a<Q: Dune2>(h: Q) -> int = maple<List<Ember<Q>>>([]).count
+func b<Q: Plain2>(h: Q) -> int = maple<List<Ember<Q>>>([]).count
+func c<Q: Cabin<Gable = int>>(h: Q) -> int = maple<List<Ember<Q>>>([]).count
+func d<Q: Dune2>(h: Q) -> Ember<Q> = Ember(h)
+func e<Q: Dune2>(h: List<Ember<Q>>) -> int { let x: List<Ember<Q>> = []; return x.count }
