@@ -160,7 +160,7 @@ impl<'a> Checker<'a> {
         self.component_effects(&does);
         self.hidden_effects(&does);
         self.quantified_effects(&does);
-        self.asked_effects(&does);
+        self.effects_of_drop_conditions(&does);
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
             if !self.func_waits(id) {
                 self.function_effects(id, &does);
@@ -407,8 +407,8 @@ impl<'a> Checker<'a> {
     }
 
     /// Conditions of handlers for `drop`, which are asked with every movement.
-    fn asked_effects(&mut self, does: &[Does]) {
-        for effects in std::mem::take(&mut self.asked) {
+    fn effects_of_drop_conditions(&mut self, does: &[Does]) {
+        for effects in std::mem::take(&mut self.drop_conditions) {
             let effect = effects.iter().find(|e| self.is_effect(e, does));
             let Some(effect) = effect.filter(|e| !self.is_wrong_at(e.span)) else {
                 continue;

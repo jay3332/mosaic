@@ -135,7 +135,7 @@ impl<'a> Body<'_, 'a> {
         let (condition, then, otherwise, before) = self.tested(&guard.cond, &ast.body);
         if asks.is_some() {
             let effects = self.frame().effects[from..].to_vec();
-            self.c.asked.push(effects);
+            self.c.drop_conditions.push(effects);
             self.asked_too_early(types, ast);
         }
         self.frame().uses_key = true;

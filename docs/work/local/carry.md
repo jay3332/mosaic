@@ -4,7 +4,7 @@ Status: working
 Updated: 2026-12-28 17:50 UTC
 Paths: `docs/design/additions.md` (section 12), `std/core/{views,collections,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_abi`, `crates/mosaic_syntax`, `crates/mosaic_check`, `crates/mosaic_ir/src/carry.rs`, `crates/mosaic_scene/src/input/carry.rs`, `crates/mosaic_interp/src/runtime/carry.rs`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_js`, `crates/mosaic_fuzz`, and the specification
 
-The work has four steps. The first is built, compiled and tried with library programs. The second is built and compiled, and its Rust tests wait for a run.
+The work has four steps. The first two are built: the checker, the scene and the interpreter are complete. JavaScript, C and the terminal come next.
 
 ## Done
 
@@ -21,6 +21,7 @@ The work has four steps. The first is built, compiled and tried with library pro
 - **A lazy column stays where it is** when the program moves an item from one end to the other. Before, everything in between counted as replaced, and the scroll jumped to the first of them. Now it follows what most of the visible items did. This holds for every program, also without `carry`.
 - **What is said** on the way: `Scene::announced`, `AccessUpdate::said`, a live element for AccessKit, and `view.announced` in tests.
 - **`Grip`** in `std/ui/buttons.mos`.
+- **Tests press at a place** (additions, 40): `found.click(at:)`, `found.context_menu(at:)` and `view.press_text("t", Modifiers(alt: true))`, in the interpreter, in JavaScript and in C. In a view that runs from right to left, `x: 0px` is its right edge, which is already outside of it.
 
 **Where the design doesn't fit what is built, and what was decided**
 
@@ -38,6 +39,7 @@ The work has four steps. The first is built, compiled and tried with library pro
 - *Up and Down* go by lines, and a line ends where the next corner isn't further along. So items of different heights on one line of a `Flow` are one line.
 - *Edges in tests.* A window without motion scrolls at edges too, when `clock.advance` lets time pass.
 - *Lists are never carried*, until several things can be.
+- *One thing at a time.* A second finger, or a key while the mouse carries something, picks nothing up.
 - While something is carried, scrolls are painted anew and don't move their pixels.
 
 ## Missing
