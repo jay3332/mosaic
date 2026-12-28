@@ -1,0 +1,39 @@
+//! `Self` in expressions: the type that has the trait, or that is extended.
+
+trait Sized {
+  static func size() -> int
+  static func twice() -> int = Self.size() * 2
+  func mine() -> int = Self.size() + Self.twice()
+  static func made() -> Self
+  static func several(count: int) -> List<Self> = List.filled(count, Self.made())
+}
+
+struct Point { x: int; y: int }
+struct Pair<A, B> { first: A; second: B }
+
+extend Point: Sized {
+  static func size() -> int = 8
+  static func made() -> Point = Self(1, 2)
+}
+extend int: Sized {
+  static func size() -> int = 4
+  static func twice() -> int = Self.size() + 5
+  static func made() -> int = 7
+}
+extend Pair {
+  static func of(first: A, second: B) -> Pair<A, B> = Self(first, second)
+  func again() -> Pair<A, B> = Self.of(first, second: second)
+}
+
+func total<T: Sized>(value: T) -> int = value.mine() + T.twice()
+
+test "a trait asks the type that has it" {
+  expect total(Point(3, 4)) == 40
+  expect total(3) == 22
+  expect Point.several(2) == [Point(1, 2), Point(1, 2)]
+  expect int.several(3) == [7, 7, 7]
+}
+
+test "an extend knows its own type" {
+  expect Pair.of(1, second: "a").again() == Pair(1, "a")
+}
