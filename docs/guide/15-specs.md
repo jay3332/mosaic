@@ -142,6 +142,17 @@ You can also look at the changes from one state to the next. `assert forall t in
 
 `mosaic check` looks at some things without a `spec`: names for pictures and for boxes that can be pressed, contrast in themes, that `match` covers all cases, and that no event is forgotten. `mosaic tree` also finds buttons without a name. `mosaic check --strict` asks of every component whether it fits.
 
+A warning can be right in general and wrong in one place. Then say so there, with the reason:
+
+```mosaic
+func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "new $name" }
+
+@allow(call.unnamed, "every call in this file overwrites")
+func again() -> string = save("notes", true)
+```
+
+It is about what follows it, but not about what stands there in braces, so a line in front of a component doesn't hide what is wrong in it. Errors can't be allowed. When the warning is gone, `mosaic fix` takes the line away.
+
 ## Quick enough
 
 A `budget` is a promise about time. It is measured, not proved: `budget self.update_time <= 2ms on .mid_android` in a `spec`, and then `mosaic bench`.

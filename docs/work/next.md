@@ -46,7 +46,7 @@ They come before anything new. While they fail, nobody sees what else breaks.
 | 5 | Lists are copied without need | `let last = xs.last ?? 0`, then `xs.push(…)` in a loop: 326 ms for 64,000 items and not 0.14 |
 | 6 | Each access in a loop is checked by itself | A blur over bytes takes 10.5 times as long as C, and 1.03 times with one check before the loop |
 
-**2. `@allow(code, "reason")`**, as in [section 4 of the proposal](../design/proposal.md#4-silencing-a-warning). It is the first `@` of the language, so its grammar is the one of [annotations.md 8](../design/annotations.md#8-grammar).
+**2. `@allow(code, "reason")`** is built on `local/allow`: [its report](local/allow.md).
 
 **3. The rest of the proposal**, in the order of its section 12: `& ^ |` as in C, bits, operators, traits; parts without a copy; threads; the system.
 

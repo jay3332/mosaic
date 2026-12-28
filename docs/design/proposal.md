@@ -70,7 +70,7 @@ Each field in a list of its own ("columns") is a type, `Columns<T>` in `std.coll
 
 ## 4 Silencing a warning
 
-Approved already, and new since you asked:
+Approved already, new since you asked, and built (chapter 7 of the specification has the rules):
 
 ```mosaic
 @allow(layout.overflow, "the banner is meant to run off the edge")

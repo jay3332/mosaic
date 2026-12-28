@@ -333,6 +333,8 @@ shared = { path = "../shared" }
 A version names a tag (`2.1`, `v2.1.0`) and means "this or a later compatible one". Of all versions asked for in a build, the newest is used, and never anything newer than what somebody asked for. So the same files give the same build, without a solver.
 Two incompatible major versions can be used side by side. `mosaic.lock` records commits and hashes.
 
+**Annotations.** `@allow(name.unused, "why")` in front of a declaration, a member, a statement or a view leaves out one warning there, but not in the braces of what follows. An unknown name, the name of an error and a missing reason are errors (`annotation.argument`), and one that isn't needed is a warning (`annotation.unused`). Other annotations don't exist yet.
+
 ## 7 Components
 
 ```mosaic
