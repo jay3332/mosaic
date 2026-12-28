@@ -106,7 +106,7 @@ export const advance = (o, at, ms, alone) => {
   };
   for (let moments = 0; ;) {
     const now = o._moved, frame = motion?._goes() ? start + (Math.floor((now - start) / 16 + 1e-6) + 1) * 16 : Infinity,
-      next = Math.max(Math.min(timers[0]?.[0] ?? Infinity, frame), now);
+      next = Math.max(Math.min(timers[0]?.[0] ?? Infinity, frame, now + (motion?._next() ?? Infinity)), now);
     if (next > end || next === Infinity) break;
     if (next > now) moments = 0;
     else if (++moments > 10000) stop('turn.endless', 'things that wait for no time come again and again');

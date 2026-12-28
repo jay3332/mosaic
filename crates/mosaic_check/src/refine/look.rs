@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use mosaic_base::Symbol;
 
 use super::constant::Number;
+use super::facts::Known;
 use super::part::Part;
 use super::term::{
     Arith, Compare, HIDDEN, ITEMS, Info, Kind, Node, Refinement, Stability, Term, Terms, operands,
@@ -160,6 +161,41 @@ impl Terms {
         text
     }
 
+    /// For a message about what can change: `` `left` ``, or `a state` for all of them.
+    pub fn show_changed(&self, term: Term) -> String {
+        match self.show(term).as_str() {
+            // All states together have no name.
+            "…" => "a state".to_owned(),
+            name => format!("`{name}`"),
+        }
+    }
+
+    /// A name in a fact that can get another value, for a message. One that `value` has too comes first.
+    pub(super) fn changeable(&self, known: Known, value: Term) -> String {
+        let (first, second) = match known {
+            Known::True(condition) => (condition, condition),
+            Known::Same(place, value) => (place, value),
+        };
+        let mut found: Option<u32> = None;
+        let mut best: Option<u32> = None;
+        for term in [first, second] {
+            for part in self.within([term]) {
+                if let Node::Name(name) = *self.node(part)
+                    && self.stability(name) != Stability::Fixed
+                {
+                    found = found.or(Some(name));
+                    if self.mentions(value, |other| other == name) {
+                        best = best.or(Some(name));
+                    }
+                }
+            }
+        }
+        match best.or(found) {
+            Some(name) => format!("`{}`", self.names[name as usize].text),
+            None => "a state".to_owned(),
+        }
+    }
+
     /// `strength` is that of the operator around it, and `depth` how many levels are still written.
     fn write(&self, out: &mut String, term: Term, strength: u8, depth: u8) {
         if depth == 0 {
@@ -276,6 +312,10 @@ impl Terms {
                     list(out, arguments);
                     out.push(')');
                 }
+                // The value of an optional that has one: what is compared is written without it.
+                (".some", [of]) => self.write(out, *of, strength, depth),
+                // A text that is written there.
+                (text, []) if text.starts_with('"') => out.push_str(text),
                 (member, [of, arguments @ ..])
                     if member.starts_with('.')
                         || member.starts_with("List.") && member != "List.filled" =>

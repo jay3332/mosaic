@@ -1,0 +1,41 @@
+// The value of a context always stops the program.
+func same<T>(value: T) -> T = value
+
+struct Pair<A, B> {
+  a: A
+  b: B
+  func never() -> Pair<A, B> = Pair(same<A>(panic("nothing")), b)
+}
+
+func pair() -> Pair<int, float32> = same<Pair<int, float32>>(Pair(1, 2.0)).never()
+func text() -> string = same<string>(panic("no text"))
+func list() -> List<int> = same<List<int>>(panic("no list"))
+
+context given: Pair<int, float32> = Pair(1, 1.0)
+
+component Shown {
+  property word: string = "w"
+  property of: Pair<int, float32> = pair()
+  Text("${of.a}$word")
+}
+
+service keeper {
+  property first: Pair<int, float32> = Pair(1, 1.0)
+  state now = first
+}
+
+component Reads {
+  consume given, keeper
+  Text("${given.a} ${keeper.now.a}")
+}
+
+component App {
+  Column { provide given = pair() { Reads() } }
+}
+
+test "script" {
+  let view = render App()
+  print(view.text.words().join(" "))
+}
+
+// stops with program.panic

@@ -1,0 +1,36 @@
+// A `provide` without views at the end of a block: what comes before it still has its place.
+context mark: bool = false
+
+func same<T>(value: T) -> T = value
+
+service shop {
+  state n = same<int>(9)
+}
+
+component App {
+  consume shop
+  state n = 1
+  computed word = "b${same<int>(1)}"
+  computed list = (same<int16>(3)..5).take(4)
+  Column {
+    key word.trim() {
+      Button(on click => n += 1) { "now ${shop.n}" }
+      provide mark = forall x in list { list != list } {
+        let y = word
+      }
+    }
+    Button("down", on click => n += 1)
+    "hello"
+  }
+}
+
+test "script" {
+  let view = render App()
+  print(view.text)
+  view.find(.button, "down").click()
+  print(view.text)
+}
+
+// prints "now 9\ndown\nhello"
+// prints "now 9\ndown\nhello"
+// ends

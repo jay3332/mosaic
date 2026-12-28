@@ -2,7 +2,7 @@
 // it, because then nothing in front of it could be used. A wall behind it catches what a pointer does, and the focus is kept inside from here.
 import { now, turn, undo } from './tree.js';
 import { spot, choose } from './block.js';
-import { after } from './task.js';
+import { waits } from './task.js';
 import { nearest, isHere, isMirrored, on, press } from './event.js';
 import { setFocused, stopsIn } from './focus.js';
 import { play } from './motion.js';
@@ -244,5 +244,5 @@ export const onHint = e => {
   const old = hints._on;
   hints._on = node;
   if (old && isHere(old) && !old._hint._v) turn(choose, old._hint, 1, 0);
-  if (node) hints._stop = after(e.type === 'focusin' ? 0 : 400, () => { if (isHere(node)) choose(node._hint, 0, 0) });
+  if (node) hints._stop = waits._after(e.type === 'focusin' ? 0 : 400, () => { if (isHere(node)) choose(node._hint, 0, 0) });
 };

@@ -117,17 +117,23 @@ static bool is_used(const mos_inst *service) {
   return false;
 }
 
-static const mos_inst *clock_in(const level *l) {
+static const mos_inst *clock_in(level *l) {
   const uint32_t number = mos_test_all->clock;
-  const level *by = given_by(l, number) ? l : given_by(&whole, number) ? &whole : NULL;
+  level *by = given_by(l, number) ? l : given_by(&whole, number) ? &whole : NULL;
+  if (by && by->in) {
+    // The window goes by a clock that the test has made, also if nothing in it has asked for the time.
+    const mos_test_given *given = given_by(by, number);
+    mos_test_service *s = given->is_there ? service_of(by, number, false) : NULL;
+    if (s && !s->made) mos_test_made(s, given->make(by->in));
+  }
   for (const mos_test_service *s = (by ? by : l)->services; s; s = s->next)
     if (s->number == number && s->usual == !by && s->made && s->made->frame.kind == mos_test_all->test_clock) return s->made;
   return NULL;
 }
 
 const mos_inst *mos_test_clock_of(const mos_frame *window) {
-  const level *l = &whole;
-  for (const level *k = levels; k; k = k->next)
+  level *l = &whole;
+  for (level *k = levels; k; k = k->next)
     if (k->main == window) l = k;
   return clock_in(l);
 }
@@ -136,7 +142,7 @@ const mos_inst *mos_test_clock_of(const mos_frame *window) {
 static const mos_inst *clock_around(mos_frame *f) {
   const uint32_t number = mos_test_all->clock;
   uint32_t pos = 0;
-  const level *l = level_of(f, &pos);
+  level *l = level_of(f, &pos);
   // One that nobody gives is made by generated code, and `motion: true` and works that take time need one that is given.
   if (given_by(l, number) || given_by(&whole, number)) mos_test_use(f, 0, number, "clock", 0);
   return clock_in(l);

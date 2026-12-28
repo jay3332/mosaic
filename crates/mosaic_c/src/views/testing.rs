@@ -104,7 +104,8 @@ impl<'c, 'p> Views<'c, 'p> {
         let mut needs = Needs::default();
         needs.add(Item::Inst(comp));
         let (mut text, mut entries) = (String::new(), Vec::new());
-        for (service, func) in &level.gives {
+        for given in &level.gives {
+            let (service, func) = (given.service, &given.make);
             needs.add(Item::Func(*func));
             let own = format!("{name}_makes_{}", service.0);
             let (arg, unused) = if cx.services.is_placed(*func) {
@@ -119,7 +120,7 @@ impl<'c, 'p> Views<'c, 'p> {
                 "static mos_inst *{own}(mos_inst *in) {{ {unused}return {}({arg}); }}",
                 cx.funcs[*func]
             );
-            entries.push(format!("{{{}, {own}}}", service.0));
+            entries.push(format!("{{{}, {own}, {}}}", service.0, given.is_there));
         }
         let gives = if entries.is_empty() {
             "NULL".to_owned()

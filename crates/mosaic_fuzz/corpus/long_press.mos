@@ -1,0 +1,19 @@
+// A press gets long by the time that the test lets pass.
+
+component App {
+  Column {
+    Box(role: .image, label: "pad", width: 100px, height: 40px, on long_press => print("long"), on click => print("click"))
+    "below"
+  }
+}
+
+test "script" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.image, "pad").drag(by: Point(0px, 0px), over: 600ms)
+  print("after")
+}
+
+// prints "long"
+// prints "after"
+// ends

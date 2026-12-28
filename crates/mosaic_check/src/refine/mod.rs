@@ -79,7 +79,7 @@ mod tests;
 
 pub use answer::{Misfit, Range, Verdict, fits, follows};
 pub use constant::Number;
-pub use facts::Facts;
+pub use facts::{Around, Facts};
 pub use obligation::Obligation;
 pub use part::Part;
 pub use term::{Compare, Kind, Refinement, Stability, Term, Terms};

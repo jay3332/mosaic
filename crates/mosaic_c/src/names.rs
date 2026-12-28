@@ -60,10 +60,33 @@ pub fn local(text: &str) -> String {
     let temporary = name
         .strip_prefix('t')
         .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
-    if upper || ours || temporary || TAKEN.contains(&name.as_str()) {
+    if upper || ours || temporary || is_inner_frame(&name) || TAKEN.contains(&name.as_str()) {
         name.push('_');
     }
     name
+}
+
+/// The name of the pointer to a frame, by how many others are around it. The parser doesn't take more levels than there are names.
+pub fn frame(depth: usize) -> &'static str {
+    static NAMES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        let first = ["self".to_owned(), "b".to_owned()];
+        first
+            .into_iter()
+            .chain((2..=FRAMES).map(|n| format!("b{n}")))
+            .collect()
+    });
+    &NAMES[depth.min(FRAMES)]
+}
+
+/// How deep the views of a component can be nested.
+const FRAMES: usize = 512;
+
+/// Whether a name is one of a frame that is so far inside that it isn't reserved where the others are.
+fn is_inner_frame(name: &str) -> bool {
+    let number = name
+        .strip_prefix('b')
+        .and_then(|rest| rest.parse::<usize>().ok());
+    number.is_some_and(|n| n > 7)
 }
 
 /// The name of a parameter that gives a property to the functions that make a component. These have parameters of their own.

@@ -40,12 +40,12 @@ impl<'a> Body<'_, 'a> {
         span: Span,
         out: &mut Vec<Stmt>,
     ) -> bool {
-        if self.flow.is_on() {
+        let around = self.flow.is_on().then(|| {
             let mut assigned = Assigned::default();
             assigned.condition(condition, &self.c.mutating);
             assigned.in_block(body, &self.c.mutating);
-            self.forget_assigned(&assigned);
-        }
+            self.begin_loop(&assigned)
+        });
         let before = self.flow.fork();
         let begin = self.begins();
         let block = body;
@@ -57,6 +57,7 @@ impl<'a> Body<'_, 'a> {
             (condition, body, broke)
         });
         self.flow.back(before);
+        self.end_loop(around);
         if self.flow.is_on() {
             // The text of the body doesn't show all of it.
             let mut changes = self.changes_of(&condition);
@@ -87,10 +88,10 @@ impl<'a> Body<'_, 'a> {
         let (iter, item) = self.items(iter);
         let iter = iter.map(|iter| self.counted(iter));
         let mut assigned = Assigned::default();
-        if self.flow.is_on() {
+        let around = self.flow.is_on().then(|| {
             assigned.in_block(body, &self.c.mutating);
-            self.forget_assigned(&assigned);
-        }
+            self.begin_loop(&assigned)
+        });
         let before = self.flow.fork();
         let (pattern, body, begin) = self.scoped(|b| {
             let lowered = b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern));
@@ -124,7 +125,7 @@ impl<'a> Body<'_, 'a> {
             if let Some(iter) = &iter {
                 b.going_through(iter, &lowered.ir);
                 // The ends were worked out once, so from the second round on, a variable in them may have another value.
-                b.forget_assigned(&assigned);
+                b.begin_loop(&assigned);
             }
             let begin = b.begins();
             b.frame().loops.push(false);
@@ -133,6 +134,7 @@ impl<'a> Body<'_, 'a> {
             (lowered.ir, body, begin)
         });
         self.flow.back(before);
+        self.end_loop(around);
         if self.flow.is_on() {
             let changes = self.changes_of(&body);
             self.repeats(&begin, &changes);

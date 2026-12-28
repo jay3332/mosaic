@@ -525,7 +525,7 @@ impl Replay<'_> {
             let value = match value {
                 Value::List(List::Known(items)) => Shown::Number(items.len() as f64, None),
                 // The value inside is an input of its own, if it was asked for.
-                Value::Cases(cases) if is_optional && !cases.is_empty() => {
+                Value::Cases(cases) if is_optional && cases.iter().any(|case| case.tag == 1) => {
                     Shown::Case("some".into(), Vec::new())
                 }
                 value => self.machine.shown(value, later.ty),
