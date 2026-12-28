@@ -271,6 +271,14 @@ export const language = () => navigator.language;
 export const platform = () => 'web';
 /** `zone_offset`, in ms, for a moment in ms since 1970: 0 for one that no calendar has. */
 export const utcOffset = ms => 0 - (new Date(ms).getTimezoneOffset() || 0) * 60000;
+/** `zone_offset_in`: the same for the clocks of a place, `Europe/Vienna`. Not a number where nobody knows it. */
+export const zoneOffset = (zone, ms) => {
+  try {
+    // `12/28/2026, GMT+01:00`, and `GMT` alone for 0. Browsers also take `+01:00` as a place, and the tables of other systems don't.
+    const [, sign, h, m, s] = /GMT(?:(.)(\d+):(\d+):?(\d*))?$/.exec(new Intl.DateTimeFormat('en', { timeZone: /^[a-z]/i.test(zone) ? zone : '-', timeZoneName: 'longOffset' }).format(ms));
+    return sign ? (sign === '+' ? 1000 : -1000) * (h * 3600 + m * 60 + +s) : 0;
+  } catch { return NaN }
+};
 /**
  * Calls `travelled` in a turn when this place has other clocks, as after a journey. Browsers don't tell, so this looks when somebody comes back to the page.
  * How far the clocks are from UTC in winter and in summer tells time zones apart.

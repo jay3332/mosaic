@@ -27,6 +27,7 @@ pub(super) const TABLE: &Table = &[
         Later(|_, args| Ok(Wait::Until(args[0].as_func().clone()))),
     ),
     ("zone_offset", Now(zone_offset)),
+    ("zone_offset_in", Now(zone_offset_in)),
 ];
 
 fn claim(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
@@ -53,6 +54,12 @@ fn sleep(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait, Trap> {
 fn zone_offset(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let at = args[0].as_struct()[0].as_float();
     Ok(Value::Float(cx.platform().utc_offset(at)))
+}
+
+/// Every system has the same tables, so this asks no platform.
+fn zone_offset_in(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let ahead = mosaic_locale::zones::offset(args[0].as_str(), args[1].as_float());
+    Ok(Value::Float(ahead.unwrap_or(f64::NAN)))
 }
 
 fn advance(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {

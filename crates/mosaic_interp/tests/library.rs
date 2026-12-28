@@ -1037,6 +1037,11 @@ fn stand_ins_and_restarts() {
 }
 
 #[test]
+fn feeds_and_facts_of_a_site() {
+    check("site_files.mos", include_str!("library/site_files.mos"), "");
+}
+
+#[test]
 fn routes_of_lists_and_files() {
     check("routes.mos", include_str!("library/routes.mos"), "");
 }

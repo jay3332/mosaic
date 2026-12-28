@@ -452,6 +452,13 @@ test('small things of the system', () => {
   same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000 + 0, m.utcOffset(NaN), m.utcOffset(1e18), m.randomFloat() < 1], ['web', 'string', 0, 0, 0, true]);
   same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
 });
+test('clocks of other places', () => {
+  const winter = Date.UTC(2026, 0, 15), summer = Date.UTC(2026, 6, 15), hours = (zone, at) => m.zoneOffset(zone, at) / 36e5;
+  same([hours('Europe/Vienna', winter), hours('Europe/Vienna', summer), hours('America/New_York', summer), hours('Asia/Kolkata', winter)], [1, 2, -4, 5.5]);
+  same([hours('UTC', winter), hours('Europe/London', winter), hours('Europe/London', summer)], [0, 0, 1]);
+  same(['Europe/Nowhere', '', '+01:00', '../UTC'].map(zone => m.zoneOffset(zone, winter)), [NaN, NaN, NaN, NaN]);
+  same([m.zoneOffset('UTC', NaN), m.zoneOffset('UTC', 1e18)], [NaN, NaN]);
+});
 test('pictures from numbers', async () => {
   const colors = [255, 0, 0, 255, 0, 0, 255, 128, 9, 9, 9, 0, 0, 255, 0, 255], make = (width = 2, bytes = colors) => m.pixelsOf(bytes, width), p = make();
   same([m.samePicture(p, make()), m.samePicture(p, make(1)), m.samePicture(p, make(2, [...colors.slice(1), 1])), m.samePicture(p, 'a.png'), m.samePicture('a.png', p), m.samePicture('a.png', 'a.png')], [true, false, false, false, false, true]);

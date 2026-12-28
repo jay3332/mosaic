@@ -1,0 +1,198 @@
+//! What a page is about, in a form that search engines read: `page(about: facts.article(published: post.day, author: "Ana"))`.
+//!
+//! Each function gives `Json` in the words of schema.org. The name, the description, the picture and the address of the page come by themselves, so they
+//! aren't asked for here. For anything else there are words on schema.org, and `Json` can be written by hand.
+//!
+//! `facts.is_open` tells whether a place with such hours is open.
+
+/// When a place is open on some days of the week.
+///
+/// If `to` isn't later than `from`, it is on the next day: from 18:00 to 1:00, or the whole day and night with the same time twice.
+///
+/// ```mosaic
+/// const hours = [
+///   facts.Hours(days: [.tuesday, .wednesday], from: Time(18), to: Time(23)),
+///   facts.Hours(days: [.friday, .saturday], from: Time(18), to: Time(1)),
+/// ]
+/// ```
+export struct Hours {
+  days: List<Weekday>
+  from: Time
+  to: Time
+}
+
+/// Something to read that came out on a day: a post, news, a report.
+export func article(published: Date, changed: Date? = none, author: string = "") -> Json = thing(
+  "BlogPosting",
+  [
+    ("datePublished", .text(published.iso)),
+    ("dateModified", changed.map(day => .text(day.iso))),
+    ("author", if author == "" { none } else { thing("Person", [("name", .text(author))]) }),
+  ],
+)
+
+/// Something to buy. `currency` is its code of three letters, such as `EUR`. `rating` is the average that people gave, from 1 to 5, and `ratings` how many
+/// they are.
+export func product(
+  price: float,
+  currency: string,
+  in_stock: bool = true,
+  brand: string = "",
+  rating: float? = none,
+  ratings: int = 0,
+) -> Json = thing(
+  "Product",
+  [
+    ("brand", if brand == "" { none } else { thing("Brand", [("name", .text(brand))]) }),
+    ("offers", offer(price, currency, availability: if in_stock { "InStock" } else { "OutOfStock" })),
+    // An average of nobody isn't allowed.
+    (
+      "aggregateRating",
+      if let rating = rating, ratings > 0 {
+        thing("AggregateRating", [("ratingValue", .number(rating)), ("ratingCount", .number(float(ratings)))])
+      } else {
+        none
+      },
+    ),
+  ],
+)
+
+/// A place to eat or drink. `country` is its code of two letters, such as `AT`, and `menu` the address of the page with the menu.
+export func restaurant(
+  street: string,
+  city: string,
+  country: string,
+  postal_code: string = "",
+  phone: string = "",
+  hours: List<Hours> = [],
+  menu: string = "",
+) -> Json = thing(
+  "Restaurant",
+  [
+    ("address", postal(street, postal_code, city, country)),
+    ("telephone", said(phone)),
+    ("openingHoursSpecification", opening(hours)),
+    ("hasMenu", said(url.full(menu))),
+  ],
+)
+
+/// A shop that people can go to. `country` is its code of two letters, such as `AT`.
+export func shop(
+  street: string,
+  city: string,
+  country: string,
+  postal_code: string = "",
+  phone: string = "",
+  hours: List<Hours> = [],
+) -> Json = thing(
+  "Store",
+  [
+    ("address", postal(street, postal_code, city, country)),
+    ("telephone", said(phone)),
+    ("openingHoursSpecification", opening(hours)),
+  ],
+)
+
+/// Something that takes place at a time: a concert, a course. `place` is the name of where it is. A `price` of 0 says that it is free, and `none` nothing.
+export func event(
+  from: Instant,
+  place: string,
+  city: string,
+  country: string,
+  to: Instant? = none,
+  street: string = "",
+  price: float? = none,
+  currency: string = "",
+) -> Json = thing(
+  "Event",
+  [
+    ("startDate", .text(from.iso)),
+    ("endDate", to.map(moment => .text(moment.iso))),
+    ("location", thing("Place", [("name", said(place)), ("address", postal(street, "", city, country))])),
+    ("offers", if let price = price { offer(price, currency, availability: "InStock") } else { none }),
+  ],
+)
+
+/// Questions with their answers, all of which can be read on the page: `facts.questions([("Do you deliver?", "Yes, in Vienna.")])`.
+export func questions(all: List<(string, string)>) -> Json = thing(
+  "FAQPage",
+  [
+    (
+      "mainEntity",
+      .list(all.map(
+        one => thing(
+          "Question",
+          [("name", .text(one.0)), ("acceptedAnswer", thing("Answer", [("text", .text(one.1))]))],
+        ),
+      )),
+    ),
+  ],
+)
+
+/// Whether a place is open at a moment: `facts.is_open(hours, zone: "Europe/Vienna", at: clock.now())`.
+///
+/// `zone` is where the place is, and not where the person is. It is one of the names that all systems know, a continent with a city. Nothing is open
+/// in one that the system doesn't know.
+export func is_open(hours: List<Hours>, zone: string, at: Instant) -> bool {
+  let ahead = zone_offset_in(zone, at.ms)
+  if ahead.is_nan() { return false }
+  let (day, time) = (Date.at(at, 1ms * ahead), Time.at(at, 1ms * ahead))
+  let (today, yesterday) = (day.weekday, day.plus_days(-1).weekday)
+  return hours.any(some => if some.from < some.to {
+    some.days.contains(today) && time >= some.from && time < some.to
+  } else {
+    some.days.contains(today) && time >= some.from || some.days.contains(yesterday) && time < some.to
+  })
+}
+
+/// How many milliseconds the clocks of a place are ahead of UTC at a moment in milliseconds since 1970. Not a number where nobody knows it.
+intrinsic func zone_offset_in(zone: string, at: float) -> float
+
+/// Something of schema.org, with what is known of it.
+func thing(kind: string, fields: List<(string, Json?)>) -> Json {
+  var all: Map<string, Json> = ["@type": .text(kind)]
+  for (name, value) in fields {
+    if let value = value { all[name] = value }
+  }
+  return .object(all)
+}
+
+func said(text: string) -> Json? = if text == "" { none } else { .text(text) }
+
+func postal(street: string, postal_code: string, city: string, country: string) -> Json = thing(
+  "PostalAddress",
+  [
+    ("streetAddress", said(street)),
+    ("postalCode", said(postal_code)),
+    ("addressLocality", said(city)),
+    ("addressCountry", said(country)),
+  ],
+)
+
+func offer(price: float, currency: string, availability: string) -> Json = thing(
+  "Offer",
+  [
+    ("price", .number(price)),
+    ("priceCurrency", said(currency)),
+    ("availability", .text("https://schema.org/$availability")),
+  ],
+)
+
+func opening(hours: List<Hours>) -> Json? {
+  if hours.is_empty { return none }
+  let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+  return .list(hours.map(some => {
+    // The whole day and night is written like this.
+    let is_always = some.from == Time(0) && some.to == Time(0)
+    return thing(
+      "OpeningHoursSpecification",
+      [
+        ("dayOfWeek", .list(some.days.map(day => .text(names[day.number])))),
+        ("opens", .text(short(some.from))),
+        ("closes", .text(if is_always { "23:59" } else { short(some.to) })),
+      ],
+    )
+  }))
+}
+
+func short(time: Time) -> string = time.iso.slice(0, 5)

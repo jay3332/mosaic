@@ -517,6 +517,11 @@ impl<'a> Body<'_, 'a> {
         if self.c.lang.cli_parse == Some(func) {
             self.must_be_options(called.type_args[0], given.name);
         }
+        if self.c.lang.facts_is_open == Some(func)
+            && let Some(zone) = called.values.get(1)
+        {
+            self.must_be_zone(zone);
+        }
         if let Some(op) = json {
             let value = called.values.into_iter().next();
             let value = value.unwrap_or_else(|| self.error(span));

@@ -92,6 +92,7 @@ mod variables;
 mod vectors;
 mod view;
 mod writable;
+mod zone;
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{

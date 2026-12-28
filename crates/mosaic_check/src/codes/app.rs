@@ -381,7 +381,7 @@ app Notes {
     error(
         "site.missing",
         "Nobody has said where the site is",
-        "`url.full(\"/menu\")` puts the address of the site before `/menu`. The `app` says it with `site = \"https://…\"`.",
+        "`url.full(\"/menu\")` puts the address of the site before `/menu`, and `feed.write` does that with all of its addresses. The `app` says it with `site = \"https://…\"`.",
         r#"
 component Page { Text(url.full("/menu")) }
 
@@ -396,6 +396,23 @@ app Notes {
   site = "https://ana.example"
   route "/" => Page()
 }
+"#,
+    ),
+    warning(
+        "zone.unknown",
+        "This is no time zone",
+        "`facts.is_open` asks the system which time it is where the place is, and systems know such places by the names of the time zone database: a continent and a large city with the same clocks, such as `Europe/Vienna` or `America/New_York`. Nothing is open where nobody knows the time. `CET` or `+01:00` say nothing about summer.",
+        r#"
+import std.facts
+
+func is_open(hours: List<facts.Hours>, now: Instant) -> bool =
+  facts.is_open(hours, zone: "Vienna", at: now)
+"#,
+        r#"
+import std.facts
+
+func is_open(hours: List<facts.Hours>, now: Instant) -> bool =
+  facts.is_open(hours, zone: "Europe/Vienna", at: now)
 "#,
     ),
     error(

@@ -43,6 +43,10 @@ pub(crate) struct Lang {
     /// `url.full`, and what the checker writes for it.
     pub url_full: Option<FuncId>,
     pub own_site: Option<FuncId>,
+    /// `feed.write`, whose addresses are those of `url.full`.
+    pub feed_write: Option<FuncId>,
+    /// `facts.is_open`, which wants the name of a time zone.
+    pub facts_is_open: Option<FuncId>,
     /// The files that the program has at addresses of its own, and what is in them.
     pub own_files: Option<FuncId>,
     pub own_answer: Option<FuncId>,
@@ -165,6 +169,14 @@ impl Checker<'_> {
         if let Some(module) = modules.find(|module| module.is_std && module.path == "core.url") {
             lang.url_full = module.func(Symbol::new("full"));
             lang.own_site = module.func(Symbol::new("own_site"));
+        }
+        let mut modules = self.modules.iter();
+        if let Some(module) = modules.find(|module| module.is_std && module.path == "core.feed") {
+            lang.feed_write = module.func(Symbol::new("write"));
+        }
+        let mut modules = self.modules.iter();
+        if let Some(module) = modules.find(|module| module.is_std && module.path == "core.facts") {
+            lang.facts_is_open = module.func(Symbol::new("is_open"));
         }
         let mut modules = self.modules.iter();
         if let Some(module) = modules.find(|module| module.is_std && module.path == "core.services")

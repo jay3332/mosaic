@@ -141,7 +141,19 @@ app Blog {
 #error-rule("route.kind")[The expression of a route is neither a view nor a `string` or `Bytes`.]
 #error-rule("route.file_name")[The pattern of a file has a part with `:` or `*`.]
 #error-rule("site.address")[`site` doesn't begin with `https://` or `http://` and the name of a host, or has a `?`, a `#` or white space.]
-#error-rule("site.missing")[The package uses `url.full`, and its `app` has no `site`.]
+#error-rule("site.missing")[The package uses `url.full` or `feed.write`, and its `app` has no `site`.]
+
+=== Feeds and facts <apps-feeds>
+
+`feed.write` of `std.feed` gives a feed in Atom (RFC 4287), with an element `entry` for each item of `entries`, in their order. The address $a$ of an entry, or of the feed, is `url.full(a)`, with a `/` at the end of its path if $a$ begins with a single `/`: that is where the page has its file (#sec("apps-first-screen")). It is the `id` and the `link`. `updated` is midnight in UTC of the day of an entry, and for the feed that of the latest one. `feed.escape(s)` writes `&`, `<`, `>`, `"` and `'` as entities, and leaves out the characters that XML 1.0 doesn't allow.
+
+The other functions of `std.facts` give `Json` in the words of schema.org, for `about` in #sec("components-page"). A text that is empty and a value that is `none` have no field.
+
+`facts.is_open(hours, zone: z, at: t)` is `true` if one of the `hours` holds at the day $d$ and the time $u$ that clocks in the time zone $z$ show at $t$. An `Hours` with `from < to` holds if `days` contains the weekday of $d$ and `from <= u && u < to`. Any other goes on into the next day: it holds if `days` contains the weekday of $d$ and `from <= u`, or that of the day before and `u < to`.
+
+$z$ is a name of the time zone database, such as `Europe/Vienna`, and the system says how far its clocks are from UTC at $t$. If it doesn't know the name, the result is `false`. #choice[Systems have different versions of that database, so the result can differ for a time zone whose rules have changed.]
+
+#error-rule("zone.unknown", severity: "warning")[The argument `zone` of `facts.is_open` is a literal that is no name of the time zone database.]
 
 == Windows <apps-windows>
 

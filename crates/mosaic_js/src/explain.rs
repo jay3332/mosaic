@@ -243,7 +243,13 @@ const USES: &[Use] = {
             name: "the time",
             word: "`clock`",
             parts: &[TIME],
-            functions: &["turnTime", "clock", "followClocks", "utcOffset"],
+            functions: &[
+                "turnTime",
+                "clock",
+                "followClocks",
+                "utcOffset",
+                "zoneOffset",
+            ],
             ..NO_USE
         },
         Use {
