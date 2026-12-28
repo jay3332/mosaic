@@ -3,6 +3,7 @@
 use mosaic_base::{Diagnostic, FixStatus};
 
 use super::super::Parser;
+use super::super::expr::starts_operand;
 use crate::ast::{Block, ConditionPart, Expr, ExprKind, Path, StmtKind, Style, StyleKind, Use};
 use crate::token::TokenKind as T;
 
@@ -20,8 +21,17 @@ impl Parser<'_> {
             return true;
         }
         let mut depth = 0u32;
-        for token in self.tokens[self.pos + 1..].iter().take(CONDITION) {
+        for (n, token) in (self.tokens[self.pos + 1..].iter().enumerate()).take(CONDITION) {
             match token.kind {
+                // `use A  set b = c?.d` is two rules.
+                T::Set | T::Use | T::When
+                    if n > 0
+                        && depth == 0
+                        && self.nth(n) != T::Dot
+                        && starts_operand(self.nth(n + 2)) =>
+                {
+                    return false;
+                }
                 T::LParen | T::LBracket | T::LBrace => depth += 1,
                 T::RParen | T::RBracket | T::RBrace if depth > 0 => depth -= 1,
                 T::Question if depth == 0 => return true,
