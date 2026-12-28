@@ -90,7 +90,7 @@ impl<'a> Body<'_, 'a> {
                 diagnostic.fix(FixStatus::Likely, "say that it counts percent", span, new)
             }
             Some([a, b, division]) if is_share => {
-                let new = format!("{} * 1x", self.with_fraction(a, b));
+                let new = self.share_of(a, b);
                 self.no_fraction(division)
                     .fix(FixStatus::Likely, DIVIDE, span, new)
             }
@@ -303,6 +303,25 @@ impl<'a> Body<'_, 'a> {
             float.unwrap_or_else(|| text.to_owned())
         };
         format!("{} / {}", side(a, b), side(b, a))
+    }
+
+    /// `Ratio.of(a, b)`, or a division if that function doesn't take both.
+    fn share_of(&self, a: &Expr, b: &Expr) -> String {
+        let is_taken = |e: &Expr| {
+            !matches!(e.kind, ExprKind::Convert(..))
+                && !matches!(self.c.kind(self.c.underlying(e.ty)), Ty::Int(IntTy::U64))
+                && self.lost_rest(e).is_none()
+        };
+        if !is_taken(a) || !is_taken(b) {
+            return format!("{} * 1x", self.with_fraction(a, b));
+        }
+        let text = |e: &Expr| {
+            let text = self.c.text(e.span);
+            let inner = text.strip_prefix('(').and_then(|t| t.strip_suffix(')'));
+            let inner = inner.filter(|t| !t.contains(['(', ')', '"']));
+            inner.unwrap_or(text).to_owned()
+        };
+        format!("Ratio.of({}, {})", text(a), text(b))
     }
 
     /// Warns about `done / count * 1x`, which is a multiple of 100%.
@@ -560,7 +579,7 @@ impl<'a> Body<'_, 'a> {
             // A whole number is rarely a share itself.
             (Ty::Int(_), Ty::Dim(Dim::Ratio)) if !text.starts_with(|c: char| c.is_ascii_digit()) => {
                 diagnostic.note(format!(
-                    "if it counts percent, write `{object} * 1%`, and a share is `float(part) / float(all) * 1x`"
+                    "if it counts percent, write `{object} * 1%`, and a share is `Ratio.of(part, all)`"
                 ))
             }
             (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Dim(dim)) => {

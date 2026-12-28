@@ -9,7 +9,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | --- | --- | --- | --- | --- |
 | [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | not built | 1 | medium |
 | [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | partly: `focus.no_view` is missing | 1 | small |
-| [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | partly: `Ratio.of` is missing | 1 | small |
+| [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | built | 1 | small |
 | [4](#4-offsets-in-parts-of-the-parent) | `offset_x: 50%` | not built | 1 | small |
 | [5](#5-the-date-of-today) | `clock.today` | not built | 1 | small |
 | [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | not built | 1 | small |
@@ -115,7 +115,7 @@ component SignIn {
 
 ## 3 The share of two numbers
 
-*Missing:* `Ratio.of`. `type.whole_division` is built.
+Built.
 
 **What for.** `float(done) / float(count) * 1x` is long, `done / count * 1x` is 0% until everything is done, and 0 of 0 becomes a width that isn't a number.
 
@@ -124,7 +124,7 @@ Progress(label: "Steps done", value: .of(task.finished, task.steps.count))
 ```
 
 - `Ratio.of<T: Quantity>(part: T, whole: T) -> Ratio` is `part / whole` as a share. It is 0% when `whole` is 0, whatever `part` is. Nothing is limited: 4 of 3 is 133%.
-- `Quantity` is a built-in constraint for numbers and dimensions. It has no members and can't be given with `extend`, like `Equatable`. Integers become `float`s first.
+- `Quantity` is a trait of the library, for numbers and dimensions. Its function `divided(by:)` gives a `float`, and integers become `float`s first.
 - Where an `Extent` is expected, the name is written out: `width: Ratio.of(1, lanes)`.
 - **A quotient of integers has lost its rest.** So has a `+`, `-`, `*` or prefix `-` of integers with such an operand. It isn't converted to `float`, `float32` or `Ratio`, and can't be multiplied with a `Ratio`. Literals are computed exactly, as today: `const half: float = 1 / 2` is 0.5. `px`, `fr`, `deg` and `Duration` may be multiplied with it, because `row_height * (i / columns)` is right.
 - **Message.** `type.whole_division` (error): "`done / count` has no fraction: between `int`s, 2 / 3 is 0." Fixes: `Ratio.of(done, count)` where a `Ratio` is expected, and the factor `* 1x` or `* 100%` goes away; `float(a) / float(b)` where a `float` is; second, `float(a / b)`. This is number 2 of the task `messages` with a code of its own.

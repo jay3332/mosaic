@@ -92,12 +92,12 @@ func newest(names: List<string>) -> string = names[names.count - 1]
     warning(
         "number.whole_share",
         "The share of two whole numbers has no fraction",
-        "A division of two whole numbers gives a whole number, as `7 / 2` is `3`. So `done / count` is `0` as long as anything is missing, and `done / count * 1x` is 0% or 100%, but nothing between them. Make them `float` first. To count whole percents, write `done * 100 / count * 1%`.",
+        "A division of two whole numbers gives a whole number, as `7 / 2` is `3`. So `done / count` is `0` as long as anything is missing, and `done / count * 1x` is 0% or 100%, but nothing between them. `Ratio.of(done, count)` is the share. To count whole percents, write `done * 100 / count * 1%`.",
         r#"
 func share(done: int, count: int) -> Ratio = done / count * 1x
 "#,
         r#"
-func share(done: int, count: int) -> Ratio = float(done) / float(count) * 1x
+func share(done: int, count: int) -> Ratio = Ratio.of(done, count)
 "#,
     ),
     error(

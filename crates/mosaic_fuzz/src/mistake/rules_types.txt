@@ -36,7 +36,7 @@ func alpha(b: ‹int¦Alpha›) -> int = 1
 === type.whole_division
 func alpha(a: int, b: int) -> float = 0.5 * («‹float(a) / float(b)¦a / b›»)
 === type.whole_division
-func alpha(a: int, b: int) -> Ratio = «‹float(a) / float(b) * 1x¦a / b›»
+func alpha(a: int, b: int) -> Ratio = «‹Ratio.of(a, b)¦a / b›»
 === list.negative stmt warning
 let bravo = [1, 2]
 let alpha = bravo[‹0¦-1›]

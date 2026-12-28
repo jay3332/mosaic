@@ -466,7 +466,7 @@ component Page {
 >> bind.property 26:24 `bind`: `Text` never says that `opacity` has changed, so there is nothing to bind
 >>   fix (likely): only pass the value: 26:24 `bind ` -> ``
 >> type.mismatch 26:29 `count`: this is an `int`, and a `Ratio` is expected
->>   note: if it counts percent, write `count * 1%`, and a share is `float(part) / float(all) * 1x`
+>>   note: if it counts percent, write `count * 1%`, and a share is `Ratio.of(part, all)`
 >> view.key 27:5 `for n in [name]`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
 >>   fix (likely): use `n` to tell the items apart: 27:20 `` -> ` key n`
 >> bind.target 27:57 `n`: `n` is a copy of the item, so changes would be lost

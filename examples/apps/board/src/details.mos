@@ -70,7 +70,7 @@ export component Details {
         }
       }
       if !task.steps.is_empty {
-        Progress(label: "Steps done", value: float(task.finished) / float(task.steps.count) * 1x)
+        Progress(label: "Steps done", value: .of(task.finished, task.steps.count))
       }
       for (i, item) in task.steps.enumerated() key i {
         Checkbox(label: item.text, value: item.done, on change(v) => check(i, v))

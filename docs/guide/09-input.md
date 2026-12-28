@@ -83,7 +83,7 @@ component PageSlider {
   property page: int
   property pages: int
   event page_change(page: int)
-  computed part = 1x * (float(page) / float(pages))
+  computed part = Ratio.of(page, pages)
 
   func go(to: int) { page_change(to.clamp(1, pages)) }
 
