@@ -97,6 +97,10 @@ Box(label: "alpha", role: ‹.group¦.image›) { «Button("bravo", on click => 
 Box(label: "alpha", width: 40px, height: 40px, focus_ring: «‹color.focus¦.clear›», on click => {})
 === access.contrast warning view
 Text("alpha", color: raw «‹#000000¦#eeeeee›», background: raw #ffffff)
+=== access.other_name warning view
+Button(label: «"‹alpha¦charlie›"», on click => {}) { "alpha" }
+=== access.only_drag warning
+component Alpha { state a = 0px; Box(width: 40px, height: 40px, offset_x: a, «on drag(d) => a += d.‹position¦delta›.x») }
 === access.no_effect warning view
 Button(on click => {}) { Row(‹id¦label›: «"alpha"») { "bravo" } }
 === budget.form

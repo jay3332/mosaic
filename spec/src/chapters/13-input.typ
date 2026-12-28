@@ -107,7 +107,7 @@ A view is `pressed` from `pointer_down` to the end of the press, if it is in the
 
 A #term[control] is a `TextInput`, a view with a handler for `click`, or a view with `href`. A control can have the focus. Unless it sets a `role`, it has `.link` if it has an `href`, and otherwise `.button`; a `TextInput` has `.text_field`.
 
-#error-rule("access.no_label")[A control has no name: neither a `label` nor text inside. For a component, this is checked where it can be decided from the code, and otherwise reported by `mosaic check` and in development.]
+#error-rule("access.no_label")[A control has no name: neither a `label` nor text inside. Or a view has no `label` and the role `.list_box` or `.tree`, or the role `.table` with a `focus_group`: the texts in it are those of its rows. For a component, this is checked where it can be decided from the code, and otherwise reported by `mosaic check` and in development.]
 
 When a press with the primary button or a finger ends without a claim and without a `long_press`, let $C$ be the views that are both in its chain and in the chain of the view that is hit at the end. The innermost control in $C$ that isn't a `TextInput` is clicked:
 
