@@ -21,6 +21,11 @@ use crate::suggest::TIME;
 use crate::syms::sym;
 use crate::text::{is_inside, similar};
 
+/// A fact that there is of all windows together, too: whether it is so for any of them. Services know that.
+fn of_every_window(fact: &str) -> bool {
+    matches!(fact, "window.visible" | "window.active")
+}
+
 /// What can stand before the parentheses of a call, or be used without them.
 #[derive(Debug)]
 pub(super) enum Target<'a> {
@@ -142,14 +147,9 @@ impl<'a> Body<'_, 'a> {
         if let Some(value) = self.found_in_chain(e) {
             return self.value_member(value, object, name);
         }
-        if self.is_window_size(object, name) {
+        if let Some(fact) = self.window_fact(object, name) {
             let whole = object.span.to(name.span);
-            let fact = if name.name == "width" {
-                "window.width"
-            } else {
-                "window.height"
-            };
-            if self.has_facts() {
+            if self.has_facts() || of_every_window(fact) && self.is_in_service() {
                 return Target::Value(self.fact(fact, whole));
             }
             self.fact_elsewhere(whole);
@@ -180,11 +180,16 @@ impl<'a> Body<'_, 'a> {
                 let fact = match name.name.as_str() {
                     "width" => "window.width",
                     "height" => "window.height",
+                    "visible" => "window.visible",
+                    "active" => "window.active",
                     _ => {
                         self.report(Diagnostic::error(
                             "type.unknown_member",
                             name.span,
-                            format!("`window` has `width` and `height`, and no `{}`", name.name),
+                            format!(
+                                "`window` has `width`, `height`, `visible` and `active`, and no `{}`",
+                                name.name
+                            ),
                         ));
                         return Target::Error;
                     }
@@ -426,14 +431,19 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// `window.width` and `window.height`, where `window` has no other meaning than the service.
-    fn is_window_size(&mut self, object: &ast::Expr, name: Ident) -> bool {
+    /// `window.width`, `window.height`, `window.visible` and `window.active`, where `window` has no other meaning than the service.
+    fn window_fact(&mut self, object: &ast::Expr, name: Ident) -> Option<&'static str> {
         let ast::ExprKind::Name(window) = object.kind else {
-            return false;
+            return None;
         };
-        window == "window"
-            && matches!(name.name.as_str(), "width" | "height")
-            && self.stands_for_service(window)
+        let fact = match name.name.as_str() {
+            "width" => "window.width",
+            "height" => "window.height",
+            "visible" => "window.visible",
+            "active" => "window.active",
+            _ => return None,
+        };
+        (window == "window" && self.stands_for_service(window)).then_some(fact)
     }
 
     /// Reports a fact that only what is shown knows.
@@ -443,7 +453,11 @@ impl<'a> Body<'_, 'a> {
             Diagnostic::error(
                 "name.unknown",
                 span,
-                format!("`{text}` is only known in components"),
+                if of_every_window(text) {
+                    format!("`{text}` is only known in components and services")
+                } else {
+                    format!("`{text}` is only known in components")
+                },
             )
             .note(if self.is_constant && text == "dark" {
                 "constants are evaluated while compiling; an `app` has a `theme`, and a `dark_theme` for a system that is dark"

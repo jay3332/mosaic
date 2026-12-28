@@ -121,7 +121,7 @@ pub struct Runtime {
     ruler: Option<Ruler>,
     /// What the app or a test provides.
     root: Rc<Level>,
-    /// Facts for services without any window.
+    /// Facts for services without any window. What it says about sight is so for any window.
     nowhere: Around,
     storage: windows::Storage,
     look: Look,
@@ -375,6 +375,7 @@ impl Runtime {
                 reduced_motion: look.reduced_motion,
                 can_hover: look.can_hover,
                 rtl: false,
+                sight: windows::Sight::FRONT,
                 fonts: 0,
                 theme: None,
                 changed: 0,
