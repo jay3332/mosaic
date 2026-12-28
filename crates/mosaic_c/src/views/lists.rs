@@ -435,7 +435,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             for (cell, val, ty) in views.item_cells(f, &site, each) {
                 sets = true;
                 let place = site.place(cell);
-                let val = f.placed(val, ty);
+                let val = f.settled(val, ty);
                 let same = cx.op(&mut f.needs, Op::Same, ty, &place, &val.text);
                 let ((), body) = f.inside(|f| {
                     let owned = f.owned(val, ty);
