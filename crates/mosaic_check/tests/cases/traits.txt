@@ -435,9 +435,9 @@ struct Money {
 func a(from: Instant, to: Instant) -> bool = to.since(from) > 1s
 func b(from: Instant) -> Instant = from.plus(1s + 2s)
 func c(at: Point, by: Point) -> px = at.minus(by).x
-func d(all: List<Money>) -> Money = all[0].plus(all[1].times(0.5))
+func d(all: List<Money>) -> Money = all[0].plus(all[1])
 func e(one: Money) -> Money = one.plus(5)
-func f(at: Point, by: Point) -> Point = at.minus(by.plus(by))
+func f(at: Point, by: Point) -> Point = at.minus(by + by)
 func g<T: Summable>(x: T, y: T) -> T = x.adding(y)
 >> type.unknown_member 7:49 `since`: `Instant` has no member `since`
 >>   note: an `Instant` has `-`
@@ -450,11 +450,11 @@ func g<T: Summable>(x: T, y: T) -> T = x.adding(y)
 >>   fix (certain): write `(at - by)`: 9:38 `at.minus(by)` -> `(at - by)`
 >> type.unknown_member 10:44 `plus`: `Money` has no member `plus`
 >>   note: a `Money` has `+`
->>   fix (certain): write `all[0] + all[1].times(0.5)`: 10:37 `all[0].plus(all[1].times(0.5))` -> `all[0] + all[1].times(0.5)`
+>>   fix (certain): write `all[0] + all[1]`: 10:37 `all[0].plus(all[1])` -> `all[0] + all[1]`
 >> type.unknown_member 11:35 `plus`: `Money` has no member `plus`
 >> type.unknown_member 12:44 `minus`: `Point` has no member `minus`
 >>   note: a `Point` has `-`
->>   fix (certain): write `at - by.plus(by)`: 12:41 `at.minus(by.plus(by))` -> `at - by.plus(by)`
+>>   fix (certain): write `at - (by + by)`: 12:41 `at.minus(by + by)` -> `at - (by + by)`
 >> type.unknown_member 13:42 `adding`: `T` has no member `adding`
 >>   note: a `T` has `+`
 >>   fix (certain): write `x + y`: 13:40 `x.adding(y)` -> `x + y`

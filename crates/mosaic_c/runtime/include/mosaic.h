@@ -151,7 +151,7 @@ enum {
   MOS_KEY_LEFT, MOS_KEY_RIGHT, MOS_KEY_HOME, MOS_KEY_END, MOS_KEY_PAGE_UP, MOS_KEY_PAGE_DOWN, MOS_KEY_INSERT, MOS_KEY_MENU, MOS_KEY_F1,
   MOS_KEY_OTHER = MOS_KEY_F1 + 12,
 };
-typedef struct mos_scroll_position { mos_point offset; mos_size viewport, content; } mos_scroll_position;
+typedef struct mos_scroll_position { mos_point offset; mos_size viewport, content; uint8_t goal; mos_str name; uint8_t align; } mos_scroll_position;
 typedef struct mos_drop_item {
   uint8_t tag; // MOS_DROP_…
   union { mos_str text; struct { mos_str name; mos_bytes data; } file; } as;

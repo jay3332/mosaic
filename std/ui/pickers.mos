@@ -152,7 +152,7 @@ component EntryPanel {
     color: color.text,
   ) {
     // Half of an entry at the end says that there are more.
-    Scroll(max_height: control.entry * 9.5, pad_x: space.xs, on scroll(p) => scroll(p.offset.y)) { children }
+    Scroll(max_height: control.entry * 9.5, pad_x: space.xs, on change(p) => scroll(p.offset.y)) { children }
   }
 }
 
@@ -732,7 +732,7 @@ export component CommandPalette {
       }
       Divider()
       Box(pad_y: space.xs) {
-        Scroll(max_height: control.line * 9.5, pad_x: space.xs, on scroll(p) => scrolled = p.offset.y) {
+        Scroll(max_height: control.line * 9.5, pad_x: space.xs, on change(p) => scrolled = p.offset.y) {
           Column(role: .list_box, label: "Commands", focus_group: .vertical) {
             if found.is_empty {
               Row(

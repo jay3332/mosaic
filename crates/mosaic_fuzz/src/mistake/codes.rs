@@ -65,6 +65,14 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
         "which questions a solver can't answer depends on the solver",
     ),
     (
+        "markdown.html",
+        "the right program needs a file in its package",
+    ),
+    (
+        "markdown.unknown",
+        "the right program needs a file in its package",
+    ),
+    (
         "package.changed",
         "it needs a repository of versions and a lock file",
     ),

@@ -5,7 +5,8 @@ import sys
 from pathlib import Path
 
 PREFIXES = {
-    "NodeKind": "NODE", "EventId": "ON", "Align": "ALIGN", "Justify": "JUSTIFY", "Axis": "AXIS", "Sticky": "STICKY", "Overflow": "OVERFLOW",
+    "NodeKind": "NODE", "EventId": "ON", "Align": "ALIGN", "Justify": "JUSTIFY", "Axis": "AXIS", "Sticky": "STICKY", "ScrollGoal": "GOAL", "ScrollAlign": "SCROLL_ALIGN",
+    "Overflow": "OVERFLOW",
     "TextAlign": "TEXT_ALIGN", "Repeat": "REPEAT", "LineStyle": "LINE", "Cursor": "CURSOR", "Blend": "BLEND", "Fit": "FIT", "Anchor": "ANCHOR",
     "Role": "ROLE", "Tristate": "TRISTATE", "Live": "LIVE", "InputKind": "INPUT", "Interaction": "IS", "TextWrap": "WRAP", "TextDirection": "TEXT", "Cue": "CUE",
 }

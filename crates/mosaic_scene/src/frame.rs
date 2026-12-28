@@ -100,6 +100,7 @@ impl Scene {
         if looks == MOST_LOOKS {
             input::keep_states(self);
         }
+        self.end_wishes();
     }
 
     /// Does what a frame does before it paints, for a key that comes before the next frame but after a turn that moves the
@@ -226,8 +227,9 @@ impl Scene {
             if laid_out || self.lazies_stale {
                 self.learn_heights();
             }
-            if laid_out {
+            if laid_out || scrolled {
                 self.update_scrolls();
+                self.follow_wishes();
             }
             if laid_out || scrolled || self.lazies_stale {
                 self.ask_for_items(host);
