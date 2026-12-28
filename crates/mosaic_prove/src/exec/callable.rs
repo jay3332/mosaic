@@ -19,6 +19,7 @@ impl Machine<'_> {
         scope: Option<&Scope>,
         args: &[Value],
     ) {
+        self.loses_children();
         let why = self.g.cx.note(what);
         let stops = self.g.cx.loose_truth(why);
         self.stop_if(stops, what);
@@ -66,6 +67,7 @@ impl Machine<'_> {
             Value::Func(func) => match &**func {
                 Function::Closure(id, captures, scope) => {
                     each(captures);
+                    self.loses_children();
                     if let Some(scope) = scope {
                         for cell in self.program.funcs[*id].writes.iter() {
                             self.forget_cell(scope, CellId(cell as u32));

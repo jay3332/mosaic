@@ -4,7 +4,7 @@ use mosaic_solver::Formula;
 
 use super::{Content, Ext, Geometry, Metric, NodeId};
 
-impl Geometry {
+impl Geometry<'_> {
     /// Conditions under which each unknown node is a box of a fixed size that does nothing else. They aren't facts: a caller can pass
     /// anything. But an example can only run with something, and this is the simplest.
     pub(crate) fn plain_boxes(&self) -> Vec<Formula> {
