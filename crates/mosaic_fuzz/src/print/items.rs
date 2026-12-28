@@ -4,6 +4,7 @@ use super::*;
 use crate::program::SELF_TYPE;
 
 /// Something in the braces of a trait or an `extend` with one.
+#[derive(Clone, Copy)]
 enum Member<'p> {
     /// `type Item: B`, and what it is if nobody says it.
     Asked(Id, &'p [Ask], Option<&'p Type>),
@@ -78,10 +79,10 @@ impl<'p> Printer<'p> {
     fn members(&mut self, mut all: Vec<Member<'p>>, funcs: &'p [usize]) {
         let program = self.program;
         all.extend(funcs.iter().map(|func| Member::Func(&program.funcs[*func])));
-        self.braces(";", &all, |p, member| match member {
+        self.braces(";", &all, |p, member| match *member {
             Member::Asked(id, asks, default) => {
                 p.put("type ");
-                p.name(*id);
+                p.name(id);
                 p.bounds(asks);
                 if let Some(ty) = default {
                     p.put(" = ");
@@ -90,7 +91,7 @@ impl<'p> Printer<'p> {
             }
             Member::Given(id, ty) => {
                 p.put("type ");
-                p.name(*id);
+                p.name(id);
                 p.put(" = ");
                 p.ty(ty);
             }
