@@ -263,6 +263,19 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             Ok(Value::option(found.ok().map(Value::text)))
         }
 
+        ("date_iso", [Int(year), Int(month), Int(day)]) => {
+            text(c::date_iso(i32_of(*year)?, i32_of(*month)?, i32_of(*day)?))
+        }
+        ("time_iso", [Int(hour), Int(minute), Int(second)]) => text(c::time_iso(
+            i32_of(*hour)?,
+            i32_of(*minute)?,
+            i32_of(*second)?,
+        )),
+        ("instant_iso", [Float(ms)]) => text(c::instant_iso(*ms)),
+        ("date_parse", [Str(s)]) => Ok(Value::option(c::parse_day(s).map(|v| Int(v.into())))),
+        ("time_parse", [Str(s)]) => Ok(Value::option(c::parse_time(s).map(|v| Int(v.into())))),
+        ("instant_parse", [Str(s)]) => Ok(Value::option(c::parse_instant(s).map(Float))),
+
         ("list.count", [List(items)]) => int(items.len()),
         ("set.count", [Set(items)]) => int(items.len()),
         ("map.count", [Map(entries)]) => int(entries.len()),

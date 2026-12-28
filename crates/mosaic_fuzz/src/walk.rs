@@ -253,6 +253,9 @@ macro_rules! walker {
                             self.walk_node_arg(arg);
                         }
                         for handler in &$($mut)? node.handlers {
+                            if let Some(of) = &$($mut)? handler.key {
+                                self.walk_conds(&$($mut)? of.conds);
+                            }
                             self.walk_block(&$($mut)? handler.body);
                         }
                         if let Some(children) = &$($mut)? node.children {
@@ -265,6 +268,9 @@ macro_rules! walker {
                             self.walk_node_arg(arg);
                         }
                         for handler in &$($mut)? call.handlers {
+                            if let Some(of) = &$($mut)? handler.key {
+                                self.walk_conds(&$($mut)? of.conds);
+                            }
                             self.walk_block(&$($mut)? handler.body);
                         }
                         if let Some(children) = &$($mut)? call.children {

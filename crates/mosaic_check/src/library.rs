@@ -157,7 +157,7 @@ pub(crate) const LIBRARY: &str = "std";
 pub(crate) const EVERYTHING: &str = "prelude";
 
 /// All public modules.
-pub const MODULES: [Public; 27] = [
+pub const MODULES: [Public; 29] = [
     Public {
         name: "app",
         about: "What the program itself can say and hear",
@@ -199,6 +199,18 @@ pub const MODULES: [Public; 27] = [
         about: "Drawing by hand, and layouts of your own",
         files: &["core.drawing"],
         main: "core.drawing",
+    },
+    Public {
+        name: "facts",
+        about: "What a page is about, for search engines, and opening hours",
+        files: &["core.facts"],
+        main: "core.facts",
+    },
+    Public {
+        name: "feed",
+        about: "Feeds in Atom, and texts in XML",
+        files: &["core.feed"],
+        main: "core.feed",
     },
     Public {
         name: "files",
@@ -390,7 +402,7 @@ const INSIDE: [&str; 5] = [
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
-const OTHER_WORDS: [(&str, &str); 44] = [
+const OTHER_WORDS: [(&str, &str); 47] = [
     ("math", "num"),
     ("numbers", "num"),
     ("int", "num"),
@@ -435,6 +447,9 @@ const OTHER_WORDS: [(&str, &str); 44] = [
     ("i18n", "locale"),
     ("icon", "icons"),
     ("uri", "url"),
+    ("rss", "feed"),
+    ("atom", "feed"),
+    ("schema", "facts"),
 ];
 
 /// How a program got at what a module of the library exports, before there were public modules. [`homes`] says how it is now.
@@ -484,7 +499,7 @@ pub fn reach(path: &str) -> Reach<'static> {
 
 /// Every module of the library that had to be imported before there were public ones, or could be: its name in an import, and the public
 /// module that it is now.
-const FORMER: [(&str, &str); 13] = [
+const FORMER: [(&str, &str); 15] = [
     ("code", "code"),
     ("json", "json"),
     ("markdown", "markdown"),
@@ -492,6 +507,8 @@ const FORMER: [(&str, &str); 13] = [
     ("std.cli", "cli"),
     ("std.compression", "compression"),
     ("std.csv", "csv"),
+    ("std.facts", "facts"),
+    ("std.feed", "feed"),
     ("std.hash", "hash"),
     ("std.icons.all", "icons"),
     ("std.num", "num"),

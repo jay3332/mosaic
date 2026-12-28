@@ -232,9 +232,13 @@ app Blog {
 
 The list is a constant, or comes from `asset.value` or `markdown.files`. `if` can't stand around a route: use `posts.filter(…)`. `http.get("/posts.json")` gives the program its own file on every target.
 
+A feed is a file too: `import std.feed`, then `route "/feed.xml" => feed.write(title: "Ana cooks", entries: posts.map(post => feed.Entry(title: post.title, address: "/${post.name}", day: post.day, summary: post.about)))`. It needs `site`. `feed.escape(text)` is for other files in XML.
+
+Opening hours: `facts.Hours(days: [.friday, .saturday], from: Time(18), to: Time(1))`, and `facts.is_open(hours, zone: "Europe/Vienna", at: now)`, with the time zone of the place. A view can't ask the clock: `state now: Instant? = none` and `mount { now = clock.now() }`.
+
 A build for the web writes `404.html` (the view of `/*rest`), and with `site` also `sitemap.xml` and `robots.txt`. A link such as `/abuot` or `/about#tem` that leads to no page, file or `id` is `link.broken`: a warning in `mosaic check`, an error of the build.
 
-`page(title: product.name, description: "…")`, a member of a component like `semantics(…)`, says the title of the window and of the tab while the component is there. Of several components the innermost counts, and the title follows the state. `picture: image.url("/a.png")`, `listed: false`, `about:` (a `Json`) and `also: ["/feed.xml"]` are for search engines and previews, like `description`. Not `window.set_title` in a `mount` and a `watch`.
+`page(title: product.name, description: "…")`, a member of a component like `semantics(…)`, says the title of the window and of the tab while the component is there. Of several components the innermost counts, and the title follows the state. `picture: image.url("/a.png")`, `listed: false`, `about:` (a `Json`) and `also: ["/feed.xml"]` are for search engines and previews, like `description`. `import std.facts` writes `about`: `facts.article(published: day, author: "Ana")`, `product(price: 6.8, currency: "EUR")`, `restaurant`, `shop`, `event`, `questions`; name, picture and address of the page come by themselves. Not `window.set_title` in a `mount` and a `watch`.
 
 `Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once. All three come true when the handler has ended, so `router.path` is still the old place in the next line.
 

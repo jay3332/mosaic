@@ -280,6 +280,9 @@ app Alpha { route "/" => Bravo(); route "/delta" => Charlie(); window Main() { R
 app Alpha { site = «‹"https://a.example"¦"a.example"›»; window Main() { "alpha" } }
 === site.missing
 app Alpha { ‹site = "https://a.example"; ¦›window Main() { Text(url.«full»("/a")) } }
+=== zone.unknown warning
+import std.facts
+func alpha(a: List<facts.Hours>, b: Instant) -> bool = facts.is_open(a, zone: «"‹Europe/¦›Vienna"», at: b)
 === route.none
 component Bravo { "bravo" }
 app Alpha { ‹route "/" => Bravo(); ¦›window Main() { «Router()» } }

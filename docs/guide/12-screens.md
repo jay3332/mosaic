@@ -157,7 +157,27 @@ component CakePage {
 }
 ```
 
-`listed: false` keeps a page out of search engines, `also: ["/feed.xml"]` names other forms of it, and `about` takes structured data as `Json`.
+`listed: false` keeps a page out of search engines, and `also: ["/feed.xml"]` names other forms of it. `about` says what the page is about in a form that search engines read, and `std.facts` writes it: `about: facts.article(published: post.day, author: "Ana")`. It also has `product`, `restaurant`, `shop`, `event` and `questions`.
+
+People can follow a site with a feed. It is a file like any other:
+
+```mosaic
+import std.feed
+
+struct Post { title: string, address: string, day: Date }
+const posts = [Post("Lemon cake", "/lemon-cake", Date(2026, 11, 2))]
+
+app Kitchen {
+  site = "https://ana.example"
+  route "/" => Text("Ana cooks")
+  route "/feed.xml" => feed.write(
+    title: "Ana cooks",
+    entries: posts.map(post => feed.Entry(title: post.title, address: post.address, day: post.day)),
+  )
+}
+```
+
+For a place with opening hours, `facts.is_open(hours, zone: "Europe/Vienna", at: now)` knows whether it is open, wherever the person is. The time comes from `mount { now = clock.now() }`, with `state now: Instant? = none`, because a view can't ask the clock itself.
 
 `mosaic build` makes a file for each place that it knows, and more around them:
 

@@ -326,6 +326,18 @@ app Blog {
   route "/*rest" => Page(post: posts[0])
 }
 
+## days and times in addresses
+component Home { "Home" }
+const days = [Date(2026, 11, 2), Date(2026, 12, 24)]
+const written = Date.parse("2026-03-31") ?? Date(1970, 1, 1)
+const seven = Time.parse("07:30") ?? Time(0)
+const moment = Instant.parse("2026-12-25T09:30:00Z") ?? Instant(0.0)
+app Diary {
+  for day in days { route "/${day.iso}" => Home() }
+  route "/${written.iso}/${seven.iso}" => Home()
+  route "/at/${moment.iso}" => Home()
+}
+
 ## routes that depend on the running program
 component Page { property name: string; Text(name) }
 func now() -> string { print("n"); return "a" }
@@ -448,6 +460,34 @@ component Home { Text(url.full("/a")) }
 app Blog { route "/" => Home() }
 >> site.missing 1:27 `full`: `url.full` needs to know where the site is
 >>   2:5 `Blog`: `site = "https://…"` is missing here
+
+## a feed without a site
+import std.feed
+component Home { "Home" }
+app Blog {
+  route "/" => Home()
+  route "/feed.xml" => feed.write(title: "Blog", entries: [])
+}
+>> site.missing 5:29 `write`: `feed.write` needs to know where the site is
+>>   3:5 `Blog`: `site = "https://…"` is missing here
+
+## clocks of places
+import std.facts.{Hours, is_open}
+func at(hours: List<Hours>, now: Instant) -> List<bool> = [
+  is_open(hours, zone: "Europe/Vienna", at: now),
+  is_open(hours, zone: "Vienna", at: now),
+  is_open(hours, "new york", now),
+  is_open(hours, zone: "Europe/Viena", at: now),
+  is_open(hours, zone: "+01:00", at: now),
+]
+>> warning zone.unknown 4:24 `"Vienna"`: systems know no time zone with the name `Vienna`
+>>   fix (likely): use `Europe/Vienna`: 4:24 `"Vienna"` -> `"Europe/Vienna"`
+>> warning zone.unknown 5:18 `"new york"`: systems know no time zone with the name `new york`
+>>   fix (likely): use `America/New_York`: 5:18 `"new york"` -> `"America/New_York"`
+>> warning zone.unknown 6:24 `"Europe/Viena"`: systems know no time zone with the name `Europe/Viena`
+>>   fix (likely): use `Europe/Vienna`: 6:24 `"Europe/Viena"` -> `"Europe/Vienna"`
+>> warning zone.unknown 7:24 `"+01:00"`: systems know no time zone with the name `+01:00`
+>>   note: it is a continent and a large city with the same clocks: `Europe/Vienna`
 
 ## a router without routes
 component Home { "Home" }

@@ -170,6 +170,8 @@ features! {
     bindings,
     /// `watch`.
     watches,
+    /// Handlers for keys, with conditions.
+    keys,
     /// Styles, themes, motion and layers. Nothing that is printed depends on them.
     looks,
     /// Layout, themes, layers, focus, gestures and more whose behavior isn't predicted here. Four

@@ -398,6 +398,7 @@ int32_t mos_locale_first_weekday(mos_str tag, mos_str languages);
 bool mos_locale_is_weekend(int32_t weekday, mos_str tag, mos_str languages);
 mos_str mos_decimal(double value, int32_t digits);
 int32_t mos_money_digits(mos_str currency);
+double mos_zone_offset(mos_str zone, double at); // ms, as mos_clock_utc_offset for a place such as `Europe/Vienna`. NAN if the system doesn't know it
 mos_str mos_number_text(mos_str number, mos_str tag, mos_str languages);
 mos_str mos_percent_text(mos_str part, mos_str tag, mos_str languages);
 mos_str mos_compact_text(mos_str number, mos_str tag, mos_str languages);
