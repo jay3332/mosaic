@@ -40,7 +40,7 @@ export component App {
       return true
     },
   ) {
-    Text(if left == 0 { "All done!" } else { "$left of ${tasks.count} to do" }, font: font.heading)
+    Heading(if left == 0 { "All done!" } else { "$left of ${tasks.count} to do" })
     Column(role: .list_box, label: "Tasks", fill: true) {
       for (i, task) in tasks.enumerated() {
         Row(
