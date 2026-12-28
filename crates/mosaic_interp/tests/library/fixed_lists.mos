@@ -98,7 +98,7 @@ test "bytes" {
   let bytes = encode(header, order: .big)
   expect bytes == [77, 84, 104, 100, 1, 2, 0, 1, 2, 0, 3, 4]
   expect decode<Header>(bytes, order: .big) == .ok(header)
-  expect why(decode<Header>([77, 84, 104, 100, 1, 9, 0, 1, 2, 0, 3, 4], order: .big)) == "5: kinds is 9, and `Kind` has no case with this number"
+  expect why(decode<Header>([77, 84, 104, 100, 1, 9, 0, 1, 2, 0, 3, 4], order: .big)) == "5: `kinds` is 9, and no `Kind` has this number"
   let words: uint16[2] = [1, 2]
   expect encode(words, order: .little) == [1, 0, 2, 0]
 }
