@@ -100,7 +100,7 @@ const c: List<Far> = [1, 0]
 ## pieces of a list without an item
 const a = [1, 2].chunked(1)
 const b = [1, 2].chunked(0)
->> const.stops 2:11 `[1, 2].chunked(0)`: the constant `b` can't be computed, because it panics with "chunked(0): a piece has at least 1 item"
+>> const.stops 2:11 `[1, 2].chunked(0)`: the constant `b` can't be computed, because it panics with "chunked(size) needs a `size` of 1 or more, and it is 0"
 
 ## what isn't known while compiling
 const a = random.id()

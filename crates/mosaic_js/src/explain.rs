@@ -210,7 +210,7 @@ const USES: &[Use] = {
             word: "`async`",
             parts: &[TASKS, ASYNC, PARK],
             functions: &["load", "startLoads", "reload", "sleep"],
-            modules: &["task"],
+            modules: &["task", "work"],
         },
         Use {
             name: "watches",
