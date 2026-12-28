@@ -9,11 +9,11 @@ use mosaic_base::{BitSet, Idx, IndexVec};
 use mosaic_ir::uses::{Body, Calls, Uses};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    Arm, BinaryOp, Expr, ExprKind, FuncBody, FuncId, GlobalId, Iter, JsonOp, PlaceStep, Program,
-    Stmt, StmtKind, Ty, TyId, UnaryOp, intrinsics,
+    Arm, BinaryOp, CellId, CellKind, CompId, Expr, ExprKind, FuncBody, FuncId, GlobalId, Iter,
+    JsonOp, PlaceStep, Program, Stmt, StmtKind, Ty, TyId, UnaryOp, intrinsics,
 };
 
-use crate::context::Param;
+use crate::context::{Cx, Param};
 use crate::services::Services;
 use crate::types::layout::{Layouts, Repr, values_in};
 
@@ -58,6 +58,8 @@ struct Sites {
     globals: Vec<GlobalId>,
     /// Types of values that come from outside.
     reads: Vec<TyId>,
+    /// Cells of a component, which may have to be computed first.
+    cells: Vec<CellId>,
     stops: bool,
     /// A check is left out.
     relies: bool,
@@ -103,6 +105,7 @@ impl Visitor for Scan<'_, '_> {
             }
             ExprKind::Closure(func, _) => self.sites.values.push((*func, e.ty)),
             ExprKind::Global(id) => self.sites.globals.push(*id),
+            ExprKind::Cell(id) => self.sites.cells.push(*id),
             ExprKind::Unary(UnaryOp::Neg, _) if self.is_int(e.ty) => {
                 self.check(self.proofs.is_safe(e))
             }
@@ -142,7 +145,6 @@ impl Visitor for Scan<'_, '_> {
             | ExprKind::Spawn(_)
             | ExprKind::ServiceCell(..)
             | ExprKind::Emit(..)
-            | ExprKind::Cell(_)
             | ExprKind::MakeView(_)
             | ExprKind::MakeService(..)
             | ExprKind::ViewBlock(_) => self.sites.stops = true,
@@ -410,6 +412,45 @@ fn edges(
     funcs.iter().map(all).collect()
 }
 
+/// Whether code of a component can stop, also in a value that it has computed first.
+pub(crate) fn can_stop(cx: &Cx, comp: CompId, expr: &Expr) -> bool {
+    let program = cx.program;
+    let mut cells = Vec::new();
+    let mut globals = Vec::new();
+    let mut left = vec![expr];
+    while let Some(expr) = left.pop() {
+        let mut scan = Scan {
+            program,
+            proofs: &cx.proofs,
+            layouts: &cx.layouts,
+            services: &cx.services,
+            sites: Sites::default(),
+        };
+        scan.expr(expr);
+        let sites = scan.sites;
+        if sites.stops || sites.calls.iter().any(|func| cx.analysis.stops[*func]) {
+            return true;
+        }
+        for id in sites.globals {
+            if !globals.contains(&id) {
+                globals.push(id);
+                left.push(&program.globals[id].value.expr);
+            }
+        }
+        for id in sites.cells {
+            if !cells.contains(&id) {
+                cells.push(id);
+                if let CellKind::Computed(code) | CellKind::Let(code) =
+                    &program.comps[comp].cells[id].kind
+                {
+                    left.push(&code.expr);
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Which functions can stop, by themselves or in what they call.
 fn stops(
     program: &Program,
@@ -429,7 +470,11 @@ fn stops(
         .iter_enumerated()
         .map(|(id, f)| match &f.body {
             FuncBody::Expr(_) => {
-                funcs[id].stops || recursive[id] || f.is_async || by_global(&funcs[id])
+                funcs[id].stops
+                    || !funcs[id].cells.is_empty()
+                    || recursive[id]
+                    || f.is_async
+                    || by_global(&funcs[id])
             }
             FuncBody::Kernel(_) => false,
             FuncBody::Intrinsic(name) => intrinsics::info(name.as_str()).stops,

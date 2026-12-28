@@ -114,6 +114,12 @@ bool mos_appeared(mos_frame **wait);
 
 // Handlers and functions can run after their component was removed, when the numbers of its nodes belong to others. `focus.to(id)` in a component:
 MOS_INLINE mos_node mos_window_in(const mos_inst *i) { return i->frame.flags & MOS_FRAME_REMOVED ? 0 : i->frame.root; } // for `window.close()`
+// For a gesture, the instance that attaches it, which has the views. The gesture itself when that is gone.
+MOS_INLINE const mos_inst *mos_user(const mos_inst *gesture) {
+  const mos_frame *f = gesture->frame.flags & MOS_FRAME_REMOVED ? NULL : gesture->frame.up;
+  while (f && !(f->flags & MOS_FRAME_INST)) f = (const mos_frame *)((const mos_block *)f)->self;
+  return f ? (const mos_inst *)f : gesture;
+}
 MOS_INLINE void mos_focus_in(const mos_inst *i, mos_str id) {
   if (!(i->frame.flags & MOS_FRAME_REMOVED)) mos_focus_to(i->frame.root, i, id);
 }

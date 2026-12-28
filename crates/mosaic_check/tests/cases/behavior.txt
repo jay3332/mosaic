@@ -22,7 +22,7 @@ func changed(start: int) -> List<int> {
   all.push(n)
   return all
 }
-const kept = eq("${changed(5).map(n => "$n").join(" ")}", "8 13 104 6")
+const kept = eq("${changed(5) == [8, 13, 104, 6]}", "true")
 const t6 = eq("${12px * 2 + 1px}", "25px")
 const t7 = eq("${10px / 4px}", "2.5")
 const t8 = eq("${1 < 2 && !(2 < 1) || false}", "true")

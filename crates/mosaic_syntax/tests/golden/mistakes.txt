@@ -4329,3 +4329,11 @@ component B {
 struct A { func +<T>(b: T) -> A = self }
 ---
 1:19 error operator.shape at `T`: `+` has no type parameters of its own, only those of its type
+
+=== a shift without a sign
+func f(x: int) -> int = x >>> 3 | 1
+---
+
+=== the same as an assignment
+func f(x: int) -> int { var y = x; y >>>= 2; return y >> 1 }
+---

@@ -599,6 +599,10 @@ impl Parser<'_> {
             T::ShlEq => Some(BinaryOp::Shl),
             // `>>=` is `>` and `>=`, which also end type arguments.
             T::Gt if self.second_touches(T::Ge) => Some(BinaryOp::Shr),
+            T::Gt if self.second_touches(T::Gt) && self.third_touches(T::Ge) => {
+                self.shift_without_sign(">>=");
+                Some(BinaryOp::Shr)
+            }
             T::Colon | T::QuestionQuestion | T::PipePipe | T::AmpAmp | T::Plus | T::Minus
                 if self.same_line() =>
             {
