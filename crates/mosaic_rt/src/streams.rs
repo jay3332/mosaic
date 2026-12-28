@@ -186,6 +186,9 @@ pub fn listen(tell: impl FnOnce() + Send + 'static) {
         }
     }
 
+    // Whoever writes to a pipe that nobody reads hears of it, and has a second to end.
+    // SAFETY: no other thread runs yet that would mind.
+    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
     let mut ends = [0; 2];
     // SAFETY: `pipe` writes two numbers. If it can't, a signal does what it always does.
     if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {

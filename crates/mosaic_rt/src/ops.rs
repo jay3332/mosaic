@@ -129,7 +129,12 @@ fn inbox() -> MutexGuard<'static, Inbox> {
 }
 
 /// What wakes the main thread when something arrives.
-#[cfg(any(feature = "desktop", feature = "terminal", feature = "embed"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "terminal",
+    feature = "command-line",
+    feature = "embed"
+))]
 pub(crate) fn set_waker(wake: impl Fn() + Send + Sync + 'static) {
     inbox().wake = Some(Arc::new(wake));
 }
@@ -285,7 +290,7 @@ impl Ops {
     }
 
     /// Whether the program still waits for this.
-    #[cfg(feature = "test")]
+    #[cfg(any(feature = "test", feature = "command-line"))]
     pub fn waits(&self, ticket: Ticket) -> bool {
         self.waiting.contains_key(&ticket)
     }

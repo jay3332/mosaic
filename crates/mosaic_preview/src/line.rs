@@ -2,6 +2,7 @@
 //! command ends with its code. It runs once, as the finished program does, so a change of its files is for the next time.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -104,7 +105,7 @@ impl Program {
         let desk = Desk::new(loaded.assets);
         let place = Place {
             name: std::env::consts::OS,
-            language: show.language(&mosaic_shell::language().unwrap_or_else(|| "en-US".into())),
+            language: show.language(&mosaic_tui::language()),
             // Whoever writes a path in a terminal means it from where they are.
             files_in: Some(std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
             bell: bell.clone(),
@@ -156,13 +157,6 @@ impl Program {
     }
 
     fn settle(&mut self) {
-        for line in self.desk.printed() {
-            // What somebody prints to look for a mistake isn't a part of the output.
-            self.streams
-                .borrow_mut()
-                .output
-                .put(&format!("{line}\n"), true);
-        }
         for wish in self.desk.wishes() {
             let runtime = self.session.runtime();
             match wish {
@@ -207,8 +201,8 @@ struct Reading {
     sender: Sender<Option<String>>,
     parts: Receiver<Option<String>>,
     bell: Bell,
-    /// Who waits for the part that is being read.
-    waiting: Option<OperationId>,
+    /// Who waits for a part, the first one first.
+    waiting: VecDeque<OperationId>,
     is_under_way: bool,
     /// What came when nobody waited any more. The next one gets it.
     unread: Option<Option<String>>,
@@ -222,14 +216,22 @@ impl Reading {
             sender,
             parts,
             bell,
-            waiting: None,
+            waiting: VecDeque::new(),
             is_under_way: false,
             unread: None,
         }
     }
 
     fn start(&mut self, id: OperationId) {
-        self.waiting = Some(id);
+        self.waiting.push_back(id);
+        self.go_on();
+    }
+
+    /// Reads the next part, if somebody waits for it.
+    fn go_on(&mut self) {
+        if self.waiting.is_empty() {
+            return;
+        }
         if self.is_under_way || self.unread.is_some() {
             source::ring(&self.bell);
             return;
@@ -249,9 +251,12 @@ impl Reading {
             self.is_under_way = false;
             self.unread = Some(part);
         }
-        let id = self.waiting.filter(|_| self.unread.is_some())?;
-        self.waiting = None;
+        if self.waiting.is_empty() {
+            return None;
+        }
         let part = self.unread.take()?;
+        let id = self.waiting.pop_front()?;
+        self.go_on();
         Some((id, Answer::Text(part.map(|text| Str::new(&text)))))
     }
 }
@@ -290,10 +295,8 @@ impl Platform for AtPrompt {
     }
 
     fn cancel(&mut self, id: OperationId) {
-        if self.input.waiting == Some(id) {
-            self.input.waiting = None;
-            return;
-        }
+        // What is read for it is for the next one.
+        self.input.waiting.retain(|waiting| *waiting != id);
         self.system.cancel(id);
     }
 
@@ -327,7 +330,9 @@ impl Platform for AtPrompt {
     }
 
     fn print(&mut self, line: &str) {
-        self.system.print(line);
+        // What somebody prints to look for a mistake isn't a part of the output.
+        let mut streams = self.streams.borrow_mut();
+        streams.output.put(&format!("{line}\n"), true);
     }
 
     fn arguments(&self) -> Vec<Str> {

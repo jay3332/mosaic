@@ -77,14 +77,16 @@ fn create(path: &Path, bytes: &[u8]) -> io::Result<fs::Metadata> {
     }
 }
 
-/// Where a file is. A path without a start is one in the folder of the app.
+/// Where a file is. A path without a start is one in the folder of the app, and for a program of the command line where somebody is.
 fn place(path: &str) -> Result<PathBuf, FileProblem> {
     if path.contains('\0') {
         return Err(FileProblem::NotFound);
     }
     let path = Path::new(path);
-    if path.is_absolute() {
-        return Ok(path.to_owned());
+    if path.is_absolute() || crate::front::is_line() {
+        // Without a word it is that folder itself.
+        let here = path.as_os_str().is_empty();
+        return Ok(if here { ".".into() } else { path.to_owned() });
     }
     let folder = super::folder::of_app().ok_or(FileProblem::NotFound)?;
     Ok(folder.join("files").join(path))
@@ -92,7 +94,12 @@ fn place(path: &str) -> Result<PathBuf, FileProblem> {
 
 fn write(path: &Path, bytes: &[u8], overwrite: bool) -> Result<(), FileProblem> {
     if let Some(folder) = path.parent() {
-        super::folder::make(folder)?;
+        // Those in the folder of the app are for nobody else.
+        if crate::front::is_line() {
+            fs::create_dir_all(folder)?;
+        } else {
+            super::folder::make(folder)?;
+        }
     }
     watch::write(path, || {
         let written = if overwrite {

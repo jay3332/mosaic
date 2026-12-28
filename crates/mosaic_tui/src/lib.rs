@@ -93,3 +93,8 @@ pub fn open_url(url: &str) -> bool {
     };
     sys::open_url(&url.replace(' ', "%20"))
 }
+
+/// The language that the person has set for programs in the terminal, such as `en-US`.
+pub fn language() -> String {
+    app::language(sys::var)
+}

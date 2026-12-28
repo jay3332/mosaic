@@ -408,7 +408,7 @@ pub(crate) fn now() -> f64 {
 }
 
 /// `de_DE.UTF-8` as `de-DE`.
-fn language(var: impl Fn(&str) -> Option<String>) -> String {
+pub(crate) fn language(var: impl Fn(&str) -> Option<String>) -> String {
     let names = ["LC_ALL", "LC_MESSAGES", "LANG"];
     let set = names
         .iter()

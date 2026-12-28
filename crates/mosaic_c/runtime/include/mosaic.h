@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 21 // changes whenever something here changes
+#define MOS_INTERFACE 22 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -370,6 +370,14 @@ mos_str mos_system_platform(void);
 mos_str mos_system_language(void);
 void mos_print(mos_str line);
 
+// The command line: the intrinsics of std/core/cli.mos. Only programs of mos_main_line have one. For others there are no arguments and no input, and
+// what they write goes where mos_print goes.
+mos_strs mos_cli_given(void);                // the name that the program was called by, and its arguments
+bool mos_cli_fact(uint8_t about);
+void mos_cli_put(mos_str text, bool is_complaint);
+void mos_cli_chunk(mos_op *op);              // result: mos_str, null is the end
+void mos_cli_finish(int32_t code);           // ends the program when the turn is over
+
 // Texts in the language of somebody: the intrinsics of std/core/locale.mos and dates.mos. `languages` is a text of the program with the tables
 // that its functions read, as `Languages::read` of mosaic_locale takes it. A static text, which these functions keep.
 mos_str mos_locale_here(mos_str languages); // the tag of the locale that somebody has set in the system
@@ -506,6 +514,8 @@ typedef struct mos_app {
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.
 int mos_main(const mos_app *app, int argc, char **argv);
+// The same for a program for the command line: `app { run = main }`. Its only window is never seen, and has no root node.
+int mos_main_line(const mos_app *app, int argc, char **argv);
 
 // Says why the program stops, with a code of appendix E of the specification, and ends it. `file` is null when the place isn't known.
 MOS_NORETURN void mos_stopped(const char *code, const char *message, size_t bytes, const char *file, uint32_t line, uint32_t turn);

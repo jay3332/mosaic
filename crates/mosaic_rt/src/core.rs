@@ -20,6 +20,7 @@ unsafe extern "C" {
         feature = "desktop",
         feature = "headless",
         feature = "terminal",
+        feature = "command-line",
         target_family = "wasm"
     ))]
     pub(crate) fn mos_window_open(
