@@ -365,7 +365,7 @@ impl<'a> Checker<'a> {
             ast::ItemKind::Struct(of) => Some((item.span, &of.generics, of.name.span.end)),
             ast::ItemKind::Enum(of) => Some((item.span, &of.generics, of.name.span.end)),
             ast::ItemKind::Alias(of) => Some((item.span, &of.generics, of.name.span.end)),
-            ast::ItemKind::Trait(of) => in_func(of.funcs.iter().collect()),
+            ast::ItemKind::Trait(of) => in_func(of.funcs().collect()),
             ast::ItemKind::Extend(extend) => {
                 let ty = self.text(extend.ty.span);
                 let words = ty.split(|c: char| !c.is_alphanumeric() && c != '_');

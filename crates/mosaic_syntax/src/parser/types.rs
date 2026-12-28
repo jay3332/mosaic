@@ -242,7 +242,8 @@ impl Parser<'_> {
         self.angle_list(
             "a type",
             |p| {
-                if p.starts_type() { Some(p.ty()) } else { None }
+                let part = p.type_of_trait();
+                part.or_else(|| p.starts_type().then(|| p.ty()))
             },
         )
     }
@@ -258,17 +259,50 @@ impl Parser<'_> {
             }
             let name = p.ident();
             p.declare(name, Case::Upper, "type parameter");
-            let mut bounds = Vec::new();
             if p.word_in(&["extends", "implements"]) {
                 p.bounds_word();
             }
-            if p.eat(T::Colon) {
-                bounds.push(p.ty_after("`:`"));
-                while p.eat(T::Plus) || p.at(T::Amp) && p.and_between_bounds() {
-                    bounds.push(p.ty_next("`+`"));
-                }
-            }
+            let bounds = if p.eat(T::Colon) {
+                p.bounds()
+            } else {
+                Vec::new()
+            };
             Some(Generic { name, bounds })
+        })
+    }
+
+    /// `A + B` behind a `:`.
+    pub(super) fn bounds(&mut self) -> Vec<Type> {
+        let mut bounds = vec![self.ty_after("`:`")];
+        while self.eat(T::Plus) || self.at(T::Amp) && self.and_between_bounds() {
+            bounds.push(self.ty_next("`+`"));
+        }
+        bounds
+    }
+
+    /// `Item = int` and `Item: Hashable` between the `<` and `>` of a trait.
+    fn type_of_trait(&mut self) -> Option<Type> {
+        let start = self.tok.span.start;
+        let asks = match self.nth(1) {
+            T::Eq => false,
+            T::Colon if self.nth(2) != T::Colon => true,
+            _ => return None,
+        };
+        if !self.tok.kind.is_name() {
+            return None;
+        }
+        let name = self.ident();
+        self.bump();
+        if !self.wrap() {
+            return Some(self.missing_type());
+        }
+        let kind = match asks {
+            true => TypeKind::Asked(name, self.bounds()),
+            false => TypeKind::Given(name, Box::new(self.ty_after("`=`"))),
+        };
+        Some(Type {
+            span: self.span_from(start),
+            kind,
         })
     }
 

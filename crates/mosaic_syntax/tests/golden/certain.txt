@@ -2251,7 +2251,7 @@ struct Box<T extends Show> { value: T }
     fix (Certain): write `:`
 1:26 error syntax.operator at `implements`: what a type parameter must be able to do follows `:`
     fix (Certain): write `:`
-1:43 error syntax.operator at `&`: traits that a type parameter must have are joined with `+`
+1:43 error syntax.operator at `&`: several traits are joined with `+`
     fix (Certain): write `+`
 2:14 error syntax.operator at `extends`: what a type parameter must be able to do follows `:`
     fix (Certain): write `:`

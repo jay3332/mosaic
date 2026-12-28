@@ -245,7 +245,7 @@ impl Parser<'_> {
     pub(in super::super) fn and_between_bounds(&mut self) -> bool {
         let span = self.tok.span;
         self.bump();
-        let message = "traits that a type parameter must have are joined with `+`";
+        let message = "several traits are joined with `+`";
         self.report(Diagnostic::error("syntax.operator", span, message).fix(
             FixStatus::Certain,
             "write `+`",

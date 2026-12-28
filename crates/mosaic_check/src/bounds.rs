@@ -86,7 +86,7 @@ impl<'a> Checker<'a> {
             ItemKind::Extend(of) => (&of.generics, &of.members),
             ItemKind::Alias(of) => (&of.generics, &[]),
             ItemKind::Trait(of) => {
-                let func = of.funcs.iter().find(|func| is_inside(at, func.span));
+                let func = of.funcs().find(|func| is_inside(at, func.span));
                 (func.map_or(&[], |func| &func.generics), &[])
             }
             _ => return None,
