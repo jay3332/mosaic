@@ -234,6 +234,8 @@ export component RowList<T> {
   event chosen_change?(chosen: Set<string>)
   consume focus
   state choosing = Choosing()
+  /// The row that gets the keyboard, if there are many.
+  state wanted: int? = none
   computed opens = selectable ?? (select != none)
   computed pressable = opens || chosen != none
 
@@ -247,7 +249,11 @@ export component RowList<T> {
     if shift {
       chosen_change(choosing.walk(from, next: to, chosen: chosen ?? [], keys: keys()))
     }
-    focus.to("row-${key(items[to])}")
+    if items.count > most_at_once {
+      wanted = to
+    } else {
+      focus.to("row-${key(items[to])}")
+    }
   }
 
   func choice(i: int, item: T, chosen: Set<string>) -> View =
@@ -275,40 +281,144 @@ export component RowList<T> {
   ) {
     Column {
       if items.is_empty { Nothing(shown: empty) }
-      for (i, item) in items.enumerated() key key(item) {
-        // The same motion for both, so that the list keeps its height when some rows take the place of others.
-        Column(
-          role: if pressable { .generic } else { .list_item },
-          enter: Transition(opacity: 0%, collapse: true, motion: motion.settle),
-          exit: Transition(opacity: 0%, collapse: true, motion: motion.settle),
-          animate: motion.settle,
-          border_top: if i > 0 && look.ruled { Border(color.line) } else { .off },
-        ) {
-          provide in_row_group = false {
-            if let before = chosen {
-              choice(i, item, before)
-            } else if opens {
-              Box(
-                use RowLook(
-                  pressable: true,
-                  ground: if key(item) == selected { color.accent_soft } else { .clear },
-                ),
-                role: .table_row,
-                selected: key(item) == selected,
-                // The arrow keys go from row to row, and Tab to the buttons in one.
-                focus_group: .horizontal,
-                on click => select(item),
-              ) {
-                Box(role: .cell) { row(item) }
-              }
-            } else {
-              row(item)
-            }
-          }
+      if items.count > most_at_once {
+        ManyRows(
+          items: items,
+          key: key,
+          can_focus: pressable,
+          wanted: bind wanted,
+          row: (i, item) => Column(
+            role: if pressable { .generic } else { .list_item },
+            border_top: line_above(i),
+          ) { line(i, item) },
+        )
+      } else {
+        for (i, item) in items.enumerated() key key(item) {
+          // The same motion for both, so that the list keeps its height when some rows take the place of others.
+          Column(
+            role: if pressable { .generic } else { .list_item },
+            enter: Transition(opacity: 0%, collapse: true, motion: motion.settle),
+            exit: Transition(opacity: 0%, collapse: true, motion: motion.settle),
+            animate: motion.settle,
+            border_top: line_above(i),
+          ) { line(i, item) }
         }
       }
     }
   }
+
+  func line_above(at: int) -> Border = if at > 0 && look.ruled { Border(color.line) } else { .off }
+
+  func line(i: int, item: T) -> View {
+    provide in_row_group = false {
+      if let before = chosen {
+        choice(i, item, before)
+      } else if opens {
+        Box(
+          use RowLook(
+            pressable: true,
+            ground: if key(item) == selected { color.accent_soft } else { .clear },
+          ),
+          role: .table_row,
+          selected: key(item) == selected,
+          // The arrow keys go from row to row, and Tab to the buttons in one.
+          focus_group: .horizontal,
+          on click => select(item),
+        ) {
+          Box(role: .cell) { row(item) }
+        }
+      } else {
+        row(item)
+      }
+    }
+  }
+}
+
+/// With more rows than this, a `RowList` and a `Table` make only those near the visible part.
+const most_at_once: int = 200
+
+/// How many rows Page Up and Page Down go on by.
+const rows_of_page: int = 10
+
+/// Many rows below each other, of which only those near the visible part of the page or of the `Scroll` around them exist.
+///
+/// The arrow keys, Page Up, Page Down, Home and End go from row to row, also to one that doesn't exist yet. Then something empty stands in for
+/// it about where it will be, and gets the keyboard. That scrolls there, so the row is made, and it takes the keyboard.
+component ManyRows<T> {
+  property items: List<T>
+  property key: (T) -> string
+  property row: (int, T) -> View
+  /// The rows can have the keyboard.
+  property can_focus: bool
+  /// The row that is to get the keyboard.
+  property wanted: int?
+  event wanted_change(row: int?)
+  consume focus
+  /// The height of all rows. For those that don't exist it is a guess.
+  state height = 0px
+  computed usual = height / max(items.count, 1)
+
+  func press(k: Key, at: int) -> bool {
+    if !can_focus || k.command || k.modifiers != Modifiers() || focus.is_typing { return false }
+    wanted_change(match k.named {
+      case down => row_after(at, by: 1, shift: false, count: items.count)
+      case up => row_after(at, by: -1, shift: false, count: items.count)
+      case page_down => min(at + rows_of_page, items.count - 1)
+      case page_up => max(at - rows_of_page, 0)
+      case home => 0
+      case end => items.count - 1
+      case _ => return false
+    })
+    return true
+  }
+
+  // If the row exists, it answers after this, and the last one that asks for the keyboard gets it.
+  watch wanted {
+    if wanted != none { focus.to("stand-in") }
+  }
+
+  Box {
+    Column(lazy: true, on resize(size) => height = size.height) {
+      for (i, item) in items.enumerated() key key(item) {
+        OneOfMany(
+          id: "line-${key(item)}",
+          wanted: wanted == i,
+          on key(k) => press(k, at: i),
+          on here {
+            focus.to("line-${key(item)}")
+            wanted_change(none)
+          },
+        ) { row(i, item) }
+      }
+    }
+    if let to = wanted {
+      Column {
+        Box(height: usual * to)
+        Box(
+          id: "stand-in",
+          height: usual,
+          focusable: true,
+          tab_index: -1,
+          label: "Row ${to + 1}",
+          on key(k) => press(k, at: to),
+        )
+      }
+    }
+  }
+}
+
+/// A row that says when it exists and is to get the keyboard.
+component OneOfMany {
+  property wanted: bool
+  property children: View
+  event here()
+  mount {
+    if wanted { here() }
+  }
+  watch wanted {
+    if wanted { here() }
+  }
+  Column { children }
 }
 
 /// Pictures, files and other things side by side, as many in a row as there is room for.
@@ -1283,6 +1393,10 @@ export component Table<T> {
   /// The last one counts most. Those before it decide where that one makes no difference.
   state orders: List<Sorting> = [Sorting(sorted_by, descending: descending)]
   state choosing = Choosing()
+  /// The row that gets the keyboard, if there are many.
+  state wanted: int? = none
+  /// How far it is scrolled sideways, for the head and the rows.
+  state side: ScrollPosition = .start
   computed opens = selectable ?? (select != none)
 
   watch (sorted_by, descending) { put(Sorting(sorted_by, descending: descending)) }
@@ -1331,7 +1445,11 @@ export component Table<T> {
     if shift {
       chosen_change(choosing.walk(from, next: to, chosen: chosen ?? [], keys: keys()))
     }
-    focus.to("row-${key(shown[to])}")
+    if shown.count > most_at_once {
+      wanted = to
+    } else {
+      focus.to("row-${key(shown[to])}")
+    }
   }
 
   /// What a row is called: the first of its cells that has words.
@@ -1371,93 +1489,115 @@ export component Table<T> {
   }
 
   func table() -> View = ListSurface {
-    Scroll(axis: .horizontal) {
-      Column(role: .table, label: label, min_width: least, width: .fill, font: font.small) {
-        if let before = chosen {
-          ChoiceParts(
-            role: .table_row,
-            room: space.lg + control.mark,
-            border_bottom: if look.ruled { Border(color.line) } else { .off },
-            focus_group: .horizontal,
-          ) {
-            Box(role: .column_header, label: "Choose") {
-              Checkbox(
-                label: "Choose all",
-                hide_label: true,
-                value: choice == .on,
-                mixed: choice == .mixed,
-                disabled: rows.is_empty,
-                on change(_) => chosen_change(if choice == .on {
-                  without(keys(), before)
-                } else {
-                  with_all(keys(), before)
-                }),
-              )
-            }
-            Row(height: control.line, pad_x: space.lg, gap: space.lg) { titles() }
+    if shown.count > most_at_once {
+      // The head sticks to the top of what scrolls the page, which it can't do inside of a scroll that goes sideways.
+      Column(role: .table, label: label, width: .fill, font: font.small) {
+        Box(sticky: .top, z: 1, background: color.surface_raised) {
+          Scroll(axis: .horizontal, position: bind side) {
+            Column(min_width: least, width: .fill) { head() }
           }
-        } else {
-          Row(
-            role: .table_row,
-            height: control.line,
-            pad_x: space.lg,
-            gap: space.lg,
-            border_bottom: color.line,
-            focus_group: .horizontal,
-          ) { titles() }
         }
-        if rows.is_empty { Nothing(shown: empty) }
-        Column(focus_group: .vertical) {
-          for (i, item) in shown.enumerated() key key(item) {
-            if let before = chosen {
-              ChoiceRow(
-                id: "row-${key(item)}",
-                role: .table_row,
-                label: words(item),
-                name: name(item),
-                chosen: before.contains(key(item)),
-                is_open: opens && key(item) == selected,
-                selected: opens && key(item) == selected,
-                opens: opens,
-                some: choice != .off,
-                border_top: line_above(i),
-                on open => select(item),
-                on turn(shift) => chosen_change(choosing.turn(i, shift: shift, chosen: before, keys: keys())),
-                on step(by, shift) => step(i, by: by, shift: shift),
-                on all => chosen_change(with_all(keys(), before)),
-                on clear => chosen_change([]),
-              ) { TableCells(item: item, columns: columns) }
-            } else if opens {
-              TableCells(
-                item: item,
-                columns: columns,
-                use RowLook(
-                  pressable: true,
-                  ground: if key(item) == selected { color.accent_soft } else { .clear },
-                ),
-                role: .table_row,
-                label: words(item),
-                selected: key(item) == selected,
-                border_top: line_above(i),
-                min_height: control.line + if i > 0 && look.ruled { 5px } else { 4px },
-                // The arrow keys go from row to row, and Tab to the buttons in one.
-                focus_group: .horizontal,
-                on click => select(item),
-              )
-            } else {
-              TableCells(
-                item: item,
-                columns: columns,
-                role: .table_row,
-                selected: key(item) == selected,
-                background: if key(item) == selected { color.accent_soft } else { .clear },
-                border_top: line_above(i),
-                min_height: control.line + if i > 0 && look.ruled { 5px } else { 4px },
-              )
-            }
+        Scroll(axis: .horizontal, position: bind side) {
+          Column(min_width: least, width: .fill, focus_group: .vertical) {
+            ManyRows(
+              items: shown,
+              key: key,
+              can_focus: opens || chosen != none,
+              wanted: bind wanted,
+              row: (i, item) => line(i, item),
+            )
           }
         }
       }
+    } else {
+      Scroll(axis: .horizontal) {
+        Column(role: .table, label: label, min_width: least, width: .fill, font: font.small) {
+          head()
+          if rows.is_empty { Nothing(shown: empty) }
+          Column(focus_group: .vertical) {
+            for (i, item) in shown.enumerated() key key(item) { line(i, item) }
+          }
+        }
+      }
+    }
+  }
+
+  func head() -> View {
+    if let before = chosen {
+      ChoiceParts(
+        role: .table_row,
+        room: space.lg + control.mark,
+        border_bottom: if look.ruled { Border(color.line) } else { .off },
+        focus_group: .horizontal,
+      ) {
+        Box(role: .column_header, label: "Choose") {
+          Checkbox(
+            label: "Choose all",
+            hide_label: true,
+            value: choice == .on,
+            mixed: choice == .mixed,
+            disabled: rows.is_empty,
+            on change(_) =>
+              chosen_change(if choice == .on { without(keys(), before) } else { with_all(keys(), before) }),
+          )
+        }
+        Row(height: control.line, pad_x: space.lg, gap: space.lg) { titles() }
+      }
+    } else {
+      Row(
+        role: .table_row,
+        height: control.line,
+        pad_x: space.lg,
+        gap: space.lg,
+        border_bottom: color.line,
+        focus_group: .horizontal,
+      ) { titles() }
+    }
+  }
+
+  func line(i: int, item: T) -> View {
+    if let before = chosen {
+      ChoiceRow(
+        id: "row-${key(item)}",
+        role: .table_row,
+        label: words(item),
+        name: name(item),
+        chosen: before.contains(key(item)),
+        is_open: opens && key(item) == selected,
+        selected: opens && key(item) == selected,
+        opens: opens,
+        some: choice != .off,
+        border_top: line_above(i),
+        on open => select(item),
+        on turn(shift) => chosen_change(choosing.turn(i, shift: shift, chosen: before, keys: keys())),
+        on step(by, shift) => step(i, by: by, shift: shift),
+        on all => chosen_change(with_all(keys(), before)),
+        on clear => chosen_change([]),
+      ) { TableCells(item: item, columns: columns) }
+    } else if opens {
+      TableCells(
+        item: item,
+        columns: columns,
+        use RowLook(pressable: true, ground: if key(item) == selected { color.accent_soft } else { .clear }),
+        role: .table_row,
+        label: words(item),
+        selected: key(item) == selected,
+        border_top: line_above(i),
+        min_height: control.line + if i > 0 && look.ruled { 5px } else { 4px },
+        // The arrow keys go from row to row, and Tab to the buttons in one.
+        focus_group: .horizontal,
+        on click => select(item),
+      )
+    } else {
+      TableCells(
+        item: item,
+        columns: columns,
+        role: .table_row,
+        selected: key(item) == selected,
+        background: if key(item) == selected { color.accent_soft } else { .clear },
+        border_top: line_above(i),
+        min_height: control.line + if i > 0 && look.ruled { 5px } else { 4px },
+      )
     }
   }
 
