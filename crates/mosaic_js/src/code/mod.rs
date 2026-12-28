@@ -128,6 +128,8 @@ pub struct Missing {
 pub struct Gen<'p> {
     program: &'p Program,
     facts: &'p Facts<'p>,
+    /// What the call changes whose arguments are being written.
+    in_call: Option<mosaic_ir::uses::Changes>,
     /// What was asked for.
     pub options: &'p Options,
     /// The sources of the program, for places that are shown to people.
@@ -247,8 +249,6 @@ struct Body<'p> {
     is_simple: bool,
     /// It runs at any time, and not only while views are made or updated. So what views have computed can be out of date.
     is_later: bool,
-    /// What a call changes whose arguments are being written.
-    meanwhile: Option<uses::Changes>,
     /// Cells that code can see, by their numbers in the component.
     cells: members::Cells,
 }
@@ -296,7 +296,6 @@ impl Body<'_> {
             defers: 0,
             is_simple: false,
             is_later: false,
-            meanwhile: None,
             cells: members::Cells::default(),
         }
     }
@@ -310,6 +309,7 @@ impl<'p> Gen<'p> {
         Self {
             program,
             facts,
+            in_call: None,
             options,
             sources: None,
             types: Types::of(program),

@@ -559,10 +559,9 @@ impl<'p> Gen<'p> {
             let want = if is_shared { Want::Keep } else { Want::Read };
             parts.push((arg, want));
         }
-        // Neither must what a lambda among them has.
-        let outer = self.body.meanwhile.replace(around);
+        let outer = self.in_call.replace(around);
         let (mut steps, mut values) = self.path(place, &parts);
-        self.body.meanwhile = outer;
+        self.in_call = outer;
         self.settle_values(place.root, &mut steps, &mut values, &from, true);
         let is_root = steps.is_empty();
         let spot = self.follow(place.root, steps);

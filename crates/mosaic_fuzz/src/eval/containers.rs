@@ -288,6 +288,9 @@ impl Eval<'_> {
             "join" => {
                 let separator = arg(args, 0, "separator").map_or("", Value::as_str);
                 let all: Vec<&str> = on.items().iter().map(Value::as_str).collect();
+                // Texts that are joined again and again soon have no room in any memory, so this is paid before they are made.
+                let letters: usize = all.iter().map(|text| text.len() + separator.len()).sum();
+                self.pay(letters)?;
                 Value::text(&all.join(separator))
             }
             _ => return Ok(None),
