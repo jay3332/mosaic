@@ -14,7 +14,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [5](#5-the-date-of-today) | `clock.today` | not built | 1 | small |
 | [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | partly: `mosaic fmt` doesn't shorten the long form | 1 | small |
 | [7](#7-a-key-for-one-view) | `key room.id { … }` | built | 1 | small |
-| [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | partly: kept lambdas are missing | 1 | small |
+| [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | built, but for one proposal | 1 | small |
 | [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | not built | 2 | large |
 | [10](#10-storage-keeps-values) | `storage` keeps values, not only text | not built | 2 | small |
 | [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | partly: only `service.missing` is there | 2 | medium |
@@ -224,7 +224,7 @@ key room.id { RoomView(room: room) }
 
 ## 8 Three rules made exact
 
-*Missing:* a `mutating` function can still keep a lambda with effects. The `;` between statements and the help for a missing `key` are built; where only the position is left, the help asks for an `id` and doesn't propose the position.
+Built: the lambdas that are kept, the `;` between statements, and the help for a missing `key`. Where only the position is left, the help asks for an `id` and doesn't propose the position.
 
 **Lambdas that are kept.** `effect.hidden` and `lambda.stale` use the same words from now on. A lambda is *used at once* if it is an argument of a call, and:
 

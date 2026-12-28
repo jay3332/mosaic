@@ -361,11 +361,11 @@ A service that is used without any declaration is the error #code-ref("context.n
 Whoever calls a function value doesn't know which function it is. So the type says whether it can have effects: calling an #t("action")[action] always counts as an effect, and calling any other function value never does. For this to be true, a value of any other function type must be pure:
 
 - A lambda or a named function with effects fits only a type of actions. If the type is that of a parameter or field, its form in the declaration counts, before type arguments are put in: `() -> T` isn't a type of actions, also if `T` is `void` in a call. If a type argument makes a type of functions with a `Canvas` out of a type of actions in the result of a call, as `Canvas` does with `() -> (T) -> void`, the call is wrong.
-- There are two exceptions, for a lambda that is written directly as an argument for a parameter with any function type, if the result type of the function that is called, with the type arguments put in, contains neither a function type nor `View`:
+- There are two exceptions, for a lambda that is written directly as an argument for a parameter with any function type, if nothing that is left after the call can hold it: with the type arguments put in, neither the result type of the function that is called, nor for a `mutating` one the type of the value that it is called on, nor the type of a `mutating` parameter contains a function type or `View`:
   - If that function is pure, the lambda may have effects. Such a call has the effects of the lambda.
   - If that function is foreign and not pure, the lambda may call foreign functions without `needs`, also through other functions, and have no other effects. This is how it reads what a library passes to it: `sum_by(rows, row => size(row))`.
 
-The first is safe because a pure function can use the lambda only while it runs. The second is, because the call is an effect itself, and foreign code that calls the lambda later is stopped (#sec("interop-functions")).
+The first is safe because a pure function can use the lambda only while it runs. One that could keep it, as `mutating func add(make: () -> int)` of a struct with a `List<() -> int>`, takes none with effects: a computed value could call it later. The second is, because the call is an effect itself, and foreign code that calls the lambda later is stopped (#sec("interop-functions")).
 
 #error-rule("effect.hidden")[A function with effects is used where none of these rules allows it.]
 

@@ -295,7 +295,7 @@ impl<'a> Body<'_, 'a> {
             if let Some(Some(value)) = found.values.get(*param)
                 && let Some(func) = super::super::infer::closure_in(value)
             {
-                self.lambda_runs(func, Direct::No, TypeTable::VIEW, *span, call.given.name);
+                self.lambda_runs(func, Direct::No, &[TypeTable::VIEW], *span, call.given.name);
             }
         }
         // Each value is code of its own, but they are checked together.
