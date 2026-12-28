@@ -486,8 +486,9 @@ impl<'a> Walker<'a> {
         let is_first = before == Before::Line
             || self.line_ended
             || self.src[..self.prev_end as usize].ends_with('{');
-        if is_first && !self.context.joined && self.is_behind_sign() {
-            // Without the `;` it would document what follows.
+        let documents = !self.context.joined && !is_closing(self.next());
+        if is_first && documents && self.is_behind_sign() {
+            // Without the `;` it would be about what follows.
             self.doc.space();
             self.doc.text(";");
             before = Before::Code;

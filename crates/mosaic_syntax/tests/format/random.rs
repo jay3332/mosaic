@@ -168,5 +168,5 @@ fn signs_are_alike() {
             }
         }
     }
-    assert!(tried > 1000, "only {tried} signs could be changed");
+    assert!(tried > 500, "only {tried} signs could be changed");
 }

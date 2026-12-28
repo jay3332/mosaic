@@ -260,7 +260,8 @@ impl Printer {
         }
         self.out.push_str(text);
         self.column += columns(text);
-        self.has_code |= !text.is_empty();
+        // A `;` at the start of a line only stands in front of a comment.
+        self.has_code |= !matches!(text, "" | ";");
     }
 
     fn fill_gap(&mut self, text: &str) {
