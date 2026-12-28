@@ -42,12 +42,16 @@ impl Visitor for Finder {
 impl Checker<'_> {
     /// Reports conditions that can't change. Needs to know which cells each function reads and writes.
     pub fn unmet_conditions(&mut self) {
-        let mut all = self.program.funcs.iter_enumerated();
-        let Some((until, _)) = all.find(|(id, func)| {
-            func.name == "until"
-                && matches!(self.funcs[*id].owner, Owner::Module)
-                && self.is_std_func(*id)
-        }) else {
+        let until = {
+            let mut all = self.program.funcs.iter_enumerated();
+            all.find(|(id, func)| {
+                func.name == "until"
+                    && matches!(self.funcs[*id].owner, Owner::Module)
+                    && self.is_std_func(*id)
+            })
+            .map(|(id, _)| id)
+        };
+        let Some(until) = until else {
             return;
         };
         let mut finder = Finder {
@@ -56,7 +60,7 @@ impl Checker<'_> {
         };
         read::walk_program(&mut finder, &self.program);
         for asked in finder.found {
-            let Some(asks_clock) = self.is_constant(&asked) else {
+            let Some(asks_clock) = self.never_changes(&asked) else {
                 continue;
             };
             let message = if asks_clock {
@@ -72,7 +76,7 @@ impl Checker<'_> {
     }
 
     /// Whether nothing that a condition reads can change, and then whether it asks for the time. `None` also where that isn't certain.
-    fn is_constant(&mut self, asked: &Asked) -> Option<bool> {
+    fn never_changes(&mut self, asked: &Asked) -> Option<bool> {
         let func = &self.program.funcs[asked.func];
         if !func.is_pure || !func.needs.iter().all(|id| self.is_clock(*id)) {
             return None;
