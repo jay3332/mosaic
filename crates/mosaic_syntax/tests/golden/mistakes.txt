@@ -4219,3 +4219,27 @@ enum A { case a, func b() -> int = 1; case c }
 theme T { color { a = #ffffff, func b() -> Color = #000000 } }
 ---
 1:32 error syntax.misplaced at `func`: the functions of a theme stand directly in it, not in a group
+
+=== a comma in front of a line that begins with a dot
+func f() {
+  a(),
+  .b()
+}
+---
+2:6 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): write `;`
+---
+func f() {
+  a();
+  .b()
+}
+
+=== groups of tokens as in JavaScript
+theme T { color: { a = #ffffff, b = #000000 }, space ={ sm = 4px } }
+---
+1:16 error syntax.unexpected at `:`: nothing stands between the name of a group and its `{`, so `:` doesn't belong here
+    fix (Certain): remove it
+1:46 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): write `;`
+---
+theme T { color { a = #ffffff, b = #000000 }; space { sm = 4px } }

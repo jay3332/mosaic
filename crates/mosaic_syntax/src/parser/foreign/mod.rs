@@ -273,7 +273,9 @@ impl Parser<'_> {
         } else {
             "these are separated by `;` or line breaks, not by commas"
         };
-        let (title, text) = if is_first || next.newline_before || next.kind == T::RBrace {
+        // Without a `;` a `.` in the next line would go on with this statement.
+        let ends_line = next.newline_before && next.kind != T::Dot;
+        let (title, text) = if is_first || ends_line || next.kind == T::RBrace {
             ("remove the commas", "")
         } else {
             ("write `;`", ";")
