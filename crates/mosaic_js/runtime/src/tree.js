@@ -6,6 +6,7 @@ import { placeNodes } from './block.js';
 import { measureShared, freshNodes, playNow } from './motion.js';
 import { layers } from './layer.js';
 import { checkFocus } from './focus.js';
+import { checkPresses } from './event.js';
 import { cancel, ready, resume } from './task.js';
 import { runWatches, runAsyncs } from './watch.js';
 import { sayTitle, titles } from './service.js';
@@ -264,6 +265,7 @@ export const afterLayout = () => {
     f?.() || auto?.();                                    //?FOCUS
   }                                                       //?FOCUS
   checkFocus();                                           //?FOCUS
+  checkPresses();                                         //?LOST
 };
 export const nodeOf = ([o, , node]) => node || o._n;
 /** For sorting nodes. The order of the document is that of the tree. */

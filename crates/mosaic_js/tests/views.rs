@@ -107,6 +107,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/tests.mos",
     "crates/mosaic_interp/tests/library/titles.mos",
     "crates/mosaic_interp/tests/library/guarded.mos",
+    "crates/mosaic_interp/tests/library/presses.mos",
     "crates/mosaic_c/tests/programs/blocks.mos",
 ];
 /// These ask where something is, which needs a browser.
@@ -188,6 +189,7 @@ const EXACT: &[&str] = &[
     "in a scroll, which has no height of its own, there is none",
     "padding counts, and the columns of a grid don't",
     "what is as high as its content gets nothing from what goes by its height",
+    "a link with the focus is scrolled into sight",
 ];
 
 /// The same without a browser, where nothing has an exact place and nothing moves.

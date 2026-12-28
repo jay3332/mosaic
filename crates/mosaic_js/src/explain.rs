@@ -111,7 +111,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "presses and gestures",
-            parts: &[PRESS, DRAG, CLAIM, HOLD, TURNED],
+            parts: &[PRESS, DRAG, CLAIM, HOLD, LOST, TURNED],
             functions: &[
                 "onPointerDown",
                 "onPointerMove",

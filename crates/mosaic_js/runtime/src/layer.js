@@ -169,7 +169,8 @@ export const frontLayer = () => layersHere().findLast(el => el._layer._dismiss |
 /** Asks it to close. True when there is one. */
 export const dismissTop = () => {
   const el = frontLayer();
-  if (el?._layer._dismiss) turn(el._layer._dismiss);
+  // An `inert` one can't be used, and keeps everybody from what is behind it all the same.
+  if (el?._layer._dismiss && isHere(el)) turn(el._layer._dismiss);
   return !!el;
 };
 /** Where the pointer went down last, and the layers that were there then: the same press doesn't close one that it opens. */
@@ -189,7 +190,7 @@ export const onClickOutside = e => {
   for (const el of layersHere().filter(el => pointed._layers.includes(el)).reverse()) {
     const { _dismiss: dismiss, _modal: modal } = el._layer, home = !modal && isBeside(el._layer) ? el.parentNode : el;
     if (home.contains(end) || home.contains(pointed._target) || modal && closed) break;
-    if (dismiss) turn(dismiss), closed = true;
+    if (dismiss && isHere(el)) turn(dismiss), closed = true;
     if (modal) break;
   }
 };
