@@ -373,6 +373,18 @@ fn computed_paths() {
     assert_eq!(count, source.matches("\ntest \"").count());
 }
 
+/// Operators that types declare, whose functions have a sign as their name.
+#[test]
+fn signs() {
+    let source = include_str!("../../mosaic_interp/tests/library/signs.mos");
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", functions_of_tests(source));
+    let count = compare(&project, Which::TestsOf(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert_eq!(count, source.matches("\ntest \"").count());
+}
+
 /// The tests of pictures, fonts and paths, made into functions. That they stop nowhere is the test in `mosaic_interp`.
 #[test]
 fn drawing() {
