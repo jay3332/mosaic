@@ -96,6 +96,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/arrivals.mos",
     "crates/mosaic_c/tests/programs/works.mos",
     "crates/mosaic_c/tests/programs/first.mos",
+    "crates/mosaic_c/tests/programs/until.mos",
     "crates/mosaic_interp/tests/library/direction.mos",
     "crates/mosaic_interp/tests/library/own_sizes.mos",
     "crates/mosaic_js/tests/programs/defaults.mos",

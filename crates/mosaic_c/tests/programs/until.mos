@@ -1,0 +1,121 @@
+//! Waiting until something holds. Every target runs it.
+
+import std.tasks.{until, within}
+
+component Page {
+  state is_open = true
+
+  Column {
+    if is_open { Waits() }
+    Button("close", on click => is_open = false)
+  }
+}
+
+component Waits {
+  consume clock
+  state is_busy = false
+  state count = 0
+  state twice = 0
+
+  /// Nothing shows `twice`.
+  watch count { twice = count * 2 }
+
+  async func work(name: string) {
+    defer { print("$name is over") }
+    await until(() => !is_busy)
+    print("$name goes on, busy: $is_busy")
+    is_busy = true
+    await clock.sleep(5ms)
+    is_busy = false
+  }
+
+  async func reaches(wanted: int) {
+    await until(() => count == wanted)
+    print("$wanted is reached")
+  }
+
+  async func doubled(wanted: int) {
+    await until(() => twice == wanted)
+    print("twice is $wanted")
+    count += 1
+  }
+
+  async func counted(limit: Duration) {
+    let found = await within(limit, async () => {
+      defer { print("no longer waits") }
+      await until(() => count >= 50)
+      return count
+    })
+    print("found ${found ?? -1}")
+  }
+
+  Column {
+    Button(
+      "lock",
+      on click {
+        work("a")
+        work("b")
+        work("c")
+      },
+    )
+    Button(
+      "reach",
+      on click {
+        reaches(0)
+        reaches(3)
+        doubled(6)
+        doubled(8)
+      },
+    )
+    Button(
+      "for a moment",
+      on click {
+        count = 3
+        count = 1
+      },
+    )
+    Button("three", on click => count = 3)
+    Button("limits", on click => counted(10ms))
+    Button("fifty", on click => count = 50)
+  }
+}
+
+test "a lock for one at a time" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "lock").click()
+  for _ in 0..<4 {
+    clock.advance(5ms)
+    print("5ms")
+  }
+}
+
+test "what holds between two turns" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "reach").click()
+  view.find(.button, "for a moment").click()
+  print("a moment is not enough")
+  view.find(.button, "three").click()
+}
+
+test "with a limit" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "limits").click()
+  clock.advance(10ms)
+  view.find(.button, "limits").click()
+  clock.advance(5ms)
+  view.find(.button, "fifty").click()
+  view.find(.button, "limits").click()
+  clock.advance(20ms)
+}
+
+test "whoever waits goes away" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "lock").click()
+  view.find(.button, "limits").click()
+  view.find(.button, "close").click()
+  clock.advance(100ms)
+}

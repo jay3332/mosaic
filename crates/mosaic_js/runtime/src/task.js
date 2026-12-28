@@ -96,7 +96,7 @@ export function* all(tasks) {
  * `first(a, b)` of `std.tasks`: what the first of the works gives that ends. The others are cancelled in the same step, the last one that was started
  * first, and those that haven't started never do.
  */
-export function* first(o, works) {
+export function* firstOf(o, works) {
   const calls = [];
   const stop = () => { while (calls.length) cancel(calls.pop()) };
   for (const work of works) {

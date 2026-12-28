@@ -828,6 +828,39 @@ q is over
 p is over
 q";
 
+const UNTIL: &str = "a goes on, busy: false
+a is over
+b goes on, busy: false
+5ms
+b is over
+c goes on, busy: false
+5ms
+c is over
+5ms
+5ms
+0 is reached
+a moment is not enough
+3 is reached
+twice is 6
+twice is 8
+no longer waits
+found -1
+no longer waits
+found 50
+no longer waits
+found 50
+a goes on, busy: false
+no longer waits
+c is over
+b is over
+a is over";
+
+#[test]
+fn until_something_holds() {
+    let source = include_str!("../../mosaic_c/tests/programs/until.mos");
+    check("until.mos", source, UNTIL);
+}
+
 #[test]
 fn first_and_within() {
     let source = include_str!("../../mosaic_c/tests/programs/first.mos");

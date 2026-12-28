@@ -143,7 +143,12 @@ impl Runtime {
             State::Running | State::Waiting => {}
         }
         self.leave_owner(task);
-        self.cancel_calls(task)?;
+        // Here and not in a function of its own: calls can be some thousand deep, and each of them takes a part of the stack.
+        loop {
+            let last = task.calls.borrow_mut().pop();
+            let Some(call) = last else { break };
+            self.cancel(&call)?;
+        }
         task.map.take();
         task.first.take();
         task.awaiters.take();

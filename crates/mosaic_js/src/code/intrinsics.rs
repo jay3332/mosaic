@@ -185,7 +185,7 @@ impl<'p> Gen<'p> {
             }
             "first_of" => {
                 let args = vec![self.owner(), next()];
-                self.call("first", args, at)
+                self.call("firstOf", args, at)
             }
             "func.once" => {
                 let args = vec![next()];

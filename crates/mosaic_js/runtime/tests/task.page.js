@@ -93,14 +93,31 @@ test('what a removed owner starts runs up to its first wait, and calls that are 
 test('the first of several cancels the others, newest first, in the step in which it ends', () => {
   const time = testClock(), o = root();
   const part = (name, ms) => () => function* () { log.push('+' + name); try { if (ms) yield* sleep(ms); return name } finally { log.push('-' + name) } }();
-  const said = (...works) => function* () { log.push('is ' + (yield* m.first(o, works))) }();
+  const said = (...works) => function* () { log.push('is ' + (yield* m.firstOf(o, works))) }();
   turn(() => start(o, said(part('a', 5), part('b', 3), part('c', 3)))), same(taken(), ['+a', '+b', '+c']);
   time.advance(3), same(taken(), ['-b', '-c', '-a', 'is b']);
   turn(() => start(o, said(part('a', 5), part('b', 0), part('c', 3)))), same(taken(), ['+a', '+b', '-b', '-a', 'is b']);
-  turn(() => start(o, said(part('a', 5), () => m.first(o, [part('b', 9), part('c', 2)])))), taken();
+  turn(() => start(o, said(part('a', 5), () => m.firstOf(o, [part('b', 9), part('c', 2)])))), taken();
   time.advance(2), same(taken(), ['-c', '-b', '-a', 'is c']);
   start(o, said(part('a', 5), part('b', 3))), taken(), kill(o), same(taken(), ['-b', '-a']);
   time.advance(100), same([taken(), o._tasks.length], [[], 0]);
+});
+test('only one goes on at a time when what it waits for holds, the one that has waited longest', () => {
+  const time = testClock(), o = root();
+  let busy = 0;
+  const part = (name, ms) => function* () {
+    try {
+      if (busy) yield* m.untilHolds(() => !busy);
+      log.push(name + busy), busy = 1;
+      yield* sleep(ms);
+      busy = 0;
+    } finally { log.push('-' + name) }
+  }();
+  turn(() => { for (const name of ['a', 'b', 'c', 'd']) start(o, part(name, 5)) }), same(taken(), ['a0']);
+  time.advance(5), same(taken(), ['-a', 'b0']);
+  time.advance(5), same(taken(), ['-b', 'c0']);
+  kill(o), same(taken(), ['-d', '-c']);
+  busy = 0, turn(() => {}), time.advance(100), same([taken(), o._tasks.length], [[], 0]);
 });
 test('several wait for one task: they go on in the order in which they began to wait', () => {
   const time = testClock(), o = root();
