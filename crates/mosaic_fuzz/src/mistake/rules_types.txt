@@ -316,9 +316,9 @@ struct Alpha { a: int; func *(by: ‹int¦string›) -> Alpha = self }
 === operator.shape
 struct Alpha { a: int; func +(other: Alpha) -> ‹Alpha¦float› = ‹other¦1.5› }
 === operator.twice
-struct Alpha { a: int; func ‹+¦*›(by: int) -> Alpha = self; func *(by: float) -> Alpha = self }
+struct Alpha { a: int; func *(by: int) -> Alpha = self; func ‹+¦*›(by: float) -> Alpha = self }
 === operator.foreign
 struct Alpha { a: int }
-extend ‹Alpha¦int› { func *(by: float) -> Alpha = Alpha(1) }
+extend int { func ‹alpha¦*›(by: float) -> Alpha = Alpha(1) }
 === operator.sign
 struct Alpha { a: int; func ‹+¦+=›(other: Alpha) -> Alpha = other }
