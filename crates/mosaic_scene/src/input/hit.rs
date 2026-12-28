@@ -306,7 +306,7 @@ impl Scene {
     }
 
     /// The child of a view that another view is or is in.
-    pub(super) fn child_around(&self, view: u32, inside: NodeId) -> Option<u32> {
+    pub(crate) fn child_around(&self, view: u32, inside: NodeId) -> Option<u32> {
         let ix = self.there(inside)?;
         self.around(ix).find(|&at| self.nodes[at].parent == view)
     }
