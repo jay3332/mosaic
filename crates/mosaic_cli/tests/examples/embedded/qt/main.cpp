@@ -35,7 +35,8 @@ static void click(QWidget &widget, QPointF at) {
 
 static void press(int key) {
   QWidget *widget = QApplication::focusWidget();
-  if (!widget) return void(wrong++, puts("nothing has the focus"));
+  CHECK(widget);
+  if (!widget) return;
   QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier), up(QEvent::KeyRelease, key, Qt::NoModifier);
   QApplication::sendEvent(widget, &down);
   QApplication::sendEvent(widget, &up);

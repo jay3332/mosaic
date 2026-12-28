@@ -328,7 +328,7 @@ A list that Jay found good, with what is there today and what it takes. It is ne
 | 9 | Promises about versions | None | From 1.0 on: what compiles today compiles tomorrow. `language = "2027"` in `mosaic.toml`, and `mosaic fix` moves a program on |
 | 10 | Playground | On the site | Links to what somebody wrote |
 | 11 | Templates | Eight: program, phone with sign-in, dashboard, terminal, command line, game, library, site | |
-| 12 | A part of an existing program | `mosaic build --lib`, components for the web | A guide for each: React, SwiftUI, Android, Qt |
+| 12 | A part of an existing program | `mosaic build --lib` for C on Linux, macOS and Windows. A guide for each, whose programs GitHub builds and uses: [React](../guide/into-react.md), [SwiftUI](../guide/into-swiftui.md) and [Android](../guide/into-android.md) with a page inside, [Qt](../guide/into-qt.md) with the library | Web and React components: nothing makes them, although the specification describes them. A library for iOS and Android. For the library: screen readers, Tab that leaves again, the natural size, the pointer's form and unfinished input. Lists of texts and structs across the border to C |
 | 13 | Profiler | `mosaic profile` counts the steps of each action by line and function, and `mosaic why --updates` says which state caused an update | What layout and painting take, apart from each other. The same for a program that is built |
 | 14–19 | 3D, compute, sound, pads, physics, games | Renderer and compute exist | Section 5. Not needed for a first release |
 
