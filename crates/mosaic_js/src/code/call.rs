@@ -138,8 +138,11 @@ impl<'p> Gen<'p> {
         for (i, capture) in captures.iter().enumerate() {
             let is_own = matches!(capture.kind, ExprKind::Local(id)
                 if self.body.locals[id.index()].owns && !self.is_changed(id));
+            // It has the value from before while the call changes that in place: `board.each(job => … board.jobs …)`.
+            let is_changing = self.types.owns(capture.ty)
+                && (self.in_call.as_ref()).is_some_and(|all| self.is_from(capture, all));
             // Nobody can change what an immutable variable has for itself.
-            let want = if outlives && !is_own {
+            let want = if is_changing || outlives && !is_own {
                 Want::Keep
             } else {
                 Want::Read
@@ -154,7 +157,10 @@ impl<'p> Gen<'p> {
         }
         // One of a component is written where its instance is known.
         let owner = (needs_owner || func.owner.is_some()).then(|| self.owner());
-        self.function(id, &slots, owner).into()
+        let in_call = self.in_call.take();
+        let made = self.function(id, &slots, owner);
+        self.in_call = in_call;
+        made.into()
     }
 
     /// Whether a function of the current instance reads names that views bind.

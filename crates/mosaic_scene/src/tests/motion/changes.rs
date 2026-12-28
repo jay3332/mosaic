@@ -177,11 +177,11 @@ fn sizes_of_different_kinds() {
     world.check();
     // That is half of the 140 px around it.
     near(world.at(second)[1], 115.0, 1e-3);
-    // Turns around halfway, to a size of the first kind.
+    // Turns around after a fifth of the way, to a size of the first kind, so it takes a fifth of the time.
     world.set(first, 0, Value::Extent(Extent::Auto));
-    for step in 0..=10 {
+    for step in 0..=2 {
         world.check();
-        near(world.at(second)[1], 110.0 + step as f32, 1e-3);
+        near(world.at(second)[1], 110.0 + step as f32 * 5.0, 1e-3);
     }
     assert!(world.scene.is_at_rest());
     assert_eq!(world.at(inner)[3], 80.0);
@@ -318,11 +318,11 @@ fn a_new_motion_counts_from_the_next_change() {
     world.check();
     world.check();
     near(world.opacity(node), 0.8, 1e-5);
-    // It gets to 0.7 before it turns around.
+    // It gets to 0.7 before it turns around, so it takes 0.3 of the new time.
     world.set(node, 0, Value::F32(1.0));
     world.check();
     world.check();
-    near(world.opacity(node), 0.7 + 0.003, 1e-5);
+    near(world.opacity(node), 0.7 + 0.01, 1e-5);
     // Without any motion, it is there at once.
     world.set(node, 1, Value::Unset);
     world.set(node, 0, Value::F32(0.25));

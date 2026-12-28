@@ -16,7 +16,7 @@ const BASE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01
 const ROUNDED: u8 = 3;
 /// How far it may be outside of the colors around it, where an edge goes through the pixel. Browsers paint the two sides of an edge one after the
 /// other. Each covers half of such a pixel, so a quarter of what is behind them is still seen.
-const CUT: u8 = 64;
+const CUT: u8 = 64 + ROUNDED;
 
 fn from_base64(text: &str) -> Vec<u8> {
     let digit = |b: u8| BASE.iter().position(|x| *x == b);

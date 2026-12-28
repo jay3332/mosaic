@@ -107,6 +107,16 @@ const OPEN: [&str; 3] = [
     "ports/syncups/src/sync_ups_list.mos SyncUpCard",
 ];
 
+/// Components of the library with a view that sticks out on purpose, and why.
+const STICKS_OUT: [&str; 3] = [
+    // The line under the tabs begins a bit further left, so that the words begin where the content does.
+    "Tabs",
+    // The next photo waits beside the stage, which cuts it off.
+    "PhotoViewer",
+    // A test of `PhotoViewer`.
+    "Walk",
+];
+
 /// The library by itself, and all examples. Generic components of the library are only in programs that use them.
 fn examples() -> Vec<Example> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
@@ -259,7 +269,20 @@ fn everything_in_the_library_fits() {
         all.len()
     );
     let refuted = with(&all, "spec.refuted");
-    assert!(refuted.is_empty(), "{refuted:#?}");
+    // `std/ui/navigation.mos Tabs<Source>` is `Tabs`.
+    let short = |name: &'_ str| {
+        let name = name.rsplit(' ').next().unwrap_or(name);
+        name.split('<').next().unwrap_or(name).to_owned()
+    };
+    let wrong: Vec<_> = (refuted.iter())
+        .filter(|name| !STICKS_OUT.contains(&short(name).as_str()))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let fits = (STICKS_OUT.iter()).find(|name| !refuted.iter().any(|r| short(r) == **name));
+    assert!(
+        fits.is_none(),
+        "{fits:?} fits now, so it needs no exception"
+    );
     let known = all.len() - unknown.len();
     assert!(known * 100 >= all.len() * ANSWERED, "only {known}");
 }

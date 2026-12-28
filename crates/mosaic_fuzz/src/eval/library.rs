@@ -485,7 +485,11 @@ impl Eval<'_> {
                     .map(|b| Value::Int(IntKind::U8, b.into()))
                     .collect(),
             ),
-            "replace" => Value::text(&replace(text, &other(0, "part"), &other(1, "with"))),
+            "replace" => {
+                let (part, with) = (other(0, "part"), other(1, "with"));
+                self.pay(text.len() * with.len())?;
+                Value::text(&replace(text, &part, &with))
+            }
             "split" => Value::list(split(text, &other(0, "separator"))),
             "trim" => Value::text(text.trim()),
             "contains" => Value::Bool(text.contains(&*other(0, "part"))),
