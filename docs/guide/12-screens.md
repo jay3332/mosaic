@@ -114,10 +114,7 @@ struct Dish {
   text: string
 }
 
-const dishes = [
-  Dish("Rice with beans", "From the pot."),
-  Dish("Lemon cake", "With a thick crust."),
-]
+const dishes = [Dish("Rice with beans", "From the pot."), Dish("Lemon cake", "With a thick crust.")]
 
 app Restaurant {
   site = "https://ana.example"

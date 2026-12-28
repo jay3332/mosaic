@@ -128,11 +128,9 @@ Mostly a handler is for some keys only. Then say which with `if`, as many times 
 ```mosaic
 export component Counter {
   state at = 0
-  Box(
-    focusable: true,
-    on key(k) if k.is(.escape) => at = 0,
-    on key(k) if let step = way(k) => at += step,
-  ) { "$at" }
+  Box(focusable: true, on key(k) if k.is(.escape) => at = 0, on key(k) if let step = way(k) => at += step) {
+    "$at"
+  }
   func way(k: Key) -> int? = if k.is(.up) { 1 } else if k.is(.down) { -1 } else { none }
 }
 ```
