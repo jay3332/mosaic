@@ -52,3 +52,21 @@ struct Track { id: uint32 }
 struct Name { text: string }
 extend Track: Binary {}
 extend Name: Binary {}
+
+## what is too large
+import std.binary.{encode, size}
+struct Big { a: uint8[2147483647]; b: bool }
+struct Held { at: int; big: Big }
+func a() -> int = size<Big>()
+func b(x: Held) -> Bytes = encode(x, order: .big)
+func c() -> int = size<int64[2147483647][2147483647][2147483647]>()
+func d() -> int = size<uint8[2147483647]>()
+func e(x: (Big, string)) -> Bytes = encode(x, order: .big)
+>> binary.type 4:19 `size`: a value of `Big` takes more than 2147483647 bytes
+>>   note: the number of its bytes has to be an `int`: write large data in parts, one after the other
+>> binary.type 5:28 `encode`: a value of `Held` takes more than 2147483647 bytes
+>>   note: the number of its bytes has to be an `int`: write large data in parts, one after the other
+>> binary.type 6:19 `size`: a value of `int64[2147483647][2147483647][2147483647]` takes more than 2147483647 bytes
+>>   note: the number of its bytes has to be an `int`: write large data in parts, one after the other
+>> binary.type 8:37 `encode`: a `(Big, string)` has no fixed size in bytes, because of the `string` in it
+>>   note: write the number of its bytes and then `text.to_bytes()`, as most formats do

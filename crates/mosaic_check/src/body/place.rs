@@ -24,7 +24,11 @@ pub(super) enum Use {
     /// `place += e`
     Change,
     /// `place.name(…)`, for a mutating function with this name.
-    Mutate(Symbol),
+    Mutate {
+        name: Symbol,
+        /// Whether it is one of the library after which a list has as many items as before.
+        keeps_count: bool,
+    },
     /// `&place`, for the parameter with this name.
     Lend(Symbol),
 }
@@ -538,7 +542,13 @@ impl<'a> Body<'_, 'a> {
                 if self.only_counts(of.ty)
                     && match path.last() {
                         Some(step) => matches!(step, PlaceStep::Index(_)),
-                        None => matches!(how, Use::Mutate(name) if name == "swap"),
+                        None => matches!(
+                            how,
+                            Use::Mutate {
+                                keeps_count: true,
+                                ..
+                            }
+                        ),
                     } =>
             {
                 self.steps_to(*of, whole, how, false, path, ty)

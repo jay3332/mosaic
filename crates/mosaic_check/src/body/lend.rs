@@ -133,25 +133,42 @@ impl<'a> Body<'_, 'a> {
     fn places_meet(&mut self, all: &[Lent]) -> bool {
         for (i, one) in all.iter().enumerate() {
             for other in &all[i + 1..] {
-                if !meet(one.outermost(), other.outermost()) {
-                    continue;
+                if meet(one.outermost(), other.outermost()) {
+                    self.lent_twice(one.read.span, other.read.span);
+                    return true;
                 }
-                let (first, second) = (one.read.span, other.read.span);
-                let texts = (self.c.text(first), self.c.text(second));
-                let message = if texts.0 == texts.1 {
-                    format!("`{}` is lent twice in one call", texts.0)
-                } else {
-                    format!("`{}` and `{}` may be the same place", texts.0, texts.1)
-                };
-                self.report(
-                    Diagnostic::error("lend.twice", second, message)
-                        .label(first, "lent here too")
-                        .note("change one after the other; two items change places with `xs.swap(i, j)`"),
-                );
-                return true;
             }
         }
         false
+    }
+
+    /// Reports a place among the arguments of a call that may be in the optional in which the place at `read` is.
+    pub(super) fn meets_lent(
+        &mut self,
+        optional: &Place,
+        read: Span,
+        lent: &[(usize, Option<Lent>)],
+    ) -> bool {
+        let mut lent = lent.iter().filter_map(|(_, lent)| lent.as_ref());
+        let Some(other) = lent.find(|lent| meet(optional, lent.outermost())) else {
+            return false;
+        };
+        self.lent_twice(read, other.read.span);
+        true
+    }
+
+    fn lent_twice(&mut self, first: Span, second: Span) {
+        let texts = (self.c.text(first), self.c.text(second));
+        let message = if texts.0 == texts.1 {
+            format!("`{}` is lent twice in one call", texts.0)
+        } else {
+            format!("`{}` and `{}` may be the same place", texts.0, texts.1)
+        };
+        self.report(
+            Diagnostic::error("lend.twice", second, message)
+                .label(first, "lent here too")
+                .note("change one after the other; two items change places with `xs.swap(i, j)`"),
+        );
     }
 
     /// Calls a function that has `mutating` parameters. `this` is what it is called on: a value, or a place that it changes
