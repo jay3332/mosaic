@@ -649,6 +649,9 @@ impl Parts<'_> {
         if let Some(theme) = &layer.theme {
             self.part(view, "theme", theme);
         }
+        if let Some((carry, _)) = &layer.carry {
+            self.part(view, "carry", carry);
+        }
         layer.gestures.iter().for_each(|usage| self.usage(usage));
     }
 }
@@ -736,6 +739,7 @@ fn describe(data: &EventData) -> String {
         EventData::Size(size) => format!("{} x {}", size.width, size.height),
         EventData::Scroll { offset, .. } => format!("to {}, {}", offset.x, offset.y),
         EventData::Drop(items) => format!("{} items", items.len()),
+        EventData::Carried(_) => "what a view carries".to_owned(),
         EventData::Text(text) => format!("{text:?}"),
     }
 }

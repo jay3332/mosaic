@@ -12,7 +12,7 @@ use crate::fill::{Filler, behind_border};
 use crate::geometry::{Geometry, When, blur_reach, grown};
 use crate::glyphs::{Drawn, Glyphs, paint_icon};
 use crate::look::Look;
-use crate::node::{Content, Flags, Node};
+use crate::node::{Content, Flags, NIL, Node};
 use crate::picture::{IconNode, ImageNode};
 use crate::place::{Place, overlap, thickness, to_px};
 use crate::present::RING;
@@ -88,6 +88,8 @@ pub(crate) struct Walk<'a> {
     /// Something around the node is turned or scaled.
     pub turned: bool,
     instead: Option<&'a dyn Instead>,
+    /// The view that is carried, if a picture of it stays in its old place, or [`NIL`].
+    pictured: u32,
     work: Vec<Step>,
     sorted: Vec<u32>,
 }
@@ -108,6 +110,8 @@ impl Scene {
         instead: Option<&dyn Instead>,
     ) {
         let layers: Vec<u32> = self.layers_in_order().collect();
+        let lifted = crate::input::lifted(self);
+        let pictured = crate::input::pictured(self).unwrap_or(NIL);
         let clip = area
             .intersect(&painter.clip_bounds())
             .intersect(&self.window.pixels());
@@ -135,6 +139,7 @@ impl Scene {
             old: &self.old,
             scale: self.window.scale,
             grid: self.grid,
+            still: NIL,
         };
         let mut walk = Walk {
             painter,
@@ -150,6 +155,7 @@ impl Scene {
             clip,
             turned: false,
             instead,
+            pictured,
             work: Vec::new(),
             sorted: Vec::new(),
         };
@@ -157,6 +163,9 @@ impl Scene {
         let window = self.window.pixels();
         for ix in layers {
             walk.layer(ix, window);
+        }
+        if let Some(ix) = lifted {
+            walk.tree(ix);
         }
         edit::paint_handles(&self.edit, painter, clip);
         painter.restore();
@@ -185,8 +194,8 @@ impl Walk<'_> {
                             inner,
                         });
                     }
-                    if !nodes[child].is_layer() {
-                        self.node(child, inner);
+                    if !nodes[child].is_apart() || child == self.pictured {
+                        self.child(child, inner);
                     }
                 }
                 Step::Sorted {
@@ -206,12 +215,21 @@ impl Walk<'_> {
                     } else if !more {
                         self.sorted.truncate(from as usize);
                     }
-                    self.node(child, inner);
+                    self.child(child, inner);
                 }
                 Step::Ring { node, edges, place } => self.ring(node, edges, place),
                 Step::End(end) => self.end(&end),
             }
         }
+    }
+
+    /// Paints a child where its parent has it, also one that is carried.
+    fn child(&mut self, ix: u32, from: Place) {
+        if ix == self.pictured {
+            self.geometry.still = ix;
+        }
+        self.node(ix, from);
+        self.geometry.still = NIL;
     }
 
     fn layer(&mut self, ix: u32, window: IRect) {
@@ -241,7 +259,7 @@ impl Walk<'_> {
             return;
         }
         self.filler.node = ix;
-        let look: &Look = &node.look;
+        let look: &Look = geometry.look(ix, When::Now);
         let pose = geometry.pose(ix, When::Now);
         let (place, edges) = geometry.step(from, node.rect(), pose.offset);
         let ink = grown(edges, node.over, geometry.scale);
@@ -527,9 +545,9 @@ impl Walk<'_> {
         let inner = self.geometry.inner(ix, place, When::Now);
         if node.has(Flags::HAS_Z) {
             let from = self.sorted.len();
-            let nodes = self.geometry.nodes;
+            let (nodes, pictured) = (self.geometry.nodes, self.pictured);
             self.sorted
-                .extend(list.iter().filter(|&&ix| !nodes[ix].is_layer()));
+                .extend((list.iter()).filter(|&&ix| !nodes[ix].is_apart() || ix == pictured));
             nodes.sort_by_z(&mut self.sorted[from..]);
             let to = self.sorted.len();
             if from < to {

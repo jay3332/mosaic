@@ -1,4 +1,4 @@
-//! `on key(k) if k.is(.enter) => …`: handlers with a condition, which use a key if it holds.
+//! `on key(k) if k.is(.enter) => …`: handlers with a condition, which use a key, or take what is carried, if it holds.
 
 use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{Const, Expr, ExprKind, LocalId, Stmt, StmtKind, Ty, TyId, TypeTable};
@@ -7,7 +7,7 @@ use mosaic_syntax::ast;
 use super::super::control::to_type;
 use super::super::instance::Waits;
 use super::super::{Body, VarKind};
-use super::handler::brings;
+use super::handler::{Handling, brings};
 use crate::checker::Checker;
 use crate::comps::EventSig;
 use crate::effects::EffectKind;
@@ -20,7 +20,7 @@ impl Checker<'_> {
             return;
         };
         let message = format!(
-            "`{}` can't have a condition: only a `key` is offered to others when it is false",
+            "`{}` can't have a condition: only a `key` or what is carried is offered to others when it is false",
             ast.event.name
         );
         let (cond, body) = (self.text(guard.span), self.text(ast.body.span));
@@ -52,10 +52,14 @@ impl<'a> Body<'_, 'a> {
         &mut self,
         event: &EventSig,
         types: &[TyId],
-        guarded: &[&'a ast::Handler],
-        last: Option<&'a ast::Handler>,
+        Handling {
+            guarded,
+            last,
+            is_asked,
+        }: Handling<'_, 'a>,
         span: Span,
     ) -> Expr {
+        let asks = is_asked.then(|| LocalId(types.len() as u32 - 1));
         for ty in types {
             self.temporary(*ty, span);
         }
@@ -63,7 +67,7 @@ impl<'a> Body<'_, 'a> {
         for &handler in guarded {
             let code = self.scoped(|b| {
                 let mut stmts = b.names_of_brought(event, types, handler);
-                stmts.push(b.guarded(event, types, handler));
+                stmts.push(b.guarded(event, types, asks, handler));
                 b.sequence(stmts, None, handler.span)
             });
             stmts.push(Stmt {
@@ -97,11 +101,12 @@ impl<'a> Body<'_, 'a> {
     ) -> Vec<Stmt> {
         self.frame().handler = Some(brings(event, types, Some(ast)));
         let mut stmts = Vec::new();
-        for (i, (name, ty)) in ast.params.iter().zip(types).enumerate() {
+        for (i, (param, ty)) in ast.params.iter().zip(types).enumerate() {
+            let name = param.name;
             if name.name == sym().underscore {
                 continue;
             }
-            let (var, local) = self.declare(*name, *ty, VarKind::LambdaParam);
+            let (var, local) = self.declare(name, *ty, VarKind::LambdaParam);
             self.vars[var].used |= ast.params.len() > types.len();
             let value = Expr::new(ExprKind::Local(LocalId(i as u32)), *ty, name.span);
             stmts.push(Stmt {
@@ -113,17 +118,32 @@ impl<'a> Body<'_, 'a> {
         stmts
     }
 
-    /// `if g { …; return true }`
-    fn guarded(&mut self, event: &EventSig, types: &[TyId], ast: &'a ast::Handler) -> Stmt {
+    /// `if g { …; return true }`. `asks` holds `true` if somebody only asks for the answer.
+    fn guarded(
+        &mut self,
+        event: &EventSig,
+        types: &[TyId],
+        asks: Option<LocalId>,
+        ast: &'a ast::Handler,
+    ) -> Stmt {
         let span = ast.span;
         let Some(guard) = &ast.guard else {
             let kind = StmtKind::Expr(self.void(span));
             return Stmt { kind, span };
         };
+        let from = self.frame().effects.len();
         let (condition, then, otherwise, before) = self.tested(&guard.cond, &ast.body);
+        if asks.is_some() {
+            let effects = self.frame().effects[from..].to_vec();
+            self.c.drop_conditions.push(effects);
+            self.asked_too_early(types, ast);
+        }
         self.frame().uses_key = true;
         let (then, end) = self.branch(&then, |b, block| {
-            let mut stmts = Vec::new();
+            let mut stmts: Vec<Stmt> = asks
+                .map(|asks| b.only_asked(asks, block.span))
+                .into_iter()
+                .collect();
             let waits = Waits::of(block);
             // A handler of a phase can't wait, which is said where it does.
             if (waits.waits || waits.spawns) && !b.in_phase() {
@@ -131,7 +151,7 @@ impl<'a> Body<'_, 'a> {
             } else {
                 let code = b.steps(block);
                 if code.ty == TypeTable::NEVER {
-                    return code;
+                    return b.sequence(stmts, Some(code), block.span);
                 }
                 let span = code.span;
                 let kind = StmtKind::Expr(code);
@@ -183,7 +203,8 @@ impl<'a> Body<'_, 'a> {
     }
 }
 
-fn answer(is_used: bool, span: Span) -> Expr {
+/// Whether a handler has used what the event brings.
+pub(super) fn answer(is_used: bool, span: Span) -> Expr {
     let value = ExprKind::Const(Const::Bool(is_used));
     Expr::new(value, TypeTable::BOOL, span)
 }

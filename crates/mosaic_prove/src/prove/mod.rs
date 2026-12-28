@@ -359,6 +359,8 @@ impl<'p> Prover<'p> {
         statement: &Code,
         speaks: &mut bool,
     ) -> bool {
+        let mut prover = self.assuming(self.assumed);
+        prover.only_proofs = true;
         let mut at_once = 1;
         while !is_about_states(self.program, &statement.expr) {
             let mut case = self.case(comp, givens, at_once);
@@ -370,7 +372,7 @@ impl<'p> Prover<'p> {
                 at_once = asked.needs;
                 continue;
             }
-            if self.prove(&mut case, &asked).is_ok() && !case.machine.scene.has_circle {
+            if prover.prove(&mut case, &asked).is_ok() && !case.machine.scene.has_circle {
                 *speaks = case.machine.speaks();
                 return true;
             }
@@ -379,8 +381,6 @@ impl<'p> Prover<'p> {
             }
             break;
         }
-        let mut prover = self.assuming(self.assumed);
-        prover.only_proofs = true;
         prover.statement(comp, givens, statement).is_proved()
     }
 
@@ -594,37 +594,41 @@ impl<'p> Prover<'p> {
         let mut steps = 0;
         let mut is_too_hard = false;
         let mut wrong = None;
-        // Many small questions are easier than a large one. Those that need all facts come last, as far as there is time.
-        let mut parts = parts_of(cx, &goal);
-        let end = cx.solver.facts_read() + FIRST_ROUND;
-        parts.retain(|part| {
-            let is_in_time = cx.solver.facts_read() < end;
-            match is_in_time.then(|| cx.prove_near(part)).flatten() {
-                Some(proof) => {
-                    steps += proof.len();
-                    false
-                }
-                None => true,
-            }
-        });
+        // Many small questions are easier than a large one. Each is asked with few facts first, and with all only if that isn't enough. Both
+        // have their own time, and when that is over, nothing is asked about the parts that are left.
         let most = self.options.steps.saturating_mul(HARD_PARTS);
-        let end = cx.solver.steps_taken().saturating_add(most);
-        for part in parts {
-            if cx.solver.steps_taken() >= end {
+        let (mut read, mut taken) = (0, 0);
+        for part in parts_of(cx, &goal) {
+            if read < FIRST_ROUND {
+                let before = cx.solver.facts_read();
+                let proof = cx.prove_near(&part);
+                read += cx.solver.facts_read() - before;
+                if let Some(proof) = proof {
+                    steps += proof.len();
+                    continue;
+                }
+            }
+            if taken >= most {
                 is_too_hard = true;
                 break;
             }
+            let before = cx.solver.steps_taken();
             if let Some(proof) = cx.prove_beside(&part) {
                 steps += proof.len();
-                continue;
-            }
-            match cx.prove_with_all(&part) {
-                Outcome::Unsat(proof) => steps += proof.len(),
-                Outcome::Unknown(_) => is_too_hard = true,
-                Outcome::Sat(model) => {
-                    wrong = Some(model);
-                    break;
+            } else {
+                match cx.prove_with_all(&part) {
+                    Outcome::Unsat(proof) => steps += proof.len(),
+                    Outcome::Unknown(_) => is_too_hard = true,
+                    Outcome::Sat(model) => {
+                        wrong = Some(model);
+                        break;
+                    }
                 }
+            }
+            taken += cx.solver.steps_taken() - before;
+            // Another part may still have an example, but there is no proof any more.
+            if is_too_hard && self.only_proofs {
+                break;
             }
         }
         let Some(model) = wrong else {

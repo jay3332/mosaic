@@ -12,7 +12,7 @@ use mosaic_js::css::{Css, Options, page};
 
 use super::browser;
 use super::program::{Made, WIDTHS};
-use super::shown::{Page, State, Views, script, takes_drops};
+use super::shown::{Page, State, Views, script};
 use super::trees::Rng;
 
 /// What a page needs besides its style sheet.
@@ -65,17 +65,8 @@ fn scene(page: &Page<'_>, sets_dark: bool, can_claim: bool, rng: &mut Rng) -> Sc
         all.map(|id| format!("{id},")).collect()
     };
     // Something is dragged over a view, or a gesture has claimed the press.
-    let dragged = if rng.chance(30) {
-        rng.below(page.shown.len())
-    } else {
-        usize::MAX
-    };
-    let is_target = page
-        .shown
-        .get(dragged)
-        .is_some_and(|shown| takes_drops(shown.node));
-    let over = if is_target {
-        dragged.to_string()
+    let targeted = if rng.chance(30) {
+        rng.below(page.shown.len()).to_string()
     } else {
         "null".into()
     };
@@ -86,7 +77,7 @@ fn scene(page: &Page<'_>, sets_dark: bool, can_claim: bool, rng: &mut Rng) -> Sc
     };
     let tabs = if rng.chance(40) { 1 + rng.below(4) } else { 0 };
     let orders = format!(
-        "{{width:{width},device:{device},less:{less},dark:{chosen},mouse:{mouse},over:{over},held:{held},tabs:{tabs},ends:{},disabled:[{}],selected:[{}],checked:[{}],slots:{}}}",
+        "{{width:{width},device:{device},less:{less},dark:{chosen},mouse:{mouse},targeted:{targeted},held:{held},tabs:{tabs},ends:{},disabled:[{}],selected:[{}],checked:[{}],slots:{}}}",
         rng.chance(50),
         flags(PropId::Disabled),
         flags(PropId::Selected),
@@ -200,6 +191,7 @@ fn states_look_as_if_written_down() {
                 ("pressed", Interaction::Pressed),
                 ("focused", Interaction::Focused),
                 ("visible", Interaction::FocusVisible),
+                ("targeted", Interaction::Targeted),
             ] {
                 for id in numbers(name) {
                     scene.state.facts[id as usize].insert(what);

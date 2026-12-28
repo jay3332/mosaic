@@ -5,7 +5,9 @@ use std::path::Path;
 
 use mosaic_abi::{Interaction, NodeKind, Role, Tristate};
 use mosaic_paint::{Pixmap, Renderer};
-use mosaic_scene::{Host, Input, Modifiers, NamedKey, NodeId, Point, Scene, Size, System};
+use mosaic_scene::{
+    DropItem, Host, Input, Modifiers, NamedKey, NodeId, Point, Scene, Size, Str, System,
+};
 
 use super::hands::{self, Act, Hands, Window};
 use super::text::{spoken, text};
@@ -13,7 +15,7 @@ use super::tree::{self, describe};
 use super::{
     At, Code, Look, Shown, Trap, busy, do_what_is_left, follow_test, leave_test, state, time,
 };
-use crate::abi::{Frame, List, Surroundings, TextRef, c_text};
+use crate::abi::{self, Frame, List, Opt, Surroundings, TextRef, c_text};
 use crate::core::{borrow, give_list, give_new};
 use crate::host::Program;
 use crate::runtime::{at_work, with};
@@ -437,6 +439,16 @@ pub(crate) extern "C" fn mos_test_text(view: u32, at: At) -> TextRef {
     give_new(&see(window_of(view), at, |scene| Ok(text(scene, None))))
 }
 
+/// `view.announced`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_announced(view: u32, at: At) -> *mut List<TextRef> {
+    let said = see(window_of(view), at, |scene| {
+        let said = scene.announced().iter();
+        Ok(said.map(|words| words.to_string()).collect::<Vec<_>>())
+    });
+    give_list(said.iter().map(|words| give_new(words)))
+}
+
 /// `view.spoken`
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_test_spoken(view: u32, at: At) -> *mut List<TextRef> {
@@ -526,6 +538,33 @@ pub(crate) unsafe extern "C" fn mos_test_shortcut(view: u32, text: TextRef, shif
     Rendered::hands(window_of(view), at, |hands| hands.shortcut(text, shift));
 }
 
+/// `view.press_text(…)`
+///
+/// # Safety
+/// `text` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_press_text(
+    view: u32,
+    text: TextRef,
+    shift: bool,
+    control: bool,
+    alt: bool,
+    meta: bool,
+    at: At,
+) {
+    // SAFETY: the caller promises it.
+    let text = unsafe { borrow(text) };
+    let modifiers = Modifiers {
+        shift,
+        control,
+        alt,
+        meta,
+    };
+    Rendered::hands(window_of(view), at, |hands| {
+        hands.press_text(text, modifiers)
+    });
+}
+
 /// `view.type(…)`
 ///
 /// # Safety
@@ -602,10 +641,18 @@ fn write(file: &Path, content: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&part, file)
 }
 
-/// `found.click()`
+/// `found.click(…)`: in the middle, or at a place in it if `is_at`.
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn mos_found_click(of: u32, at: At) {
-    touch(of, at, |hands, node| hands.click(node, 1));
+pub(crate) extern "C" fn mos_found_click(of: u32, is_at: bool, x: f64, y: f64, at: At) {
+    let spot = is_at.then(|| point(x, y));
+    touch(of, at, |hands, node| hands.click_at(node, spot));
+}
+
+/// `found.context_menu(…)`: at the same places.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_context_menu(of: u32, is_at: bool, x: f64, y: f64, at: At) {
+    let spot = is_at.then(|| point(x, y));
+    touch(of, at, |hands, node| hands.context_menu(node, spot));
 }
 
 /// `found.double_click()`
@@ -641,8 +688,34 @@ pub(crate) unsafe extern "C" fn mos_found_type(of: u32, text: TextRef, at: At) {
 
 /// `found.drag(…)`
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn mos_found_drag(of: u32, x: f64, y: f64, over: f64, at: At) {
-    touch(of, at, |hands, node| hands.drag(node, point(x, y), over));
+pub(crate) extern "C" fn mos_found_drag(of: u32, x: f64, y: f64, over: f64, to: Opt<u32>, at: At) {
+    let to = to.get().map(|to| found(*to, at).1);
+    touch(of, at, |hands, node| {
+        hands.drag(node, point(x, y), to, over)
+    });
+}
+
+/// `found.drop(…)`
+///
+/// # Safety
+/// `items` is a list of the program with the `DropItem`s of the library.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_found_drop(of: u32, items: *const List<abi::DropItem>, at: At) {
+    // SAFETY: the caller promises it.
+    let items: Vec<_> = unsafe { List::items(items) }
+        .iter()
+        .map(|item| match item.tag {
+            // SAFETY: the parts of an item are strings and lists of the program too.
+            0 => DropItem::Text(Str::new(unsafe { borrow(item.text) })),
+            _ => DropItem::File {
+                // SAFETY: as above.
+                name: Str::new(unsafe { borrow(item.text) }),
+                // SAFETY: as above.
+                data: unsafe { List::items(item.data) }.into(),
+            },
+        })
+        .collect();
+    touch(of, at, |hands, node| hands.drop(node, &items));
 }
 
 /// `found.scroll(…)`

@@ -35,12 +35,14 @@ pub(super) enum Claim {
     Scroll(NodeId),
     /// A view whose text is being selected.
     Text(NodeId),
+    /// A view that is carried. It hears nothing of that.
+    Carry,
 }
 
 impl Claim {
     pub fn view(self) -> Option<NodeId> {
         match self {
-            Self::Taken => None,
+            Self::Taken | Self::Carry => None,
             Self::Drag(id) | Self::Gesture(id) | Self::Scroll(id) | Self::Text(id) => Some(id),
         }
     }
@@ -84,6 +86,8 @@ pub(super) struct Press {
     pub stopped: bool,
     pub claim: Option<Claim>,
     drag: Option<Dragged>,
+    /// A finger on the window while something is kept: as a tap it puts that down.
+    puts_down: bool,
     /// Moving selects in this view.
     text: Option<NodeId>,
     /// The program has moved the focus itself.
@@ -129,6 +133,7 @@ impl Press {
             stopped: false,
             claim: None,
             drag: None,
+            puts_down: false,
             text: None,
             focused: false,
             layers: Vec::new(),
@@ -191,6 +196,9 @@ impl Scene {
             self.take_press(at, host);
         }
         self.input.by_press = true;
+        if self.is_kept() {
+            return self.press_for_kept(kind, id, button, now);
+        }
         self.close_hints();
         if kind == PointerKind::Mouse {
             self.input.hover.at = Some(now.position);
@@ -260,7 +268,13 @@ impl Scene {
         if kind == PointerKind::Touch {
             return;
         }
-        self.input.hover.at = Some(now.position);
+        let before = self.input.hover.at.replace(now.position);
+        if self.is_kept() {
+            if before != Some(now.position) {
+                self.carry_to(now.position);
+            }
+            return;
+        }
         self.update_hover(now.time);
         self.deliver(host);
         // Nothing changes the list while the program runs.
@@ -298,6 +312,15 @@ impl Scene {
         }
         press.track.add(now.time, now.position);
         press.now = now;
+        if press.claim == Some(Claim::Carry) {
+            // One that a finger has only held goes back.
+            let is_held = press.kind == PointerKind::Touch && !press.far;
+            self.carry_to(now.position);
+            self.let_carried_go(!is_held);
+            if is_held && !self.raise_first(at, EventId::LongPress) {
+                self.raise_first(at, EventId::ContextMenu);
+            }
+        }
         self.offer(at, EventId::PointerUp, host);
 
         // From here on nobody can claim it anymore.
@@ -307,12 +330,31 @@ impl Scene {
         self.deliver(host);
         self.let_go(&press, press.track.velocity(now.time));
         if !press.is_claimed() && !press.long && press.is_primary() {
-            self.tap(&press, host);
+            if !press.puts_down {
+                self.tap(&press, host);
+            } else if !press.stopped && self.is_kept() {
+                self.carry_to(now.position);
+                self.let_carried_go(true);
+            }
         }
         if kind != PointerKind::Touch {
             self.input.hover.at = Some(now.position);
         }
         self.update_hover(now.time);
+    }
+
+    /// A press while something is kept puts it down, and is for nothing else. A finger may scroll first.
+    fn press_for_kept(&mut self, kind: PointerKind, id: i32, button: Button, now: Moment) {
+        let mut press = Press::new(kind, id, button, now, self.path_at(now.position));
+        if kind == PointerKind::Touch {
+            press.puts_down = true;
+            press.stopped = self.hold_scrolls(&press.path);
+        } else {
+            press.claim = Some(Claim::Taken);
+            self.carry_to(now.position);
+            self.let_carried_go(true);
+        }
+        self.input.presses.push(press);
     }
 
     /// The system wants the pointer for itself, for example to switch to another window.
@@ -323,6 +365,9 @@ impl Scene {
     }
 
     fn take_press(&mut self, at: usize, host: &mut dyn Host) {
+        if self.input.presses[at].claim == Some(Claim::Carry) {
+            self.let_carried_go(false);
+        }
         self.claim_press(at, Claim::Taken);
         // Also from the one that had claimed it before.
         let press = self.input.presses.remove(at);
@@ -525,6 +570,7 @@ impl Scene {
                     edit::drag(self, ix, self.point_in(ix, now.position));
                 }
             }
+            Some(Claim::Carry) => self.carry_to(now.position),
             _ => self.tell_drag(at, DragPhase::Moved, host),
         }
     }
@@ -547,8 +593,18 @@ impl Scene {
             true => Point::new(-by.x, 0.0),
             false => Point::new(0.0, -by.y),
         };
+        let start = press.start;
+        let may_carry = press.is_primary()
+            && !press.puts_down
+            && !self.is_carrying()
+            && !self.is_path_off(&press.path);
+        let mut carried = None;
         let claim = press.path.chain().iter().find_map(|&id| {
             let ix = self.there(id)?;
+            carried = self.picked_by(ix, press.is_touch()).filter(|_| may_carry);
+            if carried.is_some() {
+                return Some(Claim::Carry);
+            }
             if press.drag.is_some_and(|drag| drag.view == id) {
                 return Some(Claim::Drag(id));
             }
@@ -563,8 +619,14 @@ impl Scene {
                 && let Some(ix) = self.nodes.find(id)
             {
                 self.input.presses[at].beyond = self.pulled_beyond(ix);
+                self.look_elsewhere();
             }
             self.claim_press(at, claim);
+            if let Some(ix) = carried {
+                let now = self.input.presses[at].now.position;
+                self.want_carry(self.nodes.id(ix), start);
+                self.carry_to(now);
+            }
         }
         let rest = 1.0 - least / far;
         Point::new(by.x * rest, by.y * rest)
@@ -713,7 +775,7 @@ impl Scene {
         }
         let mut now: Vec<NodeId> = Vec::new();
         for press in &self.input.presses {
-            if !press.is_primary() || self.is_path_off(&press.path) {
+            if !press.is_primary() || press.puts_down || self.is_path_off(&press.path) {
                 continue;
             }
             for &id in press.path.chain() {
@@ -748,7 +810,9 @@ impl Scene {
                     let node = &self.nodes[ix];
                     node.listens(EventId::LongPress)
                         || press.is_touch()
-                            && (node.listens(EventId::ContextMenu) || edit::is_text(self, ix))
+                            && (node.carried() != 0
+                                || node.listens(EventId::ContextMenu)
+                                || edit::is_text(self, ix))
                 })
             })
     }
@@ -761,6 +825,9 @@ impl Scene {
                 continue;
             }
             self.input.presses[at].waits = false;
+            if self.hold_carried(at) {
+                continue;
+            }
             let press = &self.input.presses[at];
             let handler = self.first(press, EventId::LongPress).or_else(|| {
                 let menu = press.is_touch().then_some(EventId::ContextMenu)?;
@@ -778,6 +845,22 @@ impl Scene {
                 || self.input.presses[at].is_touch() && self.raise_first(at, EventId::ContextMenu);
             self.input.presses[at].long |= handled;
         }
+    }
+
+    /// A finger that rests on a view with `carry` picks it up.
+    fn hold_carried(&mut self, at: usize) -> bool {
+        let press = &self.input.presses[at];
+        if !press.is_touch() || self.is_carrying() || self.is_path_off(&press.path) {
+            return false;
+        }
+        let mut chain = press.path.chain().iter().filter_map(|&id| self.there(id));
+        let Some(ix) = chain.find_map(|ix| self.picked_by(ix, false)) else {
+            return false;
+        };
+        let start = press.start;
+        self.claim_press(at, Claim::Carry);
+        self.want_carry(self.nodes.id(ix), start);
+        true
     }
 
     /// Closes layers for a press that hasn't ended.

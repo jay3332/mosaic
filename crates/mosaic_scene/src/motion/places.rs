@@ -7,7 +7,7 @@ use mosaic_paint::{Affine, Point as PxPoint, Rect as PxRect};
 use super::flight::{Flight, Leg};
 use crate::geometry::When;
 use crate::node::{Extra, Flags, NIL};
-use crate::{Motion, NodeId, Scene, Str, Value};
+use crate::{Motion, NodeId, Point, Scene, Str, Value};
 
 /// A movement by less than this isn't one, in px.
 const LEAST: f32 = 0.01;
@@ -102,15 +102,18 @@ impl Scene {
 /// from there.
 pub(super) fn start_shifts(scene: &mut Scene) {
     let now = scene.now;
+    let settling = std::mem::take(&mut scene.motion.settling);
     for (id, scrolled) in std::mem::take(&mut scene.motion.parents) {
         let Some(parent) = scene.nodes.find_any(id) else {
             continue;
         };
         scene.nodes[parent].clear(Flags::REORDERED);
+        let settles = settling.contains(&id);
         for at in 0..scene.nodes.children(parent).len() {
             let ix = scene.nodes.children(parent)[at];
             let node = &scene.nodes[ix];
-            if !node.has(Flags::ANIMATED)
+            if !(node.has(Flags::ANIMATED) || settles)
+                || node.is_lifted()
                 || node.any(Flags::FRESH.and(Flags::LEAVING))
                 || node.is_layer()
                 || node.cache.is_hidden()
@@ -123,7 +126,10 @@ pub(super) fn start_shifts(scene: &mut Scene) {
             if by.iter().all(|by| by.abs() < LEAST) {
                 continue;
             }
-            let motion = scene.motion_of(ix, Part::Place);
+            let motion = match scene.motion_of(ix, Part::Place) {
+                Motion::Instant if settles => scene.motion.settle,
+                motion => motion,
+            };
             let old = super::moving(scene, ix).and_then(|moving| moving.shift.as_ref());
             let moment = old.map(|old| old.flight.moment(now));
             let mut legs = by.map(|by| Leg::new(by, 0.0, 0.0));
@@ -143,6 +149,38 @@ pub(super) fn start_shifts(scene: &mut Scene) {
             }
             super::apply(scene, ix);
         }
+    }
+}
+
+/// Lets a node that somebody has moved go to its place, from so far away. False if that takes no time.
+pub(crate) fn bring_back(scene: &mut Scene, ix: u32, by: Point) -> bool {
+    if scene.motion.still || scene.reduced_motion {
+        return false;
+    }
+    let motion = match scene.motion_of(ix, Part::Place) {
+        Motion::Instant => scene.motion.settle,
+        motion => motion,
+    };
+    let mut legs = [by.x, by.y].map(|by| Leg::new(by, 0.0, 0.0));
+    let flight = Flight::new(&motion, 0.0, scene.now, &mut legs);
+    if flight.is_over(scene.now) {
+        return false;
+    }
+    super::start(scene, ix).shift = Some(Shift { legs, flight });
+    super::apply(scene, ix);
+    true
+}
+
+/// Whether a node is on its way to its place.
+pub(crate) fn is_on_its_way(scene: &Scene, ix: u32) -> bool {
+    super::moving(scene, ix).is_some_and(|moving| moving.shift.is_some())
+}
+
+/// Ends the way of a node to its place, because somebody moves it now.
+pub(crate) fn stop_shift(scene: &mut Scene, ix: u32) {
+    if is_on_its_way(scene, ix) {
+        super::start(scene, ix).shift = None;
+        super::apply(scene, ix);
     }
 }
 

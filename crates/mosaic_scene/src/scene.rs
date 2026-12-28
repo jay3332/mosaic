@@ -477,7 +477,7 @@ impl Scene {
         access::changed(self, ix);
         self.note_reorder(ix, 0.0);
         let node = &mut self.nodes[ix];
-        if node.has(Flags::HAS_LEAVING) {
+        if node.has(Flags::HAS_LEAVING) || node.children.has_others_for_layout() {
             node.set(Flags::LIST_CHANGED);
         }
         match node.kind {
@@ -510,7 +510,8 @@ impl Scene {
         if ix == self.root {
             return;
         }
-        if crate::motion::leave(self, ix) {
+        let is_let_go = crate::input::is_being_dropped(self, ix);
+        if crate::motion::leave(self, ix, is_let_go) {
             access::changed(self, ix);
         } else {
             self.remove_now(ix);
@@ -838,9 +839,11 @@ impl Scene {
             extra: node.extra().copied(),
             stuck: node.stuck(),
             scrolled: node.scroll().map_or((0, 0), |s| s.pixels(scale)),
-            layer: node
-                .layer()
-                .map_or((Point::default(), true), |l| (l.at, l.open)),
+            layer: match (node.layer(), node.lift()) {
+                (Some(layer), _) => (layer.at, layer.open),
+                (None, Some(lift)) => (lift.at, true),
+                (None, None) => (Point::default(), true),
+            },
             mirrored: node.is_mirrored(),
         };
         self.old.insert(ix, old);
@@ -853,11 +856,12 @@ impl Scene {
             old: &self.old,
             scale: self.window.scale,
             grid: self.grid,
+            still: NIL,
         }
     }
 
     /// Adds what a node covers on the screen now to what has to be painted.
-    fn damage_now(&mut self, ix: u32) {
+    pub(crate) fn damage_now(&mut self, ix: u32) {
         if self.damage.is_all() || self.nodes[ix].has(Flags::FRESH) {
             return;
         }

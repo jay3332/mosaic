@@ -48,10 +48,21 @@ export extend<T> List<T> {
   mutating func append(other: List<T>) { self = concat(other) }
   /// Takes out the items that `test` accepts.
   mutating func remove_where(test: (T) -> bool) { self = filter(x => !test(x)) }
-  /// Moves an item to another position.
-  mutating func move(from: int, to: int) {
-    let item = remove(at: from)
-    insert(item, at: to)
+  /// Puts an item in front of `before`, or at the end if there is none. `by` says which items are the same one, such as `t => t.id`: those that
+  /// are `item` go away, so that it is there once. If `before` is `item` itself, it stays in its place. This is what `on drop` needs:
+  /// `on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)`.
+  mutating func place<K: Equatable>(item: T, before: T?, by: (T) -> K) {
+    let own = by(item)
+    let next = before.map(by)
+    var at: int? = none
+    var rest: List<T> = []
+    for x in self {
+      let key = by(x)
+      if at == none && next == key { at = rest.count }
+      if key != own { rest.push(x) }
+    }
+    rest.insert(item, at: at ?? rest.count)
+    self = rest
   }
   /// Exchanges the items at the positions `i` and `j`. Stops when there is none at one of them.
   mutating func swap(i: int, j: int) {

@@ -215,12 +215,14 @@ impl<'a> Checker<'a> {
                 Handling {
                     guarded: &guarded,
                     last,
+                    is_asked: false,
                 }
             } else {
                 self.guard_of_other(handler);
+                self.no_types_here(handler);
                 Handling {
-                    guarded: &[],
                     last: Some(handler),
+                    ..Handling::default()
                 }
             };
             if let Some(first) = names.iter().find(|n| n.name == name.name) {

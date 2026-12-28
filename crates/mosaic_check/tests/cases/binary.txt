@@ -113,3 +113,9 @@ const right: int = size<Two<Kind, Point>>() + size<Two<Two<Kind, int>, Point>>()
 const text: int = size<Two<Kind, string>>()
 const name: int = size<Named<Kind>>()
 const inner: int = size<Two<Point, Two<Kind, List<int>>>>()
+>> binary.type 10:19 `size`: a `Two<Kind, string>` has no fixed size in bytes, because `second` is a `string`
+>>   note: write the number of its bytes and then `text.to_bytes()`, as most formats do
+>> binary.type 11:19 `size`: a `Named<Kind>` has no fixed size in bytes, because `name` is a `string`
+>>   note: write the number of its bytes and then `text.to_bytes()`, as most formats do
+>> binary.type 12:20 `size`: a `Two<Point, Two<Kind, List<int>>>` has no fixed size in bytes, because `second.second` is a `List<int>`
+>>   note: write how many there are and then `encode_items(…)`, and read them with `items` of a `Reader`

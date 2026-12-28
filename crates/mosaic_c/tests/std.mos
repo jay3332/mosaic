@@ -115,7 +115,7 @@ func behind_key(rows: Map<string, Row>, key: string, n: int) -> (Map<string, Row
 func inserted(xs: List<string>, x: string, i: int) -> List<string> { var ys = xs; ys.insert(x, at: i); return ys }
 func removed(xs: List<string>, i: int) -> (string, List<string>) { var ys = xs; let x = ys.remove(at: i); return (x, ys) }
 func popped(xs: List<Row>) -> (Row?, int) { var ys = xs; let x = ys.pop(); return (x, ys.count) }
-func moved(xs: List<int>, a: int, b: int) -> List<int> { var ys = xs; ys.move(from: a, to: b); return ys }
+func moved(xs: List<int>, a: int, b: int) -> List<int> { var ys = xs; ys.place(xs[a], before: xs.get(b), by: x => x); return ys }
 func sorted_rows(rows: List<Row>) -> (List<Row>, List<Row>) = (rows.sorted(by: r => r.n), rows.sorted(by: r => r.name))
 func sorted_floats(xs: List<float>) -> List<float> = xs.sorted()
 func mapped(xs: List<int>, k: int) -> List<string> = xs.map(x => x.modulo(10) + k.modulo(7)).filter(x => x % 2 == 0).map(x => "n$x")

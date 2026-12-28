@@ -345,8 +345,9 @@ fn rest() -> Look {
 }
 
 /// Called when the program removes a node. True if it stays on the screen for now: then this function has set
-/// [`Flags::LEAVING`] for it and everything in it.
-pub(crate) fn leave(scene: &mut Scene, ix: u32) -> bool {
+/// [`Flags::LEAVING`] for it and everything in it. With `is_let_go` it does so without `exit` too: somebody has just let
+/// go of it.
+pub(crate) fn leave(scene: &mut Scene, ix: u32, is_let_go: bool) -> bool {
     let id = scene.nodes.id(ix);
     let node = &scene.nodes[ix];
     let quiet = scene.motion.quiet && !scene.motion.dropped.contains(&id);
@@ -355,7 +356,7 @@ pub(crate) fn leave(scene: &mut Scene, ix: u32) -> bool {
         return false;
     }
     let goes = scene.that_go(ix);
-    if goes.is_empty() {
+    if goes.is_empty() && !is_let_go {
         return false;
     }
     places::note_shared(scene, &goes);
@@ -364,7 +365,7 @@ pub(crate) fn leave(scene: &mut Scene, ix: u32) -> bool {
             .way(at, PropId::Exit)
             .is_some_and(|way| at == ix || way.with_parent)
     };
-    if !goes.iter().any(shows) {
+    if !goes.iter().any(shows) && !is_let_go {
         return false;
     }
     let mut work = vec![ix];
@@ -405,7 +406,7 @@ pub(crate) fn start_exits(scene: &mut Scene) {
             // It is a part of that now, which shows what it has `with_parent` for.
             continue;
         }
-        if let Some(until) = go_out(scene, ix) {
+        if let Some(until) = go_out(scene, ix).or_else(|| fade_out(scene, ix)) {
             let is_out = match super::moving(scene, ix).and_then(|moving| moving.going.as_ref()) {
                 // The program places these, and doesn't know of it anymore.
                 Some(going) => {
@@ -446,6 +447,21 @@ fn go_out(scene: &mut Scene, top: u32) -> Option<f64> {
         super::apply(scene, ix);
     }
     until
+}
+
+/// Lets a view disappear that was let go somewhere, and has no `exit` of its own.
+fn fade_out(scene: &mut Scene, ix: u32) -> Option<f64> {
+    if !scene.nodes[ix].is_lifted() || scene.motion.still {
+        return None;
+    }
+    let mut far = HOME;
+    far[0] = 0.0;
+    let motion = (Motions::from(scene.motion.settle), 0.0);
+    let going = Going::new(rest(), far, motion, Repeat::Once, scene.now);
+    let until = going.end();
+    super::start(scene, ix).going = Some(going);
+    super::apply(scene, ix);
+    Some(until)
 }
 
 /// Starts what moves forever and didn't because of the setting for less motion.
@@ -500,7 +516,10 @@ fn come(scene: &mut Scene, ix: u32) {
         }
         return super::apply(scene, ix);
     }
+    // One that takes the place of a view that was let go is there already.
+    let is_lifted = scene.nodes[ix].is_lifted();
     let way = scene.way(ix, PropId::Enter);
+    let way = way.filter(|way| !is_lifted || way.repeats != Repeat::Once);
     let going = match (resumes, way) {
         (Some(from), way) => {
             let before = super::moving(scene, ix).and_then(|moving| moving.going.as_ref());

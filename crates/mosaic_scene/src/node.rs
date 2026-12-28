@@ -17,7 +17,7 @@ use crate::picture::{IconNode, ImageNode};
 use crate::scroll::ScrollNode;
 use crate::sort::sort_by;
 use crate::text::{SpanNode, TextNode};
-use crate::{Point, Size, Value};
+use crate::{Point, Size, Takes, Value};
 
 /// Names a node. Never names another one later: after the node is gone, everything done with its id is ignored.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -136,8 +136,11 @@ pub(crate) mod dirty {
     pub const ALL: u8 = (1 << 6) - 1;
 }
 
+/// The bit in [`Node::state`] of a node that is lifted out of the tree. No [`Interaction`] has it.
+pub(crate) const LIFTED: u16 = 1 << 15;
+
 /// The bit of an [`Interaction`] in [`Node::state`].
-pub(crate) const fn bit(what: Interaction) -> u8 {
+pub(crate) const fn bit(what: Interaction) -> u16 {
     1 << what as u8
 }
 
@@ -183,6 +186,32 @@ pub(crate) struct Own {
     /// For an item of a lazy container that is far from the others that exist: where it stands, from where the first of
     /// those does.
     pub apart: Option<f32>,
+    /// What it carries, what it takes, and where it is while it is carried.
+    pub carry: Option<Box<Carries>>,
+}
+
+/// What a node has to do with carrying.
+#[derive(Default)]
+pub(crate) struct Carries {
+    /// The number of the type that it carries, 0 for nothing.
+    pub number: i32,
+    /// What it takes.
+    pub drops: Box<[Takes]>,
+    /// It is lifted out of the tree.
+    pub lift: Option<Lift>,
+}
+
+/// Where a node is that is lifted out of the tree: in front of everything, and cut by nothing.
+#[derive(Clone, Debug)]
+pub(crate) struct Lift {
+    /// Its corner in the window, before its own offsets, in px.
+    pub at: Point,
+    /// How what it was in scaled it.
+    pub scale: f32,
+    /// The same for turns, in degrees.
+    pub rotate: f32,
+    /// How it looked before, for the picture that stays in its old place.
+    pub look: Rc<Look>,
 }
 
 /// Someone who wants to know the size of a node.
@@ -345,15 +374,25 @@ impl Children {
 
     /// Sets what layout works with, if that isn't all.
     pub fn set_staying(&mut self, staying: Option<Vec<u32>>) {
-        if let Some(kids) = &mut self.0 {
-            kids.staying = staying;
+        if staying.is_some() {
+            // One without children can have room for something that is carried.
+            self.0.get_or_insert_default().staying = staying;
+        } else if let Some(kids) = &mut self.0 {
+            kids.staying = None;
         }
+    }
+
+    /// Whether layout works with other children than all of them.
+    pub fn has_others_for_layout(&self) -> bool {
+        self.0.as_ref().is_some_and(|kids| kids.staying.is_some())
     }
 
     /// The same, and gives what was set before.
     pub fn replace_staying(&mut self, staying: Option<Vec<u32>>) -> Option<Vec<u32>> {
-        let kids = self.0.as_mut()?;
-        std::mem::replace(&mut kids.staying, staying)
+        match staying {
+            Some(list) => self.0.get_or_insert_default().staying.replace(list),
+            None => self.0.as_mut()?.staying.take(),
+        }
     }
 
     pub fn order(&self) -> (Order, f32) {
@@ -384,7 +423,7 @@ pub(crate) struct Node {
     pub rules: u32,
     pub kind: NodeKind,
     /// One bit per [`Interaction`].
-    pub state: u8,
+    pub state: u16,
     /// See [`dirty`].
     pub dirty: u8,
     /// Whose tokens it uses, in `Scene::themes`.
@@ -444,6 +483,43 @@ impl Node {
 
     pub fn is(&self, what: Interaction) -> bool {
         self.state & bit(what) != 0
+    }
+
+    /// Whether it is lifted out of the tree. The program still has it where it was.
+    pub fn is_lifted(&self) -> bool {
+        self.state & LIFTED != 0
+    }
+
+    pub fn lift(&self) -> Option<&Lift> {
+        self.own.as_ref()?.carry.as_ref()?.lift.as_ref()
+    }
+
+    /// Lifts it out of the tree, or puts it back.
+    pub fn set_lift(&mut self, lift: Option<Lift>) {
+        self.state = match lift {
+            Some(_) => self.state | LIFTED,
+            None => self.state & !LIFTED,
+        };
+        if lift.is_some() || self.lift().is_some() {
+            self.own().carry.get_or_insert_default().lift = lift;
+        }
+    }
+
+    /// Whether it isn't painted with what it is in: a layer, or a view that is carried.
+    pub fn is_apart(&self) -> bool {
+        self.is_layer() || self.is_lifted()
+    }
+
+    /// The number of what it carries, 0 for nothing.
+    pub fn carried(&self) -> i32 {
+        let carries = self.own.as_ref().and_then(|own| own.carry.as_ref());
+        carries.map_or(0, |carries| carries.number)
+    }
+
+    /// What it takes, if the program said so with [`Scene::set_drops`](crate::Scene::set_drops).
+    pub fn takes(&self) -> &[Takes] {
+        let carries = self.own.as_ref().and_then(|own| own.carry.as_ref());
+        carries.map_or(&[], |carries| &carries.drops)
     }
 
     pub fn own_theme(&self) -> Option<u8> {
@@ -728,10 +804,10 @@ impl Nodes {
         self[ix].children.as_slice()
     }
 
-    /// The children of a node that are painted inside of it: all but layers.
+    /// The children of a node that are painted inside of it: all but layers and what is carried.
     pub fn inside(&self, ix: u32) -> impl Iterator<Item = u32> + '_ {
         let children = self.children(ix).iter().copied();
-        children.filter(|&child| !self[child].is_layer())
+        children.filter(|&child| !self[child].is_apart())
     }
 
     /// Whether a node is a box with nothing in it but its color, like the filled part of a progress bar. In a terminal

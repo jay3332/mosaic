@@ -2,11 +2,11 @@
 
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_scene::{
-    Button, Host, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction, PointerKind,
-    Scene, Size, Str, Value,
+    Button, DropItem, Host, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction,
+    PointerKind, Scene, Size, Str, Value,
 };
 
-use super::tree::{has_place, visible_part};
+use super::tree::{has_place, place, visible_part};
 use super::{can_focus, describe, is_there};
 use crate::intrinsics::clusters;
 use crate::{Code, Trap};
@@ -97,8 +97,13 @@ fn distance(at: f32, size: f32, room: f32) -> f32 {
     }
 }
 
-/// Where the mouse goes to be on a view: the middle of the part that can be seen.
-pub(crate) fn reach(window: &mut dyn Window, node: NodeId) -> Result<Point, Trap> {
+/// Where the mouse goes to be on a view: the middle of the part that can be seen, or a place that counts from the start and the
+/// top of its box.
+pub(crate) fn reach(
+    window: &mut dyn Window,
+    node: NodeId,
+    spot: Option<Point>,
+) -> Result<Point, Trap> {
     reveal(window, node)?;
     let scene = window.scene()?;
     if !has_place(scene, node) {
@@ -113,6 +118,9 @@ pub(crate) fn reach(window: &mut dyn Window, node: NodeId) -> Result<Point, Trap
         };
         return Err(gone(scene, node, why));
     };
+    if let Some(spot) = spot {
+        return reach_spot(scene, node, spot);
+    }
     let point = |x: f32, y: f32| Point::new(at.x + size.width * x, at.y + size.height * y);
     let middle = point(0.5, 0.5);
     let hit = scene.view_at(middle);
@@ -134,6 +142,40 @@ pub(crate) fn reach(window: &mut dyn Window, node: NodeId) -> Result<Point, Trap
         node,
         &format!("can't be reached: at its middle is {what}"),
     ))
+}
+
+/// Where a place in a view is, of which a part can be seen.
+fn reach_spot(scene: &Scene, node: NodeId, spot: Point) -> Result<Point, Trap> {
+    let name_of_spot = format!("{}px, {}px", spot.x, spot.y);
+    let at = place_of(scene, node, spot).filter(|at| !has_moved_away(scene, node, *at));
+    let Some(at) = at else {
+        return Err(gone(
+            scene,
+            node,
+            &format!("can't be seen at {name_of_spot}"),
+        ));
+    };
+    let hit = scene.view_at(at);
+    if is_in(scene, hit, node) {
+        return Ok(at);
+    }
+    let what = hit.map_or_else(|| "nothing".to_owned(), |hit| name(scene, hit));
+    Err(gone(
+        scene,
+        node,
+        &format!("can't be reached: at {name_of_spot} is {what}"),
+    ))
+}
+
+/// The point of the window for a place that counts from the start and the top of a view.
+fn place_of(scene: &Scene, node: NodeId, spot: Point) -> Option<Point> {
+    let (corner, size) = place(scene, node)?;
+    let x = if scene.is_rtl_in(node) {
+        size.width - spot.x
+    } else {
+        spot.x
+    };
+    Some(Point::new(corner.x + x, corner.y + spot.y))
 }
 
 /// Whether what was hit is a view or something in it. What is in a layer isn't in the view that the layer belongs to.
@@ -181,6 +223,16 @@ pub(crate) fn name(scene: &Scene, node: NodeId) -> String {
     format!("the {role}{label}")
 }
 
+/// The key for a text, and what it types by itself.
+fn key_that_types(text: &str) -> (NamedKey, &str) {
+    match text {
+        "\n" | "\r\n" | "\r" => (NamedKey::Enter, ""),
+        "\t" => (NamedKey::Tab, ""),
+        " " => (NamedKey::Space, " "),
+        _ => (NamedKey::Character, text),
+    }
+}
+
 /// A mouse and a keyboard.
 pub(crate) struct Hands<'w> {
     window: &'w mut dyn Window,
@@ -192,6 +244,15 @@ impl<'w> Hands<'w> {
     }
 
     fn mouse(&mut self, action: PointerAction, position: Point) -> Result<(), Trap> {
+        self.mouse_button(action, position, Button::Primary)
+    }
+
+    fn mouse_button(
+        &mut self,
+        action: PointerAction,
+        position: Point,
+        button: Button,
+    ) -> Result<(), Trap> {
         let is_down = action == PointerAction::Down;
         self.window.act(&mut |scene, host, time| {
             let input = Input::Pointer {
@@ -200,7 +261,7 @@ impl<'w> Hands<'w> {
                 position,
                 kind: PointerKind::Mouse,
                 id: 0,
-                button: Button::Primary,
+                button,
                 pressure: if is_down { 1.0 } else { 0.0 },
                 modifiers: Modifiers::default(),
             };
@@ -209,17 +270,31 @@ impl<'w> Hands<'w> {
     }
 
     /// Puts the mouse on a view.
+    pub fn hover(&mut self, node: NodeId) -> Result<Point, Trap> {
+        self.go_to(node, None)
+    }
+
+    /// Puts the mouse on a view, or on a place in it.
     ///
     /// Something that the mouse was on before can be smaller without it, and then the view moves. The mouse goes after it, as that
     /// of a person does.
-    pub fn hover(&mut self, node: NodeId) -> Result<Point, Trap> {
-        let mut at = reach(self.window, node)?;
+    fn go_to(&mut self, node: NodeId, spot: Option<Point>) -> Result<Point, Trap> {
+        let mut at = reach(self.window, node, spot)?;
         self.mouse(PointerAction::Move, at)?;
         for _ in 0..FOLLOWS {
-            if !has_moved_away(self.window.scene()?, node, at) {
+            let scene = self.window.scene()?;
+            let has_moved = match spot {
+                Some(spot) => {
+                    has_place(scene, node)
+                        && visible_part(scene, node).is_some()
+                        && place_of(scene, node, spot) != Some(at)
+                }
+                None => has_moved_away(scene, node, at),
+            };
+            if !has_moved {
                 break;
             }
-            at = reach(self.window, node)?;
+            at = reach(self.window, node, spot)?;
             self.mouse(PointerAction::Move, at)?;
         }
         Ok(at)
@@ -227,10 +302,30 @@ impl<'w> Hands<'w> {
 
     /// Clicks a view this many times.
     pub fn click(&mut self, node: NodeId, times: u8) -> Result<(), Trap> {
-        let at = self.hover(node)?;
+        self.press_button(node, None, Button::Primary, times)
+    }
+
+    /// Clicks a view in the middle, or at a place that counts from its start and its top.
+    pub fn click_at(&mut self, node: NodeId, spot: Option<Point>) -> Result<(), Trap> {
+        self.press_button(node, spot, Button::Primary, 1)
+    }
+
+    /// Presses the secondary button at the same places.
+    pub fn context_menu(&mut self, node: NodeId, spot: Option<Point>) -> Result<(), Trap> {
+        self.press_button(node, spot, Button::Secondary, 1)
+    }
+
+    fn press_button(
+        &mut self,
+        node: NodeId,
+        spot: Option<Point>,
+        button: Button,
+        times: u8,
+    ) -> Result<(), Trap> {
+        let at = self.go_to(node, spot)?;
         for _ in 0..times {
-            self.mouse(PointerAction::Down, at)?;
-            self.mouse(PointerAction::Up, at)?;
+            self.mouse_button(PointerAction::Down, at, button)?;
+            self.mouse_button(PointerAction::Up, at, button)?;
         }
         Ok(())
     }
@@ -241,10 +336,32 @@ impl<'w> Hands<'w> {
         Ok(Point::new(if is_mirrored { -by.x } else { by.x }, by.y))
     }
 
-    /// Drags a view. This takes `over` ms in even steps, the last of them when the time is over.
-    pub fn drag(&mut self, node: NodeId, by: Point, over: f64) -> Result<(), Trap> {
+    /// Drags a view by a distance, or to another view and then on by the distance. This takes `over` ms in even steps, the last of
+    /// them when the time is over.
+    pub fn drag(
+        &mut self,
+        node: NodeId,
+        by: Point,
+        to: Option<NodeId>,
+        over: f64,
+    ) -> Result<(), Trap> {
+        if let Some(to) = to {
+            reveal(self.window, to)?;
+        }
         let from = self.hover(node)?;
-        let by = self.movement(node, by)?;
+        let mut by = self.movement(node, by)?;
+        if let Some(to) = to {
+            let scene = self.window.scene()?;
+            let Some((at, size)) = visible_part(scene, to) else {
+                return Err(gone(
+                    scene,
+                    to,
+                    "can't be seen, so nothing can be dragged there",
+                ));
+            };
+            by.x += at.x + size.width * 0.5 - from.x;
+            by.y += at.y + size.height * 0.5 - from.y;
+        }
         self.mouse(PointerAction::Down, from)?;
         let takes_time = over > 0.0;
         let steps = match takes_time {
@@ -261,6 +378,18 @@ impl<'w> Hands<'w> {
             self.mouse(PointerAction::Move, at)?;
         }
         self.mouse(PointerAction::Up, at)
+    }
+
+    /// Drops something from another program onto a view.
+    pub fn drop(&mut self, node: NodeId, items: &[DropItem]) -> Result<(), Trap> {
+        let position = self.hover(node)?;
+        self.window.act(&mut |scene, host, _| {
+            scene.input(Input::DragOver(Some(position)), host);
+        })?;
+        self.window.act(&mut |scene, host, _| {
+            let items = items.to_vec();
+            scene.input(Input::Drop { position, items }, host);
+        })
     }
 
     /// Turns the wheel over a view.
@@ -303,7 +432,7 @@ impl<'w> Hands<'w> {
     pub fn hold(&mut self, named: NamedKey, text: &str, modifiers: Modifiers) -> Result<(), Trap> {
         // The platform of tests isn't one of Apple's.
         let command = modifiers.control;
-        let types = !(text.is_empty() || command || modifiers.meta);
+        let types = !(text.is_empty() || command || modifiers.meta || modifiers.alt);
         self.window.act(&mut |scene, host, time| {
             let key = Key {
                 named,
@@ -336,34 +465,25 @@ impl<'w> Hands<'w> {
 
     /// Presses the key that types a text together with the shortcut key.
     pub fn shortcut(&mut self, text: &str, shift: bool) -> Result<(), Trap> {
-        // A letter is a capital one then.
-        let capital = shift.then(|| text.to_uppercase());
-        let text = capital.as_deref().unwrap_or(text);
-        let named = if text == " " {
-            NamedKey::Space
-        } else {
-            NamedKey::Character
+        let modifiers = Modifiers {
+            control: true,
+            shift,
+            ..Modifiers::default()
         };
-        self.press(
-            named,
-            text,
-            Modifiers {
-                control: true,
-                shift,
-                ..Modifiers::default()
-            },
-        )
+        self.press_text(text, modifiers)
+    }
+
+    /// Presses the key that types a text. With Shift, a letter is a capital one.
+    pub fn press_text(&mut self, text: &str, modifiers: Modifiers) -> Result<(), Trap> {
+        let capital = modifiers.shift.then(|| text.to_uppercase());
+        let (named, types) = key_that_types(capital.as_deref().unwrap_or(text));
+        self.press(named, types, modifiers)
     }
 
     /// Types a text into whatever has the focus.
     pub fn type_text(&mut self, text: &str) -> Result<(), Trap> {
         for cluster in clusters(text) {
-            let (named, types) = match cluster {
-                "\n" | "\r\n" | "\r" => (NamedKey::Enter, ""),
-                "\t" => (NamedKey::Tab, ""),
-                " " => (NamedKey::Space, " "),
-                _ => (NamedKey::Character, cluster),
-            };
+            let (named, types) = key_that_types(cluster);
             self.press(named, types, Modifiers::default())?;
         }
         Ok(())

@@ -213,7 +213,10 @@ fn advance(clock: *const Inst, by: f64) -> Result<(), Trap> {
 /// The windows that go by a clock, have motion that takes time, and are what `is_wanted` says.
 fn moving_by(clock: *const Inst, is_wanted: impl Fn(&Scene) -> bool) -> Vec<usize> {
     let count = state(|state| state.windows.len());
-    let moving = (0..count).filter(|window| state(|state| state.windows[*window].is_moving));
+    let moving = (0..count).filter(|window| {
+        state(|state| state.windows[*window].is_moving)
+            || at_work(*window, |scene| scene.scrolls_at_edge())
+    });
     moving
         .filter(|window| at_work(*window, |scene| is_wanted(scene)) && clock_of(*window) == clock)
         .collect()

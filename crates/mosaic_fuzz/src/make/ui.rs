@@ -668,7 +668,7 @@ impl Gen {
                     0.0, 1.0, 5.0, 10.0, 15.0, 20.0, 50.0, 100.0, 1000.0,
                 ])))
             }
-            6 => Some(Action::Press(*self.rng.pick(KEYS))),
+            6 => Some(Action::Press(self.rng.pick(KEYS))),
             _ => {
                 let width = f64::from(self.rng.below(12) as u32 * 100 + 200);
                 Some(Action::Resize(width, 700.0))

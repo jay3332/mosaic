@@ -146,6 +146,7 @@ const PLACED: &[&str] = &[
     "crates/mosaic_js/tests/programs/sizes.mos",
     "crates/mosaic_interp/tests/library/own_parts.mos",
     "crates/mosaic_interp/tests/library/scroll_places.mos",
+    "crates/mosaic_interp/tests/library/pressed_at.mos",
     "crates/mosaic_interp/tests/library/page_scroll.mos",
 ];
 const TESTED_TOO: &[&str] = &[

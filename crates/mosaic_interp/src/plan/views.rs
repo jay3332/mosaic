@@ -12,6 +12,7 @@ use mosaic_ir::{
         Widths,
     },
 };
+use mosaic_scene::Takes;
 
 use super::{Dep, Planner, Quick, Reads};
 use crate::code::Chunk;
@@ -165,6 +166,10 @@ pub(crate) struct LayerPlan {
     pub gestures: Vec<Rc<UsePlan>>,
     /// The value of the property `theme`, which isn't part of the style.
     pub theme: Option<Part>,
+    /// The value of `carry` with the number of its type, which isn't part of the style either.
+    pub carry: Option<(Part, i32)>,
+    /// What each of the handlers for `drop` takes.
+    pub drops: Vec<Takes>,
 }
 
 /// Something computed for a node.
@@ -364,6 +369,23 @@ impl<'p> Codes<'p, '_> {
         }
         let theme = attrs.iter().find(|a| a.prop == PropId::Theme);
         let theme = theme.map(|a| self.part(&a.value));
+        let carry = attrs.iter().find(|a| a.prop == PropId::Carry);
+        let carry = carry.map(|a| {
+            let number = source.program.carried(a.value.expr.ty);
+            (self.part(&a.value), number)
+        });
+        let drops = handlers
+            .iter()
+            .filter(|h| h.event == HandlerEvent::Scene(EventId::Drop))
+            .map(|h| {
+                let (what, before) = source.program.numbers(h.func);
+                Takes {
+                    what,
+                    before,
+                    is_asked: source.program.takes(h.func).is_asked,
+                }
+            })
+            .collect();
         Ok(LayerPlan {
             style: layer.style,
             slots,
@@ -380,6 +402,8 @@ impl<'p> Codes<'p, '_> {
                 .map(|g| self.usage(g).map(Rc::new))
                 .collect::<Result<_, _>>()?,
             theme,
+            carry,
+            drops,
         })
     }
 

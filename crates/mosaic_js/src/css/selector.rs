@@ -577,6 +577,8 @@ impl Selectors<'_, '_, '_> {
             Interaction::Checked => Said::Own(one_of(
                 meaning.all.iter().map(|m| m.checked.to_string()).collect(),
             )),
+            Interaction::Carried => Said::Own("[data-carried]".into()),
+            Interaction::Targeted => Said::Own("[data-targeted]".into()),
         }
     }
 

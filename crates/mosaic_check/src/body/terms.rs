@@ -456,8 +456,11 @@ impl Reader<'_, '_> {
             Some((_, last)) if is_member => format!(".{last}"),
             _ => name.to_string(),
         };
-        // `decode<int>` and `decode<string>` of the same text are different.
-        if !type_args.is_empty() && !is_member {
+        if self.c.lang.map_get == Some(func) {
+            // As it is written: `m[key]`.
+            name = "[]".to_owned();
+        } else if !type_args.is_empty() && !is_member {
+            // `decode<int>` and `decode<string>` of the same text are different.
             let shown: Vec<String> = type_args.iter().map(|t| self.c.show(*t)).collect();
             name = format!("{name}<{}>", shown.join(", "));
         }
