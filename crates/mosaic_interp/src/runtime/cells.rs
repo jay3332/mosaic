@@ -199,9 +199,17 @@ impl Runtime {
 
     fn environment(&mut self, scope: &Rc<Scope>, name: Symbol) -> Result<Value, Trap> {
         let around = self.around(scope.inst().window);
+        let is_service = self.program.comps[scope.plan.comp].implements.is_some();
+        let sight = if is_service {
+            self.sight_anywhere()
+        } else {
+            around.sight
+        };
         Ok(match Environment::named(name) {
             Some(Environment::Width) => Value::Float(around.width),
             Some(Environment::Height) => Value::Float(around.height),
+            Some(Environment::Visible) => Value::Bool(sight.is_visible()),
+            Some(Environment::Active) => Value::Bool(sight.is_active()),
             Some(Environment::Dark) => Value::Bool(self.is_dark(Some(scope))?),
             Some(Environment::ReducedMotion) => Value::Bool(around.reduced_motion),
             Some(Environment::CanHover) => Value::Bool(around.can_hover),

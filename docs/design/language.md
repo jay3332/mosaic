@@ -121,7 +121,14 @@ it as a number of radians.
 **Several numbers at once.** `Point`, `float2`, `float3` and `float4` have `a + b`, `a - b` and `-a`, and `*` and `/` with a `float` on the right, for
 `*` also on the left: `(a + b) * 0.5`. Each works on the parts one by one. Two `float2`, `float3` or `float4` also multiply part by part; two
 points don't, because the product of two lengths is no length. `dot`, `length`, `normalized` and `mix` are members of `float2`, `float3` and
-`float4`. No other struct has operators, and none can be declared: whoever reads `a + b` knows what it does.
+`float4`.
+
+**Operators for types of one's own.** A struct or an enum has an operator if it has a function with the sign as its name:
+`func +(other: Money) -> Money`. What stands before the sign is `self`. The signs are `+ - * / % & | ^`, and `-` and `!` in front. `a += b` stays
+`a = a + b`, `==` compares the parts, and `<` comes from `Comparable`. Such a function has no effects, and stands in the package of its type.
+`+`, `%`, `&`, `|` and `^` give one of the two types beside them. A type can have several functions for one sign with different operands, one of them
+for a number: beside `price`, `2` becomes what that one takes. `n * v` means `v * n`, and `n + v` means `v + n`. A trait can ask for a sign, and an
+`extend` leaves out one that the type has already. The rules are in [operators.md](operators.md#3-rules).
 
 **Implicit conversions** (the complete list, applied only where a type is expected):
 `T → T?`; integer → wider integer; `int` and smaller integers → `float`; `Ratio → float`; a refinement type → its base;
@@ -163,7 +170,7 @@ Write `.failed(e)` where the type is known, `Load.failed(e)` elsewhere. Enums wh
 **Generics.** `struct Pair<A, B>`, `func first<T>(items: List<T>) -> T?`, constraints `<T: Comparable + Describable>`.
 Type arguments are inferred, or written `parse<int>("4")`: `<` directly after a name begins them when what follows reads as types, `>` and `(` or a children block. Generic code is specialized per type.
 A type argument also follows from the trait of another one: for `func ending<P, S: Puzzle<P>>(of: S)`, `ending(net)` finds that `P` is `int` if
-`Net` has one implementation of `Puzzle`, `Puzzle<int>`. With several, nothing follows. A trait has functions only, and no types of its own.
+`Net` has one implementation of `Puzzle`, `Puzzle<int>`. With several, nothing follows. A trait has functions, constants (`const sides: int`) and types (`type Item`, given by `type Item = string`, used as `S.Item`, and with defaults, `type Output = Self` and `trait Scaled<By = Self>`; details in [traits.md](traits.md)).
 
 **Traits** declare methods; `extend Track: Describable { … }` implements one, and `extend Track { … }` adds methods.
 Implementing a trait requires owning the trait or the type (package level). Functions added to a type of another package are visible only in the package that adds them. Built-in traits, implemented automatically when every
@@ -226,7 +233,7 @@ func label(load: Load<int, HttpError>) -> string = match load {
   Patterns: literals, ranges, `_`, `none`, enum cases (`.failed`), names (which bind), tuples, and `a | b`. Without a dot, a word is a case only at
   the top of an arm, with its alternatives behind `|`, and after `is`: `case failed(e)`, `x is failed`. Everywhere else, that is after `let`, `var` and `for`,
   in conditions and inside of parentheses, it is a new name, and a case has its dot: `if let .failed(e) = load`, `case failed(.timeout)`, `case (.idle, _)`.
-  A new name that is called like a case of the type gets a warning where the pattern may fail (`match.new_name`). At the top of an arm for an enum,
+  A new name that is called like a case of the type gets a warning where the pattern may fail (`match.new_name`), and so does an unused one that is called like a constant (`match.constant`). At the top of an arm for an enum,
   a word that is not a case is an error, so a misspelled case can't become a catch-all.
   A guard is never a lambda, so its `=>` starts the arm. In a `match` on an optional, `case x` binds the value inside. After `match name { case none => …`, `name` itself isn't `none` in the arms below, if nothing can be assigned to it: `case _ => name.upper()`. An arm is `case p => expression` or `case p { … }`. `match` must cover every value.
 - Lambdas: `x => x + 1`, `(a, b) => a + b`, `() => 0`, `(x: int) => x`, `x => { let y = x * 2; return y }`. A lambda returning `View`
@@ -326,6 +333,8 @@ All paths that begin with `guide/` lead into this folder then, for all five func
 `max_script` at the top says how large the script of a page may be: `"12.5 kB"`, a number of bytes, or `0` for a page without a script. `mosaic build` says what needs more. `--max-script` decides for one build.
 
 `[publish]` holds what packages for systems and stores say about a program, each only needed by what shows it: `publisher`, `maintainer = "Ada Example <ada@example.com>"` (without it there is no `.deb`), `summary`, `description`, `website`, `copyright` and `category`. `[publish.permissions]` has a sentence for each permission that people are asked for, such as `camera = "To scan the codes of parcels."`. The title, icon and identifier are in `app`, and languages follow from the translations.
+
+`[standards]` says what the program is to meet. With `wcag = "2.2 AA"` or `"2.1 AA"`, each `access.…` warning is an error, also in the packages that the program uses. `lighthouse = 95` is a whole number from 1 to 100, and nothing measures it before `mosaic audit` is there. Only the package that is built decides. [standards.md](standards.md) has the rest.
 
 ```toml
 name = "mail"
@@ -530,7 +539,7 @@ component SaveBar {
 - **Literals.** Colors, spacing (`pad`, `gap`), radii, fonts, shadows and motion come from tokens. A literal there needs `raw` in front, otherwise the compiler warns (`style.literal`); `0px` is always fine. Structural sizes (`width: 320px`) don't need it.
 - **Templates** set properties of one component type (`for Button`), or universal arguments (`for View`). They take parameters. Templates for different components may share a name; `use Small` means the one for the component it is used on. `use` applies one; several can be used, later ones win.
 - **Conditions.** `when c { set p = e }` works in templates and in a view's arguments. `c` combines `hovered pressed focused focus_visible disabled selected checked`, the
-  component's properties, `self.width`/`self.height` comparisons, `window.width`, `dark`, `reduced_motion`, `can_hover` with `&& || !`. Later rules win over earlier ones. A name of the component's own comes first, as everywhere, so after `state hovered` the pointer does nothing; there is a warning for this.
+  component's properties, `self.width`/`self.height` comparisons, `window.width`, `window.visible`, `window.active`, `dark`, `reduced_motion`, `can_hover` with `&& || !`. Later rules win over earlier ones. A name of the component's own comes first, as everywhere, so after `state hovered` the pointer does nothing; there is a warning for this.
 - **The whole component.** `self.hovered`, `self.pressed` and `self.focused` say whether the pointer, a press or the focus is somewhere in this component: what `hovered` and the others are for its outermost view. They are values as `self.width` is, so they also work in `if`, in `computed` and after `theme:`: `Text(title, color: if self.hovered { color.accent } else { color.text })` changes with the card around it. A template doesn't have them, because its `hovered` asks the same.
 - **Precedence**, highest first: argument at the call site, then `when` rules and `set`s of templates (last `use` first), then the theme's `use … for`, then the component's own root view.
 - `raw` marks deliberate exceptions so they are easy to find. It stands in front of the whole value, or in front of that of one branch: `pad: if wide { raw 7px } else { space.sm }`.
@@ -590,7 +599,7 @@ In a `Row` and a `Column` only the part of these names that is across the axis c
 **Pictures.** An `Image` is as large as its picture, and an `Icon` as its `size`. Padding comes on top of that: `size`, `width` and `height` of an `Icon` in px are those of the drawing. An `Image` keeps its ratio like a view with `aspect` and shrinks when there is less room; an `Icon` doesn't shrink. An `Image` with a height in `%` or that fills covers the place it is given and asks for none.
 
 **Scroll** gives its content unlimited space along `axis` and the available space across it. Its padding is part of what scrolls. Children that fill along the axis share the visible part, but none is smaller than its natural size.
-With `stick_to_end: true` it follows new content while it is scrolled to the end.
+With `stick_to_end: true` it follows new content while it is scrolled to the end. `position: bind place` tells where it is and moves it: `place = .end`, `.at(y: 400px)` or `.item("part", align: .start)` for the view with this `id`. What isn't there yet is waited for until somebody scrolls.
 
 **Sticky.** `sticky: .top` keeps a view at that edge of the nearest `Scroll` around it while its place is scrolled out, but never moves it out of its parent. Nothing happens if that `Scroll` doesn't scroll along the axis. The other views don't move.
 
@@ -646,6 +655,7 @@ It reads pictures that the `draw` has as parameters: `picture.at(x, y)` with par
 `Path.parse(text) -> Path?` reads the `d` of a path in SVG, for `canvas.fill_path` and `stroke_path`.
 The corners of a line are pointed. `Stroke(2px, tint, join: .round)` rounds them, `.bevel` cuts them off, and `dash_offset` says where in its `dash` a line begins.
 `canvas.clip` takes a `Rect` or a `Path`. With `fill_rule: .even_odd`, a second outline in the first one is a hole, there and in `fill_path`.
+`canvas.sprites(sheet, list)` paints many parts of one picture, each a `Sprite` with its `rect` and `part`. No line shows between neighbors, and `smooth: false` keeps pixels hard.
 `font.body.measure("Total", width: 200px, max_lines: 2)` is the `TextSize` of a `Text` with these arguments: `width`, `height` and `lines`. It can be called everywhere, and what depends on it follows when a font arrives. `canvas.measure` gives the same width, in browsers to within a pixel.
 `font.body.longest_word(name)` is how wide its longest word is, for a `min_width` at which no word is broken.
 
@@ -664,13 +674,14 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, `claimed` (from now on it is no click), and position within the view as `x_ratio`, `y_ratio` |
 | `wheel` | `(w: Wheel)` |
 | `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`, `k.text`, which is what it types, and `k.base`, which is the key without Shift and Alt. A shortcut fits either of the two, so `"s"` and `">"` work on every keyboard. `Shortcut("s")`, `.types("n")` and `.key(.f5)` are the same as values: `s.fits(k)` asks for one, and `Keys(shortcut: s)` shows it as the system writes it. A handler that gives `true` has used the key; otherwise it goes on to the parent. After `=>`, `if` and `match` are values. A block needs a `return` with an answer in it (`function.missing_return`), and its end is `false`. A handler with `await` can't give a value (`async.no_wait`) |
+| `key_up` | `(k: Key)`, for the view whose `key` handler has used the key, once, when it is let go. It comes earlier if the window loses the keyboard, the focus leaves the view or the view is `disabled`, so nothing stays held. Without an `on key` beside it, it never runs (`key_up.unused`). Many terminals don't tell when a key is let go: there it comes right after `key` |
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
-| `scroll` | `(position: ScrollPosition)` (on `Scroll`) |
+| `change` | `(position: ScrollPosition)` (on `Scroll`) |
 | `drop` | `(items: List<DropItem>)`. While something is dragged over it, a view that listens to `drop` is hovered |
 
 - Pointer events go to the topmost view under the pointer, also when it doesn't listen, and then outward. A `click` is handled by the innermost view with an `on click`.
-- A view with `on click` is a control: it is focusable, has `role: .button` unless it sets another, and must have a label (its text, or `label:`). A control with neither is the error `access.no_label`.
+- A view with `on click` is a control: it is focusable, has `role: .button` unless it sets another, and must have a label (its text, or `label:`). A control with neither is the error `access.no_label`, and so is a list whose rows can be pressed or chosen and that has no `label:`.
 - Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. A `Layer` that is modal, or has something with `autofocus`, takes the focus when it opens and gives it back when it closes; a modal one keeps it inside. All of that is done before the next key is handed out, so what is typed right after a key that opens a field goes into the field.
 - Events, `hovered` and `focused` inside a `Layer` don't reach the view it is attached to.
 - A handler given at a component's call site and one that its root view has both run, the inner one first.
@@ -753,7 +764,7 @@ component CartButton {
   of an address of any text, and `url.decode(text)` is the way back, `string?`.
 - What browsers allow only right after a press, `clipboard.write_text(s)` and `notifications.ask()`, says whether it worked, as a `bool`. Nothing else may be awaited before it. `storage.problem` is `.full` or `.refused` while changes can't be kept, and views can read it.
 - `await files.changed(path)` and `await storage.changed(key)` end with the next change by somebody else. What the program itself writes doesn't count, and nothing is lost between two calls.
-- JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`.
+- JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`. `data.read<Track>()` makes a value of a type of it, and `Json.of(track)` is the way back.
 
 **Async.** `async func` may `await`. `await f()` waits; awaiting a tuple `await (f(), g())` runs both at once. In a handler or other non-async code, calling an async function starts a task. In async code that needs `spawn f()`,
 and forgetting both is an error (`async.forgotten`); a handler, `watch` or `mount` counts as async code as soon as it contains an `await`. `await items.map_async(i => load(i), at_once: 4)` waits for many. `import std.tasks.{first, within}` has the first of several, `await first(() => a(), () => b())`, which cancels the others, and a limit, `await within(5s, () => load())`, which gives `none` when it is over; `await until(() => !is_saving)` goes on when the condition holds, one at a time if several wait, so that `is_saving = true` on the next line is a lock; where an async function is asked for, `i => load(i)` stands for `async i => await load(i)`. A task belongs to the component instance or service whose function it runs, and is cancelled when that is removed: a cancelled task stops at its current `await`, and its `defer`s run. So `store.add(x)` in a handler goes on when the screen is closed, because `add` is a function of the service, and `await store.add(x)` doesn't, because it is a part of the handler. A function of a module runs for its caller.
@@ -902,9 +913,9 @@ app Journal {
 It reads the services of the app by their names, can write with `storage` and `files`, and nothing else of the program runs any more. It isn't `async`: a write that it has started is finished. If it stops too, that is the end. It doesn't run in tests.
 
 Whoever runs a program can give it a place that begins with `/`, on every target. It goes to `router.push`, as when a person follows an `href`. A push of the place that is already shown adds nothing to the history. A text that doesn't begin with `/` is relative to the current place, as the address of a link is in a browser: `router.replace("?sort=name")` keeps the path.
-`router.push`, `replace` and `back` are wishes: they come true after the code that called them, in the order of the calls and in the same turn. So `router.path` and what `Router` shows always change together, and a handler that reads `router.path` right after `push` gets the old place.
+`router.push`, `replace` and `back` are wishes: they come true after the code that called them, in the order of the calls and in the same turn. So `router.path` and what `Router` shows always change together, and a handler that reads `router.path` right after `push` gets the old place. A `Scroll` in whose block `Router()` stands is the scroll of the page: it begins at the top of a new page, or at the view whose `id` is behind the `#` of the address, and is at the old place after going back. A component that gets the page as `children` writes `PageScroll` for it.
 
-**Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. It also matches nothing, so `/files/*path` matches `/files`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.
+**Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. It also matches nothing, so `/files/*path` matches `/files`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. `for post in posts { route "/${post.name}" => PostPage(post: post) }` makes a route for each item of a constant list, and each is a page of its own. A route with a text or `Bytes` is a file, which `http.get` finds on every target. `Redirect(to: "/new")` is for old addresses, and `site` with `url.full` for whole ones: see [websites](websites.md#23-what-is-built-and-what-is-different). On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.
 `system.platform()` is known when compiling, so views can call it too, and code for other platforms isn't part of a build. Such code is the branches of an `if` or `match` that asks for it there, also with `!`, `&&` and `||`: what a state or `computed` was given isn't followed. A program with its own implementation of `system` keeps everything.
 
 **Fidelity** says how alike the targets must be:

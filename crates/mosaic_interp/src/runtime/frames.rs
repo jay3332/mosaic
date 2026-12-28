@@ -144,13 +144,20 @@ impl Runtime {
     }
 
     pub(super) fn input_now(&mut self, window: u32, input: Input) -> bool {
-        if let Input::Pointer { time, .. } | Input::Wheel { time, .. } | Input::Key { time, .. } =
-            &input
+        if let Input::Pointer { time, .. }
+        | Input::Wheel { time, .. }
+        | Input::Key { time, .. }
+        | Input::KeyUp { time, .. } = &input
         {
             self.pass_time(*time);
         }
         if let Input::Resize { size, .. } = &input {
             self.window_resized(window, *size);
+        }
+        match input {
+            Input::WindowFocus(on) => self.window_focused(window, on),
+            Input::WindowShown(on) => self.window_shown(window, on),
+            _ => {}
         }
         self.with_host(window, |scene, host| scene.input(input, host))
     }

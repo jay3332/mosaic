@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FileId, Severity, SourceMap};
-use mosaic_check::{Checked, Project, check};
+use mosaic_check::{Checked, Project, check, imports_for};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::validate::{Stage, validate};
@@ -19,9 +19,20 @@ pub const PATH: &str = "app/main.mos";
 
 /// Checks a program of one file.
 pub fn checked(source: &str) -> (Project, Checked) {
-    let project = Project::single(PATH, source);
+    let mut project = Project::single(PATH, source);
+    if project.has_small_prelude() {
+        project = Project::single(PATH, with_imports(&project, source));
+    }
     let checked = check(&project);
     (project, checked)
+}
+
+/// A made program as the text of a file. With the small prelude it needs imports, which stand at its end: there they move nothing.
+pub fn with_imports(project: &Project, program: &str) -> String {
+    match project.has_small_prelude() {
+        true => format!("{program}\n{}", imports_for(program)),
+        false => program.to_owned(),
+    }
 }
 
 /// A program that the checker accepted.
@@ -79,14 +90,13 @@ impl Checker {
 
     fn accepts_together(&mut self, sources: &[&str]) -> Vec<Result<Accepted, Finding>> {
         for (i, source) in sources.iter().enumerate() {
+            let source = with_imports(&self.project, source);
             match self.files.get(i) {
-                Some(file) => self.project.set_file(*file, *source),
+                Some(file) => self.project.set_file(*file, source),
                 None => {
                     let package = self.project.root().expect("there is a package");
-                    self.files.push(
-                        self.project
-                            .add_file(package, &format!("p{i}.mos"), *source),
-                    );
+                    self.files
+                        .push(self.project.add_file(package, &format!("p{i}.mos"), source));
                 }
             }
         }
@@ -205,10 +215,14 @@ pub(super) fn is_foreseen(source: &str, d: &Diagnostic) -> bool {
         // answer. Nor does it know whether something reads a variable after its last change, whether
         // the condition of a `watch` can become true, or whether a `watch` still waits after it has
         // changed what it watches, it drops results, it sends events where the component is gone,
-        // and it gives `x.b` and `x.a` to a struct with the fields `a` and `b`.
+        // it gives `x.b` and `x.a` to a struct with the fields `a` and `b`, and it reads at
+        // positions below 0 to see that the program stops. And it reads a context where its own
+        // component provides another value, which is right as long as it gets the outer one.
         "call.swapped"
         | "event.unheard"
         | "layout.overflow"
+        | "list.negative"
+        | "provide.outer"
         | "statement.lost_change"
         | "statement.lost_error"
         | "watch.never_starts"

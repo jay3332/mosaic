@@ -16,7 +16,11 @@ pub(super) struct Facts {
     /// It can have others.
     role_changes: bool,
     level: Option<i64>,
+    /// Only the running program knows its level.
+    level_changes: bool,
     has_href: bool,
+    /// The arrow keys go through what is in it.
+    is_focus_group: bool,
     /// It can always have the focus.
     is_stop: bool,
     /// Pressing it always does something.
@@ -187,7 +191,8 @@ impl Facts {
             None
         };
         let role_changes = given > 0 && (role.is_none() || !sure.role);
-        let level = || styles().find_map(|style| constant(style, PropId::Level));
+        let level = styles().find_map(|style| constant(style, PropId::Level));
+        let level = level.and_then(integer);
         let has_href = styles().any(|style| {
             has(style, PropId::Href)
                 && constant(style, PropId::Href).is_none_or(|e| text(e) != Some(""))
@@ -198,8 +203,14 @@ impl Facts {
             kind: node.kind,
             role: role.filter(|role| *role != Role::None && !role_changes),
             role_changes,
-            level: level().and_then(integer),
+            level,
+            level_changes: level.is_none() && styles().any(|style| has(style, PropId::Level)),
             has_href,
+            is_focus_group: styles().any(|style| {
+                has(style, PropId::FocusGroup)
+                    && constant(style, PropId::FocusGroup)
+                        .is_none_or(|e| !matches!(e.kind, ExprKind::None))
+            }),
             is_stop: is_focusable && sure.focusable,
             clicks: sure.click,
             can_be_disabled: is_set(PropId::Disabled),
@@ -243,8 +254,12 @@ pub(in crate::code) struct Element {
     pub level: Option<i64>,
     /// It has `tabindex=0`, because it wouldn't take the focus by itself.
     pub is_stop: bool,
+    /// Something in the program lets it have the focus. Others don't get it, whatever their `tab_index` says.
+    takes_focus: bool,
     /// The program sets the role.
     pub sets_role: bool,
+    /// As a table, it is one to use, which ARIA calls a grid. Screen readers leave the arrow keys to the program there.
+    is_grid: bool,
     /// Only some calls of its component give it a handler for clicks, and those make it a button.
     pub sets_click: bool,
     /// `disabled` is an attribute.
@@ -287,12 +302,26 @@ pub(in crate::code) const fn aria(role: Role) -> &'static str {
     }
 }
 
-/// The words of [`aria`] for all roles, by number, for roles that the program computes.
-pub(in crate::code) fn aria_words() -> Vec<&'static str> {
-    Role::ALL.iter().map(|role| aria(*role)).collect()
+/// [`aria`] for a view in which the arrow keys go from one thing to the next, or for another.
+const fn word(role: Role, is_grid: bool) -> &'static str {
+    match role {
+        Role::Table if is_grid => "grid",
+        other => aria(other),
+    }
 }
 
 impl Element {
+    /// The values of `role` for all roles, by number, for those that the program computes.
+    pub fn role_words(&self) -> Vec<&'static str> {
+        let words = Role::ALL.iter().map(|role| word(*role, self.is_grid));
+        words.collect()
+    }
+
+    /// Whether it can ever have the focus.
+    pub fn can_have_focus(&self) -> bool {
+        self.takes_focus || self.is_stop || matches!(self.tag, "a" | "button")
+    }
+
     pub(super) fn new(facts: &Facts, inside: &Inside) -> Self {
         use Role as R;
         let has_click = facts.clicks;
@@ -301,13 +330,16 @@ impl Element {
             plain: "div",
             takes_drops: facts.events.contains(EventId::Drop),
             is_pressed: facts.is_pressed(),
+            takes_focus: facts.takes_focus,
             can_be_empty: facts.can_be_empty,
             is_multiline: facts.is_multiline,
             sets_role: facts.role_changes,
+            is_grid: facts.is_focus_group,
             sets_click: facts.events.contains(EventId::Click) && !has_click,
             ..Self::default()
         };
-        let known = |role: Role| Some(aria(role)).filter(|word| !word.is_empty());
+        let is_grid = facts.is_focus_group;
+        let known = |role: Role| Some(word(role, is_grid)).filter(|word| !word.is_empty());
         let other_stop = has_click || facts.is_stop;
         if matches!(
             facts.kind,
@@ -328,16 +360,17 @@ impl Element {
         }
         if facts.kind == NodeKind::Layer {
             out.tag = if facts.is_modal { "dialog" } else { "div" };
-            out.role = role
-                .filter(|role| !(facts.is_modal && *role == R::Dialog))
-                .and_then(known);
+            // Also `dialog` is said, so that a test knows it from one that the program doesn't call that.
+            out.role = role.and_then(known);
             out.is_stop = other_stop;
             return out;
         }
         if facts.has_href {
-            if inside.has_focus || facts.role_changes {
+            if inside.has_focus {
                 (out.role, out.is_stop) = (Some("link"), true);
             } else {
+                // Without an address it is none of the browser's links, but whatever else its role says.
+                out.is_stop = facts.role_changes && other_stop;
                 out.tag = "a";
                 out.plain = "span";
                 out.role = role.filter(|role| *role != R::Link).and_then(known);
@@ -379,6 +412,8 @@ impl Element {
         }
         let is_text = facts.kind == NodeKind::Text;
         match role {
+            // An element can't get another level later.
+            Some(R::Heading) if facts.level_changes => {}
             Some(R::Heading) => match facts.level.unwrap_or(2) {
                 level @ 1..=6 => {
                     out.tag = ["h1", "h2", "h3", "h4", "h5", "h6"][level as usize - 1];

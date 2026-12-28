@@ -74,6 +74,22 @@ impl Frame {
     }
 }
 
+/// A place that a call lends.
+struct Lent<'a> {
+    /// The parameter it is for.
+    param: usize,
+    place: &'a Place,
+    /// The indexes on the way to it.
+    steps: Vec<Value>,
+}
+
+/// What a call leaves behind besides its result.
+struct After {
+    this: Option<Value>,
+    /// The values of the lent parameters, in their order.
+    lent: Vec<Value>,
+}
+
 /// Calls inside each other. The language allows at least 1000.
 const DEPTH: usize = 300;
 
@@ -157,6 +173,11 @@ impl<'p> Eval<'p> {
         Ok(())
     }
 
+    /// A type of an expression, as it is for this call.
+    fn ty(&self, f: &Frame, ty: &Type) -> Type {
+        self.program.filled(ty, &f.types)
+    }
+
     /// The base of a refinement type.
     fn base(&self, ty: &Type) -> Option<Type> {
         match ty {
@@ -172,7 +193,7 @@ impl<'p> Eval<'p> {
     pub fn eval(&mut self, f: &mut Frame, e: &Expr) -> Outcome {
         let value = self.value(f, e)?;
         debug_assert!(
-            self.has_type(&value, &e.ty.with(&f.types)),
+            self.has_type(&value, &self.ty(f, &e.ty)),
             "{} has the type {} and gives {value:?}",
             crate::print::expression(self.program, e),
             crate::print::ty(self.program, &e.ty)
@@ -184,9 +205,8 @@ impl<'p> Eval<'p> {
     /// every expression.
     fn has_type(&self, value: &Value, ty: &Type) -> bool {
         match (ty, value) {
-            (Type::Param(_) | Type::Text(_) | Type::View, _) | (Type::Func(..), Value::Func(_)) => {
-                true
-            }
+            (Type::Param(_) | Type::Of(..) | Type::Text(_) | Type::View, _)
+            | (Type::Func(..), Value::Func(_)) => true,
             (Type::Optional(_), Value::None) => true,
             (Type::Optional(of), Value::Some(value)) => self.has_type(value, of),
             (Type::Optional(_), _) => false,
@@ -247,8 +267,16 @@ impl<'p> Eval<'p> {
             Kind::Call {
                 func, types, args, ..
             } => {
-                let types = types.iter().map(|t| t.with(&f.types)).collect();
-                let args = self.args(f, args, &self.program.funcs[*func].params)?;
+                let names = self.program.funcs[*func].generics.iter().map(|(id, _)| *id);
+                let types = names.zip(types.iter().map(|t| self.ty(f, t))).collect();
+                let (mut args, lent) =
+                    self.args_and_places(f, args, &self.program.funcs[*func].params)?;
+                if !lent.is_empty() {
+                    self.read_lent(f, &lent, &mut args)?;
+                    let (value, after) = self.call_and_places(f, *func, types, args, None)?;
+                    self.give_back(f, &lent, after.lent)?;
+                    return Ok(value);
+                }
                 if self.program.funcs[*func].mode == Mode::Async {
                     return self.start_call(f, *func, args);
                 }
@@ -256,10 +284,10 @@ impl<'p> Eval<'p> {
             }
             Kind::Method { on, func, args } => return self.method(f, on, *func, args),
             Kind::TypeCall { of, func, args } => {
-                let of = of.with(&f.types);
-                let func = self.implementation(*func, |p, i| p.impls[i].ty == of);
+                let of = self.ty(f, of);
+                let (func, types) = self.chosen(*func, &of, None);
                 let args = self.args(f, args, &self.program.funcs[func].params)?;
-                return self.call_with_self_type(f, func, args, of);
+                return self.call(f, func, types, args, None);
             }
             Kind::Library { on, name, args } => {
                 if let (Kind::Member(id), Type::Named(LOAD, _)) = (&on.kind, &on.ty) {
@@ -270,7 +298,14 @@ impl<'p> Eval<'p> {
                     };
                 }
                 let value = self.eval(f, on)?;
+                // `map` joins what its function gives only if that is written as an optional, not if a type parameter stands for one.
+                let is_plain = |arg: &LibArg| matches!(&arg.value.ty, Type::Func(_, to) if !matches!(**to, Type::Optional(_)));
+                let wraps = *name == "map" && args.iter().flatten().all(is_plain);
                 let args = self.lib_args(f, args.as_deref().unwrap_or(&[]))?;
+                if let (true, Value::Some(inner)) = (wraps, &value) {
+                    let to = self.apply(library::first(&args), vec![(**inner).clone()])?;
+                    return Ok(Value::optional(Some(to)));
+                }
                 self.pay_first(
                     name,
                     &args,
@@ -285,7 +320,7 @@ impl<'p> Eval<'p> {
             }
             Kind::LibraryStatic { of, name, args } => {
                 let args = self.lib_args(f, args)?;
-                let result = e.ty.with(&f.types);
+                let result = self.ty(f, &e.ty);
                 self.pay_first(name, &args, 0)?;
                 let value = self.library_static(of.as_ref(), name, args, &result);
                 return self.paid(value);
@@ -296,7 +331,8 @@ impl<'p> Eval<'p> {
             },
             Kind::Computed(on, func) => {
                 let value = self.eval(f, on)?;
-                return self.call(f, *func, Vec::new(), Vec::new(), Some(value));
+                let (func, types) = self.chosen(*func, &self.ty(f, &on.ty), Some(&value));
+                return self.call(f, func, types, Vec::new(), Some(value));
             }
             Kind::Part(on, part) => match self.eval(f, on)? {
                 Value::Tuple(parts) => parts[*part].clone(),
@@ -304,10 +340,14 @@ impl<'p> Eval<'p> {
             },
             Kind::Index(on, index) => {
                 let on = self.eval(f, on)?;
-                let index = self.eval(f, index)?;
+                let index = self.index(f, index)?;
                 match on {
                     Value::Map(entries) => {
                         Value::optional(find_key(&entries, &index).map(|i| entries[i].1.clone()))
+                    }
+                    Value::List(_) if matches!(index, Value::Tuple(_)) => {
+                        let part = places::read(&on, &[index]);
+                        self.paid(part)?
                     }
                     _ => match usize::try_from(index.as_int())
                         .ok()
@@ -318,6 +358,7 @@ impl<'p> Eval<'p> {
                     },
                 }
             }
+            Kind::Lend(_) => panic!("a call reads the places that it lends"),
             Kind::Chain(on, hole, rest) => match self.eval(f, on)? {
                 Value::None => {
                     if e.ty == Type::Void {
@@ -616,10 +657,34 @@ impl<'p> Eval<'p> {
         args: &[Arg],
         params: &[Field],
     ) -> Result<Vec<Value>, Exit> {
+        let (values, lent) = self.args_and_places(f, args, params)?;
+        assert!(lent.is_empty(), "nothing gives these places back");
+        Ok(values)
+    }
+
+    /// The same for a call that may lend places, whose values [`Self::read_lent`] puts in once all operands are evaluated.
+    fn args_and_places<'a>(
+        &mut self,
+        f: &mut Frame,
+        args: &'a [Arg],
+        params: &[Field],
+    ) -> Result<(Vec<Value>, Vec<Lent<'a>>), Exit> {
         let mut values = vec![None; params.len()];
+        let mut lent = Vec::new();
         for arg in args {
-            values[arg.param] = Some(self.eval(f, &arg.value)?);
+            values[arg.param] = Some(if let Kind::Lend(place) = &arg.value.kind {
+                let steps = self.steps(f, place)?;
+                lent.push(Lent {
+                    param: arg.param,
+                    place,
+                    steps,
+                });
+                Value::Unit
+            } else {
+                self.eval(f, &arg.value)?
+            });
         }
+        lent.sort_by_key(|lent| lent.param);
         let mut all = Vec::new();
         for (value, param) in values.into_iter().zip(params) {
             all.push(match (value, &param.default) {
@@ -628,7 +693,47 @@ impl<'p> Eval<'p> {
                 (None, None) => panic!("an argument is missing"),
             });
         }
-        Ok(all)
+        Ok((all, lent))
+    }
+
+    /// Reads the places that a call lends.
+    fn read_lent(
+        &mut self,
+        f: &mut Frame,
+        lent: &[Lent<'_>],
+        args: &mut [Value],
+    ) -> Result<(), Exit> {
+        for lent in lent {
+            let whole = self.root(f, lent.place.root)?;
+            args[lent.param] = places::read(&whole, &lent.steps)?;
+        }
+        Ok(())
+    }
+
+    /// Gives lent places what their parameters had at the end.
+    fn give_back(
+        &mut self,
+        f: &mut Frame,
+        lent: &[Lent<'_>],
+        after: Vec<Value>,
+    ) -> Result<(), Exit> {
+        assert_eq!(lent.len(), after.len(), "each lent parameter has a place");
+        for (lent, value) in lent.iter().zip(after) {
+            let whole = self.root(f, lent.place.root)?;
+            let whole = places::write(&whole, &lent.steps, value)?;
+            self.set_root(f, lent.place.root, whole)?;
+        }
+        Ok(())
+    }
+
+    /// The value of what stands in `[ ]`: for a range the first position and the one behind the last.
+    fn index(&mut self, f: &mut Frame, index: &Expr) -> Outcome {
+        let Kind::Range(a, b, closed) = &index.kind else {
+            return self.eval(f, index);
+        };
+        let a = self.eval(f, a)?;
+        let b = self.eval(f, b)?.as_int() + i128::from(*closed);
+        Ok(Value::Tuple(Rc::new(vec![a, Value::Int(IntKind::I64, b)])))
     }
 
     /// Evaluates arguments for a function of the program.
@@ -651,31 +756,31 @@ impl<'p> Eval<'p> {
             .collect()
     }
 
-    /// Calls a function of the program.
+    /// Calls a function of the program. `types` are those of its type parameters, and of those around it.
     pub fn call(
         &mut self,
         f: &Frame,
         func: usize,
-        types: Vec<Type>,
+        types: Vec<(Id, Type)>,
         args: Vec<Value>,
         this: Option<Value>,
     ) -> Outcome {
-        self.call_and_self(f, func, types, args, this)
+        self.call_and_places(f, func, types, args, this)
             .map(|(value, _)| value)
     }
 
-    /// Calls a function. Also gives the value that `self` has at the end.
-    fn call_and_self(
+    /// Calls a function. Also gives the values that `self` and the lent parameters have at the end.
+    fn call_and_places(
         &mut self,
         f: &Frame,
         func: usize,
-        types: Vec<Type>,
+        types: Vec<(Id, Type)>,
         args: Vec<Value>,
         this: Option<Value>,
-    ) -> Result<(Value, Option<Value>), Exit> {
+    ) -> Result<(Value, After), Exit> {
         let func = &self.program.funcs[func];
         let mut frame = Frame {
-            types: func.generics.iter().map(|(id, _)| *id).zip(types).collect(),
+            types,
             this: f.this,
             result: Some(func.result.clone()),
             ..Frame::default()
@@ -694,24 +799,18 @@ impl<'p> Eval<'p> {
             &mut frame,
             func.body.as_ref().expect("the function has a body"),
         )?;
-        Ok((
-            value,
-            if has_self {
-                frame.var(func.this).cloned()
-            } else {
-                None
-            },
-        ))
-    }
-
-    fn call_with_self_type(
-        &mut self,
-        f: &Frame,
-        func: usize,
-        args: Vec<Value>,
-        _of: Type,
-    ) -> Outcome {
-        self.call(f, func, Vec::new(), args, None)
+        let lent = (func.params.iter().filter(|param| param.lent))
+            .map(|param| {
+                let name = param.name.expect("parameters have names");
+                frame.var(name).cloned().expect("a parameter has a value")
+            })
+            .collect();
+        let this = if has_self {
+            frame.var(func.this).cloned()
+        } else {
+            None
+        };
+        Ok((value, After { this, lent }))
     }
 
     /// Runs the body of a function or lambda.
@@ -779,8 +878,8 @@ impl<'p> Eval<'p> {
         }
         let value = self.eval(f, on)?;
         let args = self.args(f, args, &program.funcs[func].params)?;
-        let func = self.implementation(func, |p, i| is_of(&value, &p.impls[i].ty));
-        self.call(f, func, Vec::new(), args, Some(value))
+        let (func, types) = self.chosen(func, &self.ty(f, &on.ty), Some(&value));
+        self.call(f, func, types, args, Some(value))
     }
 
     fn try_(&mut self, f: &mut Frame, inner: &Expr) -> Outcome {
@@ -793,8 +892,10 @@ impl<'p> Eval<'p> {
                 let Type::Named(RESULT, from) = &inner.ty else {
                     panic!("? on {:?}", inner.ty)
                 };
-                let error = match &f.result {
-                    Some(Type::Named(RESULT, to)) if to[1] != from[1] => {
+                let from = self.ty(f, &from[1]);
+                let to = f.result.as_ref().map(|to| self.ty(f, to));
+                let error = match &to {
+                    Some(Type::Named(RESULT, to)) if to[1] != from => {
                         let Type::Named(def, _) = &to[1] else {
                             panic!("no case for the error")
                         };
@@ -802,7 +903,7 @@ impl<'p> Eval<'p> {
                             panic!("no case for the error")
                         };
                         let case = (cases.iter())
-                            .position(|(_, parts)| parts.len() == 1 && parts[0].ty == from[1])
+                            .position(|(_, parts)| parts.len() == 1 && parts[0].ty == from)
                             .expect("a case for the error");
                         Value::Enum(*def, case, Rc::new(vec![error]))
                     }

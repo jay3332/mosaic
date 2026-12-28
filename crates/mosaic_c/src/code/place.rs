@@ -1,10 +1,12 @@
 //! Places: the way down to a part of a variable.
 
-use mosaic_ir::{Expr, Place, PlaceRoot, PlaceStep, Ty, TyId};
+use mosaic_ir::{Expr, Place, PlaceRoot, PlaceStep, TyId};
 
 use super::Fun;
 use super::args::Want;
+use super::opened::Spot;
 use super::value::{Fx, Own, Stops, Val, bit, member};
+use crate::types::layout::Repr;
 use crate::types::owners::{address, pointee};
 
 /// A place whose indexes and keys were evaluated.
@@ -69,15 +71,54 @@ impl<'p> Fun<'_, 'p> {
                 }
             });
         }
+        let ty = self.end_ty(place);
         (
             Target {
                 root: place.root,
                 steps,
-                ty: place.ty,
+                ty,
                 fx,
             },
             rest,
         )
+    }
+
+    /// The type of what is in a place: a list that lies in a struct has one of its own.
+    pub(crate) fn end_ty(&mut self, place: &Place) -> TyId {
+        let is_list = matches!(self.cx.layouts.get(place.ty).repr, Repr::List(_));
+        if !is_list || place.path.is_empty() {
+            return place.ty;
+        }
+        let mut ty = match place.root {
+            PlaceRoot::Local(id) => self.locals[id].ty,
+            PlaceRoot::Cell(_) => self.root(place.root).1,
+        };
+        for step in &place.path {
+            ty = self.ty_behind(ty, step);
+        }
+        if self.cx.layouts.is_held(ty) {
+            ty
+        } else {
+            place.ty
+        }
+    }
+
+    /// Evaluates those indexes and keys of a place now that do something, or with `all` those that something else can change. Then the place can
+    /// be followed several times, and is the same each time.
+    pub(crate) fn settle_steps(&mut self, target: &mut Target<'p>, all: bool, waits: bool) {
+        let mut fx = Fx::NONE;
+        for step in &mut target.steps {
+            let (val, ty) = match step {
+                Step::Field(_) => continue,
+                Step::Index(val, e) => (val, e.ty),
+                Step::Key(val, ty) => (val, *ty),
+            };
+            if val.fx.is_active() || all && !val.is_fixed() {
+                *val = self.spill_as(val.clone(), ty, waits);
+            }
+            fx = fx.and(val.fx);
+        }
+        target.fx = fx;
     }
 
     /// Where the way starts, its type, and what reading it does.
@@ -128,14 +169,33 @@ impl<'p> Fun<'_, 'p> {
         }
     }
 
+    /// The type of what a step leads to.
+    pub(super) fn ty_behind(&self, ty: TyId, step: &PlaceStep) -> TyId {
+        match step {
+            PlaceStep::Field(field) => self.field_ty(ty, *field),
+            PlaceStep::Index(_) | PlaceStep::Key(_) => self.item_ty(ty),
+        }
+    }
+
     /// The type of a part.
     pub(crate) fn part_ty(&self, ty: TyId, step: &Step) -> TyId {
-        match (self.cx.program.types.get(self.cx.layouts.base(ty)), step) {
-            (Ty::Struct(id, _), Step::Field(i)) => {
-                self.cx.program.structs[*id].fields[*i as usize].ty
-            }
-            (Ty::Tuple(parts), Step::Field(i)) => parts[*i as usize],
-            (Ty::List(of) | Ty::Map(_, of), _) => *of,
+        match step {
+            Step::Field(field) => self.field_ty(ty, *field),
+            Step::Index(..) | Step::Key(..) => self.item_ty(ty),
+        }
+    }
+
+    fn field_ty(&self, ty: TyId, field: u32) -> TyId {
+        match &self.cx.layouts.get(ty).repr {
+            Repr::Struct(id) => self.cx.layouts.field_ty(*id, field),
+            Repr::Tuple(parts) => parts[field as usize],
+            _ => ty,
+        }
+    }
+
+    fn item_ty(&self, ty: TyId) -> TyId {
+        match self.cx.layouts.get(ty).repr {
+            Repr::List(of) | Repr::Map(_, of) | Repr::Fixed { item: of, .. } => of,
             _ => ty,
         }
     }
@@ -148,13 +208,19 @@ impl<'p> Fun<'_, 'p> {
             let next = self.part_ty(ty, step);
             match step {
                 Step::Index(index, e)
-                    if i == 0
-                        && let Some((item, item_fx)) = self.open_target(target.root, index, e) =>
+                    if let Some((item, item_fx)) =
+                        self.open_target(target.root, &target.steps[..i], index, e) =>
                 {
                     place = item;
                     fx = fx.and(item_fx);
                 }
                 Step::Field(i) => place = member(&place, &self.member_name(ty, *i)),
+                Step::Index(index, e) if self.cx.layouts.is_held(ty) => {
+                    let at = (!self.cx.proofs.is_index_safe(e)).then(|| self.cx.at(e.span));
+                    let (item, item_fx) = self.held_item(ty, &place, &index.text, at, e);
+                    place = item;
+                    fx = fx.and(item_fx);
+                }
                 Step::Index(index, e) => {
                     let name = self.cx.ty(&mut self.needs, ty).to_owned();
                     let is_safe = self.cx.proofs.is_index_safe(e);
@@ -191,14 +257,26 @@ impl<'p> Fun<'_, 'p> {
     }
 
     /// An item of a list that a loop opened.
-    fn open_target(&self, root: PlaceRoot, index: &Val, e: &Expr) -> Option<(String, Fx)> {
-        let PlaceRoot::Local(id) = root else {
+    fn open_target(
+        &self,
+        root: PlaceRoot,
+        before: &[Step<'p>],
+        index: &Val,
+        e: &Expr,
+    ) -> Option<(String, Fx)> {
+        let PlaceRoot::Local(local) = root else {
             return None;
         };
+        let fields = before.iter().map(|step| match step {
+            Step::Field(field) => Some(*field),
+            _ => None,
+        });
+        let fields = fields.collect::<Option<Vec<u32>>>()?;
         self.open_item(
-            id,
+            &Spot { local, fields },
             &index.text,
             (!self.cx.proofs.is_index_safe(e)).then(|| self.cx.at(e.span)),
+            e,
         )
     }
 

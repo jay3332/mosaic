@@ -1,7 +1,7 @@
 //! What runs when a program has no `app`.
 
 use mosaic_base::{Diagnostic, Span, Symbol};
-use mosaic_ir::{App, CompId, CompKind, Component, Fidelity, Optimize, Program, ThemeId, Window};
+use mosaic_ir::{App, CompId, CompKind, Component, Fidelity, Optimize, Program, Window};
 
 use super::app::usual_id;
 use crate::checker::Checked;
@@ -26,11 +26,7 @@ pub fn start(project: &Project, checked: &mut Checked) -> Result<(), Box<Diagnos
     }
     let comp = only_component(project, program)?;
     let shown = &program.comps[comp];
-    let theme = |name: &str| {
-        let mut themes = program.themes.iter_enumerated();
-        themes.find(|(_, t)| t.name == name).map(|(id, _)| id)
-    };
-    let base = theme("Base").unwrap_or(ThemeId(0));
+    let usual = program.usual;
     let package = &project.packages[project.root().unwrap_or(crate::project::STD_PACKAGE)];
     program.app = Some(App {
         name: shown.name,
@@ -40,10 +36,10 @@ pub fn start(project: &Project, checked: &mut Checked) -> Result<(), Box<Diagnos
         version: package.version.clone(),
         icon: None,
         targets: Vec::new(),
-        theme: base,
-        dark_theme: theme("BaseDark").unwrap_or(base),
-        terminal_theme: theme("TerminalTheme").unwrap_or(base),
-        terminal_dark_theme: theme("TerminalThemeDark").unwrap_or(base),
+        theme: usual.light,
+        dark_theme: usual.dark,
+        terminal_theme: usual.terminal,
+        terminal_dark_theme: usual.terminal_dark,
         fidelity: Fidelity::default(),
         optimize: Optimize::default(),
         windows: vec![Window {
@@ -53,8 +49,13 @@ pub fn start(project: &Project, checked: &mut Checked) -> Result<(), Box<Diagnos
             titles: Vec::new(),
         }],
         routes: Vec::new(),
+        files: Vec::new(),
+        own_answer: None,
+        site: None,
         on_stop: None,
+        is_command: false,
         provides: Vec::new(),
+        contexts: Vec::new(),
         span: shown.span,
     });
     Ok(())

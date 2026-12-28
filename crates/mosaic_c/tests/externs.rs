@@ -78,6 +78,8 @@ typedef enum { MODE_READ = 1, MODE_WRITE = 40, MODE_BOTH = MODE_WRITE + 1 } mode
 #define ANSWER_BUSY (-5)
 #define ANSWER_AGAIN 0
 #define ANSWER_LARGE 0x7fffffff
+extern int last_answer;
+uint8_t small_answer(int32_t n);
 typedef struct Opened { mode how; int32_t n; } Opened;
 int mode_number(mode it);
 int try_it(int32_t n);
@@ -91,6 +93,8 @@ const LIBRARY: &str = r#"
 #include <string.h>
 struct box { int32_t left; };
 static int closed;
+int last_answer = 3;
+uint8_t small_answer(int32_t n) { return (uint8_t)n; }
 int add(int a, int b) { return a + b; }
 const char *greet(const char *name) {
   static char text[64] = "Hi ";
@@ -222,6 +226,7 @@ fn library(b: &mut Builder, all: &[Foreign]) -> Vec<FuncId> {
             foreign: (name != foreign).then(|| (*foreign).to_owned()),
             outs: outs.to_vec(),
             memory: Vec::new(),
+            keeps: Vec::new(),
             is_const: false,
         });
     }
@@ -268,6 +273,7 @@ fn a_library_in_c() {
         name: "Box".into(),
         foreign: Some("Box *".into()),
         close: None,
+        cancel: None,
     });
     let box_ty = b.ty(Ty::Opaque(opaque));
     let point = b.strukt("Point", &[], &[("x", T::INT), ("y", T::FLOAT)]);
@@ -525,6 +531,7 @@ fn handles_keep_others_open() {
             name: name.into(),
             foreign: Some(format!("{name} *")),
             close: None,
+            cancel: None,
         })
     });
     let [base_ty, query_ty] = [base, query].map(|of| b.ty(Ty::Opaque(of)));
@@ -637,7 +644,7 @@ fn handles_keep_others_open() {
 #[test]
 fn the_header_numbers_the_cases() {
     let mut b = Builder::new();
-    let mut foreign = |b: &mut Builder, name: &str, ty: &str, names: &[(&str, &str)]| {
+    let foreign = |b: &mut Builder, name: &str, ty: &str, names: &[(&str, &str)]| {
         let cases: Vec<(&str, &[TyId])> = names.iter().map(|(name, _)| (*name, &[][..])).collect();
         let id = b.enumeration(name, &[], &cases);
         b.program.enums[id].foreign = Some(ForeignEnum {
@@ -996,6 +1003,50 @@ fn declarations_agree_with_the_header() {
             );
             let Err(message) = result else {
                 panic!("{}: `{name}` is accepted", way.name)
+            };
+            assert!(
+                message.starts_with(
+                    "the C library \"boxes.h\" isn't there, or doesn't have what is declared here"
+                ),
+                "{}: `{name}`: {message}",
+                way.name
+            );
+        }
+    }
+}
+
+/// A case is a constant of the header, and its number one of the type that is written for the enum.
+#[test]
+fn cases_agree_with_the_header() {
+    let folder = folder("wrong_cases");
+    let wrong = [
+        ("small_answer", "uint8_t", "ANSWER_LARGE"),
+        ("small_answer", "uint8_t", "ANSWER_BUSY"),
+        ("try_it", "int", "last_answer"),
+        ("try_it", "int", "ANSWER_MISSING"),
+    ];
+    for (asked, ty, name) in wrong {
+        let mut b = Builder::new();
+        let id = b.enumeration("Answer", &[], &[("ok", &[]), ("other", &[])]);
+        b.program.enums[id].foreign = Some(ForeignEnum {
+            ty: ty.into(),
+            names: vec!["ANSWER_OK".into(), name.into()],
+        });
+        let answer = b.ty(Ty::Enum(id, Vec::new()));
+        let func = library(&mut b, &[("wrong", asked, &[T::INT], answer, &[])])[0];
+        let main = b.func("main", &[], answer, |f| f.call(func, vec![int(0)]));
+        for way in &common::WAYS[..2] {
+            let result = run_with(
+                &b.program,
+                &SourceMap::default(),
+                &[main],
+                way,
+                &[f64::INFINITY],
+                &[],
+                std::slice::from_ref(&folder),
+            );
+            let Err(message) = result else {
+                panic!("{}: `{name}` is accepted as `{ty}`", way.name)
             };
             assert!(
                 message.starts_with(

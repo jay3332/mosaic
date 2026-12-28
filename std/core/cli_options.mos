@@ -1,0 +1,465 @@
+//! From the words after a command to the text that `json.decode` reads, and the help. A part of `std.cli`.
+
+/// What a type asks for on the command line. The compiler makes it: see `shape_of`.
+export struct Shape {
+  /// The comment before the type.
+  docs: string = ""
+  /// The fields of a struct, or the parts of a case.
+  fields: List<Place> = []
+  /// The cases of an enum with values, each a subcommand.
+  commands: List<Command> = []
+}
+
+/// A field: an argument by its position, or an option.
+export struct Place {
+  /// As in the program: `dry_run`.
+  name: string
+  docs: string = ""
+  kind: Kind
+  /// It has a default, so it is an option.
+  is_option: bool = false
+  /// Its default as people write it, if that says something.
+  usual: string = ""
+  /// It may be missing without a default, because its type is optional.
+  is_optional: bool = false
+  /// It is a list.
+  is_many: bool = false
+  /// The cases of an enum without values.
+  choices: List<string> = []
+  /// For `.commands`.
+  commands: List<Command> = []
+}
+
+/// What stands for a value.
+export enum Kind {
+  /// A `bool`, whose name is enough.
+  case flag
+  /// A whole number.
+  case whole
+  /// A number that may have a fraction.
+  case number
+  /// Any word. The type may refuse some.
+  case text
+  /// A time with its unit: `1.5s`, `2h`.
+  case duration
+  /// One of [Place.choices].
+  case choice
+  /// One of [Place.commands], with all words after it.
+  case commands
+}
+
+/// A subcommand.
+export struct Command {
+  name: string
+  form: Form
+  shape: Shape = Shape()
+}
+
+/// How the value of a case is written in JSON.
+export enum Form {
+  /// Only its name.
+  case alone
+  /// Its only part, which is a struct or an enum, as that is written.
+  case inner
+  /// Its only part, which has no name. It is the only field of the shape.
+  case value
+  /// Its parts by their names.
+  case parts
+}
+
+/// Why there is no value.
+export enum Stop {
+  /// Somebody asked for the help, which is this.
+  case help(text: string)
+  /// A mistake, and what helps, if that is known. The help is for `tool`, such as `notes add`.
+  case mistake(message: string, hint: string, tool: string)
+}
+
+/// Reads the words after `tool`, and gives the value as JSON. `outer` are the options of the commands around it, which stand before its name.
+export func read(
+  shape: Shape,
+  words: List<string>,
+  tool: string,
+  outer: List<Place> = [],
+) -> Result<string, Stop> {
+  if !shape.commands.is_empty { return read_command(shape, words, tool, outer) }
+  let values = read_fields(shape, words, tool, outer)?
+  return .ok(object_of(values))
+}
+
+func object_of(values: Map<string, string>) -> string =
+  "{${values.entries.map(pair => "${json.encode(pair.0)}:${pair.1}").join(",")}}"
+
+func read_command(
+  shape: Shape,
+  words: List<string>,
+  tool: string,
+  outer: List<Place>,
+) -> Result<string, Stop> {
+  let known = shape.commands.map(c => written(c.name))
+  let word = words.first else {
+    return .error(.mistake("`$tool` needs a command", hint: "There is ${list_of(known)}.", tool: tool))
+  }
+  if is_help(word) { return .error(.help(help(shape, tool))) }
+  let command = shape.commands.find(c => written(c.name) == word) else {
+    let what = if word.starts_with("-") { "option" } else { "command" }
+    let nearest = nearest_word(word, known).map(name => "Is it `$name`?") ?? "There is ${list_of(known)}."
+    return .error(.mistake("`$tool` has no $what `$word`", hint: nearest, tool: tool))
+  }
+  let name = json.encode(command.name)
+  let (rest, whole) = (words.drop(1), "$tool $word")
+  return match command.form {
+    case alone {
+      let _ = read_fields(command.shape, rest, whole, outer)?
+      return .ok(name)
+    }
+    case value {
+      let values = read_fields(command.shape, rest, whole, outer)?
+      return .ok("{$name:${values.values.first ?? "null"}}")
+    }
+    case inner => .ok("{$name:${read(command.shape, rest, whole, outer)?}}")
+    case parts => .ok("{$name:${read(command.shape, rest, whole, outer)?}}")
+  }
+}
+
+/// The values by the names of their fields, as JSON.
+func read_fields(
+  shape: Shape,
+  words: List<string>,
+  tool: string,
+  outer: List<Place>,
+) -> Result<Map<string, string>, Stop> {
+  let options = shape.fields.filter(p => p.is_option)
+  let places = shape.fields.filter(p => !p.is_option)
+  var values: Map<string, string> = [:]
+  var several: Map<string, List<string>> = [:]
+  var (at, next, only_places) = (0, 0, false)
+  while at < words.count {
+    let word = words[at]
+    at += 1
+    let place = places.get(next)
+    let is_number = (place?.kind == .whole || place?.kind == .number) && float.parse(word) != none
+    if !only_places && word == "--" {
+      only_places = true
+    } else if !only_places && word.starts_with("-") && word != "-" && !is_number {
+      if is_help(word) { return .error(.help(help(shape, tool))) }
+      let equals = word.index_of("=")
+      let name = word.slice(0, equals ?? word.count)
+      let given = equals.map(e => word.slice(e + 1))
+      let (option, is_off) = option_called(options, name) else {
+        return .error(no_option(options, outer, name, tool))
+      }
+      let text = if option.kind == .flag {
+        let value = given ?? "true"
+        if (value != "true" && value != "false") || (is_off && given != none) {
+          let hint = "Write only `$name`."
+          return .error(.mistake("`$name` takes no value", hint: hint, tool: tool))
+        }
+        "${(value == "true") != is_off}"
+      } else {
+        if given == none { at += 1 }
+        let value = given ?? words.get(at - 1) else {
+          let hint = "Write `$name ${sign(option)}`."
+          return .error(.mistake("`$name` needs a value", hint: hint, tool: tool))
+        }
+        read_value(option, value, "`$name`", tool)?
+      }
+      if option.is_many {
+        several[option.name] = (several[option.name] ?? []).concat([text])
+      } else {
+        values[option.name] = text
+      }
+    } else {
+      let place = place else {
+        let message = "there is one thing too many: `$word`"
+        return .error(.mistake(message, hint: "It is used as `${usage(shape, tool)}`.", tool: tool))
+      }
+      if place.kind == .commands {
+        let inside = Shape(commands: place.commands)
+        values[place.name] = read_command(inside, words.drop(at - 1), tool, outer.concat(options))?
+        at = words.count
+        next += 1
+      } else {
+        let text = read_value(place, word, sign(place), tool)?
+        if place.is_many {
+          several[place.name] = (several[place.name] ?? []).concat([text])
+        } else {
+          values[place.name] = text
+          next += 1
+        }
+      }
+    }
+  }
+  for place in places.drop(next) {
+    if place.is_many {
+      several[place.name] = several[place.name] ?? []
+    } else if place.kind == .commands && !place.is_optional {
+      let known = place.commands.map(c => written(c.name))
+      return .error(.mistake("`$tool` needs a command", hint: "There is ${list_of(known)}.", tool: tool))
+    } else if !place.is_optional {
+      let hint = "It is used as `${usage(shape, tool)}`."
+      return .error(.mistake("`$tool` needs ${sign(place)}", hint: hint, tool: tool))
+    }
+  }
+  for (name, all) in several.entries { values[name] = "[${all.join(",")}]" }
+  return .ok(values)
+}
+
+/// The option with this name, and whether `--no-` is before it.
+func option_called(options: List<Place>, name: string) -> (Place, bool)? {
+  for option in options {
+    if name == "--${written(option.name)}" { return (option, false) }
+    if name == "--no-${written(option.name)}" && option.kind == .flag { return (option, true) }
+  }
+  return none
+}
+
+func no_option(options: List<Place>, outer: List<Place>, name: string, tool: string) -> Stop {
+  if option_called(outer, name) != none {
+    return .mistake("`$tool` has no option `$name`", hint: "Write it before the command.", tool: tool)
+  }
+  let known = options.map(o => "--${written(o.name)}").concat(["--help"])
+  let hint = nearest_word(name, known).map(near => "Is it `$near`?") ?? ""
+  return .mistake("`$tool` has no option `$name`", hint: hint, tool: tool)
+}
+
+/// One value as JSON.
+func read_value(place: Place, word: string, called: string, tool: string) -> Result<string, Stop> {
+  let wrong = (what: string) => Stop.mistake("$called is $what, and not `$word`", hint: "", tool: tool)
+  return match place.kind {
+    case whole => int64.parse(word).map(n => "$n").ok_or(wrong("a whole number"))
+    case number => float.parse(word).filter_finite().ok_or(wrong("a number"))
+    case duration => duration_in(word).ok_or(wrong("a time such as `5s`, `200ms` or `2min`"))
+    case flag =>
+      if word == "true" || word == "false" { .ok(word) } else { .error(wrong("`true` or `false`")) }
+    case choice {
+      if let found = place.choices.find(c => written(c) == word) { return .ok(json.encode(found)) }
+      let known = place.choices.map(written)
+      let hint = nearest_word(word, known).map(near => "Is it `$near`?") ?? "There is ${list_of(known)}."
+      return .error(.mistake("$called can't be `$word`", hint: hint, tool: tool))
+    }
+    case text | commands => .ok(json.encode(word))
+  }
+}
+
+extend float? {
+  /// As JSON, which has no infinite numbers.
+  func filter_finite() -> string? = if let x = self, x - x == 0.0 { json.encode(x) } else { none }
+}
+
+/// Milliseconds.
+func duration_in(word: string) -> string? {
+  for (unit, length) in [("ms", 1.0), ("min", 60000.0), ("s", 1000.0), ("h", 3600000.0)] {
+    if word.ends_with(unit) {
+      return float.parse(word.trim_suffix(unit)).map(n => n * length).filter_finite()
+    }
+  }
+  return none
+}
+
+/// A name as people write it: `dry-run`.
+export func written(name: string) -> string = name.replace("_", "-")
+
+func is_help(word: string) -> bool = word == "--help" || word == "-h"
+
+func list_of(names: List<string>) -> string {
+  let all = names.map(name => "`$name`")
+  if all.count < 2 { return all.join("") }
+  return "${all.take(all.count - 1).join(", ")} and ${all.last ?? ""}"
+}
+
+/// The name that is most likely meant, if one is close.
+export func nearest_word(word: string, names: List<string>) -> string? {
+  let near = names.map(name => (name, distance(word, name)))
+  let best = near.min_by(pair => pair.1)
+  let bare = word.replace("-", "").count
+  if let (name, far) = best, far <= max(bare / 3, 1) && far < bare { return name }
+  return none
+}
+
+/// How many letters have to be put in, left out or changed to make one word of the other. Two that have changed places count as one.
+func distance(a: string, b: string) -> int {
+  let (a, b) = (a.chars(), b.chars())
+  var before: List<int> = []
+  var row = (0..b.count).map(i => i)
+  for (i, x) in a.enumerated() {
+    var new = [i + 1]
+    for (j, y) in b.enumerated() {
+      var least = min(min(row[j + 1], new[j]) + 1, if x == y { row[j] } else { row[j] + 1 })
+      if i > 0 && j > 0 && x == b[j - 1] && a[i - 1] == y { least = min(least, before[j - 1] + 1) }
+      new.push(least)
+    }
+    before = row
+    row = new
+  }
+  return row[b.count]
+}
+
+/// How a value is named in the help: `<folder>` for an argument, and what kind of value it is for an option.
+func sign(place: Place) -> string {
+  if !place.is_option {
+    return "<${if place.kind == .commands { "command" } else { written(place.name) }}>"
+  }
+  return match place.kind {
+    case flag => ""
+    case whole | number => "<number>"
+    case duration => "<time>"
+    case choice => "<${place.choices.map(written).join("|")}>"
+    case text | commands => "<text>"
+  }
+}
+
+func usage(shape: Shape, tool: string) -> string {
+  var parts = [tool]
+  if !shape.commands.is_empty { parts.push("<command>") }
+  for place in shape.fields {
+    if !place.is_option {
+      let name = "${sign(place)}${if place.is_many { "..." } else { "" }}"
+      parts.push(if place.is_optional || place.is_many { "[$name]" } else { name })
+    }
+  }
+  if shape.fields.any(p => p.is_option) { parts.insert("[options]", at: 1) }
+  return parts.join(" ")
+}
+
+/// What `--help` shows, without a line break at the end.
+export func help(shape: Shape, tool: string) -> string {
+  let of_field = shape.fields.find(p => p.kind == .commands)
+  let commands = if let field = of_field { field.commands } else { shape.commands }
+  var blocks: List<string> = []
+  if shape.docs != "" { blocks.push(shape.docs) }
+  blocks.push("Usage: ${usage(shape, tool)}")
+  let places = shape.fields.filter(p => !p.is_option && p.kind != .commands)
+  if !places.is_empty {
+    blocks.push(table("Arguments:", places.map(p => (sign(p), about(p)))))
+  }
+  if !commands.is_empty {
+    blocks.push(table("Commands:", commands.map(c => (written(c.name), first_line(c.shape.docs)))))
+  }
+  let options = shape.fields.filter(p => p.is_option).map(p => {
+    let is_on = p.kind == .flag && p.usual == "true"
+    let name = "--${if is_on { "no-" } else { "" }}${written(p.name)}"
+    return ("$name ${sign(p)}".trim(), about(p))
+  })
+  blocks.push(table("Options:", options.concat([("--help", "Shows this help")])))
+  if !commands.is_empty {
+    blocks.push("`$tool <command> --help` shows more about a command.")
+  }
+  return blocks.join("\n\n")
+}
+
+func first_line(text: string) -> string = text.lines().first ?? ""
+
+func about(place: Place) -> string {
+  let docs = place.docs.lines().join(" ")
+  let choices =
+    if place.kind == .choice && !place.is_option { " (${place.choices.map(written).join(", ")})" } else { "" }
+  let usual = if place.usual != "" && place.kind != .flag { " (usually ${place.usual})" } else { "" }
+  return "$docs$choices$usual".trim()
+}
+
+func table(title: string, rows: List<(string, string)>) -> string {
+  let width = rows.map(row => row.0.cells).max()
+  let lines = rows.map(row => {
+    let space = " ".repeated(width - row.0.cells + 2)
+    return "  ${row.0}$space${row.1}".trim_end()
+  })
+  return "$title\n${lines.join("\n")}"
+}
+
+/// `notes [options] <folder> [<names>...]`, for the tests.
+func of_notes() -> Shape = Shape(
+  docs: "Looks after notes.",
+  fields: [
+    Place("folder", docs: "Where they are", kind: .text),
+    Place("names", docs: "Which ones", kind: .text, is_many: true),
+    Place("most", docs: "How many at most", kind: .whole, is_option: true, usual: "100"),
+    Place("dry_run", docs: "Only says it", kind: .flag, is_option: true, usual: "false"),
+    Place("color", docs: "With colors", kind: .flag, is_option: true, usual: "true"),
+    Place(
+      "order",
+      docs: "In which order",
+      kind: .choice,
+      is_option: true,
+      usual: "name",
+      choices: ["name", "last_change"],
+    ),
+    Place("tag", docs: "Only those with it", kind: .text, is_option: true, is_many: true),
+    Place("wait", docs: "How long", kind: .duration, is_option: true),
+  ],
+)
+
+/// What comes of words with spaces between them.
+func after(words: string, shape: Shape = of_notes()) -> string = match read(shape, words.words(), "notes") {
+  case ok(text) => text
+  case error(.help(text)) => text
+  case error(.mistake(message, hint, tool)) => "$tool: $message|$hint"
+}
+
+test "arguments by their place and options by their name" {
+  expect after("here") == "{\"folder\":\"here\",\"names\":[]}"
+  expect after("here a b") == "{\"folder\":\"here\",\"names\":[\"a\",\"b\"]}"
+  expect after("--most 20 here --dry-run")
+    == "{\"most\":20,\"folder\":\"here\",\"dry_run\":true,\"names\":[]}"
+  expect after("here --most -5").contains("\"most\":-5")
+  expect after("here --no-color --order last-change").contains("\"color\":false,\"order\":\"last_change\"")
+  expect after("here --tag a --tag=b").contains("\"tag\":[\"a\",\"b\"]")
+  expect after("here --wait 1.5s").contains("\"wait\":1500")
+  expect after("here --wait 2min").contains("\"wait\":120000")
+  expect after("-- --most -").contains("\"folder\":\"--most\",\"names\":[\"-\"]")
+}
+
+test "mistakes say what helps" {
+  expect after("") == "notes: `notes` needs <folder>|It is used as `notes [options] <folder> [<names>...]`."
+  expect after("a --mots 3") == "notes: `notes` has no option `--mots`|Is it `--most`?"
+  expect after("a --most") == "notes: `--most` needs a value|Write `--most <number>`."
+  expect after("a --most many") == "notes: `--most` is a whole number, and not `many`|"
+  expect after("a --order size").contains("There is `name` and `last-change`.")
+  expect after("a --order nmae").contains("Is it `name`?")
+  expect after("a --dry-run=yes") == "notes: `--dry-run` takes no value|Write only `--dry-run`."
+  expect after("a --wait 5").contains("a time such as")
+}
+
+/// `notes [options] <command>`, for the tests.
+func with_commands() -> Shape {
+  let add = Command("add", form: .parts, shape: Shape("Makes a note.", fields: [Place("title", kind: .text)]))
+  let show =
+    Command("show", form: .value, shape: Shape("Shows one.", fields: [Place("number", kind: .whole)]))
+  let commands = [add, show, Command("list_all", form: .alone, shape: Shape("Lists them."))]
+  return Shape(commands: commands)
+}
+
+test "subcommands" {
+  expect after("add Rice", with_commands()) == "{\"add\":{\"title\":\"Rice\"}}"
+  expect after("show 3", with_commands()) == "{\"show\":3}"
+  expect after("list-all", with_commands()) == "\"list_all\""
+  expect after("list-all more", with_commands()).contains("one thing too many: `more`")
+  expect after("", with_commands()) == "notes: `notes` needs a command|There is `add`, `show` and `list-all`."
+  expect after("ad", with_commands()) == "notes: `notes` has no command `ad`|Is it `add`?"
+  expect after("add", with_commands()).starts_with("notes add: `notes add` needs <title>")
+  let option = Place("quiet", kind: .flag, is_option: true)
+  let shape = Shape(fields: [option, Place("command", kind: .commands, commands: with_commands().commands)])
+  expect after("--quiet show 3", shape) == "{\"quiet\":true,\"command\":{\"show\":3}}"
+  expect after("--quiet", shape).contains("needs a command")
+  expect after("show 3 --quiet", shape)
+    == "notes show: `notes show` has no option `--quiet`|Write it before the command."
+}
+
+test "the help" {
+  let lines = after("--help").lines()
+  expect lines[0] == "Looks after notes."
+  expect lines[2] == "Usage: notes [options] <folder> [<names>...]"
+  expect lines.contains("  <folder>  Where they are")
+  expect lines.contains("  --most <number>             How many at most (usually 100)")
+  expect lines.contains("  --no-color                  With colors")
+  expect lines.contains("  --order <name|last-change>  In which order (usually name)")
+  expect after("add --help", with_commands()).starts_with("Makes a note.")
+  expect after("--help", with_commands()).contains("  list-all  Lists them.")
+}
+
+test "names that are nearly right" {
+  expect distance("mots", "most") == 1
+  expect distance("", "abc") == 3
+  expect nearest_word("--most-of", ["--most", "--other"]) == none
+  expect nearest_word("x", ["a", "b"]) == none
+}

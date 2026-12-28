@@ -34,6 +34,23 @@ export enum Json {
   func get(key: string) -> Json? = if let .object(all) = self { all[key] } else { none }
   /// The value at this place in a list, from 0.
   func at(index: int) -> Json? = if let .list(all) = self { all.get(index) } else { none }
+
+  /// This value as one of a type, as [decode] reads it from a text: for a part whose type another part says.
+  ///
+  /// ```mosaic
+  /// struct Track { title: string }
+  ///
+  /// func title_in(message: json.Json) -> string? {
+  ///   if message.get("kind") != .text("track") { return none }
+  ///   let data = message.get("data") ?? .null
+  ///   return data.read<Track>().value?.title
+  /// }
+  /// ```
+  func read<T: Codable>(names: Names = .same) -> Result<T, JsonError> = decode<T>(encode(self), names: names)
+
+  /// A value of any type as `Json`, to put it into another: `.object(["kind": .text("track"), "data": Json.of(track)])`.
+  static func of<T: Codable>(value: T, names: Names = .same) -> Json =
+    decode<Json>(encode(value, names: names)).or(.null)
 }
 
 /// How the names of fields and cases are written in a text. In a program they are written in snake_case, and many services write them in another way.

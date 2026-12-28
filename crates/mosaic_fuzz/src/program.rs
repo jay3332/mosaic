@@ -34,6 +34,8 @@ impl Program {
         let mut program = Self::default();
         let this = program.add_name("self");
         assert_eq!(this, SELF);
+        let this = program.add_name("Self");
+        assert_eq!(this, SELF_TYPE);
         let mut add = |name: &str, params: &[&str], shape: &dyn Fn(&mut Self, &[Id]) -> Shape| {
             let name = program.add_name(name);
             let params: Vec<Id> = params.iter().map(|p| program.add_name(p)).collect();
@@ -47,6 +49,7 @@ impl Program {
             });
         };
         let part = |ty| Field {
+            lent: false,
             name: None,
             ty,
             default: None,
@@ -72,6 +75,7 @@ impl Program {
             ])
         });
         let field = |p: &mut Self, name: &str, ty| Field {
+            lent: false,
             name: Some(p.add_name(name)),
             ty,
             default: None,
@@ -95,6 +99,8 @@ impl Program {
 
 /// The name `self`.
 pub const SELF: Id = 0;
+/// The type parameter `Self` of a trait. An `extend` can use it, too.
+pub const SELF_TYPE: Id = 1;
 
 /// A `Result`.
 pub fn result(ok: Type, error: Type) -> Type {

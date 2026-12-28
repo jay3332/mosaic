@@ -2,8 +2,8 @@
 
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{
-    Arm, Const, Conversion, Dim, Expr, ExprKind, FuncId, IntTy, Pattern, RefinedId, Ty, TyId,
-    TypeTable,
+    Arm, BinaryOp, Const, Conversion, Dim, Expr, ExprKind, FuncId, IntTy, Pattern, RefinedId, Stmt,
+    StmtKind, Ty, TyId, TypeTable,
 };
 
 use super::Body;
@@ -21,8 +21,8 @@ enum Step {
     Case(TyId, u32),
     /// By a function of the library with one parameter, such as `Insets.all`.
     Call(FuncId, TyId),
-    /// Into a struct whose first field is the value, which can be optional there, and the others have their defaults.
-    First(TyId),
+    /// Into a struct with the value in this field, which can be optional there, and the others have their defaults.
+    Field(TyId, usize),
     /// `true` and `false` become these cases or numbers.
     Bool(TyId),
     /// The same for a `bool?` and a `Tristate`, whose `.unset` is `none`.
@@ -103,8 +103,10 @@ impl Checker<'_> {
                         let func = self.static_func(Head::Struct(id), "all")?;
                         Some(Step::Call(func, to))
                     }
-                    (TypeTable::COLOR, "Border") => Some(Step::First(to)),
-                    (_, "Motions") if self.is_motion(from) => Some(Step::First(to)),
+                    (TypeTable::COLOR, "Border") => Some(Step::Field(to, 0)),
+                    (TypeTable::PX, "Offset") => Some(Step::Field(to, 0)),
+                    (TypeTable::RATIO, "Offset") => Some(Step::Field(to, 1)),
+                    (_, "Motions") if self.is_motion(from) => Some(Step::Field(to, 0)),
                     _ => None,
                 }
             }
@@ -229,26 +231,28 @@ impl<'a> Body<'_, 'a> {
                 self.mention(Mention::Func(func), span);
                 Expr::new(ExprKind::Call(func, Vec::new(), vec![value]), to, span)
             }
-            Step::First(to) => {
+            Step::Field(to, index) => {
                 let Ty::Struct(id, _) = *self.c.kind(to) else {
                     return self.error(span);
                 };
                 let fields = &self.c.program.structs[id].fields;
                 let types: Vec<TyId> = fields.iter().map(|f| f.ty).collect();
-                let first = types.first().copied().unwrap_or(value.ty);
-                let is_there = matches!(self.c.kind(first), Ty::Optional(of) if *of == value.ty);
-                let mut values = vec![if is_there {
+                let field = types.get(index).copied().unwrap_or(value.ty);
+                let is_there = matches!(self.c.kind(field), Ty::Optional(of) if *of == value.ty);
+                let mut value = Some(if is_there {
                     Expr::new(
                         ExprKind::Convert(Conversion::Wrap, Box::new(value)),
-                        first,
+                        field,
                         span,
                     )
                 } else {
                     value
-                }];
-                for (i, ty) in types.into_iter().enumerate().skip(1) {
+                });
+                let mut values = Vec::with_capacity(types.len());
+                for (i, ty) in types.into_iter().enumerate() {
+                    let given = value.take_if(|_| i == index);
                     let of = crate::decl::DefaultOf::Field(id, i as u32);
-                    values.push(self.use_default(of, &[], ty, span));
+                    values.push(given.unwrap_or_else(|| self.use_default(of, &[], ty, span)));
                 }
                 Expr::new(ExprKind::Struct(values), to, span)
             }
@@ -307,21 +311,32 @@ impl<'a> Body<'_, 'a> {
         if self.c.has_error(value.ty) {
             return Expr::new(ExprKind::Error, ty, span);
         }
-        let Some((low, high)) = self.limits(id) else {
-            self.report(
-                Diagnostic::error(
-                    "type.unknown_member",
-                    given.name,
-                    format!("`{name}` has no `clamp`, because its condition isn't a range"),
-                )
-                .note(format!(
-                    "`{name}.from(…)` gives a `{name}?`, which is `none` for other values"
-                )),
-            );
-            return Expr::new(ExprKind::Error, ty, span);
+        let (low, high) = match self.limits(id) {
+            Ok(limits) => limits,
+            Err(why) => {
+                self.report(
+                    Diagnostic::error(
+                        "type.unknown_member",
+                        given.name,
+                        format!("`{name}` has no `clamp`, because {why}"),
+                    )
+                    .note(format!(
+                        "`{name}.from(…)` gives a `{name}?`, which is `none` for other values"
+                    )),
+                );
+                return Expr::new(ExprKind::Error, ty, span);
+            }
         };
         let base = value.ty;
         let mut value = value;
+        if let (Some(limit @ Const::Float(_)), None) = (&low, &high) {
+            let value = self.at_least(value, limit.clone());
+            return Expr::new(
+                ExprKind::Convert(Conversion::Refine, Box::new(value)),
+                ty,
+                span,
+            );
+        }
         // `max` before `min`, as in `clamp`. Both are functions of the library.
         for (limit, func) in [(low, self.c.lang.max), (high, self.c.lang.min)] {
             let (Some(limit), Some(func)) = (limit, func) else {
@@ -340,6 +355,29 @@ impl<'a> Body<'_, 'a> {
             ty,
             span,
         )
+    }
+
+    /// `if value >= limit { value } else { limit }`, which is never NaN: `max` would give that back.
+    fn at_least(&mut self, value: Expr, limit: Const) -> Expr {
+        let (ty, span) = (value.ty, value.span);
+        let name = self.temporary(ty, span);
+        let known = Expr::new(ExprKind::Local(name), ty, span);
+        let base = self.c.underlying(ty);
+        let left = self.without_refinement(known.clone());
+        let right = Expr::new(ExprKind::Const(limit.clone()), base, span);
+        let condition = Expr::new(
+            ExprKind::Binary(BinaryOp::Ge, Box::new(left), Box::new(right)),
+            TypeTable::BOOL,
+            span,
+        );
+        let limit = Expr::new(ExprKind::Const(limit), ty, span);
+        let one = ExprKind::If(Box::new(condition), Box::new(known), Some(Box::new(limit)));
+        let first = Stmt {
+            kind: StmtKind::Let(name, value),
+            span,
+        };
+        let one = Expr::new(one, ty, span);
+        Expr::new(ExprKind::Block(vec![first], Some(Box::new(one))), ty, span)
     }
 }
 

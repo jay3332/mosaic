@@ -21,6 +21,15 @@ use crate::{
 pub(super) fn settle(program: &mut Program, target: Symbol, with_tests: bool) {
     if let Some(app) = &mut program.app {
         settle_themes(app, target);
+        if target != "web" {
+            // Elsewhere nobody asks for them from outside.
+            app.files.clear();
+        } else if let Some(func) = app.own_answer.filter(|_| !with_tests)
+            && let FuncBody::Expr(body) = &mut program.funcs[func].body
+        {
+            // The server has them. Tests have no server.
+            body.kind = ExprKind::None;
+        }
     }
     let Some((service, method)) = platform(program) else {
         return;
@@ -45,6 +54,9 @@ pub(super) fn settle(program: &mut Program, target: Symbol, with_tests: bool) {
     }
     for context in program.contexts.iter_mut() {
         settle.code(&mut context.default);
+    }
+    for (_, value) in program.app.iter_mut().flat_map(|app| &mut app.contexts) {
+        settle.code(value);
     }
 }
 
@@ -89,7 +101,9 @@ fn makes_another(program: &Program, service: ServiceId, with_tests: bool) -> boo
     }
     program.comps.iter().for_each(|comp| made.component(comp));
     let globals = program.globals.iter().map(|global| &global.value);
+    let of_app = program.app.iter().flat_map(|app| &app.contexts);
     let contexts = program.contexts.iter().map(|context| &context.default);
+    let contexts = contexts.chain(of_app.map(|(_, value)| value));
     globals.chain(contexts).for_each(|code| made.code(code));
     if with_tests {
         let services = program.tests.iter().flat_map(|test| &test.services);

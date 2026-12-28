@@ -1,6 +1,6 @@
 // `Layer`: an element with `popover=manual`, where it is written. The browser shows it above everything else. A modal one is a `<dialog>`, but `showModal` doesn't open
 // it, because then nothing in front of it could be used. A wall behind it catches what a pointer does, and the focus is kept inside from here.
-import { now, turn, gone } from './tree.js';
+import { now, turn, undo } from './tree.js';
 import { spot, choose } from './block.js';
 import { after } from './task.js';
 import { nearest, isHere, isMirrored, on, press } from './event.js';
@@ -41,7 +41,7 @@ export const openLayer = (o, el, at, shown, hidden) => {
     (placing._sizes ||= new ResizeObserver(placeLayers)).observe(el);
     if (!placing._runs) placeAll();
   }]);
-  gone(o, () => {
+  undo(o, () => {
     const i = layers.indexOf(el), focus = document.activeElement;
     if (i < 0) return;
     layers.splice(i, 1);
@@ -103,12 +103,12 @@ export const openModal = (o, el, at) => {
     // While it goes away, it doesn't block the page.
     if (el._exit) play(el, {}, { opacity: 0 }, el._exit._motion, { ...scrim, fill: 'forwards' });
   });
-  gone(o, () => at._wall.remove());
+  undo(o, () => at._wall.remove());
 };
 /** For a `modal` that changes. The program calls `setModal` before this, and each time it has changed. */
 export const openEither = (o, el, at) => {
   openLayer(o, el, at, () => at._modal && guard(el), () => at._back?.destroy());
-  gone(o, () => at._wall?.remove());
+  undo(o, () => at._wall?.remove());
 };
 export const setModal = (el, at, is) => {
   if (!at._modal === !is) return;
@@ -169,7 +169,8 @@ export const frontLayer = () => layersHere().findLast(el => el._layer._dismiss |
 /** Asks it to close. True when there is one. */
 export const dismissTop = () => {
   const el = frontLayer();
-  if (el?._layer._dismiss) turn(el._layer._dismiss);
+  // An `inert` one can't be used, and keeps everybody from what is behind it all the same.
+  if (el?._layer._dismiss && isHere(el)) turn(el._layer._dismiss);
   return !!el;
 };
 /** Where the pointer went down last, and the layers that were there then: the same press doesn't close one that it opens. */
@@ -189,7 +190,7 @@ export const onClickOutside = e => {
   for (const el of layersHere().filter(el => pointed._layers.includes(el)).reverse()) {
     const { _dismiss: dismiss, _modal: modal } = el._layer, home = !modal && isBeside(el._layer) ? el.parentNode : el;
     if (home.contains(end) || home.contains(pointed._target) || modal && closed) break;
-    if (dismiss) turn(dismiss), closed = true;
+    if (dismiss && isHere(el)) turn(dismiss), closed = true;
     if (modal) break;
   }
 };
@@ -217,7 +218,7 @@ export const placeLayer = el => {
       at = after ^ flipped ? to + gap : from - gap - length;
     }
     return Math.max(Math.min(at, limit - length), 0);
-  }, [x, y] = 'mmmsmesmemeeesSaEaCaSbCbaSbSaS'.slice(anchor * 2);
+  }, [x, y] = 'mmmsmesmemeeesSaEaCaSbCbaSbSaSssse'.slice(anchor * 2);
   const start = place(x, left, right, wide, w);
   set('left', (mirrored ? w - wide - start : start) + 'px');
   set('top', place(y, top, bottom, tall, h) + 'px');

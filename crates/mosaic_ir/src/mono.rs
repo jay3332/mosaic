@@ -19,6 +19,7 @@
 
 mod binary;
 mod hash;
+mod plain;
 mod rewrite;
 mod target;
 mod traits;
@@ -29,11 +30,11 @@ use std::collections::HashMap;
 use mosaic_base::{BitSet, Diagnostic, Idx, IndexVec, Span, Symbol};
 
 use crate::{
-    App, Code, CompId, CompKind, Component, ContextId, Dimension, Enum, EnumId, Explore, ExprKind,
-    Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global, GlobalId, JsonOp,
-    Kernel, KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId, Service, ServiceId,
-    Struct, StructId, Test, Token, TyId, background, direction, effects, guards, locale, text,
-    visit::write,
+    App, Code, CompId, CompKind, Component, Const, ContextId, Dimension, Enum, EnumId, Explore,
+    Expr, ExprKind, Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global,
+    GlobalId, JsonOp, Kernel, KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId,
+    Service, ServiceId, Struct, StructId, Test, Token, Ty, TyId, TypeTable, background, direction,
+    effects, guards, locale, offsets, shape, text, visit::write,
 };
 use rewrite::Rewrite;
 
@@ -107,6 +108,8 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
     if let Some(target) = options.target {
         target::settle(&mut program, target, options.tests);
     }
+    contexts_of_app(&mut program);
+    plain::leave_out(&mut program);
     let mut m = Mono::new(program, options);
     m.roots();
     m.work();
@@ -124,11 +127,34 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
     let first: BitSet = first.map(|(id, _)| id.index()).collect();
     text::record(&mut new);
     background::lift(&mut new);
+    // The program had them for something in the library that it doesn't use.
+    offsets::drop_idle(&mut new);
     effects::compute(&mut new);
     if guards::add(&mut new, &first) {
         effects::compute(&mut new);
     }
     Ok(new)
+}
+
+/// Gives contexts the values of the app where nothing else provides them. A test doesn't have those: there, a context has the value that it is
+/// declared with.
+fn contexts_of_app(program: &mut Program) {
+    let Some(app) = &mut program.app else { return };
+    for (context, value) in std::mem::take(&mut app.contexts) {
+        let declared = std::mem::replace(&mut program.contexts[context].default, value);
+        if matches!(
+            declared.expr.kind,
+            ExprKind::Convert(crate::Conversion::FromNever, _)
+        ) {
+            // It has none, and a test says itself what it is.
+            continue;
+        }
+        for test in &mut program.tests {
+            if test.contexts.iter().all(|(given, _)| *given != context) {
+                test.contexts.push((context, declared.clone()));
+            }
+        }
+    }
 }
 
 /// What type parameters stand for in the copy being made.
@@ -288,6 +314,7 @@ impl<'a> Mono<'a> {
             }
         });
         (self.new.tokens, self.new.themes) = (tokens, themes);
+        self.new.usual = self.old.usual;
 
         for (_, id) in self.old.lang.structs.clone() {
             if self.old.structs[id].generics.is_empty() {
@@ -320,9 +347,7 @@ impl<'a> Mono<'a> {
         if self.options.tests && !self.old.tests.is_empty() {
             // Whoever runs tests puts them in the place of `clock` and `random`, whether the program names them or not.
             for id in self.old.comps.indices() {
-                let c = &self.old.comps[id];
-                let is_stand_in = matches!(c.name.as_str(), "TestClock" | "TestRandom");
-                if is_stand_in && c.implements.is_some() {
+                if self.old.comps[id].is_stand_in() {
                     self.comp_id(id, Vec::new(), Span::default());
                 }
             }
@@ -583,6 +608,7 @@ impl<'a> Mono<'a> {
         let new = self.new.services.push(Service {
             name: old.name,
             span: old.span,
+            is_library: old.is_library,
             methods: Vec::new(),
             cells: Vec::new(),
             default: None,
@@ -708,9 +734,11 @@ impl<'a> Mono<'a> {
                 self.new.refined[new].condition = self.func_id(condition, &Args::default(), span);
             }
             Work::Opaque(old, new) => {
-                let close = self.old.opaques[old].close;
-                self.new.opaques[new].close =
-                    close.map(|f| self.func_id(f, &Args::default(), Span::default()));
+                let Opaque { close, cancel, .. } = self.old.opaques[old];
+                let [close, cancel] = [close, cancel]
+                    .map(|func| func.map(|f| self.func_id(f, &Args::default(), Span::default())));
+                self.new.opaques[new].close = close;
+                self.new.opaques[new].cancel = cancel;
             }
             Work::Global(old, new) => {
                 let mut global = self.old.globals[old].clone();
@@ -780,12 +808,45 @@ impl<'a> Mono<'a> {
         };
         if let FuncBody::Intrinsic(name) = &f.body {
             self.decodes |= name.as_str().ends_with("decode");
+            if name == shape::SHAPE_OF {
+                f.body = self.shape_of(args, f.span);
+            }
         }
         self.rewrite(args, |r| {
             r.func = Some(new);
             r.whole_func(&mut f);
         });
         self.new.funcs[new] = f;
+    }
+
+    /// The shape of the only type argument, as a text.
+    fn shape_of(&mut self, args: &Args, span: Span) -> FuncBody {
+        let ty = args.params.first().map(|ty| self.new.types.get(*ty));
+        // The shape is made from the old program, whose types have their fields already.
+        let old = match ty {
+            Some(Ty::Struct(id, _)) => {
+                let (id, args, _) = &self.origins.structs[*id];
+                Ty::Struct(*id, args.clone())
+            }
+            Some(Ty::Enum(id, _)) => {
+                let (id, args, _) = &self.origins.enums[*id];
+                Ty::Enum(*id, args.clone())
+            }
+            _ => Ty::Error,
+        };
+        let text = shape::shape_of(&self.old, &old).unwrap_or_else(|unfit| {
+            let what = unfit.part.map_or("the type".to_owned(), |(of, part)| {
+                format!("`{part}` of `{of}`")
+            });
+            let message = format!(
+                "this can't be read from a command line: {what} {}",
+                unfit.why
+            );
+            self.fail(Diagnostic::error("cli.options", span, message));
+            String::new()
+        });
+        let text = ExprKind::Const(Const::Str(Symbol::new(&text)));
+        FuncBody::Expr(Expr::new(text, TypeTable::STR, span))
     }
 
     fn copy_comp(&mut self, old: CompId, new: CompId, args: &Args) {

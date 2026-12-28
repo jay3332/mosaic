@@ -160,15 +160,20 @@ impl<'a> Walker<'a> {
                 body,
             } => {
                 let group = self.open();
-                self.tok(T::For);
-                self.space();
-                self.pattern(pattern);
-                self.space();
-                self.tok(T::In);
-                self.space();
-                self.expr_indented(iter, 2);
-                if let Some(key) = key {
+                let is_loop = self.next() == T::For;
+                if is_loop {
+                    self.tok(T::For);
                     self.space();
+                    self.pattern(pattern);
+                    self.space();
+                    self.tok(T::In);
+                    self.space();
+                    self.expr_indented(iter, 2);
+                }
+                if let Some(key) = key {
+                    if is_loop {
+                        self.space();
+                    }
                     self.tok(T::Key);
                     self.space();
                     self.expr_indented(key, 2);
@@ -225,7 +230,7 @@ impl<'a> Walker<'a> {
     }
 
     /// What stands between `if` or `while` and the block.
-    fn condition(&mut self, condition: &'a Condition) {
+    pub fn condition(&mut self, condition: &'a Condition) {
         let group = self.open();
         self.doc.indent(2);
         for (i, part) in condition.parts.iter().enumerate() {

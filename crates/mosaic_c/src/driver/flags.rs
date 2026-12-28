@@ -90,6 +90,10 @@ impl Compiler {
                     "-fno-sanitize-recover=all",
                     "-fno-omit-frame-pointer",
                 ]));
+                if self.kind != Kind::Gcc {
+                    // A library calls functions that say `const char *` for its `const unsigned char *`, and `long` for its `long long`.
+                    flags.push("-fno-sanitize=function".into());
+                }
             } else if self.kind == Kind::Zig {
                 // It turns some of them on by itself.
                 flags.push("-fno-sanitize=all".into());
@@ -121,6 +125,15 @@ impl Compiler {
             flags.push(format!("{define}MOS_LIBRARY"));
         }
         flags
+    }
+
+    /// For programs that have other threads. The core of the Visual C++ compiler has no atomics, so its programs do everything in place.
+    pub(super) fn thread_flags(&self, output: &crate::Output) -> Vec<String> {
+        if output.threads && !self.is_msvc() {
+            texts(&["-DMOS_THREADS", "-pthread"])
+        } else {
+            Vec::new()
+        }
     }
 
     /// For the files of the core alone.

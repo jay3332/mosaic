@@ -20,6 +20,7 @@ Each file whose name ends like this is a module (#sec("lexical")). A package tha
   [`language`], [`"en"`], [the language that the texts of the package are written in (#sec("declarations-languages"))],
   [`dependencies.x`], [], [a package that imports find under the name `x` (#sec("declarations-dependencies"))],
   [`link.x`], [], [where the native library `x` is found (#sec("interop-extern"))],
+  [`standards.wcag`], [], [the version of WCAG that the program is to meet, `"2.2 AA"` or `"2.1 AA"`. In the package that is built, it makes each warning whose code begins with `access.` an error, also in the packages that it uses],
 )
 
 An implementation can have more keys, and must reject the ones that it doesn't know.
@@ -135,7 +136,7 @@ The #term[prelude] is what every module knows without an import: the exported it
 - `markdown` is `ui/markdown.mos`. All of its items have to be imported, with `import markdown` or `import markdown.{Markdown}`. The modules beside it whose names begin with `markdown_` are parts of it: nothing outside of the standard library can import them.
 - `std.icons.all` is `icons/all.mos`. It has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list.
 - `std.tasks` is `core/tasks.mos`. Its functions `first`, `within` and `until` have to be imported (#sec("async-first")).
-- `std.binary`, `std.compression`, `std.csv`, `std.hash` and `std.paths` are `core/binary.mos`, `core/compression.mos`, `core/csv.mos`, `core/hash.mos` and `core/paths.mos`. All of their items have to be imported, with `import std.csv` for `csv.decode(text)`, or `import std.csv.{decode}`.
+- `std.binary`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.num` and `std.paths` are the files of these names in `core`, such as `core/csv.mos`. All of their items have to be imported, with `import std.csv` for `csv.decode(text)`, or `import std.csv.{decode}`.
 
 The functions of `core/asset.mos` are found through the function `asset`, as `asset.text(path)`, and nothing imports them.
 The icons are constants of `IconData`, so `.star` works where one is expected.
@@ -167,7 +168,7 @@ In other modules, for a struct $S$ with private fields:
 
 - If one of them has no default, `S(…)` is an error. Otherwise `S(…)` and `with` take the other fields only, in their order, and the private ones get their defaults or keep their values.
 - `==`, `!=` and the use as a key take all fields into account, and are allowed.
-- $S$ isn't `Codable`, wherever it is used, because JSON shows and sets every field. The module of $S$ can give it the trait with `extend S: Codable { }`, or `extend<T> S<T>: Codable { }` for one with type parameters. Then it has it everywhere, if all its fields have it.
+- $S$ isn't `Codable`, wherever it is used, because JSON shows and sets every field. The module of $S$ can give it the trait with `extend S: Codable {}`, or `extend<T> S<T>: Codable { }` for one with type parameters. Then it has it everywhere, if all its fields have it.
 
 Two members with the same name don't clash if one is private and the other one can't be seen in its module (#sec("declarations-extend")).
 
@@ -192,6 +193,40 @@ No import is needed. Two members with the same name for one type are an error if
 
 #error-rule("extend.clash")[An `extend` adds a member that the type already has where the `extend` can be seen.]
 #error-rule("extend.type")[`extend` is used on a type parameter, a function type, a tuple, `View`, `void`, `never` or an alias of one.]
+
+=== Operators of a type <declarations-signs>
+
+A function whose name is a sign says what an operator does with a type (#sec("expressions-arithmetic")). It is declared in a struct, an enum, a trait, or an `extend` of a struct or an enum:
+
+- It has one parameter without a default, for what stands behind the sign. What stands before it is `self`. With `-` it can also have none, and with `!` it has none; then the sign stands in front of `self`.
+- It has a result. It has no type parameters of its own, no `needs`, and nothing in front of `func`. So it has no effects.
+- The parameter and the result are number types, dimensions, structs, enums or type parameters.
+- The result of `+`, `%`, `&`, `|`, `^`, and of a sign in front, has the type of `self` or of the parameter. `-`, `*` and `/` can give another one.
+- It is in the package that declares the type. It is known wherever the type is, also from an `extend` without `export`.
+
+`a += b` is always `a = a + b`, with the place evaluated once, and so are the others (#sec("statements-assignment")). `==` and `<` can't be declared: see #sec("expressions-equality") and `Comparable` in #sec("types-traits").
+
+A type can have several functions with one sign if no operand fits two of them. Two parameters that are both number types always fit one operand. A type parameter fits every type except those that it is a part of. The rule for other functions with the same name in #sec("types-traits") doesn't apply.
+
+An `extend` with a trait that asks for a sign leaves it out if the type has it already, by the language or by another declaration, with the same parameter and result. The implementation then does what the operator does.
+
+#example[
+```mosaic
+trait Scaled { func *(by: float) -> Self }
+struct Meters {
+  number: float
+  func *(by: float) -> Meters = Meters(number * by)
+}
+extend Meters: Scaled {}
+extend float: Scaled {}
+func half<T: Scaled>(x: T) -> T = x * 0.5
+```]
+
+#error-rule("operator.shape")[A function with a sign is declared outside of a type, or has another form than the one above.]
+#error-rule("operator.sign")[A function has a sign as its name that isn't one of `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^` and `!`.]
+#error-rule("operator.twice")[A type or a trait has two functions with the same sign that one operand fits.]
+#error-rule("operator.foreign")[An `extend` gives a sign to a type that its package doesn't declare.]
+#error-rule("operator.lost_part", severity: "warning")[A function with a sign takes a value of the same struct and gives one, and uses the other value only for some of its fields. A field that it doesn't read there and does read from `self`, or that is in the result because all of `self` is, silently has the value of the left side.]
 
 == Name lookup <declarations-lookup>
 

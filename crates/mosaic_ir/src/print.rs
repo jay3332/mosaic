@@ -62,6 +62,16 @@ pub fn ty(program: &Program, id: TyId) -> String {
     out
 }
 
+/// The type arguments that are written: those behind them follow from them.
+fn written_args<'a>(generics: &[GenericParam], args: &'a [TyId]) -> &'a [TyId] {
+    let hidden = generics
+        .iter()
+        .rev()
+        .take_while(|g| !g.is_written())
+        .count();
+    &args[..args.len().saturating_sub(hidden)]
+}
+
 fn write_ty(program: &Program, id: TyId, out: &mut String) {
     let list = |out: &mut String, items: &[TyId]| {
         for (i, item) in items.iter().enumerate() {
@@ -108,8 +118,14 @@ fn write_ty(program: &Program, id: TyId, out: &mut String) {
         Ty::List(item) => named(out, "List", &[*item]),
         Ty::Map(key, value) => named(out, "Map", &[*key, *value]),
         Ty::Set(item) => named(out, "Set", &[*item]),
-        Ty::Struct(id, args) => named(out, program.structs[*id].name.as_str(), args),
-        Ty::Enum(id, args) => named(out, program.enums[*id].name.as_str(), args),
+        Ty::Struct(id, args) => {
+            let of = &program.structs[*id];
+            named(out, of.name.as_str(), written_args(&of.generics, args));
+        }
+        Ty::Enum(id, args) => {
+            let of = &program.enums[*id];
+            named(out, of.name.as_str(), written_args(&of.generics, args));
+        }
         Ty::Refined(id) => out.push_str(program.refined[*id].name.as_str()),
         Ty::Func {
             is_async,
@@ -349,6 +365,10 @@ impl<'a> Printer<'a> {
                 self.out.push_str(" close ");
                 self.func_name(close);
             }
+            if let Some(cancel) = o.cancel {
+                self.out.push_str(" cancel ");
+                self.func_name(cancel);
+            }
             self.out.push('\n');
         }
         self.traits();
@@ -398,6 +418,9 @@ impl<'a> Printer<'a> {
                 }
                 if !f.memory.is_empty() {
                     put!(p, " memory {:?}", f.memory);
+                }
+                if f.keeps.contains(&true) {
+                    put!(p, " keeps {:?}", f.keeps);
                 }
             });
             self.out.push('\n');
@@ -573,9 +596,22 @@ impl<'a> Printer<'a> {
                 put!(self, " title in {tag} = {title:?}");
             }
         }
-        for (pattern, comp) in &app.routes {
+        if let Some(site) = &app.site {
             self.line();
-            put!(self, "route {pattern:?} => {}", program.comps[*comp].path);
+            put!(self, "site = {site:?}");
+        }
+        for route in &app.routes {
+            self.line();
+            let comp = &program.comps[route.comp].path;
+            put!(self, "route {:?} => {comp}", route.pattern);
+            if route.places.iter().ne([&route.pattern]) {
+                put!(self, " at {:?}", route.places);
+            }
+        }
+        for file in &app.files {
+            self.line();
+            let content = program.globals[file.content].name;
+            put!(self, "file {content} at {:?}", file.places);
         }
         for (service, provided) in &app.provides {
             self.line();

@@ -69,7 +69,10 @@ const reach_of_finger: float = 26.0
 /// Tiles are this fine for the keys. A press moves a point by half a tile.
 const fine: int = 64
 
-extend Untangle: Puzzle<UntangleParams, UntangleHand> {
+extend Untangle: Puzzle {
+  type Params = UntangleParams
+  type Hand = UntangleHand
+
   static func about() -> About = About(
     name: "Untangle",
     word: "untangle",
@@ -273,15 +276,14 @@ extend Untangle: Puzzle<UntangleParams, UntangleHand> {
 
   func extent() -> (float, float) = (float(size), float(size))
 
-  func picture(scene: Scene<Untangle, UntangleHand>) -> View {
+  func picture(scene: Scene<Untangle>) -> View {
     let hand = scene.hand
     let way = if let from = scene.before {
       scene.moved / max(from.motion(hand, self, scene.forward), 1ms)
     } else {
       1.0
     }
-    let dots = points.enumerated().map(p => {
-      let (i, place) = p
+    let dots = points.enumerated().map((i, place) => {
       let goal = if hand.dragged == i { hand.target } else { place }
       let from = scene.before?.points[i] ?? goal
       return Dot(

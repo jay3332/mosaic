@@ -31,6 +31,7 @@ use mosaic_ir::{FuncId, Program};
 
 pub use code::Problem;
 pub use code::externs::Library;
+pub use code::externs::called::NO_CONTEXT;
 pub use context::{Cx, Linked, Options, Param, Renderer};
 pub use exports::Exports;
 pub use file::{File, Pieces};
@@ -53,6 +54,8 @@ pub struct Output {
     pub header: Option<Header>,
     /// Why it is linked with the renderer for graphics cards. Without it, it isn't.
     pub card: Option<whole::Card>,
+    /// Whether it has works that run on other threads, if the compiler can do that.
+    pub threads: bool,
 }
 
 /// What other programs need of a library.

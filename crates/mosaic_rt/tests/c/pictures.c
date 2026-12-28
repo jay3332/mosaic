@@ -41,7 +41,12 @@ static void draw(void *cx, mos_canvas *canvas, mos_size size) {
   MOS_UNUSED(cx), MOS_UNUSED(size);
   if (!drawn) return;
   mos_image image = made(drawn);
-  mos_canvas_image(canvas, image, &(mos_rect){0, 0, 20, 20});
+  if (drawn == 6) {
+    static struct { mos_list head; mos_sprite items[2]; } list = {{1, 2, 2, 0}, {{.rect = {0, 0, 10, 20}, .opacity = 1}, {.rect = {10, 0, 10, 20}, .part = {{0, 0, 1, 1}, true}, .opacity = 1}}};
+    mos_canvas_sprites(canvas, image, (mos_sprites)&list, false);
+  } else {
+    mos_canvas_image(canvas, image, &(mos_rect){0, 0, 20, 20});
+  }
   mos_image_drop(image);
 }
 

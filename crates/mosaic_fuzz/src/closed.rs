@@ -28,7 +28,7 @@ struct Look {
 }
 
 fn has_param(ty: &Type) -> bool {
-    ty.any(&|t| matches!(t, Type::Param(_)))
+    ty.any(&Type::is_open)
 }
 
 impl Visit for Look {
@@ -44,6 +44,7 @@ impl Visit for Look {
             | Kind::Sleep(_)
             | Kind::Background(_)
             | Kind::Raw(_) => self.is_tied = true,
+            Kind::Lend(place) => self.is_tied |= matches!(place.root, Root::State(_)),
             Kind::Try(_) => self.leaves = true,
             Kind::Call { func, types, .. } => {
                 self.is_generic |= types.iter().any(has_param);
@@ -154,7 +155,12 @@ impl<'p> Closed<'p> {
         let is_data = !e.ty.any(&|t| {
             matches!(
                 t,
-                Type::Func(..) | Type::Void | Type::View | Type::Text(_) | Type::Param(_)
+                Type::Func(..)
+                    | Type::Void
+                    | Type::View
+                    | Type::Text(_)
+                    | Type::Param(_)
+                    | Type::Of(..)
             )
         });
         // What is written there already, or can only stand in a loop.

@@ -11,7 +11,7 @@ import { count, graphemes } from './text.js';
 import { canScroll, isDisabled, isLink, isMirrored, nearest, isApple } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { frontLayers, placeLayers, placing } from './layer.js';
-import { surroundings } from './env.js';
+import { lookOver, setSight, sight, surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
 import { titleIn } from './service.js';
@@ -29,13 +29,13 @@ export const ROLES = [
 /** Those that ARIA has another word for, and elements that have a role by themselves. */
 export const WORDS = {
   __proto__: null, img: 'image', textbox: 'text_field', searchbox: 'search_field', radiogroup: 'radio_group', spinbutton: 'stepper', progressbar: 'progress',
-  combobox: 'combo_box', listbox: 'list_box', listitem: 'list_item', treeitem: 'tree_item', row: 'table_row', columnheader: 'column_header', tablist: 'tab_list',
+  combobox: 'combo_box', listbox: 'list_box', listitem: 'list_item', treeitem: 'tree_item', grid: 'table', row: 'table_row', columnheader: 'column_header', tablist: 'tab_list',
   tabpanel: 'tab_panel', menubar: 'menu_bar', menuitem: 'menu_item', menuitemcheckbox: 'menu_item', alertdialog: 'alert_dialog', contentinfo: 'footer',
   complementary: 'aside',
 };
 export const TAGS = {
   __proto__: null, button: 'button', a: 'link', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading', ul: 'list',
-  li: 'list_item', main: 'main', nav: 'navigation', aside: 'aside', article: 'article', section: 'region', search: 'search', dialog: 'dialog',
+  li: 'list_item', main: 'main', nav: 'navigation', aside: 'aside', article: 'article', section: 'region', search: 'search',
   textarea: 'text_field',
 };
 /** Those whose name is the text in them. */
@@ -57,8 +57,8 @@ export const rest = () => {
     placeLayers();
     scrolls.forEach(el => {
       const top = el.scrollTop;
-      el._follow?.();
-      if (el.scrollTop !== top) el.dispatchEvent(new Event('scroll'));
+      const isMoved = el._follow?.();
+      if (isMoved || el.scrollTop !== top) el.dispatchEvent(new Event('scroll'));
     });
     const sizes = [...measured, ...scrolls].map(el => el.clientWidth + 'x' + el.scrollHeight + ' ' + el.scrollTop).join();
     if (sizes === old && !isMoved
@@ -174,12 +174,15 @@ export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
   if (!hands._view) prepareTest();
   untilIdle();
   const up = child(o), usual = inside._moves,
-    view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false, _up: up, _make: undefined };
+    view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false, _up: up, _make: undefined, _sight: { _subs: undefined, _visible: true, _active: true } };
+  up._scope = { __proto__: up._scope, _sight: view._sight };
+  sight._all.push(view._sight);
   view._el.className = 'C';
   view._el._shows = view;
   document.body.append(view._el);
   bringUp(view);
   turn(() => {
+    lookOver();
     view._make = prepare(up, view._events);
     view._moves = inside._moves;
     view._el.toggleAttribute('data-still', !view._moves);
@@ -223,7 +226,11 @@ export const restart = (view, names) => {
     });
   }
   events.length = 0;
-  turn(fillWindow, view);
+  turn(() => {
+    setSight(view._sight, true, true);
+    lookOver();
+    fillWindow(view);
+  });
   rest();
 };
 /** Several can be rendered, each in a window of its own, of which the page shows one. The others keep their size and what moves in them: `display:none` would end that. */
@@ -271,7 +278,7 @@ export const behind = () => {
 };
 export const isShown = el => el.getAttribute('aria-hidden') !== 'true' && !el.inert && (el.checkVisibility?.({ visibilityProperty: true }) ?? true);
 export const isField = el => /^(input|textarea)$/.test(el.localName);
-export const isControl = el => isField(el) || !!el._click || isLink(el) && el.hasAttribute('href');
+export const isControl = el => isField(el) || !!el._click || isLink(el);
 /** The generator marks the elements of `Text`, for tests only. */
 export const isText = el => el.hasAttribute('data-text');
 export const typed = el => el.type === 'password' ? '•'.repeat(count(el.value)) : el.value;
@@ -307,7 +314,8 @@ export const describe = el => {
   return {
     _el: el,
     _role: role,
-    _label: ownLabel(el) || (NAMED.includes(role) ? textsInside(el) : ''),
+    // A row that can be pressed gets the focus, and then it is read as a whole. What is in it stays there, too.
+    _label: ownLabel(el) || (NAMED.includes(role) || role === 'table_row' && isControl(el) ? textsInside(el) : ''),
     _value: isField(el) ? typed(el) : told || (told === '' ? more : shown === null ? '' : float32Text(+shown)),
     // Of what isn't a control, the value is the description.
     _hint: told === '' ? '' : more,
@@ -567,14 +575,26 @@ export const focusHere = el => {
 export const KEYS = ['', 'Enter', 'Tab', ' ', 'Escape', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown',
   'Insert', 'ContextMenu', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12', 'Unidentified'];
 /** Presses a key, by the number of the std's `NamedKey`, or by what it types. */
-export const strike = (named, text, held = {}) => {
-  const el = document.activeElement || document.body, key = named && KEYS[named] || text, command = held.$control || held.$meta;
-  const goes = dispatch(el, globalThis.KeyboardEvent, 'keydown', {
+export const strike = (named, text, held) => {
+  keyDown(named, text, held);
+  keyUp(named, text, held);                                       //?RELEASE
+};
+export const keyDown = (named, text, held = {}) => {
+  const el = document.activeElement || document.body, command = held.$control || held.$meta;
+  const goes = sendKey('keydown', named, text, held);
+  if (goes && el === (document.activeElement || document.body)) afterKey(el, named, text, held, command);
+  rest();
+};
+export const keyUp = (named, text, held = {}) => {
+  sendKey('keyup', named, text, held);
+  rest();
+};
+export const sendKey = (type, named, text, held) => {
+  const key = named && KEYS[named] || text;
+  return dispatch(document.activeElement || document.body, globalThis.KeyboardEvent, type, {
     key, code: /^[a-z]$/i.test(key) ? 'Key' + key.toUpperCase() : /^\d$/.test(key) ? 'Digit' + key : '',
     shiftKey: !!held.$shift, ctrlKey: !!held.$control, altKey: !!held.$alt, metaKey: !!held.$meta,
   });
-  if (goes && el === (document.activeElement || document.body)) afterKey(el, named, text, held, command);
-  rest();
 };
 /** What a browser does with a key that nobody has used. */
 export const afterKey = (el, named, text, { $shift: shift, $alt: alt }, command) => {
@@ -621,7 +641,11 @@ export const afterKey = (el, named, text, { $shift: shift, $alt: alt }, command)
 export const tab = back => {
   const front = frontLayers(), list = stopsIn(front[0] ? front : [hands._view._el]).filter(isShown), i = list.indexOf(document.activeElement);
   const next = i < 0 ? nextFromPlace(list) : i + 1;
-  list.at((next - (back ? i < 0 ? 1 : 2 : 0)) % list.length)?.focus();
+  const el = list.at((next - (back ? i < 0 ? 1 : 2 : 0)) % list.length), places = [];
+  for (let n = el; n; n = n.parentElement) places.push([n, n.scrollLeft, n.scrollTop]);
+  el?.focus();
+  // The browser has scrolled to it, and tells that only with the next frame.
+  places.forEach(([n, x, y]) => { if (n.scrollLeft !== x || n.scrollTop !== y) n.dispatchEvent(new Event('scroll')) });
 };
 /** Nothing has the focus, and Tab goes on from an element, or from where it was if it is gone by then. Browsers do this by themselves, but not for a test. */
 export const tabGoesOnAt = el => {
@@ -641,11 +665,21 @@ export const pressKey = (view, key, held) => {
   using(view);
   strike(key, key === 3 ? ' ' : '', held);
 };
+/** Holds a key that doesn't repeat, until `releaseKey`. */
+export const pressAndHold = (view, key, held) => {
+  using(view);
+  keyDown(key, key === 3 ? ' ' : '', held);
+};
+export const releaseKey = (view, key) => {
+  using(view);
+  keyUp(key, key === 3 ? ' ' : '');
+};
 /** Held for a shortcut, by the system of the browser. */
 export const shortcutKey = () => isApple() ? { $meta: true } : { $control: true };
-export const pressShortcut = (view, text) => {
+export const pressShortcut = (view, text, shift) => {
   using(view);
-  strike(text === ' ' ? 3 : 0, text, shortcutKey());
+  // With Shift, a letter is a capital one.
+  strike(text === ' ' ? 3 : 0, shift ? text.toUpperCase() : text, { ...shortcutKey(), $shift: shift });
 };
 export const typeText = (view, text) => {
   using(view);
@@ -665,4 +699,20 @@ export const resizeTo = (view, width, height) => {
   setSize(...view._size = [width, height]);
   dispatchEvent(new Event('resize'));
   rest();
+};
+export const hideWindow = view => {
+  using(view);
+  turn(seeWindow, view, false);
+  // The keys that are held are let go.
+  dispatchEvent(new Event('blur'));
+  rest();
+};
+export const showWindow = view => {
+  using(view);
+  turn(seeWindow, view, true);
+  rest();
+};
+export const seeWindow = ({ _sight: own }, isShown) => {
+  setSight(own, isShown, isShown);
+  lookOver();
 };

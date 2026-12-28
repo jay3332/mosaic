@@ -1,6 +1,5 @@
 //! Gestures: the handlers of their phases, and `use` among the arguments of a view.
 
-use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{CompId, CompUse, FuncId, TyId};
 use mosaic_syntax::ast::{self, ArgKind, Ident};
@@ -8,8 +7,9 @@ use mosaic_syntax::ast::{self, ArgKind, Ident};
 use super::super::Body;
 use super::super::infer::Given;
 use super::args::{Use, is_given};
+use super::handler::Handling;
 use crate::checker::Checker;
-use crate::comps::{EventSig, ViewSig, ViewTarget};
+use crate::comps::{EventSig, ViewSig};
 use crate::decl::{Def, OtherId};
 use crate::text::{list_of_names, similar};
 use crate::types::Wanted;
@@ -20,13 +20,13 @@ impl<'a> Checker<'a> {
         &mut self,
         comp: CompId,
         event: &EventSig,
-        ast: &'a ast::Handler,
+        handling: Handling<'_, 'a>,
     ) -> FuncId {
         let types: Vec<TyId> = event.sig.params.iter().map(|p| p.ty).collect();
         let is_key = event.sig.name == "key";
         let module = self.comps[comp].module;
         let mut body = self.comp_body(comp, module);
-        body.handler(event, &types, is_key, None, Some(ast))
+        body.handler(event, &types, is_key, None, handling)
     }
 }
 
@@ -51,7 +51,7 @@ impl<'a> Body<'_, 'a> {
             {
                 continue;
             }
-            if call.sig.target == ViewTarget::Node(NodeKind::Span) {
+            if self.c.shows_span(&call.sig) {
                 self.report(
                     Diagnostic::error(
                         "text.children",
@@ -72,10 +72,7 @@ impl<'a> Body<'_, 'a> {
         let (first, rest) = name.parts.split_first()?;
         let mut def = self.c.lookup(self.env.module, first.name)?.def;
         for part in rest {
-            let Def::Module(inside) = def else {
-                return None;
-            };
-            def = self.c.modules[inside].names.get(&part.name)?.def;
+            def = self.c.names_in(def.inside()?).get(&part.name)?.def;
         }
         match def {
             Def::Other(id) if self.c.others[id].is_gesture() => Some(id),

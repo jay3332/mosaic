@@ -6,7 +6,7 @@ import vec.{Vec}
 /// The place on the nearest line through `origin` that has a whole number of steps. `known` is the angle that a piece
 /// of a line had before, which is found again when it is near.
 export func locked(origin: Vec, place: Vec, known: float? = none) -> Vec {
-  let way = place.minus(origin)
+  let way = place - origin
   let angle = way.y.atan2(way.x).radians()
   var next = (angle / step + 0.5).floored() * step
   if let old = known {
@@ -21,7 +21,7 @@ export func locked(origin: Vec, place: Vec, known: float? = none) -> Vec {
       }
     }
   }
-  return origin.plus(along(way, next))
+  return origin + along(way, next)
 }
 
 /// The way from one angle to another, from -180 to 180 degrees.
@@ -39,7 +39,7 @@ func along(way: Vec, angle: float) -> Vec {
     return if (whole / 2.0).floored() * 2.0 == whole { Vec(way.x, 0.0) } else { Vec(0.0, way.y) }
   }
   let direction = Vec(angle.cos(), angle.sin())
-  return direction.times(way.dot(direction))
+  return way.dot(direction) * direction
 }
 
 /// A box as high as it is wide. The longer side of the pull decides.

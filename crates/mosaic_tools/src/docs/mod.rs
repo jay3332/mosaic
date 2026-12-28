@@ -3,6 +3,7 @@
 
 mod examples;
 mod language;
+mod modules;
 mod show;
 #[cfg(test)]
 mod tests;
@@ -94,6 +95,35 @@ impl<'a> Library<'a> {
         })
     }
 
+    /// The contexts and services that something around a component has to provide. Nothing for the library, which has a value for everything, and
+    /// while there are mistakes in what the component uses.
+    fn needs(&self, page: &Page, declaration: &Declaration) -> Vec<String> {
+        let could_need = |page: &Page| {
+            let mut declarations = page.declarations.iter();
+            page.package.is_some()
+                && declarations.any(|d| matches!(d.kind, Kind::Context | Kind::Service))
+        };
+        // Most packages have none of their own, and then there is nothing to check.
+        if declaration.kind != Kind::Component
+            || page.package.is_none()
+            || !self.pages.iter().any(could_need)
+        {
+            return Vec::new();
+        }
+        let checked = mosaic_check::check_shown(self.project, &[], declaration.file);
+        if checked.diagnostics.iter().any(|d| d.is_error()) {
+            return Vec::new();
+        }
+        let mut comps = checked.program.comps.iter_enumerated();
+        let comp = comps.find(|(_, comp)| {
+            let (whole, span) = (declaration.whole, comp.span);
+            span.file == whole.file && whole.start <= span.start && span.end <= whole.end
+        });
+        let needs = comp.map(|(id, _)| mosaic_check::needed_around(&checked.program, id));
+        let needs = needs.unwrap_or_default();
+        needs.iter().map(|name| name.to_string()).collect()
+    }
+
     /// `package_of` tells for files that aren't in the standard library whether they are in the package that is open, and the
     /// name of their package.
     fn collect(
@@ -153,6 +183,10 @@ impl<'a> Library<'a> {
                     if found.kind == Kind::Extend && found.parts.is_empty() {
                         continue;
                     }
+                }
+                // Only themes of files with the small prelude extend it.
+                if package.is_none() && found.name == "Plain" && !project.has_small_prelude() {
+                    continue;
                 }
                 if package.is_none() && path == "std/core/binary.mos" {
                     // Nobody else calls the functions of `Binary`, or can write them for a type.
@@ -491,6 +525,9 @@ impl<'a> Library<'a> {
         if question.is_empty() {
             return Ok(Docs::overview(self));
         }
+        if let Some(which) = self.module_named(question) {
+            return Ok(Docs::modules(self, which));
+        }
         let named = self.named(question);
         let mut known = self.known_elsewhere(question);
         // `Toggle` is a component elsewhere, and only looks like the function `Set.toggle`.
@@ -549,6 +586,7 @@ fn stands_alone(page: &Page, part: &Part) -> bool {
         PartKind::Func
         | PartKind::Computed
         | PartKind::Const
+        | PartKind::Type
         | PartKind::State
         | PartKind::Token => true,
         PartKind::Property | PartKind::Event => page.is_built_in,

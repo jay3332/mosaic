@@ -1,14 +1,39 @@
 //! Type arguments of a call: written, missing, and without the traits that they need.
 
 use mosaic_base::{Diagnostic, FixStatus};
-use mosaic_ir::{Ty, TyId};
+use mosaic_ir::{Origin, Ty, TyId, TypeTable};
 
-use super::infer::Given;
+use super::infer::{Arg, Given};
 use super::{Body, Direct};
 use crate::decl::Sig;
 use crate::text::count_of;
 
 impl<'a> Body<'_, 'a> {
+    /// Finds the base of a refinement type for a type parameter whose bound only the base has: `twice(percent)` is that of an `int`.
+    pub(super) fn below_bounds(
+        &mut self,
+        sig: &Sig,
+        args: &mut [Arg<'a>],
+        types: &[TyId],
+        known: &mut [Option<TyId>],
+        fixed: &[bool],
+    ) {
+        for (i, param) in sig.generics.iter().enumerate() {
+            let Some(found) = known[i].filter(|_| !fixed[i]) else {
+                continue;
+            };
+            let all: Vec<TyId> = known
+                .iter()
+                .map(|k| k.unwrap_or(TypeTable::ERROR))
+                .collect();
+            let Some(base) = self.c.base_with(found, &param.bounds, &all, &self.env) else {
+                continue;
+            };
+            known[i] = Some(base);
+            self.not_done(args, types, known.len(), i);
+        }
+    }
+
     /// `decode<List<Track>>(…)`
     pub(super) fn written_type_args(
         &mut self,
@@ -21,7 +46,8 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let written: Vec<TyId> = given.type_args.iter().map(|t| self.written(t)).collect();
-        let free: Vec<usize> = (0..known.len()).filter(|i| known[*i].is_none()).collect();
+        let is_free = |i: &usize| known[*i].is_none() && sig.generics[*i].is_written();
+        let free: Vec<usize> = (0..known.len()).filter(is_free).collect();
         if free.len() != written.len() {
             *failed = true;
             let first = given.type_args[0].span;
@@ -129,6 +155,22 @@ impl<'a> Body<'_, 'a> {
                 "a value with a type for `{name}` does, or a type for the result: `let x: … = …`"
             )
         });
+        // `made(params)` with `params: S.Params`
+        let of_it = sig.generics.iter().enumerate().find(|(i, generic)| {
+            matches!(generic.origin, Origin::Of { param, .. } if param as usize == missing)
+                && sig.params.iter().any(|p| self.c.names_param(p.ty, *i))
+        });
+        if let Some((_, part)) = of_it {
+            diagnostic = Diagnostic::error(
+                "type.unknown",
+                given.name,
+                format!("nothing in this call says what `{name}` is"),
+            )
+            .note(format!(
+                "several types can have the same `{}`, so `{name}` doesn't follow from it: write it, as in `{}<…>(…)`",
+                part.name, sig.name
+            ));
+        }
         self.report(diagnostic);
     }
 

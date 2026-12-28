@@ -72,6 +72,7 @@ impl Parser<'_> {
             T::Forall | T::Exists
                 if !self.nth_token(1).newline_before
                     && (matches!(self.nth(1), T::Ident | T::Underscore)
+                        || self.at_pair_of_names()
                         // `for x in exists key x.id { … }` and `computed a = exists computed b = 1`: something
                         // called `exists`.
                         || self.nth(1).is_name() && matches!(self.nth(2), T::In | T::Comma)) =>
@@ -295,7 +296,12 @@ impl Parser<'_> {
                     ExprKind::Binary(op, Box::new(left), Box::new(right))
                 }
                 Op::Range { exclusive } => {
-                    let right = self.right_operand(strength, if exclusive { "..<" } else { ".." });
+                    let sign = if exclusive { "..<" } else { ".." };
+                    let right = if self.at(T::RBracket) {
+                        self.range_without_end(&left, sign)
+                    } else {
+                        self.right_operand(strength, sign)
+                    };
                     if !self.wrap() {
                         continue;
                     }

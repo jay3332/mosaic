@@ -107,11 +107,14 @@ impl<'a> Checker<'a> {
                 continue;
             };
             let outer = TypeScope::module(place.module);
-            let (params, names) = self.generics(&place.ast.generics, &outer);
+            let (mut params, names) = self.written_generics(&place.ast.generics, &outer);
+            let mut names = names.to_vec();
+            for (param, def) in self.params_of_trait(id) {
+                names.push((param.name, def));
+                params.push(param);
+            }
             self.program.traits[id].generics = params;
-            self.trait_names.push(names.clone());
-            let scope = self.declared_scope(place.module, &names);
-            waiting.push((GenericsOf::Trait(id), &place.ast.generics, scope));
+            self.trait_names.push(TypeParams::from(names));
         }
         for id in ids!(self.opaque_decls, OpaqueDeclId) {
             let decl = &self.opaque_decls[id];
@@ -139,11 +142,16 @@ impl<'a> Checker<'a> {
             let scope = self.declared_scope(module, &names);
             waiting.push((GenericsOf::Opaque(id), generics, scope));
         }
+        self.find_givers();
+        // Those of traits come first, because every other bound says what the types of its trait have.
+        for id in ids!(self.traits, TraitId) {
+            self.bounds_of_trait(id);
+        }
         for (of, generics, scope) in waiting {
             if generics.iter().all(|g| g.bounds.is_empty()) {
                 continue;
             }
-            let mut params = std::mem::take(self.generics_of(of));
+            let mut params = self.generics_of(of).clone();
             self.bounds(generics, &mut params, &scope);
             *self.generics_of(of) = params;
         }
@@ -153,7 +161,6 @@ impl<'a> Checker<'a> {
         match of {
             GenericsOf::Struct(id) => &mut self.program.structs[id].generics,
             GenericsOf::Enum(id) => &mut self.program.enums[id].generics,
-            GenericsOf::Trait(id) => &mut self.program.traits[id].generics,
             GenericsOf::Opaque(id) => &mut self.opaque_decls[id].generics,
         }
     }
@@ -221,7 +228,10 @@ impl<'a> Checker<'a> {
         self.settle(from, &mut generics);
         self.program.enums[id].cases = cases;
         self.program.enums[id].generics = generics;
-        self.case_numbers(ast);
+        // Those of a header get their numbers from there, and what is wrong with them is said there.
+        if self.program.enums[id].foreign.is_none() {
+            self.case_numbers(ast, ty);
+        }
     }
 
     // Traits
@@ -236,10 +246,20 @@ impl<'a> Checker<'a> {
             module: place.module,
             names,
             this: Some(this),
+            of: Some(id),
         };
         let generics = self.program.traits[id].generics.clone();
         let mut methods: Vec<FuncId> = Vec::new();
-        for ast in &place.ast.funcs {
+        for member in &place.ast.members {
+            let ast = match member {
+                ast::TraitMember::Func(ast) => ast,
+                ast::TraitMember::Const(ast) => {
+                    let func = self.trait_const(id, ast, &scope, &generics);
+                    self.trait_member(id, &mut methods, func, ast.name);
+                    continue;
+                }
+                ast::TraitMember::Type(_) => continue,
+            };
             let def = self.index.define(
                 ast.name.name,
                 DefinitionKind::Func,
@@ -252,22 +272,48 @@ impl<'a> Checker<'a> {
             let func = self.new_func(name, ast.name.span, info);
             self.index.definitions[def].meaning = Meaning::Func(func);
             self.function(func, &scope, &generics, has_self(ast).then_some(this));
-            let same = methods
-                .iter()
-                .find(|m| self.sig(**m).name == ast.name.name)
-                .copied();
+            let is_sign = ast::is_sign(ast.name.name.as_str());
+            let sig = self.sig(func);
+            let same = methods.iter().copied().find(|m| {
+                let other = self.sig(*m);
+                let on = (this, generics.len());
+                other.name == ast.name.name
+                    && (!is_sign || self.signs_overlap((&other, on.0, on.1), (&sig, on.0, on.1)))
+            });
             if let Some(same) = same {
                 let first = self.program.funcs[same].span;
+                if is_sign {
+                    let there = self.sig(same);
+                    let twice =
+                        self.twice(place.ast.name.name.as_str(), &there, ast.name.span, first);
+                    self.report(twice);
+                    continue;
+                }
                 self.duplicate_member(ast.name, first);
                 continue;
             }
-            self.trait_methods
-                .entry(ast.name.name)
-                .or_default()
-                .push((id, methods.len() as u32));
-            methods.push(func);
+            self.trait_method(id, &mut methods, func, ast.name.name);
         }
         self.program.traits[id].methods = methods;
+        self.follows_from_type(id);
+    }
+
+    /// Adds something with a name of its own to a trait.
+    fn trait_member(&mut self, of: TraitId, methods: &mut Vec<FuncId>, func: FuncId, name: Ident) {
+        let same = methods.iter().find(|m| self.sig(**m).name == name.name);
+        match same {
+            Some(same) => {
+                let first = self.program.funcs[*same].span;
+                self.duplicate_member(name, first);
+            }
+            None => self.trait_method(of, methods, func, name.name),
+        }
+    }
+
+    fn trait_method(&mut self, of: TraitId, methods: &mut Vec<FuncId>, func: FuncId, name: Symbol) {
+        let place = (of, methods.len() as u32);
+        self.trait_methods.entry(name).or_default().push(place);
+        methods.push(func);
     }
 
     pub fn duplicate_member(&mut self, name: Ident, first: Span) {
@@ -455,7 +501,6 @@ impl<'a> Checker<'a> {
 enum GenericsOf {
     Struct(StructId),
     Enum(EnumId),
-    Trait(TraitId),
     Opaque(OpaqueDeclId),
 }
 

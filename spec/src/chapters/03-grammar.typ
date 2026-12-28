@@ -56,12 +56,12 @@ Three rules follow from the marks.
 ```grammar
 End         = ";" | <line-end> | &"}"
             | <after-closing> &(hard-keyword | upper-name | string | string-start
-                | Provide | Expect | Go)
+                | Provide | KeyView | Expect | Go)
 ```
 
 #nt("End") is what must follow a statement: `;`, a line break, or the end of the block.
 A statement that ends with `)`, `}` or a string may also be followed by another one on the same line, if that begins with a keyword, an upper-case name or a string.
-The keyword can be a hard one, or the word that starts a `provide`, `expect` or `go` statement.
+The keyword can be a hard one, or the word that starts a `provide`, `key`, `expect` or `go` statement.
 
 #example[Two statements, three views, and one statement.
 ```mosaic
@@ -137,7 +137,7 @@ ImportName  = name ("as" name)?
 Path        = name ("." <same-line> name)*
 
 Const       = "const" <same-line> name TypeNote? "=" Expr
-Context     = "context" <same-line> name TypeNote "=" Expr
+Context     = "context" <same-line> name TypeNote ("=" Expr)?
 TypeNote    = ":" <joined> Type
 Default     = "=" Expr
 ```
@@ -146,7 +146,7 @@ A module is a list of items.
 Statements and views can't stand at the top level.
 
 #error-rule("syntax.misplaced")[A statement or a view is at the top level of a module, or a declaration is in a block. For `let` and `var` at the top level it is `syntax.keyword`, which suggests `const`.]
-#error-rule("syntax.missing_value")[A constant, state, computed value, context or token has no `=` with a value, and isn't left open in a service.]
+#error-rule("syntax.missing_value")[A constant, state, computed value or token has no `=` with a value, and isn't left open in a service.]
 #error-rule("syntax.missing_type")[A property, a parameter of a function, a context, or a computed value of a type has no written type.]
 
 == Annotations <grammar-annotations>
@@ -163,8 +163,9 @@ What it says is the matter of #sec("declarations-annotations"), and so is what i
 == Functions <grammar-functions>
 
 ```grammar
-Func        = Modifier* "func" <same-line> word Generics? <same-line> Params
+Func        = Modifier* "func" <same-line> (word Generics? | Sign) <same-line> Params
                 Result? Needs? Body?
+Sign        = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "!"
 Modifier    = ("async" | "static" | "const" | "mutating" | "pure" | "intrinsic")
                 <same-line> &word
 Private     = "private" <same-line> &word
@@ -179,6 +180,8 @@ Body        = "=" Expr | Block
 
 After `func` every word is a name, also a hard keyword.
 Such a function can only be called after a `.`, as in `key.is(.enter)`.
+
+A #nt("Sign") is the name of a function of a type, which an expression calls with the sign itself: `func +(other: Money) -> Money` is `a + b`. #Sec("declarations-signs") has the rules.
 
 Modifiers may have any order. `const` is one only if `func` and a name follow, with nothing but other modifiers in front of it; otherwise it begins a constant. #Sec("statements-functions") says which of them go together, and which functions must have a body.
 
@@ -204,9 +207,14 @@ Payload     = (name ":")? Type Default?
 TypeMember  = Private? (Const | TypeComputed | Func)
 TypeComputed = "intrinsic" <same-line> "computed" <same-line> name TypeNote
             | "computed" <same-line> name TypeNote "=" Expr
-Trait       = "trait" <same-line> name Generics? "{" (";" | Annotation* Func)* "}"
+Trait       = "trait" <same-line> name TraitGenerics? (":" <joined> Type ("+" Type)*)? "{"
+                (";" | Annotation* TraitMember)* "}"
+TraitMember = Func | "const" name TypeNote ("=" Expr)?
+            | "type" <same-line> name (":" <joined> Type ("+" Type)*)? ("=" Type)?
+TraitGenerics = <same-line> "<" Generic ("=" Type)? ("," Generic ("=" Type)?)* ">"
 Extend      = "extend" Generics? <same-line> Type (":" <joined> Type)? "{"
-                (";" | Annotation* TypeMember)* "}"
+                (";" | Annotation* (TypeMember | GivenType))* "}"
+GivenType   = "type" <same-line> name "=" Type
 TypeAlias   = "type" <same-line> name Generics? "=" Type ("where" Expr)?
 IntrinsicType = "intrinsic" <same-line> "type" <same-line> name Generics?
 ```
@@ -227,7 +235,8 @@ FuncType    = "async"? "(" (FuncPart ("," FuncPart)* ","?)? ")" "->" <joined> Ty
 FuncPart    = (name ":")? Type
 TupleType   = "(" Type (("," Type)+ ","?)? ")"
 NamedType   = Path TypeArgs?
-TypeArgs    = <same-line> "<" Type ("," Type)* ">"
+TypeArgs    = <same-line> "<" TypeArg ("," TypeArg)* ">"
+TypeArg     = name "=" Type | name ":" Type ("+" Type)* | Type
 ```
 
 The names in a function type, as in `(row: int, column: int) -> string`, say what the values are for. They have no other meaning: a function with other names for its parameters has the same type.
@@ -275,6 +284,7 @@ A service has no events, no semantics, no spec and no views, because it has no p
 A value is #nt("Open") only in a service without `for` that also has a function without a body, and an `intrinsic` one doesn't count (#sec("async-services")).
 
 #error-rule("syntax.event")[An event is declared without parentheses.]
+#error-rule("syntax.event_result")[An event is declared with a type for a result, as in `event step(k: Key) -> bool`. The type is ignored.]
 
 == Style <grammar-style>
 
@@ -320,14 +330,14 @@ PlatformImpl = "impl" <same-line> name string
 Extern      = "extern" <same-line> name string ExternOption* "{"
                 (";" | Annotation* (ExternType | ExternConst | ExternFunc | ExternEnum | Struct))* "}"
 ExternOption = name (string | number | "true" | "false")
-ExternType  = "type" <same-line> name ("=" string)? (<same-line> "close" ":" name)?
+ExternType  = "type" <same-line> name ("=" string)? (<same-line> ("close" | "cancel") ":" name)*
 ExternConst = "const" <same-line> name TypeNote
 ExternEnum  = "enum" <same-line> name ("=" string)? "{" ForeignCase (","? ForeignCase)* ","? "}"
 ForeignCase = "case" <same-line> name (<same-line> "=" string)?
 ExternFunc  = Modifier* "func" <same-line> word <same-line> ExternParams (Result ExternGiven*)?
                 Needs? ("=" string)?
 ExternParams = "(" (ExternParam ("," ExternParam)* ","?)? ")"
-ExternParam = "out" name ":" Type ExternGiven* | Param
+ExternParam = "out" name ":" Type ExternGiven* | "keep" Param | Param
 ExternGiven = <same-line> ("count" ":" Expr | "free" ":" string)
 
 Kernel      = "kernel" <same-line> name <same-line> Params Result "{"
@@ -338,6 +348,7 @@ Verify      = "verify" Expr
 Keep        = "keep" "if" Expr
 ```
 
+`close` and `cancel` stand at most once behind a type.
 A kernel has exactly one `reference`, and at most one `verify`, one `keep` and one `impl` of each name. An `explore` has at most one `judge`.
 
 #error-rule("syntax.duplicate")[A part that a declaration has at most once is given twice.]
@@ -352,11 +363,12 @@ Vary        = ("vary" | "across") Range "in" Expr
 Judge       = "judge" Expr
 
 App         = "app" <same-line> name "{"
-                (";" | Annotation* (Setting | Targets | Route | AppProvide | Window
-                | Handler))* "}"
+                (";" | Annotation* (Setting | Targets | Route | Routes | AppProvide
+                | Window | Handler))* "}"
 Setting     = name "=" Expr
 Targets     = "targets" "{" (name ("," name)* ","?)? "}"
-Route       = "route" string "=>" Expr
+Route       = "route" String "=>" Expr
+Routes      = "for" Pattern "in" <head> Expr "{" (";" | Annotation* (Route | Routes))* "}"
 AppProvide  = "provide" <same-line> Path "=" Expr
 Window      = "window" <same-line> name (<same-line> Args)? Block
 ```
@@ -365,7 +377,7 @@ Window      = "window" <same-line> name (<same-line> Args)? Block
 
 ```grammar
 Block       = "{" (";" | Stmt End)* "}"
-Stmt        = Annotation* (If | Match | Provide | SimpleStmt)
+Stmt        = Annotation* (If | Match | Provide | KeyView | SimpleStmt)
 SimpleStmt  = Let | Return | "break" | "continue" | While | For | Defer | Expect
             | Go | Raw | Assignment | Expr
 Arrow       = "=>" (Block | SimpleStmt)
@@ -375,6 +387,7 @@ Return      = "return" (<same-line> Expr)?
 While       = "while" <head> Conditions Block
 For         = "for" Pattern "in" <head> Expr ("key" Expr)? Block
 Provide     = "provide" <same-line> Path "=" <head> Expr Block
+KeyView     = "key" <value-follows> <head> Expr Block
 Defer       = "defer" (Block | SimpleStmt)
 Expect      = "expect" <same-line> (&"(" | <value-follows>) Expr
 Go          = "go" <same-line> name
@@ -555,7 +568,7 @@ A #nt("Guard") isn't a lambda. This decides `case n if done => "a"`: the guard i
 
 === Words that need a value after them <grammar-prefix>
 
-`raw`, `bind`, `expect`, `watch` and `when` are names wherever no value follows them.
+`raw`, `bind`, `expect`, `watch`, `when`, and `key` at the start of a statement are names wherever no value follows them.
 The mark `<value-follows>` holds when the next token is on the same line and is one of these:
 
 - a word that isn't a hard keyword, or one of `true` `false` `none` `if` `match` `async` `await` `spawn`;
@@ -576,18 +589,24 @@ At the start of a statement, `expect(a)` is an #nt("Expect") too, with or withou
 
 ```grammar
 Args        = "(" (Arg ("," Arg)* ","?)? ")"
-Arg         = (name ":")? (Bind | Raw | Lent) | name ":" Expr | Handler | Use | ArgWhen | Expr
+Arg         = (name ":")? (Bind | Raw | Lent | Block) | name ":" Expr | Handler | Use | ArgWhen
+            | Expr
 Bind        = "bind" <value-follows> Postfix
 Raw         = "raw" <value-follows> !(string | string-start) Expr
 Lent        = "&" &word Expr
 Handler     = "on" <same-line> name
-                (<same-line> "(" (HandlerParam ("," HandlerParam)* ","?)? ")")?
-                (Arrow | Block)
+                (&("," | ")") | (<same-line> "(" (HandlerParam ("," HandlerParam)* ","?)? ")")?
+                HandlerIf? (Arrow | Block))
+HandlerIf   = <same-line> "if" <head> HandlerCond ("," HandlerCond)*
+HandlerCond = "let" Pattern "=" Guard | Guard
 HandlerParam = name | "_"
 ArgWhen     = "when" <value-follows> <head> Expr StyleBlock
 ```
 
 A name before `:` is always the label of an argument, also `on`, `use` and `when`.
+A #nt("Block") as an argument is a view block (#sec("components-properties")).
+The condition after a handler's `if` is written as after any `if` (#sec("input-keys")). As in the guard of an arm, `=>` never makes a lambda of what is before it.
+A #nt("Handler") that is only a name, as in `DayCell(day: day, on open)`, passes the event on (#sec("components-events")).
 `raw` directly before a string is a #nt("RawText"), also in an argument: in `title: raw "Mosaic " + version` it belongs to the string alone. Before anything else, it belongs to the whole argument.
 
 #error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`. `on_click: f` is an argument with a name, which a struct or a function can have. It is this error in a use of a component that has no such property.]

@@ -15,7 +15,7 @@ export func with_points(element: Element, places: List<Vec>) -> Element {
     return next.with(x: element.x + shift.x, y: element.y + shift.y)
   }
   let old = reach_of(line_ops(element)).center
-  let moved = shift.turned(old.minus(reach_of(line_ops(next)).center), element.angle)
+  let moved = shift.turned(old - reach_of(line_ops(next)).center, element.angle)
   return next.with(x: element.x + moved.x, y: element.y + moved.y)
 }
 
@@ -120,7 +120,7 @@ export extend Board {
     // An arrow from a shape to itself moves as a whole.
     if let place = start {
       if by_shape && arrow.start?.to == arrow.end?.to {
-        points = points.enumerated().map(p => if p.0 == last { p.1 } else { p.1.plus(place) })
+        points = points.enumerated().map(p => if p.0 == last { p.1 } else { p.1 + place })
       }
       points[0] = place
     }

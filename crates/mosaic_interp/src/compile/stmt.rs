@@ -8,6 +8,7 @@ use mosaic_ir::{
 use super::{Compiler, Deferred, Label, Loop};
 use crate::cells::underlying;
 use crate::code::{Among, Expect, N, Op, Register, Repr, V};
+use crate::value::Value;
 
 impl<'p> Compiler<'p> {
     pub(super) fn block(
@@ -375,11 +376,26 @@ impl<'p> Compiler<'p> {
                 self.operate(*op, a.ty, b.ty, e.ty, first, second, s);
                 self.expects(s, Some([(first, a.ty), (second, b.ty)]));
             }
+            // `x == none`
+            ExprKind::Is(value, pattern) if matches!(**pattern, Pattern::None) => {
+                let first = self.get(value);
+                let (s, end) = (self.new_number(), self.label());
+                self.emit(Op::Int { d: s, k: 0 });
+                self.pattern(pattern, first, value.ty, end);
+                self.emit(Op::Int { d: s, k: 1 });
+                self.place(end);
+                let none = self.new_value();
+                self.load(none, Value::None);
+                let sides = [first, Register::V(none)].map(|side| (side, value.ty));
+                self.expects(s, Some(sides));
+            }
             ExprKind::Quantifier(q) => {
                 let (known, end) = (self.label(), self.label());
                 let (list, items) = self.rounds(q, known);
                 if q.exists {
-                    self.fails(Some((list, q.domain.ty)));
+                    // Those that `where` leaves out aren't candidates, and which ones that are isn't kept.
+                    let tried = q.filter.is_none().then_some((list, q.domain.ty));
+                    self.fails(tried);
                     self.place(known);
                 } else {
                     self.jump(end);

@@ -41,9 +41,9 @@ export default function mosaic(hljs) {
     re`set(?=[ \t]+${NAME}[ \t]*=)`,
     re`watch(?=[ \t]+(?:\(|${NOT_INFIX}[\p{L}_]))`,
     re`(?<!case[ \t]+)(?:page|semantics)(?=\([\p{L}_]+:)`,
-    re`(?<=(?:^|[{;])[ \t]*)reference(?=[ \t]*(?:\{|=[ \t]))`,
-    re`(?<=^[ \t]*type[ \t]+${UPPER}[ \t]+(?:=[ \t]*"[^"\n]*"[ \t]+)?)close${END}`,
-    re`keep(?=[ \t]+if${END})`,
+    re`(?<=(?:^|[{;])[ \t]*)reference(?=[ \t]*(?:\{|=(?:\s|$)))`,
+    re`(?<=^[ \t]*type[ \t]+${UPPER}[ \t]+(?:=[ \t]*"[^"\n]*"[ \t]+)?(?:(?:close|cancel):[ \t]*${NAME}[ \t]+)?)(?:close|cancel)${END}`,
+    re`keep(?=[ \t]+(?:if${END}|${NAME}[ \t]*:))`,
     re`at(?=[ \t]+\()`,
     re`on(?=[ \t]+\.)`,
   ];
@@ -82,6 +82,11 @@ export default function mosaic(hljs) {
     },
     {
       match: [re`${START}(?:func|kernel|(?:event|on)(?=[ \t]+${NOT_INFIX}[\p{L}_]))`, /[ \t]+/, NAME],
+      scope: { 1: 'keyword', 3: 'title.function' },
+    },
+    // `func +(other: Money)`
+    {
+      match: [`${START}func`, /[ \t]+/, /[-+*/%&|^!](?=[ \t]*\()/],
       scope: { 1: 'keyword', 3: 'title.function' },
     },
     { scope: 'keyword', match: `${START}(?:${keywords.join('|')})` },

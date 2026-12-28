@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 use super::super::Parser;
 use super::super::func::Modifiers;
 use super::super::naming::Case;
-use crate::ast::{CasePart, Func};
+use crate::ast::{CasePart, Path, TraitMember, Type, TypeKind};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -45,6 +45,24 @@ impl Parser<'_> {
             let message = format!("`enum` stands alone, without `{}`", self.word());
             self.drop_word("syntax.keyword", message, None);
         }
+    }
+
+    /// `enum Level = uint8 { … }`: the type of the numbers stands behind a `:`.
+    pub(in super::super) fn number_type_after_equals(&mut self) {
+        if !self.nth(1).is_name() || self.nth(2) != T::LBrace || self.nth_token(1).newline_before {
+            return;
+        }
+        let sign = self.tok.span;
+        let gap = self.edit(self.prev.span.end, sign.end, ":");
+        self.report(
+            Diagnostic::error(
+                "syntax.expected",
+                sign,
+                "the type of the numbers of an enum stands behind a `:`",
+            )
+            .fix_edits(FixStatus::Certain, "write `:`", vec![gap]),
+        );
+        self.tok.kind = T::Colon;
     }
 
     /// Whether the name of another case follows a `,`, and not a member such as `computed a: int = 1`.
@@ -123,9 +141,45 @@ impl Parser<'_> {
         payload
     }
 
+    /// `associatedtype Item` from Swift and `typealias Item = int`, in a trait or an `extend`.
+    pub(in super::super) fn foreign_type_word(&mut self) {
+        if self.word_in(&["associatedtype", "typealias"]) && self.same_line_name(1) {
+            self.read_as(T::Type);
+        }
+    }
+
+    /// `{ get }` behind a value of a protocol in Swift.
+    #[cold]
+    pub(in super::super) fn accessors(&mut self) {
+        let from = self.prev.span.end;
+        let open = self.tok.span;
+        let is_read = self.nth(1) == T::Ident
+            && self.slice(self.nth_token(1).span) == "get"
+            && self.nth(2) == T::RBrace;
+        if !is_read {
+            return;
+        }
+        for _ in 0..3 {
+            self.bump();
+        }
+        let edit = self.edit(from, self.prev.span.end, "");
+        self.report(
+            Diagnostic::error(
+                "syntax.unexpected",
+                open.to(self.prev.span),
+                "a constant can only be read, so nothing says that",
+            )
+            .fix_edits(FixStatus::Certain, "remove `{ get }`", vec![edit]),
+        );
+    }
+
     /// A member of a trait that is not a function: `area(): float` or `name: string`, from TypeScript.
     #[cold]
-    pub(in super::super) fn trait_member(&mut self, funcs: &mut Vec<Func>, docs: Option<String>) {
+    pub(in super::super) fn trait_member(
+        &mut self,
+        members: &mut Vec<TraitMember>,
+        docs: Option<String>,
+    ) {
         let span = self.tok.span;
         if self.nth(1) == T::LParen {
             self.report(
@@ -138,18 +192,91 @@ impl Parser<'_> {
             );
             // As if `func` were in front of it.
             self.tok.newline_before = false;
-            funcs.push(self.func_after_word(docs, Modifiers::default(), span.start));
+            let func = self.func_after_word(docs, Modifiers::default(), span.start);
+            members.push(TraitMember::Func(func));
         } else {
             self.structural(|p| {
                 // In `computed label: string`, the name is the second word.
                 let second = p.nth_token(1);
                 let has_two = second.kind.is_name() && !second.newline_before;
                 let name = p.nth_word(usize::from(has_two));
-                Diagnostic::error("syntax.misplaced", span, "a trait lists functions only")
-                    .note(format!("Ask for a value with `func {name}() -> T`."))
+                Diagnostic::error("syntax.misplaced", span, "a trait lists functions, constants and types")
+                    .note(format!("Ask for a value with `func {name}() -> T`, or with `const {name}: T` for one that all values have in common."))
             });
             self.bump();
             self.skip_line();
         }
+    }
+
+    /// Whether `<T as Source>::Item` from Rust starts here.
+    #[inline]
+    pub(in super::super) fn at_type_as_trait(&self) -> bool {
+        self.at(T::Lt) && self.nth(1).is_name() && self.nth(2) == T::As
+    }
+
+    /// `<T as Source>::Item`, which is `T.Item`.
+    #[cold]
+    pub(in super::super) fn type_as_trait(&mut self) -> Type {
+        let start = self.tok.span.start;
+        self.bump();
+        let mut path = Path {
+            parts: vec![self.ident()],
+        };
+        self.bump();
+        self.ty();
+        if !self.eat(T::Gt) {
+            self.expected("`>`");
+            return self.missing_type();
+        }
+        let has_name = self.at(T::Colon) && self.nth(1) == T::Colon && self.nth(2).is_name();
+        if !has_name {
+            self.expected("`::` and the name of a type of the trait");
+            return self.missing_type();
+        }
+        self.bump();
+        self.bump();
+        path.parts.push(self.path_part());
+        let span = self.span_from(start);
+        let better = format!("{}.{}", path.parts[0].name, path.parts[1].name);
+        self.report(
+            Diagnostic::error(
+                "syntax.type",
+                span,
+                "a type that belongs to another one stands behind a `.`",
+            )
+            .fix(
+                FixStatus::Certain,
+                format!("write `{better}`"),
+                span,
+                better,
+            ),
+        );
+        Type {
+            span,
+            kind: TypeKind::Named(path, Vec::new()),
+        }
+    }
+
+    /// `T::Item`, from Rust and C++, at the first colon. False if it is something else.
+    #[cold]
+    pub(in super::super) fn colons_for_dot(&mut self, path: &mut Path) -> bool {
+        let (first, second, name) = (self.tok, self.nth_token(1), self.nth_token(2));
+        let touch = first.span.end == second.span.start && second.span.end == name.span.start;
+        if !touch || !name.kind.is_name() {
+            return false;
+        }
+        self.bump();
+        self.bump();
+        let span = first.span.to(second.span);
+        self.report(
+            Diagnostic::error(
+                "syntax.type",
+                span,
+                "a type that belongs to another one stands behind a `.`",
+            )
+            .fix(FixStatus::Certain, "write `.`", span, "."),
+        );
+        path.parts.push(self.path_part());
+        true
     }
 }

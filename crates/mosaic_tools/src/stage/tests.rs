@@ -303,6 +303,36 @@ export component Row1 {
 ";
 
 #[test]
+fn a_context_that_nothing_provides_is_made_up() {
+    let small = workspace(&[(
+        "main.mos",
+        "\
+context owner: string
+context limit: int
+context usual: string = \"usual\"
+export component Show {
+  consume owner, usual
+  Text(\"$owner, $usual\")
+}
+export component Around {
+  provide owner = \"Kim\" { Show() }
+}
+",
+    )]);
+    let mut stage = open_one(&small, "Show", &[]);
+    assert!(stage.stop().is_none(), "{:?}", stage.stop());
+    let made_up = stage.notes().made_up;
+    // `limit` isn't read, and `usual` has a value of its own.
+    assert_eq!(made_up.len(), 1, "{made_up:?}");
+    assert_eq!(made_up[0].0, "owner");
+    let shown = words(&mut stage);
+    assert!(shown.contains(", usual"), "{shown}");
+    let mut around = open_one(&small, "Around", &[]);
+    assert!(around.notes().made_up.is_empty());
+    assert!(words(&mut around).contains("Kim, usual"));
+}
+
+#[test]
 fn what_nobody_gives_is_made_up() {
     let small = workspace(&[("main.mos", PEOPLE)]);
     let mut stage = open_one(&small, "Row1", &[("props", "{\"note\": \"hi\"}")]);
@@ -653,4 +683,17 @@ fn a_thousand_values_that_need_each_other() {
     // As the command does it.
     let roomy = std::thread::Builder::new().stack_size(128 << 20);
     roomy.spawn(look).unwrap().join().unwrap();
+}
+
+/// The optimizer works out what is made of tokens before anybody asks for larger text.
+#[test]
+fn what_is_made_of_sizes_grows_with_the_text() {
+    let source = "component A { Text(\"${control.height} ${control.height + 1px}\") }\n";
+    let small = workspace(&[("main.mos", source)]);
+    let mut large = open_one(&small, "A", &[("text-scale", "2")]);
+    assert!(
+        words(&mut large).contains("72px 73px"),
+        "{}",
+        words(&mut large)
+    );
 }

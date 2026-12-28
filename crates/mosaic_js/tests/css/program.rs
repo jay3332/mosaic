@@ -9,7 +9,7 @@ use mosaic_base::{Span, Symbol};
 use mosaic_ir::builder::{Builder, boolean, color, float, instance, int, make, px, string};
 use mosaic_ir::{
     Attr, CellId, CellKind, Code, CompId, CompUse, Expr, ExprKind, Node, Program, Rule, StyleCond,
-    Theme, Token, TokenId, Ty, TyId, TypeTable, View,
+    Theme, ThemeId, Token, TokenId, Ty, TyId, TypeTable, View,
 };
 
 use super::trees::Rng;
@@ -273,6 +273,7 @@ impl Types {
             }
             P::BorderTop | P::BorderEnd | P::BorderBottom | P::BorderStart => length(rng, 0, 4),
             P::OffsetX | P::OffsetY => length(rng, -6, 6),
+            P::OffsetXPart | P::OffsetYPart => float(rng.pick(&[0.0, 0.5, -1.0])),
             P::Opacity => float(rng.pick(&[0.0, 0.25, 0.5, 1.0])),
             P::Blur | P::BackdropBlur => px(rng.pick(&[0.0, 0.0, 2.0])),
             P::Scale => float(rng.pick(&[1.0, 0.9, 1.1])),
@@ -350,6 +351,7 @@ impl Made {
                 span: Span::default(),
             });
         }
+        b.program.usual.dark = ThemeId(1);
         let is_gallery = rng.chance(30);
         let mut maker = Maker {
             b,
@@ -616,6 +618,8 @@ impl Maker<'_> {
             P::TransformOrigin,
             P::OffsetX,
             P::OffsetY,
+            P::OffsetXPart,
+            P::OffsetYPart,
             P::Z,
             P::Color,
             P::Color,

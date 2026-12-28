@@ -98,9 +98,21 @@ Programs are fast without much thought, because only what depends on a change is
 3. Is something calculated in the middle of a view? Make a `computed` of it, so it is only done again when what it reads has changed.
 4. Is it really a calculation over many numbers, such as a filter for pictures? That is what a `kernel` is for: a simple formula, and a fast version that is checked against it. See [section 15 of the language](../design/language.md#15-kernels).
 
+## Ask for a standard
+
+`mosaic check` warns about much that keeps people out: texts that are hard to read, a control that is too small, something that can only be dragged. If a contract or a law asks for WCAG, the standard for this, say so in `mosaic.toml`:
+
+```toml
+[standards]
+wcag = "2.2 AA"
+```
+
+Then these warnings are errors, and nobody ships with one by accident. `mosaic explain access.contrast` names the criterion that a message belongs to, and who can decide it. No tool can decide all of them: whether a text says what a picture shows, a person has to judge.
+
 ## Before you give it away
 
 - `mosaic check`, `mosaic test` and `mosaic prove`.
+- `mosaic audit` goes through every criterion of WCAG: what is wrong, what holds, and what a person has to look at. It tries the program at its start and at the end of each test, wide and narrow, light and dark, with large text and with the Tab key. The questions for a person are in `audit.md`: write `yes` or `no` behind `Answer:`, with your name and the day. An answer counts until what it is about changes. Keep the file with your code, and `mosaic audit --complete` fails while a question is open.
 - `mosaic tree --size 320,1280x800 --dark both`, and once more with `--text-scale 2`. It lists what people will have trouble with in a narrow window, in the dark, and with a text twice as large.
 - Try it once with the keyboard alone.
 - `mosaic diff` shows what behaves differently since the last version. At the top are things that changed although you didn't touch them.

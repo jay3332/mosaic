@@ -71,7 +71,9 @@ bool mos_route_fits(mos_str route, mos_str path, mos_str *found) {
       found[count++] = text;
       continue;
     }
-    fits = text->bytes == wanted.bytes && !memcmp(text->text, wanted.at, wanted.bytes);
+    mos_str fixed = decoded(wanted);
+    fits = text->bytes == fixed->bytes && !memcmp(text->text, fixed->text, fixed->bytes);
+    mos_str_drop(fixed);
     mos_str_drop(text);
   }
   if (fits && !next_part(&in, stop, &given)) return true;

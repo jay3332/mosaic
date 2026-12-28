@@ -1,12 +1,11 @@
 //! Loops as statements: `while`, `for`, and what `for` goes over.
 
 use super::assigned::Assigned;
-use super::instance::Instead;
 use super::pattern::Role;
 use super::{Body, VarKind};
 use crate::text::is_inside;
 use mosaic_base::{Diagnostic, FixStatus, Span};
-use mosaic_ir::{Const, ExprKind, Iter, Stmt, StmtKind, Ty, TyId, TypeTable};
+use mosaic_ir::{Const, Expr, ExprKind, Iter, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self};
 
 impl<'a> Body<'_, 'a> {
@@ -48,6 +47,7 @@ impl<'a> Body<'_, 'a> {
             self.forget_assigned(&assigned);
         }
         let before = self.flow.fork();
+        let begin = self.begins();
         let block = body;
         let (condition, body, broke) = self.scoped(|b| {
             let condition = b.condition_list(condition, None);
@@ -57,6 +57,12 @@ impl<'a> Body<'_, 'a> {
             (condition, body, broke)
         });
         self.flow.back(before);
+        if self.flow.is_on() {
+            // The text of the body doesn't show all of it.
+            let mut changes = self.changes_of(&condition);
+            changes.add(self.changes_of(&body));
+            self.repeats(&begin, &changes);
+        }
         let is_endless = matches!(condition.kind, ExprKind::Const(Const::Bool(true))) && !broke;
         if is_endless {
             self.starts_without_end(span, block);
@@ -79,41 +85,58 @@ impl<'a> Body<'_, 'a> {
     ) {
         let iter_ast = iter;
         let (iter, item) = self.items(iter);
+        let iter = iter.map(|iter| self.counted(iter));
+        let mut assigned = Assigned::default();
         if self.flow.is_on() {
-            let mut assigned = Assigned::default();
             assigned.in_block(body, &self.c.mutating);
             self.forget_assigned(&assigned);
         }
         let before = self.flow.fork();
-        let (pattern, body) = self.scoped(|b| {
+        let (pattern, body, begin) = self.scoped(|b| {
             let lowered = b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern));
             b.must_always_match(pattern, &lowered, item, false);
             b.name_item(pattern, iter_ast);
             if let Some(key) = key {
-                b.report(
-                    Diagnostic::error(
-                        "statement.key",
-                        key.span,
-                        "`key` tells the views of a loop apart, and this loop makes none",
-                    )
-                    .fix(
+                let is_alone = ast::is_key_view(iter_ast, key);
+                let diagnostic = Diagnostic::error(
+                    "statement.key",
+                    key.span,
+                    if is_alone {
+                        "`key` makes views anew when its value changes, and there are none here"
+                    } else {
+                        "`key` tells the views of a loop apart, and this loop makes none"
+                    },
+                );
+                b.report(if is_alone {
+                    diagnostic
+                } else {
+                    diagnostic.fix(
                         FixStatus::Certain,
                         "remove it",
                         b.with_word_before(key.span, "key"),
                         "",
-                    ),
-                );
-                b.run(key);
+                    )
+                });
+                if !is_alone {
+                    b.run(key);
+                }
             }
             if let Some(iter) = &iter {
                 b.going_through(iter, &lowered.ir);
+                // The ends were worked out once, so from the second round on, a variable in them may have another value.
+                b.forget_assigned(&assigned);
             }
+            let begin = b.begins();
             b.frame().loops.push(false);
             let body = b.steps(body);
             b.frame().loops.pop();
-            (lowered.ir, body)
+            (lowered.ir, body, begin)
         });
         self.flow.back(before);
+        if self.flow.is_on() {
+            let changes = self.changes_of(&body);
+            self.repeats(&begin, &changes);
+        }
         let Some(iter) = iter else {
             return;
         };
@@ -135,6 +158,33 @@ impl<'a> Body<'_, 'a> {
             .strip_suffix(word)
             .map_or(span.start, |t| t.trim_end().len() as u32);
         Span::new(span.file, start, span.end)
+    }
+
+    /// Goes through the numbers of `list.indices` without a list of them.
+    fn counted(&self, iter: Iter) -> Iter {
+        let list = match &iter {
+            Iter::Value(value) if self.are_indices(value) => match &value.kind {
+                ExprKind::Call(_, _, args) => &args[0],
+                _ => return iter,
+            },
+            _ => return iter,
+        };
+        let Some(count) = self.c.func_named(list.ty, "count") else {
+            return iter;
+        };
+        let Iter::Value(Expr {
+            kind: ExprKind::Call(_, types, args),
+            span,
+            ..
+        }) = iter
+        else {
+            return iter;
+        };
+        Iter::Range {
+            start: Expr::new(ExprKind::Const(Const::Int(0)), TypeTable::INT, span),
+            end: Expr::new(ExprKind::Call(count, types, args), TypeTable::INT, span),
+            exclusive: true,
+        }
     }
 
     /// What a `for` goes through, with the type of an item.
@@ -193,16 +243,7 @@ impl<'a> Body<'_, 'a> {
                 "0..<",
             ),
             Ty::Optional(_) if has_items => diagnostic.note("`if let` takes care of `none` first"),
-            _ if let Some(loaded) = self.loaded_type(ty) => {
-                let diagnostic = diagnostic.note(self.how_to_read(ty, e.span));
-                let has_items = self.item_type(loaded).is_some();
-                match self.loaded_or_empty(ty, e.span) {
-                    Some(Instead { title, new }) if has_items => {
-                        diagnostic.fix(FixStatus::Likely, title, e.span, new)
-                    }
-                    _ => diagnostic,
-                }
-            }
+            _ if self.loaded_type(ty).is_some() => diagnostic.note(self.how_to_read(ty, e.span)),
             _ => diagnostic.note("lists, sets, maps, texts and ranges of integers have items"),
         };
         self.report(diagnostic);

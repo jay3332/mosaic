@@ -315,6 +315,17 @@ pub fn targets(workspace: &Workspace) -> Vec<String> {
     targets.flatten().collect()
 }
 
+/// Whether the `app` of the package has `run`, so it is a program for the command line.
+pub fn is_command(workspace: &Workspace) -> bool {
+    workspace.files().any(|file| {
+        let items = &workspace.project().parsed(file).module.items;
+        items.iter().any(|item| match &item.kind {
+            ItemKind::App(app) => app.settings.iter().any(|(name, _)| name.name == "run"),
+            _ => false,
+        })
+    })
+}
+
 /// What is shown, for messages: `garden`, `Card of garden`, `/articles/1 of garden`.
 pub fn title(workspace: &Workspace, subject: &Subject) -> String {
     let package = workspace.name();

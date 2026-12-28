@@ -466,7 +466,7 @@ component Page {
 >> bind.property 26:24 `bind`: `Text` never says that `opacity` has changed, so there is nothing to bind
 >>   fix (likely): only pass the value: 26:24 `bind ` -> ``
 >> type.mismatch 26:29 `count`: this is an `int`, and a `Ratio` is expected
->>   note: if it counts percent, write `count * 1%`, and a share is `float(part) / float(all) * 1x`
+>>   note: if it counts percent, write `count * 1%`, and a share is `Ratio.of(part, all)`
 >> view.key 27:5 `for n in [name]`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
 >>   fix (likely): use `n` to tell the items apart: 27:20 `` -> ` key n`
 >> bind.target 27:57 `n`: `n` is a copy of the item, so changes would be lost
@@ -963,3 +963,108 @@ component Page {
 >>   fix (likely): say that the key is used where something is done: 12:59 `` -> `; return true`
 >> function.missing_return 13:37 `key`: this never says whether it has used the key, so the key also goes to the views around
 >>   note: write `return true` where the key is used, and `return false` where it isn't
+
+## events that are passed on
+component Choice {
+  event choose(name: string, at: int)
+  event leave?()
+  Row(on click => choose("a", 1), on focus => leave()) { "x" }
+}
+component Same {
+  event choose(name: string, at: int)
+  event leave?()
+  event click()
+  Column {
+    Row(on click) { "y" }
+    Choice(on choose, on leave)
+  }
+}
+component Fewer {
+  event choose(name: string?)
+  Column {
+    for choose in ["a"] key choose { Text(choose); Choice(on choose) }
+  }
+}
+
+## events that can't be passed on
+component Choice {
+  event choose(name: string, at: int)
+  event leave?()
+  Row(on click => choose("a", 1), on focus => leave()) { "x" }
+}
+component Page {
+  event leave(name: string)
+  event choose(name: int)
+  event key(k: Key)
+  state hover = false
+  Column(on key, on hover) {
+    Choice(on choose, on leave)
+    if hover { Button(on click) { "a" } }
+    Button(on click => key(Key(named: .up))) { "b" }
+  }
+}
+>> event.forward 11:13 `key`: a handler for `key` answers whether the key is used, so it can't only pass it on
+>>   note: say what happens: `on key(k) => …`
+>> event.forward 11:21 `hover`: `Page` has no event `hover` to pass this on to
+>>   note: say what happens: `on hover(inside) => …`
+>> event.parameters 12:15 `choose`: this `choose` brings a `string` as `name`, and the one of the component takes an `int`
+>>   note: convert it: `on choose(name) => choose(…)`
+>> event.parameters 12:26 `leave`: this `leave` brings nothing, and the one of the component needs `name` too
+>>   note: call it with all that it needs: `on leave => leave(…)`
+>> event.forward 13:26 `click`: `Page` has no event `click` to pass this on to
+>>   note: say what happens: `on click => …`
+
+## handlers for keys with a condition
+component Page {
+  state at = 0
+  state open = true
+  func way(k: Key) -> int? = if k.is(.right) { 1 } else if k.is(.left) { -1 } else { none }
+  async func save() { }
+  Column {
+    Box(on key(k) if let step = way(k), step > 0 => at += step, on key(e) if e.is(.escape) { open = false }) { "$at" }
+    Box(on key(k) if k.is(.enter) { await save(); at = 0 }, on key(k) => k.is(.space)) { "$open" }
+    Box(on key(k) if k.is(.enter) { if open { return }; at = 1 }) { "" }
+  }
+}
+
+## mistakes with conditions of handlers
+component Page {
+  state at = 0
+  state open = true
+  Column {
+    Box(on key(k) => k.is(.up), on key(k) if k.is(.down) => at = 1) { "$at" }
+    Box(on key(k) if k.is(.up) { at = 1; return true }) { "$open" }
+    Box(on key(k) if k.is(.up) { at = 1; return open }) { "" }
+    Button(on click if open => at = 2) { "a" }
+    Button(on click if open, at > 1 { at = 2 }) { "b" }
+    Box(on key(k) => k.is(.up), on key(k) => k.is(.down)) { "" }
+  }
+}
+>> event.duplicate 5:36 `key`: this never runs, because the handler before it takes every key
+>>   5:12 `key`: this one has no condition
+>>   note: the one without a condition comes last
+>> statement.return 6:49 `true`: this handler gives no value: its condition has said that it uses the key
+>>   fix (certain): remove the value: 6:48 ` true` -> ``
+>> statement.return 7:49 `open`: this handler gives no value: its condition has said that it uses the key
+>>   note: what decides whether the key is used belongs into the condition
+>> event.guard 8:21 `if open`: `click` can't have a condition: only a `key` is offered to others when it is false
+>>   fix (certain): ask in the handler: 8:21 `if open => at = 2` -> `=> if open { at = 2 }`
+>> event.guard 9:21 `if open, at > 1`: `click` can't have a condition: only a `key` is offered to others when it is false
+>>   fix (certain): ask in the handler: 9:21 `if open, at > 1 { at = 2 }` -> `{ if open, at > 1 { at = 2 } }`
+>> event.duplicate 10:36 `key`: `key` has a handler already
+>>   10:12 `key`: the first one is here
+>>   note: one handler can do both, one after the other
+
+## where a scroll is
+component Page {
+  state place: ScrollPosition = .item("b", align: .start)
+  state far = 0px
+  Column {
+    Scroll(position: bind place) { Box(id: "b", height: 500px) }
+    Scroll(position: .at(y: 480px), on change(p) => far = p.offset.y) { "$far" }
+    Scroll(on scroll(p) => far = p.offset.y) { "a" }
+    Button(on click => place = .end) { if place.at_end { "a" } else { "b" } }
+  }
+}
+>> event.unknown 7:15 `scroll`: neither `Scroll` nor views in general have an event `scroll`
+>>   fix (certain): use `change`: 7:15 `scroll` -> `change`

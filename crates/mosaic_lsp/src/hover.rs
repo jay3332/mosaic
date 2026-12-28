@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Span, obj};
+use mosaic_check::library::MODULES;
 use mosaic_check::{DefinitionId, DefinitionKind};
 use mosaic_ir::{Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{Expr, ExprKind, ItemKind, ThemeEntry, TypeMember};
@@ -113,7 +114,14 @@ fn built_in(question: &Question, analysis: &Analysis, name: Span) -> Option<Stri
     let is_explored = matches!(path.as_slice(), [Node::Item(item), ..]
         if matches!(item.kind, ItemKind::Explore(_)));
     let is_fact = is_member || is_explored || ty.is_some();
-    let docs = facts::docs(text).filter(|_| is_fact);
+    let is_of_window = matches!(path.as_slice(), [.., Node::Expr(e), Node::Ident(_)]
+        if matches!(&e.kind, ExprKind::Member { object, .. }
+            if matches!(&object.kind, ExprKind::Name(name) if *name == "window")));
+    let docs = if is_of_window {
+        facts::docs_of_window(text)
+    } else {
+        facts::docs(text).filter(|_| is_fact)
+    };
     let head = match (facts::call(text).filter(|_| is_member), ty) {
         (Some(call), _) => call.to_owned(),
         (None, Some(ty)) => format!("{text}: {}", analysis.show(ty)),
@@ -237,8 +245,22 @@ pub fn about(analysis: &Analysis, id: DefinitionId, here: Option<TyId>) -> Strin
     if let Some(of) = of(analysis, id) {
         out.push_str("\n\n");
         out.push_str(&of);
+    } else if let Some(module) = home(analysis, id) {
+        out.push_str(&format!("\n\n*From `{module}`*"));
     }
     out
+}
+
+/// The public module of the library that something has to be imported from.
+fn home(analysis: &Analysis, id: DefinitionId) -> Option<String> {
+    let (project, definition) = (&analysis.project, analysis.definition(id));
+    let (name, file) = (definition.name.as_str(), definition.span.file);
+    if !project.has_small_prelude() || !project.is_std(file) || definition.parent.is_some() {
+        return None;
+    }
+    let path = project.import_path(name, file, file)?;
+    let module = MODULES.iter().find(|module| module.path() == path)?;
+    module.names().any(|known| known == name).then_some(path)
 }
 
 /// Where a definition of another module comes from.
@@ -291,7 +313,7 @@ pub fn value_of(analysis: &Analysis, name: Span) -> Option<&Expr> {
         // Icons are the longest list that there is.
         let find = |member: &TypeMember| match member {
             TypeMember::Const { decl: c, .. } => c.name.span.start,
-            TypeMember::Computed { name, .. } => name.span.start,
+            TypeMember::Computed { name, .. } | TypeMember::Type { name, .. } => name.span.start,
             TypeMember::Func(func) => func.name.span.start,
         };
         let at = extend

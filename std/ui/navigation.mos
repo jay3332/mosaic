@@ -89,10 +89,12 @@ export component NavItem {
   property count: int = 0
   consume router
   computed here = router.path == href || (href != "/" && router.path.starts_with("$href/"))
+  computed number = if count > 99 { "99+" } else { "$count" }
 
   Row(
     role: .link,
-    label: text,
+    // What is written on it, without the name of a picture: who speaks to the computer says what they read.
+    label: if count > 0 { "$text $number" } else { text },
     href: href,
     selected: here,
     height: control.height,
@@ -117,13 +119,7 @@ export component NavItem {
     }
     Text(text, overflow: .ellipsis)
     if count > 0 {
-      Text(
-        if count > 99 { "99+" } else { "$count" },
-        fill: true,
-        text_align: .end,
-        font: font.caption.medium.numeric,
-        color: color.text_muted,
-      )
+      Text(number, fill: true, text_align: .end, font: font.caption.medium.numeric, color: color.text_muted)
     }
   }
 }
@@ -310,6 +306,35 @@ layout TextAfter(gap: px) {
   }
 }
 
+/// The `Scroll` around the page that `Router()` shows. A new page begins at its top, or at the view whose `id` is behind the `#` of its
+/// address, and going back or forward leads to where the page was. `SidebarLayout` has one.
+///
+/// A vertical `Scroll` in which `Router()` is written is one by itself, unless it has a `position` or `stick_to_end`. So this is only for a
+/// component that gets the page as its `children`. There is one page, so there is one of these in a program.
+///
+/// ```mosaic
+/// Column(height: 100%) {
+///   Bar { Heading("Garden") }
+///   PageScroll(fill: true, role: .main) { Router() }
+/// }
+/// ```
+export component PageScroll {
+  /// The page, usually `Router()`.
+  property children: View
+  /// It has moved, or what is visible or inside has another size.
+  event change?(position: ScrollPosition)
+  consume router
+
+  Scroll(
+    position: router.position,
+    on change(position) {
+      // What fits has no place to remember. It can have another one of these in it, which moves instead.
+      if position.content.height > position.viewport.height { router.scrolled(position) }
+      change(position)
+    },
+  ) { children }
+}
+
 /// A column of places beside the content. On narrow screens it turns into a bar with a button that opens it.
 ///
 /// It is as high as the window, or as what is around it, and scrolls its content. Something with a height of `.fill` in it still gets as
@@ -352,7 +377,7 @@ export component SidebarLayout {
           },
         )
       }
-      Scroll(fill: true, role: .main) {
+      PageScroll(fill: true, role: .main) {
         provide in_pane = true { children }
       }
       if open && !is_wide {
@@ -364,8 +389,8 @@ export component SidebarLayout {
           scrim: color.scrim,
           width: 288px,
           height: 100%,
-          enter: Transition(offset_x: -288px, motion: motion.settle),
-          exit: Transition(offset_x: -288px, motion: motion.exit),
+          enter: Transition(offset_x: -100%, motion: motion.settle),
+          exit: Transition(offset_x: -100%, motion: motion.exit),
           on dismiss => open = false,
         ) {
           SidePanel(
@@ -455,13 +480,7 @@ export component DetailLayout {
           exit: Transition(collapse: true, motion: motion.exit),
         ) {
           Box(width: 0px, height: 100%) {
-            DetailPanel(
-              title: title,
-              details: details,
-              actions: actions,
-              is_wide: is_wide,
-              on close => close(),
-            )
+            DetailPanel(title: title, details: details, actions: actions, is_wide: is_wide, on close)
           }
         }
       }
@@ -488,8 +507,8 @@ component DetailPanel {
   event close()
   computed from_bottom = !is_wide && window.width < 600px
   computed hidden_at = Transition(
-    offset_x: if from_bottom { 0px } else if is_wide { 360px } else { 420px },
-    offset_y: if from_bottom { 420px } else { 0px },
+    offset_x: if from_bottom { 0px } else { 100% },
+    offset_y: if from_bottom { 100% } else { 0px },
     with_parent: true,
   )
 

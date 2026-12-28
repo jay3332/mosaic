@@ -8,9 +8,9 @@ use crate::hash::Set;
 /// What a piece of code may change.
 #[derive(Default, Debug)]
 pub(super) struct Assigned {
-    /// Names that places start with.
-    pub names: Vec<Symbol>,
-    /// `self` or a part of it.
+    /// The names of places: the variable, or nothing for `self`, and the fields that follow.
+    pub places: Vec<(Option<Symbol>, Vec<Symbol>)>,
+    /// All of `self`.
     pub is_self: bool,
     /// There is an `await`.
     pub waits: bool,
@@ -20,8 +20,12 @@ pub(super) struct Assigned {
     pub returns: bool,
     /// Something may leave the function from here: `return`, `e?` or `go`.
     pub leaves: bool,
+    /// There is a `go`.
+    pub goes: bool,
     /// Names of what is called.
     pub calls: Vec<Symbol>,
+    /// Something without a name is called, as in `acts[0]()`.
+    pub calls_value: bool,
 }
 
 impl Assigned {
@@ -65,7 +69,7 @@ impl Assigned {
                 self.expr(value, m);
                 self.in_block(body, m);
             }
-            StmtKind::Go(_) => (self.returns, self.leaves) = (true, true),
+            StmtKind::Go(_) => (self.returns, self.leaves, self.goes) = (true, true, true),
             StmtKind::Break | StmtKind::Continue => {}
         }
     }
@@ -79,23 +83,37 @@ impl Assigned {
         }
     }
 
-    /// The variable that a place starts with.
+    /// Notes a place with the variable that it starts with.
     fn place(&mut self, mut e: &ast::Expr) {
-        loop {
+        let mut fields = Vec::new();
+        let root = loop {
             match &e.kind {
-                ExprKind::Member { object, .. } => e = object,
-                ExprKind::Index(object, _) | ExprKind::Paren(object) => e = object,
-                ExprKind::Name(name) => {
-                    self.names.push(*name);
-                    return;
+                ExprKind::Member {
+                    object,
+                    name,
+                    optional,
+                } => {
+                    // What is in an optional value isn't a field of it.
+                    if *optional {
+                        fields.clear();
+                    } else {
+                        fields.push(name.name);
+                    }
+                    e = object;
                 }
-                ExprKind::SelfValue => {
-                    self.is_self = true;
-                    return;
+                ExprKind::Index(object, _) => {
+                    // A new item changes the whole list.
+                    fields.clear();
+                    e = object;
                 }
+                ExprKind::Paren(object) => e = object,
+                ExprKind::Name(name) => break Some(*name),
+                ExprKind::SelfValue => break None,
                 _ => return,
             }
-        }
+        };
+        fields.reverse();
+        self.places.push((root, fields));
     }
 
     /// Looks through an expression.
@@ -111,6 +129,7 @@ impl Assigned {
             | ExprKind::Implied(_)
             // What a lambda or view does happens later, and to copies.
             | ExprKind::Lambda(_)
+            | ExprKind::Views(_)
             | ExprKind::Render(_)
             | ExprKind::Error => {}
             ExprKind::Str(parts) => {
@@ -170,7 +189,10 @@ impl Assigned {
                         self.is_self |= m.contains(name);
                         self.calls.push(*name);
                     }
-                    _ => self.expr(&call.callee, m),
+                    callee => {
+                        self.calls_value |= !matches!(callee, ExprKind::Implied(_));
+                        self.expr(&call.callee, m);
+                    }
                 }
                 for arg in call.args.iter().flatten() {
                     if let ArgKind::Value { value, mode, .. } = &arg.kind {

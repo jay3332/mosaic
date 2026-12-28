@@ -1,37 +1,44 @@
 # Additions
 
-What eight real programs asked for ([the report](../work/local/apps.md)), and then five translated ones ([the report](../work/local/ports.md)), and how it will be built. **Everything here is designed, and nothing is built.**
+What eight real programs asked for ([the report](../work/local/apps.md)), and then five translated ones ([the report](../work/local/ports.md)), and how it will be built. The table says what is there. It was compared with the specification, the library and small programs on 28 December 2026, and only what such a program has shown counts as built.
 Until an addition is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit, and the skills too.
 
 Each part was designed, then judged by somebody who wrote programs with it on paper, and by somebody who planned the building. This is what was left after that. No program here went through `mosaic check`, because the syntax doesn't exist yet. "Tried" means: run in Chromium, and in WebKitGTK where it says so. Safari, Firefox, a real phone and a real screen reader weren't there: try them before a part that depends on them counts as built.
 
 | | Addition | State | Order | Size |
 | --- | --- | --- | --- | --- |
-| [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | designed, not built | 1 | medium |
-| [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | designed, not built | 1 | small |
-| [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | designed, not built | 1 | small |
-| [4](#4-offsets-in-parts-of-the-parent) | `offset_x: 50%` | designed, not built | 1 | small |
-| [5](#5-the-date-of-today) | `clock.today` | designed, not built | 1 | small |
-| [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | designed, not built | 1 | small |
-| [7](#7-a-key-for-one-view) | `key room.id { … }` | designed, not built | 1 | small |
-| [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | designed, not built | 1 | small |
-| [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | designed, not built | 2 | large |
-| [10](#10-storage-keeps-values) | `storage` keeps values, not only text | designed, not built | 2 | small |
-| [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | designed, not built | 2 | medium |
-| [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | designed, not built | 3 | large |
-| [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | designed, not built | 3 | small |
-| [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | designed, not built | 3 | medium |
-| [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | designed, not built | 4 | large |
+| [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | partly: guards and `k.types`; the order is missing | 1 | medium |
+| [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | built | 1 | small |
+| [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | built | 1 | small |
+| [4](#4-offsets-in-parts-of-the-view) | `offset_x: 50%` | written, not compiled yet | 1 | medium |
+| [5](#5-the-date-of-today) | `clock.today` | built | 1 | small |
+| [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | built | 1 | small |
+| [7](#7-a-key-for-one-view) | `key room.id { … }` | built | 1 | small |
+| [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | built, but for one proposal | 1 | small |
+| [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | the first is built, the second isn't | 2 | large |
+| [10](#10-storage-keeps-values) | `storage` keeps values, not only text | built, as `load` and `save` | 2 | small |
+| [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | built | 2 | medium |
+| [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | not built | 3 | large |
+| [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | built | 3 | small |
+| [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | built | 3 | medium |
+| [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | not built | 4 | large |
 | [16](#16-later-steps) | Second halves: several things, folders; sound on native systems, video, microphone | designed in outline | 5 | large |
-| [17](#17-what-five-translated-programs-asked-for) | Rules about services, layers, clipped views and shortcuts; small additions; five things to design | decided, not built | 1 | medium |
-| [18](#18-what-eight-more-programs-asked-for) | Rules about sizes, keys and addresses; `private`, plain texts, `?.` in front of a change; most of the library is built | partly built | 1 | medium |
-| [19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for) | Rules about the focus, layers, limits and texts; `self.hovered`, parts of a text; three things to design | decided, not built | 1 | large |
-| [20](#20-what-four-more-programs-asked-for) | What can be hit, names in an extension, a last moment to save, kernels and `pixel` that read data, `font.measure` | decided, not built | 1 | medium |
+| [17](#17-what-five-translated-programs-asked-for) | Rules about services, layers, clipped views and shortcuts; small additions; five things to design | partly: 6 of 8 rules, most small additions, 2 of 5 designs | 1 | medium |
+| [18](#18-what-eight-more-programs-asked-for) | Rules about sizes, keys and addresses; `private`, plain texts, `?.` in front of a change; most of the library is built | partly: nearly all; 3 of 5 designs are missing | 1 | medium |
+| [19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for) | Rules about the focus, layers, limits and texts; `self.hovered`, parts of a text; three things to design | partly: the language and the library, and about half of the rules | 1 | large |
+| [20](#20-what-four-more-programs-asked-for) | What can be hit, names in an extension, a last moment to save, kernels and `pixel` that read data, `font.measure` | partly: what can be hit, and half of the events and the library are missing | 1 | medium |
 
 *Small*: the checker or the library, and at most some lines in a runtime. *Medium*: several crates. *Large*: every target. Everything with the same order can be built side by side. Inside of a step the numbers aren't an order.
 Then follow [what is appended to the ABI](#what-is-appended-to-the-abi), [decisions to look at](#decisions-to-look-at) and [what is still missing](#what-is-still-missing).
 
 ## 1 Keys
+
+Built: the guards of `on key`, `k.types("n")`, and `shift: true` for `k.shortcut` and `view.shortcut`.
+
+*Missing:* the order of keys below, and with it `key.typed`. Two things in it don't fit yet:
+
+- *One property isn't enough.* `key_edge` on the root view of each component that writes a `TextInput` finds the wrong one where a component both writes a field of its own and shows children: for a `TextInput` that a page puts into it, its root comes before that of the page, which has written the field. The scene has to know which component has written what.
+- *It changes what programs do.* A page that uses Space or an arrow for itself, also while one of its buttons, sliders or tabs has the focus, loses it to them. The examples with games and editors have to be looked at one by one, with the runtimes at hand.
 
 **What for.** Handlers of all views come before what the focused control does. So `on key` with the letter "n" around a page takes the "n" out of every field in it: typing "new one" gives "ewoe", and Space doesn't press the focused button when the page uses it (tried). And `return true` with `return false` around it is the largest block of noise: 37 lines in the eight programs.
 
@@ -62,18 +69,18 @@ Column(
 
 **Guards.**
 
-- `on key(k) if g => …` or `{ … }`. `g` is a pure `bool`, or `let p = e`, joined with commas, as after `if`. It may read state, and is evaluated for each key.
+- `on key(k) if g => …` or `{ … }`. `g` is a `bool`, or `let p = e`, joined with commas, as after `if`. It may read state, and is evaluated for each key.
 - If the guard holds, the handler runs and the key is used. The body gives no value, so it may `await`. If not, the next handler is asked.
 - A call can have any number of them, and after them at most one `on key` without a guard, which gives a `bool` as today. They are tried in order. The root view's own ones all come before those of the call.
-- Guards are for `key` and `drop` ([12](#12-carrying-views)) only, in views and in phases of gestures. These are the two events that somebody else can take instead.
-- `k.types("n")`: this character is typed, without the shortcut key, Control and Meta. Alt is fine, because some keyboards need it for "@". `k.shortcut("z")` isn't true for Shift any more: that is `k.shortcut("z", shift: true)`. Today Redo undoes in `board`.
+- Guards are for `key`, and later for `drop` ([12](#12-carrying-views)), in views and in phases of gestures. These are the two events that somebody else can take instead.
+- `k.types("n")`: this character is typed, without the shortcut key, Control and Meta. Alt is fine, because some keyboards need it for "@". `k.shortcut("z")` isn't true with Shift: that is `k.shortcut("z", shift: true)`.
 
 **Targets.** `Handler` in the grammar gets `("if" <head> Condition)?` after its parameters. All `key` handlers of a call become one function that gives a `bool`; a body with `await` starts a task and gives `true`. The compiler sets the new property `key_edge` on the root view of each component that writes a `TextInput`. Scene: `offer_key` in `input/keys.rs` stops at the edge. DOM: `onKeyDown` in `focus.js` does too, and then leaves the key to the browser. The terminal has the scene.
 
 **Messages.**
 
-- `event.guard`: a guard on another event. "Only `key` and `drop` have a condition, because others are asked when it is false. Write `on click { if ready { … } }`."
-- `event.duplicate`: a `key` handler after one without a guard. "This never runs, because the one above takes every key."
+- `event.guard`: a guard on another event. "`click` can't have a condition: only a `key` is offered to others when it is false." The fix asks in the handler.
+- `event.duplicate`: a `key` handler after one without a guard. "This never runs, because the handler before it takes every key." In a phase it is `gesture.handler`, as for any second handler there.
 - `key.typed` (warning): `k.types(…)`, or plain Space, on a view between a `TextInput` and its edge. "This takes the letter from the `TextInput` in `Main`. Use a `TextField`, or put the field into a component of its own."
 
 **Tests.** `view.type("new one")` sends each character as a key, so a shortcut that eats letters is found. `view.press(.space)` and `view.shortcut("z")` as today, and new `view.shortcut("z", shift: true)`.
@@ -82,12 +89,14 @@ Column(
 
 ## 2 Focus finds the control inside
 
+Built. The warning says nothing where an `id` in the component is computed. Then `mosaic test` says it with the other warnings of a test, and `mosaic dev` in the console of the browser. A program that `mosaic run` has built says nothing.
+
 **What for.** `TextField(autofocus: true)` gives the argument to its root view, a `Column`, which can't have the focus. The browser runtime finds the field inside, the scene does nothing. `focus.to("x")` with a wrong `id` does nothing either, without a word.
 
 - **Rule.** `autofocus` and `focus.to` give the focus to the view, or if it can't have it, to the first view in it that can, in the order of the tree. A `Layer` in it counts only if the view is in the same layer or is the layer itself.
 - `focus.to` acts after layout and before painting, not after the turn. So it finds a row that a lazy column makes in this frame because of `position` ([9](#9-scrolling-to-a-place)), and views under an `if` with `self.width`.
 - **Targets.** Scene: `focus_wanted` in `input/focus.rs` takes the first that can have it, in place of `can_focus(ix)`. DOM: `giveFocus` does it already; only the moment changes.
-- **Message.** `focus.no_view` (warning): `focus.to("emial")` with a constant that no view has which this component writes. "An `id` belongs to the component that writes it. This one has `email`." In `mosaic run` and tests the same is said when it happens with a computed `id`.
+- **Message.** `focus.no_view` (warning): `focus.to("emial")` with a constant that no view has which this component writes. "An `id` belongs to the component that writes it. This one has `email`." In development and in tests the same is said when it happens with a computed `id`.
 - **Test.** `expect view.find(.text_field, "Email").focused`
 
 ```mosaic
@@ -113,6 +122,8 @@ component SignIn {
 
 ## 3 The share of two numbers
 
+Built.
+
 **What for.** `float(done) / float(count) * 1x` is long, `done / count * 1x` is 0% until everything is done, and 0 of 0 becomes a width that isn't a number.
 
 ```mosaic
@@ -120,7 +131,7 @@ Progress(label: "Steps done", value: .of(task.finished, task.steps.count))
 ```
 
 - `Ratio.of<T: Quantity>(part: T, whole: T) -> Ratio` is `part / whole` as a share. It is 0% when `whole` is 0, whatever `part` is. Nothing is limited: 4 of 3 is 133%.
-- `Quantity` is a built-in constraint for numbers and dimensions. It has no members and can't be given with `extend`, like `Equatable`. Integers become `float`s first.
+- `Quantity` is a trait of the library, for numbers and dimensions. Its function `divided(by:)` gives a `float`, and integers become `float`s first.
 - Where an `Extent` is expected, the name is written out: `width: Ratio.of(1, lanes)`.
 - **A quotient of integers has lost its rest.** So has a `+`, `-`, `*` or prefix `-` of integers with such an operand. It isn't converted to `float`, `float32` or `Ratio`, and can't be multiplied with a `Ratio`. Literals are computed exactly, as today: `const half: float = 1 / 2` is 0.5. `px`, `fr`, `deg` and `Duration` may be multiplied with it, because `row_height * (i / columns)` is right.
 - **Message.** `type.whole_division` (error): "`done / count` has no fraction: between `int`s, 2 / 3 is 0." Fixes: `Ratio.of(done, count)` where a `Ratio` is expected, and the factor `* 1x` or `* 100%` goes away; `float(a) / float(b)` where a `float` is; second, `float(a / b)`. This is number 2 of the task `messages` with a code of its own.
@@ -128,34 +139,43 @@ Progress(label: "Steps done", value: .of(task.finished, task.steps.count))
 
 **Rejected.** `int / int` gives a `float`: then every index needs a conversion. A warning: there is no program in which the silent conversion is meant.
 
-## 4 Offsets in parts of the parent
+## 4 Offsets in parts of the view
 
-**What for.** Events side by side in a calendar, pins on a picture, a playhead. Today they read `self.width`, are made after the first layout, and code runs whenever the window changes.
+`50%` is a part of the view's *own* size here, and not of its parent, as an earlier version of this section had it. That is what a sheet that comes in from an edge, a drawer and a label over a point need, above all in `enter` and `exit`, and the reason why `offset_y: 420px` stands in programs today. For events side by side in a calendar, which wanted parts of the parent, `width` in `fr` or `%` within a `Row` does it, or `self.width * Ratio.of(1, 3)`.
 
 ```mosaic
-for placed in arranged(events) key placed.event.id {
-  EventBox(
-    event: placed.event,
-    offset_x: Ratio.of(placed.lane, placed.lanes),
-    width: Ratio.of(1, placed.lanes),
-    offset_y: height_of(placed.event.start),
-    height: height_of(placed.event.length),
-  )
-}
+Column(enter: Transition(offset_y: 100%), exit: Transition(offset_y: 100%)) { … }
+Text("Vienna", offset_x: -50%, offset_y: Offset(-8px, -100%))
 ```
 
-- `offset_x` and `offset_y` have the type `Distance`, `enum Distance { case length(px), case part(Ratio) }`, with the conversions `px | Ratio → Distance`.
-- `offset_x: p` moves by the length that `width: p` would give without limits, and `offset_y: p` by that of `height: p`. Where `height: p` counts as `.auto`, because the height of the parent follows from its content, it moves by 0px.
-- It moves as `px` do: no box of another view changes, and `+` is toward the end, so it is mirrored from right to left. With `animate`, a change between `px` and `%` moves gradually.
-- `Transition` keeps `px`. In a terminal the edge is rounded when painted.
-- **Targets.** Two properties are appended, `offset_x_part` and `offset_y_part`; the scene adds both. So nothing that exists changes its form, and a change from one to the other needs no conversion. CSS: `px` stay `translate`, a part is `position: relative; inset-inline-start: 33%` and `top` (tried in Chromium and WebKitGTK). In a parent whose height follows from its content, WebKit gives 0 and Chromium a part: there the compiler leaves `top` out.
-- **For specs.** Chapter 11 says that no box changes, and the prover adds the offset. New in chapter 16: "`left`, `right`, `top` and `bottom` contain `offset_x` and `offset_y` of the view and of everything around it, but not scale, rotation and motion."
-- **Messages.** `layout.offset_sticky` (error): `%` together with `sticky`. "Put the view into a `Box` that sticks." `layout.measured` (warning): `self.width * a / b` in `offset_x` or `width` of a child of the root view; the fix is `Ratio.of(a, b)`.
-- **Tests.** `Found.bounds` has the offset in it.
+**Decisions**
 
-**Rejected.** `x:` and `y:` for children of a `Box`, or a new container: two ways to do what an offset does. Parts of the view itself, as `translate` in CSS: everywhere else in Mosaic `%` is of the parent.
+- *The type.* `struct Offset { length: px = 0px, part: Ratio = 0% }`, with the conversions `px → Offset` and `Ratio → Offset`. `width: 50%` has an enum, because a size is one or the other. An offset is a sum: a layout works with one kind of size after the other, but everything that moves a view is added up already (its own offset, `enter`, `sticky`, a movement to another place). So the sum isn't an addition for the sake of `Offset(-8px, -100%)`. It is what stands between `12px` and `100%`, and an enum would have no value for that.
+- *Its own size* is that of its box after layout, with padding and border, without `scale` and `rotate`: what `self.width` and `self.height` are for a component. So `100%` is exactly out of the place where it was, whatever is in the view. It is taken anew in each frame: when the view grows, it stays 100% away.
+- *From px to %.* `length` and `part` move each by itself, with the same motion. A spring keeps the speed of both when it turns back, since a sum of two springs with the same weight is one. Nothing has to be measured for it, as it has to for `width`.
+- *From right to left* both parts of `offset_x` are mirrored.
+- *`Transition`* takes the same type in `offset_x` and `offset_y`.
+- *No `+` for `px` and `%`.* `100% - 8px` would need a type for each sum of units. `Offset(-8px, 100%)` says it.
+- *Layout* doesn't change. No box moves, and an offset still makes no room.
+
+**Places**
+
+| Where | What |
+|---|---|
+| `std/core/style.mos`, `std/ui/views.mos` | `Offset`, `Transition`, the two properties of `View` |
+| `mosaic_abi` | `offset_x_part`, `offset_y_part` at the end of the properties: numbers that are painted and move with `place` |
+| Checker | the two conversions; `offset_x` stands for two properties, as `pad` does for four. A program without any part has none of the new ones afterwards, so its code stays as it is |
+| Scene | `Look` has both; `Geometry::pose` adds them up. Painting, hits, places for assistive technology, damage and `Found` all ask there. `enter` and `exit` have two numbers more on their way, and a view that moves forever reaches further |
+| Interpreter, `mosaic_rt`, C | only `Transition` has another form: `mos_offset` in place of a `double` |
+| JavaScript | `translate: 50%`, or `calc(8px + 50%)`, in styles, key frames and `transitionOf`. `%` of `translate` is of the box of the element, which is the same |
+| Prover | the size of the node times the part is added to its place, in the window and for layers |
+| Terminal | nothing: the scene rounds the sum |
+
+**Rejected.** Parts of the parent (see above). `x:` and `y:` for children of a `Box`, or a new container: two ways to do what an offset does. An enum like that of `width`: there is nothing between two of its cases.
 
 ## 5 The date of today
+
+Built in the library: `today` is worked out from what `time_zone` tells of a new day, so a program that reads only the offset is woken at midnight too. `clock.old_date` is said only for a `state` whose whole first value is the date and that nothing changes. For the prover the cell of `clock` behind it can hold anything, as every cell of a service; nobody has tried yet what it makes of the date.
 
 **What for.** `board` reads the date once, and after midnight marks cards by the date of yesterday. `calendar` has a loop for it. `Calendar` in the library has the mistake too.
 
@@ -179,6 +199,8 @@ component Due {
 
 ## 6 Events that are passed on
 
+Built.
+
 **What for.** `on open(e) => open(e)` is every seventh handler in the programs. And who writes `event step(k: Key) -> bool` gets "expected an operator".
 
 ```mosaic
@@ -186,7 +208,7 @@ DayCell(day: day, on open, on create, on choose)
 ```
 
 - `on open` without `=>` calls the event `open` of the component where it is written. It means exactly `on open(a, b) => open(a, b)`. The parameters are the first ones of the event that arrives, and their types must fit (`event.parameters`). So `on click` passes a click on to `event click()`.
-- `mosaic fmt` writes the long form as the short one when the component declares the event and no local name hides it.
+- `mosaic fmt` writes the long form as the short one when the component declares the event and nothing else in it has this name. Only the form with `=>`: `{ open(e) }` stays.
 - Not for `key`, which needs an answer: a handler at the call of a component reaches its root view anyway. Not for `drop` with types.
 - **Events have no result.** They tell the owner that something happened, maybe nobody listens, a handler may wait, and in React and in a DOM event there is no place for an answer. The owner answers with a property. For keys, the component that reads the key decides, with a guard:
 
@@ -200,6 +222,8 @@ CardButton(on click => open(), on key(k) if let to = way(k) => shift(to)) { task
 **Rejected.** Results for events, for the reasons above. A handler `on *` that passes on everything: nobody would see what a component tells.
 
 ## 7 A key for one view
+
+Built. Only the proposal of this form for a `for` over a list with one item is left out.
 
 **What for.** A view that shows another thing keeps its state: the draft for one room stands in the next one. Today the way out is a loop with one item, `for id in [chosen] key id { … }`.
 
@@ -216,6 +240,8 @@ key room.id { RoomView(room: room) }
 
 ## 8 Three rules made exact
 
+Built: the lambdas that are kept, the `;` between statements, and the help for a missing `key`. Where only the position is left, the help asks for an `id` and doesn't propose the position.
+
 **Lambdas that are kept.** `effect.hidden` and `lambda.stale` use the same words from now on. A lambda is *used at once* if it is an argument of a call, and:
 
 1. the parameter is declared with a function type, before type arguments are put in;
@@ -228,8 +254,9 @@ Point 3 closes a hole: today a `mutating` function can store a lambda with effec
 **Two statements on a line** need a `;` between them. Only views stand side by side without one: after a call of a component, a string, an `if`, `match`, `for`, `provide` or `key`, another of these may follow.
 
 ```mosaic
-on pointer_down(p) { since = clock.now(); go down }
-Row { Icon(.star) Text("Starred") if new { Badge("New") } }
+Column(on pointer_down(p) { since = clock.now(); go down }) {
+  Row { Icon(.star) Text("Starred") if new { Badge("New") } }
+}
 ```
 
 Today it depends on the last character of the first statement, which nobody can remember. A function that gives a `View` counts as a function, not as a view. Cases, members, `set`, `when` and tokens need nothing between them, as today. The formatter writes statements on lines of their own. `syntax.same_line` has the fix `;`. No line in `std`, `examples` and the eight programs breaks; two examples in chapter 6 and three lines of `grammar/right.txt` do.
@@ -279,6 +306,20 @@ component Thread {
 }
 ```
 
+**What is built.** `position`, `change` in place of `scroll`, the wishes `.start`, `.end`, `.at` and `.item`, reports, and waiting, for the scene, for C and for the web. The work was large on paper because of four things that `position` doesn't need: holding on (rule 8), `names` and `past`, items by their `key`, and motion. They are still missing, and each can come by itself. What is built differs from the text below in this:
+
+- `ScrollPosition` is an ordinary struct of the library, not an intrinsic one. Besides `offset`, `viewport` and `content` it has `goal`, `name` and `align`, and what makes wishes are two constants and two functions. So comparing, storing and `with` need nothing of their own, and a wish differs from a report by its `goal`, which is `.nowhere` for a report.
+- There is no new `ValueKind`. The checker takes a position apart into five properties, `scroll_goal`, `scroll_x`, `scroll_y`, `scroll_name` and `scroll_align`, as it does with `border`. Targets that carry numbers, texts and cases to the scene carry it already.
+- `position` isn't optional. Whoever leaves it out leaves the place to others; its default is only what a new `Scroll` without `stick_to_end` does.
+- `align` is a `ScrollAlign` with the cases `.nearest`, `.start`, `.center` and `.end`, and so the message `scroll.align` isn't needed.
+- `.item` finds the `id` of a view, not a `key`, and nothing that a lazy column hasn't made: the scene doesn't know the keys, and a `Host` that is asked for them needs a part in the list code of C. Until then `.item` waits for such an item, and `.at` leads there if all rows have the same height.
+- A report that is given back leads to its `offset`. Without `names`, a text whose lines break elsewhere is a little off.
+- `.at` with a `name` is the distance until there is a view with this `id`. The [scroll of the page](websites.md#the-places-of-the-page) uses it for a new page whose address names a part.
+- A wish has come true when the scroll is there and nothing changes in this frame anymore, not when its item was seen. So a lazy column that learns how high its items are doesn't lose it.
+- `position.progress` is still that from the top to the bottom, also with `axis: .horizontal`.
+
+Missing as well: `by_person`, `axis`, `Found.in_sight`, the messages `scroll.unbound`, `scroll.no_item` and `scroll.compare`, and what is under *In the library* for `Combobox`, `CommandPalette` and `Tabs`.
+
 **Written.** `Scroll` gets `property position: ScrollPosition? = none`. Its event is `event change?(position: ScrollPosition)` in place of `scroll`, so `bind` works by the rule that exists. `ScrollPosition` is an intrinsic struct:
 
 | Made by a program: a *wish* | Told by a `Scroll`: a *report* |
@@ -290,8 +331,8 @@ component Thread {
 Both have `at_start`, `at_end` (within 1px, or on the way there), `progress` along the main axis, and `is_at(name)`. It is `Equatable`, and a wish is never equal to a report. It is `Codable`: a report keeps `names`, `past`, `offset`, `at_start` and `at_end`, a wish itself. So a reader opens where one stopped:
 
 ```mosaic
-state place: ScrollPosition = storage.get("place") ?? .start
-watch place.names { await clock.sleep(1s); storage.set("place", place) }
+state place: ScrollPosition = storage.load("place") ?? .start
+watch place.names { await clock.sleep(1s); storage.save("place", place) }
 ```
 
 **Rules.** The main axis of a `.both` scroll is the vertical one.
@@ -330,27 +371,32 @@ DOM: `scrollTop` and `scrollLeft` in the phase after layout. `overflow-anchor: n
 
 ## 10 Storage keeps values
 
+Built in the library, as `load` and `save`, so that nothing is renamed: `get` and `set` stay for texts. They are functions beside the service, as `cli.parse` is one, because a call of a service has no place for types in the IR. They use the `get` and `set` that are provided. So a replacement in a test has only those, `storage.load` can't be asked of a `TestStorage` itself, and no code of errors is needed.
+
 **What for.** All eight programs that keep something (six of the new ones and two examples) turn it into text by hand, in five different ways.
 
 ```mosaic
 service todos {
   consume storage
-  state items: List<Todo> = storage.get("todos") ?? []
-  watch items { storage.set("todos", items) }
+  state items: List<Todo> = storage.load("todos") ?? []
+  watch items { storage.save("todos", items) }
 }
 ```
 
-- `get<T: Codable>(key: string) -> T?` and `set<T: Codable>(key: string, value: T)` keep the value as JSON. `read(key) -> string?` and `write(key, text)` are for a text as it is. `remove(key)` stays.
+- `load<T: Codable>(key: string) -> T?` and `save<T: Codable>(key: string, value: T)` keep the value as JSON. `get(key) -> string?` and `set(key, text)` are for a text as it is. `remove(key)` stays.
 - `T` comes from the type that is expected. Without one it is `type.unknown`, with a declared type as the help.
 - A field with a default may be missing in the text, and fields that the struct doesn't have are ignored, as in `json`. So a new field in something that is kept needs a default.
-- *If the text doesn't fit*, `get` gives `none`, writes the text to `"$key.old"`, and says it with `log.error`, with the key and the place in the text, in release builds too. Otherwise the next `set` would write an empty list over what somebody has made.
-- **`service.generic`** (error): a function of a service with type parameters has a body, and an implementation can't replace it. The message comes where one tries. It is lowered as a plain function that calls `read` and `write`, because a call of a service has no place for types in the IR. A replacement in a test has `read`, `write` and `remove`.
-- **Targets.** The two functions that exist are renamed to `read` and `write`. Nothing else.
+- *If the text doesn't fit*, `load` gives `none` and prints a line that begins with `error: `, with the key and the place in the text, in release builds too. The next `save` puts the old text under `"$key.old"` first, or it would write an empty list over what somebody has made. `load` can't do that itself, because the first value of a state must not change a state, and a `storage` of a test has its texts in one.
+- **Targets.** Nothing changes for them.
 - **Tests.** Each `render` begins with an empty storage. `with { storage: … }` gives another.
 
-**Rejected.** `saved state x = …`: it would read and write something outside without a word in `consume`. Failing with a `Result`: there is nothing a program could do except what `get` does.
+**Rejected.** `saved state x = …`: it would read and write something outside without a word in `consume`. Failing with a `Result`: there is nothing a program could do except what `load` does.
 
 ## 11 Contexts without a default
+
+`mosaic docs` says what a component needs. Where one is shown by itself, as by `mosaic render` and in previews, such a context gets a sample value like a property, and the answer names it under "made up". For a function there is no sample, and the program stops when something reads it.
+
+*Built in another way:* `context.missing` stands where `service.missing` does, at the `app` or at the `render`, with the place of `consume` next to it, and not at the last call on the way. Functions that return `View` need no rule of their own: the search follows what is in states and lists to where it is shown. A package without an `app` gets no error, without an exception. The `app` can't provide the `locale`, because the fonts and the direction of the window follow it. In tests its values don't count.
 
 **What for.** `context today: Date = Date(1970, 1, 1)` shows a wrong date where nobody provides one. For services there is `service.missing` in the specification, which isn't built.
 
@@ -500,6 +546,8 @@ Terminal: 3px are one cell, 48px three rows. Where the terminal keeps Alt with a
 
 ## 13 Fields for numbers and times
 
+Built. In a `TimeField` a typed time is told on Enter and when the focus leaves, not while it is typed: "9" is a time already on the way to "9:30". Its button and Down open hours and minutes, not one list with a time for each `step`, and Up and the page keys do nothing there. So it is a `.text_field` and no `.stepper`. The button isn't a stop for Tab.
+
 **What for.** Nobody can type 1250 into `NumberField`. For a time of day, `calendar` has a `Combobox` with 96 entries. `TimeField` is also in the task `first-steps`; this is what it should be.
 
 ```mosaic
@@ -508,13 +556,15 @@ TimeField(label: "Begins", value: bind start, step: 15min)
 ```
 
 - `NumberField` keeps its properties and gets `step: int = 1`. The text can be edited. While it is, it stays as typed, and each text that is a whole number from `low` to `high` calls `change`. On Enter and when the focus leaves, a number outside goes to the nearest limit, and something else goes back to the last value. Spaces and marks between thousands are ignored.
-- `TimeField` has `value: Time?`, `earliest`, `latest`, `step: Duration = 15min`, `hint`, `error` and `event change(value: Time)`, like `DateField`. "9", "930", "9:30" and "9:30 pm" are understood. Down opens a list with a time for each `step`, scrolled to the nearest one; times between the steps can be typed.
-- Both: Up and Down are one `step`, Page Up and Page Down ten. The wheel does nothing. In fields with one line these keys go outward ([1](#1-keys)), so this is an ordinary handler. The `TextInput` has the role `.stepper` with its values, and the buttons are skipped by Tab.
+- `TimeField` has `value: Time?`, `earliest`, `latest`, `step: Duration = 15min`, `hint`, `error` and `event change(value: Time)`, like `DateField`. "9", "930", "9:30" and "9:30 pm" are understood. Down opens the times to choose from; those between the steps can be typed.
+- In a `NumberField` Up and Down are one `step`, Page Up and Page Down ten. The wheel does nothing. In fields with one line these keys go outward ([1](#1-keys)), so this is an ordinary handler. The `TextInput` has the role `.stepper` with its values, and the buttons are skipped by Tab.
 - **Targets, messages, tests.** Library only. `find(.stepper, "Guests").type("12")`.
 
 **Rejected.** Fractions and 12 hours by language now: they need the comma and the habits of a language, which is the task `languages`. A second component for prices: the same.
 
 ## 14 Is anybody looking, and keys that are let go
+
+Built. What was decided on the way is in [the report](../work/local/key-up.md).
 
 **What for.** Marking a message as read when it was seen, pausing a game, hiding a bank balance. A game that moves while a key is held.
 
@@ -622,6 +672,8 @@ In this order, each after two real programs have used what comes before it.
 
 ## 17 What five translated programs asked for
 
+*Missing* of the small additions: `focus.back()` (43), and in tests `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40). `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. Lambdas that take a tuple apart (32), `{ … }` for any `View` (68), tokens of libraries (27), the two corners of `Anchor` (50), `Motions` (28) and `watch` of a part of a struct (60) are built.
+
 Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`local/ports.md`](../work/local/ports.md), entries 1 to 71 with the smallest example of each). What is a plain mistake is on the board. These are the decisions about the language. A number in brackets is the entry there.
 
 **Rules that change.** They are built together with the other rules that all runtimes share, before anything else here.
@@ -646,7 +698,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 - `Drag.claimed`: the drag has taken the press, so no click will follow (34).
 - `focus.back()`: to where the focus was before this component took it (43).
 - `clock.until(moment)`, for a beat that doesn't come later each time (42).
-- `x.rounded(to: 5)`, and a `float32` prints its own shortest text (44). `int.parse(text, base: 16)` and `n.text(base: 16)` (54). `float.parse` reads `5.` and `.5`, because people type them (53). `text.has("//", at: i)` (46). `list.insert(items, at:)` and `list.remove(from:, to:)` (55). `FileError.message` (47). `Motion.ease` and `Motion.curve(…)` with a `delay` that can be left out (51). The two missing corners of `Anchor` (50).
+- `x.rounded(to: 5)`, and a `float32` prints its own shortest text (44). `int.parse(text, base: 16)` and `n.text(base: 16)` (54). `float.parse` reads `5.` and `.5`, because people type them (53). `text.has("//", at: i)` (46). `list.insert_all(items, at:)` and `list.remove(from:, to:)` (55). `FileError.message` (47). `ease(…)` and `curve(…)` with a `delay` that can be left out (51). The two missing corners of `Anchor` (50).
 - Tests: `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40).
 
 **To be designed**, in this order:
@@ -660,6 +712,8 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 **Not added.** A type for functions that change their argument (29): `(Grid) -> Grid` does it, and the compiler moves the value in and out. A `computed` with a parameter (33): when should it forget? The guide shows a map that a `computed` fills. `in` for a letter in a text (10): there is `contains`, and the message will propose what works. Arguments without a name after one with a name (9): one message with all names is enough.
 
 ## 18 What eight more programs asked for
+
+*Missing:* of the designs, 8 to 10. In the background (6) and C (7) are built. What hasn't been shown by a program: 35, 59, 72, 79, 133 and 136.
 
 `conduit`, `jless`, `puzzles`, `jetsnack`, `ray_weekend`, `sqlime`, `glow` and `compass`: entries [72 to 106](../work/local/ports-2.md) and [107 to 145](../work/local/ports-3.md). What is a plain mistake is on the board. A number in brackets is the entry there.
 
@@ -693,10 +747,10 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 - **`?.` in front of a change** (108): `page?.press()` and `page?.count = 3` change what is there, and do nothing without a value. The right side of an assignment is worked out only if there is one.
 - **A service that asks for values** (109): `state token: string?` and `computed signed_in: bool` without a value, in a service that has functions without a body. Every implementation has to have them.
 - **Any whole number is an index** (111) of a list, of `Bytes` and of `slice`. One outside of the list stops the program, as always.
-- **Operators for places and colors in numbers** (110): `Point` has `+`, `-` and a sign, and `*` and `/` with a `float`. The same for the new types `float2`, `float3` and `float4`, which also multiply with each other part by part, and have `dot`, `length`, `normalized` and `mix`. Shaders need them. One's own types still have no operators: a reader has to know what `+` does.
+- **Operators for places and colors in numbers** (110): `Point` has `+`, `-` and a sign, and `*` and `/` with a `float`. The same for the new types `float2`, `float3` and `float4`, which also multiply with each other part by part, and have `dot`, `length`, `normalized` and `mix`. Shaders need them. One's own types declare theirs: `func +(other: Money) -> Money`.
 - **`atan2`, `atan`, `asin` and `acos` give a `deg`** (120), as `sin`, `cos` and `tan` take one. `x.radians()` is there for those who want the number, and `deg.radians(x)` makes an angle out of one.
 - **Painting and arranging are pure** (86), except for the canvas and for `place`. A function with a parameter `Canvas` may paint on it without `needs`, and can be called only by those who have one.
-- **Type parameters that follow** (75): if a type has only one implementation of a trait, its arguments are known from it. No types inside of traits.
+- **Type parameters that follow** (75): if a type has only one implementation of a trait, its arguments are known from it. Decided anew since: traits have [types and constants of their own](traits.md).
 
 **The library**, each with a test:
 
@@ -722,6 +776,8 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 
 ## 19 What the web site and a second look at the library asked for
 
+*Missing* of the rules: `blur` of what is around (76), `focusable: false` in a `focus_group` (L 8), `focus.to` in the components around (66), `drag_axis` (35), `#part` in a scene (39), `min_height` in a `Scroll` (60), weights in a row as wide as its content (L 12), and `gap` below 0 (44). Of the language: `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41, 43 and 46.
+
 One program is now the web site of Mosaic itself, with 77 previews and five tutorials ([`local/site.md`](../work/local/site.md), entries 1 to 79, here with their number alone). And all 75 components were redrawn by somebody who looked at each of them as a designer ([`local/look.md`](../work/local/look.md), entries L 1 to L 27). What is a plain mistake is on the board. Entries that 17 and 18 have decided aren't repeated.
 
 **Rules that change.** They are built with those of [17](#17-what-five-translated-programs-asked-for) and [18](#18-what-eight-more-programs-asked-for) that all runtimes share.
@@ -740,8 +796,8 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 | Lengths from the own size (59) | A component that uses `self.width` counts for the widths around it as if it showed nothing, only with its padding, border and limits. The same for `self.height` and heights | Otherwise the first guess about the width confirms itself, and a week shows only its Monday |
 | `min_height` where space is unlimited (60) | What fills in a `Scroll` is at least as high as its content needs. `min_height` can only add to that. The same sideways | "At least" must not hide the end of a page. In CSS it is the same |
 | Weights in a row as wide as its content (L 12) | Its natural width is the largest `natural width / weight` of the children that fill, times all their weights, and the others beside it | Two halves of equal width need twice the wider one |
-| Limits (72, L 14) | `min_width` and the others also take percentages. The larger limit gives way to the smaller one: `min_width: 256px, max_width: 100%` is "256px, but never more than there is" | It changes the case where both are set and contradict each other. Until now the least size won, and nobody has asked for that |
-| Children that stay whole (L 13) | `min_width: .hug` in a row is the natural width. `Button`, `Badge` and `Switch` have it | A button never breaks because the sentence beside it is long |
+| Limits (72, L 14) | `min_width` and the others also take percentages. Where the two contradict each other, the minimum wins, as in chapter 11: `min_width: 256px, max_width: 100%` is never narrower than 256px | It is what CSS does, and one rule for all sizes |
+| Children that stay whole (L 13) | `min_width: .hug` in a row means what chapter 11 says | A button never breaks because the sentence beside it is long |
 | `gap` below 0 (44) | Works in a `Row` and a `Column` if it is a constant or a token, as faces that overlap need it. Everything else counts as 0 | |
 | Size of an `Icon` (L 17) | Without a `size`, it is as high as a line of the text around it: 24px as today, 20px beside a label | An icon in a small button was much too large in nearly every program |
 | Links in a text (15, L 15) | A `Span` with an `href` has `color.text_accent` and a line below it, unless it says something else | |
@@ -797,6 +853,8 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 
 ## 20 What four more programs asked for
 
+*Missing* of the rules: what can be hit (146), and `blur` before the view with the focus goes and `focus.is_typing` (169). Of the events: everything for `Wheel` but `modifiers` (170), all for `Drag`, and the `Pointer` of a `Button` (171). Of the library: `sounds.play` (166), `rest` (167). Not shown by a program: the speed (178, 179) and what `mosaic docs` says (177, 180).
+
 A simulation of smoke, an editor for music, a drawing board and a program that watches servers ([`local/ports-4.md`](../work/local/ports-4.md), entries 146 to 180). They are larger than the programs before them, and three of them are editors, so most of this is about surfaces that one works on.
 
 **Rules that change**, for all runtimes:
@@ -831,7 +889,7 @@ A simulation of smoke, an editor for music, a drawing board and a program that w
 
 - `font.measure(text, width: 200px)` gives a `TextSize` with `width`, `height` and `lines`, in the same way as a `Text` breaks it (165). It is pure, so it can stand in a `computed`, and is worked out again when a font arrives. `Font` says in its description that widths don't grow evenly with the size.
 - A row of beats begins half a second ahead, because the device may have to be opened first: `sounds.play(tick, at: clock.now() + 500ms)`, and each one after it at its own moment, by the clock of the sound device. It gives a `Playing` with `stop(fade: 20ms)` (166). `background_sound = true` in the `app` lets sounds go on while no window is visible, as `background: true` does for a player: that was open in [15](#15-sound). MIDI is for a package.
-- JSON: a field `rest: Map<string, Json>` with `json.decode(text, rest: "rest")` keeps what the struct doesn't know, and `json.encode` writes it back in its old order (167). `json.decode` also takes a `Json`.
+- JSON: a field `rest: Map<string, Json>` with `json.decode(text, rest: "rest")` keeps what the struct doesn't know, and `json.encode` writes it back in its old order (167). For a `Json`, it is `data.read<Track>()`, and `Json.of(track)` the other way.
 - `storage.problem` says `.full` or `.refused` until a write works again, and the runtime writes a line about it in every build. `clipboard.write_text` is `async` and says whether it worked (168).
 - `Set`: `minus`, `filter`, `any`, `all`, `map` (173). `List.find_last`, `Map.from(pairs)`, `Bytes.base64()` and `hex()` with their way back, `Cursor.resize_diagonal_up` and `_down`, `Stroke(dash_offset:)` (177).
 - `Random(seed: 1)`, a struct with the members of `random`, by the algorithm of chapter 19 (174).
@@ -870,7 +928,7 @@ Each is decided as written above. These are the ones that change what people fee
 4. **Sound stops while no window is visible** ([15](#15-sound)), also for a minimized window on a desktop, unless a player has `background: true`. *Recommended*, because it is the same everywhere. Ask again after the first real music program.
 5. **`int / int` isn't converted to `float` or `Ratio`**, as an error and not a warning ([3](#3-the-share-of-two-numbers)). *Recommended.* The first build with it will show whether the library depends on the conversion.
 6. **`;` between statements is always needed**, except between views ([8](#8-three-rules-made-exact)). *Recommended.* Only five examples in the specification and the tests of the grammar change, and a few lines in the skills.
-7. **`storage.get` and `set` keep values, and text moves to `read` and `write`** ([10](#10-storage-keeps-values)). *Recommended* before anything is released: later it would lose what people have stored.
+7. **The names in `storage`** ([10](#10-storage-keeps-values)). `load` and `save` keep values, `get` and `set` texts. The other way was that `get` and `set` keep values, and texts move to `read` and `write`. It would have to be decided before anything is released: later it would lose what people have stored.
 8. **Moving without dragging.** WCAG 2.5.7 wants a way with single presses for whatever can be carried. A `Grip` or a menu entry with `grip: true` is one. *Recommended*: a warning only with `mosaic check --strict`, and a line in the skill. As an ordinary warning it would be in the way of every first try.
 9. **Linux plays AAC and H.264 only if GStreamer is installed** ([16](#16-later-steps)). *Recommended*: own decoders mean patents and security work.
 

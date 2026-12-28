@@ -12,6 +12,7 @@ use super::super::address::Leads;
 use super::super::arguments::name_them;
 use super::super::infer::Given;
 use super::block::is_path;
+use crate::checker::Checker;
 use crate::comps::{Change, EventSig, InstanceKind, ViewSig, ViewTarget};
 use crate::decl::{Def, OtherId, ParamSig};
 use crate::hash::Map;
@@ -36,6 +37,8 @@ pub(super) struct Use<'a> {
     /// Arguments that every view takes.
     pub universal: Vec<Value<'a>>,
     pub handlers: Vec<Handled<'a>>,
+    /// Handlers for `key` with a condition. If there is no other one, the first of them stands in `handlers`, too.
+    pub guarded: Vec<&'a ast::Handler>,
     pub templates: Vec<&'a ast::Use>,
     pub rules: Vec<(&'a ast::Expr, &'a [ast::Style])>,
     /// An argument was reported, which can be the one that is missing.
@@ -119,6 +122,7 @@ impl<'a> Body<'_, 'a> {
             own: Vec::new(),
             universal: Vec::new(),
             handlers: Vec::new(),
+            guarded: Vec::new(),
             templates: Vec::new(),
             rules: Vec::new(),
             is_wrong: false,
@@ -216,6 +220,12 @@ impl<'a> Body<'_, 'a> {
                         continue;
                     };
                     self.c.index.refer(name.span, call.event(event).def);
+                    if matches!(event, EventOf::Every(_)) && name.name == "key" {
+                        self.key_handler(&mut call, event, handler);
+                        events.entry(name.name).or_insert(name.span);
+                        continue;
+                    }
+                    self.c.guard_of_other(handler);
                     if let Some(first) = events.insert(name.name, name.span) {
                         self.report(
                             Diagnostic::error(
@@ -252,11 +262,45 @@ impl<'a> Body<'_, 'a> {
         call
     }
 
-    /// Looks at what is written for an `href`.
+    /// One of the handlers for `key`: any number with a condition, and then one without.
+    fn key_handler(&mut self, call: &mut Use<'a>, event: EventOf, ast: &'a ast::Handler) {
+        let handled = call.handlers.iter_mut().find(|h| h.event == event);
+        match handled {
+            Some(first) if first.ast.guard.is_none() => {
+                let diagnostic = match ast.guard {
+                    Some(_) => Checker::never_asked("event.duplicate", ast, first.ast),
+                    None => Diagnostic::error(
+                        "event.duplicate",
+                        ast.event.span,
+                        "`key` has a handler already",
+                    )
+                    .label(first.ast.event.span, "the first one is here")
+                    .note("one handler can do both, one after the other"),
+                };
+                self.report(diagnostic);
+                return;
+            }
+            Some(first) if ast.guard.is_none() => first.ast = ast,
+            Some(_) => {}
+            None => call.handlers.push(Handled { event, ast }),
+        }
+        if ast.guard.is_some() {
+            call.guarded.push(ast);
+        }
+    }
+
+    /// Looks at what is written for an `href`, and for where a `Redirect` of the library leads.
     fn addresses(&mut self, call: &Use<'a>) {
+        let is_redirect = call.on.is_some_and(|id| {
+            let other = &self.c.others[id];
+            self.c.index.definitions[other.def].name == "Redirect"
+                && self.c.modules[other.module].is_std
+        });
         for arg in call.own.iter().chain(&call.universal) {
             if arg.name == "href" {
                 self.address(arg.value, Leads::Anywhere);
+            } else if is_redirect && arg.name == "to" {
+                self.address(arg.value, Leads::Inside);
             }
         }
     }
@@ -760,9 +804,15 @@ impl<'a> Body<'_, 'a> {
         // `enter` is a key in a field, and the pointer elsewhere.
         let named = foreign(text, Place::Event);
         let here = named.filter(|found| found.fix.is_none() || has(found.write));
+        // What only other components have says nothing about this one.
+        let is_elsewhere = |write: &str| {
+            let name = Symbol::new(write.split('(').next().unwrap_or(write));
+            !write.is_empty() && call.sig.event(name).is_none() && call.every.event(name).is_none()
+        };
         let found = here
             .or_else(|| foreign(&format!("mouse_{text}"), Place::Event))
-            .or(named);
+            .or(named)
+            .filter(|found| !found.hint.is_empty() || !is_elsewhere(found.write));
         if close.is_none()
             && let Some(found) = found
         {
@@ -780,7 +830,7 @@ impl<'a> Body<'_, 'a> {
                     name.span,
                     found.write,
                 );
-            } else if !found.write.is_empty() {
+            } else if !found.write.is_empty() && !is_elsewhere(found.write) {
                 diagnostic = diagnostic.note(format!("here it is written as `{}`", found.write));
             }
             if !found.hint.is_empty() {

@@ -15,6 +15,7 @@ const VALUES: &str =
 pub(super) const ADDRESS: &str =
     "`Url.parse(text)` takes an address apart. What only hands one on keeps it as a `string`.";
 const SLOT: &str = "What a component remembers is a `state`, and what it is given a `property`. Both have the type of the value itself.";
+const SIGN: &str = "An operator is a function with the sign as its name: `func +(other: Money) -> Money`. A trait of your own can ask for it.";
 const RECORD: &str =
     "Declare a `struct` with its fields, or use a `Map<string, T>` when the keys aren't known.";
 
@@ -187,6 +188,19 @@ pub(super) const TYPES: &[Foreign] = &[
     same("Ord", "Comparable"),
     same("PartialOrd", "Comparable"),
     same("Hash", "Hashable"),
+    gone("Sub", SIGN),
+    gone("Mul", SIGN),
+    gone("Div", SIGN),
+    gone("Rem", SIGN),
+    gone("Neg", SIGN),
+    gone("BitAnd", SIGN),
+    gone("BitOr", SIGN),
+    gone("BitXor", SIGN),
+    gone("AddAssign", SIGN),
+    gone("SubAssign", SIGN),
+    gone("MulAssign", SIGN),
+    gone("DivAssign", SIGN),
+    gone("AdditiveArithmetic", SIGN),
     same("Serialize", "Codable"),
     same("Deserialize", "Codable"),
     same("Serializable", "Codable"),
@@ -250,7 +264,6 @@ pub(super) const TYPES: &[Foreign] = &[
     like("Vector3", "float3"),
     like("Vector4", "float4"),
     same("CGPoint", "Point"),
-    like("Offset", "Point"),
     like("Vector2", "Point"),
     like("Vec2", "Point"),
     same("CGSize", "Size"),

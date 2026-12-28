@@ -103,6 +103,8 @@ pub struct Diff {
     pub size: Option<(usize, usize)>,
     /// What couldn't be compared, and why: `Card` and `the older version has errors`.
     pub left_out: Vec<(String, String)>,
+    /// The errors of the older version, if something couldn't be compared because of them, each with its place.
+    pub errors: Vec<String>,
 }
 
 /// A declaration that is new, gone or different.
@@ -352,7 +354,9 @@ impl<'a> Comparison<'a> {
                     .parts
                     .iter()
                     .filter(|part| part.text.starts_with("route "));
-                for route in routes.filter(|route| route.name != "/") {
+                // Nobody can open one with a value in it, which only the program knows.
+                let routes = routes.filter(|route| route.name != "/" && !route.name.contains('$'));
+                for route in routes {
                     let is_there = was
                         .declared
                         .parts
@@ -397,6 +401,7 @@ impl<'a> Comparison<'a> {
             allowed: Vec::new(),
             size: None,
             left_out: Vec::new(),
+            errors: Vec::new(),
         };
         let mut shown = Vec::new();
         for at in 0..self.things.0.len() {
@@ -446,7 +451,17 @@ impl<'a> Comparison<'a> {
             self.specs(&mut diff);
             diff.size = self.size();
         }
+        if diff.left_out.iter().any(|(_, why)| why == WITH_ERRORS) {
+            diff.errors = self.old_errors();
+        }
         Ok(diff)
+    }
+
+    /// What is wrong with the older version: `src/cards.mos:12:3: there is no name …`.
+    fn old_errors(&self) -> Vec<String> {
+        let errors = self.before.workspace.diagnostics().filter(|d| d.is_error());
+        let errors = errors.map(|d| format!("{}: {}", self.locate(At::Old(d.span)), d.message));
+        errors.collect()
     }
 
     /// Whether no other component shows this one. Of those that nobody has touched, only the outermost are tried with what people can

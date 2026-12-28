@@ -342,6 +342,7 @@ mod tests {
             name: Symbol::new("Lanes<int>"),
             foreign: None,
             close: None,
+            cancel: None,
         });
         let of_lanes = b.ty(Ty::Opaque(of_lanes));
         let simd = b.intrinsic(lanes, &[("a", of_lanes), ("b", of_lanes)], of_lanes);

@@ -523,6 +523,62 @@ component Lonely { event close(); Row(on click => close()) { Icon(.x) } }
 >> access.no_label 14:35 `Row`: this can be used, and has no name for people who only hear the program
 >>   note: put a text inside, or say what it is with `label: "…"`
 
+## lists that can be used need a label
+component Names {
+  property can_press: bool = false
+  property choice: Set<string>? = none
+  event open?(name: string)
+  state picked: Set<string> = []
+  state at = ""
+  computed names = ["Ana", "Ben"]
+  Column {
+    RowList(items: names, key: n => n, row: n => ListRow(title: n))
+    RowList(items: names, key: n => n, row: n => ListRow(title: n), on select(n) => at = n)
+    RowList(label: "People", items: names, key: n => n, row: n => ListRow(title: n), on select(n) => at = n)
+    RowList(items: names, key: n => n, row: n => ListRow(title: n), selectable: false, on select(n) => at = n)
+    RowList(items: names, key: n => n, row: n => ListRow(title: n), selectable: can_press)
+    RowList(items: names, key: n => n, row: n => ListRow(title: n), chosen: bind picked)
+    RowList(items: names, key: n => n, row: n => ListRow(title: n), chosen: choice)
+    RowList(items: names, key: n => n, row: n => ListRow(title: n), on select(n) => open(n))
+    TileList(items: names, key: n => n, tile: n => Text(n), on select(n) => at = n)
+    Card { RowList(items: names, key: n => n, row: n => ListRow(title: n), on select(n) => at = n) }
+    Column(role: .list_box, focus_group: .vertical) { Text("a", role: .option, on click => at = "a") }
+    Column(role: .list_box, label: "Some") { Text("a", role: .option, on click => at = "a") }
+    Column(role: .table) { Row(role: .table_row) { Text("a", role: .cell) } }
+    Text(at)
+  }
+}
+>> access.no_label 10:5 `RowList`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+>> access.no_label 14:5 `RowList`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+>> access.no_label 17:5 `TileList`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+>> access.no_label 18:12 `RowList`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+>> access.no_label 19:5 `Column`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+
+## the label of a list through components
+component Inner { event pick(n: string); RowList(items: ["a"], key: n => n, row: n => ListRow(title: n), on select(n) => pick(n)) }
+component Outer { event pick(n: string); Inner(on pick(n) => pick(n)) }
+component Never { event pick(n: string); RowList(items: ["a"], key: n => n, row: n => ListRow(title: n), on select(n) => pick(n)) }
+component Maybe { property can: bool; event pick(n: string); RowList(items: ["a"], key: n => n, row: n => ListRow(title: n), selectable: can, on select(n) => pick(n)) }
+component Page {
+  state at = ""
+  Column {
+    Outer(label: "Letters", on pick(n) => at = n)
+    Never(on pick(n) => at = n)
+    Maybe(can: true, on pick(n) => at = n)
+    Maybe(can: false, on pick(n) => at = n)
+    Text(at)
+  }
+}
+>> access.no_label 3:42 `RowList`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+>> access.no_label 10:5 `Maybe`: this list can be used, and has no name for people who only hear the program
+>>   note: say what is in it with `label: "…"`
+
 ## sizes that depend on themselves
 component Fixed { Row(width: 300px) { if self.width > 200px { "a" } else { "b" } } }
 component Filled { Row(width: .fill) { if self.width > 200px { "a" } else { "b" } } }
@@ -579,7 +635,7 @@ component A {
     Grid(columns: .fit(min: 200px)) { "a" }
     Grid(columns: [1fr, 200px, .hug]) { "a" }
     Flow(gap: space.xs) { "a" }
-    Scroll(axis: .both, stick_to_end: true, on scroll(p) => print("${p.offset.y}")) { "a" }
+    Scroll(axis: .both, stick_to_end: true, on change(p) => print("${p.offset.y}")) { "a" }
     TextInput(value: bind text, label: "a", multiline: true, on submit => text = "")
     Layer(anchor: .below, on dismiss => text = "") { "a" }
     Icon(.check, stroke_width: 2.0)
@@ -1218,3 +1274,31 @@ component Page {
 >> type.mismatch 8:37 `"$count"`: this is a `string`, and a `Corners` is expected
 >>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
 >> type.mismatch 8:54 `"wide"`: this is a `string`, and an `Extent` is expected
+
+## how far a view is moved
+component A {
+  state near = false
+  property by: Offset = -50%
+  Column {
+    Box(size: 10px, offset_x: 50%, offset_y: -8px)
+    Box(size: 10px, offset_x: Offset(-8px, 100%), offset_y: Offset(part: -100%))
+    Button(on click => near = !near) { "move" }
+    Box(size: 10px, offset_x: if near { 0px } else { 100% }, offset_y: 2 * 4px + space.sm)
+    Box(size: 10px, offset_x: by, offset_y: by.length, when near { set offset_x = 4px })
+    Box(size: 10px, enter: Transition(offset_y: 100%), exit: Transition(offset_x: Offset(8px, 50%)))
+  }
+}
+
+## what isn't a distance
+component A {
+  Column {
+    Box(size: 10px, offset_x: "-50%", offset_y: "calc(100% - 8px)")
+    Box(size: 10px, offset_x: 8)
+  }
+}
+>> type.mismatch 3:31 `"-50%"`: this is a `string`, and an `Offset` is expected
+>>   fix (likely): write it without quotes: 3:31 `"-50%"` -> `-50%`
+>> type.mismatch 3:49 `"calc(100% - 8px)"`: this is a `string`, and an `Offset` is expected
+>>   note: `Offset(-8px, 100%)` adds a length and a part of the view's own size
+>> type.mismatch 4:31 `8`: this is an `int`, and an `Offset` is expected
+>>   fix (likely): give it the unit `px`: 4:32 `` -> `px`

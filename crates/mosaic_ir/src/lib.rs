@@ -37,10 +37,12 @@ pub mod json;
 pub mod locale;
 pub mod math;
 pub mod mono;
+pub mod offsets;
 pub mod opt;
 pub mod outside;
 pub mod print;
 pub mod proofs;
+pub mod shape;
 pub mod stacks;
 pub mod stops;
 pub mod style;
@@ -135,6 +137,10 @@ pub struct Program {
     pub tokens: IndexVec<TokenId, Token>,
     /// Themes that can be used at run time.
     pub themes: IndexVec<ThemeId, Theme>,
+    /// Those of them that count without an [`App`].
+    pub usual: Usual,
+    /// `Plain`, if [`mono`] may leave it out. The checker needs it for the tokens that every program has.
+    pub plain_theme: Option<ThemeId>,
     /// Foreign libraries.
     pub externs: IndexVec<ExternId, Extern>,
     /// Kernels.
@@ -150,6 +156,42 @@ pub struct Program {
     /// The languages that the program speaks, as tags such as `de-AT`. The first one is its own, the one that it is written in. None means
     /// [`locale::DEFAULT_LANGUAGE`].
     pub languages: Vec<Symbol>,
+    /// Comments and defaults, for a program that reads its arguments. Not used after [`mono`].
+    pub shown: shape::Sources,
+}
+
+/// The themes of a program without an [`App`]. They are those of the library, whatever themes with the same names the program has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Usual {
+    /// For windows.
+    pub light: ThemeId,
+    /// For windows when dark colors are preferred. The same as `light` if there is none of its own.
+    pub dark: ThemeId,
+    /// For terminals.
+    pub terminal: ThemeId,
+    /// For terminals when dark colors are preferred.
+    pub terminal_dark: ThemeId,
+}
+
+impl Default for Usual {
+    /// The first theme for everything, as in a program with one.
+    fn default() -> Self {
+        let first = ThemeId(0);
+        Self {
+            light: first,
+            dark: first,
+            terminal: first,
+            terminal_dark: first,
+        }
+    }
+}
+
+impl Program {
+    /// The service of the library with a name, which isn't one that the program itself calls so.
+    pub fn library_service(&self, name: &str) -> Option<(ServiceId, &Service)> {
+        let mut services = self.services.iter_enumerated();
+        services.find(|(_, service)| service.is_library && service.name == name)
+    }
 }
 
 /// Well-known declarations of the standard library, by name: `Result`, `Load`, `Font`, `Pointer`, …
@@ -237,6 +279,42 @@ pub struct GenericParam {
     pub name: Symbol,
     /// Traits it must implement, with their type arguments.
     pub bounds: Vec<(TraitId, Vec<TyId>)>,
+    /// Whether it is written or stands for a type of a trait.
+    pub origin: Origin,
+}
+
+impl GenericParam {
+    /// One that is written.
+    pub fn written(name: Symbol, bounds: Vec<(TraitId, Vec<TyId>)>) -> Self {
+        Self {
+            name,
+            bounds,
+            origin: Origin::Written,
+        }
+    }
+
+    /// Whether it stands in the `< >` of its declaration.
+    pub fn is_written(&self) -> bool {
+        self.origin == Origin::Written
+    }
+}
+
+/// Where a type parameter comes from. Those that aren't written stand behind those that are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// It stands in the `< >`.
+    Written,
+    /// `type Item` of the trait that has it. Implementations say what it is.
+    Own,
+    /// `S.Item`, which follows from what `S` is.
+    Of {
+        /// The number of `S`.
+        param: u32,
+        /// The trait that has the type.
+        of: TraitId,
+        /// Its place among the type arguments of the trait.
+        index: u32,
+    },
 }
 
 /// A local variable.
@@ -259,6 +337,8 @@ pub struct Service {
     pub name: Symbol,
     /// Where it is declared.
     pub span: Span,
+    /// The library declares it.
+    pub is_library: bool,
     /// Functions callers can use. Bodies are [`FuncBody::None`].
     pub methods: Vec<FuncId>,
     /// `state` and `computed` that consumers can read.
@@ -292,6 +372,15 @@ pub struct Context {
 }
 
 impl Context {
+    /// Whether it has no value of its own, so that something has to provide it. A program stops where nothing does.
+    pub fn is_required(&self) -> bool {
+        let mut value = &self.default.expr;
+        while let ExprKind::Convert(_, inner) = &value.kind {
+            value = inner;
+        }
+        matches!(value.kind, ExprKind::Panic(_))
+    }
+
     /// The setting of the window that a test gives with this one, such as `dark`. A context that a program declares can have the same name, and then
     /// it is only that: those for settings stand nowhere in the source.
     pub fn setting(&self) -> Option<&'static str> {
@@ -313,12 +402,20 @@ impl Context {
 /// A theme token, or a pure expression over tokens such as `color.accent.lighter(0.05)`.
 #[derive(Clone, Debug)]
 pub struct Token {
-    /// `color.accent`; derived ones have a made-up unique name.
+    /// `color.accent`; derived ones have a made-up unique name. `kit/color.accent` is one that a package has beside that of the library.
     pub name: Symbol,
     /// Its type.
     pub ty: TyId,
     /// The expression, for derived tokens.
     pub derived: Option<Expr>,
+}
+
+impl Token {
+    /// Its name as code writes it, without the package.
+    pub fn written(&self) -> &'static str {
+        let name = self.name.as_str();
+        name.split_once('/').map_or(name, |(_, name)| name)
+    }
 }
 
 /// A theme.
@@ -361,6 +458,9 @@ pub struct ExternFunc {
     /// What is known about memory that C gives: for the result, if there is one, and then for each `out` parameter. Empty when nothing is
     /// known about any of them.
     pub memory: Vec<Memory>,
+    /// For each foreign argument, whether C goes on using its memory, or the function, after the call: until all handles are closed that the call
+    /// gives, or if it never gives any, the first one that it gets. Empty when nothing is kept.
+    pub keeps: Vec<bool>,
     /// Whether it reads a constant of the library, which is there without a call. It has no parameters then. Where a library takes an
     /// expression, `foreign` is one that gives a function, as for others.
     pub is_const: bool,
@@ -512,13 +612,67 @@ pub struct App {
     pub optimize: Optimize,
     /// A component without required properties holding the whole interface, one per window. The first is the main one.
     pub windows: Vec<Window>,
-    /// Routes: pattern, and a component whose string properties are the pattern's parameters.
-    pub routes: Vec<(String, CompId)>,
+    /// Which component is shown at which places. The first one that fits counts.
+    pub routes: Vec<Route>,
+    /// What the program has at other places: texts and bytes. Only programs for the web have them here; elsewhere `http.get` asks a function.
+    pub files: Vec<OwnFile>,
+    /// The function that answers with what is in these files, which programs for the web don't need. It is only there until the program is made for a target.
+    pub own_answer: Option<FuncId>,
+    /// Where it is on the web, as `https://example.com`, without a `/` at the end.
+    pub site: Option<String>,
     /// Service implementations for the whole app, as calls that make instances.
     pub provides: Vec<(ServiceId, Provided)>,
+    /// Values for contexts wherever nothing nearer provides them. Tests go without them. There are none after [`crate::mono`], which puts them in
+    /// the place of the declared ones.
+    pub contexts: Vec<(ContextId, Code)>,
     /// `on stop(problem) { … }`: a function that gets a `Problem`, and runs once when the program has stopped.
     pub on_stop: Option<FuncId>,
+    /// `run = main`: a program for the command line. Its only window shows nothing. It calls the function when it opens, and ends the program
+    /// with `cli.finish`.
+    pub is_command: bool,
     /// Where it is.
+    pub span: Span,
+}
+
+/// `route "/notes/:id" => Note(id: route.id)`, or one in a `for`, which is a place for each item.
+#[derive(Clone, Debug)]
+pub struct Route {
+    /// Its pattern as it is written, for messages.
+    pub pattern: String,
+    /// The patterns that places are held against: one, or in a `for` one for each item. A `%` in a fixed part begins a character in the
+    /// form that it has in addresses.
+    pub places: Vec<String>,
+    /// What is shown. Its string properties are the names in the pattern.
+    pub comp: CompId,
+    /// It is in a `for`, and the first property of the component is the number of the item.
+    pub is_many: bool,
+    /// In a `for`: the constant with everything that it goes through. It is only there until the program is made for a target.
+    pub items: Option<GlobalId>,
+}
+
+impl Route {
+    /// The names in the pattern, in order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        let parts = self.places.first().map_or("", |place| place).split('/');
+        parts.filter_map(|part| part.strip_prefix([':', '*']))
+    }
+
+    /// Whether every place with this pattern is one that the program knows.
+    pub fn is_fixed(&self) -> bool {
+        self.names().next().is_none()
+    }
+}
+
+/// `route "/feed.xml" => feed(posts)`: files with a text or bytes that the program has when it is built.
+#[derive(Clone, Debug)]
+pub struct OwnFile {
+    /// Their addresses: one, or in a `for` one for each item.
+    pub places: Vec<String>,
+    /// What is in it, or a list of that in a `for`.
+    pub content: GlobalId,
+    /// It is in a `for`.
+    pub is_list: bool,
+    /// Where its route is.
     pub span: Span,
 }
 

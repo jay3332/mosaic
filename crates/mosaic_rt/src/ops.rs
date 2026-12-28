@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::abi::{self, FileDone, FileError, FileResult, FileValue, Op, TextRef};
-use crate::core::{give_bytes, give_list, give_new, mos_finished};
+use crate::core::{Aside, give_bytes, give_list, give_new, mos_finished};
 use crate::events::drop_items;
 use crate::runtime::with;
 
@@ -22,6 +22,17 @@ pub(crate) enum FileProblem {
     Failed(String),
     /// Something is there that may not be overwritten.
     AlreadyExists,
+}
+
+/// What was in a file.
+#[derive(Debug)]
+pub(crate) enum Content<T> {
+    /// It is copied into a block of the program when it arrives.
+    Copied(T),
+    /// It is already in such a block: so many bytes.
+    Bytes(Aside, usize),
+    /// So many bytes and characters.
+    Text(Aside, usize, usize),
 }
 
 /// How sharing ended: the cases of the library's `ShareResult`.
@@ -80,8 +91,8 @@ pub(crate) enum Answer {
     /// Text of the clipboard.
     Text(Option<String>),
     Http(Result<Answered, HttpProblem>),
-    FileText(Result<String, FileProblem>),
-    FileBytes(Result<Vec<u8>, FileProblem>),
+    FileText(Result<Content<String>, FileProblem>),
+    FileBytes(Result<Content<Vec<u8>>, FileProblem>),
     FileNames(Result<Vec<String>, FileProblem>),
     FileDone(Result<(), FileProblem>),
     /// Somebody else has changed what was waited for.
@@ -129,7 +140,12 @@ fn inbox() -> MutexGuard<'static, Inbox> {
 }
 
 /// What wakes the main thread when something arrives.
-#[cfg(any(feature = "desktop", feature = "terminal", feature = "embed"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "terminal",
+    feature = "command-line",
+    feature = "embed"
+))]
 pub(crate) fn set_waker(wake: impl Fn() + Send + Sync + 'static) {
     inbox().wake = Some(Arc::new(wake));
 }
@@ -285,7 +301,7 @@ impl Ops {
     }
 
     /// Whether the program still waits for this.
-    #[cfg(feature = "test")]
+    #[cfg(any(feature = "test", feature = "command-line"))]
     pub fn waits(&self, ticket: Ticket) -> bool {
         self.waiting.contains_key(&ticket)
     }
@@ -339,15 +355,18 @@ pub(crate) fn start(
 /// The program doesn't wait any more.
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_op_dropped(op: *mut Op) {
-    with(|rt| {
-        if let Some(ticket) = rt.ops.tickets.remove(&op) {
-            rt.ops.waiting.remove(&ticket);
-            rt.ops.frames.retain(|wait| wait.ticket != ticket);
-            if let Some(dropped) = rt.ops.costly.remove(&ticket) {
-                dropped.0.store(true, Ordering::Relaxed);
-            }
+    let ticket = with(|rt| {
+        let ticket = rt.ops.tickets.remove(&op)?;
+        rt.ops.waiting.remove(&ticket);
+        rt.ops.frames.retain(|wait| wait.ticket != ticket);
+        if let Some(dropped) = rt.ops.costly.remove(&ticket) {
+            dropped.0.store(true, Ordering::Relaxed);
         }
+        Some(ticket)
     });
+    if let Some(ticket) = ticket {
+        crate::foreign::cancel(ticket);
+    }
 }
 
 fn file_error(problem: &FileProblem) -> FileError {
@@ -361,8 +380,8 @@ fn file_error(problem: &FileProblem) -> FileError {
 }
 
 fn file_result<T, U>(
-    result: &Result<T, FileProblem>,
-    give: impl FnOnce(&T) -> *mut U,
+    result: Result<T, FileProblem>,
+    give: impl FnOnce(T) -> *mut U,
 ) -> FileResult<U> {
     match result {
         Ok(value) => FileResult {
@@ -372,7 +391,7 @@ fn file_result<T, U>(
         Err(problem) => FileResult {
             tag: 1,
             value: FileValue {
-                error: file_error(problem),
+                error: file_error(&problem),
             },
         },
     }
@@ -426,7 +445,7 @@ pub(crate) fn dropped_file((name, data): &(String, Vec<u8>)) -> mosaic_scene::Dr
 }
 
 /// Gives the program the result of an operation, which is a turn. Nothing happens if it doesn't wait any more.
-pub(crate) fn finish(ticket: Ticket, answer: &Answer) {
+pub(crate) fn finish(ticket: Ticket, answer: Answer) {
     let Some(op) = with(|rt| rt.ops.take(ticket)) else {
         return;
     };
@@ -438,19 +457,34 @@ pub(crate) fn finish(ticket: Ticket, answer: &Answer) {
         std::mem::forget(result);
     }
     match answer {
-        Answer::Frame(ms) => done(op, *ms),
-        Answer::Done(yes) => done(op, *yes),
-        Answer::Shared(how) => done(op, *how as u8),
+        Answer::Frame(ms) => done(op, ms),
+        Answer::Done(yes) => done(op, yes),
+        Answer::Shared(how) => done(op, how as u8),
         Answer::Changed => done(op, ()),
         Answer::Text(text) => {
             let text: TextRef = text.as_deref().map_or(ptr::null_mut(), give_new);
             done(op, text);
         }
-        Answer::Http(result) => done(op, http_result(result)),
+        Answer::Http(result) => done(op, http_result(&result)),
         Answer::FileText(result) => {
-            done(op, file_result(result, |text| give_new(text)));
+            done(
+                op,
+                file_result(result, |text| match text {
+                    Content::Copied(text) => give_new(&text),
+                    Content::Text(block, bytes, chars) => block.give_text(bytes, chars),
+                    Content::Bytes(..) => unreachable!("nobody has looked whether it is text"),
+                }),
+            );
         }
-        Answer::FileBytes(result) => done(op, file_result(result, |bytes| give_bytes(bytes))),
+        Answer::FileBytes(result) => done(
+            op,
+            file_result(result, |bytes| match bytes {
+                Content::Copied(bytes) => give_bytes(&bytes),
+                Content::Bytes(block, count) | Content::Text(block, count, _) => {
+                    block.give_bytes(count)
+                }
+            }),
+        ),
         Answer::FileNames(result) => done(
             op,
             file_result(result, |names| {

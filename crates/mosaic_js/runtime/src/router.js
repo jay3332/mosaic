@@ -4,8 +4,14 @@ import { turn } from './tree.js';
 import { watch } from './watch.js';
 import { viewWith } from './block.js';
 
-/** Where the program lives on its site, without the last slash, such as `/shop`. Places in the program don't have it, and addresses in the page do. */
-export const site = { _path: '' };
+/**
+ * Where the program lives on its site, without the last slash, such as `/shop`: places in the program don't have it, and addresses in the page do. And the
+ * places of files that the program has written.
+ */
+export const site = {
+  _path: '',
+  _files: [],                                                 //?FILES
+};
 export const currentPlace = () => (location.pathname.slice(site._path.length) || '/') + location.search + location.hash;
 /** The first value of `router.history`. */
 export const visited = () => Array.isArray(history.state) ? history.state : [currentPlace()];
@@ -54,30 +60,41 @@ export const followHistory = (o, read, write) => {
  * Whether an address is a place in the program, which the router can show, or something that the system opens. No link leads anywhere else, whoever has written
  * the address: the rule is `Address` in `mosaic_abi`, for all targets, with `addresses.txt` as its test.
  */
-export const isInternal = href => /^ *\/(?![/\\])[^\0-\x1f\x7f-\x9f]*$/.test(href);
+export const isInternal = href => /^ *(\/(?![/\\])|#(?! *$))[^\0-\x1f\x7f-\x9f]*$/.test(href);
 export const isExternal = href => /^ *(https?|mailto|tel|sms):(?! *$| )[^\0-\x1f\x7f-\x9f]*$/i.test(href);
+/** Whether it is a part of the page that is shown, such as `#prices`. */
+const isPart = href => /^ *#/.test(href);
 /** Gives a link an address that isn't known when the program is built. One that leads nowhere is taken away. */
-export const setLink = (n, href) => isInternal(href) ? n.setAttribute('href', site._path + href.trim())
+export const setLink = (n, href) => isInternal(href) ? n.setAttribute('href', isPart(href) ? href.trim() : site._path + href.trim())
   : isExternal(href) ? n.setAttribute('href', href) : n.removeAttribute('href');
 /** The place in the program that a link leads to, if it stays there. */
 export const insideOf = link => {
   const href = link.getAttribute('href');
-  if (isInternal(href)) return href.slice(site._path.length);
+  const place = isInternal(href) && (isPart(href) ? href : href.slice(site._path.length));
+  if (place && site._files.includes(place.replace(/[?#].*/s, ''))) return;   //?FILES
+  if (place) return place;
 };
 /**
  * The first of some patterns such as `/notes/:id` and `/files/*rest` that matches a place, as `[number, values of its names]`. A rest that is empty may come
- * without its slash.
+ * without its slash. A list in place of a pattern has the places of all items of a `for`. Then the number of the item comes after the values.
  */
 export const route = (patterns, place) => {
   const parts = place.replace(/[?#].*/s, '').replace(/(.)\/$/, '$1').split('/');
-  for (let i = 0; i < patterns.length; i++) {
-    const wanted = patterns[i].split('/'), missing = wanted.length - parts.length, values = [];
+  const fits = pattern => {
+    const wanted = pattern.split('/'), missing = wanted.length - parts.length, values = [];
     try {
       if ((wanted.at(-1)[0] === '*' ? missing < 2 : !missing) && wanted.every((name, i) => {
         const kind = name[0], part = decodeURIComponent(kind === '*' ? parts.slice(i).join('/') : parts[i]);
-        return kind === '*' || kind === ':' && part ? values.push(part) : part === name;
-      })) return [i, values];
+        return kind === '*' || kind === ':' && part ? values.push(part) : part === decodeURIComponent(name);
+      })) return values;
     } catch {}
+  };
+  for (let i = 0; i < patterns.length; i++) {
+    const all = [patterns[i]].flat();
+    for (let item = 0; item < all.length; item++) {
+      const values = fits(all[item]);
+      if (values) return [i, Array.isArray(patterns[i]) ? [...values, item] : values];
+    }
   }
 };
 /** The view of a place: `pages` has the views for the patterns, whose arguments are the values of the names. Nothing for a place that no pattern fits. */

@@ -25,12 +25,13 @@ component Order {
 }
 ```
 
+- An event that a component only passes on needs no `=>`: `DayCell(day: day, on open)` means `on open(e) => open(e)` with an own `event open(…)`. Not for `key`.
 - **Anything that can be calculated is `computed`**, so that nothing can disagree.
 - `bind` works for `property x` with `event change(x: T)` or `event x_change(…)`, and into paths: `bind form.email`, `bind items[i].done`.
 - Change lists and structs in place: `items.push(x)`, `items[i].done = true`, with `for (i, item) in items.enumerated() key item.id`. An `item` from `for` or `find` is a copy.
 - The `key` of a `for` stays the same while the item changes: an `id`, not a position.
 - State is lost when its component goes away. To keep it, own it further out or in a service.
-- A component keeps its state when it gets another item. To begin anew, give it a key: `for one in [shown] key one.id { Details(monitor: one) }`.
+- A component keeps its state when it gets another item. To begin anew, give it a key: `key shown.id { Details(monitor: shown) }`, not as the root view.
 - `bind` doesn't go into a part of a property. A form owns its draft: `state draft = given`, `value: bind draft.title`, and `event save(draft: Person)` at the end.
 
 ## Shared state: services
@@ -80,7 +81,7 @@ app Shop {
 }
 ```
 
-A `context` is a value for a part of the tree: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`.
+A `context` is a value for a part of the tree: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`. Without `= …` something has to provide it (`context.missing`): a `provide` around the views, `provide currency = "EUR"` in the `app`, or `with { currency: "EUR" }` in a test. Leave the default out if no value is right everywhere. The component that writes `provide` doesn't see the value, also not inside of the braces (`provide.outer`): put the views into a component of their own.
 
 ## Loading
 
@@ -106,7 +107,7 @@ component Profile {
 ```
 
 - A service that writes `firstName` or `first-name`: `json.decode<User>(text, names: .camel)`, or `.kebab`, `.pascal`. The same argument for `json.encode`.
-- `Instant`, `Date` and `Time` in a struct are texts such as `"2026-12-25T09:30:00Z"`. For what has no fixed shape there is `json.Json`; `image: json.Json?` with `.null` sends a `null`, and with `none` nothing.
+- `Instant`, `Date` and `Time` in a struct are texts such as `"2026-12-25T09:30:00Z"`. For what has no fixed shape there is `json.Json`; `image: json.Json?` with `.null` sends a `null`, and with `none` nothing. A part of it becomes one of a type with `data.read<Track>()`, and `json.Json.of(track)` is the way back.
 - Show all three cases, and something useful when a list is empty. `user.value` keeps the last result while reloading, without a flash of skeletons.
 - `await f()?` is all that a `?` needs. Anything else goes behind parentheses: `(await http.get(url)).map_error(e => e.message)?`.
 - `http.get(address, query: ["name": name])` for values in an address, never `"$address?name=$name"`: a `&` in a name would break it. `url.encode(text)` does the same for one piece of a path.
@@ -159,7 +160,7 @@ component Editor {
 - `state = await in_background(() => state.changed())` loses what a handler did to `state` meanwhile. Let the work give only what is new, and add it after: `let more = await …`, then `rows.append(more)`.
 - In a test, a work is done when the action returns. `TestClock(work: 100ms)` lets it take time.
 - What a component does itself stops when it goes away. What has to outlive the screen, as in "save, then close", begins in a function of a service that isn't `async`.
-- Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)`, then `await clock.until(next)`, doesn't.
+- Clocks count from a moment, `clock.now() - began`. `sleep(1s)` in a loop comes a little later each time; `next += 1s`, then `await clock.until(next)`, doesn't.
 - An event that is sent while a component goes away, in the `defer` of a `mount` or on `disappear`, doesn't arrive. A function of a service does: `mount { defer desk.set_typing(false) }`.
 - A component that only does something shows `if false { Spacer() }`.
 
@@ -214,24 +215,47 @@ component ProductScreen {
 }
 ```
 
-`page(title: product.name, description: "…")`, a member of a component like `semantics(…)`, says the title of the window and of the tab while the component is there. Of several components the innermost counts, and the title follows the state. Not `window.set_title` in a `mount` and a `watch`.
+When the items are known while the program is built, a `for` makes a route for each. The page gets the item itself, so nothing has to be looked up:
+
+```mosaic
+struct Post { name: string, text: string }
+const posts = [Post("Lemon cake", "With a thick crust.")]
+
+app Blog {
+  site = "https://ana.example" // where it is on the web: url.full("/a") is https://ana.example/a
+  route "/" => Text("Blog")
+  for post in posts { route "/${url.slug(post.name)}" => Text(post.text) }
+  route "/cake" => Redirect(to: "/lemon-cake") // an old address
+  route "/posts.json" => json.encode(posts.map(post => post.name)) // a file: a text or Bytes
+}
+```
+
+The list is a constant, or comes from `asset.value` or `markdown.files`. `if` can't stand around a route: use `posts.filter(…)`. `http.get("/posts.json")` gives the program its own file on every target.
+
+A feed is a file too: `import std.feed`, then `route "/feed.xml" => feed.write(title: "Ana cooks", entries: posts.map(post => feed.Entry(title: post.title, address: "/${post.name}", day: post.day, summary: post.about)))`. It needs `site`. `feed.escape(text)` is for other files in XML.
+
+Opening hours: `facts.Hours(days: [.friday, .saturday], from: Time(18), to: Time(1))`, and `facts.is_open(hours, zone: "Europe/Vienna", at: now)`, with the time zone of the place. A view can't ask the clock: `state now: Instant? = none` and `mount { now = clock.now() }`.
+
+A build for the web writes `404.html` (the view of `/*rest`), and with `site` also `sitemap.xml` and `robots.txt`. A link such as `/abuot` or `/about#tem` that leads to no page, file or `id` is `link.broken`: a warning in `mosaic check`, an error of the build.
+
+`page(title: product.name, description: "…")`, a member of a component like `semantics(…)`, says the title of the window and of the tab while the component is there. Of several components the innermost counts, and the title follows the state. `picture: image.url("/a.png")`, `listed: false`, `about:` (a `Json`) and `also: ["/feed.xml"]` are for search engines and previews, like `description`. `import std.facts` writes `about`: `facts.article(published: day, author: "Ana")`, `product(price: 6.8, currency: "EUR")`, `restaurant`, `shop`, `event`, `questions`; name, picture and address of the page come by themselves. Not `window.set_title` in a `mount` and a `watch`.
 
 `Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once. All three come true when the handler has ended, so `router.path` is still the old place in the next line.
 
-A `Scroll` around the `Router` stays where it is when the page changes. With `for path in [router.path] key path { Scroll(fill: true) { Router() } }` each page begins at its top.
+A `Scroll` with `Router()` in its block begins at the top for each new page, and is at the old place after going back or forward. `SidebarLayout` does the same. If your own component gets the page as `children`, write `PageScroll(fill: true) { children }` for it. `Link("Prices", href: "#prices")` and `router.push("/tea#prices")` lead to the view with `id: "prices"`.
 
 ## What stays after closing
 
-`storage` keeps texts between runs, on the web and in native programs. It needs `consume storage`. In a test it is empty at first and gone at the end, so a second `render` is the next start of the program:
+`storage` keeps values between runs with `save` and `load`, and texts with `set` and `get`, on the web and in native programs. It needs `consume storage`. In a test it is empty at first and gone at the end, so a second `render` is the next start of the program:
 
 ```mosaic
 struct Item { name: string, bought: bool = false }
 
 component Shopping {
   consume storage
-  state items = json.decode<List<Item>>(storage.get("items") ?? "[]").or([])
+  state items: List<Item> = storage.load("items") ?? []
   state draft = ""
-  watch items { storage.set("items", json.encode(items)) }
+  watch items { storage.save("items", items) }
 
   func add() {
     let name = draft.trim()
@@ -259,8 +283,9 @@ test "keeps the list after closing" {
 
 ## The system
 
-These are services too: `storage` keeps small texts between runs, `files.choose(types: ["png"])` and `files.save_as(name, text.to_bytes())` open the system's dialogs, and there are `clipboard`, `notifications`, `share` and `random`.
+These are services too: `storage` keeps small values between runs, `files.choose(types: ["png"])` and `files.save_as(name, text.to_bytes())` open the system's dialogs, and there are `clipboard`, `notifications`, `share` and `random`.
 - `await clipboard.write_text(text)` and `await notifications.ask()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
+- A new field in something that `storage.save` keeps needs a default. What doesn't fit any more is `none` for `load`, and the next `save` puts it under `"key.old"`.
 - `storage.problem` is `none`, `.full` or `.refused`. A program whose texts matter shows it: `if storage.problem != none { Text("Your changes can't be saved on this device.") }`.
 - `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
 - `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count.

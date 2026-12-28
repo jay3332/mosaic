@@ -136,6 +136,8 @@ func alpha(a: ‹int?¦int | none›) -> int = 1
 func alpha(a: () -> ‹void¦()›) -> int = 1
 === syntax.event
 component Alpha { event pick‹()¦›; Button("alpha", on click => pick()) }
+=== syntax.event_result
+component Alpha { event pick()‹¦ -> bool›; Button("alpha", on click => pick()) }
 === syntax.duplicate
 kernel alpha(n: int) -> int { reference = n; ‹¦reference = n + 0› }
 === syntax.extern
@@ -270,7 +272,7 @@ const seventeen = 1
 === syntax.parameter free
 func alpha(‹a: int¦int a›) -> int = a
 === syntax.payload free
-enum Alpha { case a‹(int)¦ = 1› }
+enum Alpha { case a‹(b: int)¦ { b: int }› }
 === syntax.range stmt free
 for alpha in ‹0..<3¦0...3› { print("$alpha") }
 === syntax.range stmt free

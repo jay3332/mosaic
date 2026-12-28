@@ -296,6 +296,7 @@ func lowest(all: List<int>, unused: int) -> int = all.index_of_min()
 func power(all: List<int>, exponent: int) -> int = all.count.pow(exponent)
 func part(all: List<int>, from: int) -> int = all[from..<from + 2].count
 func until(all: List<int>, to: int) -> int = all[1..<to].count
+func up_to(all: List<int>, last: int) -> int = all[0..last].count
 func set(all: List<int>, to: int) -> int { var new = all; new[1..<to] = [7]; return new[1] }
 func grow(all: List<int>, by: int) -> int { var new = all; new[0..<1].push(by); return new.count }
 ";
@@ -331,6 +332,15 @@ func grow(all: List<int>, by: int) -> int { var new = all; new[0..<1].push(by); 
         ("part", 3, -1, Err("[-1..<1] in a list of 3".into())),
         ("until", 3, 1, Ok(0)),
         ("until", 3, 0, Err("[1..<0] in a list of 3".into())),
+        ("up_to", 3, 2, Ok(3)),
+        ("up_to", 3, 3, Err("[0..<4] in a list of 3".into())),
+        // One more than this is no `int`.
+        (
+            "up_to",
+            3,
+            2_147_483_647,
+            Err("[0..<2147483647] in a list of 3".into()),
+        ),
         ("set", 3, 2, Ok(7)),
         (
             "set",
@@ -534,6 +544,42 @@ export component App {
     }
     // The last one has a byte too few.
     assert!((60..80).all(|x| (0..20).all(|y| picture.get(x, y) == white)));
+}
+
+#[test]
+fn many_parts_of_one_picture() {
+    let mut session = session(
+        r"
+draw Tiles(sheet: image, places: List<int>) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.scale(2)
+    canvas.sprites(sheet, places.map(at => Sprite(Rect(10px * at, 0px, 10px, 5px), part: part(at))), smooth: false)
+    let last = Sprite(Rect(0px, 5px, 10px, 5px), mirrored: true, opacity: 100%, tint: #00ffff)
+    canvas.sprites(sheet, [last, Sprite(Rect(20px, 5px, 5px, 5px), part: part(0), rotate: 90deg)], smooth: false)
+    canvas.sprites(sheet, [])
+  }
+}
+// Red and blue, and below them green and white.
+func part(number: int) -> Rect = Rect(1px * (number % 2), 1px * (number / 2), 1px, 1px)
+export component App {
+  computed colors: Bytes = [255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 255, 255, 255]
+  Tiles(sheet: image.pixels(colors, width: 2), places: [0, 1, 2, 3], width: 80px, height: 20px)
+}
+",
+        80.0,
+        20.0,
+    );
+    let picture = session.picture();
+    let colors = |at: [(i32, i32); 4]| at.map(|(x, y)| picture.get(x, y));
+    let (red, blue, green, white) = (0xff00_00ff, 0xffff_0000, 0xff00_ff00, 0xffff_ffff);
+    // Up to their edges.
+    let row = [red, blue, green, white];
+    assert_eq!(colors([(0, 0), (20, 0), (40, 0), (60, 0)]), row);
+    assert_eq!(colors([(19, 9), (39, 9), (59, 9), (79, 9)]), row);
+    // The other way round, and without the red of each color.
+    let low = colors([(5, 11), (15, 11), (5, 18), (15, 18)]);
+    assert_eq!(low, [blue, 0xff00_0000, 0xffff_ff00, green]);
+    assert_eq!(colors([(40, 10), (49, 19), (40, 19), (49, 10)]), [red; 4]);
 }
 
 /// An SVG has as many pixels as it needs where it is shown, already in the first picture.
@@ -991,6 +1037,16 @@ fn stand_ins_and_restarts() {
 }
 
 #[test]
+fn feeds_and_facts_of_a_site() {
+    check("site_files.mos", include_str!("library/site_files.mos"), "");
+}
+
+#[test]
+fn routes_of_lists_and_files() {
+    check("routes.mos", include_str!("library/routes.mos"), "");
+}
+
+#[test]
 fn titles_of_pages() {
     check("titles.mos", include_str!("library/titles.mos"), "");
 }
@@ -1240,11 +1296,20 @@ fn states_that_are_lent() {
 }
 
 #[test]
+fn lent_places_in_difficult_positions() {
+    check(
+        "lent_places.mos",
+        include_str!("library/lent_places.mos"),
+        "",
+    );
+}
+
+#[test]
 fn guarded() {
     check(
         "guarded.mos",
         include_str!("library/guarded.mos"),
-        "part of 2\npart of 50",
+        "part of 2\npart of 50\npart 5\npart 7",
     );
 }
 
@@ -1306,6 +1371,11 @@ fn contexts_of_function_values() {
 }
 
 #[test]
+fn contexts_without_a_value() {
+    check("options.mos", include_str!("library/options.mos"), "");
+}
+
+#[test]
 fn members_for_bits() {
     check_functions(
         "bit_members.mos",
@@ -1349,6 +1419,30 @@ fn own_type_in_expressions() {
 }
 
 #[test]
+fn constants_of_traits() {
+    let source = include_str!("library/trait_constants.mos");
+    check_functions("trait_constants.mos", source, "");
+}
+
+#[test]
+fn types_of_traits() {
+    let source = include_str!("library/trait_types.mos");
+    check_functions("trait_types.mos", source, "");
+}
+
+#[test]
+fn traits_above_traits() {
+    let source = include_str!("library/traits_above.mos");
+    check_functions("traits_above.mos", source, "");
+}
+
+#[test]
+fn traits_of_signs() {
+    let source = include_str!("library/sign_traits.mos");
+    check_functions("sign_traits.mos", source, "");
+}
+
+#[test]
 fn numbers_of_cases() {
     let source = include_str!("library/case_numbers.mos");
     check_functions("case_numbers.mos", source, "");
@@ -1363,6 +1457,16 @@ fn places_that_are_lent() {
 #[test]
 fn parts_of_lists() {
     check_functions("parts.mos", include_str!("library/parts.mos"), "");
+}
+
+#[test]
+fn values_that_wait_for_a_type() {
+    check_functions("waiting.mos", include_str!("library/waiting.mos"), "");
+}
+
+#[test]
+fn signs_of_types() {
+    check_functions("signs.mos", include_str!("library/signs.mos"), "");
 }
 
 #[test]
@@ -1421,13 +1525,88 @@ fn what_goes_by_its_own_size() {
 }
 
 #[test]
+fn offsets_in_parts_of_the_own_size() {
+    check("own_parts.mos", include_str!("library/own_parts.mos"), "");
+}
+
+#[test]
 fn presses_that_end_early() {
     check("presses.mos", include_str!("library/presses.mos"), "");
 }
 
 #[test]
+fn views_with_a_key() {
+    let printed = "-a\n-b\n-b";
+    check("keyed.mos", include_str!("library/keyed.mos"), printed);
+}
+
+#[test]
+fn the_date_of_today() {
+    check("today.mos", include_str!("library/today.mos"), "");
+}
+
+#[test]
+fn components_in_a_text() {
+    check("text_parts.mos", include_str!("library/text_parts.mos"), "");
+}
+
+#[test]
+fn braces_as_arguments() {
+    check("braces.mos", include_str!("library/braces.mos"), "");
+}
+
+#[test]
+fn lambdas_that_take_a_tuple_apart() {
+    check(
+        "taken_apart.mos",
+        include_str!("library/taken_apart.mos"),
+        "",
+    );
+}
+
+#[test]
+fn events_that_are_passed_on() {
+    check("passed_on.mos", include_str!("library/passed_on.mos"), "");
+}
+
+#[test]
+fn keys_that_are_let_go() {
+    check("key_up.mos", include_str!("library/key_up.mos"), "");
+}
+
+#[test]
+fn values_in_storage() {
+    // It says why it can't use something.
+    let said =
+        "error: what `storage` has under \"todos\" doesn't fit at `0.name`: there is no \"name\"";
+    check("keeping.mos", include_str!("library/keeping.mos"), said);
+}
+
+#[test]
+fn keys_with_conditions() {
+    check("guards.mos", include_str!("library/guards.mos"), "");
+}
+
+#[test]
+fn whether_somebody_looks_at_the_window() {
+    check("looking.mos", include_str!("library/looking.mos"), "");
+}
+
+#[test]
 fn where_scrolls_are() {
     check("scrolls.mos", include_str!("library/scrolls.mos"), "");
+}
+
+#[test]
+fn where_programs_want_scrolls_to_be() {
+    let source = include_str!("library/scroll_places.mos");
+    check("scroll_places.mos", source, "");
+}
+
+#[test]
+fn the_scroll_of_the_page() {
+    let source = include_str!("library/page_scroll.mos");
+    check("page_scroll.mos", source, "");
 }
 
 #[test]
@@ -1507,6 +1686,20 @@ fn shown(project: &Project, language: &str) -> String {
     let session = session.expect("an app that starts");
     assert_eq!(session.stopped().map(ToString::to_string), None);
     session.tree()
+}
+
+/// A preview opens a component that nothing calls, so there is no `Text` around one that is a part of a text.
+#[test]
+fn a_part_of_a_text_alone_in_a_window() {
+    let source = r#"
+component Term {
+  property word: string = "word"
+  Span("a $word", underline: true)
+}
+export component App { if 1 < 2 { Term() } }
+"#;
+    let tree = session(source, 200.0, 40.0).tree();
+    assert!(tree.contains("App Term \"a word\" 0,0"), "{tree}");
 }
 
 /// Nothing in this program names the router, which the window has that it doesn't write.

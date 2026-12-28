@@ -17,7 +17,7 @@ struct Trip {
 }
 
 /// The day it is where the person is.
-context today: Date = Date(1970, 1, 1)
+context today: Date
 
 /// Where Alt with an arrow key sends the card that has the focus.
 func way(k: Key) -> Direction? {
@@ -47,7 +47,6 @@ export component Columns {
   consume toasts
   consume clock
 
-  state day = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
   state query = ""
   state trip: Trip? = none
   state heights: Map<string, px> = [:]
@@ -111,17 +110,7 @@ export component Columns {
     }
   }
 
-  Column(
-    width: .fill,
-    height: .fill,
-    on key(k) {
-      if k.shortcut("z") {
-        board.undo()
-        return true
-      }
-      return false
-    },
-  ) {
+  Column(width: .fill, height: .fill, on key(k) if k.shortcut("z") => board.undo()) {
     Column(role: .banner, pad_x: space.xl, border_bottom: color.line) {
       Row(height: control.bar, gap: space.lg) {
         Heading("Summer release", level: 1, font: font.heading, overflow: .ellipsis, fill: true)
@@ -136,7 +125,7 @@ export component Columns {
       }
     }
     Scroll(axis: .horizontal, fill: true) {
-      provide today = day {
+      provide today = clock.today {
         Row(gap: gap, align: .start, pad: space.xl, height: 100%) {
           for stage in Stage.cases key stage {
             StageColumn(
@@ -238,9 +227,7 @@ component StageColumn {
         pad: space.md,
       )
     }
-    if adding {
-      NewCard(on added(title) => added(title), on cancel => cancel())
-    }
+    if adding { NewCard(on added, on cancel) }
   }
 }
 

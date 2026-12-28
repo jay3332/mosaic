@@ -245,6 +245,16 @@ service A { async computed b: C func c() }
 ---
 component A { B(on click: c()) }
 ---
+component A { B(on click(c)) }
+---
+component A { event b() -> bool }
+---
+component A { key a }
+---
+component A { B() key a }
+---
+gesture A { when b { on click } }
+---
 component A { B(on click = c()) }
 ---
 component A { B(c: ) }
@@ -407,3 +417,16 @@ func f() { f(&1) }
 func f() { let a = &b }
 ---
 let f = (mutating a) => a
+---
+struct A { func +=(b: A) -> A = b }
+---
+struct A { func ==(b: A) -> bool = true }
+---
+struct A { func <<(b: int) -> A = self }
+---
+struct A { func [](b: int) -> A = self }
+---
+struct A { func +<T>(b: T) -> A = self }
+---
+struct A { func
+  +(b: A) -> A = b }

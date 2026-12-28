@@ -8,8 +8,8 @@ use mosaic_base::{BitSet, Idx};
 use mosaic_ir::style::Constant;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody,
-    FuncId, HandlerEvent, Pattern, PatternVar, Program, ThemeId, Ty,
+    BlockId, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Const, Expr, ExprKind, Func,
+    FuncBody, FuncId, HandlerEvent, Pattern, PatternVar, Program, ThemeId, Ty, View,
 };
 
 use super::super::calls::{Calls, cells_of, cells_of_expr, does_something};
@@ -34,7 +34,7 @@ pub(in crate::code) struct Facts {
     pub asks_focus: AsksFocus,
 }
 
-/// Which components use `focus.to`.
+/// Which components use `focus.to`, themselves or by a gesture that they attach.
 #[derive(Default)]
 pub(in crate::code) struct AsksFocus {
     by: HashSet<CompId>,
@@ -44,7 +44,8 @@ pub(in crate::code) struct AsksFocus {
 
 impl AsksFocus {
     fn of(program: &Program) -> Self {
-        struct Look<'p>(&'p Program, bool);
+        /// What was found: whether it uses it, and the gestures.
+        struct Look<'p>(&'p Program, bool, Vec<CompId>);
         impl Look<'_> {
             fn called(&mut self, id: FuncId) {
                 if let FuncBody::Intrinsic(name) = &self.0.funcs[id].body {
@@ -55,6 +56,12 @@ impl AsksFocus {
         impl Visitor for Look<'_> {
             fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
                 self.called(*id);
+            }
+            fn comp_use(&mut self, usage: &CompUse) {
+                if matches!(self.0.comps[usage.comp].kind, CompKind::Gesture { .. }) {
+                    self.2.push(usage.comp);
+                }
+                walk::walk_comp_use(self, usage);
             }
             fn expr(&mut self, e: &Expr) {
                 if let ExprKind::CallService(service, method, ..) = &e.kind {
@@ -71,19 +78,31 @@ impl AsksFocus {
             }
         }
         let mut out = Self::default();
+        let mut attached = Vec::new();
         for (id, comp) in program.comps.iter_enumerated() {
-            let mut look = Look(program, false);
+            let mut look = Look(program, false, Vec::new());
             look.component(comp);
+            attached.extend(look.2.iter().map(|gesture| (Some(id), *gesture)));
             if look.1 {
                 out.by.insert(id);
             }
         }
         for func in program.funcs.iter() {
-            let mut look = Look(program, false);
+            let mut look = Look(program, false, Vec::new());
             look.func(func);
+            let owner = func.owner.map(|(comp, _)| comp);
+            attached.extend(look.2.iter().map(|gesture| (owner, *gesture)));
             if look.1 {
                 match func.owner {
                     Some((comp, _)) => drop(out.by.insert(comp)),
+                    None => out.anywhere = true,
+                }
+            }
+        }
+        for (comp, gesture) in attached {
+            if out.by.contains(&gesture) {
+                match comp {
+                    Some(comp) => drop(out.by.insert(comp)),
                     None => out.anywhere = true,
                 }
             }
@@ -158,7 +177,8 @@ impl Facts {
             }
         }
         // Routes are shown with new parameters as long as they are the same.
-        for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {
+        let routes = program.app.iter().flat_map(|app| &app.routes);
+        for comp in routes.map(|route| &route.comp) {
             moving.extend(
                 program.comps[*comp]
                     .props
@@ -224,15 +244,10 @@ impl Visitor for Named {
 
 /// The themes of the page, for light and dark.
 pub(super) fn usual_themes(program: &Program) -> Vec<ThemeId> {
-    let named = |name: &str| {
-        let mut themes = program.themes.iter_enumerated();
-        themes
-            .find(|(_, theme)| theme.name == name)
-            .map(|(id, _)| id)
-    };
     let (light, dark) = match &program.app {
         Some(app) => (Some(app.theme), Some(app.dark_theme)),
-        None => (named("Base"), named("BaseDark")),
+        None if program.themes.is_empty() => (None, None),
+        None => (Some(program.usual.light), Some(program.usual.dark)),
     };
     let mut out: Vec<ThemeId> = light.into_iter().collect();
     out.extend(dark.filter(|id| light != Some(*id)));
@@ -301,13 +316,24 @@ impl About<'_> {
 /// What a property is given: the cells that it reads, whether it depends on something else that can change, and which property it is.
 type Given = Vec<(BitSet, bool, CompId, CellId)>;
 
-/// Finds every call of a component.
+/// Finds every call of a component, and every service that views provide.
 struct Uses<'p> {
     about: &'p About<'p>,
     comp: Option<CompId>,
     /// In a function, whose variables can be part of the properties.
     is_free: bool,
     found: Vec<(Option<CompId>, Given)>,
+}
+
+impl Uses<'_> {
+    fn given(&self, comp: CompId, props: &[(CellId, Code)]) -> Given {
+        let given = props.iter().map(|(cell, code)| {
+            // Codes of a view that is a value can use locals of the code around them.
+            let asks = self.about.asks(&code.expr) || reads_locals(code);
+            (cells_of(self.about.program, code), asks, comp, *cell)
+        });
+        given.collect()
+    }
 }
 
 impl Visitor for Uses<'_> {
@@ -322,13 +348,16 @@ impl Visitor for Uses<'_> {
     }
     fn comp_use(&mut self, usage: &CompUse) {
         let from = if self.is_free { None } else { self.comp };
-        let given = usage.props.iter().map(|(cell, code)| {
-            // Codes of a view that is a value can use locals of the code around them.
-            let asks = self.about.asks(&code.expr) || reads_locals(code);
-            (cells_of(self.about.program, code), asks, usage.comp, *cell)
-        });
-        self.found.push((from, given.collect()));
+        self.found.push((from, self.given(usage.comp, &usage.props)));
         walk::walk_comp_use(self, usage);
+    }
+    fn view(&mut self, block: BlockId, view: &View) {
+        // What the app or a test provides keeps its first values, and isn't among the views.
+        if let View::ProvideService { value, .. } = view {
+            let from = if self.is_free { None } else { self.comp };
+            self.found.push((from, self.given(value.comp, &value.props)));
+        }
+        walk::walk_view(self, block, view);
     }
 }
 

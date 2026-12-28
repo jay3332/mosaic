@@ -402,7 +402,8 @@ component A {
   B(
     1, a: 2, .c, d: .e,
     on click => f(), on change(v, w) { g(v) },
-    on x => y = 1,
+    on x => y = 1, on z,
+    on key(k) if ready => f(), on key(k) if let p = q(k), p > 1 { g(p) },
     use T, use T(1, a: 2), use a.T,
     when hovered { set background = a; use B; when c { set d = e } },
     animate: raw spring(1), bind_x: bind y.z,
@@ -424,6 +425,13 @@ component A {
           (on=> click (block (call f ())))
           (on change (params v w) (block (call g (() (arg v)))))
           (on=> x (block (= y 1)))
+          (on z)
+          (on=> key (params k) (if ready) (block (call f ())))
+          (on
+            key
+            (params k)
+            (if (, (let p (call q (() (arg k)))) (> p 1)))
+            (block (call g (() (arg p)))))
           (use T)
           (use T (args (arg 1) (: a 2)))
           (use (path a T))
@@ -734,6 +742,7 @@ import json
 
 === contexts and services
 context locale: string = "en"
+context today: Date
 service cart {
   state items: List<Product> = []
   computed total = items.count
@@ -745,6 +754,7 @@ export service a { }
 ---
 (module
   (context locale string "en")
+  (context today Date)
   (service
     cart
     (state items (: (<> List Product)) (list []))
@@ -950,6 +960,33 @@ extern c "pack.h" {
         (param count (: int)))
       (-> int))))
 
+=== what C keeps, and what ends a call
+extern c "sqlite3.h" {
+  type Database = "sqlite3*" close: shut cancel: interrupt
+  type Plain cancel: stop
+  func load(db: Database, keep file: Bytes, keep: int)
+  func on_change(db: Database, keep changed: (int, string) -> void, out keep: int)
+}
+---
+(module
+  (extern
+    c
+    "sqlite3.h"
+    (type Database (= "sqlite3*") (close shut) (cancel interrupt))
+    (type Plain (cancel stop))
+    (func
+      load
+      (params
+        (param db (: Database))
+        (param keep file (: Bytes))
+        (param keep (: int))))
+    (func
+      on_change
+      (params
+        (param db (: Database))
+        (param keep changed (: (-> int string void)))
+        (param out keep (: int))))))
+
 === intrinsics
 intrinsic func a(x: int) -> int
 async intrinsic func b()
@@ -1055,6 +1092,33 @@ app Notes {
     (route "/notes/:id" (call NoteEditor (() (: id (. route id)))))
     (provide payments (call StripePayments ()))
     (window Main (args (: title "Notes") (: width 960px)) (block (call Router ())))))
+
+=== routes for each item of a list
+app Blog {
+  for post in posts {
+    route "/${post.name}" => Post(post: post)
+    for (a, b) in post.pairs { route "$a" => b }
+  }
+}
+---
+(module
+  (app
+    Blog
+    (for
+      post
+      posts
+      (route (str "/" (. post name)) (call Post (() (: post post))))
+      (for (tuple a b) (. post pairs) (route (str a) b)))))
+
+=== views with a key
+component A { key a.b { "x" } B() key (c) { "y" } }
+---
+(module
+  (component
+    A
+    (view (key (. a b) (block "x")))
+    (view (call B ()))
+    (view (key (paren c) (block "y")))))
 
 === provide
 component A {
@@ -1513,3 +1577,29 @@ func f() {
       (^= (. a b) 2)
       (<<= a 3)
       (>>= a (+ 4 1)))))
+
+=== signs as names of functions
+struct A {
+  func +(other: A) -> A = other
+  func -() -> A = self
+  func |(b: A) -> A { return b }
+  private const func *(b: A) -> A = b
+}
+trait B { func %(b: Self) -> Self func !() -> Self }
+extend<T> C<T>: B { func ^(b: T) -> T = b; func /(b: T) -> T = b; func &(b: T) -> T = b }
+---
+(module
+  (struct
+    A
+    (func + (params (param other (: A))) (-> A) (= other))
+    (func - (-> A) (= self))
+    (func | (params (param b (: A))) (-> A) (block (return b)))
+    (func const private * (params (param b (: A))) (-> A) (= b)))
+  (trait B (func % (params (param b (: Self))) (-> Self)) (func ! (-> Self)))
+  (extend
+    (generics T)
+    (<> C T)
+    (: B)
+    (func ^ (params (param b (: T))) (-> T) (= b))
+    (func / (params (param b (: T))) (-> T) (= b))
+    (func & (params (param b (: T))) (-> T) (= b))))

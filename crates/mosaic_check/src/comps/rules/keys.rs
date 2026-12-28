@@ -4,7 +4,7 @@ use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Diagnostic, FixStatus, Symbol};
 use mosaic_ir::{
     Attr, BlockId, CellKind, CompId, CompKind, CompUse, Component, Expr, ExprKind, FuncId, Node,
-    Program, Rule, Ty,
+    Program, Rule, Ty, TyId,
 };
 
 use super::walk::{Look, inside, parts};
@@ -271,38 +271,87 @@ impl Checker<'_> {
                     format!(" key {key}"),
                 );
             } else {
-                diagnostic =
-                    diagnostic.note("write `key` and something that is different for each item");
+                diagnostic = diagnostic.note(self.no_key(&of));
             }
             self.report(diagnostic);
         }
     }
 
-    /// What tells items apart: their `id`, or the items themselves.
+    /// What tells items apart: their `id`, that of the only part that has one, or simple items themselves. A whole struct would be
+    /// another key after every change.
     fn key_for(&mut self, of: &Loop) -> Option<String> {
         let env = Env::module(of.module);
-        let id = Symbol::new("id");
-        for (name, ty) in of.names.iter().filter(|(n, _)| *n != Symbol::EMPTY) {
-            if let mosaic_ir::Ty::Struct(of, args) = self.kind(*ty).clone() {
-                let field = self.program.structs[of]
-                    .fields
-                    .iter()
-                    .find(|f| f.name == id);
-                if let Some(ty) = field.map(|f| f.ty) {
-                    let ty = self.subst(ty, &args, None);
-                    if self.has(ty, Structural::Equatable, &env) {
-                        return Some(format!("{name}.id"));
-                    }
+        let names = of.names.iter().filter(|(n, _)| *n != Symbol::EMPTY);
+        let names: Vec<(Symbol, TyId)> = names.copied().collect();
+        for is_deep in [false, true] {
+            for (name, ty) in &names {
+                if let Some(way) = self.way_to_id(*ty, is_deep, &env) {
+                    return Some(format!("{name}{way}"));
                 }
             }
         }
         // In `(i, item)`, the last one is the item.
-        let (name, ty) = of
-            .names
-            .last()
-            .copied()
-            .filter(|(n, _)| *n != Symbol::EMPTY)?;
-        self.has(ty, Structural::Equatable, &env)
-            .then(|| name.to_string())
+        let (name, ty) = of.names.last().copied()?;
+        (name != Symbol::EMPTY && self.is_simple(ty)).then(|| name.to_string())
+    }
+
+    /// `.id` for a struct with one that can be compared. If `is_deep`, `.song.id` for one in which only `song` is such a struct.
+    fn way_to_id(&mut self, ty: TyId, is_deep: bool, env: &Env) -> Option<String> {
+        let parts: Vec<(String, TyId)> = match self.kind(ty).clone() {
+            Ty::Struct(of, args) => {
+                let fields = self.program.structs[of].fields.iter();
+                let fields = fields.filter(|f| !f.is_private);
+                let fields: Vec<_> = fields.map(|f| (f.name.to_string(), f.ty)).collect();
+                let fields = fields.into_iter();
+                fields
+                    .map(|(name, ty)| (name, self.subst(ty, &args, None)))
+                    .collect()
+            }
+            Ty::Tuple(parts) if is_deep => {
+                let parts = parts.into_iter().enumerate();
+                parts.map(|(i, ty)| (i.to_string(), ty)).collect()
+            }
+            _ => return None,
+        };
+        if !is_deep {
+            let (_, id) = parts.into_iter().find(|(name, _)| name == "id")?;
+            return self
+                .has(id, Structural::Equatable, env)
+                .then(|| ".id".into());
+        }
+        let mut ways = Vec::new();
+        for (name, ty) in parts {
+            let way = self.way_to_id(ty, false, env);
+            ways.extend(way.map(|way| format!(".{name}{way}")));
+        }
+        (ways.len() == 1).then(|| ways.remove(0))
+    }
+
+    /// Whether a value is only a number, a text, a day or a time, or one of a few names.
+    fn is_simple(&self, ty: TyId) -> bool {
+        match self.kind(self.underlying(ty)) {
+            Ty::Int(_) | Ty::Str | Ty::Char => true,
+            Ty::Struct(of, _) => {
+                let of = &self.program.structs[*of];
+                self.project.is_std(of.span.file) && matches!(of.name.as_str(), "Date" | "Time")
+            }
+            Ty::Enum(of, _) => self.is_plain_enum(*of),
+            _ => false,
+        }
+    }
+
+    /// What to do where nothing in the items can be the key.
+    fn no_key(&self, of: &Loop) -> String {
+        if let Some((name, ty)) = of.names.last()
+            && *name != Symbol::EMPTY
+            && let Ty::Struct(id, _) = self.kind(*ty)
+            && !self.project.is_std(self.program.structs[*id].span.file)
+        {
+            let shown = self.program.structs[*id].name;
+            return format!(
+                "give `{shown}` an `id` that stays the same when the rest changes, and write `key {name}.id`"
+            );
+        }
+        "write `key` and something that is different for each item".into()
     }
 }

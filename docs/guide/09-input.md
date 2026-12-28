@@ -83,7 +83,7 @@ component PageSlider {
   property page: int
   property pages: int
   event page_change(page: int)
-  computed part = 1x * (float(page) / float(pages))
+  computed part = Ratio.of(page, pages)
 
   func go(to: int) { page_change(to.clamp(1, pages)) }
 
@@ -121,7 +121,56 @@ export component App {
 
 One view has the **focus**, and gets what is typed. Tab goes to the next one, in the order of your program. Everything with an `on click` can have the focus, and reacts to Enter and Space. A link reacts to Enter only, as in a browser, where Space scrolls the page. In `on click(p)`, `p.kind` says what pressed: `.mouse`, `.touch`, `.pen`, `.keyboard`, or `.assistive` for a screen reader.
 
-`on key(k)` gets each key. `k.is(.right)` asks for a key by its name, and `k.shortcut("s")` for Command+S on a Mac and Control+S elsewhere. For the arrow to the next thing in a line, ask `k.leads_on(direction)`: where lines begin on the right, as in Arabic, that is Left. The handler of the view with the focus is asked first, then those of the views around it. The first one that gives `true` has used the key. Only if none has does the key do what it usually does: type a letter, press the button, go to the next field.
+`on key(k)` gets each key. `k.is(.right)` asks for a key by its name, and `k.shortcut("s")` for Command+S on a Mac and Control+S elsewhere. With Shift it is another shortcut: `k.shortcut("z", shift: true)`. For the arrow to the next thing in a line, ask `k.leads_on(direction)`: where lines begin on the right, as in Arabic, that is Left. The handler of the view with the focus is asked first, then those of the views around it. The first one that gives `true` has used the key. Only if none has does the key do what it usually does: type a letter, press the button, go to the next field.
+
+Mostly a handler is for some keys only. Then say which with `if`, as many times as you like. If the condition holds, the key is used, and there is no `true` to forget. If it doesn't, the next handler is asked:
+
+```mosaic
+export component Counter {
+  state at = 0
+  Box(
+    focusable: true,
+    on key(k) if k.is(.escape) => at = 0,
+    on key(k) if let step = way(k) => at += step,
+  ) { "$at" }
+  func way(k: Key) -> int? = if k.is(.up) { 1 } else if k.is(.down) { -1 } else { none }
+}
+```
+
+A key that is held repeats. If something should go on for as long as a key is down, begin it in `on key` and end it in `on key_up`. The view that used the key gets `key_up` when the key is let go, and also when the window or the view loses the keyboard before that, so nothing goes on forever:
+
+```mosaic
+export component Horn {
+  state is_loud = false
+  Column(focusable: true, on key(k) => blow(k), on key_up(_) => is_loud = false) {
+    if is_loud { "Toot!" } else { "Hold Space" }
+  }
+  func blow(k: Key) -> bool {
+    if !k.is(.space) { return false }
+    is_loud = true
+    return true
+  }
+}
+```
+
+A game should also pause when nobody plays it. `window.active` says whether the window has the keyboard, and `window.visible` whether it can be seen: it isn't minimized, and not in a tab or an app in the background. Both work wherever `self.width` does, and in services:
+
+```mosaic
+export component Game {
+  state is_paused = false
+  watch window.active {
+    if !window.active { is_paused = true }
+  }
+  Column(gap: space.md) {
+    Text(if is_paused { "Paused" } else { "Run!" })
+    if is_paused {
+      Button(on click => is_paused = false) { "Go on" }
+    }
+  }
+}
+```
+
+On a phone, `window.visible` becomes false before the system stops your app. So a `watch` is the place to put into `storage` what shouldn't be lost. In a test, `view.hide()` and `view.show()` do what a person does who goes to another app and comes back.
 
 If nothing has the focus, the outermost view of the program gets the keys. So that is the place for shortcuts of the whole program:
 
@@ -166,7 +215,7 @@ export component App {
 
 ![Three titles below each other, the first one on a blue ground, and a small gray line about keys](book-keys.png)
 
-- A handler around a field gets a letter before it is typed. If it answers `true` to `k.text == "b"`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
+- `k.types("b")` asks for a letter alone, without Command or Control. A handler around a field gets a letter before it is typed. If it answers `true` to `k.types("b")`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
 - A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.
 - `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus and tabs of the library do that.
 - `focus.to("name")` moves the focus to the view with `id: "name"`: to the first field with a mistake, or to what comes after such a button. `focus` is a service: write `consume focus` in the component, as in [the next chapter](10-shared-state.md).

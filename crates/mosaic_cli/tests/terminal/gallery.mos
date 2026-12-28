@@ -354,6 +354,7 @@ component Rows {
       Button(use Danger, icon: .trash, on click => photo = "trash") { "Delete" }
     }
     RowList(
+      label: "People",
       items: people,
       key: p => p.name,
       name: p => p.name,
@@ -370,6 +371,7 @@ component Rows {
       }
     }
     TileList(
+      label: "Names",
       items: names,
       key: n => n,
       name: n => n,

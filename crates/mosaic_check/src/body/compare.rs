@@ -21,16 +21,19 @@ impl<'a> Body<'_, 'a> {
         a: &'a ast::Expr,
         b: &'a ast::Expr,
     ) -> Option<(Expr, Expr)> {
-        let (left, right) = match (self.is_flexible(a), self.is_flexible(b)) {
+        let a_flexible = self.is_flexible(a) || self.lacks_type(a, None);
+        let b_flexible = self.is_flexible(b) || self.lacks_type(b, None);
+        let mut parts = self.parts_begin();
+        let (left, right) = match (a_flexible, b_flexible) {
             (true, false) => {
-                let right = self.value(b, None);
-                let left = self.beside(a, right.ty);
+                let right = self.ordered(&mut parts, b.span, |s| s.value(b, None));
+                let left = self.ordered(&mut parts, a.span, |s| s.beside(a, right.ty));
                 (left, right)
             }
             (false, true) => {
-                let left = self.value(a, None);
+                let left = self.ordered(&mut parts, a.span, |s| s.value(a, None));
                 let reported = self.c.diagnostics.len();
-                let right = self.beside(b, left.ty);
+                let right = self.ordered(&mut parts, b.span, |s| s.beside(b, left.ty));
                 self.is_named_key(op, (left.ty, a), b, reported);
                 (left, right)
             }
@@ -44,24 +47,27 @@ impl<'a> Body<'_, 'a> {
             }
             // `(x, y) == point` and `["a"] == names`
             (false, false) if is_written(a) && !is_written(b) => {
-                let right = self.value(b, None);
+                let right = self.ordered(&mut parts, b.span, |s| s.value(b, None));
                 let want = self.c.shape_of(a, right.ty).then_some(right.ty);
-                (self.value(a, want), right)
+                let left = self.ordered(&mut parts, a.span, |s| s.value(a, want));
+                (left, right)
             }
             (false, false) if is_written(b) => {
-                let left = self.value(a, None);
+                let left = self.ordered(&mut parts, a.span, |s| s.value(a, None));
                 let want = self.c.shape_of(b, left.ty).then_some(left.ty);
-                let right = self.value(b, want);
+                let right = self.ordered(&mut parts, b.span, |s| s.value(b, want));
                 (left, right)
             }
             (false, false) => {
-                let left = self.value(a, None);
+                let left = self.ordered(&mut parts, a.span, |s| s.value(a, None));
                 let is_narrow =
                     is_float_literal(b) && self.c.underlying(left.ty) == TypeTable::FLOAT32;
-                let right = self.value(b, is_narrow.then_some(TypeTable::FLOAT32));
+                let want = is_narrow.then_some(TypeTable::FLOAT32);
+                let right = self.ordered(&mut parts, b.span, |s| s.value(b, want));
                 (left, right)
             }
         };
+        self.parts_end(&parts);
         if self.c.has_error(left.ty) || self.c.has_error(right.ty) {
             return None;
         }
@@ -81,10 +87,16 @@ impl<'a> Body<'_, 'a> {
             self.not_alike(op, &left, &right, a, b);
             return None;
         };
-        let left = self.below_optional(left, ty);
-        let left = self.convert(left, ty, a.span);
-        let right = self.below_optional(right, ty);
-        Some((left, self.convert(right, ty, b.span)))
+        let left = self.part_again(&mut parts, a.span, |s| {
+            let left = s.below_optional(left, ty);
+            s.convert(left, ty, a.span)
+        });
+        let right = self.part_again(&mut parts, b.span, |s| {
+            let right = s.below_optional(right, ty);
+            s.convert(right, ty, b.span)
+        });
+        self.parts_end(&parts);
+        Some((left, right))
     }
 
     /// A flexible side of a comparison, beside a value of a type.
@@ -339,8 +351,8 @@ impl<'a> Body<'_, 'a> {
         )
     }
 
-    /// `a.since(b) >= 0s` for `a >= b`: values without an order, and a function that gives what is between two of them. Its name
-    /// says that it is less than nothing for the earlier one.
+    /// `a - b >= 0s` for `a >= b`: values without an order, and a `-` that gives how much is between two of them. A function whose
+    /// name says that it is less than nothing for the earlier one does the same.
     fn by_what_is_between(
         &mut self,
         op: Op,
@@ -350,6 +362,12 @@ impl<'a> Body<'_, 'a> {
     ) -> Option<Diagnostic> {
         if self.c.is_comparable(ty, &self.env) {
             return None;
+        }
+        if let Some(between) = self.with_sign(ty, Op::Sub, ty, span)
+            && let Some(zero) = self.nothing_of(between)
+        {
+            let instead = format!("{} {} {zero}", self.signed(a, Op::Sub, b), op.text());
+            return Some(self.between(ty, span, instead, &zero));
         }
         let names = self.c.member_names(ty, true, Written::Dotted, &self.env);
         let mut names = names.into_iter();
@@ -362,27 +380,38 @@ impl<'a> Body<'_, 'a> {
             return None;
         };
         let sig = self.c.sig(func);
-        let ret = self.c.underlying(sig.ret);
-        let zero = match self.c.kind(ret) {
-            _ if sig.params.len() != 1 || sig.params[0].ty != ty => return None,
-            Ty::Dim(_) if ret == TypeTable::DURATION => "0s".to_owned(),
-            Ty::Dim(_) => unit_word(ret).replace('1', "0"),
-            Ty::Int(_) => "0".to_owned(),
-            Ty::Float => "0.0".to_owned(),
-            _ => return None,
-        };
+        if sig.params.len() != 1 || sig.params[0].ty != ty {
+            return None;
+        }
+        let zero = self.nothing_of(sig.ret)?;
         let earlier = match &b.kind {
             ast::ExprKind::Paren(inner) => inner.span,
             _ => b.span,
         };
         let between = format!("{}.{name}({})", self.object_of(a), self.c.text(earlier));
         let instead = format!("{between} {} {zero}", op.text());
+        Some(self.between(ty, span, instead, &zero))
+    }
+
+    fn between(&self, ty: TyId, span: Span, instead: String, zero: &str) -> Diagnostic {
         let title = match instead.len() {
             ..=40 => format!("write `{instead}`"),
             _ => format!("compare what is between them with `{zero}`"),
         };
         let diagnostic = self.no_order(ty, span);
-        Some(diagnostic.fix(FixStatus::Likely, title, span, instead))
+        diagnostic.fix(FixStatus::Likely, title, span, instead)
+    }
+
+    /// `0s` for a `Duration`, and the same for other numbers.
+    fn nothing_of(&self, ty: TyId) -> Option<String> {
+        let ty = self.c.underlying(ty);
+        Some(match self.c.kind(ty) {
+            Ty::Dim(_) if ty == TypeTable::DURATION => "0s".to_owned(),
+            Ty::Dim(_) => unit_word(ty).replace('1', "0"),
+            Ty::Int(_) => "0".to_owned(),
+            Ty::Float => "0.0".to_owned(),
+            _ => return None,
+        })
     }
 
     /// `<` and the others, for two values of the same type that has an order.

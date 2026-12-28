@@ -520,6 +520,36 @@ impl Small {
         out: &mut Vec<Attr>,
     ) {
         use PropId as P;
+        if let "offset_x" | "offset_y" = name {
+            let (length, part) = match name {
+                "offset_x" => (P::OffsetX, P::OffsetXPart),
+                _ => (P::OffsetY, P::OffsetYPart),
+            };
+            let positive = match &value.kind {
+                E::Unary(_, inner) => inner,
+                _ => value,
+            };
+            let set: Vec<(PropId, &ast::Expr)> = match &positive.kind {
+                E::Number(ast::Number {
+                    unit: Some(ast::Unit::Percent),
+                    ..
+                }) => vec![(part, value)],
+                // `Offset(4px, 100%)`
+                E::Call(call) => {
+                    let args = call.args.iter().flatten().map(|arg| match &arg.kind {
+                        ast::ArgKind::Value { value, .. } => value,
+                        other => panic!("an `Offset` with {other:?}"),
+                    });
+                    [length, part].into_iter().zip(args).collect()
+                }
+                _ => vec![(length, value)],
+            };
+            for (prop, value) in set {
+                let value = self.value_for(prop, value, comp, block);
+                out.push(Attr { prop, value });
+            }
+            return;
+        }
         let props: &[PropId] = match name {
             "pad" => &[P::PadTop, P::PadEnd, P::PadBottom, P::PadStart],
             "pad_x" => &[P::PadStart, P::PadEnd],

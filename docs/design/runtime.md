@@ -12,11 +12,14 @@ A program at run time is a tree of **instances**. Each has a component from the 
 - A **scope** is a chain of `provide`d contexts and services. An instance uses the scope of the place where it is created; a block passed to another component uses the scope of the place where it is *shown*, so `provide` inside a component reaches components among the children it was given. Code always uses the services of the instance it is written in. Services provided at one level (`with { a, b }`) see each other; an implementation of a service that uses the same service gets the one outside of it; a circle is the error `service.cycle`.
 - A **service instance** is made when first needed: a default implementation once per program, in the outermost scope; a provided one once per `provide` instance, and removed with it. Its functions run in it. One of the whole program takes its place in the tree when it is complete: after the services that it uses, and before the windows. Its `watch`es behave like those of a component, and its `mount`s run with those of the components, before them, in the frame after it was made.
 
-**Creating** an instance: (1) properties are set; (2) contexts and service cells are connected; (3) `state` cells get their first values in declaration order; (4) `async computed` cells start, in declaration order; (5) the root block is made: `let`s, then
-views from first to last, each completely before the next; (6) `watch`es remember their current value. `mount` and `appear` wait until after layout.
+**Creating** an instance: (1) properties are set; (2) contexts and service cells are connected; (3) `state` cells get their first values in declaration order; (4) `async computed` cells are `loading`; (5) the root block is made: `let`s, then
+views from first to last, each completely before the next; (6) `watch`es remember their current value. The calls of its `async computed` cells start in the step for them in the turn. `mount` and `appear` wait until after layout.
 
-**Removing** an instance, or a block instance. If an `if`, `match`, `for` or slot removes it, the code of `exit` of the views in it runs once more first, in tree order, with the cells as they are now. Properties aren't set again for it, so they have their last values. Then: contents last to first and before the thing itself; for each instance its tasks are cancelled, newest first, then `disappear` is sent for its nodes that handle it, then `defer`s of a finished `mount` run. Nodes leave the scene at once
-as far as the program is concerned; the scene shows an `exit` transition from what it last painted.
+**Removing** an instance, or a block instance. If an `if`, `match`, `for` or slot removes it, the code of `exit` of the views in it runs once more first, in tree order, with the cells as they are now. Properties aren't set again for it, so they have their last values. Then everything in it is gone at once, as far as the program is concerned; the scene shows an `exit` transition from what it last painted.
+
+**Ending** what was removed. This waits until the views are up to date. What was removed first ends first, and in it, contents last to first and before the thing itself: for each instance its tasks are cancelled, newest first, then `disappear` is sent for its nodes that handle it, then `defer`s of a finished `mount` run.
+
+So **no code that can change a cell runs while views are updated**. A block shows what its condition says, from its first view to its last, and a proof such as `if left < 10 { Few(left: left) }` holds for all of it.
 
 ## 2 Cells
 
@@ -29,7 +32,7 @@ as far as the program is concerned; the scene shows an `exit` transition from wh
 | `Context`, `Service` | follows the provider's cell |
 | `Item`, `Bound`, `SlotParam` | set by whoever makes or updates the block instance |
 | `SelfWidth`, `SelfHeight` | size last given to the root node. Before the first layout they are **unknown**: they read as the window's size, and views that depend on them wait (see below) |
-| `Environment` | `window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`; what the user speaks (`locale` without a `provide`); how often the fonts have changed (`fonts`, for `Font.measure`); `storage.problem` |
+| `Environment` | `window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`; whether somebody looks at the window (`window.visible`, `window.active`), or at any window for a service; what the user speaks (`locale` without a `provide`); how often the fonts have changed (`fonts`, for `Font.measure`); `storage.problem` |
 
 "Differs" is structural inequality for equatable types, except that NaN is the same as itself, 0.0 and -0.0 differ, and the order of maps and sets counts. Values that contain functions or views always differ.
 
@@ -46,14 +49,15 @@ A **turn** has one cause: an event sent by the scene, a timer, a finished operat
 turn(cause):
   run cause                                  # until it returns or waits
   repeat, at most 100 times ("turn.endless" stops the program):
+    end what was removed, in the order in which it was
     while the ready queue is not empty: resume its first task
     start every watch whose value differs from the one it remembers      # instances in tree order, then declaration order; it remembers first, then cancels its old run;
-    start every async computed whose inputs differ                        # the previous run is cancelled first
+    start every async computed that is new, or whose inputs differ        # the previous run is cancelled first
     if nothing was started: update views (section 4)
     if nothing was started and nothing changed since: stop
 ```
 
-A handler for one scene event is one turn. Turns never nest: what the scene, a timer or the platform reports during a turn is a later turn. Closing a window is a turn of its own. When the program ends, each window that is left gets one, from the last to the first, and then all services of the program together get one, in which they are removed from the last to the first.
+A handler for one scene event is one turn. Turns never nest: what the scene, a timer or the platform reports during a turn is a later turn. Closing a window is a turn of its own. When the program ends, each window that is left gets one, from the last to the first, and then all services of the program together get one, in which they are removed from the last to the first, and each ends before the next is removed.
 
 Several turns may pass before a **frame**:
 
@@ -161,7 +165,7 @@ pub trait Host {
 
 A host may change the scene in all of these that give it one, but must not call `frame` or `input` there. [The README of the scene](../../crates/mosaic_scene/README.md) says how a frame goes, and what the code relies on.
 
-Events reach the program from the node outward to the root of the window or `Layer`. `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel` and `drop` are given to the innermost node that listens. `pointer_*`, `focus`, `blur` and `key` go to every listening node from the inside out; `key` stops when
+Events reach the program from the node outward to the root of the window or `Layer`. `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel` and `drop` are given to the innermost node that listens. `pointer_*`, `focus`, `blur` and `key` go to every listening node from the inside out; `key` stops when `key_up` goes only to the node whose `key` handler used the key: the scene remembers it, and lets go early when keys no longer get there.
 used. `hover` goes to each node entered or left. Input that nothing uses does what the platform would: a wheel scrolls, Tab moves the focus, Space and Enter press the focused control, Enter alone follows a link, arrows move in a focus group.
 
 Chapters 12 (text) and 13 (input) of the specification (`spec/src/chapters/`) have the exact rules for hit testing, focus, gestures, dragging, layers and text fields, and chapter 9 for motion. They win over this summary.

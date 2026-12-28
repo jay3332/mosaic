@@ -7,6 +7,16 @@ export component Spacer {
   Box(fill: true, hidden: true)
 }
 
+/// Leads on to another place in the program as soon as it is shown, and shows nothing itself. It is for old addresses:
+/// `route "/start" => Redirect(to: "/")`. Nobody comes back to the old address with `router.back()`.
+export component Redirect {
+  /// Where it leads, such as `/menu`.
+  property to: string
+  consume router
+  mount { router.replace(to) }
+  Box(width: 0px, height: 0px, hidden: true)
+}
+
 /// A hairline between things. `Divider(label: "or")` has a word in its middle.
 export component Divider {
   /// `.horizontal` separates what is above and below. Use `.vertical` in a `Row`.
@@ -61,7 +71,7 @@ context link_color: Color? = none
 export component Link {
   /// The words to press. They say where it leads, also when they are read alone.
   property text: Words
-  /// A route of the app such as `/settings`, or an address with `https:`, `mailto:` or `tel:`.
+  /// A route of the app such as `/settings`, a part of this page such as `#prices`, where `prices` is the `id` of a view, or an address with `https:`, `mailto:` or `tel:`.
   property href: string
   /// What happens if there isn't enough room, as in a `Text`.
   property overflow: Overflow = .wrap
@@ -86,7 +96,7 @@ export component Link {
     when hovered && !disabled { set underline = true },
     when pressed && !disabled { set opacity = 70% },
     when disabled { set opacity = 50%; set cursor = .not_allowed },
-    on click => click(),
+    on click,
   )
 }
 
@@ -475,7 +485,7 @@ export component CardButton {
       set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 1px, color: color.accent)])
     },
     when disabled { set opacity = 50%; set shadow = .off; set cursor = .not_allowed },
-    on click => click(),
+    on click,
   ) { children }
 }
 

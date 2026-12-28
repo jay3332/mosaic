@@ -392,6 +392,14 @@ impl Lower {
         {
             return make(ExprKind::Convert(Conversion::Wrap, Box::new(made)), want);
         }
+        // A length where an `Offset` is wanted
+        if want.is_some()
+            && want == self.types.get(&"Offset".into()).copied()
+            && want != Some(made.ty)
+        {
+            let part = make(ExprKind::Const(Const::Float(0.0)), self.named("Ratio"));
+            return make(ExprKind::Struct(vec![made, part]), self.named("Offset"));
+        }
         made
     }
 
@@ -434,6 +442,11 @@ impl Lower {
             }
             ast::ExprKind::Implied(name) => {
                 let ty = want.unwrap_or_else(|| panic!("a type for .{}", name.name));
+                if let Ty::Struct(id, _) = self.kind(ty) {
+                    let of = self.b.program.structs[id].name;
+                    let value = self.consts[&(of, name.name)].clone();
+                    return self.expr(&mut Env::new(None, T::VOID), &value, Some(ty));
+                }
                 make(
                     ExprKind::Variant(self.case_number(ty, name.name), Vec::new()),
                     ty,
@@ -728,8 +741,11 @@ impl Lower {
             if let Some(token) = self.token(object, name) {
                 return token;
             }
-            // A case of an enum
+            // A constant or a case of a type
             if let Some(ty) = self.types.get(&object).copied() {
+                if let Some(value) = self.consts.get(&(object, name)).cloned() {
+                    return self.expr(&mut Env::new(None, T::VOID), &value, Some(ty));
+                }
                 return make(
                     ExprKind::Variant(self.case_number(ty, name), Vec::new()),
                     ty,

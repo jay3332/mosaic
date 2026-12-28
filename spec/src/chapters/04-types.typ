@@ -218,7 +218,7 @@ A `ByteSize` counts whole bytes. `+`, `-`, `%` and unary `-` work and stop like 
 
 #stop-rule("int.overflow")[The result of `+`, `-`, `*`, `/` or unary `-` isn't in the range of an integer type, or that of a computation with a `ByteSize` isn't a number of bytes in the range of `int64`.]
 
-*Lost rests.* `int / int` is a whole number: `2 / 3` is 0. Where a number with a fraction is needed, that is nearly always a mistake. So a quotient of integers isn't converted to `float`, `float32` or `Ratio`, and neither is a sum, a difference, a product or a negative of integers with such a quotient in it. `float(done) / float(count)` divides with a fraction, and `float(done) / float(count) * 1x` is the share. `float(i / columns)` says that the whole number is meant.
+*Lost rests.* `int / int` is a whole number: `2 / 3` is 0. Where a number with a fraction is needed, that is nearly always a mistake. So a quotient of integers isn't converted to `float`, `float32` or `Ratio`, and neither is a sum, a difference, a product or a negative of integers with such a quotient in it. `float(done) / float(count)` divides with a fraction, and `Ratio.of(done, count)` is the share. It is 0% where the quotient isn't a finite number, as for a `count` of 0. `float(i / columns)` says that the whole number is meant.
 This is not about quotients of literals, which are computed exactly (`let half: float = 1 / 2`), and not about dimensions: `row_height * (i / columns)` is right.
 
 #error-rule("type.whole_division")[A quotient of integers that has lost its rest, by itself or in a sum, a difference, a product or a negative of integers, is an operand beside a `float` or `float32`, or stands where a `float`, a `float32` or a `Ratio` is expected. A percentage such as `done * 100 / count` in place of a `Ratio` is #code-ref("type.mismatch").]
@@ -437,6 +437,8 @@ A number that no `int` holds is outside of every list, like any other that is to
 
 #stop-rule("list.index")[`xs[i]`, `insert` or `remove` is used with a position that the list doesn't have. For `insert` the count is allowed too.]
 
+#error-rule("list.negative", severity: "warning")[A position is a negative literal, as in `xs[-1]`. No list and no text has it.]
+
 The other functions of these types are written in Mosaic.
 
 *Ranges.* `a..b` and `a..<b` on integers are lists: the whole numbers from $a$ to $b$ in order, without $b$ for `..<`. They are empty if $a > b$. After `in` they are something else: a test, or a loop that doesn't need a list (#sec("expressions-operators"), #sec("statements-loops")).
@@ -531,7 +533,7 @@ A case with a payload is used like a function, one without like a constant: `Ste
 If no case of an enum has a payload, the enum also has `E.cases`, the `List<E>` of its cases in the order of their declarations, and each value has `name`, the name of its case as a `string`.
 Such an enum can't have a case or another member with the name `cases`.
 
-*Numbers.* Cases without a payload can have whole numbers: #box[`enum Message: uint8 { case hello = 1, case bye = 2 }`]. The type behind the name of the enum is that of the numbers, and without it they are of the type `int`. Such an enum has two members more:
+*Numbers.* Cases without a payload can have whole numbers: #box[`enum Message: uint8 { case hello = 1, case bye = 2 }`]. The type behind the name of the enum is that of the numbers, and without it they are of the type `int`. It is an integer type, a name for one, or a refinement type of one, which all numbers must fit. Such an enum has two members more:
 
 - `m.number` is the number of the case.
 - `E.from(n)` takes an `int64`, and gives the case with this number as an `E?`, or `none` if there is none.
@@ -566,18 +568,27 @@ Type arguments that are written are used. Otherwise they are inferred from the c
 
 *Flexible arguments.* These have no type of their own, or take on another easily: integer literals and arithmetic made only of them, also with operators on bits, `none`, `[]`, `[:]`, and implied members such as `.done`. An `if`, a `match`, a tuple and a collection are flexible if all their branches or items are.
 
+*Expressions without a type.* Some expressions have no type by themselves, so something else has to say it. They are flexible, too:
+
+- `none`, `[]`, `[:]`, and implied members;
+- a tuple with such a part, a list or set with only such items, a map with only such keys or only such values, and an `if` or `match` whose branches are all such expressions;
+- the call of a generic function, struct or case by its name, as in `Input(held: [.left])`, if its result has a type parameter that isn't written and that nothing in the call says. An argument says the type parameters in the type of its parameter if it has a type by itself. A lambda says those in its written types, and those of its result once everything that it takes is known. A default says nothing. What follows from a trait counts as said. A case without a payload, as in `Opt.nothing`, is like a call without arguments.
+
+What the type of its place says already doesn't count as missing: `.some(3)` has a type where an `Opt<A>` is expected, also if `A` is still unknown. So whether an expression has a type is known from how it is written, and from the heads of what it calls.
+
 *What follows from a trait.* Let $X$ be a type parameter with the bound $B#code("<")Q_1, …, Q_k#code(">")$, where $X$ is known. If the type of $X$ has the trait $B$ with exactly one list of type arguments $A_1, …, A_k$, then $Q_1 tilde.equiv A_1, …, Q_k tilde.equiv A_k$. What an unknown gets in this way replaces what arguments or $E$ said about it, because no other type has the bound, and the arguments for it are checked against the new type. Only a written type argument stays. This is repeated until nothing changes, at most once for each type parameter.
 
 #algorithm("Infer a call", takes: [a function with the type parameters $X_1 … X_n$, arguments, and perhaps an expected type $E$], gives: [types for $X_1 … X_n$ and the result type])[
   + Match the arguments to the parameters (#sec("expressions-calls")).
   + If $E$ is known, take away its `?` if the result type isn't an optional, and take the base of a refinement type. If the result type isn't just one of the $X_i$, and has the same head as $E$, unify the two. If that fails, forget what it found.
-  + Go through the arguments from first to last, leaving out lambdas and flexible ones. Let $P$ be the type of the parameter, with what is known put in.
+  + Go through the arguments from first to last, leaving out lambdas and flexible ones. Let $P$ be the type of the parameter, with what is known put in, and what follows from it by traits.
     + If $P$ has no unknowns, check $e arrow.l.double P$.
     + If $P$ is an unknown $X$, find $e => A$ and note $A$ for $X$. Float literals wait until all others are noted, and are flexible if those are `float32`s (#sec("types-join")).
+    + If $P$ has an unknown that can follow from the trait of another type parameter, the argument waits with the flexible ones.
     + Otherwise find $e => A$. Unify $P$ and $A$. If $P$ is an optional and $A$ isn't, unify what is below the `?` instead. If $A$ is a refinement type and that fails, try its base.
   + For each $X$ with notes, $X$ is the join of the noted types (#sec("types-join")). Find what follows from traits.
   + If $E$ is known and the result type is one of the $X_i$, still unknown, then $X_i$ is what step 2 has left of $E$.
-  + Go through the flexible arguments in the same way as in step 3. An unknown $X$ gets the type that the argument has by itself, if it has one: `int` for a literal. Find what follows from traits.
+  + Go through the flexible arguments in the same way as in step 3, first through those that have a type by themselves. An unknown $X$ gets the type that the argument has by itself: `int` for a literal. Then take, again and again, the first of the others that has a type with what is known by now, and at the end those for which that never happens. Find what follows from traits. Those whose parameter names an unknown that can follow from the trait of another type parameter, such as `List<T.Item>`, come after all others, once what follows from the traits is found again.
   + Go through the lambdas from first to last. Every type of a parameter must be known by now, or written in the lambda. If the result type in $P$ is known, check the body against it. Otherwise find the type of the body (#sec("expressions-lambdas")) and unify. At the end, find what follows from traits.
   + If an unknown is left, or a check failed, the call is an error. Check the bounds.
   + The result is the result type with everything put in. It is converted to $E$ like any other type.
@@ -597,6 +608,18 @@ const e = [3, 1].fold([], (sum, x) => sum.concat([x]))       // error type.unkno
 
 #example[
 ```mosaic
+struct Input<A: Equatable> { held: List<A> = [] }
+enum Move { case left, case right }
+func count<A: Equatable>(first: A, inputs: List<Input<A>>) -> int = inputs.count
+const n = count(Move.right, [Input(held: [.left]), Input()])
+```
+Nothing in `Input(held: [.left])` says what its `A` is, and nothing in `Input()`, so the list has no type by itself. It waits until `Move.right` has given `A` = `Move`, and is then checked against `List<Input<Move>>`.
+```mosaic-part
+const input = Input(held: [.left])                           // error type.unknown
+```]
+
+#example[
+```mosaic
 trait Puzzle<P> { func size() -> P }
 struct Net { width: int }
 extend Net: Puzzle<int> { func size() -> int = width }
@@ -607,6 +630,8 @@ func net() -> string = shown(Net(width: 5), n => "$n columns")
 The argument gives `S` = `Net`. `Puzzle<int>` is the only `Puzzle` that `Net` has, so `P` is `int`, and the lambda takes an `int`.
 ]
 
+What a trait says about its types is found in this way, too: with `S: Source<Item = T>`, `T` is what the type of `S` gives for `Item`. An argument whose parameter has the type `S.Item` never says what `S` is, because several types can give the same `Item`.
+
 The type arguments of a generic struct, enum or component are found in the same way, with the fields, the payload or the properties as parameters, and so are those of a generic function that is used as a value, from the expected type.
 A type that is written, as in `let g: Game<int, Net>`, lists all its type arguments.
 For a function of a value, the type parameters of its type are known from the value before the dot.
@@ -616,7 +641,7 @@ For a function of a value, the type parameters of its type are known from the va
 Where several expressions make one value and no type is expected, their types are _joined_: branches of `if` and `match`, items of a collection, the `return`s of a lambda, and arguments for the same type parameter.
 
 #algorithm("Join", takes: [the types of expressions, from first to last], gives: [one type])[
-  + Leave out `never`, and set flexible expressions aside. If nothing is left, each flexible expression that has a type gives it.
+  + Leave out `never`, and set flexible expressions aside. If nothing is left, the first flexible expression that has a type by itself gives it.
   + If float literals such as `0.5` and `-1.5` are left, and at least one other expression, and all of the others are a `float32` or a `float32?`, set the literals aside as well.
   + If all types are the same, that is the join.
   + If they are the same after replacing refinement types by their bases, that is the join.
@@ -631,35 +656,96 @@ So `min(x, 0.5)` is a `float32` if `x` is one, as `x * 0.5` is. Nothing else is 
 
 == Traits <types-traits>
 
-A #term[trait] is a set of functions that a type can have.
+A #term[trait] is a set of functions, constants and types that a type can have.
 
 ```mosaic
 trait Shape {
+  const sides: int
   func area() -> float
   func is_larger(than: Self) -> bool = area() > than.area()
 }
 
 struct Square { side: float }
-extend Square: Shape { func area() -> float = side * side }
+extend Square: Shape {
+  const sides = 4
+  func area() -> float = side * side
+}
 ```
 
-- `Self` is the type that has the trait. A function with a body is a default, for types that don't write their own.
-- `extend T: A { … }` gives the type `T` the trait `A`. It has every function of the trait that has no default, with the same parameters, labels, result and `needs`, and nothing else. Its type parameters can't have bounds that those of the trait don't have.
+- `Self` is the type that has the trait, and has the trait itself. A function with a body is a default, for types that don't write their own, and so is a constant with a value.
+- `extend T: A { … }` gives the type `T` the trait `A`. It has every type of the trait that has no default, every constant that has no value there, and every function that has no body, with the same parameters, labels, result and `needs`, and nothing else. A sign that the type has already is left out (#sec("declarations-signs")). Its type parameters can't have bounds that those of the trait don't have.
 - `extend<X: B> List<X>: A { … }` gives it to every such type whose arguments have the bounds.
-- A trait has no types of its own. What differs between its implementations is a type parameter of the trait: `trait Puzzle<P>`.
-- A trait isn't a type. It can stand only after `:` in a bound or an `extend`.
-- The functions of a trait are used like others: `square.area()`, and on types and type parameters `T.zero()` for a `static` one.
+- A constant has the type that the trait says, so the `extend` can leave it out. Its value is a constant expression, worked out for each type that it is used with. In a value that the trait gives, `Self` is that type.
+- A trait isn't a type. It can stand only after `:` in a bound, an `extend` or another trait.
+- The members of a trait are used like others: `square.area()`, and on types and type parameters `T.sides` for a constant and `T.zero()` for a `static` function.
+
+*Traits above.* With `trait Ranked: Named`, a type can have `Ranked` only if it has `Named`, which is given apart. A type parameter with the bound `Ranked` has everything of `Named`, too. In `Ranked`, what comes from `Named` is used with `self.` or `Self.` in front.
 
 *Who may.* An `extend T: A` must be in the package that declares `A` or the package that declares `T`. So no two packages can disagree.
 
-#error-rule("trait.missing_function")[An `extend` with a trait lacks a function of the trait, or has one with another signature, or one that the trait doesn't have.]
+#error-rule("trait.missing_member")[An `extend` with a trait lacks a type, a constant or a function of the trait, or has one with another type or signature, or one that the trait doesn't have.]
 #error-rule("trait.foreign")[A package gives a type a trait, and neither is its own.]
 #error-rule("trait.overlap")[Two `extend`s give the same trait, with the same type arguments of its own, to the same type, or could for some type arguments. No type is a part of itself, so `extend<A> P<A, A>: T` and `extend<A> P<A, List<A>>: T` never do.]
 #error-rule("generic.missing")[A type is used where a trait is needed that it doesn't have.]
 
+#error-rule("trait.cycle")[A trait asks for itself, by a trait above it or a bound of one of its types, or what is given for a type of a trait needs itself.]
+
 *Added functions.* `extend T { … }` adds members to a type of any package. They can have the kinds of members that structs have, except fields and cases.
 #Sec("declarations-extend") says where they can be seen.
 A type may have two functions with the same name if two `extend` blocks have added them and no call fits both: the numbers of arguments that they take don't overlap, or a parameter without a default in one has a label that the other doesn't have. Such a function is always called with that label: a call without it is #code-ref("call.arguments"), also where the other function doesn't fit. So a function that is added somewhere else can make a call an error, but it never changes which function is called.
+
+=== Types that belong to a trait <types-of-traits>
+
+`type X` in a trait asks for a type, and `type X: B` for one that has the trait `B`. Every `extend` with the trait says what it is, with `type X = U`.
+
+```mosaic
+/// Something that gives one item after the other.
+trait Source {
+  type Item
+  mutating func next() -> Item?
+}
+
+struct Countdown { from: int }
+extend Countdown: Source {
+  type Item = int
+  mutating func next() -> int? {
+    if from == 0 { return none }
+    from -= 1
+    return from + 1
+  }
+}
+
+func collect<S: Source>(from: S) -> List<S.Item> {
+  var source = from
+  var all: List<S.Item> = []
+  while let item = source.next() { all.push(item) }
+  return all
+}
+```
+
+- `T.X` is a type if `T` is a type parameter, `Self`, a type without type arguments or another `U.Y`, and exactly one trait of `T` has a type `X`. If `T` is a known type, `T.X` is what its `extend` gives. If a bound of `T` says `X = U`, it is `U`. Otherwise it is only the same type as itself, and has the traits that the trait and the bounds of `T` ask for.
+- `X` alone stands for `Self.X` in the trait and in an `extend` with it. In the `U` of `type X = U`, names mean what they mean outside of the block, and the name of a trait in a bound is never that of a type.
+- In a bound, `<S: Source<Item = int>>` asks for a certain type, and `<S: Source<Item: Hashable>>` for one with a trait. They stand behind the type arguments of the trait, if it has any.
+- A trait that has different operands for the same type has a type for each: with `T: Multiply<float> + Multiply<Rate>`, where `Multiply` has an `Output`, `T.Output` would be two types. A name in the bound tells them apart: `Multiply<Rate, Output = R>`.
+
+*Defaults.* `type X = U` in a trait says what `X` is in an `extend` that doesn't, and `trait A<P = U>` what its type parameter is where the trait stands without it. In such a `U`, `Self` is the type that has the trait, and the type parameters and types in front of it can be named.
+A default says nothing about others: the functions of the trait, and code with a type parameter that has it, only know that `T.X` is a type.
+
+```mosaic
+trait Parted<By = Self> {
+  type Output = Self
+  func /(by: By) -> Output
+}
+
+extend Duration: Parted<float> {}
+extend Duration: Parted { type Output = float }
+func halved<T: Parted<float>>(x: T) -> T.Output = x / 2.0
+```
+
+A type of a trait has no type parameters.
+
+#error-rule("trait.parameter", severity: "warning")[A trait has a type parameter, and a constant or a function that isn't a sign. A type can have such a trait only once, so the type parameter follows from the type.]
+#error-rule("trait.unclear_type")[`T.X` is written, and two traits of `T` have a type `X` that aren't known to be the same.]
 
 === Built-in traits <types-built-in-traits>
 
@@ -678,7 +764,33 @@ These types have the trait without an `extend`:
 A struct with a private field is `Codable` only if its module says so (#sec("declarations-private")). Apart from that, `Equatable`, `Hashable` and `Codable` can't be given with `extend`, because they always mean the same. `Comparable` and `Describable` can, for structs and enums.
 The library itself writes some of the rows above as `extend`s, for example `extend int: Comparable`. That can't be observed: a second one for the same type is the error #code-ref("trait.overlap") in either case.
 For the types in the table, `compare` agrees with `<` of #sec("expressions-operators"). For `float`, `float32` and dimensions it also orders NaN: it is equal to itself and greater than everything else. `false` is less than `true`.
-A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A map whose keys have the type of a type parameter isn't `Codable`, whatever bounds the parameter has, because it can stand for a type that isn't among the keys above. A refinement type has every trait of its base, and may have its own `Describable`.
+A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A map whose keys have the type of a type parameter isn't `Codable`, whatever bounds the parameter has, because it can stand for a type that isn't among the keys above. A refinement type has every trait of its base, except those with functions that give or change a `Self`, and may have its own `Describable`. Where such a trait is needed, its values count as values of the base, and so do the items of a list on which a function is called: `percents.sum()` is an `int`.
+
+*Signs.* The module `std.num` has a trait for each of four signs, for generic code that asks for them, and one for sums. A type has them when an `extend` says so. As with every trait, that `extend` leaves out a sign that the type has (#sec("declarations-signs")). For the types of the library, the traits say what #sec("expressions-operators") says about two values of this type, about a dimension or a vector and a `float`, and about a dimension and a `Ratio`.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Trait][What it asks of a type $T$],
+  [`Add`], [`func +(other: Self) -> Self`],
+  [`Subtract`], [`func -(other: Self) -> Self`],
+  [`Multiply<By = Self>`], [`func *(by: By) -> Output`, with `type Output = Self`],
+  [`Divide<By = Self>`], [`func /(by: By) -> Output`, with `type Output = Self`],
+  [`Summable`], [`Add`, and `const zero: Self`, the sum of nothing],
+)
+
+```mosaic
+import std.num.{Add, Multiply, Subtract}
+
+struct Velocity {
+  x: float
+  y: float
+  func +(other: Velocity) -> Velocity = Velocity(x + other.x, y + other.y)
+}
+extend Velocity: Add {}
+
+/// `by` is the part of the way from `a` to `b`.
+func mixed<T: Add + Subtract + Multiply<float, Output = T>>(a: T, b: T, by: float) -> T = a + (b - a) * by
+```
 
 `extend T: Comparable` should describe a total order that agrees with `==`. Nothing checks this. `sorted_with` and the others give the result that their source defines, whatever `compare` does.
 
@@ -699,15 +811,15 @@ A type with type parameters, such as `Pair<A, B>`, has a trait of the first thre
 - a tuple with at least one part, and a struct with at least one field and none that is `private`: its parts or fields, in the order of the declaration, with nothing between them;
 - `T[n]` with an $n$ above 0, of such a type: its items in order.
 
-No other type has it, also no other refinement type, and no `extend` outside of the standard library can give it to one: that is the error #code-ref("trait.overlap"). `decode<T>(b, order: o)` gives `ok` with the value for which `encode` gives $b$, and an `error` if there is none. The numbers of the bytes of a NaN are the exception: all of them give NaN.
-#error-rule("binary.type")[A type without a fixed size in bytes is used where a type parameter needs `Binary`.]
+A type of which a value would take more than 2147483647 bytes doesn't have it. No other type has it either, also no other refinement type, and no `extend` outside of the standard library can give it to one: that is the error #code-ref("trait.overlap"). `decode<T>(b, order: o)` gives `ok` with the value for which `encode` gives $b$, and an `error` if there is none. The numbers of the bytes of a NaN are the exception: all of them give NaN.
+#error-rule("binary.type")[A type without a fixed size in bytes, or with one above 2147483647, is used where a type parameter needs `Binary`. That a type made from type parameters is too large may be reported where the program is built.]
 
 *JSON.* `json.encode(v)` gives this text, and `json.decode<T>(s)` reads it:
 
 #table(
   columns: (auto, 1fr),
   table.header[Type][JSON],
-  [`bool`, integers, floats], [`true` or `false`; the number as in an interpolation. `encode` writes NaN and infinities as `null`; `decode` reads `null` as NaN],
+  [`bool`, integers, floats], [`true` or `false`; the number as in an interpolation. `encode` writes NaN and infinities as `null`, which `decode` doesn't take for a number],
   [`Duration`, `px`, `fr`, `deg`, `Ratio`, `ByteSize`], [the number that is stored: milliseconds, and `0.5` for `50%`],
   [`char`, `string`, `Color`], [a string; for a color the one that `hex()` gives],
   [`T?`], [`null`, or the value. A present `none` in a `T??` is `null` as well, so it is read as `none`],
@@ -768,6 +880,7 @@ An error gives the first problem in the order of the text. `path` leads there, w
 - The base may be any type, also another refinement type. A refinement type can't have type parameters.
 - Everything that works on the base works on the refinement type, and the result has the type that it has for the base: `p + 1` is an `int`.
 - `Percent.from(e)` has the type `Percent?`. `e` fits the base; the result is `none` if the condition doesn't hold, also if it stops.
+- If the condition is a range of numbers with constant ends that belong to it, and some value fits, `Percent.clamp(e)` has the type `Percent` and is the value in the range that is nearest to `e`. For NaN it is the upper end if there is one, and otherwise the lower one.
 
 A value goes from the base to the refinement type without a word where the condition is _proved_, as below. A constant expression proves it by its value.
 
@@ -782,11 +895,11 @@ A #term[fact] is a condition that holds whenever a place in the program is reach
 + Inside the first block of `if c`, the arm after a guard `c`, the body of `while c`, and to the right of `c &&`: `c`. In the `else` block, to the right of `c ||`, and after an `if c { … }` whose block always leaves: `!c`. `a && b` gives both facts, `!(a || b)` both negations.
 + After `let x = e`: `x == e`, if `e` is pure. For a `var` or a state, the same after an assignment.
 + For a name whose type is a refinement type: its condition. For the parts of a refined value: the same with the part.
-+ In `for i in a..b`: `i >= a` and `i <= b`; with `..<`, `i < b`. In `for (i, x) in xs.enumerated()`: `i >= 0` and `i < xs.count`.
++ In `for i in a..b`: `i >= a` and `i <= b`; with `..<`, `i < b`. In `for (i, x) in xs.enumerated()`: `i >= 0` and `i < xs.count`. Here `a`, `b` and `xs` have the values from before the loop.
 + In a branch chosen by `is` or a pattern with literals or ranges: what the pattern says about the numbers in it.
 + `xs.count >= 0` for every list, set, map and text.
 
-A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop or quantifier that does either. If the variable is a state, it also ends at every call that has effects, and at `await`.
+A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop or quantifier that does either. If the variable is a state, it also ends at every call that has effects, and at `await`, and at the start of the body of a loop with one of these. For a field, this counts only for the field: `stock.sold += 1` ends the facts that mention `stock` as a whole, `stock.sold`, or a part of that, and those that mention `stock.left` still hold. An assignment to an item, and a mutating function, change the whole list, map or value that they are called on. What a `defer` does, it does at the end of its block. The parts of an expression count one after the other as they are written, arguments too: in `n > 0 && take(&n) > 1`, the second part ends the fact of the first, and in `f(xs.pop(), xs.count)`, a fact about `xs` holds in the first argument and not in the second. An assignment such as `t[t[0]] = 1` gives no fact, because it can change its own position.
 
 === What follows <types-entailment>
 
@@ -795,8 +908,8 @@ A condition is proved if it follows from the facts in linear arithmetic, with wh
 - `&&`, `||`, `!`, comparisons, `==` on `bool`, and `if` with branches of a number type or `bool` have their meaning.
 - `+`, `-`, unary `-`, `*` by a constant, `/` and `%` by a constant other than 0, `min`, `max`, `clamp`, `abs` on integers have their exact meaning. Because these stop when a result is out of range, the result is also known to be in the range of its type.
 - Names bound by `let` stand for their expressions as long as nothing in these has changed.
-- A comparison of a `float` or a dimension with a constant has its meaning for numbers and is `false` for NaN. `min`, `max` and `clamp` on them have theirs. Every other computation with them gives an unknown value.
-- Any other pure expression is an unknown value of its type. The same expression with the same operands, where no variable in it has been assigned in between, is the same unknown.
+- A comparison of a `float` or a dimension with a constant has its meaning for numbers and is `false` for NaN. Computations with constants alone give what they give in the program, so 0 and -0 are told apart. `min`, `max` and `clamp` on them have theirs. Every other computation with them gives an unknown value.
+- Any other pure expression is an unknown value of its type. The same expression with the same operands, where no variable in it has been assigned in between, is the same unknown. The same expression means the same functions, not only the same names. The call of a function value may read every state, so it is the same unknown only as long as no state may have changed. Each call of a foreign function that isn't `pure` is another unknown.
 
 This question can always be decided, so all implementations accept the same programs.
 
@@ -823,7 +936,7 @@ What is true for another reason, for example by a product of two variables or th
 `T[n]` is the refinement type `List<T> where self.count == n`, the same one wherever it is written with the same `T` and `n`. In `T[m][n]`, `m` lists have `n` items each.
 
 - `n` is written as a whole number from 0 to 2147483647. `T` mentions no type parameter.
-- For the question whether a condition follows, `count` of a list literal is the number of its items, `count` of `List.filled(k, x)` is `k`, and `count` of `xs.map(f)`, `xs.reversed()`, `xs.sorted()`, `xs.sorted(by: f)` and `xs.enumerated()` is `xs.count`.
+- For the question whether a condition follows, `count` of a list literal is the number of its items, `count` of `List.filled(k, x)` is `max(k, 0)`, and `count` of `xs.map(f)`, `xs.reversed()`, `xs.sorted()`, `xs.sorted(by: f)` and `xs.enumerated()` is `xs.count`.
 - In a place, `xs[i] = e`, `xs[i] += e` and changes of a part of `xs[i]` are allowed, and so is `xs.swap(i, j)`, although `xs` has a refinement type: they keep the count. This holds for `T[n]` itself, and not for a type that has another condition on top of it.
 
 #error-rule("type.fixed")[The number isn't a whole number in this range, or the type of the items mentions a type parameter.]
@@ -888,6 +1001,7 @@ $Gamma tack A arrow.r.squiggly B$ is decided by the first of these steps that ap
   [`int`, `List<Extent>`], [`Tracks`], [`.count(v)` #h(0.4em) `.list(v)`],
   [`int`], [`ColumnSpan`], [`.count(v)`],
   [`px`], [`Insets`, `Corners`], [`.all(v)`],
+  [`px` #h(0.4em) `Ratio`], [`Offset`], [`Offset(length: v)` #h(0.4em) `Offset(part: v)`],
   [`Color`], [`Paint`, `Border`], [`.solid(v)` #h(0.4em) `Border(v)`, which is 1px wide],
   [`Motion`], [`Motions`], [`Motions(v)`, the same for all parts],
   [`bool`], [`Tristate`], [`.on` or `.off`],

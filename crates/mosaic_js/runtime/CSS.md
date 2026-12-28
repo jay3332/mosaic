@@ -46,20 +46,20 @@ The first line that fits decides. The classes of css-mapping.md are the same wha
 |---|---|
 | `TextInput`, `Image`, `Icon`, `draw`, `platform`, `layout` | Those of css-mapping.md |
 | `Layer` | `<dialog>` with `modal`, otherwise `<div popover=manual>`. The runtime makes a popover of the `<dialog>` too |
-| `href` that is constant and not empty, or can be so | `<a href>`; `<div role=link tabindex=0>` if there is another link in it |
+| `href` that is constant and not empty, or can be so | `<a href>`, with `role` where the program computes it or says another one, and with `tabindex=0` where it can be a button instead; `<div role=link tabindex=0>` if there is something in it that can have the focus |
 | the role `.button`; or a handler for `click` and no role, or one of `.checkbox .switch .radio .tab .option .menu_item .combo_box .tree_item` | `<button>`, with `role` for all but the first two. Only if there is nothing in it that can have the focus or be clicked, and no `Layer` except one with `hover_only`; otherwise `<div tabindex=0 role=…>`, which the runtime clicks for Enter and Space |
 | a handler for `click` and any other role | its element from below, with `tabindex=0` |
 | `disabled` that isn't on one of the above, with something inside that can have the focus | `<fieldset disabled>`, with `role` |
-| `role: .heading` | `<h1>` to `<h6>` by a constant `level` (2 if there is none), otherwise `<div role=heading aria-level>` |
+| `role: .heading` | `<h1>` to `<h6>` by a constant `level` (2 if there is none), otherwise `<div role=heading aria-level>`. A component that hands a property on as the level has a copy for each level that a call writes down |
 | `role: .list` whose children all have the role `.list_item`, and those children | `<ul>` and `<li>`, otherwise `role=list` and `role=listitem` |
-| `role: .main`, `.navigation`, `.aside`, `.article`, `.region`, `.search` | `<main>`, `<nav>`, `<aside>`, `<article>`, `<section>`, `<search>` |
+| `role: .main`, `.navigation`, `.aside`, `.article`, `.region`, `.search` | `<main>`, `<nav>`, `<aside>`, `<article>`, `<section>`, `<search>`. In an app without `.main`, the outermost view gets it, or what stands beside its `.banner` and `.footer` |
 | `Text`, inside `<button>`, `<h1>`–`<h6>` or a `<p>` | `<span>` |
 | `Text` | `<p>` |
 | `Span` | `<span>`, or `<a>`, or `<span role=button tabindex=0>` with a handler for `click`; just text if it has no argument besides `text` |
 | everything else, inside `<button>` or a heading | `<span>` |
 | everything else | `<div>` |
 
-The other roles are attributes: `.text` nothing, `.image` `img`, `.text_field` `textbox` (nothing on `<input>`), `.search_field` `searchbox` (or `type=search`), `.radio_group` `radiogroup`, `.stepper` `spinbutton`, `.progress` `progressbar`, `.list_box` `listbox`, `.tree_item` `treeitem`,
+`.table` is `grid` where a `focus_group` lets the arrow keys go through it, and otherwise `table`. The other roles are attributes: `.text` nothing, `.image` `img`, `.text_field` `textbox` (nothing on `<input>`), `.search_field` `searchbox` (or `type=search`), `.radio_group` `radiogroup`, `.stepper` `spinbutton`, `.progress` `progressbar`, `.list_box` `listbox`, `.tree_item` `treeitem`,
 `.table_row` `row`, `.column_header` `columnheader`, `.tab_list` `tablist`, `.tab_panel` `tabpanel`, `.menu_bar` `menubar`, `.menu_item` `menuitem`, or `menuitemcheckbox` while `checked` isn't `.unset`, `.alert_dialog` `alertdialog`, `.banner` `banner`, `.footer` `contentinfo`, and the rest by their name. `<header>` and `<footer>` aren't used: what they mean depends on where they are.
 
 A role that needs a certain element around it (`row`, `option`, `tab`, …) keeps `role` even if that isn't there.
@@ -75,7 +75,7 @@ A `Text` can do without an element of its own if it is the only child of a `Box`
 | `Image` | `source` → `src`; `label` → `alt`, empty for `.decorative`; `fit` → `object-fit: cover contain fill none`. Without it a picture covers, and browsers don't begin with that, so the sheet has `img{object-fit:cover}`. In a program with `image.pixels`, `n0 = showPicture(n0, source, label)` instead, because pixels are shown on a `<canvas>`, which takes the place of the `<img>` with its class and style. If the image is two elements, all of these are on the `<img>`, with corners as the view has them inside of its border |
 | `Icon` | `<path d>` in something of the class `icon` with `fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round`, which an `<svg>` in the view inherits, or `fill:currentColor` if `stroke` is 0. `aria-hidden=true` without a `label`, otherwise `role=img`. One without a size has `--icon`, `width` and `height` of `1lh`, a line of the font around it. `mirror` → [css-mapping.md](../../../docs/design/css-mapping.md#text-and-its-directions) |
 | `Column` with `lazy` | `eachLazy` |
-| `Scroll` | `on scroll` → `onScroll(n, f)`, `stick_to_end` → `stickToEnd(n)`, where `n` is *what scrolls*, the element with `Sy` or `Sx`, and not the view if that is another one. `overflow-anchor: none` on it: when something above changes its height, the position stays, as the specification says. Browsers would change it so that what is on the screen stays. `eachLazy` sets it itself |
+| `Scroll` | `on change` → `onScroll(n, f)`, `stick_to_end` → `stickToEnd(n)`, `position` → `placeScroll(n)([goal, x, y, name, align])`, where `n` is *what scrolls*, the element with `Sy` or `Sx`, and not the view if that is another one. `overflow-anchor: none` on it: when something above changes its height, the position stays, as the specification says. Browsers would change it so that what is on the screen stays. `eachLazy` sets it itself |
 | `Layer` | `<div popover=manual>` → `openLayer`, or `<dialog>` with `modal` → `openModal`; `anchor`, `gap`, `dismiss` are its arguments. The runtime sets `--aw` and `--ah` where css-mapping.md wants them. `scrim` → `--scrim`, which `::backdrop` inherits. `hover_only` → `hint`, and `pointer-events: none` |
 | `draw` | `drawing(canvas, …)`. The picture is as large as the content box |
 | `layout` | `arranging`, which also writes `grid-template-columns` |

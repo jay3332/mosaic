@@ -138,6 +138,7 @@ fn structs_are_the_same_in_c() {
         opacity
     );
     same!(out, abi::Opt<abi::Motions>, "mos_opt_motions", value, has);
+    same!(out, abi::Offset, "mos_offset", length, part);
     same!(
         out,
         abi::Transition,
@@ -218,7 +219,10 @@ fn structs_are_the_same_in_c() {
         "mos_scroll_position",
         offset,
         viewport,
-        content
+        content,
+        goal,
+        name,
+        align
     );
     same!(
         out,
@@ -245,6 +249,18 @@ fn structs_are_the_same_in_c() {
     );
     same!(out, abi::Handler, "mos_handler", event, call);
     same!(out, abi::PathCommand, "mos_path_command", tag, points);
+    same!(out, abi::Opt<abi::Rect>, "mos_opt_rect", value, has);
+    same!(
+        out,
+        abi::Sprite,
+        "mos_sprite",
+        rect,
+        part,
+        mirrored,
+        rotate,
+        opacity,
+        tint
+    );
     same!(
         out,
         abi::Stroke,
@@ -367,7 +383,11 @@ fn structs_are_the_same_in_c() {
         reduced_motion,
         right_to_left,
         theme,
-        can_hover
+        can_hover,
+        fonts,
+        storage_problem,
+        visible,
+        active
     );
     numbers(out);
 

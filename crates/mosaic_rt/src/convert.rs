@@ -196,8 +196,10 @@ pub(crate) fn wants_motion(t: &abi::Transition) -> bool {
 pub(crate) unsafe fn transition(t: &abi::Transition, usual: scene::Motion) -> scene::Transition {
     scene::Transition {
         opacity: t.opacity as f32,
-        offset_x: t.offset_x as f32,
-        offset_y: t.offset_y as f32,
+        offset_x: t.offset_x.length as f32,
+        offset_y: t.offset_y.length as f32,
+        offset_x_part: t.offset_x.part as f32,
+        offset_y_part: t.offset_y.part as f32,
         scale: t.scale as f32,
         rotate: t.rotate as f32,
         collapse: t.collapse,
@@ -304,6 +306,23 @@ pub(crate) unsafe fn stroke(s: &abi::Stroke) -> scene::Stroke {
             .collect(),
         dash_offset: s.dash_offset as f32,
     }
+}
+
+/// The items of a `List<Sprite>`
+///
+/// # Safety
+/// See [`font`].
+pub(crate) unsafe fn sprites(list: *const List<abi::Sprite>) -> Vec<scene::Sprite> {
+    let sprite = |s: &abi::Sprite| scene::Sprite {
+        rect: rect(&s.rect),
+        part: s.part.get().map(rect),
+        mirrored: s.mirrored,
+        rotate: s.rotate as f32,
+        opacity: s.opacity as f32,
+        tint: s.tint,
+    };
+    // SAFETY: the caller promises it.
+    unsafe { List::items(list) }.iter().map(sprite).collect()
 }
 
 /// The commands of a `Path`

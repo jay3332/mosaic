@@ -171,6 +171,20 @@ pub unsafe extern "C" fn mos_money_digits(currency: TextRef) -> i32 {
     Locale::money_digits(unsafe { borrow(currency) }) as i32
 }
 
+/// How many milliseconds the clocks of a place such as `Europe/Vienna` are ahead of UTC at a moment. NAN if the system doesn't know the place.
+///
+/// # Safety
+/// `zone` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_zone_offset(zone: TextRef, at: f64) -> f64 {
+    // SAFETY: the caller promises it.
+    let zone = unsafe { borrow(zone) };
+    #[cfg(all(target_family = "wasm", feature = "runtime"))]
+    return crate::front::web::zone_offset(zone, at);
+    #[cfg(not(all(target_family = "wasm", feature = "runtime")))]
+    mosaic_locale::zones::offset(zone, at).unwrap_or(f64::NAN)
+}
+
 /// The tag of the locale that somebody has set in the system, or of the nearest one that the program has.
 ///
 /// # Safety

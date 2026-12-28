@@ -423,8 +423,14 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         ));
     }
 
-    /// `on disappear` of a layer, for when its node is taken away.
-    pub(super) fn disappear(&mut self, t: &mut Text<'v, 'c, 'p>, layer: &LayerPiece<'p>) {
+    /// `on disappear` of a layer whose node was taken away. If it `waits`, this is written where the node is taken away in a pass over the views, which
+    /// runs no code of the program.
+    pub(super) fn disappear(
+        &mut self,
+        t: &mut Text<'v, 'c, 'p>,
+        layer: &LayerPiece<'p>,
+        waits: bool,
+    ) {
         let Some(wait) = &layer.wait else { return };
         let var = self.frame().var();
         let call = layer.handler(EventId::Disappear).map(|handler| {
@@ -432,6 +438,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             self.handler(t, &layer.name, &handler, EventId::Disappear)
         });
         t.line(&match call {
+            Some(call) if waits => {
+                format!("if (mos_appeared(&{var}->{wait})) mos_ending((mos_frame *){var}, {call});")
+            }
             Some(call) => format!("if (mos_appeared(&{var}->{wait})) {call}({var}, NULL);"),
             None => format!("mos_appeared(&{var}->{wait});"),
         });

@@ -67,6 +67,9 @@ typedef uint32_t mos_at;
 // allocator needs no headers of its own. Blocks are aligned for `double` and pointers.
 
 void *mos_alloc(size_t size); // never null: stops the program when there is no memory
+// A block of zeros for something large, which every thread can make, also where the core has only one. Null when there is no memory, and in tests
+// that count blocks. `mos_free` takes it back, on the thread of the program.
+void *mos_alloc_aside(size_t size);
 void *mos_realloc(void *block, size_t old_size, size_t size);
 void mos_free(void *block, size_t size);
 
@@ -75,13 +78,59 @@ void mos_free(void *block, size_t size);
 
 #define MOS_STATIC UINT32_MAX
 
+#if defined(MOS_THREADS)
+// For programs with several threads. A block belongs to one thread, which counts as below, until `mos_mark` marks it. From then on any thread
+// can have owners of it, they count with atomics, and nobody changes the block, not even an only owner. What a marked block reaches is marked
+// too, or static. Counts up to 2^31 are possible, also without a mark.
+#if !defined(__GNUC__) && !defined(__clang__)
+#error "MOS_THREADS needs the atomics of GCC or Clang"
+#endif
+#define MOS_PER_THREAD _Thread_local
+#define MOS_MARKED (UINT32_C(1) << 31)
+
+MOS_INLINE uint32_t mos_owners(const void *block) { return __atomic_load_n((const uint32_t *)block, __ATOMIC_RELAXED); }
+
+MOS_INLINE void mos_keep(const void *block) {
+  uint32_t *owners = (uint32_t *)block, n = mos_owners(block);
+  if (MOS_LIKELY(n < MOS_MARKED)) __atomic_store_n(owners, n + 1, __ATOMIC_RELAXED);
+#if defined(MOS_WRONG_COUNTS) // for the test that has to fail
+  else if (n != MOS_STATIC) __atomic_store_n(owners, n + 1, __ATOMIC_RELAXED);
+#else
+  else if (n != MOS_STATIC) __atomic_fetch_add(owners, 1, __ATOMIC_RELAXED);
+#endif
+}
+bool mos_left_marked(uint32_t *owners); // for a block that is marked or static
+MOS_INLINE bool mos_left(const void *block) {
+  uint32_t *owners = (uint32_t *)block, n = mos_owners(block);
+  if (MOS_LIKELY(n - 2 < MOS_MARKED - 2)) {
+    __atomic_store_n(owners, n - 1, __ATOMIC_RELAXED);
+    return false;
+  }
+  return n == 1 || mos_left_marked(owners);
+}
+
+// Marks a block, before another thread gets to know it. True if it wasn't marked or static, and the caller has to mark what is in it.
+MOS_INLINE bool mos_mark(const void *block) {
+  uint32_t n = mos_owners(block);
+  if (n >= MOS_MARKED) return false;
+  __atomic_store_n((uint32_t *)block, n | MOS_MARKED, __ATOMIC_RELAXED);
+  return true;
+}
+
+// The thread that called `mos_start`.
+extern MOS_PER_THREAD bool mos_is_main;
+
+// Gives the free blocks of a thread to the others. A thread calls it before it ends or rests, and can go on afterwards.
+void mos_thread_ends(void);
+#else
+#define MOS_PER_THREAD
+
+MOS_INLINE uint32_t mos_owners(const void *block) { return *(const uint32_t *)block; }
+
 // Adds an owner.
 MOS_INLINE void mos_keep(const void *block) {
   uint32_t *owners = (uint32_t *)block, n = *owners;
   if (n != MOS_STATIC) *owners = n + 1;
-}
-MOS_INLINE void mos_keep_some(const void *block) {
-  if (block) mos_keep(block);
 }
 // Takes an owner away. True when it was the last one, and the caller must free the block.
 MOS_INLINE bool mos_left(const void *block) {
@@ -92,6 +141,20 @@ MOS_INLINE bool mos_left(const void *block) {
   }
   return n == 1;
 }
+#endif
+
+MOS_INLINE void mos_keep_some(const void *block) {
+  if (block) mos_keep(block);
+}
+// Whether the caller, who is an owner, is the only one and may change the block.
+MOS_INLINE bool mos_is_only(const void *block) { return mos_owners(block) == 1; }
+
+// Gives up an owner of a block that had others a moment ago, and was copied for that reason. With threads they can have gone since then.
+#if defined(MOS_THREADS)
+#define mos_others_have(block, how, free) (mos_left(block) ? free(block, how) : (void)0)
+#else
+#define mos_others_have(block, how, free) (mos_left(block) ? MOS_UNREACHABLE() : (void)0)
+#endif
 
 // How a list, map or box handles what is in it: the size, and functions that add or remove an owner for `count` neighbors.
 // Without functions the bytes are all there is.
@@ -175,7 +238,7 @@ void mos_free_deep(void *block, const void *how, mos_freeing *free);
   /* What is in it, to change, after making the slot its only owner. */ \
   MOS_INLINE T *Name##_change(Name *slot) { \
     Name b = *slot; \
-    if (b->owners != 1) { \
+    if (!mos_is_only(b)) { \
       T##_keep(&b->value); \
       *slot = Name##_new(&b->value); \
       Name##_drop(b); \
@@ -202,7 +265,8 @@ MOS_NORETURN MOS_COLD void mos_stop_counts(uint32_t first, uint32_t other, mos_a
 // may be used, with some room left for itself; without it nothing is checked. In WebAssembly this is the stack in memory, which starts at `__stack_low`
 // and is for arrays and what has an address: the engine keeps the rest and stops the program itself. Link with `--stack-first`, because otherwise
 // calls that are too deep and not checked write over the data of the program.
-extern const char *mos_stack_end;
+extern MOS_PER_THREAD const char *mos_stack_end;
+void mos_stack_ends(const char *end); // says it for the thread that calls
 #if defined(__GNUC__) || defined(__clang__)
 #define MOS_CHECK_DEPTH(at) \
   do { \
@@ -224,7 +288,18 @@ extern const char *mos_stack_end;
   MOS_LOCAL bool Name(T x) { return condition(x); }
 #else
 #include <setjmp.h>
-extern jmp_buf *mos_trying; // where a stop goes on; null when it ends the program
+#if defined(MOS_THREADS)
+// A stop on another thread is kept, and the program stops when the work arrives.
+typedef struct mos_stop_kept {
+  jmp_buf goal;
+  const char *code;
+  char *message; // made with malloc
+  size_t bytes;
+  mos_at at;
+} mos_stop_kept;
+extern MOS_PER_THREAD mos_stop_kept *mos_stop_keeps; // null where a stop ends the program
+#endif
+extern MOS_PER_THREAD jmp_buf *mos_trying; // where a stop goes on; null when it ends the program
 #define MOS_TRY(Name, T, condition) \
   MOS_LOCAL bool Name(T x) { \
     jmp_buf here, *outer = mos_trying; \

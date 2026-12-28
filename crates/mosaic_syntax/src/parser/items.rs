@@ -89,6 +89,7 @@ impl Parser<'_> {
             || matches!(self.tok.kind, T::Semi | T::Eof | T::RBrace)
             || self.starts_item()
             || self.at_func()
+            || self.at(T::AtSign) && self.is_annotation()
         {
             return;
         }
@@ -123,7 +124,9 @@ impl Parser<'_> {
             | T::Trait
             | T::Extend => true,
             T::Async => next.kind == T::Func,
-            T::Test | T::Kernel => name_follows || (next.kind == T::Str && !next.newline_before),
+            T::Test | T::Kernel | T::Extern => {
+                name_follows || (next.kind == T::Str && !next.newline_before)
+            }
             T::Component
             | T::Template
             | T::Theme
@@ -133,7 +136,6 @@ impl Parser<'_> {
             | T::Draw
             | T::Gesture
             | T::Platform
-            | T::Extern
             | T::Explore
             | T::App
             | T::Type => name_follows,
@@ -300,7 +302,9 @@ impl Parser<'_> {
             T::Draw if declares || exported => ItemKind::Draw(self.primitive("draw")),
             T::Gesture if declares || exported => ItemKind::Gesture(self.gesture()),
             T::Platform if declares || exported => ItemKind::Platform(self.platform()),
-            T::Extern if declares || exported => ItemKind::Extern(self.external()),
+            T::Extern if declares || exported || same_line && self.nth(1) == T::Str => {
+                ItemKind::Extern(self.external())
+            }
             T::Kernel if declares || exported => ItemKind::Kernel(self.kernel()),
             T::Test
                 if declares
@@ -669,23 +673,22 @@ impl Parser<'_> {
         }
     }
 
-    /// `context c: T = e`
+    /// `context c: T = e` or `context c: T`
     fn context(&mut self) -> Context {
         self.bump();
         let name = self.name("`context`", Case::Snake, "context");
-        let binding = self.binding(name, "`context`");
-        let ty = binding.ty.unwrap_or_else(|| {
-            self.untyped("a context", name, Some(&binding.value));
+        let ty = self.type_note();
+        let has_value = matches!(self.tok.kind, T::Eq | T::FatArrow | T::LBrace);
+        let default = (has_value || name.name.is_empty())
+            .then(|| self.initial(name, None, "`context`").value);
+        let ty = ty.unwrap_or_else(|| {
+            self.untyped("a context", name, default.as_ref());
             crate::ast::Type {
                 span: name.span.at_end(),
                 kind: crate::ast::TypeKind::Error,
             }
         });
-        Context {
-            name,
-            ty,
-            default: binding.value,
-        }
+        Context { name, ty, default }
     }
 
     /// `test "name" with { … } { … }`

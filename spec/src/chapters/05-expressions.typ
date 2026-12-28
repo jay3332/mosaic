@@ -49,6 +49,9 @@ What the parameters of a lambda are depends on what is done with it. There the c
 
 `markdown.files<T>(folder, at: f)` is a list with the files of a folder and of those below it that end with `.md`, sorted like `asset.names`. `T` is what stands in the head of each, between two lines `---` at its top, and holds no type parameter. A value without quotes there is what `T` wants: a number, a boolean or a text.
 
+#error-rule("markdown.html", severity: "warning")[A text that `markdown.files` reads has HTML outside of code: a name that HTML has, between `<` and `>`, or a comment `<!--`. `Markdown` shows it as the text that it is.]
+#error-rule("markdown.unknown", severity: "warning")[A text that `markdown.files` reads has a tag, `::name` or `:::name`, whose name is no literal of the program and none of the five that `markdown.notes` shows.]
+
 #limit("Paths of one call", "200,000 combinations, 2 million rounds")[An implementation finds the paths of a call for up to 200,000 combinations of the values that the names in it can have, if the evaluations for all of them together need at most 2 million calls and rounds of loops.]
 
 #error-rule("asset.constant")[The path of a file isn't known while compiling, or an implementation may give up on finding it.]
@@ -362,7 +365,31 @@ func area(a: Point, b: Point) -> Point = a * b             // error type.operato
 func moved(a: Point) -> Point = a + 4px                    // error type.operator
 ```]
 
-No other struct has operators, and none can be declared.
+*Types of a program.* A struct, an enum or a type parameter has the operators that are declared for it (#sec("declarations-signs")). For `a + b`, and in the same way for `-`, `*`, `/`, `%`, `&`, `|` and `^`, let $A$ and $B$ be the types of the operands, each found by itself, where a refinement type counts as its base:
+
++ If a rule above, or in #sec("expressions-bits"), has the operator for $A$ and $B$, it is that.
++ Otherwise it calls the function of $A$ with this sign whose parameter is a $B$. If there is none, $B$ is a number type or `Ratio`, and exactly one function has a number type as its parameter that $B$ can be converted to, it calls that one.
++ Otherwise, if $A$ is a number type or `Ratio` and the operator is `*` or `+`, it is the previous rule with $A$ and $B$ exchanged: $n #code("*") v$ means $v #code("*") n$. $n$ is still evaluated first.
++ Otherwise it is #code-ref("type.operator").
+
+`-a` and `!a` call the function of the type of `a` with this sign and without a parameter. For a type parameter, the functions are those of its bounds.
+The operands are evaluated once, the left one first, and then the function is called. The type that is expected of the whole plays no part.
+
+A literal without a unit beside such a type has the number type that a function of the other side with this sign takes, if one does. A literal with a fraction is a `float`, or a `float32` if that is what the function takes. A name such as `.append` belongs to the type of the other side. No literal becomes a value of a declared type.
+
+#example[
+```mosaic
+struct Meters {
+  number: float
+  func +(other: Meters) -> Meters = Meters(number + other.number)
+  func *(by: float) -> Meters = Meters(number * by)
+}
+func far(a: Meters) -> Meters = a + 2 * a
+```
+```mosaic-part
+func area(a: Meters) -> Meters = a * a                    // error type.operator
+func more(a: Meters) -> Meters = a + 2                    // error type.operator
+```]
 
 === Bits and shifts <expressions-bits>
 
@@ -383,7 +410,7 @@ No other struct has operators, and none can be declared.
   $Gamma tack a code("==") b => code("bool")$,
 )
 
-In words: the two sides must have a common type, and its values must be comparable. The join (#sec("types-join")) lets an `int?` meet an `int`, and a refinement type its base. Also, a `Ratio` may meet a `float`. If one side is a flexible expression, the type of the other is expected for it: `step == .done`, `.done == step`, `n == 3`. The left side is still evaluated first. A list, a map or a tuple that is written out takes on the type of the other side in the same way, if that is a list or a set, a map, or a tuple with as many parts, or an optional one of these. If both sides are written out and not flexible, this is the type of the left one.
+In words: the two sides must have a common type, and its values must be comparable. The join (#sec("types-join")) lets an `int?` meet an `int`, and a refinement type its base. Also, a `Ratio` may meet a `float`. If one side is a flexible expression, the type of the other is expected for it: `step == .done`, `.done == step`, `n == 3`, `input == Input(held: [.left])`. The left side is still evaluated first. A list, a map or a tuple that is written out takes on the type of the other side in the same way, if that is a list or a set, a map, or a tuple with as many parts, or an optional one of these. If both sides are written out and not flexible, this is the type of the left one.
 
 #table(
   columns: (auto, 1fr),
@@ -528,14 +555,15 @@ A lambda is a function without a name. Its value is a function value.
 In words: a lambda fits a function type if its body gives the result type when the parameters have the types of the function type.
 
 - It has exactly as many parameters as the type. `_` stands for one that isn't used.
+- If the type has one parameter, which is a tuple, the lambda can have one parameter for each part of it instead: `xs.enumerated().map((i, x) => "$i: $x")` means `xs.enumerated().map(pair => { let (i, x) = pair; return "$i: $x" })`.
 - A type that is written at a parameter must be the same as the one that is expected.
 - If no function type is expected, every parameter needs a written type, and the result type is found from the body.
 - After `=>`, an expression is the result. A block gives its result with `return`, like the body of a function. If the result type is `View`, a block is a view block (#sec("views-blocks")).
 - If the result type is known to be `void`, the body can have any type, and its value is dropped: `() => count += 1` and `() => list.pop()` both fit `() -> void`.
-- If no result type is known, it is that of the expression after `=>`, or the join of the types after `return` in the block, or `void` if it has none. If the body has a postfix `?` on an optional, outside of inner lambdas, and this type isn't an optional, it becomes one. For `void`, this `?` is the error `try.type`.
+- If no result type is known, it is that of the expression after `=>`, or the join of the types after `return` in the block, or `void` if it has none. If the body has a postfix `?` on an optional, outside of inner lambdas, and this type isn't an optional, it becomes one. It also does if the result type is an optional of something that isn't known, so `x => x` fits a `(int) -> K?` with `K` = `int`. For `void`, this `?` is the error `try.type`.
 - `async` in front makes an `async` function value. A lambda fits an `async` type only with it, and other types only without. There is one short form: where an `async` type is expected, a lambda without `async` whose body is a call of an async function, as in `i => load(i)`, means `async i => await load(i)`.
 
-#error-rule("type.parameters")[A lambda has another number of parameters than the function type that is expected.]
+#error-rule("type.parameters")[A lambda has another number of parameters than the function type that is expected, and than the parts of the one tuple that this function gets.]
 
 *What a lambda captures.* When a lambda is evaluated, it keeps the value that each `let`, `var`, parameter and `self` of a value type has at this moment, if its body mentions the name. Later assignments to the variable don't change that copy, and the body can't assign to it. A `let` among views isn't kept: it is a cell like a computed value (#sec("execution-cells")), and the body reads what it is when it runs.
 Members of the component or service around it aren't captured. The body reads and writes them as they are when it runs.
@@ -692,6 +720,7 @@ A new name never stands for a case, a constant or a variable with this name. So 
 
 #error-rule("match.missing_dot")[A case stands without its dot outside of the case places, where nothing else can be meant: it has parts in parentheses, it stands inside of the pattern after `is`, or it is one of several alternatives with different words.]
 #error-rule("match.new_name", severity: "warning")[A pattern that needn't match every value binds a name, and the enum it is for has a case with this name. Patterns of `for`, and of `let` and `var` without `else`, always match, so nothing is said about them.]
+#error-rule("match.constant", severity: "warning")[A pattern that needn't match every value binds a name that nothing uses, and there is a constant with this name whose type is that of the value.]
 #error-rule("match.unknown_case")[A pattern names a case that the enum doesn't have. This includes a single word at the top of an arm for an enum, so that a misspelled case can't match everything. `_` matches the rest.]
 #error-rule("match.pattern_type")[A pattern can't match any value of the type: a literal of another type, a tuple with another number of parts, a case for something that isn't an enum, or a range of something without an order.]
 #error-rule("match.payload")[A case is given another number of patterns than it has parts. `case failed` without parentheses is right for any number.]

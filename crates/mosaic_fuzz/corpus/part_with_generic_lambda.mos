@@ -1,0 +1,17 @@
+// A part of a list became a constant, though it has a function value from a generic function.
+
+func same<A>(x: A) -> A = x
+enum Tower<Jetty> {
+  case thyme(Jetty)
+  case elm
+  func kiwi2() -> int {
+    match same<List<Set<int>>>(same<List<int>>([]).map(_ => []))[0..<0] {
+      case beech3 => {}
+    }
+    return 1
+  }
+}
+func main() { print("${Tower.thyme(2).kiwi2()}") }
+
+// prints "1"
+// ends

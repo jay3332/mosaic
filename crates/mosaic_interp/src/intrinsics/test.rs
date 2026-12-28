@@ -90,8 +90,14 @@ pub(super) const TABLE: &Table = &[
     ("testview.find", Now(find)),
     ("testview.find_all", Now(find_all)),
     ("testview.has", Now(has)),
+    (
+        "testview.hide",
+        Now(|cx, a| cx.show(window(&a[0]), false).map(|()| Value::Void)),
+    ),
+    ("testview.hold", Now(hold)),
     ("testview.matches_picture", Now(matches_picture)),
     ("testview.press", Now(press)),
+    ("testview.release", Now(release)),
     ("testview.resize", Now(resize)),
     ("testview.restart", Now(restart)),
     (
@@ -100,7 +106,15 @@ pub(super) const TABLE: &Table = &[
     ),
     (
         "testview.shortcut",
-        Now(|cx, a| keys(cx, a, |hands, a| hands.shortcut(a[1].as_str()))),
+        Now(|cx, a| {
+            keys(cx, a, |hands, a| {
+                hands.shortcut(a[1].as_str(), a[2].as_bool())
+            })
+        }),
+    ),
+    (
+        "testview.show",
+        Now(|cx, a| cx.show(window(&a[0]), true).map(|()| Value::Void)),
     ),
     (
         "testview.spoken",
@@ -192,7 +206,7 @@ fn hands(
 fn keys(
     cx: &mut Cx<'_>,
     args: &[Value],
-    f: fn(&mut Hands<'_>, &[Value]) -> Result<(), Trap>,
+    f: impl FnOnce(&mut Hands<'_>, &[Value]) -> Result<(), Trap>,
 ) -> Result<Value, Trap> {
     let window = window(&args[0]);
     f(&mut Hands::new(&mut Rendered { cx, window }), args)?;
@@ -307,19 +321,37 @@ pub(crate) const KEYS: [NamedKey; 30] = {
     ]
 };
 
-fn press(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
-    let named = KEYS[args[1].as_case() as usize];
-    let held = args[2].as_struct();
-    let modifiers = Modifiers {
+/// A key with a name, and what it types.
+fn key(case: &Value) -> (NamedKey, &'static str) {
+    let named = KEYS[case.as_case() as usize];
+    (named, if named == NamedKey::Space { " " } else { "" })
+}
+
+fn modifiers(held: &Value) -> Modifiers {
+    let held = held.as_struct();
+    Modifiers {
         shift: held[0].as_bool(),
         control: held[1].as_bool(),
         alt: held[2].as_bool(),
         meta: held[3].as_bool(),
-    };
-    let window = window(&args[0]);
-    let text = if named == NamedKey::Space { " " } else { "" };
-    Hands::new(&mut Rendered { cx, window }).press(named, text, modifiers)?;
-    Ok(Value::Void)
+    }
+}
+
+fn press(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let (named, text) = key(&args[1]);
+    let modifiers = modifiers(&args[2]);
+    keys(cx, args, |hands, _| hands.press(named, text, modifiers))
+}
+
+fn hold(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let (named, text) = key(&args[1]);
+    let modifiers = modifiers(&args[2]);
+    keys(cx, args, |hands, _| hands.hold(named, text, modifiers))
+}
+
+fn release(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let (named, text) = key(&args[1]);
+    keys(cx, args, |hands, _| hands.release(named, text))
 }
 
 fn resize(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {

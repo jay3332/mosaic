@@ -5,7 +5,8 @@ import { stop } from './stop.js';
 import { placeNodes } from './block.js';
 import { measureShared, freshNodes, playNow } from './motion.js';
 import { layers } from './layer.js';
-import { checkFocus } from './focus.js';
+import { checkFocus, checkKeys } from './focus.js';
+import { checkPresses } from './event.js';
 import { cancel, letGo, ready, resume } from './task.js';
 import { runWatches, runAsyncs } from './watch.js';
 import { sayTitle, titles } from './service.js';
@@ -36,6 +37,7 @@ export const owner = (up, v) => ({
   _watches: undefined,  //?WATCH
   _asyncs: undefined,   //?ASYNC
   _gone: undefined,     //?GONE
+  _undo: undefined,     //?UNDO
   _parked: undefined,   //?PARK
   _memos: undefined,    //?MEMO
   _of: undefined,       //?SLOT
@@ -154,22 +156,32 @@ export const changed = (o, bits) => {
 /** Sends an event of a component to whoever uses it. One that was removed is not heard anymore. */
 export const emit = (o, f, ...args) => o._path < 0 || f?.(...args);
 
-/** Contents last to first and before the thing itself. Leaves nodes alone. */
+/** Contents last to first and before the thing itself. Leaves nodes alone. No code of the program runs here: that is for `endRemoved`. */
 export const kill = o => {
   o._path = -1;
   if (o._in) for (let i = o._in.length; i--;) kill(o._in[i]);
-  if (o._tasks) while (o._tasks.length) cancel(o._tasks.at(-1));        //?TASKS
-  if (o._gone) for (let i = o._gone.length; i--;) o._gone[i]();         //?GONE
-  if (o._parked) while (o._parked.length) cancel(o._parked.pop());      //?PARK
+  if (o._tasks?.length || o._gone || o._parked) now._ended.push(o);     //?ENDS
+  if (o._undo) for (let i = o._undo.length; i--;) o._undo[i]();         //?UNDO
   o._follows?.forEach(f => f._from._subs.delete(f));                    //?SCOPE
   o._sizes?.forEach(check => now._sizes.delete(check));                 //?FIRST
   o._of?._live.delete(o);                                               //?SLOT
 };
-/** Before the owner is removed, `f` runs: for `disappear`. The one added last runs first. */
+/** Runs what the program does when something is removed: when the views are up to date, in the order in which it was removed. */
+export const endRemoved = () => {
+  for (let o; o = now._ended.shift();) {
+    if (o._tasks) while (o._tasks.length) cancel(o._tasks.at(-1));      //?TASKS
+    if (o._gone) for (let i = o._gone.length; i--;) o._gone[i]();       //?GONE
+    if (o._parked) while (o._parked.length) cancel(o._parked.pop());    //?PARK
+  }
+};
+/** After the owner was removed, `f` runs: for `disappear`. The one added last runs first. */
 export const gone = (o, f) => { (o._gone ||= []).push(f) };
+/** `f` runs at once when the owner is removed. It takes back what this runtime has done, and runs no code of the program. */
+export const undo = (o, f) => { (o._undo ||= []).push(f) };
 
 /**
- * The state of the program: how many watches and async computeds were started, whether a turn is running, and turns that have to wait for it to end. `_inner` is
+ * The state of the program: how many watches and async computeds were started, whether a turn is running, and turns that have to wait for it to end. `_ended` was
+ * removed, and its code hasn't run yet. `_inner` is
  * what is being updated, `_at` how far an update of the views has come, `_pass` its number, and `_late` what has changed behind it. `_sizes` are the checks of
  * all that hears of its size, and `_turn` is the number of the turn for them.
  */
@@ -177,6 +189,7 @@ export const now = {
   _starts: 0,           //?SETTLE
   _busy: 0,
   _later: [],
+  _ended: [],           //?ENDS
   _mounts: [],          //?MOUNT
   _first: [],           //?AFTER
   _sizes: new Set,      //?FIRST
@@ -197,10 +210,12 @@ export const endless = () => stop('turn.endless', 'changes cause each other with
 export const settle = () => {
   now._freed = 0;                                     //?UNTIL
   for (let round = 0; top._path || ready.length       //?LOOP
+    || now._ended.length                              //?ENDS
     || letGo()                                        //?UNTIL
   ;) {                                                //?LOOP
     if (round++ === 100) endless();                             //?LOOP
     const starts = now._starts;                       //?SETTLE
+    endRemoved();                                     //?ENDS
     while (ready.length) resume(...ready.shift());    //?TASKS
     while (letGo()) while (ready.length) resume(...ready.shift());   //?UNTIL
     walk(top, WATCHES, runWatches);                   //?WATCH
@@ -269,6 +284,8 @@ export const afterLayout = () => {
     f?.() || auto?.();                                    //?FOCUS
   }                                                       //?FOCUS
   checkFocus();                                           //?FOCUS
+  checkKeys();                                            //?RELEASE
+  checkPresses();                                         //?LOST
 };
 export const nodeOf = ([o, , node]) => node || o._n;
 /** For sorting nodes. The order of the document is that of the tree. */

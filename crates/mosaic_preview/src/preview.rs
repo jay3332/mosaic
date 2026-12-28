@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use mosaic_abi::Cursor;
+use mosaic_abi::{Cursor, Day};
 use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, obj};
 use mosaic_interp::data::Data;
@@ -78,8 +78,20 @@ pub struct Preview {
     is_clear: bool,
     /// What it wants from the system, and nobody has done yet.
     wishes: Vec<Wish>,
-    /// How the clocks here differ from UTC, now and in half a year, and when to look again.
-    offsets: Option<([f64; 2], f64)>,
+    clocks: Option<Clocks>,
+}
+
+/// What the clocks here say.
+#[derive(Clone, Copy)]
+struct Clocks {
+    /// How they differ from UTC, now and in half a year.
+    offsets: [f64; 2],
+    /// The number of the day.
+    day: i64,
+    /// When the next one begins.
+    midnight: f64,
+    /// When to look again.
+    next: f64,
 }
 
 /// What belongs to one window of a program.
@@ -174,7 +186,7 @@ impl Preview {
             has_more: false,
             is_clear: false,
             wishes: Vec::new(),
-            offsets: None,
+            clocks: None,
         };
         preview.begin_anew();
         if let Some(address) = &loaded.address {
@@ -385,8 +397,10 @@ impl Preview {
 
     /// The same in the words of the scene. Gives whether something had a use for it.
     pub fn input(&mut self, mut input: Input) -> bool {
-        if let Input::Pointer { time, .. } | Input::Wheel { time, .. } | Input::Key { time, .. } =
-            &mut input
+        if let Input::Pointer { time, .. }
+        | Input::Wheel { time, .. }
+        | Input::Key { time, .. }
+        | Input::KeyUp { time, .. } = &mut input
         {
             *time -= self.start;
         }
@@ -425,19 +439,26 @@ impl Preview {
         self.settle();
     }
 
-    /// Tells the program when the computer has got to another time zone. Nothing says so by itself, so it is looked for once a second, but only
-    /// when something else happens too.
+    /// Tells the program when the computer has got to another time zone, or to another day. Nothing says so by itself, so it is looked for once a
+    /// second, but only when something else happens too, and at midnight.
     fn follow_clocks(&mut self, now: f64) {
         const HALF_A_YEAR: f64 = 182.0 * 86_400_000.0;
-        if self.offsets.is_some_and(|(_, next)| now < next) {
+        if self.clocks.is_some_and(|clocks| now < clocks.next) {
             return;
         }
         let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
         let at = since_1970.unwrap_or_default().as_secs_f64() * 1000.0;
         // Both, because two places can have the same time in one half of the year only.
         let offsets = [at, at + HALF_A_YEAR].map(mosaic_tui::utc_offset);
-        let before = self.offsets.replace((offsets, now + 1000.0));
-        if before.is_some_and(|(before, _)| before != offsets) {
+        let day = Day::at(at, mosaic_tui::utc_offset);
+        let midnight = now + day.left;
+        let before = self.clocks.replace(Clocks {
+            offsets,
+            day: day.number,
+            midnight,
+            next: midnight.min(now + 1000.0),
+        });
+        if before.is_some_and(|before| before.offsets != offsets || before.day != day.number) {
             self.run(Session::travelled);
             self.paint_all();
         }
@@ -656,7 +677,9 @@ impl Preview {
         }
         let code = self.session.runtime().wake_at();
         let code = code.filter(|_| self.session.stopped().is_none());
-        let next = [self.view().next, code]
+        let clocks = self.clocks.filter(|_| self.session.runtime().uses_clocks());
+        let midnight = clocks.map(|clocks| clocks.midnight);
+        let next = [self.view().next, code, midnight]
             .into_iter()
             .flatten()
             .reduce(f64::min);

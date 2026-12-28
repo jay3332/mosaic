@@ -27,15 +27,18 @@ pub mod externs;
 pub mod flow;
 mod func_value;
 pub mod function;
+mod held;
 mod intrinsic;
 pub mod kernel;
 mod lanes;
 pub(crate) mod locale;
 mod looping;
 mod opened;
+mod parts;
 mod pattern;
 mod place;
 mod platform;
+mod sure;
 pub mod task;
 pub(crate) mod testing;
 mod text;
@@ -161,7 +164,7 @@ pub struct Fun<'c, 'p> {
     indent: usize,
     uses: &'c Uses<'c>,
     locals: &'p IndexVec<LocalId, Local>,
-    flow: Flow,
+    flow: Flow<'p>,
     /// The bits of all locals that change.
     changing: u64,
     ret: TyId,
@@ -189,6 +192,10 @@ pub struct Fun<'c, 'p> {
     borrowed: Vec<(String, Vec<Val>, Vec<TyId>)>,
     /// Lists that a loop around this opened.
     opened: Vec<opened::Opened>,
+    /// How many locals at the start are parameters or captured.
+    given: usize,
+    /// Operations whose checks may be done before the loop that is being written: see `sure.rs`.
+    sure: Option<std::collections::HashSet<*const Expr>>,
     has_defer: bool,
     /// Inside of a `defer`, where a `return` isn't allowed and the scopes around it are being ended.
     ending: bool,
@@ -203,7 +210,7 @@ impl<'c, 'p> Fun<'c, 'p> {
         body: &Expr,
         ret: TyId,
     ) -> Self {
-        let flow = Flow::of(body);
+        let flow = Flow::of(cx.program, body);
         let has_defer = flow.get(body) & flow::DEFERS != 0;
         Self {
             cx,
@@ -234,6 +241,8 @@ impl<'c, 'p> Fun<'c, 'p> {
             on_stack: None,
             borrowed: Vec::new(),
             opened: Vec::new(),
+            given: 0,
+            sure: None,
             has_defer,
             ending: false,
         }
@@ -644,7 +653,11 @@ impl<'c, 'p> Fun<'c, 'p> {
         let ((), aside) = self.inside(|f| f.eval_to(body, &Dest::None));
         self.ending = before.1;
         self.scopes = before.2;
-        self.slots = before.0;
+        // A variable that had given its value away can have a new one now, which ends with its own scope.
+        let after = std::mem::replace(&mut self.slots, before.0);
+        for (slot, after) in self.slots.iter_mut().zip(after) {
+            slot.is_live |= after.is_live;
+        }
         let is_dead = aside.is_dead;
         if aside.declares {
             self.braces("", &aside);
@@ -655,7 +668,8 @@ impl<'c, 'p> Fun<'c, 'p> {
         self.is_dead |= is_dead;
     }
 
-    /// Writes the ends of every scope from the innermost up to, but not including, the one at `depth`.
+    /// Writes the ends of every scope from the innermost up to, but not including, the one at `depth`. What is alive then is only for what is
+    /// written on this way out.
     pub(crate) fn end_until(&mut self, depth: usize) {
         for i in (depth..self.scopes.len()).rev() {
             let ends = self.scopes[i].ends.clone();

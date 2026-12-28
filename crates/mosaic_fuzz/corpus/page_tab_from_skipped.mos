@@ -1,0 +1,22 @@
+// Tab began again at the first stop when a view had the focus that it leaves out.
+
+component App {
+  Column {
+    Column(focus_group: .horizontal) {
+      Box(height: 24px, focusable: true, on focus => print("a focus"))
+      Button(tab_index: -1, on focus => print("n focus"), on click => print("n click")) { "n" }
+      Box(height: 24px, focusable: true, on focus => print("b focus"))
+    }
+    Box(height: 24px, focusable: true, on focus => print("c focus"))
+  }
+}
+test "script" {
+  let view = render App()
+  view.find(.button, "n").click()
+  view.press(.tab)
+}
+
+// prints "n focus"
+// prints "n click"
+// prints "c focus"
+// ends

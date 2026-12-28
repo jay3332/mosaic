@@ -32,6 +32,14 @@ export struct Insets {
   static func xy(x: px, y: px) -> Insets = Insets(top: y, end: x, bottom: y, start: x)
 }
 
+/// How far a view is moved: a length, a part of its own size, or both together. Where one is expected, `8px` and
+/// `-50%` are enough.
+export struct Offset {
+  length: px = 0px
+  /// A part of the view's own width in `offset_x`, and of its height in `offset_y`. `100%` is just beside where it was.
+  part: Ratio = 0%
+}
+
 /// Corner radii. The start is on the left where one writes from left to right, and the end opposite.
 export struct Corners {
   top_start: px = 0px
@@ -375,10 +383,10 @@ export enum Repeat {
 export struct Transition {
   /// How visible it is, as a part of the view's own `opacity`.
   opacity: Ratio = 100%
-  /// How far toward the end it is moved, or toward the start with less than `0px`.
-  offset_x: px = 0px
-  /// How far down it is moved, or up with less than `0px`.
-  offset_y: px = 0px
+  /// How far toward the end it is moved, or toward the start with less than `0px`. `100%` is its own width.
+  offset_x: Offset = 0px
+  /// How far down it is moved, or up with less than `0px`. `100%` is its own height.
+  offset_y: Offset = 0px
   /// How large it is painted, `1.0` being its normal size.
   scale: float = 1.0
   /// How far it is turned, clockwise.
@@ -668,6 +676,10 @@ export enum Anchor {
   case before
   /// At the pointer, as the menu of `on context_menu`. It doesn't follow the pointer.
   case pointer
+  /// The upper left corner of the window.
+  case window_top_start
+  /// The lower left corner of the window.
+  case window_bottom_start
 }
 
 /// What a view is, for screen readers, tests and tools. It changes neither how the view looks nor what it does. The finished
@@ -705,11 +717,12 @@ export enum Role {
   case progress
   /// Shows what was chosen, and opens a `.list_box` to choose something else. `Select` has it.
   case combo_box
-  /// A list to choose from, around `.option`s, as a `ListBox` or a `RowList` that is `selectable`. To read, it is a `.list`.
+  /// A list to choose from, around `.option`s, as in a `Select`. Nothing in an option can be used by itself: rows with buttons in them make a
+  /// `.table`, as in a `RowList` whose rows can be pressed. To read, it is a `.list`.
   case list_box
   /// Something to choose in a `.list_box`: say with `selected` whether it is chosen.
   case option
-  /// Things of one kind, around `.list_item`s. `RowList` has it. One in which something is chosen is a `.list_box`.
+  /// Things of one kind, around `.list_item`s. `RowList` has it, unless its rows can be pressed: then it is a `.table`.
   case list
   /// One thing of a `.list`. Screen readers say which of how many it is.
   case list_item
@@ -717,9 +730,10 @@ export enum Role {
   case tree
   /// A row of a `.tree`: `level` says how deep it is, and `expanded` whether it is open.
   case tree_item
-  /// Values in rows and columns, around `.table_row`s. `Table` has it. A `Grid` that is only a layout needs no role.
+  /// Values in rows and columns, around `.table_row`s, or rows to press with a `focus_group`, which have a single `.cell` or a few. `Table` has it, and
+  /// so have `RowList` and `TileList` where something can be pressed or chosen. A `Grid` that is only a layout needs no role.
   case table
-  /// A row of a `.table`, around `.cell`s or `.column_header`s.
+  /// A row of a `.table`, around `.cell`s or `.column_header`s. One that can be pressed is called by the texts in it if it has no `label`.
   case table_row
   /// One value in a `.table_row`.
   case cell
@@ -910,6 +924,34 @@ extend Theme {
   intrinsic computed dark: Theme
   /// The theme with `look.dark = false`.
   intrinsic computed light: Theme
+}
+
+/// What every program has: a ground, a text, a ring, light and dark. Every theme without a parent extends it.
+export theme Plain {
+  look {
+    /// Dark backgrounds with light text.
+    dark: bool = false
+  }
+  color {
+    /// The background of a window.
+    surface: Color = if look.dark { #0f1216 } else { #fdfdff }
+    /// Text that says no color of its own.
+    text: Color = if look.dark { #eceff3 } else { #151a20 }
+    /// The ring around what has the keyboard.
+    focus: Color = if look.dark { #6ca4ff } else { #2d74e8 }
+  }
+  font {
+    /// Text to read.
+    body: Font = Font("system", size: 16px, line: 24px)
+  }
+  motion {
+    /// Things that change size or place.
+    settle: Motion = spring(stiffness: 420.0, damping: 38.0)
+    /// Things that appear.
+    enter: Motion = ease_out(220ms)
+    /// Things that go away, a little faster.
+    exit: Motion = ease_out(140ms)
+  }
 }
 
 /// A picture.

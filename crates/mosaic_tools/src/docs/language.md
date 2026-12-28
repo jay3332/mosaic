@@ -562,6 +562,8 @@ draw Ring(part: Ratio, tint: Color = #3366cc) {
 
 A shape from an SVG file is the text in the `d` of its `path`: `Path.parse("M4 12h16")`, or `none` if that isn't one.
 
+Many parts of one picture, such as the tiles of a map, are one call: `canvas.sprites(sheet, tiles.map(t => Sprite(t.place, part: t.part)), smooth: false)`.
+
 ## gesture, go
 
 Turns presses into events of its own, for what `on drag` and `on long_press` don't cover. The first `when` is where it starts, and `go` changes the phase. `claim()` takes the press away from everybody else. A view takes it with `use`: `Box(use Swipe(on left => next()))`.
@@ -686,9 +688,9 @@ kernel darken(a: uint8, by: Weight) -> uint8 {
 }
 ```
 
-## extern, pure, out, close
+## extern, pure, out, close, cancel
 
-Calls functions written in C, Rust or JavaScript. The C compiler compares declarations in C with the header. A function has effects unless it is `pure`. In C, `out` marks what comes back through a parameter, and `close:` says how to close a handle.
+Calls functions written in C, Rust or JavaScript. The C compiler compares declarations in C with the header. A function has effects unless it is `pure`. In C, `out` marks what comes back through a parameter, `close:` says how to close a handle, `cancel:` how to end a call that runs, and `keep` that C uses a value after the call.
 
 ```mosaic
 extern js "marked" version "18" {

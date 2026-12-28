@@ -150,6 +150,13 @@ pub enum Input {
         /// Which.
         key: Key,
     },
+    /// A key was let go. Where nobody tells that, send it right after each [`Input::Key`].
+    KeyUp {
+        /// When.
+        time: f64,
+        /// Which. Only `named` and `base` count.
+        key: Key,
+    },
     /// Text from the keyboard or an input method, after `Key` was not used.
     Text(Str),
     /// Text that an input method is still composing, with the selected part in characters. Empty ends composing, and what it
@@ -178,6 +185,8 @@ pub enum Input {
     Select(u32, u32),
     /// The window gained or lost the keyboard.
     WindowFocus(bool),
+    /// The window can be seen again, or it can't: it is minimized, or in a tab or a program in the background. One behind another window can be seen.
+    WindowShown(bool),
     /// The size of the window or how many device pixels a px has changed.
     Resize {
         /// The new size in px.
@@ -327,7 +336,7 @@ pub enum EventData {
         /// Keys held.
         modifiers: Modifiers,
     },
-    /// `key`
+    /// `key`, `key_up`
     Key(Key),
     /// `resize`
     Size(Size),

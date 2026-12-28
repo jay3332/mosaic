@@ -8,8 +8,8 @@ mod tests;
 use mosaic_base::json::Json;
 use mosaic_base::{FileId, SourceMap, Span, obj};
 use mosaic_syntax::ast::{
-    self, Const, Expr, Extern, ExternItem, Func, Generic, Ident, ItemKind, Member, MemberKind,
-    Module, Param, ThemeEntry, TypeMember,
+    self, AppRoute, Const, Expr, Extern, ExternItem, Func, Generic, Ident, ItemKind, Member,
+    MemberKind, Module, Param, ThemeEntry, TypeMember,
 };
 
 /// Values longer than this are left out of signatures.
@@ -85,6 +85,8 @@ pub enum PartKind {
     State,
     /// A computed value.
     Computed,
+    /// A type that belongs to a trait, or what a type gives for one.
+    Type,
     /// A constant in a type.
     Const,
     /// A function.
@@ -103,6 +105,7 @@ impl PartKind {
             Self::Case => "case",
             Self::State => "state",
             Self::Computed => "computed",
+            Self::Type => "type",
             Self::Const => "const",
             Self::Func => "func",
             Self::Token => "token",
@@ -326,7 +329,11 @@ impl Source<'_> {
             ItemKind::Trait(t) => {
                 found = Declaration::new(Kind::Trait, t.name);
                 found.head.push_str(&self.generics(&t.generics));
-                found.parts = t.funcs.iter().map(|f| self.func_part(f)).collect();
+                if !t.above.is_empty() {
+                    let above: Vec<String> = t.above.iter().map(|ty| self.text(ty.span)).collect();
+                    found.head.push_str(&format!(": {}", above.join(" + ")));
+                }
+                found.parts = t.members.iter().map(|m| self.trait_part(m)).collect();
             }
             ItemKind::Extend(e) => {
                 let ty = self.text(e.ty.span);
@@ -408,8 +415,11 @@ impl Source<'_> {
             ItemKind::Context(c) => {
                 found = Declaration::new(Kind::Context, c.name);
                 let ty = self.text(c.ty.span);
-                let default = self.value(c.default.span);
-                found.head.push_str(&format!(": {ty} = {default}"));
+                found.head.push_str(&format!(": {ty}"));
+                if let Some(default) = &c.default {
+                    let default = self.value(default.span);
+                    found.head.push_str(&format!(" = {default}"));
+                }
             }
             ItemKind::Service(s) => {
                 found = Declaration::new(Kind::Service, s.name);
@@ -452,10 +462,7 @@ impl Source<'_> {
                 first.span,
             );
         }
-        for (route, view) in &app.routes {
-            let text = format!("route \"{}\" => {}", route.value, self.value(view.span));
-            add(route.value.clone(), text, route.span);
-        }
+        self.routes(&app.routes, "", &mut add);
         for (name, value) in &app.provides {
             let text = format!("provide {} = {}", path(name), self.value(value.span));
             add(path(name), text, value.span);
@@ -467,6 +474,41 @@ impl Source<'_> {
         for handler in &app.handlers {
             let event = handler.event.name;
             add(event.to_string(), format!("on {event}"), handler.event.span);
+        }
+    }
+
+    /// Adds routes. `around` are the loops around them, as in ` for post in posts`.
+    fn routes(
+        &self,
+        routes: &[AppRoute],
+        around: &str,
+        add: &mut impl FnMut(String, String, Span),
+    ) {
+        for route in routes {
+            match route {
+                AppRoute::One(route) => {
+                    let span = route.pattern.span;
+                    let name = match route.address() {
+                        Some(address) => address.to_owned(),
+                        None => self.text(span).trim_matches('"').to_owned(),
+                    };
+                    let shows = self.value(route.shows.span);
+                    add(
+                        name.clone(),
+                        format!("route \"{name}\" => {shows}{around}"),
+                        span,
+                    );
+                }
+                AppRoute::Each(each) => {
+                    let names = self.text(each.pattern.span);
+                    let list = self.value(each.list.span);
+                    self.routes(
+                        &each.routes,
+                        &format!("{around} for {names} in {list}"),
+                        add,
+                    );
+                }
+            }
         }
     }
 
@@ -537,6 +579,30 @@ impl Source<'_> {
         part(PartKind::Case, case.name, text, &case.docs)
     }
 
+    fn trait_part(&self, member: &ast::TraitMember) -> Part {
+        match member {
+            ast::TraitMember::Type(of) => {
+                let mut text = format!("type {}", of.name.name);
+                if !of.bounds.is_empty() {
+                    let bounds: Vec<String> = of.bounds.iter().map(|b| self.text(b.span)).collect();
+                    text.push_str(&format!(": {}", bounds.join(" + ")));
+                }
+                if let Some(ty) = &of.default {
+                    text.push_str(&format!(" = {}", self.text(ty.span)));
+                }
+                part(PartKind::Type, of.name, text, &of.docs)
+            }
+            ast::TraitMember::Const(of) => {
+                let mut text = format!("const {}: {}", of.name.name, self.text(of.ty.span));
+                if let Some(value) = &of.value {
+                    text.push_str(&format!(" = {}", self.value(value.span)));
+                }
+                part(PartKind::Const, of.name, text, &of.docs).with_value(of.value.as_ref())
+            }
+            ast::TraitMember::Func(f) => self.func_part(f),
+        }
+    }
+
     fn members<'a>(&'a self, members: &'a [TypeMember]) -> impl Iterator<Item = Part> + 'a {
         members.iter().map(|member| {
             let part = match member {
@@ -555,6 +621,10 @@ impl Source<'_> {
                     part(PartKind::Computed, *name, text, docs).with_value(value.as_ref())
                 }
                 TypeMember::Func(f) => self.func_part(f),
+                TypeMember::Type { docs, name, ty } => {
+                    let text = format!("type {} = {}", name.name, self.text(ty.span));
+                    part(PartKind::Type, *name, text, docs)
+                }
             };
             part.private(member.is_private())
         })
@@ -701,11 +771,14 @@ impl Source<'_> {
         }
         let generics = generics.iter().map(|generic| {
             let bounds: Vec<_> = generic.bounds.iter().map(|b| self.text(b.span)).collect();
-            if bounds.is_empty() {
-                generic.name.name.to_string()
-            } else {
-                format!("{}: {}", generic.name.name, bounds.join(" + "))
+            let mut text = generic.name.name.to_string();
+            if !bounds.is_empty() {
+                text.push_str(&format!(": {}", bounds.join(" + ")));
             }
+            if let Some(default) = &generic.default {
+                text.push_str(&format!(" = {}", self.text(default.span)));
+            }
+            text
         });
         format!("<{}>", generics.collect::<Vec<_>>().join(", "))
     }
@@ -716,7 +789,12 @@ impl Source<'_> {
     }
 
     fn param(&self, param: &Param) -> String {
-        let mut out = if param.is_out { "out " } else { "" }.to_owned();
+        let mut out = match (param.is_out, param.is_kept) {
+            (true, _) => "out ",
+            (_, true) => "keep ",
+            _ => "",
+        }
+        .to_owned();
         out.push_str(&param.name.name.to_string());
         if let Some(ty) = &param.ty {
             out.push_str(&format!(": {}", self.text(ty.span)));

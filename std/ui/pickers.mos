@@ -152,7 +152,7 @@ component EntryPanel {
     color: color.text,
   ) {
     // Half of an entry at the end says that there are more.
-    Scroll(max_height: control.entry * 9.5, pad_x: space.xs, on scroll(p) => scroll(p.offset.y)) { children }
+    Scroll(max_height: control.entry * 9.5, pad_x: space.xs, on change(p) => scroll(p.offset.y)) { children }
   }
 }
 
@@ -202,7 +202,7 @@ component Entries<T: Equatable> {
         if let item = items.get(at) { choose(item) }
       } else if k.is(.character) {
         let now = clock.now()
-        typed = if now.since(typed_at) < 1s { "$typed${k.text.lower()}" } else { k.text.lower() }
+        typed = if now - typed_at < 1s { "$typed${k.text.lower()}" } else { k.text.lower() }
         typed_at = now
         if let next = jump(items.map(name), typed, at) { go(next) }
       } else {
@@ -732,7 +732,7 @@ export component CommandPalette {
       }
       Divider()
       Box(pad_y: space.xs) {
-        Scroll(max_height: control.line * 9.5, pad_x: space.xs, on scroll(p) => scrolled = p.offset.y) {
+        Scroll(max_height: control.line * 9.5, pad_x: space.xs, on change(p) => scrolled = p.offset.y) {
           Column(role: .list_box, label: "Commands", focus_group: .vertical) {
             if found.is_empty {
               Row(

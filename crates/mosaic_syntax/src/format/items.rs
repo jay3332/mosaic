@@ -2,8 +2,8 @@
 
 use super::walk::Walker;
 use crate::ast::{
-    Alias, App, Case, Const, Enum, Explore, Extend, Extern, ExternItem, Func, Item, ItemKind,
-    Kernel, Struct, Template, Theme, ThemeEntry, Trait, TypeMember,
+    Alias, App, AppRoute, Case, Const, Enum, Explore, Extend, Extern, ExternItem, Func, Item,
+    ItemKind, Kernel, Struct, Template, Theme, ThemeEntry, Trait, TraitMember, TypeMember,
 };
 use crate::token::TokenKind as T;
 
@@ -39,7 +39,9 @@ impl<'a> Walker<'a> {
                 self.space();
                 self.any();
                 self.type_note(Some(&inner.ty));
-                self.equals(&inner.default);
+                if let Some(default) = &inner.default {
+                    self.equals(default);
+                }
             }
             ItemKind::Service(inner) => self.service(inner),
             ItemKind::Layout(inner) | ItemKind::Draw(inner) => self.primitive(inner),
@@ -106,7 +108,10 @@ impl<'a> Walker<'a> {
                 self.any();
                 while !matches!(self.next(), T::RParen | T::Eof) {
                     match (self.next(), self.nth(1)) {
-                        (T::Comma, T::RParen) => self.skip(T::Comma),
+                        (T::Comma, T::RParen) => {
+                            self.settle_inside();
+                            self.skip(T::Comma);
+                        }
                         (T::Comma, _) => {
                             self.any();
                             self.space();
@@ -214,6 +219,15 @@ impl<'a> Walker<'a> {
                 }
             }
             TypeMember::Func(func) => self.func(func),
+            TypeMember::Type { ty, .. } => {
+                self.tok(T::Type);
+                self.space();
+                self.any();
+                self.space();
+                self.tok(T::Eq);
+                self.space();
+                self.ty(ty);
+            }
         }
     }
 
@@ -307,12 +321,40 @@ impl<'a> Walker<'a> {
         self.space();
         self.any();
         self.generics(&item.generics);
+        self.bounds(&item.above);
         self.body(|w| {
-            for func in &item.funcs {
+            for member in &item.members {
                 w.part();
-                w.func(func);
+                w.trait_member(member);
             }
         });
+    }
+
+    fn trait_member(&mut self, member: &'a TraitMember) {
+        match member {
+            TraitMember::Type(of) => {
+                self.tok(T::Type);
+                self.space();
+                self.any();
+                self.bounds(&of.bounds);
+                if let Some(ty) = &of.default {
+                    self.space();
+                    self.tok(T::Eq);
+                    self.space();
+                    self.ty(ty);
+                }
+            }
+            TraitMember::Const(of) => {
+                self.tok(T::Const);
+                self.space();
+                self.any();
+                self.type_note(Some(&of.ty));
+                if let Some(value) = &of.value {
+                    self.equals(value);
+                }
+            }
+            TraitMember::Func(func) => self.func(func),
+        }
     }
 
     fn extend(&mut self, item: &'a Extend) {
@@ -416,16 +458,21 @@ impl<'a> Walker<'a> {
 
     fn extern_part(&mut self, item: &'a ExternItem) {
         match item {
-            ExternItem::Type { foreign, close, .. } => {
+            ExternItem::Type {
+                foreign,
+                close,
+                cancel,
+                ..
+            } => {
                 self.tok(T::Type);
                 self.space();
                 self.any();
                 if foreign.is_some() {
                     self.foreign_name();
                 }
-                if close.is_some() {
+                for _ in close.iter().chain(cancel) {
                     self.space();
-                    self.tok(T::Close);
+                    self.any();
                     self.tok(T::Colon);
                     self.space();
                     self.any();
@@ -567,14 +614,8 @@ impl<'a> Walker<'a> {
                             w.any();
                         });
                     }
-                    T::Route => {
-                        let Some((_, value)) = routes.next() else {
-                            return false;
-                        };
-                        w.any();
-                        w.space();
-                        w.plain_string();
-                        w.arrow_value(value);
+                    T::Route | T::For => {
+                        return routes.next().is_some_and(|route| w.route(route));
                     }
                     T::Provide => {
                         let Some((path, value)) = provides.next() else {
@@ -609,5 +650,38 @@ impl<'a> Walker<'a> {
                 true
             });
         });
+    }
+
+    /// `route "/" => Home()`, or a `for` with routes in it. Returns whether that is what stands here.
+    fn route(&mut self, route: &'a AppRoute) -> bool {
+        match (route, self.next()) {
+            (AppRoute::One(route), T::Route) => {
+                self.any();
+                self.space();
+                self.string(&route.pattern);
+                self.arrow_value(&route.shows);
+            }
+            (AppRoute::Each(each), T::For) => {
+                let group = self.open();
+                self.any();
+                self.space();
+                self.pattern(&each.pattern);
+                self.space();
+                self.tok(T::In);
+                self.space();
+                self.expr_indented(&each.list, 2);
+                self.space();
+                let mut routes = each.routes.iter();
+                self.braces(1, |w| {
+                    if each.routes.len() > 1 || w.next_is_on_new_line() {
+                        w.doc.force();
+                    }
+                    w.parts(|w| routes.next().is_some_and(|route| w.route(route)));
+                });
+                self.doc.close(group);
+            }
+            _ => return false,
+        }
+        true
     }
 }

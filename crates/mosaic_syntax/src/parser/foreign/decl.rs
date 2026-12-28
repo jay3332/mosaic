@@ -183,6 +183,11 @@ impl Parser<'_> {
     fn attribute(&mut self) {
         let start = self.tok.span.start;
         let newline = self.tok.newline_before;
+        if self.is_annotation() {
+            self.misplaced_annotation();
+            self.tok.newline_before |= newline;
+            return;
+        }
         self.bump();
         self.bump();
         while self.at(T::Dot) && self.nth(1).is_word() {
@@ -310,7 +315,7 @@ impl Parser<'_> {
                         self.drop_word("syntax.visibility", message, None);
                     } else if self.word_in(PRIVATE_WORDS) {
                         self.private_word(&mut hiding);
-                    } else if !self.empty_word(true) {
+                    } else if !self.operator_word() && !self.empty_word(true) {
                         return hiding;
                     }
                 }

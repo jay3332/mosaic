@@ -80,9 +80,13 @@ impl<'p> Gen<'p> {
         let made = self.new_instance(comp, up);
         self.out.push(Stmt::constant(o, made));
         let mut own = of.cells.iter().filter(|cell| cell.block.is_none());
+        let facts = self.view_facts();
+        let is_moving = |prop: &mosaic_ir::Prop| facts.moving.contains(&(comp, prop.cell));
+        let moving: Vec<bool> = of.props.iter().map(is_moving).collect();
         // Changes matter where somebody follows them, and for what the instance computes itself.
         let notices = is_followed
             || !of.watches.is_empty()
+            || moving.contains(&true)
             || self.history_of(comp).is_some()
             || own.any(|cell| match &cell.kind {
                 CellKind::Async { .. } => true,
@@ -124,6 +128,7 @@ impl<'p> Gen<'p> {
                 }
             }
         }
+        self.declare_sight(comp);
         self.declare_cells(comp);
         if (of.cells.iter()).any(|cell| matches!(cell.kind, CellKind::Async { .. })) {
             let start = self.call("startLoads", vec![o.into()], Span::default());
@@ -148,9 +153,36 @@ impl<'p> Gen<'p> {
         self.hear_of_journeys(comp);
         self.follow_history(comp);
         self.declare_functions();
+        if moving.contains(&true) {
+            self.declare_setters(comp, o, &params[1..], &moving);
+        }
         self.out.push(Stmt::new(Js::Return(Some(o.into()))));
         let stmts = self.close(outer);
         js::Func::arrow(params, stmts)
+    }
+
+    /// `o._p = [new => changed(o, …), …]`, with a function for each property that a `provide` in a view can change, in their order.
+    fn declare_setters(&mut self, comp: CompId, o: Var, params: &[Var], moving: &[bool]) {
+        let of = &self.program.comps[comp];
+        let mut setters = Vec::new();
+        for ((prop, var), _) in (of.props.iter().zip(params).zip(moving)).filter(|(_, is)| **is) {
+            let cell = &of.cells[prop.cell];
+            let new = self.var(cell.name.as_str());
+            let set = js::Expr::assign((*var).into(), new.into());
+            let is_other = match self.same(cell.ty) {
+                Some(same) => {
+                    js::Expr::call(same, vec![(*var).into(), set], Span::default()).negated()
+                }
+                None => js::Expr::binary(Binary::Ne, (*var).into(), set),
+            };
+            let bits = self.body.cells.bits(prop.cell).map_or(0, |(_, bits)| bits);
+            let args = vec![o.into(), js::Expr::int(bits.into())];
+            let tell = Stmt::expr(self.call("changed", args, Span::default()));
+            let body = vec![Stmt::new(Js::If(is_other, vec![tell], Vec::new()))];
+            setters.push(js::Func::arrow(vec![new], body).into());
+        }
+        let all = js::Expr::assign(Self::member(o, "_p"), js::Expr::Array(setters));
+        self.out.push(Stmt::expr(all));
     }
 
     /// Lets the service that knows the time zone hear when it is another one. What else is called from outside, `router.push`, links call themselves.

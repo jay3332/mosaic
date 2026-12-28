@@ -6,8 +6,10 @@
 #![forbid(unsafe_code)]
 
 mod address;
+mod day;
 
 pub use address::Address;
+pub use day::Day;
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.
 macro_rules! named_enum {
@@ -437,13 +439,32 @@ props! {
     Stagger = "stagger": F32, Meaning;
     /// The place in the program of a `shared` name with nothing worked out in it, 0 for any other. Compilers set it.
     SharedAt = "shared_at": I32, Meaning;
+    /// A part of the view's own width that is added to `OffsetX`: 1 moves it by all of it.
+    OffsetXPart = "offset_x_part": F32, Paint, animatable;
+    /// A part of the view's own height that is added to `OffsetY`.
+    OffsetYPart = "offset_y_part": F32, Paint, animatable;
+    /// What the `position` of a scroll is about: a [`ScrollGoal`]. Unset, the program leaves the place to others.
+    ScrollGoal = "scroll_goal": Enum, Meaning;
+    /// How far that is from the start side.
+    ScrollX = "scroll_x": F32, Meaning;
+    /// How far that is from the top.
+    ScrollY = "scroll_y": F32, Meaning;
+    /// The `id` of the view that it is about.
+    ScrollName = "scroll_name": Str, Meaning;
+    /// Where that view goes: a [`ScrollAlign`].
+    ScrollAlign = "scroll_align": Enum, Meaning;
 }
 
 impl PropId {
     /// The part of a view that it belongs to, if [`PropId::animatable`].
     pub const fn part(self) -> Option<Part> {
         Some(match self {
-            Self::OffsetX | Self::OffsetY | Self::Scale | Self::Rotate => Part::Place,
+            Self::OffsetX
+            | Self::OffsetY
+            | Self::OffsetXPart
+            | Self::OffsetYPart
+            | Self::Scale
+            | Self::Rotate => Part::Place,
             Self::Width
             | Self::Height
             | Self::MinWidth
@@ -528,6 +549,8 @@ named_enum! {
         Increment = "increment",
         /// Assistive technology asked for the previous value.
         Decrement = "decrement",
+        /// A key that a handler of the view has used was let go, or doesn't go to the view any longer.
+        KeyUp = "key_up",
     }
 }
 
@@ -601,6 +624,36 @@ named_enum! {
         /// Stays at the start edge.
         Start = "start",
         /// Stays at the end edge.
+        End = "end",
+    }
+}
+
+named_enum! {
+    /// What a `ScrollPosition` is about.
+    pub enum ScrollGoal {
+        /// Nothing: a scroll has told where it is.
+        Nowhere = "nowhere",
+        /// The start.
+        Start = "start",
+        /// The end.
+        End = "end",
+        /// A distance.
+        At = "at",
+        /// A view.
+        Item = "item",
+    }
+}
+
+named_enum! {
+    /// Where a view goes that a scroll moves to.
+    pub enum ScrollAlign {
+        /// As little as needed, so that all of it can be seen.
+        Nearest = "nearest",
+        /// To the start of the visible part.
+        Start = "start",
+        /// To its middle.
+        Center = "center",
+        /// To its end.
         End = "end",
     }
 }
@@ -796,6 +849,10 @@ named_enum! {
         Before = "before",
         /// At the pointer.
         Pointer = "pointer",
+        /// Top start corner of the window.
+        WindowTopStart = "window_top_start",
+        /// Bottom start corner of the window.
+        WindowBottomStart = "window_bottom_start",
     }
 }
 
@@ -1079,8 +1136,18 @@ mod tests {
     /// They are in programs that are built already.
     #[test]
     fn numbers_stay() {
-        let new = [PropId::Loop, PropId::Stagger, PropId::SharedAt];
-        assert_eq!(new.map(|prop| prop as u8 - PropId::Mirror as u8), [7, 8, 9]);
+        let new = [
+            PropId::Loop,
+            PropId::Stagger,
+            PropId::SharedAt,
+            PropId::OffsetXPart,
+            PropId::OffsetYPart,
+        ];
+        let after = new.map(|prop| prop as u8 - PropId::Mirror as u8);
+        assert_eq!(after, [7, 8, 9, 10, 11]);
+        let scroll = [PropId::ScrollGoal, PropId::ScrollAlign];
+        let after = scroll.map(|prop| prop as u8 - PropId::OffsetYPart as u8);
+        assert_eq!(after, [1, 5]);
         let cues = [Cue::Alone, Cue::WithParent, Cue::InSight, Cue::ByScroll];
         assert_eq!(cues.map(|cue| cue as u8), [0, 1, 2, 3]);
     }

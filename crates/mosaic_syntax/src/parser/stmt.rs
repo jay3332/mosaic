@@ -1,11 +1,11 @@
 //! Blocks and statements.
 
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 
 use super::naming::Case;
 use super::recover::is_closer;
 use super::{Ctx, Parser};
-use crate::ast::{BinaryOp, Block, Expr, ExprKind, Path, Stmt, StmtKind};
+use crate::ast::{BinaryOp, Block, Expr, ExprKind, Path, Pattern, PatternKind, Stmt, StmtKind};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -219,7 +219,7 @@ impl Parser<'_> {
                 .fix(
                     FixStatus::Likely,
                     "write a remainder",
-                    mosaic_base::Span::new(percent.file, percent.end - 1, percent.end),
+                    Span::new(percent.file, percent.end - 1, percent.end),
                     " % ",
                 );
             }
@@ -325,8 +325,15 @@ impl Parser<'_> {
             "syntax.same_line",
             self.tok.span,
             format!("expected an operator or a new line, but {}", self.found()),
-        )
-        .fix(
+        );
+        if let Some(edits) = self.key_behind() {
+            // The repair is about the rest of the line, too.
+            self.recovery.crowded = None;
+            let how = "put the view into the braces of a `key`";
+            self.grouped(first, diagnostic.fix_edits(FixStatus::Likely, how, edits));
+            return self.skip_line();
+        }
+        let diagnostic = diagnostic.fix(
             FixStatus::Likely,
             "separate the statements",
             self.missing(),
@@ -336,12 +343,36 @@ impl Parser<'_> {
         self.hush();
     }
 
+    /// At the `key` of `RoomView(room: room) key room.id`: what makes `key room.id { RoomView(room: room) }` of it.
+    fn key_behind(&mut self) -> Option<Vec<Edit>> {
+        if !(self.at(T::Key) && self.at_prefix()) {
+            return None;
+        }
+        let end = self.prev.span.end;
+        let view = self.pool::<Stmt>().last().map(|stmt| stmt.span)?;
+        let rest = self.tokens[self.pos + 1..].iter();
+        let ends = |kind: T| matches!(kind, T::Semi | T::RBrace | T::Comma | T::Eof);
+        let last = rest
+            .take_while(|t| !t.newline_before && !ends(t.kind))
+            .last()?;
+        let last = last.span.end;
+        let key = Span::new(self.file, self.tok.span.start, last);
+        let before = format!("{} {{ ", self.slice(key));
+        (view.end == end).then(|| {
+            vec![
+                self.edit(view.start, view.start, before),
+                self.edit(end, last, " }"),
+            ]
+        })
+    }
+
     /// True for tokens that may start a statement after `)`, `}` or a string on the same line.
     pub(super) fn may_share_line(&self) -> bool {
         match self.tok.kind {
             T::Str | T::StrStart => true,
             T::Else | T::Is | T::In | T::Case => false,
             T::Provide | T::Go => self.nth(1).is_name() && !self.nth_token(1).newline_before,
+            T::Key => self.at_prefix() && self.has_block_ahead(),
             // `expect()` calls something with this name.
             T::Expect => {
                 self.nth(1) == T::LParen && (self.nth(2) != T::RParen || self.nth(3) == T::FatArrow)
@@ -352,6 +383,13 @@ impl Parser<'_> {
             T::Lt => self.at_jsx(),
             _ => false,
         }
+    }
+
+    /// Whether a `{` follows in the same line.
+    fn has_block_ahead(&self) -> bool {
+        let rest = self.tokens[self.pos + 1..].iter();
+        rest.take_while(|t| !t.newline_before && !matches!(t.kind, T::Semi | T::RBrace | T::Eof))
+            .any(|t| t.kind == T::LBrace)
     }
 
     /// After an error in a statement, the rest of its line says nothing new.
@@ -488,6 +526,7 @@ impl Parser<'_> {
                 })
             }),
             T::Provide if next.is_name() && next_same_line => self.add(Self::provide_stmt),
+            T::Key if self.at_prefix() => self.add(Self::key_view),
             // A call of something called `expect`, unless it is `expect () => …`.
             T::Expect
                 if next == T::LParen && self.nth(2) == T::RParen && self.nth(3) != T::FatArrow =>
@@ -799,6 +838,12 @@ impl Parser<'_> {
         if self.at(T::Await) {
             self.for_await();
         }
+        let pattern = self.for_names();
+        self.for_rest(start, pattern)
+    }
+
+    /// The names after `for`, with the `in` behind them.
+    pub(super) fn for_names(&mut self) -> crate::ast::Pattern {
         let first = self.tok.span.start;
         let mut pattern = if self.starts_pattern() {
             self.beside(Self::pattern)
@@ -815,7 +860,7 @@ impl Parser<'_> {
             self.type_in_pattern(T::In);
             self.expect(T::In);
         }
-        self.for_rest(start, pattern)
+        pattern
     }
 
     /// The part of `for` after `in`.
@@ -842,6 +887,30 @@ impl Parser<'_> {
 
     fn starts_key(&self) -> bool {
         self.same_line() || (self.nth(1) != T::LBrace && super::expr::starts_operand(self.nth(1)))
+    }
+
+    /// `key e { … }`
+    fn key_view(&mut self) -> Stmt {
+        let start = self.tok.span.start;
+        self.bump();
+        let key = self.head(|p| p.expr_after("`key`"));
+        let items = Expr {
+            span: self.span_from(start),
+            kind: ExprKind::List(vec![key.clone()]),
+        };
+        let body = self.beside(Self::block);
+        Stmt {
+            span: self.span_from(start),
+            kind: StmtKind::For {
+                pattern: Pattern {
+                    span: key.span.at_start(),
+                    kind: PatternKind::Any,
+                },
+                iter: items,
+                key: Some(key),
+                body,
+            },
+        }
     }
 
     /// `provide c = e { … }`

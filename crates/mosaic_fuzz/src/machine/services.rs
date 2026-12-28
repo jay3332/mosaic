@@ -196,6 +196,34 @@ impl<'p> Eval<'p> {
         Ok(Value::Unit)
     }
 
+    /// Offers a key to the handlers for it, until the condition of one holds, and says whether one does.
+    pub(super) fn offer_key(
+        &mut self,
+        handlers: &'p [Handler],
+        at: PlaceId,
+        pressed: &str,
+    ) -> Result<bool, Exit> {
+        for handler in handlers {
+            let Some(of) = &handler.key else {
+                continue;
+            };
+            if of.named.is_some_and(|named| named != pressed) {
+                continue;
+            }
+            let tracking = std::mem::take(&mut self.cells.tracking);
+            let mut f = self.frame_at(at);
+            let is_used = self.conds(&mut f, &of.conds)?;
+            if is_used {
+                self.run_block(f, &handler.body)?;
+            }
+            self.cells.tracking = tracking;
+            if is_used {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Runs a handler that is written in a block.
     pub(super) fn handle(
         &mut self,

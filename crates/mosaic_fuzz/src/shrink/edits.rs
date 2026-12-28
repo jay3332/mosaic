@@ -153,10 +153,15 @@ fn blank(program: &mut Program, item: &Item) {
     match item {
         Item::Type(def) => funcs.append(&mut program.types[*def].members),
         Item::Func(func) => funcs.push(*func),
-        Item::Trait(of) => funcs.append(&mut program.traits[*of].funcs),
+        Item::Trait(of) => {
+            funcs.append(&mut program.traits[*of].funcs);
+            program.traits[*of].types.clear();
+            program.traits[*of].above.clear();
+        }
         Item::Impl(of) => {
             funcs.append(&mut program.impls[*of].funcs);
             program.impls[*of].ty = Type::Void;
+            program.impls[*of].types.clear();
         }
         Item::Part(part) => {
             let part = &mut program.parts[*part];
@@ -226,7 +231,9 @@ pub fn count(case: &Case, kind: Range) -> usize {
         Range::Script => case.script.len(),
         Range::Members => {
             let parts: usize = case.program.parts.iter().map(|p| p.members.len()).sum();
+            let traits = case.program.traits.iter();
             parts
+                + traits.map(|t| t.funcs.len() + t.types.len()).sum::<usize>()
                 + case
                     .program
                     .types
@@ -287,6 +294,39 @@ fn take_members(program: &mut Program, range: &ops::Range<usize>) {
             gone.extend((!stays).then_some(*func));
             stays
         });
+    }
+    // What a trait doesn't ask for any more, no `extend` gives.
+    let Program {
+        traits,
+        impls,
+        funcs,
+        names,
+        ..
+    } = &mut *program;
+    for (of, one) in traits.iter_mut().enumerate() {
+        let mut names_gone = Vec::new();
+        one.funcs.retain(|func| {
+            let stays = stays();
+            if !stays {
+                gone.push(*func);
+                names_gone.push(names[funcs[*func].name as usize].clone());
+            }
+            stays
+        });
+        let mut types_gone = Vec::new();
+        one.types.retain(|(id, _)| {
+            let stays = stays();
+            types_gone.extend((!stays).then_some(*id));
+            stays
+        });
+        for given in impls.iter_mut().filter(|i| i.of == Bound::Trait(of)) {
+            given.types.retain(|(id, _)| !types_gone.contains(id));
+            given.funcs.retain(|func| {
+                let stays = !names_gone.contains(&names[funcs[*func].name as usize]);
+                gone.extend((!stays).then_some(*func));
+                stays
+            });
+        }
     }
     for func in gone {
         blank(program, &Item::Func(func));
@@ -487,7 +527,11 @@ impl Visit for Alike {
     fn expr(&mut self, e: &Expr) {
         if self.next == self.at && !self.is_done {
             self.is_done = true;
-            if !matches!(e.kind, Kind::Lit(..) | Kind::None | Kind::Var(_)) && e.ty != Type::Void {
+            let is_simple = matches!(
+                e.kind,
+                Kind::Lit(..) | Kind::None | Kind::Var(_) | Kind::Lend(_)
+            );
+            if !is_simple && e.ty != Type::Void {
                 self.choices.push(Edit::Simple(self.at));
                 let count = inside(e).len().min(INSIDE);
                 self.choices
@@ -509,7 +553,7 @@ fn inside(e: &Expr) -> Vec<Expr> {
         fn expr(&mut self, e: &Expr) {
             if !std::mem::take(&mut self.is_first)
                 && e.ty == self.of.ty
-                && !matches!(e.kind, Kind::Convert(_))
+                && !matches!(e.kind, Kind::Convert(_) | Kind::Lend(_))
             {
                 self.found.push(e.clone());
             }

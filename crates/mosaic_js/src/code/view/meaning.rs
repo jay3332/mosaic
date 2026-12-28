@@ -89,6 +89,8 @@ impl<'p> Gen<'p> {
             }
             self.once(stmts);
         }
+        // Whether it can have the focus, if that changes and it has a `tab_index`, which comes last.
+        let mut focusable = None;
         for prop in [
             P::Id,
             P::Role,
@@ -110,9 +112,40 @@ impl<'p> Gen<'p> {
             {
                 continue;
             }
-            let Some(found) = self.found(style, layer, prop) else {
+            if prop == P::TabIndex && !host.element.can_have_focus() {
+                continue;
+            }
+            let Some(mut found) = self.found(style, layer, prop) else {
                 continue;
             };
+            // Both are one attribute, so what changes whether it can have the focus also says where it comes.
+            if prop == P::Focusable && element::has(style, P::TabIndex) {
+                if matches!(found, Found::Computed { .. }) {
+                    focusable = Some(found);
+                }
+                continue;
+            }
+            if let Some(Found::Computed {
+                mut stmts,
+                value: can,
+                mut bits,
+            }) = focusable.take()
+            {
+                let at = match found {
+                    Found::Constant(at) => at,
+                    Found::Computed {
+                        stmts: more,
+                        value,
+                        bits: others,
+                    } => {
+                        stmts.extend(more);
+                        bits |= others;
+                        js::Expr::binary(Binary::Else, value, js::Expr::int(0))
+                    }
+                };
+                let value = js::Expr::cond(can, at, js::Expr::int(-1));
+                found = Found::Computed { stmts, value, bits };
+            }
             let ty = self.type_of(style, layer, prop);
             let is_bool = ty.is_some_and(|ty| matches!(self.types.get(ty), Ty::Bool));
             let element = &host.element;
@@ -161,7 +194,7 @@ impl<'p> Gen<'p> {
                 };
                 match prop {
                     P::Role => {
-                        let names = super::element::aria_words();
+                        let names = element.role_words();
                         js::Expr::binary(Binary::Else, words(&names).index(value), js::Expr::Null)
                     }
                     P::Label => g.label(value, ty, host.kind == NodeKind::Image),
@@ -188,10 +221,10 @@ impl<'p> Gen<'p> {
             };
             let is_never = matches!(found, Found::Constant(js::Expr::Bool(false)));
             self.views.has_disabled |= prop == P::Disabled && !is_never;
+            self.views.has_inert |= prop == P::Inert && !is_never;
             match found {
                 Found::Constant(value) => {
-                    let Some(text) = self.constant_attribute(prop, &value, is_bool, element.tag)
-                    else {
+                    let Some(text) = self.constant_attribute(prop, &value, is_bool, element) else {
                         continue;
                     };
                     if is_entry && let Some(html) = &mut html {
@@ -338,9 +371,10 @@ impl<'p> Gen<'p> {
         prop: PropId,
         value: &js::Expr,
         is_bool: bool,
-        tag: &str,
+        element: &element::Element,
     ) -> Option<String> {
         use PropId as P;
+        let tag = element.tag;
         let number = |value: &js::Expr| match value {
             js::Expr::Num(x) => Some(*x as usize),
             js::Expr::Bool(x) => Some(usize::from(*x)),
@@ -349,7 +383,7 @@ impl<'p> Gen<'p> {
         let yes = matches!(value, js::Expr::Bool(true));
         match prop {
             P::Role => {
-                let words = super::element::aria_words();
+                let words = element.role_words();
                 let word = words.get(number(value)?)?;
                 (!word.is_empty()).then(|| (*word).to_owned())
             }
@@ -462,6 +496,7 @@ impl<'p> Gen<'p> {
         if let Some(found) = self.found(style, layer, PropId::FocusGroup) {
             self.uses(runtime::Part::GROUP);
             self.hears(super::events::Listener::Key);
+            self.hears(super::events::Listener::Groups);
             let n = js::Expr::from(host.outer.var(&mut self.script.vars));
             let (stmts, value, bits) = found.parts();
             // The cases of `Axis` are what the runtime counts with, and `none` is no group.
@@ -503,7 +538,8 @@ impl<'p> Gen<'p> {
                     Some(html) if is_anchor => {
                         let base = self.options.base_path.trim_end_matches('/');
                         let there = href.as_str().trim();
-                        let there = if is_inside {
+                        // A part of this page is the same wherever the program lives.
+                        let there = if is_inside && !there.starts_with('#') {
                             format!("{base}{there}")
                         } else {
                             there.to_owned()

@@ -21,7 +21,7 @@ typedef struct mos_kind {
   // Computes the `exit` of every view in it once more and sets it, in the order of the tree. Runs before it is taken away while what is around it
   // stays. Null when there is no such code.
   void (*leave)(mos_frame *f);
-  // Removes the contents, last to first, with mos_frame_remove(content, false). The nodes are gone already.
+  // Removes the contents, last to first, with mos_frame_remove(content, false). The nodes are gone already. No code of the program runs.
   void (*remove)(mos_frame *f);
   // Releases the cells. Runs when nothing refers to the frame any more, which can be long after it was removed.
   void (*drop)(mos_frame *f);
@@ -35,7 +35,9 @@ typedef struct mos_kind {
   // a frame also needs `at`, where position 0 is the start of its own list.
   void (*nodes)(mos_frame *f, void (*each)(mos_node node));
   void (*mounted)(mos_frame *f);    // after its first layout: starts every `mount`
-  void (*disappear)(mos_frame *f);  // `on disappear` of its nodes, last to first, after the tasks were cancelled. Not before the first layout
+  // `on disappear` of its nodes, last to first. Runs after the pass that removed it, when its tasks were cancelled. Not before the first layout.
+  void (*disappear)(mos_frame *f);
+  void (*undress)(mos_frame *f); // tells the use of a component, right after its root was removed, that this is gone
   // Only for instances.
   bool (*watch)(mos_inst *i);  // calls mos_due and starts, for each `watch` whose value differs; true when one started
   bool (*fetch)(mos_inst *i);  // the same with mos_due_load for each `async computed` whose inputs differ or that has to reload
@@ -111,6 +113,12 @@ void mos_frame_nodes(mos_frame *f, void (*each)(mos_node node)); // calls `each`
 void mos_appear(mos_frame *at, uint32_t pos, bool (*call)(void *cx, const void *data), mos_frame *cx, mos_frame **wait);
 // When such a node is removed: whether it had its first layout. Only then it gets `on disappear`.
 bool mos_appeared(mos_frame **wait);
+// Calls the handler for `disappear` of a node that was removed while `f` stays, or before it: `call(f, NULL)`, after the pass over the views.
+void mos_ending(mos_frame *f, bool (*call)(void *cx, const void *data));
+// Runs what waits like that, and ends the tasks of what was removed. mos_settle does it too.
+bool mos_end_removed(void);
+// A new instance has an `async computed`: `reload` is set for each, and they start in the next step of the turn.
+void mos_loads_new(mos_inst *i);
 
 // Handlers and functions can run after their component was removed, when the numbers of its nodes belong to others. `focus.to(id)` in a component:
 MOS_INLINE mos_node mos_window_in(const mos_inst *i) { return i->frame.flags & MOS_FRAME_REMOVED ? 0 : i->frame.root; } // for `window.close()`
@@ -344,6 +352,8 @@ typedef struct mos_around {
 // What a frame that is made at `pos` of `up` has around it, owned. It keeps the last values when the window is closed.
 // A frame that has a view with a theme gives them for MOS_AROUND_ID in `provided`.
 mos_around *mos_around_of(mos_frame *up, uint32_t pos);
+// For a service that asks whether a window is visible or active: there both are so if they are for any window. The other facts are those of one of them.
+mos_around *mos_around_everywhere(void);
 // The same for an instance, only to look at it now. Null gives what is around code that has no window.
 const mos_around *mos_around_at(const mos_frame *f);
 enum { MOS_AROUND_ID = -1 };
@@ -363,7 +373,7 @@ MOS_INLINE void mos_around_leave(mos_around **a, mos_link *link) {
 }
 enum {
   MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME, MOS_AROUND_CAN_HOVER,
-  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM
+  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM, MOS_AROUND_VISIBLE, MOS_AROUND_ACTIVE
 };
 
 #endif

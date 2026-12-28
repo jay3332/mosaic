@@ -81,12 +81,16 @@ impl Reached {
         for window in &app.windows {
             self.comp_id(&window.comp, None);
         }
-        for (_, comp) in &app.routes {
+        for comp in app.routes.iter().map(|route| &route.comp) {
             self.comp_id(comp, None);
         }
         for (service, provided) in &app.provides {
             self.service_id(service);
             self.provided(provided);
+        }
+        for (context, value) in &app.contexts {
+            self.context_id(context);
+            self.code(value);
         }
         if let Some(func) = &app.on_stop {
             self.func_id(func, None);

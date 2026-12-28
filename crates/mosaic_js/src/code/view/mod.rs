@@ -7,7 +7,7 @@
 mod attached;
 mod attrs;
 mod component;
-mod element;
+pub(super) mod element;
 mod events;
 pub(super) mod facts;
 pub(crate) mod html;
@@ -66,6 +66,8 @@ pub(super) struct Views<'p> {
     sets_links: bool,
     /// Something is disabled, or can be.
     has_disabled: bool,
+    /// Something can become `inert`.
+    has_inert: bool,
     /// Themes that code uses as values.
     themes: HashMap<u32, Var>,
     /// Views for calls in functions, by the address of the call.
@@ -474,7 +476,7 @@ impl<'p> Gen<'p> {
     }
 
     /// `owner._name`
-    fn member(of: impl Into<js::Expr>, name: &str) -> js::Expr {
+    pub(in crate::code) fn member(of: impl Into<js::Expr>, name: &str) -> js::Expr {
         of.into().named(Name::new(name))
     }
 }

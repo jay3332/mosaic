@@ -26,7 +26,7 @@ export component Details {
 
   Sheet(
     title: "Card",
-    on close => close(),
+    on close,
     actions: Button(use Quiet, icon: .trash, on click => asking = true) { "Delete card" },
   ) {
     TextField(label: "Title", value: task.title, on change(v) => board.change(task.with(title: v)))
@@ -70,7 +70,7 @@ export component Details {
         }
       }
       if !task.steps.is_empty {
-        Progress(label: "Steps done", value: float(task.finished) / float(task.steps.count) * 1x)
+        Progress(label: "Steps done", value: .of(task.finished, task.steps.count))
       }
       for (i, item) in task.steps.enumerated() key i {
         Checkbox(label: item.text, value: item.done, on change(v) => check(i, v))

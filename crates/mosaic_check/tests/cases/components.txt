@@ -261,7 +261,7 @@ component C {
 }
 >> component.no_children 5:12 `{`: `A` has no property `children`, so nothing can stand in it
 >> component.no_children 6:7 `{`: `B` has no property `children`, so nothing can stand in it
->>   note: its views are given by name: `B(content: Text("…"))`; only a property `children: View` gets what stands in braces
+>>   note: its views are given by name: `B(content: { … })`; only a property `children: View` gets what stands in braces behind the call
 >> component.no_children 9:13 `{`: `Divider` has no property `children`, so nothing can stand in it
 
 ## children that may be left out
@@ -1134,7 +1134,7 @@ component Card {
 }
 component Page { Card(title: "a") { Text("b") } }
 >> component.no_children 6:35 `{`: `Card` has no property `children`, so nothing can stand in it
->>   note: its views are given by name: `Card(body: Text("…"))`; only a property `children: View` gets what stands in braces
+>>   note: its views are given by name: `Card(body: { … })`; only a property `children: View` gets what stands in braces behind the call
 
 ## components that only work in the background
 component Background {
@@ -1429,6 +1429,176 @@ component Page {
 >>   fix (likely): use `font.title`: 14:66 `Font(size: 32px)` -> `font.title`
 >>   fix (likely): say that it is meant to be the same in every theme: 14:66 `` -> `raw `
 
+## how much contrast a text needs, depending on its font
+component Large { property children: View; Column(font: font.display) { children } }
+component Plain { property children: View; Column(gap: space.sm) { children } }
+component Quiet { Text("a", color: raw #8a8a8a, background: raw #ffffff) }
+component Loud { Text("b", color: raw #8a8a8a, background: raw #ffffff) }
+component Page {
+  state big = false
+  Column {
+    Quiet()
+    Large { Loud(); Text("c", color: raw #8a8a8a, background: raw #ffffff) }
+    Plain { Text("d", color: raw #8a8a8a, background: raw #ffffff) }
+    Text("e", color: raw #8a8a8a, background: raw #ffffff, font: if big { font.display } else { font.body })
+    Text("f", color: raw #8a8a8a, background: raw #ffffff, font: font.caption)
+    Column(font: font.display) { Text("g", color: raw #8a8a8a, background: raw #ffffff) }
+  }
+}
+app Shown { window Main { Page() } }
+>> warning access.contrast 3:40 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
+>>   3:65 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 3:40 `#8a8a8a` -> `#767676`
+>> warning access.contrast 10:34 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
+>>   10:59 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 10:34 `#8a8a8a` -> `#767676`
+>> warning access.contrast 12:26 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
+>>   12:51 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 12:26 `#8a8a8a` -> `#767676`
+
+## controls that are called something else than what is written on them
+component Pill { property text: string; event click(); Box(role: .button, on click => click()) { text } }
+component Counted { property name: string; property count: int; event click(); Row(on click => click()) { name; Text("$count") } }
+component Page {
+  property name: string = "a name"
+  state on = false
+  Column {
+    Button(label: "Send", on click => on = true) { "Mail it" }
+    Button(label: "Mail it to Ada", on click => on = true) { "Mail it" }
+    Button(label: "Send", icon: .send, on click => on = true) { Icon(.x) }
+    Button(label: "Bold", on click => on = !on) { "B" }
+    Button(label: if on { "Pause" } else { "Play" }, on click => on = !on) { "Song" }
+    Button(label: if on { "Pause" } else { "Play" }, on click => on = !on) { if on { "Pause" } else { "Play" } }
+    Button(label: "Send", on click => on = true) { name }
+    Button(label: name, on click => on = true) { "Mail it" }
+    Row(label: "Open", on click => on = true) { Icon(.x); Text("Letter") }
+    Row(label: "Open", on click => on = true) { Text("Letter"); Button(on click => on = false) { "Open" } }
+    Row(label: "Open", href: "/") { Text("A letter that Ada has written about the birds in her garden, and how they sing") }
+    Row(label: "Letters") { Text("Ana"); Text("Ben") }
+    Pill("Close", label: "Leave", on click => on = false)
+    Counted("Letters", count: 3, label: "Mail", on click => on = false)
+    TextInput(value: "Mail it", label: "Text", on change => {})
+  }
+}
+>> warning access.other_name 7:19 `"Send"`: this is called “Send”, and “Mail it” is written on it: who says what they read to the computer can't use it
+>>   7:52 `"Mail it"`: this is what people read
+>>   note: leave out `label`, or begin it with the words that can be read
+>> warning access.other_name 11:19 `if on { "Pause" } else { "Play" }`: this is called “Pause”, and “Song” is written on it: who says what they read to the computer can't use it
+>>   11:78 `"Song"`: this is what people read
+>>   note: leave out `label`, or begin it with the words that can be read
+>> warning access.other_name 15:16 `"Open"`: this is called “Open”, and “Letter” is written on it: who says what they read to the computer can't use it
+>>   15:64 `"Letter"`: this is what people read
+>>   note: leave out `label`, or begin it with the words that can be read
+>> warning access.other_name 16:16 `"Open"`: this is called “Open”, and “Letter” is written on it: who says what they read to the computer can't use it
+>>   16:54 `"Letter"`: this is what people read
+>>   note: leave out `label`, or begin it with the words that can be read
+>> warning access.other_name 19:26 `"Leave"`: this is called “Leave”, and “Close” is written on it: who says what they read to the computer can't use it
+>>   19:10 `"Close"`: this is what people read
+>>   note: leave out `label`, or begin it with the words that can be read
+
+## what can only be dragged
+component Places {
+  event move(to: px)
+  state a = 0px
+  state b = 0px
+  state c = 0px
+  state d = 0px
+  state e = 0px
+  state f = 0px
+  state held = false
+  Column {
+    Box(size: 40px, offset_x: a, on drag(at) => a += at.delta.x)
+    Box(size: 40px, offset_x: b, on drag(at) { held = at.phase is .moved; b += at.delta.x })
+    Button(on click => b += 8px) { "On" }
+    Box(size: 40px, offset_x: c, focusable: true, on drag(at) => c += at.delta.x, on key(k) { if k.is(.right) { c += 8px }; return true })
+    Box(size: 40px, on drag(at) => d = at.position.x) { "$d" }
+    Box(size: 40px, on drag(at) => e = go(at)) { "$e" }
+    Box(size: 40px, on drag(at) => move(at.offset.x), on hover(inside) => held = inside)
+    Box(size: 40px, offset_x: f, on drag(at) => push(at), on hover(_) => f = 0px)
+    Text("$held")
+  }
+  func go(at: Drag) -> px = 100px * at.x_ratio
+  func push(at: Drag) { f += at.delta.x }
+}
+>> warning access.only_drag 11:34 `on drag(at) => a += at.delta.x`: this can only be done by dragging, and not everybody can do that
+>>   note: let a press, a button or a key do the same
+>> warning access.only_drag 18:34 `on drag(at) => push(at)`: this can only be done by dragging, and not everybody can do that
+>>   note: let a press, a button or a key do the same
+
+## a key that is let go, for whoever has used it
+component Own { Box(size: 40px, on key_up(k) => print(k.text)) }
+component Both { Box(size: 40px, on key(k) => k.is(.up), on key_up(k) => print(k.text)) }
+component Around {
+  Column(on key(k) => k.is(.up)) {
+    Box(size: 40px, on key_up(k) => print(k.text))
+  }
+}
+gesture Arrow { when idle { on key(k) => k.is(.up) } }
+component ByGesture { Box(size: 40px, use Arrow(), on key_up(k) => print(k.text)) }
+component Uses {
+  Column {
+    Own(on key_up(k) => print(k.text))
+    Own(on key(k) => k.is(.up), on key_up(k) => print(k.text))
+    Both(on key_up(k) => print(k.text))
+    ByGesture(on key_up(k) => print(k.text))
+  }
+}
+>> warning key_up.unused 1:33 `on key_up(k) => print(k.text)`: this never runs, because the view has no `on key`
+>>   note: only the view that used the key hears when it is let go
+>> warning key_up.unused 5:21 `on key_up(k) => print(k.text)`: this never runs, because the view has no `on key`
+>>   note: only the view that used the key hears when it is let go
+>> warning key_up.unused 12:9 `on key_up(k) => print(k.text)`: this never runs, because the view has no `on key`
+>>   note: only the view that used the key hears when it is let go
+
+## headings that leave out a level
+component Part { property title: string; property children: View; Column { Heading(title, level: 3); children } }
+component Deep { Heading("a", level: 4) }
+component Room { property children: View; Card { children } }
+component Page {
+  property level: int
+  property on: bool
+  Column {
+    Heading("b", level: 1)
+    Heading("c", level: 3)
+    Heading("d", level: 4)
+    Heading("e", level: 1)
+    Part("f") { Text("g", role: .heading, level: 5) }
+    Heading("h")
+    Deep()
+    Heading("i", level: level)
+    Heading("j", level: 6)
+    Heading("k", level: 1)
+    if on { Heading("l", level: 2) }
+    Heading("m", level: 3)
+    Heading("n", level: 1)
+    if on { Heading("o", level: 2) } else { Room { Heading("p", level: 1) } }
+    for i in 1..3 { Heading("q $i", level: 4) }
+    Heading("r", level: 1)
+    Layer(role: .dialog, label: "s", anchor: .window, on dismiss => print("s")) { Heading("t", level: 3) }
+    Heading("u", level: 3, hidden: true)
+    EmptyState(title: "v")
+    Heading("w", level: 4)
+  }
+}
+>> warning access.heading_jump 9:25 `3`: this heading has level 3, and the one before it has level 1
+>>   8:5 `Heading("b", level: 1)`: the heading before it is here
+>>   note: who jumps from heading to heading looks for the part between them
+>>   fix (likely): give it level 2: 9:25 `3` -> `2`
+>> warning access.heading_jump 12:5 `Part("f") { Text("g", role: .heading, level: 5) }`: the first heading in this has level 3, and the one before it has level 1
+>>   11:5 `Heading("e", level: 1)`: the heading before it is here
+>>   note: who jumps from heading to heading looks for the part between them
+>> warning access.heading_jump 12:50 `5`: this heading has level 5, and the one before it has level 3
+>>   12:5 `Part("f") { Text("g", role: .heading, level: 5) }`: the heading before it is here
+>>   note: who jumps from heading to heading looks for the part between them
+>>   fix (likely): give it level 4: 12:50 `5` -> `4`
+>> warning access.heading_jump 14:5 `Deep()`: the first heading in this has level 4, and the one before it has level 2
+>>   13:5 `Heading("h")`: the heading before it is here
+>>   note: who jumps from heading to heading looks for the part between them
+>> warning access.heading_jump 22:44 `4`: this heading has level 4, and the one before it has level 2
+>>   21:13 `Heading("o", level: 2)`: the heading before it is here
+>>   note: who jumps from heading to heading looks for the part between them
+>>   fix (likely): give it level 3: 22:44 `4` -> `3`
+
 ## words that nobody hears
 component Name { property name: string; Row(label: name) { "a" } }
 component Page {
@@ -1451,3 +1621,75 @@ component Page {
 >>   note: write `label` at the control, if it should be called this way
 >> warning access.no_effect 13:57 `"y"`: nobody hears this: the value of a field is the text in it
 >>   note: `hint` says more about a field
+
+## focus that goes nowhere
+component Inside { Column { Box(id: "deep", focusable: true) { "a" } } }
+component Outermost { Box(id: "mine", focusable: true) { "b" } }
+component None { consume focus; Button(on click => focus.to("x")) { "c" } }
+component Given { consume focus; Column { Button(on click => focus.to("given")) { "d" } } }
+component Computed { consume focus; property n: int; Column { Box(id: "row $n", focusable: true) { "e" }; Button(on click => focus.to("row 1")) { "f" } } }
+func shown() -> View { Box(id: "shown", focusable: true) { "g" } }
+component Page {
+  consume focus
+  func next() { focus.to("emial") }
+  Column {
+    Box(id: "email", focusable: true) { "h" }
+    Inside(id: "inside")
+    Outermost()
+    Given(id: "given")
+    Computed(n: 1)
+    None()
+    shown()
+    Button(on click => next()) { "i" }
+    Button(on click => focus.to("deep")) { "j" }
+    Button(on click => focus.to("mine")) { "k" }
+    Button(on click => focus.to("shown")) { "l" }
+    Button(on click => focus.to("inside")) { "m" }
+  }
+}
+>> warning focus.no_view 3:61 `"x"`: no view here has the `id` "x", so nothing gets the focus
+>>   note: an `id` belongs to the component that writes it, and this one has none
+>> warning focus.no_view 9:26 `"emial"`: no view here has the `id` "emial", so nothing gets the focus
+>>   note: an `id` belongs to the component that writes it, and this one has `email`, `given`, `inside`, `mine` and `shown`
+>>   fix (likely): write "email": 9:26 `"emial"` -> `"email"`
+>> warning focus.no_view 19:33 `"deep"`: no view here has the `id` "deep", so nothing gets the focus
+>>   note: an `id` belongs to the component that writes it, and this one has `email`, `given`, `inside`, `mine` and `shown`
+
+## a text whose level is 0 is no heading
+component App {
+  Column {
+    Text("a", level: 0)
+    Heading("b", level: 2)
+    Text("c", level: 0)
+    Heading("d", level: 4)
+  }
+}
+>> warning access.heading_jump 6:25 `4`: this heading has level 4, and the one before it has level 2
+>>   4:5 `Heading("b", level: 2)`: the heading before it is here
+>>   note: who jumps from heading to heading looks for the part between them
+>>   fix (likely): give it level 3: 6:25 `4` -> `3`
+
+## braces for any argument that takes a view
+component Panel {
+  property title: string
+  property actions: View
+  property foot: View? = none
+  property children: View
+  Column { Row { title; actions }; children; if let foot = foot { foot } }
+}
+func framed(view: View) -> View = Column { view }
+component App {
+  state n = 0
+  Column {
+    Panel(title: "a", actions: { Button("b", on click => n += 1); if n > 0 { "c" } }, foot: { "d" }) { "e" }
+    framed({ "f"; "g" })
+    Panel(title: { "h" }, actions: { let twice = n * 2; "$twice" })
+    Panel(title: "i", actions: { return })
+    Text({ Text("j") Text("k") })
+  }
+}
+>> syntax.block_value 14:18 `{`: a block is not a value here
+>>   fix (likely): write the value without braces: 14:18 `{ "h" }` -> `"h"`
+>> view.statement 15:34 `return`: every view in a block is shown, so there is nothing to return
+>> syntax.block_value 16:10 `{`: a block is not a value here
+>>   note: braces with views are for what takes a `View`

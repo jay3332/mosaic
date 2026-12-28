@@ -3,6 +3,8 @@
 //! The syntax tree says what comes next, but the text always comes from the tokens, in their order. Comments
 //! are found on the way: before a token is added, every comment that precedes it is. So nothing can get lost.
 
+use mosaic_base::Symbol;
+
 use super::doc::{After, AssignStyle, Before, Doc};
 use crate::ast::Expr;
 use crate::token::{Comment, CommentKind, Token, TokenKind as T};
@@ -53,6 +55,8 @@ pub(super) struct Walker<'a> {
     pub braces: u32,
     /// Suffixes and operators of the expressions being printed.
     pub stack: Vec<&'a Expr>,
+    /// The events of the component around, except for those that share their name with something else in it.
+    pub events: Vec<Symbol>,
     /// The tree and the tokens don't fit together, which would be a mistake in this module.
     pub lost: bool,
 }
@@ -75,6 +79,7 @@ impl<'a> Walker<'a> {
             context: Context::default(),
             braces: 0,
             stack: Vec::new(),
+            events: Vec::new(),
             lost: false,
         }
     }
@@ -394,7 +399,7 @@ impl<'a> Walker<'a> {
 
     /// Adds the comments after the last token that have code after them on the same line. Those at the end of
     /// the line wait for the comma.
-    fn settle_inside(&mut self) {
+    pub fn settle_inside(&mut self) {
         if self.has_comment() {
             self.settle_line(false);
         }

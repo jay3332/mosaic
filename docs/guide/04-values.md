@@ -66,7 +66,7 @@ export component App {
 
 `title => title.count > 5` is a small function without a name: it takes a title, and says whether it has more than five letters. `filter` asks it about each title and keeps those with a yes. Lists can do much more: `map` changes each item, `find` looks for one, `any` and `all` ask about all of them, `sum` adds up. `mosaic docs List` shows everything. When a function has to do something for each item, there is `for title in titles { … }`.
 
-`titles[0]` is the first item, because counting begins at 0. If there is none, the program stops. `titles.first` and `titles.get(0)` are careful: they give *maybe* a title.
+`titles[0]` is the first item, because counting begins at 0. If there is none, the program stops. `titles.first` and `titles.get(0)` are careful: they give *maybe* a title. `titles[0..<2]` is a part of the list, here the first two. `titles.drop(1)` is everything after the first.
 
 A **map** finds things by a key, `["Emma": 474, "Dune": 612]`, and a **set** has everything only once: `let seen: Set<string> = ["Emma", "Dune"]`. Two sets can be put together with `union`, and `mine.minus(yours)` is what only the first one has.
 
@@ -152,6 +152,8 @@ export component App {
 
 In a `var` or a `state`, you can change a part of a value: `book.status = .finished`. To get a second book that differs in one thing, write `book.with(status: .finished)`. The old one stays as it is.
 
+A struct can also say what a sign does with it: with `func +(other: Money) -> Money = Money(cents + other.cents)` in `struct Money { cents: int }`, you write `price + shipping`, and `sum += price` works too. Do this only where everybody would write the sign on paper. Moments have it already: `clock.now() - began` is the time that has passed.
+
 ## Numbers and dates for people
 
 `"$n"` writes a number the same way everywhere: `38200.5`. People like it better as `38,200.5`, and in Germany as `38.200,5`. `.text()` writes a value as people read it, and it has some relatives:
@@ -214,6 +216,25 @@ export component App {
 What was saved doesn't grow with the favorites. That sounds natural, but in many languages it is otherwise, and a frequent reason for mistakes. Copying costs nothing until one of the two changes.
 
 `state saved: List<string> = []` says what kind of list it is, because an empty one doesn't show it.
+
+A function gets a copy as well, so it can't change what you gave it. One that is meant to do that says `mutating`, and whoever calls it writes `&`:
+
+```mosaic
+func add_once(title: string, mutating to: List<string>) {
+  if !to.contains(title) { to.push(title) }
+}
+
+export component App {
+  state favorites = ["Emma", "Dune"]
+
+  Column(pad: space.xl, gap: space.md, align: .start) {
+    Text(favorites.join(", "))
+    Button(on click { add_once("Beloved", to: &favorites) }) { "Add Beloved" }
+  }
+}
+```
+
+So wherever there is a `&`, something may be different after the call, and nowhere else. A function in a struct that changes its own fields is a `mutating func`. It is called like any other: `book.finish()`.
 
 ---
 

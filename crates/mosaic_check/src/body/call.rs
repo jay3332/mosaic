@@ -82,7 +82,11 @@ impl<'a> Body<'_, 'a> {
         match target {
             Target::Error => {
                 let marks = self.c.diagnostics.len();
-                self.quietly(given);
+                let unfound = self.unfound.take();
+                let types = self.quietly(given);
+                if let (Some(unfound), [Some(ty)]) = (unfound, &types[..]) {
+                    self.sign_in_place_of(unfound, given, *ty);
+                }
                 self.called_on_first(given);
                 let goes_on = self.frames.last().and_then(|f| f.goes_on);
                 if goes_on.is_some_and(|name| is_inside(name, given.span)) {
@@ -221,22 +225,57 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Checks arguments of something that is wrong itself, so that names in them count as used.
-    pub(super) fn quietly(&mut self, given: Given<'a>) {
-        for arg in given.args {
-            match &arg.kind {
-                ast::ArgKind::Value { value, .. } | ast::ArgKind::When(value, _) => {
-                    self.quietly_expr(value);
-                }
-                ast::ArgKind::On(handler) => self.quietly_handler(handler),
-                ast::ArgKind::Use(_) => {}
-            }
-        }
+    /// Checks arguments of something that is wrong itself, so that names in them count as used. Gives the types of those that
+    /// are values.
+    pub(super) fn quietly(&mut self, given: Given<'a>) -> Vec<Option<TyId>> {
+        let types = self.quiet_arguments(given.args);
         if let Some(children) = given.children {
             let marks = self.c.diagnostics.len();
             self.view_value(children.span, |b, out| b.views(children, out));
-            self.c.diagnostics.truncate(marks);
+            self.keep_missing_imports(marks);
         }
+        types
+    }
+
+    fn quiet_arguments(&mut self, args: &'a [ast::Arg]) -> Vec<Option<TyId>> {
+        let mut types = Vec::with_capacity(args.len());
+        for arg in args {
+            types.push(match &arg.kind {
+                ast::ArgKind::Value { value, .. } => Some(self.quietly_expr(value).ty),
+                ast::ArgKind::When(value, _) => {
+                    self.quietly_expr(value);
+                    None
+                }
+                ast::ArgKind::On(handler) => {
+                    self.quietly_handler(handler);
+                    None
+                }
+                ast::ArgKind::Use(used) => {
+                    if self.c.is_strict() {
+                        if let Some(first) = used.name.parts.first() {
+                            self.c.lookup(self.env.module, first.name);
+                        }
+                        self.quiet_arguments(used.args.as_deref().unwrap_or_default());
+                    }
+                    None
+                }
+            });
+        }
+        types
+    }
+
+    /// Takes back what was said since `marks`, except which imports are missing: whoever writes one of them wants to write all.
+    fn keep_missing_imports(&mut self, marks: usize) {
+        let new = self.c.diagnostics.split_off(marks);
+        if !self.c.is_strict() {
+            return;
+        }
+        let is_missing = |d: &Diagnostic| {
+            d.code == "name.unknown" && d.fixes.iter().any(|fix| fix.title.starts_with("import "))
+        };
+        self.c
+            .diagnostics
+            .extend(new.into_iter().filter(is_missing));
     }
 
     /// Checks a handler of an event that nothing has, so that the names in it are known. What it gets can be anything.
@@ -256,17 +295,21 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn quietly_code(&mut self, check: impl FnOnce(&mut Self)) {
         let marks = self.c.diagnostics.len();
         let facts = self.flow.fork();
+        let proved = self.flow.proved.len();
         self.enter(Ret::Nothing, true);
         self.apart(|b| b.scoped(check));
         self.leave();
         self.flow.back(facts);
-        self.c.diagnostics.truncate(marks);
+        self.flow.proved.truncate(proved);
+        self.keep_missing_imports(marks);
     }
 
     /// Checks a value that stands in a wrong place, so that names in it count as used.
     pub(super) fn quietly_expr(&mut self, value: &'a ast::Expr) -> Expr {
         let marks = self.c.diagnostics.len();
+        let proved = self.flow.proved.len();
         let checked = self.expr(value, Some(TypeTable::ERROR));
+        self.flow.proved.truncate(proved);
         // What only follows from the missing function isn't worth a word, but unknown names are.
         let new = self.c.diagnostics.split_off(marks);
         let kept = new.into_iter().filter(|d| {
@@ -510,6 +553,14 @@ impl<'a> Body<'_, 'a> {
             let names = names.filter(|_| json.is_none());
             self.must_have_different_names(called.type_args[0], names);
         }
+        if self.c.lang.cli_parse == Some(func) {
+            self.must_be_options(called.type_args[0], given.name);
+        }
+        if self.c.lang.facts_is_open == Some(func)
+            && let Some(zone) = called.values.get(1)
+        {
+            self.must_be_zone(zone);
+        }
         if let Some(op) = json {
             let value = called.values.into_iter().next();
             let value = value.unwrap_or_else(|| self.error(span));
@@ -611,11 +662,26 @@ impl<'a> Body<'_, 'a> {
             direct: Direct::To(func),
         };
         let this_ty = this.ty;
-        let how = super::place::Use::Mutate(name);
+        let how = super::place::Use::Mutate {
+            name,
+            // A program can have a `swap` of its own.
+            keeps_count: name == "swap" && self.c.is_std_func(func),
+        };
         let whole = match object {
             Object::Written(e) => e.span,
             Object::SelfValue => this.span,
         };
+        if self.c.is_lending(func) && self.is_behind(&this) {
+            let read = this.clone();
+            let place = self.place(this, object, how);
+            let place = place.and_then(|p| Some((self.behind(&p, whole, how)??, p)));
+            let called = self.call_with(&callee, given, want);
+            self.called(func, given);
+            let Some((behind, place)) = place else {
+                return Expr::new(ExprKind::Error, called.ret, given.span);
+            };
+            return self.lend_behind(place, read, &behind, func, called, given.span);
+        }
         if self.c.is_lending(func) {
             let mut before = Vec::new();
             let lent = self.lend(this, whole, name, &mut before);

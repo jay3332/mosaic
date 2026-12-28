@@ -80,7 +80,7 @@ fn makers(p: &Program, column: &[&Pat], ty: &Type) -> Vec<Maker> {
             match &def.shape {
                 Shape::Enum(cases) => (cases.iter().enumerate())
                     .map(|(i, (_, parts))| {
-                        Maker::Case(i, parts.iter().map(|f| f.ty.with(&given)).collect())
+                        Maker::Case(i, parts.iter().map(|f| p.filled(&f.ty, &given)).collect())
                     })
                     .collect(),
                 Shape::Refined(base, ..) => makers(p, column, base),

@@ -9,7 +9,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 
 use mosaic_paint::IRect;
 
-use crate::device::{Device, Format, Target, Texture, TextureInfo};
+use crate::device::{Device, Filter, Format, Target, Texture, TextureInfo};
 
 /// Size of a new page.
 const FIRST: u32 = 512;
@@ -210,6 +210,7 @@ fn sort(pending: &mut [Pending]) {
 /// Textures with many small pictures, which are found by numbers.
 pub(crate) struct Atlas {
     format: Format,
+    filter: Filter,
     /// Bytes per pixel.
     size: usize,
     limit: u32,
@@ -226,6 +227,7 @@ impl Atlas {
     pub fn new(format: Format, limit: u32) -> Self {
         Self {
             format,
+            filter: Filter::Linear,
             size: if format == Format::R8 { 1 } else { 4 },
             limit,
             pages: Vec::new(),
@@ -235,6 +237,14 @@ impl Atlas {
             gathered: Vec::new(),
             // So that everything can be older than something.
             now: 2 * OLD,
+        }
+    }
+
+    /// The same for pictures whose pixels keep their edges when they are enlarged.
+    pub fn hard(self) -> Self {
+        Self {
+            filter: Filter::Nearest,
+            ..self
         }
     }
 
@@ -406,7 +416,10 @@ impl Atlas {
             if page.made == size || page.shelves.is_empty() {
                 continue;
             }
-            let texture = device.texture(&TextureInfo::new(size.0, size.1, self.format));
+            let texture = device.texture(&TextureInfo {
+                filter: self.filter,
+                ..TextureInfo::new(size.0, size.1, self.format)
+            });
             if let Some(old) = page.texture.replace(texture) {
                 let all = IRect::new(0, 0, page.made.0 as i32, page.made.1 as i32);
                 device.copy(Target::Texture(old), all, Target::Texture(texture), (0, 0));

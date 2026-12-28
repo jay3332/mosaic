@@ -13,10 +13,13 @@ use mosaic_scene::{DropItem, Str};
 use mosaic_scene::{Frame, Input, Scene, Size};
 
 use crate::abi::{self, Surroundings};
+#[cfg(feature = "command-line")]
+use crate::core::mos_mounted;
 #[cfg(any(
     feature = "desktop",
     feature = "headless",
     feature = "terminal",
+    feature = "command-line",
     target_family = "wasm"
 ))]
 use crate::core::mos_window_open;
@@ -133,12 +136,44 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
             can_hover: appearance.can_hover,
             fonts: 0,
             storage_problem: rt.storage_problem as u8,
+            visible: true,
+            active: true,
         }
     });
     make_window(scene, size, around, |root, around| {
         // SAFETY: the program has this window, and nothing of it runs.
         unsafe { mos_window_open(number.into(), root, around) }
     })
+}
+
+/// Begins a program that shows nothing: its window has neither a scene nor a root node, so nothing can be put into it.
+#[cfg(feature = "command-line")]
+pub(crate) fn open_unseen() {
+    let around = with(|rt| {
+        let theme = rt.theme_for(false);
+        Surroundings {
+            window_width: 0.0,
+            window_height: 0.0,
+            dark: rt.sheet.is_dark(theme),
+            reduced_motion: true,
+            right_to_left: false,
+            theme,
+            can_hover: false,
+            fonts: 0,
+            storage_problem: rt.storage_problem as u8,
+            // As in the interpreter, where a program without a window doesn't wait for somebody to look.
+            visible: true,
+            active: true,
+        }
+    });
+    // SAFETY: the program has this window, and nothing of it runs.
+    unsafe { mos_window_open(0, 0, &raw const around) };
+    settle();
+    // There is no layout after which it is there.
+    // SAFETY: nothing of the program runs.
+    if unsafe { mos_mounted() } {
+        crate::host::turn_is_over();
+    }
 }
 
 /// Opens a window whose content the program makes with a function: for a root node, and with what is around it. Gives its place in the list.
@@ -285,6 +320,38 @@ pub(crate) fn storage_problem() {
     }
 }
 
+/// Changes whether a window can be seen or has the keyboard, and tells the program, which is a turn. Nothing has the keyboard that can't be seen.
+fn sight(window: usize, change: impl FnOnce(&mut Window)) {
+    let changed = with(|rt| {
+        let this = &mut rt.windows[window];
+        let before = this.around;
+        change(this);
+        this.around.active = this.around.visible && this.has_keyboard;
+        (this.is_open() && this.around != before).then_some((this.frame, this.around))
+    });
+    if let Some((frame, around)) = changed {
+        tell_around(frame, &around);
+    }
+}
+
+/// A window has got the keyboard, so no other one has it: those that opened behind it never hear that they have lost it.
+#[cfg(feature = "desktop")]
+pub(crate) fn others_lose_keyboard(window: usize) {
+    for other in 0..with(|rt| rt.windows.len()) {
+        if other != window {
+            sight(other, |this| this.has_keyboard = false);
+        }
+    }
+}
+
+/// The program goes to the background with all of its windows, or comes back.
+#[cfg(feature = "desktop")]
+pub(crate) fn all_shown(on: bool) {
+    for window in 0..with(|rt| rt.windows.len()) {
+        input(window, Input::WindowShown(on));
+    }
+}
+
 /// Something happened to a window. False if nothing in it had a use for it.
 pub(crate) fn input(window: usize, input: Input) -> bool {
     if !is_open(window) {
@@ -302,6 +369,11 @@ pub(crate) fn input(window: usize, input: Input) -> bool {
         if let Some((frame, around)) = changed {
             tell_around(frame, &around);
         }
+    }
+    match input {
+        Input::WindowFocus(on) => sight(window, |this| this.has_keyboard = on),
+        Input::WindowShown(on) => sight(window, |this| this.around.visible = on),
+        _ => {}
     }
     act(window, |scene, program| scene.input(input, program))
 }
@@ -345,17 +417,22 @@ pub(crate) fn open_place(window: usize, address: &str) -> bool {
     true
 }
 
-/// Which clocks this place has: how far they are from UTC in the winter and in the summer.
+/// Which clocks this place has: how far they are from UTC in the winter and in the summer. And the day that they show.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Zone {
     /// Two moments that are half a year apart.
     moments: [f64; 2],
     offsets: [f64; 2],
+    /// The number of the day.
+    day: i64,
+    /// When the next one begins.
+    midnight: f64,
     /// When to look again.
     next: f64,
 }
 
-/// Tells the program when this place has other clocks, as after a journey. While anything happens, it looks once in a second.
+/// Tells the program when this place has other clocks, as after a journey, or another day. While anything happens, it looks once in a second, and
+/// it is woken at midnight.
 fn follow_clocks(now: f64) {
     const HALF_A_YEAR: f64 = 182.0 * 86_400_000.0;
     let travelled = with(|rt| {
@@ -372,12 +449,17 @@ fn follow_clocks(now: f64) {
             |zone| zone.moments,
         );
         let offsets = rt.offsets(moments);
+        let day = rt.day();
+        let midnight = now + day.left;
         rt.zone = Some(Zone {
             moments,
             offsets,
-            next: now + 1000.0,
+            day: day.number,
+            midnight,
+            next: midnight.min(now + 1000.0),
         });
-        (before?.offsets != offsets).then_some(travelled)
+        let before = before?;
+        (before.offsets != offsets || before.day != day.number).then_some(travelled)
     });
     if let Some(travelled) = travelled {
         // SAFETY: nothing of the program runs.
@@ -389,20 +471,26 @@ fn follow_clocks(now: f64) {
 /// Makes the next picture of a window.
 pub(crate) fn frame(window: usize, now: f64) -> Frame {
     pass_time(now);
-    let now = with(|rt| rt.time);
+    frames();
+    timers();
+    layout(window, with(|rt| rt.time))
+}
+
+/// Goes on with what has waited for the next picture.
+pub(crate) fn frames() {
     // What these start waits for the next frame, and that of another window at the same time isn't the next one.
     let waiting: Vec<FrameWait> = with(|rt| {
+        let now = rt.time;
         rt.last_frame = now;
         let (due, rest) =
             (std::mem::take(&mut rt.ops.frames).into_iter()).partition(|wait| wait.last < now);
         rt.ops.frames = rest;
         due
     });
+    let now = with(|rt| rt.time);
     for wait in waiting {
-        ops::finish(wait.ticket, &Answer::Frame(now - wait.since));
+        ops::finish(wait.ticket, Answer::Frame(now - wait.since));
     }
-    timers();
-    layout(window, now)
 }
 
 /// Lays a window out for its next picture, and tells the program about new sizes until nothing changes any more.
@@ -445,7 +533,7 @@ pub(crate) fn timers() {
 pub(crate) fn arrivals() {
     for arrival in ops::arrivals() {
         match arrival {
-            Arrival::Answer(ticket, answer) => ops::finish(ticket, &answer),
+            Arrival::Answer(ticket, answer) => ops::finish(ticket, answer),
             Arrival::Called(ticket, block) => crate::foreign::finish(ticket, block),
             Arrival::Picture(number, made) => crate::images::came(number, made),
             Arrival::StorageProblem => storage_problem(),
@@ -469,7 +557,9 @@ pub(crate) fn waits_for_frame() -> bool {
 pub(crate) fn timer_at() -> Option<f64> {
     // SAFETY: only looks.
     let timer = unsafe { mos_wake_at() };
-    timer.is_finite().then_some(timer)
+    let midnight = with(|rt| rt.zone).map_or(f64::INFINITY, |zone| zone.midnight);
+    let next = timer.min(midnight);
+    next.is_finite().then_some(next)
 }
 
 /// When something has to happen without input: `None` for never.

@@ -10,13 +10,13 @@ use std::fmt;
 use mosaic_base::Span;
 
 use crate::ast::{
-    Annotation, AnnotationPart, App, Arg, ArgKind, ArgMode, Block, Call, Case, Component,
+    Annotation, AnnotationPart, App, AppRoute, Arg, ArgKind, ArgMode, Block, Call, Case, Component,
     Condition, ConditionPart, Const, Enum, Explore, Expr, ExprKind, Extend, Extern, ExternItem,
     Field, Func, FuncBody, Generic, Gesture, Given, Handler, Ident, Import, Item, ItemKind, Kernel,
     Lambda, Match, Member, MemberKind, Module, Number, NumberValue, Param, Path, Pattern,
     PatternKind, Platform, Primitive, Quantifier, Render, Service, Spec, SpecClauseKind, Stmt,
     StmtKind, StrLit, StrPart, Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait,
-    Type, TypeKind, TypeMember, UnaryOp, Use,
+    TraitMember, Type, TypeKind, TypeMember, UnaryOp, Use, is_key_view,
 };
 
 /// A node: a label, where it is, and what is in it.
@@ -194,7 +194,7 @@ impl From<&Item> for Tree {
             ItemKind::Context(c) => Tree::new("context")
                 .with(&c.name)
                 .with(&c.ty)
-                .with(&c.default),
+                .all(&c.default),
             ItemKind::Service(s) => s.into(),
             ItemKind::Layout(p) => primitive("layout", p),
             ItemKind::Draw(p) => primitive("draw", p),
@@ -238,10 +238,13 @@ fn constant(label: &'static str, c: &Const) -> Tree {
 
 impl From<&Generic> for Tree {
     fn from(generic: &Generic) -> Self {
-        if generic.bounds.is_empty() {
+        if generic.bounds.is_empty() && generic.default.is_none() {
             return (&generic.name).into();
         }
-        Tree::new("bound").with(&generic.name).all(&generic.bounds)
+        Tree::new("bound")
+            .with(&generic.name)
+            .all(&generic.bounds)
+            .group("=", &generic.default)
     }
 }
 
@@ -282,11 +285,17 @@ impl From<&FuncBody> for Tree {
 
 impl From<&Param> for Tree {
     fn from(param: &Param) -> Self {
-        if param.ty.is_none() && param.default.is_none() && !param.is_out && !param.is_mutating {
+        if param.ty.is_none()
+            && param.default.is_none()
+            && !param.is_out
+            && !param.is_kept
+            && !param.is_mutating
+        {
             return (&param.name).into();
         }
         Tree::new("param")
             .flag(param.is_out, "out")
+            .flag(param.is_kept, "keep")
             .flag(param.is_mutating, "mutating")
             .with(&param.name)
             .group(":", &param.ty)
@@ -339,6 +348,9 @@ impl From<&TypeMember> for Tree {
                 .with(ty)
                 .group("=", value),
             TypeMember::Func(f) => f.into(),
+            TypeMember::Type { docs, name, ty } => {
+                Tree::new("type").with(name).docs(docs.as_ref()).with(ty)
+            }
         }
     }
 }
@@ -389,7 +401,26 @@ impl From<&Trait> for Tree {
         Tree::new("trait")
             .with(&item.name)
             .group("generics", &item.generics)
-            .all(&item.funcs)
+            .group(":", &item.above)
+            .all(&item.members)
+    }
+}
+
+impl From<&TraitMember> for Tree {
+    fn from(member: &TraitMember) -> Self {
+        match member {
+            TraitMember::Type(of) => Tree::new("type")
+                .with(&of.name)
+                .docs(of.docs.as_ref())
+                .group(":", &of.bounds)
+                .group("=", &of.default),
+            TraitMember::Const(of) => Tree::new("const")
+                .with(&of.name)
+                .docs(of.docs.as_ref())
+                .with(&of.ty)
+                .group("=", &of.value),
+            TraitMember::Func(func) => func.into(),
+        }
     }
 }
 
@@ -574,10 +605,14 @@ impl From<&Gesture> for Tree {
 
 impl From<&Handler> for Tree {
     fn from(handler: &Handler) -> Self {
+        if handler.passed_on {
+            return Tree::new("on").at(handler.span).with(&handler.event);
+        }
         Tree::new(if handler.arrow { "on=>" } else { "on" })
             .at(handler.span)
             .with(&handler.event)
             .group("params", &handler.params)
+            .group("if", handler.guard.iter().map(|guard| &guard.cond))
             .with(&handler.body)
     }
 }
@@ -617,11 +652,13 @@ impl From<&ExternItem> for Tree {
                 name,
                 foreign,
                 close,
+                cancel,
             } => Tree::new("type")
                 .with(name)
                 .docs(docs.as_ref())
                 .group("=", foreign)
-                .group("close", close),
+                .group("close", close)
+                .group("cancel", cancel),
             ExternItem::Struct(docs, s) => Tree::from(s).docs(docs.as_ref()),
             ExternItem::Enum(docs, e) => Tree::from(e).docs(docs.as_ref()),
             ExternItem::Const(docs, name, ty) => {
@@ -681,11 +718,7 @@ impl From<&App> for Tree {
                     .map(|(name, value)| Tree::new("set").with(name).with(value)),
             )
             .group("targets", &item.targets)
-            .all(
-                item.routes
-                    .iter()
-                    .map(|(path, view)| Tree::new("route").with(path).with(view)),
-            )
+            .all(&item.routes)
             .all(
                 item.provides
                     .iter()
@@ -698,6 +731,19 @@ impl From<&App> for Tree {
                     .with(&w.body)
             }))
             .all(&item.handlers)
+    }
+}
+
+impl From<&AppRoute> for Tree {
+    fn from(route: &AppRoute) -> Self {
+        match route {
+            AppRoute::One(route) => Tree::new("route").with(&route.pattern).with(&route.shows),
+            AppRoute::Each(each) => Tree::new("for")
+                .with(&each.pattern)
+                .with(&each.list)
+                .all(&each.routes)
+                .at(each.span),
+        }
     }
 }
 
@@ -720,6 +766,8 @@ impl From<&Type> for Tree {
                     _ => ty.into(),
                 }))
                 .with(&**ret),
+            TypeKind::Given(name, ty) => Tree::new("given").with(name).with(&**ty),
+            TypeKind::Asked(name, bounds) => Tree::new("asked").with(name).all(bounds),
             TypeKind::Error => Tree::new("<error>"),
         }
         .at(ty.span)
@@ -759,6 +807,12 @@ impl From<&Stmt> for Tree {
             StmtKind::Break => Tree::new("break"),
             StmtKind::Continue => Tree::new("continue"),
             StmtKind::While(cond, body) => Tree::new("while").with(cond).with(body),
+            StmtKind::For {
+                iter,
+                key: Some(key),
+                body,
+                ..
+            } if is_key_view(iter, key) => Tree::new("key").with(key).with(body),
             StmtKind::For {
                 pattern,
                 iter,
@@ -865,7 +919,7 @@ impl From<&Expr> for Tree {
                 .with(&cond.then)
                 .group("else", &cond.or_else),
             ExprKind::Match(m) => (&**m).into(),
-            ExprKind::Block(block) => block.into(),
+            ExprKind::Block(block) | ExprKind::Views(block) => block.into(),
             ExprKind::Quantifier(q) => (&**q).into(),
             ExprKind::Render(r) => (&**r).into(),
             ExprKind::Error => Tree::new("<error>"),

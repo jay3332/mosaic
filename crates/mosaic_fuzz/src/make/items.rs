@@ -26,6 +26,7 @@ impl Gen {
 
     pub(crate) fn field(&mut self, ty: Type) -> Field {
         Field {
+            lent: false,
             name: Some(self.name()),
             ty,
             default: None,
@@ -164,7 +165,7 @@ impl Gen {
             self.bind(SELF, this, mode == Mode::Mutating);
         }
         for param in &params {
-            self.bind(param.name.expect("a name"), param.ty.clone(), false);
+            self.bind(param.name.expect("a name"), param.ty.clone(), param.lent);
         }
         // The function has to be there for the bounds of its parameters to be found.
         let index = self.add_func(Func {
@@ -232,6 +233,9 @@ impl Gen {
         }
         self.p.traits.push(Trait {
             name,
+            above: Vec::new(),
+            types: Vec::new(),
+            defaults: Vec::new(),
             funcs: funcs.clone(),
         });
         self.p.items.push(Item::Trait(of));
@@ -272,11 +276,13 @@ impl Gen {
         let func = funcs[self.rng.below(funcs.len())];
         let wanted = self.p.funcs[func].clone();
         let mut params = vec![Field {
+            lent: false,
             name: Some(value),
             ty: open.clone(),
             default: None,
         }];
         params.extend(wanted.params.iter().map(|p| Field {
+            lent: false,
             name: Some(self.name()),
             ..p.clone()
         }));
@@ -322,6 +328,7 @@ impl Gen {
             self.result.take(),
         );
         let around = self.around.take();
+        let open = std::mem::take(&mut self.open_types);
         let mut made = None;
         for _ in 0..4 {
             let e = self.expr(ty, 2);
@@ -337,6 +344,7 @@ impl Gen {
         });
         (self.effects, self.result) = saved;
         self.around = around;
+        self.open_types = open;
         self.scopes = scopes;
         e
     }
@@ -395,7 +403,23 @@ impl Gen {
             }
             params.push(field);
         }
+        let is_lending = self.has.lent && self.chance(35);
+        if is_lending {
+            for _ in 0..self.rng.below(2) + 1 {
+                let ty = match (self.rng.below(4), generics.first()) {
+                    (0, _) => INT,
+                    (1, Some((id, _))) => Type::Param(*id).list(),
+                    (1 | 2, _) => self.random_type(1).list(),
+                    _ => self.random_type(2),
+                };
+                let mut field = self.field(ty);
+                field.lent = true;
+                let at = self.rng.below(params.len() + 1);
+                params.insert(at, field);
+            }
+        }
         let result = match generics.first() {
+            _ if is_lending && self.chance(40) => Type::Void,
             Some((id, _)) if self.chance(50) => match self.rng.below(4) {
                 0 => Type::Param(*id).list(),
                 1 if self.has.optionals => Type::Param(*id).optional(),
@@ -408,7 +432,8 @@ impl Gen {
         } else {
             None
         };
-        if self.has.recursion && self.chance(20) && generics.is_empty() {
+        let calls_itself = self.has.recursion && self.chance(20);
+        if calls_itself && generics.is_empty() && result != Type::Void {
             self.recursive(params, result, needs);
             return;
         }
@@ -422,8 +447,17 @@ impl Gen {
             needs,
         );
         self.p.items.push(Item::Func(func));
-        self.callable.push(func);
+        self.offer(func);
         self.fix_needs(func);
+    }
+
+    /// Lets the code that follows call a function.
+    fn offer(&mut self, func: usize) {
+        if self.p.funcs[func].params.iter().any(|param| param.lent) {
+            self.lending.push(func);
+        } else {
+            self.callable.push(func);
+        }
     }
 
     /// A function that calls itself with a smaller number.
@@ -448,6 +482,13 @@ impl Gen {
                 let read = Expr::var(p.name.expect("a name"), p.ty.clone());
                 let value = if param == 0 {
                     Expr::binary(Op::Sub, read, Expr::int(1))
+                } else if p.lent {
+                    let place = Place {
+                        root: Root::Local(p.name.expect("a name")),
+                        path: Vec::new(),
+                        ty: p.ty.clone(),
+                    };
+                    Expr::new(Kind::Lend(Box::new(place)), p.ty.clone())
                 } else {
                     read
                 };
@@ -484,13 +525,13 @@ impl Gen {
         block.insert(0, first);
         self.p.funcs[func].body = Some(Body::Block(block));
         self.p.items.push(Item::Func(func));
-        self.callable.push(func);
+        self.offer(func);
         self.fix_needs(func);
     }
 
     /// Takes `needs` away from a function that has nothing to show for it, because that is a
     /// warning.
-    fn fix_needs(&mut self, func: usize) {
+    pub(super) fn fix_needs(&mut self, func: usize) {
         if self.p.funcs[func].needs.is_some() && !uses_services(&self.p, func) {
             self.p.funcs[func].needs = Some(Vec::new());
         }
@@ -510,6 +551,11 @@ impl Gen {
         self.add_trace();
         let count = self.rng.below(size * 2 + 1);
         self.add_types(count);
+        if self.has.members {
+            for _ in 0..self.rng.below(size) + 1 {
+                self.add_family();
+            }
+        }
         for _ in 0..self.rng.below(size + 1) {
             self.add_const();
         }

@@ -68,6 +68,14 @@ fn input_can_be_read_again() {
                 command: false,
             },
         },
+        Input::KeyUp {
+            time: 2.0,
+            key: Key {
+                named: mosaic_scene::NamedKey::Character,
+                base: "x".into(),
+                ..Key::default()
+            },
+        },
         Input::Text(name.clone()),
         Input::Compose {
             text: name.clone(),
@@ -86,6 +94,7 @@ fn input_can_be_read_again() {
         },
         Input::Select(3, 4),
         Input::WindowFocus(false),
+        Input::WindowShown(false),
         Input::Resize {
             size: Size::new(3.0, 4.5),
             scale: 1.25,

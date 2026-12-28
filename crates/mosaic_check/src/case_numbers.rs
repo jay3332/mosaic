@@ -15,7 +15,7 @@ impl Checker<'_> {
         of: &ast::Enum,
         ty: Option<TyId>,
     ) -> Option<(IntTy, Vec<i128>)> {
-        let kind = match ty.map(|ty| self.kind(ty)) {
+        let kind = match ty.map(|ty| self.kind(self.underlying(ty))) {
             None => IntTy::I32,
             Some(Ty::Int(kind)) => *kind,
             Some(_) => return None,
@@ -26,13 +26,13 @@ impl Checker<'_> {
             .map(|numbers| (kind, numbers))
     }
 
-    /// Reports numbers that some cases lack, that stand twice, or that a case with a payload has.
-    pub(crate) fn case_numbers(&mut self, of: &ast::Enum) {
+    /// Reports numbers that some cases lack, that stand twice, or that a case with a payload has. `number` is their type.
+    pub(crate) fn case_numbers(&mut self, of: &ast::Enum, number: Option<TyId>) {
         let numbered = of.cases.iter().find(|case| case.number.is_some());
         let error = |span: Span, message: String| Diagnostic::error("enum.number", span, message);
-        if let Some(ty) = &of.number_type
+        if let (Some(ty), Some(number)) = (&of.number_type, number)
             // An unknown name is reported as one.
-            && matches!(self.text(ty.span), "float" | "float32" | "string" | "bool" | "char" | "px")
+            && !matches!(self.kind(self.underlying(number)), Ty::Int(_) | Ty::Error)
         {
             let message = format!(
                 "the numbers of cases are whole, so `{}` can't be their type",
@@ -42,16 +42,29 @@ impl Checker<'_> {
             return;
         }
         let Some(first) = numbered else {
-            if let (Some(ty), Some(case)) = (&of.number_type, of.cases.first()) {
-                let ty = self.text(ty.span);
-                let message = format!("`{}` has no number", case.name.name);
-                let report = error(case.name.span, message).note(format!(
-                    "`: {ty}` says that every case has one, like `case {} = 0`",
-                    case.name.name
-                ));
-                self.report(report);
-            }
+            let Some(ty) = &of.number_type else {
+                return;
+            };
+            let shown = self.text(ty.span);
+            let report = if let Some(case) = of.cases.first() {
+                let name = case.name.name;
+                error(case.name.span, format!("`{name}` has no number")).note(format!(
+                    "`: {shown}` says that every case has one, like `case {name} = 0`"
+                ))
+            } else {
+                let message = format!(
+                    "`{shown}` is the type of the numbers of cases, and `{}` has no cases",
+                    of.name.name
+                );
+                error(ty.span, message).note("write a case with a number, like `case first = 0`")
+            };
+            self.report(report);
             return;
+        };
+        let kind = number.map(|number| self.kind(self.underlying(number)));
+        let greatest = match kind {
+            Some(Ty::Int(kind)) => kind.range().1,
+            _ => IntTy::I32.range().1,
         };
         let mut seen: Map<i128, &ast::Case> = Map::default();
         let mut before = None;
@@ -66,6 +79,7 @@ impl Checker<'_> {
                 .note("nothing is counted on, because a new case in the middle would change all numbers behind it");
                 if let Some(next) = before.map(|value: i128| value + 1)
                     && case.payload.is_empty()
+                    && next <= greatest
                     && !of.cases.iter().any(|c| value_of(c) == Some(next))
                 {
                     let end = case.name.span.at_end();

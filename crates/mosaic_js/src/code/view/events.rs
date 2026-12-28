@@ -30,6 +30,10 @@ pub(in crate::code) enum Listener {
     Springs,
     /// Keys that nobody has used. It hears them after [`Self::Key`].
     Scrolls,
+    /// Keys that are let go, and a focus that has left the view that has used one. It hears of the focus after [`Self::Focus`].
+    Release,
+    /// Which item of a focus group had the focus last.
+    Groups,
 }
 
 impl Listener {
@@ -62,6 +66,13 @@ impl Listener {
             ],
             Self::Springs => &[("transitionrun", "onTransition")],
             Self::Scrolls => &[("keydown", "onScrollKey"), ("mousedown", "onPressed")],
+            // The window that loses the keyboard is heard, too.
+            Self::Release => &[
+                ("keyup", "onKeyUp"),
+                ("focusin", "onKeysMoved"),
+                ("focusout", "onKeysMoved"),
+            ],
+            Self::Groups => &[("focusin", "onGroupFocus")],
             // These don't go through `on`.
             Self::Outside | Self::Layers => &[],
         }
@@ -104,6 +115,7 @@ pub(super) const fn kind(event: EventId) -> Kind {
         E::Hover => Kind::Property("_hover", Same),
         E::Drag => Kind::Property("_drag", Same),
         E::Key => Kind::Property("_key", Key),
+        E::KeyUp => Kind::Property("_release", Same),
         E::Focus => Kind::Property("_focus", Nothing),
         E::Blur => Kind::Property("_blur", Nothing),
         E::Change => Kind::Property("_change", Same),
@@ -144,6 +156,8 @@ impl<'p> Gen<'p> {
             E::Hover => &[L::Hover],
             E::Focus | E::Blur => &[L::Focus],
             E::Key | E::Submit | E::Increment | E::Decrement | E::Dismiss => &[L::Key],
+            // The runtime remembers it when a handler of `key` has used it.
+            E::KeyUp => &[L::Key, L::Release],
             _ => &[],
         };
         for listener in found {
@@ -154,6 +168,9 @@ impl<'p> Gen<'p> {
             E::Drag => self.uses(Part::DRAG),
             E::LongPress | E::ContextMenu => self.uses(Part::HOLD),
             E::Increment | E::Decrement => self.uses(Part::STEPS),
+            E::KeyUp => self.uses(Part::RELEASE),
+            // Not every browser says that a view has lost the focus because it was disabled.
+            E::Focus | E::Blur => self.uses(Part::FOCUS),
             _ => {}
         }
     }

@@ -204,10 +204,5 @@ func c(xs: List<Duration>) -> Duration {
 func a(xs: List<(int, string)>) -> List<string> = xs.map((n, name) => { print(name); return "$n" })
 func b(xs: List<(int, string)>) -> List<int> = xs.map((n, _) => n)
 func c(xs: List<(int, string)>) -> List<int> = xs.map((n, name, x) => n)
->> type.parameters 1:58 `(n, name) =>`: this lambda has 2 parameters, and the function that is expected here has 1
->>   note: it gets one tuple with 2 parts, and `let (n, name) = pair` takes it apart
->>   fix (certain): take one tuple: 1:58 `(n, name) => { print(name); return "$n" }` -> `pair => { let (n, name) = pair; print(name); return "$n" }`
->> type.parameters 2:55 `(n, _) =>`: this lambda has 2 parameters, and the function that is expected here has 1
->>   note: it gets one tuple with 2 parts, and `let (n, _) = pair` takes it apart
->>   fix (certain): take one tuple: 2:55 `(n, _) => n` -> `pair => { let (n, _) = pair; return n }`
 >> type.parameters 3:55 `(n, name, x) =>`: this lambda has 3 parameters, and the function that is expected here has 1
+>>   note: it gets one tuple with 2 parts, and 2 parameters take it apart

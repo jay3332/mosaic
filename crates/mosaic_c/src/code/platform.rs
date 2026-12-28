@@ -1,12 +1,13 @@
 //! What the platform does: the clock, files, the clipboard, … A service that no component of the program replaces is a few functions of the
 //! runtime library. Others belong to the [`crate::host::Host`].
 
-use mosaic_ir::{Expr, ServiceId, Ty, TyId, intrinsics};
+use mosaic_ir::{Expr, ExprKind, ServiceId, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
 use super::intrinsic::STOPS;
 use super::value::{Fx, Own, Val};
+use crate::background::Apart;
 use crate::context::Cx;
 use crate::file::Pieces;
 use crate::items::{Item, Needs, Op};
@@ -25,6 +26,10 @@ pub(crate) const SEES: Fx = Fx {
 
 /// Functions that give their result at once.
 const NOW: &[(&str, &str, Fx)] = &[
+    ("cli.fact", "mos_cli_fact", Fx::NONE),
+    ("cli.finish", "mos_cli_finish", ACTS),
+    ("cli.given", "mos_cli_given", Fx::NONE),
+    ("cli.put", "mos_cli_put", ACTS),
     ("clock.now", "mos_clock_now", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
     ("random.float", "mos_random_float", ACTS),
@@ -34,11 +39,14 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("system.language", "mos_system_language", SEES),
     ("system.platform", "mos_system_platform", SEES),
     ("window.open_url", "mos_window_open_url", ACTS),
+    ("zone_now", "mos_clock_now", SEES),
     ("zone_offset", "mos_clock_utc_offset", SEES),
+    ("zone_offset_in", "mos_zone_offset", SEES),
 ];
 
 /// Functions that give it later, to a `mos_op`, with the type that the library gives.
 const LATER: &[(&str, &str, &str)] = &[
+    ("cli.chunk", "mos_cli_chunk", "mos_str"),
     ("clipboard.read_text", "mos_clipboard_read_text", "mos_str"),
     ("clipboard.write_text", "mos_clipboard_write_text", "bool"),
     ("clock.frame", "mos_clock_frame", "double"),
@@ -222,8 +230,14 @@ impl<'p> Fun<'_, 'p> {
         let wants: Vec<_> = args.iter().map(|a| (a, Want::Lent)).collect();
         let vals = self.operands(&wants);
         let fx = vals.iter().fold(fx, |fx, v| v.fx.and(fx));
+        if let ("zone_now" | "zone_offset", Some(changes)) = (name, args.last())
+            && let (ExprKind::Local(_), Some(val)) = (&changes.kind, vals.last())
+        {
+            // It only says when to ask again, and may be there for nothing else.
+            self.line(&format!("MOS_UNUSED({});", val.text));
+        }
         match name {
-            "clock.now" => {
+            "clock.now" | "zone_now" => {
                 let ty = self.cx.ty(&mut self.needs, e.ty).to_owned();
                 Val {
                     is_place: true,
@@ -309,8 +323,24 @@ impl<'p> Fun<'_, 'p> {
         self.need(Item::Work(function));
         let kind = format!("{}_work_kind", self.cx.layouts.name(function));
         let host = self.host;
+        let mut mark = None;
+        if let ExprKind::Closure(func, _) = &work.kind
+            && let Some(apart) = self.cx.apart.get(func)
+        {
+            mark = Some(
+                if self.cx.program.funcs[*func].captures == 0 && *apart == Apart::Computes {
+                    "NULL".to_owned()
+                } else {
+                    self.need(Item::WorkMark(*func));
+                    format!("{}_mark", self.cx.funcs[*func])
+                },
+            );
+        }
         let start = if !self.cx.options.tests {
-            "mos_background(".to_owned()
+            match &mark {
+                Some(_) => "mos_background_apart(".to_owned(),
+                None => "mos_background(".to_owned(),
+            }
         } else if let Some(owner) = host.task_owner(self, e) {
             format!("mos_test_work({owner}, ")
         } else {
@@ -320,7 +350,11 @@ impl<'p> Fun<'_, 'p> {
         let fx = (val.fx.and(self.cx.value_fx(function)))
             .and(STOPS)
             .and(ACTS);
-        Some((format!("{start}&{kind}, (mos_fn *){})", val.at(14)), fx))
+        let mark = mark.map_or_else(String::new, |mark| format!(", {mark}"));
+        Some((
+            format!("{start}&{kind}, (mos_fn *){}{mark})", val.at(14)),
+            fx,
+        ))
     }
 
     /// Starts an async function of the library.

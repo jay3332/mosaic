@@ -324,6 +324,63 @@ export extend deg {
 export extend Ratio {
   /// Moved to the nearest end when outside `low` to `high`.
   func clamp(low: Ratio, high: Ratio) -> Ratio = max(low, min(self, high))
+  /// Which share `part` is of `whole`: `Ratio.of(1, 4)` is 25%, and `Ratio.of(done, count)` is right for whole numbers too, whose
+  /// division has no fraction. It is 0% where `whole` is 0. Nothing is limited: 4 of 3 is 133%.
+  static func of<T: Quantity>(part: T, whole: T) -> Ratio {
+    let share = part.divided(whole)
+    return if share - share == 0.0 { 1x * share } else { 0% }
+  }
+}
+
+/// Numbers, with a unit or without one. [Ratio.of] says which share one is of another.
+export trait Quantity {
+  /// This one divided by `by`, with its fraction.
+  func divided(by: Self) -> float
+}
+extend int: Quantity {
+  func divided(by: int) -> float = float(self) / float(by)
+}
+extend int64: Quantity {
+  func divided(by: int64) -> float = self.to_float() / by.to_float()
+}
+extend int8: Quantity {
+  func divided(by: int8) -> float = float(self) / float(by)
+}
+extend int16: Quantity {
+  func divided(by: int16) -> float = float(self) / float(by)
+}
+extend uint8: Quantity {
+  func divided(by: uint8) -> float = float(self) / float(by)
+}
+extend uint16: Quantity {
+  func divided(by: uint16) -> float = float(self) / float(by)
+}
+extend uint32: Quantity {
+  func divided(by: uint32) -> float = float(self) / float(by)
+}
+extend float: Quantity {
+  func divided(by: float) -> float = self / by
+}
+extend float32: Quantity {
+  func divided(by: float32) -> float = float(self) / float(by)
+}
+extend px: Quantity {
+  func divided(by: px) -> float = self / by
+}
+extend fr: Quantity {
+  func divided(by: fr) -> float = self / by
+}
+extend deg: Quantity {
+  func divided(by: deg) -> float = self / by
+}
+extend Duration: Quantity {
+  func divided(by: Duration) -> float = self / by
+}
+extend Ratio: Quantity {
+  func divided(by: Ratio) -> float = self / by
+}
+extend ByteSize: Quantity {
+  func divided(by: ByteSize) -> float = self / by
 }
 
 /// The largest multiple of `step` that isn't above `value`. The sign of `step` doesn't matter, and a step of 0 changes nothing.

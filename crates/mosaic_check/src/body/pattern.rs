@@ -6,6 +6,7 @@ use mosaic_syntax::ast::{self, Ident, PatternKind};
 
 use super::{Body, VarId, VarKind};
 use crate::checker::Checker;
+use crate::decl::Def;
 use crate::patterns::{self, Case, Pat, PatKind, Shape};
 use crate::text::{count_of, similar};
 
@@ -270,6 +271,16 @@ impl<'a> Body<'_, 'a> {
 
     // Names
 
+    /// Whether a name is that of a constant that values of this type can be compared with.
+    fn is_constant(&mut self, name: Symbol, ty: TyId) -> bool {
+        let Some(Def::Const(id)) = self.c.lookup(self.env.module, name).map(|e| e.def) else {
+            return false;
+        };
+        self.c.global(id);
+        let of = |b: &Self, ty| b.c.underlying(b.c.below_optionals(b.c.underlying(ty)));
+        of(self, self.c.program.globals[id].ty) == of(self, ty)
+    }
+
     fn name_or_case(
         &mut self,
         name: Ident,
@@ -309,13 +320,14 @@ impl<'a> Body<'_, 'a> {
                 return (Pattern::Any, PatKind::Any);
             }
         }
+        let is_constant = found.is_none() && names.can_fail && self.is_constant(name.name, ty);
         match self.bind(name, ty, top, names) {
             Some(var) => {
-                if found.is_some()
-                    && names.can_fail
+                if names.can_fail
                     && let Some(bound) = names.bound.last()
                 {
-                    self.vars[bound.var].like_case = true;
+                    self.vars[bound.var].like_case = found.is_some();
+                    self.vars[bound.var].like_constant = is_constant;
                 }
                 (Pattern::Bind(var), PatKind::Any)
             }
@@ -481,6 +493,10 @@ impl<'a> Body<'_, 'a> {
         if let Some(first) = &names.first {
             let same = first.iter().find(|b| b.name.name == name.name).copied();
             let Some(same) = same else {
+                // It may be a case of a type that isn't known.
+                if self.c.is_unclear(ty) {
+                    return None;
+                }
                 self.report(
                     Diagnostic::error(
                         "match.alternatives",
@@ -590,7 +606,7 @@ impl<'a> Body<'_, 'a> {
                 Some((id, case)) => self.bare_case(id, case, ty, p.span),
                 None => each(self, p, names),
             };
-            if i > 0 && errors == self.c.diagnostics.len() {
+            if i > 0 && errors == self.c.diagnostics.len() && !self.c.is_unclear(ty) {
                 let missing = first.iter().find(|b| {
                     let mut here = names.bound[from..].iter();
                     !here.any(|n| n.name.name == b.name.name)

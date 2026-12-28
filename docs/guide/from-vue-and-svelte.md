@@ -82,6 +82,7 @@ export component BookList {
 | `provide`, `inject` | `setContext`, `getContext` | `context`, `provide`, `consume` | [10](10-shared-state.md) |
 | Pinia | `$state` in a `.svelte.js` file, stores | `service` | [10](10-shared-state.md) |
 | `<Suspense>` | `{#await}` | `async computed`, and then `match` | [11](11-async.md) |
+| `useDocumentVisibility` | `visibilitychange` | `window.visible`, `window.active` | [9](09-input.md) |
 | `useTemplateRef` | `bind:this` | `id: "name"`, and `focus.to("name")` | [9](09-input.md) |
 | `<Teleport>` | | `Dialog`, `Popover` and others, which come to the front by themselves | [12](12-screens.md) |
 | `<Transition>` | `transition:`, `in:`, `out:` | `enter`, `exit` | [13](13-motion.md) |

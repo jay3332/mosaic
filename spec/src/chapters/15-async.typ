@@ -315,7 +315,7 @@ component Upload {
 
 == Async computed values <async-load>
 
-`async computed name = f(…)` runs `f` when the instance is made and again whenever its inputs change. The value of `name` says how far it is. It has this type of the library:
+`async computed name = f(…)` runs `f` when the instance has been made and again whenever its inputs change. The value of `name` says how far it is. It has this type of the library:
 
 ```mosaic
 enum Load<T, E> {
@@ -355,9 +355,9 @@ A value of an input differs from another as in #sec("execution-cells"), except t
 
 === Runs <async-runs>
 
-An `async computed` is #t[due] if it has been asked to reload since it was started last, or if the value of an input differs from the one that it had then.
+An `async computed` is #t[due] if it hasn't been started yet, if it has been asked to reload since it was started last, or if the value of an input differs from the one that it had then.
 
-#algorithm("Start an async computed", takes: [an `async computed` $x$ that is new or due])[
+#algorithm("Start an async computed", takes: [an `async computed` $x$ that is due])[
   + Forget that it was asked to reload.
   + If the last run hasn't ended, cancel it. Its `defer`s run now.
   + Set $x$ to `loading`. `x.value` stays.
@@ -366,7 +366,7 @@ An `async computed` is #t[due] if it has been asked to reload since it was start
   + When this task ends, set $x$ to `ready(v)` and `x.value` to $v$, or $x$ to `failed(e)`. This happens at once, before the task's end has any other effect.
 ]
 
-- When an instance is made, all its `async computed` are `loading` before the first of them is started. They are started in the order of their declarations. One can be an input of another, also if it is declared later.
+- When an instance is made, all its `async computed` are `loading`. The turn starts them when the views are up to date (#sec("execution-turns")), in the order of their declarations. So the arguments of the first run have the values of that moment. One can be an input of another, also if it is declared later.
 - `reload()` changes nothing at once. The new run starts when the turn gets to it (#sec("execution-turns")). Asking several times before that gives one run.
 - A function that ends without waiting gives its result in the same turn. No frame shows `loading`.
 - After the instance is removed, nothing starts.
@@ -466,7 +466,7 @@ Functions of a service run in its instance. A call of an async one that nobody a
 Which implementation a name stands for depends on where the instance is. #term("scope")[*Scopes*] form a chain. Each has one level with entries for services and contexts, and the scope around it. There are these levels, from the outside in:
 
 + the default implementations of all services;
-+ what `app` provides, or in a test what `render … with { … }` lists;
++ what `app` provides, services and contexts, or in a test what `render … with { … }` lists;
 + one level for each `provide` that the place is in.
 
 The scope of an instance is that of the place where it is shown. So a component can provide a service for the children it is given.
@@ -531,11 +531,12 @@ These services are part of every target. Their functions without a body are call
 #table(
   columns: (auto, 1.35fr, 1fr),
   table.header[Service][What it does][Results, and what can fail],
-  [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `utc_offset(at)`: how far the clocks of this place are from UTC at that moment. It is a value and not an effect. When the person is in another time zone or its rules have changed, that is a cause, and everything that has read it is worked out again], [Never fail],
+  [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `time()`: the time of day at that moment. `utc_offset(at)`: how far the clocks of this place are from UTC at that moment. `today`: the date where the person is. The last two are values and not effects. When the person is in another time zone or its rules have changed, and when a new day begins, that is a cause, and everything that has read one of them is worked out again. If the program couldn't run at midnight, the new day begins when it runs again], [Never fail],
   [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict. `int(low, high)`: a whole number from `low` to `high`, each equally likely. If `high` is less than `low`, it is `low`. `id()`: 12 letters and digits], [Never fail],
-  [`http`], [`send(request)`: one HTTP request. `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Redirects are followed, at most 20, unless the request has `redirects: false`], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
+  [`http`], [`send(request)`: one HTTP request. `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Redirects are followed, at most 20, unless the request has `redirects: false`. `get` finds the files of the program by itself (#sec("apps-files"))], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
   [], [`get(url)`, `post(url, body)`: `send` with this method. `query` is a map whose pairs are added to the query of the address, as `UrlQuery.from` writes them], [As `send`],
   [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended. `changed(key)` waits until somebody else has changed the value (see below)], [`none` for a key without a value. A change that can't be kept is no failure: see below],
+  [], [`save(key, value)`: `set` with the text of `json.encode`. `load(key)`: the value of the text that `get` gives, as `json.decode` reads it (see below)], [`none` for a key without a value, or with a text that doesn't fit],
   [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step. With `overwrite: false` it only makes a file that isn't there, also if others try the same at that moment. `changed(path)` waits until somebody else has changed the file (see below)], [`not_found`, `denied`, `failed`, and `already_exists` with `overwrite: false`. `read` of bytes that aren't UTF-8 is `failed`],
   [], [`choose(types, many)`: the user chooses files with one of these endings, or with any if the list is empty. `save_as(name, data)`: the user chooses where to save, or on the web the data is downloaded], [An empty list, or `false`, if the user doesn't choose or the target can't ask],
   [`clipboard`], [`read_text()`, `write_text(s)`], [`none` without text or permission. `write_text` gives `false` if the text isn't in the clipboard afterwards],
@@ -548,9 +549,12 @@ These services are part of every target. Their functions without a body are call
   [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
 )
 
+#error-rule("clock.old_date", severity: "warning")[The whole first value of a `state` is `Date.at(clock.now(), clock.utc_offset(…))`, and nothing gives the state another value.]
+
 - `url` in the answer of `http` is the address that has answered, without a fragment.
 - With `redirects: false`, an answer with the status 301, 302, 303, 307 or 308 and a header `Location` is `.ok`. A browser tells pages nothing about it but that there is one: there, its status is 0, and it has no headers and no body.
 - `storage.problem` is a cell. It says why the last change couldn't be kept: `.full` if there is no room, `.refused` if the program isn't allowed to keep anything, and `none` if it was kept. It gets its value in a turn after the one with `set` or `remove`. After `.full` the change is dropped, and `get` gives the value from before. After `.refused` changes last until the program ends. The program goes on in both cases, and writes a line for developers in every build.
+- `storage.load` with a text that doesn't fit its type prints a line that begins with `error: `, in every build. `storage.save` in the place of a text that doesn't fit the type of the new value sets the old text under the key with `.old` behind it first. `save` and `load` stand beside the service: they use the `get` and `set` of the implementation that is provided, and an implementation can't replace them.
 - Browsers allow `clipboard.write_text` and `notifications.ask` only for a short time after the user has pressed something. An implementation must ask the browser before the turn ends in which they are called, so that they work if nothing was awaited before them. If the browser says no because nobody has pressed anything, there is a line for developers in every build.
 - `notifications.ask` gives `true` at once if permission was given before, and on systems where a program needs none.
 - `files.changed(path)` and `storage.changed(key)` end when the file or the value is another one than the program knows, or is gone, or is there again. The program knows what it has read or written last, or else what was there when it began to wait. So its own changes don't count, and none is lost between two calls. Several changes may end one call. A program that reads right afterwards may find a file that isn't written to its end, and is told again then.
@@ -576,6 +580,7 @@ These services are part of every target. Their functions without a body are call
 )
 
 The size of the window, `dark`, `reduced_motion`, `can_hover` and `direction` are cells, which all code of a component, template, layout, drawing or gesture may read without `consume`. A function gets them as arguments.
+So are `window.visible` and `window.active` (#sec("apps-windows")). Services may read these two as well.
 
 == Addresses <async-addresses>
 

@@ -46,7 +46,13 @@ impl Checker<'_> {
                         || self.lang.hashed == Some(of) && has_bound(g, hashable, &[])
                 }) || self.may_have_more(ty, env);
             }
-            Ty::SelfTy => return env.this_trait == Some(of),
+            Ty::SelfTy => {
+                let Some(own) = env.this_trait else {
+                    return false;
+                };
+                let mut above = self.traits_above(own).into_iter();
+                return own == of || above.any(|(id, theirs)| id == of && theirs == args);
+            }
             _ => {}
         }
         if self.lang.hashed == Some(of) {
@@ -63,11 +69,9 @@ impl Checker<'_> {
             {
                 continue;
             }
-            let bounds: Vec<_> = implementation
-                .generics
-                .iter()
-                .map(|g| g.bounds.clone())
-                .collect();
+            let generics = implementation.generics.clone();
+            self.fill_params(&generics, &mut found, env);
+            let bounds: Vec<_> = generics.into_iter().map(|g| g.bounds).collect();
             let known: Vec<TyId> = found
                 .iter()
                 .map(|a| a.unwrap_or(TypeTable::ERROR))
@@ -88,6 +92,8 @@ impl Checker<'_> {
         let comparable = self.lang.comparable == Some(of);
         let describable = self.lang.describable == Some(of);
         match self.kind(ty).clone() {
+            // What a function for the base gives may be outside of the refinement type.
+            Ty::Refined(_) if self.gives_self(of) => false,
             Ty::Refined(id) => {
                 let base = self.program.refined[id].base;
                 self.search(base, of, args, env, depth + 1)
@@ -99,6 +105,55 @@ impl Checker<'_> {
                 .iter()
                 .all(|p| self.search(*p, of, args, env, depth + 1)),
             _ => self.may_have_more(ty, env),
+        }
+    }
+
+    /// Whether functions of a trait make or change values of the type that has it.
+    fn gives_self(&self, of: TraitId) -> bool {
+        self.program.traits[of].methods.iter().any(|func| {
+            let Some(sig) = &self.funcs[*func].sig else {
+                return false;
+            };
+            let mut params = sig.params.iter().map(|param| param.ty);
+            // A function that is passed gets them as arguments.
+            let is_passed = |ty| matches!(self.kind(ty), Ty::Func { .. }) && self.mentions_self(ty);
+            self.program.funcs[*func].inout_self
+                || self.mentions_self(sig.ret)
+                || params.any(is_passed)
+        })
+    }
+
+    pub(crate) fn mentions_self(&self, ty: TyId) -> bool {
+        let ty = self.kind(ty);
+        let mut found = *ty == Ty::SelfTy;
+        crate::checker::each_part(ty, &mut |part| found |= self.mentions_self(part));
+        found
+    }
+
+    /// The type below a refinement type that has all the traits of these bounds, if the type itself lacks one of them.
+    pub fn base_with(
+        &mut self,
+        ty: TyId,
+        bounds: &[(TraitId, Vec<TyId>)],
+        known: &[TyId],
+        env: &Env,
+    ) -> Option<TyId> {
+        if !matches!(self.kind(ty), Ty::Refined(_)) {
+            return None;
+        }
+        let mut at = ty;
+        loop {
+            let has_all = bounds.iter().all(|(of, args)| {
+                let args = self.subst_all(args, known, None);
+                self.implements(at, *of, &args, env)
+            });
+            if has_all {
+                return (at != ty).then_some(at);
+            }
+            at = match self.kind(at) {
+                Ty::Refined(id) => self.program.refined[*id].base,
+                _ => return None,
+            };
         }
     }
 

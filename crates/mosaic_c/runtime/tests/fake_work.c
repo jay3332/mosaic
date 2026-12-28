@@ -3,6 +3,7 @@ typedef struct fake_work {
   mos_op *op; // null when nobody waits
   mos_work *work;
   enum { WAITING, RUNNING, RAN } state;
+  bool is_background; // of the program itself: only a few at once
   uint64_t ended; // rises with every one that has run
   struct fake_work *next;
 } fake_work;
@@ -30,6 +31,9 @@ static bool has_line(const fake_work *w, uint64_t line) {
   return false;
 }
 static bool must_wait(const fake_work *w) {
+  int running = 0;
+  for (const fake_work *other = works; other; other = other->next) running += other->is_background && other->state == RUNNING;
+  if (w->is_background && running >= 4) return true;
   for (const fake_work *before = works; before != w; before = before->next)
     for (uint32_t i = 0; before->state != RAN && i < w->work->line_count; i++)
       if (has_line(before, w->work->lines[i])) return true;
@@ -62,10 +66,10 @@ static void run_works(void) {
     if (w->state == WAITING && !must_wait(w)) w->state = RUNNING, begin_work(w);
 }
 
-static void add_work(mos_op *op, mos_work *work, bool has_run) {
+static void add_work(mos_op *op, mos_work *work, bool has_run, bool is_background) {
   fake_work *w = more(NULL, sizeof *w);
   lock_works();
-  *w = (fake_work){op, work, has_run ? RAN : WAITING, has_run ? ++works_ended : 0, NULL};
+  *w = (fake_work){op, work, has_run ? RAN : WAITING, is_background, has_run ? ++works_ended : 0, NULL};
   fake_work **last = &works;
   while (*last) last = &(*last)->next;
   *last = w;
@@ -73,19 +77,27 @@ static void add_work(mos_op *op, mos_work *work, bool has_run) {
   tell_works();
   unlock_works();
 }
-void mos_work_start(mos_op *op, mos_work *work) { add_work(op, work, false); }
-void mos_work_post(mos_work *work) { add_work(NULL, work, true); }
+void mos_work_start(mos_op *op, mos_work *work) { add_work(op, work, false, false); }
+void mos_background_start(mos_op *op, mos_work *work) { add_work(op, work, false, true); }
+void mos_work_post(mos_work *work) { add_work(NULL, work, true, false); }
 void mos_work_wait(uint64_t line) {
   lock_works();
   for (fake_work *w = works; w; w = w->next)
-    while (w->state != RAN && has_line(w, line)) await_works();
+    while (w->state != RAN && (has_line(w, line) || (!line && w->work->line_count))) await_works();
   unlock_works();
 }
 static bool drop_work(const mos_op *op) {
   bool found = false;
   lock_works();
   for (fake_work *w = works; w; w = w->next)
-    if (w->op == op) w->op = NULL, found = true;
+    if (w->op == op) {
+      w->op = NULL, found = true;
+      if (!w->work->cancel) continue;
+      if (w->state == RUNNING) w->work->cancel(w->work);
+      if (w->state == WAITING) w->state = RAN, w->ended = ++works_ended; // it never begins
+    }
+  run_works();
+  tell_works();
   unlock_works();
   return found;
 }

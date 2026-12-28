@@ -1,13 +1,16 @@
 //! What the browser has besides the language: the document, its nodes, and whatever tells about the visitor.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
+use mosaic_abi::Address;
 use mosaic_base::Symbol;
 
 use super::dom::{Id, What};
-use super::run::{Browser, Result, asks, error, type_error};
+use super::run::{Browser, Result, Stop, asks, error, type_error};
 use super::value::{Kind, Obj, Slot, V};
 use super::{html, visitor};
+use crate::site::address;
 
 /// Properties of elements that are attributes with another name.
 const ATTRIBUTES: &[(&str, &str)] = &[
@@ -581,6 +584,9 @@ impl<'a> Browser<'a> {
             }
             ("history", _) => {
                 self.moves.set(true);
+                if let Some(address) = args.get(2) {
+                    *self.went.borrow_mut() = Some(self.text(address)?.to_string());
+                }
                 V::Undefined
             }
             ("console", _) => V::Undefined,
@@ -643,12 +649,24 @@ impl<'a> Browser<'a> {
             if dom.around(id).any(is_disabled) {
                 return Err("a link that is disabled");
             }
-            if has(id, "_go") {
+            // Addresses that are only known now can lead out of the program, and then the browser follows them.
+            if has(id, "_go") && !Address::is_outside(&href) {
                 self.moves.set(true);
                 places.push(href);
             }
         }
         Ok(places)
+    }
+
+    /// What the views in the page have in an attribute, each once, in their order.
+    pub fn values_of(&self, attribute: &str) -> Vec<String> {
+        let dom = self.dom.borrow();
+        let inside = dom.inside(self.body).into_iter();
+        let mut seen = HashSet::new();
+        inside
+            .filter_map(|id| dom.attribute(id, attribute))
+            .filter(|value| seen.insert(value.clone()))
+            .collect()
     }
 
     pub fn global_call(&self, name: Symbol, args: Vec<V<'a>>) -> Result<'a> {
@@ -678,14 +696,18 @@ impl<'a> Browser<'a> {
                 Ok(found)
             }
             "lookAround" => self.look_around(),
+            "lookOut" => self.look_out(),
             "clearTimeout" | "clearInterval" | "cancelAnimationFrame" => Ok(V::Undefined),
-            name @ ("decodeURIComponent" | "encodeURIComponent") => {
+            "encodeURIComponent" => {
                 let text = self.text(args.first().unwrap_or(&V::Undefined))?;
-                let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_.!~*'()".contains(c);
-                if text.contains(|c| !is_plain(c)) {
-                    return asks(format!("`{name}` of `{text}`"));
+                Ok(V::str(address::part(&text)))
+            }
+            "decodeURIComponent" => {
+                let text = self.text(args.first().unwrap_or(&V::Undefined))?;
+                match address::decoded(&text) {
+                    Some(text) => Ok(V::str(text)),
+                    None => Err(Stop::Throws(error("URIError", "URI malformed"))),
                 }
-                Ok(V::Str(text))
             }
             "Error" | "TypeError" | "RangeError" => self.make(name, args),
             name => self.convert(name, &args),

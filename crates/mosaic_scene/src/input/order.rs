@@ -63,7 +63,10 @@ impl Scene {
     /// Everything that Tab or arrow keys can go to in a part of the tree.
     fn stops_in(&self, from: u32) -> Stops {
         let modal = self.front_modal();
-        let place = self.input.focus.place.as_ref().and_then(|p| self.find(p));
+        let focused = self.focused_ix();
+        let place = (self.input.focus.place.as_ref())
+            .filter(|_| focused.is_none())
+            .and_then(|p| self.find(p));
         let mut stops = Stops {
             all: Vec::new(),
             place: None,
@@ -89,6 +92,10 @@ impl Scene {
                 group = None;
             }
             rank += 1;
+            // One that Tab leaves out can have the focus, and Tab goes on from there.
+            if focused == Some(ix) {
+                stops.place = Some(rank);
+            }
             let part = self.part(ix);
             if allowed && part.tab_index >= 0 && self.wants_keys_with(ix, &part) {
                 stops.all.push(Stop {
@@ -203,6 +210,13 @@ impl Scene {
             .copied()
     }
 
+    /// Every view that Tab goes to now, in its order. Of a focus group it is one item, because arrow keys go to the others.
+    pub fn tab_stops(&self) -> Vec<NodeId> {
+        let stops = self.stops_in(self.root);
+        let order = self.tab_order(&stops.all, self.focused_ix());
+        order.iter().map(|stop| self.nodes.id(stop.ix)).collect()
+    }
+
     // Moving.
 
     /// Moves the focus to the next or the previous stop. False if there is none.
@@ -262,7 +276,6 @@ impl Scene {
         let around = self.layer_of(group).unwrap_or(self.root);
         let mut items = self.stops_in(around).all;
         items.retain(|stop| stop.group == Some(group));
-        sort_by(&mut items, Stop::key);
         let count = items.len();
         if count == 0 {
             return false;

@@ -81,11 +81,13 @@ impl<'a> Body<'_, 'a> {
         let below = self.c.underlying(below);
         let mut implied = self.members_of(TypeOrName::Type(below), false, Origin::Member);
         implied.retain(|c| c.ty == Some(below));
-        let groups = self.c.tokens.groups.iter();
-        let mut all: Vec<_> = groups
-            .filter(|(group, _)| self.c.knows_group(self.env.module, **group))
-            .flat_map(|(group, tokens)| tokens.iter().map(|(name, id)| (*id, *group, *name)))
-            .collect();
+        let module = self.env.module;
+        let groups = self.c.known_groups(module);
+        let tokens = groups.flat_map(|group| {
+            let tokens = self.c.known_tokens(module, group).into_iter();
+            tokens.map(move |(name, id)| (id, group, name))
+        });
+        let mut all: Vec<_> = tokens.collect();
         all.sort_unstable_by_key(|(id, ..)| *id);
         let mut tokens = Vec::new();
         for (id, group, name) in all {
@@ -300,10 +302,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn choices_of(&mut self, group: Symbol) -> Vec<Choice> {
-        let tokens = self.c.tokens.groups[&group].iter();
-        let mut tokens: Vec<_> = tokens.map(|(name, id)| (*name, *id)).collect();
-        // As they are declared: scales go from small to large.
-        tokens.sort_unstable_by_key(|(_, id)| *id);
+        let tokens = self.c.known_tokens(self.env.module, group);
         let mut out = Vec::new();
         for (name, id) in tokens {
             let ty = known(self.c.token_type(id));
@@ -356,8 +355,14 @@ impl<'a> Body<'_, 'a> {
     /// Notes what `window` has.
     pub(super) fn window_here(&mut self, name: Span) {
         if self.c.is_here(name) {
-            let out = ["width", "height"].map(|name| fact(name, TypeTable::PX));
-            self.found_members(out.into());
+            let (px, bool) = (TypeTable::PX, TypeTable::BOOL);
+            let all = [
+                ("width", px),
+                ("height", px),
+                ("visible", bool),
+                ("active", bool),
+            ];
+            self.found_members(all.map(|(name, ty)| fact(name, ty)).into());
         }
     }
 
@@ -516,7 +521,11 @@ impl<'a> Body<'_, 'a> {
                 let info = &self.c.funcs[func];
                 let (def, sig) = (info.def, info.sig.clone());
                 let ty = sig.map(|sig| self.c.subst(sig.ret, &args, Some(on)));
-                (ChoiceKind::Func, ty, def)
+                let kind = match self.c.is_const_of_trait(func) {
+                    true => ChoiceKind::Const,
+                    false => ChoiceKind::Func,
+                };
+                (kind, ty, def)
             }
             Candidate::With(_, on) => (ChoiceKind::Func, Some(on), None),
             Candidate::CaseName(..) => (ChoiceKind::Computed, Some(TypeTable::STR), None),

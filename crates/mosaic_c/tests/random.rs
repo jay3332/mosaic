@@ -105,35 +105,41 @@ fn programs_of_the_fuzzer() {
             .collect();
         let sources: Vec<&str> = jobs.iter().map(|job| job.source.as_str()).collect();
         let accepted = checker.accepts(&sources);
-        let Some(whole) = accepted.iter().find_map(|a| a.as_ref().ok()) else {
-            continue;
-        };
-        let mains: Vec<(usize, FuncId)> = accepted
-            .iter()
-            .enumerate()
-            .filter_map(|(i, accepted)| {
-                let file = accepted.as_ref().ok()?.file;
-                let main = jobs[i].main.as_ref()?;
-                let func = whole
-                    .fast
-                    .funcs
-                    .iter_enumerated()
-                    .find(|(_, f)| f.span.file == file && f.name.as_str() == main)?;
-                Some((i, func.0))
-            })
-            .collect();
-        let mut program = Program::clone(&whole.fast);
-        let funcs: Vec<FuncId> = mains
-            .iter()
-            .map(|(_, func)| in_english(&mut program, *func))
-            .collect();
-        done += compare(&Rc::new(program), &funcs, |i| {
-            format!(
-                "seed {}\n{}",
-                start + (part * 40 + mains[i].0) as u64,
-                jobs[mains[i].0].source
-            )
-        });
+        // Some are checked apart from the others, and are in a program of their own.
+        let mut wholes: Vec<Rc<Program>> = Vec::new();
+        for accepted in accepted.iter().flatten() {
+            if !wholes.iter().any(|p| Rc::ptr_eq(p, &accepted.fast)) {
+                wholes.push(Rc::clone(&accepted.fast));
+            }
+        }
+        for whole in wholes {
+            let mains: Vec<(usize, FuncId)> = accepted
+                .iter()
+                .enumerate()
+                .filter_map(|(i, accepted)| {
+                    let accepted = accepted.as_ref().ok()?;
+                    if !Rc::ptr_eq(&accepted.fast, &whole) {
+                        return None;
+                    }
+                    let main = jobs[i].main.as_ref()?;
+                    let func = (whole.funcs.iter_enumerated())
+                        .find(|(_, f)| f.span.file == accepted.file && f.name.as_str() == main)?;
+                    Some((i, func.0))
+                })
+                .collect();
+            let mut program = Program::clone(&whole);
+            let funcs: Vec<FuncId> = mains
+                .iter()
+                .map(|(_, func)| in_english(&mut program, *func))
+                .collect();
+            done += compare(&Rc::new(program), &funcs, |i| {
+                format!(
+                    "seed {}\n{}",
+                    start + (part * 40 + mains[i].0) as u64,
+                    jobs[mains[i].0].source
+                )
+            });
+        }
     }
     println!("{done} programs");
     assert!(

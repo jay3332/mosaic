@@ -1,7 +1,7 @@
 # Places that a call lends
 
 Status: working
-Updated: 2026-12-28 10:34 UTC
+Updated: 2026-12-28 11:13 UTC
 Paths: crates/mosaic_syntax, crates/mosaic_check/src/lent.rs, crates/mosaic_check/src/body/lend.rs, spec chapters 3 and 6, skills, editors
 
 By the ninth machine, on top of `local/foreign-enums` and `local/slices`. **Taken from the list:** step 7 of [low-level.md 10](../../design/low-level.md#10-order-of-building).
@@ -19,7 +19,10 @@ Written, not compiled yet:
 
 ## How it was tested
 
-Not yet.
+- Tool 52280535901 (`19d7ad42a`, passed) built the command from this branch. With it, in the interpreter: all tests of `lent.mos` (7), `lent_states.mos` (1) and `parts.mos` (6). All programs in `examples/` are checked without a problem.
+- `lent_places.mos` (7, added after it, passes with the same command): lent parts of tuples, structs, lists in lists and optionals, calls in conditions and loops, two places in one call, and assignments that read the place they lend.
+- Try 52281213423 (`37de0a6d5`) stopped before any test, because the tests of `mosaic_prove` didn't compile. Corrected.
+- **Not confirmed yet:** native code and JavaScript, the messages in `lent.txt`, format and clippy of the newest commit.
 
 ## Questions
 

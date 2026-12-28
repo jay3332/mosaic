@@ -35,7 +35,7 @@
 
 mod places;
 
-use mosaic_base::{Span, Symbol, define_index};
+use mosaic_base::{Span, define_index};
 
 use crate::opt::evaluate::{Evaluator, TokenValues};
 use crate::{Const, Expr, ExprKind, Program, ThemeId, TokenId, TypeTable};
@@ -106,8 +106,7 @@ impl Stacks {
         }
     }
 
-    /// The pile of a window: the themes of the app. Without an app, these are `Base` and `BaseDark`, and `TerminalTheme` and its
-    /// dark form in a terminal.
+    /// The pile of a window: the themes of the app. Without an app, these are the [usual ones](Program::usual).
     pub fn window(&self, window: Window) -> PileId {
         self.windows[usize::from(window.is_terminal) * 2 + usize::from(window.is_dark)]
     }
@@ -173,7 +172,7 @@ impl Stacks {
     /// The name of a pile, for people.
     pub fn name(&self, program: &Program, pile: PileId) -> String {
         let theme = program.themes.get(self.top(pile));
-        let name = theme.map_or("Base", |theme| theme.name.as_str());
+        let name = theme.map_or("none", |theme| theme.name.as_str());
         match self.form(pile) {
             None => name.to_string(),
             Some(false) => format!("{name}.light"),
@@ -188,38 +187,22 @@ fn whole(theme: ThemeId, is_dark: Option<bool>) -> PileId {
 }
 
 fn of_window(program: &Program, window: Window, look: Option<TokenId>) -> PileId {
-    let named = |name: &str| {
-        let mut themes = program.themes.iter_enumerated();
-        themes
-            .find(|(_, theme)| theme.name == name)
-            .map(|(id, _)| id)
-    };
     let (light, dark) = match (&program.app, window.is_terminal) {
-        (Some(app), false) => (app.theme, Some(app.dark_theme)),
-        (Some(app), true) => (app.terminal_theme, Some(app.terminal_dark_theme)),
-        (None, is_terminal) => {
-            let terminal = is_terminal.then(|| named("TerminalTheme")).flatten();
-            let light = terminal.or_else(|| named("Base")).unwrap_or(ThemeId(0));
-            let name = |id| {
-                program
-                    .themes
-                    .get(id)
-                    .map(|theme: &crate::Theme| theme.name)
-            };
-            let name = name(light).unwrap_or(Symbol::new("Base"));
-            (light, named(&format!("{name}Dark")))
-        }
+        (Some(app), false) => (app.theme, app.dark_theme),
+        (Some(app), true) => (app.terminal_theme, app.terminal_dark_theme),
+        (None, false) => (program.usual.light, program.usual.dark),
+        (None, true) => (program.usual.terminal, program.usual.terminal_dark),
     };
     let is_dark = || {
         let value = program.themes.get(light)?.values.get(look?)?;
         Some(matches!(value.kind, ExprKind::Const(Const::Bool(true))))
     };
-    match dark {
-        _ if !window.is_dark => whole(light, None),
-        Some(dark) if dark != light => whole(dark, None),
+    match () {
+        () if !window.is_dark => whole(light, None),
+        () if dark != light => whole(dark, None),
         // One for both, and it is dark already.
-        _ if is_dark() == Some(true) => whole(light, None),
+        () if is_dark() == Some(true) => whole(light, None),
         // One for both is the same theme with `look.dark = true`.
-        _ => whole(light, Some(true)),
+        () => whole(light, Some(true)),
     }
 }

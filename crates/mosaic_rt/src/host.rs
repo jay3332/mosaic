@@ -207,13 +207,9 @@ impl Host for Program {
 unsafe fn free_children(list: *mut List<u32>) {
     // SAFETY: made by `give_list`. The program can keep it, though that is of no use.
     unsafe {
-        match (*list).owners {
-            crate::abi::STATIC => {}
-            1 => mos_free(
-                list.cast(),
-                size_of::<List<u32>>() + (*list).room as usize * 4,
-            ),
-            n => (*list).owners = n - 1,
+        if crate::core::left(list) {
+            let size = size_of::<List<u32>>() + (*list).room as usize * 4;
+            mos_free(list.cast(), size);
         }
     }
 }

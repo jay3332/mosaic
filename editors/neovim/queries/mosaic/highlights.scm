@@ -251,6 +251,7 @@
   "assert"
   "at"
   "budget"
+  "cancel"
   "close"
   "defer"
   "exists"

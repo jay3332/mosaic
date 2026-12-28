@@ -359,6 +359,14 @@ func f() { while (a) { g() } }
 ---
 func f() { while a { g() } }
 
+=== a key behind a view
+component A { RoomView(room: room) key room.id }
+---
+1:36 error syntax.same_line at `key`: expected an operator or a new line, but found `key`
+    fix (Likely): put the view into the braces of a `key`
+---
+component A { key room.id { RoomView(room: room) } }
+
 === for of
 func f() { for (const x of xs) { g(x) } }
 ---
@@ -1304,17 +1312,22 @@ func f() { let x = Point(1, 2) }
 === references
 func f() { g(&x, &mut y, *z) }
 ---
-1:14 error syntax.reference at `&`: there are no references or pointers
-    note: Every value is passed by value; copies are cheap.
-    fix (Likely): remove it
-1:18 error syntax.reference at `&`: there are no references or pointers
-    note: Every value is passed by value; copies are cheap.
-    fix (Likely): remove it
+1:19 error syntax.reference at `mut`: `&` alone lends a variable to a function that may change it
+    fix (Certain): remove `mut`
 1:26 error syntax.reference at `*`: there are no references or pointers
     note: Every value is passed by value; copies are cheap.
     fix (Likely): remove it
 ---
-func f() { g(x, y, z) }
+func f() { g(&x, &y, z) }
+
+=== a reference outside of a call
+func f() { let r = &x }
+---
+1:20 error syntax.reference at `&`: `&` stands only in front of a variable, or a part of one, that a call may change
+    note: there are no references: values are passed and stored without a sign
+    fix (Likely): remove it
+---
+func f() { let r = x }
 
 === references as types
 func f(a: &string, b: &mut List<int>, c: *int) {}
@@ -1323,13 +1336,51 @@ func f(a: &string, b: &mut List<int>, c: *int) {}
     note: Every value is passed by value; copies are cheap.
     fix (Certain): remove it
 1:23 error syntax.reference at `&mut`: there are no references or pointers
-    note: Every value is passed by value; copies are cheap.
+    note: a parameter that changes what the caller has is written `mutating name: T`
     fix (Likely): remove it
 1:42 error syntax.reference at `*`: there are no references or pointers
     note: Every value is passed by value; copies are cheap.
     fix (Likely): remove it
 ---
 func f(a: string, b: List<int>, c: int) {}
+
+=== parts of lists from Python and Go
+func f() { a(xs[1:3], xs[:3], xs[1:], xs[:]) }
+---
+1:18 error syntax.range at `:`: a part of a list is written `xs[a..<b]`
+    fix (Certain): write `..<`
+1:26 error syntax.range at `:`: a range says where it begins
+    fix (Certain): begin at 0
+1:35 error syntax.range at `:`: a range has an end; `drop` gives everything from an item on
+    fix (Certain): write `drop`
+1:42 error syntax.range at `:`: a list is a value, so nothing has to be written for a copy of all of it
+    fix (Certain): remove the brackets
+---
+func f() { a(xs[1..<3], xs[0..<3], xs.drop(1), xs) }
+
+=== parts of lists from Rust
+func f() { a(xs[..<3], xs[..n], xs[1..], xs.b[n + 1..<]) }
+---
+1:17 error syntax.range at `..<`: a range says where it begins
+    fix (Certain): begin at 0
+1:27 error syntax.range at `..`: a range says where it begins
+    fix (Likely): begin at 0
+1:37 error syntax.range at `..`: a range has an end; `drop` gives everything from an item on
+    fix (Certain): write `drop`
+1:52 error syntax.range at `..<`: a range has an end; `drop` gives everything from an item on
+    fix (Certain): write `drop`
+---
+func f() { a(xs[0..<3], xs[0..n], xs.drop(1), xs.b.drop(n + 1)) }
+
+=== parts of lists that count from the end
+func f() { a(xs[:-1], xs[-2:]) }
+---
+1:17 error syntax.range at `:`: a range says where it begins
+    fix (Likely): begin at 0
+1:28 error syntax.range at `:`: a range has an end; `drop` gives everything from an item on
+    fix (Likely): write `drop`
+---
+func f() { a(xs[0..<xs.count - 1], xs.drop(xs.count - 2)) }
 
 === list type
 func f(a: [int], b: [string: int], c: int[]) {}
@@ -1414,17 +1465,17 @@ struct A { mutating func f(x: int) { self.x = x }  mutating func g() { self.x = 
 === parameters that change what is given
 func f(inout a: int, ref b: int, mut c: int) {}
 ---
-1:8 error syntax.parameter at `inout`: a parameter is written `name: T`, without `inout`
-    note: Parameters never change; copy one with `var` to change it.
-    fix (Likely): remove `inout`
-1:22 error syntax.parameter at `ref`: a parameter is written `name: T`, without `ref`
-    note: Parameters never change; copy one with `var` to change it.
-    fix (Likely): remove `ref`
+1:8 error syntax.parameter at `inout`: a parameter that changes what the caller has is written `mutating a`
+    note: The call says it too: `sort(&names)`.
+    fix (Certain): write `mutating`
+1:22 error syntax.parameter at `ref`: a parameter that changes what the caller has is written `mutating b`
+    note: The call says it too: `sort(&names)`.
+    fix (Certain): write `mutating`
 1:34 error syntax.parameter at `mut`: a parameter is written `name: T`, without `mut`
-    note: Parameters never change; copy one with `var` to change it.
+    note: A parameter keeps its value; copy it with `var` to change the copy.
     fix (Certain): remove `mut`
 ---
-func f(a: int, b: int, c: int) {}
+func f(mutating a: int, mutating b: int, c: int) {}
 
 === swift labels
 func f(_ a: int, with b: int) {}
@@ -1764,6 +1815,25 @@ app A { route "/" -> Home()  title: "x" }
 ---
 app A { route "/" => Home()  title = "x" }
 
+=== route without quotes
+app A { route post.address => Home() }
+---
+1:15 error syntax.expected at `post.address`: the address of a route is a text in quotes: `route "/${…}" => …`
+    fix (Likely): put it in quotes
+---
+app A { route "${post.address}" => Home() }
+
+=== if between routes
+app A {
+  for post in posts {
+    if post.is_ready { route "/a" => Home() }
+    route "/b" => Home()
+  }
+}
+---
+3:5 error syntax.expected at `if`: there is no `if` between routes: the list says which pages there are
+    note: leave items out of it: `for post in posts.filter(post => !post.draft) { … }`
+
 === extern with colons
 extern c "a.h" link: "a" { func f() { } }
 ---
@@ -2081,6 +2151,20 @@ component A { event save  "a" }
 ---
 component A { event save()  "a" }
 
+=== event with a result
+component A { event step(k: int) -> bool; "a" }
+---
+1:34 error syntax.event_result at `-> bool`: an event has no result
+    note: it says that something happened, and maybe nobody listens; the owner answers with what it gives as a property
+    fix (Likely): leave out the result
+---
+component A { event step(k: int); "a" }
+
+=== a handler with parameters and nothing to do
+component A { B(on step(k)) }
+---
+1:27 error syntax.expected at `)`: expected `=>` or `{` and what to do, but found `)`
+
 === watch of two with an arrow
 component A { watch a, b => c()
 "a" }
@@ -2154,11 +2238,7 @@ func f() { g() ; h() }
 === extends trait
 trait A: B { func f() }
 ---
-1:8 error syntax.conformance at `: B`: a trait is implemented apart from the type: `extend A: Trait { … }`
-    note: Structs and enums can always be compared and copied; that needs no trait.
-    fix (Likely): remove it
----
-trait A { func f() }
+fine
 
 === fields with let
 struct A { let x: int; var y: int }
@@ -2756,6 +2836,14 @@ func f() {
 2:3 error syntax.keyword at `class`: `class` is written `struct`
     fix (Certain): write `struct`
 
+=== extern with its language in quotes
+extern "C" "sqlite3.h" { func sqlite3_libversion() -> string }
+---
+1:8 error syntax.extern at `"C"`: the language stands without quotes, and the header or package in quotes behind it: `extern c "lib.h" { … }`
+    fix (Certain): write `c`
+---
+extern c "sqlite3.h" { func sqlite3_libversion() -> string }
+
 === extern body
 extern c "a.h" { func f() { g() } }
 ---
@@ -3285,6 +3373,13 @@ extern c "a.h" { type Db close free }
     fix (Certain): add `:`
 ---
 extern c "a.h" { type Db close: free }
+
+=== close twice, and cancel without a colon
+extern c "a.h" { type Db close: a close: b cancel c }
+---
+1:35 error syntax.duplicate at `close`: `close` is given twice
+1:51 error syntax.extern at `c`: `cancel` is written `cancel: c`
+    fix (Certain): add `:`
 
 === an option with a computed value
 extern c "a.h" version a.b { }
@@ -3971,30 +4066,7 @@ component A {
   }
 }
 ---
-3:17 error syntax.block_value at `{`: a block is not a value here
-    note: One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.
-    fix (Likely): show them with a function
-4:17 error syntax.block_value at `{`: a block is not a value here
-    note: One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.
-    fix (Likely): show them with a function
-5:17 error syntax.block_value at `{`: a block is not a value here
-    note: One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.
-    fix (Likely): show them with a function
-6:17 error syntax.block_value at `{`: a block is not a value here
-    fix (Likely): write the value without braces
-7:17 error syntax.block_value at `{`: a block is not a value here
-    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
-    fix (Likely): put the block into `run`
----
-component A {
-  Column {
-    Frame(side: run(() => { Text("a"); Text("b") })) { "c" }
-    Frame(side: run(() => { "a"; if open { Text("b") } })) { "c" }
-    Frame(side: run(() => { if open { Text("b") } })) { "c" }
-    Frame(side: Text("a")) { "c" }
-    Frame(side: run(() => { save(); return Text("a") })) { "c" }
-  }
-}
+fine
 
 === values in a trait
 trait Named {
@@ -4003,8 +4075,8 @@ trait Named {
   func shown() -> string
 }
 ---
-2:3 error syntax.misplaced at `computed`: a trait lists functions only
-    note: Ask for a value with `func label() -> T`.
+2:3 error syntax.misplaced at `computed`: a trait lists functions, constants and types
+    note: Ask for a value with `func label() -> T`, or with `const label: T` for one that all values have in common.
 
 === private in a theme and an extern block
 theme T { color { private accent = #00aaff } private use Plain for Card }
@@ -4240,6 +4312,32 @@ func f() {
 ---
 2:27 error syntax.expected at ``: expected a statement, but the line ends
 
+=== an annotation that has no comma, or something else
+@allow(name.unused "a")
+const a = 1
+@allow(name.unused, 'b')
+const b = 1
+---
+1:20 error syntax.missing_comma at `"a"`: a comma is missing before `"a"`
+    fix (Likely): add the comma
+3:21 error syntax.expected at `'b'`: expected a name such as `layout.overflow`, or a text, but found `'b'`
+
+=== annotations in front of what they can't be about
+func f(@allow(name.unused, "a") a: int) -> int {
+  let b = @allow(call.unnamed, "b") g(a)
+  return match b { @allow(call.unnamed, "c") case 1 => 2, case _ => b }
+}
+component A {
+  Text("a", @allow(style.literal, "d") color: red)
+}
+---
+1:8 error syntax.attribute at `@`: `@allow` stands in front of a declaration, a member, a statement or a view
+2:11 error syntax.attribute at `@allow(call.unnamed, "b")`: `@allow` stands in front of a declaration, a member, a statement or a view
+    fix (Likely): remove it
+3:20 error syntax.attribute at `@`: `@allow` stands in front of a declaration, a member, a statement or a view
+6:13 error syntax.attribute at `@allow(style.literal, "d")`: `@allow` stands in front of a declaration, a member, a statement or a view
+    fix (Likely): remove it
+
 === an annotation in front of an import
 @allow(import.unused, "a")
 import a
@@ -4299,6 +4397,95 @@ async func f() { tokio::select! { x = g(1) => h(x), _ = g(2) => h(0) } }
 ---
 1:25 error syntax.keyword at `select!`: `first` waits for the first of several works, and is a function
     note: With `import std.tasks.{first}`: `await first(() => a(), () => b())` ends the other one. If they give different things, let them give the cases of an `enum`.
+
+=== signs from Kotlin and Python
+struct A {
+  x: int
+  operator fun plus(other: A): A = A(x + other.x)
+  func __mul__(other: A) -> A = A(x * other.x)
+  operator func %(other: A) -> A = A(x % other.x)
+}
+---
+3:3 error syntax.expected at `operator fun plus`: an operator is a function with the sign as its name: `func +(other: Money) -> Money`
+    fix (Certain): write `func +`
+3:30 error syntax.operator at `:`: the result type follows `->`
+    fix (Certain): write `->`
+4:8 error syntax.expected at `__mul__`: an operator is a function with the sign as its name: `func +(other: Money) -> Money`
+    fix (Certain): write `func *`
+5:3 error syntax.expected at `operator`: an operator is a function with the sign as its name: `func +(other: Money) -> Money`
+    fix (Certain): remove `operator`
+---
+struct A {
+  x: int
+  func +(other: A) -> A = A(x + other.x)
+  func *(other: A) -> A = A(x * other.x)
+  func %(other: A) -> A = A(x % other.x)
+}
+
+=== operator in front of another function
+struct A { operator fun get(i: int) -> int = i }
+---
+1:12 error syntax.expected at `operator`: an operator is a function with the sign as its name: `func +(other: Money) -> Money`
+    fix (Likely): remove `operator`
+---
+struct A { func get(i: int) -> int = i }
+
+=== signs that nobody can define
+struct A {
+  func +=(other: A) -> A = other
+  func ==(other: A) -> bool = true
+  func <(other: A) -> bool = true
+  func <<(n: int) -> A = self
+  func >>(n: int) -> A = self
+  func [](n: int) -> int = n
+  func **(n: int) -> int = n
+  func &&(other: A) -> bool = true
+  func __eq__(other: A) -> bool = true
+}
+---
+2:8 error operator.sign at `+=`: `+=` can't be defined, because it follows from `+`
+    note: `a += b` is `a = a + b`.
+3:8 error operator.sign at `==`: `==` can't be defined: two values are equal if all their parts are
+    note: Keep each value in one form, such as 1.50 as 15 with one place, and `==` is right.
+4:8 error operator.sign at `<`: `<` can't be defined: it comes from the trait `Comparable`
+    note: `extend Money: Comparable { func compare(other: Money) -> Order = … }` gives a `Money` all of `<`, `<=`, `>` and `>=`.
+5:8 error operator.sign at `<<`: `<<` can't be defined
+    note: Give the function a name.
+6:8 error operator.sign at `>>`: `>>` can't be defined
+    note: Give the function a name.
+7:8 error operator.sign at `[]`: `[]` can't be defined
+    note: Give the function a name.
+8:8 error operator.sign at `**`: `**` can't be defined
+    note: Give the function a name.
+9:8 error operator.sign at `&&`: `&&` can't be defined
+    note: Give the function a name.
+10:8 error operator.sign at `__eq__`: `==` can't be defined: two values are equal if all their parts are
+    note: Keep each value in one form, such as 1.50 as 15 with one place, and `==` is right.
+
+=== a sign outside of a type
+func +(a: A, b: A) -> A = a
+component B {
+  func -(a: A) -> A = a
+  "b"
+}
+---
+1:6 error operator.shape at `+`: `+` belongs to a type, so it stands in a struct, an enum, a trait or an `extend`
+    note: In `extend A { … }`, what stands before the sign is `self`.
+3:8 error operator.shape at `-`: `-` belongs to a type, so it stands in a struct, an enum, a trait or an `extend`
+    note: In `extend A { … }`, what stands before the sign is `self`.
+
+=== a sign for a type of the language in a component
+component A {
+  func +(b: int) -> int = b
+  "a"
+}
+---
+2:8 error operator.shape at `+`: `+` belongs to a type, so it stands in a struct, an enum, a trait or an `extend`
+
+=== a sign with type parameters
+struct A { func +<T>(b: T) -> A = self }
+---
+1:19 error operator.shape at `T`: `+` has no type parameters of its own, only those of its type
 
 === a shift without a sign
 func f(x: int) -> int = x >>> 3 | 1

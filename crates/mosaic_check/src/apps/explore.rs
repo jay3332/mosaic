@@ -268,6 +268,11 @@ impl<'a> Checker<'a> {
         group: Ident,
         name: Ident,
     ) -> Option<(DimensionKind, TyId)> {
+        let token = self.known_token(module, group.name, name.name);
+        if token.is_none() && self.is_of_base(group.name, Some(name.name)) {
+            self.unknown_token(module, group, name, None);
+            return None;
+        }
         if !self.knows_group(module, group.name) {
             let diagnostic = Diagnostic::error(
                 "explore.target",
@@ -279,15 +284,9 @@ impl<'a> Checker<'a> {
             self.report(diagnostic);
             return None;
         }
-        let token = self
-            .tokens
-            .groups
-            .get(&group.name)?
-            .get(&name.name)
-            .copied();
         let Some(token) = token else {
-            let names: Vec<Symbol> = self.tokens.groups[&group.name].keys().copied().collect();
-            let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+            let names = self.known_tokens(module, group.name);
+            let mut names: Vec<&str> = names.iter().map(|(name, _)| name.as_str()).collect();
             names.sort_unstable();
             let diagnostic = Diagnostic::error(
                 "explore.target",
@@ -297,6 +296,7 @@ impl<'a> Checker<'a> {
             self.report(or_similar(diagnostic, name, names));
             return None;
         };
+        self.uses_token(module, token);
         let ty = self.token_type(token);
         self.index.refer(name.span, self.tokens.infos[token].def);
         Some((DimensionKind::Token(self.program.tokens[token].name), ty))

@@ -103,7 +103,7 @@ impl Platform for Outside {
                 Answer::Agreed(false)
             }
             Request::Share { .. } => Answer::Shared(Sharing::Cancelled),
-            Request::ReadClipboard => Answer::Text(None),
+            Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
             Request::Foreign { function, .. } => {
                 Answer::Foreign(Err(function.missing(mosaic_interp::Code::Unsupported)))
             }

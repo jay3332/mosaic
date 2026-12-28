@@ -81,7 +81,7 @@ export extend Editor {
     if let index = if adds { none } else { point_at(element, place) } {
       let is_wide = touch.held.shift || known.points.contains(index)
       line = known.with(points: if is_wide { known.points.union([index]) } else { [index] })
-      hold_point(index, offset: place.minus(board.on_board(element, element.points[index])))
+      hold_point(index, offset: place - board.on_board(element, element.points[index]))
       return true
     }
     if let piece = piece_at(element, place) {
@@ -99,7 +99,7 @@ export extend Editor {
     }
     if let label = board.label_of(element) {
       if !touch.held.alt && board.hits_label(element, place) {
-        act = .sliding(place.minus(board.placed(label).box.center))
+        act = .sliding(place - board.placed(label).box.center)
         return true
       }
     }
@@ -110,7 +110,7 @@ export extend Editor {
     act = .pulling(index, offset)
     let element = line_element() else { return }
     let pivot = element.points[if index == 0 { 1 } else { index - 1 }]
-    let way = element.points[index].minus(pivot)
+    let way = element.points[index] - pivot
     grab.angle = if way == .zero { none } else { way.y.atan2(way.x).radians() }
   }
 
@@ -141,11 +141,11 @@ export extend Editor {
     let goal = if is_locked {
       locked(pivot, near(place, touch.held), grab.angle)
     } else {
-      near(place.minus(offset), touch.held)
+      near(place - offset, touch.held)
     }
-    let by = before.in_element(element, goal).minus(element.points[index])
+    let by = before.in_element(element, goal) - element.points[index]
     var moves: Map<int, Vec> = [:]
-    for p in points { moves[p] = element.points[p].plus(by) }
+    for p in points { moves[p] = element.points[p] + by }
 
     let last = element.points.count - 1
     let at_start = points.contains(0)
@@ -206,7 +206,7 @@ export extend Editor {
 
   mutating func slide_label(touch: Touch, offset: Vec) {
     let element = grab.board.get(line?.id) else { return }
-    let along = board.along_at(element, camera.on_board(touch.place).minus(offset))
+    let along = board.along_at(element, camera.on_board(touch.place) - offset)
     if let label = element.label {
       board.change(label, t => t.with(words: t.words.with(along: along)))
     }
@@ -274,7 +274,7 @@ export extend Editor {
       next.push(if let after = element.points.get(index + 1) {
         point.middle(after)
       } else {
-        point.plus(Vec(30.0, 30.0))
+        point + Vec(30.0, 30.0)
       })
     }
     board.change(element.id, e => with_points(e, next))

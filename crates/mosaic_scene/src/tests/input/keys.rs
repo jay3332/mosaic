@@ -4,7 +4,7 @@ use mosaic_abi::{Anchor, EventId, NodeKind, PropId};
 
 use super::super::{Call, Spec, block, column, row, view};
 use super::{Stage, hears, yes};
-use crate::{Button, EventData, Key, Modifiers, NamedKey, Point, Value};
+use crate::{Button, EventData, Input, Key, Modifiers, NamedKey, Point, Value};
 
 const RED: u32 = 0xff00_00ff;
 
@@ -54,6 +54,121 @@ fn what_a_key_says() {
     stage.press_key(key.clone());
     let calls = stage.host.take();
     assert!(matches!(&calls[..], [Call::Event(_, _, EventData::Key(got))] if *got == key));
+}
+
+const KEYS: [EventId; 2] = [EventId::Key, EventId::KeyUp];
+
+#[test]
+fn whoever_used_a_key_hears_when_it_is_let_go() {
+    let inner = hears(stop(), &KEYS);
+    let mut stage = Stage::new(hears(column(), &KEYS).with([inner, stop()]));
+    stage.key(NamedKey::Tab);
+    let (outer, inner) = (stage.node("a"), stage.node("b"));
+    stage.host.uses.push(inner);
+    stage.log();
+    // It repeats, and is let go once.
+    for repeated in [false, true, true] {
+        stage.press_key(Key {
+            named: NamedKey::F2,
+            repeated,
+            ..Key::default()
+        });
+    }
+    assert!(stage.scene.holds_keys());
+    assert_eq!(stage.log(), ["b key", "b key", "b key"]);
+    assert!(!stage.let_go(NamedKey::F3));
+    assert!(stage.let_go(NamedKey::F2));
+    assert!(!stage.let_go(NamedKey::F2));
+    assert_eq!(stage.log(), ["b key_up"]);
+    assert!(!stage.scene.holds_keys());
+    // The one around it uses it.
+    stage.host.uses = vec![outer];
+    stage.key(NamedKey::F2);
+    stage.let_go(NamedKey::F2);
+    assert_eq!(stage.log(), ["b key", "a key", "a key_up"]);
+    // Nobody does.
+    stage.host.uses.clear();
+    stage.key(NamedKey::F2);
+    assert!(!stage.let_go(NamedKey::F2));
+    assert_eq!(stage.log(), ["b key", "a key"]);
+}
+
+#[test]
+fn a_key_that_is_let_go_is_as_it_was() {
+    let mut stage = Stage::new(hears(stop(), &KEYS));
+    stage.key(NamedKey::Tab);
+    let view = stage.node("a");
+    stage.host.uses.push(view);
+    let key = Key {
+        named: NamedKey::Character,
+        text: "S".into(),
+        base: "s".into(),
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+        ..Key::default()
+    };
+    stage.press_key(key.clone());
+    stage.host.take();
+    // Shift was let go before.
+    let up = Key {
+        text: "s".into(),
+        modifiers: Modifiers::default(),
+        ..key.clone()
+    };
+    let time = stage.now;
+    stage.input(Input::KeyUp { time, key: up });
+    let calls = stage.host.take();
+    assert!(
+        matches!(&calls[..], [Call::Event(_, EventId::KeyUp, EventData::Key(got))] if *got == key)
+    );
+}
+
+#[test]
+fn keys_that_are_let_go_early() {
+    let all = [EventId::Key, EventId::KeyUp, EventId::Focus, EventId::Blur];
+    let start = || {
+        let inner = hears(stop(), &all).slot(PropId::Disabled, 0);
+        let mut stage = Stage::new(hears(column(), &KEYS).with([inner, stop()]));
+        stage.key(NamedKey::Tab);
+        let inner = stage.node("b");
+        stage.host.uses.push(inner);
+        stage.key(NamedKey::F2);
+        stage.log();
+        (stage, inner)
+    };
+    // The window loses the keyboard.
+    let (mut stage, _) = start();
+    stage.input(Input::WindowFocus(false));
+    assert_eq!(stage.log(), ["b key_up"]);
+    stage.input(Input::WindowFocus(true));
+    assert!(!stage.let_go(NamedKey::F2));
+    // Nobody can see the window. Its focus stays where it is.
+    let (mut stage, inner) = start();
+    stage.input(Input::WindowShown(true));
+    assert_eq!(stage.log(), Vec::<String>::new());
+    stage.input(Input::WindowShown(false));
+    assert_eq!(stage.log(), ["b key_up"]);
+    stage.input(Input::WindowShown(true));
+    assert_eq!(stage.scene.focused(), Some(inner));
+    // The focus leaves the view.
+    let (mut stage, _) = start();
+    let other = stage.node("c");
+    stage.scene.focus(Some(other), false);
+    stage.check();
+    assert_eq!(stage.log(), ["b blur", "b key_up"]);
+    // The view is disabled.
+    let (mut stage, inner) = start();
+    stage.scene.set(inner, 0, 0, yes());
+    stage.check();
+    assert_eq!(stage.log(), ["b blur", "b key_up"]);
+    // It is removed.
+    let (mut stage, _) = start();
+    stage.remove("b");
+    stage.check();
+    assert_eq!(stage.log(), Vec::<String>::new());
+    assert!(!stage.scene.holds_keys());
 }
 
 #[test]

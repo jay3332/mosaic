@@ -326,6 +326,7 @@ fn what_stops_in_a_service_or_context_stays() {
     let sizes = b.program.services.push(Service {
         name: "sizes".into(),
         span: Span::default(),
+        is_library: false,
         methods: vec![],
         cells: vec![("near".into(), T::INT), ("far".into(), T::INT)],
         default: Some(default),
@@ -688,6 +689,7 @@ fn constants_with_pictures() {
         name: "image".into(),
         foreign: None,
         close: None,
+        cancel: None,
     });
     let image = b.ty(Ty::Opaque(image));
     let asset = b.intrinsic("asset", &[("path", T::STR)], image);
@@ -1014,6 +1016,7 @@ fn reads_of_a_service_stay_in_order() {
     let service = b.program.services.push(Service {
         name: "clock".into(),
         span: Span::default(),
+        is_library: true,
         methods: vec![advance],
         cells: vec![],
         default: Some(CompId(0)),
@@ -1092,6 +1095,7 @@ fn what_a_service_computes_can_stop() {
     let service = b.program.services.push(Service {
         name: "sum".into(),
         span: Span::default(),
+        is_library: false,
         methods: vec![],
         cells: vec![("total".into(), T::INT), ("half".into(), T::INT)],
         default: Some(CompId(0)),
@@ -1130,6 +1134,7 @@ fn intrinsics_of_a_service_keep_its_properties() {
     let service = b.program.services.push(Service {
         name: "clock".into(),
         span: Span::default(),
+        is_library: true,
         methods: vec![now],
         cells: vec![],
         default: Some(CompId(0)),

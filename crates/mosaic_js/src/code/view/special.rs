@@ -86,6 +86,7 @@ impl<'p> Gen<'p> {
                         js::Expr::call(stick.into(), vec![value], Span::default())
                     });
                 }
+                self.position(node, style, layer, host);
                 if let Some(f) = self.handler_for(&node.handlers, EventId::Scroll) {
                     let n = self.node_var(&host.scroller);
                     let on = self.call("onScroll", vec![n, f], node.span);
@@ -93,6 +94,41 @@ impl<'p> Gen<'p> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// `position` of a `Scroll`: its parts are one value.
+    fn position(&mut self, node: &'p Node, style: &Style, layer: &Layer<'p>, host: &Host) {
+        if !has(style, PropId::ScrollGoal) {
+            return;
+        }
+        let (mut stmts, mut values, mut bits) = (Vec::new(), Vec::new(), 0);
+        for prop in [
+            PropId::ScrollGoal,
+            PropId::ScrollX,
+            PropId::ScrollY,
+            PropId::ScrollName,
+            PropId::ScrollAlign,
+        ] {
+            let Some(found) = self.found(style, layer, prop) else {
+                return;
+            };
+            let (before, value, more) = found.parts();
+            stmts.extend(before);
+            values.push(value);
+            bits |= more;
+        }
+        let args = vec![self.node_var(&host.scroller)];
+        let made = self.call("placeScroll", args, node.span);
+        let set = |f| js::Expr::call(f, vec![js::Expr::Array(values)], Span::default());
+        if bits == 0 {
+            stmts.push(Stmt::expr(set(made)));
+            self.once(stmts);
+        } else {
+            let place = self.var("place");
+            self.make(Stmt::constant(place, made));
+            stmts.push(Stmt::expr(set(place.into())));
+            self.piece(bits, stmts);
         }
     }
 
@@ -525,9 +561,9 @@ impl<'p> Gen<'p> {
     /// A link that stays in the program goes through its router, if it has one.
     pub(super) fn goes_inside(&mut self, host: &Host) {
         let program = self.program;
-        let mut services = program.services.iter_enumerated();
-        let found = services.find(|(_, service)| service.name.as_str() == "router");
-        let Some((id, service)) = found else { return };
+        let Some((id, service)) = program.library_service("router") else {
+            return;
+        };
         let push = service.methods.iter().position(|method| {
             super::super::short_name(program.funcs[*method].name.as_str()) == "push"
         });

@@ -238,7 +238,8 @@ impl<'a> Validator<'a> {
             CellKind::Environment(of) => {
                 let fits = match of.as_str() {
                     "window.width" | "window.height" => cell.ty == TypeTable::PX,
-                    "dark" | "reduced_motion" | "can_hover" => cell.ty == TypeTable::BOOL,
+                    "dark" | "reduced_motion" | "can_hover" | "window.visible"
+                    | "window.active" => cell.ty == TypeTable::BOOL,
                     "fonts" => cell.ty == TypeTable::INT,
                     "storage_problem" => matches!(program.types.get(cell.ty), Ty::Optional(of)
                         if matches!(program.types.get(*of), Ty::Enum(..))),
@@ -682,7 +683,7 @@ impl<'a> Validator<'a> {
             EventId::Hover => params == [TypeTable::BOOL],
             EventId::Drag => named("Drag"),
             EventId::Wheel => named("Wheel"),
-            EventId::Key => named("Key"),
+            EventId::Key | EventId::KeyUp => named("Key"),
             EventId::Resize => named("Size"),
             EventId::Scroll => named("ScrollPosition"),
             EventId::Change => params == [TypeTable::STR],

@@ -92,6 +92,11 @@ impl Visit for Finds<'_> {
                 self.follow(*func)
             }
             Kind::Computed(_, func) | Kind::FuncValue(func) => self.follow(*func),
+            Kind::Lend(place) => {
+                if let Root::State(id) = place.root {
+                    self.writes.push(Input::Member(id));
+                }
+            }
             Kind::Const(id) => {
                 if let Some(value) = self.program.constant(*id) {
                     self.walk_expr(value);

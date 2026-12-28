@@ -21,7 +21,7 @@ const c = User("Ana").greeting()
 trait Named { func title() -> string; func more() -> int = 1 }
 struct User { name: string }
 extend User: Named { }
->> trait.missing_function 3:8 `User`: `User` lacks `title` for the trait `Named`
+>> trait.missing_member 3:8 `User`: `User` lacks `title` for the trait `Named`
 >>   1:20 `title`: asked for here
 >>   fix (likely): add what is missing, to be written: 3:21 ` ` -> `\n  func title() -> string { panic("title isn't written yet") }\n`
 
@@ -37,16 +37,16 @@ struct D { }
 extend D: Named { func title(n: int) -> string = ""; func other() { } }
 struct E { }
 extend E: Named { static func title(n: int) -> string = "" }
->> trait.missing_function 3:30 `n`: `n` must be an `int`, and is a `string`
+>> trait.missing_member 3:30 `n`: `n` must be an `int`, and is a `string`
 >>   1:20 `title`: `Named.title` is declared here
->> trait.missing_function 5:24 `title`: `title` must have 1 parameter
+>> trait.missing_member 5:24 `title`: `title` must have 1 parameter
 >>   1:20 `title`: `Named.title` is declared here
->> trait.missing_function 7:41 `int`: the result of `title` must be `string`
+>> trait.missing_member 7:41 `int`: the result of `title` must be `string`
 >>   1:20 `title`: `Named.title` is declared here
 >>   fix (likely): change it to `string`: 7:41 `int` -> `string`
->> trait.missing_function 9:59 `other`: the trait `Named` has no function `other`
+>> trait.missing_member 9:59 `other`: the trait `Named` has no function `other`
 >>   note: it has `title`; other members go into an `extend D` without a trait
->> trait.missing_function 11:31 `title`: `title` can't be `static`
+>> trait.missing_member 11:31 `title`: `title` can't be `static`
 >>   1:20 `title`: `Named.title` is declared here
 
 ## twice
@@ -90,6 +90,9 @@ struct Box<T> { x: T }
 extend<T> Box<T>: Source<T> { }
 extend Box<int>: Source<string> { }
 extend Box<bool>: Source<bool> { }
+>> warning trait.parameter 1:14 `T`: a type can have `Source` only once, so `T` follows from it
+>>   1:24 `read`: no type can have two members with this name
+>>   note: write `type T` in the trait and `type T = …` in each `extend`; for `T: Source` it is `T.T` then
 >> trait.overlap 5:8 `Box<bool>`: `Box<bool>` gets the trait `Source` twice
 >>   3:11 `Box<T>`: the first time here
 
@@ -163,7 +166,7 @@ func total<T: Zero>(xs: List<T>) -> T = xs.fold(T.zero(), (a, b) => a.plus(b))
 const a = total([1, 2, 3])
 const b = total(["a", "b"])
 >> extend.clash 2:32 `zero`: `int` already has a member with the name `zero`
->>   collections.mos `zero`: the other one is here
+>>   num.mos `zero`: the other one is here
 
 ## extending with members
 extend int { computed squared: int = self * self }
@@ -365,9 +368,9 @@ extend int: Asks {
   func nothing() -> int needs { first } = first
   func both() -> int needs { second, first } = first + second
 }
->> trait.missing_function 9:21 `needs { second }`: `one` must have the same `needs`, and `first` is missing
+>> trait.missing_member 9:21 `needs { second }`: `one` must have the same `needs`, and `first` is missing
 >>   4:8 `one`: `Asks.one` is declared here
->> trait.missing_function 10:25 `needs { first }`: `nothing` must have the same `needs`, and the trait has no `first` there
+>> trait.missing_member 10:25 `needs { first }`: `nothing` must have the same `needs`, and the trait has no `first` there
 >>   5:8 `nothing`: `Asks.nothing` is declared here
 
 ## an implementation that asks more of its type parameters than its trait
@@ -394,17 +397,20 @@ extend<N: Named> Of<N>: Shows {
   func two<A: Named, B>(a: A, b: B) -> string = a.name() + value.name()
   func pairs<A, B: Paired<A>>(a: A, b: B) -> string = b.with(a)
 }
->> trait.missing_function 9:8 `show`: `T` can't need `Named`, because `Shows.show` takes types without it
+>> warning trait.parameter 2:14 `T`: a type can have `Paired` only once, so `T` follows from it
+>>   2:24 `with`: no type can have two members with this name
+>>   note: write `type T` in the trait and `type T = …` in each `extend`; for `T: Paired` it is `T.T` then
+>> trait.missing_member 9:8 `show`: `T` can't need `Named`, because `Shows.show` takes types without it
 >>   4:8 `show`: `Shows.show` is declared here
->> trait.missing_function 15:8 `two`: `B` can't need `Named`, because `Shows.two` takes types without it
+>> trait.missing_member 15:8 `two`: `B` can't need `Named`, because `Shows.two` takes types without it
 >>   5:8 `two`: `Shows.two` is declared here
->> trait.missing_function 16:8 `pairs`: `B` can't need `Paired<B>`, because `Shows.pairs` takes types without it
+>> trait.missing_member 16:8 `pairs`: `B` can't need `Paired<B>`, because `Shows.pairs` takes types without it
 >>   6:8 `pairs`: `Shows.pairs` is declared here
 
 ## another member in an implementation of a trait without functions
 trait Marker { }
 extend int: Marker { func half() -> int = self / 2 }
->> trait.missing_function 2:27 `half`: the trait `Marker` has no function `half`
+>> trait.missing_member 2:27 `half`: the trait `Marker` has no function `half`
 >>   note: it has no functions; other members go into an `extend int` without a trait
 
 ## moments have no order, but there is something between them
@@ -413,11 +419,90 @@ func late(a: Instant, b: Instant) -> bool = a >= b
 func soon(a: Shot, b: Shot?) -> bool = a.at + 3s < (b?.at ?? a.at)
 func again(all: List<Shot>, one: Instant) -> List<Shot> = all.filter(x => x.at > one)
 >> type.not_comparable 2:45 `a >= b`: values of type `Instant` have no order, because it isn't `Comparable`
->>   fix (likely): write `a.since(b) >= 0s`: 2:45 `a >= b` -> `a.since(b) >= 0s`
+>>   fix (likely): write `a - b >= 0s`: 2:45 `a >= b` -> `a - b >= 0s`
 >> type.not_comparable 3:40 `a.at + 3s < (b?.at ?? a.at)`: values of type `Instant` have no order, because it isn't `Comparable`
->>   fix (likely): write `(a.at + 3s).since(b?.at ?? a.at) < 0s`: 3:40 `a.at + 3s < (b?.at ?? a.at)` -> `(a.at + 3s).since(b?.at ?? a.at) < 0s`
+>>   fix (likely): write `a.at + 3s - (b?.at ?? a.at) < 0s`: 3:40 `a.at + 3s < (b?.at ?? a.at)` -> `a.at + 3s - (b?.at ?? a.at) < 0s`
 >> type.not_comparable 4:75 `x.at > one`: values of type `Instant` have no order, because it isn't `Comparable`
->>   fix (likely): write `x.at.since(one) > 0s`: 4:75 `x.at > one` -> `x.at.since(one) > 0s`
+>>   fix (likely): write `x.at - one > 0s`: 4:75 `x.at > one` -> `x.at - one > 0s`
+
+## names for what a sign does
+import std.num.{Summable}
+struct Money {
+  cents: int
+  func +(other: Money) -> Money = Money(cents + other.cents)
+  func *(by: float) -> Money = Money((float(cents) * by).round())
+}
+func a(from: Instant, to: Instant) -> bool = to.since(from) > 1s
+func b(from: Instant) -> Instant = from.plus(1s + 2s)
+func c(at: Point, by: Point) -> px = at.minus(by).x
+func d(all: List<Money>) -> Money = all[0].plus(all[1])
+func e(one: Money) -> Money = one.plus(5)
+func f(at: Point, by: Point) -> Point = at.minus(by + by)
+func g<T: Summable>(x: T, y: T) -> T = x.adding(y)
+>> type.unknown_member 7:49 `since`: `Instant` has no member `since`
+>>   note: an `Instant` has `-`
+>>   fix (certain): write `to - from`: 7:46 `to.since(from)` -> `to - from`
+>> type.unknown_member 8:41 `plus`: `Instant` has no member `plus`
+>>   note: an `Instant` has `+`
+>>   fix (certain): write `from + (1s + 2s)`: 8:36 `from.plus(1s + 2s)` -> `from + (1s + 2s)`
+>> type.unknown_member 9:41 `minus`: `Point` has no member `minus`
+>>   note: a `Point` has `-`
+>>   fix (certain): write `(at - by)`: 9:38 `at.minus(by)` -> `(at - by)`
+>> type.unknown_member 10:44 `plus`: `Money` has no member `plus`
+>>   note: a `Money` has `+`
+>>   fix (certain): write `all[0] + all[1]`: 10:37 `all[0].plus(all[1])` -> `all[0] + all[1]`
+>> type.unknown_member 11:35 `plus`: `Money` has no member `plus`
+>> type.unknown_member 12:44 `minus`: `Point` has no member `minus`
+>>   note: a `Point` has `-`
+>>   fix (certain): write `at - (by + by)`: 12:41 `at.minus(by + by)` -> `at - (by + by)`
+>> type.unknown_member 13:42 `adding`: `T` has no member `adding`
+>>   note: a `T` has `+`
+>>   fix (certain): write `x + y`: 13:40 `x.adding(y)` -> `x + y`
+
+## names for what a sign does, changed as one would write it by hand
+type Radius = float where self >= 0.0
+struct Vec {
+  x: float
+  func +(other: Vec) -> Vec = Vec(x + other.x)
+  func *(by: float) -> Vec = Vec(x * by)
+  func /(by: float) -> Vec = Vec(x / by)
+}
+func a(v: Vec, r: Radius) -> Vec = v.divided(by: r)
+func b(v: Vec, w: Vec) -> Vec = v + w.scaled(2.0)
+func c(v: Vec) -> Vec = v.scaled(-1.0)
+func d(at: Instant) -> Instant = at.plus(-3h)
+func e(at: Instant, days: float) -> Instant = at.plus(-24h * days)
+func f(at: Instant) -> Instant = at.plus(-3h - 5min)
+func g(from: Instant) -> Instant {
+  var at = from
+  at = at.plus(1s)
+  at = at.plus(1h + 2s)
+  return at
+}
+>> type.unknown_member 8:38 `divided`: `Vec` has no member `divided`
+>>   note: a `Vec` has `/`
+>>   fix (likely): write `v / r`: 8:36 `v.divided(by: r)` -> `v / r`
+>> type.unknown_member 9:39 `scaled`: `Vec` has no member `scaled`
+>>   note: a `Vec` has `*`
+>>   fix (likely): write `w * 2.0`: 9:37 `w.scaled(2.0)` -> `w * 2.0`
+>> type.unknown_member 10:27 `scaled`: `Vec` has no member `scaled`
+>>   note: a `Vec` has `*`
+>>   fix (likely): write `v * -1.0`: 10:25 `v.scaled(-1.0)` -> `v * -1.0`
+>> type.unknown_member 11:37 `plus`: `Instant` has no member `plus`
+>>   note: an `Instant` has `-`
+>>   fix (certain): write `at - 3h`: 11:34 `at.plus(-3h)` -> `at - 3h`
+>> type.unknown_member 12:50 `plus`: `Instant` has no member `plus`
+>>   note: an `Instant` has `-`
+>>   fix (certain): write `at - 24h * days`: 12:47 `at.plus(-24h * days)` -> `at - 24h * days`
+>> type.unknown_member 13:37 `plus`: `Instant` has no member `plus`
+>>   note: an `Instant` has `+`
+>>   fix (certain): write `at + (-3h - 5min)`: 13:34 `at.plus(-3h - 5min)` -> `at + (-3h - 5min)`
+>> type.unknown_member 16:11 `plus`: `Instant` has no member `plus`
+>>   note: an `Instant` has `+`
+>>   fix (certain): write `at += 1s`: 16:3 `at = at.plus(1s)` -> `at += 1s`
+>> type.unknown_member 17:11 `plus`: `Instant` has no member `plus`
+>>   note: an `Instant` has `+`
+>>   fix (certain): write `at += 1h + 2s`: 17:3 `at = at.plus(1h + 2s)` -> `at += 1h + 2s`
 
 ## types of the library and traits of the library
 func newest(all: List<Instant>) -> Instant? = all.max()

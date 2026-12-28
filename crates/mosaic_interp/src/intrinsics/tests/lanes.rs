@@ -11,6 +11,7 @@ fn call_on(name: &str, inner: IntTy, mut args: Vec<Value>) -> Result<Value, Trap
         name: mosaic_base::Symbol::new(&format!("Lanes<{}>", inner.name())),
         foreign: None,
         close: None,
+        cancel: None,
     });
     let ty = builder.ty(Ty::Opaque(id));
     let params: Vec<(&str, TyId)> = args.iter().map(|_| ("x", ty)).collect();

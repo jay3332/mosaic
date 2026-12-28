@@ -52,6 +52,38 @@ export component Names {
 "#,
     ),
     error(
+        "extern.callback_result",
+        "This function can't give C anything",
+        "While a call runs, C can ask a function of the program for a number, `bool`, `char` or a handle with `?`. A function that C keeps, or that an `async` call gets, is called at any time or on another thread, where the program can't answer. When the function stops, C gets a 0.",
+        r#"
+extern c "sorting.h" {
+  func sort(items: List<int>, compare: (int, int) -> string)
+}
+"#,
+        r#"
+extern c "sorting.h" {
+  func sort(items: List<int>, compare: (int, int) -> int)
+}
+"#,
+    ),
+    error(
+        "extern.cancel",
+        "This can't end a call",
+        "After `cancel:` stands a function of the same block that takes the handle, and nothing else, and gives nothing. When nobody waits any more for a call that has the handle, it is called from another thread, so that the call ends soon. The program itself can't call it: cancel the task that waits.",
+        r#"
+extern c "sqlite3.h" link "sqlite3" {
+  type Database = "sqlite3*" cancel: sqlite3_limit
+  func sqlite3_limit(db: Database, id: int, value: int) -> int
+}
+"#,
+        r#"
+extern c "sqlite3.h" link "sqlite3" {
+  type Database = "sqlite3*" cancel: sqlite3_interrupt
+  func sqlite3_interrupt(db: Database)
+}
+"#,
+    ),
+    error(
         "extern.close",
         "This can't close the handle",
         "After `close:` stands a function of the same block that takes the handle and nothing else. It is called when nobody has the handle any more.",
@@ -65,6 +97,23 @@ extern c "sqlite3.h" link "sqlite3" {
 extern c "sqlite3.h" link "sqlite3" {
   type Database = "sqlite3*" close: sqlite3_close
   func sqlite3_close(db: Database) -> int
+}
+"#,
+    ),
+    error(
+        "extern.context",
+        "Nobody knows whose function C calls",
+        "C calls a function of the program with the `void *` that it got right behind the function, as the first or the last argument. A library without one can't say which function it means. A few lines of C in `sources` can add it.",
+        r#"
+extern c "stdlib.h" {
+  func atexit(run: () -> void) -> int
+}
+"#,
+        r#"
+extern c "sqlite3.h" link "sqlite3" {
+  type Database = "sqlite3*" close: sqlite3_close
+  func sqlite3_close(db: Database) -> int
+  func sqlite3_commit_hook(db: Database, keep on_commit: () -> void)
 }
 "#,
     ),
@@ -95,6 +144,23 @@ extern c "names.h" {
         r#"
 extern c "names.h" {
   func name(id: int) -> string free: "free"
+}
+"#,
+    ),
+    error(
+        "extern.keep",
+        "C can't keep this",
+        "`keep` stands in front of a text, `Bytes`, a list of numbers or a function that C goes on using after the call. The program holds it until the handle is closed that the call gives, or else the first one that it gets. A call without a handle doesn't say how long that is. Memory that is needed for ever can come from C, in `sources`.",
+        r#"
+extern c "words.h" {
+  func use_words(keep words: string)
+}
+"#,
+        r#"
+extern c "words.h" {
+  type Words = "words*" close: words_free
+  func words_new(keep words: string) -> Words
+  func words_free(words: Words)
 }
 "#,
     ),

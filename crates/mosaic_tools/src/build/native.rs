@@ -8,7 +8,7 @@ use mosaic_bundle::Kind;
 use mosaic_c::driver::{self, Compiler, Link, Links};
 use mosaic_c::target::{Arch, System};
 use mosaic_c::whole::{self, Card, Front, Library, Whole};
-use mosaic_c::{Options as How, Renderer, Target};
+use mosaic_c::{NO_CONTEXT, Options as How, Renderer, Target};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
 use mosaic_ir::mono::{MonoOptions, mono_with};
@@ -39,7 +39,8 @@ pub fn build(
     let Some(app) = checked.program.app.as_ref() else {
         return Err(Failure::tool("the program has no `app`"));
     };
-    let in_terminal = target == "terminal";
+    // Neither has fonts of its own.
+    let in_terminal = target == "terminal" || app.is_command;
     let cache = Loader::default().cache.join("build");
     let optimize = options.optimize.as_deref().map_or(app.optimize, level);
     let shown = if in_terminal || options.develop {
@@ -61,6 +62,8 @@ pub fn build(
     }
     let files = &taken.all;
     let kinds: &[Kind] = match target {
+        // Somebody writes its name, so it is a program and not a package that opens a window.
+        _ if app.is_command => &[],
         // Whoever looks for mistakes gives nothing away.
         "macos" if options.develop => &[Kind::MacApp],
         "macos" => &[Kind::MacApp, Kind::Dmg],
@@ -91,7 +94,9 @@ pub fn build(
     let name = format!("{}{}", about.command, goals[0].program_suffix());
     // Packages take the programs from there.
     let work = (!kinds.is_empty()).then(|| folder.path().join(".program"));
-    let front = if in_terminal {
+    let front = if app.is_command {
+        Front::Line
+    } else if in_terminal {
         Front::Terminal
     } else {
         Front::Window
@@ -145,7 +150,7 @@ pub fn build(
         }
         programs.push(program);
     }
-    about.notices = notices(goals[0], in_terminal, card.is_some(), &taken.notices);
+    about.notices = notices(goals[0], front, card.is_some(), &taken.notices);
     let program = &programs[0];
     let mut content = Content {
         notes: taken.notes.clone(),
@@ -185,7 +190,7 @@ pub fn build(
         take_along(files, &mut folder)?;
         folder.write(NOTICES, about.notices.as_bytes())?;
     }
-    if target == "linux" && !options.develop {
+    if target == "linux" && !options.develop && !app.is_command {
         for_linux(
             workspace,
             about,
@@ -430,6 +435,10 @@ impl Ready {
             let folder = program.parent()?.join(below).join(target.rust_name());
             let one = |name: &str| Some(folder.join(name)).filter(|library| library.is_file());
             Some(match front {
+                Front::Line => Self {
+                    plain: one("libmosaic_rt_line.a")?,
+                    card: None,
+                },
                 Front::Terminal => Self {
                     plain: one("libmosaic_rt_terminal.a")?,
                     card: None,
@@ -444,12 +453,12 @@ impl Ready {
 }
 
 /// The licenses of everything in a program, with those of the fonts that it brings.
-pub fn notices(host: Target, in_terminal: bool, has_card: bool, fonts: &[Notice]) -> String {
+pub fn notices(host: Target, front: Front, has_card: bool, fonts: &[Notice]) -> String {
     // As `mosaic_c::whole` makes the library.
-    let mut features = if in_terminal {
-        vec!["images", "terminal"]
-    } else {
-        vec![
+    let mut features = match front {
+        Front::Line => vec!["command-line"],
+        Front::Terminal => vec!["images", "terminal"],
+        _ => vec![
             "images",
             "shaping",
             "picture-emoji",
@@ -457,7 +466,7 @@ pub fn notices(host: Target, in_terminal: bool, has_card: bool, fonts: &[Notice]
             "accessibility",
             "x11",
             "wayland",
-        ]
+        ],
     };
     if has_card {
         features.push("gpu");
@@ -505,6 +514,10 @@ pub fn wrong(error: whole::Error) -> Result<Vec<Diagnostic>, Failure> {
         ))),
         whole::Error::Build(driver::Error::Library { span, .. }) => {
             let text = error.to_string();
+            if let Some(message) = without_context(&text) {
+                let found = Diagnostic::error("extern.context", span, message);
+                return Ok(vec![found.note("add it with a function of your own in `sources`")]);
+            }
             let mut lines = text.lines();
             let first = lines.next().unwrap_or_default().trim_end_matches(':');
             let found = Diagnostic::error("extern.library", span, first);
@@ -532,6 +545,25 @@ pub fn wrong(error: whole::Error) -> Result<Vec<Diagnostic>, Failure> {
             Err(lines.fold(failure, Failure::hint))
         }
     }
+}
+
+/// The sentence in the output of a C compiler that a library has no `void *` for a function of the program. Compilers write other things around it.
+fn without_context(text: &str) -> Option<&str> {
+    let at = text.find(NO_CONTEXT)?;
+    let name = text[..at].trim_end().strip_suffix('`')?.rfind('`')?;
+    let end = " is called";
+    let rest = text[at..].find(end)?;
+    Some(&text[name..at + rest + end.len()])
+}
+
+#[test]
+fn the_sentence_of_a_library_without_context() {
+    let said = "foreign_0.c:3:1: error: static assertion failed: \"`atexit` has no `void *` behind the function, so nobody knows whose `run` is called\"\n    3 | `x`";
+    assert_eq!(
+        without_context(said),
+        Some("`atexit` has no `void *` behind the function, so nobody knows whose `run` is called")
+    );
+    assert_eq!(without_context("error: `atexit` isn't there"), None);
 }
 
 fn refused(error: &mosaic_bundle::Error) -> Failure {

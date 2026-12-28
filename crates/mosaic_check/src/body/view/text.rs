@@ -15,11 +15,23 @@ const SPAN: [&str; 4] = ["color", "font", "href", "click"];
 impl<'a> Body<'_, 'a> {
     /// Reports what stands in a `Text` and doesn't belong there, and what belongs only there.
     pub(super) fn text_and_spans(&mut self, sig: &ViewSig, given: Given<'a>) {
-        let is_span = sig.target == ViewTarget::Node(NodeKind::Span);
+        let is_node = sig.target == ViewTarget::Node(NodeKind::Span);
+        let is_span = self.c.shows_span(sig);
         let name = sig.sig.name;
         if self.in_text && !is_span {
-            self.not_in_text(given.name, &format!("`{name}`"));
-        } else if is_span && !self.in_text {
+            if let ViewTarget::Comp(_) = sig.target {
+                self.report(
+                    Diagnostic::error(
+                        "text.children",
+                        given.name,
+                        format!("`{name}` can't stand in a `Text`, because its outermost view isn't a `Span`"),
+                    )
+                    .note("a `Row` or `Flow` puts views next to a text"),
+                );
+            } else {
+                self.not_in_text(given.name, &format!("`{name}`"));
+            }
+        } else if is_node && !self.in_text {
             let diagnostic = Diagnostic::error(
                 "text.children",
                 given.name,
@@ -95,10 +107,16 @@ impl<'a> Body<'_, 'a> {
                         name.name
                     ),
                 )
-                .note(format!(
-                    "it takes {}, and `on click`; the `Text` around it takes everything else",
-                    list_of_names(all.iter())
-                )),
+                .note(match sig.target {
+                    ViewTarget::Node(_) => format!(
+                        "it takes {}, and `on click`; the `Text` around it takes everything else",
+                        list_of_names(all.iter())
+                    ),
+                    _ => format!(
+                        "the outermost view of `{}` is a `Span`; the `Text` around it takes this",
+                        sig.sig.name
+                    ),
+                }),
             );
         }
     }

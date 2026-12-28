@@ -196,7 +196,7 @@ func three() -> List<int> {
 }
 ```]
 
-After `&` stands a place that could be assigned to here (#sec("statements-assignment")), or a part of a list (`&xs[a..<b]`). It has exactly the type of the parameter, because the value goes both ways. The path can't go through `?.`.
+After `&` stands a place that could be assigned to here (#sec("statements-assignment")), or a part of a list (`&xs[a..<b]`). It has exactly the type of the parameter, because the value goes both ways. The path can't go through `?.`. That of the value on which the function is called can, as in `t?.take(&m)`.
 
 A call with such arguments runs like this:
 
@@ -252,7 +252,7 @@ Postfix `?` (#sec("expressions-optionals")) does the same with the value that it
 
 On the way out, the `defer`s of each block that is left run, from the innermost block to the outermost.
 
-#error-rule("statement.return")[`return` has a value of another type than `void` where the result is `void`, or none where it isn't.]
+#error-rule("statement.return")[`return` has a value of another type than `void` where the result is `void`, or none where it isn't. Or it has a value in a handler whose condition has said already that the key is used (#sec("input-keys")).]
 
 If the program stops, nothing runs any more, not even a `defer`.
 
@@ -341,7 +341,7 @@ Code is _pure_ if it has no effects. Its value then depends only on the names in
 
 - A function of a module or of a type must be pure, unless it declares `needs`. `needs { a, b }` allows it to use the services and contexts `a` and `b`, and to have effects. `needs { }` allows effects without a service.
 - A function of a component or a service may have effects.
-- A function of a service without a body has effects if it gives no value, is `async`, or declares `needs`. Otherwise it has none, and may stand in pure code.
+- A function of a service has effects if it gives no value or declares `needs`, whatever its body does, and one without a body also if it is `async`. Any other one without a body has none, and may stand in pure code.
 - Whether a function that may have effects has any is found by following its calls. All calls in its text count, also those that would never run.
 - A function of a trait without a body, called on a type parameter, counts as having all effects if it has `needs`, and as pure otherwise. An implementation has the same `needs`.
 - A function that implements one of a service may have effects only if the one of the service has.
@@ -361,11 +361,11 @@ A service that is used without any declaration is the error #code-ref("context.n
 Whoever calls a function value doesn't know which function it is. So the type says whether it can have effects: calling an #t("action")[action] always counts as an effect, and calling any other function value never does. For this to be true, a value of any other function type must be pure:
 
 - A lambda or a named function with effects fits only a type of actions. If the type is that of a parameter or field, its form in the declaration counts, before type arguments are put in: `() -> T` isn't a type of actions, also if `T` is `void` in a call. If a type argument makes a type of functions with a `Canvas` out of a type of actions in the result of a call, as `Canvas` does with `() -> (T) -> void`, the call is wrong.
-- There are two exceptions, for a lambda that is written directly as an argument for a parameter with any function type, if the result type of the function that is called, with the type arguments put in, contains neither a function type nor `View`:
+- There are two exceptions, for a lambda that is written directly as an argument for a parameter with any function type, if nothing that is left after the call can hold it: with the type arguments put in, neither the result type of the function that is called, nor for a `mutating` one the type of the value that it is called on, nor the type of a `mutating` parameter contains a function type or `View`:
   - If that function is pure, the lambda may have effects. Such a call has the effects of the lambda.
   - If that function is foreign and not pure, the lambda may call foreign functions without `needs`, also through other functions, and have no other effects. This is how it reads what a library passes to it: `sum_by(rows, row => size(row))`.
 
-The first is safe because a pure function can use the lambda only while it runs. The second is, because the call is an effect itself, and foreign code that calls the lambda later is stopped (#sec("interop-functions")).
+The first is safe because a pure function can use the lambda only while it runs. One that could keep it, as `mutating func add(make: () -> int)` of a struct with a `List<() -> int>`, takes none with effects: a computed value could call it later. The second is, because the call is an effect itself, and foreign code that calls the lambda later is stopped (#sec("interop-functions")).
 
 #error-rule("effect.hidden")[A function with effects is used where none of these rules allows it.]
 

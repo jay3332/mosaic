@@ -191,6 +191,7 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return None;
         };
+        self.view_called = Some(call.callee.span);
         let (target, given) = self.call_head(call, inner.span, None);
         let id = match target {
             Target::Other(id) if self.c.others[id].is_view() => id,
@@ -219,6 +220,7 @@ impl<'a> Body<'_, 'a> {
         self.c.index.types.push((inner.span, TypeTable::VIEW));
         if let ViewTarget::Comp(comp) = sig.target
             && is_plain(&sig, given)
+            && !self.c.has_parts(&sig)
         {
             return self.plain_render(id, comp, given);
         }
@@ -255,7 +257,7 @@ impl<'a> Body<'_, 'a> {
             if let Some(Some(value)) = found.values.get(*param)
                 && let Some(func) = closure_in(value)
             {
-                self.lambda_runs(func, Direct::No, TypeTable::VIEW, *span, given.name);
+                self.lambda_runs(func, Direct::No, &[TypeTable::VIEW], *span, given.name);
             }
         }
         self.must_have(&call, false);
@@ -438,7 +440,7 @@ impl<'a> Body<'_, 'a> {
 impl crate::checker::Checker<'_> {
     /// `TestView<E>`
     pub fn test_view(&mut self, events: TyId) -> Option<TyId> {
-        let entry = self.prelude.get(&Symbol::new("TestView"))?;
+        let entry = self.library_item("TestView")?;
         let Def::Type(TypeDef::Opaque(decl)) = entry.def else {
             return None;
         };

@@ -235,6 +235,8 @@ pub(crate) unsafe extern "C" fn mos_test_render(
                 != Some(0),
             fonts: 0,
             storage_problem: rt.storage_problem as u8,
+            visible: true,
+            active: true,
         }
     });
     let view = state(|state| {
@@ -282,7 +284,11 @@ pub(crate) extern "C" fn mos_test_restart(view: u32, at: At) {
     let restart = || {
         do_what_is_left()?;
         let window = window_of(view);
-        let around = with(|rt| rt.windows[window].around);
+        let around = Surroundings {
+            visible: true,
+            active: true,
+            ..with(|rt| rt.windows[window].around)
+        };
         let is_moving = state(|state| state.windows[window].is_moving);
         busy(|| {
             turns::close(window);
@@ -343,10 +349,15 @@ fn settle(window: usize, at: At) -> Result<(), Trap> {
 /// `view.resize(…)`
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_test_resize(view: u32, width: f64, height: f64, at: At) {
-    let window = window_of(view);
+    let size = resize(Size::new(width as f32, height as f32));
+    tell(window_of(view), size, at);
+}
+
+/// Tells the window of a test something that isn't only for its scene, and lets the program run until it is idle.
+fn tell(window: usize, input: Input, at: At) {
     let change = || {
         leave_test()?;
-        busy(|| turns::input(window, resize(Size::new(width as f32, height as f32))));
+        busy(|| turns::input(window, input));
         state(|state| state.windows[window].is_stale = true);
         do_what_is_left().map(drop)
     };
@@ -433,6 +444,12 @@ pub(crate) extern "C" fn mos_test_spoken(view: u32, at: At) -> *mut List<TextRef
     give_list(lines.iter().map(|line| give_new(line)))
 }
 
+/// A key with a name, and what it types.
+fn key_of(case: u32) -> (NamedKey, &'static str) {
+    let named = KEYS[case as usize];
+    (named, if named == NamedKey::Space { " " } else { "" })
+}
+
 /// `view.press(…)`
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_test_press(
@@ -444,17 +461,58 @@ pub(crate) extern "C" fn mos_test_press(
     meta: bool,
     at: At,
 ) {
-    let named = KEYS[key as usize];
+    let (named, text) = key_of(key);
     let modifiers = Modifiers {
         shift,
         control,
         alt,
         meta,
     };
-    let text = if named == NamedKey::Space { " " } else { "" };
     Rendered::hands(window_of(view), at, |hands| {
         hands.press(named, text, modifiers)
     });
+}
+
+/// `view.hold(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_hold(
+    view: u32,
+    key: u32,
+    shift: bool,
+    control: bool,
+    alt: bool,
+    meta: bool,
+    at: At,
+) {
+    let (named, text) = key_of(key);
+    let modifiers = Modifiers {
+        shift,
+        control,
+        alt,
+        meta,
+    };
+    Rendered::hands(window_of(view), at, |hands| {
+        hands.hold(named, text, modifiers)
+    });
+}
+
+/// `view.release(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_release(view: u32, key: u32, at: At) {
+    let (named, text) = key_of(key);
+    Rendered::hands(window_of(view), at, |hands| hands.release(named, text));
+}
+
+/// `view.hide()`: the window is in the background.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_hide(view: u32, at: At) {
+    tell(window_of(view), Input::WindowShown(false), at);
+}
+
+/// `view.show()`: it is in front again, with the keyboard.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_show(view: u32, at: At) {
+    tell(window_of(view), Input::WindowShown(true), at);
 }
 
 /// `view.shortcut(…)`
@@ -462,10 +520,10 @@ pub(crate) extern "C" fn mos_test_press(
 /// # Safety
 /// `text` is a string of the program.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn mos_test_shortcut(view: u32, text: TextRef, at: At) {
+pub(crate) unsafe extern "C" fn mos_test_shortcut(view: u32, text: TextRef, shift: bool, at: At) {
     // SAFETY: the caller promises it.
     let text = unsafe { borrow(text) };
-    Rendered::hands(window_of(view), at, |hands| hands.shortcut(text));
+    Rendered::hands(window_of(view), at, |hands| hands.shortcut(text, shift));
 }
 
 /// `view.type(…)`

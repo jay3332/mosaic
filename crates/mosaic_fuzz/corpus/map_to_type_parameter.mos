@@ -1,0 +1,19 @@
+// `map` joins what its function gives only if that is written as an optional.
+
+func same<A>(x: A) -> A = x
+func inside<T>(x: T) -> T? = same<int?>(3).map(_ => x)
+func text(x: int??) -> string {
+  if let y = x { if let z = y { return "some $z" } else { return "some none" } }
+  return "none"
+}
+func main() {
+  print(text(inside<int?>(none)))
+  print(text(inside<int?>(5)))
+  let y: int? = none
+  print("${same<int?>(3).map(_ => y) == none}")
+}
+
+// prints "some none"
+// prints "some 5"
+// prints "true"
+// ends

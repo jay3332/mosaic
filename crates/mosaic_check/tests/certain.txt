@@ -28,17 +28,24 @@ component.unknown_argument: write `…`
 context.not_consumed: add `…` to `…`
 context.not_consumed: let `…` use `…`
 context.not_consumed: write `…`
+event.guard: ask in the handler
 event.unknown: use `…`
 explore.target: use `…`
 function.missing_return: return it
+generic.bound: write `…`
 gesture.claim: call it
 gesture.claim: call it in a lambda
 import.unknown_item: import it from `…`
+import.unknown_item: remove `…` from the import
+import.unused: import `…`, the theme with these tokens
 import.unused: remove `…` from the import
 import.unused: remove the import
 language.unused: call `…` `…`
 layout.function: call `…` so
 layout.function: put them in this order
+lend.missing: write `…`
+lend.needless: remove `…`
+lend.place: make `…` a `…`
 load.call: leave out the word
 match.always: use `…`
 match.always: write a comma
@@ -58,8 +65,10 @@ name.unused: use `…` where a value isn't needed
 needs.missing: add `…` to `…`
 needs.missing: let `…` use `…`
 needs.unused: remove `…`
+operator.shape: write `…` with one parameter
 shortcut.text: write `…`
 statement.key: remove it
+statement.return: remove the value
 style.condition: leave out `…`
 style.condition: write `…`
 syntax.argument: move it into the parentheses
@@ -67,6 +76,7 @@ syntax.expected: add `…`
 syntax.expected: write `…`
 syntax.handler: remove `…`
 syntax.handler: write `…`
+syntax.import: add braces
 syntax.keyword: write `…`
 syntax.local_function: make it a value
 syntax.misplaced: move it there
@@ -76,11 +86,16 @@ syntax.operator: write `…`
 syntax.parameter: write `…`
 syntax.parens: remove them
 syntax.pattern: remove `…`
+syntax.reference: remove it
 syntax.separator: put one inside the other
 syntax.type: remove the name
+syntax.type: write `…`
+syntax.unexpected: remove `…`
 syntax.unexpected: write `…`
 template.property: use `…`
 template.unknown: import it from `…`
+text.children: put the text into braces
+trait.missing_member: write `…`
 try.type: remove the `…`
 try.type: use `…`
 type.arguments: write `…`
@@ -105,7 +120,6 @@ type.operator: take the part with `…`
 type.operator: use `…`
 type.operator: write `…`
 type.parameters: add `…` for what isn't used
-type.parameters: take one tuple
 type.unknown_implied: use `…`
 type.unknown_member: call it: `…`
 type.unknown_member: call the function `…`

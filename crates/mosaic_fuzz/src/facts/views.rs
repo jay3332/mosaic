@@ -82,7 +82,7 @@ impl Writer {
             } else {
                 test
             };
-            return self.rule(focus, &test).unwrap_or_default();
+            return self.rule(focus, &test);
         }
         let start = if is_opposite {
             "{ Text(\"\") } else {"
@@ -94,22 +94,12 @@ impl Writer {
         })
     }
 
-    /// A rule of a style that asks for the type of a value, if the program may have it.
-    fn rule(&mut self, focus: usize, test: &str) -> Option<String> {
-        let ways = Ways {
-            rules: true,
-            ..Ways::NONE
-        };
+    /// A rule of a style that asks for the type of a value.
+    fn rule(&mut self, focus: usize, test: &str) -> String {
         let Focus { place, ty, .. } = self.foci[focus].clone();
-        let doubt = (!self.is_certain(focus)).then_some(ways);
-        let ask = self.marked(&place.text, place.vars, doubt);
-        if !self.ways.has(ways) {
-            return None;
-        }
+        let ask = self.marked(&place.text, place.vars, None);
         self.declare_once(format!("func shown{ty}(it: T{ty}) -> Ratio = 50%\n"));
-        Some(format!(
-            "    Text(\"\", when {test} {{ set opacity = shown{ty}({ask}) }})\n"
-        ))
+        format!("    Text(\"\", when {test} {{ set opacity = shown{ty}({ask}) }})\n")
     }
 
     /// Something that asks for the type of a value in the block of its condition, if the program may have it.

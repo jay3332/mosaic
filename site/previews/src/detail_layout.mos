@@ -20,6 +20,7 @@ export component Preview {
   DetailLayout(title: open, open: boat != none, details: about(boat ?? boats[0]), on close => open = "") {
     Page(title: "Harbor") {
       RowList(
+        label: "Boats",
         items: boats,
         key: b => b.name,
         row: b => ListRow(title: b.name, text: b.place),

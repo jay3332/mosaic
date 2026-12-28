@@ -106,7 +106,7 @@ fn what_is_offered_exists() {
             "events" => &["event"],
             "values" => &["func", "self"],
             "constants" => &["const"],
-            _ => &["func", "computed"],
+            _ => &["func", "computed", "case"],
         };
         for entry in entries.iter().filter(|entry| entry.fix.is_some()) {
             if !has(words, entry.write) && entry.write != "self" {
@@ -173,6 +173,7 @@ fn is_mosaic(code: &str) -> bool {
         format!("{code}\n"),
         format!("component C {{\n  {code}\n  Text(\"\")\n}}\n"),
         format!("service C {{ {code} }}\n"),
+        format!("trait C {{ {code} }}\n"),
         format!("template T for View {{ {code} }}\n"),
         format!("app C {{ {code} }}\n"),
         format!("test \"a\" {{\n  {code}\n}}\n"),

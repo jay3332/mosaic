@@ -8,6 +8,7 @@
 #include FAKE_SCENE
 #undef mos_stopped
 #undef mos_print
+void mos_print(mos_str line); // `program.h` uses it
 
 #include "mosaic/program.h"
 

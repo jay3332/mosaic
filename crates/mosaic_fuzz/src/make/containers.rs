@@ -163,11 +163,24 @@ impl Gen {
                 let at = self.rng.below(parts.len());
                 Expr::new(Kind::Part(boxed(on), at), parts[at].clone())
             }
+            Type::Named(def, _) if let Some((item, count)) = self.fixed_list_of(def) => {
+                match self.rng.below(5) {
+                    0 => self.lib_value(on, "count", INT),
+                    1 => self.lib_value(on, "last", item.optional()),
+                    2 => self.lib(on, "reversed", Vec::new(), item.list()),
+                    _ => {
+                        let at = self.position_in(count, d);
+                        Expr::new(Kind::Index(boxed(on), boxed(at)), item)
+                    }
+                }
+            }
             Type::Named(def, args) => {
                 let given: Vec<_> = self.p.types[def].params.iter().copied().zip(args).collect();
                 match &self.p.types[def].shape {
                     Shape::Struct(fields) if !fields.is_empty() => {
-                        let types: Vec<Type> = fields.iter().map(|f| f.ty.with(&given)).collect();
+                        let types: Vec<Type> = (fields.iter())
+                            .map(|f| self.p.filled(&f.ty, &given))
+                            .collect();
                         let at = self.rng.below(types.len());
                         Expr::new(Kind::Field(boxed(on), at), types[at].clone())
                     }
@@ -188,13 +201,48 @@ impl Gen {
         })
     }
 
+    /// The item and the count of a type that is a list with a fixed count.
+    pub(super) fn fixed_list_of(&self, def: usize) -> Option<(Type, usize)> {
+        let (item, count) = self.p.types[def].shape.fixed_list()?;
+        Some((item.clone(), count))
+    }
+
+    /// The types of the lists with a fixed count, with their items.
+    pub(super) fn fixed_lists(&self) -> Vec<(Type, Type)> {
+        (0..self.p.types.len())
+            .filter_map(|def| Some((Type::Named(def, Vec::new()), self.fixed_list_of(def)?.0)))
+            .collect()
+    }
+
+    /// The position of an item in a list with a fixed count. What is known to lie outside is an error.
+    pub(super) fn position_in(&mut self, count: usize, d: u32) -> Expr {
+        if self.chance(70) {
+            return Expr::int(self.rng.below(count) as i64);
+        }
+        let value = self.fixed_of(&INT, d.min(1));
+        let rest = Expr::binary(Op::Rem, value, Expr::int(count as i64));
+        self.lib(rest, "abs", Vec::new(), INT)
+    }
+
     #[allow(clippy::too_many_lines)]
     pub(super) fn list_expr(&mut self, item: &Rc<Type>, ty: &Type, d: u32) -> Option<Expr> {
         let has = self.has;
+        let mut fixed = self.fixed_lists();
+        fixed.retain(|(_, of)| *of == **item);
+        if !fixed.is_empty() && self.chance(20) {
+            let of = self.rng.pick(&fixed).0.clone();
+            return Some(self.fixed_of(&of, d).converted(ty.clone()));
+        }
         if self.chance(25) {
             let count = self.rng.below(4) + 1;
             let items = (0..count).map(|_| self.expr(item, d)).collect();
             return Some(Expr::new(Kind::List(items), ty.clone()));
+        }
+        if has.parts && self.chance(7) {
+            let on = self.alone_of(ty, d);
+            let (range, _) = self.part_range();
+            let part = Expr::new(Kind::Index(boxed(on), boxed(range)), ty.clone());
+            return (!self.always_stops(&part)).then_some(part);
         }
         if self.chance(35) {
             let made = match &**item {

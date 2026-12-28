@@ -55,7 +55,7 @@ void mos_fn_free(mos_fn *fn); // it has no owner any more
 // A closure that the callee doesn't keep lives on the stack, and its captures stay borrowed. mos_fn_unkept checks that in test builds.
 #define MOS_FN_BORROWED {1, NULL}
 #if defined(MOS_COUNT_BLOCKS)
-#define mos_fn_unkept(fn, at) ((fn)->head.owners == 1 ? (void)0 : mos_stop_text("runtime.kept", "a function on the stack was kept", at))
+#define mos_fn_unkept(fn, at) (mos_is_only(fn) ? (void)0 : mos_stop_text("runtime.kept", "a function on the stack was kept", at))
 #else
 #define mos_fn_unkept(fn, at) ((void)0)
 #endif

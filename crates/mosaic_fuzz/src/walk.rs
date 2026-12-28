@@ -38,6 +38,7 @@ macro_rules! walker {
                         self.walk_expr(on);
                         self.walk_args(args);
                     }
+                    Kind::Lend(place) => self.walk_place(place),
                     Kind::Library { on, args, .. } => {
                         self.walk_expr(on);
                         if let Some(args) = args {
@@ -252,6 +253,9 @@ macro_rules! walker {
                             self.walk_node_arg(arg);
                         }
                         for handler in &$($mut)? node.handlers {
+                            if let Some(of) = &$($mut)? handler.key {
+                                self.walk_conds(&$($mut)? of.conds);
+                            }
                             self.walk_block(&$($mut)? handler.body);
                         }
                         if let Some(children) = &$($mut)? node.children {
@@ -264,6 +268,9 @@ macro_rules! walker {
                             self.walk_node_arg(arg);
                         }
                         for handler in &$($mut)? call.handlers {
+                            if let Some(of) = &$($mut)? handler.key {
+                                self.walk_conds(&$($mut)? of.conds);
+                            }
                             self.walk_block(&$($mut)? handler.body);
                         }
                         if let Some(children) = &$($mut)? call.children {
@@ -436,8 +443,16 @@ pub struct Uses(pub BTreeSet<Id>);
 
 impl Visit for Uses {
     fn expr(&mut self, e: &Expr) {
-        if let Kind::Var(id) = e.kind {
-            self.0.insert(id);
+        match &e.kind {
+            Kind::Var(id) => {
+                self.0.insert(*id);
+            }
+            Kind::Lend(place) => {
+                if let Root::Local(id) = place.root {
+                    self.0.insert(id);
+                }
+            }
+            _ => {}
         }
     }
     fn stmt(&mut self, stmt: &Stmt) {
@@ -471,17 +486,25 @@ pub fn is_alone(e: &Expr) -> bool {
     struct Look(bool);
     impl Visit for Look {
         fn expr(&mut self, e: &Expr) {
-            self.0 &= !matches!(
-                e.kind,
-                Kind::Var(_)
-                    | Kind::Member(_)
-                    | Kind::Consumed(_)
-                    | Kind::Shared(..)
-                    | Kind::Emit(..)
-                    | Kind::Await(_)
-                    | Kind::Spawn(_)
-                    | Kind::Raw(_)
-            );
+            // What a type parameter has isn't known without the call that says what it is.
+            let is_open = match &e.kind {
+                Kind::TypeCall { of, .. } => of.any(&Type::is_open),
+                Kind::Call { types, .. } => types.iter().any(|ty| ty.any(&Type::is_open)),
+                _ => false,
+            };
+            self.0 &= !is_open
+                && !matches!(
+                    e.kind,
+                    Kind::Var(_)
+                        | Kind::Lend(_)
+                        | Kind::Member(_)
+                        | Kind::Consumed(_)
+                        | Kind::Shared(..)
+                        | Kind::Emit(..)
+                        | Kind::Await(_)
+                        | Kind::Spawn(_)
+                        | Kind::Raw(_)
+                );
         }
     }
     let mut look = Look(true);

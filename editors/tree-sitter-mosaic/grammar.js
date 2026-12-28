@@ -53,7 +53,7 @@ const LEADING_WORDS = [
   'test', 'explore', 'app', 'type',
   'property', 'event', 'state', 'computed', 'consume', 'watch',
   'private', 'static', 'mutating', 'pure', 'intrinsic',
-  'render', 'raw', 'bind', 'forall', 'exists', 'go', 'expect', 'provide', 'on', 'use', 'when',
+  'render', 'raw', 'bind', 'forall', 'exists', 'go', 'expect', 'provide', 'key', 'on', 'use', 'when',
 ];
 
 /** Contextual keywords that start a member of a component, and are names in every expression. */
@@ -181,17 +181,19 @@ export default grammar({
       optional($.modifiers),
       optional('const'),
       'func',
-      field('name', choice(alias($._member_name, $.identifier), $.type_identifier)),
+      field('name', choice(alias($._member_name, $.identifier), $.type_identifier, $.operator_name)),
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameters),
       optional(seq('->', field('return_type', $.type))),
       optional($.needs_clause),
       optional(choice(seq('=', field('body', $.expression)), field('body', $.block))),
     ),
+    /** The sign of `func +(other: Money) -> Money`. */
+    operator_name: _ => /[-+*\/%&|^!]/,
     parameters: $ => seq('(', commaSep($.parameter), ')'),
     parameter: $ => seq(
-      optional(choice('out', 'mutating')),
-      field('name', choice($._any_name, alias('out', $.identifier))),
+      optional(choice('out', 'keep', 'mutating')),
+      field('name', choice($._any_name, alias(choice('out', 'keep'), $.identifier))),
       $._type_annotation,
       optional(seq('=', field('default', $.expression))),
     ),
@@ -200,8 +202,10 @@ export default grammar({
     type_parameters: $ => seq('<', commaSep1($.type_parameter), '>'),
     type_parameter: $ => seq(
       field('name', $.type_identifier),
-      optional(seq(':', field('bound', $.type), repeat(seq('+', field('bound', $.type))))),
+      optional($._bounds),
+      optional(seq('=', field('default', $.type))),
     ),
+    _bounds: $ => seq(':', field('bound', $.type), repeat(seq('+', field('bound', $.type)))),
 
     struct_declaration: $ => seq(
       optional($.modifiers),
@@ -262,7 +266,8 @@ export default grammar({
       optional(seq('=', choice(field('type', $.type), field('foreign', $.string)))),
       optional(choice(
         seq('where', field('condition', $.expression)),
-        seq('close', optional(':'), field('close', $._any_name)),
+        seq('close', optional(':'), field('close', $._any_name), optional(seq('cancel', ':', field('cancel', $._any_name)))),
+        seq('cancel', ':', field('cancel', $._any_name), optional(seq('close', ':', field('close', $._any_name)))),
       )),
     )),
 
@@ -271,6 +276,7 @@ export default grammar({
       'trait',
       field('name', $._new_type),
       optional(field('type_parameters', $.type_parameters)),
+      optional($._bounds),
       field('body', $.declaration_body),
     ),
     extend_declaration: $ => seq(
@@ -281,10 +287,17 @@ export default grammar({
       optional(seq(':', field('trait', $.type))),
       field('body', $.declaration_body),
     ),
+    /** `type Item: Hashable` in a trait, `type Item = int` in an `extend`, and `type Output = Self` in both. */
+    associated_type: $ => prec.right(seq(
+      'type',
+      field('name', $._new_type),
+      optional($._bounds),
+      optional(seq('=', field('type', $.type))),
+    )),
     /** What `trait`, `extend`, `layout` and `draw` hold. */
     declaration_body: $ => seq(
       '{',
-      lines($, choice($._type_member, $.spec_block)),
+      lines($, choice($._type_member, $.associated_type, $.spec_block)),
       '}',
     ),
 
@@ -524,7 +537,7 @@ export default grammar({
       'app',
       field('name', $.type_identifier),
       '{',
-      lines($, choice($.app_setting, $.app_targets, $.app_route, $.app_provide, $.app_window, $.event_handler)),
+      lines($, choice($.app_setting, $.app_targets, $.app_route, $.app_routes, $.app_provide, $.app_window, $.event_handler)),
       '}',
     ),
     app_setting: $ => seq(
@@ -533,6 +546,15 @@ export default grammar({
     ),
     app_targets: $ => seq('targets', '{', commaSep($._lower_name), '}'),
     app_route: $ => seq('route', field('path', $.string), '=>', field('view', $.expression)),
+    app_routes: $ => seq(
+      'for',
+      field('pattern', $.pattern),
+      'in',
+      field('items', $.expression),
+      '{',
+      lines($, choice($.app_route, $.app_routes)),
+      '}',
+    ),
     app_provide: $ => seq('provide', field('name', $._path), $._initializer),
     app_window: $ => seq(
       'window',
@@ -565,7 +587,12 @@ export default grammar({
       field('name', choice($._type_name, $.scoped_type)),
       field('type_arguments', $.type_arguments),
     )),
-    type_arguments: $ => seq('<', commaSep1($.type), '>'),
+    type_arguments: $ => seq('<', commaSep1(choice($.type, $.type_binding)), '>'),
+    /** `Item = int` and `Item: Hashable` in the bound `Source<…>`. */
+    type_binding: $ => seq(
+      field('name', $.type_identifier),
+      choice(seq('=', field('type', $.type)), $._bounds),
+    ),
     optional_type: $ => prec(PREC.postfix, seq($.type, '?')),
     // `float32[16]`
     fixed_list_type: $ => prec(PREC.postfix, seq(field('item', $.type), token.immediate('['), field('count', $.integer), ']')),
@@ -594,6 +621,7 @@ export default grammar({
       $.while_statement,
       $.for_statement,
       $.provide_statement,
+      $.key_statement,
       $.defer_statement,
       $.expect_statement,
       $.go_statement,
@@ -630,6 +658,8 @@ export default grammar({
       field('value', $.expression),
       field('body', $.block),
     ),
+    /** `key id { … }`: what is in it begins anew with another value. */
+    key_statement: $ => seq('key', field('key', $.expression), field('body', $.block)),
     defer_statement: $ => prec.right(seq('defer', choice($.statement, $.block))),
     expect_statement: $ => prec.right(seq('expect', $.expression)),
     go_statement: $ => seq('go', field('state', $._lower_name)),
@@ -731,6 +761,8 @@ export default grammar({
     arguments: $ => seq('(', commaSep($._argument), ')'),
     _argument: $ => choice(
       $.expression,
+      // Views, for what takes a `View`.
+      $.block,
       $.named_argument,
       $.bind_expression,
       $.lent_expression,
@@ -742,7 +774,7 @@ export default grammar({
       // Fields of foreign structs are named like this, too.
       field('name', choice($._name, $.type_identifier)),
       ':',
-      field('value', choice($.expression, $.bind_expression, $.lent_expression)),
+      field('value', choice($.expression, $.block, $.bind_expression, $.lent_expression)),
     ),
     bind_expression: $ => seq('bind', field('target', $.expression)),
     lent_expression: $ => seq('&', field('target', $.expression)),
@@ -754,9 +786,10 @@ export default grammar({
       'on',
       field('event', $._lower_name),
       optional(field('parameters', $.handler_parameters)),
-      $._arrow_body,
+      // `on open` alone passes the event on. Behind a condition something has to stand: the comma behind it could end the argument.
+      optional(seq(optional(seq('if', $._conditions)), $._arrow_body)),
     )),
-    handler_parameters: $ => seq('(', commaSep(choice($._lower_name, $.wildcard)), ')'),
+    handler_parameters: $ => seq('(', commaSep(seq(choice($._lower_name, $.wildcard), optional($._type_annotation))), ')'),
 
     /** `=> statement`, `=> { … }` or `{ … }` */
     _arrow_body: $ => choice(

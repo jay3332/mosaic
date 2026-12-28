@@ -35,8 +35,8 @@ macro_rules! parts {
     };
 }
 parts! {
-    SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK OPENS ROUTER ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TITLE STATE LATE DEV
+    SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TITLE STATE LATE RELEASE DEV
 }
 
 /// Parts that follow from others.
@@ -49,23 +49,27 @@ const FOLLOW: &[(Part, &[Part])] = {
         (THEME, &[SCOPE]),
         (PROBLEM, &[SCOPE]),
         (PLACES, &[ENTER, AFTER, STAGE]),
-        (LAYER, &[FIRST, GONE, AFTER, SHOW]),
-        (SHARED, &[GONE, AFTER, SHOW]),
+        (LAYER, &[FIRST, UNDO, AFTER, SHOW]),
+        (SHARED, &[UNDO, AFTER, SHOW]),
         (SIZE, &[FIRST]),
-        (STATE, &[GONE]),
+        (STATE, &[UNDO]),
         (ENTER, &[SHOW]),
         (DRAG, &[PRESS]),
         (CLAIM, &[PRESS]),
         (HOLD, &[PRESS]),
+        (LOST, &[PRESS]),
         (MOUNT, &[AFTER]),
         (FIRST, &[AFTER]),
         (FOCUS, &[AFTER]),
+        (RELEASE, &[AFTER]),
         (WATCH, &[SETTLE, LOOP]),
         (ASYNC, &[SETTLE, LOOP, TASKS]),
-        (TASKS, &[LOOP]),
+        (TASKS, &[LOOP, ENDS]),
+        (GONE, &[LOOP, ENDS]),
         (UNTIL, &[TASKS]),
         (OPENS, &[LINK]),
         (ROUTER, &[LINK]),
+        (FILES, &[ROUTER]),
     ]
 };
 
@@ -84,6 +88,7 @@ const NEEDS: &[(&str, Part)] = {
         ("provide", SCOPE),
         ("setContext", SCOPE),
         ("follow", SCOPE),
+        ("sightOf", SCOPE),
         ("service", SCOPE),
         ("serve", SCOPE),
         ("newHome", HOME),
@@ -100,12 +105,15 @@ const NEEDS: &[(&str, Part)] = {
         ("view", SLOT),
         ("viewWith", SLOT),
         ("eachKeyed", KEYS),
+        ("eachVarying", KEYS),
         ("gone", GONE),
-        ("platformView", GONE),
+        ("undo", UNDO),
+        ("platformView", UNDO),
         ("parked", PARK),
         ("mount", MOUNT),
         ("arranging", FIRST),
         ("eachLazy", FIRST),
+        ("placeScroll", FIRST),
         ("runAdopted", ADOPT),
         ("statesOf", STATE),
         ("readInt", LONG),

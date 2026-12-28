@@ -56,6 +56,25 @@ fn corners_clips_and_what_sticks_out() {
     assert_eq!(hovered(&mut stage, 20.0, 130.0), "ah", "can't be seen");
 }
 
+/// Half of its own width, all of its own height, and a length on top. The same from the other side.
+#[test]
+fn parts_of_its_own_size() {
+    let moved = block(40.0, 20.0, RED)
+        .f(PropId::OffsetX, 10.0)
+        .f(PropId::OffsetXPart, 0.5)
+        .f(PropId::OffsetYPart, 1.0);
+    let mut stage = Stage::new(row().with([moved]));
+    assert_eq!(hovered(&mut stage, 29.0, 25.0), "");
+    assert_eq!(hovered(&mut stage, 31.0, 25.0), "ab");
+    assert_eq!(hovered(&mut stage, 69.0, 39.0), "ab");
+    assert_eq!(hovered(&mut stage, 31.0, 19.0), "a");
+    let moved = stage.node("b");
+    assert_eq!(stage.at(moved), [30.0, 20.0, 40.0, 20.0]);
+    stage.scene.set_rtl(true);
+    stage.check();
+    assert_eq!(stage.at(moved), [330.0, 20.0, 40.0, 20.0]);
+}
+
 #[test]
 fn the_one_in_front_is_hit() {
     let over = |z: i32| {
@@ -164,4 +183,22 @@ fn what_is_dragged_stays_under_the_pointer() {
     // Down in the window is to the right in the view around it, and 40 px there are 20 in it.
     let Point { x, y } = drag.offset;
     assert!((x - 20.0).abs() < 0.01 && y.abs() < 0.01, "{drag:?}");
+}
+
+#[test]
+fn what_lies_behind_others_is_covered() {
+    let moved = |x: f32| block(20.0, 20.0, RED).f(PropId::OffsetX, x);
+    let mut stage = Stage::new(row().with([
+        block(20.0, 20.0, RED),
+        moved(-20.0),
+        moved(-10.0),
+        moved(5000.0),
+    ]));
+    stage.moved(0.0, 0.0);
+    let covered = |name: &str| stage.scene.is_covered(stage.node(name));
+    // The second lies on the first, the third on half of the second, and the last is outside.
+    assert_eq!(
+        ["b", "c", "d", "e"].map(covered),
+        [true, false, false, true]
+    );
 }

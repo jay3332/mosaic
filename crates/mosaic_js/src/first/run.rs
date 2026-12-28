@@ -125,6 +125,8 @@ pub(super) struct Browser<'a> {
     pub waits: RefCell<Vec<Wait>>,
     /// The router wants to hear of other places.
     pub moves: Cell<bool>,
+    /// The address that the script has given to the page last.
+    pub went: RefCell<Option<String>>,
     /// Where the program has the calls that are running, the innermost last.
     at: RefCell<Vec<Span>>,
     /// What the script has set as the title of the page.
@@ -186,6 +188,7 @@ impl<'a> Browser<'a> {
             made: RefCell::default(),
             waits: RefCell::default(),
             moves: Cell::new(false),
+            went: RefCell::default(),
             at: RefCell::default(),
             title: RefCell::default(),
             assumed: RefCell::default(),
@@ -201,7 +204,8 @@ impl<'a> Browser<'a> {
             return Ok(value.clone());
         }
         let name = self.script.vars.name(var);
-        if name.as_str() == "lookAround" && self.runtime("lookAround") == Some(var) {
+        let is_known = matches!(name.as_str(), "lookAround" | "lookOut");
+        if is_known && self.runtime(name.as_str()) == Some(var) {
             return Ok(V::object(Kind::Global(name)));
         }
         let Some(value) = self.items.get(&var) else {

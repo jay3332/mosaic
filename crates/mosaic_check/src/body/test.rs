@@ -84,7 +84,11 @@ impl<'a> Checker<'a> {
         let func = self.new_func(Symbol::new("test"), span, info);
         self.program.funcs[func].is_async = true;
         let mut body = Body::new(self, env(), names(), None);
-        body.test = Some(given.contexts.clone().into());
+        let mut known = given.contexts.clone();
+        if is_unclear {
+            body.unknown_contexts(&mut known, span);
+        }
+        body.test = Some(known.into());
         body.func = Some(func);
         body.enter(Ret::Known(TypeTable::VOID), true);
         let code = body.steps(&ast.body);
@@ -104,8 +108,10 @@ impl<'a> Checker<'a> {
         let names = || TypeParams::from([]);
         let info = FuncInfo::made(module, Owner::Made, names());
         let func = self.new_func(Symbol::new("stop"), handler.span, info);
+        let of_app = self.program.app.iter().flat_map(|app| &app.contexts);
+        let given: InTest = of_app.cloned().collect();
         let mut body = Body::new(self, Env::module(module), names(), None);
-        body.test = Some(Arc::from([]));
+        body.test = Some(given);
         body.is_last_moment = true;
         body.func = Some(func);
         body.enter(Ret::Known(TypeTable::VOID), false);
@@ -147,7 +153,7 @@ impl<'a> Checker<'a> {
                 (self.enum_type(id), ExprKind::Variant(0, Vec::new()))
             }
             "theme" => {
-                let base = self.std_theme("Base").map_or(0, |id| id.0);
+                let base = self.usual_theme().map_or(0, |id| id.0);
                 let number = ExprKind::Const(Const::Int(i128::from(base)));
                 (self.theme_ty()?, number)
             }
@@ -326,7 +332,7 @@ impl<'a> Body<'_, 'a> {
             entry,
             written: Some(name.name),
         };
-        let found = self.c.lookup(self.env.module, name.name).map(|e| e.def);
+        let found = self.c.need(self.env.module, name.name).map(|e| e.def);
         let entry = match found {
             Some(def @ (Def::Service(_) | Def::Context(_))) => {
                 return as_written(self.need_of(def, name.span));
@@ -380,11 +386,15 @@ impl<'a> Body<'_, 'a> {
                     service.as_str(),
                 );
         } else {
-            let names = self.c.modules[module].names.iter().chain(&self.c.prelude);
+            let names = self.c.modules[module].names.iter();
+            let names = names
+                .chain(self.c.known_in(module))
+                .chain(&self.c.behind_words);
             let names = names.filter(|(_, e)| matches!(e.def, Def::Service(_) | Def::Context(_)));
             let mut names: Vec<&str> = names.map(|(name, _)| name.as_str()).collect();
             names.extend(SETTINGS);
             names.sort_unstable();
+            names.dedup();
             if let Some(better) = similar(name.name.as_str(), names) {
                 meant = Some(Symbol::new(better));
                 let given = is_alone && !self.is_near(Symbol::new(better));
@@ -521,6 +531,11 @@ impl<'a> Body<'_, 'a> {
         let given = self.test.clone()?;
         let code = match given.iter().find(|(context, _)| *context == id) {
             Some((_, code)) => code.clone(),
+            None if self.c.is_required(id) => {
+                self.context_missing_here(id, span, &given);
+                let ty = self.c.program.contexts[id].ty;
+                return Some(Expr::new(ExprKind::Error, ty, span));
+            }
             None => self.c.program.contexts[id].default.clone(),
         };
         let ty = self.c.program.contexts[id].ty;
@@ -532,6 +547,27 @@ impl<'a> Body<'_, 'a> {
         frame.vars.resize(frame.locals.len(), None);
         value.span = span;
         Some(value)
+    }
+
+    /// What a test gives isn't known, so nothing is said about a context that it seems to lack.
+    fn unknown_contexts(&self, known: &mut Vec<(ContextId, Code)>, span: Span) {
+        for id in (0..self.c.contexts.len()).map(|i| ContextId(i as u32)) {
+            if self.c.is_required(id) && known.iter().all(|(of, _)| *of != id) {
+                let ty = self.c.program.contexts[id].ty;
+                let error = Expr::new(ExprKind::Error, ty, span);
+                known.push((id, Code::constant(error)));
+            }
+        }
+    }
+
+    /// Reports that the test, or the app, gives its own code no value for a context. However often that is used, it is one mistake.
+    fn context_missing_here(&mut self, id: ContextId, span: Span, given: &InTest) {
+        let missing = self.c.context_missing(id, span, None, self.is_last_moment);
+        self.report(missing);
+        let ty = self.c.program.contexts[id].ty;
+        let error = Code::constant(Expr::new(ExprKind::Error, ty, span));
+        let known = given.iter().cloned().chain([(id, error)]);
+        self.test = Some(known.collect());
     }
 
     /// `clock.advance`, for an implementation of a service that the code has made.
@@ -563,6 +599,16 @@ impl<'a> Body<'_, 'a> {
                     name.span,
                     better,
                 );
+            }
+            let service = self.c.program.comps[comp].implements.as_ref();
+            if let Some(service) = service.map(|of| of.service)
+                && self.c.beside_service(service, name.name).is_some()
+            {
+                let of = self.c.program.services[service].name;
+                diagnostic = diagnostic.note(format!(
+                    "`{of}.{}` belongs to the service and not to what implements it: components that get this one from a `with` can call it",
+                    name.name
+                ));
             }
             self.report(diagnostic);
             return Target::Error;

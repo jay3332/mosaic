@@ -55,24 +55,25 @@ component Pair { "one"; "two" }        // error component.root
   + Set the properties to the arguments. A property without one gets its default.
   + Connect every consumed name with its provider (#sec("components-contexts")).
   + Give each `state` its first value, in the order of the declarations.
-  + Start each `async computed`, in the order of the declarations (#sec("async-load")).
   + Show the root block: make its views from first to last. Each view is made completely, with everything inside it, before the next.
   + For each `watch`, remember what its expression is now.
   + After the next layout, run each `mount`, in the order of the declarations (#sec("components-effects")).
 ]
 
+Each `async computed` is `loading` from the first step on. It starts when all views are made and the turn comes to it (#sec("async-load"), #sec("execution-turns")).
 What needs the size of the instance waits until it is known (#sec("execution-size")).
 
-#algorithm("Remove an instance", takes: [an instance])[
-  + Remove the instances in its views, from last to first, in the same way (#sec("execution-life")).
+An instance is removed together with the instances in its views, which go before it, from last to first. Its views are gone at once. What it does last runs when the views are up to date, before anything is painted (#sec("execution-life")):
+
+#algorithm("End an instance", takes: [an instance that is removed])[
   + Cancel its tasks, the newest first (#sec("async-cancellation")).
   + Send `disappear` to the views it owned that listen to it, in reverse tree order.
   + Run the `defer`s of every `mount` that has ended, those of the one that ended last first, and in it the last `defer` first.
 ]
 
-The two never overlap for two instances that are not inside each other: one is finished before the next starts.
+So no code of the program that can write a cell runs while views are made, updated or removed, and one instance is ended before the next.
 
-Code of a removed instance can still run in three cases: the handler of `disappear` and a `defer` during the removal, and a function value that something else has kept, such as the one behind an "Undo" button.
+Code of a removed instance can still run in three cases: the handler of `disappear` and a `defer` at its end, and a function value that something else has kept, such as the one behind an "Undo" button.
 Such code reads the values that the cells had last, and can write them. Nothing shows them any more, no `watch` starts, and an event that it sends has no effect.
 A task that it starts runs until its first wait and is cancelled there.
 
@@ -106,6 +107,7 @@ Implicit conversions apply (#sec("types-conversions")).
 *Children and slots.* A property whose type is `View`, `View?`, or a function that returns `View` is a #term[slot].
 
 - What stands in braces after the call is the argument for the property named `children`, whose type must be `View` or `View?`.
+- Braces can also be the argument for any other property or parameter of the type `View` or `View?`, as in `Panel(actions: { Edit(); Delete() })`. What is in them is shown as in the braces after a call. For another type, this is the error `syntax.block_value`.
 - A slot of type `View` without an argument and without a default is empty: it shows nothing. All other types need a default or an argument, also `View?`.
 - A slot of type `View?` with the default `none` tells whether something was given.
 - A slot is shown by naming it where a view can stand: `children`, or `row(track)` for a function.
@@ -148,6 +150,7 @@ An #term[event] tells the owner that something happened. `event change(count: in
 A #term[handler] is the code after `on` in the arguments of a view: `on change(n) => total = n`.
 
 - A handler may leave out parameters at the end: `on change => save()`. `_` skips one.
+- `on open` alone passes the event on: it calls the event `open` of the component where it is written, also where another thing in the code has that name. That event gets as many of the first values that arrive as it has parameters, each converted to the type of its parameter. So `on change` means `on change(v) => change(v)` if `change` has one parameter. Not for the universal event `key`, whose handler has an answer.
 - A handler belongs to the component where it is written. It sees the current values of that component's cells, not those from when the view was made.
 - At most one handler for an event can be in the arguments of one call.
 - A handler gives no value. The one exception is `key` (#sec("input-keys")).
@@ -172,8 +175,10 @@ The name of an event without a call is a function value, as in `run: retry`. Cal
 #error-rule("event.unhandled")[A call of a component has no handler for an event that isn't optional.]
 #error-rule("event.unheard", severity: "warning")[An event is called directly in a `defer` that stands directly in the block of a `mount`, or in the handler of `disappear` for a view that is there as long as the component: a view that isn't in an `if`, `match`, `for` or in the children of another component. By then the component is removed (#sec("execution-life")).]
 #error-rule("event.unknown")[A handler names an event that neither the component nor a view has.]
-#error-rule("event.duplicate")[Two handlers for the same event are in one call.]
-#error-rule("event.parameters")[A handler has more parameters than the event.]
+#error-rule("event.duplicate")[Two handlers for the same event are in one call. Of the universal `key`, there can be any number with a condition (#sec("input-keys")), and after them one without.]
+#error-rule("event.guard")[A handler for something else than the universal `key` has a condition.]
+#error-rule("event.parameters")[A handler has more parameters than the event. Or an event is passed on with `on name` alone, and the component's own event has more parameters, or one with a type that the value doesn't fit.]
+#error-rule("event.forward")[`on name` stands alone, and the code belongs to no component with an event of that name. Or the event is the universal `key`.]
 
 #example[A click on "Add" shows 1 and then calls `change(1)`. The call has returned before `count` is read again.
 ```mosaic
@@ -295,15 +300,18 @@ component Marks {
 
 == Contexts <components-contexts>
 
-A #term[context] is a value that a view gives to everything inside it. `context name: T = e` declares it in a module, with the value it has where nothing gives another one. `e` is a constant expression (#sec("expressions-constants")).
+A #term[context] is a value that a view gives to everything inside it. `context name: T = e` declares it in a module, with the value it has where nothing gives another one. `e` is a constant expression (#sec("expressions-constants")). `context name: T` declares a #term[required context]: it has no value of its own, so something has to provide it wherever it is used.
 
 - `provide name = e { … }` is a statement among views. It gives the context a value for the views in its block, at any depth.
+- `provide name = e` in the `app` gives it a value for the whole program. `e` is a constant expression. The code of `on stop` and default implementations of services have this value too. The `locale` of the library can't be provided there, because the window follows it.
+- `with { name: e }` gives it one in a test (#sec("tests-render")). What the `app` provides doesn't count in tests.
 - `consume name` is a member of a component. It makes the name a cell that can be read like a property.
 
 #algorithm("Look up a context", takes: [a context and an instance], gives: [its value])[
   + Start at the place where the instance is shown, and go outward through everything it is inside.
   + At the first `provide` for this context, the value is what its expression gives now.
-  + If there is none, the value is that of the declaration.
+  + If there is none, the value is the one from the `app`, or in a test the one after `with`.
+  + If there is none either, the value is that of the declaration. A required context has none, and the program stops with a message that names it.
 ]
 
 Going outward follows the places where things are shown, not where they are written. So a component can provide a context for its children, although its owner wrote them.
@@ -313,6 +321,10 @@ When the provided value changes, every instance that reads the context follows, 
 
 #error-rule("context.not_consumed")[A context or a service is used in a component without `consume`, or in a function without `needs`.]
 #error-rule("context.type")[The value of a `provide` doesn't fit the type of the context.]
+#error-rule("context.missing")[A place where a required context is used can be reached from the app or a `render` of a test, and nothing on the way provides it. Or the code of a test or of `on stop` uses it by itself, and `with` or the `app` gives it no value.]
+#error-rule("provide.outer", severity: "warning")[In the block of `provide name = …`, the component that writes the block uses `name` itself, in a value, a handler or a lambda. It has the value from around it.]
+
+`context.missing` is decided from the text, in the same way as #code-ref("service.missing"). For an exported component of a library, the contexts it needs are part of its interface instead.
 
 #example[`Badge` shows "small". `Outer` itself still sees "normal".
 ```mosaic
@@ -328,7 +340,7 @@ component Outer {
   provide density = "small" {
     Column {
       Badge()
-      Text(density)
+      Text(density)    // warning provide.outer
     }
   }
 }

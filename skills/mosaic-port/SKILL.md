@@ -81,6 +81,7 @@ Go through the original once more at the end, file by file: each behavior is in 
 | `place-items: center` | `place-items-center` | `Box(align: .center)` in the cell |
 | `height: 100%`, `100vh` | `h-full`, `h-screen` | `height: 100%`, and `fill: true` on the `Scroll` in it |
 | `position: absolute; top; right` | `absolute top-2 right-2` | child of a `Box` with `align_self: .top_end`, `offset_x: -8px, offset_y: 8px` |
+| `transform: translate(-50%, 100%)` | `-translate-x-1/2 translate-y-full` | `offset_x: -50%, offset_y: 100%`, of the view's own size too; `calc(100% + 8px)` is `Offset(8px, 100%)` |
 | `position: sticky; top: 0` | `sticky top-0` | `sticky: .top` |
 | `position: fixed` | `fixed` | outside the `Scroll`, or a `Layer` |
 | `overflow: auto` | `overflow-auto` | `Scroll` |

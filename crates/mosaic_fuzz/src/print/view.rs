@@ -151,6 +151,13 @@ impl<'p> Printer<'p> {
                     }
                 });
             }
+            View::For(Pat::Any, over, Some(key), body) if matches!(&over.kind, Kind::List(items) if items.len() == 1) =>
+            {
+                self.put("key ");
+                self.expr(key, 0);
+                self.put(" ");
+                self.views(body);
+            }
             View::For(pat, over, key, body) => {
                 self.put("for ");
                 self.pat(pat);
@@ -281,6 +288,17 @@ impl<'p> Printer<'p> {
                 None => p.put("_"),
             });
             self.put(")");
+        }
+        if let Some(of) = &handler.key {
+            self.put(" if ");
+            if let (Some(named), Some(Some(key))) = (of.named, handler.params.first()) {
+                self.name(*key);
+                self.put(".is(.");
+                self.put(named);
+                self.put(")");
+                self.put(if of.conds.is_empty() { "" } else { ", " });
+            }
+            self.conds(&of.conds);
         }
         match &handler.body[..] {
             [

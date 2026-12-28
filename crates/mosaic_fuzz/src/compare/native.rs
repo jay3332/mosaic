@@ -185,38 +185,39 @@ impl Native {
             }
         }
     }
+}
 
-    /// Runs one test in a folder of its own, which gets its pictures.
-    fn run_test(&self, test: usize) -> Result<Outcome, String> {
-        let folder = self.folder.path().join(format!("test{test}"));
-        let pictures = folder.join("app");
-        std::fs::create_dir_all(&pictures).map_err(|e| e.to_string())?;
-        let program = self.folder.path().join("program");
-        let mut command = if self.way.is_arm {
-            let mut command = Command::new("qemu-aarch64");
-            command.args(["-L", "/usr/aarch64-linux-gnu"]).arg(program);
-            command
-        } else {
-            Command::new(program)
-        };
+/// Runs one test of the program that was built in `place`, in a folder of its own, which gets its pictures.
+fn run_test(place: &Path, is_arm: bool, test: usize) -> Result<Outcome, String> {
+    let folder = place.join(format!("test{test}"));
+    let pictures = folder.join("app");
+    std::fs::create_dir_all(&pictures).map_err(|e| e.to_string())?;
+    let program = place.join("program");
+    let mut command = if is_arm {
+        let mut command = Command::new("qemu-aarch64");
+        command.args(["-L", "/usr/aarch64-linux-gnu"]).arg(program);
         command
-            .args(["--run", &test.to_string()])
-            .current_dir(&folder)
-            .env(
-                "ASAN_OPTIONS",
-                "allocator_may_return_null=1:max_allocation_size_mb=256",
-            )
-            .env("UBSAN_OPTIONS", "print_stacktrace=1");
-        let ran = process::run(&mut command, LIMIT)?;
-        let mut outcome = outcome(&ran);
-        for name in ["first", "last"] {
-            let picture = std::fs::read(pictures.join(format!("{name}.png")));
-            let picture = picture.ok().and_then(|file| png::decode(&file).ok());
-            (outcome.lines).extend(picture.map(|picture| super::all_pixels(name, &picture)));
-        }
-        _ = std::fs::remove_dir_all(&folder);
-        Ok(outcome)
+    } else {
+        Command::new(program)
+    };
+    command
+        .args(["--run", &test.to_string()])
+        .current_dir(&folder)
+        .env(
+            "ASAN_OPTIONS",
+            "allocator_may_return_null=1:max_allocation_size_mb=256",
+        )
+        .env("UBSAN_OPTIONS", "print_stacktrace=1");
+    let ran = process::run(&mut command, LIMIT)?;
+    let mut outcome = outcome(&ran);
+    for name in ["first", "last"] {
+        let picture = std::fs::read(pictures.join(format!("{name}.png")));
+        let picture = picture.ok().and_then(|file| png::decode(&file).ok());
+        // Before what the test says about the screen, as the interpreter has it.
+        (outcome.trees).extend(picture.map(|picture| super::all_pixels(name, &picture)));
     }
+    _ = std::fs::remove_dir_all(&folder);
+    Ok(outcome)
 }
 
 /// What a process did that has run one test.
@@ -312,7 +313,7 @@ impl Batch for Native {
     fn start(&mut self, from: usize, count: usize) -> Result<process::Ran, String> {
         let next = AtomicUsize::new(from);
         let done = Mutex::new(vec![String::new(); count - from]);
-        let this = &*self;
+        let (place, is_arm) = (self.folder.path(), self.way.is_arm);
         std::thread::scope(|scope| {
             for _ in 0..2.min(count - from) {
                 scope.spawn(|| {
@@ -321,7 +322,7 @@ impl Batch for Native {
                         if test >= count {
                             break;
                         }
-                        let outcome = this.run_test(test).unwrap_or_else(batch::broken);
+                        let outcome = run_test(place, is_arm, test).unwrap_or_else(batch::broken);
                         let text = format!("=== {test}\n{}", report::written(&outcome));
                         done.lock().expect("nobody panics with it")[test - from] = text;
                     }

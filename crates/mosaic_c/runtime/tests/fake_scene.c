@@ -192,7 +192,10 @@ static void put_motions(const mos_motions *m) {
   put(")");
 }
 static void put_transition(const mos_transition *t) {
-  put_numbers("transition", &t->opacity, 5), put(t->collapse ? " collapse " : " "), t->motion.has ? put_motions(&t->motion.value) : put("usual");
+  const double numbers[] = {t->opacity, t->offset_x.length, t->offset_y.length, t->scale, t->rotate};
+  put_numbers("transition", numbers, 5);
+  if (t->offset_x.part != 0 || t->offset_y.part != 0) put_numbers(" part", (const double[]){t->offset_x.part, t->offset_y.part}, 2);
+  put(t->collapse ? " collapse " : " "), t->motion.has ? put_motions(&t->motion.value) : put("usual");
   put(" delay "), put_number(t->delay), put(" "), put(repeat_names[t->repeats]), put(t->with_parent ? " with parent" : "");
 }
 static const mos_type extent_type = {sizeof(mos_extent), NULL, NULL};
@@ -622,6 +625,16 @@ void mos_text_measure(mos_str text, const mos_font *font, mos_opt_f64 width, int
 }
 double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font) { return MOS_UNUSED(c), text->chars * font->size / 2; }
 void mos_canvas_image(mos_canvas *c, mos_image image, const mos_rect *r) { MOS_UNUSED(image), draws(c, "image", &r->x, 4), printf("\n"); }
+void mos_canvas_sprites(mos_canvas *c, mos_image sheet, mos_sprites list, bool smooth) {
+  MOS_UNUSED(sheet), draws(c, smooth ? "sprites\n" : "sprites hard\n", NULL, 0);
+  const mos_list *head = (const mos_list *)list;
+  const mos_sprite *s = (const mos_sprite *)(head + 1);
+  for (uint32_t i = 0; i < head->count; i++, s++) {
+    draws(c, "  at", &s->rect.x, 4);
+    if (s->part.has) draws(c, " part", &s->part.value.x, 4);
+    printf(s->mirrored ? " mirrored turned " : " turned "), out_number(s->rotate), printf(" opacity "), out_number(s->opacity), printf(" "), out_color(s->tint), printf("\n");
+  }
+}
 // Behind an effect, everything is as red as it is far to the right, and as green as it is far down. Pictures are there with the first pixel of
 // those that are made of numbers.
 struct mos_sight { const mos_image *pictures; };
@@ -824,6 +837,11 @@ void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
 void mos_print(mos_str line) { printf("%.*s\n", FAKE_TEXT(line)); }
+mos_strs mos_cli_given(void) { return (mos_strs)mos_list_new(0, sizeof(mos_str)); }
+bool mos_cli_fact(uint8_t about) { return MOS_UNUSED(about), false; }
+void mos_cli_put(mos_str text, bool is_complaint) { printf("  %s: %.*s", is_complaint ? "complains" : "writes", FAKE_TEXT(text)); }
+void mos_cli_chunk(mos_op *op) { later(op, CLIPBOARD, NULL, NULL); }
+void mos_cli_finish(int32_t code) { printf("  ends with %d\n", code); }
 // What makes a picture the same as another one: where it is from, how wide it is, and its text or bytes.
 typedef struct fake_image { struct mos_image_data shared; int32_t width; uint32_t count; bool is_values; uint8_t data[]; } fake_image;
 static mos_image new_image(int32_t width, const void *data, uint32_t count) {
@@ -886,6 +904,7 @@ static mos_char cased(mos_char c, bool upper) {
   if (c < 128) return upper ? c - 32 * (c >= 'a' && c <= 'z') : c + 32 * (c >= 'A' && c <= 'Z');
   if (upper) {
     if (c >= 0xE0 && c <= 0xFE && c != 0xF7) return c - 32;
+    if (c == 0xFF) return 0x178;
     if (c == 0x3C2) return 0x3A3;
     if (c >= 0x3B1 && c <= 0x3C9) return c - 32;
     if (c >= 0x430 && c <= 0x44F) return c - 32;
@@ -928,7 +947,7 @@ static mos_str map_case(mos_str s, bool upper) {
 }
 mos_str mos_unicode_upper(mos_str s) { return map_case(s, true); }
 mos_str mos_unicode_lower(mos_str s) { return map_case(s, false); }
-bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && (c < 0x2000 || (c >= 0x3041 && c < 0xA000) || (c >= 0xAC00 && c < 0xD7A4) || c == 0xFB01 || c == 0x10000); }
+bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && (c < 0x2000 || (c >= 0x3041 && c < 0xA48D) || (c >= 0xAC00 && c < 0xD7A4) || c == 0xFB01 || c == 0x10000); }
 int32_t mos_unicode_cells(mos_str s) { return (int32_t)s->chars; }
 mos_strs mos_unicode_graphemes(mos_str s) {
   mos_strs out = mos_strs_new(0);
@@ -939,7 +958,7 @@ mos_strs mos_unicode_graphemes(mos_str s) {
     const char *here = p;
     mos_char c = mos_char_next(&p);
     bool flag = c >= 0x1F1E6 && c <= 0x1F1FF, mark = (c >= 0x300 && c < 0x370) || c == 0x200D || c == 0xFE0F || (c >= 0x1F3FB && c <= 0x1F3FF);
-    bool joined = mark || last == 0x200D || (last == '\r' && c == '\n') || (flag && flags % 2 == 1);
+    bool joined = mark || (last == 0x200D && c >= 0x2190) || (last == '\r' && c == '\n') || (flag && flags % 2 == 1);
     if (here > start && !joined) mos_strs_push(&out, mos_str_utf8(start, (size_t)(here - start))), start = here;
     flags = flag ? flags + 1 : 0;
     last = c;
@@ -982,7 +1001,7 @@ void mos_stopped(const char *code, const char *message, size_t bytes, const char
 
 // Turns ---------------------------------------------------------------------------------------------------------------
 
-static mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE};
+static mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true};
 
 // Everything is as large as it says, or as what it is in without its padding.
 static double number_of_prop(mos_node n, uint32_t prop) {

@@ -212,7 +212,7 @@ test "for all in all" {
   expect forall row in rows { forall x in row { x < 10 } }
 }
 test "for one" { expect exists x in prices { x == 5 } }
-test "for one of two" { expect exists x in prices.take(2) where x > 0 { x == 5 } }
+test "for one of some" { expect exists x in prices where x > 0 { x == 5 } }
 test "for one of none" { let none_there: List<int> = []; expect exists x in none_there { x == 5 } }
 test "all" {
   let snacks = [Snack("Tea", 2), Snack("Cake", 5)]
@@ -280,7 +280,6 @@ fn a_failure_names_the_items() {
             Some("40 and 10"),
         ),
         ("for one", "none of the 5 items fits: 4, 7, -3, …", None),
-        ("for one of two", "none of the 2 items fits: 4, 7", None),
         ("for one of none", "there are no items", None),
         ("all, with a function", "the item is 7, at position 1", None),
         ("any", "none of the 5 items fits: 4, 7, -3, …", None),
@@ -288,6 +287,12 @@ fn a_failure_names_the_items() {
     ] {
         let (seen, both) = one(name);
         assert_eq!((seen.as_str(), both.as_deref()), (items, sides), "{name}");
+    }
+    // What `where` leaves out isn't counted among those that don't fit.
+    let some = report.results.iter().find(|r| r.name == "for one of some");
+    match some.map(|result| &result.outcome) {
+        Some(Outcome::Failed(failure)) => assert!(failure.trap.items().is_none()),
+        _ => panic!("it passed"),
     }
     let (snack, _) = one("all");
     assert!(
@@ -297,4 +302,41 @@ fn a_failure_names_the_items() {
         "{snack}"
     );
     assert_eq!(report.failed(), 12, "{}", report.to_text());
+}
+
+const NOTHING: &str = r#"
+struct Snack { name: string, price: int? }
+func some(n: int) -> int? = if n > 0 { n } else { none }
+
+test "a number" { expect some(3) == none }
+test "the second part" { expect some(0) == none && some(4) == none }
+test "none first" { let snack: Snack? = Snack("Tea", none); expect none == snack }
+test "none in something" { let whole: List<int?> = [none]; expect whole.first == none }
+test "is" { let word: string? = "a"; expect word is none }
+test "nothing is there" { expect some(0) != none }
+test "these are true" { expect some(0) == none && some(1) != none }
+"#;
+
+/// `x == none` is a comparison like the others.
+#[test]
+fn a_failure_says_what_is_there_instead_of_none() {
+    let report = checked(NOTHING);
+    let sides = |at: usize| match &report.results[at].outcome {
+        Outcome::Failed(failure) => failure.trap.sides().map(|sides| sides.join(" and ")),
+        Outcome::Passed => panic!("{} passed", report.results[at].name),
+    };
+    for (at, wanted) in [
+        Some("3 and none"),
+        Some("4 and none"),
+        Some("Snack(name: \"Tea\", price: none) and none"),
+        Some("some(none) and none"),
+        Some("\"a\" and none"),
+        None,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(sides(at).as_deref(), wanted, "{}", report.results[at].name);
+    }
+    assert_eq!(report.failed(), 6, "{}", report.to_text());
 }

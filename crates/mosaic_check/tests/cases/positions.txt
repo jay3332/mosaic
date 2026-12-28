@@ -36,13 +36,13 @@ func at(xs: List<int>, index: int) -> int = xs[index]
 func g(xs: List<int>, b: int64) -> int = at(xs, index: b)
 >> type.mismatch 2:28 `b`: this is an `int64`, and an `int` is expected
 >>   note: `b.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
->>   fix (likely): use 0 for a number that doesn't fit: 2:28 `b` -> `b.to_int() ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 >> type.mismatch 3:40 `b`: this is an `int64`, and an `int` is expected
 >>   note: `b.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
->>   fix (likely): use 0 for a number that doesn't fit: 3:40 `b` -> `b.to_int() ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 >> type.mismatch 4:23 `b`: this is an `int64`, and an `int` is expected
 >>   note: `b.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
->>   fix (likely): use 0 for a number that doesn't fit: 4:23 `b` -> `b.to_int() ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 >> type.mismatch 6:13 `a`: this is a `float`, and an `int` is expected
 >>   note: `round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes
 >>   fix (likely): round to the nearest whole number: 6:13 `a` -> `a.round()`
@@ -58,7 +58,7 @@ func g(xs: List<int>, b: int64) -> int = at(xs, index: b)
 >>   fix (likely): round to the nearest whole number: 6:72 `a` -> `a.round()`
 >> type.mismatch 9:56 `b`: this is an `int64`, and an `int` is expected
 >>   note: `b.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
->>   fix (likely): use 0 for a number that doesn't fit: 9:56 `b` -> `b.to_int() ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 
 ## a constant outside of the list
 const a: int64 = 4294967296
@@ -69,6 +69,38 @@ const b = [1, 2][a]
 const a: int8 = -1
 const b = [1, 2][a]
 >> const.stops 2:11 `[1, 2][a]`: the constant `b` can't be computed, because an index isn't in its list
+
+## counted from the end
+struct Table { rows: List<int> }
+func a(xs: List<int>, table: Table, text: string) -> int {
+  var ys = xs
+  ys[-1] = 2
+  ys[-0] += 1
+  let part = xs[0..<-2]
+  let end = text.slice(-3)
+  print("${part.count} $end ${table.rows[-1]} ${ys.sorted()[-1]} ${xs.get(-1) ?? 0} ${xs.last ?? 0}")
+  let back = -1
+  return ys.remove(at: -1) + xs[back + 2]
+}
+>> warning list.negative 4:6 `-1`: positions are counted from 0 at the beginning, so nothing is at `-1`
+>>   note: `last` gives the last one, or `none` if there is none
+>>   fix (likely): count from the end: 4:6 `-1` -> `ys.count - 1`
+>> warning list.negative 6:21 `-2`: positions are counted from 0 at the beginning, so nothing is at `-2`
+>>   fix (likely): count from the end: 6:21 `-2` -> `xs.count - 2`
+>> warning list.negative 7:24 `-3`: positions are counted from 0 at the beginning, so nothing is at `-3`
+>>   note: the last one is at `count - 1`
+>> warning list.negative 8:42 `-1`: positions are counted from 0 at the beginning, so nothing is at `-1`
+>>   note: `last` gives the last one, or `none` if there is none
+>>   fix (likely): count from the end: 8:42 `-1` -> `table.rows.count - 1`
+>> warning list.negative 8:61 `-1`: positions are counted from 0 at the beginning, so nothing is at `-1`
+>>   note: the last one is at `count - 1`
+>>   note: `last` gives the last one, or `none` if there is none
+>> warning list.negative 8:75 `-1`: positions are counted from 0 at the beginning, so nothing is at `-1`
+>>   note: the last one is at `count - 1`
+>>   note: `last` gives the last one, or `none` if there is none
+>> warning list.negative 10:24 `-1`: positions are counted from 0 at the beginning, so nothing is at `-1`
+>>   note: the last one is at `count - 1`
+>>   note: `last` gives the last one, or `none` if there is none
 
 ## what comes out
 func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }

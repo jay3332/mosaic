@@ -166,6 +166,7 @@ impl<'a> Body<'_, 'a> {
             }
             ast::ExprKind::Call(call) if is_path(&call.callee) => {
                 self.enter(Ret::Nothing, false);
+                self.view_called = Some(call.callee.span);
                 let (target, given) = self.apart(|b| b.call_head(call, e.span, None));
                 if let super::super::members::Target::Other(id) = target
                     && self.c.others[id].is_view()
@@ -187,6 +188,10 @@ impl<'a> Body<'_, 'a> {
                 self.shown_value(value, e, out);
             }
             _ => {
+                if self.in_text {
+                    self.part_can_stand(e);
+                }
+                self.view_place = Some(e.span);
                 self.enter(Ret::Nothing, false);
                 let value = self.apart(|b| {
                     b.task_ok = true;
@@ -219,7 +224,7 @@ impl<'a> Body<'_, 'a> {
 
     /// Shows a value of the type `View`. A function that only makes a component is replaced by it.
     fn slot(&mut self, value: Code, span: Span) -> View {
-        if self.in_text {
+        if self.in_text && !self.is_part_value(&value.expr) {
             self.not_in_text(span, "a value of the type `View`");
         }
         if let Some(usage) = self.c.made_by(&value) {
@@ -628,7 +633,15 @@ impl<'a> Body<'_, 'a> {
             let value = b.end_code(value);
             let (comp, outer) = b.here();
             b.inside = Some((comp, body));
+            let is_alone = key.is_some_and(|key| ast::is_key_view(iter, key));
+            let reported = b.c.diagnostics.len();
             let key = key.map(|key| b.loop_key(key));
+            if is_alone {
+                // In `key e { … }`, what is wrong with `e` was said when it was the only item.
+                let new = b.c.diagnostics.split_off(reported);
+                let own = new.into_iter().filter(|d| d.code == "view.key");
+                b.c.diagnostics.extend(own);
+            }
             b.inside = Some((comp, outer));
             b.fill(body, |b, out| b.views(block, out));
             if !is_right {
@@ -661,7 +674,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Whether a value is `items.indices` of a list: each number is its own position, as in a range.
-    fn are_indices(&self, value: &Expr) -> bool {
+    pub(in crate::body) fn are_indices(&self, value: &Expr) -> bool {
         let ExprKind::Call(func, ..) = value.kind else {
             return false;
         };
@@ -669,7 +682,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Notes that the names in a block stand for items, which are copies.
-    fn are_items(&mut self, body: BlockId) {
+    pub(super) fn are_items(&mut self, body: BlockId) {
         let (comp, _) = self.here();
         let comp = &mut self.c.program.comps[comp];
         for cell in &comp.blocks[body].params {
@@ -718,7 +731,7 @@ fn without_parens(e: &ast::Expr) -> &ast::Expr {
 }
 
 /// Whether an expression looks like a view or a text, and not like a condition.
-fn is_shown(e: &ast::Expr) -> bool {
+pub(super) fn is_shown(e: &ast::Expr) -> bool {
     match &without_parens(e).kind {
         ast::ExprKind::Str(_) | ast::ExprKind::Raw(_) => true,
         ast::ExprKind::Call(call) => match &call.callee.kind {

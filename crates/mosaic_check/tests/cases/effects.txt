@@ -118,15 +118,18 @@ component App {
 }
 func given(xs: List<int>, act: (int) -> void) -> bool = forall x in xs { if x > 0 { act(x); true } else { true } }
 >> effect.not_pure 6:38 `up`: `up` has effects, so it can't be called in pure code
->>   note: `up` changes a state
+>>   note: `up` changes `n`
 >>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 >> effect.not_pure 7:34 `await`: this waits, which pure code can't do
 >>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 >> effect.not_pure 8:52 `up`: `up` has effects, so it can't be called in pure code
->>   note: `up` changes a state
+>>   note: `up` changes `n`
 >>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 >> effect.not_pure 11:58 `up`: `up` has effects, so it can't be called in pure code
->>   note: `up` changes a state
+>>   note: `up` changes `n`
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
+>> effect.not_pure 14:40 `sum`: this changes `sum`, which pure code can't do
+>>   13:9 `sum`: the variable is outside of the `forall` or `exists`
 >>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 >> state.in_view 16:41 `up`: `up` changes `n`, and is called while views are made
 >>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
@@ -693,3 +696,109 @@ component Main {
 >>   note: nothing cancels a task from outside: it ends with the instance that it belongs to, or with the `watch` that started it. So change the state that such a `watch` follows
 >> async.task_value 9:76 `t`: a task can only be named, awaited or left alone, not used as a value
 >>   fix (likely): wait for its result, a `Work`: 9:76 `` -> `(await `, 9:77 `` -> `)`
+
+## a quantifier changes nothing around it
+func bump(mutating n: int) -> int { n += 1; return n }
+func f(xs: List<int>) -> bool {
+  var n = 0
+  var log = [1]
+  let a = forall x in xs { bump(&n) > x }
+  let b = exists x in xs where log.pop() == x { x > 0 }
+  let c = forall x in xs { [x].map(y => { var own = y; return bump(&own) }).sum() > 0 }
+  return a && b && c && xs.all(x => bump(&n) > x)
+}
+>> effect.not_pure 5:34 `n`: this changes `n`, which pure code can't do
+>>   3:7 `n`: the variable is outside of the `forall` or `exists`
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
+>> effect.not_pure 6:32 `log`: this changes `log`, which pure code can't do
+>>   4:7 `log`: the variable is outside of the `forall` or `exists`
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
+>> lambda.captured 8:43 `n`: a lambda has its own copy of `n`, so it can't change it
+>>   3:7 `n`: the variable is outside of the lambda
+>>   note: a `state` can be changed from a lambda, or the lambda can give back the new value
+
+## a lambda that a mutating function could keep
+struct Kept {
+  all: List<() -> int> = []
+  mutating func add(make: () -> int) { all.push(make) }
+}
+struct Sum {
+  total: int = 0
+  mutating func add(make: () -> int) { total += make() }
+}
+func keep(mutating all: List<() -> int>, make: () -> int) { all.push(make) }
+component Page {
+  state n = 0
+  state kept = Kept()
+  state sum = Sum()
+  state all: List<() -> int> = []
+  func next() -> int { n += 1; return n }
+  computed read = kept.all.map(f => f()).sum() + all.map(f => f()).sum()
+  Column {
+    Button(on click => sum.add(() => next())) { "a" }
+    Button(on click => kept.add(() => next())) { "b" }
+    Button(on click => keep(&all, () => next())) { "c" }
+    Button(on click => kept.add(() => n)) { "d" }
+    "$read ${sum.total}"
+  }
+}
+>> effect.hidden 19:33 `() => next()`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
+>>   note: it calls `next`, which changes `n`
+>> effect.hidden 20:35 `() => next()`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
+>>   note: it calls `next`, which changes `n`
+
+## the date of today
+component Old {
+  consume clock
+  state today: Date = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
+  state day = Date.at(clock.now(), clock.utc_offset(clock.now()))
+  "${today.day} ${day.day}"
+}
+component Right {
+  consume clock
+  computed tomorrow = clock.today.plus_days(1)
+  state chosen = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
+  state first = Date.at(clock.now(), offset: clock.utc_offset(clock.now())).first_of_month
+  state utc = Date.at(clock.now())
+  Column {
+    Button(on click => chosen = clock.today) { "${chosen.day}" }
+    "${clock.today.day} ${tomorrow.day} ${first.day} ${utc.day}"
+  }
+}
+>> warning clock.old_date 3:23 `Date.at(clock.now(), offset: clock.utc_offset(clock.now()))`: this date is read once, and is wrong after midnight
+>>   note: `clock.today` is the date of now, and what shows it follows
+>>   fix (likely): follow the date: 3:3 `state` -> `computed`, 3:23 `Date.at(clock.now(), offset: clock.utc_offset(clock.now()))` -> `clock.today`
+>> warning clock.old_date 4:15 `Date.at(clock.now(), clock.utc_offset(clock.now()))`: this date is read once, and is wrong after midnight
+>>   note: `clock.today` is the date of now, and what shows it follows
+>>   fix (likely): follow the date: 4:3 `state` -> `computed`, 4:15 `Date.at(clock.now(), clock.utc_offset(clock.now()))` -> `clock.today`
+
+## a property that is asked for an answer
+component Keys {
+  property handle: (string) -> bool
+  property label: (string) -> string = s => s
+  event key(name: string)
+  Box(on click => key(name: "a"), label: label("a")) { if handle("a") { "a" } }
+}
+component Plain {
+  property is_open: (int) -> bool
+  if is_open(1) { "open" }
+}
+component App {
+  state n = 0
+  Column {
+    Keys(handle: k => { n += 1; return k == "a" })
+    Plain(is_open: i => { n = i; return true })
+    Keys(handle: k => k == "b", on key(k) => n += k.count)
+  }
+}
+>> event.unhandled 14:5 `Keys`: nothing here handles the event `key` of `Keys`
+>>   4:9 `key`: declared here
+>>   fix (likely): handle it: 14:50 `` -> `, on key(_) { }`
+>> effect.hidden 14:18 `k =>`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: `Keys` asks `handle` whenever it needs the answer, so nobody could tell how often this happens; what is done belongs into its event: `on key`
+>>   note: it changes `n`
+>> effect.hidden 15:20 `i =>`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: `Plain` asks `is_open` whenever it needs the answer, so nobody could tell how often this happens; what is done belongs into an event, and `Plain` has none
+>>   note: it changes `n`

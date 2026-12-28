@@ -78,14 +78,15 @@ impl<'a> Body<'_, 'a> {
                     arg.lent = Some(at);
                 }
                 (false, Some(sign)) => {
+                    // The parameters of function values and the parts of cases can be without names.
+                    let message = match name.as_str() {
+                        "" => "this value is only read, so there is no `&`".to_owned(),
+                        name => format!("`{name}` only reads what it is given, so there is no `&`"),
+                    };
                     self.report(
-                        Diagnostic::error(
-                            "lend.needless",
-                            sign,
-                            format!("`{name}` only reads what it is given, so there is no `&`"),
-                        )
-                        .label(param.span, "declared here")
-                        .fix(FixStatus::Certain, "remove `&`", sign, ""),
+                        Diagnostic::error("lend.needless", sign, message)
+                            .label(param.span, "declared here")
+                            .fix(FixStatus::Certain, "remove `&`", sign, ""),
                     );
                     arg.lent = None;
                 }
@@ -133,25 +134,57 @@ impl<'a> Body<'_, 'a> {
     fn places_meet(&mut self, all: &[Lent]) -> bool {
         for (i, one) in all.iter().enumerate() {
             for other in &all[i + 1..] {
-                if !meet(one.outermost(), other.outermost()) {
-                    continue;
+                if meet(one.outermost(), other.outermost()) {
+                    let (first, second) = (self.lent_text(one), self.lent_text(other));
+                    self.lent_twice((one.read.span, first), (other.read.span, second));
+                    return true;
                 }
-                let (first, second) = (one.read.span, other.read.span);
-                let texts = (self.c.text(first), self.c.text(second));
-                let message = if texts.0 == texts.1 {
-                    format!("`{}` is lent twice in one call", texts.0)
-                } else {
-                    format!("`{}` and `{}` may be the same place", texts.0, texts.1)
-                };
-                self.report(
-                    Diagnostic::error("lend.twice", second, message)
-                        .label(first, "lent here too")
-                        .note("change one after the other; two items change places with `xs.swap(i, j)`"),
-                );
-                return true;
             }
         }
         false
+    }
+
+    /// Reports a place among the arguments of a call that may be in the optional in which the place at `read` is.
+    pub(super) fn meets_lent(
+        &mut self,
+        optional: &Place,
+        read: Span,
+        lent: &[(usize, Option<Lent>)],
+    ) -> bool {
+        let mut lent = lent.iter().filter_map(|(_, lent)| lent.as_ref());
+        let Some(other) = lent.find(|lent| meet(optional, lent.outermost())) else {
+            return false;
+        };
+        let texts = (self.c.text(read).to_owned(), self.lent_text(other));
+        self.lent_twice((read, texts.0), (other.read.span, texts.1));
+        true
+    }
+
+    /// How a place is written. A call such as `grow(&items)` in a type lends `self` without saying it.
+    fn lent_text(&self, lent: &Lent) -> String {
+        let text = self.c.text(lent.read.span);
+        let frame = self.frames.last().expect("code is in a function");
+        match lent.place.root {
+            PlaceRoot::Local(local)
+                if lent.place.path.is_empty() && frame.locals[local].name == "self" =>
+            {
+                "self".to_owned()
+            }
+            _ => text.to_owned(),
+        }
+    }
+
+    fn lent_twice(&mut self, (first, one): (Span, String), (second, other): (Span, String)) {
+        let message = if one == other {
+            format!("`{one}` is lent twice in one call")
+        } else {
+            format!("`{one}` and `{other}` may be the same place")
+        };
+        self.report(
+            Diagnostic::error("lend.twice", second, message)
+                .label(first, "lent here too")
+                .note("change one after the other; two items change places with `xs.swap(i, j)`"),
+        );
     }
 
     /// Calls a function that has `mutating` parameters. `this` is what it is called on: a value, or a place that it changes

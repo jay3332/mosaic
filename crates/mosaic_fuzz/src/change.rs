@@ -392,7 +392,12 @@ fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
                     let mut reads = Reads::default();
                     reads.walk_view(view);
                     let is_plain = |ty: &Type| {
-                        !ty.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_)))
+                        !ty.any(&|t| {
+                            matches!(
+                                t,
+                                Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..)
+                            )
+                        })
                     };
                     !reads.is_tied
                         && reads
@@ -455,6 +460,7 @@ fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
         let name = new_name(program, "given");
         new_ids.insert((*id, *is_member), name);
         props.push(Field {
+            lent: false,
             name: Some(name),
             ty: ty.clone(),
             default: None,

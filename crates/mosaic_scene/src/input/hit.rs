@@ -52,6 +52,26 @@ impl Scene {
         self.find_hit(point).map(|hit| hit.ix)
     }
 
+    /// Whether nothing can be seen of a view in the window as of the last frame, because it is outside, or because others lie in
+    /// front of it. It is looked for at 25 points, so a small rest at an edge doesn't count.
+    pub fn is_covered(&self, view: NodeId) -> bool {
+        let (Some(ix), Some((corner, size))) = (self.there(view), self.rect_of_letters(view))
+        else {
+            return true;
+        };
+        let is_in = |at: Option<u32>| at.is_some_and(|at| self.around(at).any(|one| one == ix));
+        let part = |at: u8| (f32::from(at) + 0.5) / 5.0;
+        !(0..5).any(|y| {
+            (0..5).any(|x| {
+                let x = corner.x + size.width * part(x);
+                let y = corner.y + size.height * part(y);
+                let is_inside = (0.0..self.window.size.width).contains(&x)
+                    && (0.0..self.window.size.height).contains(&y);
+                is_inside && is_in(self.hit(Point::new(x, y)))
+            })
+        })
+    }
+
     pub(super) fn find_hit(&self, point: Point) -> Option<Hit> {
         for ix in self.layers_in_order().rev() {
             let Some(layer) = self.nodes[ix].layer().filter(|layer| layer.open) else {

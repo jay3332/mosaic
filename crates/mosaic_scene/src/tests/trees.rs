@@ -406,6 +406,8 @@ fn busy(n: usize) -> Spec {
         opacity: 0.0,
         offset_x: 0.0,
         offset_y: 4.0,
+        offset_x_part: 0.0,
+        offset_y_part: 0.0,
         scale: 1.0,
         rotate: 0.0,
         collapse: n.is_multiple_of(2),

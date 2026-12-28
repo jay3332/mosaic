@@ -263,6 +263,11 @@ fn roles_and_labels() {
         row([words("in a group")]).with(PropId::Label, "Group"),
         row([words("a cell")]).with(PropId::Role, Role::Cell),
         row([words("a list has no name")]).with(PropId::Role, Role::List),
+        row([row([words("a row")]).with(PropId::Role, Role::Cell)])
+            .with(PropId::Role, Role::TableRow),
+        row([row([words("a pressed row")]).with(PropId::Role, Role::Cell)])
+            .with(PropId::Role, Role::TableRow)
+            .clicks(),
         words("Tab")
             .with(PropId::Role, Role::Tab)
             .with(PropId::Label, "Another name"),
@@ -283,6 +288,10 @@ fn roles_and_labels() {
         (0, Cell, "a cell"),
         (0, List, ""),
         (1, Text, "a list has no name"),
+        (0, TableRow, ""),
+        (1, Cell, "a row"),
+        (0, TableRow, "a pressed row"),
+        (1, Cell, "a pressed row"),
         (0, Tab, "Another name"),
     ];
     assert_eq!(screen.tree(), tree(&expected));
@@ -875,7 +884,7 @@ fn typing() {
         .unwrap();
     screen.hands().type_text("c d").unwrap();
     assert_eq!(screen.typed(many), "a\nc d");
-    screen.hands().shortcut("Z").unwrap();
+    screen.hands().shortcut("z", false).unwrap();
     assert_ne!(screen.typed(many), "a\nc d", "undone");
 
     // Tab goes on, and Space clicks a button.

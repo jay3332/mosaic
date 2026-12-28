@@ -5,7 +5,6 @@ use mosaic_ir::{Const, Conversion, Expr, ExprKind, TraitId, Ty, TyId, TypeTable}
 use mosaic_syntax::ast::StrPart;
 
 use super::Body;
-use super::instance::Instead;
 use crate::checker::Mention;
 use crate::effects::EffectKind;
 use crate::text::list_of_names;
@@ -43,7 +42,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The text of a value, as it stands in a string.
-    fn text_of(&mut self, value: Expr, at: Span) -> Expr {
+    pub(super) fn text_of(&mut self, value: Expr, at: Span) -> Expr {
         let span = value.span;
         let mut value = value;
         // A refinement type can have a text of its own.
@@ -132,20 +131,11 @@ impl<'a> Body<'_, 'a> {
                 format!("a `{shown}` can be `none`, which has no text"),
             )
             .note("`??` gives a value for that case: `${x ?? …}`");
-            if inner == TypeTable::STR {
-                let title = "use an empty text for `none`";
-                diagnostic = diagnostic.fix(FixStatus::Likely, title, at.at_end(), " ?? \"\"");
-            }
             self.report(diagnostic);
             return;
         }
-        if let Some(loaded) = self.loaded_type(ty) {
+        if self.loaded_type(ty).is_some() {
             diagnostic = diagnostic.note(self.how_to_read(ty, at));
-            if self.c.underlying(loaded) == TypeTable::STR
-                && let Some(Instead { title, new }) = self.loaded_or_empty(ty, at)
-            {
-                diagnostic = diagnostic.fix(FixStatus::Likely, title, at, new);
-            }
             self.report(diagnostic);
             return;
         }

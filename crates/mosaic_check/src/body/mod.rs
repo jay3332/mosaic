@@ -18,6 +18,7 @@ mod bare_tokens;
 mod behind;
 mod call;
 mod called_on;
+mod changes;
 mod collections;
 mod compare;
 mod content;
@@ -42,6 +43,7 @@ mod items;
 mod json;
 mod kernel;
 mod keys;
+mod lacks;
 mod lambda;
 mod lanes;
 mod lend;
@@ -52,10 +54,13 @@ mod members;
 mod mismatch;
 mod moments;
 mod motions;
+mod named_signs;
 mod names;
 mod operands;
 mod ops;
 mod optional;
+mod options;
+mod order;
 mod other_words;
 mod own_size;
 mod parts;
@@ -68,6 +73,7 @@ mod proof;
 mod range;
 mod raw;
 mod shortcuts;
+mod signs;
 mod simple;
 mod spec;
 mod stmt;
@@ -87,6 +93,7 @@ mod variables;
 mod vectors;
 mod view;
 mod writable;
+mod zone;
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
@@ -98,11 +105,13 @@ use mosaic_syntax::ast;
 pub(crate) use call::unit_word;
 pub(crate) use content::limited;
 pub(crate) use crosswise::Order;
+#[cfg(test)]
+pub(crate) use instance::FACTS;
 pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::{Default as DefaultValue, is_literal};
 pub(crate) use spec::is_fact;
-pub(crate) use view::{ALL_COLUMNS, AllSized, Styling};
+pub(crate) use view::{ALL_COLUMNS, AllSized, Found, Handling, Shows, Styling, TEXT_PART, is_part};
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;
@@ -142,6 +151,8 @@ struct Variable {
     instead: Option<(Span, String)>,
     /// A pattern that needn't match binds it, and its type is an enum with a case of this name.
     like_case: bool,
+    /// The same with a constant of this name and type. That only says something if nothing uses the name.
+    like_constant: bool,
     /// It is the whole pattern of an arm, for the value in an optional: `_` would match `none`, too.
     opened: bool,
     /// The list that it is a copy of an item of, in a loop.
@@ -150,6 +161,13 @@ struct Variable {
     start: Option<Span>,
     /// The place that it is a copy of, if that can change itself.
     copy_of: Option<Span>,
+}
+
+impl Variable {
+    /// Whether whoever wrote this name in a pattern seems to have meant something that is there already.
+    fn is_mistaken(&self) -> bool {
+        self.like_case || self.like_constant && !self.used
+    }
 }
 
 /// A list that a loop goes through, for messages about changing its items.
@@ -210,6 +228,8 @@ struct Frame {
     lambda: Option<Span>,
     /// What the event brings, if this is a handler.
     handler: Option<Brings>,
+    /// This is code of a handler whose condition has said that the key is used.
+    uses_key: bool,
     /// The type that is expected for the lambda isn't `async`.
     sync_wanted: bool,
     /// The lambda runs in the background.
@@ -321,8 +341,14 @@ pub(crate) struct Body<'c, 'a> {
     shown: Vec<view::Shown>,
     /// The views stand in a `Text`, which shows only strings and `Span`s.
     in_text: bool,
+    /// Expressions that stand where a part of a `Text` can.
+    part_places: Vec<Span>,
+    /// The expression that is shown.
+    view_place: Option<Span>,
     /// The code is the condition of a rule.
     in_rule: bool,
+    /// The code is in a `forall` or `exists`, which changes none of the variables before this one.
+    quantified_from: VarId,
     /// The rules around the code, and those beside them.
     written: view::Written,
     /// Names in patterns after `is`, which can't give them to anything.
@@ -353,6 +379,8 @@ pub(crate) struct Body<'c, 'a> {
     needs_wrong: bool,
     /// Names that were reported as unknown in this code.
     unknown: Set<Symbol>,
+    /// What is called to show a view, which is a component if nothing has its name.
+    view_called: Option<Span>,
     /// The next expression can be a call that starts a task.
     task_ok: bool,
     /// Where an `await` or `spawn` starts that is a statement.
@@ -371,6 +399,8 @@ pub(crate) struct Body<'c, 'a> {
     skipping: (Span, Vec<u32>),
     /// The member that was last found to stand where no `none` can.
     needs_value: Span,
+    /// The last member that a type doesn't have: what stands before the `.`, its type, and the name.
+    unfound: Option<(&'a ast::Expr, TyId, ast::Ident)>,
     /// The variable whose new value is being checked.
     growing: Option<LocalId>,
     /// The place that is assigned to, while it is looked at.
@@ -387,6 +417,8 @@ pub(crate) struct Body<'c, 'a> {
     calling: Map<Span, &'a ast::Lambda>,
     /// Stands for this body among all of them.
     number: u32,
+    /// Which expressions have no type by themselves in a place, for [`Body::lacks_type`]. They are known by their address.
+    lacking: Map<(usize, Want), bool>,
     /// How much of the code around is checked again.
     attempts: attempt::Attempts,
     flow: proof::Flow,
@@ -398,6 +430,7 @@ impl<'c, 'a> Body<'c, 'a> {
             module: env.module,
             names,
             this,
+            of: env.this_trait,
         };
         c.bodies += 1;
         let number = c.bodies;
@@ -418,7 +451,10 @@ impl<'c, 'a> Body<'c, 'a> {
             quiet: false,
             shown: Vec::new(),
             in_text: false,
+            part_places: Vec::new(),
+            view_place: None,
             in_rule: false,
+            quantified_from: VarId(0),
             written: view::Written::default(),
             not_bound: Vec::new(),
             binding: None,
@@ -434,6 +470,7 @@ impl<'c, 'a> Body<'c, 'a> {
             theme: None,
             needs_wrong: false,
             unknown: Set::default(),
+            view_called: None,
             task_ok: false,
             statement: None,
             not_first: None,
@@ -443,6 +480,7 @@ impl<'c, 'a> Body<'c, 'a> {
             quiet_implied: false,
             skipping: (Span::default(), Vec::new()),
             needs_value: Span::default(),
+            unfound: None,
             growing: None,
             assigning: None,
             raws: Vec::new(),
@@ -451,6 +489,7 @@ impl<'c, 'a> Body<'c, 'a> {
             in_row: false,
             calling: Map::default(),
             number,
+            lacking: Map::default(),
             attempts: Default::default(),
             flow,
         }
@@ -469,6 +508,7 @@ impl<'c, 'a> Body<'c, 'a> {
             must_wait: is_async,
             lambda: None,
             handler: None,
+            uses_key: false,
             sync_wanted: false,
             is_work: false,
             is_wrong: false,

@@ -7,7 +7,7 @@ import { isBehind } from './layer.js';
 import { insideOf } from './router.js';
 import { sizeOf } from './scroll.js';
 import { readFiles } from './service.js';
-import { lookForStates } from './state.js';
+import { asking, lookForStates } from './state.js';
 
 export const on = (type, f) => document.addEventListener(type, f);
 /** Whether what is in an element goes from right to left: on such a page, or in a view with that `direction`. */
@@ -39,8 +39,8 @@ export const press = { _over: false, _of: new Map, _last: undefined, _key: undef
 /** These two click what has the focus, and that is how `onClick` knows them from assistive technology. */
 export const noteKey = e => { press._key = e.key === 'Enter' || e.key === ' ' ? e.target : undefined };
 
-/** Whether an element is a link. One with controls in it can't be an `<a>`. */
-export const isLink = el => el.localName === 'a' || el.role === 'link' && el.hasAttribute('href');
+/** Whether an element is a link. One with controls in it can't be an `<a>`, and an `<a>` without an address is none. */
+export const isLink = el => (el.localName === 'a' || el.role === 'link') && el.hasAttribute('href');
 /** Does for a link that isn't an `<a>` what the browser does for one. */
 export const followLink = (link, isElsewhere) => {
   const href = link.getAttribute('href');
@@ -55,7 +55,7 @@ export const onClick = e => {
   // A click by a key or by assistive technology has no `detail`. Here is what `pointer` says of it.
   if (!e.detail) e._kind = press._key === e.target ? 3 : 4, press._key = undefined;   //?KIND
   if (press._over && e.detail) return e.preventDefault();       //?PRESS
-  const link = e.target.closest?.('a,[role=link][href]');       //?LINK
+  const link = e.target.closest?.('a[href],[role=link][href]');       //?LINK
   // With a modifier the browser opens a link in another tab or window.
   if (n && link === n && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {   //?LINK
     followLink(link, true);                                     //?OPENS
@@ -104,7 +104,9 @@ export const offer = (p, handler, e, may) => {
   return offerTo(p, handler, e, may);                           //?PRESS
   tell(p._nodes, handler, e);
 };
-export const offerTo = (p, handler, e, may = r => !p._owner || p._owner === r) => p._nodes.forEach(n => {
+export const offerTo = (p, handler, e, may = r => !p._owner || p._owner === r) => p._nodes.forEach((n, i) => {
+  if (p._lost) return;                                          //?LOST
+  if (p._heard <= i) p._heard = i + 1;                          //?LOST
   const list = receivers(n).filter(r => handler(r) && may(r));
   if (list.length) turn(() => { if (isHere(n)) list.forEach(r => { if (may(r)) handler(r)(e, n) }) });
 });
@@ -119,6 +121,8 @@ export const onPointerDown = e => {
     // `pointer_down` hasn't reached all yet.
     _new: true,                                                 //?CLAIM
     _drag: undefined,                                           //?DRAG
+    // How many of the nodes have been told that it began, and whether it ended because of `checkPresses`.
+    _heard: 0, _lost: false,                                    //?LOST
     // Stops the timer for a long press.
     _hold: undefined,                                           //?HOLD
   };
@@ -152,11 +156,30 @@ export const endPress = (e, handler, phase) => {
   // It can still be claimed when it ends, but not when it was taken away.
   if (phase === 3) over();                                      //?CLAIM
   offer(p, handler, e);
+  if (p._lost) return;                                          //?LOST
   over();
   if (p._owner && !holding(p._owner)) elementOf(p._owner).removeAttribute('data-held');   //?PRESS
   moveDrag(p, e, phase);                                        //?DRAG
   p._hold?.();                                                  //?HOLD
 };
+/**
+ * At the end of a turn: a press in which something is disabled or `inert` by now is over. Who has heard of its beginning is told. What goes away is `inert` too, but
+ * for the nodes around it the press goes on.
+ */
+export const checkPresses = () => press._of.forEach((p, id) => {
+  const n = p._nodes.find(n => n.isConnected && !n.closest('[inert]')?._leaves);
+  if (!n || !isDisabled(n) && !n.closest('[inert]')) return;
+  p._lost = true;
+  press._of.delete(id);
+  p._nodes.slice(0, p._heard).forEach(n => receivers(n).forEach(r => {
+    if (r._cancel && (!p._owner || p._owner === r)) turn(() => { if (n.isConnected) r._cancel?.(p._event, n) });
+  }));
+  if (p._owner && !holding(p._owner)) elementOf(p._owner).removeAttribute('data-held');
+  moveDrag(p, p._event, 3);                                     //?DRAG
+  p._hold?.();                                                  //?HOLD
+  asking._down.delete(id);                                      //?STATE
+  lookForStates();                                              //?STATE
+});
 export const isFar = (p, e, far) => Math.hypot(e.clientX - p._from.clientX, e.clientY - p._from.clientY) > far;
 export const elementOf = r => r._el || r;
 /** Whether a node or gesture has claimed a press that isn't over. If not, a gesture is in its first phase again after `pointer_cancel`. */
@@ -211,7 +234,7 @@ export const moveDrag = (p, e, phase) => {
   if (phase > 1) p._drag = undefined;
   d._last = [x, y];
   const [width, height] = sizeOf(el);
-  tell([el], n => n._drag, {
+  const drag = {
     $phase: phase,
     $start: d._start,
     $position: placeOf({ clientX: x, clientY: y }, el),
@@ -220,7 +243,10 @@ export const moveDrag = (p, e, phase) => {
     $velocity: { $x: speed[0], $y: speed[1] },
     $size: { $width: width, $height: height },
     $claimed: p._owner === el,
-  });
+  };
+  // An `inert` node hears nothing else.
+  if (p._lost) return turn(() => { if (el.isConnected) el._drag?.(drag, el) });   //?LOST
+  tell([el], n => n._drag, drag);
 };
 
 // Long press: half a second without moving. With a finger it is `context_menu` if nobody listens for it.

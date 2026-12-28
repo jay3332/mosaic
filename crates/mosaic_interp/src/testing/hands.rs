@@ -289,8 +289,18 @@ impl<'w> Hands<'w> {
             .act(&mut |scene, _, _| scene.focus(Some(node), false))
     }
 
-    /// Presses a key. What it types goes into the text field that has the focus, unless the program or the scene uses the key.
+    /// Presses a key and lets it go. What it types goes into the text field that has the focus, unless the program or the scene uses the key.
     pub fn press(&mut self, named: NamedKey, text: &str, modifiers: Modifiers) -> Result<(), Trap> {
+        self.hold(named, text, modifiers)?;
+        // Nearly no view wants to know.
+        if self.window.scene()?.holds_keys() {
+            self.release(named, text)?;
+        }
+        Ok(())
+    }
+
+    /// Presses a key that stays down.
+    pub fn hold(&mut self, named: NamedKey, text: &str, modifiers: Modifiers) -> Result<(), Trap> {
         // The platform of tests isn't one of Apple's.
         let command = modifiers.control;
         let types = !(text.is_empty() || command || modifiers.meta);
@@ -311,8 +321,24 @@ impl<'w> Hands<'w> {
         })
     }
 
+    /// Lets a key go.
+    pub fn release(&mut self, named: NamedKey, text: &str) -> Result<(), Trap> {
+        self.window.act(&mut |scene, host, time| {
+            let key = Key {
+                named,
+                text: Str::new(text),
+                base: Str::new(&text.to_lowercase()),
+                ..Key::default()
+            };
+            scene.input(Input::KeyUp { time, key }, host);
+        })
+    }
+
     /// Presses the key that types a text together with the shortcut key.
-    pub fn shortcut(&mut self, text: &str) -> Result<(), Trap> {
+    pub fn shortcut(&mut self, text: &str, shift: bool) -> Result<(), Trap> {
+        // A letter is a capital one then.
+        let capital = shift.then(|| text.to_uppercase());
+        let text = capital.as_deref().unwrap_or(text);
         let named = if text == " " {
             NamedKey::Space
         } else {
@@ -323,6 +349,7 @@ impl<'w> Hands<'w> {
             text,
             Modifiers {
                 control: true,
+                shift,
                 ..Modifiers::default()
             },
         )
@@ -345,7 +372,7 @@ impl<'w> Hands<'w> {
     /// Replaces what is in a text field.
     pub fn fill(&mut self, field: NodeId, text: &str) -> Result<(), Trap> {
         self.focus(field)?;
-        self.shortcut("a")?;
+        self.shortcut("a", false)?;
         if text.is_empty() {
             return self.press(NamedKey::Backspace, "", Modifiers::default());
         }

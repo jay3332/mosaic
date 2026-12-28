@@ -6,8 +6,11 @@ use crate::ast::*;
 use crate::eval::Eval;
 use crate::program::{LOAD, LOADING, READY};
 use crate::ui::*;
+use crate::value::Value;
 
-/// Names of keys that do nothing here but move the focus.
+/// Keys that no control uses.
+const KEYS: &[&str] = &["f2", "f3", "f4", "f8"];
+/// What is typed.
 const TEXTS: &[&str] = &["", "a", "hi", "x1", "one two", "é", "12", "\"", "ä🙂"];
 
 impl Gen {
@@ -82,6 +85,7 @@ impl Gen {
                 let handler = Handler {
                     event: EventName::Library("click"),
                     params: Vec::new(),
+                    key: None,
                     body,
                 };
                 let children = Some(vec![View::Text(label)]);
@@ -136,7 +140,8 @@ impl Gen {
             10 => self.load_view(),
             11 => {
                 let text = self.label();
-                let level = Expr::int(self.rng.range(1, 3));
+                // From 1 to 3 would leave out a level, which is a warning.
+                let level = Expr::int(self.rng.range(1, 2));
                 let args = vec![
                     (None, NodeArg::Value(text)),
                     (Some("level"), NodeArg::Value(level)),
@@ -209,7 +214,7 @@ impl Gen {
                     .zip(args.iter().cloned())
                     .collect();
                 for (i, field) in fields.iter().enumerate() {
-                    if field.ty.with(&given) == *ty {
+                    if self.p.filled(&field.ty, &given) == *ty {
                         found.push(Place {
                             root,
                             path: vec![Step::Field(*def, i)],
@@ -278,9 +283,33 @@ impl Gen {
             Handler {
                 event: EventName::Library("change"),
                 params: vec![Some(id)],
+                key: None,
                 body,
             }
         })
+    }
+
+    /// Handlers for keys: any number with a condition. Each is asked if those before it leave the key.
+    pub(super) fn key_handlers(&mut self) -> Vec<Handler> {
+        let count = self.rng.below(4) + 1;
+        let handler = |g: &mut Self| {
+            let id = g.name();
+            let named = g.chance(85).then(|| *g.rng.pick(KEYS));
+            // A condition can be asked for a key that another handler uses in the end.
+            let effects = std::mem::replace(&mut g.effects, false);
+            let conds = match named.is_none() || g.chance(60) {
+                true => g.conds(2),
+                false => Vec::new(),
+            };
+            g.effects = effects;
+            Handler {
+                event: EventName::Library("key"),
+                params: vec![named.map(|_| id)],
+                key: Some(OfKey { named, conds }),
+                body: g.reaction(2, true),
+            }
+        };
+        (0..count).map(|_| self.scoped(handler)).collect()
     }
 
     fn use_of(&mut self, part: usize, depth: u32) -> View {
@@ -337,6 +366,7 @@ impl Gen {
                 Handler {
                     event: EventName::Own(i),
                     params: params[..count].to_vec(),
+                    key: None,
                     body,
                 }
             }));
@@ -380,7 +410,21 @@ impl Gen {
         })
     }
 
+    /// `key value { … }`, which is what a `for` over a list of one with this key is.
+    fn key_view(&mut self, depth: u32) -> View {
+        let ty = self.matching_type(|g, t| g.is_equatable(t));
+        let key = self.alone_of(&ty, 1);
+        let one = Expr::new(
+            Kind::List(vec![Expr::lit(Value::Bool(true), Type::Bool)]),
+            Type::Bool.list(),
+        );
+        View::For(Pat::Any, one, Some(key), self.view_block(depth - 1))
+    }
+
     fn items_view(&mut self, depth: u32) -> View {
+        if self.chance(25) {
+            return self.key_view(depth);
+        }
         let item = self.item_type();
         let list = self.alone_of(&item.clone().list(), 1);
         self.scoped(|g| {
@@ -476,6 +520,9 @@ impl Gen {
         self.add_trace();
         let count = self.rng.below(size + 1);
         self.add_types(count);
+        if self.has.members && self.chance(50) {
+            self.add_family();
+        }
         for _ in 0..self.rng.below(2) {
             self.add_const();
         }
@@ -587,10 +634,15 @@ impl Gen {
                 Action::ClickAt(role, at)
             })
         };
-        match self
-            .rng
-            .weighted([12, 3, 3, 5, if has_timers { 8 } else { 0 }, 1])
-        {
+        match self.rng.weighted([
+            12,
+            3,
+            3,
+            5,
+            if has_timers { 8 } else { 0 },
+            1,
+            if self.has.keys { 7 } else { 0 },
+        ]) {
             0 => click(self, "button"),
             1 => click(self, "checkbox"),
             2 => click(self, "switch"),
@@ -616,6 +668,7 @@ impl Gen {
                     0.0, 1.0, 5.0, 10.0, 15.0, 20.0, 50.0, 100.0, 1000.0,
                 ])))
             }
+            6 => Some(Action::Press(*self.rng.pick(KEYS))),
             _ => {
                 let width = f64::from(self.rng.below(12) as u32 * 100 + 200);
                 Some(Action::Resize(width, 700.0))

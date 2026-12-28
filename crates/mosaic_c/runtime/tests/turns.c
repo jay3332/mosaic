@@ -10,7 +10,7 @@ static mos_node box_new(mos_node parent, mos_node before) { return mos_node_new(
 static mos_frame *(*opens)(mos_node parent);
 static mos_frame *open_app(mos_node parent) { return opens(parent); }
 static mos_frame *open_window(void) {
-  static const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE};
+  static const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true};
   mos_frame *main = mos_window_open(0, fake_window(), &around);
   mos_settle();
   fake_layout();
@@ -72,11 +72,12 @@ static mos_node Early_at(mos_frame *f, uint32_t pos, uint32_t index) {
     default: return 0;
   }
 }
+static bool Early_text_disappear(void *cx, const void *data) { return MOS_UNUSED(cx), MOS_UNUSED(data), say("disappear", 9), true; }
 static void Early_if_remove(Early *self, bool nodes) {
   if (!self->one) return;
   if (nodes) mos_node_remove(self->text);
   mos_frame_remove(&self->one->inst.frame, nodes), self->one = NULL;
-  if (mos_appeared(&self->text_wait)) say("disappear", 9);
+  if (mos_appeared(&self->text_wait)) mos_ending(&self->inst.frame, Early_text_disappear);
 }
 static void Early_update(mos_frame *f, uint32_t dirty) {
   Early *self = (Early *)f;
@@ -490,7 +491,7 @@ static mos_frame *Provider_open(mos_node parent) {
   return &self->inst.frame;
 }
 static void after_removing(void) {
-  static mos_surroundings around = {500, 600, false, false, false, 0, true, 0, MOS_NO_CASE};
+  static mos_surroundings around = {500, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true};
   begin("what still works after a component is gone", Provider_open);
   open_window();
   Provider *app = (Provider *)open_window();

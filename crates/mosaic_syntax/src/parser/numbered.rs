@@ -17,20 +17,48 @@ const NUMBER: &str = "The number of the case, as it is written in the enum.";
 const FROM: &str = "The case with this number, or `none` if no case has it.";
 
 impl Parser<'_> {
-    /// `: uint8` after the name of an enum. Traits begin with a large letter, and aren't written there.
+    /// `: uint8` after the name of an enum. Traits begin with a large letter, and aren't written there. A name of the program does
+    /// too, as in `type Byte = uint8`, so then the numbers of the cases say which of both it is.
     pub(super) fn number_type(&mut self) -> Option<Type> {
-        let name = self.nth_token(1);
-        let word = self.nth_word(1);
+        if !(self.at(T::Colon) && self.same_line()) || self.nth_token(1).newline_before {
+            return None;
+        }
+        let mut last = 1;
+        while self.nth(last + 1) == T::Dot && self.nth(last + 2).is_name() {
+            last += 2;
+        }
+        let open = last + 1;
+        let word = self.nth_word(last);
         let is_number = word.starts_with(|c: char| c.is_ascii_lowercase())
             || word.starts_with("Int")
-            || word.starts_with("UInt");
-        let is_alone = self.nth(2) == T::LBrace;
-        if !(self.at(T::Colon) && self.same_line() && !name.newline_before && is_number && is_alone)
-        {
+            || word.starts_with("UInt")
+            || self.nth(last).is_name() && self.has_case_number(open);
+        if !is_number || self.nth(open) != T::LBrace {
             return None;
         }
         self.bump();
         Some(self.ty())
+    }
+
+    /// Whether a case has a number, in the braces that open `at` tokens after this one. One with a text has none.
+    fn has_case_number(&self, at: usize) -> bool {
+        let mut depth = 0_usize;
+        for i in at..self.tokens.len() {
+            match self.nth(i) {
+                T::LBrace | T::LParen | T::LBracket => depth += 1,
+                T::RBrace | T::RParen | T::RBracket if depth > 1 => depth -= 1,
+                T::RBrace | T::RParen | T::RBracket | T::Eof => return false,
+                T::Case
+                    if depth == 1
+                        && self.nth(i + 2) == T::Eq
+                        && !matches!(self.nth(i + 3), T::Str | T::StrStart) =>
+                {
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     /// `= 1` after a case, at `=`.
@@ -145,6 +173,7 @@ impl Parser<'_> {
             generics: Vec::new(),
             params: vec![Param {
                 is_out: false,
+                is_kept: false,
                 is_mutating: false,
                 name: Ident {
                     name: param,

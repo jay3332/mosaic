@@ -108,7 +108,7 @@ export component SearchBar {
     cursor: .pointer,
     animate: motion.quick,
     when hovered { set background = color.surface_raised.covered(color.hover) },
-    on click => click(),
+    on click,
   ) {
     Icon(.search, size: 18px, color: color.text_muted)
     Text(
@@ -134,7 +134,7 @@ export component Loaded<T> {
 
   Box(width: .fill, align: .center) {
     if failed {
-      ErrorIndicator(text: trouble, way_out: way_out, on leave => leave())
+      ErrorIndicator(text: trouble, way_out: way_out, on leave)
     } else if let known = value {
       view(known)
     } else {

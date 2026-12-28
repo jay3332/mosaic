@@ -77,13 +77,13 @@ export component Main {
     width: .fill,
     height: .fill,
     on key(k) {
-      if k.text == "n" {
+      if k.types("n") {
         add()
-      } else if k.text == "t" {
+      } else if k.types("t") {
         day = agenda.today
-      } else if k.text == "w" {
+      } else if k.types("w") {
         range = .week
-      } else if k.text == "m" {
+      } else if k.types("m") {
         range = .month
       } else {
         return false

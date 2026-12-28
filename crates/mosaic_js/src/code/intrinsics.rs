@@ -5,7 +5,7 @@
 use mosaic_base::Span;
 use mosaic_ir::intrinsics::normalized;
 use mosaic_ir::proofs::Range;
-use mosaic_ir::{CellId, Conversion, Expr, ExprKind, IntTy, Ty, TyId};
+use mosaic_ir::{Conversion, Expr, ExprKind, IntTy, Ty, TyId};
 
 use super::expr::Held;
 use super::ops::fround;
@@ -350,7 +350,7 @@ impl<'p> Gen<'p> {
                 let (text, names) = (next(), next());
                 self.decode(text, ret, Some(names), at)
             }
-            "clock.now" => {
+            "clock.now" | "zone_now" => {
                 let now = self.call("turnTime", Vec::new(), at);
                 self.struct_of(ret, vec![now])
             }
@@ -360,6 +360,10 @@ impl<'p> Gen<'p> {
                 let moment = self.part(moment, types[0], 0);
                 self.call("utcOffset", vec![moment], at)
             }
+            "zone_offset_in" => {
+                let args = vec![next(), next()];
+                self.call("zoneOffset", args, at)
+            }
             "files.save_as" => {
                 let args = vec![next(), next()];
                 let saved = self.call("saveFile", args, at);
@@ -367,9 +371,12 @@ impl<'p> Gen<'p> {
             }
             // Those of `TestClock` and `TestRandom`, whose first property says where they begin.
             "testrandom.float" | "testclock.now" | "testclock.sleep" | "testclock.frame"
-            | "testclock.advance" | "testclock.skip" => {
+            | "testclock.pass" | "testclock.leap" => {
                 let of = self.owner();
-                let start = self.cells().read(CellId(0));
+                let cells = self.cells();
+                let comp = cells.comp().map(|id| &self.program.comps[id]);
+                let first = comp.and_then(|comp| comp.props.first());
+                let start = cells.read(first.expect("they have one").cell);
                 if name == "testrandom.float" {
                     return self.call("testFloat", vec![of, start], at);
                 }
@@ -387,7 +394,7 @@ impl<'p> Gen<'p> {
                         args.push(next());
                         let function = match name {
                             "testclock.sleep" => "testSleep",
-                            "testclock.skip" => "skip",
+                            "testclock.leap" => "skip",
                             _ => "advance",
                         };
                         self.call(function, args, at)
@@ -581,6 +588,11 @@ fn direct(name: &str) -> Option<&'static str> {
         "image.at" => "pictureAt",
         "image.value" => "pictureValue",
         "layer.at" => "layerAt",
+        "cli.chunk" => "noInput",
+        "cli.fact" => "notInLine",
+        "cli.finish" => "noEnd",
+        "cli.given" => "noWords",
+        "cli.put" => "writeLine",
         "clock.sleep" => "sleep",
         "until_holds" => "untilHolds",
         "clock.frame" => "frame",

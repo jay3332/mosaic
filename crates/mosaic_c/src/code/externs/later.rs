@@ -76,7 +76,7 @@ impl Cx<'_> {
         // What the function gives: the field, the type and how it crosses.
         let mut given: Vec<(&str, TyId, &Wire)> = Vec::new();
         given.extend(foreign.ret.iter().map(|(ty, wire)| ("given", *ty, wire)));
-        for (param, ty, wire, is_out) in &foreign.params {
+        for (p, (param, ty, wire, is_out)) in foreign.params.iter().enumerate() {
             if *is_out {
                 given.push((param, *ty, wire));
                 args.push(format!("&c->{param}"));
@@ -90,6 +90,18 @@ impl Cx<'_> {
             if let Wire::Items(_) = wire {
                 self.hold(&mut needs, &mut kept, *ty, param, &value);
                 args.extend([format!("c->{param}->at"), format!("c->{param}->head.count")]);
+                continue;
+            }
+            if let Wire::Called(of) = wire {
+                let new = self.new_called(&mut needs, func, *of, &value, foreign.is_kept(p));
+                _ = writeln!(kept.fields, "  mos_callback *{param};\n  void *{param}_c;");
+                // No call of it comes from the thread of the program before the function has ended.
+                _ = writeln!(
+                    kept.start,
+                    "  c->{param} = {new};\n  c->{param}->during = false;\n  c->{param}_c = mos_callback_number(c->{param});"
+                );
+                _ = writeln!(kept.end, "  mos_callback_over(c->{param});");
+                args.push(format!("c->{param}_c"));
                 continue;
             }
             if self.layouts.get(*ty).counted {
@@ -111,15 +123,16 @@ impl Cx<'_> {
         let mut call = String::new();
         let (mut before, mut taken, mut unwanted, mut texts) =
             (String::new(), String::new(), String::new(), String::new());
+        let mut results = Vec::new();
         for (i, (place, ty, wire)) in given.iter().enumerate() {
             let wire_ty = self.wire_ty(wire);
             _ = writeln!(kept.fields, "  {wire_ty}{place};");
-            if *place != "given" {
-                _ = writeln!(kept.start, "  memset(&c->{place}, 0, sizeof c->{place});");
-            }
+            // A call that is cancelled may never begin, and then this is what it gives.
+            _ = writeln!(kept.start, "  memset(&c->{place}, 0, sizeof c->{place});");
             _ = writeln!(before, "  {wire_ty}{place} = c->{place};");
             if foreign.count(place).is_some() {
                 _ = writeln!(kept.fields, "  int64_t {place}_count;");
+                _ = writeln!(kept.start, "  c->{place}_count = 0;");
                 _ = writeln!(before, "  int64_t {place}_count = c->{place}_count;");
             }
             let part = if given.len() == 1 {
@@ -128,6 +141,7 @@ impl Cx<'_> {
                 format!("result._{i}")
             };
             taken += &self.take_wire(&mut needs, foreign, *ty, wire, place, &part);
+            results.push((*wire, part));
             let mut inside = Vec::new();
             self.inside(wire, place, &mut inside);
             for (wire, place) in inside {
@@ -183,6 +197,23 @@ impl Cx<'_> {
         // The arguments are there until then, because what the call gives can need the handles among them.
         let end = format!("{texts}{}  mos_foreign_call_free(&c->call);\n", kept.end);
         let indented: String = end.lines().map(|line| format!("  {line}\n")).collect();
+        let holds = self.holds(
+            foreign,
+            func,
+            &results,
+            |name, _| format!("c->{name}"),
+            |name| format!("c->{name}"),
+        );
+        let gives_handle = given.iter().any(|(_, _, wire)| {
+            let mut inside = Vec::new();
+            self.inside(wire, "", &mut inside);
+            (inside.iter()).any(|(wire, _)| matches!(wire, Wire::Handle { .. }))
+        });
+        // C goes on using what it keeps, also when nobody waits for the call.
+        match gives_handle {
+            true => taken += &holds,
+            false => before += &holds,
+        }
         // Handles that nobody takes are closed, and nothing is checked.
         let done = format!(
             "{before}{above}  if (!op) {{\n{unwanted}{indented}    return;\n  }}\n{result}{taken}{end}  mos_finished(op, {finish});\n"

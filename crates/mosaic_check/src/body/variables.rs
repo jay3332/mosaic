@@ -59,6 +59,7 @@ impl<'a> Body<'_, 'a> {
             mentions: Vec::new(),
             instead: None,
             like_case: false,
+            like_constant: false,
             opened: false,
             item_of: None,
             start: None,
@@ -126,6 +127,7 @@ impl<'a> Body<'_, 'a> {
             mentions: Vec::new(),
             instead: None,
             like_case: false,
+            like_constant: false,
             opened: false,
             item_of: None,
             start: None,
@@ -180,6 +182,7 @@ impl<'a> Body<'_, 'a> {
             mentions: Vec::new(),
             instead: None,
             like_case: false,
+            like_constant: false,
             item_of: None,
             start: None,
             copy_of: None,
@@ -252,6 +255,20 @@ impl<'a> Body<'_, 'a> {
                     let title = "match the case";
                     diagnostic.fix(FixStatus::Likely, title, var.span.at_start(), ".")
                 });
+                continue;
+            }
+            if var.like_constant && !var.used {
+                let diagnostic = Diagnostic::warning(
+                    "match.constant",
+                    var.span,
+                    format!(
+                        "`{name}` is a new name here, not the constant, so it fits every value"
+                    ),
+                )
+                .note(format!(
+                    "`case x if x == {name}` compares with the constant"
+                ));
+                self.c.report(diagnostic);
                 continue;
             }
             // A value with a mistake is used once that is corrected.

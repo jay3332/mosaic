@@ -44,6 +44,19 @@ test "numbers are rounded" {
   expect (3).pow(4) == 81
 }
 
+test "the share of two numbers has a fraction, and is 0% of nothing" {
+  let (done, count) = (3, 4)
+  expect Ratio.of(done, count) == 75% && Ratio.of(1, 3.0) == 1x / 3.0
+  expect Ratio.of(4, 0) == 0% && Ratio.of(0, 0) == 0% && Ratio.of(0px, 0px) == 0%
+  expect Ratio.of(-1, 4) == -25% && Ratio.of(4, 2) == 200%
+  let big: int64 = 4000000000
+  expect Ratio.of(big, 8000000000) == 50%
+  let byte: uint8 = 51
+  expect Ratio.of(byte, 255) == 20%
+  expect Ratio.of(3px, 4px) == 75% && Ratio.of(1fr, 4fr) == 25% && Ratio.of(90deg, 360deg) == 25%
+  expect Ratio.of(30s, 2min) == 25% && Ratio.of(1kb, 1mb) == 0.1% && Ratio.of(20%, 80%) == 25%
+}
+
 test "a float32 has the functions of a float" {
   let x = (2.25).to_float32()
   expect x.sqrt() == 1.5 && x.floored() == 2.0

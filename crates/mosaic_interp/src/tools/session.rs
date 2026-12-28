@@ -223,7 +223,12 @@ impl Session {
         runtime.want_names();
         surround(&mut runtime, &program, &setup)?;
         let props = match comp {
-            Some(comp) => properties(&mut runtime, comp, &setup)?,
+            Some(comp) => {
+                if setup.samples {
+                    contexts(&mut runtime);
+                }
+                properties(&mut runtime, comp, &setup)?
+            }
             None => Vec::new(),
         };
         let now = from.map_or(0.0, |from| from.now);
@@ -684,7 +689,19 @@ impl Session {
 
     /// What people will have trouble with once nothing moves anymore. With `touch`, controls have to be large enough for fingers.
     pub fn problems(&mut self, touch: bool) -> Vec<Problem> {
-        let look = |scene: &mut Scene| scene.problems(Checks { touch });
+        self.checked(Checks { touch, each: false })
+    }
+
+    /// The same, where each view with a problem comes by itself.
+    pub fn each_problem(&mut self) -> Vec<Problem> {
+        self.checked(Checks {
+            touch: false,
+            each: true,
+        })
+    }
+
+    fn checked(&mut self, checks: Checks) -> Vec<Problem> {
+        let look = |scene: &mut Scene| scene.problems(checks);
         self.runtime.at_rest(self.window, look)
     }
 
@@ -877,6 +894,21 @@ fn surround(runtime: &mut Runtime, program: &Program, setup: &Setup) -> Result<(
         is_still: setup.still,
     });
     Ok(())
+}
+
+/// Makes up values for contexts that only what is around a component could provide. Where there is no way to, as for functions, the program stops
+/// when something reads it.
+fn contexts(runtime: &mut Runtime) {
+    let program = runtime.program.clone();
+    for (id, context) in program.contexts.iter_enumerated() {
+        if !context.is_required() {
+            continue;
+        }
+        let made_up = sample(runtime, context.ty, context.name.as_str());
+        if let Some(value) = made_up.and_then(|data| runtime.value_of(context.ty, &data).ok()) {
+            runtime.give_context(id, value);
+        }
+    }
 }
 
 /// The values for the properties of a component.

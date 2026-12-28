@@ -200,7 +200,9 @@ pub enum CellKind {
     /// Whether the pointer, a press or the focus is somewhere in the component: what this is for its root view. `self.hovered`,
     /// `self.pressed` and `self.focused`, and none of the others.
     SelfIs(Interaction),
-    /// A fact about the surroundings: `window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`.
+    /// A fact about the surroundings: `window.width`, `window.height`, `window.visible`, `window.active`, `dark`, `reduced_motion`, `can_hover`,
+    /// `direction`. A component that implements a service can have `window.visible` and `window.active` too: there they are true if they are for
+    /// any window.
     Environment(Symbol),
 }
 
@@ -479,6 +481,11 @@ impl Component {
             .iter_enumerated()
             .find(|(_, c)| c.block.is_none() && c.name == name)
             .map(|(id, _)| id)
+    }
+
+    /// Whether tests put it in the place of `clock` or `random`, also of a program that doesn't name it.
+    pub fn is_stand_in(&self) -> bool {
+        self.implements.is_some() && matches!(self.name.as_str(), "TestClock" | "TestRandom")
     }
 }
 

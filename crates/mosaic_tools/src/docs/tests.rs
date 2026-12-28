@@ -396,7 +396,15 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("font-size", &["Font.size"]),
     ("opacity", &["View.opacity"]),
     ("z-index", &["View.z"]),
-    ("position", &["View.align_self", "View.offset_x"]),
+    (
+        "position",
+        &[
+            "Scroll.position",
+            "router.position",
+            "View.align_self",
+            "View.offset_x",
+        ],
+    ),
     (
         "overflow",
         &["Scroll", "Overflow", "Text.overflow", "View.clip"],
@@ -409,7 +417,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     (":hover", &["when", "View.hover"]),
     ("linear-gradient", &["gradient"]),
     ("aspect-ratio", &["View.aspect"]),
-    ("visibility", &["if"]),
+    ("visibility", &["if", "window"]),
     ("outline", &["Tree", "View.focus_ring"]),
     ("rem", &["px"]),
 ];
@@ -1005,6 +1013,51 @@ fn names_of(project: &Project, path: &str) -> Vec<String> {
 }
 
 #[test]
+fn a_component_says_what_it_needs_around_it() {
+    let folder = TestFolder::package(
+        "\
+context chosen: string
+context usual: int = 1
+service store { func save(text: string) }
+
+export component Option {
+  consume chosen, usual
+  Text(\"$chosen $usual\")
+}
+
+export component Group {
+  property children: View
+  provide chosen = \"a\" { Column { children } }
+}
+
+export component Pair {
+  consume store
+  Column {
+    Option()
+    Button(\"Save\", on click => store.save(\"a\"))
+  }
+}
+
+export component Done {
+  Group { Option() }
+}
+",
+    );
+    let workspace = Workspace::open(folder.path()).unwrap();
+    let library = Library::of(&workspace);
+    let needs = |name: &str| {
+        let page = text(&library, name);
+        let line = page.lines().find(|line| line.starts_with("needs "));
+        line.unwrap_or_default().to_owned()
+    };
+    let end = ", which something around it has to provide";
+    assert_eq!(needs("Option"), format!("needs chosen{end}"));
+    assert_eq!(needs("Pair"), format!("needs store and chosen{end}"));
+    assert_eq!(needs("Group"), "");
+    assert_eq!(needs("Done"), "");
+}
+
+#[test]
 fn examples_of_a_package_are_from_it() {
     let folder = TestFolder::package(
         "/// One of 52.
@@ -1031,4 +1084,25 @@ component Hand {
     // The library and its examples have both, but not these.
     assert_eq!(example("App"), None);
     assert_eq!(example("Toast"), None);
+}
+
+/// With the small prelude, names are found in modules.
+#[test]
+fn the_modules_of_the_library() {
+    let mut project = Project::new();
+    project.use_small_prelude();
+    let library = Library::new(&project);
+    for (question, there, elsewhere) in [
+        ("std", ["std.ui", "std.num", "std.prelude"], "Checkbox"),
+        ("std.num", ["Summable", "clamp", "Random"], "Checkbox"),
+        ("std.ui", ["Button", "Base", "Primary"], "Summable"),
+        ("std.markdown", ["Document", "files", "Block"], "Checkbox"),
+        ("std.prelude", ["Row", "Equatable", "clock"], "Checkbox"),
+    ] {
+        let page = text(&library, question);
+        for name in there {
+            assert!(page.contains(name), "{name} is missing in\n{page}");
+        }
+        assert!(!page.contains(elsewhere), "{page}");
+    }
 }

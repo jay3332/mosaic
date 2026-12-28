@@ -1,0 +1,87 @@
+# small prelude
+
+## a constant with the name of a group of tokens
+import std.ui.{Card}
+
+const space = 3
+
+component Page {
+  Card(pad: space.md) { Text("${space + 1}") }
+}
+
+## a property with the name of a group, whose type has a member with the name of a token
+import std.ui.{Card}
+
+struct Palette { text: Color, ground: Color }
+
+component Page {
+  property color: Palette
+  Card { Text("Hi", color: color.text, background: color.ground, border: Border(color.line, 1px)) }
+}
+
+## a state with the name of a group
+import std.ui.{Card}
+
+component Page {
+  state space = 4
+  Card(pad: space.md, on click => space += 1) { Text("$space") }
+}
+
+## a variable with the name of a group
+func inset(count: int) -> px {
+  let space = count * 2
+  return if space > 4 { 8px } else { 4px }
+}
+
+## a name that an image can have
+component Photo {
+  property image: image
+  Image(image, label: "A photo")
+}
+
+## a service with a name of the library
+service clock { func now() -> int = 4 }
+
+component Page {
+  consume clock
+  Text("${clock.now()}")
+}
+
+## functions with names of services
+func log(value: float) -> float = value * 0.5
+func random() -> int = 4
+
+component Page { Text("${log(2.0)} ${random()}") }
+
+## types and components with names of the library
+struct Order { id: int }
+component Card { Text("Mine") }
+func first(orders: List<Order>) -> int = orders[0].id
+component Page { Card() }
+
+## a name of the prelude, and the one of the library with another name
+import std.prelude.{Text as Words}
+
+component Text {
+  property words: string
+  Words(words)
+}
+component Page { Text("Hi") }
+
+## a fix that writes something of the library
+component Hello { "Hello" }
+test "greets" {
+  let a = render Hello() with { clock }
+  expect a.text == "Hello"
+}
+>> test.with 3:33 `clock`: `clock` alone is short for `clock: clock`, and nothing here has this name
+>>   fix (likely): give the one for tests: 3:38 `` -> `: TestClock()`, 1:1 `` -> `import std.test.{TestClock}\n\n`
+
+## a file with the name that a module of the library had before
+// file: markdown.mos
+import markdown.{summary}
+
+export func first(text: string) -> string = summary(text)
+>> import.unknown_module markdown.mos:1:8 `markdown`: a module can't import itself
+>>   note: the one of the library is `std.markdown`
+>>   fix (certain): import `std.markdown`: markdown.mos:1:8 `markdown` -> `std.markdown`

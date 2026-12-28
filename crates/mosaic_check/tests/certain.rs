@@ -185,9 +185,11 @@ fn look(name: &str, code: &str, kinds: &mut Vec<String>, wrong: &mut Vec<String>
             }
             let after = check_all(&project(&new));
             // What only an unused thing has used is unused without it, which is another message with the same code.
-            let is_unused = diagnostic.code.ends_with(".unused");
+            // And a function that nobody knows says nothing about the ones in its arguments.
+            let is_about_one =
+                diagnostic.code.ends_with(".unused") || diagnostic.code == "type.unknown_member";
             let again = |all: &[Diagnostic]| {
-                let same = |d: &&Diagnostic| !is_unused || d.message == diagnostic.message;
+                let same = |d: &&Diagnostic| !is_about_one || d.message == diagnostic.message;
                 let all = all.iter().filter(|d| d.code == diagnostic.code);
                 all.filter(same).count()
             };
@@ -199,7 +201,10 @@ fn look(name: &str, code: &str, kinds: &mut Vec<String>, wrong: &mut Vec<String>
                     problem(format!("now, {}: {}", error.code, error.message));
                 }
             }
+            // Behind a route in a `for`, a constant has the values of all names, also of those that nothing uses.
+            let keeps_all = diagnostic.code == "name.unused" && code.contains("{ route ");
             if is_right
+                && !keeps_all
                 && diagnostic.code != "language.unused"
                 && !after.diagnostics.iter().any(Diagnostic::is_error)
             {

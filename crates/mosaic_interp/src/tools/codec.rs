@@ -218,7 +218,14 @@ fn action(action: &Action) -> Json {
             keys.text.as_str().into(),
             modifiers(keys.modifiers),
         ]),
-        Action::Shortcut(key) => list(["shortcut".into(), key.as_str().into()]),
+        Action::Shortcut(key, shift) => {
+            let key = if *shift {
+                format!("shift+{key}")
+            } else {
+                key.clone()
+            };
+            list(["shortcut".into(), key.as_str().into()])
+        }
         Action::Drag(target, by) => list(["drag".into(), self::target(target), point(*by)]),
         Action::Scroll(target, by) => list(["scroll".into(), self::target(target), point(*by)]),
         Action::Wait(ms) => list(["wait".into(), num(*ms)]),
@@ -242,7 +249,7 @@ fn read_action(json: &Json) -> Option<Action> {
             text: string(text)?,
             modifiers: read_modifiers(held)?,
         }),
-        ("shortcut", [key]) => Action::Shortcut(string(key)?),
+        ("shortcut", [key]) => Action::shortcut(&string(key)?),
         ("drag", [target, by]) => Action::Drag(read_target(target)?, read_point(by)?),
         ("scroll", [target, by]) => Action::Scroll(read_target(target)?, read_point(by)?),
         ("wait", [ms]) => Action::Wait(read_num(ms)?),

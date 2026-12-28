@@ -263,6 +263,13 @@ test('links: a button in one is clicked alone, and a handler can change where it
   a._click = () => { a.href = '#elsewhere' }, a.click(), same(await hash(), '#elsewhere');
   a._click = () => { a.setAttribute('href', '/in') }, a._go = place => went.push(place), a.click(), same([went, await hash()], [['/in'], '']);
 });
+test('an <a> without an address is no link: it is a button, or what is around it gets the click', async () => {
+  listen();
+  let a, b;
+  page(`<div><div id=a><a id=b tabindex=0>text</a></div></div>`, (o, find) => { a = find('#a'), b = find('#b'), a._click = say('a') });
+  b.click(), same(taken(), ['a']), b._click = say('b'), b.click(), same(taken(), ['b']);
+  b.focus(), await input('keydown', 'Space'), await input('keyup', 'Space'), await input('keydown', 'Enter'), await input('keyup', 'Enter'), same(taken(), ['b', 'b']);
+});
 test('a link with controls in it is no <a>, and is followed all the same', async () => {
   listen();
   let a, b, went = [];
@@ -341,6 +348,25 @@ test('key: from the inside out until one uses it', async () => {
   b.focus(), await input('press', 'x'), await input('press', 'y'), await input('press', 'Escape'), await input('press', 'Enter');
   same(taken(), ['b x', 'b y', 'a y', 'b 4', 'a 4', 'b 1', 'a 1', 'click']);
   b.blur(), await input('press', 'q'), same(taken(), ['a q']);
+});
+test('key_up: for the view that used the key, once, or before it goes up', async () => {
+  listen();
+  let a, b, c;
+  page(`<div id=a ${size}><button id=b>B</button><button id=c>C</button></div>`, (o, find) => {
+    a = find('#a'), b = find('#b'), c = find('#c');
+    a._key = e => e.key === 'y', b._key = e => e.key === 'x';
+    for (const n of [a, b, c]) n._release = k => log.push(`${n.id} ${k.$text} ${k.$repeated}`);
+    b._blur = say('blur'), c._focus = say('focus');
+  });
+  b.focus(), await input('keydown', 'x'), await input('keydown', 'x'), await input('keydown', 'z'), same(taken(), []);
+  await input('keyup', 'x'), await input('keyup', 'z'), same(taken(), ['b x false']);
+  // What is around both keeps its key.
+  await input('keydown', 'x'), await input('keydown', 'y'), c.focus(), same(taken(), ['blur', 'focus', 'b x false']);
+  await input('keyup', 'x'), await input('keyup', 'y'), same(taken(), ['a y false']);
+  b.focus(), await input('keydown', 'x'), dispatchEvent(new Event('blur')), await input('keyup', 'x'), same(taken(), ['b x false']);
+  await input('keydown', 'x'), b.blur(), same(taken(), ['blur', 'b x false']), await input('keyup', 'x');
+  b.focus(), await input('keydown', 'x'), m.turn(() => b.disabled = true), same(taken(), ['blur', 'b x false']), await input('keyup', 'x');
+  b.disabled = false, b.focus(), await input('keydown', 'x'), m.turn(() => b.remove()), await input('keyup', 'x'), same(taken(), []);
 });
 test('Key.base: the key without Shift and Alt, in Latin letters', () => {
   const keys = [['s', 'KeyS'], ['S', 'KeyS', 1], ['a', 'KeyQ'], ['\u0441', 'KeyC'], ['\u0421', 'KeyC', 1], ['>', 'Period', 1], ['\u00df', 'KeyS', 0, 1], ['\u00f6', 'Semicolon'], [' ', 'Space'], ['Enter', 'Enter'], ['F1', 'F1']];
@@ -489,6 +515,21 @@ test('surroundings', async () => {
   await input('media', { colorScheme: 'dark' }), await pause(50), same(taken(), [[true, false, 0]]), turn(() => m.setDark(false)), await pause(10), same(taken(), [[false, false, 0]]), turn(() => m.setDark()), await pause(10), taken();
   await input('media', { colorScheme: 'light', reducedMotion: 'reduce' }), await pause(50), same(taken().at(-1), [false, true, 0]), document.dir = 'rtl', await pause(10), same(taken(), [[false, true, 1]]);
   document.dir = '', await input('media', { reducedMotion: 'no-preference' }), await pause(50), taken();
+});
+test('whether somebody looks at the window', async () => {
+  let o, isHidden = false;
+  const see = type => (type === 'visibilitychange' ? document : globalThis).dispatchEvent(new Event(type));
+  Object.defineProperty(document, 'hidden', { get: () => isHidden, configurable: true });
+  see('focus');
+  page('<input>', p => { o = p, m.follow(o, m.sightOf(o), 1 | 2, 1), o._u = () => log.push([m.sight._visible, m.sight._active]) });
+  see('focus'), taken();
+  see('blur'), same(taken(), [[true, false]]), see('blur'), same(taken(), []), see('focus'), same(taken(), [[true, true]]);
+  // The turn is over when the event is, since a phone may stop the page after it.
+  isHidden = true, see('visibilitychange'), same(taken(), [[false, false]]), see('blur'), same(taken(), []);
+  isHidden = false, see('visibilitychange'), same(taken(), [[true, false]]), see('focus'), same(taken(), [[true, true]]);
+  // Elements of the page have such events too.
+  o._n.dispatchEvent(new FocusEvent('blur')), same([taken(), m.sightOf(o) === m.lookOut()], [[], true]);
+  delete document.hidden;
 });
 test('the number of a slider, and nothing where none was given', () => {
   const el = page('<div role=progressbar></div>').firstChild, at = (...range) => { m.setRange(el, ...range); return ['now', 'min', 'max'].map(n => el.getAttribute('aria-value' + n)) };

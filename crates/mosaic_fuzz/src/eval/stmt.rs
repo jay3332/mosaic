@@ -182,6 +182,7 @@ impl Eval<'_> {
             }
             Stmt::Assign(place, op, value) => {
                 let steps = self.steps(f, place)?;
+                // `t += e` is `t = t + e`, so what `t` was is read first.
                 let before = match op {
                     Some(_) => {
                         let whole = self.root(f, place.root)?;
@@ -225,17 +226,20 @@ impl Eval<'_> {
                 into,
             } => {
                 let steps = self.steps(f, on)?;
-                let args = self.args(f, args, &self.program.funcs[*func].params)?;
+                let (mut args, lent) =
+                    self.args_and_places(f, args, &self.program.funcs[*func].params)?;
                 let whole = self.root(f, on.root)?;
                 let before = read(&whole, &steps)?;
-                let (result, after) =
-                    self.call_and_self(f, *func, Vec::new(), args, Some(before))?;
+                self.read_lent(f, &lent, &mut args)?;
+                let (func, types) = self.chosen(*func, &self.ty(f, &on.ty), Some(&before));
+                let (result, after) = self.call_and_places(f, func, types, args, Some(before))?;
                 let whole = self.root(f, on.root)?;
                 self.set_root(
                     f,
                     on.root,
-                    write(&whole, &steps, after.expect("self has a value"))?,
+                    write(&whole, &steps, after.this.expect("self has a value"))?,
                 )?;
+                self.give_back(f, &lent, after.lent)?;
                 if let Some((id, _)) = into {
                     f.vars.push((*id, result));
                 }
@@ -317,7 +321,7 @@ impl Eval<'_> {
             .iter()
             .map(|step| match step {
                 Step::Field(_, n) | Step::Part(n) => Ok(Value::Int(IntKind::U64, *n as i128)),
-                Step::Index(e) => self.eval(f, e),
+                Step::Index(e) => self.index(f, e),
             })
             .collect()
     }

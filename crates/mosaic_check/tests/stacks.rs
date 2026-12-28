@@ -281,3 +281,60 @@ fn tables() {
     }
     assert!(colors > 30, "{colors}");
 }
+
+/// The usual themes and the services that the compiler itself asks for are those of the library, whatever the program calls so.
+#[test]
+fn own_names_are_not_those_of_the_library() {
+    let own = "theme Base { look { density = 0.5 } }\n\
+        theme BaseDark { look { density = 0.6 } }\n\
+        service router { state places = 0; func push(path: string) { places += 1 } }\n\
+        component Page {\n  \
+          consume router\n  \
+          Column {\n    \
+            Text(\"${router.places}\", theme: Base)\n    \
+            Text(\"b\", theme: BaseDark, on click => router.push(\"/\"))\n  \
+          }\n\
+        }\n";
+    let program = program(own);
+    let named = |id: ThemeId| program.themes[id].name.as_str();
+    let usual = program.usual;
+    let names = [usual.light, usual.dark, usual.terminal, usual.terminal_dark].map(named);
+    let expected = ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"];
+    assert_eq!(names, expected);
+    // The library is first, and so are its themes.
+    for (id, name) in [(usual.light, "Base"), (usual.dark, "BaseDark")] {
+        let all = program.themes.iter_enumerated();
+        let mut called = all.filter(|(_, theme)| theme.name == name);
+        assert_eq!(called.next().map(|(first, _)| first), Some(id), "{name}");
+        assert!(called.next().is_some(), "the own `{name}`");
+    }
+    let routers = program.services.iter().filter(|s| s.name == "router");
+    let mut of_library: Vec<bool> = routers.map(|s| s.is_library).collect();
+    of_library.sort_unstable();
+    assert_eq!(of_library, [false, true]);
+}
+
+/// With the small prelude, a package without `Base` can have a token with a name of the library. Both are in the program.
+#[test]
+fn a_token_beside_that_of_the_library() {
+    let own = "theme Ink { space { md: Ratio = 50% } }\n\
+        component Page { Text(\"Hi\", opacity: space.md, theme: Ink) }\n";
+    let mut project = project(own);
+    project.use_small_prelude();
+    let checked = check_all(&project);
+    let messages: Vec<&str> = checked
+        .diagnostics
+        .iter()
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(messages, [""; 0]);
+    let program = checked.program;
+    let tokens = program.tokens.iter();
+    let all: Vec<_> = tokens.filter(|t| t.written() == "space.md").collect();
+    let [library, own] = all[..] else {
+        panic!("{} tokens are called `space.md`", all.len());
+    };
+    assert_eq!(library.name, "space.md");
+    assert!(own.name.as_str().ends_with("/space.md"), "{}", own.name);
+    assert_ne!(library.ty, own.ty);
+}

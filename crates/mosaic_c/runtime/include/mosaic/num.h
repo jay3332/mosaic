@@ -119,6 +119,47 @@ MOS_CHECKED(u8, uint8_t, int32_t)
 MOS_CHECKED(u16, uint16_t, int64_t)
 MOS_CHECKED(u32, uint32_t, uint64_t)
 
+// All values that a number has in a loop, from `least` to `most`. `fits` is false when a part of it left the range of `int`, or could.
+// When a loop never runs, `least` can be above `most`, and any answer about it is right.
+typedef struct {
+  int64_t least, most;
+  bool fits;
+} mos_span;
+
+MOS_INLINE mos_span mos_span_made(int64_t least, int64_t most, bool fits) {
+  mos_span r = {least, most, fits && least >= INT32_MIN && most <= INT32_MAX};
+  // What is wrong stays small, so that nothing after it overflows.
+  if (!r.fits) r.least = r.most = 0;
+  return r;
+}
+MOS_INLINE mos_span mos_span_of(int32_t a) { return mos_span_made(a, a, true); }
+MOS_INLINE mos_span mos_span_add(mos_span a, mos_span b) {
+  return mos_span_made(a.least + b.least, a.most + b.most, a.fits && b.fits);
+}
+MOS_INLINE mos_span mos_span_sub(mos_span a, mos_span b) {
+  return mos_span_made(a.least - b.most, a.most - b.least, a.fits && b.fits);
+}
+MOS_INLINE mos_span mos_span_mul(mos_span a, mos_span b) {
+  int64_t p = a.least * b.least, q = a.least * b.most, r = a.most * b.least, s = a.most * b.most;
+  int64_t least = p < q ? p : q, most = p < q ? q : p;
+  if (r < least) least = r;
+  if (r > most) most = r;
+  if (s < least) least = s;
+  if (s > most) most = s;
+  return mos_span_made(least, most, a.fits && b.fits);
+}
+// The counter of `for (i = a; i <= b; i++)`, or of `i < b`.
+MOS_INLINE mos_span mos_span_range(mos_span a, mos_span b, bool exclusive) {
+  return mos_span_made(a.least, b.most - exclusive, a.fits && b.fits);
+}
+// Whether all of it are positions in a list with so many items.
+MOS_INLINE bool mos_span_within(mos_span a, uint32_t count) { return a.fits && a.least >= 0 && a.most < (int64_t)count; }
+
+// `a + b`, `a - b`, `a * b` in a loop that was checked before it began.
+MOS_INLINE int32_t mos_sure_add_i32(int32_t a, int32_t b, mos_at at) { return (void)at, a + b; }
+MOS_INLINE int32_t mos_sure_sub_i32(int32_t a, int32_t b, mos_at at) { return (void)at, a - b; }
+MOS_INLINE int32_t mos_sure_mul_i32(int32_t a, int32_t b, mos_at at) { return (void)at, a * b; }
+
 // `-a`, `/`, `%`, `<<`, `>>`. Division truncates; the least value `/ -1` stops, and `% -1` gives 0.
 #define MOS_SIGNED(S, T, U, Least, Bits) \
   MOS_INLINE T mos_neg_##S(T a, mos_at at) { \

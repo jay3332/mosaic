@@ -1,5 +1,7 @@
 //! Lists, maps and sets. All are values: changing one never affects a copy.
 
+import core.num.{Summable}
+
 export extend<T> List<T> {
   /// Number of items.
   intrinsic computed count: int
@@ -201,14 +203,19 @@ export extend<T> List<T> {
   func sorted<K: Comparable>(by: (T) -> K) -> List<T> = sorted_with((a, b) => by(a).compare(by(b)))
   /// Items in groups that share a key, in order of first appearance.
   func grouped<K>(by: (T) -> K) -> Map<K, List<T>> {
-    var out: Map<K, List<T>> = [:]
+    // Groups that are in the map already would be copied for each item.
+    var groups: List<List<T>> = []
+    var places: Map<K, int> = [:]
     for x in self {
       let key = by(x)
-      var group = out[key] ?? []
-      group.push(x)
-      out[key] = group
+      if let at = places[key] {
+        groups[at].push(x)
+      } else {
+        places[key] = groups.count
+        groups.push([x])
+      }
     }
-    return out
+    return places.map_values(at => groups[at])
   }
   /// Pieces of `size` items; the last may be shorter. Stops when `size` is below 1.
   func chunked(size: int) -> List<List<T>> {
@@ -294,37 +301,9 @@ export extend<T: Comparable> List<T> {
   func sorted() -> List<T> = sorted_with((a, b) => a.compare(b))
 }
 
-/// Values that can be added up.
-export trait Summable {
-  /// Adding this one changes nothing. It is the sum of an empty list.
-  static func zero() -> Self
-  /// Both together.
-  func adding(other: Self) -> Self
-}
-extend int: Summable {
-  static func zero() -> int = 0
-  func adding(other: int) -> int = self + other
-}
-extend int64: Summable {
-  static func zero() -> int64 = 0
-  func adding(other: int64) -> int64 = self + other
-}
-extend float: Summable {
-  static func zero() -> float = 0.0
-  func adding(other: float) -> float = self + other
-}
-extend px: Summable {
-  static func zero() -> px = 0px
-  func adding(other: px) -> px = self + other
-}
-extend Duration: Summable {
-  static func zero() -> Duration = 0s
-  func adding(other: Duration) -> Duration = self + other
-}
-
 export extend<T: Summable> List<T> {
   /// All items added up.
-  func sum() -> T = fold(T.zero(), (a, b) => a.adding(b))
+  func sum() -> T = fold(T.zero, (a, b) => a + b)
 }
 
 export extend List<string> {

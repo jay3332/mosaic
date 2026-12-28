@@ -7,6 +7,7 @@ use mosaic_ir::{
 };
 use mosaic_syntax::ast;
 
+use super::changes::Changes;
 use super::expr::{can_be_none, lacks_else};
 use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
 use super::pattern::{Lowered, Role};
@@ -124,7 +125,8 @@ impl<'a> Body<'_, 'a> {
         let Lowered { ir, pat, .. } = self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
         self.binding = None;
         let span = pattern.span.to(value.span);
-        if ty == TypeTable::ERROR || ty == TypeTable::NEVER || self.c.diagnostics.len() > errors {
+        let is_unknown = ty == TypeTable::ERROR || self.c.is_unclear(ty);
+        if is_unknown || ty == TypeTable::NEVER || self.c.diagnostics.len() > errors {
             return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
         }
         let is_always = self.c.always_matches(ty, &pat);
@@ -287,10 +289,12 @@ impl<'a> Body<'_, 'a> {
         // Float literals come after the others, because they could be `float32`s.
         let mut order: Vec<usize> = (0..branches.len()).collect();
         order.sort_by_key(|i| is_float(&branches[*i]));
+        let lacks = |b: &Branch<'a>| self.block_lacks_type(b.block, &b.names);
+        let lacks: Vec<bool> = branches.iter().map(lacks).collect();
         for i in order {
             let branch = &branches[i];
             let is_flexible = last_value(branch.block).is_some_and(is_flexible);
-            if is_flexible || is_float(branch) && self.is_all_float32(&parts) {
+            if is_flexible || lacks[i] || is_float(branch) && self.is_all_float32(&parts) {
                 continue;
             }
             let (value, end) = self.branch(branch, |b, block| b.block_value(block, None));
@@ -304,9 +308,12 @@ impl<'a> Body<'_, 'a> {
         parts.sort_by_key(|p| p.span.start);
         // Only flexible ones: the first that has a type by itself decides.
         if parts.iter().all(|p| p.ty == TypeTable::NEVER) {
-            let own = branches.iter().enumerate().find(|(i, b)| {
+            let is_own = |(i, b): &(usize, &Branch<'a>)| {
                 found[*i].is_none() && last_value(b.block).is_some_and(|e| !can_be_none(e))
-            });
+            };
+            let mut all = branches.iter().enumerate().filter(is_own);
+            let own = all.clone().find(|(i, _)| !lacks[*i]);
+            let own = own.or_else(|| all.next());
             let own = own.or_else(|| {
                 branches
                     .iter()
@@ -468,7 +475,7 @@ impl<'a> Body<'_, 'a> {
                 _ => value,
             };
             let value = then(b, value);
-            b.after_defers(block);
+            b.after_defers(&stmts);
             if stmts.is_empty() {
                 return value;
             }
@@ -507,18 +514,31 @@ impl<'a> Body<'_, 'a> {
 
     /// The conditions of an `if`, and what holds in its branches.
     pub(super) fn if_head(&mut self, i: &'a ast::If) -> (Expr, Branch<'a>, Facts, Facts) {
+        self.tested(&i.cond, &i.then)
+    }
+
+    /// The same for a condition and what runs if it holds.
+    pub(super) fn tested(
+        &mut self,
+        cond: &'a ast::Condition,
+        block: &'a ast::Block,
+    ) -> (Expr, Branch<'a>, Facts, Facts) {
         let before = self.flow.fork();
         let from = self.names.len();
         let outer = std::mem::replace(&mut self.block, from);
-        let condition = self.condition_list(&i.cond, Some(i.then.span));
+        let condition = self.condition_list(cond, Some(block.span));
         let names = self.names.split_off(from);
         self.block = outer;
         let then = Branch {
-            block: &i.then,
+            block,
             names,
             facts: self.flow.fork(),
         };
         self.flow.back(before.clone());
+        if self.flow.is_on() {
+            let changes = self.changes_of(&condition);
+            self.end_changed(&changes);
+        }
         self.assume(&condition, false);
         let otherwise = self.flow.fork();
         (condition, then, otherwise, before)
@@ -649,7 +669,8 @@ impl<'a> Body<'_, 'a> {
             return Expr { span, ..value };
         }
         if ty == TypeTable::ERROR || value.ty == TypeTable::ERROR || !is_complete {
-            let ty = if value.ty == TypeTable::ERROR {
+            let is_never = ty == TypeTable::NEVER && self.c.is_strict();
+            let ty = if value.ty == TypeTable::ERROR && !is_never {
                 TypeTable::ERROR
             } else {
                 ty
@@ -684,6 +705,8 @@ impl<'a> Body<'_, 'a> {
         let opened = self.opened_name(&m.value, value);
         let mut is_some = false;
         let mut present = Vec::new();
+        // What the guards before have changed since the value was read.
+        let mut changes = Changes::default();
         for (i, arm) in m.arms.iter().enumerate() {
             // What the arms before don't match.
             let rest = self.flow.fork();
@@ -693,13 +716,18 @@ impl<'a> Body<'_, 'a> {
             self.binding = blocks.map(|b| b[i]);
             let Lowered { ir, pat, .. } = self.pattern(&arm.pattern, ty, true, Role::Arm);
             all_right &= self.c.diagnostics.len() == reported;
-            self.matched(value, &ir, true);
+            let is_known = !self.is_changed(value, &changes);
+            if is_known {
+                self.matched(value, &ir, true);
+            }
             if is_some
                 && let Some(opened) = opened
                 && let Some(var) = self.name_in_arm(opened, arm, from)
             {
                 let whole = Pattern::Some(Box::new(Pattern::Bind(var)));
-                self.matched(value, &whole, false);
+                if is_known {
+                    self.matched(value, &whole, false);
+                }
                 present.push((i, whole));
             }
             self.binding = None;
@@ -714,8 +742,18 @@ impl<'a> Body<'_, 'a> {
             let names = self.names.split_off(from);
             self.block = outer;
             let facts = self.flow.back(rest);
+            if let Some(guard) = guard
+                .as_ref()
+                .filter(|_| blocks.is_none() && self.flow.is_on())
+            {
+                let changed = self.changes_of(&guard.expr);
+                self.end_changed(&changed);
+                changes.add(changed);
+            }
             if guard.is_none() {
-                self.not_matched(value, &ir);
+                if is_known {
+                    self.not_matched(value, &ir);
+                }
                 is_some |= takes_none(&ir);
             }
             arms.push(patterns::Arm {
@@ -739,10 +777,12 @@ impl<'a> Body<'_, 'a> {
             return (heads, all_right);
         }
         let coverage = self.c.coverage(ty, &arms);
-        // The first arm that a new name instead of a case may have made too wide.
+        // The first arm that a new name instead of a case or a constant may have made too wide.
         let too_wide = heads.iter().position(|head: &Head| {
             let mut names = head.branch.names.iter();
-            names.any(|(_, name)| matches!(name, LocalName::Var(var) if self.vars[*var].like_case))
+            names.any(
+                |(_, name)| matches!(name, LocalName::Var(var) if self.vars[*var].is_mistaken()),
+            )
         });
         for unreachable in &coverage.unreachable {
             let is_right = too_wide.is_none_or(|first| unreachable.arm <= first);

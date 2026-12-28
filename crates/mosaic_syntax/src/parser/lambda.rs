@@ -4,7 +4,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 
 use super::Parser;
 use super::naming::Case;
-use crate::ast::{Block, Expr, ExprKind, Lambda, Param, Quantifier, StmtKind};
+use crate::ast::{Block, Expr, ExprKind, Ident, Lambda, Param, Quantifier, StmtKind};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -18,6 +18,9 @@ impl Parser<'_> {
         loop {
             if kind(i) == T::RParen {
                 return kind(i + 1) == T::FatArrow || self.at_odd_arrow(i + 1);
+            }
+            if self.changes_param(i) {
+                i += 1;
             }
             let is_reserved =
                 kind(i).is_keyword() && matches!(kind(i + 1), T::Colon | T::Comma | T::RParen);
@@ -42,6 +45,19 @@ impl Parser<'_> {
                 _ => return false,
             }
         }
+    }
+
+    /// Whether token `i` is the `mutating` of `(mutating x) => …`, which the checker reports, or the word of another language.
+    fn changes_param(&self, i: usize) -> bool {
+        let Some([word, name, ..]) = self.tokens.get(i..) else {
+            return false;
+        };
+        name.kind.is_name()
+            && match word.kind {
+                T::Mutating => true,
+                T::Ident => ["inout", "ref"].contains(&self.slice(word.span)),
+                _ => false,
+            }
     }
 
     /// Whether token `i` is the `->` of `(a) -> a + 1`, or the `:` of `(a: int): int => a + 1`.
@@ -158,6 +174,7 @@ impl Parser<'_> {
         let start = self.tok.span.start;
         let params = if self.at(T::LParen) {
             self.list("a parameter", |p| {
+                let is_mutating = p.param_changes();
                 let is_reserved =
                     p.tok.kind.is_keyword() && matches!(p.nth(1), T::Colon | T::Comma | T::RParen);
                 let name = match is_reserved {
@@ -170,7 +187,8 @@ impl Parser<'_> {
                 }
                 Some(Param {
                     is_out: false,
-                    is_mutating: false,
+                    is_kept: false,
+                    is_mutating,
                     name,
                     ty,
                     default: None,
@@ -182,6 +200,7 @@ impl Parser<'_> {
             self.declare(name, Case::Snake, "parameter");
             vec![Param {
                 is_out: false,
+                is_kept: false,
                 is_mutating: false,
                 name,
                 ty: None,
@@ -299,12 +318,52 @@ impl Parser<'_> {
 
     // Quantifiers.
 
+    /// `(k, v) in` behind `forall` or `exists`, as in a `for`.
+    pub(super) fn at_pair_of_names(&self) -> bool {
+        self.nth(1) == T::LParen
+            && self.nth(2).is_name()
+            && self.nth(3) == T::Comma
+            && self.nth(4).is_name()
+            && self.nth(5) == T::RParen
+            && self.nth(6) == T::In
+    }
+
+    /// Goes past `(k, v)`, after saying that it can't be taken apart here.
+    #[cold]
+    fn pair_of_names(&mut self, word: &str) {
+        let start = self.tok.span.start;
+        for _ in 0..5 {
+            self.bump();
+        }
+        let span = self.span_from(start);
+        self.report(
+            Diagnostic::error(
+                "syntax.expected",
+                span,
+                format!("`{word}` gives each item one name"),
+            )
+            .note(format!(
+                "`{word} k in map.keys {{ map[k] == 0 }}` goes through a map, and `{word} pair in pairs {{ pair.1 == 0 }}` through a list of pairs"
+            )),
+        );
+    }
+
     /// `forall a, b in e where c { e }`
     #[inline(never)]
     pub(super) fn quantifier(&mut self) -> Expr {
         let start = self.tok.span.start;
         let exists = self.at(T::Exists);
+        let takes_apart = self.at_pair_of_names();
         self.bump();
+        if takes_apart {
+            self.pair_of_names(if exists { "exists" } else { "forall" });
+            // What follows is read as with one name, and nothing more is said about it.
+            self.quantified(start, exists, Vec::new());
+            return Expr {
+                span: self.span_from(start),
+                ..self.missing_expr()
+            };
+        }
         let mut names = Vec::new();
         loop {
             if self.at(T::Underscore) {
@@ -321,6 +380,11 @@ impl Parser<'_> {
                 break;
             }
         }
+        self.quantified(start, exists, names)
+    }
+
+    /// The rest, from `in` on.
+    fn quantified(&mut self, start: u32, exists: bool, names: Vec<Ident>) -> Expr {
         let domain = if self.expect(T::In) {
             self.beside(|p| p.head(|p| p.expr_after("`in`")))
         } else {
@@ -366,6 +430,7 @@ fn lambda_params(expr: &Expr, out: &mut Vec<Param>) -> bool {
         ExprKind::Name(name) => {
             out.push(Param {
                 is_out: false,
+                is_kept: false,
                 is_mutating: false,
                 name: crate::ast::Ident {
                     name: *name,

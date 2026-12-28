@@ -101,8 +101,7 @@ component A {
   Button(on click )
 }
 ---
-(module (component A (view (call Button (() (on click block))))))
-2:19 error syntax.expected at `)`: expected `=>` or `{` and what to do, but found `)`
+(module (component A (view (call Button (() (on click))))))
 
 === handler with an arrow
 component A {
@@ -1016,6 +1015,18 @@ func f() {
 2:19 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
     fix (Likely): use braces
 2:33 error syntax.expected at ``: expected an expression, but the line ends
+
+=== a sign without anything behind it
+struct A {
+  func +
+  func -(
+}
+---
+(module (struct A (func +) (func -)))
+2:9 error syntax.expected at ``: expected `(` and the parameters, but the line ends
+3:9 error syntax.unclosed at `(`: this `(` is never closed
+    3:10 expected `)` here
+    fix (Likely): add `)`
 
 === a body that begins with a sign
 func f() { for (a,) ||=

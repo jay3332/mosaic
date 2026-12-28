@@ -37,6 +37,8 @@ export component App {
 
 `key book.id` says what makes an item this one and no other. If you remove the first book, the second moves up, and with the key Mosaic knows that it is still the same: its focus, its state and its motion go with it. Mosaic asks for a key when something could get lost without one. Take something that never changes, like a number that each book gets when it is added. The position is not good, because it changes when something is removed.
 
+A single view can have a key as well. `key book.id { Review(book: book) }` begins anew for each book, so that what was typed about one isn't there for the next.
+
 ## One of several
 
 `if` shows something or not. For more than two possibilities there is `match`, here with the filter of a list:

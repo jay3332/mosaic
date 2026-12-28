@@ -1,0 +1,180 @@
+# small prelude
+
+## the module that has a name
+component Note {
+  property day: Date
+  Button("Remove", on click => print("$day"))
+}
+>> name.unknown 2:17 `Date`: there is no type `Date` here
+>>   note: the module `std.time` exports it
+>>   fix (certain): import it from `std.time`: 1:1 `` -> `import std.time.{Date}\n\n`
+>> name.unknown 3:3 `Button`: there is no name `Button` here
+>>   note: the module `std.ui` exports it
+>>   fix (certain): import it from `std.ui`: 1:1 `` -> `import std.ui.{Button}\n\n`
+
+## all names of a file at once
+component Shop {
+  state day: Date? = none
+  Card {
+    DateField("Day", bind day)
+    Button("Buy", use Primary, on click => {})
+  }
+}
+>> name.unknown 2:14 `Date`: there is no type `Date` here
+>>   note: the module `std.time` exports it
+>>   fix (certain): import it from `std.time`: 1:1 `` -> `import std.time.{Date}\n\n`
+>> name.unknown 3:3 `Card`: there is no name `Card` here
+>>   note: the module `std.ui` exports it
+>>   fix (certain): import it from `std.ui`: 1:1 `` -> `import std.ui.{Card}\n\n`
+>> name.unknown 4:5 `DateField`: there is no name `DateField` here
+>>   note: the module `std.ui` exports it
+>>   fix (certain): import it from `std.ui`: 1:1 `` -> `import std.ui.{DateField}\n\n`
+>> name.unknown 5:5 `Button`: there is no name `Button` here
+>>   note: the module `std.ui` exports it
+>>   fix (certain): import it from `std.ui`: 1:1 `` -> `import std.ui.{Button}\n\n`
+
+## the module is imported as a whole
+import std.json
+
+func read(text: string) -> Result<int, JsonError> = json.decode<int>(text)
+>> name.unknown 3:40 `JsonError`: there is no type `JsonError` here
+>>   note: the module `std.json` exports it
+>>   fix (certain): write `json.JsonError`: 3:40 `` -> `json.`
+
+## a module that isn't imported
+func written(numbers: List<int>) -> string = json.encode(numbers)
+>> name.unknown 1:46 `json`: there is no name `json` here
+>>   note: `std.json` is a module, which can be imported
+>>   fix (certain): import `std.json`: 1:1 `` -> `import std.json\n\n`
+
+## a module without std before it
+import ui.{Button, Row}
+
+component Note { Row { Button("Remove", on click => {}) } }
+>> import.unknown_module 1:8 `ui`: there is no module `ui`
+>>   note: `Button` is in `std.ui`, `Row` is known without an import
+>>   fix (certain): import from `std.ui`: 1:1 `import ui.{Button, Row}` -> `import std.ui.{Button}`
+
+## modules of before
+import markdown
+import json
+
+component Note { property text: string; markdown.Markdown(json.encode(text)) }
+>> import.unknown_module 1:8 `markdown`: there is no module `markdown`
+>>   note: the one of the library is `std.markdown`
+>>   fix (certain): import `std.markdown`: 1:8 `markdown` -> `std.markdown`
+>> import.unknown_module 2:8 `json`: there is no module `json`
+>>   note: the one of the library is `std.json`
+>>   fix (certain): import `std.json`: 2:8 `json` -> `std.json`
+
+## names of modules of before
+import code.{parts}
+
+func count(text: string) -> int = parts(text, language: "mosaic").count
+>> import.unknown_module 1:8 `code`: there is no module `code`
+>>   note: the one of the library is `std.code`
+>>   fix (certain): import `std.code`: 1:8 `code` -> `std.code`
+
+## a document was a file
+import std.markdown.{File}
+
+struct Post { day: string }
+func title(post: File<Post>) -> string = post.title
+>> import.unknown_item 1:22 `File`: the module `std.markdown` has no item `File`
+>>   note: it is called `Document` now
+>>   fix (certain): import `Document`: 1:22 `File` -> `Document as File`
+
+## names of the library itself
+import std.{Button, Date, Row}
+
+component Note {
+  property day: Date
+  Row { Button("$day", on click => {}) }
+}
+>> import.unknown_item 1:8 `std`: `std` has no names of its own
+>>   note: `Button` is in `std.ui`, `Date` is in `std.time`, `Row` is known without an import
+>>   fix (certain): import from `std.time` and `std.ui`: 1:1 `import std.{Button, Date, Row}` -> `import std.time.{Date}\nimport std.ui.{Button}`
+
+## the library as a module
+import std
+>> import.unknown_module 1:8 `std`: `std` is all of the standard library, and has no names of its own
+>>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
+
+## a module that doesn't exist
+import std.math.{clamp}
+
+func within(x: float) -> float = clamp(x, 0.0, 1.0)
+>> import.unknown_module 1:8 `std.math`: the standard library has no module `math`
+>>   note: `clamp` is in `std.num`
+>>   fix (certain): import from `std.num`: 1:1 `import std.math.{clamp}` -> `import std.num.{clamp}`
+
+## a module with another name
+import std.math
+>> import.unknown_module 1:8 `std.math`: the standard library has no module `math`
+>>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
+>>   fix (likely): import `std.num`: 1:8 `std.math` -> `std.num`
+
+## a name of another module
+import std.ui.{Button, Point}
+
+func origin() -> Point = Point(0px, 0px)
+component Note { Button("${origin().x}", on click => {}) }
+>> import.unknown_item 1:24 `Point`: the module `std.ui` has no item `Point`
+>>   note: `Point` is in `std.drawing`
+>>   fix (certain): import it from `std.drawing`: 1:22 `, Point` -> ``, 1:30 `` -> `\nimport std.drawing.{Point}`
+
+## a name that needs no import
+import std.ui.{Button, Row}
+
+component Note { Row { Button("Remove", on click => {}) } }
+>> import.unknown_item 1:24 `Row`: the module `std.ui` has no item `Row`
+>>   note: `Row` is known without an import
+>>   fix (certain): remove `Row` from the import: 1:22 `, Row` -> ``
+
+## another name for what needs no import
+import std.ui.{Row as Line}
+
+component Note { Line { Text("Hi") } }
+>> import.unknown_item 1:16 `Row`: the module `std.ui` has no item `Row`
+>>   note: `Row` is known without an import
+>>   fix (certain): import it from `std.prelude`: 1:1 `import std.ui.{Row as Line}` -> `import std.prelude.{Row as Line}`
+
+## a name of its own in the place of a view
+import std.prelude.{Row as Line}
+
+component Row { Line { Text("Hi") } }
+component Note { Row() }
+
+## the prelude as it is anyway
+import std.prelude.{Row}
+
+component Note { Row { Text("Hi") } }
+>> warning import.unused 1:21 `Row`: `Row` is known without an import
+>>   fix (certain): remove the import: 1:1 `import std.prelude.{Row}…` -> ``
+
+## a service
+import std.http.{http, HttpError}
+
+component Note {
+  consume http
+  state text: string = ""
+  Text(text)
+  mount { text = (await http.get("https://example.com/a")).value?.body ?? "" }
+}
+
+func said(error: HttpError) -> string = error.message
+>> import.unknown_item 1:18 `http`: the module `std.http` has no item `http`
+>>   note: `http` is a service, found behind `consume` and `needs`
+>>   fix (certain): remove `http` from the import: 1:18 `http, ` -> ``
+
+## an item as a module
+import std.ui.Button
+
+component Note { Button("Remove", on click => {}) }
+>> syntax.import 1:15 `Button`: names from a module go in braces
+>>   fix (certain): add braces: 1:15 `` -> `{`, 1:21 `` -> `}`
+
+## something unused
+import std.ui.{Button, Primary}
+
+component Note { Button("Remove", use Primary, on click => {}) }

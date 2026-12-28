@@ -35,7 +35,7 @@ layout Rows(columns: int, room: px, is_even: bool, gap: px) {
     }
     var top = 0px
     for row in rows {
-      let height = row.enumerated().map(c => c.1.measure(width: widths[c.0]).height).max()
+      let height = row.enumerated().map((i, cell) => cell.measure(width: widths[i]).height).max()
       var left = 0px
       for (i, cell) in row.enumerated() {
         cell.place(x: left, y: top, width: widths[i], height: height)
@@ -59,7 +59,8 @@ export component Table {
   computed columns = max(head.count, rows.map(r => r.count).max())
   computed is_small = window.width < tablet
   /// The name that a row is about stays in one line.
-  computed cells = rows.map(row => row.enumerated().map(c => if c.0 == 0 { unbroken(c.1) } else { c.1 }))
+  computed cells =
+    rows.map(row => row.enumerated().map((i, cell) => if i == 0 { unbroken(cell) } else { cell }))
 
   if is_long && is_small {
     Entries(head: head, rows: rows, width: .fill)

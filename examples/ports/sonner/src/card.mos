@@ -78,7 +78,7 @@ export component ToastCard {
           item: item,
           settings: settings,
           contents: place.contents,
-          on measured(height) => measured(height),
+          on measured,
           on close => toast.remove(item.id, .dismissed),
           on answer => toast.remove(item.id, .answered),
         )
@@ -120,7 +120,7 @@ export component ToastCard {
         hold(false)
         if !swiping { return }
         swiping = false
-        if d.phase is .ended && swipe.leaves(settings.sides, time: clock.now().since(touched)) {
+        if d.phase is .ended && swipe.leaves(settings.sides, time: clock.now() - touched) {
           // It goes on from where it is, so it keeps its swipe.
           toast.remove(item.id, .dismissed)
         } else {

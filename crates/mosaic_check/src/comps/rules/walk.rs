@@ -3,13 +3,14 @@
 use std::cell::Cell;
 
 use mosaic_abi::PropId;
-use mosaic_ir::visit::each_expr;
+use mosaic_ir::visit::{Visitor, each_expr, read};
 use mosaic_ir::{
-    Attr, BlockId, Code, CompUse, Component, Expr, ExprKind, FuncBody, FuncId, Node, Program,
-    Provided, Rule, Ty, TyId, View,
+    Attr, BlockId, Code, CompId, CompUse, Component, Expr, ExprKind, FuncBody, FuncId, Node,
+    Program, Provided, Rule, Ty, TyId, View,
 };
 
 use crate::hash::Set;
+use crate::services::Need;
 
 /// Calls `f` for the blocks that a view shows, and with whether that is certain.
 pub(crate) fn blocks_of(view: &View, f: &mut dyn FnMut(BlockId, bool)) {
@@ -28,6 +29,91 @@ pub(crate) fn blocks_of(view: &View, f: &mut dyn FnMut(BlockId, bool)) {
         View::ProvideContext { body, .. } | View::ProvideService { body, .. } => f(*body, true),
         View::Node(_) | View::Comp(_) | View::Slot { .. } => {}
     }
+}
+
+/// A view or an expression.
+pub(crate) enum Part<'p> {
+    View(&'p View),
+    Expr(&'p Expr),
+}
+
+/// Calls `f` for everything that is written in a block: the views and expressions in it, in the blocks inside, and in the lambdas and handlers
+/// there. A function that is only called there isn't one of them.
+pub(crate) fn each_in_block(
+    program: &Program,
+    comp: CompId,
+    block: BlockId,
+    f: &mut dyn FnMut(Part<'_>),
+) {
+    struct Written<'p, 'f> {
+        program: &'p Program,
+        comp: CompId,
+        blocks: Set<BlockId>,
+        funcs: Set<FuncId>,
+        f: &'f mut dyn FnMut(Part<'_>),
+    }
+    impl Visitor for Written<'_, '_> {
+        fn expr(&mut self, e: &Expr) {
+            (self.f)(Part::Expr(e));
+            read::walk_expr(self, e);
+        }
+        fn view(&mut self, block: BlockId, view: &View) {
+            (self.f)(Part::View(view));
+            read::walk_view(self, block, view);
+        }
+        fn block_id(&mut self, id: &BlockId) {
+            if !self.blocks.insert(*id) {
+                return;
+            }
+            let program = self.program;
+            let comp = &program.comps[self.comp];
+            let block = &comp.blocks[*id];
+            for cell in &block.lets {
+                self.cell_decl(&comp.cells[*cell]);
+            }
+            for view in &block.views {
+                self.view(*id, view);
+            }
+        }
+        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
+            let program = self.program;
+            let func = &program.funcs[*id];
+            let is_here = func.owner.is_some_and(|(comp, _)| comp == self.comp);
+            let mut named = program.comps[self.comp].funcs.iter();
+            if is_here && named.all(|(_, func)| func != id) && self.funcs.insert(*id) {
+                self.func(func);
+            }
+        }
+    }
+    let mut written = Written {
+        program,
+        comp,
+        blocks: Set::default(),
+        funcs: Set::default(),
+        f,
+    };
+    written.block_id(&block);
+}
+
+/// What a component provides, with the blocks that have it.
+pub(crate) fn provides_of(comp: &Component) -> Vec<(Need, BlockId)> {
+    fn look(view: &View, found: &mut Vec<(Need, BlockId)>) {
+        match view {
+            View::ProvideContext { context, body, .. } => {
+                found.push((Need::Context(*context), *body));
+            }
+            View::ProvideService { service, body, .. } => {
+                found.push((Need::Service(*service), *body));
+            }
+            View::Node(node) => node.children.iter().for_each(|child| look(child, found)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for view in comp.blocks.iter().flat_map(|block| &block.views) {
+        look(view, &mut found);
+    }
+    found
 }
 
 /// How often to follow components into those that they show as their root. Where each has two ways to the next one, the ways

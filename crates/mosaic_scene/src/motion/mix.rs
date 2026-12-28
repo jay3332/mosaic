@@ -192,7 +192,7 @@ pub(super) fn limit(prop: PropId, v: f32) -> f32 {
     use PropId as P;
     match prop {
         P::Opacity => v.clamp(0.0, 1.0),
-        P::OffsetX | P::OffsetY | P::Scale | P::Rotate => v,
+        P::OffsetX | P::OffsetY | P::OffsetXPart | P::OffsetYPart | P::Scale | P::Rotate => v,
         _ => v.max(0.0),
     }
 }

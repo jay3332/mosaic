@@ -1321,6 +1321,12 @@ impl Parser<'_> {
             let message = "a sign `+` is not needed";
             let diagnostic = Diagnostic::error("syntax.operator", span, message);
             (diagnostic, FixStatus::Certain)
+        } else if sign == T::Amp {
+            let message =
+                "`&` stands only in front of a variable, or a part of one, that a call may change";
+            let diagnostic = Diagnostic::error("syntax.reference", span, message);
+            let note = "there are no references: values are passed and stored without a sign";
+            (diagnostic.note(note), FixStatus::Likely)
         } else {
             let message = "there are no references or pointers";
             let diagnostic = Diagnostic::error("syntax.reference", span, message);
@@ -1365,6 +1371,14 @@ impl Parser<'_> {
     /// `$name` outside a string, or `@`.
     #[cold]
     pub(in super::super) fn sigil(&mut self) -> Expr {
+        if self.at(T::AtSign) && self.is_annotation() {
+            self.misplaced_annotation();
+            if is_closer(self.tok.kind) {
+                self.hush();
+                return self.missing_expr();
+            }
+            return self.primary_again();
+        }
         let span = self.tok.span;
         let dollar = self.at(T::Dollar);
         let mut diagnostic = Diagnostic::error(
@@ -1395,6 +1409,7 @@ impl Parser<'_> {
 fn plain_param(name: Ident) -> Param {
     Param {
         is_out: false,
+        is_kept: false,
         is_mutating: false,
         name,
         ty: None,

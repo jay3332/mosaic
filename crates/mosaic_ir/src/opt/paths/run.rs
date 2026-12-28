@@ -238,6 +238,12 @@ impl Run<'_, '_> {
                                 item(self, value)?;
                             }
                         }
+                        (Each::Position, value) => {
+                            let count = value.items().ok_or(unknown)?.len();
+                            for at in 0..count {
+                                item(self, Value::Int(at as i128))?;
+                            }
+                        }
                         (Each::Number { exclusive }, Value::Parts(ends)) => {
                             let [Value::Int(start), Value::Int(end)] = ends[..] else {
                                 return Err(unknown);

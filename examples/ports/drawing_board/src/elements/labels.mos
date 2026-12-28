@@ -55,7 +55,7 @@ export func placed_in(container: Element, label: Element) -> Element {
   let x = corner.x + shift(label.words.across, space.x - label.width)
   let y = corner.y + shift(label.words.down, space.y - label.height)
   let half = Vec(label.width / 2.0, label.height / 2.0)
-  let middle = Vec(x, y).plus(half).turned(corner.plus(space.times(0.5)), container.angle).minus(half)
+  let middle = (Vec(x, y) + half).turned(corner + space / 2.0, container.angle) - half
   return label.with(x: middle.x, y: middle.y, angle: container.angle)
 }
 

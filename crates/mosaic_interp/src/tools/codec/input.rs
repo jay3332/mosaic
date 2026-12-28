@@ -65,6 +65,12 @@ pub(super) fn input(input: &Input) -> Json {
             key.command.into(),
             (&*key.base).into(),
         ]),
+        Input::KeyUp { time, key } => list([
+            "key_up".into(),
+            num(*time),
+            key_number(key.named),
+            (&*key.base).into(),
+        ]),
         Input::Text(text) => texts("text", text),
         Input::Compose {
             text,
@@ -90,6 +96,7 @@ pub(super) fn input(input: &Input) -> Json {
         ]),
         Input::Select(from, to) => list(["select".into(), (*from).into(), (*to).into()]),
         Input::WindowFocus(has) => list(["window_focus".into(), (*has).into()]),
+        Input::WindowShown(is) => list(["window_shown".into(), (*is).into()]),
         Input::Resize {
             size,
             scale,
@@ -160,6 +167,14 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
                 base: text(base)?,
             },
         },
+        ("key_up", [time, named, base]) => Input::KeyUp {
+            time: read_num(time)?,
+            key: Key {
+                named: read_place(&KEYS, named)?,
+                base: text(base)?,
+                ..Key::default()
+            },
+        },
         ("text", [typed]) => Input::Text(text(typed)?),
         ("compose", [typed, over, selection]) => {
             let part = |part: &Json| match part.as_arr() {
@@ -179,6 +194,7 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
         },
         ("select", [from, to]) => Input::Select(read_count(from)?, read_count(to)?),
         ("window_focus", [has]) => Input::WindowFocus(has.as_bool()?),
+        ("window_shown", [is]) => Input::WindowShown(is.as_bool()?),
         ("resize", [size, scale, insets]) => Input::Resize {
             size: read_size(size)?,
             scale: read_small(scale)?,

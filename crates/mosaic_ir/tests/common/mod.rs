@@ -128,10 +128,7 @@ pub fn sample() -> Sample {
         )
     });
     let list_t = b.list(t0);
-    let bound = GenericParam {
-        name: "T".into(),
-        bounds: vec![(describable, vec![])],
-    };
+    let bound = GenericParam::written("T".into(), vec![(describable, vec![])]);
     let join = b.intrinsic(
         "list.join",
         &[("self", strings), ("separator", T::STR)],
@@ -306,6 +303,7 @@ pub fn sample() -> Sample {
     b.program.services.push(Service {
         name: "clock".into(),
         span: s,
+        is_library: true,
         methods: vec![ticks, sleep],
         cells: vec![("paused".into(), T::BOOL)],
         default: Some(clock_comp),
@@ -757,8 +755,13 @@ pub fn sample() -> Sample {
             args: vec![("title".into(), string("Demo"))],
         }],
         routes: vec![],
+        files: vec![],
+        own_answer: None,
+        site: None,
         provides: vec![],
+        contexts: vec![],
         on_stop: None,
+        is_command: false,
         span: s,
     });
     for comp in b.program.comps.iter_mut() {

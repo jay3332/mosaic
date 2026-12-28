@@ -30,7 +30,6 @@ const main_mean = values => {
 };
 
 const zero = () => 0;
-const adding = (self, other) => self + other;
 const compare = (self, other) => {
   if (self < other) return 0;
   else if (self > other) return 2;
@@ -38,6 +37,7 @@ const compare = (self, other) => {
 };
 const repeated = (self, times) => filled(times, self).join('');
 const pad_start = (self, width, with2) => repeated(String.fromCodePoint(with2), max(sub(width, count(self)), 0)) + self;
+const t = (t, t2) => t + t2;
 
 const min = (a, b) => {
   const t = compare(b, a);
@@ -60,6 +60,6 @@ const fold = (self, start, combine) => {
   return out;
 };
 
-const lambda = (a, b) => adding(a, b);
+const lambda = (a, b) => t(a, b);
 
 export { main_gcd, main_squares, main_hash, main_big, main_price, main_mean };

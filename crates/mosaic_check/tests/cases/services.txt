@@ -79,6 +79,9 @@ component Pay {
     provide payments = FakePayments() { "d" }
   }
 }
+>> warning provide.outer 23:68 `payments.charge(3)`: `payments` here isn't the one that this block provides
+>>   note: a component doesn't see what it provides itself, only the components inside do
+>>   note: put what is inside into a component of its own, which consumes it
 >> warning statement.lost_error 23:68 `payments.charge(3)`: this gives a `Result<string, PayError>`, and nothing looks at whether it has failed
 >>   note: `let _ = await …` says that it doesn't matter
 >>   fix (likely): say what happens then: 23:68 `` -> `if let .error(e) = await `, 23:86 `` -> ` { … }`
@@ -1228,3 +1231,65 @@ service b {
 >> service.cycle 2:11 `b`: `a` can't be made, because it needs itself
 >>   note: `a` uses `b`, which uses `a`
 >>   note: a service gets all others that it uses before it begins, so one of them has to do without
+
+## values that `storage` keeps
+component Shelf {
+  consume storage
+  state books = storage.load("books") ?? []
+  Text("${books.count}")
+}
+
+func keep(ask: (int) -> int) needs { storage } { storage.save("ask", ask) }
+
+component Table {
+  consume storage
+  state size: int = storage.load("size") ?? 3
+  watch size { storage.save("size", size) }
+  Button(on click => size += 1) { "$size" }
+}
+>> type.unknown 3:25 `load`: nothing in this call says what `T` is
+>>   note: a value with a type for `T` does, or a type for the result: `let x: … = …`
+>> generic.bound 7:58 `save`: `save` needs a type with the trait `Codable` for `T`, and `(int) -> int` doesn't have it
+>>   note: a type has `Codable` when all its parts do; functions, views and handles don't
+
+## a value of a service, below what the same component provides
+service store { state name = "" }
+service Fixed for store { state name = "x" }
+component Page {
+  consume store
+  Column {
+    provide store = Fixed() {
+      Text(store.name)
+      "${store.name}"
+    }
+  }
+}
+>> warning provide.outer 7:18 `name`: `store` here isn't the one that this block provides
+>>   note: a component doesn't see what it provides itself, only the components inside do
+>>   note: put what is inside into a component of its own, which consumes it
+
+## what belongs to a service, called on what implements it
+test "keeps" {
+  let kept = TestStorage()
+  kept.save("n", 5)
+  expect kept.load<int>("n") == 5
+}
+>> type.unknown_member 3:8 `save`: `TestStorage` has no member `save`
+>>   note: `storage.save` belongs to the service and not to what implements it: components that get this one from a `with` can call it
+>> type.unknown_member 4:15 `load`: `TestStorage` has no member `load`
+>>   note: `storage.load` belongs to the service and not to what implements it: components that get this one from a `with` can call it
+
+## a default that does nothing says nothing about the others
+service sounds {
+  func play(name: string) { }
+  func next() -> int needs { } { return 1 }
+  func count() -> int { return 1 }
+}
+component App {
+  consume sounds
+  computed a = sounds.next()
+  computed b = sounds.count()
+  Column(on click { sounds.play("click"); sounds.next() }, label: "Play") { "$a $b" }
+}
+>> effect.not_pure 8:23 `next`: `sounds.next` has effects, so it can't be called in pure code
+>>   note: a `state` can keep the result, set by `mount`, `watch` or a handler

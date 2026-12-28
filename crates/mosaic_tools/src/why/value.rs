@@ -11,6 +11,9 @@ pub(crate) fn written(prop: PropId, value: &Value) -> String {
     match value {
         Value::Unset => "none".to_owned(),
         Value::F32(number) if number.is_nan() => "none".to_owned(),
+        Value::F32(part) if matches!(prop, PropId::OffsetXPart | PropId::OffsetYPart) => {
+            number_of(*part * 100.0) + "%"
+        }
         Value::F32(number) => {
             let text = number_of(*number);
             text + if is_length(prop) { "px" } else { "" }

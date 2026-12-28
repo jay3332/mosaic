@@ -1,0 +1,52 @@
+//! Structs whose small fields lie in gaps between large ones, in everything that goes through their fields.
+
+enum Kind { case small, case large(bool, float, bool) }
+
+struct Mixed {
+  first: bool
+  number: float
+  second: bool
+  name: string
+  kind: Kind
+  letter: char?
+  count: uint8
+  third: bool
+}
+
+struct Around { on: bool, inner: Mixed, off: bool, pair: (bool, float, bool) }
+
+func mixed(n: int) -> Mixed = Mixed(
+  first: n % 2 == 0, number: float(n) / 2, second: n % 3 == 0, name: "n$n", kind: if n > 2 { .large(true, 1.5, n == 4) } else { .small },
+  letter: if n == 3 { none } else { 'x' }, count: uint8.from(n) ?? 0, third: n > 1
+)
+
+func text(m: Mixed) -> string {
+  let kind = match m.kind {
+    case .small => "small"
+    case .large(a, b, c) => "large $a $b $c"
+  }
+  return "${m.first} ${m.number} ${m.second} ${m.name} $kind ${m.letter ?? '-'} ${int(m.count)} ${m.third}"
+}
+
+test "fields keep their values" {
+  var all = (0..<6).map(mixed)
+  for m in all { print(text(m)) }
+  let before = all
+  all[2].second = true
+  all[2].name += "!"
+  all[4].count = 200
+  print("${text(all[2])} / ${text(before[2])}")
+  print("${int(all[4].count)} ${all == before} ${all[1] == before[1]}")
+  print("${all.map(m => m.number).sum()}")
+}
+
+test "structs in structs, tuples and maps" {
+  var around = Around(on: true, inner: mixed(3), off: false, pair: (true, 2.5, false))
+  let same = around
+  around.inner.third = false
+  around.pair.1 = 4
+  print("${text(around.inner)} ${around.pair.0} ${around.pair.1} ${around.pair.2} ${around.on} ${around.off}")
+  print("${same == around} ${text(same.inner)}")
+  let named: Map<string, Around> = ["a": around, "b": same]
+  print("${named["a"]?.inner.third ?? true} ${named["b"]?.inner.third ?? false}")
+}

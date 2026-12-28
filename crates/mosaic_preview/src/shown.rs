@@ -67,6 +67,8 @@ struct Pane {
     is_another: bool,
     /// The keyboard is elsewhere.
     is_away: bool,
+    /// Nobody can see it: it is minimized, or the program is in the background.
+    is_hidden: bool,
 }
 
 impl Shown {
@@ -176,7 +178,8 @@ impl Shown {
         self.has_other_windows = true;
         self.at = 0;
         self.each(|shown| {
-            let (resize, is_away) = (shown.pane().resize.clone(), shown.pane().is_away);
+            let pane = shown.pane();
+            let (resize, is_away, is_hidden) = (pane.resize.clone(), pane.is_away, pane.is_hidden);
             let Some(program) = &mut shown.program else {
                 return;
             };
@@ -185,6 +188,9 @@ impl Shown {
             }
             if is_away {
                 program.input(Input::WindowFocus(false));
+            }
+            if is_hidden {
+                program.input(Input::WindowShown(false));
             }
         });
         if let (Some(live), Some(program)) = (&mut self.live, &mut self.program) {
@@ -371,12 +377,20 @@ impl Shown {
     /// Something happened to the window. Gives whether that was something for the program.
     pub fn event(&mut self, event: Event, now: f64) -> bool {
         if let Event::Focus(on) = &event {
+            if *on {
+                // Only one window can have it.
+                self.panes.iter_mut().for_each(|pane| pane.is_away = true);
+            }
             self.pane_mut().is_away = !on;
         }
         let is_used = match event {
             Event::Resized(metrics) => {
                 self.input(crate::keys::resize(&metrics), now);
                 true
+            }
+            Event::State(state) => {
+                self.input(Input::WindowShown(!state.hidden || state.covered), now);
+                false
             }
             event => {
                 let is_press = matches!(&event, Event::Pointer(pointer) if pointer.phase == PointerPhase::Down);
@@ -399,6 +413,12 @@ impl Shown {
             if self.pane().over.is_some() && self.pane().columns != self.columns_now() {
                 self.cover_window(now);
             }
+            true
+        } else if let Input::WindowShown(on) = input {
+            self.pane_mut().is_hidden = !on;
+            // Also for the program below something that lies over it.
+            self.both()
+                .for_each(|one| _ = one.input(Input::WindowShown(on)));
             true
         } else {
             let is_press = matches!(

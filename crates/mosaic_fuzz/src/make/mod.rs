@@ -5,11 +5,13 @@
 //! and there a type is written. `main` is written one statement after the other, and each is run at
 //! once, so that most programs go on to their end.
 
+pub mod belong;
 pub mod calls;
 pub mod containers;
 pub mod declare;
 pub mod expr;
 pub mod items;
+pub mod lent;
 pub mod library;
 pub mod named;
 pub mod nested;
@@ -124,6 +126,8 @@ features! {
     generics,
     /// Traits.
     traits,
+    /// Traits with types and constants, traits above traits, and generic code that uses them. They bring their own structs.
+    members,
     /// Refinement types.
     refinements,
     /// Lambdas and the functions that take them.
@@ -145,6 +149,10 @@ features! {
     colors,
     /// Quantifiers.
     quantifiers,
+    /// Parts of lists, `xs[a..<b]`, also as places.
+    parts,
+    /// `mutating` parameters.
+    lent,
     /// The functions that show the order of steps belong to a service that counts them, instead of
     /// being plain ones.
     counting,
@@ -162,6 +170,8 @@ features! {
     bindings,
     /// `watch`.
     watches,
+    /// Handlers for keys, with conditions.
+    keys,
     /// Styles, themes, motion and layers. Nothing that is printed depends on them.
     looks,
     /// Layout, themes, layers, focus, gestures and more whose behavior isn't predicted here. Four
@@ -265,6 +275,8 @@ pub struct Gen {
     pub(crate) consts: Vec<(Id, Type)>,
     /// Functions of the module that can be called.
     pub(crate) callable: Vec<usize>,
+    /// Those that change some of their parameters, which only statements call.
+    pub(crate) lending: Vec<usize>,
     pub(crate) trace: Option<Trace>,
     /// Whether the code may call what prints.
     pub(crate) effects: bool,
@@ -287,6 +299,14 @@ pub struct Gen {
     pub(crate) used_names: std::collections::HashSet<String>,
     /// The function `same<T>(value: T) -> T`, once it is needed.
     pub(crate) same: Option<usize>,
+    /// Traits with types or constants.
+    pub(crate) families: Vec<usize>,
+    /// Functions of the module for types with these traits.
+    pub(crate) open_funcs: Vec<usize>,
+    /// Types that only the code that is written knows by their names, and that have such a trait.
+    pub(crate) open_types: Vec<Type>,
+    /// The implementation that isn't finished. Its functions can't be called yet.
+    pub(crate) unfinished: Option<usize>,
 }
 
 /// Writes a program without an interface that does more than run it.
@@ -339,6 +359,7 @@ impl Gen {
             scopes: vec![Vec::new()],
             consts: Vec::new(),
             callable: Vec::new(),
+            lending: Vec::new(),
             trace: None,
             effects: false,
             result: None,
@@ -352,6 +373,10 @@ impl Gen {
             cell_types: Vec::new(),
             used_names: std::collections::HashSet::new(),
             same: None,
+            families: Vec::new(),
+            open_funcs: Vec::new(),
+            open_types: Vec::new(),
+            unfinished: None,
         };
         g.learn();
         g

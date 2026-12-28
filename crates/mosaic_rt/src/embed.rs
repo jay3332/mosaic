@@ -170,6 +170,8 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
             can_hover: appearance.can_hover,
             fonts: 0,
             storage_problem: rt.storage_problem as u8,
+            visible: true,
+            active: true,
         }
     });
     let place = turns::open_with(
@@ -574,7 +576,12 @@ extern "C" fn mosaic_scroll(
 unsafe extern "C" fn mosaic_key(item: *mut Item, key: *const c_char) -> bool {
     // SAFETY: the caller promises that it is a text.
     let key = unsafe { text_of(key) }.and_then(|name| crate::front::key_called(name).ok());
-    key.is_some_and(|key| input(item, |time| Input::Key { time, key }))
+    key.is_some_and(|key| {
+        let up = key.clone();
+        let is_used = input(item, |time| Input::Key { time, key });
+        input(item, |time| Input::KeyUp { time, key: up });
+        is_used
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -587,6 +594,11 @@ unsafe extern "C" fn mosaic_type(item: *mut Item, text: *const c_char) -> bool {
 #[unsafe(no_mangle)]
 extern "C" fn mosaic_focus(item: *mut Item, has_focus: bool) {
     input(item, |_| Input::WindowFocus(has_focus));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_visible(item: *mut Item, is_visible: bool) {
+    input(item, |_| Input::WindowShown(is_visible));
 }
 
 #[unsafe(no_mangle)]

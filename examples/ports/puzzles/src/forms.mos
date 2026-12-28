@@ -22,7 +22,7 @@ component SettingFields {
           value: value,
           input: .decimal,
           on change(value) => set(i, setting.with(value: .text(value))),
-          on submit => submit(),
+          on submit,
         )
         case flag(is_on) => Switch(
           label: setting.name,
@@ -65,7 +65,7 @@ export component SettingsDialog {
     if problem == none { accept(draft) }
   }
 
-  Dialog(title: title, on close => close(), actions: Button(use Primary, on click => finish()) { action }) {
+  Dialog(title: title, on close, actions: Button(use Primary, on click => finish()) { action }) {
     SettingFields(settings: draft, on change(next) => edit(next), on submit => finish())
     if let text = problem { Callout(text, tone: .danger, live: .assertive) }
   }
@@ -117,7 +117,7 @@ export component IdDialog {
 
   Dialog(
     title: "This puzzle as text",
-    on close => close(),
+    on close,
     actions: Row(gap: space.sm) {
       Button(icon: .copy, on click => copy()) { "Copy" }
       Button(use Primary, on click => finish()) { "Open" }

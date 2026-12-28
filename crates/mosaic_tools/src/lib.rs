@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub mod answer;
+pub mod audit;
 #[cfg(not(target_family = "wasm"))]
 pub mod bind;
 #[cfg(not(target_family = "wasm"))]

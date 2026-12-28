@@ -1,0 +1,34 @@
+// Arrow keys went through a focus group by `tab_index`, and in a page by the order of the tree.
+
+component App {
+  Column {
+    TextField(label: "Open", value: "", on change(x) => print(x))
+    Column(focus_group: .both) {
+      Box(height: 24px, focusable: true, on focus => print("a"))
+      Box(height: 24px, focusable: true, tab_index: 3, on focus => print("b"))
+      Box(height: 24px, focusable: true, on focus => print("c"))
+    }
+    Box(height: 24px, focusable: true, on focus => print("d"))
+  }
+}
+test "script" {
+  let view = render App()
+  view.find(.text_field, "Open").focus()
+  view.press(.tab)
+  view.press(.up)
+  view.press(.up)
+  view.press(.up)
+  view.press(.down)
+  view.press(.tab)
+  view.press(.tab)
+  view.press(.tab)
+}
+
+// prints "a"
+// prints "c"
+// prints "b"
+// prints "a"
+// prints "b"
+// prints "d"
+// prints "b"
+// ends

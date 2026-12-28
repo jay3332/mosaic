@@ -13,7 +13,7 @@ func pull(board: Board, ids: List<string>, by: Stretch, x: float, y: float) -> B
   let box = board.bounds_of(ids.compact_map(id => board.get(id)))
   let side = by.handle.side
   let from = Vec(box.center.x + side.0 * box.width / 2.0, box.center.y + side.1 * box.height / 2.0)
-  return board.stretched(ids, from.plus(Vec(x, y)), by) ?? board
+  return board.stretched(ids, from + Vec(x, y), by) ?? board
 }
 
 func box_after(by: Stretch, x: float, y: float) -> Bounds {
@@ -111,13 +111,13 @@ test "a line keeps the corner that isn't pulled" {
     let board = Board.of([turned])
     let box = board.frame(turned)
     let corner = Vec(box.right, box.bottom).turned(box.center, angle)
-    let next = board.stretched(["l"], corner.plus(Vec(35.0, 20.0)), Stretch(.bottom_right)) ?? board
+    let next = board.stretched(["l"], corner + Vec(35.0, 20.0), Stretch(.bottom_right)) ?? board
     let after = next.get("l") ?? line
     let now = next.frame(after)
     expect now.width > box.width
     let old = Vec(box.left, box.top).turned(box.center, angle)
     expect Vec(now.left, now.top).turned(now.center, angle).distance(old) < 0.001
-    expect Vec(now.right, now.bottom).turned(now.center, angle).distance(corner.plus(Vec(35.0, 20.0))) < 0.001
+    expect Vec(now.right, now.bottom).turned(now.center, angle).distance(corner + Vec(35.0, 20.0)) < 0.001
   }
 }
 

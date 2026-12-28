@@ -317,7 +317,7 @@ extern c "words.h" link "words" {
   func a(words: Map<string, int>)
   func b(kind: Kind)
   func c(own: Own)
-  func d(run: () -> void)
+  func d(run: async () -> void)
   func e(foreign: Foreign)
   func f(texts: List<string>)
   func g() -> List<int>
@@ -339,11 +339,11 @@ extern c "words.h" link "words" {
 >> extern.type 24:17 `Map<string, int>`: C can't be given a `Map<string, int>`
 >>   note: C has no map that is the same as this one
 >> extern.type 25:16 `Kind`: C can't be given a `Kind`
->>   note: C has nothing that corresponds to an enum of Mosaic
+>>   note: C only knows the enums that are declared in this `extern` block: `enum answer = "int" { case ok = "SQLITE_OK" }`
 >> extern.type 26:15 `Own`: C can't be given an `Own`
 >>   note: C only knows the structs that are declared in this `extern` block
->> extern.type 27:15 `() -> void`: C can't be given a `() -> void`
->>   note: C can't call functions of a Mosaic program
+>> extern.type 27:15 `async () -> void`: C can't be given an `async () -> void`
+>>   note: nothing in C waits for an `async` function
 >> extern.type 28:19 `Foreign`: C can't be given a `Foreign`
 >>   note: it is a handle of a library for JavaScript
 >> extern.type 29:17 `List<string>`: C can't be given a `List<string>`
@@ -355,7 +355,7 @@ extern c "words.h" link "words" {
 >> extern.type 32:16 `(int, int)`: C can't be given a `(int, int)`
 >>   note: C has no tuples; a struct in this block gives the parts names
 >> extern.type 33:15 `Result<int, string>`: C can't give a `Result<int, string>` to a program
->>   note: C has nothing that corresponds to an enum of Mosaic
+>>   note: C has no `Result`: take the number that says what went wrong, and make one of it in a function around this
 >> extern.type 34:15 `Set<int>`: C can't be given a `Set<int>`
 >>   note: C has no set that is the same as this one
 >> extern.type 35:16 `View`: C can't be given a `View`
@@ -671,6 +671,147 @@ func elsewhere() {}
 >>   note: the function takes one `E` and nothing else; it is called when nobody has the handle any more
 >> extern.close 8:17 `LIMIT`: `LIMIT` is a constant, and a handle is closed by a function
 
+## what ends a call
+
+extern c "a.h" {
+  type A close: close_a cancel: stop_a
+  type B cancel: missing
+  type C cancel: stop_a
+  type D cancel: ask_d
+  type E cancel: later_e
+  type F close: close_f cancel: close_f
+  type G cancel: LIMIT
+
+  const LIMIT: int
+  func close_a(a: A)
+  func stop_a(a: A)
+  func ask_d(d: D) -> int
+  async func later_e(e: E)
+  func close_f(f: F)
+}
+
+extern js "b" version "1" {
+  type H cancel: stop_h
+  func stop_h(h: H)
+}
+
+func calls(a: A) {
+  stop_a(a)
+  close_a(a)
+}
+
+func hands_on() -> (A) -> void needs {} = stop_a
+>> extern.cancel 4:18 `missing`: this block has no function `missing`
+>>   note: declare it next to the type: `func missing(value: B)`
+>> extern.cancel 5:18 `stop_a`: `stop_a` can't end calls with a `C`: it must have this handle as its only parameter, and give nothing
+>>   13:8 `stop_a`: declared here
+>>   note: it is called from another thread, while a call with the handle runs whose result nobody wants any more
+>> extern.cancel 6:18 `ask_d`: `ask_d` can't end calls with a `D`: it must have this handle as its only parameter, and give nothing
+>>   14:8 `ask_d`: declared here
+>>   note: it is called from another thread, while a call with the handle runs whose result nobody wants any more
+>> extern.cancel 7:18 `later_e`: `later_e` can't end calls with an `E`: it must have this handle as its only parameter, and give nothing
+>>   15:14 `later_e`: declared here
+>>   note: it is called from another thread, while a call with the handle runs whose result nobody wants any more
+>> extern.cancel 8:33 `close_f`: `close_f` closes the handle, and the call that it should end still has it
+>> extern.cancel 9:18 `LIMIT`: `LIMIT` is a constant, and a function ends calls
+>> extern.cancel 20:18 `stop_h`: only calls of C and Rust run beside the program, and this block is for JavaScript
+>> extern.cancel 25:3 `stop_a`: only a cancel calls `stop_a`: nothing runs here that it could end
+>>   note: cancel the task that waits for the call
+>> effect.not_pure 26:3 `close_a`: `close_a` has effects, so it can't be called in pure code
+>>   note: functions are pure unless they say otherwise, and `calls` doesn't
+>>   fix (likely): let `calls` have effects: 24:17 `` -> ` needs { }`
+>> extern.cancel 29:43 `stop_a`: only a cancel calls `stop_a`: nothing runs here that it could end
+>>   note: cancel the task that waits for the call
+
+## what C keeps
+
+extern c "a.h" {
+  type A close: close_a
+  struct Both { a: A?, count: int }
+  enum Kind = "int" { case one = "ONE" }
+
+  func close_a(a: A)
+  func text(keep words: string) -> A
+  func maybe(keep words: string?, out a: A?) -> int
+  func bytes(keep data: Bytes, a: A)
+  func numbers(keep data: List<float32>) -> Both
+  func hook(a: A, keep run: (string?, int, Bytes, A, A?, Kind, Kind?) -> void)
+
+  func no_handle(keep words: string, size: int) -> int
+  func number(keep size: int, a: A)
+  func handle(keep other: A) -> A
+  func missing(keep other: A?) -> A
+}
+
+extern js "b" version "1" {
+  type B
+  func listen(keep run: () -> void) -> B
+}
+
+func own(keep words: string) -> int = words.count
+>> extern.keep 14:18 `keep`: nothing says how long `words` is needed: the call has no handle
+>>   note: it is held until the handle is closed that the call gives, or else the first one that it gets. A function that needs memory for ever can get it from C, in `sources`
+>> extern.keep 15:15 `keep`: an `int` is no memory that C could go on using
+>>   note: `keep` is for texts, `Bytes`, lists of numbers and functions
+>> extern.keep 16:15 `keep`: an `A` is no memory that C could go on using
+>>   note: a handle that a call gives keeps those open that the call was given, without a word for it
+>> extern.keep 17:16 `keep`: an `A?` is no memory that C could go on using
+>>   note: a handle that a call gives keeps those open that the call was given, without a word for it
+>> extern.keep 22:15 `keep`: only C needs this, and the function is written in JavaScript
+>>   note: the other languages know by themselves what they go on using
+>>   fix (likely): remove `keep`: 22:15 `keep ` -> ``
+>> extern.keep 25:10 `keep`: `keep` is for functions of C that go on using what they get, in an `extern c` block
+>>   note: in a program, every value is there for as long as something uses it
+>>   fix (likely): remove `keep`: 25:10 `keep ` -> ``
+
+## functions that C calls
+
+extern c "a.h" {
+  type A
+  struct Pair { a: int, b: int }
+  enum Kind = "int" { case one = "ONE" }
+
+  func each(visit: (int, string) -> void) -> int
+  func sort(items: List<int>, compare: (int, int) -> int)
+  func find(is_right: (char) -> bool) -> int
+  func open(a: () -> A?)
+  func each_later(tell: (int) -> void)
+
+  func text(a: () -> string)
+  func handle(a: () -> A)
+  func number(a: () -> int?)
+  func kind(a: () -> Kind)
+  func kept(a: A, keep ask: () -> bool)
+  async func later(ask: () -> bool)
+  func pair(a: (Pair) -> void)
+  func inner(a: (() -> void) -> void)
+  func texts(a: (List<string>) -> void)
+  func waits(a: async () -> void)
+  func gives() -> () -> void
+}
+>> extern.callback_result 13:16 `() -> string`: `a` can't give C a `string`
+>>   note: a function for C gives nothing, a number, `bool`, `char` or a handle with `?`
+>> extern.callback_result 14:18 `() -> A`: `a` can't give C an `A`
+>>   note: a function for C gives nothing, a number, `bool`, `char` or a handle with `?`
+>> extern.callback_result 15:18 `() -> int?`: `a` can't give C an `int?`
+>>   note: a function for C gives nothing, a number, `bool`, `char` or a handle with `?`
+>> extern.callback_result 16:16 `() -> Kind`: `a` can't give C a `Kind`
+>>   note: a function for C gives nothing, a number, `bool`, `char` or a handle with `?`
+>> extern.callback_result 17:29 `() -> bool`: C keeps `ask`, so it can't give C anything
+>>   note: C can call it at any time, and the program doesn't answer in the middle of something else
+>> extern.callback_result 18:25 `() -> bool`: `ask` is called on another thread, so it can't give C anything
+>>   note: a function that isn't `async` calls it on the thread of the program
+>> extern.type 19:16 `(Pair) -> void`: C can't be given a `(Pair) -> void`, because of the `Pair` in it
+>>   note: C gives such a function numbers, `bool`, `char`, texts, lists of numbers, handles and enums
+>> extern.type 20:17 `(() -> void) -> void`: C can't be given a `(() -> void) -> void`, because of the `() -> void` in it
+>>   note: a function can only be given as an argument
+>> extern.type 21:17 `(List<string>) -> void`: C can't be given a `(List<string>) -> void`, because of the `List<string>` in it
+>>   note: C gets lists of numbers only, as an address and a count
+>> extern.type 22:17 `async () -> void`: C can't be given an `async () -> void`
+>>   note: nothing in C waits for an `async` function
+>> extern.type 23:19 `() -> void`: C can't give a `() -> void` to a program
+>>   note: a function can only be given as an argument
+
 ## handles can't be compared or shown
 
 extern c "a.h" {
@@ -809,6 +950,7 @@ func b() -> mode_t needs {} {
   return opened.how
 }
 func c(answer: Answer) -> int = answer.number
+>> type.unknown_member 20:40 `number`: `Answer` has no member `number`
 
 ## enums that aren't those of a header
 enum Way { case left, case right }
@@ -825,3 +967,17 @@ extern js "./ways.js" {
   enum Side { case left, case right }
   func side(way: Way) -> Way
 }
+>> extern.type 3:35 `0`: the numbers of this enum come from the header
+>>   note: a case has the name that it has there, or that name in quotes: `case ok = "SQLITE_OK"`
+>> extern.type 4:44 `int`: a case of C is a number, so it holds nothing
+>> extern.type 5:8 `Empty`: `Empty` has no cases
+>> extern.type 6:14 `uint8`: the numbers of this enum come from the header
+>>   note: a case has the name that it has there, or that name in quotes: `case ok = "SQLITE_OK"`
+>> extern.type 7:31 `shown`: an enum of a library only has cases
+>>   note: add it outside of the block, with `extend Mode { … }`
+>> extern.type 8:18 `Way`: C can't be given a `Way`
+>>   note: C only knows the enums that are declared in this `extern` block: `enum answer = "int" { case ok = "SQLITE_OK" }`
+>> extern.type 9:20 `Mode?`: C can't be given a `Mode?`
+>>   note: `none` stands for a number that no case has, so only C can give it
+>> extern.type 12:8 `Side`: only a block of C can have an enum, and this one is for JavaScript
+>>   note: declare the enum outside of the block

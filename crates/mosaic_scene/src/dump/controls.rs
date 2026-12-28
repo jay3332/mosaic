@@ -174,7 +174,14 @@ pub(super) fn unreachable(sight: &Sight<'_>, out: &mut Vec<Found>) {
         let event = match seen.control {
             // Tab goes there.
             Some(control) if control.takes_keys && !control.is_skipped => None,
-            Some(control) if control.takes_keys && !is_in_group(sight, n) => Some(EventId::Click),
+            // Where nothing can be done, only the program puts the focus.
+            Some(control)
+                if control.takes_keys
+                    && (control.is_used || node.kind == NodeKind::TextInput)
+                    && !is_in_group(sight, n) =>
+            {
+                Some(EventId::Click)
+            }
             Some(_) => None,
             None => EVENTS.into_iter().find(|&event| node.listens(event)),
         };
@@ -230,8 +237,12 @@ pub(super) fn rings(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>
         }
         let color = node.inherited.focus_ring;
         if color & 0xff == 0 {
-            // Text fields have a caret.
-            if node.kind != NodeKind::TextInput && !changes_with_focus(sight, n) {
+            // Text fields have a caret. Where only the program puts the focus and nothing can be done, it is a place to go on from.
+            let is_place = seen
+                .control
+                .is_some_and(|control| control.is_skipped && !control.is_used)
+                && !node.listens(EventId::Key);
+            if node.kind != NodeKind::TextInput && !is_place && !changes_with_focus(sight, n) {
                 let found = Found::new(ProblemKind::FocusRing, n, 0.0, 0.0);
                 out.push(found.detail(Detail::NoRing));
             }

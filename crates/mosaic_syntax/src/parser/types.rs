@@ -41,6 +41,7 @@ impl Parser<'_> {
                 self.tok.kind,
                 T::LParen | T::Async | T::LBracket | T::Amp | T::Star | T::None
             )
+            || self.at_type_as_trait()
     }
 
     fn ty_here(&mut self) -> Type {
@@ -70,6 +71,9 @@ impl Parser<'_> {
                 T::LBracket if self.touching() && self.is_count(self.pos) => {
                     ty = self.fixed(ty, start);
                 }
+                T::LBracket if self.touching() && matches!(self.nth(1), T::Number | T::Minus) => {
+                    self.odd_count();
+                }
                 T::LBracket
                     if self.touching()
                         && self.prev.kind.is_name()
@@ -93,6 +97,40 @@ impl Parser<'_> {
     fn is_count(&self, at: usize) -> bool {
         let kind = |i: usize| self.tokens.get(i).map_or(T::Eof, |token| token.kind);
         [kind(at), kind(at + 1), kind(at + 2)] == [T::LBracket, T::Number, T::RBracket]
+    }
+
+    /// `T[-1]` or `T[2, 3]`.
+    #[cold]
+    fn odd_count(&mut self) {
+        let start = self.tok.span.start;
+        let open = self.pos;
+        let mut counts = Vec::new();
+        self.bump();
+        while self.at(T::Number) {
+            counts.push(self.slice(self.tok.span));
+            self.bump();
+            if !self.eat(T::Comma) {
+                break;
+            }
+        }
+        let is_table = self.at(T::RBracket) && counts.len() > 1;
+        let written: String = counts.iter().map(|count| format!("[{count}]")).collect();
+        if let Some(close) = self.pair(open) {
+            while self.pos <= close && !self.at(T::Eof) {
+                self.bump();
+            }
+        }
+        let span = self.span_from(start);
+        let message = "the number of items is a whole number from 0 to 2147483647";
+        let diagnostic = Diagnostic::error("type.fixed", span, message);
+        self.report(if is_table {
+            let title = format!("write `{written}`, a list of lists");
+            diagnostic.fix(FixStatus::Likely, title, span, written)
+        } else {
+            diagnostic.note(
+                "`float32[16]` is a list of 16 numbers, and `List<float32>` one of any length",
+            )
+        });
     }
 
     /// `T[4]`, and `T[4][3]`: four lists of three.
@@ -192,6 +230,7 @@ impl Parser<'_> {
                 }
             }
             kind if kind.is_name() => self.named_type(),
+            T::Lt if self.at_type_as_trait() => self.type_as_trait(),
             _ => {
                 self.expected("a type");
                 self.missing_type()
@@ -225,30 +264,81 @@ impl Parser<'_> {
 
     fn named_type(&mut self) -> Type {
         let start = self.tok.span.start;
-        let path = self.path();
+        let mut path = self.path();
+        while self.at(T::Colon) && self.touching() && self.nth(1) == T::Colon {
+            if !self.colons_for_dot(&mut path) {
+                break;
+            }
+        }
         let args = if self.at(T::Lt) && self.same_line() {
             self.type_args()
         } else {
             Vec::new()
         };
+        if !args.is_empty() && self.at(T::Dot) && self.touching() && self.nth(1).is_name() {
+            return self.type_behind_args(start);
+        }
         Type {
             span: self.span_from(start),
             kind: TypeKind::Named(path, args),
         }
     }
 
+    /// `Pairs<A, B>.Item`: only a name has types behind it.
+    #[cold]
+    fn type_behind_args(&mut self, start: u32) -> Type {
+        let from = self.tok.span.start;
+        while self.eat(T::Dot) {
+            self.path_part();
+        }
+        let behind = self.span_from(from);
+        let shown = self.slice(behind);
+        let diagnostic = Diagnostic::error(
+            "syntax.type",
+            behind,
+            format!("`{shown}` can stand behind a name, but not behind type arguments"),
+        )
+        .note(format!(
+            "write the type that it is; generic code asks for it with a type parameter, as in `<S: Source>` and `S{shown}`"
+        ));
+        self.report(diagnostic);
+        Type {
+            span: self.span_from(start),
+            kind: TypeKind::Error,
+        }
+    }
+
     /// `<A, B>`, starting at `<`.
     pub(super) fn type_args(&mut self) -> Vec<Type> {
-        self.angle_list(
-            "a type",
-            |p| {
-                if p.starts_type() { Some(p.ty()) } else { None }
-            },
-        )
+        self.angle_list("a type", |p| {
+            let part = p.type_of_trait();
+            part.or_else(|| p.starts_type().then(|| p.ty()))
+        })
     }
 
     /// `<T: A + B, U>` if there is one.
     pub(super) fn generics(&mut self) -> Vec<Generic> {
+        let all = self.generics_of_trait();
+        for generic in &all {
+            let Some(default) = &generic.default else {
+                continue;
+            };
+            let name = generic.bounds.last().map_or(generic.name.span, |b| b.span);
+            let span = Span::new(name.file, name.end, default.span.end);
+            self.report(
+                Diagnostic::error(
+                    "syntax.misplaced",
+                    default.span,
+                    "only a type parameter of a trait has a type of its own when none is given",
+                )
+                .fix(FixStatus::Likely, "remove it", span, ""),
+            );
+        }
+        all
+    }
+
+    /// The same for a trait, whose type parameters can have a default: `<By = Self>`.
+    pub(super) fn generics_of_trait(&mut self) -> Vec<Generic> {
         if !(self.at(T::Lt) && self.same_line()) {
             return Vec::new();
         }
@@ -258,17 +348,55 @@ impl Parser<'_> {
             }
             let name = p.ident();
             p.declare(name, Case::Upper, "type parameter");
-            let mut bounds = Vec::new();
             if p.word_in(&["extends", "implements"]) {
                 p.bounds_word();
             }
-            if p.eat(T::Colon) {
-                bounds.push(p.ty_after("`:`"));
-                while p.eat(T::Plus) || p.at(T::Amp) && p.and_between_bounds() {
-                    bounds.push(p.ty_next("`+`"));
-                }
-            }
-            Some(Generic { name, bounds })
+            let bounds = if p.eat(T::Colon) {
+                p.bounds()
+            } else {
+                Vec::new()
+            };
+            let default = p.eat(T::Eq).then(|| p.ty_after("`=`"));
+            Some(Generic {
+                name,
+                bounds,
+                default,
+            })
+        })
+    }
+
+    /// `A + B` behind a `:`.
+    pub(super) fn bounds(&mut self) -> Vec<Type> {
+        let mut bounds = vec![self.ty_after("`:`")];
+        while self.eat(T::Plus) || self.at(T::Amp) && self.and_between_bounds() {
+            bounds.push(self.ty_next("`+`"));
+        }
+        bounds
+    }
+
+    /// `Item = int` and `Item: Hashable` between the `<` and `>` of a trait.
+    fn type_of_trait(&mut self) -> Option<Type> {
+        let start = self.tok.span.start;
+        let asks = match self.nth(1) {
+            T::Eq => false,
+            T::Colon if self.nth(2) != T::Colon => true,
+            _ => return None,
+        };
+        if !self.tok.kind.is_name() {
+            return None;
+        }
+        let name = self.ident();
+        self.bump();
+        if !self.wrap() {
+            return Some(self.missing_type());
+        }
+        let kind = match asks {
+            true => TypeKind::Asked(name, self.bounds()),
+            false => TypeKind::Given(name, Box::new(self.ty_after("`=`"))),
+        };
+        Some(Type {
+            span: self.span_from(start),
+            kind,
         })
     }
 
@@ -451,6 +579,24 @@ impl Parser<'_> {
             } else {
                 None
             };
+            // `[T; 4]`, from Rust.
+            if second.is_none()
+                && self.at(T::Semi)
+                && [self.nth(1), self.nth(2)] == [T::Number, T::RBracket]
+            {
+                let count = self.nth_token(1).span.start;
+                let first_edit = self.edit(start, start + 1, "");
+                let count_edit = self.edit(self.tok.span.start, count, "[");
+                for _ in 0..3 {
+                    self.bump();
+                }
+                let edits = self.recovery.type_edits.get_or_insert_default();
+                edits.extend([first_edit, count_edit]);
+                if outermost {
+                    self.report_type_edits(start);
+                }
+                return self.generic_type("List", vec![first], start);
+            }
             if self.eat(T::RBracket) {
                 let name = if second.is_some() { "Map" } else { "List" };
                 let first_edit = self.edit(start, start + 1, format!("{name}<"));
@@ -595,6 +741,11 @@ impl Parser<'_> {
             self.bump();
         }
         let span = self.span_from(start);
+        let note = if self.slice(span).ends_with("mut") {
+            "a parameter that changes what the caller has is written `mutating name: T`"
+        } else {
+            "Every value is passed by value; copies are cheap."
+        };
         let end = self.tok.span.start.max(self.prev.span.end);
         let edit = self.edit(start, end, "");
         // What is behind another one than `&T` can change, or be missing.
@@ -609,7 +760,7 @@ impl Parser<'_> {
                 span,
                 "there are no references or pointers",
             )
-            .note("Every value is passed by value; copies are cheap.")
+            .note(note)
             .fix_edits(status, "remove it", vec![edit]),
         );
         self.ty()
@@ -649,6 +800,10 @@ impl Parser<'_> {
             }
             if kind(i) == T::Lt {
                 i = self.scan_type_args(i, depth + 1)?;
+                // A type that a trait asks for, as in `List<int>.Item`.
+                while kind(i) == T::Dot && kind(i + 1).is_name() {
+                    i += 2;
+                }
             }
         } else {
             return None;

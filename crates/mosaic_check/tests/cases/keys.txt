@@ -15,6 +15,13 @@ struct Button { label: string; press: () -> void }
 func a(b: Button) -> int = b.hash()
 func b<T>(value: T) -> int = value.hash()
 func c<T: Equatable>(value: T) -> int = value.hash()
+>> type.unknown_member 2:30 `hash`: `Button` has no member `hash`
+>> type.unknown_member 3:36 `hash`: `T` has no member `hash`
+>>   note: the trait `Hashed` has it
+>>   fix (likely): ask for it with the bound `T: Hashed`: 3:9 `` -> `: Hashed`
+>> type.unknown_member 4:47 `hash`: `T` has no member `hash`
+>>   note: the trait `Hashed` has it
+>>   fix (likely): ask for it with the bound `T: Hashed`: 4:20 `` -> ` + Hashed`
 
 ## a function of one's own goes first
 struct File { hash: string }
@@ -25,3 +32,4 @@ func b(p: Page) -> string = p.hash()
 ## nobody gives their own
 struct Point { x: int; y: int }
 extend Point: Hashed { func hash() -> int = x }
+>> trait.overlap 2:15 `Hashed`: `Hashed` always means the same, so no type can have its own: everything `Hashable` has it

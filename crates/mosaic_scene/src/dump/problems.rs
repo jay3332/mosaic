@@ -14,6 +14,8 @@ use crate::{NodeId, Scene};
 pub struct Checks {
     /// People use fingers, for which controls have to be larger.
     pub touch: bool,
+    /// Each view with a problem comes by itself. Otherwise the first one stands for all like it, with their number in [`Problem::more`].
+    pub each: bool,
 }
 
 /// What is wrong.
@@ -208,7 +210,9 @@ impl Scene {
         found.sort_by_key(|found| (found.at, found.kind));
         let mut all: Vec<Found> = Vec::new();
         for found in found {
-            let Some(first) = all.iter_mut().find(|other| found.is_like(other, &sight)) else {
+            let mut before = all.iter_mut();
+            let like = before.find(|other| !checks.each && found.is_like(other, &sight));
+            let Some(first) = like else {
                 all.push(found);
                 continue;
             };

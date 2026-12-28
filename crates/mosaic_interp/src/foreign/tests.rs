@@ -27,6 +27,7 @@ fn world() -> World {
         name: Symbol::new("File"),
         foreign: Some("file_t".into()),
         close: None,
+        cancel: None,
     });
     let file_ty = b.ty(Ty::Opaque(file));
     let result = b.enumeration(
@@ -51,6 +52,7 @@ fn world() -> World {
                 foreign: (*name == "size").then(|| "get_size".into()),
                 outs: Vec::new(),
                 memory: Vec::new(),
+                keeps: Vec::new(),
                 is_const: false,
             });
             funcs.insert(*name, func);

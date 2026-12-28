@@ -418,15 +418,21 @@ impl<'p> Gen<'p> {
     ) -> (Vec<Stmt>, js::Expr, u32) {
         let (slot, is_some) = self.slot(layer, index);
         let test = if is_some { Test::Some } else { test };
+        let program = self.program;
         self.slot_value(slot, |expr| {
             let mut ends = HashMap::new();
             let mut i = 0;
             each_result(expr, &mut |e| {
                 let known = leaves.get(i).copied().flatten();
                 i += 1;
+                // What can't be `none` is there, and isn't computed only to ask.
+                let is_there =
+                    test == Test::Some && !matches!(program.types.get(e.ty), Ty::Optional(_));
+                let known = known.or(is_there.then_some(true));
                 let end = known.map_or(End::Test(test), |known| End::Fixed(js::Expr::Bool(known)));
                 ends.insert(address(e), end);
             });
+            settle_blocks(expr, &mut ends);
             ends
         })
     }
@@ -669,7 +675,10 @@ impl<'p> Gen<'p> {
     fn text_inside(&mut self, style: &Style, layer: &Layer<'p>) -> Option<Part> {
         match self.found(style, layer, PropId::Text)? {
             Found::Constant(js::Expr::Str(text)) if text.as_str().is_empty() => None,
-            Found::Constant(js::Expr::Str(text)) => Some(Part::Text(text.as_str().to_owned())),
+            // HTML can't have a U+0000, but the text of a node can.
+            Found::Constant(js::Expr::Str(text)) if !text.as_str().contains('\0') => {
+                Some(Part::Text(text.as_str().to_owned()))
+            }
             found => {
                 let (stmts, value, bits) = found.parts();
                 let node = NodeRef::default();
@@ -690,6 +699,34 @@ impl Found {
             Self::Constant(value) => (Vec::new(), value, 0),
             Self::Computed { stmts, value, bits } => (stmts, value, bits),
         }
+    }
+}
+
+/// Leaves out the statements of blocks whose test has the same answer whatever they do. The optimizer makes such blocks from the
+/// functions that a style calls. Gives this answer.
+fn settle_blocks(e: &Expr, ends: &mut HashMap<usize, End>) -> Option<bool> {
+    if let Some(End::Fixed(js::Expr::Bool(known))) = ends.get(&address(e)) {
+        return Some(*known);
+    }
+    let mut settle = |parts: Vec<&Expr>| {
+        // Each of them is looked at, because there can be blocks in all.
+        let answers: Vec<_> = parts.iter().map(|e| settle_blocks(e, ends)).collect();
+        let first = *answers.first()?;
+        first.filter(|_| answers.iter().all(|answer| *answer == first))
+    };
+    match &e.kind {
+        ExprKind::If(_, then, Some(or_else)) => settle(vec![then, or_else]),
+        ExprKind::Match(_, arms) => settle(arms.iter().map(|arm| &arm.body).collect()),
+        ExprKind::Some(inner)
+        | ExprKind::Convert(mosaic_ir::Conversion::Wrap | mosaic_ir::Conversion::Refine, inner) => {
+            settle(vec![inner])
+        }
+        ExprKind::Block(_, Some(value)) => {
+            let known = settle(vec![value])?;
+            ends.insert(address(e), End::Fixed(js::Expr::Bool(known)));
+            Some(known)
+        }
+        _ => None,
     }
 }
 

@@ -35,10 +35,10 @@ export intrinsic component View {
   /// `.top_end` is a place in the cell. Unless it is set, the parent's `align` counts.
   property align_self: Align = .start
   /// Moves the view toward the end, or with less than `0px` toward the start. Nothing else moves, and no room is made
-  /// for it.
-  property offset_x: px = 0px
-  /// Moves the view down, or with less than `0px` up. Nothing else moves, and no room is made for it.
-  property offset_y: px = 0px
+  /// for it. `50%` is half of the view's own width, and `Offset(8px, 50%)` is both together.
+  property offset_x: Offset = 0px
+  /// Moves the view down, or with less than `0px` up, as `offset_x` does sideways. `100%` is its own height.
+  property offset_y: Offset = 0px
   /// Higher is in front of its siblings, and among equal ones the last. It isn't compared with views that have
   /// another parent. What belongs in front of everything is a `Layer`.
   property z: int = 0
@@ -235,6 +235,10 @@ export intrinsic component View {
   /// used it, otherwise it goes on to the view around. It comes before typing, so a plain letter that is used here
   /// can't be typed in a field inside.
   event key(k: Key)
+  /// A key is let go that an `on key` of this view has used. It comes once for each, and earlier when the window loses
+  /// the keyboard, the focus leaves the view or the view becomes `disabled`, so no key stays held. `k` is the key as
+  /// it was pressed. Many terminals don't tell when a key is let go: there it comes right after `key`.
+  event key_up(k: Key)
   /// The keyboard focus has come to it or to something inside. Moving on inside isn't told.
   event focus()
   /// The keyboard focus has left it and everything inside.
@@ -343,8 +347,12 @@ export intrinsic component Scroll {
   property axis: Axis = .vertical
   /// Follows new content at the end while it is scrolled to the end, as in a conversation.
   property stick_to_end: bool = false
-  /// It has moved, whoever did that. `position.at_end` and `position.progress` say how far.
-  event scroll?(position: ScrollPosition)
+  /// Where it is. A new value moves it there: `.start`, `.end`, `.at(y: 400px)`, or `.item("part")` for the view with this `id`. With
+  /// `bind place`, the state always says where it is. Without it, a `Scroll` begins at its start, or with `stick_to_end` at its end, and only
+  /// people and the focus move it.
+  property position: ScrollPosition = .start
+  /// It has moved, whoever did that, or what is visible or inside has another size. `position.at_end` and `position.progress` say how far it is.
+  event change?(position: ScrollPosition)
 }
 
 /// Text. Strings in a children block become this.

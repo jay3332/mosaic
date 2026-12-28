@@ -19,13 +19,39 @@ use super::args::{EventOf, Use};
 use super::bind::Bound;
 use super::dead::nones;
 use super::fit::Fitter;
+use super::handler::Handling;
 use super::sheet::{Own, Styling, alone, moved};
 use super::style::Ranked;
 use super::template::{has_use, place_of};
 use crate::checker::Checker;
 use crate::comps::{EventSig, ViewSig, ViewTarget};
-use crate::decl::OtherId;
+use crate::decl::{Def, OtherId};
+use crate::effects::Asked;
 use crate::templates::Used;
+
+/// Whether `Router()` is written in these views, and not in another `Scroll` or a layer among them.
+fn shows_router(views: &ast::Block) -> bool {
+    use ast::{ExprKind, StmtKind};
+    fn in_expr(e: &ast::Expr) -> bool {
+        match &e.kind {
+            ExprKind::Call(call) => match &call.callee.kind {
+                ExprKind::Name(name) if name.as_str() == "Router" => true,
+                ExprKind::Name(name) if matches!(name.as_str(), "Scroll" | "Layer") => false,
+                _ => call.children.as_ref().is_some_and(shows_router),
+            },
+            ExprKind::If(when) => {
+                shows_router(&when.then) || when.or_else.as_ref().is_some_and(shows_router)
+            }
+            ExprKind::Block(views) => shows_router(views),
+            _ => false,
+        }
+    }
+    views.stmts.iter().any(|stmt| match &stmt.kind {
+        StmtKind::Expr(e) => in_expr(e),
+        StmtKind::For { body, .. } | StmtKind::Provide { body, .. } => shows_router(body),
+        _ => false,
+    })
+}
 
 impl<'a> Body<'_, 'a> {
     /// Shows something that has a name: a built-in view, a component, a layout, a drawing or a platform view.
@@ -35,6 +61,7 @@ impl<'a> Body<'_, 'a> {
         given: Given<'a>,
         out: &mut Vec<View>,
     ) {
+        let id = self.around_router(id, given).unwrap_or(id);
         let declared = self.c.index.definitions[self.c.others[id].def].span;
         self.c.broken.used(declared, given.head());
         let Some(sig) = self.c.view_sig(id) else {
@@ -60,6 +87,7 @@ impl<'a> Body<'_, 'a> {
                 self.node_values(&mut call, &mut ranked, &mut children, &mut bounds);
             }
             ViewTarget::Comp(_) | ViewTarget::Canvas(..) | ViewTarget::Gesture(_) => {
+                self.parts_given(&call);
                 arguments.own = self.own_values(&mut call, &mut bounds);
             }
         }
@@ -116,7 +144,7 @@ impl<'a> Body<'_, 'a> {
         let module = self.env.module;
         self.c
             .note_shades(&styling.sheet.attrs, &styling.sheet.rules, module);
-        let in_text = call.sig.target == ViewTarget::Node(NodeKind::Text);
+        let in_text = self.takes_parts(&call.sig);
         let outer = std::mem::replace(&mut self.in_text, in_text);
         let slot = self.children(&mut call, &mut children);
         self.in_text = outer;
@@ -180,10 +208,15 @@ impl<'a> Body<'_, 'a> {
         if has_templates {
             self.sized(&mut usage);
         }
-        out.push(View::Comp(Box::new(usage)));
+        let view = View::Comp(Box::new(usage));
+        let is_alone = !self.in_text && self.c.is_in_text(comp);
+        out.push(match is_alone {
+            true => self.text_of_its_own(view, given.span),
+            false => view,
+        });
     }
 
-    fn node(
+    pub(super) fn node(
         &mut self,
         kind: NodeKind,
         styling: Styling,
@@ -295,7 +328,7 @@ impl<'a> Body<'_, 'a> {
             if let Some(Some(value)) = found.values.get(*param)
                 && let Some(func) = super::super::infer::closure_in(value)
             {
-                self.lambda_runs(func, Direct::No, TypeTable::VIEW, *span, call.given.name);
+                self.lambda_runs(func, Direct::No, &[TypeTable::VIEW], *span, call.given.name);
             }
         }
         // Each value is code of its own, but they are checked together.
@@ -368,7 +401,7 @@ impl<'a> Body<'_, 'a> {
                 {
                     let slot = slot.name;
                     diagnostic = diagnostic.note(format!(
-                        "its views are given by name: `{name}({slot}: Text(\"…\"))`; only a property `children: View` gets what stands in braces"
+                        "its views are given by name: `{name}({slot}: {{ … }})`; only a property `children: View` gets what stands in braces behind the call"
                     ));
                 }
                 if block.stmts.is_empty() {
@@ -425,6 +458,18 @@ impl<'a> Body<'_, 'a> {
         own: &[Own],
         slot: Option<(usize, Expr)>,
     ) -> Vec<(CellId, Code)> {
+        for given in &call.own {
+            let ty = call.types[given.prop];
+            if matches!(self.c.kind(ty), Ty::Func { .. }) && !self.c.is_action(ty) {
+                let events = call.sig.events.iter().map(|event| event.sig.name);
+                self.c.asked.push(Asked {
+                    span: given.value.span,
+                    name: given.name,
+                    of: call.sig.sig.name,
+                    events: events.collect(),
+                });
+            }
+        }
         let mut values = vec![None; call.sig.cells.len()];
         if let Some((at, value)) = slot {
             values[at] = Some(Code::constant(value));
@@ -638,6 +683,31 @@ impl<'a> Body<'_, 'a> {
         self.report(diagnostic);
     }
 
+    /// `PageScroll` for a `Scroll` in which `Router()` is written: it scrolls the page, which begins at its top and is at its old place when
+    /// somebody goes back. One that says itself where it is stays as it is.
+    fn around_router(&self, id: OtherId, given: Given<'a>) -> Option<OtherId> {
+        let sig = self.c.view_sig(id)?;
+        if sig.target != ViewTarget::Node(NodeKind::Scroll)
+            || !given.children.is_some_and(shows_router)
+        {
+            return None;
+        }
+        let says_more = |arg: &ast::Arg| match &arg.kind {
+            ArgKind::Value { name, .. } => name.as_ref().is_none_or(|name| {
+                matches!(name.name.as_str(), "position" | "stick_to_end" | "axis")
+            }),
+            ArgKind::Use(_) => true,
+            ArgKind::On(_) | ArgKind::When(..) => false,
+        };
+        if given.args.iter().any(says_more) {
+            return None;
+        }
+        match self.c.library_item("PageScroll")?.def {
+            Def::Other(page) => Some(page),
+            _ => None,
+        }
+    }
+
     // Events
 
     pub(super) fn handlers(&mut self, call: &Use<'a>, bounds: &[Bound<'a>]) -> Vec<Handler> {
@@ -684,7 +754,16 @@ impl<'a> Body<'_, 'a> {
             call.sig.target,
             ViewTarget::Comp(_) | ViewTarget::Gesture(_)
         );
-        let scene = || EventId::from_name(of.sig.name.as_str()).map(HandlerEvent::Scene);
+        let scene = || {
+            // To the scene, `change` is something that a person can always do to a field, whatever else happens.
+            let is_scroll = call.sig.target == ViewTarget::Node(NodeKind::Scroll)
+                && matches!(event, EventOf::Own(_));
+            let id = match of.sig.name.as_str() {
+                "change" if is_scroll => EventId::Scroll,
+                name => EventId::from_name(name)?,
+            };
+            Some(HandlerEvent::Scene(id))
+        };
         let to = match event {
             EventOf::Own(i) if !matches!(call.sig.target, ViewTarget::Node(_)) => {
                 Some(HandlerEvent::Comp(i as u32))
@@ -698,7 +777,11 @@ impl<'a> Body<'_, 'a> {
             types
         };
         let is_key = matches!(event, EventOf::Every(_)) && of.sig.name == "key";
-        let func = self.handler(&of, &types, is_key, bound, ast);
+        let handling = Handling {
+            guarded: if is_key { &call.guarded[..] } else { &[] },
+            last: ast.filter(|h| !is_key || h.guard.is_none()),
+        };
+        let func = self.handler(&of, &types, is_key, bound, handling);
         let span = ast.map_or_else(|| bound.map_or(call.given.name, |b| b.span), |h| h.span);
         Some(Handler {
             event: to?,

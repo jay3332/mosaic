@@ -2,7 +2,7 @@
 
 How a program in Mosaic becomes a web site: many pages, each of them a file that can be read without a script. This is number 11 of the list in [additions 19](additions.md#19-what-the-web-site-and-a-second-look-at-the-library-asked-for).
 
-**Where it stands.** Everything here is designed, and nothing is built. The programs below went through today's `mosaic check`, after a small script had put stand-ins in the place of what doesn't exist yet. So the other views, services and functions are right today, and what is new was never run. The CSS that needs a careful browser was tried as small pages in Chromium 159: the switch for light and dark, the bars that stay, a part that asks for its own width, views that wait for the script, and the list of visited pages. Firefox and Safari are still to be tried. Nothing was measured. Numbers with "today" are those of the site that a program in JavaScript makes now (`site/build.mjs`).
+**Where it stands.** Contents, routes, `page(…)`, the wishes of the router, the modules of step 7, and the files of step 8 are built, and [section 23](#23-what-is-built-and-what-is-different) says how they differ. The [table of steps](#21-in-which-order) says what is built of which step. The rest is designed only. This is how it was when it was designed: The programs below went through today's `mosaic check`, after a small script had put stand-ins in the place of what doesn't exist yet. So the other views, services and functions are right today, and what is new was never run. The CSS that needs a careful browser was tried as small pages in Chromium 159: the switch for light and dark, the bars that stay, a part that asks for its own width, views that wait for the script, and the list of visited pages. Firefox and Safari are still to be tried. Nothing was measured. Numbers with "today" are those of the site that a program in JavaScript makes now (`site/build.mjs`).
 
 **What it is, in ten lines**
 
@@ -19,7 +19,7 @@ How a program in Mosaic becomes a web site: many pages, each of them a file that
 | [Links](#10-links-are-checked) | A link that leads nowhere is an error of the build |
 | [Markdown](#11-markdown) | `Markdown(post.text)`, with components of one's own in the text |
 
-[Five programs](#five-programs) · [1 Pages](#1-pages) · [2 Files](#2-files-that-a-program-writes) · [3 Contents](#3-contents) · [4 The head](#4-what-a-page-says-about-itself) · [5 Addresses](#5-where-the-site-is) · [6 HTML](#6-what-is-in-the-html) · [7 Scrolling](#7-the-scroll-of-the-page) · [8 Script](#8-what-needs-a-script) · [9 Page to page](#9-from-page-to-page) · [10 Links](#10-links-are-checked) · [11 Markdown](#11-markdown) · [12 Code in colors](#12-code-in-colors) · [13 Languages](#13-languages) · [14 Other targets](#14-other-targets) · [15 Inside](#15-inside) · [16 Proving](#16-proving) · [17 Messages](#17-messages) · [18 Tests](#18-tests) · [19 Today's generator](#19-what-takes-the-place-of-todays-generator) · [20 What waits](#20-what-waits) · [21 Order](#21-in-which-order) · [22 Decisions](#22-decisions-to-look-at)
+[Five programs](#five-programs) · [1 Pages](#1-pages) · [2 Files](#2-files-that-a-program-writes) · [3 Contents](#3-contents) · [4 The head](#4-what-a-page-says-about-itself) · [5 Addresses](#5-where-the-site-is) · [6 HTML](#6-what-is-in-the-html) · [7 Scrolling](#7-the-scroll-of-the-page) · [8 Script](#8-what-needs-a-script) · [9 Page to page](#9-from-page-to-page) · [10 Links](#10-links-are-checked) · [11 Markdown](#11-markdown) · [12 Code in colors](#12-code-in-colors) · [13 Languages](#13-languages) · [14 Other targets](#14-other-targets) · [15 Inside](#15-inside) · [16 Proving](#16-proving) · [17 Messages](#17-messages) · [18 Tests](#18-tests) · [19 Today's generator](#19-what-takes-the-place-of-todays-generator) · [20 What waits](#20-what-waits) · [21 Order](#21-in-which-order) · [22 Decisions](#22-decisions-to-look-at) · [23 What is built](#23-what-is-built-and-what-is-different)
 
 ## Five programs
 
@@ -573,7 +573,9 @@ Today `route "/guide/*rest" => Document()` shows every page, but nobody can say 
 **A `for` around routes makes a route for each item of a list.**
 
 ```mosaic
-for post in posts { route "${post.address}" => PostPage(post: post) }
+app Blog {
+  for post in posts { route "${post.address}" => PostPage(post: post) }
+}
 ```
 
 The list says which pages there are, and each page gets its item. So nothing has to be looked up by its address, and there is no "not found" to write inside of `PostPage`.
@@ -614,12 +616,14 @@ Routes      = "for" Pattern "in" <head> Expr "{" (";" | Route | Routes)* "}"
 **A route that gives a text is a file.** `route "/llms.txt" => overview()` writes `llms.txt`. So does one that gives `Bytes`. That is the whole rule, and with it a program writes its feed, its search index, its pages for agents, and whatever its host asks for:
 
 ```mosaic
-route "/feed.xml" => feed.write(title: "Ana cooks", entries: posts.map(entry))
-route "/search.json" => json.encode(found)
-for name in asset.names("public") { route "/$name" => asset.bytes("public/$name") }
+app Blog {
+  route "/feed.xml" => feed.write(title: "Ana cooks", entries: posts.map(entry))
+  route "/search.json" => json.encode(found)
+  for name in asset.names("public") { route "/$name" => asset.bytes("public/$name") }
+}
 ```
 
-The last line copies a folder as it is: `CNAME`, `_redirects`, `.well-known/security.txt`, a menu as PDF. There is no folder with a special name.
+The `for` copies a folder as it is: `CNAME`, `_redirects`, `.well-known/security.txt`, a menu as PDF. There is no folder with a special name.
 
 - The value is a constant expression of the type `string`, `Bytes` or `View`. Anything else is `route.kind`.
 - Its pattern has no names (`route.file_name`). It needs no ending, and the text can be empty: `route "/.nojekyll" => ""`. The server and the runtime tell from the ending what it is.
@@ -1156,7 +1160,7 @@ A `picture` from a file of the package knows its size, so nothing jumps.
 **Components in the text.** `::name{a="1" b="two words"}` is a block of its own. `:::name{…}` until `:::` has blocks in it, and more colons go around fewer: a tag ends at a line with exactly as many as it began with, or with the text. Several tools for documentation read this form.
 
 - `show` decides what it is. The usual view of a tag is what stands in it.
-- If `show` gives the usual view of a tag back as it is, nobody knows this name. On a page of the build that is the error `markdown.unknown`, with its line in the file. While a program runs, what stands in the tag is shown, without the name.
+- If `show` gives the usual view of a tag back as it is, nobody knows this name. The checker warns with `markdown.unknown`, at its line in the file. While a program runs, what stands in the tag is shown, without the name.
 - Values are texts. A component that needs a number reads it with `int.parse`.
 
 **HTML in Markdown isn't HTML.** It is shown as the text that it is, and for files of the package there is the warning `markdown.html`. Links follow the [rule for addresses](additions.md#18-what-eight-more-programs-asked-for), so `javascript:` leads nowhere, and if `link` gives `""`, the words are no link. So the text of a stranger runs nothing, on any target. Its pictures are loaded from where it says, and that place learns that somebody reads it, and when. `pictures: .own` loads only those that come with the program: their address names no scheme and no host, also after what a browser leaves out or takes for a `/`. With [`site`](#5-where-the-site-is), those under its address are the program's own, too. `pictures: .off` loads none.
@@ -1343,7 +1347,7 @@ and two functions: `int32_t mos_place_find(mos_str path)`, which gives the index
 | `site.address` | error | `site` has to be a whole address, such as `"https://ana.example/"` | |
 | `site.missing` | error | `url.full` needs to know where the site is | `site = "https://…/"` in `app` |
 | `script.large` | warning | 214 kB of `articles` are in the script, because `Search` reads them while the program runs | write a file, `route "/articles.json" => json.encode(articles)`, and read it with `http.get("/articles.json")` when somebody needs it |
-| `markdown.unknown` | error | nothing shows the tag `forcast` | fix, if `show` has a similar one: `forecast` |
+| `markdown.unknown` | warning, in the file | nothing shows the tag `forcast` | fix, if `show` has a similar one: `forecast` |
 | `markdown.html` | warning, in the file | HTML in Markdown is shown as text | a tag, `::name{…}`, can be any component |
 
 `route posts => …` without quotes says: "the address of a route is a text in quotes: `route "/${…}" => …`".
@@ -1384,7 +1388,9 @@ For people who write sites, contents are constants, so an ordinary test sees all
 So 627 of the 648 pages can come out of the program. The other 21 need formulas. Until then, what makes them today goes on making them, frame and all, and one line copies them into the site. A file `/spec/types/index.html` answers for the address `/spec/types` too, so links to it are checked:
 
 ```mosaic
-for name in asset.names("chapters") { route "/spec/$name" => asset.bytes("chapters/$name") }
+app Website {
+  for name in asset.names("chapters") { route "/spec/$name" => asset.bytes("chapters/$name") }
+}
 ```
 
 Old addresses like `/guide/state` lead on to `/guide/state/` by themselves on GitHub Pages.
@@ -1413,18 +1419,18 @@ Old addresses like `/guide/state` lead on to `/guide/state/` by themselves on Gi
 
 ## 21 In which order
 
-Each step leaves everything working. Small is under 500 lines with tests, medium up to 1,500, large more.
+Each step leaves everything working. Small is under 500 lines with tests, medium up to 1,500, large more. Steps 1 to 4 and 7 are built, and a part of steps 5 and 8. The rest of step 5, and step 6, [wait](#what-waits-of-steps-5-and-6). Where [section 23](#23-what-is-built-and-what-is-different) says something else than the table, it counts.
 
 | Step | What | Crates and folders | Size | Needs |
 | --- | --- | --- | --- | --- |
-| 1 | **Contents**: `asset.text`, `names`, `bytes`, `value`, computed paths, `[assets]`, `image` as JSON, constants without a limit in the interpreter. **Measure**: 3 MB of Markdown through the parser of `glow` | `mosaic_check`, `mosaic_package`, `mosaic_interp`, `mosaic_ir` (`evaluate.rs`), `std/core` | medium | |
-| 2 | **Routes**: `for` around them, files, `Redirect`, `site`, places in all targets, `http.get("/…")` | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_abi`, `mosaic_c`, `mosaic_rt`, `mosaic_js`, `mosaic_tools`, `std`, `editors` | medium | 1 |
-| 3 | **`page(…)`**, and `window.set_title` goes | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_js`, `mosaic_c`, six examples | small | |
-| 4 | **Wishes of the router** | `std/core/services.mos`, tests | small | |
-| 5 | **Scroll of the page**: which one it is, the places when going back, the bars that stay | `mosaic_ir` (which one), `mosaic_js` (`css`), `mosaic_interp`, `mosaic_rt`, `docs/design/css-mapping.md`, `tests/css` | medium | |
-| 6 | **The library without `layout`** in `Bar`, `Disclosure` and lists, `pad` below 0 | `mosaic_layout`, `mosaic_js` (`css`), `mosaic_solver`, `std/ui` | small | |
-| 7 | **`markdown`, `code`, `feed`, `facts`, `url`** | `std`, `mosaic_shell` and `mosaic_js` for zones | medium | 1, tables in texts |
-| 8 | **Pages**: a run with everything unknown that depends on the window, the HTML of it, head, 404, map, check of links. A page without anything live has no script, and any other has the whole one and starts anew, as today | `mosaic_site` (new), `mosaic_interp` (`Made`, unknown), `mosaic_js` (HTML of a page), `mosaic_cli`, `mosaic_tools` | large | 2, 3, 5 |
+| 1 | Built: **Contents**: `asset.text`, `names`, `bytes`, `value`, computed paths, `[assets]`, `image` as JSON, constants without a limit in the interpreter. **Measure**: 3 MB of Markdown through the parser of `glow` | `mosaic_check`, `mosaic_package`, `mosaic_interp`, `mosaic_ir` (`evaluate.rs`), `std/core` | medium | |
+| 2 | Built: **Routes**: `for` around them, files, `Redirect`, `site`, places in all targets, `http.get("/…")` | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_abi`, `mosaic_c`, `mosaic_rt`, `mosaic_js`, `mosaic_tools`, `std`, `editors` | medium | 1 |
+| 3 | Built: **`page(…)`**, and `window.set_title` goes | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_js`, `mosaic_c`, six examples | small | |
+| 4 | Built: **Wishes of the router** | `std/core/services.mos`, tests | small | |
+| 5 | Built in part: **Scroll of the page**: which one it is, the places when going back, `#part`. The scroll of the document in CSS and the bars that stay with it wait | `mosaic_ir` (which one), `mosaic_js` (`css`), `mosaic_interp`, `mosaic_rt`, `docs/design/css-mapping.md`, `tests/css` | medium | |
+| 6 | Waits: **The library without `layout`** in `Bar`, `Disclosure` and lists, `pad` below 0 | `mosaic_layout`, `mosaic_js` (`css`), `mosaic_solver`, `std/ui` | small | |
+| 7 | Built: **`markdown`, `code`, `feed`, `facts`, `url`** | `std`, `mosaic_shell` and `mosaic_js` for zones | medium | 1, tables in texts |
+| 8 | Built in part: **Pages**: a run with everything unknown that depends on the window, the HTML of it, head, 404, map, check of links. A page without anything live has no script, and any other has the whole one and starts anew, as today | `mosaic_site` (new), `mosaic_interp` (`Made`, unknown), `mosaic_js` (HTML of a page), `mosaic_cli`, `mosaic_tools` | large | 2, 3, 5 |
 | 9 | **All forms of a page**: lines, borders, putting together, the switch for `dark`, container queries | `mosaic_interp` (`exec.rs`), `mosaic_site`, `mosaic_js` (`css`) | large | 8 |
 | 10 | **Fixed and live**: values in the page, starting from them, what waits for the script, `<details>`, `draw` as `<svg>` | `mosaic_js` with its runtime, `mosaic_site` | large | 8 |
 | 11 | **From page to page**: the question, speculation rules, `history` of the browser, exchange | `mosaic_js` with `pages.js`, `mosaic_site` | medium | 4, 10 |
@@ -1479,4 +1485,77 @@ Measured like the table in [section 3](#3-contents), for checker and optimizer t
 
 The links take about 3 million of the 10 million steps. A folder with four times as many of them is computed when the program needs it for the first time. Without the parts, both took more than 9 seconds, and the work was thrown away: 10 million steps weren't enough.
 
-Of the [five programs](#five-programs) at the top, the lists of files work as they are written there. What waits: `for` around `route`, `site`, `page(…)`, `feed`, `facts` and `url`.
+Of the [five programs](#five-programs) at the top, the lists of files work as they are written there. `for` around `route` and `site` came after them, and `feed` and `facts` last, see below.
+
+**Routes**, step 2. The names stand in [chapter 20 of the specification](../../spec/src/chapters/20-apps.typ). Decided on the way:
+
+- **Nothing is evaluated twice.** The code of all `for`s and addresses is one piece of constant code. It gives lists: the values in the addresses, the items, and what is in the files. A page gets the number of its item, and takes the item out of the list. So there is one component for each written route, however many items there are, and not one for each page as [section 15](#15-inside) had it.
+- **Signs in a value mean themselves.** `route "/$name"` with the name `:a` is the address `/:a`, and no pattern.
+- **View or file** is decided by what is written: the call of a component is a view, and everything else is a file.
+- **`http.get` looks for files of the program first**, also in tests. Only a build for the web leaves them out of the script, because the server has them.
+- **`route.constant`, `route.duplicate`, `route.address`, `route.kind`, `route.file_name`, `route.circle`, `site.address` and `site.missing`** are the messages. A circle is only found between routes that are written out, and not in a `for`.
+
+`route.language` waits for step 12. `router.push("/feed.xml")` shows what `Router` has for this place, and doesn't open the file: only a link in a browser does.
+
+**Pages**, step 3 and a part of step 8. Decided on the way:
+
+- **No crate `mosaic_site` and no run in the interpreter.** The pages come from the finished script, as the first screen did before ([web.md](web.md#the-first-screen)). `mosaic_js/src/site` writes what is around them. All forms of a page for all windows (step 9) would still need what sections 6 and 15 describe.
+- **A fact that depends on the visitor isn't in the file.** So is one that needs the time. `description` and `listed` have a second chance: if they are written out in the component of the route, they count without running anything.
+- **Structured data** gets `@context`, the title, the description, the picture and the address where the program doesn't say them itself. A list of several things stays as it is.
+- **Open Graph** needs `site`, because its addresses are whole. Without it a page has its title, description, `listed`, `also` and `about`.
+- **`404.html` with the view of `/*rest`** only if that shows the same at two places that nobody has, and if no route has a name. A server gives this file for `/books/17` too, so with `/books/:id` it is the program without a first screen. An app without `/*rest` has a page with "404" and its title as a link to `/`.
+- **`/*rest` needs no script** any longer. Before, a site with a page for lost visitors had one on all pages.
+- **The path in `site` is where the pages are**, unless `--base` says something else.
+- **One code for links**, `link.broken`. `link.part` would say the same with another word. `mosaic check` warns about addresses that are written out, so that a program runs while some of its pages aren't there yet. The build looks at the pages, and there it is an error.
+- **A program whose only route is `/*rest`** decides itself what is at each place, so its links aren't looked at.
+- **`Redirect` is a page without a script** only if the route shows nothing else. A component that does something and then calls `router.replace` keeps the script. Its page says `noindex`, and has the address and the title of where it leads.
+
+What waits: links in the Markdown files that routes write, links between places without the `/` at the end that their files have, sizes of pictures for Open Graph, the two messages about titles and descriptions, `--site` and a map and `404.html` in `mosaic run`.
+
+**`feed`, `facts` and `url`**, step 7. Decided on the way:
+
+- **`feed.write`** makes an Atom feed. Next to `title` and the entries it takes `about`, `author`, and the `address` of the page that the feed belongs to. An `Entry` has a `Date`, because that is what the head of a file has. Without `site`, `mosaic check` says `site.missing`, as for a picture.
+- **A feed without entries** has a date in 1970. The time of the build would make another file each time.
+- **`facts`** has `article`, `product`, `restaurant`, `shop`, `event` and `questions`. An `event` begins at an `Instant`, because its place says which clock counts.
+- **`facts.is_open(hours, zone:)`** needs the clock of the place, and not that of the visitor. A browser has the zones, and the runtimes read them from the system. There is no list of zones in the program.
+- **`zone.unknown` is a warning** and no error: new names are added to the list of zones from time to time. It only looks at names that are written out. With a zone that the system doesn't know, nothing is open.
+- **`url.join(from, link)`** says where a link on a page leads. What the design called `url.parts` is `Url.parse`.
+
+- **`markdown.unknown` is a warning of the checker**, and no error of a page. Whether a function shows a tag can't be asked, because views can't be compared. So the checker looks whether the name stands anywhere in the code. It finds a tag with a mistake in its name, and never complains about one that a table of components knows.
+- **`markdown.html`** is said once for each file, and only for names that HTML has.
+
+In the playground no zone is known.
+- **Days and times are known while building**: `Date.iso`, `Date.parse` and the same of `Time` and `Instant`. Without them no feed could be a file.
+
+### The places of the page
+
+Built of [section 7](#7-the-scroll-of-the-page) is what holds on every target: a new page begins at its top or at the part that its address names, going back and forward lead to where the page was, and `#part` alone is an address in this page.
+
+- **`router` knows the places.** `router.position` is a `ScrollPosition` ([additions 9](additions.md#9-scrolling-to-a-place)), and `router.scrolled(…)` remembers it. All of it is Mosaic in `std/core/services.mos`, so every target has it.
+- **Which `Scroll` it is** is said by the code and not by the size: the one in whose block `Router()` is written. The checker takes `PageScroll` of the library for it. `SidebarLayout` has one. A component that gets the page as its `children` writes `PageScroll` itself.
+- A `Scroll` with a `position`, `stick_to_end` or `axis` is left alone.
+- **An old place waits** for what the page loads again, until somebody scrolls.
+- **Another query in place of the last one** (`router.replace("?q=tea")`) leaves the page where it is, as a search needs it.
+- **The first page of a build doesn't jump**: if the browser has already scrolled to the part, or somebody has, before the script runs, that stays.
+- **`link.broken`** also looks at `#part` alone, on the pages of a build.
+- Loading a page again in the browser begins at its top: the places are only in memory.
+
+### What waits of steps 5 and 6
+
+**The scroll of the document**, step 5. On the web, the page still scrolls in an element, so a phone doesn't hide its address bar and printing gives one page. This part is larger than the table says:
+
+- The browser would scroll the document to an old place in a page that the script hasn't shown yet. So the script has to do it with `history.scrollRestoration = "manual"`, and pages without one leave it to the browser.
+- The runtime for the web finds what scrolls by the classes `Sy` and `Sx`: for keys, for `on scroll`, `stick_to_end`, lazy columns, and to keep the place while developing. Each of them has to know the document too.
+- A component has one set of classes, wherever it is used. A `SidebarLayout` that is the window in one place and a part of a page in another can't have the scroll of the page.
+
+**`Bar` as a `Flow`**, step 6. It works for buttons, and not for what fills. Tried in a window of 600px, with the title "Tea" and `Spacer(); Text("middle"); Spacer(); Button("Save")` at the end:
+
+| | "middle" begins at | A long title beside two buttons |
+| --- | --- | --- |
+| `Bar` today | 260px | 408px wide, then "…" |
+| `Flow`, the words fill | 382px | 408px wide, then "…" |
+| `Flow`, nothing fills | | the buttons go below |
+
+A `Flow` breaks a line by the natural widths of its children, or by the least width of one that fills. The words of a `Bar` should get less than their natural width before the line breaks, so they have to fill. Then they share the room with the `Spacer`s or the field at the end, half and half. `PageHead` has nothing at its end that fills. The ways out are a `Bar` that never breaks its line, which is a `Row`, or one without a field and without a middle, or a view that fills only up to its natural width, which the language can't say yet.
+
+**`pad` below 0**, step 6. It isn't small, because the sign alone can't decide: a `pad` that is computed and gets below 0 still has to count as 0, on every target. So the checker has to pass on that a `-` was written, for example with a property of its own for each side, and `pad_x: space.sm` in a `when` has to take that back again. This concerns the list of properties, the checker, the layout and its model in the specification, the proofs, the scene, the CSS, and the header for C. In CSS a negative margin on the children isn't enough, because children that fill have `width: 100%`. The view needs a second element, as a `Grid` with limits has one: the inner one holds the children and has the negative margin.

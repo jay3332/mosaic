@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use mosaic_base::{FileId, Symbol};
-use mosaic_check::{Choice, ChoiceKind, DefinitionId, Origin, Parameter, Project};
+use mosaic_check::{Choice, ChoiceKind, DefinitionId, Origin, Parameter, Project, add_import};
 use mosaic_ir::{Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{Item, ItemKind, Member, MemberKind};
 use mosaic_syntax::token::TokenKind;
@@ -82,9 +82,23 @@ impl List<'_> {
                 entry.kind = Kind::Color;
             }
             if choice.kind == ChoiceKind::Fact {
-                entry.docs = facts::docs(choice.name.as_str()).map(str::to_owned);
+                let name = choice.name.as_str();
+                let docs = if before.is_some_and(|of| of == "window") {
+                    facts::docs_of_window(name)
+                } else {
+                    facts::docs(name)
+                };
+                entry.docs = docs.map(str::to_owned);
             }
             entry.insert = self.call_of(&analysis, choice);
+            if let Origin::Importable(module) = choice.origin {
+                let path = format!("std.{module}");
+                let (text, document) = (self.question.text(), self.question.parsed());
+                let own = self.question.file();
+                let edit = add_import(text, document, own, &path, choice.name.as_str());
+                entry.detail.clone_from(&path);
+                entry.import = Some((edit.span, edit.text, path));
+            }
             self.entries.push(entry);
         }
         if self.place == &Place::Dot && before.is_some_and(|name| self.is_kernel(name)) {
@@ -176,6 +190,8 @@ impl List<'_> {
             Origin::Instance => 10,
             Origin::Module => 20,
             Origin::Library => 30,
+            // After those of the package.
+            Origin::Importable(_) => 80,
         };
         // Nothing begins with a group of tokens but a value. Where a token fits, all of them are offered with their groups.
         if choice.kind == ChoiceKind::Group {
@@ -550,6 +566,11 @@ impl List<'_> {
             let name = project.sources().slice(call.name);
             Some(Symbol::new(name.rsplit('.').next().unwrap_or(name)))
         });
+        // The library's templates are known together with the component, if both are in the same module.
+        let beside = of.and_then(|of| {
+            let component = component_called(&project, own, of)?;
+            project.import_path(of.as_str(), component.span.file, own)
+        });
         let mut known = std::collections::HashSet::new();
         for file in project
             .files()
@@ -557,9 +578,16 @@ impl List<'_> {
         {
             for item in &project.parsed(file).module.items {
                 if (file == own || item.exported)
-                    && let Some(entry) = used(&project, item, of, is_argument, 0)
+                    && let Some(mut entry) = used(&project, item, of, is_argument, 0)
+                    && let Some(name) = name_of(item)
                 {
-                    known.extend(name_of(item).map(|name| name.name));
+                    known.insert(name.name);
+                    if project.has_small_prelude() && project.is_std(file) {
+                        let path = project.import_path(name.name.as_str(), file, own);
+                        if let Some(path) = path.filter(|path| Some(path) != beside.as_ref()) {
+                            entry = self.imported(entry, name.name, path);
+                        }
+                    }
                     self.entries.push(entry);
                 }
             }
@@ -570,19 +598,25 @@ impl List<'_> {
             let Some(entry) = used(&project, one.item, of, is_argument, 5) else {
                 continue;
             };
-            let imported = document.module.items.iter().any(|item| match &item.kind {
-                ItemKind::Import(import) => {
-                    let mut names = import.names.iter().flatten();
-                    names.any(|name| name.name.name == one.name.name)
-                }
-                _ => false,
-            });
+            let imported = imports::has_imported(document, one.name.name);
             let import = imports::with_import(document, text, one, own).import;
             self.entries.push(Entry {
                 import: import.filter(|_| !imported),
                 ..entry
             });
         }
+    }
+
+    /// An entry with the import that it needs, after those that need none. The same entry if the file has the import.
+    fn imported(&self, mut entry: Entry, name: Symbol, path: String) -> Entry {
+        let (text, document) = (self.question.text(), self.question.parsed());
+        if !imports::has_imported(document, name) {
+            let own = self.question.file();
+            let edit = add_import(text, document, own, &path, name.as_str());
+            entry.rank += 5;
+            entry.import = Some((edit.span, edit.text, path));
+        }
+        entry
     }
 }
 
@@ -738,7 +772,7 @@ pub fn component_called(project: &Project, own: FileId, name: Symbol) -> Option<
     }
     let nearness = |file: FileId| {
         let is_imported = || {
-            let path = project.import_path(file, own);
+            let path = project.path_from(file, own);
             path.is_some_and(|path| imported.contains(&path))
         };
         match () {

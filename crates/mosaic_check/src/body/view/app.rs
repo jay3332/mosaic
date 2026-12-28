@@ -4,15 +4,15 @@ use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    BlockId, Cell, CellId, CellKind, CompId, CompKind, Expr, ExprKind, Prop, Provided, ServiceId,
-    TypeTable,
+    BlockId, CellId, CompId, CompKind, CompUse, Expr, ExprKind, FuncId, Provided, ServiceId, Ty,
+    TyId, TypeTable, View,
 };
 use mosaic_syntax::ast::{self, Ident};
 
 use super::super::members::Target;
 use super::super::{Body, Ret};
 use crate::checker::Checker;
-use crate::comps::{CellInfo, CodeRole, Sort};
+use crate::comps::{CodeRole, Sort};
 use crate::decl::{Def, ModuleId, TypeParams};
 use crate::members::Env;
 use crate::text::similar;
@@ -25,6 +25,16 @@ pub(in crate::body) struct InRoute {
     pattern: Span,
     /// A mistake in the pattern was reported, so its names aren't sure.
     is_unclear: bool,
+}
+
+impl InRoute {
+    pub(super) fn new(names: Vec<(Symbol, CellId)>, pattern: Span, is_unclear: bool) -> Self {
+        Self {
+            names: names.into(),
+            pattern,
+            is_unclear,
+        }
+    }
 }
 
 impl<'a> Checker<'a> {
@@ -43,46 +53,126 @@ impl<'a> Checker<'a> {
         comp
     }
 
-    /// Makes the component for a route, which has the names in the pattern as its properties. There are none if a mistake
-    /// in the pattern was reported.
-    pub fn route_content(
+    /// Makes the component that runs a function when it opens, for `run = main`. `None` if it isn't one that can be run, which was reported.
+    pub fn program_content(
+        &mut self,
+        app: Symbol,
+        setting: Ident,
+        module: ModuleId,
+        value: &'a ast::Expr,
+    ) -> Option<CompId> {
+        let func = self.func_to_run(value, module);
+        let mut is_async = match (&value.kind, func) {
+            (ast::ExprKind::Lambda(lambda), _) => lambda.is_async,
+            (_, Some(func)) => self.sig(func).is_async,
+            _ => true,
+        };
+        let params = vec![self.ty(Ty::List(TypeTable::STR))];
+        if let Some(func) = func {
+            let sig = self.sig(func);
+            let given: Vec<TyId> = sig.params.iter().map(|p| p.ty).collect();
+            let is_wrong = given != params || sig.ret != TypeTable::INT;
+            let mut types = given.iter().chain([&sig.ret]);
+            if types.any(|ty| self.has_error(*ty)) {
+                return None;
+            }
+            if is_wrong {
+                let name = sig.name;
+                let declared = self.program.funcs[func].span;
+                self.report(
+                    Diagnostic::error(
+                        "app.run",
+                        value.span,
+                        format!("`run` needs a function that takes the arguments and gives the exit code, and `{name}` is another one"),
+                    )
+                    .label(declared, "this one")
+                    .note(format!("`func {name}(args: List<string>) -> int`, or an `async` one")),
+                );
+                return None;
+            }
+        }
+        let comp = self.part_of_app(app, setting, module, Sort::Made);
+        let needs = func.and_then(|func| self.funcs[func].needs.clone());
+        for need in needs.unwrap_or_default() {
+            self.also_consume(comp, need.name, need.what);
+        }
+        let ty = self.ty(Ty::Func {
+            is_async,
+            params: params.clone(),
+            ret: TypeTable::INT,
+        });
+        let mut body = self.comp_body(comp, module);
+        body.role = Some(CodeRole::View);
+        let mut run = body.code(|b| b.check(value, ty));
+        body.end_names(0);
+        // A function that needs services has effects, which only the types of async functions allow. What calls it here can be one, whether it
+        // waits or not.
+        if let ExprKind::Closure(caller, _) = run.expr.kind
+            && !is_async
+            && func.is_some_and(|func| func != caller)
+        {
+            is_async = true;
+            self.program.funcs[caller].is_async = true;
+            run.expr.ty = self.ty(Ty::Func {
+                is_async,
+                params,
+                ret: TypeTable::INT,
+            });
+            self.passed.retain(|passed| passed.span != value.span);
+        }
+        let name = if is_async { "Program" } else { "PlainProgram" };
+        let runner = {
+            let mut comps = self.comps.iter_enumerated();
+            let found = comps.find(|(_, c)| c.name == name && Some(c.module) == self.lang.cli);
+            found.map(|(id, _)| id)?
+        };
+        self.uses_comp(runner);
+        // `run` is its only property.
+        let props = self.program.comps[runner].props.iter();
+        let props = props.map(|prop| (prop.cell, run.clone()));
+        let usage = CompUse {
+            comp: runner,
+            type_args: Vec::new(),
+            props: props.collect(),
+            handlers: Vec::new(),
+            outer: Vec::new(),
+            outer_rules: Vec::new(),
+            outer_handlers: Vec::new(),
+            outer_gestures: Vec::new(),
+            span: value.span,
+        };
+        self.program.comps[comp].blocks[BlockId(0)].views = vec![View::Comp(Box::new(usage))];
+        Some(comp)
+    }
+
+    /// The function that an expression names: `main`, or `tool.main`.
+    fn func_to_run(&mut self, value: &ast::Expr, module: ModuleId) -> Option<FuncId> {
+        let entry = match &value.kind {
+            ast::ExprKind::Paren(inner) => return self.func_to_run(inner, module),
+            ast::ExprKind::Name(name) => self.lookup(module, *name)?,
+            ast::ExprKind::Member { object, name, .. } => match &object.kind {
+                ast::ExprKind::Name(of) => {
+                    let inside = self.lookup(module, *of)?.def.inside()?;
+                    self.names_in(inside).get(&name.name).copied()?
+                }
+                _ => return None,
+            },
+            _ => return None,
+        };
+        match entry.def {
+            Def::Func(func) => Some(func),
+            _ => None,
+        }
+    }
+
+    /// Makes an empty component for something in an app.
+    pub(super) fn part_of_app(
         &mut self,
         app: Symbol,
         name: Ident,
         module: ModuleId,
-        names: Option<&[Symbol]>,
-        view: &'a ast::Expr,
+        sort: Sort,
     ) -> CompId {
-        let comp = self.part_of_app(app, name, module, Sort::Made);
-        let mut cells = Vec::new();
-        for param in names.unwrap_or_default() {
-            let cell = Cell {
-                name: *param,
-                ty: TypeTable::STR,
-                kind: CellKind::Prop,
-                block: None,
-                span: name.span,
-            };
-            let cell = self.new_cell(comp, cell, CellInfo::done(module));
-            self.program.comps[comp].props.push(Prop {
-                cell,
-                default: None,
-            });
-            cells.push((*param, cell));
-        }
-        let mut body = self.comp_body(comp, module);
-        body.role = Some(CodeRole::View);
-        body.route = Some(InRoute {
-            names: cells.into(),
-            pattern: name.span,
-            is_unclear: names.is_none(),
-        });
-        body.route_view(view);
-        body.end_names(0);
-        comp
-    }
-
-    fn part_of_app(&mut self, app: Symbol, name: Ident, module: ModuleId, sort: Sort) -> CompId {
         let name = Ident {
             name: Symbol::new(&format!("{app}.{}", name.name)),
             span: name.span,
@@ -115,7 +205,8 @@ impl<'a> Checker<'a> {
 }
 
 impl<'a> Body<'_, 'a> {
-    fn route_view(&mut self, view: &'a ast::Expr) {
+    /// Makes the view that a route shows, in a block of its component.
+    pub(super) fn route_view(&mut self, block: BlockId, view: &'a ast::Expr) {
         let mut inner = view;
         while let ast::ExprKind::Paren(e) = &inner.kind {
             inner = e;
@@ -125,7 +216,7 @@ impl<'a> Body<'_, 'a> {
         }
         let is_call = matches!(&inner.kind, ast::ExprKind::Call(call) if self.is_view_called(call));
         let reported = self.c.diagnostics.len();
-        self.fill(BlockId(0), |b, out| b.view(inner, out));
+        self.fill(block, |b, out| b.view(inner, out));
         if !is_call && self.c.diagnostics.len() == reported {
             let mut diagnostic = Diagnostic::error(
                 "view.type",
@@ -146,10 +237,11 @@ impl<'a> Body<'_, 'a> {
         let entry = match &call.callee.kind {
             ast::ExprKind::Name(name) => self.c.lookup(module, *name),
             ast::ExprKind::Member { object, name, .. } => match &object.kind {
-                ast::ExprKind::Name(of) => match self.c.lookup(module, *of).map(|e| e.def) {
-                    Some(Def::Module(of)) => self.c.modules[of].names.get(&name.name).copied(),
-                    _ => None,
-                },
+                ast::ExprKind::Name(of) => {
+                    let inside = self.c.lookup(module, *of);
+                    let inside = inside.and_then(|entry| entry.def.inside());
+                    inside.and_then(|inside| self.c.names_in(inside).get(&name.name).copied())
+                }
                 _ => None,
             },
             // The parser reports what isn't a name.

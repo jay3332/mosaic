@@ -9,6 +9,13 @@ use crate::token::TokenKind as T;
 /// The names behind an `@`. Everything else there comes from another language.
 const NAMES: [&str; 1] = ["allow"];
 
+/// What stands between the parentheses.
+const PART: &str = "a name such as `layout.overflow`, or a text";
+
+/// What an annotation can be about.
+pub(super) const PLACE: &str =
+    "`@allow` stands in front of a declaration, a member, a statement or a view";
+
 /// Annotations whose declaration follows.
 #[derive(Clone, Copy)]
 pub(super) struct Before {
@@ -25,7 +32,7 @@ impl Parser<'_> {
         (self.at(T::AtSign) && self.is_annotation()).then(|| self.some_annotations())
     }
 
-    fn is_annotation(&self) -> bool {
+    pub(super) fn is_annotation(&self) -> bool {
         let name = self.nth_token(1);
         name.kind == T::Ident && NAMES.contains(&self.slice(name.span))
     }
@@ -45,6 +52,24 @@ impl Parser<'_> {
         }
     }
 
+    /// An annotation in front of a value, or behind a word that belongs to a declaration.
+    #[cold]
+    pub(super) fn misplaced_annotation(&mut self) {
+        self.annotation();
+        // It isn't about anything, so it doesn't count.
+        if let Some(annotation) = self.annotations.pop() {
+            let gap = annotation.span.to(self.tok.span.at_start());
+            self.report(
+                Diagnostic::error("syntax.attribute", annotation.span, PLACE).fix(
+                    FixStatus::Likely,
+                    "remove it",
+                    gap,
+                    "",
+                ),
+            );
+        }
+    }
+
     fn annotation(&mut self) {
         let start = self.tok.span.start;
         self.bump();
@@ -53,19 +78,7 @@ impl Parser<'_> {
         let mut parts = Vec::new();
         if self.at(T::LParen) && self.same_line() {
             self.close_gap("the name and its `(` stand together");
-            self.deeper(|p| {
-                p.bump();
-                while !matches!(p.tok.kind, T::RParen | T::Eof) {
-                    let Some(part) = p.annotation_part() else {
-                        break;
-                    };
-                    parts.push(part);
-                    if !p.eat(T::Comma) {
-                        break;
-                    }
-                }
-                p.expect(T::RParen);
-            });
+            parts = self.list(PART, Self::annotation_part);
         }
         self.annotations.push(Annotation {
             span: self.span_from(start),
@@ -80,7 +93,6 @@ impl Parser<'_> {
             return Some(AnnotationPart::Text(self.str_lit("the reason")));
         }
         if !self.tok.kind.is_word() {
-            self.expected("a name such as `layout.overflow`, or a text");
             return None;
         }
         let start = self.tok.span.start;

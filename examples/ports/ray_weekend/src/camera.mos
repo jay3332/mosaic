@@ -35,26 +35,25 @@ export struct Camera {
     let viewport_width = viewport_height * (width / height)
 
     // The camera's own directions: u to the right, v up, and w to the back.
-    let w = lookfrom.minus(lookat).unit
+    let w = (lookfrom - lookat).unit
     let u = vup.cross(w).unit
     let v = w.cross(u)
 
-    let across = u.scaled(viewport_width)
-    let down = v.negated.scaled(viewport_height)
-    let pixel_delta_u = across.divided(by: width)
-    let pixel_delta_v = down.divided(by: height)
-    let upper_left =
-      lookfrom.minus(w.scaled(focus_dist)).minus(across.divided(by: 2.0)).minus(down.divided(by: 2.0))
+    let across = viewport_width * u
+    let down = viewport_height * -v
+    let pixel_delta_u = across / width
+    let pixel_delta_v = down / height
+    let upper_left = lookfrom - focus_dist * w - across / 2.0 - down / 2.0
     let defocus_radius = focus_dist * (defocus_angle / 2).tan()
 
     return Viewport(
       center: lookfrom,
-      pixel00_loc: upper_left.plus(pixel_delta_u.plus(pixel_delta_v).scaled(0.5)),
+      pixel00_loc: upper_left + 0.5 * (pixel_delta_u + pixel_delta_v),
       pixel_delta_u: pixel_delta_u,
       pixel_delta_v: pixel_delta_v,
       has_lens: defocus_angle > 0deg,
-      defocus_disk_u: u.scaled(defocus_radius),
-      defocus_disk_v: v.scaled(defocus_radius),
+      defocus_disk_u: defocus_radius * u,
+      defocus_disk_v: defocus_radius * v,
     )
   }
 }
@@ -81,7 +80,7 @@ const sky_blue: Rgb = Rgb(0.5, 0.7, 1.0)
 /// What a ray sees that hits nothing: a sky that is white below and blue above.
 export func background(direction: Vec3) -> Rgb {
   let a = 0.5 * (direction.unit.y + 1.0)
-  return white.scaled(1.0 - a).plus(sky_blue.scaled(a))
+  return (1.0 - a) * white + a * sky_blue
 }
 
 /// A ray doesn't hit what it comes from, which numbers with an end would otherwise let it do.
@@ -92,15 +91,14 @@ export extend Random {
   mutating func ray(through: Viewport, i: int, j: int) -> Ray {
     let y = float(j) + (self.float() - 0.5)
     let x = float(i) + (self.float() - 0.5)
-    let pixel_sample =
-      through.pixel00_loc.plus(through.pixel_delta_u.scaled(x)).plus(through.pixel_delta_v.scaled(y))
+    let pixel_sample = through.pixel00_loc + x * through.pixel_delta_u + y * through.pixel_delta_v
     let origin = if through.has_lens { lens_sample(through) } else { through.center }
-    return Ray(origin, pixel_sample.minus(origin))
+    return Ray(origin, pixel_sample - origin)
   }
 
   mutating func lens_sample(viewport: Viewport) -> Point3 {
     let p = in_unit_disk()
-    return viewport.center.plus(viewport.defocus_disk_u.scaled(p.x)).plus(viewport.defocus_disk_v.scaled(p.y))
+    return viewport.center + p.x * viewport.defocus_disk_u + p.y * viewport.defocus_disk_v
   }
 
   /// The light that comes along a ray, after at most `depth` bounces.
@@ -108,7 +106,7 @@ export extend Random {
     if depth <= 0 { return Vec3.zero }
     let rec = world.hit(ray, ahead) else { return background(ray.direction) }
     let next = scatter(ray, rec) else { return Vec3.zero }
-    return next.attenuation.times(ray_color(next.ray, depth - 1, world))
+    return next.attenuation * ray_color(next.ray, depth - 1, world)
   }
 }
 
@@ -124,9 +122,9 @@ test "initialize, for the camera that nobody has set" {
   let viewport = Camera().viewport()
   expect viewport.center == Point3(0.0, 0.0, 0.0)
   // The last digits differ: the tangent of 45 degrees is 1.0000000000000002 here, and 0.9999999999999999 in C++.
-  expect viewport.pixel00_loc.minus(Point3(-9.9, 9.9, -10.0)).length < 1e-14
-  expect viewport.pixel_delta_u.minus(Vec3(0.2, 0.0, 0.0)).length < 1e-15
-  expect viewport.pixel_delta_v.minus(Vec3(0.0, -0.2, 0.0)).length < 1e-15
+  expect (viewport.pixel00_loc - Point3(-9.9, 9.9, -10.0)).length < 1e-14
+  expect (viewport.pixel_delta_u - Vec3(0.2, 0.0, 0.0)).length < 1e-15
+  expect (viewport.pixel_delta_v - Vec3(0.0, -0.2, 0.0)).length < 1e-15
   expect !viewport.has_lens
 }
 
@@ -158,7 +156,7 @@ test "get_ray goes through a random place in the pixel" {
   expect ray.origin == Vec3.zero
   // The first two numbers are 41 and 18467, and the first one is for the line.
   let (x, y) = (3.0 + 18467.0 / 32768.0, 7.0 + 41.0 / 32768.0)
-  expect ray.direction.minus(Vec3(-10.0 + 0.2 * x, 10.0 - 0.2 * y, -10.0)).length < 1e-14
+  expect (ray.direction - Vec3(-10.0 + 0.2 * x, 10.0 - 0.2 * y, -10.0)).length < 1e-14
 }
 
 test "get_ray begins somewhere on the lens" {
@@ -181,7 +179,7 @@ extend Mirrors: Hittable {
   func hit(ray: Ray, within: Interval) -> HitRecord? = HitRecord(
     t: 1.0,
     p: ray.at(1.0),
-    normal: ray.direction.unit.negated,
+    normal: -ray.direction.unit,
     front_face: true,
     material: .metal(Rgb(0.5, 0.5, 0.5), 0.0),
   )
@@ -200,5 +198,5 @@ test "each bounce colors the light" {
   // Against a mirror, and back into the sky at the same height.
   let mirror = Sphere(Point3(3.0, 0.0, 0.0), 1.0, .metal(Rgb(0.8, 0.6, 0.4), 0.0))
   let color = random.ray_color(Ray(Vec3.zero, Vec3(1.0, 0.0, 0.0)), 5, HittableList([mirror]))
-  expect color == Rgb(0.8, 0.6, 0.4).times(Rgb(0.75, 0.85, 1.0))
+  expect color == Rgb(0.8, 0.6, 0.4) * Rgb(0.75, 0.85, 1.0)
 }

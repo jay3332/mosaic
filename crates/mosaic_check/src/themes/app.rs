@@ -2,7 +2,7 @@
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::opt::evaluate::Evaluator;
-use mosaic_ir::{Const, Expr, ExprKind, GlobalId, ThemeId};
+use mosaic_ir::{Const, Expr, ExprKind, GlobalId, ThemeId, Usual};
 use mosaic_syntax::ast::{self, ItemKind, ThemeEntry};
 
 use crate::checker::Checker;
@@ -39,8 +39,7 @@ pub(super) struct UsedTheme {
 }
 
 impl<'a> Checker<'a> {
-    /// Finds the themes of the app, if there is one. A program without one is shown in `Base` and `BaseDark`, and terminals
-    /// show it in `TerminalTheme` and its dark form.
+    /// Finds the themes of the app, if there is one, and those that a program without one is shown in.
     pub fn find_app_themes(&mut self) {
         // A package that this one uses can have an app too, which isn't the one that is built.
         let root = self.project.root();
@@ -49,9 +48,7 @@ impl<'a> Checker<'a> {
             .filter(|(_, other)| matches!(other.item.kind, ItemKind::App(_)))
             .find(|(_, other)| root.is_none_or(|root| self.modules[other.module].package == root));
         let Some((id, _)) = app else {
-            if let Some(terminal) = self.std_theme("TerminalTheme") {
-                self.theme_form(terminal, true);
-            }
+            self.usual_themes();
             return;
         };
         self.themes.app = self.app_themes(id);
@@ -60,6 +57,30 @@ impl<'a> Checker<'a> {
         };
         (app.theme, app.dark_theme) = (found.light, found.dark);
         (app.terminal_theme, app.terminal_dark_theme) = (found.terminal, found.terminal_dark);
+    }
+
+    /// The themes of a program without an app: that of the library with its dark one, and those for terminals.
+    fn usual_themes(&mut self) {
+        let Some(light) = self.usual_theme() else {
+            return;
+        };
+        let dark = match self.is_strict() {
+            true => self.theme_form(light, true),
+            false => self.std_theme("BaseDark").unwrap_or(light),
+        };
+        let terminal = self.std_theme("TerminalTheme");
+        let terminal_dark = terminal.map(|terminal| self.theme_form(terminal, true));
+        self.program.usual = Usual {
+            light,
+            dark,
+            terminal: terminal.unwrap_or(light),
+            terminal_dark: terminal_dark.unwrap_or(light),
+        };
+    }
+
+    /// The theme of a program that names none.
+    pub fn usual_theme(&self) -> Option<ThemeId> {
+        self.std_theme(if self.is_strict() { "Plain" } else { "Base" })
     }
 
     fn app_themes(&mut self, id: OtherId) -> Option<AppThemes> {
@@ -72,7 +93,7 @@ impl<'a> Checker<'a> {
                 .find(|(n, _)| n.name == name)
                 .map(|(_, value)| value)
         };
-        let base = self.std_theme("Base")?;
+        let base = self.usual_theme()?;
         let light = setting("theme").map(|value| (value.span, self.theme_setting(id, value)));
         let dark = setting("dark_theme").and_then(|value| self.theme_setting(id, value));
         let terminal = setting("terminal_theme");
@@ -121,12 +142,16 @@ impl<'a> Checker<'a> {
             return false;
         };
         let mut info = &self.themes.infos[theme];
-        // The one at the bottom only declares it.
-        while let Some(base) = info.base {
+        let mut of = theme;
+        // `Plain` and `Base` only declare it.
+        while let Some(base) = info.base
+            && Some(of) != self.base_theme()
+        {
             if info.is_dark.is_some() || info.tokens.contains_key(&dark) {
                 return true;
             }
             info = &self.themes.infos[base];
+            of = base;
         }
         false
     }

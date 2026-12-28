@@ -179,6 +179,7 @@ component Gallery {
 
     // TileList
     TileList(
+      label: "People",
       items: people,
       key: p => p.name,
       tile: p => Column(pad: space.lg, align: .center) { Avatar(name: p.name) },
@@ -270,6 +271,15 @@ component Gallery {
         on close => is_searching = false,
       )
     }
+
+    // PageScroll
+    Column(height: 100%) {
+      Bar { Heading("Trips") }
+      PageScroll(fill: true, role: .main) { Text("Nine days in Lisbon") }
+    }
+
+    // Redirect
+    if name == "start" { Redirect(to: "/") }
 
     // Span
     Text {

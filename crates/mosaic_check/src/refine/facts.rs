@@ -1,5 +1,6 @@
 //! What is known at a place in the program.
 
+use super::part::Part;
 use super::term::{Node, Stability, Term, Terms};
 
 /// Something that holds whenever a place is reached.
@@ -58,45 +59,75 @@ impl Facts {
     }
 
     /// `place` got a value: `let x = e`, `x = e`, `x.part = e`. The place is a name, or a path of
-    /// [`Terms::unknown`] members and indexes that starts with one. What was known about the variable ends.
+    /// [`Terms::unknown`] members and indexes that starts with one. What was known about it ends, but not what was known about other fields.
     ///
     /// For an expression that isn't pure, call [`Facts::forget`] instead.
     pub fn set(&mut self, terms: &mut Terms, place: Term, value: Term) {
-        self.forget(terms, place);
-        let Some(variable) = terms.variable(place) else {
+        let Some(part) = terms.part(place) else {
             return;
         };
+        self.forget(terms, &part);
         // `x = x + 1` says nothing about the new value, because the old one is gone.
-        let ends = |name| name == variable || self.ends_with(terms, variable, name);
-        if place != value && !terms.mentions(value, ends) {
+        if place != value && !terms.is_about(value, &[part], false) {
             self.add(terms, Known::Same(place, value));
         }
     }
 
-    /// The variable of `place` got a value that nothing is known about, or may get one in the body of a loop that
-    /// starts here.
-    pub fn forget(&mut self, terms: &Terms, place: Term) {
-        if let Some(variable) = terms.variable(place) {
-            let shared = terms.stability(variable) == Stability::State;
-            self.end(terms, |name| {
-                name == variable || shared && terms.stability(name) == Stability::Derived
-            });
-        }
+    /// A part of a variable got a value that nothing is known about, or may get one in the body of a loop that starts here.
+    pub fn forget(&mut self, terms: &Terms, part: &Part) {
+        let part = std::slice::from_ref(part);
+        self.end(|term| terms.is_about(term, part, false));
     }
 
     /// Something with effects was called, or the code has waited: every state may have changed.
     pub fn effect(&mut self, terms: &Terms) {
-        self.end(terms, |name| {
-            matches!(terms.stability(name), Stability::State | Stability::Derived)
+        self.end(|term| {
+            terms.mentions(term, |name| {
+                matches!(terms.stability(name), Stability::State | Stability::Derived)
+            })
         });
     }
 
-    /// The same for code that runs later, when only what `keeps` names has the values from before.
+    /// Ends the facts that `old` has too and that are about one of these parts, or about a state if `states`. Gives the name in the
+    /// first one that has changed.
+    pub fn end_old(
+        &mut self,
+        terms: &Terms,
+        old: &Facts,
+        changed: &[Part],
+        states: bool,
+    ) -> Option<Term> {
+        let mut gone = None;
+        self.list.retain(|fact| {
+            let is_old = old.list.binary_search_by_key(&fact.number, |f| f.number);
+            if is_old.is_err() {
+                return true;
+            }
+            let ended = match fact.known {
+                Known::True(condition) => terms.changed_in(condition, changed, states),
+                Known::Same(place, value) => terms
+                    .changed_in(place, changed, states)
+                    .or_else(|| terms.changed_in(value, changed, states)),
+            };
+            gone = gone.or(ended);
+            ended.is_none()
+        });
+        gone
+    }
+
+    /// Whether nothing is known.
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+
+    /// Every state may have changed, for code that runs later, when only what `keeps` names has the values from before.
     pub fn later(&mut self, terms: &Terms, keeps: &[Term]) {
         let keeps: Vec<u32> = keeps.iter().filter_map(|t| terms.variable(*t)).collect();
-        self.end(terms, |name| {
-            matches!(terms.stability(name), Stability::State | Stability::Derived)
-                && !keeps.contains(&name)
+        self.end(|term| {
+            terms.mentions(term, |name| {
+                matches!(terms.stability(name), Stability::State | Stability::Derived)
+                    && !keeps.contains(&name)
+            })
         });
     }
 
@@ -145,16 +176,10 @@ impl Facts {
         facts.filter(|known| mask(known) & wanted != 0).collect()
     }
 
-    fn ends_with(&self, terms: &Terms, variable: u32, name: u32) -> bool {
-        terms.stability(variable) == Stability::State && terms.stability(name) == Stability::Derived
-    }
-
-    fn end(&mut self, terms: &Terms, changed: impl Fn(u32) -> bool) {
+    fn end(&mut self, has_changed: impl Fn(Term) -> bool) {
         self.list.retain(|fact| match fact.known {
-            Known::True(condition) => !terms.mentions(condition, &changed),
-            Known::Same(place, value) => {
-                !terms.mentions(place, &changed) && !terms.mentions(value, &changed)
-            }
+            Known::True(condition) => !has_changed(condition),
+            Known::Same(place, value) => !has_changed(place) && !has_changed(value),
         });
     }
 

@@ -46,9 +46,19 @@ impl<'p> Gen<'p> {
             args.pop();
         }
         let made = js::Expr::call(maker.into(), args, usage.span);
+        // `focus.to` in a gesture looks for a view of this component.
+        let is_gesture = matches!(
+            self.program.comps[usage.comp].kind,
+            CompKind::Gesture { .. }
+        );
+        let asks = is_gesture && self.view_facts().asks_focus.has(usage.comp);
+        let here = asks.then(|| self.owner());
         if call.set.is_empty() || call.bits == 0 {
             let mut stmts = call.before;
-            stmts.push(Stmt::expr(made));
+            stmts.push(Stmt::expr(match here {
+                Some(here) => js::Expr::assign(made.member("_for"), here),
+                None => made,
+            }));
             self.when_new(stmts);
             return;
         }
@@ -57,14 +67,13 @@ impl<'p> Gen<'p> {
         let mut stmts = Vec::new();
         self.up_to(g, &mut stmts);
         stmts.extend(call.before);
-        let first = Stmt::expr(js::Expr::assign(g.into(), made));
+        let mut first = vec![Stmt::expr(js::Expr::assign(g.into(), made))];
+        if let Some(here) = here {
+            first.push(Stmt::expr(js::Expr::assign(Self::member(g, "_for"), here)));
+        }
         let again = js::Expr::call(Self::member(g, "_p"), call.set, usage.span);
         let test = self.is_new();
-        stmts.push(Stmt::new(Js::If(
-            test,
-            vec![first],
-            vec![Stmt::expr(again)],
-        )));
+        stmts.push(Stmt::new(Js::If(test, first, vec![Stmt::expr(again)])));
         self.loud_piece(call.bits, stmts);
     }
 

@@ -49,6 +49,7 @@ Nobody pays for what is left out.
 |---|---|
 | `desktop` | windows. On Linux and BSD together with `x11`, `wayland` or both |
 | `terminal` | the program runs in a terminal |
+| `command-line` | programs with `run`, which have no views: the words, the pipes, and how they end. Alone, such a program for Linux has 460 to 630 kB |
 | `headless` | the program runs without a display, for tests |
 | `accessibility` | screen readers |
 | `gpu` | painting with the graphics processor |

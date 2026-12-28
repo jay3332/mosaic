@@ -28,7 +28,7 @@ export component SnackDetail {
 
   Box(size: .fill, exit: Transition(opacity: 0%, motion: motion.blend)) {
     Box(size: .fill, background: color.surface, shared: shared_name("card", address), enter: with_page)
-    Scroll(height: .fill, label: snack.name, on scroll(to) => scrolled = to.offset.y) {
+    Scroll(height: .fill, label: snack.name, on change(to) => scrolled = to.offset.y) {
       // It takes no room, stays at the top and is in front of what scrolls. As a part of it, one can also scroll with the pointer on the picture.
       Box(height: 0px, align: .top, sticky: .top, z: 1) {
         CollapsingHeader(scrolled: scrolled, width: .fill) {
@@ -166,8 +166,8 @@ component CartBottomBar {
     align_self: .bottom,
     width: .fill,
     background: color.surface,
-    enter: Transition(opacity: 0%, offset_y: 57px, motion: ease_out(300ms), delay: 300ms, with_parent: true),
-    exit: Transition(opacity: 0%, offset_y: 57px, motion: ease_out(50ms), with_parent: true),
+    enter: Transition(opacity: 0%, offset_y: 100%, motion: ease_out(300ms), delay: 300ms, with_parent: true),
+    exit: Transition(opacity: 0%, offset_y: 100%, motion: ease_out(50ms), with_parent: true),
   ) {
     Divider()
     Row(min_height: 56px, pad_x: space.xl, gap: space.lg) {

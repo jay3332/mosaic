@@ -195,6 +195,39 @@ impl<'a, 'p> Walk<'a, 'p> {
         }
     }
 
+    /// The same for a call. All arguments are there before the function begins, and a number doesn't point to what it was made from. So
+    /// the reads in numbers are over by then: in `xs.push(xs.last ?? 0)`, those of the `self` of `last`. The `positions` of the place
+    /// that is changed can be used once more after the call.
+    fn arguments<'x>(
+        &mut self,
+        positions: impl IntoIterator<Item = &'x Expr>,
+        args: impl IntoIterator<Item = &'x Expr>,
+        act: impl FnOnce(&mut Self),
+    ) {
+        let args: Vec<&Expr> = args.into_iter().collect();
+        let parts = positions.into_iter().chain(args.iter().copied());
+        self.operands(parts, |walk| {
+            let mut over = Vec::new();
+            if walk.is_sure && walk.can_borrow {
+                args.iter().for_each(|arg| walk.in_numbers(arg, &mut over));
+            }
+            over.iter().for_each(|id| walk.held[*id] -= 1);
+            act(walk);
+            over.iter().for_each(|id| walk.held[*id] += 1);
+        });
+    }
+
+    /// The locals that are read for the numbers in a value.
+    fn in_numbers(&self, e: &Expr, out: &mut Vec<LocalId>) {
+        match &e.kind {
+            _ if self.is_plain(e.ty) => each_local(e, &mut |id| out.push(id)),
+            ExprKind::Struct(parts) | ExprKind::Tuple(parts) | ExprKind::Variant(_, parts) => {
+                parts.iter().for_each(|part| self.in_numbers(part, out));
+            }
+            _ => {}
+        }
+    }
+
     /// The same for an operation that changes nothing itself.
     fn parts(&mut self, parts: &[Expr]) {
         let is_easy = parts.iter().skip(1).all(|part| self.is_trivial(part));
@@ -263,15 +296,17 @@ impl<'a, 'p> Walk<'a, 'p> {
             | ExprKind::Emit(_, args)
             | ExprKind::Background(_, args)
             | ExprKind::CallService(_, _, args)
-            | ExprKind::CallTrait { values: args, .. } => self.operands(args, |walk| walk.act(e)),
+            | ExprKind::CallTrait { values: args, .. } => {
+                self.arguments([], args, |walk| walk.act(e))
+            }
             ExprKind::CallValue(callee, args) => {
-                self.operands([&**callee].into_iter().chain(args), |walk| walk.act(e));
+                self.arguments([&**callee], args, |walk| walk.act(e));
             }
             ExprKind::MakeService(_, props) => {
                 self.operands(props.iter().map(|(_, value)| value), |walk| walk.act(e));
             }
             ExprKind::CallMut(_, _, place, args) => {
-                self.operands(positions(place).chain(args), |walk| {
+                self.arguments(positions(place), args, |walk| {
                     walk.act(e);
                     if let PlaceRoot::Local(id) = place.root {
                         walk.live.insert(id.index());

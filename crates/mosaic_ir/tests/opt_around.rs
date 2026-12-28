@@ -226,10 +226,21 @@ fn app(main: CompId, routes: Vec<CompId>) -> App {
             titles: vec![],
         }],
         routes: (routes.into_iter().enumerate())
-            .map(|(i, comp)| (format!("/{i}"), comp))
+            .map(|(i, comp)| Route {
+                pattern: format!("/{i}"),
+                places: vec![format!("/{i}")],
+                comp,
+                is_many: false,
+                items: None,
+            })
             .collect(),
+        files: vec![],
+        own_answer: None,
+        site: None,
         provides: vec![],
+        contexts: vec![],
         on_stop: None,
+        is_command: false,
         span: Span::default(),
     }
 }
@@ -275,6 +286,7 @@ fn a_default_that_is_not_constant_keeps_it() {
             foreign: None,
             outs: vec![],
             memory: vec![],
+            keeps: vec![],
             is_const: false,
         }],
         span: Span::default(),
@@ -451,6 +463,7 @@ fn theme_ty(b: &mut Builder) -> TyId {
     let theme = b.program.opaques.push(Opaque {
         name: "Theme".into(),
         close: None,
+        cancel: None,
         foreign: None,
     });
     b.ty(Ty::Opaque(theme))

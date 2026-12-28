@@ -33,6 +33,7 @@ impl<'a> Checker<'a> {
             module: scope.module,
             names: names.clone(),
             this: scope.this,
+            of: scope.of,
         };
         self.bounds(&ast.generics, &mut generics, &scope);
 
@@ -53,6 +54,9 @@ impl<'a> Checker<'a> {
             self.behind_at = None;
             if param.is_out {
                 self.no_out(param);
+            }
+            if param.is_kept {
+                self.no_keep(param);
             }
             self.program.funcs[id].locals.push(Local {
                 name: param.name.name,
@@ -197,7 +201,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             self.names_here(name.span, module, Wanted::Need);
-            let what = match self.lookup(module, name.name) {
+            let what = match self.need(module, name.name) {
                 None => {
                     self.unknown_name(*name, module, Wanted::Need, &[]);
                     Needed::Error
@@ -340,7 +344,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Where a modifier of a function stands.
-    fn modifier_span(&self, ast: &ast::Func, word: &str) -> Span {
+    pub fn modifier_span(&self, ast: &ast::Func, word: &str) -> Span {
         let head = Span::new(ast.span.file, ast.span.start, ast.name.span.start);
         let text = self.text(head);
         let mut from = 0;

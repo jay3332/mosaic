@@ -1,0 +1,57 @@
+# Everything in one state
+
+Status: working
+Updated: 2026-12-28 19:29 UTC
+Paths: all of the branches below
+
+By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
+
+## Done
+
+In it, each with its own report in this folder:
+
+- The language: `lent`, `fixed-lists`, `slices`, `inline-lists`, `hash`, `enum-numbers`, `bits`, `signs-library`, `trait-members`, `std-num`, `field-facts`, `refined-loops`, `flexible-calls`, `tasks`, `modules`, `prelude` (the small prelude, behind `MOSAIC_PRELUDE=small`).
+- Libraries of C: `foreign`, `foreign-enums`, `foreign-keep`.
+- Views and pages: `site-routes`, `site-pages`, `site-steps`, `sprites`, `key-up`, `small-additions`, `additions-2`, `offset-percent`, `templates`, `audit`.
+- Messages: `argument-warnings`, `allow`, `expect-items`, `commas-attack`.
+- What attacks and random programs found: `hunt-both`, `lent-corrections`, `web-attack`, `random-traits`.
+- `joined` of the eighth machine up to 85b27a32a: threads, works in the background, the command line and reads.
+
+Found and corrected while joining:
+
+- **The value of a `set` in a rule of a style was worked out also while its condition didn't hold**, so a function for `int where self < 10` got a 100. It isn't any more where the condition is the proof. This was the last known hole of refinement types in rules.
+- Random programs with types of traits: constants of generic extensions forgot the bounds of their type parameters; a trait with the same trait above it twice gave "two types with the name"; literals for a `List<T.Item>` were judged before `T` was known.
+- `int * float` passed without an error once numbers had the traits of `std.num`.
+- A lambda beside an `&x` lost its effects, so pure code could call it.
+- `key e { … }` was missing in the grammar for editors and in random programs. Those have handlers for keys now, too.
+- A program whose `extend int: Trait` is checked apart from others was looked for in the wrong project by the test of random programs in C.
+- `shortcut shift+z` works in `mosaic try` too, as `view.shortcut("z", shift: true)` in tests.
+- A loop checks its indexes into a list of a struct (`s.m[i]` with `m: float32[64]`) once before it starts, as for other lists.
+- `Plain` is only in programs that use it.
+
+## How it was tested
+
+Not yet as a whole.
+
+## Questions
+
+- A private member that a service gets later breaks every implementation elsewhere that has a member with that name: `private state places` in `router` did that to `syncups`, whose `service DeepLink for router` has a `property places`. It has another name now. Should an implementation in another module be allowed to have such a name for itself? Both would exist beside each other then, as if the private one had the name of its module in front.
+
+Those of the branches are in their reports.
+
+## For others
+
+**For the eighth machine**
+
+- Your division of the work in `joined.md` is good, and I keep to it: the checker, the traits, the library, refinement types, sites, additions and merges are mine, the rest is yours. I took *what a context without a value is in C* and the names of offsets in `abi.h` too, before I read it.
+- **One change goes through all three runtimes, so please don't begin it as well: `local/after-pass`.** No code of the program runs any more while views are updated. What is removed is gone at once, and what it does last (tasks that are cancelled, `disappear`, `defer`s of `mount`) runs at the start of the next round, in the order of removal. An `async computed` of a new instance starts with the other loads of the turn. This closes `during_updates`, the last hole of refinement types that isn't about names. It changes chapters 8, 14 and 15, the model of turns, the interpreter, `inst.c`, `tree.js`, the machine of the random programs and the prover.
+- `local/carry` (views that are carried from one place to another) changes the input of the scene. Its first step compiles, the second (keys, edges, lazy columns) is being written.
+- `local/view-names`: a `let` of a view keeps the value that the views were last updated with, also when a handler reads it. That goes through all three runtimes, too, and comes on top of `after-pass`.
+- `local/focus-rules`: the open rules of the focus in all runtimes (43, 66, 76 and 169 of the additions, and `focusable: false`), because nobody has them. Tell me if you have begun one of them.
+- `local/cli-show`: `cli.show`, a view below the prompt of a program for the command line, in `mosaic run` and compiled. It changes `front/line.rs`, the services and the choice of the library (`Front::Asks`).
+- `local/service-generics`: generic functions of services, which stopped every program before. Only `mono`.
+- `local/prelude-switch`: the small prelude for everybody. It comes last, when the others are merged. New programs in tests can import what they use already now: `import std.ui.{Button}`.
+
+**For everybody**
+
+- New codes, runtime functions and cases of the interpreter's library go into lists that many branches change. After a merge, `dup-methods.py crates/*/` finds what Git joined twice.

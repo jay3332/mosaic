@@ -7,8 +7,12 @@ use mosaic_ir::{
     Program, Rule, StyleCond, View,
 };
 
+use super::has_any;
 use crate::comps::rules::walk::blocks_of;
 use crate::hash::{Map, Set};
+
+/// What gives the texts in a view another font.
+const FONTS: [PropId; 2] = [PropId::Font, PropId::Theme];
 
 /// What a view is in.
 #[derive(Clone, Copy)]
@@ -140,6 +144,10 @@ pub(super) struct Facts {
     in_focus: Set<CompId>,
     /// It has a view in a layer of its own.
     layers: Set<CompId>,
+    /// Views in it can have another font than what is around it.
+    sets_font: Set<CompId>,
+    /// It is used in a place where that is so.
+    in_font: Set<CompId>,
 }
 
 /// A component in the views of another.
@@ -182,6 +190,7 @@ impl Facts {
                     &mut facts.presses,
                     &mut facts.shows_focus,
                     &mut facts.layers,
+                    &mut facts.sets_font,
                 ] {
                     is_new |= all.contains(&used.comp) && all.insert(used.by);
                 }
@@ -192,6 +201,14 @@ impl Facts {
                         .any(|comp| facts.shows_focus.contains(comp))
                 {
                     is_new |= facts.in_focus.insert(used.comp);
+                }
+                if facts.in_font.contains(&used.by)
+                    || used
+                        .given_to
+                        .iter()
+                        .any(|comp| facts.sets_font.contains(comp))
+                {
+                    is_new |= facts.in_font.insert(used.comp);
                 }
                 if facts.in_press.contains(&used.by)
                     || used
@@ -239,6 +256,16 @@ impl Facts {
                 Step::Given(usage) => self.shows_focus.contains(&usage.comp),
                 Step::Unknown => true,
             })
+    }
+
+    /// Whether views that a component is given can get another font there.
+    pub fn sets_font(&self, comp: CompId) -> bool {
+        self.sets_font.contains(&comp)
+    }
+
+    /// Whether a component is used where something around it decides the font.
+    pub fn is_in_font(&self, comp: CompId) -> bool {
+        self.in_font.contains(&comp)
     }
 
     /// Whether a component puts something into a layer.
@@ -293,6 +320,9 @@ impl Each for Find {
         if node.kind == NodeKind::Layer {
             self.facts.layers.insert(self.of);
         }
+        if !node.children.is_empty() && has_any(&node.attrs, &node.rules, &FONTS) {
+            self.facts.sets_font.insert(self.of);
+        }
     }
 
     fn usage(&mut self, usage: &CompUse, around: &[Step<'_>]) {
@@ -301,6 +331,24 @@ impl Each for Find {
         if shows_focus(&usage.outer_rules, &usage.outer_handlers) {
             self.facts.shows_focus.insert(self.of);
             self.facts.in_focus.insert(usage.comp);
+        }
+        if has_any(&usage.outer, &usage.outer_rules, &FONTS) {
+            self.facts.in_font.insert(usage.comp);
+            if usage
+                .props
+                .iter()
+                .any(|(_, value)| !blocks_in(&value.expr).is_empty())
+            {
+                self.facts.sets_font.insert(self.of);
+            }
+        }
+        let is_in_font = around.iter().any(|step| match step {
+            Step::Node(node) => has_any(&node.attrs, &node.rules, &FONTS),
+            Step::Given(usage) => has_any(&usage.outer, &usage.outer_rules, &FONTS),
+            Step::Unknown => true,
+        });
+        if is_in_font {
+            self.facts.in_font.insert(usage.comp);
         }
         let is_in_focus = around.iter().any(|step| match step {
             Step::Node(node) => shows_focus(&node.rules, &node.handlers),

@@ -3,29 +3,54 @@
 use std::cmp::Ordering;
 
 use super::*;
+use crate::make::expr::unify;
+use crate::program::SELF_TYPE;
 
 impl Eval<'_> {
-    /// The function that a value has for one of a trait.
-    pub(super) fn implementation(
+    /// The function that a type, or a value of it, has for one of a trait, and what the type parameters around that function are.
+    pub(super) fn chosen(
         &self,
         func: usize,
-        fits: impl Fn(&Program, usize) -> bool,
-    ) -> usize {
+        on: &Type,
+        value: Option<&Value>,
+    ) -> (usize, Vec<(Id, Type)>) {
         let p = self.program;
-        let Owner::Trait(of) = p.funcs[func].owner else {
-            return func;
+        let mut types = vec![(SELF_TYPE, on.clone())];
+        let (func, at) = match p.funcs[func].owner {
+            Owner::Trait(of) => {
+                let has_trait = |i: &usize| p.impls[*i].of == Bound::Trait(of);
+                let by_type = |i: &usize| {
+                    let i = &p.impls[*i];
+                    unify(&i.ty, on, &i.params, &mut Vec::new())
+                };
+                // A refinement type has what its base has, and some types aren't known here.
+                let by_value = |i: &usize| value.is_some_and(|value| is_of(value, &p.impls[*i].ty));
+                let mut all = (0..p.impls.len()).filter(has_trait);
+                let at = all.clone().find(by_type).or_else(|| all.find(by_value));
+                let name = p.name(p.funcs[func].name);
+                let own = at.and_then(|i| {
+                    let mut funcs = p.impls[i].funcs.iter().copied();
+                    funcs.find(|g| p.name(p.funcs[*g].name) == name)
+                });
+                (own.unwrap_or(func), at)
+            }
+            Owner::Impl(i) => (func, Some(i)),
+            Owner::Type(def) => {
+                if let Type::Named(_, args) = on {
+                    let params = p.types[def].params.iter().copied();
+                    types.extend(params.zip(args.iter().cloned()));
+                }
+                (func, None)
+            }
+            _ => (func, None),
         };
-        let name = p.name(p.funcs[func].name);
-        (0..p.impls.len())
-            .find(|i| p.impls[*i].of == Bound::Trait(of) && fits(p, *i))
-            .and_then(|i| {
-                p.impls[i]
-                    .funcs
-                    .iter()
-                    .copied()
-                    .find(|g| p.name(p.funcs[*g].name) == name)
-            })
-            .unwrap_or(func)
+        if let Some(i) = at {
+            let i = &p.impls[i];
+            if !unify(&i.ty, on, &i.params, &mut types) && i.params.is_empty() {
+                types = vec![(SELF_TYPE, i.ty.clone())];
+            }
+        }
+        (func, types)
     }
 
     /// The text of a value in an interpolation.

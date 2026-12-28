@@ -116,6 +116,12 @@ impl Walk<'_, '_> {
             let own = Text::constant(&m.usual_tag());
             wishes.push(vec![m.texts.equal(&mut m.g.cx, &tag, &own)]);
         }
+        // Somebody looks at the window. No run is replayed in another one.
+        for name in ["window.visible", "window.active"] {
+            if let Some(value) = seen(m, name) {
+                wishes.push(vec![m.truth(&value)]);
+            }
+        }
         let names: Vec<String> = {
             let comp = &m.program.comps[self.comp];
             let props = comp.props.iter().map(|prop| comp.cells[prop.cell].name);
@@ -200,6 +206,8 @@ impl Walk<'_, '_> {
         m.reset_steps();
         let mut given = Given {
             can_hover: true,
+            visible: true,
+            active: true,
             ..Given::default()
         };
         let mut pins = Vec::new();
@@ -259,6 +267,8 @@ impl Walk<'_, '_> {
         for (name, is_set) in [
             ("reduced_motion", &mut given.reduced_motion),
             ("can_hover", &mut given.can_hover),
+            ("window.visible", &mut given.visible),
+            ("window.active", &mut given.active),
             ("direction", &mut given.rtl),
         ] {
             match seen(m, name).map(|value| m.settle(&value)) {
@@ -450,6 +460,8 @@ impl Walk<'_, '_> {
             ("dark", world.given.dark, false),
             ("reduced_motion", world.given.reduced_motion, false),
             ("can_hover", world.given.can_hover, true),
+            ("window.visible", world.given.visible, true),
+            ("window.active", world.given.active, true),
         ] {
             if is_set != usual {
                 inputs.push(Input {
@@ -531,8 +543,8 @@ fn first_value(m: &mut Machine<'_>, cell: &Own) -> Value {
 
 /// `clock` passes time by itself.
 pub(super) fn is_clock(program: &Program, method: mosaic_ir::FuncId) -> bool {
-    let mut services = program.services.iter();
-    services.any(|service| service.name == "clock" && service.methods.contains(&method))
+    let clock = program.library_service("clock");
+    clock.is_some_and(|(_, service)| service.methods.contains(&method))
 }
 
 /// Something from outside that code has looked at.

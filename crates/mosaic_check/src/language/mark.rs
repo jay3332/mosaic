@@ -168,7 +168,7 @@ impl<'a> Checker<'a> {
             return Mark::None;
         }
         match &ty.kind {
-            TypeKind::Error => Mark::None,
+            TypeKind::Error | TypeKind::Given(..) | TypeKind::Asked(..) => Mark::None,
             TypeKind::Optional(inner) => {
                 let mark = self.mark_in(inner, module, params, depth + 1);
                 // `T??` is `T?`.
@@ -222,17 +222,17 @@ impl<'a> Checker<'a> {
     /// What the name of a type means, without a word about it.
     fn type_of_path(&self, path: &ast::Path, module: ModuleId) -> Option<TypeDef> {
         let (first, rest) = path.parts.split_first()?;
-        let own = |module: ModuleId, name: Symbol| self.modules[module].names.get(&name).copied();
-        let is_reserved = crate::collect::is_reserved(first.name);
+        let own = |name: Symbol| self.modules[module].names.get(&name).copied();
+        let is_reserved = crate::collect::is_reserved(first.name, self.is_strict());
         let mut entry: Entry = (!is_reserved)
             .then_some(first.name)
-            .and_then(|name| own(module, name))
-            .or_else(|| self.prelude.get(&first.name).copied())?;
+            .and_then(own)
+            .or_else(|| self.known_in(module).get(&first.name).copied())?;
         for part in rest {
-            let Def::Module(inside) = entry.def else {
-                return None;
-            };
-            entry = own(inside, part.name)?;
+            entry = self
+                .names_in(entry.def.inside()?)
+                .get(&part.name)
+                .copied()?;
         }
         match entry.def {
             Def::Type(def) => Some(def),

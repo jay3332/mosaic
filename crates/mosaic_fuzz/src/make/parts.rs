@@ -41,7 +41,12 @@ pub(crate) struct Around {
 
 impl Gen {
     pub(super) fn is_state_type(ty: &Type) -> bool {
-        !ty.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_)))
+        !ty.any(&|t| {
+            matches!(
+                t,
+                Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..)
+            )
+        })
     }
 
     /// A type for a property, state or event, often one that views like.
@@ -235,7 +240,7 @@ impl Gen {
         let is_known = |ty: &Type| {
             !matches!(
                 ty,
-                Type::Func(..) | Type::View | Type::Param(_) | Type::Text(_)
+                Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..) | Type::Text(_)
             )
         };
         let mut seen: Vec<usize> = Vec::new();
@@ -627,6 +632,7 @@ impl Gen {
         if self.chance(50) {
             let ty = self.plain_type();
             let prop = Field {
+                lent: false,
                 default: self.chance(50).then(|| self.pure_value(&ty)),
                 ..self.field(ty.clone())
             };
@@ -684,6 +690,7 @@ impl Gen {
             .map(|p| {
                 let name = self.p.name(p.name.expect("a name")).to_string();
                 Field {
+                    lent: false,
                     name: Some(self.p.add_name(&name)),
                     ty: p.ty.clone(),
                     default: None,
@@ -802,6 +809,10 @@ impl Gen {
             // Whatever is in a row can be reached, however long it is.
             args.push((Some("axis"), NodeArg::Raw(".both".into())));
         }
+        let handlers = match is_app && self.has.keys {
+            true => self.key_handlers(),
+            false => Vec::new(),
+        };
         let is_plain = !is_app && self.chance(15);
         self.p.parts[part].root = if is_plain {
             let mut root = self.scoped(|g| vec![g.branches(1)]);
@@ -811,7 +822,7 @@ impl Gen {
             vec![View::Node(Node {
                 name,
                 args,
-                handlers: Vec::new(),
+                handlers,
                 children: Some(views),
             })]
         };
@@ -848,6 +859,7 @@ impl Gen {
         if self.has.slots && self.chance(35) {
             let name = self.p.add_name("children");
             self.p.parts[part].props.push(Field {
+                lent: false,
                 name: Some(name),
                 ty: Type::View,
                 default: None,

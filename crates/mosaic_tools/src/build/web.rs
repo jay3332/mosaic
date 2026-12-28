@@ -1,14 +1,16 @@
 //! A program for browsers: a page, a script, a style sheet, and the files of the program.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, Symbol};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
-use mosaic_ir::Fidelity;
 use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::evaluate::Evaluator;
 use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_ir::{Code, Const, Expr, ExprKind, Fidelity, Program};
 use mosaic_js::Entry;
 
 use super::folder::Folder;
@@ -95,7 +97,11 @@ pub fn page(
     let wanted = mosaic_js::Options {
         optimize,
         maps: options.develop,
-        base_path: options.base.clone().unwrap_or_else(|| "/".to_owned()),
+        base_path: options.base.clone().unwrap_or_else(|| {
+            let site = app.and_then(|app| app.site.as_deref());
+            site.filter(|_| !options.develop)
+                .map_or_else(|| "/".to_owned(), path_of_site)
+        }),
         fidelity: if is_exact {
             mosaic_js::Fidelity::Exact
         } else {
@@ -121,6 +127,10 @@ pub fn page(
             return Ok(Err(found.collect::<Vec<_>>().into()));
         }
     };
+    if !output.broken.is_empty() {
+        let broken = output.broken.iter().map(broken_link);
+        return Ok(Err(broken.collect::<Vec<_>>().into()));
+    }
     let left = output.packages.iter().map(|name| name.as_str());
     let (shipped, paths) = imports.ship(left).map_err(failure)?;
     let mut files = Vec::new();
@@ -173,6 +183,10 @@ pub fn page(
         parts = parts::with_scripts(parts, &shipped.files);
     }
     files.extend(shipped.files.iter().cloned());
+    let own = match own_files(&program) {
+        Ok(own) => own,
+        Err(found) => return Ok(Err(vec![*found].into())),
+    };
     let fonts = if options.develop {
         fonts::as_they_are(workspace)?
     } else {
@@ -186,11 +200,15 @@ pub fn page(
         }
     }
     files.extend(fonts.files);
+    files.extend(own);
     for asset in checked.assets.iter().filter(|asset| !asset.is_font()) {
         let Some(from) = workspace.project().place_of_asset(asset) else {
             continue;
         };
         files.push((format!("assets/{}", asset.name), read(&from)?));
+    }
+    if let Some(found) = taken(&files, &program) {
+        return Ok(Err(vec![found].into()));
     }
     let notes = output.empty.iter().map(|(place, why)| {
         format!("The first screen of `{place}` appears only when the script runs, because it needs {why}.")
@@ -203,6 +221,130 @@ pub fn page(
         parts,
         script: about,
     }))
+}
+
+/// Where the pages of a site are on its server: `/docs/` for `https://ana.example/docs`.
+fn path_of_site(site: &str) -> String {
+    let host = site.split_once("://").map_or(site, |(_, rest)| rest);
+    let path = host.split_once('/').map_or("", |(_, path)| path);
+    match path.trim_end_matches('/') {
+        "" => "/".to_owned(),
+        path => format!("/{path}/"),
+    }
+}
+
+/// What is wrong with a link that leads to nothing.
+fn broken_link(link: &mosaic_js::Broken) -> Diagnostic {
+    let address = &link.address;
+    let message = match link.is_part {
+        true => format!("no view on the page has the `id` that `{address}` ends with"),
+        false => format!("no page of the program has the address `{address}`"),
+    };
+    let on = match &link.pages[..] {
+        [] => String::new(),
+        [page] => format!("the link is on the page `{page}`"),
+        [page, ..] => format!(
+            "the link is on {} pages, such as `{page}`",
+            link.pages.len()
+        ),
+    };
+    let wrong = Diagnostic::error("link.broken", link.at, message).note(on);
+    match &link.near {
+        Some(near) => wrong.note(format!("`{near}` is there")),
+        None => wrong,
+    }
+}
+
+/// A route with the name of a file or a folder that the build writes for something else. One of both would be lost.
+fn taken(files: &[(String, Vec<u8>)], program: &Program) -> Option<Diagnostic> {
+    let app = program.app.as_ref()?;
+    let mut names: HashMap<&str, usize> = HashMap::new();
+    let mut folders = HashSet::new();
+    for (path, _) in files {
+        *names.entry(path).or_default() += 1;
+        folders.extend(path.match_indices('/').map(move |(at, _)| &path[..at]));
+    }
+    for file in &app.files {
+        for place in &file.places {
+            let name = place.trim_start_matches('/');
+            let is_twice = names.get(name).is_some_and(|count| *count > 1);
+            if is_twice || folders.contains(name) {
+                let what = if is_twice { "file" } else { "folder" };
+                let message = format!("the build writes another {what} with the address `{place}`");
+                return Some(Diagnostic::error("route.duplicate", file.span, message));
+            }
+        }
+    }
+    for route in &app.routes {
+        for place in &route.places {
+            let name = place.trim_start_matches('/');
+            if !name.is_empty() && names.contains_key(name) {
+                let at = program.comps[route.comp].span;
+                let message = format!("the build writes a file with the address `{place}`");
+                let found = Diagnostic::error("route.duplicate", at, message);
+                return Some(match name {
+                    "404.html" => found.note("what this page shows is that of `route \"/*rest\"`"),
+                    "robots.txt" | "sitemap.xml" => found.note(format!(
+                        "`route \"{place}\" => \"…\"` writes it another way"
+                    )),
+                    _ => found,
+                });
+            }
+        }
+    }
+    None
+}
+
+/// How much work what is in one route of files can be: far more than a constant in the script, because nobody waits for it but the build.
+const MOST_WORK_IN_FILES: u64 = 2_000_000_000;
+
+/// What the routes that are files have in them, with their paths.
+fn own_files(program: &Program) -> Result<Vec<(String, Vec<u8>)>, Box<Diagnostic>> {
+    let mut found = Vec::new();
+    let Some(app) = &program.app else {
+        return Ok(found);
+    };
+    let mut evaluator = Evaluator::new(program, MOST_WORK_IN_FILES);
+    for file in &app.files {
+        let content = Expr::new(
+            ExprKind::Global(file.content),
+            program.globals[file.content].ty,
+            file.span,
+        );
+        let (_, value) = evaluator.code(&Code::constant(content));
+        let contents = match value {
+            Some(value) if !file.is_list => vec![bytes_in(&value)],
+            Some(Expr {
+                kind: ExprKind::List(items),
+                ..
+            }) => items.iter().map(bytes_in).collect(),
+            _ => vec![None; file.places.len()],
+        };
+        for (place, content) in file.places.iter().zip(contents) {
+            let Some(content) = content else {
+                let message =
+                    format!("what is in the file `{place}` can't be worked out while building");
+                let wrong = Diagnostic::error("route.constant", file.span, message);
+                return Err(Box::new(wrong));
+            };
+            found.push((place.trim_start_matches('/').to_owned(), content));
+        }
+    }
+    Ok(found)
+}
+
+/// The bytes of a text or a list of bytes that is written out.
+fn bytes_in(value: &Expr) -> Option<Vec<u8>> {
+    let byte = |e: &Expr| match e.kind {
+        ExprKind::Const(Const::Int(byte)) => u8::try_from(byte).ok(),
+        _ => None,
+    };
+    match &value.kind {
+        ExprKind::Const(Const::Str(text)) => Some(text.as_str().as_bytes().to_vec()),
+        ExprKind::Const(Const::Bytes(bytes)) => Some(bytes.to_vec()),
+        ExprKind::List(items) => items.iter().map(byte).collect(),
+        _ => None,
+    }
 }
 
 /// A map with the paths of files as they are in the package. Where that is on somebody's computer is nobody's business.
@@ -241,4 +383,20 @@ fn read(place: &Path) -> Result<Vec<u8>, Failure> {
             describe(&error)
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::path_of_site;
+
+    #[test]
+    fn where_a_site_is_on_its_server() {
+        for (site, path) in [
+            ("https://ana.example", "/"),
+            ("https://ana.example/docs", "/docs/"),
+            ("https://ana.example/a/b/", "/a/b/"),
+        ] {
+            assert_eq!(path_of_site(site), path);
+        }
+    }
 }

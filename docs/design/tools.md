@@ -8,7 +8,7 @@ What agents need that people don't is in the design from the start: answers that
 
 | Command | Does |
 |---|---|
-| `mosaic new <name> [--template app\|site\|terminal\|library]` | Makes a package that runs, and says the next command. Its name for imports is made from that of the folder: `Mein Café` gives `mein_cafe` |
+| `mosaic new <name> [--template app\|phone\|dashboard\|site\|terminal\|library]` | Makes a package that runs, and says the next command. Its name for imports is made from that of the folder: `Mein Café` gives `mein_cafe` |
 | `mosaic check [path]` | Reports problems, with fixes. `--strict` adds layout proofs for every component, `--watch` repeats after changes, `--limit 10` or `--limit all` says how many are shown |
 | `mosaic fix [path]` | Applies every fix that is certain. `--all` also those marked likely, `--limit` as for `check` |
 | `mosaic fmt [path]` | Formats. `--check` only reports |
@@ -26,6 +26,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic why <place>` | Why a view has a size, color or value, or why it updated |
 | `mosaic explore <what>` | Variants side by side, ranked |
 | `mosaic prove [path]` | Specs: proved, refuted with an example, or unknown |
+| `mosaic audit [path]` | Each criterion of WCAG: broken, held, or a question for a person in `audit.md` |
 | `mosaic states <component>` | Which states a component can be in, and what leads from one to another |
 | `mosaic bench [path]` | Budgets, kernels and frame times |
 | `mosaic docs [words]` | Finds and shows documentation of the library and the package |
@@ -213,6 +214,21 @@ Dot: 1 proved
 
 `tested` is a kernel with `verify sampled(n)`, `about nothing` a statement whose conditions no input meets. Statements of something generic are decided for each type that the program uses it with, and are only named if it uses none. Exit code 1 if something is refuted, unknown or about nothing. `--json` has the same numbers, `parts` for each component and kernel, and `diagnostics`.
 
+## Standards: `audit`
+
+`mosaic audit` has a line for each criterion of WCAG 2.2 for the levels A and AA, or of 2.1 if `[standards]` says so. Each is one of four:
+
+| | When |
+| --- | --- |
+| broken | A message of the compiler belongs to it, something was found in the running program, or a person has said no |
+| held | Whoever decides it has looked: the compiler, the library, the running program, or a person who has said yes |
+| for a person | There is a question with the places that it is about |
+| about nothing here | The program has nothing like it: without a picture, nobody has to describe one |
+
+The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, and with text at 200%. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself.
+
+In a package it writes `audit.md` and `audit.json`. Only what stands behind `Answer:` in `audit.md` stays when it writes again, and once the code has changed, the old answer stands there until there is a new one. Places are seen from the folder of the package. An answer is `yes` or `no`, a name and a day. It counts as long as the declarations with these places are the same but for white space. Exit code 1 if something is broken, and with `--complete` also while a question is open. A program with other errors isn't looked at.
+
 ## What changed: `diff`
 
 Compares the working tree with a commit, a branch or a tag (default `HEAD`), by behavior and not by text. It reads the older version with `git`, which it changes nothing in, and runs both next to each other:
@@ -257,7 +273,7 @@ It looks at:
 
 It doesn't take the states that `test` blocks reach, and tries nothing at the addresses of an app other than its start. `more_to_reach` in JSON says that there is more than it has tried. Where a function computes each pixel, it looks for problems only at the first width, and says so. A fault that needs more than three steps isn't seen, but what has another source is always named: `also changed` has all of it that nothing was seen of.
 
-`--component Entry` compares only one, with all that is different in it, and tries everything there. `--json` has `different` with `kind`, `name`, `how` (`not touched`, `changed`, `new`, `gone`), `source`, `breaks`, `because_of`, `changes`, `more_to_reach`, `differences` (`view`, `what`, `name`, `from`, `to`, `seen`, `source`) and `seen_in`, and besides that `weaker_specs`, `allowed_warnings` (`code`, `reason`, `source`), `also_changed`, `not_compared` and `bytes`. The older version is a copy in a private temporary folder, without links, which is gone afterwards. In `mosaic mcp` it can only have what was in the folder of the server.
+`--component Entry` compares only one, with all that is different in it, and tries everything there. `--json` has `different` with `kind`, `name`, `how` (`not touched`, `changed`, `new`, `gone`), `source`, `breaks`, `because_of`, `changes`, `more_to_reach`, `differences` (`view`, `what`, `name`, `from`, `to`, `seen`, `source`) and `seen_in`, and besides that `weaker_specs`, `allowed_warnings` (`code`, `reason`, `source`), `also_changed`, `not_compared`, `errors_before` (only if something couldn't be compared because of them) and `bytes`. The older version is a copy in a private temporary folder, without links, which is gone afterwards. In `mosaic mcp` it can only have what was in the folder of the server.
 
 Exit code 1 if something stops that didn't stop before, or if a spec promises less and nobody has approved that. A difference by itself is no problem.
 

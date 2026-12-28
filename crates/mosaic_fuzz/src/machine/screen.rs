@@ -158,6 +158,26 @@ impl Eval<'_> {
         self.idle()
     }
 
+    /// Presses a key that no control uses, and says whether a handler does. Only the outermost view has some.
+    fn press(&mut self, key: &str) -> Result<bool, Exit> {
+        let mut nodes = self.screen.nodes.iter().filter(|n| !n.is_gone);
+        let found = nodes.find_map(|n| match n.decl {
+            Shown::Node(decl) if decl.handlers.iter().any(|h| h.key.is_some()) => {
+                Some((&decl.handlers[..], n.at))
+            }
+            _ => None,
+        });
+        let Some((handlers, at)) = found else {
+            return Ok(false);
+        };
+        let mut is_used = false;
+        self.turn(|this| {
+            is_used = this.offer_key(handlers, at, key)?;
+            Ok(())
+        })?;
+        Ok(is_used)
+    }
+
     /// Does one step of a test.
     pub fn act(&mut self, action: &Action) -> Result<(), Exit> {
         match action {
@@ -176,25 +196,47 @@ impl Eval<'_> {
             Action::Type(label, text) => {
                 let item = self.find("text_field", label)?;
                 let mut typed = String::new();
-                if text.is_empty() && !item.value.is_empty() {
+                // First, everything in it is selected. Without that, the place of the caret counts.
+                if self.press("a")? {
+                    return Err(Exit::Fuel);
+                }
+                self.idle()?;
+                if text.is_empty() && !self.press("backspace")? && !item.value.is_empty() {
                     self.turn(|this| this.node_event(item.node, "change", vec![Value::text("")]))?;
                 }
                 for c in text.chars() {
-                    typed.push(c);
-                    if self.screen.nodes[item.node].is_gone {
-                        break;
+                    let before = self.text_of(item.node, "value");
+                    if self.press(c.encode_utf8(&mut [0; 4]))? {
+                        self.idle()?;
+                        // A text that the program has changed may not be selected any more.
+                        if !self.screen.nodes[item.node].is_gone
+                            && self.text_of(item.node, "value") != before
+                        {
+                            return Err(Exit::Fuel);
+                        }
+                        continue;
                     }
-                    if typed == self.text_of(item.node, "value") {
+                    if self.screen.nodes[item.node].is_gone {
+                        continue;
+                    }
+                    typed.push(c);
+                    if typed == before {
                         continue;
                     }
                     let value = Value::text(&typed);
                     self.turn(|this| this.node_event(item.node, "change", vec![value]))?;
+                    // Each key is an action of its own, so works in the background arrive before the next.
+                    self.idle()?;
                     typed = self.text_of(item.node, "value");
                 }
                 self.idle()
             }
             Action::Advance(time) => self.advance(*time),
-            Action::Resize(..) | Action::Press(_) => Ok(()),
+            Action::Resize(..) => Ok(()),
+            Action::Press(key) => {
+                self.press(key)?;
+                self.idle()
+            }
             Action::Raw(_) => Err(Exit::Fuel),
             Action::Text => {
                 let mut texts = Vec::new();

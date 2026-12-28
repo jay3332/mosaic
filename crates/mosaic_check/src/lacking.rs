@@ -21,6 +21,15 @@ impl Checker<'_> {
         at: Span,
         env: &Env,
     ) -> Diagnostic {
+        if let Ty::Refined(id) = *self.kind(ty)
+            && let base = self.program.refined[id].base
+            && self.implements(base, of, args, env)
+        {
+            let (base, shown) = (self.show(base), self.show(ty));
+            return diagnostic.note(format!(
+                "`{base}` has it, but what its functions give there may be no `{shown}`: use a value of the type `{base}`"
+            ));
+        }
         if self.can_give(ty, of, at) {
             return self.with_trait(diagnostic, ty, (of, args), at, env);
         }

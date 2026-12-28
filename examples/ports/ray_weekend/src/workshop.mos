@@ -42,7 +42,7 @@ export component Workshop {
         let made = studio.rendering
         shown = png(made.camera.image_width, made.camera.image_height, made.bytes)
       }
-      portion = next_portion(portion, clock.now().since(began))
+      portion = next_portion(portion, clock.now() - began)
       await clock.frame()
     }
   }

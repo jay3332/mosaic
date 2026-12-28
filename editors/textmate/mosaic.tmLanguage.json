@@ -530,7 +530,7 @@
           "include": "#comments"
         },
         {
-          "begin": "(?:\\b(out)[ \\t]+)?([\\p{L}_]\\w*)\\s*(:)",
+          "begin": "(?:\\b(out|keep|mutating)[ \\t]+)?([\\p{L}_]\\w*)\\s*(:)",
           "beginCaptures": {
             "1": {
               "name": "storage.modifier.out.mosaic"
@@ -576,7 +576,7 @@
     "declarations": {
       "patterns": [
         {
-          "begin": "(?<![\\w.$])(func)[ \\t]+([\\p{L}_]\\w*)(?=\\s*[<(])",
+          "begin": "(?<![\\w.$])(func)[ \\t]+([\\p{L}_]\\w*|[-+*/%&|^!])(?=\\s*[<(])",
           "beginCaptures": {
             "1": {
               "name": "storage.type.function.mosaic"
@@ -1097,7 +1097,7 @@
               "include": "#strings"
             },
             {
-              "match": "\\b(close)\\b\\s*(:)?\\s*([\\p{L}_]\\w*)",
+              "match": "\\b(close|cancel)\\b\\s*(:)?\\s*([\\p{L}_]\\w*)",
               "captures": {
                 "1": {
                   "name": "keyword.other.close.mosaic"

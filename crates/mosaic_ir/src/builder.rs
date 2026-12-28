@@ -417,10 +417,7 @@ impl Body<'_> {
 fn generic_params(names: &[&str]) -> Vec<GenericParam> {
     names
         .iter()
-        .map(|name| GenericParam {
-            name: (*name).into(),
-            bounds: Vec::new(),
-        })
+        .map(|name| GenericParam::written((*name).into(), Vec::new()))
         .collect()
 }
 

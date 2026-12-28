@@ -361,6 +361,7 @@ pub(super) fn advance(scene: &mut Scene, now: f64) {
         y: if by.y == 0.0 { 0.0 } else { step(by.y) },
     };
     if let Some(offset) = scene.nodes[ix].scroll().map(|scroll| scroll.offset) {
+        scene.drop_wish(ix);
         scene.set_offset(ix, Point::new(offset.x + by.x, offset.y + by.y));
     } else {
         scroll_by(scene, ix, by);

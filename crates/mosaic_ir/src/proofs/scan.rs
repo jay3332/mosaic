@@ -154,11 +154,15 @@ impl<'p> Scan<'p> {
         for (_, provided) in program.app.iter().flat_map(|app| &app.provides) {
             self.provided(provided);
         }
+        for (_, value) in program.app.iter().flat_map(|app| &app.contexts) {
+            self.code(value);
+        }
 
         // Functions that something else calls.
         let mut open = Vec::new();
         open.extend(program.refined.iter().map(|r| r.condition));
         open.extend(program.opaques.iter().filter_map(|o| o.close));
+        open.extend(program.opaques.iter().filter_map(|o| o.cancel));
         open.extend(program.traits.iter().flat_map(|t| &t.methods));
         open.extend(program.impls.iter().flat_map(|i| &i.methods));
         open.extend(program.services.iter().flat_map(|s| &s.methods));
@@ -210,8 +214,8 @@ impl<'p> Scan<'p> {
                 self.open_comps[window.comp.index()] = true;
                 window.args.iter().for_each(|(_, e)| self.expr(e));
             }
-            for (_, comp) in &app.routes {
-                self.open_comps[comp.index()] = true;
+            for route in &app.routes {
+                self.open_comps[route.comp.index()] = true;
             }
         }
         self.is_outside = false;

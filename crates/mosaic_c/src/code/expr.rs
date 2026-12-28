@@ -157,11 +157,26 @@ impl<'p> Fun<'_, 'p> {
         ) {
             return self.host_expr(whole);
         }
+        match self.held(whole) {
+            Some(ty) => {
+                let place = self.field_of(of, i, ty);
+                self.listed(&place, ty)
+            }
+            None => self.field_of(of, i, whole.ty),
+        }
+    }
+
+    /// The place of a field, which has this type there.
+    pub(super) fn field_of(&mut self, of: &'p Expr, i: u32, ty: TyId) -> Val {
         let val = self.expr(of);
-        let val = self.lent(val, of.ty);
+        let val = if self.cx.layouts.is_held(ty) {
+            self.placed(val, of.ty)
+        } else {
+            self.lent(val, of.ty)
+        };
         let name = self.member_name(of.ty, i);
         let own = match val.own {
-            _ if !self.cx.layouts.get(whole.ty).counted => Own::Plain,
+            _ if !self.cx.layouts.get(ty).counted => Own::Plain,
             Own::Static => Own::Static,
             _ => Own::Lent,
         };
@@ -201,7 +216,15 @@ impl<'p> Fun<'_, 'p> {
 
     /// `(Point){.x = 1, .y = 2}`
     fn structure(&mut self, parts: &'p [Expr], ty: TyId) -> Val {
-        let wants: Vec<_> = parts.iter().map(|p| (p, Want::Own)).collect();
+        let want = |i: usize| match self.cx.layouts.get(ty).repr {
+            Repr::Struct(id) => self.place_want(self.cx.layouts.field_ty(id, i as u32)),
+            _ => Want::Own,
+        };
+        let wants: Vec<_> = parts
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p, want(i)))
+            .collect();
         let vals = self.operands(&wants);
         let name = self.cx.ty(&mut self.needs, ty).to_owned();
         let fields = (0..parts.len()).map(|i| self.member_name(ty, i as u32));
@@ -305,7 +328,23 @@ impl<'p> Fun<'_, 'p> {
                 let val = self.wanted(a, Want::Own);
                 self.some_of(val, a.ty, ty)
             }
+            Repr::OptBool => {
+                let val = self.expr(a);
+                Self::some_bool(val)
+            }
             _ => self.expr(a),
+        }
+    }
+
+    /// The number is the same, but who takes the address of a `bool` doesn't get one of an optional.
+    fn some_bool(val: Val) -> Val {
+        if !val.is_place {
+            return val;
+        }
+        Val {
+            text: format!("(uint8_t){}", val.text),
+            is_place: false,
+            ..val
         }
     }
 
@@ -328,6 +367,7 @@ impl<'p> Fun<'_, 'p> {
                 let (text, fx) = self.boxed(val, of);
                 Val::given(text, fx)
             }
+            Repr::OptBool => Self::some_bool(val),
             _ => val,
         }
     }

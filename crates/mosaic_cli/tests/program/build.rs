@@ -72,6 +72,26 @@ fn takes_files_along() {
     );
 }
 
+/// A feed is worked out while building, with the days of its entries.
+#[test]
+fn writes_a_feed() {
+    let folder = Folder::package(
+        "import std.feed\n\nconst teas = [feed.Entry(title: \"Mint & lemon\", address: \"/mint\", day: Date(2026, 12, 24))]\n\n\
+         component Page { \"Tea\" }\n\napp Teas {\n  site = \"https://tea.example/\"\n  route \"/\" => Page()\n  route \"/mint\" => Page()\n  \
+         route \"/feed.xml\" => feed.write(title: \"Teas\", entries: teas)\n}\n",
+    );
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let feed = folder.read("dist/web/feed.xml");
+    for part in [
+        "<title>Mint &amp; lemon</title>",
+        "<id>https://tea.example/mint/</id>",
+        "<updated>2026-12-24T00:00:00Z</updated>",
+    ] {
+        assert!(feed.contains(part), "{part} is missing in {feed}");
+    }
+}
+
 /// The texts of a folder are ready in the program, with the addresses that their pictures have in the browser.
 #[test]
 fn takes_folders_of_texts_along() {
@@ -96,6 +116,73 @@ fn takes_folders_of_texts_along() {
     let script = folder.read("dist/web/app.js");
     let text = "![A pot](assets/posts/pots/50%25.svg) and [beans](</grüne bohnen>)";
     assert!(script.contains(text), "{script}");
+}
+
+/// The addresses of links are put together here, so only the pages show that one leads nowhere.
+#[test]
+fn makes_no_page_with_a_broken_link() {
+    let main = "component Home { Column { for name in [\"rice\", \"soup\"] { Link(name, href: \"/menu/$name\") } } }\n\
+                component Dish { property name: string; Text(name) }\n\
+                app Small {\n  site = \"https://ana.example/kitchen\"\n  route \"/\" => Home()\n  \
+                for name in [\"rice\"] { route \"/menu/$name\" => Dish(name: name) }\n}\n";
+    let folder = Folder::package(main);
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(
+        ran.out.contains("link.broken") && ran.out.contains("`/menu/soup`"),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("src/main.mos:1"), "{}", ran.out);
+
+    folder.write(
+        "src/main.mos",
+        main.replace("[\"rice\"] { route", "[\"rice\", \"soup\"] { route"),
+    );
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    // The address of the site says where the pages are on their server.
+    let home = folder.read("dist/web/index.html");
+    assert!(home.contains("<base href=\"/kitchen/\">"), "{home}");
+    let map = folder.read("dist/web/sitemap.xml");
+    assert!(
+        map.contains("<loc>https://ana.example/kitchen/menu/soup/</loc>"),
+        "{map}"
+    );
+    assert!(folder.read("dist/web/404.html").contains("404"));
+}
+
+/// Without this, a page would lose its script, or the message would only say that a file can't be written.
+#[test]
+fn no_route_takes_the_name_of_a_file_of_the_build() {
+    for (route, message) in [
+        (
+            "\"/app.js\" => \"mine\"",
+            "another file with the address `/app.js`",
+        ),
+        (
+            "\"/a/index.html\" => \"mine\"",
+            "another file with the address `/a/index.html`",
+        ),
+        (
+            "\"/404.html\" => Text(\"mine\")",
+            "a file with the address `/404.html`",
+        ),
+    ] {
+        let main = format!(
+            "component Home {{ state n = 0; Button(\"$n\", on click => n += 1) }}\n\
+             app Small {{\n  route \"/\" => Home()\n  route \"/a\" => Text(\"a\")\n  route {route}\n}}\n"
+        );
+        let folder = Folder::package(&main);
+        let ran = folder.run(&["build", "-t", "web"]);
+        assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+        assert!(
+            ran.out.contains("route.duplicate") && ran.out.contains(message),
+            "{}",
+            ran.out
+        );
+        assert!(ran.out.contains("src/main.mos:5"), "{}", ran.out);
+    }
 }
 
 #[test]

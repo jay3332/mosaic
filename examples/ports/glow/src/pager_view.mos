@@ -34,12 +34,12 @@ export component PagerView {
             palette: palette,
             left: pager.left,
             number: if pager.shows_numbers { number } else { none },
-            on follow(path) => follow(path),
+            on follow,
           )
         }
       }
     }
-    StatusLine(pager: pager, on press(key) => press(key))
+    StatusLine(pager: pager, on press)
     if pager.shows_help { HelpView(pager: pager) }
   }
 }

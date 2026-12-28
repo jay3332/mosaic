@@ -24,6 +24,7 @@ export component Preview {
       }
     }
     RowList(
+      label: "Letters",
       items: letters,
       key: l => l.id,
       chosen: bind picked,

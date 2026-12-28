@@ -670,6 +670,12 @@ class Letters(Grammar):
 
 # Whole files that are wrong: (code or None for any, text).
 WRONG = [
+    # A sign that a function can't have as its name, or one with type parameters.
+    ("", "struct A { func +=(b: A) -> A = b }"),
+    ("", "struct A { func ==(b: A) -> bool = true }"),
+    ("", "struct A { func <<(b: int) -> A = self }"),
+    ("", "struct A { func +<T>(b: T) -> A = self }"),
+    ("", "struct A { func\n+(b: A) -> A = b }"),
     # Lexical
     ("syntax.unit", "const a = 1.5em"),
     ("syntax.number", "const a = 1__0"),
@@ -806,6 +812,11 @@ WRONG = [
     (None, "test \"a\"\n  with { b: C() } { }"),
     (None, "service A { event b() }"),
     (None, "component A { B(on click: c()) }"),
+    (None, "component A { B(on click(c)) }"),
+    (None, "component A { event b() -> bool }"),
+    (None, "gesture A { when b { on click } }"),
+    (None, "component A { key a }"),
+    (None, "component A { B() key a }"),
     (None, "component A { B(on click = c()) }"),
     (None, "component A { B(c: ) }"),
     (None, "component A { B(,) }"),
@@ -845,6 +856,10 @@ WRONG = [
 
 # Right programs that are easy to get wrong.
 RIGHT = [
+    "component A { B(on click); C(a: 1, on click, on change,); D(on click => b(), on c) }",
+    "component A { key a.b { B() } key (a, b) { B() } B() key 1 { } key .c { } if key { \"x\" }; key.d(); key(1); key = 2 }",
+    "struct A { func +(b: A) -> A = b func -() -> A = self; func |(b: A) -> A = b func /(b: A) -> A = b }",
+    "trait A { static const func *(b: Self) -> Self func ! () -> Self }",
     "const a = - 5 % 3 + b%c",
     "const a = b<c && d > e",
     "const a = f(b < c, d > e)",

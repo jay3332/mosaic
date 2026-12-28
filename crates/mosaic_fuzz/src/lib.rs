@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ast;
+pub mod belong;
 pub mod change;
 pub mod closed;
 pub mod command;

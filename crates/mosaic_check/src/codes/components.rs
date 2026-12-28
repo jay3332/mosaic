@@ -6,7 +6,7 @@ pub const ENTRIES: &[Entry] = &[
     error(
         "access.no_label",
         "The control has no name",
-        "People who can't see the screen hear what a control is called. A text inside is enough. For a control with only a picture, say it with `label:`.",
+        "People who can't see the screen hear what a control is called. A text inside is enough. For a control with only a picture, say it with `label:`. A list whose rows can be pressed or chosen always needs a `label`, because the texts in it are those of its rows.",
         r#"
 component Close {
   event close()
@@ -130,7 +130,7 @@ component Tile {
     warning(
         "access.contrast",
         "The text can't be read well",
-        "A text needs a contrast of 4.5 to what is behind it, and one that is large at least 3. The colors of a theme are looked at in the theme, so they are the easier way.",
+        "A text needs a contrast of 4.5 to what is behind it. For a large one 3 is enough: from 24px, or from 18.66px if it is bold. The colors of a theme are looked at in the theme, so they are the easier way.",
         r#"
 component Note {
   Box(background: raw #ffffff) { Text("Closed on Monday", color: raw #dddddd) }
@@ -139,6 +139,68 @@ component Note {
         r#"
 component Note {
   Box(background: color.surface) { Text("Closed on Monday", color: color.text_muted) }
+}
+"#,
+    ),
+    warning(
+        "access.other_name",
+        "The control has another name than the one on it",
+        "Some people speak to the computer and say what they read: “click Mail it”. If the `label` of a button has none of the words on it, nothing happens. Without a `label`, a control is called by the texts in it, which is mostly right. A `label` that says more begins with the same words.",
+        r#"
+component Letter {
+  event send()
+  Button(label: "Send", on click => send()) { "Mail it" }
+}
+"#,
+        r#"
+component Letter {
+  event send()
+  Button(label: "Mail it to Ada", on click => send()) { "Mail it" }
+}
+"#,
+    ),
+    warning(
+        "access.only_drag",
+        "Nobody can do this without dragging",
+        "Holding a button and moving at the same time is hard with a trembling hand, and impossible with a switch or by voice. So whatever dragging does needs another way: a press on the place where something goes, a button, or a key.",
+        r#"
+component Marker {
+  state x = 0px
+  Box(width: 300px, height: 48px) {
+    Box(size: 48px, offset_x: x, background: color.accent, on drag(d) => x += d.delta.x)
+  }
+}
+"#,
+        r#"
+component Marker {
+  state x = 0px
+  Column(gap: space.sm) {
+    Box(width: 300px, height: 48px) {
+      Box(size: 48px, offset_x: x, background: color.accent, on drag(d) => x += d.delta.x)
+    }
+    Button(on click => x += 24px) { "To the right" }
+  }
+}
+"#,
+    ),
+    warning(
+        "access.heading_jump",
+        "The headings leave out a level",
+        "Whoever can't see the screen jumps from heading to heading, and the levels say what belongs to what. After a heading of level 1, one of level 3 is a part of a part that isn't there. How large a heading is has nothing to do with it: that is its `font`. WCAG doesn't forbid it, so this is only a hint.",
+        r#"
+component Trip {
+  Column {
+    Heading("Lisbon", level: 1)
+    Heading("Where to eat", level: 3)
+  }
+}
+"#,
+        r#"
+component Trip {
+  Column {
+    Heading("Lisbon", level: 1)
+    Heading("Where to eat", level: 2, font: font.subheading)
+  }
 }
 "#,
     ),
@@ -467,6 +529,38 @@ component Now {
 "#,
     ),
     error(
+        "context.missing",
+        "Nobody provides the context",
+        "A context that is declared without a value has to be provided on the way to every component that consumes it: around the views, `provide today = … { … }`, in the `app` for all of them, or in a test after `with`. Give the context a value, `context today: Date = …`, if one is right everywhere else.",
+        r#"
+context currency: string
+
+component Price {
+  property amount: int
+  consume currency
+  Text("$amount $currency")
+}
+
+app Shop {
+  window Main(title: "Shop") { Price(amount: 3) }
+}
+"#,
+        r#"
+context currency: string
+
+component Price {
+  property amount: int
+  consume currency
+  Text("$amount $currency")
+}
+
+app Shop {
+  provide currency = "EUR"
+  window Main(title: "Shop") { Price(amount: 3) }
+}
+"#,
+    ),
+    error(
         "context.type",
         "The value doesn't fit the context",
         "A context has one type everywhere, the one that it is declared with.",
@@ -485,10 +579,37 @@ component Page {
 }
 "#,
     ),
+    warning(
+        "provide.outer",
+        "This isn't the value that is provided here",
+        "`provide` is for the components inside of its block. The code of the component that writes the block still has the value from around it, also in the block. A component of its own, which consumes the name, gets the new one.",
+        r#"
+context size: string = "normal"
+
+component Card {
+  consume size
+  provide size = "small" {
+    Text("This is $size")
+  }
+}
+"#,
+        r#"
+context size: string = "normal"
+
+component Card {
+  provide size = "small" { Note() }
+}
+
+component Note {
+  consume size
+  Text("This is $size")
+}
+"#,
+    ),
     error(
         "event.duplicate",
         "The event has two handlers",
-        "Put both into one handler: `on click { save(); close() }`.",
+        "Put both into one handler: `on click { save(); close() }`. Only `key` can have several, each with a condition, and at most one without comes last: `on key(k) if k.is(.escape) => close()`.",
         r#"
 component Save {
   event save()
@@ -501,6 +622,41 @@ component Save {
   event save()
   event close()
   Button(on click { save(); close() }) { "Save" }
+}
+"#,
+    ),
+    error(
+        "event.forward",
+        "There is no event to pass this one on to",
+        "`on save` alone calls the event `save` of the component where it is written. Without such an event, say what happens: `on save => …`. A handler for `key` always needs that, because it answers whether the key is used.",
+        r#"
+component Editor {
+  Button(on click) { "Save" }
+}
+"#,
+        r#"
+component Editor {
+  event click()
+  Button(on click) { "Save" }
+}
+"#,
+    ),
+    error(
+        "event.guard",
+        "Only a handler for `key` has a condition",
+        "A key goes on to the next handler if the condition is false. Every other event arrives in any case, so ask in the handler: `on click { if ready { … } }`.",
+        r#"
+component Save {
+  event save()
+  state ready = false
+  Button(on click if ready => save()) { "Save" }
+}
+"#,
+        r#"
+component Save {
+  event save()
+  state ready = false
+  Button(on click => if ready { save() }) { "Save" }
 }
 "#,
     ),
@@ -577,6 +733,53 @@ component Save {
 component Save {
   event save()
   Button(on click => save()) { "Save" }
+}
+"#,
+    ),
+    warning(
+        "focus.no_view",
+        "Nothing here has this `id`",
+        "`focus.to` looks among the views that the component writes itself, and at the outermost views of the components that it uses. An `id` inside of another component belongs to that one. If there is none, nothing gets the focus. Nothing is said about a component with an `id` that is computed, or whose own `id` can come from outside.",
+        r#"
+component Search {
+  consume focus
+  Column {
+    Box(id: "query", focusable: true) { "Search" }
+    Button(on click => focus.to("qeury")) { "Look for something" }
+  }
+}
+"#,
+        r#"
+component Search {
+  consume focus
+  Column {
+    Box(id: "query", focusable: true) { "Search" }
+    Button(on click => focus.to("query")) { "Look for something" }
+  }
+}
+"#,
+    ),
+    warning(
+        "key_up.unused",
+        "Nothing here uses a key",
+        "Only the view that used the key hears when it is let go, so `on key_up` needs an `on key` beside it that gives `true`. The views around it and those inside don't count.",
+        r#"
+component Game {
+  state speed = 0
+  Column(focusable: true, on key_up(_) => speed = 0) { "$speed" }
+}
+"#,
+        r#"
+component Game {
+  state speed = 0
+  Column(focusable: true, on key(k) => go(k), on key_up(_) => speed = 0) { "$speed" }
+  func go(k: Key) -> bool {
+    if k.is(.right) {
+      speed = 1
+      return true
+    }
+    return false
+  }
 }
 "#,
     ),

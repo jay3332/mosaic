@@ -98,7 +98,7 @@ const USES: &[Use] = {
         Use {
             name: "places",
             word: "`Router`",
-            parts: &[ROUTER],
+            parts: &[ROUTER, FILES],
             modules: &["router"],
             ..NO_USE
         },
@@ -111,7 +111,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "presses and gestures",
-            parts: &[PRESS, DRAG, CLAIM, HOLD, TURNED],
+            parts: &[PRESS, DRAG, CLAIM, HOLD, LOST, TURNED],
             functions: &[
                 "onPointerDown",
                 "onPointerMove",
@@ -146,7 +146,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "focus and keys",
-            parts: &[FOCUS, GROUP, STEPS],
+            parts: &[FOCUS, GROUP, STEPS, RELEASE],
             functions: &["keyData"],
             modules: &["focus"],
             ..NO_USE
@@ -160,7 +160,13 @@ const USES: &[Use] = {
         },
         Use {
             name: "scrolling",
-            functions: &["onScroll", "stickToEnd", "onPressed", "onScrollKey"],
+            functions: &[
+                "onScroll",
+                "stickToEnd",
+                "placeScroll",
+                "onPressed",
+                "onScrollKey",
+            ],
             ..NO_USE
         },
         Use {
@@ -195,7 +201,7 @@ const USES: &[Use] = {
             name: "lists of views",
             word: "`for`",
             parts: &[KEYS],
-            functions: &["each", "eachKeyed"],
+            functions: &["each", "eachKeyed", "eachVarying"],
             ..NO_USE
         },
         Use {
@@ -243,7 +249,13 @@ const USES: &[Use] = {
             name: "the time",
             word: "`clock`",
             parts: &[TIME],
-            functions: &["turnTime", "clock", "followClocks", "utcOffset"],
+            functions: &[
+                "turnTime",
+                "clock",
+                "followClocks",
+                "utcOffset",
+                "zoneOffset",
+            ],
             ..NO_USE
         },
         Use {
@@ -421,8 +433,11 @@ mod tests {
         let without: Vec<Part> = (Part::ALL.iter().copied())
             .filter(|part| belongings.of(part.name()).is_none())
             .collect();
-        // Others ask for them, components for `ORDER`, and an `async computed` for `LATE`.
-        assert_eq!(without, [SETTLE, LOOP, ORDER, AFTER, STAGE, SHOW, LATE]);
+        // Others ask for them, the runtime itself for `UNDO`, components for `ORDER`, and works in the background and an `async computed` for `LATE`.
+        assert_eq!(
+            without,
+            [SETTLE, LOOP, UNDO, ENDS, ORDER, AFTER, STAGE, SHOW, LATE]
+        );
         for (module, _) in MODULES {
             let uses = USES.iter().filter(|of| of.modules.contains(module)).count();
             assert_eq!(uses, usize::from(!OF_ALL.contains(module)), "{module}");

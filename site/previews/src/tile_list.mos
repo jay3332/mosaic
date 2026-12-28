@@ -15,6 +15,7 @@ const photos = [
 export component Preview {
   state picked: Set<string> = ["The bay at noon", "Last ferry"]
   TileList(
+    label: "Photos",
     items: photos,
     key: p => p.title,
     name: p => p.title,

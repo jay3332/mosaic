@@ -306,6 +306,47 @@ fn captures_and_what_is_changed_in_place() {
 }
 
 /// `let <kept> = <from>; <between>; print(kept)` for a component with all kinds of cells: whether `kept` can point into `from`.
+/// `xs.push(xs.last ?? 0)` needs no second owner, because the function gets a number. When it gets a text of the list, somebody has to keep that.
+#[test]
+fn arguments_are_there_before_a_call() {
+    let mut b = Builder::new();
+    let mut found = Vec::new();
+    for item in [T::INT, T::STR] {
+        let items = b.list(item);
+        let maybe = b.optional(item);
+        let push = b.intrinsic("list.push", &[("self", items), ("item", item)], T::VOID);
+        b.program.funcs[push].inout_self = true;
+        let get = b.intrinsic("list.get", &[("self", items), ("index", T::INT)], maybe);
+        let func = b.func("grow", &[("given", items)], T::VOID, |f| {
+            let (xs, first) = f.var("xs", f.param(0));
+            let (this, second) = f.bind("this", f.get(xs));
+            let it = f.name("it", item);
+            let arm = |pattern, body| Arm {
+                pattern,
+                guard: None,
+                body,
+            };
+            let none = if item == T::INT { int(0) } else { string("") };
+            let value = make(
+                ExprKind::Match(
+                    Box::new(f.call(get, vec![f.get(this), int(0)])),
+                    vec![arm(arm_some(it), f.get(it)), arm(Pattern::None, none)],
+                ),
+                item,
+            );
+            let change = f.call_mut(push, xs, vec![block(vec![second], value)]);
+            steps(vec![first, discard(change)])
+        });
+        found.push(func);
+    }
+    let program = b.finish();
+    let found: Vec<String> = found.iter().map(|f| answers(&program, *f)).collect();
+    assert_eq!(
+        found,
+        ["given! xs this! it! &this &it", "given! xs this! it!"]
+    );
+}
+
 #[test]
 fn borrowing_from_cells() {
     let mut b = Builder::new();
@@ -317,6 +358,7 @@ fn borrowing_from_cells() {
     b.program.services.push(Service {
         name: "shop".into(),
         span: Span::default(),
+        is_library: false,
         methods: vec![buy, look],
         cells: vec![("items".into(), strs)],
         default: Some(CompId(0)),

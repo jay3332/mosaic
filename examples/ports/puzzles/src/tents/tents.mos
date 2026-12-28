@@ -36,7 +36,10 @@ export struct TentsHand {
   shows_cursor: bool = false
 }
 
-extend Tents: Puzzle<TentsParams, TentsHand> {
+extend Tents: Puzzle {
+  type Params = TentsParams
+  type Hand = TentsHand
+
   static func about() -> About = About(
     name: "Tents",
     word: "tents",
@@ -188,7 +191,7 @@ extend Tents: Puzzle<TentsParams, TentsHand> {
   /// Half a tile of space at the left and at the top, and room for the numbers.
   func extent() -> (float, float) = (float(grid.w + 2), float(grid.h + 2))
 
-  func picture(scene: Scene<Tents, TentsHand>) -> View {
+  func picture(scene: Scene<Tents>) -> View {
     let hand = scene.hand
     let shown = if let sweep = hand.sweep { after_sweep(sweep) } else { squares }
     let is_hidden = scene.flashed > 0s && (scene.flashed / 100ms).truncate() != 1

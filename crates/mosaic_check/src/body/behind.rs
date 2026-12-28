@@ -22,6 +22,7 @@ use mosaic_syntax::ast;
 
 use super::Body;
 use super::infer::{Called, closure_in};
+use super::lend::{Lent, This};
 use super::optional::choose;
 use super::place::{Use, assigning};
 use crate::effects::EffectKind;
@@ -95,6 +96,20 @@ impl<'a> Body<'_, 'a> {
             let held = link.held.as_ref();
             held.is_some_and(|held| held.local == local && held.frame == frame)
         })
+    }
+
+    /// Whether an expression reads what a `?.` has found, or a place in it.
+    pub(super) fn is_behind(&self, read: &Expr) -> bool {
+        match &read.kind {
+            ExprKind::Local(local) => self.link_with(*local).is_some(),
+            ExprKind::Field(of, _) | ExprKind::Convert(_, of) => self.is_behind(of),
+            ExprKind::Call(func, _, values)
+                if [self.c.lang.list_at, self.c.lang.map_get].contains(&Some(*func)) =>
+            {
+                self.is_behind(&values[0])
+            }
+            _ => false,
+        }
     }
 
     /// If a place is a part of what a `?.` has found: how the change gets back. `None` if it can't, which is reported.
@@ -222,13 +237,13 @@ impl<'a> Body<'_, 'a> {
             block(vec![Stmt { kind, span }], None, span)
         };
         if !self.may_have_changed(behind) {
-            let change = |place| change(place, value, is_change);
+            let change = |_: &mut Self, place: Place| change(place, value, is_change);
             return self.change_copy(place, behind, span, change).0;
         }
         let mut before = Vec::new();
         self.name_place(&mut place, &mut before);
         let value = self.name_value(value, &mut before);
-        let again = self.change_again(place, behind, span, TypeTable::VOID, |place| {
+        let again = self.change_again(place, behind, span, TypeTable::VOID, |_, place| {
             change(place, value, false)
         });
         before.push(Stmt {
@@ -256,7 +271,7 @@ impl<'a> Body<'_, 'a> {
         };
         let meanwhile = self.can_change_meanwhile(behind, func, &called.values);
         if !meanwhile && !self.may_have_changed(behind) {
-            let change = |place| call(place, called.values);
+            let change = |_: &mut Self, place: Place| call(place, called.values);
             let (stmts, value) = self.change_copy(place, behind, span, change);
             let mut before = called.before;
             before.extend(stmts);
@@ -269,15 +284,85 @@ impl<'a> Body<'_, 'a> {
         first.extend(called.before);
         let values = called.values.into_iter();
         let values = values.map(|v| self.name_value(v, &mut first)).collect();
-        let ty = match self.c.kind(ret) {
-            Ty::Void | Ty::Never => TypeTable::VOID,
-            _ => self.c.optional(ret),
-        };
-        let change = |place| call(place, values);
+        let ty = self.if_called(ret);
+        let change = |_: &mut Self, place: Place| call(place, values);
         let again = match meanwhile {
             true => self.change_meanwhile(place, read, behind, span, ty, change),
             false => self.change_again(place, behind, span, ty, change),
         };
+        self.go_on(behind, first, again, ret, span)
+    }
+
+    /// The same for a function that changes other places of the caller too. None of those is in an optional.
+    pub(super) fn lend_behind(
+        &mut self,
+        mut place: Place,
+        mut read: Expr,
+        behind: &Behind,
+        func: FuncId,
+        mut called: Called,
+        span: Span,
+    ) -> Expr {
+        let ret = called.ret;
+        // The copy meets nothing, but it goes back to where the optional is.
+        if let Some(last) = behind.back.last() {
+            let optional = last.place.clone();
+            if self.meets_lent(&optional, read.span, &called.lent) {
+                return Expr::new(ExprKind::Error, ret, span);
+            }
+            if let PlaceRoot::Cell(cell) = optional.root {
+                self.c.lent_states.push((func, cell, self.comp(), span));
+            }
+        }
+        let mut first = Vec::new();
+        self.name_place(&mut place, &mut first);
+        first.append(&mut called.before);
+        for value in &mut called.values {
+            let nothing = Expr::new(ExprKind::Error, value.ty, value.span);
+            let given = std::mem::replace(value, nothing);
+            *value = self.name_value(given, &mut first);
+        }
+        let change = |body: &mut Self, place: Place| {
+            if let PlaceRoot::Local(copy) = place.root {
+                read_again(&mut read, &place.path, copy);
+            }
+            let this = This::Place(Lent {
+                read,
+                place,
+                parts: Vec::new(),
+            });
+            body.call_lending(func, this, called, Vec::new(), span)
+        };
+        if self.may_have_changed(behind) {
+            let ty = self.if_called(ret);
+            let again = self.change_again(place, behind, span, ty, change);
+            return self.go_on(behind, first, again, ret, span);
+        }
+        let (stmts, value) = self.change_copy(place, behind, span, change);
+        first.extend(stmts);
+        let mut whole = block(first, value, span);
+        whole.ty = ret;
+        whole
+    }
+
+    /// The type for the result of a call that is only made if the optionals still have something.
+    fn if_called(&mut self, ret: TyId) -> TyId {
+        match self.c.kind(ret) {
+            Ty::Void | Ty::Never => TypeTable::VOID,
+            _ => self.c.optional(ret),
+        }
+    }
+
+    /// The value of such a call, `again`, for the rest of the chain. `first` has its operands.
+    fn go_on(
+        &mut self,
+        behind: &Behind,
+        mut first: Vec<Stmt>,
+        again: Expr,
+        ret: TyId,
+        span: Span,
+    ) -> Expr {
+        let ty = again.ty;
         if ty == TypeTable::VOID {
             first.push(Stmt {
                 kind: StmtKind::Expr(again),
@@ -303,7 +388,7 @@ impl<'a> Body<'_, 'a> {
         place: Place,
         behind: &Behind,
         span: Span,
-        change: impl FnOnce(Place) -> Expr,
+        change: impl FnOnce(&mut Self, Place) -> Expr,
     ) -> (Vec<Stmt>, Option<Expr>) {
         let locals: Vec<LocalId> = behind.back.iter().map(|b| b.local).collect();
         self.change_copies(place, behind, &locals, span, change)
@@ -316,12 +401,12 @@ impl<'a> Body<'_, 'a> {
         behind: &Behind,
         locals: &[LocalId],
         span: Span,
-        change: impl FnOnce(Place) -> Expr,
+        change: impl FnOnce(&mut Self, Place) -> Expr,
     ) -> (Vec<Stmt>, Option<Expr>) {
         let mut out = Vec::new();
         let mut copy = self.copy_of(locals[0], span, &mut out);
         place.root = PlaceRoot::Local(copy);
-        let changed = change(place);
+        let changed = change(self, place);
         let ends = changed.ty == TypeTable::NEVER;
         let value = self.done(changed, span, &mut out);
         if ends {
@@ -383,7 +468,7 @@ impl<'a> Body<'_, 'a> {
         behind: &Behind,
         span: Span,
         ty: TyId,
-        change: impl FnOnce(Place) -> Expr,
+        change: impl FnOnce(&mut Self, Place) -> Expr,
     ) -> Expr {
         self.look_again(behind, span, ty, |body, locals| {
             body.change_copies(place, behind, locals, span, change)
@@ -399,23 +484,24 @@ impl<'a> Body<'_, 'a> {
         behind: &Behind,
         span: Span,
         ty: TyId,
-        call: impl FnOnce(Place) -> Expr,
+        call: impl FnOnce(&mut Self, Place) -> Expr,
     ) -> Expr {
         self.look_again(behind, span, ty, |body, locals| {
             read_again(&mut read, &place.path, locals[0]);
             let mut out = Vec::new();
             let own = body.variable(read, span, &mut out);
             let of = place.ty;
-            let changed = call(Place {
+            let own_place = Place {
                 root: PlaceRoot::Local(own),
                 path: Vec::new(),
                 ty: of,
-            });
+            };
+            let changed = call(body, own_place);
             let ends = changed.ty == TypeTable::NEVER;
             let value = body.done(changed, span, &mut out);
             if !ends {
                 let new = Expr::new(ExprKind::Local(own), of, span);
-                let back = body.change_again(place, behind, span, TypeTable::VOID, |place| {
+                let back = body.change_again(place, behind, span, TypeTable::VOID, |_, place| {
                     let kind = StmtKind::Assign(place, new);
                     block(vec![Stmt { kind, span }], None, span)
                 });

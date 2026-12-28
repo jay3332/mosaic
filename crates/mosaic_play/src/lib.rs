@@ -72,7 +72,7 @@
 //!
 //! `event` is `down`, `move`, `up`, `cancel` or `leave` for a pointer, with `x`, `y`, and maybe `kind`, `id`, `button` and `pressure` as browsers have
 //! them; `wheel` with `x`, `y`, `dx`, `dy`, `precise`; `key` with `key` as browsers call it, `base`: what it types without Shift and Alt in Latin letters, `repeated`, and `command` if the key for shortcuts is held;
-//! `text`, `compose` and `paste` with `text`; `focus` with `has`; `resize` with `width`, `height`, `scale`. Those of pointers and keys have a `time`, and
+//! `text`, `compose` and `paste` with `text`; `focus` with `has`; `shown` with `is`, false while nobody can see the page; `resize` with `width`, `height`, `scale`. Those of pointers and keys have a `time`, and
 //! `shift`, `control`, `alt` and `meta`.
 //!
 //! `show` also takes what `mosaic render` does: `size`, `"390x844"` or `"390"` for as high as what is in it; `theme`; `locale`; `text_scale`; `props`, the

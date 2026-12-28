@@ -256,13 +256,21 @@ impl<'a> Body<'a> {
                 push(StmtKind::Defer(e));
             }
             StmtKind::Expect(mut e) => {
-                // What a failure shows depends on how it is written, so that stays the same.
-                match &mut e.kind {
-                    ExprKind::Local(_) | ExprKind::Field(..) => self.expr(&mut e),
-                    _ => write::walk_expr(self, &mut e),
-                }
+                self.expected(&mut e);
                 push(StmtKind::Expect(e));
             }
+        }
+    }
+
+    /// The condition of an `expect`. What a failure shows depends on how it is written, so that stays the same, also in the parts of an `&&`.
+    fn expected(&mut self, e: &mut Expr) {
+        match &mut e.kind {
+            ExprKind::Local(_) | ExprKind::Field(..) => self.expr(e),
+            ExprKind::And(a, b) => {
+                self.expected(a);
+                self.expected(b);
+            }
+            _ => write::walk_expr(self, e),
         }
     }
 
@@ -607,6 +615,13 @@ impl VisitorMut for Body<'_> {
                 write::walk_expr(self, e);
                 if let ExprKind::Concat(_) = &e.kind {
                     self.text(e);
+                }
+                // What surely stops has no items that could be asked about.
+                if let ExprKind::Quantifier(q) = &mut e.kind
+                    && q.domain.ty == TypeTable::NEVER
+                {
+                    *e = take(&mut q.domain);
+                    return;
                 }
                 if !self.fold(e) {
                     self.operator(e);

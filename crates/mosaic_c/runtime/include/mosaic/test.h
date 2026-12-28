@@ -74,7 +74,7 @@ void mos_test_made(mos_test_service *service, mos_inst *made);
 // A service that a test makes: it is removed after all windows, and those that were made later before it.
 mos_inst *mos_test_own(mos_inst *service);
 // Keeps a service for an instance that uses it, and knows of both until the instance is removed.
-mos_frame *mos_test_keep(mos_inst *service, mos_inst *user);
+void *mos_test_keep(mos_inst *service, mos_inst *user);
 
 // The list of events that a window heard.
 const void *mos_test_events(mos_test_view view);
@@ -98,7 +98,11 @@ mos_str mos_test_text(mos_test_view view, mos_at at);
 void mos_test_follow(void); // the program follows what the test has changed itself
 mos_list *mos_test_spoken(mos_test_view view, mos_at at);
 void mos_test_press(mos_test_view view, uint32_t key, bool shift, bool control, bool alt, bool meta, mos_at at);
-void mos_test_shortcut(mos_test_view view, mos_str text, mos_at at);
+void mos_test_hold(mos_test_view view, uint32_t key, bool shift, bool control, bool alt, bool meta, mos_at at);
+void mos_test_release(mos_test_view view, uint32_t key, mos_at at);
+void mos_test_hide(mos_test_view view, mos_at at);
+void mos_test_show(mos_test_view view, mos_at at);
+void mos_test_shortcut(mos_test_view view, mos_str text, bool shift, mos_at at);
 void mos_test_type(mos_test_view view, mos_str text, mos_at at);
 void mos_test_settle(mos_test_view view, mos_at at);
 void mos_test_resize(mos_test_view view, double width, double height, mos_at at);

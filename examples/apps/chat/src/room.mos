@@ -61,7 +61,6 @@ export component RoomView {
   state outgoing: List<Outgoing> = []
   state next = 1
   state offset: Duration = clock.utc_offset(clock.now())
-  state today: Date = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
 
   mount { await load_older() }
 
@@ -142,7 +141,7 @@ export component RoomView {
       stick_to_end: true,
       role: .region,
       label: "Messages",
-      on scroll(position) {
+      on change(position) {
         if position.offset.y < 400px { await load_older() }
       },
     ) {
@@ -159,7 +158,7 @@ export component RoomView {
           )
         }
         Column(lazy: true, gap: space.xs, role: .list) {
-          for entry in entries(messages, offset, today) key entry.message.id {
+          for entry in entries(messages, offset, clock.today) key entry.message.id {
             MessageRow(
               entry: entry,
               name: name(entry.message.from),
@@ -246,7 +245,7 @@ component HeartButton {
       "Heart, ${message.hearts.count}"
     },
     color: if liked { color.text_danger } else { color.text_muted },
-    on click => click(),
+    on click,
   ) {
     if message.hearts.is_empty { "" } else { "${message.hearts.count}" }
   }

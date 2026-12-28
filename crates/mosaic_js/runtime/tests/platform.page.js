@@ -12,6 +12,8 @@ test('router patterns', () => {
   same([at('/', '/'), at('/', '/a'), at('/notes', '/notes/'), at('/notes', '/notes?x=1#y'), at('/notes', '/notesx')], [[], null, [], [], null]);
   same([at('/notes/:id', '/notes/a%20b'), at('/notes/:id', '/notes/'), at('/a.b/:x/c/:y', '/a.b/1/c/2?q'), at('/a.b', '/axb'), at('/:x', '/%zz')], [['a b'], null, ['1', '2'], null, null]);
   same([m.route(['/a', '/:x'], '/b'), m.route([], '/') ?? null], [[1, ['b']], null]);
+  same([m.route(['/', ['/a/:x', '/b/:x'], '/:y/:x'], '/b/c'), m.route([['/a'], '/b'], '/b'), m.route([[]], '/') ?? null], [[1, ['c', 1]], [1, []], null]);
+  same([at('/%3Aa', '/:a'), at('/%3Aa', '/b'), at('/100%25/%2A', '/100%25/*')], [[], null, []]);
   same([at('/über/uns', '/%C3%BCber/uns'), at('/A', '/a'), at('/a', '/a/b'), at('/a/:x', '/a')], [[], null, null, null]);
   same([at('/*rest', '/'), at('/*rest', '/a/b%2Fc?q'), at('/f/:id/*rest', '/f/1/a/b/'), at('/f/*rest', '/f'), at('/f/*rest', '/g/a'), at('/f/:id/*rest', '/f')], [[''], ['a/b/c'], ['1', 'a/b'], [''], null, null]);
 });
@@ -125,10 +127,45 @@ test('draw: text, and pictures that load later', async () => {
   picture.width = picture.height = 4, picture.getContext('2d').fillStyle = '#ff00ff', picture.getContext('2d').fillRect(0, 0, 4, 4);
   const address = picture.toDataURL(), font = { $family: 'system', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: true };
   let width, times = 0;
-  const { at, again, c } = await drawn(c => { times++, width = m.measureText(c, 'mm', font), m.drawText(c, 'mm', p(0, 20), font, color('#000000'), 0), m.drawImage(c, address, box(50, 50, 40, 40)) });
+  const { at, again, c } = await drawn(c => { times++, width = m.measureText(c, 'mm', font), m.drawText(c, 'mm', p(0, 20), font, color('#000000'), 0), m.coverWith(c, address, box(50, 50, 40, 40)) });
   await until(() => at(70, 70) === '#ff00ffff'), same(width > 20 && width < 50, true);
   const n = times;
   again(), again(), await frames(3), same(times, n + 1), c.style.width = '50px', await frames(3), same([times, c.width], [n + 2, 50 * devicePixelRatio]);
+});
+test('draw: a picture covers its rectangle, and what sticks out is cut', async () => {
+  const wide = document.createElement('canvas'), c = Object.assign(wide, { width: 12, height: 4 }).getContext('2d');
+  ['#ff0000', '#00ff00', '#0000ff'].forEach((color, i) => { c.fillStyle = color, c.fillRect(i * 4, 0, 4, 4) });
+  const { at } = await drawn(c => m.coverWith(c, wide.toDataURL(), box(20, 20, 40, 40)));
+  await until(() => at(40, 40) !== '#00000000'), same([at(24, 40), at(56, 40), at(15, 40), at(65, 40)], ['#00ff00ff', '#00ff00ff', '#00000000', '#00000000']);
+});
+test('draw: many parts of one picture', async () => {
+  // Red and blue, and below them green and white.
+  const sheet = m.pixelsOf([255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 255, 255, 255], 2);
+  const sprite = (rect, more) => ({ $rect: rect, $part: undefined, $mirrored: false, $rotate: 0, $opacity: 1, $tint: 0xffffffff, ...more }), part = n => box(n % 2, n >> 1, 1, 1);
+  const [red, blue, green, white, none] = ['#ff0000ff', '#0000ffff', '#00ff00ff', '#ffffffff', '#00000000'];
+  let { at } = await drawn(c => {
+    m.drawSprites(c, sheet, [0, 1, 2, 3].map(n => sprite(box(n * 20, 0, 20, 10), { $part: part(n) })), true);
+    // Later ones cover earlier ones, and nothing is where the sheet has nothing.
+    m.drawSprites(c, sheet, [sprite(box(0, 20, 20, 20)), sprite(box(10, 20, 10, 20), { $part: part(3), $tint: 0x00ffffff }), sprite(box(0, 20, 20, 20), { $part: box(2, 0, 1, 1) }), sprite(box(0, 20, 20, 20), { $opacity: 0 })], false);
+    m.drawSprites(c, sheet, [sprite(box(30, 20, 20, 20), { $mirrored: true }), sprite(box(60, 20, 20, 20), { $rotate: 90 }), sprite(box(0, 60, 20, 20), { $rotate: -90, $mirrored: true })], false);
+    c.save(), m.moveBy(c, p(50, 60)), m.turnBy(c, 90), m.clipTo(c, box(0, 0, 10, 20), 0), m.drawSprites(c, sheet, [sprite(box(0, 0, 20, 20))], false), c.restore();
+    m.drawSprites(c, sheet, [sprite(box(70, 60, 20, 20), { $part: part(0), $rotate: 45 })], true), m.drawSprites(c, sheet, [], true);
+    // An angle that is no number turns nothing, and a place that is none has nothing.
+    m.drawSprites(c, sheet, [sprite(box(90, 0, 10, 10), { $part: part(0), $rotate: NaN }), sprite(box(NaN, 90, 10, 10)), sprite(box(0, 90, Infinity, 10))], false);
+  });
+  // No color of a neighbor at the edges, though it is enlarged.
+  same([0, 19, 20, 39, 40, 59, 60, 79, 81].map(x => at(x, 5)), [red, red, blue, blue, green, green, white, white, none]);
+  const corners = (x, y) => [at(x + 2, y + 2), at(x + 17, y + 2), at(x + 2, y + 17), at(x + 17, y + 17)];
+  same([corners(0, 20), corners(30, 20), corners(60, 20)], [[red, '#00ffffff', green, '#00ffffff'], [blue, red, white, green], [green, red, white, blue]]);
+  // Mirrored first and then turned; and turned with the canvas, which cuts off the lower half.
+  same([corners(0, 60), corners(30, 60)], [[red, green, blue, white], [green, red, none, none]]);
+  same([at(80, 70), at(80, 57), at(71, 61), at(88, 78)], [red, red, none, none]);
+  same([at(91, 1), at(98, 8), at(0, 95), at(50, 95)], [red, red, none, none]);
+  // One color with half of its opacity shows where two overlap, and where there is a gap.
+  for (const smooth of [true, false]) {
+    ({ at } = await drawn(c => { m.moveBy(c, p(-3.3, -2.9)), m.scaleBy(c, 2.7), m.drawSprites(c, sheet, Array.from({ length: 1600 }, (_, n) => sprite(box(n % 40, Math.floor(n / 40), 1, 1), { $part: part(0), $opacity: .5 })), smooth) }));
+    same(new Set(Array.from({ length: 900 }, (_, n) => at(n % 30, Math.floor(n / 30)))).size, 1);
+  }
 });
 test('draw: text without ligatures', () => {
   const drawn = (text, align, ligatures) => {
@@ -253,7 +290,7 @@ test('http: cancelling aborts', async () => {
   const real = globalThis.fetch;
   globalThis.fetch = (url, options) => { options.signal.addEventListener('abort', () => log.push('aborted')); return real(url, options) };
   program(up => { o = child(up), o._n = document.createElement('div'); return o });
-  turn(() => start(o, function* () { yield* m.send(request('slow')) }())), m.kill(o), globalThis.fetch = real, same(taken(), ['aborted']);
+  turn(() => start(o, function* () { yield* m.send(request('slow')) }())), m.kill(o), m.endRemoved(), globalThis.fetch = real, same(taken(), ['aborted']);
 });
 test('storage', async () => {
   m.setKept('k', 'v'), same([m.getKept('k'), m.getKept('nothing'), localStorage.getItem('k')], ['v', undefined, 'v']), m.removeKept('k'), same(m.getKept('k'), undefined);
@@ -418,6 +455,13 @@ test('small things of the system', () => {
   same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000 + 0, m.utcOffset(NaN), m.utcOffset(1e18), m.randomFloat() < 1], ['web', 'string', 0, 0, 0, true]);
   same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
 });
+test('clocks of other places', () => {
+  const winter = Date.UTC(2026, 0, 15), summer = Date.UTC(2026, 6, 15), hours = (zone, at) => m.zoneOffset(zone, at) / 36e5;
+  same([hours('Europe/Vienna', winter), hours('Europe/Vienna', summer), hours('America/New_York', summer), hours('Asia/Kolkata', winter)], [1, 2, -4, 5.5]);
+  same([hours('UTC', winter), hours('Europe/London', winter), hours('Europe/London', summer)], [0, 0, 1]);
+  same(['Europe/Nowhere', '', '+01:00', '../UTC'].map(zone => m.zoneOffset(zone, winter)), [NaN, NaN, NaN, NaN]);
+  same([m.zoneOffset('UTC', NaN), m.zoneOffset('UTC', 1e18)], [NaN, NaN]);
+});
 test('pictures from numbers', async () => {
   const colors = [255, 0, 0, 255, 0, 0, 255, 128, 9, 9, 9, 0, 0, 255, 0, 255], make = (width = 2, bytes = colors) => m.pixelsOf(bytes, width), p = make();
   same([m.samePicture(p, make()), m.samePicture(p, make(1)), m.samePicture(p, make(2, [...colors.slice(1), 1])), m.samePicture(p, 'a.png'), m.samePicture('a.png', p), m.samePicture('a.png', 'a.png')], [true, false, false, false, false, true]);
@@ -435,9 +479,9 @@ test('pictures from numbers', async () => {
   same([back.localName, back.alt, back.src, back.className, canvas.isConnected], ['img', 'A file', 'data:image/png;base64,iVA=', 'pic', false]), back.remove();
   // In a `draw` it is there at once, and in CSS it has an address.
   const c = document.createElement('canvas').getContext('2d'), box = { $x: 0, $y: 0, $width: 2, $height: 2 };
-  c.canvas.width = c.canvas.height = 2, m.drawImage(c, p, box), same(seen(c.canvas), right);
+  c.canvas.width = c.canvas.height = 2, m.coverWith(c, p, box), same(seen(c.canvas), right);
   c.reset(), m.fillWith(c, { _tag: 5, _0: p }, box), m.boxPath(c, box, 0), m.fillWith(c, { _tag: 5, _0: p }, box), same(seen(c.canvas), right);
-  c.reset(), m.drawImage(c, make(3), box), same(seen(c.canvas), Array(16).fill(0));
+  c.reset(), m.coverWith(c, make(3), box), same(seen(c.canvas), Array(16).fill(0));
   const file = new Image;
   file.src = m.pictureAddress(p), await file.decode(), c.drawImage(file, 0, 0), same([seen(c.canvas), m.pictureAddress('a.png'), m.pictureAddress(make(3))], [right, 'a.png', 'data:,']);
 });

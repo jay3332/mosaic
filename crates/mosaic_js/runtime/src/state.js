@@ -1,7 +1,7 @@
 // `self.hovered`, `self.pressed` and `self.focused`: whether the pointer, a press or the focus is somewhere in the root view of a component. The browser knows it
 // only for style sheets, so it is followed here.
 import { chain } from './event.js';
-import { gone, mark, turn } from './tree.js';
+import { undo, mark, turn } from './tree.js';
 
 /** Who asks, and the elements that it is about: under the pointer, pressed by each pointer, and with the focus. */
 export const asking = { _all: new Set, _over: null, _down: new Map, _focus: null };
@@ -23,7 +23,7 @@ export const statesOf = (o, bit) => {
   }
   const is = o._is = { _bit: bit, _hovered: false, _pressed: false, _focused: false };
   asking._all.add(o);
-  gone(o, () => asking._all.delete(o));
+  undo(o, () => asking._all.delete(o));
   return is;
 };
 

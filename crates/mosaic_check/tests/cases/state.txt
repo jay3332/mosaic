@@ -306,8 +306,8 @@ component Lister { property run: () -> void; property name: (int) -> string; Tex
 >> state.in_view 6:33 `next`: `next` changes `n`, and is called while views are made
 >>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
 >> effect.hidden 7:41 `x => "${next()}"`: this lambda has effects, and the type that is expected here is for functions without
->>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
->>   note: it calls `next`, which changes a state
+>>   note: `Lister` asks `name` whenever it needs the answer, so nobody could tell how often this happens; what is done belongs into an event, and `Lister` has none
+>>   note: it calls `next`, which changes `n`
 
 ## loading
 enum Problem { case bad }
@@ -619,6 +619,24 @@ component A {
   }
 }
 
+## whether somebody looks at the window
+component A {
+  state is_paused = false
+  computed runs = window.active && !is_paused
+  watch window.visible { if !window.visible { is_paused = true } }
+  if window.visible { Text("${runs}") }
+}
+service player {
+  state plays = true
+  computed is_heard = plays && window.visible
+  watch window.active { plays = window.active }
+}
+component B {
+  consume player
+  Text("${player.is_heard}", opacity: if window.active { 100% } else { 50% }, on click => { window.active = false })
+}
+>> assign.target 14:93 `window.active`: this is a fact, which the program can't change, so nothing can be assigned to it
+
 ## facts outside of components
 func wide() -> bool = window.width > 3px
 const is_dark = dark
@@ -626,6 +644,8 @@ service s { computed w = window.width; func d() -> bool = dark }
 component A { Text("${window.depth} ${window}") }
 component B { consume window; Text("${window.width > 3px}", on click => window.open_url("https://a.example")) }
 component C { func wide() -> bool = window.width > 3px && !dark; Text("${wide()}") }
+func seen() -> bool = window.visible
+const has_keyboard = window.active
 >> name.unknown 1:23 `window.width`: `window.width` is only known in components
 >>   note: a function gets it as an argument, from the component that calls it
 >> name.unknown 2:17 `dark`: `dark` is only known in components
@@ -634,8 +654,12 @@ component C { func wide() -> bool = window.width > 3px && !dark; Text("${wide()}
 >>   note: a function gets it as an argument, from the component that calls it
 >> name.unknown 3:59 `dark`: `dark` is only known in components
 >>   note: a function gets it as an argument, from the component that calls it
->> type.unknown_member 4:30 `depth`: `window` has `width` and `height`, and no `depth`
->> name.not_a_value 4:39 `window`: `window` isn't a value; it has the parts `window.width` and `window.height`
+>> type.unknown_member 4:30 `depth`: `window` has `width`, `height`, `visible` and `active`, and no `depth`
+>> name.not_a_value 4:39 `window`: `window` isn't a value; it has the parts `window.width`, `window.height`, `window.visible` and `window.active`
+>> name.unknown 7:23 `window.visible`: `window.visible` is only known in components and services
+>>   note: a function gets it as an argument, from the component that calls it
+>> name.unknown 8:22 `window.active`: `window.active` is only known in components and services
+>>   note: constants are evaluated while compiling
 
 ## the title of a window isn't set
 component A {
@@ -870,24 +894,18 @@ component Page {
 >>   note: it is loading, loaded or failed: `match all { case loading => …, case ready(all) => …, case failed(e) => … }` handles each of them
 >> type.not_iterable 7:17 `names`: `for` can't go through a `Load<List<string>, FileError>`
 >>   note: it is loading, loaded or failed: `match names { case loading => …, case ready(names) => …, case failed(e) => … }` handles each of them, and `names.value` is what was loaded last, or `none`
->>   fix (likely): use what is loaded, and something empty before that: 7:17 `names` -> `names.value ?? []`
 >> type.unknown_member 8:14 `count`: a `Load<List<string>, FileError>` has no `count`, only the `List<string>` in it has one
 >>   note: it is loading, loaded or failed: `match names { case loading => …, case ready(names) => …, case failed(e) => … }` handles each of them, and `names.value` is what was loaded last, or `none`
->>   fix (likely): use what is loaded, and something empty before that: 8:8 `names` -> `(names.value ?? [])`
 >> type.unknown_member 9:14 `is_empty`: a `Load<List<string>, FileError>` has no `is_empty`, only the `List<string>` in it has one
 >>   note: it is loading, loaded or failed: `match names { case loading => …, case ready(names) => …, case failed(e) => … }` handles each of them, and `names.value` is what was loaded last, or `none`
->>   fix (likely): use what is loaded, and something empty before that: 9:8 `names` -> `(names.value ?? [])`
 >> type.mismatch 10:10 `text`: this is a `Load<string, FileError>`, and a `string` is expected
 >>   note: it is loading, loaded or failed: `match text { case loading => …, case ready(text) => …, case failed(e) => … }` handles each of them, and `text.value` is what was loaded last, or `none`
->>   fix (likely): use what is loaded, and something empty before that: 10:10 `text` -> `text.value ?? ""`
 >> type.not_describable 11:7 `text`: a `Load<string, FileError>` has no text
 >>   note: it is loading, loaded or failed: `match text { case loading => …, case ready(text) => …, case failed(e) => … }` handles each of them, and `text.value` is what was loaded last, or `none`
->>   fix (likely): use what is loaded, and something empty before that: 11:7 `text` -> `{text.value ?? ""}`
 >> type.not_describable 11:14 `names`: a `Load<List<string>, FileError>` has no text
 >>   note: it is loading, loaded or failed: `match names { case loading => …, case ready(names) => …, case failed(e) => … }` handles each of them, and `names.value` is what was loaded last, or `none`
 >> type.not_describable 12:8 `text`: a `Load<string, FileError>` has no text
 >>   note: it is loading, loaded or failed: `match text { case loading => …, case ready(text) => …, case failed(e) => … }` handles each of them, and `text.value` is what was loaded last, or `none`
->>   fix (likely): use what is loaded, and something empty before that: 12:8 `text` -> `text.value ?? ""`
 >> type.operator 13:8 `text == "a"`: `==` can't compare a `Load<string, FileError>` with a `string`
 >>   note: it is loading, loaded or failed: `match text { case loading => …, case ready(text) => …, case failed(e) => … }` handles each of them, and `text.value` is what was loaded last, or `none`
 >> type.unknown_member 14:14 `length`: `Load<List<string>, FileError>` has no member `length`

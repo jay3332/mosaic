@@ -267,6 +267,13 @@ impl<'a> Browser<'a> {
         Ok(V::Undefined)
     }
 
+    /// What `lookOut` in env.js gives: the window is in front.
+    pub fn look_out(&self) -> Result<'a> {
+        let is_in_front = "!document.hidden&&document.hasFocus()".to_owned();
+        self.assume(is_in_front, "whether the page is in front")?;
+        self.named("sight")
+    }
+
     /// What the browser tells about languages, the device and what is stored.
     pub fn navigator(&self, name: &str) -> Result<'a> {
         Ok(match name {

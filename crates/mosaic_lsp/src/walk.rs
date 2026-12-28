@@ -2,12 +2,12 @@
 
 use mosaic_base::{Span, Symbol};
 use mosaic_syntax::ast::{
-    Alias, App, Arg, ArgKind, Arm, Block, Call, Component, Condition, ConditionPart, Const, Enum,
-    Explore, Expr, ExprKind, Extend, Extern, ExternItem, Func, FuncBody, Generic, Gesture, Handler,
-    Ident, If, Import, Item, ItemKind, Kernel, Lambda, Match, Member, MemberKind, Module, Param,
-    Path, Pattern, PatternKind, Platform, Primitive, Service, Spec, SpecClauseKind, Stmt, StmtKind,
-    StrPart, Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait, Type, TypeKind,
-    TypeMember, Use,
+    Alias, App, AppRoute, Arg, ArgKind, Arm, Block, Call, Component, Condition, ConditionPart,
+    Const, Enum, Explore, Expr, ExprKind, Extend, Extern, ExternItem, Func, FuncBody, Generic,
+    Gesture, Handler, Ident, If, Import, Item, ItemKind, Kernel, Lambda, Match, Member, MemberKind,
+    Module, Param, Path, Pattern, PatternKind, Platform, Primitive, Service, Spec, SpecClauseKind,
+    Stmt, StmtKind, StrPart, Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait,
+    TraitMember, Type, TypeKind, TypeMember, Use, is_key_view,
 };
 
 /// A part of a syntax tree.
@@ -212,6 +212,14 @@ pub fn parts<'a>(node: Node<'a>, v: Visitor<'_, 'a>) {
                 }
                 v(Node::Type(ret));
             }
+            TypeKind::Given(name, ty) => {
+                v(Node::Ident(name));
+                v(Node::Type(ty));
+            }
+            TypeKind::Asked(name, bounds) => {
+                v(Node::Ident(name));
+                bounds.iter().for_each(|ty| v(Node::Type(ty)));
+            }
             TypeKind::Error => {}
         },
         Node::Block(block) => block.stmts.iter().for_each(|stmt| v(Node::Stmt(stmt))),
@@ -238,6 +246,9 @@ pub fn parts<'a>(node: Node<'a>, v: Visitor<'_, 'a>) {
         Node::Handler(handler) => {
             v(Node::Ident(&handler.event));
             idents(&handler.params, v);
+            if let Some(guard) = &handler.guard {
+                condition(&guard.cond, v);
+            }
             v(Node::Block(&handler.body));
         }
         Node::Style(style) => match &style.kind {
@@ -268,6 +279,7 @@ fn generics<'a>(generics: &'a [Generic], v: Visitor<'_, 'a>) {
     for generic in generics {
         v(Node::Ident(&generic.name));
         generic.bounds.iter().for_each(|ty| v(Node::Type(ty)));
+        generic.default.iter().for_each(|ty| v(Node::Type(ty)));
     }
 }
 
@@ -309,11 +321,13 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
         ItemKind::Trait(Trait {
             name,
             generics: of,
-            funcs,
+            above,
+            members,
         }) => {
             v(Node::Ident(name));
             generics(of, v);
-            funcs.iter().for_each(|func| v(Node::Func(func)));
+            above.iter().for_each(|ty| v(Node::Type(ty)));
+            members.iter().for_each(|member| trait_member(member, v));
         }
         ItemKind::Extend(Extend {
             generics: of,
@@ -363,7 +377,7 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
         ItemKind::Context(context) => {
             v(Node::Ident(&context.name));
             v(Node::Type(&context.ty));
-            v(Node::Expr(&context.default));
+            context.default.iter().for_each(|e| v(Node::Expr(e)));
         }
         ItemKind::Service(Service {
             name,
@@ -464,7 +478,7 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
             let settings = settings.iter();
             settings.for_each(|(name, value)| v(Node::Setting(name, value)));
             idents(targets, v);
-            routes.iter().for_each(|(_, view)| v(Node::Expr(view)));
+            app_routes(routes, v);
             for (path, value) in provides {
                 v(Node::Path(path));
                 v(Node::Expr(value));
@@ -476,6 +490,22 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
             }
             let handlers = handlers.iter();
             handlers.for_each(|handler| v(Node::Handler(handler)));
+        }
+    }
+}
+
+fn app_routes<'a>(routes: &'a [AppRoute], v: Visitor<'_, 'a>) {
+    for route in routes {
+        match route {
+            AppRoute::One(route) => {
+                v(Node::Expr(&route.pattern));
+                v(Node::Expr(&route.shows));
+            }
+            AppRoute::Each(each) => {
+                v(Node::Pattern(&each.pattern));
+                v(Node::Expr(&each.list));
+                app_routes(&each.routes, v);
+            }
         }
     }
 }
@@ -514,9 +544,15 @@ fn external<'a>(it: &'a Extern, v: Visitor<'_, 'a>) {
     }
     for item in &it.items {
         match item {
-            ExternItem::Type { name, close, .. } => {
+            ExternItem::Type {
+                name,
+                close,
+                cancel,
+                ..
+            } => {
                 v(Node::Ident(name));
-                close.iter().for_each(|name| v(Node::Ident(name)));
+                let funcs = close.iter().chain(cancel);
+                funcs.for_each(|name| v(Node::Ident(name)));
             }
             ExternItem::Struct(_, it) => structure(it, v),
             ExternItem::Enum(_, it) => enumeration(it, v),
@@ -585,6 +621,26 @@ fn type_member<'a>(member: &'a TypeMember, v: Visitor<'_, 'a>) {
             value.iter().for_each(|e| v(Node::Expr(e)));
         }
         TypeMember::Func(func) => v(Node::Func(func)),
+        TypeMember::Type { name, ty, .. } => {
+            v(Node::Ident(name));
+            v(Node::Type(ty));
+        }
+    }
+}
+
+fn trait_member<'a>(member: &'a TraitMember, v: Visitor<'_, 'a>) {
+    match member {
+        TraitMember::Type(of) => {
+            v(Node::Ident(&of.name));
+            of.bounds.iter().for_each(|ty| v(Node::Type(ty)));
+            of.default.iter().for_each(|ty| v(Node::Type(ty)));
+        }
+        TraitMember::Const(of) => {
+            v(Node::Ident(&of.name));
+            v(Node::Type(&of.ty));
+            of.value.iter().for_each(|e| v(Node::Expr(e)));
+        }
+        TraitMember::Func(func) => v(Node::Func(func)),
     }
 }
 
@@ -659,8 +715,10 @@ fn stmt<'a>(stmt: &'a Stmt, v: Visitor<'_, 'a>) {
             key,
             body,
         } => {
-            v(Node::Pattern(pattern));
-            v(Node::Expr(iter));
+            if !key.as_ref().is_some_and(|key| is_key_view(iter, key)) {
+                v(Node::Pattern(pattern));
+                v(Node::Expr(iter));
+            }
             key.iter().for_each(|e| v(Node::Expr(e)));
             v(Node::Block(body));
         }
@@ -757,7 +815,7 @@ fn expr<'a>(expr: &'a Expr, v: Visitor<'_, 'a>) {
             v(Node::Expr(value));
             arms.iter().for_each(|arm| v(Node::Arm(arm)));
         }
-        ExprKind::Block(block) => v(Node::Block(block)),
+        ExprKind::Block(block) | ExprKind::Views(block) => v(Node::Block(block)),
         ExprKind::Quantifier(it) => {
             idents(&it.names, v);
             v(Node::Expr(&it.domain));

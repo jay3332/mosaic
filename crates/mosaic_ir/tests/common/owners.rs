@@ -41,6 +41,10 @@ struct Op {
     is_joint: bool,
     /// Locals that its parts so far have read, when it is one that uses them together.
     waiting: Vec<LocalId>,
+    /// Those of them that were read for numbers.
+    numbers: Vec<LocalId>,
+    /// For a call, how many positions of its place and how many other parts it still has to evaluate before the function begins.
+    before_call: Option<(usize, usize)>,
     /// All locals that were read inside.
     read: Vec<LocalId>,
     /// How many things had changed when it began, and when its last part had ended.
@@ -48,6 +52,35 @@ struct Op {
     changes_since_part: usize,
     /// Functions made for this operation that must be gone after it.
     guests: Vec<FuncId>,
+}
+
+impl Op {
+    /// The locals that are still needed. A function that began has its numbers already.
+    fn waiting(&self) -> Vec<LocalId> {
+        let mut waiting = self.waiting.clone();
+        if self.before_call == Some((0, 0)) {
+            for id in &self.numbers {
+                let at = waiting.iter().position(|other| other == id);
+                waiting.swap_remove(at.expect("it is one of those that wait"));
+            }
+        }
+        waiting
+    }
+}
+
+/// How many positions and other parts a call evaluates before the function begins.
+fn before_call(e: &Expr) -> Option<(usize, usize)> {
+    match &e.kind {
+        ExprKind::Call(_, _, args) => Some((0, args.len())),
+        ExprKind::CallMut(_, _, place, args) => {
+            let is_field = |step: &&PlaceStep| matches!(step, PlaceStep::Field(_));
+            let fields = place.path.iter().filter(is_field).count();
+            Some((place.path.len() - fields, args.len()))
+        }
+        // The function value itself is needed as long as it runs.
+        ExprKind::CallValue(_, args) => Some((1, args.len())),
+        _ => None,
+    }
 }
 
 struct Frame {
@@ -188,11 +221,11 @@ impl<'p> Owners<'p> {
     /// Checks all borrowers that are being used, in every frame.
     fn check_waiting(&self, state: &State<'p>) {
         for (i, frame) in state.frames.iter().enumerate() {
-            let waiting = frame.ops.iter().flat_map(|op| &op.waiting);
-            for id in waiting.chain(&frame.leaving) {
+            let waiting = frame.ops.iter().flat_map(Op::waiting);
+            for id in waiting.chain(frame.leaving.iter().copied()) {
                 let slot = &frame.slots[id.index()];
                 if slot.is_here && !slot.points_to.is_empty() {
-                    self.check_places(state, i, *id, "while it is being used");
+                    self.check_places(state, i, id, "while it is being used");
                 }
             }
         }
@@ -265,6 +298,15 @@ fn holds(v: &V, func: FuncId) -> bool {
         V::Func(f, captures) => *f == func || captures.iter().any(|v| holds(v, func)),
         V::Parts(vs) | V::Variant(_, vs) | V::List(vs) => vs.iter().any(|v| holds(v, func)),
         V::Some(v) => holds(v, func),
+        _ => false,
+    }
+}
+
+/// Whether values of a type point nowhere.
+fn is_number(program: &Program, ty: TyId) -> bool {
+    match program.types.get(ty) {
+        Ty::Bool | Ty::Char | Ty::Color | Ty::Int(_) | Ty::Float32 | Ty::Float | Ty::Dim(_) => true,
+        Ty::Enum(id, _) => (program.enums[*id].cases.iter()).all(|case| case.payload.is_empty()),
         _ => false,
     }
 }
@@ -342,6 +384,7 @@ impl<'p> Watcher<'p> for Owners<'p> {
         let frame = state.frames.last_mut().unwrap();
         frame.ops.push(Op {
             is_joint: is_joint(e),
+            before_call: before_call(e),
             changes_before: changes,
             changes_since_part: changes,
             ..Op::default()
@@ -396,12 +439,27 @@ impl<'p> Watcher<'p> for Owners<'p> {
         // What the part used before something in it changed is over.
         let mut waiting = op.read.clone();
         waiting.retain(|id| state.broken(at, *id).is_none());
+        let mut numbers = match &e.kind {
+            _ if is_number(self.program, e.ty) => waiting.clone(),
+            ExprKind::Struct(_) | ExprKind::Tuple(_) | ExprKind::Variant(..) => op.numbers,
+            _ => Vec::new(),
+        };
+        numbers.retain(|id| state.broken(at, *id).is_none());
         let parent = state.frames[at].ops.last_mut().unwrap();
         parent.changes_since_part = count;
         parent.guests.extend(guest);
         parent.read.extend(&op.read);
         if parent.is_joint {
             parent.waiting.extend(waiting);
+            let is_position = matches!(parent.before_call, Some((1.., _)));
+            if !is_position {
+                parent.numbers.extend(numbers);
+            }
+        }
+        match &mut parent.before_call {
+            Some((positions @ 1.., _)) => *positions -= 1,
+            Some((_, args @ 1..)) => *args -= 1,
+            _ => {}
         }
     }
 
@@ -446,6 +504,7 @@ impl<'p> Watcher<'p> for Owners<'p> {
             if from.is_none() {
                 // Of a range, only its two numbers are left.
                 op.waiting.clear();
+                op.numbers.clear();
             }
         }
         for id in names {

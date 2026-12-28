@@ -24,7 +24,11 @@ pub(super) enum Use {
     /// `place += e`
     Change,
     /// `place.name(…)`, for a mutating function with this name.
-    Mutate(Symbol),
+    Mutate {
+        name: Symbol,
+        /// Whether it is one of the library after which a list has as many items as before.
+        keeps_count: bool,
+    },
     /// `&place`, for the parameter with this name.
     Lend(Symbol),
 }
@@ -474,6 +478,18 @@ impl<'a> Body<'_, 'a> {
         matches!(self.c.kind(ty), Ty::Refined(id) if self.c.program.refined[*id].count.is_some())
     }
 
+    /// What to do instead of changing a part of a value whose type has a condition.
+    pub(super) fn how_to_change(&self, ty: TyId) -> String {
+        let count = self.c.fixed_count(ty).filter(|_| self.only_counts(ty));
+        let Some(count) = count else {
+            return "give the whole a new value, as in `range = range.with(end: 5)`".to_owned();
+        };
+        let (shown, list) = (self.show(ty), self.show(self.c.underlying(ty)));
+        format!(
+            "the count of a `{shown}` is always {count}: change its items one by one, as in `items[0] = …`, or use a `{list}`"
+        )
+    }
+
     /// Adds the steps of a place from the last to the first, and gives the variable.
     fn steps_to(
         &mut self,
@@ -538,20 +554,27 @@ impl<'a> Body<'_, 'a> {
                 if self.only_counts(of.ty)
                     && match path.last() {
                         Some(step) => matches!(step, PlaceStep::Index(_)),
-                        None => matches!(how, Use::Mutate(name) if name == "swap"),
+                        None => matches!(
+                            how,
+                            Use::Mutate {
+                                keeps_count: true,
+                                ..
+                            }
+                        ),
                     } =>
             {
                 self.steps_to(*of, whole, how, false, path, ty)
             }
             ExprKind::Convert(Conversion::Refine, of) => {
                 let shown = self.show(of.ty);
+                let note = self.how_to_change(of.ty);
                 self.report(
                     Diagnostic::error(
                         "assign.refined",
                         whole,
                         format!("a part of a `{shown}` can't change alone, because its condition is about the whole value"),
                     )
-                    .note("give the whole a new value, as in `range = range.with(end: 5)`"),
+                    .note(note),
                 );
                 None
             }
@@ -598,7 +621,7 @@ impl<'a> Body<'_, 'a> {
                 None
             }
             ExprKind::Token(token) => {
-                let name = self.c.program.tokens[token].name.as_str();
+                let name = self.c.token_name(token).as_str();
                 let (group, name) = name.split_once('.').unwrap_or(("color", name));
                 self.report(
                     Diagnostic::error(

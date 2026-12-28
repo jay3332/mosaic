@@ -299,6 +299,9 @@ pub(super) const VALUES: &[Foreign] = &[
     near("uuid", "random.id()", ""),
     near("hashlib", "sha256(bytes)", HASH),
     near("createHash", "sha256(bytes)", HASH),
+    near("md5", "sha256(bytes)", HASH),
+    near("sha1", "sha256(bytes)", HASH),
+    near("sha512", "sha256(bytes)", HASH),
     near("gzip", "pack(bytes)", PACK),
     near("zlib", "pack(bytes, format: .zlib)", PACK),
     near("CompressionStream", "pack(bytes)", PACK),
@@ -415,8 +418,6 @@ const PLAIN: &str =
     "Lists are used as they are: nothing has to be turned into an iterator and back.";
 const SORT: &str = "`sorted(by: x => x.title)` gives a sorted copy, and `sorted()` one of values that have an order themselves.";
 const MODIFIER: &str = "Views have no modifiers. What they look like and do is written in their parentheses: `Text(\"Hi\", pad: 8px, on click => open())`.";
-const BOTTOM_CORNER: &str = "A layer can't lie in this corner by itself. `anchor: .window_bottom, width: 100%` gives it the whole edge, and `align_self: .bottom_start` puts a view in it into the corner.";
-const TOP_CORNER: &str = "A layer can't lie in this corner by itself. `anchor: .window_top, width: 100%` gives it the whole edge, and `align_self: .top_start` puts a view in it into the corner.";
 const UNWRAP: &str = "`x ?? other` gives another value when there is none, and `if let value = x { … }` runs only with one.";
 const AWAIT: &str =
     "Write `await` in front of the call, in an `async func`, and go on in the next line.";
@@ -719,8 +720,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "time / 1s",
         "A length of time divided by another gives a number: `time / 1s`.",
     ),
-    like("elapsed", "since"),
-    same("difference", "since"),
+    near("elapsed", "clock.now() - began", ""),
     like("difference", "minus"),
     near("getTime", "ms", ""),
     near("addDays", "plus_days(1)", ""),
@@ -849,11 +849,12 @@ pub(super) const MEMBERS: &[Foreign] = &[
     near("drawLine", "line(from, to, stroke)", ""),
     near("drawArc", "arc(center, radius, start, sweep, stroke)", ""),
     near("drawImage", "image(source, rect)", ""),
+    near("drawSprite", "sprites(sheet, list)", ""),
     // Anchors
-    gone("window_bottom_start", BOTTOM_CORNER),
-    gone("window_bottom_left", BOTTOM_CORNER),
-    gone("window_top_start", TOP_CORNER),
-    gone("window_top_left", TOP_CORNER),
+    same("window_bottom_left", "window_bottom_start"),
+    same("window_bottom_right", "window_bottom_end"),
+    same("window_top_left", "window_top_start"),
+    same("window_top_right", "window_top_end"),
     // Modifiers
     gone("padding", MODIFIER),
     gone("frame", MODIFIER),

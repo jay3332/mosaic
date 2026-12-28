@@ -34,7 +34,7 @@ test('left behind: components, handlers, effects', () => cycles(b => {
   let n = 0;
   const o = child(b), el = b._n = o._n = div('<button>a</button><i></i>');
   el.firstChild._click = () => { n++, mark(o, 1) }, m.gone(o, () => n--), m.watch(o, () => n, () => {}), inTurn(o, () => { n = 1, mark(o, 1) }), o._u = () => {};
-  m.follow(o, m.surroundings(), 31, 1), m.follow(o, m.provide(o, 'level', 1), 1, 2);
+  m.follow(o, m.surroundings(), 31, 1), m.follow(o, m.sightOf(o), 3, 1), m.follow(o, m.provide(o, 'level', 1), 1, 2);
 }, { times: 5000 }));
 test('left behind: tasks and timers', async () => {
   await cycles(b => {
@@ -66,14 +66,14 @@ test('left behind: layers that are shown on hovering', async () => {
 });
 test('left behind: transitions, moves, shared views', async () => {
   await cycles(b => { const el = b._n = div('<i data-leave>a</i>'); el._enter = el._exit = el.firstChild._exit = fade }, { times: 600, frame: 20 });
-  await cycles(b => { const el = b._n = div(); el._motion = soon, m.gone(b, m.shareView(el, 'photo', soon)) }, { times: 600, frame: 20 });
+  await cycles(b => { const el = b._n = div(); el._motion = soon, m.undo(b, m.shareView(el, 'photo', soon)) }, { times: 600, frame: 20 });
   same([m.shared._live.size, m.shared._was, m.shared._gone.size, [...m.stages.values()].filter(x => x).length, m.seen.size, m.entering.size, m.leaving.length], [0, undefined, 0, 0, 0, 0, 0]);
 });
 test('left behind: canvases and pictures', async () => {
   const image = m.imageFrom([...new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>')]);
   await cycles(b => {
     const el = b._n = document.createElement('canvas');
-    el.style.cssText = 'width:20px;height:20px;display:block', m.drawing(el, c => m.drawImage(c, image, { $x: 0, $y: 0, $width: 8, $height: 8 }));
+    el.style.cssText = 'width:20px;height:20px;display:block', m.drawing(el, c => m.coverWith(c, image, { $x: 0, $y: 0, $width: 8, $height: 8 }));
   }, { times: 300, frame: 20 });
 });
 test('left behind: `layout`, lazy lists', async () => {

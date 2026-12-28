@@ -149,6 +149,7 @@ impl<'a> Body<'_, 'a> {
             self.c.passed.push(Passed {
                 func,
                 span,
+                whole: span,
                 directly_to: None,
             });
         }
@@ -226,6 +227,7 @@ impl<'a> Body<'_, 'a> {
             self.c.passed.push(Passed {
                 func: id,
                 span,
+                whole: span,
                 directly_to: None,
             });
         }

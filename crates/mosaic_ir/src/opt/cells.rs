@@ -20,7 +20,7 @@ fn open_comps(program: &Program) -> BitSet {
         .map(|(id, _)| id);
     let routes = program.app.iter().flat_map(|app| &app.routes);
     own.chain(program.explores.iter().map(|x| x.comp))
-        .chain(routes.map(|(_, comp)| *comp))
+        .chain(routes.map(|route| route.comp))
         .map(Idx::index)
         .collect()
 }
@@ -166,7 +166,11 @@ pub(super) fn constant_cells(program: &Program) -> IndexVec<CompId, Vec<Option<V
         .flat_map(|app| &app.windows)
         .map(|w| w.comp);
     let services = program.services.iter().filter_map(|s| s.default);
-    for comp in app.chain(services) {
+    // Whoever runs a test gives it a clock and random numbers that nobody has written.
+    let comps = program.comps.iter_enumerated();
+    let stand_ins = comps.filter(|(_, comp)| !program.tests.is_empty() && comp.is_stand_in());
+    let stand_ins = stand_ins.map(|(id, _)| id);
+    for comp in app.chain(services).chain(stand_ins) {
         uses.usage(comp, std::iter::empty());
     }
     let open = open_comps(program);

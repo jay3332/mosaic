@@ -34,10 +34,9 @@ impl Writer {
         }
         self.indent -= 1;
         let deferred = std::mem::replace(&mut self.deferred, around);
-        // The checker of today takes what a `defer` assigns for something that changes all states and fields.
+        // The checker takes a call in a `defer` for one that changes all states.
         if self.written_since(start).contains("defer {") {
             self.may_refuse(Home::State);
-            self.may_refuse(Home::Field);
         }
         for (var, ways) in deferred {
             self.apart(|w| w.effect(var, ways));
@@ -351,13 +350,9 @@ impl Writer {
         self.effect(var, ways);
     }
 
-    /// An assignment has changed a variable. A field is a part of `self`, so it changes with all others.
+    /// An assignment has changed a variable. The other fields of `self` keep their values.
     fn assigned(&mut self, var: usize) {
-        if self.vars[var].home == Home::Field {
-            self.effect(var, Ways::NONE);
-        } else {
-            self.changed(var, Ways::NONE);
-        }
+        self.changed(var, Ways::NONE);
     }
 
     /// Gives a place a value that fits.

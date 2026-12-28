@@ -4,7 +4,7 @@
 use mosaic_base::Span;
 use mosaic_ir::locale::Directions;
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, Program, TyId};
+use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, PageFact, Program, TyId, View};
 use mosaic_locale::Locale;
 
 use super::events::Listener;
@@ -23,6 +23,8 @@ pub struct Page {
     pub start: String,
     /// The title without what components say.
     pub title: String,
+    /// What the page is about, as far as the program says it before it runs.
+    pub description: Option<String>,
     /// The HTML between the title and the script.
     pub head: String,
     /// The start of the body, behind the script.
@@ -32,10 +34,10 @@ pub struct Page {
 }
 
 impl Page {
-    /// The HTML before the script. A place can have a title of its own.
-    pub fn before_script(&self, title: Option<&str>) -> String {
-        let title = super::html::escaped(title.unwrap_or(&self.title), false);
-        format!("{}<title>{title}</title>{}", self.start, self.head)
+    /// The HTML before the script. `tags` is what else is in the head of this page.
+    pub fn before_script(&self, title: &str, description: Option<&str>, tags: &str) -> String {
+        let named = crate::site::head::named(title, description);
+        [self.start.as_str(), &named, tags, &self.head].concat()
     }
 }
 
@@ -82,6 +84,16 @@ impl<'p> Gen<'p> {
             let path = self.of_runtime("site").member("_path");
             start.push(Stmt::expr(js::Expr::assign(path, js::Expr::str(&home))));
         }
+        if self.runtime.parts.has(Of::ROUTER) {
+            let files = self.program.app.iter().flat_map(|app| &app.files);
+            let files = files.flat_map(|file| &file.places);
+            let files: Vec<_> = files.map(|place| js::Expr::str(place)).collect();
+            if !files.is_empty() {
+                self.uses(Of::FILES);
+                let own = self.of_runtime("site").member("_files");
+                start.push(Stmt::expr(js::Expr::assign(own, js::Expr::Array(files))));
+            }
+        }
         if self.runtime.parts.has(Of::TITLE) {
             let own = self.of_runtime("titles").member("_own");
             let title = js::Expr::str(&self.own_title());
@@ -93,7 +105,7 @@ impl<'p> Gen<'p> {
         let mut makes = Vec::new();
         for (id, value) in provides {
             let outer = self.body.owner.replace(top.clone());
-            let (stmts, make) = self.apart(|g| g.provided_service(value));
+            let (stmts, make) = self.apart(|g| g.provided_service(value, None));
             self.body.owner = outer;
             start.extend(stmts);
             makes.push(Prop::Named(self.service_name(*id), make));
@@ -206,6 +218,10 @@ impl<'p> Gen<'p> {
     /// What the page listens to.
     pub(in crate::code) fn listeners(&mut self) -> Vec<Stmt> {
         self.hear_links();
+        let views = &self.views;
+        if views.listeners.contains(&Listener::Pointer) && (views.has_disabled || views.has_inert) {
+            self.uses(Of::LOST);
+        }
         let mut out = Vec::new();
         let found: Vec<Listener> = self.views.listeners.iter().copied().collect();
         for listener in &found {
@@ -228,10 +244,15 @@ impl<'p> Gen<'p> {
                 out.push(Stmt::expr(listen));
             }
         }
-        if found.contains(&Listener::Layers) {
-            let args = vec![js::Expr::str("resize"), self.of_runtime("placeLayers")];
-            let listen = js::Expr::global("addEventListener");
-            out.push(Stmt::expr(js::Expr::call(listen, args, Span::default())));
+        for (listener, event, function) in [
+            (Listener::Layers, "resize", "placeLayers"),
+            (Listener::Release, "blur", "onWindowLeft"),
+        ] {
+            if found.contains(&listener) {
+                let args = vec![js::Expr::str(event), self.of_runtime(function)];
+                let listen = js::Expr::global("addEventListener");
+                out.push(Stmt::expr(js::Expr::call(listen, args, Span::default())));
+            }
         }
         out
     }
@@ -272,19 +293,77 @@ impl<'p> Gen<'p> {
             start.push('>');
         }
         let mut html = String::new();
-        if let Some(icon) = app.and_then(|app| app.icon.as_ref()) {
-            html.push_str("<link rel=icon");
-            super::html::attribute(&mut html, "href", &crate::output::asset_address(icon));
-            html.push('>');
-        }
+        // Without a word about it, browsers ask for `/favicon.ico`, which isn't there.
+        let icon = app.and_then(|app| app.icon.as_ref());
+        let icon = icon.map_or_else(
+            || "data:,".to_owned(),
+            |icon| crate::output::asset_address(icon),
+        );
+        html.push_str("<link rel=icon");
+        super::html::attribute(&mut html, "href", &icon);
+        html.push('>');
         Page {
             start,
             title,
+            description: app
+                .and_then(|app| app.windows.first())
+                .and_then(|window| written_facts(self.program, &[window.comp]).0),
             head: html,
             body: format!("\n<body class={}>", crate::css::WINDOW_CLASS),
             css: plan.sheet.clone(),
         }
     }
+}
+
+/// What the source says that a page is about, and whether search engines may list it, as far as that never changes. The last component in the order of the tree
+/// counts, among those that `comps` always show, and the first of `comps` in which there is one.
+pub(crate) fn written_facts(program: &Program, comps: &[CompId]) -> (Option<String>, bool) {
+    let find = |fact| {
+        let mut comps = comps.iter();
+        comps.find_map(|comp| said_in(program, *comp, fact, &mut Vec::new()))
+    };
+    let description = find(PageFact::Description).and_then(super::element::text);
+    let is_listed = find(PageFact::Listed).and_then(super::element::boolean);
+    (
+        description
+            .filter(|said| !said.is_empty())
+            .map(str::to_owned),
+        is_listed.unwrap_or(true),
+    )
+}
+
+fn said_in<'p>(
+    program: &'p Program,
+    comp: CompId,
+    fact: PageFact,
+    seen: &mut Vec<CompId>,
+) -> Option<&'p Expr> {
+    if seen.contains(&comp) {
+        return None;
+    }
+    seen.push(comp);
+    let of = &program.comps[comp];
+    let inside = of.blocks.iter().next();
+    inside
+        .and_then(|block| said_by(program, &block.views, fact, seen))
+        .or_else(|| {
+            let (_, said) = of.page.iter().find(|(own, _)| *own == fact)?;
+            Some(&said.expr)
+        })
+}
+
+fn said_by<'p>(
+    program: &'p Program,
+    views: &'p [View],
+    fact: PageFact,
+    seen: &mut Vec<CompId>,
+) -> Option<&'p Expr> {
+    views.iter().rev().find_map(|view| match view {
+        View::Node(node) => said_by(program, &node.children, fact, seen),
+        View::Comp(usage) => said_in(program, usage.comp, fact, seen),
+        // It isn't known yet which of the others are shown.
+        _ => None,
+    })
 }
 
 /// Looks for what changes the style sheet of the whole program.

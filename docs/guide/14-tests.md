@@ -49,7 +49,7 @@ Since a test looks for things by their role and name, it goes on working when yo
 |---|---|
 | `find(role, name)`, `find_all(role)`, `has(role, name)` | `click()`, `double_click()`, `type("…")`, `hover()`, `drag(by)` |
 | `text`, everything that can be read | `text`, `value`, `label` |
-| `press(.enter)`, `type("…")`, `shortcut("s")` | `checked`, `selected`, `disabled`, `focused` |
+| `press(.enter)`, `hold(.right)`, `release(.right)`, `type("…")`, `shortcut("s")` | `checked`, `selected`, `disabled`, `focused` |
 | `spoken`, what is read aloud, and `title`, what `page(title: …)` says | `bounds`, where it is without motion |
 | `events`, what it told its parent | `shown`, how it is painted at this moment |
 | `settle()`, until nothing moves | `find(role, name)`, `find_all(role)`: what is in it, such as a button of a dialog |
@@ -219,18 +219,18 @@ struct Book { title: string }
 
 export component Shelf {
   consume storage
-  state books = json.decode<List<Book>>(storage.get("books") ?? "[]").or([])
+  state books: List<Book> = storage.load("books") ?? []
 
   Column(pad: space.xl, gap: space.md) {
     for book in books { Text(book.title) }
     Button(disabled: books.is_empty, on click => books = []) { "Remove all" }
   }
 
-  watch books { storage.set("books", json.encode(books)) }
+  watch books { storage.save("books", books) }
 }
 
 test "still has the books of yesterday" {
-  storage.set("books", json.encode([Book(title: "Emma")]))
+  storage.save("books", [Book(title: "Emma")])
   let view = render Shelf()
   expect view.text.contains("Emma")
   view.find(.button, "Remove all").click()

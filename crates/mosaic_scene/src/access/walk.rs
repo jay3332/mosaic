@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{Interaction, Live, NodeKind};
+use mosaic_abi::{Interaction, Live, NodeKind, Role};
 use mosaic_paint::IRect;
 
 use super::meaning::{Fact, Meaning, fact, is_named_by_texts, paragraph};
@@ -211,7 +211,9 @@ pub(super) fn tree(scene: &Scene, known: &mut Known, modal: Option<u32>) -> Acce
             };
             let mut item = item(scene, ix, m, &around, bounds);
             let is_named = item.label.is_empty() && is_named_by_texts(m.role);
-            if is_named {
+            // A row that can be pressed gets the focus, and then it is read as a whole. What is in it stays there, too.
+            let is_pressed_row = m.role == Role::TableRow && m.is_control;
+            if is_named || is_pressed_row && item.label.is_empty() {
                 item.label = known.texts(scene, ix);
             }
             if !is_root {

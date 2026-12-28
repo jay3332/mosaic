@@ -71,14 +71,16 @@ mod facts;
 mod interval;
 mod look;
 mod obligation;
+mod part;
 mod question;
 mod term;
 #[cfg(test)]
 mod tests;
 
-pub use answer::{Misfit, Range, Repair, Verdict, fits, follows};
+pub use answer::{Misfit, Range, Verdict, fits, follows};
 pub use constant::Number;
 pub use facts::Facts;
 pub use obligation::Obligation;
+pub use part::Part;
 pub use term::{Compare, Kind, Refinement, Stability, Term, Terms};
-pub(crate) use term::{ITEMS, KEEP_COUNT};
+pub(crate) use term::{HIDDEN, ITEMS, KEEP_COUNT};

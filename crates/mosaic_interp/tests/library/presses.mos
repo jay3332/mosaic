@@ -126,7 +126,7 @@ test "a gesture moves the focus in the component that attaches it" {
 component Terms {
   state log = ""
   Column {
-    Scroll(height: 100px, on scroll(p) => log = "${p.offset.y}") {
+    Scroll(height: 100px, on change(p) => log = "${p.offset.y}") {
       Text {
         for i in 1..20 { "line $i\n" }
         Span(text: "terms", on click => log += " click")

@@ -79,14 +79,25 @@ const people: int64 = 8_000_000_000
 "#,
     ),
     warning(
+        "list.negative",
+        "A position is counted from the end",
+        "The first item of a list and the first character of a text are at 0, and a negative number is outside. In Python and in `slice` of JavaScript it counts from the end. Here that is written out, `xs[xs.count - 1]`. `xs.last` gives the last item, or `none` if the list is empty.",
+        r#"
+func newest(names: List<string>) -> string = names[-1]
+"#,
+        r#"
+func newest(names: List<string>) -> string = names[names.count - 1]
+"#,
+    ),
+    warning(
         "number.whole_share",
         "The share of two whole numbers has no fraction",
-        "A division of two whole numbers gives a whole number, as `7 / 2` is `3`. So `done / count` is `0` as long as anything is missing, and `done / count * 1x` is 0% or 100%, but nothing between them. Make them `float` first. To count whole percents, write `done * 100 / count * 1%`.",
+        "A division of two whole numbers gives a whole number, as `7 / 2` is `3`. So `done / count` is `0` as long as anything is missing, and `done / count * 1x` is 0% or 100%, but nothing between them. `Ratio.of(done, count)` is the share. To count whole percents, write `done * 100 / count * 1%`.",
         r#"
 func share(done: int, count: int) -> Ratio = done / count * 1x
 "#,
         r#"
-func share(done: int, count: int) -> Ratio = float(done) / float(count) * 1x
+func share(done: int, count: int) -> Ratio = Ratio.of(done, count)
 "#,
     ),
     error(
@@ -122,9 +133,9 @@ extend Place: Describable {
 "#,
     ),
     error(
-        "trait.missing_function",
-        "The functions don't match the trait",
-        "An `extend` with a trait has every function of the trait, with the same parameters and result, and no others. Functions that don't belong to the trait go into an `extend` without one.",
+        "trait.missing_member",
+        "The members don't match the trait",
+        "An `extend` with a trait has every type, constant and function of the trait, with the same parameters and result, and no others. What has a default there can be left out. Members that don't belong to the trait go into an `extend` without one.",
         r#"
 struct Track { title: string }
 
@@ -136,6 +147,22 @@ struct Track { title: string }
 
 extend Track: Describable {
   func describe() -> string = title
+}
+"#,
+    ),
+    error(
+        "trait.cycle",
+        "The trait or the type needs itself",
+        "A trait can't ask for itself, neither with a trait above it nor with a trait of its types, because then nothing could have it. What an `extend` gives for a type of a trait can't need itself either. For values that contain others of their kind, a function that gives a `List<Self>` does.",
+        r#"
+trait Tree {
+  type Child: Tree
+  func children() -> List<Child>
+}
+"#,
+        r#"
+trait Tree {
+  func children() -> List<Self>
 }
 "#,
     ),
@@ -160,6 +187,49 @@ struct Track { title: string, year: int }
 extend Track: Describable {
   func describe() -> string = "$title, $year"
 }
+"#,
+    ),
+    warning(
+        "trait.parameter",
+        "What follows from the type is no type parameter",
+        "A type has a trait once, because it can't have two functions with the same name. So whatever differs between the types that have the trait follows from the type, and belongs into the trait: `type Item` there, `type Item = string` in the `extend`, and `S.Item` where it is used. Otherwise everything that has to do with the trait names one more type parameter. Only a trait whose functions are all signs needs one, because a type can have `*` for several operands.",
+        r#"
+trait Source<Item> {
+  mutating func next() -> Item?
+}
+
+func first<S: Source<Item>, Item>(of: S) -> Item? {
+  var source = of
+  return source.next()
+}
+"#,
+        r#"
+trait Source {
+  type Item
+  mutating func next() -> Item?
+}
+
+func first<S: Source>(of: S) -> S.Item? {
+  var source = of
+  return source.next()
+}
+"#,
+    ),
+    error(
+        "trait.unclear_type",
+        "Two traits have a type with this name",
+        "A type parameter with two traits that both have a type `Key` has two of them, so `T.Key` could mean either. A type parameter of its own gives one of them a name, and is found by itself when the function is called.",
+        r#"
+trait Stored { type Key; func stored() -> Key }
+trait Cached { type Key; func cached() -> Key }
+
+func key<T: Stored + Cached>(of: T) -> T.Key = of.stored()
+"#,
+        r#"
+trait Stored { type Key; func stored() -> Key }
+trait Cached { type Key; func cached() -> Key }
+
+func key<K, T: Stored<Key = K> + Cached>(of: T) -> K = of.stored()
 "#,
     ),
     error(
@@ -351,7 +421,7 @@ func shown(title: string?) -> string = title ?? "Untitled"
     error(
         "type.operator",
         "The operator doesn't work on these types",
-        "Both sides of an operator have the same type, except that lengths and points can be multiplied by numbers. Structs of your own have no operators: give them functions. Nothing is converted on the way: write `float(count) * 1.5`. Something goes into a text by `\"$count tracks\"`, and two lists are joined with `concat`.",
+        "Both sides of an operator have the same type, except that lengths and points can be multiplied by numbers. A struct or an enum of your own has the operators that it declares: `func +(other: Money) -> Money`. Nothing is converted on the way: write `float(count) * 1.5`. Something goes into a text by `\"$count tracks\"`, and two lists are joined with `concat`.",
         r#"
 func label(count: int) -> string = "Tracks: " + count
 "#,
@@ -377,7 +447,7 @@ func title(track: Track?) -> string = track?.title ?? "Nothing playing"
     error(
         "type.parameters",
         "The lambda has another number of parameters",
-        "What a lambda is given to decides how many values it gets. Use `_` for one that isn't needed.",
+        "What a lambda is given to decides how many values it gets. Use `_` for one that isn't needed. Only a tuple can be taken by one parameter or by one for each of its parts.",
         r#"
 func sum(numbers: List<int>) -> int = numbers.fold(0, n => n)
 "#,

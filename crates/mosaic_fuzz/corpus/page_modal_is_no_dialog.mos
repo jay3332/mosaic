@@ -1,0 +1,21 @@
+// A page called each modal layer a dialog, also when the program doesn't.
+
+component App {
+  state open = false
+  Column {
+    Button(on click { open = !open }) { "koala2" }
+    if open {
+      Layer(id: "umber2", anchor: .below_center, modal: true, on dismiss { open = false }) {
+        Column(width: 212px, height: 68px) { Button(on click => print("cedar2")) { "cedar2" } }
+      }
+    }
+  }
+}
+test "script" {
+  let view = render App()
+  view.find(.button, "koala2").click()
+  print("spoken: ${view.spoken.join(" | ")}")
+}
+
+// prints "spoken: cedar2, button"
+// ends

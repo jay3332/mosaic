@@ -5,7 +5,7 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::{CellId, CellKind, IntTy, Pattern, PatternVar, TyId, TypeTable};
+use mosaic_ir::{CellId, CellKind, Code, IntTy, Pattern, PatternVar, Program, TyId, TypeTable};
 
 use super::frame::Writer;
 use super::pieces::Place;
@@ -30,6 +30,27 @@ pub(super) enum Of {
     Map(TyId, TyId),
     /// `at` has the characters.
     Str,
+}
+
+/// The field of an item with its key, where [`kept_key`] gives one.
+pub(super) const KEY: &str = "mos_key";
+
+/// The key of an item whose frame keeps it, because it reads something else than the item: `for x in xs key selected`. By the next update that
+/// has another value, so nobody could say what the key was.
+pub(super) fn kept_key<'p>(program: &Program, plan: &Plan<'p>, frame: usize) -> Option<&'p Code> {
+    let each = piece_of(plan, frame)?;
+    let key = each.key?;
+    let reads = plan.bits(&reads::of(program, plan.id, &key.expr));
+    (reads & !item_bits(plan, each) != 0).then_some(key)
+}
+
+/// The bits of the names of an item.
+fn item_bits(plan: &Plan<'_>, each: &ForPiece<'_>) -> u32 {
+    let block = plan.frames[each.frame].block;
+    (plan.comp.cells.iter_enumerated())
+        .filter(|(_, c)| c.block == block && matches!(c.kind, CellKind::Item))
+        .filter_map(|(cell, _)| plan.dirty.get(&Source::Cell(cell)))
+        .fold(0, |all, bit| all | bit)
 }
 
 /// The piece whose items a frame has.
@@ -315,11 +336,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
 
     /// The bits of the cells of the items themselves.
     fn item_bits(&self, each: &ForPiece<'p>) -> u32 {
-        let block = self.plan.frames[each.frame].block;
-        (self.plan.comp.cells.iter_enumerated())
-            .filter(|(_, c)| c.block == block && matches!(c.kind, CellKind::Item))
-            .filter_map(|(cell, _)| self.plan.dirty.get(&Source::Cell(cell)))
-            .fold(0, |all, bit| all | bit)
+        item_bits(self.plan, each)
     }
 
     /// For a lazy list, the function that the scene asks for items that can be seen.
@@ -384,10 +401,17 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 f.stmt(&format!("{} = {}", site.place(cell), val.text), val.fx);
             }
         });
+        let key = kept_key(cx.program, plan, self.at).map_or(String::new(), |key| {
+            t.aside(0, |t| {
+                let val = t.value(&site, key, "key");
+                t.line(&format!("{var}->{KEY} = {};", val.text));
+            })
+        });
         let made = make.out.replace("(parent, ", "(c->parent, ");
         // A node with an `id` is told which component it belongs to.
-        let around = plan.frames_around(&mut t.needs, self.at, &made);
+        let around = plan.frames_around(&mut t.needs, self.at, &format!("{key}{made}"));
         t.out.push_str(&around);
+        t.out.push_str(&key);
         self.fill(&mut t, &made, has_show);
         t.line("return f;");
         t.needs.extend(&make.needs);
@@ -428,12 +452,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         );
         // Another value for one that stays.
         let mut t = Text::new(views);
-        t.line(&format!("{name} *{var} = ({name} *)item;"));
-        let mut sets = false;
         t.code(&site, each.iter, &mut |f| {
-            sets = false;
             for (cell, val, ty) in views.item_cells(f, &site, each) {
-                sets = true;
                 let place = site.place(cell);
                 let val = f.settled(val, ty);
                 let same = cx.op(&mut f.needs, Op::Same, ty, &place, &val.text);
@@ -465,7 +485,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         } else {
             "  MOS_UNUSED(i);\n"
         };
-        let start = format!("{cast}{unused}");
+        let item = match crate::code::function::mentions(&t.out, var) {
+            true => format!("  {name} *{var} = ({name} *)item;\n"),
+            // `key e { … }` has one item, which is never another.
+            false => String::new(),
+        };
+        let start = format!("{cast}{unused}{item}");
         self.add(
             &format!("static void {name}_set(void *cx, uint32_t i, mos_frame *item)"),
             &start,
@@ -509,6 +534,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             None => {
                 let hash = cx.op(&mut t.needs, Op::Hash, ty, "key", "");
                 t.line(&format!("uint32_t result = {hash};"));
+                "result"
+            }
+            Some(_) if kept_key(cx.program, self.plan, self.at).is_some() => {
+                let old = format!("{}->{KEY}", self.frame().var());
+                let same = cx.op(&mut t.needs, Op::SameKey, ty, "key", &old);
+                t.line(&format!("bool result = {same};"));
                 "result"
             }
             Some(site) => {

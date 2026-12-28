@@ -1,0 +1,617 @@
+//! What the finished pages of a program are for people who hear them, and for search engines: links, headings, the main part, and what is in the head.
+
+mod common;
+
+use mosaic_check::Project;
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_js::{Entry, Options, Output, generate};
+
+const APP: &str = "app Small { title = \"Small\"\n window Main() { Main() } }";
+
+/// Builds something to ship.
+fn build(source: &str) -> Output {
+    let project = Project::single("small.mos", source.to_owned());
+    let mut checked = mosaic_check::check(&project);
+    let shown: String = (checked.diagnostics.iter())
+        .filter(|found| found.is_error())
+        .map(|found| mosaic_base::render::text(project.sources(), found, false))
+        .collect();
+    assert!(checked.is_ok(), "{shown}\n{source}");
+    mosaic_check::start(&project, &mut checked).expect("an app");
+    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let program = opt(program, &OptOptions::release(Default::default()));
+    let options = Options::release(Entry::App);
+    generate(&program, Some(project.sources()), &options)
+        .unwrap_or_else(|missing| panic!("{missing:?}\n{source}"))
+}
+
+/// The page of a place.
+fn page(output: &Output, path: &str) -> String {
+    let text = output.text(path);
+    text.unwrap_or_else(|| panic!("no {path}: {:?}", output.manifest()))
+        .to_owned()
+}
+
+/// The page of a program with one window.
+fn only(source: &str) -> String {
+    page(&build(&format!("{source}\n{APP}\n")), "index.html")
+}
+
+/// The start tags of the elements with a name.
+fn tags(html: &str, name: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for part in html.split('<').skip(1) {
+        // A script has signs of its own.
+        let tag = part.split_once('>').map_or(part, |(tag, _)| tag);
+        if tag.split([' ', '/']).next() == Some(name) {
+            found.push(tag.to_owned());
+        }
+    }
+    found
+}
+
+/// The names of all headings in their order.
+fn outline(html: &str) -> Vec<String> {
+    let names = html.split('<').filter_map(|part| part.get(..2));
+    let is_heading = |name: &&str| {
+        let bytes = name.as_bytes();
+        bytes[0] == b'h' && bytes[1].is_ascii_digit()
+    };
+    names.filter(is_heading).map(str::to_owned).collect()
+}
+
+/// The library has a button that is a link where it has an address, and so has the site of Mosaic.
+#[test]
+fn a_view_that_can_be_a_link_is_one_for_the_browser() {
+    let html = only(
+        "component Go {
+  property text: string
+  property to: string = \"\"
+  event click?()
+  Row(role: if to != \"\" { .link } else { .button }, href: to, on click => click()) { Text(text) }
+}
+component Main {
+  state n = 0
+  Column {
+    Go(text: \"Read\", to: \"https://ada.dev/read\")
+    Go(text: \"Count $n\", on click => n += 1)
+    Button(href: \"https://ada.dev/more\") { \"More\" }
+    Button(on click => n += 1) { \"Less\" }
+  }
+}",
+    );
+    let links = tags(&html, "a");
+    let leads = |to: &str| links.iter().find(|tag| tag.contains(to));
+    for to in ["https://ada.dev/read", "https://ada.dev/more"] {
+        let tag = leads(to).unwrap_or_else(|| panic!("no link to {to}: {html}"));
+        assert!(!tag.contains("role=button"), "{tag}");
+    }
+    // Without an address it is a button, which the keyboard gets to.
+    let buttons = links.iter().filter(|tag| !tag.contains("href"));
+    let buttons: Vec<_> = buttons.collect();
+    assert_eq!(buttons.len(), 2, "{html}");
+    for tag in buttons {
+        assert!(tag.contains("role=button"), "{tag}");
+        assert!(tag.contains("tabindex=0"), "{tag}");
+    }
+}
+
+/// An `<a>` can't have controls in it.
+#[test]
+fn a_link_with_a_button_in_it_stays_as_it_was() {
+    let html = only(
+        "component Main { state n = 0
+  Row(role: if n == 0 { .link } else { .button }, href: \"https://ada.dev\") {
+    Text(\"a\")
+    Box(role: .button, on click => n += 1) { \"b\" }
+  }
+}",
+    );
+    assert!(tags(&html, "a").is_empty(), "{html}");
+    assert!(html.contains("role=link"), "{html}");
+}
+
+#[test]
+fn headings_are_of_the_level_that_a_component_is_given() {
+    let html = only(
+        "component Part {
+  property title: string
+  property level: int = 2
+  state open = true
+  Column {
+    Heading(title, level: level)
+    Box(role: .button, on click => open = !open) { \"more\" }
+    if open { Text(\"in $title\") }
+  }
+}
+component Main { Column {
+  Heading(\"One\", level: 1)
+  Heading(\"Two\")
+  Heading(\"Three\", level: 3)
+  Part(title: \"Four\", level: 4)
+  Part(title: \"Two again\")
+  Part(title: \"Five\", level: 5)
+  Text(\"Six\", level: 6)
+} }",
+    );
+    assert_eq!(
+        outline(&html),
+        ["h1", "h2", "h3", "h4", "h2", "h5", "h6"],
+        "{html}"
+    );
+    assert!(!html.contains("aria-level"), "{html}");
+}
+
+/// No element is right for a level that changes, so the page says it with an attribute, and never two different things.
+#[test]
+fn a_level_that_changes_is_an_attribute() {
+    let html = only(
+        "component Main { state deep = 1
+  Column {
+    Heading(\"One\", level: deep)
+    Box(role: .button, on click => deep += 1) { \"deeper\" }
+  }
+}",
+    );
+    assert!(outline(&html).is_empty(), "{html}");
+    assert!(html.contains("role=heading"), "{html}");
+    assert!(html.contains("aria-level=1"), "{html}");
+}
+
+/// Programs, how many elements for the main part they have, and what is in it.
+const MAIN: &[(&str, usize, &str)] = &[
+    (
+        "the outermost view",
+        1,
+        "component Main { Column { Text(\"inside\") } }",
+    ),
+    (
+        "a view of the library around it",
+        1,
+        "component Main { Scroll { Page(title: \"inside\") { Text(\"a\") } } }",
+    ),
+    (
+        "a component of the library itself",
+        1,
+        "component Main { Page(title: \"inside\") { Page(title: \"b\") { Text(\"c\") } } }",
+    ),
+    (
+        "beside a bar",
+        1,
+        "component Main { Column {\n Bar(title: \"outside\") {}\n Scroll { Text(\"inside\") }\n } }",
+    ),
+    (
+        "between two bars",
+        1,
+        "component Main { Column {
+  Bar(title: \"outside\") {}
+  Scroll { Text(\"inside\") }
+  Bar(title: \"outside\", edge: .bottom) {}
+} }",
+    ),
+    (
+        "beside a bar and something in front of the page",
+        1,
+        "component Main { state open = false
+  Column {
+    Bar(title: \"outside\") {}
+    Scroll { Text(\"inside\", role: .button, on click => open = true) }
+    if open { Dialog(title: \"b\", on close => open = false) { Text(\"c\") } }
+  }
+}",
+    ),
+    // Which of the two it is, only the program knows.
+    (
+        "two things beside a bar",
+        0,
+        "component Main { Column {\n Bar(title: \"a\") {}\n Text(\"b\")\n Scroll { Text(\"c\") }\n } }",
+    ),
+    (
+        "the program says it",
+        1,
+        "component Main { Row { Text(\"outside\")\n Column(role: .main) { Text(\"inside\") } } }",
+    ),
+    (
+        "one of two",
+        1,
+        "component Main { state open = true
+  if open { Column { Text(\"inside\", role: .button, on click => open = false) } } else { Box { Text(\"b\") } }
+}",
+    ),
+];
+
+#[test]
+fn people_can_jump_to_the_main_part() {
+    let mut wrong = Vec::new();
+    for (name, count, source) in MAIN {
+        let html = only(source);
+        let found = tags(&html, "main").len() + html.matches("role=main").count();
+        let inside = html.split_once("<main").or(html.split_once("role=main"));
+        let is_right = inside.is_some_and(|(before, after)| {
+            !before.contains(">inside<") && !after.contains("<main") && !after.contains("role=main")
+        });
+        if found != *count || *count == 1 && !is_right {
+            wrong.push(format!("{name}: {found}\n{html}"));
+        }
+        if let Some((_, after)) = inside {
+            let end = after
+                .split_once("</main>")
+                .map_or(after, |(inside, _)| inside);
+            if end.contains(">outside<") {
+                wrong.push(format!("{name}: too much is in it\n{html}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+const PLACES: &str = "component Home {
+  page(title: \"Home\", description: \"All about <birds> & more\")
+  Column { Text(\"home\") }
+}
+component Wren {
+  property name: string = \"wrens\"
+  page(description: \"A page about $name\")
+  Column { Text(\"small\") }
+}
+component Plain { Column { Text(\"plain\") } }
+app Birds {
+  route \"/\" => Home()
+  route \"/wren\" => Wren()
+  route \"/plain\" => Plain()
+}";
+
+#[test]
+fn a_page_says_what_it_is_about() {
+    let output = build(PLACES);
+    let description = |path: &str| {
+        let html = page(&output, path);
+        let tags = tags(&html, "meta");
+        let found = tags.into_iter().filter(|tag| tag.contains("description"));
+        found.collect::<Vec<_>>()
+    };
+    let home = page(&output, "index.html");
+    assert!(
+        home.contains(
+            "<title>Home</title><meta name=description content=\"All about <birds> &amp; more\">"
+        ),
+        "{home}"
+    );
+    assert_eq!(description("index.html").len(), 1);
+    assert_eq!(
+        description("wren/index.html"),
+        ["meta name=description content=\"A page about wrens\""]
+    );
+    assert!(description("plain/index.html").is_empty());
+    // Every place is a page with a main part.
+    for path in ["index.html", "wren/index.html", "plain/index.html"] {
+        let html = page(&output, path);
+        assert_eq!(tags(&html, "main").len(), 1, "{path}: {html}");
+    }
+}
+
+/// The first screen can depend on the visitor, and what the page is about doesn't.
+#[test]
+fn a_page_without_a_first_screen_says_what_it_is_about() {
+    let output = build(&format!(
+        "component Main {{
+  consume clock
+  state now = clock.now()
+  page(description: \"What day it is\")
+  Column {{ Text(now.text()) }}
+}}
+{APP}"
+    ));
+    assert!(!output.empty.is_empty(), "the day is known");
+    let html = page(&output, "index.html");
+    assert!(
+        html.contains("<meta name=description content=\"What day it is\">"),
+        "{html}"
+    );
+}
+
+/// An option can't have anything in it that is used by itself, and a row of a grid can.
+#[test]
+fn rows_that_can_be_pressed_are_those_of_a_grid() {
+    let output = build(&format!(
+        "component Main {{ state open = \"\"
+  RowList(
+    label: \"Letters\",
+    items: [\"Ana\", \"Ben\"],
+    key: name => name,
+    row: name => ListRow(title: name) {{ Button(on click => open = \"\") {{ \"Close $name\" }} }},
+    selected: open,
+    on select(name) => open = name,
+  )
+}}
+{APP}"
+    ));
+    // The rows of such a list are made by the script.
+    let script = page(&output, "app.js");
+    // It writes a role into an element, or gives it one later.
+    let has_role = |role: &str| {
+        [format!("role={role}"), format!("\"{role}\"")]
+            .iter()
+            .any(|text| script.contains(text))
+    };
+    for role in ["grid", "row", "cell"] {
+        assert!(has_role(role), "no {role}: {script}");
+    }
+    for role in ["listbox", "option"] {
+        assert!(!has_role(role), "{role}: {script}");
+    }
+}
+
+/// Browsers ask for `/favicon.ico` when a page says nothing about its icon.
+#[test]
+fn a_page_says_that_it_has_no_icon() {
+    let html = only("component Main { Column { Text(\"a\") } }");
+    assert_eq!(tags(&html, "link"), ["link rel=icon href=data:,"], "{html}");
+}
+
+const SITE: &str = "component Home {
+  page(title: \"Rice & more\", description: \"What we cook\", also: [\"/feed.xml\"])
+  Column {
+    Text(\"home\", id: \"start\")
+    Text(\"the menu\", href: \"/menu/crème\")
+    Text(\"another\", href: \"/old#rice\")
+  }
+}
+component Dish {
+  property name: string
+  page(title: name, picture: image.url(\"/rice.png\"), about: .object([\"@type\": .text(\"Recipe\")]))
+  Text(name, id: \"rice\")
+}
+component Draft { page(listed: false); Text(\"not yet\") }
+component Lost { page(title: \"Nothing here\"); Text(\"Look elsewhere\") }
+";
+
+const SITE_APP: &str = "app Restaurant {
+  title = \"Restaurant\"
+  site = \"https://ana.example\"
+  route \"/\" => Home()
+  for name in [\"crème\", \"rice\"] { route \"/menu/$name\" => Dish(name: name) }
+  route \"/draft\" => Draft()
+  route \"/old\" => Redirect(to: \"/menu/rice\")
+  route \"/feed.xml\" => \"<feed/>\"
+";
+
+#[test]
+fn a_page_of_a_site_says_where_it_is() {
+    let output = build(&format!("{SITE}{SITE_APP}}}"));
+    let home = page(&output, "index.html");
+    for part in [
+        "<title>Rice &amp; more</title><meta name=description content=\"What we cook\">",
+        "<link rel=alternate type=application/atom+xml href=/feed.xml>",
+        "<link rel=canonical href=\"https://ana.example/\">",
+        "<meta property=og:title content=\"Rice &amp; more\">",
+        "<meta property=og:description content=\"What we cook\">",
+    ] {
+        assert!(home.contains(part), "no {part}: {home}");
+    }
+    let dish = page(&output, "menu/crème/index.html");
+    for part in [
+        "<title>crème</title>",
+        "<link rel=canonical href=\"https://ana.example/menu/cr%C3%A8me/\">",
+        "<meta property=og:image content=https://ana.example/rice.png>",
+        "\"@type\":\"Recipe\"",
+        "\"name\":\"crème\"",
+        "\"url\":\"https://ana.example/menu/cr%C3%A8me/\"",
+    ] {
+        assert!(dish.contains(part), "no {part}: {dish}");
+    }
+    let draft = page(&output, "draft/index.html");
+    assert!(
+        draft.contains("<meta name=robots content=noindex>"),
+        "{draft}"
+    );
+}
+
+#[test]
+fn a_site_has_a_map_and_a_page_for_other_places() {
+    let output = build(&format!("{SITE}{SITE_APP}}}"));
+    let map = page(&output, "sitemap.xml");
+    let listed: Vec<&str> = (map.split("<loc>").skip(1))
+        .filter_map(|part| Some(part.split_once("</loc>")?.0))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            "https://ana.example/",
+            "https://ana.example/menu/cr%C3%A8me/",
+            "https://ana.example/menu/rice/",
+        ]
+    );
+    let robots = page(&output, "robots.txt");
+    assert!(robots.ends_with("Sitemap: https://ana.example/sitemap.xml\n"));
+    let other = page(&output, "404.html");
+    assert!(
+        other.contains("<h1>404</h1><a href=\"/\">Restaurant</a>"),
+        "{other}"
+    );
+
+    let own = format!(
+        "{SITE}{SITE_APP}  route \"/robots.txt\" => \"own\"\n  route \"/*rest\" => Lost()\n}}"
+    );
+    let output = build(&own);
+    assert_eq!(output.text("robots.txt"), None);
+    let other = page(&output, "404.html");
+    assert!(
+        other.contains("<title>Nothing here</title>") && other.contains("Look elsewhere"),
+        "{other}"
+    );
+    assert!(!other.contains("canonical"), "{other}");
+}
+
+/// Then all other places are in the browser, and a program without a site has no addresses for a map.
+#[test]
+fn a_route_with_a_name_needs_the_script_everywhere() {
+    let output = build(
+        "component Home { Text(\"home\", href: \"/books/1\") }
+component Book { property id: string; Text(id) }
+app Books {
+  route \"/\" => Home()
+  route \"/books/:id\" => Book(id: route.id)
+}",
+    );
+    let other = page(&output, "404.html");
+    assert!(other.contains("src=app.js"), "{other}");
+    assert!(!other.contains(">home<"), "{other}");
+    assert_eq!(output.text("sitemap.xml"), None);
+    assert_eq!(output.text("robots.txt"), None);
+    assert!(output.broken.is_empty(), "{:?}", output.broken);
+}
+
+#[test]
+fn a_redirect_needs_no_script() {
+    let output = build(&format!("{SITE}{SITE_APP}}}"));
+    assert_eq!(output.text("app.js"), None, "{:?}", output.needs);
+    let old = page(&output, "old/index.html");
+    for part in [
+        "<title>rice</title>",
+        "<link rel=canonical href=\"https://ana.example/menu/rice/\">",
+        "<meta http-equiv=refresh content=\"0;url=/menu/rice\">",
+        "<a href=/menu/rice>rice</a>",
+    ] {
+        assert!(old.contains(part), "no {part}: {old}");
+    }
+}
+
+/// The address of a `Link` is a property, so what it is stands in the page only.
+#[test]
+fn links_that_lead_out_of_a_site_need_no_script() {
+    let output = build(
+        "component Home {
+  Column {
+    Link(\"rice\", href: \"/rice\")
+    Link(\"other\", href: \"https://ben.example/menus\")
+    Link(\"mail\", href: \"mailto:ana@ana.example\")
+  }
+}
+app Restaurant {
+  route \"/\" => Home()
+  route \"/rice\" => Home()
+  route \"/old\" => Redirect(to: \"/rice\")
+}",
+    );
+    assert_eq!(output.text("app.js"), None, "{:?}", output.needs);
+}
+
+/// A redirect is a page without a script, so it isn't what asks for one.
+#[test]
+fn a_redirect_is_no_reason_for_a_script() {
+    let output = build(
+        "component Home { state n = 0; Text(\"$n\", on click => n += 1) }
+app Restaurant {
+  route \"/\" => Home()
+  route \"/old\" => Redirect(to: \"/\")
+}",
+    );
+    let needs: Vec<&str> = output.needs.iter().map(|need| &*need.what).collect();
+    assert!(!needs.is_empty());
+    assert!(
+        !needs.iter().any(|what| what.contains("mount")),
+        "{needs:?}"
+    );
+}
+
+/// The address of a route in a `for` begins like those that lead to it.
+#[test]
+fn a_broken_address_is_shown_where_the_link_is() {
+    let source = "component Dish {
+  property name: string
+  Text(name, href: \"/menu/${name}s\")
+}
+app Restaurant {
+  title = \"Restaurant\"
+  for name in [\"rice\", \"soup\"] {
+    route \"/menu/$name\" => Dish(name: name)
+  }
+}";
+    let output = build(source);
+    let found: Vec<&str> = output.broken.iter().map(|link| &*link.address).collect();
+    assert_eq!(found, ["/menu/rices", "/menu/soups"]);
+    for link in &output.broken {
+        let text = &source[link.at.start as usize..link.at.end as usize];
+        assert_eq!(text, "\"/menu/${name}s\"");
+    }
+}
+
+/// Then its page is empty.
+#[test]
+fn a_site_without_a_first_page_does_not_lead_there() {
+    let output = build(
+        "component Home { Text(\"rice\", href: \"/\") }
+app Restaurant {
+  site = \"https://ana.example\"
+  title = \"Restaurant\"
+  route \"/rice\" => Home()
+}",
+    );
+    let first = page(&output, "index.html");
+    assert!(
+        first.contains("content=noindex") && !first.contains("canonical"),
+        "{first}"
+    );
+    let lost = page(&output, "404.html");
+    assert!(lost.contains("<h1>404</h1>Restaurant"), "{lost}");
+    let found: Vec<&str> = output.broken.iter().map(|link| &*link.address).collect();
+    assert_eq!(found, ["/"]);
+}
+
+/// Servers give `404.html` for the address that a redirect in it leads to, so nobody would get anywhere.
+#[test]
+fn the_page_for_other_places_leads_to_places_too() {
+    for lost in [
+        "Redirect(to: \"/start\")",
+        "Text(\"start\", href: \"/start\")",
+    ] {
+        let output = build(&format!(
+            "app Restaurant {{\n  route \"/\" => Text(\"rice\")\n  route \"/*rest\" => {lost}\n}}"
+        ));
+        let found: Vec<&str> = output.broken.iter().map(|link| &*link.address).collect();
+        assert_eq!(found, ["/start"], "{lost}");
+        assert_eq!(output.broken[0].pages, ["/404.html"]);
+    }
+}
+
+#[test]
+fn links_that_lead_nowhere_are_found() {
+    let output = build(
+        "component Home {
+  Column {
+    for name in [\"rice\", \"soup\"] { Text(name, href: \"/menu/$name\") }
+    Text(\"whole\", href: \"https://ana.example/menus\")
+    Text(\"part\", href: \"/menu#dishs\")
+    Text(\"right\", href: \"/menu#dishes\")
+    Text(\"here\", id: \"here\", href: \"#here\")
+    Text(\"own\", href: \"#hero\")
+    Text(\"file\", href: \"/all.txt\")
+    Text(\"other\", href: \"https://ben.example/menus\")
+  }
+}
+component Menu { Text(\"dishes\", id: \"dishes\") }
+app Restaurant {
+  site = \"https://ana.example\"
+  route \"/\" => Home()
+  route \"/menu\" => Menu()
+  route \"/menu/rice\" => Menu()
+  route \"/all.txt\" => \"rice\"
+  route \"/*rest\" => Menu()
+}",
+    );
+    let found: Vec<(&str, bool, Option<&str>)> = (output.broken.iter())
+        .map(|link| (&*link.address, link.is_part, link.near.as_deref()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("#hero", true, Some("#here")),
+            ("/menu#dishs", true, Some("/menu#dishes")),
+            ("/menu/soup", false, None),
+            ("/menus", false, Some("/menu")),
+        ]
+    );
+    assert_eq!(output.broken[0].pages, ["/"]);
+}

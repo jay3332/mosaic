@@ -8,7 +8,7 @@ use std::path::Path;
 use std::{error, fmt};
 
 use mosaic_base::{Diagnostic, SourceMap, Span, Symbol};
-use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, ThemeId, Window, intrinsics, mono, opt};
+use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, Window, intrinsics, mono, opt};
 
 pub use card::Card;
 pub use library::{Front, Library};
@@ -121,7 +121,7 @@ impl From<driver::Error> for Error {
 pub fn build(program: Program, sources: &SourceMap, whole: &Whole) -> Result<Built, Error> {
     let system = whole.options.target.system.name();
     let platform = match whole.fronts {
-        [Front::Window] => Some(system),
+        [Front::Window | Front::Line] => Some(system),
         [Front::Terminal] => Some("terminal"),
         // It turns out when it runs, or a test compares it with something else.
         _ => None,
@@ -242,6 +242,7 @@ pub fn app_of(program: &Program, comp: CompId) -> App {
         return App {
             windows,
             on_stop: None,
+            is_command: false,
             ..app.clone()
         };
     }
@@ -257,13 +258,7 @@ pub fn app_of(program: &Program, comp: CompId) -> App {
 
 /// An app without windows, with the usual themes.
 fn usual_app(program: &Program) -> App {
-    let named = |name: &str| {
-        let mut themes = program.themes.iter_enumerated();
-        themes
-            .find(|(_, theme)| theme.name == name)
-            .map(|(id, _)| id)
-    };
-    let theme = named("Base").unwrap_or(ThemeId(0));
+    let usual = program.usual;
     App {
         name: Symbol::new("app"),
         id: "app".to_owned(),
@@ -272,16 +267,21 @@ fn usual_app(program: &Program) -> App {
         version: String::new(),
         icon: None,
         targets: Vec::new(),
-        theme,
-        dark_theme: named("BaseDark").unwrap_or(theme),
-        terminal_theme: named("TerminalTheme").unwrap_or(theme),
-        terminal_dark_theme: named("TerminalThemeDark").unwrap_or(theme),
+        theme: usual.light,
+        dark_theme: usual.dark,
+        terminal_theme: usual.terminal,
+        terminal_dark_theme: usual.terminal_dark,
         fidelity: Fidelity::default(),
         optimize: Optimize::default(),
         windows: Vec::new(),
+        contexts: Vec::new(),
         routes: Vec::new(),
+        files: Vec::new(),
+        own_answer: None,
+        site: None,
         provides: Vec::new(),
         on_stop: None,
+        is_command: false,
         span: Span::default(),
     }
 }

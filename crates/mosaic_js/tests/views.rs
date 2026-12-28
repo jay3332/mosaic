@@ -98,6 +98,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_c/tests/programs/first.mos",
     "crates/mosaic_c/tests/programs/until.mos",
     "crates/mosaic_interp/tests/library/direction.mos",
+    "crates/mosaic_interp/tests/library/options.mos",
     "crates/mosaic_interp/tests/library/own_sizes.mos",
     "crates/mosaic_js/tests/programs/defaults.mos",
     "examples/counter.mos",
@@ -108,6 +109,7 @@ const TESTED: &[&str] = &[
     "std/ui/pickers.mos",
     "crates/mosaic_interp/tests/library/tests.mos",
     "crates/mosaic_interp/tests/library/titles.mos",
+    "crates/mosaic_interp/tests/library/routes.mos",
     "crates/mosaic_interp/tests/library/binary.mos",
     "crates/mosaic_interp/tests/library/fixed_lists.mos",
     "crates/mosaic_interp/tests/library/keys.mos",
@@ -117,14 +119,34 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/csv.mos",
     "crates/mosaic_interp/tests/library/hash.mos",
     "crates/mosaic_interp/tests/library/lent.mos",
+    "crates/mosaic_interp/tests/library/lent_places.mos",
     "crates/mosaic_interp/tests/library/lent_states.mos",
     "crates/mosaic_interp/tests/library/parts.mos",
     "crates/mosaic_interp/tests/library/paths.mos",
+    "crates/mosaic_interp/tests/library/site_files.mos",
     "crates/mosaic_interp/tests/library/guarded.mos",
+    "crates/mosaic_interp/tests/library/presses.mos",
+    "crates/mosaic_interp/tests/library/key_up.mos",
+    "crates/mosaic_interp/tests/library/guards.mos",
+    "crates/mosaic_interp/tests/library/keeping.mos",
+    "crates/mosaic_interp/tests/library/passed_on.mos",
+    "crates/mosaic_interp/tests/library/keyed.mos",
+    "crates/mosaic_interp/tests/library/today.mos",
+    "crates/mosaic_interp/tests/library/looking.mos",
+    "crates/mosaic_interp/tests/library/waiting.mos",
+    "crates/mosaic_interp/tests/library/trait_constants.mos",
+    "crates/mosaic_interp/tests/library/trait_types.mos",
+    "crates/mosaic_interp/tests/library/traits_above.mos",
+    "crates/mosaic_interp/tests/library/sign_traits.mos",
     "crates/mosaic_c/tests/programs/blocks.mos",
 ];
 /// These ask where something is, which needs a browser.
-const PLACED: &[&str] = &["crates/mosaic_js/tests/programs/sizes.mos"];
+const PLACED: &[&str] = &[
+    "crates/mosaic_js/tests/programs/sizes.mos",
+    "crates/mosaic_interp/tests/library/own_parts.mos",
+    "crates/mosaic_interp/tests/library/scroll_places.mos",
+    "crates/mosaic_interp/tests/library/page_scroll.mos",
+];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
     "examples/kernels.mos",
@@ -202,6 +224,7 @@ const EXACT: &[&str] = &[
     "in a scroll, which has no height of its own, there is none",
     "padding counts, and the columns of a grid don't",
     "what is as high as its content gets nothing from what goes by its height",
+    "a link with the focus is scrolled into sight",
 ];
 
 /// The same without a browser, where nothing has an exact place and nothing moves.
@@ -217,6 +240,38 @@ fn test_blocks_in_node() {
             .any(|name| wrong.contains(&format!("{name:?}")))
     });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The message of an `expect` that asks for `none` has both sides, as in the interpreter.
+#[test]
+fn a_failure_says_what_is_there_instead_of_none() {
+    let app = build(
+        "crates/mosaic_c/tests/programs/blocks.mos",
+        &Entry::Tests,
+        true,
+    );
+    let found = run_tests_in_node(&[app]).remove(0);
+    for (name, wanted) in [
+        (
+            "a text is there",
+            "the left side is \"item 2\", the right side is none",
+        ),
+        (
+            "an entry is there",
+            "the left side is [1, 2], the right side is none",
+        ),
+        (
+            "a value of a variable is there",
+            "the left side is (3, \"three\"), the right side is none",
+        ),
+    ] {
+        let test = found.iter().find(|test| test.name == name);
+        let error = test.and_then(|test| test.error.as_deref());
+        assert!(
+            error.is_some_and(|error| error.contains(wanted)),
+            "{name}: {error:?}"
+        );
+    }
 }
 
 /// Any other program, or all in a folder, to look into something: `FILE=…`.
@@ -687,6 +742,12 @@ fn shown_differently(
     assert_eq!(found.len(), wanted.len(), "{path}");
     let mut wrong = Vec::new();
     for (step, (found, wanted)) in found.iter().map(read).zip(wanted).enumerate() {
+        let mut found = found;
+        // Where a program doesn't say which part is the main one, its page does, for people who jump to it.
+        if !wanted.iter().any(|item| item.role == "main") {
+            let at = (found.iter()).position(|item| item.role == "main" && item.label.is_empty());
+            at.map(|at| found.remove(at));
+        }
         let mut pairs = found.iter().zip(&wanted);
         let at = pairs.position(|(found, wanted)| !found.is_same(wanted));
         if at.is_some() || found.len() != wanted.len() {

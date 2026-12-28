@@ -22,8 +22,7 @@ export struct Book {
 }
 
 /// How far a book is read.
-export func progress(book: Book) -> Ratio =
-  if book.pages == 0 { 0% } else { 1x * (float(book.page) / float(book.pages)) }
+export func progress(book: Book) -> Ratio = Ratio.of(book.page, book.pages)
 
 /// Whether nothing is left to read.
 export func is_finished(book: Book) -> bool = book.page >= book.pages
@@ -31,7 +30,7 @@ export func is_finished(book: Book) -> bool = book.page >= book.pages
 /// All books, kept on this computer.
 export service library {
   consume storage, random
-  state books: List<Book> = json.decode<List<Book>>(storage.get("books") ?? "[]").or([])
+  state books: List<Book> = storage.load("books") ?? []
 
   /// Puts a book at the top of the list.
   func add(title: string, author: string, pages: int) {
@@ -55,7 +54,7 @@ export service library {
   /// Brings back a list that `remove` gave.
   func restore(before: List<Book>) { books = before }
 
-  watch books { storage.set("books", json.encode(books)) }
+  watch books { storage.save("books", books) }
 }
 ```
 
@@ -270,4 +269,4 @@ Some things that this program still lacks, from easy to hard:
 
 ---
 
-[Ship it](19-shipping.md) · [Contents](README.md)
+[Ship it](19-shipping.md) · [Contents](README.md) · Next: [The command line](21-command-line.md)

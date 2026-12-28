@@ -37,6 +37,8 @@ unsafe extern "C" {
     fn now() -> f64;
     fn epoch() -> f64;
     fn offset(at: f64) -> f64;
+    /// The same for the clocks of a place, or NaN.
+    fn offset_in(zone: *const u8, length: usize, at: f64) -> f64;
     /// Width, height, pixels per px, dark, less motion.
     fn surroundings(to: *mut f64);
     fn ask_frame();
@@ -162,6 +164,10 @@ pub(crate) fn since_1970() -> f64 {
 
 pub(crate) fn utc_offset(at: f64) -> f64 {
     page!(offset(at))
+}
+
+pub(crate) fn zone_offset(zone: &str, at: f64) -> f64 {
+    page!(offset_in(zone.as_ptr(), zone.len(), at))
 }
 
 pub(crate) fn storage_get(key: &str) -> Option<String> {
@@ -357,7 +363,7 @@ fn fulfill(wish: Wish) {
         }
         Wish::SaveAs { ticket, name, data } => {
             page!(save(name.as_ptr(), name.len(), data.as_ptr(), data.len()));
-            finish(ticket, &Answer::Done(true));
+            finish(ticket, Answer::Done(true));
         }
         Wish::AskToNotify(ticket) => page!(ask_to_notify(wait_for(Waiting::Done(ticket)))),
         Wish::Notify {
@@ -598,6 +604,20 @@ const KEYS: [(&str, NamedKey); 29] = [
     ("Unidentified", NamedKey::Other),
 ];
 
+/// The key that the browser calls so, and what it types with the others that are held and without them.
+fn key_of(name: String, base: String) -> (NamedKey, Str, Str) {
+    let named = KEYS.iter().find(|(other, _)| *other == name);
+    let named = match named {
+        Some((_, key)) => *key,
+        None if name.chars().count() == 1 => NamedKey::Character,
+        None => NamedKey::Other,
+    };
+    match named {
+        NamedKey::Character | NamedKey::Space => (named, Str::new(&name), Str::new(&base)),
+        _ => (named, Str::new(""), Str::new("")),
+    }
+}
+
 /// A key went down. Those that only change others aren't given here.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_key(
@@ -609,28 +629,33 @@ extern "C" fn mos_page_key(
     repeated: bool,
     command: bool,
 ) -> bool {
-    let (name, base) = (taken_text(name, length), taken_text(base, base_length));
-    let named = KEYS.iter().find(|(other, _)| *other == name);
-    let named = match named {
-        Some((_, key)) => *key,
-        None if name.chars().count() == 1 => NamedKey::Character,
-        None => NamedKey::Other,
-    };
-    let (text, base) = match named {
-        NamedKey::Character | NamedKey::Space => (name, base),
-        _ => (String::new(), String::new()),
-    };
+    let (named, text, base) = key_of(taken_text(name, length), taken_text(base, base_length));
     input(Input::Key {
         time: page!(now()),
         key: Key {
             named,
-            text: Str::new(&text),
-            base: Str::new(&base),
+            text,
+            base,
             modifiers: modifiers(held),
             repeated,
             command,
         },
     })
+}
+
+/// A key was let go, with the names that it had when it went down.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_key_up(name: *mut u8, length: usize, base: *mut u8, base_length: usize) {
+    let (named, text, base) = key_of(taken_text(name, length), taken_text(base, base_length));
+    input(Input::KeyUp {
+        time: page!(now()),
+        key: Key {
+            named,
+            text,
+            base,
+            ..Key::default()
+        },
+    });
 }
 
 /// Text that was typed, by a key that nothing used or an input method.
@@ -660,13 +685,19 @@ extern "C" fn mos_page_focus(on: bool) {
     input(Input::WindowFocus(on));
 }
 
+/// The page can be seen, or it is in the background. A phone may stop it right after this.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_shown(on: bool) {
+    input(Input::WindowShown(on));
+}
+
 /// Text of the clipboard: null if the page may not read it.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_clipboard(request: u32, text: *mut u8, length: usize) {
     let text = (!text.is_null()).then(|| taken_text(text, length));
     event(|| {
         match answered(request) {
-            Some(Waiting::Text(ticket)) => finish(ticket, &Answer::Text(text)),
+            Some(Waiting::Text(ticket)) => finish(ticket, Answer::Text(text)),
             Some(Waiting::Paste) => {
                 if let Some(text) = text {
                     turns::input(0, Input::Paste(Str::new(&text)));
@@ -689,7 +720,7 @@ extern "C" fn mos_page_shared(request: u32, how: u32) {
                 1 => Sharing::Copied,
                 _ => Sharing::Cancelled,
             };
-            finish(ticket, &Answer::Shared(how));
+            finish(ticket, Answer::Shared(how));
         }
         true
     });
@@ -700,8 +731,8 @@ extern "C" fn mos_page_shared(request: u32, how: u32) {
 extern "C" fn mos_page_done(request: u32, yes: bool) {
     event(|| {
         match answered(request) {
-            Some(Waiting::Done(ticket)) => finish(ticket, &Answer::Done(yes)),
-            Some(Waiting::Changed(ticket)) => finish(ticket, &Answer::Changed),
+            Some(Waiting::Done(ticket)) => finish(ticket, Answer::Done(yes)),
+            Some(Waiting::Changed(ticket)) => finish(ticket, Answer::Changed),
             _ => {}
         }
         true
@@ -720,7 +751,7 @@ extern "C" fn mos_page_chosen(request: u32) {
     let files = PAGE.files.take();
     event(|| {
         if let Some(Waiting::Files(ticket)) = answered(request) {
-            finish(ticket, &Answer::Files(files));
+            finish(ticket, Answer::Files(files));
         }
         true
     });
@@ -773,7 +804,7 @@ extern "C" fn mos_page_reply(
                 takes_redirects: status == 0,
                 ..Answered::from(reply)
             };
-            finish(ticket, &Answer::Http(Ok(answer)));
+            finish(ticket, Answer::Http(Ok(answer)));
         }
         true
     });
@@ -790,7 +821,7 @@ extern "C" fn mos_page_no_reply(request: u32, kind: u32, text: *mut u8, length: 
                 1 => HttpProblem::Timeout,
                 _ => HttpProblem::Failed(text),
             };
-            finish(ticket, &Answer::Http(Err(problem)));
+            finish(ticket, Answer::Http(Err(problem)));
         }
         true
     });

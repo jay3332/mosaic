@@ -17,16 +17,18 @@ pub(super) const TABLE: &Table = &[
     ("panic", Now(panic)),
     ("print", Now(print)),
     ("router.view", Now(route)),
-    ("testclock.advance", Now(advance)),
     ("testclock.frame", Later(|_, _| Ok(Wait::Frame))),
+    ("testclock.leap", Now(leap)),
     ("testclock.now", Now(now)),
-    ("testclock.skip", Now(skip)),
+    ("testclock.pass", Now(pass)),
     ("testclock.sleep", Later(sleep)),
     (
         "until_holds",
         Later(|_, args| Ok(Wait::Until(args[0].as_func().clone()))),
     ),
+    ("zone_now", Now(zone_now)),
     ("zone_offset", Now(zone_offset)),
+    ("zone_offset_in", Now(zone_offset_in)),
 ];
 
 fn claim(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
@@ -50,18 +52,30 @@ fn sleep(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait, Trap> {
     Ok(Wait::Sleep(args[0].as_float()))
 }
 
+/// The time of the system, also where a test has a clock of its own.
+fn zone_now(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
+    let now = cx.platform().epoch() + cx.runtime.time_of(None);
+    Ok(Value::structure([Value::Float(now)]))
+}
+
 fn zone_offset(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let at = args[0].as_struct()[0].as_float();
     Ok(Value::Float(cx.platform().utc_offset(at)))
 }
 
-fn advance(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+/// Every system has the same tables, so this asks no platform.
+fn zone_offset_in(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let ahead = mosaic_locale::zones::offset(args[0].as_str(), args[1].as_float());
+    Ok(Value::Float(ahead.unwrap_or(f64::NAN)))
+}
+
+fn pass(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let clock = cx.instance().clone();
     cx.runtime.advance(clock.instance(), args[0].as_float())?;
     Ok(Value::Void)
 }
 
-fn skip(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+fn leap(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let clock = cx.instance().clone();
     cx.runtime.skip(clock.instance(), args[0].as_float())?;
     Ok(Value::Void)

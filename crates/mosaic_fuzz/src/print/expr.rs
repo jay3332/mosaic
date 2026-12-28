@@ -11,14 +11,16 @@ mod level {
     pub const AND: u8 = 3;
     pub const COMPARE: u8 = 4;
     pub const RANGE: u8 = 5;
-    pub const BITS: u8 = 6;
-    pub const SHIFT: u8 = 7;
-    pub const SUM: u8 = 8;
-    pub const PRODUCT: u8 = 9;
-    pub const UNARY: u8 = 10;
+    pub const BIT_OR: u8 = 6;
+    pub const BIT_XOR: u8 = 7;
+    pub const BIT_AND: u8 = 8;
+    pub const SHIFT: u8 = 9;
+    pub const SUM: u8 = 10;
+    pub const PRODUCT: u8 = 11;
+    pub const UNARY: u8 = 12;
     /// `a?.b`, to which everything that follows belongs.
-    pub const CHAIN: u8 = 11;
-    pub const POSTFIX: u8 = 12;
+    pub const CHAIN: u8 = 13;
+    pub const POSTFIX: u8 = 14;
 }
 use level::*;
 
@@ -34,7 +36,9 @@ fn level_of(op: Op) -> u8 {
     match op {
         Op::Add | Op::Sub => SUM,
         Op::Mul | Op::Div | Op::Rem => PRODUCT,
-        Op::And | Op::Or | Op::Xor => BITS,
+        Op::Or => BIT_OR,
+        Op::Xor => BIT_XOR,
+        Op::And => BIT_AND,
         Op::Shl | Op::Shr => SHIFT,
         Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => COMPARE,
     }
@@ -287,12 +291,19 @@ impl<'p> Printer<'p> {
                     // Type arguments only stand before `(`. They come from the arguments or the
                     // expected type.
                     Type::Named(def, _) => self.name(self.program.types[*def].name),
-                    _ => self.ty(of),
+                    _ => {
+                        // Before a dot, a type of the trait isn't written alone.
+                        let inside = self.inside.take();
+                        self.ty(of);
+                        self.inside = inside;
+                    }
                 }
                 self.put(".");
                 let func = &self.program.funcs[*func];
                 self.name(func.name);
-                self.args(args, &func.params);
+                if func.mode != Mode::Const {
+                    self.args(args, &func.params);
+                }
             }
             Kind::Library { on, name, args } => {
                 self.before_dot(on);
@@ -350,6 +361,10 @@ impl<'p> Printer<'p> {
                 self.put("[");
                 self.expr(index, 0);
                 self.put("]");
+            }
+            Kind::Lend(place) => {
+                self.put("&");
+                self.place(place);
             }
             Kind::Chain(on, hole, rest) => {
                 self.chains.push((*hole, on));

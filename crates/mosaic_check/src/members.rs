@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{EnumId, FuncId, GenericParam, StructId, TraitId, Ty, TyId, TypeTable};
-use mosaic_syntax::ast::Ident;
+use mosaic_syntax::ast::{Ident, is_sign};
 
 use crate::checker::Checker;
 use crate::decl::{Head, Member, MemberId, MemberKind, ModuleId, TypeDef, Visibility};
@@ -89,7 +89,9 @@ impl<'a> Checker<'a> {
     pub fn func_named(&self, ty: TyId, name: &str) -> Option<FuncId> {
         let found = self.by_name.get(&(self.head(ty)?, Symbol::new(name)))?;
         found.iter().find_map(|m| match self.members[*m].kind {
-            MemberKind::Func(func) | MemberKind::Mutating(func) if self.is_std_func(func) => {
+            MemberKind::Func(func) | MemberKind::Mutating(func) | MemberKind::Computed(func)
+                if self.is_std_func(func) =>
+            {
                 Some(func)
             }
             _ => None,
@@ -161,7 +163,8 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 if let Ok(args) = self.applies(&member, Some(ty), written, env) {
-                    found.push(Candidate::Member { id, args, on: ty });
+                    let on = self.applies_to(&member, &args, ty);
+                    found.push(Candidate::Member { id, args, on });
                 }
             }
             self.keep_most_specific(&mut found);
@@ -178,7 +181,10 @@ impl<'a> Checker<'a> {
             return;
         }
         let params = |c: &Candidate| match c {
-            Candidate::Member { args, .. } => args.len(),
+            Candidate::Member { id, .. } => {
+                let generics = &self.extends[self.members[*id].of].generics;
+                generics.iter().filter(|g| g.is_written()).count()
+            }
             _ => 0,
         };
         // Blocks for the same types, with other bounds, give functions that the arguments tell apart.
@@ -199,7 +205,8 @@ impl<'a> Checker<'a> {
             Written::Dotted => extend.seen,
             Written::Alone => extend.seen_alone,
         };
-        if !self.is_visible(seen, env.module) {
+        // A sign means the same in every file.
+        if !self.is_visible(seen, env.module) && !is_sign(member.name.as_str()) {
             return Err(Unfit::Hidden);
         }
         if member.is_private && extend.module != env.module {
@@ -222,8 +229,17 @@ impl<'a> Checker<'a> {
         if extend.own || extend.generics.iter().all(|g| g.bounds.is_empty()) {
             return Ok(args);
         }
-        let bounds: Vec<_> = extend.generics.iter().map(|g| g.bounds.clone()).collect();
-        let known: Vec<TyId> = args.iter().map(|a| a.unwrap_or(TypeTable::ERROR)).collect();
+        let generics = extend.generics.clone();
+        self.fill_params(&generics, &mut args, env);
+        let bounds: Vec<_> = generics.into_iter().map(|g| g.bounds).collect();
+        let mut known: Vec<TyId> = args.iter().map(|a| a.unwrap_or(TypeTable::ERROR)).collect();
+        if self.is_for_lists(member)
+            && let Some(base) = self.base_with(known[0], &bounds[0], &known, env)
+        {
+            // `sum` of percents adds them as numbers.
+            args[0] = Some(base);
+            known[0] = base;
+        }
         for (arg, bounds) in known.iter().zip(&bounds) {
             for (of, trait_args) in bounds {
                 let trait_args = self.subst_all(trait_args, &known, None);
@@ -233,6 +249,27 @@ impl<'a> Checker<'a> {
             }
         }
         Ok(args)
+    }
+
+    /// Whether a member is a function in an `extend<T: …> List<T>` that changes nothing.
+    fn is_for_lists(&self, member: &Member) -> bool {
+        let extend = &self.extends[member.of];
+        extend.generics.len() == 1
+            && matches!(member.kind, MemberKind::Func(_) | MemberKind::Computed(_))
+            && matches!(self.kind(extend.ty), Ty::List(item) if matches!(self.kind(*item), Ty::Param(..)))
+    }
+
+    /// The type of the value that a member is called on, for one that applies to `ty`: a list of refined values can count as one of
+    /// their base.
+    fn applies_to(&mut self, member: &Member, args: &[Option<TyId>], ty: TyId) -> TyId {
+        match (self.kind(ty), args) {
+            (&Ty::List(item), [Some(arg)])
+                if matches!(self.kind(item), Ty::Refined(_)) && self.is_for_lists(member) =>
+            {
+                self.list(*arg)
+            }
+            _ => ty,
+        }
     }
 
     /// Functions that a type has from a trait: by the bounds of a type parameter, by a default, or built in.
@@ -266,7 +303,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether code can see that a type has a trait, if it has it. By a bound or built in, it always can.
-    fn is_trait_known(&self, ty: TyId, of: TraitId, written: Written, env: &Env) -> bool {
+    pub fn is_trait_known(&self, ty: TyId, of: TraitId, written: Written, env: &Env) -> bool {
         if matches!(self.kind(ty), Ty::Param(..) | Ty::SelfTy) {
             return true;
         }
@@ -308,7 +345,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The type arguments with which a type has a trait: none if it doesn't have it.
-    fn trait_args(&mut self, ty: TyId, of: TraitId, env: &Env) -> Vec<Vec<TyId>> {
+    pub fn trait_args(&mut self, ty: TyId, of: TraitId, env: &Env) -> Vec<Vec<TyId>> {
         match *self.kind(ty) {
             Ty::Param(i, _) => {
                 let bounds = env.generics.get(i as usize).map(|g| &g.bounds[..]);
@@ -316,14 +353,17 @@ impl<'a> Checker<'a> {
                 if self.lang.hashed == Some(of) && self.implements(ty, of, &[], env) {
                     return vec![Vec::new()];
                 }
-                return bounds
-                    .filter(|(id, _)| *id == of)
-                    .map(|(_, args)| args.clone())
-                    .collect();
+                let all = bounds.filter(|(id, _)| *id == of);
+                let all = all.map(|(_, args)| args.clone()).collect();
+                return self.once_each(ty, of, all);
             }
             Ty::SelfTy => {
                 if env.this_trait != Some(of) {
-                    return Vec::new();
+                    let above = env.this_trait.map(|own| self.traits_above(own));
+                    let above = above.unwrap_or_default().into_iter();
+                    let above = above.filter(|(id, _)| *id == of);
+                    let all = above.map(|(_, args)| args).collect();
+                    return self.once_each(ty, of, all);
                 }
                 let own = crate::types::params_of(&self.program.traits[of].generics);
                 return vec![own.into_iter().map(|t| self.ty(t)).collect()];
@@ -341,11 +381,13 @@ impl<'a> Checker<'a> {
         let mut all = Vec::new();
         for index in self.impls.get(&of).cloned().unwrap_or_default() {
             let implementation = &self.program.impls[index as usize];
-            let mut found = vec![None; implementation.generics.len()];
-            if self.unify(implementation.ty, ty, &mut found)
-                && let Some(params) = found.into_iter().collect::<Option<Vec<_>>>()
-            {
-                let args = implementation.args.clone();
+            let (generics, args) = (implementation.generics.clone(), implementation.args.clone());
+            let mut found = vec![None; generics.len()];
+            if !self.unify(implementation.ty, ty, &mut found) {
+                continue;
+            }
+            self.fill_params(&generics, &mut found, env);
+            if let Some(params) = found.into_iter().collect::<Option<Vec<_>>>() {
                 all.push(self.subst_all(&args, &params, None));
             }
         }
@@ -458,7 +500,10 @@ impl<'a> Checker<'a> {
             if let Some(head) = self.head(at) {
                 for id in self.by_head.get(&head).cloned().unwrap_or_default() {
                     let member = self.members[id];
-                    if member.kind.is_for_values() != values || Some(member.span.file) == file {
+                    if member.kind.is_for_values() != values
+                        || Some(member.span.file) == file
+                        || is_sign(member.name.as_str())
+                    {
                         continue;
                     }
                     let is_for = match self.applies(&member, Some(at), written, env) {
@@ -486,7 +531,7 @@ impl<'a> Checker<'a> {
                     for (of, _) in bounds.filter(|(of, _)| Some(*of) != inside) {
                         for func in self.program.traits[of].methods.clone() {
                             let sig = self.sig(func);
-                            if sig.this.is_some() == values {
+                            if sig.this.is_some() == values && !is_sign(sig.name.as_str()) {
                                 names.push(sig.name);
                             }
                         }

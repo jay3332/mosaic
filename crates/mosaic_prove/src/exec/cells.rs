@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use mosaic_base::Symbol;
 use mosaic_ir::stacks::{PileId, Window};
-use mosaic_ir::{CellId, CellKind, Ty, TyId};
+use mosaic_ir::{CellId, CellKind, ThemeId, Ty, TyId};
 use mosaic_solver::{Formula, Term};
 
 use super::{Cells, Leaf, Machine, Origin, Rounded};
@@ -105,6 +105,11 @@ impl Machine<'_> {
                 self.changing.push((home.clone(), id));
                 self.outside_value(&instance.name(cell.name.as_str()), cell.ty)
             }
+            CellKind::Environment(name)
+                if self.program.comps[instance.comp].implements.is_some() =>
+            {
+                self.environment_of_service(*name, cell.ty)
+            }
             CellKind::Environment(name) => self.environment_cell(*name, cell.ty),
             CellKind::Service(service, index) => self.service_cell(*service, *index),
             CellKind::State(_) | CellKind::Async { .. } | CellKind::LastValue(_) => {
@@ -156,10 +161,27 @@ impl Machine<'_> {
             "window.width" => Value::Num(self.g.window.0.clone()),
             "window.height" => Value::Num(self.g.window.1.clone()),
             "dark" => Value::Bool(self.find_dark(ty)),
+            "window.active" => {
+                let visible = self.environment_cell(Symbol::new("window.visible"), ty);
+                let active = self.outside_value("window.active", ty);
+                Value::Bool(self.truth(&visible) & self.truth(&active))
+            }
             other => self.outside_value(other, ty),
         };
         self.environment.cells.insert(name, value.clone());
         value
+    }
+
+    /// The same for a service, for which a window is visible or active if any of them is.
+    fn environment_of_service(&mut self, name: Symbol, ty: TyId) -> Value {
+        let other = match name.as_str() {
+            "window.visible" => "window.visible of another window",
+            "window.active" => "window.active of another window",
+            _ => return self.environment_cell(name, ty),
+        };
+        let here = self.environment_cell(name, ty);
+        let other = self.environment_cell(Symbol::new(other), ty);
+        Value::Bool(self.truth(&here) | self.truth(&other))
     }
 
     /// Whether the window runs from right to left.
@@ -200,12 +222,14 @@ impl Machine<'_> {
                 }
                 None => {
                     // Their sizes are cells of a terminal, so only an app for terminals has them.
-                    let all = self.program.themes.iter_enumerated();
-                    let all = all.filter(|(_, theme)| {
-                        theme.name != "TerminalTheme" && theme.name != "TerminalThemeDark"
-                    });
+                    let usual = self.program.usual;
+                    let in_windows = |id: &ThemeId| {
+                        [usual.light, usual.dark].contains(id)
+                            || ![usual.terminal, usual.terminal_dark].contains(id)
+                    };
+                    let all = self.program.themes.indices().filter(in_windows);
                     let pile = |id| self.stacks.on(window(false), id, None);
-                    all.map(|(id, _)| pile(id)).collect()
+                    all.map(pile).collect()
                 }
             };
             let mut seen = HashSet::new();

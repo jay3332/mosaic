@@ -49,7 +49,7 @@ func titles() -> List<string> = articles.map(article => article.title)
     "more": { "a": 1 }, "by_number": { "-4": true }, "by_kind": { "left": 1 }, "sides": ["left", "right", "left"], "wait": 1500, "large": 100000,
     "any": { "deep": [1, "a", null, true, {}] }
   },
-  { "title": "", "price": null, "kind": { "mixed": { "with": "rice", "share": 0.5 } } },
+  { "title": "", "price": 0, "kind": { "mixed": { "with": "rice", "share": 0.5 } } },
   { "title": "Pair", "price": 1.0, "count": 1.0, "kind": { "pair": { "0": 1, "1": 2 } } }
 ]
 // file: settings.toml
@@ -111,7 +111,8 @@ const others: List<Article> = asset.value("others.json")
   { "title": "One", "price": 1, "count": 1.5, "kind": "plan", "tags": "a", "author": { }, "day": "25.12.2026", "at": "2026-12-25" },
   { "titel": "One", "price": 1, "colour": "#ff0000", "color": "red", "letter": "ab", "size": [1], "by_number": { "a": true } },
   { "price": 1, "is_new": 1, "kind": { "spicy": "a" }, "tags": ["a", 1, null] },
-  { "title": "One", "price": true }
+  { "title": "One", "price": true },
+  { "title": "One", "price": null }
 ]
 // file: others.json
 [
@@ -146,8 +147,6 @@ const others: List<Article> = asset.value("others.json")
 >> asset.content articles.json:4:5 `"titel"`: `Article` has no field `titel`, and `title` is missing
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
 >>   fix (likely): write `title`: articles.json:4:5 `"titel"` -> `"title"`
->> warning asset.content articles.json:4:33 `"colour"`: `Article` has no field `colour`, so nobody reads this
->>   20:39 `value("articles.json")`: read as a `List<Article>` here
 >> asset.content articles.json:4:63 `"red"`: `color` has to be a color such as "#ff8000"
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
 >> asset.content articles.json:4:80 `"ab"`: `letter` has to be a single character
@@ -168,6 +167,9 @@ const others: List<Article> = asset.value("others.json")
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
 >> asset.content articles.json:6:30 `true`: `price` has to be a number, and this is a boolean
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>> asset.content articles.json:7:30 `null`: `price` has to be a number, and this is `null`
+>>   20:39 `value("articles.json")`: read as a `List<Article>` here
+>>   note: there is one more in this file
 >> warning asset.content others.json:2:5 `"title"`: `title` is there again below, and only the last one counts
 >>   others.json:2:21 `"title"`: this one counts
 >>   21:37 `value("others.json")`: read as a `List<Article>` here

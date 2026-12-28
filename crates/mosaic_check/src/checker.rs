@@ -17,8 +17,8 @@ use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
     AliasDecl, AliasId, DefaultOf, Entry, Extend, ExtendId, FuncInfo, Head, Member, MemberId,
-    Module, ModuleId, OpaqueDecl, OpaqueDeclId, Other, OtherId, Owner, ParamSig, Place, Sig,
-    Structural, TypeParams,
+    Module, ModuleId, OpaqueDecl, OpaqueDeclId, Other, OtherId, Owner, ParamSig, Place, PublicId,
+    PublicModule, Sig, Structural, TypeParams,
 };
 use crate::effects::Effect;
 use crate::externs::ExternInfo;
@@ -125,8 +125,13 @@ pub(crate) struct Checker<'a> {
     pub index: SemanticIndex,
 
     pub modules: IndexVec<ModuleId, Module<'a>>,
+    /// What the files of the library know: all of it, except for the parts that nothing else in it uses.
+    pub library: Map<Symbol, Entry>,
     /// What every module knows without an import.
     pub prelude: Map<Symbol, Entry>,
+    /// Services and contexts of the library that are found where one is meant.
+    pub behind_words: Map<Symbol, Entry>,
+    pub publics: IndexVec<PublicId, PublicModule>,
     pub structs: IndexVec<StructId, Place<&'a ast::Struct>>,
     /// Those that are made for the events of a component have no declaration.
     pub enums: IndexVec<EnumId, Place<Option<&'a ast::Enum>>>,
@@ -152,6 +157,8 @@ pub(crate) struct Checker<'a> {
     pub takes_views: Map<FuncId, Vec<Takes>>,
     /// The type that is being resolved can be `Component` or `ViewFacts`.
     pub allows_views: bool,
+    /// The type of a property of a component, which alone can be a `TextPart`.
+    pub allows_part: Option<Span>,
     pub aliases: IndexVec<AliasId, AliasDecl<'a>>,
     pub opaque_decls: IndexVec<OpaqueDeclId, OpaqueDecl<'a>>,
     /// The declaration and type arguments of each opaque type.
@@ -178,6 +185,9 @@ pub(crate) struct Checker<'a> {
     pub impl_blocks: Vec<ExtendId>,
     /// Traits that have a function with a name, with its place among their functions.
     pub trait_methods: Map<Symbol, Vec<(TraitId, u32)>>,
+    /// Functions with a sign as their name that are reported.
+    pub wrong_signs: Set<FuncId>,
+    pub trait_types: crate::trait_types::TypesOfTraits<'a>,
 
     pub struct_names: IndexVec<StructId, TypeParams>,
     pub enum_names: IndexVec<EnumId, TypeParams>,
@@ -214,6 +224,8 @@ pub(crate) struct Checker<'a> {
     pub texts: Texts,
     /// The translations of the package that is checked.
     pub translations: Vec<File>,
+    /// The tags in all texts that `markdown.files` reads.
+    pub tags: Vec<crate::tags::Tag>,
     /// The type of a parameter that may be what is behind an effect. There, `Layer` means that.
     pub behind_at: Option<Span>,
 
@@ -237,6 +249,8 @@ pub(crate) struct Checker<'a> {
     pub bodies: u32,
     /// Functions used as values of types that promise to have no effects.
     pub passed: Vec<crate::effects::Passed>,
+    /// The functions among the values that views give to properties.
+    pub asked: Vec<crate::effects::Asked>,
     /// For each quantifier, what its condition and body do.
     pub quantified: Vec<Vec<Effect>>,
     /// Calls of `in_background`.
@@ -317,7 +331,10 @@ impl<'a> Checker<'a> {
             diagnostics: Vec::new(),
             index: SemanticIndex::default(),
             modules: IndexVec::new(),
+            library: Map::default(),
             prelude: Map::default(),
+            behind_words: Map::default(),
+            publics: IndexVec::new(),
             structs: IndexVec::new(),
             enums: IndexVec::new(),
             traits: IndexVec::new(),
@@ -335,6 +352,7 @@ impl<'a> Checker<'a> {
             kernels: Kernels::default(),
             takes_views: Map::default(),
             allows_views: false,
+            allows_part: None,
             aliases: IndexVec::new(),
             opaque_decls: IndexVec::new(),
             opaques: IndexVec::new(),
@@ -351,6 +369,8 @@ impl<'a> Checker<'a> {
             obligations: Vec::new(),
             impl_blocks: Vec::new(),
             trait_methods: Map::default(),
+            wrong_signs: Set::default(),
+            trait_types: Default::default(),
             struct_names: IndexVec::new(),
             enum_names: IndexVec::new(),
             trait_names: IndexVec::new(),
@@ -374,6 +394,7 @@ impl<'a> Checker<'a> {
             notes: crate::language::Notes::new(project),
             texts: Texts::default(),
             translations: Vec::new(),
+            tags: Vec::new(),
             behind_at: None,
             defaults: Map::default(),
             default_effects: Vec::new(),
@@ -385,6 +406,7 @@ impl<'a> Checker<'a> {
             straight: Vec::new(),
             bodies: 0,
             passed: Vec::new(),
+            asked: Vec::new(),
             quantified: Vec::new(),
             works: Vec::new(),
             waited_in_works: Vec::new(),
@@ -447,16 +469,20 @@ impl<'a> Checker<'a> {
             self.background();
             self.endless_copies();
             self.type_circles();
+            self.settle_site();
             self.constants();
             self.tell_handled();
             self.finish_sized();
             self.finish_apps();
+            self.finish_routes();
+            self.own_files();
             self.what_targets_have();
             if !self.is_for_show() {
                 self.unused_imports();
             }
             self.drop_shapes();
             self.drop_template_shapes();
+            mosaic_ir::offsets::drop_idle(&mut self.program);
             mosaic_ir::effects::compute(&mut self.program);
             self.lent_to_effects();
             if !self.is_for_show() {
@@ -464,6 +490,7 @@ impl<'a> Checker<'a> {
                 self.stale_lambdas();
                 self.crosswise_calls();
                 self.lost_changes();
+                self.lost_parts();
                 self.idle_watches();
                 self.unmet_conditions();
                 self.unheard_events();
@@ -474,6 +501,7 @@ impl<'a> Checker<'a> {
             self.shaders();
             self.languages();
             self.compute_calls();
+            self.unknown_tags();
         }
         self.check_literals();
         self.index.finish();
@@ -482,6 +510,8 @@ impl<'a> Checker<'a> {
         if self.look.files.is_none() && !self.is_for_show() {
             self.unused_declarations();
         }
+        self.needs_no_base();
+        self.imports_for_fixes();
         self.finish_diagnostics();
         if self.used.lacks_icons {
             return None;
@@ -741,6 +771,7 @@ impl<'a> Checker<'a> {
             name,
             foreign: self.opaque_decls[decl].foreign.clone(),
             close: None,
+            cancel: None,
         });
         self.opaques.push((decl, args.clone()));
         self.opaque_ids.insert((decl, args), id);

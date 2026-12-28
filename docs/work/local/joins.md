@@ -1,7 +1,7 @@
 # Everything that waited to be joined
 
-Status: working
-Updated: 2026-12-28 09:56 UTC
+Status: ready
+Updated: 2026-12-28 11:57 UTC
 Paths: wherever these branches changed something
 
 The table in [mac-stopped.md](mac-stopped.md), from the top. `local/joins` has all but the last, on top of `local/red`. `local/joins-syntax` has the last one too, and since 28 December 09:10 UTC all of `local/green`. It is the one to join, after `green`.
@@ -37,10 +37,12 @@ Try 52253511958 (`mosaic_c mosaic_js mosaic_check` and others) and 52257045721 (
 
 Two programs in `mosaic_fuzz/tests/facts/open.txt` that never ended are refused by the checker now, rightly, and are taken out.
 
+Try 52280592556 (on `local/web-presses`, which has this branch in it; `mosaic_js mosaic_syntax mosaic_check mosaic_interp`): 885 tests pass, and one fails, `test_blocks` at `guarded.mos` in finished pages. That is the second half of the value of a rule that ran only for a question; corrected, and Try 52287432214 (`89d78a9e9`, `mosaic_js` alone) passes with it.
+
 ## Questions
 
 None.
 
 ## For others
 
-`presses.mos` runs in the interpreter and in C. Pages still differ in five things, so it isn't in the tests of `mosaic_js`: each press begins with `down`; a drag that disables its own view is cancelled; nobody can use what is behind an inert dialog; a gesture moves the focus in the component that attaches it; a link that gets the focus is scrolled into sight.
+`presses.mos` runs in the interpreter and in C. Pages differed in five things; [web-presses](web-presses.md) corrects them.

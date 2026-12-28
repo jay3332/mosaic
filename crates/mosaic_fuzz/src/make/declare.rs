@@ -27,7 +27,7 @@ impl Gen {
         self.random_type(1)
     }
 
-    fn new_type(&mut self, name: Id, params: Vec<Id>, shape: Shape) -> usize {
+    pub(super) fn new_type(&mut self, name: Id, params: Vec<Id>, shape: Shape) -> usize {
         self.p.types.push(TypeDef {
             name,
             params,
@@ -47,6 +47,7 @@ impl Gen {
         for i in 0..self.rng.below(4) + 1 {
             let ty = match params.get(i) {
                 Some(id) => Type::Param(*id),
+                None if self.has.refinements && self.chance(20) => self.fixed_list(),
                 None => self.part_type(&params),
             };
             let mut field = self.field(ty);
@@ -57,6 +58,28 @@ impl Gen {
         }
         let def = self.new_type(name, params, Shape::Struct(fields));
         self.add_members(def);
+    }
+
+    /// A list with a fixed count, for a field. In C some of them lie in the struct, and others are lists.
+    fn fixed_list(&mut self) -> Type {
+        let known: Vec<usize> = (LIBRARY..self.p.types.len())
+            .filter(|def| self.p.types[*def].shape.fixed_list().is_some())
+            .collect();
+        if !known.is_empty() && self.chance(40) {
+            return Type::Named(*self.rng.pick(&known), Vec::new());
+        }
+        let item = match self.rng.below(8) {
+            0 if !known.is_empty() => Type::Named(*self.rng.pick(&known), Vec::new()),
+            1 | 2 => self.random_type(1),
+            3 if self.has.optionals => self.plain_type().optional(),
+            _ => self.plain_type(),
+        };
+        let name = self.upper_name();
+        let this = Expr::var(SELF, item.clone().list());
+        let count = self.lib_value(this, "count", INT);
+        let cond = Expr::binary(Op::Eq, count, Expr::int(self.rng.range(1, 4)));
+        let def = self.new_type(name, Vec::new(), Shape::Refined(item.list(), SELF, cond));
+        Type::Named(def, Vec::new())
     }
 
     pub(super) fn add_enum(&mut self, plain: bool) {
@@ -71,6 +94,7 @@ impl Gen {
         for i in 0..count.max(params.len()) {
             let parts = match params.get(i) {
                 Some(id) => vec![Field {
+                    lent: false,
                     name: None,
                     ty: Type::Param(*id),
                     default: None,
@@ -172,7 +196,9 @@ impl Gen {
         let params: Vec<Field> = (0..count)
             .map(|_| {
                 let ty = self.random_type(1);
-                self.field(ty)
+                let mut field = self.field(ty);
+                field.lent = mode == Mode::Mutating && self.has.lent && self.chance(35);
+                field
             })
             .collect();
         let is_open = this.any(&|t| matches!(t, Type::Param(_)));
@@ -194,7 +220,13 @@ impl Gen {
     }
 
     pub(super) fn add_impl(&mut self, of: Bound, ty: Type, funcs: Vec<usize>) {
-        self.p.impls.push(Impl { of, ty, funcs });
+        self.p.impls.push(Impl {
+            of,
+            ty,
+            params: Vec::new(),
+            types: Vec::new(),
+            funcs,
+        });
         self.p.items.push(Item::Impl(self.p.impls.len() - 1));
     }
 
@@ -223,6 +255,7 @@ impl Gen {
     fn add_compare(&mut self, def: usize, ty: Type) {
         let other = self.p.add_name("other");
         let param = Field {
+            lent: false,
             name: Some(other),
             ty: ty.clone(),
             default: None,

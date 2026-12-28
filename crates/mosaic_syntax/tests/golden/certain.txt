@@ -161,7 +161,7 @@ func f(x: inout int, y: list[int], z: some View, w: any View, v: List[int]) {
 }
 ---
 1:11 error syntax.type at `inout`: a type has no `inout` in front of it
-    note: A function gives back what it makes; it can't change the variables of its caller.
+    note: A parameter that changes what the caller has is written `mutating xs: List<int>`, and the call `f(&xs)`.
     fix (Likely): remove `inout`
 1:25 error syntax.type at `list[int]`: this type is written `List<int>`
     fix (Certain): write `List<int>`
@@ -196,7 +196,7 @@ func f(x: inout int, y: List<int>, z: some View, w: any View, v: List<int>) {
   let t = typeof a
 }
 1:11 error syntax.type at `inout`: a type has no `inout` in front of it
-    note: A function gives back what it makes; it can't change the variables of its caller.
+    note: A parameter that changes what the caller has is written `mutating xs: List<int>`, and the call `f(&xs)`.
     fix (Likely): remove `inout`
 1:39 error syntax.type at `some`: a type has no `some` in front of it
     fix (Likely): remove `some`
@@ -613,7 +613,8 @@ func f(x: float) {
 4:11 error syntax.quotes at `f`: strings have no prefix such as `f`
     note: Every string interpolates `$name` and `${expression}`.
     note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
-5:17 error syntax.unexpected at `:`: `:` doesn't belong here
+5:17 error syntax.range at `:`: a part of a list is written `xs[a..<b]`
+    fix (Certain): write `..<`
 
 === parentheses around a condition with a mistake in it
 func f() {
@@ -790,6 +791,44 @@ func f() { let x = if c { b } else { d }
 7:18 error syntax.missing_comma at `else`: a comma is missing before `else`
     fix (Likely): add the comma
 7:18 error syntax.expected at `else`: expected an expression, but found `else`
+
+=== types of traits after `where`
+func f<S>(s: S) -> int where S: Source, S.Item: Hashable { 1 }
+func g<S: Source>(s: S) -> int where S.Item == int { 1 }
+func h<A: Source, B>(a: A, b: B) where A.Item: Hashable + Codable, B: Keyed<int>, B.Key = A.Item { }
+func i<S: A + B>(s: S) where S.Item: Hashable { }
+---
+1:24 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+    fix (Certain): move it
+2:32 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+    fix (Certain): move it
+3:34 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+    fix (Certain): move it
+4:24 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+---
+func f<S: Source<Item: Hashable>>(s: S) -> int { 1 }
+func g<S: Source<Item = int>>(s: S) -> int { 1 }
+func h<A: Source<Item: Hashable + Codable>, B: Keyed<int, Key = A.Item>>(a: A, b: B) { }
+func i<S: A + B>(s: S) where S.Item: Hashable { }
+4:24 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+
+=== types behind `::`
+func f<T: Source>(a: T) -> T::Item? { none }
+func g<T: Source>(a: List<T::Item::Key>) { }
+extend int: Source { func next() -> Self::Item { 1 } }
+---
+1:29 error syntax.type at `::`: a type that belongs to another one stands behind a `.`
+    fix (Certain): write `.`
+2:28 error syntax.type at `::`: a type that belongs to another one stands behind a `.`
+    fix (Certain): write `.`
+2:34 error syntax.type at `::`: a type that belongs to another one stands behind a `.`
+    fix (Certain): write `.`
+3:41 error syntax.type at `::`: a type that belongs to another one stands behind a `.`
+    fix (Certain): write `.`
+---
+func f<T: Source>(a: T) -> T.Item? { none }
+func g<T: Source>(a: List<T.Item.Key>) { }
+extend int: Source { func next() -> Self.Item { 1 } }
 
 === bounds after `where`
 func f<T>(a: T) where T: Show { }
@@ -1317,19 +1356,22 @@ struct A { a: int /* old */ | null }
 === quotes that aren't those of a string
 func f<'a, T>(x: &'a T) { let y = “say "hi" to $x”; let z = “b” }
 ---
-1:8 error syntax.quotes at `'a, T>(x: &'`: strings are written with `"`; `'a'` is a single character
-    fix (Likely): use double quotes
-1:8 error syntax.expected at `'a, T>(x: &'`: expected a type parameter, but found `'a, T>(x: &'`
+1:8 error syntax.unexpected at `'a, `: there are no lifetimes
+    note: a value is there for as long as something uses it, and what is lent ends with the call
+    fix (Certain): remove `'a,`
+1:18 error syntax.reference at `&`: there are no references or pointers
+    note: Every value is passed by value; copies are cheap.
+    fix (Certain): remove it
+1:19 error syntax.unexpected at `'a `: there are no lifetimes
+    note: a value is there for as long as something uses it, and what is lent ends with the call
+    fix (Certain): remove `'a`
 1:35 error syntax.quotes at `“say "hi" to $x”`: strings are written with straight quotes
     fix (Likely): use `"`
 1:61 error syntax.quotes at `“b”`: strings are written with straight quotes
     fix (Certain): use `"`
 ---
-func f<'a, T>(x: &'a T) { let y = “say "hi" to $x”; let z = "b" }
-1:8 error syntax.quotes at `'a, T>(x: &'`: strings are written with `"`; `'a'` is a single character
-    fix (Likely): use double quotes
-1:8 error syntax.expected at `'a, T>(x: &'`: expected a type parameter, but found `'a, T>(x: &'`
-1:35 error syntax.quotes at `“say "hi" to $x”`: strings are written with straight quotes
+func f<T>(x: T) { let y = “say "hi" to $x”; let z = "b" }
+1:27 error syntax.quotes at `“say "hi" to $x”`: strings are written with straight quotes
     fix (Likely): use `"`
 
 === words before a call that aren't the type of a function
@@ -2251,7 +2293,7 @@ struct Box<T extends Show> { value: T }
     fix (Certain): write `:`
 1:26 error syntax.operator at `implements`: what a type parameter must be able to do follows `:`
     fix (Certain): write `:`
-1:43 error syntax.operator at `&`: traits that a type parameter must have are joined with `+`
+1:43 error syntax.operator at `&`: several traits are joined with `+`
     fix (Certain): write `+`
 2:14 error syntax.operator at `extends`: what a type parameter must be able to do follows `:`
     fix (Certain): write `:`
@@ -2888,6 +2930,54 @@ struct D {
 12:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
     fix (Likely): use braces
 
+=== signs from Swift
+struct A {
+  x: int
+  static func + (lhs: A, rhs: A) -> A { return A(x: lhs.x + rhs.x) }
+  static func -(a: A, b: A) -> A = A(a.x - b.x)
+  static func - (a: A) -> A = A(-a.x)
+  static func *(a: A, other: A) -> A = a.times(other, "$a")
+  static func /(a: A, b: A) -> A {
+    let other = b.x
+    return A(a.x / other)
+  }
+}
+---
+3:15 error operator.shape at `+`: `+` has one operand behind the sign; the one before it is `self`
+    fix (Certain): write `func +` with one parameter
+4:15 error operator.shape at `-`: `-` has one operand behind the sign; the one before it is `self`
+    fix (Certain): write `func -` with one parameter
+5:15 error operator.shape at `-`: `-` in front of a value has no parameter, because the value is `self`
+    fix (Certain): write `func -()`
+6:15 error operator.shape at `*`: `*` has one operand behind the sign; the one before it is `self`
+    fix (Certain): write `func *` with one parameter
+7:15 error operator.shape at `/`: `/` has one operand behind the sign; the one before it is `self`
+    fix (Certain): write `func /` with one parameter
+---
+struct A {
+  x: int
+  func + (other: A) -> A { return A(x: self.x + other.x) }
+  func -(other: A) -> A = A(self.x - other.x)
+  func - () -> A = A(-self.x)
+  func *(other: A) -> A = self.times(other, "$self")
+  func /(b: A) -> A {
+    let other = b.x
+    return A(self.x / other)
+  }
+}
+
+=== signs from Swift with a name that means two things
+struct A {
+  x: int
+  static func +(a: A, b: A) -> A {
+    let a = b.x
+    return A(a)
+  }
+}
+---
+3:15 error operator.shape at `+`: `+` has one operand behind the sign; the one before it is `self`
+    fix (Likely): write `func +` with one parameter
+
 === a second statement behind the comma or semicolon of an arm, which is no arm
 func f(n: int) {
   match n { case 1 => a = 1, b = 2, case 2 => c }
@@ -2898,3 +2988,32 @@ func g(n: int) {
 ---
 2:30 error syntax.expected at `b`: expected `case` or `}`, but found `b`
 5:28 error syntax.expected at `b`: expected `case` or `}`, but found `b`
+
+=== `self` that a function lends
+struct A { x: int; func f(mutating self) { self.x += 1 }  func g(mutating self, by: int) { self.x += by } }
+struct B { x: int; mutating func f(inout self, by: int) { self.x += by }  func g(mutating &self) {} }
+---
+1:27 error syntax.parameter at `mutating self`: functions in a type have `self` without declaring it
+    note: A function that changes it is a `mutating func`.
+    fix (Certain): write `mutating func`
+1:66 error syntax.parameter at `mutating self`: functions in a type have `self` without declaring it
+    note: A function that changes it is a `mutating func`.
+    fix (Certain): write `mutating func`
+2:36 error syntax.parameter at `inout self`: functions in a type have `self` without declaring it
+    note: A function that changes it is a `mutating func`.
+    fix (Certain): remove it
+2:82 error syntax.parameter at `mutating &self`: functions in a type have `self` without declaring it
+    note: A function that changes it is a `mutating func`.
+    fix (Certain): write `mutating func`
+---
+struct A { x: int; mutating func f() { self.x += 1 }  mutating func g(by: int) { self.x += by } }
+struct B { x: int; mutating func f(by: int) { self.x += by }  mutating func g() {} }
+
+=== a lambda that changes what it is given
+func f() { let g = (a: int, inout b: int) => a }
+---
+1:29 error syntax.parameter at `inout`: a parameter that changes what the caller has is written `mutating b`
+    note: The call says it too: `sort(&names)`.
+    fix (Certain): write `mutating`
+---
+func f() { let g = (a: int, mutating b: int) => a }

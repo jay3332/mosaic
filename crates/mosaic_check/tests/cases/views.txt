@@ -204,7 +204,7 @@ component Page {
 >>   fix (likely): use `name` to tell the items apart: 19:22 `` -> ` key name`
 >> view.key 22:22 `b`: a `Bad` can't tell items apart, because its values can't be compared
 >> view.key 23:5 `for b in bad`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
->>   note: write `key` and something that is different for each item
+>>   note: give `Bad` an `id` that stays the same when the rest changes, and write `key b.id`
 >> warning name.unused 23:9 `b`: nothing uses the name `b`
 >>   fix (certain): use `_` where a value isn't needed: 23:9 `b` -> `_`
 >> view.key 24:5 `for (i, item) in items.enumerated()`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
@@ -387,6 +387,80 @@ context size: int = 1
 >>   13:34 `"a"`: the text is here
 >>   note: put the string into the braces, before the others
 
+## components that are parts of a text
+component Term {
+  property word: string
+  state is_open = false
+  Span(word, underline: is_open, on click { is_open = !is_open })
+}
+component Either {
+  property n: int
+  if n > 1 { Term("many") } else { let one = "one"; one }
+}
+component Paragraph {
+  property children: TextPart
+  property more: TextPart
+  Text(color: color.text_muted) { children; " "; more; Term("end") }
+}
+component Around {
+  property children: TextPart
+  Paragraph(more: children) { "before "; children; if 1 < 2 { Span("x") } }
+}
+component Page {
+  Column {
+    Text { "a "; Term("b", color: color.danger); Either(2) }
+    Term("alone")
+    Around { "a "; Term("b") }
+    Paragraph(more: { "c" }) { "d" }
+  }
+}
+app Main { window Main(title: "Parts") { Page() } }
+
+## what is no part of a text
+component Term { property word: string; Span(word) }
+component Boxed { property word: string; Row { word } }
+component Wide {
+  semantics(label: "wide")
+  Span("${self.width}")
+}
+component Paragraph { property children: TextPart; property view: View; Text { children; view } }
+component Lost { property children: TextPart; property end: TextPart = "."; Column { children } }
+component Page {
+  property parts: List<TextPart> = []
+  Column {
+    Text { "a "; Boxed("b"); Term("c", pad: 4px) }
+    Paragraph(children: "text", view: "x")
+    Paragraph(view: "x") { Row { "x" } }
+  }
+}
+component Kept { state part = { "a" }; Text(part) }
+func count(part: TextPart) -> int = 0
+>> text.children 4:13 `label: "wide"`: `Wide` is a part of a `Text`, which is read out as one text
+>>   note: the `Text` around it can have a meaning of its own
+>> text.children 5:11 `self.width`: `Wide` is a part of a `Text`, so it has no `self.width` of its own
+>> text.children 7:90 `view`: a value of the type `View` can't stand in a `Text`, which holds only strings and `Span`s
+>>   note: a `Row` or `Flow` puts views next to a text
+>> text.children 8:72 `"."`: a `TextPart` has no default: if nobody gives one, nothing is there
+>> text.children 8:86 `children`: `children` is a `TextPart`, and there is no `Text` around it
+>>   note: it can only stand in the braces of a `Text`, or be given to another `TextPart`
+>>   fix (likely): show it in a `Text`: 8:86 `children` -> `Text { children }`
+>> text.children 10:24 `TextPart`: only a property of a component can be a `TextPart`
+>>   note: it is what stands in the braces of a `Text`: strings and `Span`s
+>>   fix (likely): use `View`: 10:24 `TextPart` -> `View`
+>> text.children 12:18 `Boxed`: `Boxed` can't stand in a `Text`, because its outermost view isn't a `Span`
+>>   note: a `Row` or `Flow` puts views next to a text
+>> text.children 12:40 `pad`: `pad` does nothing for a `Span`, which has no box of its own
+>>   note: the outermost view of `Term` is a `Span`; the `Text` around it takes this
+>> text.children 13:25 `"text"`: `children` is a `TextPart`, which takes what a `Text` has in its braces
+>>   fix (certain): put the text into braces: 13:25 `"text"` -> `{ "text" }`
+>> text.children 14:28 `Row`: `Row` can't stand in a `Text`, which holds only strings and `Span`s
+>>   note: a `Row` or `Flow` puts views next to a text
+>> syntax.block_value 17:31 `{`: a block is not a value here
+>>   fix (likely): write the value without braces: 17:31 `{ "a" }` -> `"a"`
+>> text.children 18:18 `TextPart`: only a property of a component can be a `TextPart`
+>>   note: it is what stands in the braces of a `Text`: strings and `Span`s
+>>   fix (likely): use `View`: 18:18 `TextPart` -> `View`
+
 ## provide
 context size: int = 1
 context label: string? = none
@@ -395,7 +469,7 @@ service Other for store { property first: string = "a" }
 component Page {
   consume size
   Column {
-    provide size = size + 1 { "$size" }
+    provide size = size + 1 { "a" }
     provide label = "x" { provide label = none { "y" } }
     provide size = "x" { "z" }
     provide store = Other(first: "b") { "z" }
@@ -737,8 +811,6 @@ component Main {
 >>   fix (likely): begin with `/about/`: 16:22 `about/` -> `/about/`
 >> warning link.nowhere 18:16 `"#"`: `"#"` leads nowhere
 >>   note: a `Button` with `on click` does something without leading anywhere
->> warning link.nowhere 19:29 `"#a"`: `"#a"` leads nowhere
->>   note: a `Button` with `on click` does something without leading anywhere
 >> warning link.nowhere 24:21 `"ftp://$id"`: `"ftp://$id"` leads nowhere
 >>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
 >> warning link.nowhere 25:21 `"a\u{62}"`: `"a\u{62}"` leads nowhere
@@ -832,3 +904,76 @@ component Page {
 >>   fix (likely): use `item` to tell the items apart: 9:22 `` -> ` key item`
 >> view.key 10:5 `for item in items`: this shows `D`, which holds `C`, and so on to `Counter`, which has the state `n`, and nothing says which item it belongs to
 >>   fix (likely): use `item` to tell the items apart: 10:22 `` -> ` key item`
+
+## views with a key of their own
+component Counter { state n = 0; Button("$n", on click => n += 1) }
+component Page {
+  property id: int
+  property act: () -> void
+  Column {
+    key id { Counter(); "a" }
+    key (id, "b") { Counter() }
+    key idd { "a" }
+    key act { "a" }
+  }
+}
+component Rooted {
+  property id: int
+  key id { Counter() }
+}
+func show(id: int) {
+  key id { print("a") }
+}
+>> name.unknown 8:9 `idd`: there is no name `idd` here
+>>   fix (likely): use `id`: 8:9 `idd` -> `id`
+>> view.key 9:9 `act`: a `() -> void` can't tell items apart, because its values can't be compared
+>> component.root 14:3 `key`: `key` makes other views when its value changes, and the root view of a component stays
+>>   fix (likely): put it all into a `Column`: 14:3 `key id { Counter() }` -> `Column {\n    key id { Counter() }\n  }`
+>> statement.key 17:7 `id`: `key` makes views anew when its value changes, and there are none here
+
+## what tells items apart
+component Memory { state n = 0; Text("$n", on click => n += 1) }
+enum Kind { case first, case second }
+struct Song { id: int, title: string }
+struct Entry { song: Song, count: int }
+struct Pair { one: Song, other: Song }
+struct Step { title: string }
+component Page {
+  property entries: List<Entry>
+  property pairs: List<Pair>
+  property steps: List<Step>
+  property parts: List<(int, Song)>
+  property kinds: List<Kind>
+  property days: List<Date>
+  property shares: List<float>
+  Column {
+    for x in entries { Memory() }
+    for (i, x) in entries.enumerated() { Memory(); "$i" }
+    for x in pairs { Memory() }
+    for x in steps { Memory() }
+    for x in parts { Memory() }
+    for x in kinds { Memory() }
+    for x in days { Memory() }
+    for x in shares { Memory(); "$x" }
+  }
+}
+>> view.key 16:5 `for x in entries`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x.song.id` to tell the items apart: 16:21 `` -> ` key x.song.id`
+>> view.key 17:5 `for (i, x) in entries.enumerated()`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x.song.id` to tell the items apart: 17:39 `` -> ` key x.song.id`
+>> view.key 18:5 `for x in pairs`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   note: give `Pair` an `id` that stays the same when the rest changes, and write `key x.id`
+>> warning name.unused 18:9 `x`: nothing uses the name `x`
+>>   fix (certain): use `_` where a value isn't needed: 18:9 `x` -> `_`
+>> view.key 19:5 `for x in steps`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   note: give `Step` an `id` that stays the same when the rest changes, and write `key x.id`
+>> warning name.unused 19:9 `x`: nothing uses the name `x`
+>>   fix (certain): use `_` where a value isn't needed: 19:9 `x` -> `_`
+>> view.key 20:5 `for x in parts`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x.1.id` to tell the items apart: 20:19 `` -> ` key x.1.id`
+>> view.key 21:5 `for x in kinds`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 21:19 `` -> ` key x`
+>> view.key 22:5 `for x in days`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 22:18 `` -> ` key x`
+>> view.key 23:5 `for x in shares`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   note: write `key` and something that is different for each item

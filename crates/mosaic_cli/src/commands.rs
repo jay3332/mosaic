@@ -3,6 +3,7 @@
 
 mod about;
 mod agents;
+mod audit;
 mod bind;
 mod build;
 mod check;
@@ -292,6 +293,29 @@ pub const COMMANDS: &[Command] = &[
         run: prove::prove,
     },
     Command {
+        name: "audit",
+        about: "Says for each criterion of WCAG what is wrong, what holds and what a person has to look at",
+        details: "The compiler decides some criteria. Others are tried in the running program: as it starts and at the end of each test, \
+                  wide and narrow, light and dark, with large text and with the Tab key. For the rest it asks. In a package it writes \
+                  `audit.md`, where people answer the questions, and `audit.json` for programs. An answer counts until what it is about \
+                  changes. `[standards]` in `mosaic.toml` says which version of WCAG is meant, or it is 2.2 AA.",
+        arguments: &[Argument {
+            name: "path",
+            about: "A package or a file. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: false,
+        }],
+        options: &[Opt {
+            name: "complete",
+            letter: None,
+            about: "Ends with 1 while questions are open, for a check before a release",
+            value: None,
+        }],
+        example: "mosaic audit examples/mail",
+        run: audit::audit,
+    },
+    Command {
         name: "states",
         about: "Lists the states that a component can be in, and what leads from one to another",
         details: "They are found without running the program, so these are all that there are, or the answer says where there may be \
@@ -367,6 +391,8 @@ pub const COMMANDS: &[Command] = &[
                   error if that is somewhere else. When standard output isn't a terminal, only the first picture is written, as text.\n\n\
                   While it runs, `mosaic tree`, `render`, `try` and `state` can look at it and use it, and `mosaic apps` lists all that run. \
                   Only programs of the same user can. With `--hidden`, nobody else sees it.\n\n\
+                  A program for the command line, whose `app` has `run`, runs once and right here: `mosaic run lines.mos -- --most 20`. What \
+                  stands after `--` is for the program, and the command ends with its code. Paths of files begin in the current folder then.\n\n\
                   It keeps its files and what it has stored apart from those of the finished program, and from those of the same program \
                   in another folder: in `mosaic/run` where the system keeps the data of programs, or in the folder that `MOSAIC_DATA` names.",
         arguments: &[seeing::WHAT],

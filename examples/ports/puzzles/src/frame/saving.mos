@@ -2,7 +2,7 @@
 //! here, and the ones from here open there.
 
 import frame.midend.{Midend, MoveKind, Turn, opened}
-import frame.puzzle.{Params, Puzzle}
+import frame.puzzle.{Puzzle}
 import frame.random.{bytes_of, hash}
 import frame.reading.{number_in}
 
@@ -150,7 +150,7 @@ func parsed(text: string, game: string) -> Result<Saved, SaveError> {
 }
 
 /// The game with all its moves as a file.
-export func save_text<P: Params, S: Puzzle<P, U>, U>(game: Midend<P, S, U>) -> string {
+export func save_text<S: Puzzle>(game: Midend<S>) -> string {
   var out = ""
   let add = (key: string, value: string) => "${key.pad_end(8)}:${value.to_bytes().count}:$value\n"
   out += add("SAVEFILE", magic)
@@ -180,21 +180,21 @@ export func save_text<P: Params, S: Puzzle<P, U>, U>(game: Midend<P, S, U>) -> s
 }
 
 /// The game in a file, with every position on the way. Nothing is taken from a file with a mistake.
-export func game_from<P: Params, S: Puzzle<P, U>, U>(text: string) -> Result<Midend<P, S, U>, SaveError> {
+export func game_from<S: Puzzle>(text: string) -> Result<Midend<S>, SaveError> {
   let saved = parsed(text, S.about().name)?
   let long = saved.params else { return .error(.no_params) }
-  let params = P.standard().decoded(long)
+  let params = S.Params.standard().decoded(long)
   // The original also asks whether a puzzle can be made with them. But a game that came from a
   // description has to open again, and `new_game` asks.
   if params.fault(false) != none { return .error(.bad_params) }
   let short = saved.current else { return .error(.no_current) }
-  let current = P.standard().decoded(short)
+  let current = S.Params.standard().decoded(short)
   if current.fault(false) != none { return .error(.bad_current) }
   let desc = saved.desc else { return .error(.no_desc) }
   if S.desc_fault(current, desc) != none { return .error(.bad_desc) }
   if saved.position < 1 || saved.position > saved.count { return .error(.bad_position) }
 
-  var game: Midend<P, S, U> = opened(params, current, desc)
+  var game: Midend<S> = opened(params, current, desc)
   var position = game.position
   for (kind, move) in saved.moves {
     if kind == .restart {

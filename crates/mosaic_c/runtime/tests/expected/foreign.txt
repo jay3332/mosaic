@@ -1,0 +1,11 @@
+changed 1 change a
+later
+changed 2 change a
+changed 0 - a
+closed with "kept"
+closed with 2
+closed with "taken"
+sum 18
+found 0, 0 open
+found 1, 1 open
+closed with "held"

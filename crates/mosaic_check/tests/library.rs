@@ -103,7 +103,7 @@ fn choices(program: &mut Program, param: &GenericParam) -> Vec<TyId> {
         .iter()
         .map(|(id, _)| name(program, *id))
         .collect();
-    if bounds.iter().any(|b| b == "Summable") {
+    if bounds.iter().any(|b| b == "Summable" || b == "Quantity") {
         return vec![TypeTable::INT, TypeTable::PX, TypeTable::FLOAT];
     }
     if bounds.iter().any(|b| b == "Binary") {
@@ -215,10 +215,12 @@ fn generic_functions_with_several_types() {
         .filter(|id| {
             let f = &program.funcs[*id];
             // Closures are only made by the code around them, and functions of traits by `extend`. The checker puts
-            // what is in the files in the place of those that read some.
-            let reads_files = matches!(&f.body, FuncBody::Intrinsic(name) if matches!(name.as_str(), "files" | "found"));
+            // what is in the files in the place of those that read some. `cli.parse` only takes what a command line can say,
+            // which the golden tests try.
+            let reads_files = matches!(&f.body, FuncBody::Intrinsic(name) if matches!(name.as_str(), "files" | "found" | "shape_of"));
             let has_code = !matches!(f.body, FuncBody::None)
                 && !reads_files
+                && f.name != "parse"
                 && !f.name.as_str().contains("lambda");
             !f.generics.is_empty() && f.captures == 0 && has_code
         })
@@ -297,10 +299,10 @@ fn names_that_other_packages_miss() {
     );
 }
 
-/// Something that can't be made is wrong once it is used. Until then, a program that needs all type arguments, such as the one of `sorted` in a
-/// constant, is checked as if it weren't there, whether it belongs to the program or to a package that this uses.
+/// What a package gives to `int` counts in a program that uses the package, also for a value of a refinement type: `twice(stars)` is that of
+/// an `int`, because `step` could make a value that is no `Stars`.
 #[test]
-fn what_nobody_uses_may_be_impossible() {
+fn a_package_gives_functions_to_a_type() {
     let better = "export type Stars = int where self >= 0 && self <= 5\n\
                   trait Steps { mutating func step() }\n\
                   extend int: Steps { mutating func step() { self += 1 } }\n\
@@ -352,12 +354,9 @@ fn what_nobody_uses_may_be_impossible() {
     );
     assert_eq!(
         errors(import.to_owned() + &program("charts.Better()")),
-        ["generic.missing in charts/charts.mos"]
+        nothing
     );
-    assert_eq!(
-        errors(of_its_own.clone() + &program("Better()")),
-        ["generic.missing in main/main.mos"]
-    );
+    assert_eq!(errors(of_its_own.clone() + &program("Better()")), nothing);
 }
 
 /// A default of a package is right there, and wrong for who decodes a text into its type outside of `pixel`.

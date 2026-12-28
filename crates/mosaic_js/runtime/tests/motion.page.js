@@ -414,7 +414,7 @@ test('shared: a view moves between places with the same name', () => {
     o = p;
     const place = (left, size) => b => {
       const n = b._n = m.template(`<i style="position:absolute;left:${left}px;top:0;width:${size}px;height:${size}px"></i>`)();
-      m.gone(b, m.shareView(n, 'photo', slow));
+      m.undo(b, m.shareView(n, 'photo', slow));
     }, r = m.spot(o, undefined, o._n, [place(0, 50), place(200, 100)]);
     m.choose(r, 0, 0), o._u = d => m.choose(r, where, d);
   }), box = () => { const r = stage.querySelector('i').getBoundingClientRect(); return [r.x, r.width] };
@@ -428,7 +428,7 @@ const photos = (names, more) => {
     o = p;
     const place = left => b => {
       const n = b._n = m.template(`<i style="position:absolute;left:${left}px;top:0;width:50px;height:50px"></i>`)(), name = shows[left / 100];
-      more?.(n), m.gone(b, m.shareView(n, name, slow));
+      more?.(n), m.undo(b, m.shareView(n, name, slow));
     }, at = [o._n.firstChild, o._n.lastChild].map((at, i) => m.spot(o, at, undefined, [place(i * 100), place(i * 100), place(i * 100)]));
     (o._u = d => at.forEach((r, i) => m.choose(r, shows[i] === undefined ? 9 : names.indexOf(shows[i]), d)))(-1);
   });
@@ -452,7 +452,7 @@ test('shared: neither of the two enters or exits', async () => {
 });
 test('shared: a new name for a view that stays', async () => {
   let o, name = 's', stop;
-  page('<i style="display:block"></i>', p => { o = p, m.gone(o, () => stop()), stop = m.shareView(o._n, name, slow), o._u = () => { stop(), stop = m.shareView(o._n, name, slow) } });
+  page('<i style="display:block"></i>', p => { o = p, m.undo(o, () => stop()), stop = m.shareView(o._n, name, slow), o._u = () => { stop(), stop = m.shareView(o._n, name, slow) } });
   await frames(), turn(() => { name = 't', mark(o, 1) }), same([document.getAnimations().length, [...m.shared._live.values()]], [0, ['t']]);
 });
 test('from right to left: a view that stays on the screen does not seem to move', () => {
@@ -478,9 +478,9 @@ test('motions and transitions that the program computes', () => {
   const both = { ...slow, _parts: [slow, slow, slow, { ...slow, _ms: 100 }] }, view = document.body.appendChild(document.createElement('i'));
   same(m.playParts(view, { opacity: 0, transform: 'scale(.5)' }, {}, both, {}).map(a => [['transform', 'opacity'].filter(name => name in a.effect.getKeyframes()[0]).join(), a.effect.getTiming().duration]), [['transform', 1000], ['opacity', 100]]);
   same(m.playParts(view, { opacity: 0, transform: 'scale(.5)' }, {}, slow, {}).length, 1), view.remove();
-  const t = m.transitionOf({ $opacity: 0, $scale: .9, $offset_x: 4, $offset_y: 0, $rotate: 0, $motion: undefined, $delay: 50, $collapse: false, $with_parent: true }, slow);
+  const t = m.transitionOf({ $opacity: 0, $scale: .9, $offset_x: { $length: 4, $part: .5 }, $offset_y: { $length: 0, $part: 0 }, $rotate: 0, $motion: undefined, $delay: 50, $collapse: false, $with_parent: true }, slow);
   same([t._look.opacity, t._motion._wait, t._collapse], [0, 50, false]);
   const el = document.body.appendChild(document.createElement('i'));
-  el.style.display = 'block', el.animate([t._look, {}], 1000).pause(), same(getComputedStyle(el).transform, 'matrix(0.9, 0, 0, 0.9, 4, 0)');
-  el.style.cssText = 'opacity:.5;--fade:.5', el.animate([m.transitionOf({ ...t, $opacity: .5, $scale: 1, $offset_x: 0, $offset_y: 0, $rotate: 0, $delay: 0 }, slow)._look, {}], 1000).pause(), same(getComputedStyle(el).opacity, '0.25'), el.remove();
+  el.style.cssText = 'display:block;width:20px', el.animate([t._look, {}], 1000).pause(), same(getComputedStyle(el).transform, 'matrix(0.9, 0, 0, 0.9, 14, 0)');
+  el.style.cssText = 'opacity:.5;--fade:.5', el.animate([m.transitionOf({ ...t, $opacity: .5, $scale: 1, $offset_x: { $length: 0, $part: 0 }, $rotate: 0, $delay: 0 }, slow)._look, {}], 1000).pause(), same(getComputedStyle(el).opacity, '0.25'), el.remove();
 });

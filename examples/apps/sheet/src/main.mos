@@ -72,7 +72,9 @@ export component Main {
     height: .fill,
     on key(k) {
       if k.shortcut("z") {
-        if k.modifiers.shift { sheet.redo() } else { sheet.undo() }
+        sheet.undo()
+      } else if k.shortcut("z", shift: true) {
+        sheet.redo()
       } else if k.shortcut("c") {
         clipboard.write_text(sheet.text(area))
       } else if k.shortcut("x") {

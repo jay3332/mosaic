@@ -82,6 +82,7 @@ So values go down, and events go up. The state is in one place, here in `App`, a
 - An event is called like a function: `toggle()`.
 - The parent has to say what happens on each event, otherwise `mosaic check` complains. For one that may be ignored, write `event remove?()`. Then `if remove != none { … }` shows something only where somebody listens, such as the button with the bin.
 - An event can have values with it: `event rename(title: string)`. The parent gets them as `on rename(title) => …`. When it doesn't need one, it writes `_`.
+- A component between the two only passes an event on, and there the name is enough: `BookRow(book: book, on toggle, on remove)` calls the events `toggle` and `remove` of the component where it stands.
 
 ## Changing something for the parent
 
@@ -153,7 +154,9 @@ export component App {
 
 ![A frame with the title "On my table", a button on the right, and two lines of text](panel.png)
 
-`children` is the name that braces fill. Any other property of the kind `View`, like `actions`, is given as an argument. If nobody gives one, nothing is there.
+`children` is the name that braces fill. Any other property of the kind `View`, like `actions`, is given as an argument. Several views stand in braces there, too: `actions: { EditButton() DeleteButton() }`. If nobody gives one, nothing is there.
+
+A component of one's own can also be a part of a text. Its view is a `Span` then, `component Term { property word: string; Span(word, underline: true) }`, and it stands among the strings: `Text { "Read the "; Term("terms") }`. A frame around such words has a property `children: TextPart` and shows it in a `Text`.
 
 The button is written in `App`, so its handler changes the state of `App`, although `Panel` decides where the button stands.
 

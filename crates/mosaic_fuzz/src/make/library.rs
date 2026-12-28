@@ -58,7 +58,7 @@ impl Gen {
         ]);
         match way {
             0 => {
-                let ty = self.matching_type(Self::is_equatable);
+                let ty = self.matching_open(Self::is_equatable);
                 let mut a = self.fixed_of(&ty, d);
                 let b = self.expr(&ty, d);
                 // On its own, `Convert` has the type below, and the two still have one in common
@@ -75,7 +75,7 @@ impl Gen {
             }
             1 => {
                 let ty =
-                    self.matching_type(|g, t| g.is_comparable(t) && !matches!(t, Type::Float32));
+                    self.matching_open(|g, t| g.is_comparable(t) && !matches!(t, Type::Float32));
                 let a = self.fixed_of(&ty, d);
                 let b = self.expr(&ty, d);
                 let b = if matches!(super::own::own(&b), super::own::Own::Not) {
@@ -338,12 +338,22 @@ impl Gen {
             return Some(if self.chance(30) {
                 Expr::new(Kind::Not(boxed(a)), ty)
             } else if self.chance(50) {
-                let by = if self.chance(90) {
-                    self.rng.range(0, i64::from(kind.bits()) - 1)
+                let op = *self.rng.pick(&[Op::Shl, Op::Shr]);
+                let by = Expr::int(self.rng.range(0, i64::from(kind.bits()) - 1));
+                // A literal that is too large is an error, so only what is computed can be.
+                let computed = if self.chance(10) {
+                    let by = self.fixed_of(&INT, d);
+                    let some = Expr::int(*self.rng.pick(&[7, 15, 31, 63]));
+                    Some(Expr::binary(Op::And, by, some))
                 } else {
-                    self.rng.range(-1, 70)
+                    None
                 };
-                Expr::binary(*self.rng.pick(&[Op::Shl, Op::Shr]), a, Expr::int(by))
+                match computed {
+                    Some(computed) if !crate::walk::is_alone(&computed) => {
+                        Expr::binary(op, a, computed)
+                    }
+                    _ => Expr::binary(op, a, by),
+                }
             } else {
                 let b = self.fixed_of(&ty, d);
                 Expr::binary(*self.rng.pick(&[Op::And, Op::Or, Op::Xor]), a, b)
@@ -745,7 +755,7 @@ impl Gen {
                     parts.push(Piece::Text(text));
                 }
             }
-            let ty = self.matching_type(Self::is_describable);
+            let ty = self.matching_open(Self::is_describable);
             let value = self.alone_of(&ty, d);
             parts.push(Piece::Value(value));
         }
@@ -875,8 +885,10 @@ impl Gen {
                     let of = self.matching_type(Self::is_codable);
                     let value = self.alone_of(&of, d);
                     let mut e = self.static_call(None, "json.encode", vec![value], ty);
+                    // In a page, a field with one line leaves line breaks out.
                     if let Kind::LibraryStatic { args, .. } = &mut e.kind
                         && self.chance(20)
+                        && self.set.measures
                     {
                         args.push(LibArg {
                             label: Some("pretty"),

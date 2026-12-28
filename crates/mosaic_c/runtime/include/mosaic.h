@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 20 // changes whenever something here changes
+#define MOS_INTERFACE 25 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -104,8 +104,11 @@ MOS_OPTIONAL(mos_opt_motion, mos_motion);
 typedef struct mos_motions { mos_opt_motion all, place, size, color, opacity; } mos_motions; // `Motions`; a part without one has that for `all`
 MOS_OPTIONAL(mos_opt_motions, mos_motions);
 
+typedef struct mos_offset { double length, part; } mos_offset; // `Offset`; the part is one of the view's own size
 typedef struct mos_transition {
-  double opacity, offset_x, offset_y, scale, rotate;
+  double opacity;
+  mos_offset offset_x, offset_y;
+  double scale, rotate;
   bool collapse;
   mos_opt_motions motion; // parts without one, when there is none for `all`, have that of the theme
   double delay;
@@ -148,7 +151,7 @@ enum {
   MOS_KEY_LEFT, MOS_KEY_RIGHT, MOS_KEY_HOME, MOS_KEY_END, MOS_KEY_PAGE_UP, MOS_KEY_PAGE_DOWN, MOS_KEY_INSERT, MOS_KEY_MENU, MOS_KEY_F1,
   MOS_KEY_OTHER = MOS_KEY_F1 + 12,
 };
-typedef struct mos_scroll_position { mos_point offset; mos_size viewport, content; } mos_scroll_position;
+typedef struct mos_scroll_position { mos_point offset; mos_size viewport, content; uint8_t goal; mos_str name; uint8_t align; } mos_scroll_position;
 typedef struct mos_drop_item {
   uint8_t tag; // MOS_DROP_…
   union { mos_str text; struct { mos_str name; mos_bytes data; } file; } as;
@@ -303,6 +306,9 @@ typedef struct mos_paths_data *mos_path_commands; // MOS_LIST(…, mos_path_comm
 typedef struct mos_path_command { uint8_t tag; mos_point points[3]; } mos_path_command; // move, line, quad, cubic, close
 typedef struct mos_doubles_data *mos_doubles; // List<px>
 typedef struct mos_stroke { double width; mos_color color; uint8_t cap, join; mos_doubles dash; double dash_offset; } mos_stroke;
+MOS_OPTIONAL(mos_opt_rect, mos_rect);
+typedef struct mos_sprites_data *mos_sprites; // MOS_LIST(…, mos_sprite, …)
+typedef struct mos_sprite { mos_rect rect; mos_opt_rect part; bool mirrored; double rotate, opacity; mos_color tint; } mos_sprite;
 void mos_canvas_fill_rect(mos_canvas *c, const mos_rect *rect, const mos_paint *paint, double radius);
 void mos_canvas_stroke_rect(mos_canvas *c, const mos_rect *rect, const mos_stroke *stroke, double radius);
 void mos_canvas_fill_circle(mos_canvas *c, mos_point center, double radius, const mos_paint *paint);
@@ -314,6 +320,7 @@ void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_str
 void mos_canvas_text(mos_canvas *c, mos_str text, mos_point at, const mos_font *font, mos_color color, uint32_t align);
 double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font);
 void mos_canvas_image(mos_canvas *c, mos_image image, const mos_rect *rect);
+void mos_canvas_sprites(mos_canvas *c, mos_image sheet, mos_sprites list, bool smooth); // the list is only lent
 // `pixel`: all of a drawing, or of an effect, is what a function says. A graphics card runs the shader, and otherwise the library calls `color`,
 // also after `paint` and on several threads at once.
 typedef struct mos_sight mos_sight; // what is behind the drawing, and the pictures that it reads
@@ -375,6 +382,14 @@ mos_str mos_system_platform(void);
 mos_str mos_system_language(void);
 void mos_print(mos_str line);
 
+// The command line: the intrinsics of std/core/cli.mos. Only programs of mos_main_line have one. For others there are no arguments and no input, and
+// what they write goes where mos_print goes.
+mos_strs mos_cli_given(void);                // the name that the program was called by, and its arguments
+bool mos_cli_fact(uint8_t about);
+void mos_cli_put(mos_str text, bool is_complaint);
+void mos_cli_chunk(mos_op *op);              // result: mos_str, null is the end
+void mos_cli_finish(int32_t code);           // ends the program when the turn is over
+
 // Texts in the language of somebody: the intrinsics of std/core/locale.mos and dates.mos. `languages` is a text of the program with the tables
 // that its functions read, as `Languages::read` of mosaic_locale takes it. A static text, which these functions keep.
 mos_str mos_locale_here(mos_str languages); // the tag of the locale that somebody has set in the system
@@ -386,6 +401,7 @@ int32_t mos_locale_first_weekday(mos_str tag, mos_str languages);
 bool mos_locale_is_weekend(int32_t weekday, mos_str tag, mos_str languages);
 mos_str mos_decimal(double value, int32_t digits);
 int32_t mos_money_digits(mos_str currency);
+double mos_zone_offset(mos_str zone, double at); // ms, as mos_clock_utc_offset for a place such as `Europe/Vienna`. NAN if the system doesn't know it
 mos_str mos_number_text(mos_str number, mos_str tag, mos_str languages);
 mos_str mos_percent_text(mos_str part, mos_str tag, mos_str languages);
 mos_str mos_compact_text(mos_str number, mos_str tag, mos_str languages);
@@ -443,9 +459,11 @@ typedef struct mos_work {
   void (*done)(struct mos_work *work, mos_op *op); // here, later: ends the block, and calls mos_finished unless `op` is null: then nobody waits any more
   const uint64_t *lines;                           // works with the same number never run at the same time, but in the order in which they were started
   uint32_t line_count;
+  void (*cancel)(struct mos_work *work); // or null: here, when nobody waits any more while `run` runs, which should end soon then. If it hasn't begun, it never does
 } mos_work;
 void mos_work_start(mos_op *op, mos_work *work);
-void mos_work_wait(uint64_t line); // until none of those that were started has this number
+void mos_background_start(mos_op *op, mos_work *work); // for work of the program itself: as many at once as there are processors but one, in their order
+void mos_work_wait(uint64_t line); // until none of those that were started has this number, or any number for 0
 void mos_work_post(mos_work *work); // from every thread: only calls `done` here later, with null for `op`
 
 // Unicode, for text that isn't ASCII ------------------------------------------------------------------------------------
@@ -511,6 +529,8 @@ typedef struct mos_app {
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.
 int mos_main(const mos_app *app, int argc, char **argv);
+// The same for a program for the command line: `app { run = main }`. Its only window is never seen, and has no root node.
+int mos_main_line(const mos_app *app, int argc, char **argv);
 
 // Says why the program stops, with a code of appendix E of the specification, and ends it. `file` is null when the place isn't known.
 MOS_NORETURN void mos_stopped(const char *code, const char *message, size_t bytes, const char *file, uint32_t line, uint32_t turn);
@@ -529,6 +549,8 @@ typedef struct mos_surroundings {
   bool can_hover; // the main pointer is no finger
   int32_t fonts; // how often the fonts have changed, and with them the sizes of texts
   uint8_t storage_problem; // why the last mos_storage_set or mos_storage_remove didn't work, as `StorageProblem?`: 0 no room, 1 not allowed, or MOS_NO_CASE
+  bool visible; // the window isn't minimized, and in no tab or program in the background
+  bool active; // and it has the keyboard
 } mos_surroundings;
 
 void mos_start(const mos_app *app);                    // before anything else

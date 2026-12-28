@@ -64,6 +64,8 @@ MOS_TYPE(Todo)                       // Todo_type
 MOS_LIST(List_Todo, Todo, Todo_type) // List_Todo, a pointer
 ```
 
+**With `MOS_THREADS`** a block can be known to several threads. `mos_mark(block)`, before another thread gets it, sets the highest bit of its count. From then on everybody counts it with atomics, `mos_is_only` is false for good, and so every change copies. What a marked block reaches is marked or static. So code asks `mos_is_only(block)` and never `owners == 1`, and whoever gives up an owner has to be ready to be the last one. The last call of a thread is `mos_thread_ends()`.
+
 ## 3. Values
 
 | Mosaic | C |
@@ -136,6 +138,10 @@ mos_changed(&self->inst, APP_XS, …);
 A pointer into a block is only valid until the next thing that can change or drop the variable. `xs[i].text += "a"` is `mos_str_append(&List_Row_change(&xs, i, at)->text, s_a)`: with one owner nothing is copied.
 
 **In loops** that only change elements, take the pointer and the count out: `int32_t *items = List_int_own(&row); uint32_t count = row->head.count;` and `items[mos_index(j, count, at)]`. This is most of what separates tight loops from C (section 13), and compilers can't do it themselves, because a store through the pointer could change the header.
+
+**Where all positions are known before a counted loop**, one check stands before it, and the loop is there twice: `if (mos_span_within(…, count)) { … at[mos_sure_index(…)] … } else { … at[mos_index(…)] … }`. A `mos_span` is the smallest and the largest value that a number can have in the loop, worked out from the ends of the loops around it. The second loop stops where the program says it, with everything that it did before. Programs for development and with `--optimize size` have only the second one.
+
+**A part that is only read** is no list: `mos_cut row = mos_cut_of(cells->head.count, a, b);`, then `cells->at + row.from` and `row.count`, or `MOS_EACH_OF(double, x, cells->at + row.from, row.count)`. The list has to keep an owner and may not change meanwhile.
 
 ## 6. Maps and sets
 
@@ -232,7 +238,7 @@ if (branch != self->if_9) {
 
 **The `exit` of what leaves** is computed once more right before it goes, because what a handler has just changed may say how. `X_leave(f)`, the member `leave` of the `mos_kind`, sets every slot with an `exit` in the frame again, whether something has changed or not, in the order of the tree: `Row_if_9_leave(self)` for a branch, `mos_each_leave` for a `for`, `mos_frame_leave` for the instance of a component and for what a slot shows. The code above calls it, and `mos_each_update`, `mos_lazy_update` and `mos_slot_change` do so for all that go, before the first of them is removed. A `let` has the value of its function there, not its field, which is as old as the last update. A program that computes no `exit` has none of this.
 
-A value bound by `if let` or a pattern is a cell of its own, because handlers in the branch read it. `on disappear` of nodes in a branch runs in its remove function, after its contents are gone, and only `if (mos_appeared(&self->wait_12))`: a node that never had a layout gets neither `appear` nor `disappear`. `mos_appear` fills that cell when the node is made.
+A value bound by `if let` or a pattern is a cell of its own, because handlers in the branch read it. The remove function of a branch says that `on disappear` of its nodes has to run, after its contents are gone: `if (mos_appeared(&self->wait_12)) mos_ending(f, App_12_disappear);`, because a node that never had a layout gets neither `appear` nor `disappear`. `mos_appear` fills that cell when the node is made.
 
 ### `for`
 
@@ -263,11 +269,11 @@ Events are a table of functions: `static const Row_events App_66_on = {App_66_to
 
 ### Services, contexts, the window
 
-A service is an instance without nodes, made at first use (`todos_use`), and a `mos_source`. When it is complete, `todos_use` ends with `mos_global_add`: only then it takes its place in the tree, after the services that it uses and before the windows. The checker makes sure that no service needs itself to be made. Where it can't know, as with those that a test gives, `todos_use` notes that it has started, and stops the program with `service.cycle` when it is called again. Its kind has `tell` (some cells may have changed) and `spread` (which really did, after computing). A consumer keeps the frame, has a `mos_link`, and a table that says which of its bits each cell of the source means. Provided values are found with `mos_provided(up, pos, id)`, through `provided` of the kinds above; facts of the window with `mos_around_of`, which gives an owner: `X_drop` ends it with `mos_around_drop`. `tests/views.c` has a context that depends on another.
+A service is an instance without nodes, made at first use (`todos_use`), and a `mos_source`. When it is complete, `todos_use` ends with `mos_global_add`: only then it takes its place in the tree, after the services that it uses and before the windows. The checker makes sure that no service needs itself to be made. Where it can't know, as with those that a test gives, `todos_use` notes that it has started, and stops the program with `service.cycle` when it is called again. Its kind has `tell` (some cells may have changed) and `spread` (which really did, after computing). A consumer keeps the frame, has a `mos_link`, and a table that says which of its bits each cell of the source means. Provided values are found with `mos_provided(up, pos, id)`, through `provided` of the kinds above; facts of the window with `mos_around_of`, which gives an owner: `X_drop` ends it with `mos_around_drop`. A service that asks for `window.visible` or `window.active` follows `mos_around_everywhere()` instead, where they are true if they are for any window. `tests/views.c` has a context that depends on another.
 
 ### Taking away
 
-`mos_frame_remove(f, nodes)` does everything in the order of the specification: contents, tasks, `on disappear`, `defer`s of `mount`. A frame that never had a layout gets none of the last two. Its cells stay until nothing refers to the frame any more. So handlers and tasks that are running may still use `self`, also after they removed it. Only what goes to nodes must stop, because numbers of nodes are used again: `mos_set_…` stands only in `show`, which doesn't run any more, and `focus.to` and `claim` have functions that look (section 11).
+`mos_frame_remove(f, nodes)` takes a frame away with its contents, and runs no code of the program. What the program does then waits for the next round of `mos_settle`, which begins with `mos_end_removed`: for each frame, in the order of removal, tasks, `on disappear`, `defer`s of `mount`. A frame that never had a layout gets none of the last two. `undress` of a `mos_kind` runs at once: it tells the use of a component that the root which it dressed is gone. Its cells stay until nothing refers to the frame any more. So handlers and tasks that are running may still use `self`, also after they removed it. Only what goes to nodes must stop, because numbers of nodes are used again: `mos_set_…` stands only in `show`, which doesn't run any more, and `focus.to` and `claim` have functions that look (section 11).
 
 **Circles.** A function or view in a cell can keep the frame that has the cell: `state undo = () => {}` … `undo = () => count += 1`. Such frames would never be freed, so the runtime looks for them, if their kinds have a `visit`. Which need one is described at "Circles" in `inst.h`; few programs have any.
 
@@ -311,7 +317,8 @@ static mos_task *load(mos_str url, mos_str *out) {
 - `spawn f()` as a value is a `mos_handle`, with `mos_handle_wait` to await it.
 - `clock.sleep(ms)` is `mos_sleep`. Platform services: `mos_task *op = mos_op_new(&kind); mos_files_read(op, path);` with `MOS_OP_KIND(mos_file_text, drop)`.
 - `xs.map_async(change, at_once: n)` is `mos_map_async`, and `first(a, b)` of `std.tasks` is `mos_first`.
-- `in_background(work)` is `mos_background(&kind, fn)`: a task that waits for a timer without time, and then calls the function value, so it runs in a turn of its own. The value has everything that it reads. In tests it is `mos_test_work(owner, &kind, fn)`, which asks the `TestClock` around the owner how long works take. An `async computed` that only computes has a `mos_late` beside its `mos_run`: `mos_may_go_on` says whether a run that is outdated goes on (`mosaic/work.h`).
+- `in_background(work)` is `mos_background_apart(&kind, fn, mark)` where the generator finds that the work can be on another thread: only data and handles of C go in and come out, and it reaches no `image`, no function of Rust and nothing of the window (`mosaic_c/src/background.rs`). `mark` marks what the function has captured (`T_mark`, one block after the other and not inside of each other), and then the library runs it on a thread (`mos_background_start`). One that can call C has lines, as an async function of C has: `mos_mark_calls` gives it one for the handles that it makes, and `mos_mark_foreign` adds that of a handle that it gets. What it prints and its stop are kept until it arrives. `print` is `mos_say` in such programs. The driver compiles the program and the core with `MOS_THREADS`; without it, as with the compiler of Visual C++, this is the same as the next one.
+- All other works are `mos_background(&kind, fn)`: a task that waits for a timer without time, and then calls the function value, so it runs in a turn of its own. The value has everything that it reads. In tests it is `mos_test_work(owner, &kind, fn)`, which asks the `TestClock` around the owner how long works take. An `async computed` that only computes has a `mos_late` beside its `mos_run`: `mos_may_go_on` says whether a run that is outdated goes on (`mosaic/work.h`).
 
 **`watch`** is one function for all of a component, `watch(inst)`. For each, in source order, it compares with the value seen last (exactly, section 3), stores the new one, calls `mos_due(at)`, which stops a program that never settles, and runs the block; true when one ran. Blocks that wait have a `mos_run`: `mos_run_stop` before, `mos_run_go` after the call. The new value is stored before `mos_run_stop`, because `defer`s of the block that is cancelled can change cells. **`async computed`** is the same in `fetch`, with `mos_due_load(at)` and a `told` that stores the result, and also clears the cell for `reload()` before anything else. **`mount`** starts in `mounted`, in source order; with `defer`s in its outermost block it ends with `return mos_rest(task, state);`, and they run in `cancel`. **`on appear`** is `mos_appear`, when the node is made. **`self.width`** needs `mos_node_watch_size(root, self, width, height)`, which says what of the two the component uses, and `resized`; until then the size is unknown, and what depends on it doesn't exist.
 
@@ -429,7 +436,13 @@ static mos_task *store_take(mos_foreign s, mos_at at) {
 
 Calls with the same handle run one after the other. A function that isn't async, and the end of a handle, wait for them in `mos_foreign_get`. A text that a library gives is copied on its thread, because the library may change it as soon as something else runs. When nobody waits any more, `done` closes the handles that came and checks nothing. In JavaScript the function starts at once in `mos_js_start`, and the engine calls `done` when the promise has a value.
 
+If a handle of the call, or one above it, has a function for `cancel:` (`mos_foreign_with`), the call knows it from `mos_foreign_lend` on. `mos_op_dropped` calls it on the thread of the program while `run` goes on, under the lock that also ends calls. If `run` hasn't begun, it never does: `done` finds the block as it was at the start, so what the function gives has to be zero there.
+
+**What C keeps.** `mos_foreign_hold_str`, `_list` and `_callback` make a handle one more owner of a value. It lets go after it was closed.
+
 **Function values** go to Rust and JavaScript as a `mos_callback *`. The library can keep it, call it on every thread with packed arguments, and must end it. During the call that it was given to and on the thread of the program, it runs at once. Otherwise `mos_work_post` brings the arguments to the program, and it runs in a turn of its own; then it can't give a result, and the program stops with `extern.callback` if it should. `T_called` takes the arguments out of their bytes, checks them, and calls the function.
+
+C gets a function that is made in the file for its library, which has the parameters that the header wants, and a number as the `void *`: `mos_callback_for_c` and `mos_callback_number`. That function lists its arguments as `mos_from_c` and calls `mos_callback_from_c`. During the call, and on the thread of the program, the function value runs at once. Otherwise the arguments are packed, and it runs in a turn of its own. The number of one that is gone is found nowhere: then nothing happens if C has kept it, and otherwise the program stops. `mos_callback_over` ends the call. If other threads have called something meanwhile, it waits for their news first.
 
 ## 16. Tests and libraries
 

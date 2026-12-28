@@ -53,10 +53,11 @@ enum { MOSAIC_SHIFT = 1, MOSAIC_CONTROL = 2, MOSAIC_ALT = 4, MOSAIC_META = 8 }; 
 bool mosaic_pointer(mosaic_view *view, int action, float x, float y, int kind, int id, int button, int modifiers);
 bool mosaic_scroll(mosaic_view *view, float x, float y, float right, float down, int modifiers);
 // `key` is a character or one of enter, tab, space, escape, backspace, delete, up, down, left, right, home, end, page_up, page_down. The modifiers can
-// stand before it, as in "control+shift+z". A key that nothing used doesn't type its character: that is what mosaic_type is for.
+// stand before it, as in "control+shift+z". It goes down and up. A key that nothing used doesn't type its character: that is what mosaic_type is for.
 bool mosaic_key(mosaic_view *view, const char *key);
 bool mosaic_type(mosaic_view *view, const char *text);
-void mosaic_focus(mosaic_view *view, bool has_focus); // the window around it has got or lost the focus
+void mosaic_focus(mosaic_view *view, bool has_focus); // the window around it has got or lost the focus: `window.active`
+void mosaic_visible(mosaic_view *view, bool is_visible); // it can be seen again, or not, as in a window that is minimized: `window.visible`. Both are true at first
 
 // Lays out and paints, and says whether the picture is another one than before.
 bool mosaic_frame(mosaic_view *view);

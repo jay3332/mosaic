@@ -4,11 +4,12 @@ use std::sync::Arc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    Code, Expr, FuncBody, FuncId, GenericParam, GlobalId, Local, ThemeId, TokenId, Ty, TyId,
-    TypeTable,
+    Code, Const, ContextId, Expr, ExprKind, FuncBody, FuncId, GenericParam, GlobalId, Local,
+    ThemeId, TokenId, TraitId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
+use super::control::to_type;
 use super::{Body, Frame, LocalName, Ret, Want};
 use crate::checker::{Checker, GlobalInfo, GlobalState, Mention};
 use crate::decl::{DefaultOf, FuncInfo, ModuleId, Owner, Source, TypeParams};
@@ -52,7 +53,12 @@ impl<'a> Checker<'a> {
             }
             let ty = self.program.contexts[id].ty;
             let env = Env::module(place.module);
-            let (code, effects, _) = self.constant_code(&place.ast.default, Some(ty), env, None);
+            let Some(default) = &place.ast.default else {
+                let stop = stops_without(place.ast.name, ty);
+                self.program.contexts[id].default = Code::constant(stop);
+                continue;
+            };
+            let (code, effects, _) = self.constant_code(default, Some(ty), env, None);
             self.program.contexts[id].default = code;
             self.context_effects.push(effects);
         }
@@ -93,7 +99,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    pub(super) fn env_of(&self, func: FuncId, generics: Arc<[GenericParam]>) -> Env {
+    pub(crate) fn env_of(&self, func: FuncId, generics: Arc<[GenericParam]>) -> Env {
         let info = &self.funcs[func];
         Env {
             module: info.module,
@@ -106,10 +112,19 @@ impl<'a> Checker<'a> {
     }
 
     /// `Self` for the code of a function.
-    pub(super) fn this_of(&mut self, owner: Owner) -> Option<TyId> {
+    pub(crate) fn this_of(&mut self, owner: Owner) -> Option<TyId> {
         match owner {
             Owner::Extend(id) => Some(self.extends[id].ty),
             Owner::Trait(_) => Some(self.ty(Ty::SelfTy)),
+            _ => None,
+        }
+    }
+
+    /// The trait whose types the code of a function can name alone.
+    fn trait_of(&self, owner: Owner) -> Option<TraitId> {
+        match owner {
+            Owner::Extend(id) => self.extends[id].implements.as_ref().map(|(of, _)| *of),
+            Owner::Trait(of) => Some(of),
             _ => None,
         }
     }
@@ -135,6 +150,7 @@ impl<'a> Checker<'a> {
         let generics: Arc<[GenericParam]> = self.program.funcs[id].generics.clone().into();
         let env = self.env_of(id, generics);
         let this = self.this_of(owner);
+        let of = self.trait_of(owner);
         match source {
             Source::None | Source::Intrinsic | Source::Kernel(_) => {}
             Source::Version(kernel, code) => self.version_body(id, kernel, code),
@@ -142,6 +158,7 @@ impl<'a> Checker<'a> {
             Source::Value(value) => {
                 let ret = self.program.funcs[id].ret;
                 let mut body = Body::new(self, env, names, this);
+                body.scope.of = of;
                 body.func = Some(id);
                 body.enter(Ret::Known(ret), false);
                 if let Owner::Component(comp) = owner {
@@ -157,6 +174,7 @@ impl<'a> Checker<'a> {
                 };
                 let ret = self.program.funcs[id].ret;
                 let mut body = Body::new(self, env, names, this);
+                body.scope.of = of;
                 body.func = Some(id);
                 body.stating = body.c.stating_of(id);
                 body.enter(Ret::Known(ret), ast.is_async);
@@ -275,13 +293,36 @@ impl<'a> Checker<'a> {
         env: Env,
         this: Option<TyId>,
     ) -> (Code, Vec<Effect>, Vec<(Mention, Span)>) {
+        self.constant_with(env, this, |body| match ty {
+            Some(ty) => body.check(value, ty),
+            None => body.value(value, None),
+        })
+    }
+
+    /// The value that the app gives to a context.
+    pub fn context_of_app(
+        &mut self,
+        id: ContextId,
+        value: &'a ast::Expr,
+        name: Span,
+        env: Env,
+    ) -> (Code, Vec<Effect>) {
+        let ty = self.program.contexts[id].ty;
+        let (code, effects, _) =
+            self.constant_with(env, None, |body| body.context_value(value, ty, name));
+        (code, effects)
+    }
+
+    fn constant_with(
+        &mut self,
+        env: Env,
+        this: Option<TyId>,
+        make: impl FnOnce(&mut Body<'_, 'a>) -> Expr,
+    ) -> (Code, Vec<Effect>, Vec<(Mention, Span)>) {
         let mut body = Body::new(self, env, TypeParams::from([]), this);
         body.is_constant = true;
         body.enter(Ret::Nothing, false);
-        let expr = match ty {
-            Some(ty) => body.check(value, ty),
-            None => body.value(value, None),
-        };
+        let expr = make(&mut body);
         let frame = body.leave();
         let code = Code {
             locals: frame.locals,
@@ -330,4 +371,16 @@ impl<'a> Checker<'a> {
         func.ret = ret;
         id
     }
+}
+
+/// The value of a context that has none and that nothing provides. The checker reports it, so a program gets here only by a way that it can't see.
+fn stops_without(name: ast::Ident, ty: TyId) -> Expr {
+    let text = format!("nothing provides the context `{}`", name.name);
+    let text = Expr::new(
+        ExprKind::Const(Const::Str(Symbol::new(&text))),
+        TypeTable::STR,
+        name.span,
+    );
+    let stop = ExprKind::Panic(Box::new(text));
+    to_type(Expr::new(stop, TypeTable::NEVER, name.span), ty)
 }

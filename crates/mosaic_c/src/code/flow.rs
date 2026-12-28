@@ -4,7 +4,9 @@ use crate::maps::HashMap;
 
 use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{Expr, ExprKind, LocalId, Pattern, Place, PlaceRoot, PlaceStep, Stmt, StmtKind};
+use mosaic_ir::{
+    Expr, ExprKind, Iter, LocalId, Pattern, Place, PlaceRoot, PlaceStep, Program, Stmt, StmtKind,
+};
 
 /// Returns from the function, also with `?`.
 pub const RETURNS: u8 = 1;
@@ -16,25 +18,44 @@ pub const AWAITS: u8 = 4;
 pub const DEFERS: u8 = 8;
 
 /// The expressions that do one of these, by address, and how often each local is read.
-#[derive(Default)]
-pub struct Flow {
+pub struct Flow<'p> {
+    program: &'p Program,
     at: HashMap<*const Expr, u8>,
     now: u8,
     reads: Vec<u32>,
+    /// How many of these reads only look at the items of a list.
+    looks: Vec<u32>,
     /// Locals that get another value after their first one.
     changed: BitSet,
 }
 
-impl Flow {
+impl<'p> Flow<'p> {
     /// Looks at a body.
-    pub fn of(body: &Expr) -> Self {
-        let mut flow = Self::default();
+    pub fn of(program: &'p Program, body: &Expr) -> Self {
+        let mut flow = Self {
+            program,
+            at: HashMap::default(),
+            now: 0,
+            reads: Vec::new(),
+            looks: Vec::new(),
+            changed: BitSet::default(),
+        };
         flow.expr(body);
         flow
     }
     /// How often a local is read.
     pub fn reads(&self, id: LocalId) -> u32 {
         self.reads.get(id.index()).copied().unwrap_or(0)
+    }
+    /// How many of these reads only look at the items of a list: in a loop, or as [`super::parts::looked_at`] says.
+    pub fn looks(&self, id: LocalId) -> u32 {
+        self.looks.get(id.index()).copied().unwrap_or(0)
+    }
+    fn look(&mut self, id: LocalId) {
+        if id.index() >= self.looks.len() {
+            self.looks.resize(id.index() + 1, 0);
+        }
+        self.looks[id.index()] += 1;
     }
     /// Whether a local, or a part of it, changes after it was set.
     pub fn is_changed(&self, id: LocalId) -> bool {
@@ -58,7 +79,7 @@ impl Flow {
     }
 }
 
-impl Visitor for Flow {
+impl Visitor for Flow<'_> {
     fn local(&mut self, id: &LocalId) {
         if id.index() >= self.reads.len() {
             self.reads.resize(id.index() + 1, 0);
@@ -78,6 +99,9 @@ impl Visitor for Flow {
     fn pattern(&mut self, _: &Pattern) {}
     fn expr(&mut self, e: &Expr) {
         let before = std::mem::take(&mut self.now);
+        if let Some(id) = super::parts::looked_at(self.program, e) {
+            self.look(id);
+        }
         read::walk_expr(self, e);
         self.now |= match e.kind {
             ExprKind::Try { .. } => RETURNS,
@@ -91,6 +115,14 @@ impl Visitor for Flow {
     }
     fn stmt(&mut self, s: &Stmt) {
         let before = std::mem::take(&mut self.now);
+        if let StmtKind::For {
+            iter: Iter::Value(of),
+            ..
+        } = &s.kind
+            && let ExprKind::Local(id) = super::held::plain(of).kind
+        {
+            self.look(id);
+        }
         if let StmtKind::Let(_, e) = &s.kind {
             self.expr(e);
         } else {

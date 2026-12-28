@@ -54,6 +54,7 @@ pub fn attach(program: &mut Program, lang: &str, source: &str, all: &[(&str, &st
             foreign: (!foreign.is_empty()).then(|| (*foreign).to_owned()),
             outs: Vec::new(),
             memory: Vec::new(),
+            keeps: Vec::new(),
             is_const: false,
         });
     }
@@ -66,12 +67,15 @@ pub fn attach(program: &mut Program, lang: &str, source: &str, all: &[(&str, &st
     });
 }
 
-/// All functions without parameters whose names start with `case`.
+/// All functions without parameters whose names start with `case`, without the lambdas in them.
 pub fn cases(program: &Program) -> Vec<FuncId> {
     program
         .funcs
         .iter_enumerated()
-        .filter(|(_, f)| f.name.as_str().starts_with("case") && f.params + f.captures == 0)
+        .filter(|(_, f)| {
+            let name = f.name.as_str();
+            name.starts_with("case") && !name.contains(".lambda") && f.params + f.captures == 0
+        })
         .map(|(id, _)| id)
         .collect()
 }

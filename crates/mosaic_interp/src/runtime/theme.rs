@@ -220,7 +220,10 @@ impl Runtime {
             return Err(Trap::new(Code::TooDeep, message));
         }
         let program = self.program.clone();
-        let Some(expr) = stacks.value(&program, table.pile, token) else {
+        // The optimizer has worked out what is made of tokens, but not with those that somebody has given values since.
+        let derived = program.tokens[token].derived.as_ref();
+        let derived = derived.filter(|_| !self.usual.tokens.is_empty());
+        let Some(expr) = derived.or_else(|| stacks.value(&program, table.pile, token)) else {
             let message = format!(
                 "the theme has no value for `{}`",
                 program.tokens[token].name

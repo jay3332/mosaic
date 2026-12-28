@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 20;
+pub const INTERFACE: u32 = 25;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -356,13 +356,22 @@ pub struct Motions {
     pub opacity: Opt<Motion>,
 }
 
+/// `mos_offset`
+#[repr(C)]
+#[derive(Clone, Copy)]
+#[allow(missing_docs)] // As in `std/core/style.mos`.
+pub struct Offset {
+    pub length: f64,
+    pub part: f64,
+}
+
 /// `mos_transition`
 #[repr(C)]
 #[allow(missing_docs)] // As in `std/core/style.mos`.
 pub struct Transition {
     pub opacity: f64,
-    pub offset_x: f64,
-    pub offset_y: f64,
+    pub offset_x: Offset,
+    pub offset_y: Offset,
     pub scale: f64,
     pub rotate: f64,
     pub collapse: bool,
@@ -495,6 +504,9 @@ pub struct ScrollPosition {
     pub offset: Point,
     pub viewport: Size,
     pub content: Size,
+    pub goal: u8,
+    pub name: TextRef,
+    pub align: u8,
 }
 
 /// `mos_drop_item`: a text, or a file with name and data.
@@ -666,6 +678,23 @@ pub struct PathCommand {
     pub tag: u8,
     /// As many as it needs.
     pub points: [Point; 3],
+}
+
+/// `mos_sprite`
+#[repr(C)]
+pub struct Sprite {
+    /// Where it goes.
+    pub rect: Rect,
+    /// The part of the sheet, if it isn't all of it.
+    pub part: Opt<Rect>,
+    /// Whether left and right change places.
+    pub mirrored: bool,
+    /// Turned around its middle, in degrees.
+    pub rotate: f64,
+    /// `0.0..=1.0`
+    pub opacity: f64,
+    /// `0xRRGGBBAA`
+    pub tint: u32,
 }
 
 /// `mos_stroke`
@@ -889,6 +918,8 @@ pub struct Surroundings {
     pub can_hover: bool,
     pub fonts: i32,
     pub storage_problem: u8,
+    pub visible: bool,
+    pub active: bool,
 }
 
 /// A slice for a pointer and a count, where null is fine without items.

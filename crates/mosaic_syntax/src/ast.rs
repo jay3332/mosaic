@@ -184,6 +184,13 @@ pub struct Generic {
     pub name: Ident,
     /// `Comparable + Describable`
     pub bounds: Vec<Type>,
+    /// `Self` in `trait Multiply<By = Self>`. Only traits have it.
+    pub default: Option<Type>,
+}
+
+/// Whether a function of a type can have this sign as its name, as in `func +(other: Money) -> Money`.
+pub fn is_sign(name: &str) -> bool {
+    matches!(name, "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "!")
 }
 
 /// Parameters, result, effects and body of a function.
@@ -207,7 +214,7 @@ pub struct Func {
     pub is_pure: bool,
     /// `intrinsic func`, in the standard library.
     pub is_intrinsic: bool,
-    /// Its name.
+    /// Its name, or its sign: see [`is_sign`].
     pub name: Ident,
     /// `<T: Comparable>`
     pub generics: Vec<Generic>,
@@ -239,6 +246,8 @@ pub enum FuncBody {
 pub struct Param {
     /// `out x: T`, in extern blocks.
     pub is_out: bool,
+    /// `keep x: T`, in extern blocks: C goes on using it after the call.
+    pub is_kept: bool,
     /// `mutating x: T`: the function changes what its caller has, who writes `&` in front of it.
     pub is_mutating: bool,
     /// Its name.
@@ -319,6 +328,15 @@ pub enum TypeMember {
     },
     /// `func`, `static func` or `mutating func`
     Func(Func),
+    /// `type Item = string`, what a type gives for one of a trait.
+    Type {
+        /// `///` lines.
+        docs: Option<String>,
+        /// Its name in the trait.
+        name: Ident,
+        /// What it is.
+        ty: Type,
+    },
 }
 
 impl TypeMember {
@@ -326,7 +344,7 @@ impl TypeMember {
     pub fn name(&self) -> Ident {
         match self {
             Self::Const { decl, .. } => decl.name,
-            Self::Computed { name, .. } => *name,
+            Self::Computed { name, .. } | Self::Type { name, .. } => *name,
             Self::Func(func) => func.name,
         }
     }
@@ -336,6 +354,7 @@ impl TypeMember {
         match self {
             Self::Const { is_private, .. } | Self::Computed { is_private, .. } => *is_private,
             Self::Func(func) => func.is_private,
+            Self::Type { .. } => false,
         }
     }
 }
@@ -405,8 +424,68 @@ pub struct Trait {
     pub name: Ident,
     /// Type parameters.
     pub generics: Vec<Generic>,
+    /// `: Named + Counted`, the traits that a type needs before it can have this one.
+    pub above: Vec<Type>,
+    /// What a type with the trait has.
+    pub members: Vec<TraitMember>,
+}
+
+impl Trait {
     /// Required functions, and functions with a default body.
-    pub funcs: Vec<Func>,
+    pub fn funcs(&self) -> impl Iterator<Item = &Func> + Clone {
+        self.members.iter().filter_map(|member| match member {
+            TraitMember::Func(func) => Some(func),
+            _ => None,
+        })
+    }
+}
+
+/// Something that belongs to a trait.
+#[derive(Clone, Debug)]
+pub enum TraitMember {
+    /// `type Item: Hashable`
+    Type(TraitType),
+    /// `const limit: int = 1000`
+    Const(TraitConst),
+    /// `func next() -> Item?`
+    Func(Func),
+}
+
+impl TraitMember {
+    /// Its name.
+    pub fn name(&self) -> Ident {
+        match self {
+            Self::Type(of) => of.name,
+            Self::Const(of) => of.name,
+            Self::Func(of) => of.name,
+        }
+    }
+}
+
+/// A type that each type with the trait says.
+#[derive(Clone, Debug)]
+pub struct TraitType {
+    /// `///` lines.
+    pub docs: Option<String>,
+    /// Its name.
+    pub name: Ident,
+    /// What it must have.
+    pub bounds: Vec<Type>,
+    /// What it is for types that say nothing.
+    pub default: Option<Type>,
+}
+
+/// A constant of which each type with the trait says the value.
+#[derive(Clone, Debug)]
+pub struct TraitConst {
+    /// `///` lines.
+    pub docs: Option<String>,
+    /// Its name.
+    pub name: Ident,
+    /// Its type, always written.
+    pub ty: Type,
+    /// Its value for types that say none.
+    pub value: Option<Expr>,
 }
 
 /// `extend T: Trait { … }`
@@ -637,15 +716,15 @@ pub struct ThemeToken {
     pub value: Expr,
 }
 
-/// `context c: T = e`
+/// `context c: T = e` or `context c: T`
 #[derive(Clone, Debug)]
 pub struct Context {
     /// Its name.
     pub name: Ident,
     /// Its type.
     pub ty: Type,
-    /// The value outside any `provide`.
-    pub default: Expr,
+    /// The value outside any `provide`. Without one, something has to provide it.
+    pub default: Option<Expr>,
 }
 
 /// `service s { … }` declares one; `service S for s { … }` implements one.
@@ -694,7 +773,16 @@ pub struct Phase {
     pub handlers: Vec<Handler>,
 }
 
-/// `on e(p) => s` or `on e(p) { … }`
+/// `if g` behind the parameters of a handler.
+#[derive(Clone, Debug)]
+pub struct Guard {
+    /// From `if` to the end of the condition.
+    pub span: Span,
+    /// When the handler runs.
+    pub cond: Condition,
+}
+
+/// `on e(p) => s`, `on e(p) { … }`, or `on e` alone
 #[derive(Clone, Debug)]
 pub struct Handler {
     /// The whole handler.
@@ -703,10 +791,14 @@ pub struct Handler {
     pub event: Ident,
     /// Parameter names; fewer than the event has is fine.
     pub params: Vec<Ident>,
+    /// `if g`, for a handler that only runs then.
+    pub guard: Option<Guard>,
     /// The body; `=> s` is a block holding one statement.
     pub body: Block,
     /// Written with `=>`.
     pub arrow: bool,
+    /// Only `on e`: it calls the event `e` of the component around. The body is empty.
+    pub passed_on: bool,
 }
 
 /// `platform P { … }`
@@ -740,7 +832,7 @@ pub struct Extern {
 pub enum ExternItem {
     /// `enum E = "foreign type" { case a = "FOREIGN_NAME" }`, with its documentation.
     Enum(Option<String>, Enum),
-    /// `type T = "foreign name" close: f`
+    /// `type T = "foreign name" close: f cancel: g`
     Type {
         /// `///` lines.
         docs: Option<String>,
@@ -750,6 +842,8 @@ pub enum ExternItem {
         foreign: Option<StrLit>,
         /// The function that frees it.
         close: Option<Ident>,
+        /// The function that ends a call with it that nobody waits for any more.
+        cancel: Option<Ident>,
     },
     /// `struct S { … }`, passed by value.
     Struct(Option<String>, Struct),
@@ -820,14 +914,76 @@ pub struct App {
     pub settings: Vec<(Ident, Expr)>,
     /// `targets { web, linux }`
     pub targets: Vec<Ident>,
-    /// `route "/x/:id" => View(id: route.id)`
-    pub routes: Vec<(StrLit, Expr)>,
+    /// `route "/x/:id" => View(id: route.id)`, also inside of a `for`.
+    pub routes: Vec<AppRoute>,
     /// `provide payments = StripePayments()`
     pub provides: Vec<(Path, Expr)>,
     /// `window Main(…) { … }`
     pub windows: Vec<Window>,
     /// `on stop(problem) { … }`
     pub handlers: Vec<Handler>,
+}
+
+impl App {
+    /// All routes in the order in which they are written, also those inside of a `for`.
+    pub fn all_routes(&self) -> Vec<&Route> {
+        fn add<'a>(routes: &'a [AppRoute], all: &mut Vec<&'a Route>) {
+            for route in routes {
+                match route {
+                    AppRoute::One(route) => all.push(route),
+                    AppRoute::Each(each) => add(&each.routes, all),
+                }
+            }
+        }
+        let mut all = Vec::new();
+        add(&self.routes, &mut all);
+        all
+    }
+}
+
+/// A route of an [`App`], or a `for` with routes in it.
+#[derive(Clone, Debug)]
+pub enum AppRoute {
+    /// `route "/" => Home()`
+    One(Route),
+    /// `for post in posts { route "/${post.name}" => … }`
+    Each(Routes),
+}
+
+/// `route "/x/:id" => View(id: route.id)`
+#[derive(Clone, Debug)]
+pub struct Route {
+    /// Its address, a text that can have values in it. [`ExprKind::Error`] if there is none.
+    pub pattern: Expr,
+    /// What is there: a view, a text or bytes.
+    pub shows: Expr,
+}
+
+impl Route {
+    /// Its address, if no value of the program is in it.
+    pub fn address(&self) -> Option<&str> {
+        let ExprKind::Str(parts) = &self.pattern.kind else {
+            return None;
+        };
+        match &parts[..] {
+            [] => Some(""),
+            [StrPart::Text(text)] => Some(text),
+            _ => None,
+        }
+    }
+}
+
+/// `for post in posts { route "/${post.name}" => … }`
+#[derive(Clone, Debug)]
+pub struct Routes {
+    /// The names for each item.
+    pub pattern: Pattern,
+    /// What is gone through.
+    pub list: Expr,
+    /// The routes in it.
+    pub routes: Vec<AppRoute>,
+    /// Where all of it is.
+    pub span: Span,
 }
 
 /// `window Main(title: …) { … }`
@@ -872,6 +1028,10 @@ pub enum TypeKind {
         /// Result type.
         ret: Box<Type>,
     },
+    /// `Item = int` in `Source<Item = int>`: which type one of a trait is. Only between the `<` and `>` of a trait.
+    Given(Ident, Box<Type>),
+    /// `Item: Hashable` in `Source<Item: Hashable>`: what one of a trait must have. Only between the `<` and `>` of a trait.
+    Asked(Ident, Vec<Type>),
     /// Didn't parse.
     Error,
 }
@@ -912,6 +1072,11 @@ pub struct Stmt {
     pub kind: StmtKind,
 }
 
+/// Whether a loop with these items and this key is written as `key e { … }`: then both are the same place in the program.
+pub fn is_key_view(items: &Expr, key: &Expr) -> bool {
+    matches!(&items.kind, ExprKind::List(all) if matches!(&all[..], [only] if only.span == key.span))
+}
+
 /// The kinds of [`Stmt`].
 #[derive(Clone, Debug)]
 pub enum StmtKind {
@@ -947,7 +1112,7 @@ pub enum StmtKind {
     Continue,
     /// `while e { … }`
     While(Condition, Block),
-    /// `for p in e key k { … }`
+    /// `for p in e key k { … }`. `key k { … }` alone is read as `for _ in [k] key k { … }`, see [`is_key_view`].
     For {
         /// What each item is bound to.
         pattern: Pattern,
@@ -1091,6 +1256,8 @@ pub enum ExprKind {
     Match(Box<Match>),
     /// `{ … }` where a value is expected, as after `=>` or `defer`.
     Block(Block),
+    /// `{ … }` as an argument: views, for what takes a `View`.
+    Views(Block),
     /// `forall a, b in e where c { e }`
     Quantifier(Box<Quantifier>),
     /// `render C(…) with { … } at (w, h)`

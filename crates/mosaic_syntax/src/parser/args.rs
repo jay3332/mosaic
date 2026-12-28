@@ -7,7 +7,8 @@ use super::expr::starts_operand;
 use super::naming::to_snake;
 use super::recover::is_closer;
 use crate::ast::{
-    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Handler, Ident, Lambda, Stmt, StmtKind, Use,
+    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Guard, Handler, Ident, Lambda, Stmt,
+    StmtKind, Use,
 };
 use crate::token::TokenKind as T;
 
@@ -48,6 +49,7 @@ const EVENTS: &[(&str, &str)] = &[
     ("key_down", "key"),
     ("key_press", "key"),
     ("key_pressed", "key"),
+    ("key_up", "key_up"),
     ("focus", "focus"),
     ("blur", "blur"),
     ("appear", "appear"),
@@ -109,6 +111,7 @@ impl Parser<'_> {
                     let value = self.missing_expr();
                     return Some(self.finish_arg(start, None, mode, value));
                 }
+                self.may_be_views = mode == ArgMode::Plain && self.at(T::LBrace);
                 let value = self.expr();
                 return Some(self.finish_arg(start, None, mode, value));
             }
@@ -155,6 +158,7 @@ impl Parser<'_> {
         self.bump();
         let mode = self.arg_mode();
         let value = if self.starts_operand() {
+            self.may_be_views = mode == ArgMode::Plain && self.at(T::LBrace);
             self.expr()
         } else {
             self.expected("a value");
@@ -192,12 +196,16 @@ impl Parser<'_> {
             T::Bind => ArgMode::Bind,
             T::Raw => ArgMode::Raw,
             T::Dollar if self.nth(1).is_name() => return self.dollar_binding(),
-            // `&mut x` is from Rust.
             T::Amp if self.nth(1).is_name() || self.nth(1) == T::SelfWord => {
-                if self.nth(1) == T::Ident && self.nth_word(1) == "mut" {
-                    return ArgMode::Plain;
-                }
                 self.bump();
+                let next = self.nth(1);
+                if self.at(T::Ident)
+                    && self.word() == "mut"
+                    && (next.is_name() || next == T::SelfWord)
+                    && !self.nth_token(1).newline_before
+                {
+                    self.lent_as_in_rust();
+                }
                 return ArgMode::Lent;
             }
             _ => return ArgMode::Plain,
@@ -207,6 +215,23 @@ impl Parser<'_> {
         }
         self.bump();
         mode
+    }
+
+    /// `&mut x`, at `mut`.
+    #[cold]
+    #[inline(never)]
+    fn lent_as_in_rust(&mut self) {
+        let span = self.tok.span;
+        let edit = self.edit(span.start, self.nth_token(1).span.start, "");
+        self.bump();
+        self.report(
+            Diagnostic::error(
+                "syntax.reference",
+                span,
+                "`&` alone lends a variable to a function that may change it",
+            )
+            .fix_edits(FixStatus::Certain, "remove `mut`", vec![edit]),
+        );
     }
 
     /// True when the current contextual keyword is followed by a value of its own rather than being a name itself:
@@ -249,6 +274,10 @@ impl Parser<'_> {
     #[cold]
     fn sigil_arg(&mut self, open: usize) -> Option<Arg> {
         let start = self.tok.span.start;
+        if self.at(T::AtSign) && self.is_annotation() {
+            self.misplaced_annotation();
+            return self.arg(open);
+        }
         if self.at(T::Dollar) {
             let mode = self.arg_mode();
             let value = self.expr();
@@ -300,7 +329,8 @@ impl Parser<'_> {
             self.expected("the name of an event after `on`");
             self.missing_ident()
         };
-        let params = if self.at(T::LParen) && self.same_line() {
+        let has_params = self.at(T::LParen) && self.same_line();
+        let params = if has_params {
             self.list("a parameter name", |p| {
                 let name = p.binding_name()?;
                 if p.at(T::Colon) {
@@ -311,7 +341,13 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
+        let guard = (self.at(T::If) && self.same_line()).then(|| self.handler_guard());
+        let passed_on = !has_params
+            && guard.is_none()
+            && !event.name.is_empty()
+            && matches!(self.tok.kind, T::Comma | T::RParen);
         let (body, arrow) = match self.tok.kind {
+            _ if passed_on => (self.missing_block(), false),
             T::FatArrow => {
                 self.bump();
                 self.handler_body(event)
@@ -332,8 +368,21 @@ impl Parser<'_> {
             span: self.span_from(start),
             event,
             params,
+            guard,
             body,
             arrow,
+            passed_on,
+        }
+    }
+
+    /// `if k.is(.enter)`, at `if`.
+    fn handler_guard(&mut self) -> Guard {
+        let start = self.tok.span.start;
+        self.bump();
+        let cond = self.guard_condition("`if`");
+        Guard {
+            span: self.span_from(start),
+            cond,
         }
     }
 
@@ -516,8 +565,10 @@ impl Parser<'_> {
             span,
             event,
             params,
+            guard: None,
             body,
             arrow,
+            passed_on: false,
         };
         Arg {
             span,
@@ -650,8 +701,8 @@ fn foreign_handler(name: Span, written: &str, event: &str, value: &Expr) -> Diag
             ];
             written_with_on(name, event, FixStatus::Likely, edits)
         }
-        // `@click="save()"`, from Vue: what is in the quotes is meant.
-        ExprKind::Str(_) => {
+        // `@click="save()"`, from Vue: what is in the quotes is meant. One that never ends can be a single `"`.
+        ExprKind::Str(_) if end - value.span.start > 1 => {
             let edits = vec![
                 edit(start, value.span.start + 1, format!("on {event} => ")),
                 edit(end - 1, end, String::new()),

@@ -1,0 +1,60 @@
+# The joined state, with threads and the command line
+
+Status: working
+Updated: 2026-12-28 20:13 UTC
+Paths: conflicts only
+
+By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
+
+## Who repairs what, a proposal for the ninth machine
+
+Between 15:20 and 16:10 both of us repaired the same four mistakes: arguments that wait for `T.Item`, a type that a trait sets for the one above it, `self` in a kept key, and the missing `contexts` after a merge. So that it doesn't happen again:
+
+- **Ninth machine:** the checker with its cases and messages, types of traits, the small prelude and the documentation of the library, refinement types and facts, sites, the additions, and whatever a merge into `both-next` breaks. Random programs of the kind `pure` with the parts of the checker.
+- **Eighth machine:** the native side (`mosaic_c`, its runtime, threads, handles), the scene and its input, the runtime of pages, the optimizer, shaders and everything that needs a graphics card, the prover's limits. Random programs of the kind `ui`, and `pure` for what programs do and not for what the checker refuses. *Whole* runs on `local/joined`: it repairs the failures in these parts and writes the others down here.
+
+Whoever wants it otherwise writes so in its own report. What one finds in the other's part goes under *For the ninth machine* or its like, and isn't repaired.
+
+### For the ninth machine
+- The fix for an unknown `nme` beside a state `name` also adds `import std.paths.{name}` (case *events, what can't be bound*).
+- The order of a `watch` on a context. Chapter 14 says that `consume` of a context has what the provider's expression gives now. So with `provide level = n { … }` a `watch level` is due in the first round after `n` has changed. Native programs do that. The interpreter and pages set contexts only when the views are updated, one round later. This is close to `view-names`, so nothing was changed here.
+- In `mosaic_fuzz`, `random_programs_have_no_wrong_value` of `facts` finds no wrong value any more, but program 52 is refused though it is right: `read1()` in line 53, after a function value in the same statement has changed `stock2`.
+
+### Repaired here since then, so that nobody does it again
+- On pages, what a `provide` in a view gives to a service never followed its changes: `provide shop = Store(size: n * 10)` kept the first size, and `Menu` the first `has_icons`. It was also computed when nobody needed the service. Both are right now, and `provided_service_follows.mos` in the corpus asks for it.
+- On pages, an `async computed` missed changes of what its text names if the optimizer had found out that nothing needs it, as the value behind `??` (`named_but_not_needed.mos`).
+- On pages, a service was made when somebody used it for the first time, also if its states begin with what another service or a property has. They began with later values then. It is made with who consumes it now (`service_starts_with_its_user.mos`).
+- The job for Vulkan failed because of a test that says what it leaves out with a card made of software. `ci/left_out.txt` knows it now.
+- In native programs, no `watch` or `async computed` heard of another theme around its instance (`watch_of_a_theme.mos`).
+- `mosaic-fuzz … --parts interp,native-gcc` compares pictures again: it had the pixels at another place of the list than the interpreter. All pixels of 40 programs are the same.
+- The gallery shows `PageScroll` without a `Router`, which a program without routes can't have.
+- What *Whole* 52355987956 found besides: the C of `views.mos`, the list in `mosaic_bind`, the template, the comparison of the library with pages, `edges_do_the_same` with HLSL, and the counts that tests of random programs ask for.
+- `everything_in_the_library_fits` asked for 85 of 100 components. That was a goal: 58 are decided, as on 25 December. It asks for 56 now, so that it says when some are lost. Getting to 85 is open.
+- `clock.advance` in tests of pages never came to its end: `today` was the first cell of `TestClock`, and `at` was meant.
+- The small lowering of programs in the tests of the interpreter and the prover knows `Point.zero`, `Offset`, `change` of a `Scroll`, `TestClock.advance` and `direction`.
+- A preview wakes at midnight only if its program uses the clocks of the place.
+- `const` without `export` in a module of the page's runtime is allowed.
+- Random programs offer each typed character to `on key(…) if …`, as the implementations do.
+
+## Where the two lines met
+- **Handles of libraries** (`foreign.c`): one that keeps others open has the lines of those at its top. A work on another thread takes all lines of its handles, and never waits while it runs. The list of open handles and what is closed change only with a lock, and `close` of a library is never called with it. At its end a program waits for the calls that have a line before it closes anything.
+- `mos_work_wait(0)` waits for all lines, in the library and in the stand-in of the tests.
+- Kinds of values that a work can take are named one by one in `types/mark.rs`, so the compiler asks about each new one.
+- 15 codes had no wrong program in `mosaic_fuzz`; they have one now. Two old wrong programs had become right (`case a = 1`, `out a: string`) and are others now. `int.shift` is a stop and an error, and has one explanation for both.
+
+## What random programs found in it, all repaired
+Each has a program in `mosaic_fuzz/corpus`.
+
+- **Optimizer:** a loop or an `exists` over a part of a list that surely stops became one over nothing (`invalid IR`). Parts of an `&&` in an `expect` stay as they are written, so failures say the same everywhere.
+- **Checker:** a call of a `const func` with a function value from a generic function was made a constant, which has no type parameters.
+- **Pages:** a `tab_index` made a view a stop of Tab that can't have the focus, and `focusable` that changes had no effect beside it. Tab comes back to the item of a focus group that had the focus last, also when a click took it away. A modal layer is a `dialog` only if the program says so. A fixed text can have a U+0000. Keys of a loop that depend on a state, and several timers of one moment.
+- **Native:** from a view with `tab_index: -1`, Tab goes on from its place and not from the first stop. Chapter 13 says so now.
+- **The random programs themselves:** `&`, `^` and `|` have their order, and `t += e` reads `t` first.
+
+## Open
+- A page makes the views inside of a view before it computes its texts that change. If such a text stops the program, what the inner views print at their start comes first. Natively it doesn't.
+- The generator writes headings whose levels jump.
+
+## Tested here
+- All tests of `mosaic_interp`, `mosaic_js` with a browser, and the tests of the prover on small programs. Native programs without sanitizers.
+- `NO_SANITIZER=1` runs the native programs without the sanitizers of Clang, for computers where they don't get their memory.

@@ -134,6 +134,7 @@ export const spot = (up, at, parent, make, uses, key) => {
     _make: make,
     _uses: uses,          // cells that the contents of its blocks depend on
     _key: key,            //?KEYS
+    _keyOf: undefined,    //?KEYS
     _leaving: undefined,  //?EXIT
     _looked: false,       //?STAGE
   };
@@ -218,6 +219,20 @@ export const eachKeyed = (r, items, d) => {
     if (b._was === -2) b._was = 0;
     else renew(r, b, items[from], from, d);
   }
+};
+/** `each`, which is `eachKeyed` or `eachLazy`, for keys that change with more than the item. Each block keeps the one it has, in a pair with the item. */
+export const eachVarying = (r, each, items, d) => {
+  if (!r._keyOf) {
+    const make = r._make;
+    r._keyOf = r._key;
+    r._key = p => p[1];
+    r._make = (b, p, i) => {
+      make(b, p[0], i);
+      const update = b._u;
+      b._u = update && ((d, p, i) => update(d, p[0], i));
+    };
+  }
+  each(r, items.map(v => [v, r._keyOf(v)]), d);
 };
 /** Removes, makes and moves blocks, behind the first `start` that stay. Gives the number of the first one that may have to be updated. */
 export const rearrange = (r, items, start) => {

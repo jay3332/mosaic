@@ -210,6 +210,26 @@ component Save {
 "#,
     ),
     error(
+        "syntax.event_result",
+        "The event has a result",
+        "An event says that something happened. Maybe nobody listens, and a handler may wait, so there is no place for an answer. The owner answers with what it gives as a property.",
+        r#"
+component Digit {
+  property value: int
+  event step(by: int) -> bool
+  Button(on click => step(1)) { "$value" }
+}
+"#,
+        r#"
+component Digit {
+  property value: int
+  property is_locked: bool = false
+  event step(by: int)
+  Button(disabled: is_locked, on click => step(1)) { "$value" }
+}
+"#,
+    ),
+    error(
         "syntax.expected",
         "Something is missing",
         "The message says what has to stand here. Often it is a name, a value, or a sign that was forgotten one place earlier.",
@@ -371,7 +391,7 @@ component Greeting {
     error(
         "syntax.missing_value",
         "The value is missing",
-        "Constants, states, contexts and tokens start with a value. If there is none yet, use an optional: `state chosen: string? = none`. Only a service can leave a value to its implementations, if it leaves them a function, too.",
+        "Constants, states and tokens start with a value. If there is none yet, use an optional: `state chosen: string? = none`. Only a service can leave a value to its implementations, if it leaves them a function, too.",
         r#"
 component Counter {
   state count: int

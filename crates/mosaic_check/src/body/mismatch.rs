@@ -8,13 +8,16 @@ use mosaic_syntax::ast::{self, NumberValue, Unit};
 use super::Body;
 use super::call::unit_word;
 use super::infer::Arg;
-use super::instance::Instead;
 use super::keys::FITS;
 use super::meant::WEIGHT;
 use crate::decl::{MemberKind, Sig};
 use crate::members::Candidate;
 use crate::suggest::font_weight;
 use crate::text::{char_as_text, has_word, in_text, is_inside};
+
+/// What to say when only the program can know what happens without a value. A fix that writes `?? 0` would hide the question.
+pub(super) const ASK_FIRST: &str =
+    "`if let n = …` or `let n = … else { … }` says what happens without one";
 
 /// The fix for a division that has lost its rest.
 const DIVIDE: &str = "divide with a fraction";
@@ -87,7 +90,7 @@ impl<'a> Body<'_, 'a> {
                 diagnostic.fix(FixStatus::Likely, "say that it counts percent", span, new)
             }
             Some([a, b, division]) if is_share => {
-                let new = format!("{} * 1x", self.with_fraction(a, b));
+                let new = self.share_of(a, b);
                 self.no_fraction(division)
                     .fix(FixStatus::Likely, DIVIDE, span, new)
             }
@@ -302,6 +305,25 @@ impl<'a> Body<'_, 'a> {
         format!("{} / {}", side(a, b), side(b, a))
     }
 
+    /// `Ratio.of(a, b)`, or a division if that function doesn't take both.
+    fn share_of(&self, a: &Expr, b: &Expr) -> String {
+        let is_taken = |e: &Expr| {
+            !matches!(e.kind, ExprKind::Convert(..))
+                && !matches!(self.c.kind(self.c.underlying(e.ty)), Ty::Int(IntTy::U64))
+                && self.lost_rest(e).is_none()
+        };
+        if !is_taken(a) || !is_taken(b) {
+            return format!("{} * 1x", self.with_fraction(a, b));
+        }
+        let text = |e: &Expr| {
+            let text = self.c.text(e.span);
+            let inner = text.strip_prefix('(').and_then(|t| t.strip_suffix(')'));
+            let inner = inner.filter(|t| !t.contains(['(', ')', '"']));
+            inner.unwrap_or(text).to_owned()
+        };
+        format!("Ratio.of({}, {})", text(a), text(b))
+    }
+
     /// Warns about `done / count * 1x`, which is a multiple of 100%.
     pub(super) fn check_share(&mut self, value: &Expr, times: &ast::Expr) {
         let mut times = times;
@@ -440,6 +462,12 @@ impl<'a> Body<'_, 'a> {
                 );
             }
         }
+        // `radius: full`, where a function is called `full`, too.
+        if matches!(self.c.kind(base), Ty::Func { .. })
+            && let Some((token, status)) = self.token_for(target, &text)
+        {
+            return replace(diagnostic, status, format!("use `{token}`"), token);
+        }
         if self.is_color(target)
             && let Some((status, new)) = color_of_number(&text)
         {
@@ -545,8 +573,7 @@ impl<'a> Body<'_, 'a> {
                         "`{new}` gives a `{name}?`, which is `none` for a number that doesn't fit"
                     ));
                         if target == to {
-                            let title = "use 0 for a number that doesn't fit".into();
-                            replace(diagnostic, FixStatus::Likely, title, format!("{new} ?? 0"))
+                            diagnostic.note(ASK_FIRST)
                         } else {
                             let title = "use `none` for a number that doesn't fit".into();
                             replace(diagnostic, FixStatus::Likely, title, new)
@@ -558,7 +585,7 @@ impl<'a> Body<'_, 'a> {
             // A whole number is rarely a share itself.
             (Ty::Int(_), Ty::Dim(Dim::Ratio)) if !text.starts_with(|c: char| c.is_ascii_digit()) => {
                 diagnostic.note(format!(
-                    "if it counts percent, write `{object} * 1%`, and a share is `float(part) / float(all) * 1x`"
+                    "if it counts percent, write `{object} * 1%`, and a share is `Ratio.of(part, all)`"
                 ))
             }
             (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Dim(dim)) => {
@@ -631,18 +658,16 @@ impl<'a> Body<'_, 'a> {
                 "a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves(); Text(title) }`",
             ),
             (Ty::Enum(..), _)
-                if let Some(loaded) = self.loaded_type(base)
-                    && self.loaded_type(target).is_none() =>
+                if self.loaded_type(base).is_some() && self.loaded_type(target).is_none() =>
             {
-                let diagnostic = diagnostic.note(self.how_to_read(base, span));
-                let fits = self.fits(loaded, to);
-                match self.loaded_or_empty(base, span).filter(|_| fits) {
-                    Some(Instead { title, new }) => {
-                        replace(diagnostic, FixStatus::Likely, title.into(), new)
-                    }
-                    None => diagnostic,
-                }
+                diagnostic.note(self.how_to_read(base, span))
             }
+            (Ty::Str, Ty::List(item)) if item == TypeTable::UINT8 => replace(
+                diagnostic,
+                FixStatus::Likely,
+                "take its bytes".into(),
+                format!("{object}.to_bytes()"),
+            ),
             (Ty::Str, Ty::Int(_) | Ty::Float) => {
                 let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
                 // `from` converts numbers.

@@ -200,15 +200,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 self.named(&format!("{}_told", load.name))
             ));
             if !load.waits {
-                t.line(&format!(
-                    "{}(self);",
-                    self.named(&format!("{}_start", load.name))
-                ));
+                let field = &plan.cells[load.cell].field;
+                t.line(&format!("self->reload_{field} = true;"));
             }
         }
-        if has_show && plan.loads.iter().any(|load| !load.waits) {
-            // One that is over already has changed something, which the views below see anyway.
-            t.line("f->dirty = 0;");
+        if plan.loads.iter().any(|load| !load.waits) {
+            t.line("mos_loads_new(&self->inst);");
         }
         self.fill(&mut t, &make.out, has_show);
         self.behind(&mut t);
@@ -270,11 +267,16 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 if reads_theme {
                     map[THEME] = theme;
                 }
-                (
-                    "mos_around_of(up, pos)".to_owned(),
-                    format!("self->{field}->source"),
-                    map,
-                )
+                // A service asks whether these are so for any window.
+                let is_everywhere = plan.comp.implements.is_some()
+                    && (plan.cells.iter())
+                        .any(|of| matches!(of.how, How::Around("visible" | "active", _)));
+                let start = if is_everywhere {
+                    "mos_around_everywhere()"
+                } else {
+                    "mos_around_of(up, pos)"
+                };
+                (start.to_owned(), format!("self->{field}->source"), map)
             }
             LinkTo::Context(context) => {
                 t.need(Item::Context(context));

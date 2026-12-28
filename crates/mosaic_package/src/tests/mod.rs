@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use mosaic_base::{Diagnostic, FileId};
 
-use super::manifest::{Source, read_manifest, read_size};
+use super::manifest::{Source, Standards, Wcag, read_manifest, read_size};
 use super::resolve::{Wanted, choose};
 use super::toml::{Kind, Value};
 use super::{lock, names, sha256, store, toml, version::Version};
@@ -642,6 +642,48 @@ fn mistakes_in_manifests() {
             "max_script = true",
             "true",
             "this should be a size, but it is `true`",
+            None,
+        ),
+        (
+            "[standards]\nwcag = \"AA\"",
+            "\"AA\"",
+            "there is no `AA` here",
+            Some("[standards]\nwcag = \"2.2 AA\""),
+        ),
+        (
+            "[standards]\nwcag = \"2.1 AAA\"",
+            "\"2.1 AAA\"",
+            "there is no `2.1 AAA` here",
+            Some("[standards]\nwcag = \"2.1 AA\""),
+        ),
+        (
+            "[standards]\nwcag = 2.2",
+            "2.2",
+            "this should be a string, but it is a number",
+            None,
+        ),
+        (
+            "[standards]\nlighthouse = 101",
+            "101",
+            "this should be a whole number from 1 to 100, but it is `101`",
+            None,
+        ),
+        (
+            "[standards]\nlighthouse = \"95\"",
+            "\"95\"",
+            "this should be a whole number from 1 to 100, but it is `\"95\"`",
+            None,
+        ),
+        (
+            "[standards]\nwcga = \"2.2 AA\"",
+            "wcga",
+            "`wcga` has no meaning here",
+            Some("[standards]\nwcag = \"2.2 AA\""),
+        ),
+        (
+            "standards = \"2.2 AA\"",
+            "\"2.2 AA\"",
+            "this should be a table such as `[standards]`, but it is a string",
             None,
         ),
         (
@@ -1309,4 +1351,22 @@ fn what_packages_say() {
         publish.permissions,
         [("microphone".to_owned(), "To record.".to_owned())]
     );
+}
+
+#[test]
+fn what_programs_are_to_meet() {
+    let read = |lines: &str| {
+        let text = format!("name = \"a\"\nversion = \"1.0.0\"\n{lines}");
+        let (manifest, errors) = read_manifest(FILE, &text);
+        assert!(errors.is_empty(), "{errors:?}");
+        manifest.standards
+    };
+    assert_eq!(read(""), Standards::default());
+    assert_eq!(read("[standards]\n"), Standards::default());
+    for wcag in Wcag::ALL {
+        let asked = read(&format!("[standards]\nwcag = \"{}\"\n", wcag.name()));
+        assert_eq!((asked.wcag, asked.lighthouse), (Some(wcag), None));
+    }
+    let asked = read("[standards]\nlighthouse = 95\n");
+    assert_eq!((asked.wcag, asked.lighthouse), (None, Some(95)));
 }

@@ -67,6 +67,8 @@ pub(super) struct State {
     pub(super) let_again: Option<(usize, bool)>,
     /// The first and the last token of one line that should have been on a line of their own.
     pub(super) crowded: Option<(usize, usize)>,
+    /// Where the name after `operator fun` starts, which is a sign here.
+    pub(super) operator: Option<u32>,
     /// The last `,` after which a line ended that was read as a statement.
     pub(super) comma: Option<usize>,
     /// What follows at the top level is the rest of a list or map whose `[` is missing, which was said at its first entry.
@@ -124,11 +126,11 @@ impl Parser<'_> {
             if self.at(T::AtSign)
                 && matches!(diagnostic.code, "syntax.expected" | "syntax.unexpected")
             {
-                diagnostic = Diagnostic::error(
-                    "syntax.character",
-                    self.tok.span,
-                    "`@` has no meaning in Mosaic",
-                );
+                let (code, message) = match self.is_annotation() {
+                    true => ("syntax.attribute", super::annotation::PLACE),
+                    false => ("syntax.character", "`@` has no meaning in Mosaic"),
+                };
+                diagnostic = Diagnostic::error(code, self.tok.span, message);
             }
             self.report(diagnostic);
         }

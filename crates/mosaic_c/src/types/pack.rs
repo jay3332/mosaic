@@ -36,16 +36,19 @@ impl Cx<'_> {
 
     /// Takes a value from `u` into a place: an expression that says whether there was one.
     pub(crate) fn unpack_place(&self, needs: &mut Needs, ty: TyId, place: &str) -> String {
-        if !matches!(self.program.types.get(ty), Ty::Refined(_)) {
+        if !self.layouts.is_held(ty) && !matches!(self.program.types.get(ty), Ty::Refined(_)) {
             match self.layouts.get(ty).repr {
                 Repr::Str => return format!("mos_unpack_str(u, {})", address(place)),
                 Repr::Char => return format!("mos_unpack_char(u, {})", address(place)),
                 Repr::Foreign(of) => {
-                    return format!(
-                        "mos_unpack_handle(u, {}, {})",
-                        address(place),
-                        self.closes(needs, of)
-                    );
+                    let close = self.closes(needs, of);
+                    let get = format!("mos_unpack_handle(u, {}, {close})", address(place));
+                    return match self.cancel_name(of) {
+                        Some((_, _, cancel)) => {
+                            format!("({get} && mos_foreign_with({place}, {cancel}))")
+                        }
+                        None => get,
+                    };
                 }
                 _ if self.is_packed(ty) => return format!("MOS_UNPACK(u, {place})"),
                 _ => {}
@@ -58,6 +61,11 @@ impl Cx<'_> {
     /// The function that closes a handle.
     fn closes(&self, needs: &mut Needs, of: OpaqueId) -> String {
         needs.add(Item::Close(of));
+        if self.is_of_c(of) {
+            return self
+                .close_name(of)
+                .map_or("NULL".to_owned(), |(_, _, name)| name);
+        }
         self.close_function(of)
     }
 

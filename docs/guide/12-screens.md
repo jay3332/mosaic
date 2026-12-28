@@ -52,9 +52,10 @@ component NotFound {
 ![A page with the title "Books" and two links](routes.png)
 
 - `Router()` is where the place of the moment is shown. Around it goes what is always there, such as a bar.
+- In a `Scroll(fill: true) { Router() }` each new page begins at its top, and going back leads to where it was. `Link("Prices", href: "#prices")` goes to the view with `id: "prices"`.
 - `:id` stands for any one part of the address, and `route.id` is what it was. `*rest` stands for whatever is left. The first route that fits is taken, so this one comes last.
 - In a browser these are real addresses: people can go back, and send them to each other. On a computer or a phone they work inside of the program.
-- `page(title: …)` is the title of the window and of the tab, for as long as the component is there. Other components keep the title of the window. It follows the state like everything else, as in `page(title: "$unread new letters")`. `description` and `picture` are what others see of a link to the page.
+- `page(title: …)` is the title of the window and of the tab, for as long as the component is there. Other components keep the title of the window. It follows the state like everything else, as in `page(title: "$unread new letters")`. `description` says in a sentence what it is about: search engines show it below the title. Give the outermost component one, too, for places that have none. `picture` is shown where people share a link to the page, if the app says where it is with `site = "https://…"`.
 - `Link` goes to a place. From a handler, use the service: `consume router`, then `router.push("/books/emma")`, and `router.back()`. After something is done, `router.back(to: "/books")` goes back to the list, however many pages came after it.
 
 With many places, the link, the address and the page of one of them easily get apart. A function is a value, so a list can keep the three together:
@@ -102,6 +103,90 @@ component PlacePage {
 ![Three links, below them the title "Read" and the words "Emma, Dune"](places.png)
 
 For a program with several places, `SidebarLayout` has a column with `NavItem`s, which becomes a menu on a narrow screen. `Tabs` changes between parts of one page, `Breadcrumbs` shows the way back.
+
+## A page for each item
+
+When you write the program, you may already know what there is: the dishes of a restaurant, the articles of a blog. Then a `for` makes a route for each of them:
+
+```mosaic
+struct Dish {
+  name: string
+  text: string
+}
+
+const dishes = [
+  Dish("Rice with beans", "From the pot."),
+  Dish("Lemon cake", "With a thick crust."),
+]
+
+app Restaurant {
+  site = "https://ana.example"
+  route "/" => MenuPage()
+  for dish in dishes { route "/${url.slug(dish.name)}" => DishPage(dish: dish) }
+  route "/cake" => Redirect(to: "/lemon-cake")
+  route "/dishes.txt" => dishes.map(dish => url.full("/${url.slug(dish.name)}")).join("\n")
+}
+
+component MenuPage {
+  Page(title: "Menu") {
+    for dish in dishes { Link(dish.name, href: "/${url.slug(dish.name)}") }
+  }
+}
+
+component DishPage {
+  property dish: Dish
+  Page(title: dish.name) { Text(dish.text) }
+}
+```
+
+- The page gets the whole dish, and nobody has to look for it or to say what happens if there is none.
+- `url.slug` makes a part of an address out of any text: `/lemon-cake`. If two dishes get the same address, Mosaic says so when the program is built.
+- `Redirect` leads from an old address to the new one, so that links from elsewhere still work.
+- A route with a text or `Bytes` is a **file**. In a browser it stands at its address, for other programs to read. In the program itself, `http.get("/dishes.txt")` gives it on every target, also without a network.
+- `site` says where the program is on the web, and `url.full("/lemon-cake")` is the whole address of a page, for whatever leaves the program.
+
+`page` can say more than the title, for search engines and for wherever people link to the page:
+
+```mosaic
+component CakePage {
+  page(
+    title: "Lemon cake",
+    description: "A cake that stays fresh for a week.",
+    picture: image.url("/lemon-cake.jpg"),
+  )
+  Text("Take three lemons.")
+}
+```
+
+`listed: false` keeps a page out of search engines, and `also: ["/feed.xml"]` names other forms of it. `about` says what the page is about in a form that search engines read, and `std.facts` writes it: `about: facts.article(published: post.day, author: "Ana")`. It also has `product`, `restaurant`, `shop`, `event` and `questions`.
+
+People can follow a site with a feed. It is a file like any other:
+
+```mosaic
+import std.feed
+
+struct Post { title: string, address: string, day: Date }
+const posts = [Post("Lemon cake", "/lemon-cake", Date(2026, 11, 2))]
+
+app Kitchen {
+  site = "https://ana.example"
+  route "/" => Text("Ana cooks")
+  route "/feed.xml" => feed.write(
+    title: "Ana cooks",
+    entries: posts.map(post => feed.Entry(title: post.title, address: post.address, day: post.day)),
+  )
+}
+```
+
+For a place with opening hours, `facts.is_open(hours, zone: "Europe/Vienna", at: now)` knows whether it is open, wherever the person is. The time comes from `mount { now = clock.now() }`, with `state now: Instant? = none`, because a view can't ask the clock itself.
+
+`mosaic build` makes a file for each place that it knows, and more around them:
+
+- `404.html` is what servers show for all other addresses. It has the view of `route "/*rest"`, if there is one.
+- With `site`, each page has its own whole address in it, and there are a `sitemap.xml` and a `robots.txt`. A route for a file with one of these names takes its place.
+- A link to a place that isn't there is a warning in `mosaic check` and an error of a build for the web: `/lemon-cakes`, or `/lemon-cake#oven` if no view on that page has `id: "oven"`.
+
+The list has to be known when the program is built: a constant, or something in a file of the package. For what comes later, such as what somebody types, take `:id`.
 
 ## Ask first
 

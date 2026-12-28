@@ -2,10 +2,12 @@
 
 import std.binary.{BinaryError, Reader, decode, encode, encode_items, size}
 
+type Size = int where self >= 0
+
 struct Matrix {
   at: float[4]
 
-  func times(other: Matrix) -> Matrix {
+  func *(other: Matrix) -> Matrix {
     var out = Matrix(at: List.filled(4, 0.0))
     for row in 0..<2 {
       for column in 0..<2 {
@@ -69,7 +71,7 @@ test "a list of any length has to be asked" {
 
 test "in a struct" {
   let turn = Matrix(at: [0, 1, -1, 0])
-  let twice = turn.times(turn)
+  let twice = turn * turn
   expect twice.at == [-1, 0, 0, -1]
   expect turn.at == [0, 1, -1, 0]
 }
@@ -109,4 +111,12 @@ test "the items of any list as bytes" {
   expect bytes == [0, 1, 0, 2, 0, 3]
   var reader = Reader(bytes, order: .big)
   expect reader.items<uint16>(3) == .ok(words)
+}
+
+test "a list filled with fewer than no items" {
+  let count = int.parse("-5") ?? 0
+  let xs = List.filled(count, "a")
+  let size: Size = xs.count
+  expect size == 0
+  expect xs.count == 0 && count != 0
 }

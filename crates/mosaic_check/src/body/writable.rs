@@ -39,7 +39,7 @@ impl<'a> Body<'_, 'a> {
                 span,
                 format!("this is {what}, so nothing can be assigned to it"),
             ),
-            Use::Mutate(name) => Diagnostic::error(
+            Use::Mutate { name, .. } => Diagnostic::error(
                 "assign.mutating",
                 span,
                 format!("`{name}` changes the value it is called on, and this is {what}"),
@@ -130,7 +130,7 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn map_entry(&mut self, span: Span, whole: Span, how: Use) {
         let text = self.shorten(span);
         let diagnostic = match how {
-            Use::Mutate(name) => Diagnostic::error(
+            Use::Mutate { name, .. } => Diagnostic::error(
                 "assign.mutating",
                 whole,
                 format!("`{name}` can't change an entry of a map in place, because the entry may be missing"),
@@ -164,8 +164,22 @@ impl<'a> Body<'_, 'a> {
         let variable = &self.vars[var];
         let (name, declared) = (variable.name, variable.span);
         if variable.kind.is_mutable() {
-            if variable.frame == frame {
+            if variable.frame == frame && var >= self.quantified_from {
                 return true;
+            }
+            if variable.frame == frame {
+                self.report(
+                    Diagnostic::error(
+                        "effect.not_pure",
+                        span,
+                        format!("this changes `{name}`, which pure code can't do"),
+                    )
+                    .label(declared, "the variable is outside of the `forall` or `exists`")
+                    .note(
+                        "`forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens",
+                    ),
+                );
+                return false;
             }
             self.report(
                 Diagnostic::error(
@@ -182,12 +196,12 @@ impl<'a> Body<'_, 'a> {
         }
         let code = match how {
             Use::Assign | Use::Change => "assign.target",
-            Use::Mutate(_) => "assign.mutating",
+            Use::Mutate { .. } => "assign.mutating",
             Use::Lend(_) => "lend.place",
         };
         let what = match how {
             Use::Assign | Use::Change => "can't be assigned to".to_string(),
-            Use::Mutate(func) => format!("can't be changed by `{func}`"),
+            Use::Mutate { name: func, .. } => format!("can't be changed by `{func}`"),
             Use::Lend(_) => "can't be lent for changing".to_string(),
         };
         let mut diagnostic = match variable.kind {
@@ -215,7 +229,7 @@ impl<'a> Body<'_, 'a> {
             VarKind::Let => {
                 // What it was copied from may be meant, which stays as it is.
                 let copy_of = match how {
-                    Use::Mutate(_) | Use::Lend(_) => variable.copy_of,
+                    Use::Mutate { .. } | Use::Lend(_) => variable.copy_of,
                     _ if self.c.text(span) == name.as_str() => None,
                     _ => variable.copy_of,
                 };
@@ -345,7 +359,7 @@ impl<'a> Body<'_, 'a> {
         let name = self.vars[var].name;
         let code = match how {
             Use::Assign | Use::Change => "assign.target",
-            Use::Mutate(_) => "assign.mutating",
+            Use::Mutate { .. } => "assign.mutating",
             Use::Lend(_) => "lend.place",
         };
         let in_view = self.vars[var].cell.is_some();
@@ -380,7 +394,7 @@ impl<'a> Body<'_, 'a> {
         let part = self.c.text(span).strip_prefix(name.as_str()).unwrap_or("");
         let change = match how {
             Use::Assign | Use::Change => " = …".to_string(),
-            Use::Mutate(func) => format!(".{func}(…)"),
+            Use::Mutate { name: func, .. } => format!(".{func}(…)"),
             Use::Lend(_) => String::new(),
         };
         diagnostic.note(if in_view {

@@ -21,6 +21,25 @@ mos_str mos_str_alloc(uint32_t bytes, uint32_t chars) {
 }
 
 // Strings of one ASCII character are made once and never freed, because taking text apart makes many of them.
+#if defined(MOS_THREADS)
+// They are there from the start, so that no thread sees one that is half made.
+#define ONE(c) {MOS_STATIC, 1, 1, {c}}
+#define FOUR(c) ONE(c), ONE(c + 1), ONE(c + 2), ONE(c + 3)
+#define SIXTEEN(c) FOUR(c), FOUR(c + 4), FOUR(c + 8), FOUR(c + 12)
+static mos_str one_character(char c) {
+  static const struct {
+    uint32_t owners, bytes, chars;
+    char text[4];
+  } all[128] = {SIXTEEN(0), SIXTEEN(16), SIXTEEN(32), SIXTEEN(48), SIXTEEN(64), SIXTEEN(80), SIXTEEN(96), SIXTEEN(112)};
+  return MOS_STR(all[(unsigned char)c]);
+}
+
+bool mos_str_mark(mos_str s) {
+  if (!mos_mark(s)) return false;
+  s->text[s->bytes] = 0; // for `mos_foreign_text`, which can't write it any more
+  return true;
+}
+#else
 static mos_str one_character(char c) {
   static uint32_t all[128][sizeof(mos_text) / 4 + 1];
   mos_str s = (mos_str)(void *)all[(unsigned char)c];
@@ -32,6 +51,7 @@ static mos_str one_character(char c) {
   }
   return s;
 }
+#endif
 
 // Copies text with a known number of characters.
 static mos_str copy_of(const char *text, uint32_t bytes, uint32_t chars) {
@@ -232,7 +252,7 @@ void mos_str_extend(mos_str *slot, const mos_part *parts, uint32_t count) {
   uint32_t before = s->bytes;
   measure(parts, count, &bytes, &chars, &kept);
   if (bytes == before) return;
-  bool in_place = s->owners == 1;
+  bool in_place = mos_is_only(s);
   for (uint32_t i = 0; i < count; i++) in_place &= parts[i].kind != MOS_PART_STR || parts[i].as.s != s;
   if (in_place) {
     size_t old_size = mos_str_size(before), size = mos_str_size((uint32_t)bytes);
@@ -257,7 +277,7 @@ static MOS_COLD void append_slowly(mos_str *slot, mos_str part) {
     return;
   }
   check_length((uint64_t)before + more, chars);
-  if (s->owners == 1 && s != part) {
+  if (mos_is_only(s) && s != part) {
     *slot = s = mos_realloc(s, mos_str_size(before), mos_str_size(before + more));
     s->bytes = before + more, s->chars = chars;
     memcpy(s->text + before, part->text, more);
@@ -274,7 +294,7 @@ void mos_str_append(mos_str *slot, mos_str part) {
   mos_str s = *slot;
   uint32_t before = s->bytes, more = part->bytes, chars = s->chars + part->chars;
   // Most texts fit where the string is.
-  if (MOS_LIKELY(s->owners == 1 && s != part && more < mos_str_size(before) - sizeof *s - before && chars <= INT32_MAX)) {
+  if (MOS_LIKELY(mos_is_only(s) && s != part && more < mos_str_size(before) - sizeof *s - before && chars <= INT32_MAX)) {
     s->bytes = before + more, s->chars = chars;
     memcpy(s->text + before, part->text, more);
   } else {
@@ -299,6 +319,14 @@ mos_str mos_str_slice(mos_str s, int32_t start, int32_t end) {
   const char *a = at_position(s, from);
   const char *b = is_ascii(s) ? a + (to - from) : skip(a, s->text + s->bytes, to - from);
   return copy_of(a, (uint32_t)(b - a), to - from);
+}
+
+bool mos_str_part_is(mos_str s, int32_t start, int32_t end, mos_str other) {
+  mos_cut part = mos_cut_of(s->chars, start, end);
+  if (part.count != other->chars) return false;
+  // With as many characters, it can only be the same text if it begins with all bytes of the other.
+  const char *a = at_position(s, part.from);
+  return (size_t)(s->text + s->bytes - a) >= other->bytes && memcmp(a, other->text, other->bytes) == 0;
 }
 
 static const char *find(const char *p, const char *end, mos_str part) {
@@ -429,7 +457,7 @@ static mos_str ascii_case(mos_str s, char first) {
   while (i < s->bytes && (unsigned char)(s->text[i] - first) >= 26) i++;
   if (i == s->bytes) return mos_str_keep(s);
   mos_str r = copy_of(s->text, s->bytes, s->chars);
-  if (r->owners == MOS_STATIC) return one_character((char)(s->text[0] ^ 32));
+  if (mos_owners(r) == MOS_STATIC) return one_character((char)(s->text[0] ^ 32));
   for (; i < r->bytes; i++)
     if ((unsigned char)(r->text[i] - first) < 26) r->text[i] ^= 32;
   return r;
@@ -458,15 +486,20 @@ mos_chars mos_str_chars(mos_str s) {
   return out;
 }
 
-mos_str mos_str_from_chars(mos_chars chars) {
+mos_str mos_str_from_chars_at(const mos_char *chars, uint32_t count) {
   uint64_t bytes = 0;
-  MOS_EACH(mos_char, c, chars) bytes += *c < 0x80 ? 1 : *c < 0x800 ? 2 : *c < 0x10000 ? 3 : 4;
-  check_length(bytes, chars->head.count);
-  if (bytes < 2) return bytes ? one_character((char)chars->at[0]) : MOS_EMPTY;
-  mos_str s = mos_str_alloc((uint32_t)bytes, chars->head.count);
+  MOS_EACH_OF(mos_char, c, chars, count) bytes += *c < 0x80 ? 1 : *c < 0x800 ? 2 : *c < 0x10000 ? 3 : 4;
+  check_length(bytes, count);
+  if (bytes < 2) return bytes ? one_character((char)chars[0]) : MOS_EMPTY;
+  mos_str s = mos_str_alloc((uint32_t)bytes, count);
   char *out = s->text;
-  MOS_EACH(mos_char, c, chars) out += encode(out, *c);
+  MOS_EACH_OF(mos_char, c, chars, count) out += encode(out, *c);
   return s;
+}
+mos_str mos_str_from_chars(mos_chars chars) { return mos_str_from_chars_at(chars->at, chars->head.count); }
+mos_str mos_str_from_chars_part(mos_chars chars, int32_t start, int32_t end) {
+  mos_cut part = mos_cut_of(chars->head.count, start, end);
+  return mos_str_from_chars_at(chars->at + part.from, part.count);
 }
 
 mos_bytes mos_str_to_bytes(mos_str s) {
@@ -491,9 +524,14 @@ bool mos_utf8_valid(const char *text, size_t bytes) {
   return true;
 }
 
-mos_str mos_str_from_bytes(mos_bytes bytes) {
-  if (!mos_utf8_valid((const char *)bytes->at, bytes->head.count)) return NULL;
-  return mos_str_utf8((const char *)bytes->at, bytes->head.count);
+mos_str mos_str_from_bytes_at(const uint8_t *bytes, uint32_t count) {
+  if (!mos_utf8_valid((const char *)bytes, count)) return NULL;
+  return mos_str_utf8((const char *)bytes, count);
+}
+mos_str mos_str_from_bytes(mos_bytes bytes) { return mos_str_from_bytes_at(bytes->at, bytes->head.count); }
+mos_str mos_str_from_bytes_part(mos_bytes bytes, int32_t start, int32_t end) {
+  mos_cut part = mos_cut_of(bytes->head.count, start, end);
+  return mos_str_from_bytes_at(bytes->at + part.from, part.count);
 }
 
 // Colors as text -----------------------------------------------------------------------------------------------------

@@ -150,6 +150,12 @@ impl Cx<'_> {
         found
     }
 
+    /// Whether a handle belongs to a library in C.
+    pub(crate) fn is_of_c(&self, of: OpaqueId) -> bool {
+        let library = self.library_of(of);
+        library.is_some_and(|id| self.program.externs[id].lang.as_str() == "c")
+    }
+
     /// The function in Rust that C calls, or the constant that says what JavaScript has to call.
     pub(super) fn packed_name(&self, library: ExternId, func: FuncId) -> String {
         format!(
@@ -451,8 +457,20 @@ impl Cx<'_> {
         }
     }
 
-    /// The function that ends a handle, for `mos_foreign_new`.
+    /// The function that ends a handle, for `mos_foreign_new`, and the one that ends its calls.
     pub(crate) fn define_close(&self, out: &mut Pieces, of: OpaqueId) {
+        if self.is_of_c(of) {
+            for (library, index, name) in self.handle_names(of) {
+                if out.declare_foreign(&name) {
+                    out.push(&format!("void {name}(void *handle);\n"));
+                }
+                out.use_foreign(library, index);
+            }
+            return;
+        }
+        if let Some((_, _, cancel)) = self.cancel_name(of) {
+            out.push(&format!("void {cancel}(void *handle);\n"));
+        }
         let name = self.close_function(of);
         let Some(library) = self.library_of(of) else {
             return;

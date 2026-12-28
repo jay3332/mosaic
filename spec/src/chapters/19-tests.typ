@@ -46,7 +46,7 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test. `choose` gives an empty list and `save_as` gives `false`],
   [`notifications`, `share`], [nothing happens. The functions of `notifications` give `false`, and `share.send` gives `.cancelled`],
   [`http`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
-  [`window`], [nothing happens],
+  [`window`], [nothing happens. A window is visible and active until the test hides it, and others that are rendered don't change that],
   [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
   [`router`, `focus`, `log`], [as in a program. The router starts at `"/"`. Lines of `log` and `print` are shown if the test fails],
 )
@@ -58,6 +58,7 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
   table.header[Service][What it is for],
   [`TestStorage(fails: p)`], [A `storage` of its own. With a `fails` it can't keep anything, for this reason. `fail(p)` changes that, and `values` is what is stored],
   [`TestClipboard(allowed: b)`], [A `clipboard` of its own, which refuses every text if `allowed` is `false`. `text` is what is on it],
+  [`TestCli(reads: s, at_terminal: b, called_with: l)`], [From `std.cli`, a `cli` with this input and these arguments. `written` and `complaints` are what was written (#sec("apps-cli"))],
   [`TestNotifications(allowed: b)`], [`ask` and `show` give `allowed`. `shown` lists what was shown],
 )
 
@@ -69,7 +70,7 @@ Motion takes no time in a test: transitions, `enter` and `exit` are at their end
 
 === The test clock <tests-clock>
 
-`TestClock(at: t)` implements `clock`. `now()` gives its time, `sleep(d)` waits for its time, and `frame()` is `sleep(16ms)` and gives the time that has passed. `utc_offset` is `0s`.
+`TestClock(at: t)` implements `clock`. `now()` gives its time, `sleep(d)` waits for its time, and `frame()` is `sleep(16ms)` and gives the time that has passed. `utc_offset` is `0s`, and `today` the date of its time in UTC. In `advance` the date changes 1ms before midnight, so that what waits for midnight finds the new one, and in `skip` before the time passes. If another implementation of `clock` has no `today`, it is the date of the platform.
 
 Work in the background (#sec("async-background")) is done when the action ends that has started it, as everything else that waits for nothing. `TestClock(work: d)` lets it take time instead: each work arrives $d$ after its call, by this clock, and works that are due at the same time arrive in the order of their calls.
 
@@ -168,9 +169,11 @@ The value `v` that `render` gives has these members:
   [`v.text`], [All texts, as below],
   [`v.find(r, l)` `v.find_all(r)` `v.has(r, l)` `v.by_id(s)`], [See #sec("tests-finding")],
   [`v.press(k, m)`], [The key `k` with the modifiers `m` goes down and up (#sec("input-keyboard"))],
-  [`v.shortcut(s)`], [The same for the key that types `s`, with the shortcut key],
+  [`v.hold(k, m)`, `v.release(k)`], [The same in two steps. A key that is held doesn't repeat, and one that isn't held can't be let go: then nothing happens],
+  [`v.shortcut(s, shift)`], [The same for the key that types `s`, with the shortcut key, and with Shift if `shift` is `true`. It is `false` by default],
   [`v.type(s)`], [Each grapheme cluster of `s` is typed, one after the other, as with a keyboard. `"\n"` is Enter],
   [`v.resize(w, h)`], [The window gets this size],
+  [`v.hide()`, `v.show()`], [`window.visible` and `window.active` become `false`, or `true` again, in one turn (#sec("apps-windows")). Then `hide` lets go of the keys that are held. If it is so already, nothing happens. A hidden window can still be used and looked at],
   [`v.restart()`], [Closes the program and opens it again, as below],
   [`v.settle()`], [Time passes until nothing moves, as in #sec("tests-moments")],
   [`v.spoken`], [What a screen reader says, as below],
@@ -313,7 +316,7 @@ So a checkbox is `Buy milk, checkbox, not checked`. Real screen readers use othe
 == Expectations <tests-expect>
 
 `expect e` evaluates `e`, which has the type `bool`, once. If it is `false`, the test fails.
-The message shows the source of `e`. If `e` is a comparison, it also has the values of both sides, and for `&&` the first part that is `false`.
+The message shows the source of `e`. If `e` is a comparison, also one with `== none`, it also has the values of both sides, and for `&&` the first part that is `false`.
 
 *Pictures.* `matches_picture("name")` paints the window as with `.exact` fidelity and compares it with the file `name.png` in the folder of the module. The result is `true` if both have the same size and the same colors in all pixels. Pictures that the program names with `asset` are there in a test, and those from addresses aren't.
 If there is no such file, it is written, and the result is `true`. If the result is `false`, the new picture is written to `name.new.png`.

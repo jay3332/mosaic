@@ -4,14 +4,13 @@ use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Arm, CellId, Const, Conversion, EnumId, Expr, ExprKind, FuncId, KernelId, Pattern, RefinedId,
-    ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
+    Arm, CellId, Const, Conversion, EnumId, Expr, ExprKind, FuncId, Iter, KernelId, Pattern,
+    PatternVar, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
 use super::Body;
-use super::instance::Instead;
 use super::names::Prefix;
 use super::target::known_types;
 use crate::checker::{Mention, ServiceMember};
@@ -21,6 +20,11 @@ use crate::members::{Candidate, TypeOrName};
 use crate::suggest::TIME;
 use crate::syms::sym;
 use crate::text::{is_inside, similar};
+
+/// A fact that there is of all windows together, too: whether it is so for any of them. Services know that.
+fn of_every_window(fact: &str) -> bool {
+    matches!(fact, "window.visible" | "window.active")
+}
 
 /// What can stand before the parentheses of a call, or be used without them.
 #[derive(Debug)]
@@ -108,26 +112,41 @@ impl<'a> Body<'_, 'a> {
             return prefix;
         };
         let here = self.env.module;
-        let tokens = self.c.tokens.groups.get(group);
-        let is_token = tokens.is_some_and(|tokens| tokens.contains_key(&name));
+        let is_token = self.c.known_token(here, *group, name).is_some();
+        let of = Ident {
+            name: *group,
+            span: object.span,
+        };
         match prefix {
-            None if is_token && self.names_token(*group, name) => Some(Prefix::Group(*group)),
+            None if is_token && self.names_token(of, name) => Some(Prefix::Group(*group)),
+            // `space.lg` in a file that doesn't know this group is a token all the same.
+            None if !self.is_known(*group) && self.c.is_of_base(*group, None) => {
+                Some(Prefix::Group(*group))
+            }
             Some(Prefix::Group(_)) if !is_token => {
-                match self.c.lookup(here, *group).map(|entry| entry.def) {
-                    Some(Def::Module(module))
-                        if self.c.modules[module].names.contains_key(&name) =>
-                    {
-                        Some(Prefix::Module(module))
+                let inside = self.c.lookup(here, *group);
+                match inside.and_then(|entry| entry.def.inside()) {
+                    Some(inside) if self.c.names_in(inside).contains_key(&name) => {
+                        Some(Prefix::Module(inside))
                     }
                     _ => prefix,
                 }
             }
-            Some(Prefix::Module(module))
+            Some(Prefix::Module(inside))
                 if is_token
                     && self.c.knows_group(here, *group)
-                    && !self.c.modules[module].names.contains_key(&name) =>
+                    && !self.c.names_in(inside).contains_key(&name) =>
             {
                 Some(Prefix::Group(*group))
+            }
+            // `http.HttpError` beside `consume http`, after `import std.http`.
+            Some(Prefix::Service(id))
+                if self.c.is_strict() && !self.c.services[id].members.contains_key(&name) =>
+            {
+                let own = self.c.lookup_own(here, *group);
+                let inside = own.and_then(|entry| entry.def.inside());
+                let inside = inside.filter(|of| self.c.names_in(*of).contains_key(&name));
+                inside.map(Prefix::Module).or(prefix)
             }
             _ => prefix,
         }
@@ -143,14 +162,9 @@ impl<'a> Body<'_, 'a> {
         if let Some(value) = self.found_in_chain(e) {
             return self.value_member(value, object, name);
         }
-        if self.is_window_size(object, name) {
+        if let Some(fact) = self.window_fact(object, name) {
             let whole = object.span.to(name.span);
-            let fact = if name.name == "width" {
-                "window.width"
-            } else {
-                "window.height"
-            };
-            if self.has_facts() {
+            if self.has_facts() || of_every_window(fact) && self.is_in_service() {
                 return Target::Value(self.fact(fact, whole));
             }
             self.fact_elsewhere(whole);
@@ -175,17 +189,28 @@ impl<'a> Body<'_, 'a> {
             }
             Some(Prefix::Type(of)) => return self.type_member(of, name),
             Some(Prefix::Service(id)) => return self.service_member(id, object.span, name),
-            Some(Prefix::Group(group)) => return self.token(group, name),
+            Some(Prefix::Group(name_of)) => {
+                let group = Ident {
+                    name: name_of,
+                    span: object.span,
+                };
+                return self.token(group, name);
+            }
             Some(Prefix::Window) => {
                 self.window_here(name.span);
                 let fact = match name.name.as_str() {
                     "width" => "window.width",
                     "height" => "window.height",
+                    "visible" => "window.visible",
+                    "active" => "window.active",
                     _ => {
                         self.report(Diagnostic::error(
                             "type.unknown_member",
                             name.span,
-                            format!("`window` has `width` and `height`, and no `{}`", name.name),
+                            format!(
+                                "`window` has `width`, `height`, `visible` and `active`, and no `{}`",
+                                name.name
+                            ),
                         ));
                         return Target::Error;
                     }
@@ -266,7 +291,7 @@ impl<'a> Body<'_, 'a> {
         {
             return;
         }
-        if let Some(better) = self.c.token_like(group, name.name.as_str())
+        if let Some(better) = (self.c).token_like(self.env.module, group, name.name.as_str())
             && let Some(error) = self.c.diagnostics.pop()
         {
             let title = format!("use the token `{group}.{better}`");
@@ -376,6 +401,16 @@ impl<'a> Body<'_, 'a> {
                 };
                 Target::Value(Expr::new(kind, ty, name.span))
             }
+            None if let Some(func) = self.c.beside_service(id, name.name) => {
+                if let Some(def) = self.c.funcs[func].def {
+                    self.c.index.refer(name.span, def);
+                }
+                Target::Func {
+                    func,
+                    known: Vec::new(),
+                    this: None,
+                }
+            }
             None => {
                 let own = service.place.module == self.env.module;
                 let names = service
@@ -383,6 +418,9 @@ impl<'a> Body<'_, 'a> {
                     .keys()
                     .filter(|name| own || self.c.private_of_service(id, **name).is_none());
                 let mut names: Vec<&str> = names.map(|n| n.as_str()).collect();
+                let beside = ["load", "parse", "save"];
+                let is_there = |name: &&str| self.c.beside_service(id, Symbol::new(name)).is_some();
+                names.extend(beside.into_iter().filter(is_there));
                 names.sort_unstable();
                 let service = self.c.program.services[id].name;
                 let mut diagnostic = Diagnostic::error(
@@ -427,14 +465,19 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// `window.width` and `window.height`, where `window` has no other meaning than the service.
-    fn is_window_size(&mut self, object: &ast::Expr, name: Ident) -> bool {
+    /// `window.width`, `window.height`, `window.visible` and `window.active`, where `window` has no other meaning than the service.
+    fn window_fact(&mut self, object: &ast::Expr, name: Ident) -> Option<&'static str> {
         let ast::ExprKind::Name(window) = object.kind else {
-            return false;
+            return None;
         };
-        window == "window"
-            && matches!(name.name.as_str(), "width" | "height")
-            && self.stands_for_service(window)
+        let fact = match name.name.as_str() {
+            "width" => "window.width",
+            "height" => "window.height",
+            "visible" => "window.visible",
+            "active" => "window.active",
+            _ => return None,
+        };
+        (window == "window" && self.stands_for_service(window)).then_some(fact)
     }
 
     /// Reports a fact that only what is shown knows.
@@ -444,7 +487,11 @@ impl<'a> Body<'_, 'a> {
             Diagnostic::error(
                 "name.unknown",
                 span,
-                format!("`{text}` is only known in components"),
+                if of_every_window(text) {
+                    format!("`{text}` is only known in components and services")
+                } else {
+                    format!("`{text}` is only known in components")
+                },
             )
             .note(if self.is_constant && text == "dark" {
                 "constants are evaluated while compiling; an `app` has a `theme`, and a `dark_theme` for a system that is dark"
@@ -516,6 +563,7 @@ impl<'a> Body<'_, 'a> {
             self.c
                 .unknown_member(value.ty, name, true, object.span, needs_value, &self.env);
             self.with_other_words(object.span, value.ty, name);
+            self.unfound = Some((object, value.ty, name));
             return Target::Error;
         }
         self.candidates(value, Object::Written(object), found, name)
@@ -608,15 +656,26 @@ impl<'a> Body<'_, 'a> {
         };
         let mut diagnostic = Diagnostic::error("type.unknown_member", name.span, message)
             .note(self.how_to_read(ty, object));
-        if is_there {
-            diagnostic = match self.loaded_or_empty(ty, object) {
-                Some(Instead { title, new }) => {
-                    diagnostic.fix(FixStatus::Likely, title, object, format!("({new})"))
-                }
-                None => self.with_value(diagnostic, ty, object),
-            };
+        // What it gives can be `none`, so it only fits where the code says what happens then.
+        if is_there && self.is_before_default(name.span) {
+            diagnostic = self.with_value(diagnostic, ty, object);
         }
         self.report(diagnostic);
+    }
+
+    /// Whether `??` follows on a member, or on the call of it.
+    fn is_before_default(&self, member: Span) -> bool {
+        let text = &self.c.project.sources.file(member.file).text;
+        let mut rest = text[member.end as usize..].trim_start();
+        if rest.starts_with('(') {
+            let mut depth = 0;
+            let end = rest.find(|c| {
+                depth += i32::from(c == '(') - i32::from(c == ')');
+                depth == 0
+            });
+            rest = end.map_or("", |end| rest[end + 1..].trim_start());
+        }
+        rest.starts_with("??")
     }
 
     fn tuple_part(&mut self, value: Expr, name: Ident) -> Target<'a> {
@@ -663,11 +722,29 @@ impl<'a> Body<'_, 'a> {
             let (how, to) = match self.c.kind(value.ty) {
                 Ty::Refined(id) => (Conversion::Refine, self.c.program.refined[*id].base),
                 _ if value.ty == TypeTable::RATIO => (Conversion::Retag, TypeTable::FLOAT),
-                _ => return value,
+                _ => return self.with_items_up_to(value, on),
             };
             value = Expr::new(ExprKind::Convert(how, Box::new(value)), to, span);
         }
         value
+    }
+
+    /// `{ var all: List<int> = []; for one in percents { all.push(one) }; all }`
+    fn with_items_up_to(&mut self, value: Expr, on: TyId) -> Expr {
+        let (&Ty::List(from), &Ty::List(to)) = (self.c.kind(value.ty), self.c.kind(on)) else {
+            return value;
+        };
+        let is_refined = matches!(self.c.kind(from), Ty::Refined(_));
+        if !is_refined || self.c.underlying(from) != self.c.underlying(to) {
+            return value;
+        }
+        let span = value.span;
+        let item = self.temporary(from, span);
+        let one = Expr::new(ExprKind::Local(item), from, span);
+        let one = self.up_to(one, to);
+        let pattern = Pattern::Bind(PatternVar::Local(item));
+        self.list_from((pattern, Iter::Value(value)), one, span)
+            .unwrap_or_else(|| self.error(span))
     }
 
     /// The value without its refinement types.
@@ -930,6 +1007,22 @@ impl<'a> Body<'_, 'a> {
                 let func = self.c.program.traits[of].methods[method as usize];
                 if let Some(def) = self.c.funcs[func].def {
                     self.c.index.refer(span, def);
+                }
+                if self.c.is_const_of_trait(func) {
+                    let ret = self.c.sig(func).ret;
+                    let ty = self.c.subst(ret, &args, Some(on));
+                    self.effect(EffectKind::Call(func), span);
+                    // Whether it needs itself depends on the type, see `circles_in_traits`.
+                    self.c.uses(Mention::Func(func));
+                    let read = ExprKind::CallTrait {
+                        of,
+                        args,
+                        method,
+                        self_ty: on,
+                        type_args: Vec::new(),
+                        values: Vec::new(),
+                    };
+                    return Target::Value(Expr::new(read, ty, span));
                 }
                 Target::Trait {
                     of,

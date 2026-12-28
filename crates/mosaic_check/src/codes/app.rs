@@ -47,34 +47,54 @@ export component App { Greeting(name: "Ana") }
     ),
     error(
         "app.provide",
-        "Only services are provided here",
-        "`provide` in an `app` chooses the implementation of a service for the whole app. The value of a context is given around the views that need it.",
+        "This can't be provided",
+        "`provide` in an `app` gives the whole app an implementation of a service, or a value for a context. Each is there once.",
         r#"
-context locale: string = "en"
-
 component Hello { Text("Hello") }
 
 app Greeter {
-  provide locale = "de"
+  provide Hello = "de"
   window Main(title: "Hello") { Hello() }
 }
 "#,
         r#"
 context locale: string = "en"
 
-component Hello { Text("Hello") }
+component Hello {
+  consume locale
+  Text(if locale == "de" { "Hallo" } else { "Hello" })
+}
 
 app Greeter {
-  window Main(title: "Hello") {
-    provide locale = "de" { Hello() }
-  }
+  provide locale = "de"
+  window Main(title: "Hello") { Hello() }
 }
+"#,
+    ),
+    error(
+        "app.run",
+        "An app can't run this",
+        "`run = main` makes a program for the command line. `main` gets the arguments as a `List<string>` and gives the exit code, an `int`, and may be `async`. Such an app shows no views, so it has no `window` and no `route`, and it runs on `linux`, `macos` and `windows`.",
+        r#"
+func main() { }
+
+app Greeter { run = main }
+"#,
+        r#"
+import std.cli.{cli}
+
+func main(args: List<string>) -> int needs { cli } {
+  cli.print("Hello")
+  return 0
+}
+
+app Greeter { run = main }
 "#,
     ),
     error(
         "app.setting",
         "The app has no such setting, or it takes another value",
-        "The settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`. Each is given once, with a constant value.",
+        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`. Each is given once, with a constant value, except for `run`, which names a function.",
         r#"
 component Hello { Text("Hello") }
 
@@ -300,9 +320,86 @@ explore Hello {
 "#,
     ),
     warning(
+        "link.broken",
+        "No page has this address",
+        "The link leads to a place in the program that no route has. That `/*rest` fits isn't enough, because it is for places that aren't there. While you write, this is a warning, so the program runs before all of its pages are there. A build for the web is finished only without broken links: it also looks at those whose addresses are put together, and at the name behind a `#`, which has to be the `id` of a view on that page.",
+        r##"
+component Home { Link("Menu", href: "/menus") }
+component Menu { Text("Rice") }
+
+app Restaurant {
+  route "/" => Home()
+  route "/menu" => Menu()
+}
+"##,
+        r##"
+component Home { Link("Menu", href: "/menu") }
+component Menu { Text("Rice") }
+
+app Restaurant {
+  route "/" => Home()
+  route "/menu" => Menu()
+}
+"##,
+    ),
+    warning(
+        "markdown.html",
+        "HTML in Markdown is shown as text",
+        "`Markdown` shows no HTML, so the text of a stranger can't bring any into the program. In a file that `markdown.files` reads, this is said once for each file, at the first place. A line that ends with `\\` goes on in a new one, `**` and `*` make words bold and slanted, and for everything else there are tags: `::video{name=\"pan\"}` in a line of its own can be any component, and `show` of `Markdown` says which. A sign that is meant stands in code, `` `<b>` ``, or as `\\<b>`.",
+        r#"
+// file: main.mos
+import markdown.{Markdown}
+import markdown
+const posts = markdown.files<Map<string, string>>("posts")
+export component Post { Markdown(posts[0].text) }
+// file: posts/rice.md
+Wash it <b>twice</b>.
+"#,
+        r#"
+// file: main.mos
+import markdown.{Markdown}
+import markdown
+const posts = markdown.files<Map<string, string>>("posts")
+export component Post { Markdown(posts[0].text) }
+// file: posts/rice.md
+Wash it **twice**.
+"#,
+    ),
+    warning(
+        "markdown.unknown",
+        "Nothing shows this tag",
+        "A tag in Markdown, `::forecast{city=\"Oslo\"}`, is shown by the function that `Markdown` gets as `show`: `case tag(\"forecast\", values, _) => Forecast(city: values[\"city\"] ?? \"\")`. If the name stands nowhere in the code, no function can look for it. Then only what is in the tag is shown. `note`, `important`, `tip`, `warning` and `caution` are shown by `markdown.notes`, which is there without a `show`.",
+        r#"
+// file: main.mos
+import markdown.{Block, Markdown}
+import markdown
+const posts = markdown.files<Map<string, string>>("posts")
+func shown(block: Block, usual: View) -> View = match block {
+  case tag("forecast", values, _) => Text(values["city"] ?? "")
+  case _ => markdown.notes(block, usual)
+}
+export component Post { Markdown(posts[0].text, show: shown) }
+// file: posts/trip.md
+::forcast{city="Oslo"}
+"#,
+        r#"
+// file: main.mos
+import markdown.{Block, Markdown}
+import markdown
+const posts = markdown.files<Map<string, string>>("posts")
+func shown(block: Block, usual: View) -> View = match block {
+  case tag("forecast", values, _) => Text(values["city"] ?? "")
+  case _ => markdown.notes(block, usual)
+}
+export component Post { Markdown(posts[0].text, show: shown) }
+// file: posts/trip.md
+::forecast{city="Oslo"}
+"#,
+    ),
+    warning(
         "link.nowhere",
         "The link leads nowhere",
-        "A place in the program begins with `/`, as in `/about`. An address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. No target follows anything else: not `example.org` without its `https://`, not `about` without its `/`, and not `#`. What does something without leading anywhere is a `Button` with `on click`.",
+        "A place in the program begins with `/`, as in `/about`, and a part of the page that is shown is `#` with the `id` of a view, as in `#prices`. An address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. No target follows anything else: not `example.org` without its `https://`, not `about` without its `/`, and not `#` alone. What does something without leading anywhere is a `Button` with `on click`.",
         r##"
 component Foot {
   Link("About us", href: "about")
@@ -313,6 +410,64 @@ component Foot {
   Link("About us", href: "/about")
 }
 "##,
+    ),
+    error(
+        "site.address",
+        "This is no address of a site",
+        "`site` says where the app is on the web: `https://`, the name of the host, and perhaps a folder. A `?` or `#` doesn't belong there, because the addresses of the pages come after it.",
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  site = "ana.example"
+  route "/" => Page(name: "a")
+}
+"#,
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  site = "https://ana.example"
+  route "/" => Page(name: "a")
+}
+"#,
+    ),
+    error(
+        "site.missing",
+        "Nobody has said where the site is",
+        "`url.full(\"/menu\")` puts the address of the site before `/menu`, and `feed.write` does that with all of its addresses. The `app` says it with `site = \"https://…\"`.",
+        r#"
+component Page { Text(url.full("/menu")) }
+
+app Notes {
+  route "/" => Page()
+}
+"#,
+        r#"
+component Page { Text(url.full("/menu")) }
+
+app Notes {
+  site = "https://ana.example"
+  route "/" => Page()
+}
+"#,
+    ),
+    warning(
+        "zone.unknown",
+        "This is no time zone",
+        "`facts.is_open` asks the system which time it is where the place is, and systems know such places by the names of the time zone database: a continent and a large city with the same clocks, such as `Europe/Vienna` or `America/New_York`. Nothing is open where nobody knows the time. `CET` or `+01:00` say nothing about summer.",
+        r#"
+import std.facts
+
+func is_open(hours: List<facts.Hours>, now: Instant) -> bool =
+  facts.is_open(hours, zone: "Vienna", at: now)
+"#,
+        r#"
+import std.facts
+
+func is_open(hours: List<facts.Hours>, now: Instant) -> bool =
+  facts.is_open(hours, zone: "Europe/Vienna", at: now)
+"#,
     ),
     error(
         "shortcut.text",
@@ -326,6 +481,117 @@ component Bar {
         r#"
 component Bar {
   Keys(shortcut: Shortcut("z", shift: true))
+}
+"#,
+    ),
+    error(
+        "route.address",
+        "This can't be an address",
+        "An address begins with `/`, has something between any two `/`, and doesn't end with one. A `?` begins a query and a `#` the name of a part of the page, so neither can be in it. `url.slug(\"What now?\")` makes `what-now`, which can.",
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  for name in ["what now?"] { route "/$name" => Page(name: name) }
+}
+"#,
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  for name in ["what now?"] { route "/${url.slug(name)}" => Page(name: name) }
+}
+"#,
+    ),
+    error(
+        "route.circle",
+        "These routes lead to each other",
+        "Each `Redirect` leads on to another one, so nobody ever sees a page. One of them has to lead to a page.",
+        r#"
+app Notes {
+  route "/a" => Redirect(to: "/b")
+  route "/b" => Redirect(to: "/a")
+}
+"#,
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  route "/a" => Redirect(to: "/b")
+  route "/b" => Page(name: "b")
+}
+"#,
+    ),
+    error(
+        "route.constant",
+        "The pages must be known while the program is built",
+        "A `for` around routes makes a page for each item, and all of them are known when the program is built. So the list is a constant, or comes from a file: `asset.value<List<Post>>(\"posts.json\")`. For what only the running program knows, a route has a name: `route \"/notes/:id\" => Note(id: route.id)`.",
+        r#"
+func names() -> List<string> {
+  print("names")
+  return ["a"]
+}
+component Page { property name: string; Text(name) }
+
+app Notes {
+  for name in names() { route "/$name" => Page(name: name) }
+}
+"#,
+        r#"
+const names = ["a"]
+component Page { property name: string; Text(name) }
+
+app Notes {
+  for name in names { route "/$name" => Page(name: name) }
+}
+"#,
+    ),
+    error(
+        "route.duplicate",
+        "Two pages have one address",
+        "Two items of a `for` give the same address, or one that another route has. Only one of them could be shown. Addresses that differ only in upper and lower case are one file on many systems, and a file can't be a folder with others in it. A build for the web has files of its own too, such as `/app.js`.",
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  for name in ["a", "b", "a"] { route "/$name" => Page(name: name) }
+}
+"#,
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  for name in ["a", "b", "c"] { route "/$name" => Page(name: name) }
+}
+"#,
+    ),
+    error(
+        "route.file_name",
+        "A file has no names in its address",
+        "A route that gives a text or `Bytes` is a file, which is written when the program is built. So its address is known then. For several files, put the route into a `for`.",
+        r#"
+app Notes {
+  route "/:name" => "Hello"
+}
+"#,
+        r#"
+app Notes {
+  for name in ["ana", "bo"] { route "/$name.txt" => "Hello $name" }
+}
+"#,
+    ),
+    error(
+        "route.kind",
+        "A route can't give this",
+        "A route shows a view, as in `route \"/\" => Home()`, or it is a file with a text or `Bytes`. `json.encode(value)` makes a text of nearly everything.",
+        r#"
+app Notes {
+  route "/numbers.json" => [1, 2]
+}
+"#,
+        r#"
+app Notes {
+  route "/numbers.json" => json.encode([1, 2])
 }
 "#,
     ),
@@ -479,6 +745,39 @@ test "greets" {
   let view = render Hello() with { clock: TestClock() }
   expect view.text == "Hello"
 }
+"#,
+    ),
+    error(
+        "cli.options",
+        "Arguments can't be read into this type",
+        "`cli.parse<T>` reads words, so `T` is a struct whose fields can be written as one word each, or an enum with values in its cases, which are subcommands. An argument that takes all others is the last one, and what comes after one that may be missing may be missing too. An option is a field with a default.",
+        r#"
+import std.cli.{cli}
+
+struct Options {
+  sizes: Map<string, int>
+}
+
+func main(args: List<string>) -> int needs { cli } = match cli.parse<Options>(args) {
+  case ok(options) => options.sizes.count
+  case error(code) => code
+}
+
+app Sizes { run = main }
+"#,
+        r#"
+import std.cli.{cli}
+
+struct Options {
+  sizes: List<int>
+}
+
+func main(args: List<string>) -> int needs { cli } = match cli.parse<Options>(args) {
+  case ok(options) => options.sizes.count
+  case error(code) => code
+}
+
+app Sizes { run = main }
 "#,
     ),
 ];

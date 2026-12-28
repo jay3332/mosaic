@@ -11,6 +11,7 @@
 //! | [`live`] | Tools look at the program and use it, while a person does |
 //! | [`window`], [`terminal`] | Connect that to `mosaic_shell` and to `mosaic_tui` |
 //! | [`hidden`] | Runs a program that only tools see |
+//! | [`line`] | Runs a program for the command line, once |
 //! | [`interrupt`] | Ctrl+C in the terminal ends what is in a window |
 //! | [`tell`] | Tells whoever started it what happens |
 
@@ -18,6 +19,7 @@ mod access;
 mod browser;
 mod hidden;
 mod interrupt;
+mod line;
 mod live;
 mod preview;
 mod shown;
@@ -33,6 +35,9 @@ mod fonts;
 /// What mosaic_rt has for the same purpose. It is a library for finished programs, which gives it to nobody else.
 #[path = "../../mosaic_rt/src/front/keys.rs"]
 mod keys;
+/// Both do the same with the streams of a program for the command line.
+#[path = "../../mosaic_rt/src/streams.rs"]
+mod streams;
 
 use std::time::Instant;
 
@@ -100,6 +105,8 @@ pub struct Run {
     pub color: Color,
     /// Shows it to nobody but the tools that look at it, so it needs no display.
     pub is_hidden: bool,
+    /// What a program for the command line gets.
+    pub arguments: Vec<String>,
 }
 
 /// Runs a program until somebody closes it. This has to be called on the main thread, because some systems only have windows there.
@@ -110,6 +117,15 @@ pub fn run(run: Run) -> Result<Exit, Failure> {
     let start = Instant::now();
     tell::begin(run.json, run.color);
     let (workspace, subject) = stage::open(run.what.as_deref())?;
+    if matches!(subject, Subject::App(_)) && source::is_command(&workspace) {
+        return in_line(run, workspace, subject, start);
+    }
+    if !run.arguments.is_empty() {
+        let failure = Failure::usage(
+            "this program takes no arguments, because it isn't for the command line",
+        );
+        return Err(failure.hint("One that does has `run = main` in its `app`."));
+    }
     if run.is_hidden {
         if run.port.is_some() || run.target.is_some_and(|target| target != Target::Native) {
             let failure = Failure::usage("`--hidden` runs a program as it is in a window");
@@ -139,6 +155,24 @@ pub fn run(run: Run) -> Result<Exit, Failure> {
         }
         Err(failure) => Err(failure),
     }
+}
+
+/// Runs a program for the command line, which no window and no tool shows.
+fn in_line(
+    run: Run,
+    workspace: Workspace,
+    subject: Subject,
+    start: Instant,
+) -> Result<Exit, Failure> {
+    let has_place = run.target.is_some_and(|target| target != Target::Native);
+    if has_place || run.is_hidden || run.port.is_some() || run.json {
+        let failure = Failure::usage(
+            "a program for the command line runs right here, with nothing around it",
+        );
+        return Err(failure.hint("Leave out `--target`, `--port`, `--hidden` and `--json`. What is for the program stands after `--`."));
+    }
+    let (show, source) = prepare(run, Target::Native, None, workspace, subject, start);
+    line::run(show, source)
 }
 
 fn in_terminal(

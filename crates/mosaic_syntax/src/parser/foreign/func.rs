@@ -1,6 +1,6 @@
 //! Functions and parameters from other languages.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 
 use super::super::Parser;
 use super::super::naming::to_snake;
@@ -86,14 +86,51 @@ impl Parser<'_> {
         );
     }
 
+    /// `S.Item: Hashable`, `S.Item == int` or `S.Item = int` behind a `where`: `S`, and what stands in the `< >` of its trait.
+    fn bound_of_part(&mut self) -> Option<(Ident, String)> {
+        let is_part = self.tok.kind.is_name() && self.nth(1) == T::Dot && self.nth(2).is_name();
+        let sign = self.nth(3);
+        if !is_part || !matches!(sign, T::Colon | T::EqEq | T::Eq) {
+            return None;
+        }
+        let of = self.ident();
+        self.bump();
+        let item = self.ident();
+        self.bump();
+        let first = self.tok.span.start;
+        self.beside(|p| p.ty_after("the name"));
+        while sign == T::Colon && self.eat(T::Plus) {
+            self.beside(|p| p.ty_after("`+`"));
+        }
+        let text = self.text.get(first as usize..self.prev.span.end as usize)?;
+        let sign = match sign {
+            T::Colon => ":",
+            _ => " =",
+        };
+        Some((of, format!("{}{sign} {text}", item.name)))
+    }
+
     /// `where T: A`, from Swift and Rust, after the head of a function.
     #[cold]
     pub(in super::super) fn bounds_after(&mut self, generics: &mut [Generic]) {
         let (word, before) = (self.tok.span, self.prev.span.end);
         self.bump();
         let mut edits = Vec::new();
+        let mut moved: Vec<(Symbol, u32, String)> = Vec::new();
         let mut all = true;
-        while self.tok.kind.is_name() && self.nth(1) == T::Colon {
+        // `S.Item: Hashable` and `S.Item == int` go into the `< >` of the trait of `S`.
+        let mut inside: Vec<(Ident, String)> = Vec::new();
+        loop {
+            if let Some(found) = self.bound_of_part() {
+                inside.push(found);
+                if !self.eat(T::Comma) {
+                    break;
+                }
+                continue;
+            }
+            if !(self.tok.kind.is_name() && self.nth(1) == T::Colon) {
+                break;
+            }
             let name = self.ident();
             self.bump();
             let first = self.tok.span.start;
@@ -108,7 +145,7 @@ impl Parser<'_> {
             match generics.find(|g| g.name.name == name.name).zip(text) {
                 Some((generic, text)) if generic.bounds.is_empty() => {
                     let at = generic.name.span.end;
-                    edits.push(self.edit(at, at, format!(": {text}")));
+                    moved.push((name.name, at, text.to_owned()));
                     generic.bounds = bounds;
                 }
                 _ => all = false,
@@ -116,6 +153,33 @@ impl Parser<'_> {
             if !self.eat(T::Comma) {
                 break;
             }
+        }
+        for (name, asked) in inside {
+            let bound = moved.iter_mut().find(|(of, ..)| *of == name.name);
+            match bound {
+                // `Source` becomes `Source<Item: Hashable>`, and `Source<int>` gets it as well.
+                Some((_, _, text)) if !text.contains('+') => match text.strip_suffix('>') {
+                    Some(before) => *text = format!("{before}, {asked}>"),
+                    None => *text = format!("{text}<{asked}>"),
+                },
+                Some(_) => all = false,
+                None => {
+                    let mut generics = generics.iter().take(64);
+                    let generic = generics.find(|g| g.name.name == name.name);
+                    match generic.map(|g| &g.bounds[..]) {
+                        Some([only]) if !self.slice(only.span).ends_with('>') => {
+                            let at = only.span.end;
+                            edits.push(self.edit(at, at, format!("<{asked}>")));
+                            // Another one would need the same place.
+                            all &= edits.iter().filter(|e| e.span.start == at).count() == 1;
+                        }
+                        _ => all = false,
+                    }
+                }
+            }
+        }
+        for (_, at, text) in moved {
+            edits.push(self.edit(at, at, format!(": {text}")));
         }
         let mut diagnostic = Diagnostic::error(
             "syntax.type",
@@ -245,7 +309,7 @@ impl Parser<'_> {
     pub(in super::super) fn and_between_bounds(&mut self) -> bool {
         let span = self.tok.span;
         self.bump();
-        let message = "traits that a type parameter must have are joined with `+`";
+        let message = "several traits are joined with `+`";
         self.report(Diagnostic::error("syntax.operator", span, message).fix(
             FixStatus::Certain,
             "write `+`",
@@ -358,21 +422,8 @@ impl Parser<'_> {
         self.report(diagnostic);
     }
 
-    /// `self`, `mut x`, `_ x` and the like at the start of a parameter. True when nothing of it remains.
-    pub(in super::super) fn odd_param_start(&mut self) -> bool {
-        let receiver = {
-            let skip = usize::from(self.at(T::Amp));
-            let skip =
-                skip + usize::from(self.nth(skip) == T::Ident && self.nth_word(skip) == "mut");
-            (self.nth(skip) == T::SelfWord
-                || (self.nth(skip) == T::Ident && self.nth_word(skip) == "this"))
-                .then_some(skip)
-                .filter(|_| self.nth(skip + 1) != T::Colon)
-        };
-        if let Some(skip) = receiver {
-            self.receiver_param(skip);
-            return true;
-        }
+    /// `mut x`, `_ x` and the like at the start of a parameter.
+    pub(in super::super) fn odd_param_start(&mut self) {
         while (matches!(self.tok.kind, T::Var | T::Let | T::Const | T::Underscore)
             || self.word_in(&["mut", "val", "final"]))
             && self.nth(1).is_name()
@@ -380,10 +431,26 @@ impl Parser<'_> {
             let word = self.word();
             let message = format!("a parameter is written `name: T`, without `{word}`");
             let note = (word != "_")
-                .then_some("Parameters never change; copy one with `var` to change it.");
+                .then_some("A parameter keeps its value; copy it with `var` to change the copy.");
             self.drop_word("syntax.parameter", message, note);
         }
-        false
+    }
+
+    /// `self`, `&mut self` or `mutating self` as a parameter. True when it was consumed.
+    pub(in super::super) fn receiver(&mut self) -> bool {
+        let changes = self.at(T::Mutating) || self.word_in(&["inout", "ref"]);
+        let skip = usize::from(changes);
+        let is_reference = self.nth(skip) == T::Amp;
+        let skip = skip + usize::from(is_reference);
+        let is_mut = self.nth(skip) == T::Ident && self.nth_word(skip) == "mut";
+        let skip = skip + usize::from(is_mut);
+        let is_receiver = self.nth(skip) == T::SelfWord
+            || self.nth(skip) == T::Ident && self.nth_word(skip) == "this";
+        if !is_receiver || self.nth(skip + 1) == T::Colon {
+            return false;
+        }
+        self.receiver_param(skip, changes || is_reference && is_mut);
+        true
     }
 
     /// `inout x: T` and `ref x: T`, at the word.
@@ -428,9 +495,8 @@ impl Parser<'_> {
     }
 
     #[cold]
-    fn receiver_param(&mut self, skip: usize) {
+    fn receiver_param(&mut self, skip: usize, changes: bool) {
         let start = self.tok.span;
-        let changes = skip == 2;
         let before = self.tokens[..self.pos].iter().rev();
         let func = before
             .take_while(|t| t.kind.is_word() || t.kind == T::LParen)
@@ -560,6 +626,7 @@ impl Parser<'_> {
             .then(|| self.beside(|p| p.expr_after("`=`")));
         Param {
             is_out,
+            is_kept: false,
             is_mutating: false,
             name,
             ty: Some(ty),

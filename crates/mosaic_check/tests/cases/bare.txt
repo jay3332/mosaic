@@ -1,0 +1,121 @@
+# small prelude
+
+## a counter with nothing imported
+app Counter {
+  title = "Counter"
+  window Main(width: 480px, height: 560px) { App() }
+}
+
+export component App {
+  state count = 0
+
+  Column(pad: 24px, gap: 12px, align: .start) {
+    Text("Pressed $count times")
+    Box(
+      role: .button,
+      pad: 8px,
+      border: Border(color.text, 1px),
+      radius: 6px,
+      when hovered { set opacity = 70% },
+      on click => count += 1,
+    ) { "Press" }
+  }
+}
+
+test "counts" {
+  let view = render App()
+  view.find(.button, "Press").click()
+  expect view.text.contains("Pressed 1 times")
+}
+
+## a theme of its own
+theme Ink {
+  color {
+    surface = #fffbe6
+    text = #1c1a14
+    focus = #1d4ed8
+  }
+}
+
+app Notes {
+  theme = Ink
+  window Main { Page() }
+}
+
+component Page { Text("Hi", color: color.text) }
+
+## the tokens that every program has
+component Page {
+  Box(background: color.surface, pad: 8px) { Text("Hi", color: color.text, font: font.body) }
+}
+
+## a token of its own with a name of the library
+theme Ink { space { md: Ratio = 50% } }
+
+component Page { Text("Hi", opacity: space.md, theme: Ink) }
+
+## a color of its own that can't be read
+theme Ink {
+  color {
+    accent: Color = #ffffff
+    on_accent: Color = #eeeeee
+  }
+}
+
+component Page {
+  Box(background: color.accent, theme: Ink) { Text("Hi", color: color.on_accent) }
+}
+>> theme.contrast 4:24 `#eeeeee`: `color.on_accent` can't be read well on `color.accent`: the contrast is 1.16, and it needs 4.5
+>>   3:21 `#ffffff`: the color behind it is here
+>>   note: the nearest color for `color.on_accent` with the same hue and enough contrast is `#767676`
+>>   fix (likely): use `#767676`: 4:24 `#eeeeee` -> `#767676`
+
+## a value that is written out, where there is a token of its own for it
+theme Ink { space { wide: px = 24px } }
+
+app Notes {
+  theme = Ink
+  window Main { Page() }
+}
+
+component Page {
+  Box(pad: 24px, radius: 6px, background: #ffffff) { Text("Hi", color: #1c1a14) }
+}
+>> warning name.unused 1:21 `wide`: nothing in this program uses the token `space.wide`
+>> warning style.literal 9:12 `24px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.wide`, which is `24px`
+>>   fix (likely): use `space.wide`: 9:12 `24px` -> `space.wide`
+>>   fix (likely): say that it is meant to be the same in every theme: 9:12 `` -> `raw `
+
+## a second theme that doesn't say what it extends
+import std.ui.{Base}
+
+theme Orchard: Base { look { hue = 145.0 } }
+theme Paper { look { hue = 70.0, tint = 4.0 } }
+
+component Page { Column { Text("Hi", theme: Orchard); Text("Hi", theme: Paper) } }
+>> token.unknown 4:22 `hue`: `look.hue` is a token of `Base`, and `Paper` doesn't extend it
+>>   fix (certain): write `theme Paper: Base`: 4:12 `` -> `: Base`
+
+## a theme that gives a token of the library
+import std.ui.{Base}
+
+theme Ink { color { accent = #a00000 } }
+
+component Page { Text("Hi", theme: Ink) }
+
+## an exploration of a token of the library
+import std.ui.{Base}
+
+component Page { Text("Hi") }
+explore Page { across theme.look.hue in [20.0, 140.0] }
+
+## a theme for the dark that doesn't say so
+import std.ui.{Base}
+
+theme Night: Base { look { hue = 200.0 } }
+app Hello { dark_theme = Night; window Main() { Column { "Hi" } } }
+>> warning theme.not_dark 4:26 `Night`: nothing in `Night` says that it is dark, so it is a light theme
+>>   3:7 `Night`: declared here
+>>   note: `dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Night` doesn't set
+>>   fix (likely): say that it is dark: 3:27 `` -> ` dark = true,`

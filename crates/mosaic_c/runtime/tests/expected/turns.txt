@@ -82,8 +82,8 @@ changes behind the pass
   shows 1 1
   its own old goes 0
   old goes 0
-  the first page goes 0
   the page is second
+  the first page goes 0
   watch 12
   shows 1 12
   the page is third

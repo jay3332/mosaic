@@ -242,6 +242,7 @@ impl Small {
             name: name.as_str().into(),
             foreign: None,
             close: None,
+            cancel: None,
         });
         let ty = self.b.ty(Ty::Opaque(id));
         self.types.insert(name, ty);
@@ -295,7 +296,11 @@ impl Small {
                 let ret = self.find_ty(ret)?;
                 self.b.func_ty(&params?, ret)
             }
-            ast::TypeKind::Error => return None,
+            // The small library has no fixed lists.
+            ast::TypeKind::Fixed(_)
+            | ast::TypeKind::Given(..)
+            | ast::TypeKind::Asked(..)
+            | ast::TypeKind::Error => return None,
         })
     }
 

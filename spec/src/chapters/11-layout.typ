@@ -83,6 +83,8 @@ Row {
 Where a view is, beside others or in a cell, goes by the direction of its parent. By its own go its padding, its border, its corners, its `offset_x` and what is in it. Texts, pictures, the angles of gradients and what a `draw` paints aren't mirrored. An `Icon` is if its data says `mirrored: true`, as those of `.arrow_forward`, `.send` and `.undo` do, and its `mirror` isn't `false`: then it is painted the other way round in its place, together with its `rotate`: turned first, and mirrored then, so that a `.chevron_forward` with `rotate: 90deg` points down in both directions. An icon of the standard library whose name has `left` or `right` in it shows that side everywhere. Those for the way along a line are `arrow_back`, `arrow_forward`, `chevron_back` and `chevron_forward`.
 `offset_x`, `offset_y`, `scale` and `rotate` change where a view and its contents are painted and hit, and no box.
 
+*Offsets.* `offset_x` and `offset_y` take an `Offset(`$l, p$`)`: a length $l$ and a part $p$ of the view's *own* box, with its padding and border and before `scale` and `rotate`. A box with the width $w$ and the height $h$ is moved by $l_x + p_x w$ toward its end and by $l_y + p_y h$ down. So `offset_x: -50%` puts the middle of a view where its start would be, however wide it is, while `width: 50%` is a part of the parent. When the box changes its size, the view moves with it. A rule that sets `offset_x: 4px` replaces both, the length and the part.
+
 *Percentages.* A width in `%` counts as the content's while the parent that hugs finds its own size, and is then a part of the result. For heights, #sec("layout-row-heights") says when a percentage is used.
 
 == Intrinsic sizes <layout-intrinsic>
@@ -420,6 +422,18 @@ A `Scroll` lays its children out like a `Row` or a `Column` with unlimited space
 The position along an axis goes from 0 to the size of the content less the visible part. When the content becomes smaller, the position is limited again. When it becomes larger, the position stays, with one exception: with `stick_to_end`, a scroll that was within 1px of the end is at the end afterwards. With `.both` that is the end at the bottom, however far the scroll is sideways.
 A scroll that a `layout` leaves out keeps its position, and it is limited when the scroll is placed again.
 
+*Where the program wants it.* With `position`, the program says where a scroll is. A value does something when it is new: the first one, and each that differs from the one before. A value with the goal `.nowhere` is what a scroll has told. If its `offset` is within 1px of the one that this scroll told last, it does nothing. Otherwise the scroll goes to this offset, and `change` isn't called for that.
+A new value leads the scroll somewhere, after layout and before painting, in the first frame too:
+
+- `.start` and `.end` are the ends along the axis; with `.both`, at the top and at the bottom.
+- `.at(x: …, y: …)` is a distance from the start side and from the top. Across the axis it does nothing.
+- `.item(name)` is the first view in the order of the tree that is in the scroll, in no layer, and has this `id`. With `.nearest`, the scroll moves as little as needed to show all of the view, or its start if it is larger than the visible part. With `.start`, `.center` and `.end`, the view is there in the visible part. If it is larger, `.center` is `.start`. The visible part is without the height of what is `sticky: .top` and stands beside the view, or beside something around it, in the scroll.
+
+The value can also have the goal `.at` and a `name`. Then it is the distance until there is a view with this `id`, and the view from then on, as with `.item`.
+
+The position is limited as always. If the scroll gets less far than the value says, because there isn't so much content or no such view, it *waits*: after each layout it tries again. `.end` waits until something can be scrolled. The waiting ends when the scroll is there, when the program gives another value that does something, or when somebody scrolls: a person, or the focus that brings its view into sight. A value that does nothing doesn't end it.
+What a `Column` with `lazy: true` hasn't made isn't in the scroll.
+
 Content outside the visible part isn't painted and can't be hit.
 
 *Sticky views.* A view with `sticky` is moved to stay in sight while the nearest `Scroll` around it is scrolled. The move is made when painting and hitting, and changes no box.
@@ -454,7 +468,7 @@ A layer _belongs to a view_ if its anchor doesn't refer to the window, so also w
   [`.window`], [in the middle of the window],
   [`.window_top`, `.window_bottom`], [in the middle sideways, `gap` away from the edge],
   [`.window_start`, `.window_end`], [in the middle up and down, `gap` away from the edge],
-  [`.window_top_end`, `.window_bottom_end`], [`gap` away from both edges],
+  [`.window_top_start`, `.window_top_end`, `.window_bottom_start`, `.window_bottom_end`], [`gap` away from both edges],
   [`.below`, `.above`], [below or above the parent, `gap` away, with the same start],
   [`.below_end`], [below the parent, `gap` away, with the same end],
   [`.below_center`, `.above_center`], [below or above the parent, `gap` away, with the same middle],
@@ -612,10 +626,19 @@ Places on a canvas are relative to the content box. What is painted later covers
   [`text(text, at, font, color, align)`], [paints a text with its baseline at `at`. It starts, ends or has its middle there],
   [`measure(text, font)`], [gives the width of a line of text],
   [`image(source, rect)`], [paints a picture that covers a rectangle, as with `.cover`. What sticks out is cut],
+  [`sprites(sheet, list, smooth)`], [paints parts of one picture, in the order of the list],
   [`translate(by)` \ `rotate(by)` \ `scale(by)`], [moves, turns or scales what is painted after this. `Point.zero` stays where it is when something is turned or scaled],
   [`clip(area, radius, fill_rule)`], [cuts what is painted after this at the edge of a rectangle or a path. `clip_rect(rect, radius)` and `clip_path(path, fill_rule)` do the same for one of them],
   [`save()` \ `restore()`], [`restore` takes back what the functions in the two rows above have done since the last `save`. Pairs can be inside of each other],
 )
+
+Each `Sprite` in the list of `sprites` stretches a part of the picture `sheet` to its `rect`:
+
+- `part` is in `px` of the natural size of the picture, and `none` is all of it. It is cut at the edges of the picture, and its edges are rounded to whole pixels of the picture, with at least one pixel in each direction. If nothing is left, nothing is painted. No pixel beside the part has an influence on what is painted.
+- With `mirrored`, left and right change places. Then it is turned clockwise by `rotate`, around the middle of `rect`.
+- Red, green, blue and alpha are multiplied by those of `tint`, as parts of 255, and alpha also by `opacity`.
+- If the sides of the rectangle are upright and level on the screen after that, also after quarter turns, it covers the device pixels whose middle is in it, and at least one in each direction. So two rectangles that share an edge neither overlap nor leave a gap there. Other rectangles have smooth edges, as shapes have.
+- With `smooth: false`, each device pixel gets the color of one pixel of the picture where the part is enlarged. Where it is made smaller, and with `smooth: true`, colors are mixed as for `image`.
 
 A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives each place of the content box its color: a device pixel gets that for its middle, as a place relative to the content box in `px`. `size` is the size of the content box. With a third parameter of the type `Layer`, the `draw` is a _visual effect_, or an effect for short in this section, and `pixel` also gets what is behind it:
 

@@ -330,7 +330,12 @@ impl<'a> Checker<'a> {
         let docs = of.member.docs.as_deref();
         let (name, mut what) = match &of.member.kind {
             MemberKind::Property(param) => {
+                let is_part = param.ty.as_ref().filter(|ty| crate::body::is_part(ty));
+                self.allows_part = is_part
+                    .filter(|_| self.comps[comp].sort == Sort::Component)
+                    .map(|ty| ty.span);
                 let ty = self.declared_type(param, &scope, "a property");
+                let is_part = self.allows_part.take().is_some() && ty == TypeTable::VIEW;
                 let def = self.define_member(param.name, docs, parent, ty);
                 let cell = self.member_cell(
                     comp,
@@ -341,6 +346,16 @@ impl<'a> Checker<'a> {
                     of,
                     def,
                 );
+                if is_part {
+                    self.comps[comp].parts.push(cell);
+                    if let Some(default) = &param.default {
+                        self.report(Diagnostic::error(
+                            "text.children",
+                            default.span,
+                            "a `TextPart` has no default: if nobody gives one, nothing is there",
+                        ));
+                    }
+                }
                 let default = param.default.as_ref().map(|d| no_code(d.span));
                 self.program.comps[comp].props.push(Prop { cell, default });
                 declared.prop_defs.push(def);
@@ -621,7 +636,7 @@ impl<'a> Checker<'a> {
 
     /// A function, `watch` or `mount` of a component needs something, so the component has it too, but only under the name
     /// that it has there.
-    fn also_consume(&mut self, comp: CompId, name: Ident, what: Needed) {
+    pub fn also_consume(&mut self, comp: CompId, name: Ident, what: Needed) {
         if what == Needed::Error || self.comps[comp].consumed.iter().any(|c| c.what == what) {
             return;
         }

@@ -340,6 +340,27 @@ func is_small(size: Size?) -> bool {
 }
 "#,
     ),
+    warning(
+        "match.constant",
+        "A new name is called like a constant",
+        "A word in a pattern is a new name, which fits every value. It never stands for a constant with this name. Compare with the constant behind an `if`, or write an enum, whose cases are patterns.",
+        r#"
+const hello: int = 1
+
+func name(message: int) -> string = match message {
+  case hello => "hello"
+  case _ => "something else"
+}
+"#,
+        r#"
+const hello: int = 1
+
+func name(message: int) -> string = match message {
+  case x if x == hello => "hello"
+  case _ => "something else"
+}
+"#,
+    ),
     error(
         "match.pattern_type",
         "The pattern can't fit any value here",

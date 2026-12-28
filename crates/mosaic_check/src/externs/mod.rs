@@ -1,11 +1,12 @@
 //! `extern` blocks: types, constants and functions of libraries in other languages.
 //!
 //! What a block declares belongs to the module like everything else, so its names, structs and functions go through the same
-//! code as others. Here is what only foreign ones have: options, `out`, `close:`, `count:`, `free:`, and types that must be
-//! able to cross the border, which is in [`border`].
+//! code as others. Here is what only foreign ones have: options, `out`, `keep`, `close:`, `cancel:`, `count:`, `free:`, and
+//! types that must be able to cross the border, which is in [`border`].
 
 mod block;
 pub(crate) mod border;
+mod called;
 mod memory;
 mod options;
 
@@ -21,8 +22,8 @@ pub(crate) struct ExternInfo<'a> {
     pub module: ModuleId,
     /// `None` if there is no such language, which was reported.
     pub lang: Option<Lang>,
-    /// Handles, with the function after `close:`.
-    pub types: Vec<(OpaqueDeclId, Option<Ident>)>,
+    /// Handles, with the functions after `close:` and `cancel:`.
+    pub types: Vec<(OpaqueDeclId, [Option<Ident>; 2])>,
     pub structs: Vec<StructId>,
     pub enums: Vec<EnumId>,
     /// Its functions, and those that read its constants.

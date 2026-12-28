@@ -54,6 +54,8 @@ pub(crate) struct Window {
     pub root: Number,
     pub known: Known,
     pub around: Surroundings,
+    /// As far as the platform tells. It counts only while the window can be seen: see `active` of what is around it.
+    pub has_keyboard: bool,
     /// Measures texts with the fonts of the scene, also while that is at work.
     pub ruler: Ruler,
     /// The state of the fonts that the program knows.
@@ -198,6 +200,7 @@ impl Window {
             root: 0,
             known: Known::default(),
             around,
+            has_keyboard: true,
         }
     }
 

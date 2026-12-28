@@ -9,13 +9,15 @@ use crate::test_util::Random;
 use crate::{Motion, NodeId, Point, Scene, Shown, System, Transition, Value};
 
 /// Properties that change, with the number of their slot.
-const SLOTS: [PropId; 14] = [
+const SLOTS: [PropId; 16] = [
     PropId::Width,
     PropId::Height,
     PropId::Background,
     PropId::Opacity,
     PropId::OffsetX,
     PropId::OffsetY,
+    PropId::OffsetXPart,
+    PropId::OffsetYPart,
     PropId::Scale,
     PropId::PadTop,
     PropId::PadStart,
@@ -71,11 +73,15 @@ fn some_transition(r: &mut Random, enter: bool) -> Transition {
     let opacity = some(1.0, &[0.0, 0.5]);
     let offset_x = some(0.0, &[20.0, -13.5]);
     let offset_y = some(0.0, &[20.0, -13.5]);
+    let offset_x_part = some(0.0, &[1.0, -0.5]);
+    let offset_y_part = some(0.0, &[-1.0, 0.25]);
     let scale = if r.below(4) == 0 { 0.5 } else { 1.0 };
     Transition {
         opacity,
         offset_x,
         offset_y,
+        offset_x_part,
+        offset_y_part,
         scale,
         rotate: if r.below(6) == 0 { 30.0 } else { 0.0 },
         collapse: r.below(3) == 0,
@@ -106,6 +112,7 @@ fn some_value(r: &mut Random, prop: PropId) -> Value {
         PropId::Opacity => Value::F32(pick(r, &[0.0, 0.25, 0.5, 1.0])),
         PropId::Scale => Value::F32(pick(r, &[1.0, 1.0, 1.5])),
         PropId::OffsetX | PropId::OffsetY => Value::F32(r.below(40) as f32 - 20.0),
+        PropId::OffsetXPart | PropId::OffsetYPart => Value::F32(pick(r, &[0.0, 0.0, 0.5, -1.0])),
         PropId::Animate => Value::Motions(some_motions(r, some_motion).into()),
         PropId::Text => super::super::string(pick(r, &["Some words", "x", "Other and more words"])),
         _ => Value::F32(r.below(12) as f32),

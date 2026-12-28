@@ -1,17 +1,17 @@
-//! What views need: the services that they use and that nothing around them provides.
+//! What views need: the services and contexts that they use and that nothing around them provides.
 //!
 //! A view is a value. A `let`, a list, a function or a property can have it on its way to the place that shows it, and what
-//! is provided counts there. So everything that can have views in it is looked at by itself, once: which services it needs
-//! wherever it is shown, and what it shows of what comes from outside, with the services that it provides around that.
+//! is provided counts there. So everything that can have views in it is looked at by itself, once: what it needs wherever it
+//! is shown, and what it shows of what comes from outside, with what it provides around that.
 
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Expr, ExprKind, FuncBody, FuncId,
-    GlobalId, Iter, LocalId, Pattern, PatternVar, Place, PlaceRoot, Program, ServiceId, Stmt,
-    StmtKind, TraitId, Ty, TyId, View,
+    BlockId, CellId, CellKind, Code, CompId, CompUse, Component, ContextId, Expr, ExprKind,
+    FuncBody, FuncId, GlobalId, Iter, LocalId, Pattern, PatternVar, Place, PlaceRoot, Program,
+    Stmt, StmtKind, TraitId, Ty, TyId, View,
 };
 
-use super::{Missing, Start};
+use super::{Missing, Need, Start};
 use crate::checker::each_part;
 use crate::comps::rules::walk::blocks_of;
 use crate::hash::{Map, Set};
@@ -19,10 +19,10 @@ use crate::hash::{Map, Set};
 /// What the views in a value need.
 #[derive(Clone, Default)]
 struct Held {
-    /// The first use of each service.
+    /// The first use of each service and context.
     needs: Vec<Missing>,
-    /// What comes from outside, with the services that are provided around it wherever it is shown.
-    given: Vec<(Given, Vec<ServiceId>)>,
+    /// What comes from outside, with what is provided around it wherever it is shown.
+    given: Vec<(Given, Vec<Need>)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,23 +50,23 @@ impl Held {
     /// Adds something that is shown as well.
     fn and(&mut self, other: Self) {
         for need in other.needs {
-            if self.needs.iter().all(|known| known.service != need.service) {
+            if self.needs.iter().all(|known| known.what != need.what) {
                 self.needs.push(need);
             }
         }
         for (of, around) in other.given {
             match self.given.iter_mut().find(|(known, _)| *known == of) {
-                Some((_, known)) => known.retain(|service| around.contains(service)),
+                Some((_, known)) => known.retain(|what| around.contains(what)),
                 None => self.given.push((of, around)),
             }
         }
     }
 
-    /// The same where these services are provided too.
-    fn inside(mut self, services: &[ServiceId]) -> Self {
-        self.needs.retain(|need| !services.contains(&need.service));
+    /// The same where this is provided too.
+    fn inside(mut self, provided: &[Need]) -> Self {
+        self.needs.retain(|need| !provided.contains(&need.what));
         for (_, around) in &mut self.given {
-            around.extend(services);
+            around.extend(provided);
             around.sort_unstable();
             around.dedup();
         }
@@ -123,6 +123,8 @@ struct At<'c> {
 /// Finds what is missing for components, wherever they are shown.
 pub(crate) struct Needs<'p> {
     program: &'p Program,
+    /// The contexts without a value of their own.
+    required: Vec<ContextId>,
     known: Map<Of, Known>,
     /// Whether values of a type can have views in them.
     holds: Map<TyId, bool>,
@@ -134,9 +136,11 @@ pub(crate) struct Needs<'p> {
 }
 
 impl<'p> Needs<'p> {
-    pub fn new(program: &'p Program) -> Self {
+    /// `required` are the contexts without a value of their own.
+    pub fn new(program: &'p Program, required: Vec<ContextId>) -> Self {
         Self {
             program,
+            required,
             known: Map::default(),
             holds: Map::default(),
             round: 0,
@@ -146,7 +150,7 @@ impl<'p> Needs<'p> {
         }
     }
 
-    /// The services that are missing where a component is shown or an implementation is made, and who needs each of them.
+    /// What is missing where a component is shown or an implementation is made, and who needs each of it.
     pub fn missing(&mut self, start: &'p Start) -> Vec<Missing> {
         self.first_round = self.round + 1;
         let held = loop {
@@ -170,19 +174,23 @@ impl<'p> Needs<'p> {
         let mut next = 0;
         while let Some(need) = needs.get(next).copied() {
             next += 1;
-            let is_hidden = need.user == start.comp && start.own == Some(need.service);
-            if start.provided.contains(&need.service) && !is_hidden {
+            let is_own = start.own.map(Need::Service) == Some(need.what);
+            let is_hidden = need.user == start.comp && is_own;
+            if start.provided.contains(&need.what) && !is_hidden {
                 continue;
             }
-            let Some(user) = self.program.services[need.service].default else {
+            let default = match need.what {
+                Need::Service(service) => self.program.services[service].default,
+                Need::Context(_) => None,
+            };
+            let Some(user) = default else {
                 missing.push(need);
                 continue;
             };
             // It sees only what the whole program provides.
-            for service in &self.program.comps[user].consumes {
-                if needs.iter().all(|known| known.service != *service) {
-                    let service = *service;
-                    needs.push(Missing { service, user });
+            for need in self.own_needs(user) {
+                if needs.iter().all(|known| known.what != need.what) {
+                    needs.push(need);
                 }
             }
         }
@@ -213,17 +221,25 @@ impl<'p> Needs<'p> {
         held
     }
 
+    /// What the code of a component or an implementation uses.
+    fn own_needs(&self, user: CompId) -> Vec<Missing> {
+        let comp = &self.program.comps[user];
+        let services = comp.consumes.iter().copied().map(Need::Service);
+        let contexts = comp.cells.iter().filter_map(|cell| match cell.kind {
+            CellKind::Context(id) if self.required.contains(&id) => Some(Need::Context(id)),
+            _ => None,
+        });
+        let needs = services.chain(contexts);
+        needs.map(|what| Missing { what, user }).collect()
+    }
+
     // Views
 
     fn comp(&mut self, id: CompId) -> Held {
         self.known(Of::Comp(id), |this| {
             let comp = &this.program.comps[id];
-            let needs = (comp.consumes.iter()).map(|service| Missing {
-                service: *service,
-                user: id,
-            });
             let mut held = Held {
-                needs: needs.collect(),
+                needs: this.own_needs(id),
                 given: Vec::new(),
             };
             if !comp.blocks.is_empty() {
@@ -299,7 +315,10 @@ impl<'p> Needs<'p> {
             } => {
                 // An implementation that uses its own service gets the one around it.
                 held = self.comp(value.comp);
-                held.and(self.block(comp, *body).inside(&[*service]));
+                held.and(self.block(comp, *body).inside(&[Need::Service(*service)]));
+            }
+            View::ProvideContext { context, body, .. } if self.required.contains(context) => {
+                held = self.block(comp, *body).inside(&[Need::Context(*context)]);
             }
             _ => blocks_of(view, &mut |block, _| held.and(self.block(comp, block))),
         }
@@ -477,8 +496,8 @@ impl<'p> Needs<'p> {
             }),
             FuncBody::Intrinsic(name) if *name == "router.view" => {
                 let mut held = Held::default();
-                for (_, page) in program.app.iter().flat_map(|app| &app.routes) {
-                    held.and(self.instance(*page, &[], &mut |_, _| None));
+                for route in program.app.iter().flat_map(|app| &app.routes) {
+                    held.and(self.instance(route.comp, &[], &mut |_, _| None));
                 }
                 held
             }

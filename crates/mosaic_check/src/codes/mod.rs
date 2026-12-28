@@ -15,12 +15,14 @@ mod gpu;
 mod items;
 mod languages;
 mod lending;
+mod operators;
 mod packages;
 mod statements;
 mod stops;
 mod style;
 mod syntax;
 mod types;
+pub mod wcag;
 
 #[cfg(test)]
 mod tests;
@@ -57,6 +59,7 @@ const AREAS: &[&[Entry]] = &[
     items::ENTRIES,
     lending::ENTRIES,
     languages::ENTRIES,
+    operators::ENTRIES,
     packages::ENTRIES,
     statements::ENTRIES,
     style::ENTRIES,

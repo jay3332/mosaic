@@ -1,0 +1,22 @@
+// What is written out takes on the type that follows from a trait: `[1.4]` is a set where `T.Item` is one, and `1.5` a `float32`.
+trait Kept { type Item }
+extend string: Kept { type Item = Set<float> }
+extend bool: Kept { type Item = float32 }
+extend int: Kept { type Item = List<float32> }
+
+func one<T: Kept>(of: T, item: T.Item) -> T.Item = item
+func two<X, T: Kept<Item = X>>(item: X, of: T) -> X = item
+
+
+func main() {
+  print("${one("a", [1.4, 2.0, 1.4]).count}")
+  print("${one(true, 1.5)}")
+  print("${one(3, [1.5, 2.5])[1]}")
+  print("${two([1.4, 1.4], "a").count}")
+}
+
+// prints "2"
+// prints "1.5"
+// prints "2.5"
+// prints "1"
+// ends

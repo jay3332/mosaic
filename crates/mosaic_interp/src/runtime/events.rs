@@ -2,12 +2,13 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, PropId};
+use mosaic_abi::{EventId, PropId, ScrollAlign, ScrollGoal};
+use mosaic_base::Span;
 use mosaic_scene::{
     Drag, DropItem, EventData, Key, Modifiers, NodeId, Point, Pointer, PointerKind, Size, Str,
 };
 
-use super::Runtime;
+use super::{Runtime, Warning};
 use crate::context::Outside;
 use crate::instance::Scope;
 use crate::plan::LayerPlan;
@@ -98,7 +99,14 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
             offset,
             viewport,
             content,
-        } => Value::structure([point(*offset), size(*viewport), size(*content)]),
+        } => Value::structure([
+            point(*offset),
+            size(*viewport),
+            size(*content),
+            case(ScrollGoal::Nowhere as u8),
+            Value::Str(Str::default()),
+            case(ScrollAlign::Nearest as u8),
+        ]),
         EventData::Drop(items) => {
             Value::List(items.iter().map(drop_item).collect::<Vec<_>>().into())
         }
@@ -394,10 +402,25 @@ impl Runtime {
         let named =
             |node: &NodeId| scene.prop(*node, PropId::Id) == mosaic_scene::Value::Str(id.clone());
         let Some(found) = nodes.into_iter().find(named) else {
+            self.focus_finds_nothing(&id);
             return;
         };
         if let Some(target) = first_focusable(scene, found) {
             scene.focus(Some(target), true);
+        }
+    }
+
+    /// `mosaic check` says it only about an `id` that is written out.
+    fn focus_finds_nothing(&mut self, id: &Str) {
+        let warning = Warning {
+            message: format!(
+                "`focus.to({:?})` finds nothing: no view that this component writes has the `id`",
+                id.as_str()
+            ),
+            span: Span::default(),
+        };
+        if !self.warnings.contains(&warning) {
+            self.warn(warning);
         }
     }
 }

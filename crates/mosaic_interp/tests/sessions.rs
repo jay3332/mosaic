@@ -591,6 +591,33 @@ fn properties_can_be_given_and_changed() {
     assert!(with(|s| s.services.push(("x".into(), "Y".into()))).contains("no service `x`"));
 }
 
+/// The checker can't know an `id` that is computed. The program goes on, and is told once.
+#[test]
+fn a_focus_that_finds_nothing_is_told() {
+    let source = r#"
+service focus { intrinsic func to(id: string) }
+component App {
+  consume focus
+  state row = 1
+  Column {
+    TextInput(id: "row-1", label: "Row", value: "", on change(_) {})
+    Button(on click => focus.to("row-$row")) { "Go" }
+    Button(on click => row += 1) { "Next" }
+  }
+}
+"#;
+    let mut session = start(source, setup("App"));
+    act(&mut session, "click \"Go\"");
+    assert!(session.runtime().warnings().is_empty());
+    act(&mut session, "click \"Next\"; click \"Go\"; click \"Go\"");
+    let warnings = session.runtime().warnings();
+    let messages: Vec<_> = warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["`focus.to(\"row-2\")` finds nothing: no view that this component writes has the `id`"]
+    );
+}
+
 const TIMES: &str = r#"
 component App {
   consume clock

@@ -44,7 +44,7 @@ A program runs in #term("turn")[turns]. Each turn has one #term[cause]. These ar
 - the program starts, or a window is opened or closed;
 - the scene sends an event to one node (#sec("input-events"));
 - a timer is due, or another operation has finished (#sec("async-await"));
-- the size or a setting of the window has changed: `window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`;
+- the size or a setting of the window has changed, or whether somebody looks at it: `window.width`, `window.height`, `window.visible`, `window.active`, `dark`, `reduced_motion`, `can_hover`, `direction`;
 - the person has followed a link to a place in the app (#sec("apps-routes")), or is in another time zone now (#sec("async-builtin"));
 - layout has found new sizes, or there are new instances to mount (#sec("execution-layout"));
 - a test calls something (#sec("tests-running")).
@@ -52,23 +52,25 @@ A program runs in #term("turn")[turns]. Each turn has one #term[cause]. These ar
 #algorithm("Turn", takes: [a cause])[
   + Do what the cause asks for: make or remove instances, call a handler, continue a task, or set cells. Code runs until it returns or waits.
   + Finish the turn. Repeat this, each time being one _round_:
+    + End everything that is removed and hasn't been ended, in the order in which it was removed (#sec("execution-life")).
     + While the ready queue isn't empty, take its first task away and continue it. When it is empty, ask the conditions of the calls of `until` that wait, the oldest call first (#sec("async-until")). End the first one that gives `true`, continue the task that awaits it, and begin this step again.
     + Go through all watches: the instances in tree order, and in each its watches in the order of their declarations. Start each one that is due when its turn comes (#sec("execution-watches")).
     + Go through all `async computed` in the same way. Start each one that is due (#sec("async-load")).
     + If neither of the last two steps has started anything, update the views (#sec("execution-updates")).
-    + If no task is ready, no condition of an `until` holds, no watch or `async computed` is due and no view code is out of date, the turn is over.
+    + If nothing removed is left to be ended, no task is ready, no condition of an `until` holds, no watch or `async computed` is due and no view code is out of date, the turn is over.
 ]
 
 #stop-rule("turn.endless")[After 100 rounds a turn isn't over, 10 000 calls of `until` have ended in one turn, or a frame needs more than 100 turns in its step 3.]
 
 #limit("Rounds in a turn", "100")[A turn that needs a round 101 stops the program. Each turn counts from zero.]
 
-As transitions, with $n$ for the number of the round, $L$ for the watches and `async computed` that this round hasn't looked at, and $s$ for whether the round has started one:
+As transitions, with $n$ for the number of the round, $L$ for the watches and `async computed` that this round hasn't looked at, $s$ for whether the round has started one, and $E_C$ for what is removed and waits for its end:
 
 #step($conf(C, "idle")$, $conf(op("run")(c, C), 1, "tasks")$, name: "X-Cause", when: $c "is the next cause"$)
-#step($conf(C, n, "tasks")$, $conf(op("continue")(k, C), n, "tasks")$, name: "X-Resume", when: $Q_C = [k] dot.c Q'$)
-#step($conf(C, n, "tasks")$, $conf(op("continue")(k, C), n, "tasks")$, name: "X-Until", when: $Q_C = [] "and" k "awaits the oldest" code("until") "whose condition holds"$)
-#step($conf(C, n, "tasks")$, $conf(C, n, L, "no")$, name: "X-Look", when: $Q_C = [], "no condition holds, and" L = op("watches")(T_C) dot.c op("asyncs")(T_C)$)
+#step($conf(C, n, "tasks")$, $conf(op("end")(i, C), n, "tasks")$, name: "X-End", when: $E_C = [i] dot.c E'$)
+#step($conf(C, n, "tasks")$, $conf(op("continue")(k, C), n, "tasks")$, name: "X-Resume", when: $E_C = [] "and" Q_C = [k] dot.c Q'$)
+#step($conf(C, n, "tasks")$, $conf(op("continue")(k, C), n, "tasks")$, name: "X-Until", when: $E_C = Q_C = [] "and" k "awaits the oldest" code("until") "whose condition holds"$)
+#step($conf(C, n, "tasks")$, $conf(C, n, L, "no")$, name: "X-Look", when: $E_C = Q_C = [], "no condition holds, and" L = op("watches")(T_C) dot.c op("asyncs")(T_C)$)
 #step($conf(C, n, [r] dot.c L, s)$, $conf(op("start")(r, C), n, L, "yes")$, name: "X-Start", when: $op("due")(r, C)$)
 #step($conf(C, n, [r] dot.c L, s)$, $conf(C, n, L, s)$, name: "X-Skip", when: $not op("due")(r, C)$)
 #step($conf(C, n, [], "no")$, $conf(op("update")(C), n, "end")$, name: "X-Update")
@@ -115,7 +117,7 @@ A #term[cell] holds one value of an instance or a block instance. These are the 
   [names that `for`, `match`, `if let` and slots bind], [Set when the block instance is made or updated],
   [`self.width`, `self.height`], [The size of the root view, set in #sec("execution-layout"). #Sec("execution-size") says what holds before that],
   [`self.hovered`, `self.pressed`, `self.focused`], [What holds for the root view (#sec("style-conditions")). They are set in a turn of their own, before the events that belong to it],
-  [`window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`], [Set by the platform],
+  [`window.width`, `window.height`, `window.visible`, `window.active`, `dark`, `reduced_motion`, `can_hover`, `direction`], [Set by the platform],
 )
 
 *Changes.* A cell has a #term[version], which counts its changes. To set a cell to a value $v$ means:
@@ -224,6 +226,10 @@ Everything that is made is in the tree at once. An event that a child sends whil
 #algorithm("Remove", takes: [an instance or a block instance])[
   + From now on, it is #term[removed]. An event that a removed instance sends does nothing.
   + Remove the instances and block instances in it, from last to first.
+  + Its nodes are gone from the tree. It waits for its end, behind all that wait already.
+]
+
+#algorithm("End", takes: [a removed instance or block instance])[
   + If it is an instance, cancel its tasks, the one started last first. Repeat this until none is left.
   + Send `disappear` to each of its nodes that listens to it, in reverse tree order.
   + If it is an instance, run the `defer`s that its ended `mount`s have left (#sec("execution-layout")). The `mount` that ended last comes first, and in each the last `defer`.
@@ -231,14 +237,16 @@ Everything that is made is in the tree at once. An event that a child sends whil
 
 If something is removed by an `if`, a `match`, a `for` or a slot, one thing comes before this: the code of `exit` of each view in it runs once more, in tree order, whether it is out of date or not (#sec("views-motion-enter")). All cells are still there then. An implementation may leave out the `exit` of a view that doesn't show it because what is around it leaves too.
 
-All of this happens within the step of the turn that caused it. For the program, the nodes are gone afterwards. What the screen still shows of them is only a picture (#sec("views-motion-enter")).
+Removing runs no other code of the program. What the screen still shows of the nodes is only a picture (#sec("views-motion-enter")). A window that is closed is removed in a turn of its own.
 
-No task is ready while something is removed, because views are updated only when the ready queue is empty. A window that is closed is removed in a turn of its own.
+A handler that runs at the end of a block instance sees the names that it binds with the values that they had last.
+
+#note[If a handler of `disappear` ran while views are updated, it could change a cell that a condition around the views had tested before: the views in it would then run although the condition no longer holds. Now all of a pass sees the same values of all states.]
 
 *What is left.* Function values can refer to an instance that is removed, and tasks of services can call them. The cells of a removed instance keep their last values. Code that belongs to it reads and writes them as before, and computed values follow. A context isn't among these cells: such code gets what its `provide` gave last, also if this was after the instance was removed. But nothing reacts: no watch and no `async computed` of it starts, and none of its views are updated.
 A task that such code starts is cancelled at its first wait (#rule("T-Late")).
 
-*The end of the program.* When the last window or the first one is closed, or the platform asks the program to end, the windows are removed from the last to the first, each in a turn of its own. Then the services are removed, from the last to the first in the tree, all in one turn. If the platform ends the program without asking, as when a page is closed or a process is killed, nothing runs.
+*The end of the program.* When the last window or the first one is closed, or the platform asks the program to end, the windows are removed from the last to the first, each in a turn of its own. Then the services are removed, from the last to the first in the tree, all in one turn. Each is ended before the next is removed. If the platform ends the program without asking, as when a page is closed or a process is killed, nothing runs.
 
 == Updating views <execution-updates>
 
@@ -259,7 +267,7 @@ The pieces of an instance are those in its root block and in all block instances
 
 In words: parents come before children, everything in a child comes before what follows the child, and each piece runs at most once in a pass.
 
-Handlers of `disappear`, `defer`s, and async functions that are started in a pass can change cells. What gets out of date by this behind the current instance runs when the walk comes there. The rest runs in the next round.
+Nothing that runs in a pass can write a cell of a state. What handlers of `disappear`, `defer`s and async functions change afterwards is for the next round.
 
 *Order in a `for`.* The keys of all items are computed first. Then
 + the block instances whose key isn't there any more are removed, from last to first,
@@ -268,7 +276,7 @@ Handlers of `disappear`, `defer`s, and async functions that are started in a pas
 
 *Order in an `if`, `match` or slot.* If another block has to be shown, the old block instance is removed first. Then the new one is made.
 
-#example[`old` is removed first, and its handler sets `n`. But the piece `n > 0` wasn't noted when the update of `Later` started. So `second` is made in this round, and `first` in the next one. Both are there before anything is painted.
+#example[A click on `close` removes `old` and makes `second` in one pass. After it, the handler of `old` sets `n`, and `second` starts to load. The next round makes `first`. All are there before anything is painted, and the program prints `load second` and then `load first`.
 ```mosaic
 component Later {
   state open = true

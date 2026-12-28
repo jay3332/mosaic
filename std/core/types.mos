@@ -93,7 +93,8 @@ export trait Describable {
   func describe() -> string
 }
 
-/// A position, or a movement. `y` grows downward.
+/// A position, or a movement. `y` grows downward. `at + step` is moved by `step`, `to - from` is the movement between two positions,
+/// and `step * 0.5` is half of a movement.
 export struct Point {
   x: px
   y: px
@@ -107,10 +108,6 @@ export struct Point {
     let dy = (y - other.y) / 1px
     return px((dx * dx + dy * dy).sqrt())
   }
-  /// This position moved by `other`.
-  func plus(other: Point) -> Point = Point(x + other.x, y + other.y)
-  /// The movement from `other` to this position.
-  func minus(other: Point) -> Point = Point(x - other.x, y - other.y)
 }
 
 /// A width and height.

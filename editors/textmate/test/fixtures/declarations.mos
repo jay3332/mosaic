@@ -132,3 +132,7 @@ struct Token {
   private: bool
 }
 service session { private state token: string? = none; private property a: int; private async computed b = 1 }
+struct Money {
+  func +(other: Money) -> Money = other
+  func !() -> Money = self
+}

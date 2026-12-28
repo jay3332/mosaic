@@ -121,7 +121,7 @@ In words: if $I$ is true at the start, each turn keeps it true, and $I$ implies 
 #table(
   columns: (auto, auto, 1fr),
   table.header[Fact][Type][Value],
-  [`left` `right` `top` `bottom`], [`px`], [Edges of the box from layout, without `scale` and `rotate`. `left` is the smaller one of the horizontal edges, also where all runs from right to left. In a part that runs against the root view, the first child has the largest `left`],
+  [`left` `right` `top` `bottom`], [`px`], [Edges of the box from layout, moved by `offset_x` and `offset_y` (#sec("layout-extents")), without `scale` and `rotate`. `left` is the smaller one of the horizontal edges, also where all runs from right to left. In a part that runs against the root view, the first child has the largest `left`],
   [`width` `height`], [`px`], [Size of the box],
   [`natural_width` `natural_height`], [`px`], [The size it would take if nothing limited it (#sec("layout-intrinsic")). For the height, at the width that it has],
   [`index`], [`int`], [Position among the children of its parent, from 0],
@@ -238,6 +238,7 @@ These are checked in every component, without a spec:
   columns: (1.3fr, 1fr),
   table.header[Rule][Code],
   [A control has a label], [#code-ref("access.no_label")],
+  [A list whose rows can be pressed or chosen has a `label`], [`access.no_label`],
   [An `Image` has a `label`, which may be `""` for a decoration], [`access.no_label`],
   [Colors of a theme can be read], [#code-ref("theme.contrast")],
   [`match` covers every value], [#code-ref("match.missing")],
@@ -250,6 +251,8 @@ These are checked in every component, without a spec:
   [Something shows who has the focus, a warning], [`access.focus_ring`],
   [Colors that are written out can be read, a warning], [`access.contrast`],
   [What is said for people who only hear the program is heard, a warning], [`access.no_effect`],
+  [A control is called what is written on it, a warning], [`access.other_name`],
+  [Whatever is dragged can also be done in another way, a warning], [`access.only_drag`],
   [Children fit into their line, a warning], [#code-ref("layout.overflow")],
 )
 
@@ -259,10 +262,13 @@ These are checked in every component, without a spec:
 #error-rule("access.in_picture", severity: "warning")[Something that can be pressed or changed is inside of a view with the role `.image`.]
 #error-rule("layout.no_size", severity: "warning")[A `Divider` has the length 0: a horizontal one directly in a `Row` or `Flow`, or in a `Column` with an `align` that isn't `.stretch`, or a vertical one directly in a `Column`, without an argument that gives it a length.]
 #error-rule("access.focus_ring", severity: "warning")[The `focus_ring` of a view with a handler for `click` or an `href`, or of a control of the library, is always transparent, and neither it nor something around or inside it has a rule with `focused` or `focus_visible` or a handler for `focus` or `blur`. A `TextInput` is left out, because it has a caret.]
-#error-rule("access.contrast", severity: "warning")[A `Text` always has a contrast below 3 to the opaque `background` that is directly behind it, or below 4.5 if its font is written out and small, and at least one of the two colors isn't one of the theme's.]
+#error-rule("access.contrast", severity: "warning")[A `Text` always has a contrast below 4.5 to the opaque `background` that is directly behind it, or below 3 if it is large or something that the code doesn't decide can make it large, and at least one of the two colors isn't one of the theme's. A text is large from 24px, and from 18.66px with a weight of at least 700. Its font is the one that is written at it or around it, and otherwise `font.body`.]
 #error-rule("access.no_effect", severity: "warning")[A `label` that isn't empty is given to a view inside of a control whose label comes from its texts (#sec("tests-accessibility")). The view is neither a control itself nor an `Image` or `Icon`. Or `value_text` is given to a `TextInput`.]
+#error-rule("access.other_name", severity: "warning")[A control that takes its label from its texts (#sec("tests-accessibility")) has a `label` instead, and all texts in it are constant. At least one of them has two letters, together they have at most 60 characters, and the `label` contains none of them. Only letters and digits are compared, without a difference between large and small ones.]
+#error-rule("access.only_drag", severity: "warning")[A handler for `drag` changes state of its component, and no handler for something else in the component changes any of the same state. Dragging, moving, hovering and the focus aren't something else. A handler that reads `start`, `position` or `claimed` is left out, because a press alone does the same there, and so is one that sends an event or uses a service, and one of a `Canvas` or of a view with a drawing in it.]
+#error-rule("access.heading_jump", severity: "warning")[Two headings follow each other in the views of a component, in tree order and with those of the components that it uses, and both levels are constant. The level of the second one is larger by more than 1. If the first one depends on the program, this is so for each that it can be. What is `hidden` is left out, a `Layer` begins anew, and so does what follows a view that the code doesn't decide. A level that the library writes is never reported.]
 
-The last six are reported where the code decides it for every size of the window and every theme. What depends on more is found when a window is painted.
+The last nine are reported where the code decides it for every size of the window and every theme. What depends on more is found when a window is painted.
 
 `mosaic check --strict` adds `given self.width in 320px..7680px` and `assert fits(self)` to each component that has no `given` for its width. A text may be cut without a sign there if a property of the component of the type `Overflow` is `.clip`: then the component that gives it that value is asked about the text. The codes are then #code-ref("spec.refuted") and #code-ref("spec.unknown").
 

@@ -106,6 +106,56 @@ export func decode(text: string) -> string? {
   return if bytes.is_whole { string.from_bytes(bytes.bytes) } else { none }
 }
 
+/// The whole address of a place in the program: with `site = "https://ana.example"` in the `app`, `url.full("/menu")` is
+/// `https://ana.example/menu`. It is for whatever leaves the program: a mail, a feed, something to copy. An address that doesn't begin with `/` stays as it is.
+export func full(address: string) -> string =
+  if address.starts_with("/") && !address.starts_with("//") { "${own_site()}$address" } else { address }
+
+/// Where a link leads that stands on the page `from`, as browsers find it: `url.join("/guide/state", "effects#wait")` is `/guide/effects#wait`, and
+/// `../menu` leads one folder up. `from` is a place in the program or a whole address, and the last part of it is the page, unless it ends with `/`.
+///
+/// A link that is a whole address already stays as it is. Signs that can't stand in an address are written with `%`.
+export func join(from: string, link: string) -> string {
+  let link = link.trim()
+  if Url.parse(link) != none { return link }
+  let is_place = from.starts_with("/") && !from.starts_with("//")
+  // A place gets a host for the while.
+  let base = Url.parse(if is_place { "http://a$from" } else { from }) else { return link }
+  if !base.slashes { return link }
+  if link.starts_with("//") { return Url.parse("${base.scheme}:$link")?.text() ?? link }
+  let hash = link.index_of("#") ?? link.count
+  let before = link.slice(0, hash)
+  let mark = before.index_of("?") ?? before.count
+  let path = before.slice(0, mark)
+  let folder = base.path.split("/")
+  let found = base
+    .with(
+      path: if path == "" {
+        base.path
+      } else if path.starts_with("/") {
+        path
+      } else {
+        "${folder.take(folder.count - 1).join("/")}/$path"
+      },
+      query: if before == "" { base.query } else { UrlQuery(before.slice(mark + 1)) },
+      fragment: link.slice(hash + 1),
+    )
+    .text()
+  return if is_place { found.trim_prefix("http://a") } else { found }
+}
+
+/// Makes a part of an address out of any text: `url.slug("Crème brûlée, twice")` is `crème-brûlée-twice`. It has small letters and digits, with a `-`
+/// between two words. Two texts can give the same, and one without letters and digits gives `""`.
+export func slug(text: string) -> string {
+  let kept = text.lower().chars().filter(c => !"'’".contains("$c"))
+  let signs =
+    kept.map(c => if c.is_letter() || c.is_digit() || c.code >= 0x300 && c.code < 0x370 { c } else { ' ' })
+  return string.from_chars(signs).split(" ").filter(word => word != "").join("-")
+}
+
+// What `site` says in the `app`, without a `/` at the end. The compiler writes it here.
+func own_site() -> string = ""
+
 const user_signs: string = " \"#/:;<=>?@[\\]^`{|}"
 const host_signs: string = " \"#%/:<>?@[\\]^`{|}"
 

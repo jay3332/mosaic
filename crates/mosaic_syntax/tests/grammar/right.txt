@@ -124,6 +124,8 @@ component A { state b = 1 property c: int func d() { } D() }
 ---
 extern c "a.h" { func b(c: int, out d: Bytes count: c + 1 free: "e", out f: string free: "g") -> Bytes free: "h" count: c needs { i } = "j" }
 ---
+extern c "a.h" { type A cancel: c close: d  type B = "b" cancel: c  func b(keep c: Bytes, keep: int, keep keep: string) }
+---
 extern c "a.h" link "a" { type B = "b*" close: b_close  func b(out c: int, out: int) -> int }
 ---
 const a = b.is<int>(1) + .is<(int, int)>(2)
@@ -374,4 +376,19 @@ theme A { b { c = () => let d = 1, e = 2 } }
 func f() { match a { case b => let c = 1, case d => return, case e => return f, } }
 enum Kind: uint8 { case hello = 1, case bye = -2 } enum Way { case back = -1 case on = 0x1 }
 ---
-func f(mutating a: int, mutating b: List<int> = c) { f(&a, b: &b[0].c) f(&self.x, g(&d)) }
+func f(mutating a: int, mutating b: List<int> = c) { f(&a, b: &b[0].c); f(&self.x, g(&d)) }
+---
+struct A { func +(b: A) -> A = b func -() -> A = self; func *(b: A) -> A = b
+  func /(b: A) -> A = b func %(b: A) -> A = b func &(b: A) -> A = b
+  func |(b: A) -> A = b func ^(b: A) -> A = b func !() -> A = self }
+---
+trait A { static const func +(b: Self) -> Self func - () -> Self }
+---
+struct A { x: int } @allow(name.unused, "b") struct B { x: int }
+@allow(name.unused, "c") const c = 1 @allow(name.unused, "d") @allow(name.case, "d") const d = 2
+---
+app A { for x in xs { route "/$x" => B(x); for (a, b) in x.c { route "/${a}/:id" => D(id: route.id) } }; for x in y {} }
+---
+component A { B(on click); C(a: 1, on click, on change,); D(on click => b(), on c) }
+---
+component A { key a.b { B() } key (a, b) { B() } B() key 1 { } key .c { } if key { "x" }; key.d(); key(1); key = 2 }

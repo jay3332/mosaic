@@ -139,6 +139,8 @@ pub struct Cx<'p> {
     pub effects: Effects,
     /// Who calls whom, and who takes what over.
     pub analysis: Analysis,
+    /// Works in the background that run on another thread, by their functions.
+    pub(crate) apart: HashMap<FuncId, crate::background::Apart>,
     /// Services that are only functions.
     pub services: Services,
     /// Values that can refer to themselves.
@@ -215,6 +217,8 @@ const MADE: &[&str] = &[
     "loading",
     "made",
     "make",
+    "mark",
+    "mark_at",
     "mounted",
     "names",
     "new",
@@ -286,7 +290,7 @@ impl<'p> Cx<'p> {
                 });
                 let mut names = Names::default();
                 options.reserved.iter().for_each(|name| names.reserve(name));
-                let layouts = Layouts::new(program, &mut names);
+                let layouts = Layouts::new(program, sources, &mut names);
                 let funcs = func_names(program, &mut names);
                 let globals = program
                     .globals
@@ -321,6 +325,7 @@ impl<'p> Cx<'p> {
             proofs,
             effects,
             analysis,
+            apart: HashMap::default(),
             services,
             circles,
             wrappers,
@@ -329,6 +334,7 @@ impl<'p> Cx<'p> {
             language_calls: Mutex::default(),
         };
         cx.values_fx = closure::values_fx(&cx);
+        cx.apart = crate::background::apart(&cx);
         if program.kernels.iter().any(|k| !k.impls.is_empty()) {
             cx.lane_names = program
                 .funcs

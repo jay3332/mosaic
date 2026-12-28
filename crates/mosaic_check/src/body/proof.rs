@@ -3,21 +3,22 @@
 //! [`Flow`] holds the facts of the path that is being checked, and [`Reader`] says what they are about: it turns lowered
 //! expressions into terms of [`crate::refine`]. Nothing of this runs in projects without refinement types.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{
     CellId, CellKind, Const, Conversion, Expr, ExprKind, Iter, LocalId, Pattern, PatternVar, Place,
-    PlaceRoot, PlaceStep, RefinedId, StmtKind, Ty, TyId, TypeTable,
+    PlaceRoot, PlaceStep, RefinedId, StmtKind, Ty, TyId, TypeTable, UnaryOp,
 };
 
 use super::assigned::Assigned;
 use super::call::unit_word;
+use super::order::Proved;
 use super::terms::{Reader, Subject};
 use super::{Body, LocalName, VarId};
 use crate::comps::Change;
 use crate::consts::PendingProof;
 use crate::hash::Map;
 use crate::refine::{
-    Compare, Facts, Kind, Misfit, Number, Range, Repair, Stability, Term, Verdict, fits,
+    Compare, Facts, Kind, Misfit, Number, Part, Range, Stability, Term, Terms, Verdict, fits,
 };
 
 /// The facts at the place that is being checked.
@@ -26,6 +27,8 @@ pub(super) struct Flow {
     facts: Facts,
     vars: Map<VarId, Term>,
     cells: Map<CellId, Term>,
+    /// What was proved with these facts, for code that runs in another order than that in which it is checked.
+    pub proved: Vec<Proved>,
 }
 
 impl Flow {
@@ -35,6 +38,7 @@ impl Flow {
             facts: Facts::new(),
             vars: Map::default(),
             cells: Map::default(),
+            proved: Vec::new(),
         }
     }
 
@@ -53,14 +57,24 @@ impl Flow {
         std::mem::replace(&mut self.facts, facts)
     }
 
+    /// What a cell stands for, if anything asked for it.
+    pub fn cell(&self, cell: CellId) -> Option<Term> {
+        self.cells.get(&cell).copied()
+    }
+
+    /// Ends the facts about a part of a variable.
+    pub fn forget(&mut self, terms: &Terms, part: &Part) {
+        self.facts.forget(terms, part);
+    }
+
     /// Goes on after branches that started with `before`. Only those whose end is reached are given.
     pub fn join(&mut self, before: Facts, branches: &[Facts]) {
         self.facts = before.join(branches);
     }
 }
 
-/// The place that `n += 1` changes, and what it stores there: `n + 1`.
-fn compound(statement: &str) -> Option<(&str, String)> {
+/// What `n += 1` stores: `n + 1`.
+fn compound(statement: &str) -> Option<String> {
     let at = statement.find("= ")?;
     let (target, op) = statement[..at].split_at_checked(at.checked_sub(1)?)?;
     let target = target.trim_end();
@@ -74,7 +88,7 @@ fn compound(statement: &str) -> Option<(&str, String)> {
     } else {
         value.to_string()
     };
-    Some((target, format!("{target} {op} {value}")))
+    Some(format!("{target} {op} {value}"))
 }
 
 impl<'a> Body<'_, 'a> {
@@ -122,13 +136,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Gives a cell of the component a name in the facts.
-    pub(super) fn track_cell(
-        &mut self,
-        cell: CellId,
-        name: mosaic_base::Symbol,
-        ty: TyId,
-        change: Change,
-    ) {
+    pub(super) fn track_cell(&mut self, cell: CellId, name: Symbol, ty: TyId, change: Change) {
         if !self.flow.on || self.flow.cells.contains_key(&cell) {
             return;
         }
@@ -161,12 +169,22 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// What a value stands for that was worked out just now. If it has changed something that it has read, too, nothing is known.
+    fn value_term(&mut self, value: &Expr) -> Term {
+        let term = self.reader().term(value);
+        let changes = self.changes_of(value);
+        if self.rests_on(term, &changes) {
+            return self.reader().fresh(value.ty);
+        }
+        term
+    }
+
     /// After `let x = value`.
     pub(super) fn has_value(&mut self, var: VarId, value: &Expr) {
         if !self.flow.on {
             return;
         }
-        let term = self.reader().term(value);
+        let term = self.value_term(value);
         if let Some(place) = self.flow.vars.get(&var) {
             self.flow.facts.set(&mut self.c.terms, *place, term);
         }
@@ -181,11 +199,27 @@ impl<'a> Body<'_, 'a> {
         if holds {
             self.bind_in(condition);
         }
-        let term = self.reader().term(condition);
-        if holds {
-            self.flow.facts.assume(&mut self.c.terms, term);
-        } else {
-            self.flow.facts.assume_not(&mut self.c.terms, term);
+        self.assume_halves(condition, holds);
+    }
+
+    /// The halves of `a && b` are worked out one after the other, and `b` may change what `a` is about.
+    fn assume_halves(&mut self, condition: &Expr, holds: bool) {
+        match (&condition.kind, holds) {
+            (ExprKind::And(a, b), true) | (ExprKind::Or(a, b), false) => {
+                self.assume_halves(a, holds);
+                let changes = self.changes_of(b);
+                self.end_changed(&changes);
+                self.assume_halves(b, holds);
+            }
+            (ExprKind::Unary(UnaryOp::Not, of), _) => self.assume_halves(of, !holds),
+            _ => {
+                let term = self.value_term(condition);
+                if holds {
+                    self.flow.facts.assume(&mut self.c.terms, term);
+                } else {
+                    self.flow.facts.assume_not(&mut self.c.terms, term);
+                }
+            }
         }
     }
 
@@ -213,6 +247,8 @@ impl<'a> Body<'_, 'a> {
             ty: value.ty,
         };
         let condition = reader.pattern(subject, pattern, &mut bound);
+        let changes = self.changes_of(value);
+        bound.retain(|(_, term)| !self.rests_on(*term, &changes));
         for (var, term) in bound {
             let name = match var {
                 PatternVar::Local(local) => self.frame().terms.get(&local).copied(),
@@ -222,7 +258,7 @@ impl<'a> Body<'_, 'a> {
                 self.flow.facts.set(&mut self.c.terms, name, term);
             }
         }
-        if assume {
+        if assume && !self.rests_on(condition, &changes) {
             self.flow.facts.assume(&mut self.c.terms, condition);
         }
     }
@@ -250,8 +286,11 @@ impl<'a> Body<'_, 'a> {
                 },
                 Pattern::Bind(var),
             ) => {
-                let mut reader = self.reader();
-                let (low, high) = (reader.term(start), reader.term(end));
+                let (mut low, high) = (self.value_term(start), self.value_term(end));
+                let changes = self.changes_of(end);
+                if self.rests_on(low, &changes) {
+                    low = self.reader().fresh(start.ty);
+                }
                 let how = if *exclusive { Compare::Lt } else { Compare::Le };
                 (*var, low, high, how)
             }
@@ -293,43 +332,21 @@ impl<'a> Body<'_, 'a> {
         if !self.flow.on {
             return;
         }
-        let mut reader = self.reader();
+        let value = value.map(|v| self.value_term(v));
+        let reader = self.reader();
         let root = match place.root {
             PlaceRoot::Local(local) => reader.locals.get(&local).copied(),
             PlaceRoot::Cell(cell) => reader.cells.get(&cell).copied(),
         };
-        let Some(root) = root else {
-            return;
-        };
-        let value = value.map(|v| reader.term(v));
-        // Only paths of fields have a type that is known here; an item is found by its position.
-        let mut target = root;
-        let mut is_exact = true;
-        for step in &place.path {
-            match step {
-                PlaceStep::Field(i) => {
-                    target = reader.c.terms.unknown(
-                        format!(".{i}").as_str(),
-                        &[target],
-                        Kind::Other,
-                        None,
-                    );
-                    is_exact = false;
-                }
-                PlaceStep::Index(at) | PlaceStep::Key(at) => {
-                    let at = reader.term(at);
-                    target = reader
-                        .c
-                        .terms
-                        .unknown("[]", &[target, at], Kind::Other, None);
-                    is_exact = false;
+        match (root, value) {
+            (Some(root), Some(value)) if place.path.is_empty() => {
+                self.flow.facts.set(&mut self.c.terms, root, value);
+            }
+            _ => {
+                if let Some(part) = self.part_at(place) {
+                    self.flow.facts.forget(&self.c.terms, &part);
                 }
             }
-        }
-        let terms = &mut self.c.terms;
-        match value {
-            Some(value) if is_exact => self.flow.facts.set(terms, target, value),
-            _ => self.flow.facts.forget(terms, root),
         }
     }
 
@@ -342,8 +359,14 @@ impl<'a> Body<'_, 'a> {
             self.assigned(place, Some(value));
             return;
         }
-        let mut reader = self.reader();
-        let (target, value) = (reader.term(read), reader.term(value));
+        let target = self.reader().term(read);
+        let changes = self.changes_of(value);
+        if self.moves_itself(place) || self.rests_on(target, &changes) {
+            // The positions were worked out before the value.
+            self.assigned(place, None);
+            return;
+        }
+        let value = self.value_term(value);
         self.flow.facts.set(&mut self.c.terms, target, value);
     }
 
@@ -386,29 +409,40 @@ impl<'a> Body<'_, 'a> {
         if !self.flow.on {
             return;
         }
-        let mut others = false;
-        for name in &assigned.names {
-            let found = self.names.iter().rev().find(|(n, _)| n == name);
-            match found {
-                Some((_, LocalName::Var(var))) => {
-                    if let Some(term) = self.flow.vars.get(var) {
-                        self.flow.facts.forget(&self.c.terms, *term);
-                    }
+        let mut others = assigned.is_self;
+        if assigned.is_self {
+            self.forget_named(self.self_var, &[]);
+        }
+        for (name, fields) in &assigned.places {
+            let found = name.and_then(|name| self.names.iter().rev().find(|(n, _)| *n == name));
+            match (name, found) {
+                (_, Some((_, LocalName::Var(var)))) => self.forget_named(Some(*var), fields),
+                (_, Some(_)) => {}
+                (None, None) => {
+                    others = true;
+                    self.forget_named(self.self_var, fields);
                 }
-                Some(_) => {}
-                None => others = true,
+                // A field of `self`, or a state.
+                (Some(name), None) => {
+                    others = true;
+                    let fields: Vec<Symbol> = [*name].into_iter().chain(fields.clone()).collect();
+                    self.forget_named(self.self_var, &fields);
+                }
             }
         }
-        if others || assigned.is_self {
-            if let Some(term) = self.self_var.and_then(|v| self.flow.vars.get(&v)) {
-                self.flow.facts.forget(&self.c.terms, *term);
-            }
-            if self.inside.is_some() {
-                self.flow.facts.effect(&self.c.terms);
-            }
-        }
-        if self.inside.is_some() && (assigned.waits || self.calls_may_change(assigned)) {
+        if self.inside.is_some() && (others || assigned.waits || self.calls_may_change(assigned)) {
             self.flow.facts.effect(&self.c.terms);
+        }
+    }
+
+    /// Ends the facts about a field of a variable, as the text of the program names it.
+    fn forget_named(&mut self, var: Option<VarId>, fields: &[Symbol]) {
+        let Some((var, term)) = var.and_then(|var| Some((var, *self.flow.vars.get(&var)?))) else {
+            return;
+        };
+        let ty = self.vars[var].ty;
+        if let Some(part) = self.part_named(term, ty, fields) {
+            self.flow.facts.forget(&self.c.terms, &part);
         }
     }
 
@@ -437,8 +471,17 @@ impl<'a> Body<'_, 'a> {
         let Some(refinement) = self.c.refinement(id) else {
             return;
         };
-        let term = self.reader().term(value);
+        let term = self.value_term(value);
         let Err(misfit) = fits(&mut self.c.terms, &self.flow.facts, term, refinement) else {
+            if self.flow.on && !self.flow.facts.is_empty() {
+                self.flow.proved.push(Proved {
+                    id,
+                    value: value.clone(),
+                    span,
+                    term,
+                    facts: self.flow.facts.clone(),
+                });
+            }
             return;
         };
         let diagnostic = self.unproved(id, &misfit, value, span);
@@ -477,16 +520,19 @@ impl<'a> Body<'_, 'a> {
         format!("{text} isn't a `{name}`, which is only for `{condition}`")
     }
 
-    fn unproved(&self, id: RefinedId, misfit: &Misfit, value: &Expr, span: Span) -> Diagnostic {
+    pub(super) fn unproved(
+        &self,
+        id: RefinedId,
+        misfit: &Misfit,
+        value: &Expr,
+        span: Span,
+    ) -> Diagnostic {
         let refined = &self.c.program.refined[id];
         let name = refined.name;
         let condition = self.c.condition_text(id);
         // `n += 1` stores `n + 1`.
         let written = self.c.text(span);
-        let (into, text) = match compound(written) {
-            Some((target, sum)) => (format!("{target} = "), sum),
-            None => (String::new(), written.to_string()),
-        };
+        let text = compound(written).unwrap_or_else(|| written.to_string());
         let unit = self.unit_of(value.ty);
         let is_same = matches!(
             misfit.known,
@@ -498,7 +544,8 @@ impl<'a> Body<'_, 'a> {
         let known = known.filter(|range| range.low.is_some() || range.high.is_some());
         let message = match (&known, misfit.verdict) {
             (Some(known), Verdict::Never) if is_same => {
-                format!("{known}{unit} isn't a `{name}`, which is only for `{condition}`")
+                let sign = if misfit.is_minus_zero { "-" } else { "" };
+                format!("{sign}{known}{unit} isn't a `{name}`, which is only for `{condition}`")
             }
             (Some(known), Verdict::Never) => {
                 format!(
@@ -551,41 +598,21 @@ impl<'a> Body<'_, 'a> {
                 ));
             }
         }
-        let literal = |n: Number| self.number_literal(n, value.ty);
-        let mut can_check = false;
-        for repair in &misfit.repairs {
-            let (title, new) = match repair {
-                Repair::Clamp(low, high) => match (literal(*low), literal(*high)) {
-                    (Some(low), Some(high)) => (
-                        format!("bring it into the range from {low} to {high}"),
-                        format!("clamp({text}, {low}, {high})"),
-                    ),
-                    _ => continue,
-                },
-                Repair::AtLeast(low) => match literal(*low) {
-                    Some(low) => (format!("use at least {low}"), format!("max({text}, {low})")),
-                    None => continue,
-                },
-                Repair::AtMost(high) => match literal(*high) {
-                    Some(high) => (
-                        format!("use at most {high}"),
-                        format!("min({text}, {high})"),
-                    ),
-                    None => continue,
-                },
-                Repair::From => {
-                    can_check = true;
-                    continue;
-                }
-            };
-            let new = format!("{into}{new}");
-            diagnostic = diagnostic.fix(FixStatus::Likely, title, span, new);
-        }
-        if can_check {
+        if misfit.can_fit {
             let text = if text.contains('\n') { "…" } else { &text };
-            diagnostic = diagnostic.note(format!(
-                "`{name}.from({text})` gives a `{name}?`, which is `none` for other values; an `if` with the condition shows it too"
-            ));
+            let is_name = text.chars().all(|c| c.is_alphanumeric() || c == '_');
+            diagnostic = diagnostic.note(match self.c.program.refined[id].count {
+                // `int[2]` isn't a name that a member can stand behind.
+                Some(count) if is_name => {
+                    format!("an `if` with the condition shows it: `if {text}.count == {count} {{ … }}`")
+                }
+                Some(count) => format!(
+                    "an `if` with the condition shows it: `let list = {text}`, and then `if list.count == {count} {{ … }}`"
+                ),
+                None => format!(
+                    "an `if` with the condition shows it, and `{name}.from({text})` gives a `{name}?`, which is `none` for other values"
+                ),
+            });
         }
         diagnostic
     }
@@ -623,41 +650,30 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// How a number of a type is written in the program.
-    fn number_literal(&self, number: Number, ty: TyId) -> Option<String> {
-        let ty = self.c.underlying(ty);
-        match (number, self.c.kind(ty)) {
-            (Number::Whole(n), Ty::Int(_)) => Some(n.to_string()),
-            (Number::Whole(n), Ty::Char) => {
-                let c = char::from_u32(u32::try_from(n).ok()?)?;
-                (!c.is_control() && c != '\'' && c != '\\').then(|| format!("'{c}'"))
-            }
-            (Number::Whole(n), Ty::Dim(_)) if n % 1000 == 0 => Some(format!("{}kb", n / 1000)),
-            (Number::Float(f), Ty::Float | Ty::Float32) if f.is_finite() => Some(format!("{f:?}")),
-            (Number::Float(f), Ty::Dim(_)) if f.is_finite() => {
-                Some(format!("{f}{}", self.unit_of(ty)))
-            }
-            _ => None,
-        }
-    }
-
-    /// The least and greatest value of a refinement type, if everything between them is one.
-    pub(super) fn limits(&mut self, id: RefinedId) -> Option<(Option<Const>, Option<Const>)> {
-        let refinement = self.c.refinement(id)?;
+    /// The least and greatest value of a refinement type, if everything between them is one. Otherwise why there are none.
+    pub(super) fn limits(
+        &mut self,
+        id: RefinedId,
+    ) -> Result<(Option<Const>, Option<Const>), &'static str> {
+        const NO_RANGE: &str = "its condition isn't a range";
+        let refinement = self.c.refinement(id).ok_or(NO_RANGE)?;
         let base = self.c.program.refined[id].base;
         let kind = self.c.kind_of(base);
         if !kind.is_number() {
-            return None;
+            return Err(NO_RANGE);
         }
         let terms = &mut self.c.terms;
         let value = terms.fresh(kind, None);
         let Err(misfit) = fits(terms, &Facts::new(), value, refinement) else {
-            return Some((None, None));
+            return Ok((None, None));
         };
-        let range = misfit.allowed?;
+        let range = misfit.allowed.ok_or(NO_RANGE)?;
         if range.above_low && range.low.is_some() || range.below_high && range.high.is_some() {
-            return None;
+            return Err(NO_RANGE);
         }
+        let range = range
+            .with_values(kind)
+            .ok_or("no value fits its condition")?;
         let mut facts = Facts::new();
         for (how, limit) in [(Compare::Ge, range.low), (Compare::Le, range.high)] {
             if let Some(limit) = limit {
@@ -673,7 +689,7 @@ impl<'a> Body<'_, 'a> {
             }
         }
         if fits(terms, &facts, value, refinement).is_err() {
-            return None;
+            return Err(NO_RANGE);
         }
         let constant = |limit: Option<Number>| {
             limit.map(|limit| match limit {
@@ -687,7 +703,7 @@ impl<'a> Body<'_, 'a> {
                 Number::Float(f) => Const::Float(f),
             })
         };
-        Some((constant(range.low), constant(range.high)))
+        Ok((constant(range.low), constant(range.high)))
     }
 }
 

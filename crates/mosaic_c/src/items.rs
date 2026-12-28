@@ -52,6 +52,8 @@ pub enum Op {
     Tell,
     /// Shows what a value owns, for finding circles.
     See,
+    /// Marks what a value owns, before another thread gets it.
+    Mark,
 }
 
 impl Op {
@@ -76,6 +78,7 @@ impl Op {
             Self::Show => "show",
             Self::Tell => "tell",
             Self::See => "see",
+            Self::Mark => "mark",
         }
     }
 }
@@ -131,7 +134,7 @@ pub enum Item {
     Extern(FuncId),
     /// The function that foreign code calls for function values of this type.
     Callback(TyId),
-    /// The function that closes a handle of a library in Rust or JavaScript.
+    /// The functions that close a handle, and end its calls.
     Close(OpaqueId),
     /// The kind of an operation of the platform that gives this type.
     Operation(TyId),
@@ -141,6 +144,8 @@ pub enum Item {
     First(TyId),
     /// How a work in the background with a function of this type runs.
     Work(TyId),
+    /// The function that marks what a work has captured, before another thread gets it.
+    WorkMark(FuncId),
     /// The names of the structs of a component.
     InstName(CompId),
     /// The structs of a component: its instances and blocks.

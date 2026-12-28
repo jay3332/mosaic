@@ -13,7 +13,7 @@ export struct Countdown {
   /// Stops it, and keeps what is left. A second pause takes nothing more away.
   mutating func pause(now: Instant) {
     if let start = since {
-      left = left.map(time => time - now.since(start))
+      left = left.map(time => time - (now - start))
       since = none
     }
   }
@@ -23,7 +23,7 @@ export struct Countdown {
 }
 
 const noon = Instant(0.0)
-func after(time: Duration) -> Instant = noon.plus(time)
+func after(time: Duration) -> Instant = noon + time
 
 test "a pause keeps the time that is left" {
   var countdown = Countdown(4s)

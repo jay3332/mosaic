@@ -19,16 +19,44 @@ export extend<E> TestView<E> {
   intrinsic func by_id(id: string) -> Found
   /// True when there is a view with this role and label.
   intrinsic func has(role: Role, label: string = "") -> bool
-  /// Presses a key while whatever has the focus has it.
+  /// Presses a key and lets it go, while whatever has the focus has it.
   intrinsic func press(key: NamedKey, modifiers: Modifiers = Modifiers())
-  /// Presses the shortcut key with this character.
-  intrinsic func shortcut(text: string)
+  /// Presses a key that stays down, until `release` lets it go. It doesn't repeat.
+  ///
+  /// ```mosaic
+  /// test "it stops" {
+  ///   let view = render Game()
+  ///   view.hold(.right)
+  ///   expect view.text == "moving"
+  ///   view.release(.right)
+  ///   expect view.text == "standing"
+  /// }
+  /// ```
+  intrinsic func hold(key: NamedKey, modifiers: Modifiers = Modifiers())
+  /// Lets go of a key that `hold` has pressed.
+  intrinsic func release(key: NamedKey)
+  /// Presses the shortcut key with this character, and with Shift if that is wanted: `view.shortcut("z", shift: true)`.
+  intrinsic func shortcut(text: string, shift: bool = false)
   /// Types text into whatever has the focus.
   intrinsic func type(text: string)
   /// Lets time pass until nothing moves but what repeats forever. For `motion: true`.
   intrinsic func settle()
   /// Changes the size of the screen.
   intrinsic func resize(width: px, height: px)
+  /// Hides the window, as when a person minimizes it or goes to another program: `window.visible` and `window.active` become false. Keys that are
+  /// held are let go. Until `show`, everything else can be done and seen as before.
+  ///
+  /// ```mosaic
+  /// test "it pauses" {
+  ///   let view = render Game()
+  ///   view.hide()
+  ///   view.show()
+  ///   expect view.text == "paused"
+  /// }
+  /// ```
+  intrinsic func hide()
+  /// Shows the window again after `hide`, with the keyboard.
+  intrinsic func show()
   /// Closes the program and opens it again, to see what it remembers. All of its states begin anew, and so does `events`. What is in `storage`
   /// and `files` is still there. The services that `with` gives and the clock go on, all others begin anew too. Something that was found
   /// before has to be found again.
@@ -107,11 +135,32 @@ export service TestClock for clock {
   /// How long everything takes that runs with `in_background`: it arrives that much later than it was started. With 0, it is done when the
   /// action returns that has started it.
   property work: Duration = 0s
-  /// Lets time pass, running everything that was waiting for it in order.
-  intrinsic func advance(time: Duration)
+  /// The date that it shows, in UTC.
+  state today: Date = Date.at(at)
+  /// Lets time pass, running everything that was waiting for it in order. At midnight it is another day before anything else happens.
+  func advance(time: Duration) {
+    var left = time
+    // Without an end there are no days to count.
+    while left / 1ms < float.infinity {
+      let tomorrow = today.plus_days(1)
+      let night = Instant(float(tomorrow.day_number) * 86400000.0) - now()
+      if !(night <= left) { break }
+      pass(night - 1ms)
+      today = tomorrow
+      pass(1ms)
+      left -= night
+    }
+    pass(left)
+  }
   /// Lets time pass in one step, as when a computer has slept: whatever was waiting for a moment on the way goes on after it, and finds that
   /// much more time has passed. A loop that sleeps for a minute each time goes on once in `skip(1h)`, and sixty times in `advance(1h)`.
-  intrinsic func skip(time: Duration)
+  func skip(time: Duration) {
+    today = Date.at(now() + max(time, 0ms))
+    leap(time)
+  }
+  /// Lets time pass within a day.
+  private intrinsic func pass(time: Duration)
+  private intrinsic func leap(time: Duration)
   /// The time that it shows.
   intrinsic func now() -> Instant
   /// Goes on when `advance` has let this much time pass.

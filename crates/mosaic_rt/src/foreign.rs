@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::ptr;
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::abi::Op;
 use crate::ops::{Arrival, Ticket, arrive};
@@ -15,6 +15,7 @@ pub struct Work {
     done: unsafe extern "C" fn(*mut Work, *mut Op),
     lines: *const u64,
     line_count: u32,
+    cancel: Option<unsafe extern "C" fn(*mut Work)>,
 }
 
 /// The block of a call, which the program gave away until it has arrived again.
@@ -29,6 +30,10 @@ struct Call {
     lines: Vec<u64>,
     block: Block,
     ticket: Ticket,
+    /// Whether the function runs, or has run.
+    has_begun: bool,
+    /// It was cancelled before that, so it never begins.
+    is_over: bool,
 }
 
 struct Calls {
@@ -37,7 +42,7 @@ struct Calls {
     lines: BTreeMap<u64, VecDeque<u64>>,
     /// Those that can't run yet, in the same order.
     waiting: Vec<Call>,
-    /// Those that run, or are about to.
+    /// Those that run, or are about to, or have run and are in their lines still.
     running: BTreeMap<u64, Call>,
 }
 
@@ -79,24 +84,44 @@ impl Calls {
     }
 }
 
+/// Tells the core where the stack of this new thread ends, for functions of the program that call each other.
+fn know_the_stack() {
+    // SAFETY: only this thread reads it.
+    unsafe { crate::core::mos_stack_ends(crate::stop::stack_end_of(FOREIGN_STACK)) };
+}
+
 /// Runs a call on another thread, or here if the system gives no more threads.
 fn begin(call: Call) {
     let number = call.number;
     calls().running.insert(number, call);
-    if !crate::ops::work_with("foreign", FOREIGN_STACK, move || run(number)) {
+    let is_there = crate::ops::work_with("foreign", FOREIGN_STACK, move || {
+        know_the_stack();
+        run(number);
+    });
+    if !is_there {
         run(number);
     }
 }
 
 /// Runs a call, and then begins with those that waited for it.
 fn run(number: u64) {
-    let Some(call) = calls().running.remove(&number) else {
+    let mut all = calls();
+    let Some(call) = all.running.get_mut(&number) else {
         return;
     };
-    let Block(work) = call.block;
-    // SAFETY: the program gave this block, and nothing else uses it until it arrives.
-    unsafe { ((*work).run)(work) };
-    let ready = calls().end(&call);
+    call.has_begun = true;
+    let (Block(work), is_over) = (call.block, call.is_over);
+    drop(all);
+    if !is_over {
+        // SAFETY: the program gave this block, and nothing else changes it until it arrives.
+        unsafe { ((*work).run)(work) };
+    }
+    let mut all = calls();
+    let Some(call) = all.running.remove(&number) else {
+        return;
+    };
+    let ready = all.end(&call);
+    drop(all);
     ENDED.notify_all();
     arrive(Arrival::Called(call.ticket, call.block));
     ready.into_iter().for_each(begin);
@@ -128,6 +153,8 @@ pub unsafe extern "C" fn mos_work_start(op: *mut Op, work: *mut Work) {
         lines,
         block: Block(work),
         ticket,
+        has_begun: false,
+        is_over: false,
     };
     for line in &call.lines {
         calls.lines.entry(*line).or_default().push_back(call.number);
@@ -140,11 +167,98 @@ pub unsafe extern "C" fn mos_work_start(op: *mut Op, work: *mut Work) {
     }
 }
 
-/// Waits for all calls of a line.
+/// Nobody waits for a call any more. If the program knows how to end it, it does so now, and one that hasn't begun never will. The lock is
+/// held all the time, so the call doesn't arrive meanwhile, and the handles are still open.
+pub(crate) fn cancel(ticket: Ticket) {
+    let mut all = calls();
+    let Calls {
+        waiting, running, ..
+    } = &mut *all;
+    let mut known = waiting.iter_mut().chain(running.values_mut());
+    let Some(call) = known.find(|call| call.ticket == ticket) else {
+        return;
+    };
+    let Block(work) = call.block;
+    // SAFETY: the block belongs to the call until it arrives, and nobody changes this field after its start.
+    let Some(cancel) = (unsafe { (*work).cancel }) else {
+        return;
+    };
+    if call.has_begun {
+        // SAFETY: the program gave this function for a call that runs on another thread.
+        unsafe { cancel(work) };
+    } else {
+        call.is_over = true;
+    }
+}
+
+/// Works of the program that wait for a thread, and how many threads there are.
+struct Works {
+    waiting: VecDeque<(Ticket, Block)>,
+    threads: usize,
+}
+
+static WORKS: Mutex<Works> = Mutex::new(Works {
+    waiting: VecDeque::new(),
+    threads: 0,
+});
+
+fn works() -> MutexGuard<'static, Works> {
+    WORKS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How many works run at once: one processor is left for the window.
+fn most_works() -> usize {
+    static MOST: OnceLock<usize> = OnceLock::new();
+    *MOST.get_or_init(|| {
+        let all = std::thread::available_parallelism().map_or(1, usize::from);
+        (all - 1).clamp(2, 64)
+    })
+}
+
+/// Does what waits, one after the other, until nothing is left.
+fn do_works() {
+    loop {
+        let mut works = works();
+        let Some((ticket, Block(work))) = works.waiting.pop_front() else {
+            works.threads -= 1;
+            return;
+        };
+        drop(works);
+        // SAFETY: the program gave this block, and nothing else uses it until it arrives.
+        unsafe { ((*work).run)(work) };
+        arrive(Arrival::Called(ticket, Block(work)));
+    }
+}
+
+/// Starts a work of the program itself. They begin in their order.
+///
+/// # Safety
+/// As for [`mos_work_start`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_background_start(op: *mut Op, work: *mut Work) {
+    let ticket = with(|rt| rt.ops.add(op));
+    let mut works = works();
+    works.waiting.push_back((ticket, Block(work)));
+    if works.threads == most_works() {
+        return;
+    }
+    works.threads += 1;
+    drop(works);
+    let is_there = crate::ops::work_with("background", FOREIGN_STACK, || {
+        crate::stop::behind_the_window();
+        know_the_stack();
+        do_works();
+    });
+    if !is_there {
+        do_works();
+    }
+}
+
+/// Waits for all calls of a line, or of all lines for 0.
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_work_wait(line: u64) {
     let mut calls = calls();
-    while calls.lines.contains_key(&line) {
+    while calls.lines.contains_key(&line) || line == 0 && !calls.lines.is_empty() {
         calls = ENDED.wait(calls).unwrap_or_else(PoisonError::into_inner);
     }
 }

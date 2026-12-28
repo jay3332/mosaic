@@ -33,11 +33,12 @@ If a view in the chain, or one around the layer, is `disabled` or became `inert`
   [`wheel`], [first], [see #sec("input-wheel")],
   [`drop`], [first], [something is released over the view],
   [`key`], [see #sec("input-keyboard")], [a key goes down, or repeats],
+  [`key_up`], [the view that used the key], [the key is let go, see #sec("input-keys")],
   [`focus`, `blur`], [see #sec("input-focus")], [the view or something in it has got or lost the keyboard focus],
   [`increment`, `decrement`], [the view], [assistive technology asks for the next or the previous value, or see #sec("input-keyboard")],
 )
 
-`appear`, `disappear` and `resize` follow from the tree and its layout (#sec("views-updating"), #sec("execution-layout")), and `scroll` from #sec("input-wheel"). `change` and `submit` are defined in #sec("text-editing").
+`appear`, `disappear` and `resize` follow from the tree and its layout (#sec("views-updating"), #sec("execution-layout")), and `change` of a `Scroll` from #sec("input-wheel"). `change` and `submit` of fields are defined in #sec("text-editing").
 
 Positions in `Pointer` and `Drag` are in the coordinates of the view that gets the event, from its top start corner, with its transforms undone. `x` grows toward the end. `offset`, `delta` and `velocity` of a `Drag` are in the coordinates of the view around it, so that a view whose `offset_x` and `offset_y` follow them stays under the pointer.
 `clicks` counts presses with the same button that follow each other within 500ms and 10px, or within what the user has set in the system. It starts at 1.
@@ -107,16 +108,16 @@ A view is `pressed` from `pointer_down` to the end of the press, if it is in the
 
 A #term[control] is a `TextInput`, a view with a handler for `click`, or a view with `href`. A control can have the focus. Unless it sets a `role`, it has `.link` if it has an `href`, and otherwise `.button`; a `TextInput` has `.text_field`.
 
-#error-rule("access.no_label")[A control has no name: neither a `label` nor text inside, or its `label` is `.decorative` and Tab goes to it. The `label` of something inside counts if that is a picture, and what is in a layer doesn't. For a component, this is checked where it can be decided from the code, and otherwise reported by `mosaic check` and in development.]
+#error-rule("access.no_label")[A control has no name: neither a `label` nor text inside, or its `label` is `.decorative` and Tab goes to it. The `label` of something inside counts if that is a picture, and what is in a layer doesn't. Or a view has no `label` and the role `.list_box` or `.tree`, or the role `.table` with a `focus_group`: the texts in it are those of its rows. For a component, this is checked where it can be decided from the code, and otherwise reported by `mosaic check` and in development.]
 
 When a press with the primary button or a finger ends without a claim and without a `long_press`, let $C$ be the views that are both in its chain and in the chain of the view that is hit at the end. The innermost control in $C$ that isn't a `TextInput` is clicked:
 
 + If it has a handler for `click`, that runs.
 + If it then has an `href`, the link is followed: a path goes to `router.push`, as a turn of its own, and anything else is opened by the system. A program that doesn't use the service `router` ignores paths.
 
-An `href` that is followed is either a path, which begins with `/` and not with `//` or `/\`, or an address that begins with `http:`, `https:`, `mailto:`, `tel:` or `sms:`, in small or capital letters, with something behind it that isn't a space. Spaces around it don't count. With any other address, or one that contains a control character, a link leads nowhere: a click does only what its handler does. This holds on every target, also where the target would follow such a link by itself, because programs show addresses that others have written.
+An `href` that is followed is either a path, which begins with `/` and not with `//` or `/\`, or `#` with something behind it for a part of the page that is shown, or an address that begins with `http:`, `https:`, `mailto:`, `tel:` or `sms:`, in small or capital letters, with something behind it that isn't a space. Spaces around it don't count. With any other address, or one that contains a control character, a link leads nowhere: a click does only what its handler does. This holds on every target, also where the target would follow such a link by itself, because programs show addresses that others have written.
 
-#error-rule("link.nowhere", severity: "warning")[An address is written out, or begins with something that is, and leads nowhere, whatever follows. This is the value of an `href`, or of the argument of `window.open_url`, which opens no path either. An empty text is allowed: there is no link then.]
+#error-rule("link.nowhere", severity: "warning")[An address is written out, or begins with something that is, and leads nowhere, whatever follows. This is the value of an `href`, or of the argument of `window.open_url`, which opens no path either. The `to` of a `Redirect` leads nowhere if it is outside of the program. An empty text is allowed: there is no link then.]
 
 So a press can be taken back by moving away before letting go. A button inside a link or a clickable row is clicked alone, and the link isn't followed.
 If the platform opens links in another window or tab with a modifier key, it does that instead of both steps.
@@ -158,8 +159,8 @@ A wheel or trackpad goes to the chain of the view that is hit. From the inside o
 If a view in the chain is `disabled`, handlers for `wheel` don't count, and a `Scroll` still moves.
 `delta` is in `px`. A wheel that counts lines moves by 100px for three of them, and one that counts pages by the height of the window.
 
-A `Scroll` that has moved, or whose content or visible part has another size than before, calls `scroll` with its position, once a frame at most, before the frame is painted. This is also so if it moved because its content became smaller, or through `focus`.
-A `Scroll` whose position is 0 after its first layout hasn't moved. One that starts elsewhere, because of `stick_to_end` or a position that was kept, calls `scroll` after it.
+A `Scroll` that has moved, or whose content or visible part has another size than before, calls `change` with its position, once a frame at most, before the frame is painted. This is also so if it moved because its content became smaller, or through `focus` or `position` (#sec("layout-scroll")). `x` counts from the start side. What it gives has the goal `.nowhere`.
+A `Scroll` whose position is 0 after its first layout hasn't moved. One that starts elsewhere, because of `position`, `stick_to_end` or a position that was kept, calls `change` after it.
 How a scroll goes on after the finger is lifted, or bounces at its ends, is up to the platform. A `TextInput` with more text than room does the same, but never bounces. `position` is always between the limits of #sec("layout-scroll").
 
 #choice[Whether there are scroll bars is up to the platform. A press of the mouse on one moves it and reaches no view.]
@@ -170,13 +171,47 @@ A key goes to the chain of the view that has the focus. If none has it, it goes 
 
 === Handlers for keys <input-keys>
 
-`key` is offered from the inside out until a handler gives `true`, which means that it has used the key. Releasing a key isn't reported.
+`key` is offered from the inside out until a handler gives `true`, which means that it has used the key.
+
+A key that a handler has used is _held_ by the view of this handler until it is let go. Then the view gets `key_up`, once, however often the key has repeated. Nobody else gets it: not the views around it, and no view for a key that nobody has used. The key counts as let go as soon as one of these happens:
+
+- it goes up,
+- the window loses the keyboard, or isn't visible any more (#sec("apps-windows")),
+- after a turn, keys no longer go to the view: it isn't in the chain any more that a key would be offered to, or a view in this chain is `disabled` or `inert`.
+
+`k` is the key as it was when it went down, with the same `text`, `base` and modifiers, but `repeated` is `false`. So the test that found the key in `key` finds it in `key_up`. A view that is removed gets nothing. If the focus moves, `blur` and `focus` come first.
+The handler of `key_up` gives no value.
+
+#choice[Where the platform doesn't tell when a key goes up, as in many terminals, it counts as let go right after `key`.]
+
+#error-rule("key_up.unused", severity: "warning")[A view has a handler for `key_up`, but neither it nor one of its gestures has one for `key`. For a use of a component, the outermost view of the component counts as well, and nothing is reported if that isn't always the same one.]
 
 The handler of a `key` is the only one that can give a value, of the type `bool`:
 
 - After `=>`, an expression of the type `bool` is the value. An `if` and a `match` are such an expression if one of their blocks ends with a `bool`: then all of them have to, or leave. A statement, and a call without a result or of an async function, give `false`. A value of another type is an error (#code-ref("type.mismatch")).
 - In a block, `return e` gives `e`. If there is such a `return`, or a `go` (#sec("input-gestures")), the end of the block and a `return` without a value give `false`. A block without one is an error, and so is one that ends with a value of the type `bool`, which would be lost (#code-ref("function.missing_return")).
 - A handler that contains `await` can't give a value, so it doesn't use the key (#code-ref("async.no_wait")). One that has to wait for something calls an async function without `await`, which starts a task, and gives `true`.
+
+A handler for `key` can have a condition: `on key(k) if k.is(.escape) => close()`. It is written as after `if`, so it can also give names, as in `on key(k) if let to = way(k), to != at => go(to)`.
+
+- The condition is evaluated for each key that is offered to the handler. If it holds, the key is used, and then the body runs. If not, the next handler is asked.
+- The body gives no value. `return` leaves it, and `return e` is an error (#code-ref("statement.return")). If it contains `await` or `spawn`, all of it is a task that starts with the key. In a phase of a gesture nothing can wait, there as elsewhere (#code-ref("gesture.handler")).
+- A call of a view, or a phase of a gesture, can have any number of these handlers, and after them one without a condition, which gives a value as above. They are asked in the order in which they are written.
+
+Other events have no conditions, because nobody else would get them if one were false (#code-ref("event.guard")).
+
+#example[
+```mosaic
+component Game {
+  state at = 0
+  state open = true
+  func way(k: Key) -> int? = if k.is(.right) { 1 } else if k.is(.left) { -1 } else { none }
+  Box(
+    on key(k) if let step = way(k) => at += step,
+    on key(k) if k.is(.escape), open => open = false,
+  ) { "$at" }
+}
+```]
 
 === Keys that nobody uses <input-key-defaults>
 
@@ -206,7 +241,8 @@ A key can so do one thing only. Left and Right are those of the keyboard, and Ri
 `Key.base` is the character that the key stands for in shortcuts: what it types without modifiers. If that is no character of ASCII and the key is one that types a Latin letter or a digit on other keyboards, it is that letter or digit, so that `"c"` is the same key on a Greek keyboard. It is `""` if `text` is. Space has `named == .space` and the text `" "` in both.
 `command` is whether Command is held on Apple systems, and Control elsewhere.
 
-`k.shortcut(s)` is `true` if `command` holds, and $s$ is `base` while Alt isn't held, or $s$ is `text` and that is another character than `base`. So `"s"` is the same key with and without Shift, and `">"` is found on every keyboard, whatever has to be held to type it.
+`k.shortcut(s, shift)` is `true` if `command` holds, and $s$ is `base` while Alt isn't held and Shift is held as `shift` says, or $s$ is `text` and that is another character than `base`. `shift` is `false` by default. So `k.shortcut("z")` and `k.shortcut("z", shift: true)` are two shortcuts, and `">"` is found on every keyboard, whatever has to be held to type it.
+`k.types(s)` is `true` if $s$ is `text`, and neither `command` holds nor Control or Meta is held.
 
 #note[Handlers come before typing. A handler around a text field that uses the letter "s" keeps it from being typed. `k.shortcut("s")` doesn't have this problem.]
 
@@ -274,14 +310,15 @@ The item that Tab goes to is the first of these that exists:
 
 A group that gets the focus from code, as below, or a view with a group in it whose first view with a possible focus is an item, gives it to the same one. If an item has it already, it stays there.
 
-Inside, Down goes to the next item in a `.vertical` group, Right in a `.horizontal` one, and both do in a `.both` one. Up and Left go to the previous one. After the last item comes the first. Home and End go to the first and the last.
+Inside, the items are in the order of the tree, whatever their `tab_index`. Down goes to the next one in a `.vertical` group, Right in a `.horizontal` one, and both do in a `.both` one. Up and Left go to the previous one. After the last item comes the first. Home and End go to the first and the last.
 If the focused item is a `TextInput`, only Up and Down do this, and only if it has a single line.
 
 *Moving it from code.* `focus.to("id")` acts when the views have been updated at the end of the turn. It looks for the first view in the order of the tree that has this `id` and belongs to the component that calls, or that attaches the gesture that does: the views that it makes itself, in its layers too, and the root views of the components that it uses, as in `SearchField(id: "search")`, but nothing else inside of those. If that can't have the focus, the first view in it that can is taken. If there is none, nothing happens.
+#error-rule("focus.no_view", severity: "warning")[The `id` in a call of `focus.to` in a component is written out, and no view has it that the call could find. Nothing is reported if one of the `id`s that it looks at is computed, or if the outermost view of the component can get one from outside. In development and in tests, a call that finds nothing is reported when it happens, whatever its `id` is.]
 The last call in a turn wins. If it finds no view, it is as if the turn had no call. Without a call, the first new view with `autofocus` gets the focus that can have it, or has a view in it that can: then the first of these is taken, as with `focus.to`. So `autofocus` works on a use of a component. It counts only when the view is made.
 
 If the view with the focus is removed or can't have it any longer, nothing has the focus after the turn.
-If nothing has the focus, Tab goes on from the place where it was last, or from the view that was pressed last, whichever is later. At first it goes to the first stop.
+From a view that isn't a stop, Tab goes on from its place in the tree. If nothing has the focus, it goes on from the place where it was last, or from the view that was pressed last, whichever is later. At first it goes to the first stop.
 
 *Layers.* When a layer is shown that is modal, or in which something has `autofocus`, it takes the focus: the first view with `autofocus`, or else the first stop, or else the layer itself.
 When any layer goes away, and the focus is in it or nowhere, the focus returns to the view that had it before it went into the layer, if that can still have it.

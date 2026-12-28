@@ -8,7 +8,8 @@
 
 use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::{
-    BinaryOp, Const, Expr, ExprKind, FuncId, LocalId, Place, Stmt, StmtKind, TyId, TypeTable,
+    BinaryOp, Const, Expr, ExprKind, FuncId, IntTy, LocalId, Place, PlaceRoot, Stmt, StmtKind,
+    TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
@@ -52,20 +53,10 @@ impl<'a> Body<'_, 'a> {
         else {
             return self.error(span);
         };
-        let from = self.position(start);
-        let mut to = self.position(end);
+        let from = self.position(start, Some(of.span));
+        let mut to = self.position(end, Some(of.span));
         if !exclusive {
-            to = match to.kind {
-                ExprKind::Const(Const::Int(last)) if last < i32::MAX.into() => {
-                    Expr::new(ExprKind::Const(Const::Int(last + 1)), to.ty, to.span)
-                }
-                _ => {
-                    let (ty, at) = (to.ty, to.span);
-                    let one = Expr::new(ExprKind::Const(Const::Int(1)), ty, at);
-                    let next = ExprKind::Binary(BinaryOp::Add, Box::new(to), Box::new(one));
-                    Expr::new(next, ty, at)
-                }
-            };
+            to = self.position_behind(to);
         }
         let ty = of.ty;
         let Some(func) = self.c.func_named(ty, "part") else {
@@ -74,6 +65,26 @@ impl<'a> Body<'_, 'a> {
         self.effect(EffectKind::Call(func), span);
         let call = ExprKind::Call(func, vec![item], vec![of, from, to]);
         Expr::new(call, ty, span)
+    }
+
+    /// The position behind another one. The largest `int` stays as it is: no list has an item there, so `part` stops for it.
+    fn position_behind(&mut self, last: Expr) -> Expr {
+        let (ty, at) = (last.ty, last.span);
+        let (_, largest) = IntTy::I32.range();
+        let constant = |n| Expr::new(ExprKind::Const(Const::Int(n)), ty, at);
+        if let ExprKind::Const(Const::Int(last)) = last.kind {
+            return constant(largest.min(last + 1));
+        }
+        let last = match self.c.lang.min {
+            Some(min) => {
+                self.effect(EffectKind::Call(min), at);
+                let values = vec![last, constant(largest - 1)];
+                Expr::new(ExprKind::Call(min, vec![ty], values), ty, at)
+            }
+            None => last,
+        };
+        let next = ExprKind::Binary(BinaryOp::Add, Box::new(last), Box::new(constant(1)));
+        Expr::new(next, ty, at)
     }
 
     /// Whether a value is `xs[a..<b]`.
@@ -267,7 +278,9 @@ impl<'a> Body<'_, 'a> {
         let is_whole = self.is_part(&read);
         let parts = self.copies_of_parts(&mut read, target.span, Use::Change, &mut out);
         let reported = self.c.diagnostics.len();
+        let effects = self.frame().effects.len();
         let whole = self.binary_with(op, read.clone(), target, value, span);
+        let has_effects = self.frame().effects.len() > effects;
         if is_whole {
             // What adds to a list would stop here.
             for diagnostic in &mut self.c.diagnostics[reported..] {
@@ -277,7 +290,7 @@ impl<'a> Body<'_, 'a> {
                     .push("a part of a list keeps its count; `insert_all` and `append` add items to the list".into());
             }
         }
-        let value = self.convert(whole, read.ty, span);
+        let mut value = self.convert(whole, read.ty, span);
         let Some(parts) = parts else {
             return Vec::new();
         };
@@ -285,6 +298,21 @@ impl<'a> Body<'_, 'a> {
             return Vec::new();
         };
         self.take_parts(&parts, &mut out);
+        if has_effects {
+            // The new value was worked out with the old one from these copies, and may have changed the list meanwhile.
+            value = self.name_value(value, &mut out);
+            for part in &parts {
+                let copy = Place {
+                    root: PlaceRoot::Local(part.copy),
+                    path: Vec::new(),
+                    ty: part.value.ty,
+                };
+                out.push(Stmt {
+                    kind: StmtKind::Assign(copy, part.value.clone()),
+                    span: part.value.span,
+                });
+            }
+        }
         out.push(Stmt {
             kind: StmtKind::Assign(place, value),
             span,

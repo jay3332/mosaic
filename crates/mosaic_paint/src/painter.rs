@@ -91,11 +91,7 @@ pub trait Painter {
 
     /// Paints a picture stretched to a rectangle.
     fn image(&mut self, image: &Image, rect: Rect, opacity: f32) {
-        let paint = ImagePaint {
-            image,
-            rect,
-            opacity,
-        };
+        let paint = ImagePaint::new(image, rect, opacity);
         self.fill_rrect(&rect.into(), &paint.into());
     }
 }

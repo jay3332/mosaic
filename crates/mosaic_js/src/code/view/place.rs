@@ -381,6 +381,8 @@ impl<'p> Gen<'p> {
             Some(known) => js::Expr::cond(known.clone(), items, js::Expr::Array(Vec::new())),
             None => items,
         };
+        // What can change the key of an item that stays the same.
+        let key_bits = key.map_or(0, |key| self.bits_of(key));
         // A function that gives the key of an item.
         let key = key.map(|key| {
             let item = self.var("item");
@@ -413,7 +415,7 @@ impl<'p> Gen<'p> {
         } = made;
         let has_key = key.is_some();
         let r = self.spot(place, func, is_owner, Some(uses | in_place), key);
-        let all = bits | uses;
+        let all = bits | uses | key_bits;
         let mut before = Vec::new();
         self.up_to(r, &mut before);
         let items = self.kept(stmts, items, bits, all, &mut before);
@@ -423,7 +425,16 @@ impl<'p> Gen<'p> {
             _ => "each",
         };
         let d = self.changed_cells();
-        let each = self.call(name, vec![r.into(), items, d], iter.expr.span);
+        let each = if key_bits == 0 {
+            self.call(name, vec![r.into(), items, d], iter.expr.span)
+        } else {
+            let each = self.of_runtime(name);
+            self.call(
+                "eachVarying",
+                vec![r.into(), each, items, d],
+                iter.expr.span,
+            )
+        };
         before.push(Stmt::expr(each));
         self.loud_piece(all, before);
     }
@@ -628,31 +639,64 @@ impl<'p> Gen<'p> {
     pub(super) fn provide_service(&mut self, service: ServiceId, value: &'p Provided) -> Var {
         let outer = self.new_owner();
         let owner = self.frame().owner;
-        let (stmts, make) = self.apart(|g| g.provided_service(value));
+        let facts = self.view_facts();
+        let moving = (self.program.comps[value.comp].props.iter())
+            .filter(|prop| facts.moving.contains(&(value.comp, prop.cell)));
+        let changes: Vec<(usize, u32, &'p Code)> = (moving.enumerate())
+            .filter_map(|(i, prop)| {
+                let (_, code) = value.props.iter().find(|(cell, _)| *cell == prop.cell)?;
+                let bits = self.bits_of(code);
+                (bits != 0).then_some((i, bits, code))
+            })
+            .collect();
+        let made = (!changes.is_empty()).then(|| self.changing_var("made"));
+        if let Some(made) = made {
+            self.make(Stmt::variable(made, None));
+        }
+        let (stmts, make) = self.apart(|g| g.provided_service(value, made));
         let name = self.service_name(service);
         let makes = js::Expr::Object(vec![js::tree::Prop::Named(name, make)]);
         let serve = self.call("serve", vec![owner.into(), makes], Span::default());
         let mut all = stmts;
         all.push(Stmt::expr(serve));
         self.when_new(all);
+        let comp = self.current_comp();
+        for (i, bits, code) in changes {
+            // As long as nobody needs the service, nothing is computed for it.
+            let made: js::Expr = made.expect("it can change").into();
+            let mut all = Vec::new();
+            self.up_to(owner, &mut all);
+            let (mut stmts, new) = self.apart(|g| g.code(Some(comp), code, Want::Keep));
+            let set = Self::member(made.clone(), "_p").index(js::Expr::int(i as i64));
+            stmts.push(Stmt::expr(js::Expr::call(set, vec![new], Span::default())));
+            all.push(Stmt::new(Js::If(made, stmts, Vec::new())));
+            self.loud_piece(bits, all);
+        }
         outer
     }
 
-    /// A function that makes the implementation of a service: `up => TestBank(up, …)`.
-    pub(super) fn provided_service(&mut self, value: &'p Provided) -> js::Expr {
+    /// A function that makes the implementation of a service: `up => TestBank(up, …)`. It also puts it into the variable `made`.
+    pub(super) fn provided_service(&mut self, value: &'p Provided, made: Option<Var>) -> js::Expr {
         if value.props.is_empty() {
             return self.default_maker(value.comp);
         }
         let comp = self.body.cells.comp();
         let up = self.var("up");
-        let mut values = Vec::with_capacity(value.props.len());
-        for (cell, code) in &value.props {
-            let found = self.code(comp, code, Want::Keep);
-            values.push((*cell, self.stable("value", found)));
-        }
-        let outer = self.body.owner.replace(up.into());
-        let (mut stmts, instance) = self.apart(|g| g.instance_with(value.comp, &mut values));
-        self.body.owner = outer;
+        // Nobody may ever need the service, so its values are asked for when it is made. They see what is around the `provide`.
+        let (mut stmts, instance) = self.apart(|g| {
+            let mut values = Vec::with_capacity(value.props.len());
+            for (cell, code) in &value.props {
+                let found = g.code(comp, code, Want::Keep);
+                values.push((*cell, g.stable("value", found)));
+            }
+            let outer = g.body.owner.replace(up.into());
+            let instance = g.instance_with(value.comp, &mut values);
+            g.body.owner = outer;
+            match made {
+                Some(made) => js::Expr::assign(made.into(), instance),
+                None => instance,
+            }
+        });
         stmts.push(Stmt::new(Js::Return(Some(instance))));
         js::Func::arrow(vec![up], stmts).into()
     }

@@ -36,9 +36,9 @@ Six modules have no section below, only comments: `again.js` hands the state of 
 
 ## 1. Putting a program together
 
-*Statements.* Each `export` is one statement that needs only the names in it. Take those that generated code uses, and what they use in turn. All names are different, so everything goes into one scope. The order of the modules in `names.js` works.
+*Statements.* Each `export`, and each `const` or `function` that only its own module uses, is one statement that needs only the names in it. Take those that generated code uses, and what they use in turn. All names are different, so everything goes into one scope. The order of the modules in `names.js` works.
 
-*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM` and `HOLD`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `GONE` from `LAYER`, `SHARED` and `STATE`; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`; `LINK` from `ROUTER` and `OPENS`.
+*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` and `ENDS` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM`, `HOLD` and `LOST`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `UNDO` from `LAYER`, `SHARED`, `STATE` and views of a platform; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`; `LINK` from `ROUTER` and `OPENS`.
 Any other line is always valid, whichever parts are left out.
 
 *Constants.* `ALL` is the sum of `VIEWS` (1), `WATCHES` (2, with `WATCH`) and `ASYNCS` (4, with `ASYNC`). Write in constants that are used once or are short.
@@ -65,6 +65,8 @@ Before the first one, a program with the part `ENTER` (it has `enter`, `exit` or
 | `hover` | `pointerover` `onPointerOver`, `pointerout` `onPointerOut` |
 | `focus`, `blur` | `focusin` `onFocusIn`, `focusout` `onFocusOut` |
 | `key`, `submit`, `focus_group`, layers, `increment`, a `click` on something that isn't a `<button>` | `keydown` `onKeyDown` |
+| `key_up` | `keyup` `onKeyUp`, `focusin` and `focusout` `onKeysMoved`, after those of `focus`, and `addEventListener('blur', onWindowLeft)` |
+| `focus_group` | `focusin` `onGroupFocus`, after that of `focus` |
 | `focus.to`, `focus.clear` | `mousedown` `onMouseDown`, `pointerdown` `onPointerDown` |
 | `TextInput` | `input` `onInput`, `compositionend` `onComposed` |
 | layers with `dismiss` or `.pointer` | `document.addEventListener('pointerdown', onPointed, true)`, `document.addEventListener('click', onClickOutside, true)` |
@@ -104,7 +106,7 @@ const Stepper = (up, step, change) => {            // property step, event chang
 
 *Computed.* One that only views read is a variable that `_u` sets before its users, under the bits it depends on. One that is cheap is a function. Otherwise `const total = memo(o, bits, () => …)`, and `total()` gives the value. A computed that a computed reads adds its bits to the reader's.
 
-*Lifetime.* In this order in the constructor: cells and `follow`s, `load`s, `startLoads(o)`, `watchSize`, `mount`s, views, `watch`es.
+*Lifetime.* In this order in the constructor: cells and `follow`s, `load`s, `startLoads(o)`, which notes them for the next round, `watchSize`, `mount`s, views, `watch`es.
 
 ```js
 mount(o, () => …);                                 // `mount { … }` without `await` and `defer`
@@ -115,7 +117,7 @@ mount(b, () => …, n1);                             // `appear` of the view n1;
 mount(b, () => gone(b, () => …), n1);              // `disappear`: only a view that has appeared can
 ```
 
-`kill(o)` removes an instance, inside first, and in it: tasks, the latest first, then `gone`s, the last first, then parked `defer`s. Blocks do it, never generated code.
+`kill(o)` removes an instance, inside first. Blocks do it, never generated code. What the program does then runs when the views are up to date (`endRemoved`), in the same order, and in each instance: tasks, the latest first, then `gone`s, the last first, then parked `defer`s. `undo(o, f)` is for what has to be taken back at once, and `f` runs no code of the program.
 
 *Order.* Parts of views that are marked update from the outside in, in the order of the tree. With the part `ORDER`, a component that is out of date is updated just before something that comes after it in the source is made, updated or removed. Only effects can tell the difference, so programs that have none in views leave it out. With it, `_u` has to
 
@@ -317,7 +319,7 @@ yield* work(() => sum(rows2));                     // await in_background(() => 
 ```js
 const w0 = watch(o, () => query, () => start(o, search()), same);   // watch query { … }
 const list = load(o, 4, true, () => query, () => find(query));      // async computed list = find(query)
-startLoads(o);                                                      // right after the last `load`, before the views
+startLoads(o);                                                      // right after the last `load`. They start when the views are up to date
 ```
 
 - `watch(o, read, run, same)`: several values are an array, with a `same` for it. `run` gives the task if the block is async, which is cancelled when the value changes again, after the new value is remembered. `read` calls `share` for collections.
@@ -348,6 +350,8 @@ serve(top, { bank: App$bank });                    // `app`, and `with` in tests
 - It is made when it is first asked for.
 
 `follow(o, surroundings(), mask, bit)` follows `window.width` 1, `window.height` 2, `dark` 4, `reduced_motion` 8, `direction` 16, `can_hover` 32. The values are `around._width`, `_height`, `_dark`, `_less`, `_mirrored`, `_hovers`. Prefer CSS.
+
+`const s = follow(o, sightOf(o), mask, bit)` follows `window.visible` 1 and `window.active` 2, which are `s._visible` and `s._active`. A service follows `lookOut()` instead: in tests there can be several windows, and it hears whether it is so for any of them. In a page both are the same, by `visibilitychange`, `focus` and `blur`. In a tab in the background nothing is visible, and what isn't visible isn't active. While an `<iframe>` in the page has the focus, the page doesn't have it.
 
 *Sizes of texts.* `Font.measure` is `textSize(text, font, width, most)` of `ruler.js`, with `undefined` for no width and 0 for no limit. The page lays the text out in an element that nobody sees, so the size is that of the `Text` that will be there; a canvas shapes words one by one and gives others. The last 4096 answers are kept, and 8192 at most. A new one takes about 0.1 ms, because the page has to lay the element out. When fonts arrive, `follow(o, fontsHere(), 1, bit)` marks whoever has measured something: the fact `fonts`. There is no answer without a page, such as in node: the program stops with `text.unmeasured`.
 
@@ -395,11 +399,12 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `hover` | `_hover` | `true` or `false` |
 | `focus`, `blur` | `_focus`, `_blur` | |
 | `key` | `_key` | `keyData(e)`. `true` as the result: the key is used |
+| `key_up` | `_release` | the `Key` itself, as it was when the view used it |
 | `change`, `submit` | `_change`, `_submit` | the text |
 | `increment`, `decrement` | `_more`, `_less` | |
 | `wheel` | `onWheel(n0, w => …)` | the `Wheel` |
 | `drop` | `onDrop(n0, items => …)` | |
-| `scroll` | `onScroll(n0, p => …)` | |
+| `change` of a `Scroll` | `onScroll(n0, p => …)` | the `ScrollPosition` |
 | `resize`, `appear`, `disappear` | `watchSize`, `mount`, `gone` | |
 
 If only a part of `Pointer` is used, take that part: `placeOf(e, n0)`, `e.shiftKey`.
@@ -470,11 +475,12 @@ n0._motion = settle;                               // animate
 - `with_parent`: an `exit` that also runs together with what is around it has `_exit` and the attribute `data-leave`. An `enter` like that is an animation in CSS, and so is one that repeats.
 - While a view leaves, it keeps its place on the screen but takes no room, unless it collapses: it has the class `leaves`, whose rule is in the part `exit` of `reset.css`, outside of the layer. The element around blocks with `exit` or `animate` has the class `rel` for this. The runtime sets `position: relative` where it is missing.
 - `animate` of size and look is `transition` in CSS. `_motion` is needed for moving among siblings, springs that are interrupted, and `shared`. A view only moves among siblings if a block (`if`, `match`, `for`, a slot or a value) in the same element can change: only then does it have `_motion` for this, and the program the part `PLACES`.
-- `shared: name`: `gone(b, shareView(n0, name, settle))`, with the view's `animate`. If the name changes, call what `shareView` gave, and `shareView` again.
+- `shared: name`: `undo(b, shareView(n0, name, settle))`, with the view's `animate`. If the name changes, call what `shareView` gave, and `shareView` again.
 
 ## 13. Scroll, `lazy`, `layout`, `draw`
 
 - `stickToEnd(n0)` when it is made. `n0` is the element that scrolls, the one with `Sy` or `Sx`; the same for `onScroll`. Every change of the size of something directly in it counts.
+- `position`: `const place = placeScroll(n0)` when it is made, and `place([goal, x, y, name, align])` in `_u`, with the parts of `ScrollPosition`. Only a new value does something, and not one that the element has told. It goes there in the first phase after the views are in the page, and again whenever something in it has grown, until it is there or a `scroll` comes that it didn't make.
 - `Column(lazy: true)` with a `for`: `eachLazy(r, items, d)` instead of `eachKeyed` or `each`. The place is all of its element. Blocks are made less than one screen away, and removed with their state when they are more than two away, unless they have the focus or are held: by a press, a gesture, or as the place where a drag began. A scroll that brings or takes blocks plays no `enter` or `exit`; the program adding or removing an item does. The space for the others is a margin of the block behind them and the padding of the element, so neither can be set by the program while it runs. `b._v` is the pair of the item and its number here.
 - `layout`: `const again = arranging(n0, fixed, (children, limits) => size)`. `fixed` is 1 if nothing around it asks how wide it wants to be (the width is given, or everything up to something with a given width stretches or fills), 2 if the height is given, 3 for both. Without 1, `arrange` runs once more with all the room there is. A child has `$measure(width)`, `$place(x, y, width, height)`, `$width`, `$height`, `$natural_width`. Call `again()` in `_u` when something that it reads has changed. Changes in the children are noticed. The CSS is in CSS.md.
 - `draw`: `const again = drawing(n0, (c, size) => { fillRect(c, …) })`, and `again()` the same way. Functions of the canvas have their names in `canvas.js`, with `c` first.
@@ -495,8 +501,9 @@ n0._motion = settle;                               // animate
 | `http.send` | `yield* send(request)` |
 | `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away. `storage.problem` is the cell `storageHere()`, read with `follow`: `undefined`, 0 for `.full` or 1 for `.refused` |
 | `files` | `yield* readText readBytes removeFile listFiles`; `yield* writeFile(path, data, overwrite)`; `yield* fileChanged(path)`, of which pages tell each other through a `BroadcastChannel`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
+| `cli` | `noWords() notInLine() writeLine(text) noEnd()`, `yield* noInput()`: a page has no command line |
 | `clipboard` | `yield* readClipboard()`, `yield* writeClipboard(text)`, which gives whether it worked |
-| `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end |
+| `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end, which also tells of a new day. `zoneOffset(zone, ms)` is for the clocks of another place, in `std.facts` |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
 | notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
 | `window` | `openUrl closeWindow` |

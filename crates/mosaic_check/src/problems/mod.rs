@@ -5,10 +5,17 @@
 //! change it, or what another component does with the views that it is given.
 
 mod around;
+mod called;
 mod contrast;
+mod date;
+mod dragging;
+mod focus;
+mod headings;
+mod keys;
 mod lines;
 mod overflow;
 mod pictures;
+mod provide;
 mod rings;
 mod silent;
 mod targets;
@@ -23,6 +30,7 @@ use mosaic_ir::{Attr, CompId, CompUse, Const, Expr, ExprKind, Node, Program, Rul
 
 use crate::apps::targets::TARGETS;
 use crate::checker::Checker;
+use crate::comps::Sort;
 use crate::consts::STEPS;
 use around::{Each, Facts, Step, each_view};
 
@@ -91,11 +99,30 @@ impl Checker<'_> {
                     found: Vec::new(),
                 };
                 look.small_controls();
+                look.only_dragged();
                 each_view(&self.program, comp, &mut look);
                 found.append(&mut look.found);
             }
         }
         let is_library = |span: Span| self.project.is_std(span.file);
+        let with_headings = headings::WithHeadings::of(&self.program);
+        for (comp, of) in self.program.comps.iter_enumerated() {
+            if !is_library(of.span) {
+                let program = &self.program;
+                found.extend(headings::jumps(program, &with_headings, &is_library, comp));
+                found.append(&mut provide::outer_uses(program, comp));
+            }
+        }
+        let is_asked = |comp: CompId| {
+            self.comps[comp].sort == Sort::Component && !is_library(self.program.comps[comp].span)
+        };
+        let is_made = |comp: CompId| self.comps[comp].made_for.is_some();
+        found.append(&mut focus::lost(&self.program, &is_asked, &is_made));
+        found.append(&mut date::old_dates(
+            &self.program,
+            &is_library,
+            &self.project.sources,
+        ));
         found.append(&mut overflow::lists_without_scroll(
             &self.program,
             &is_library,
@@ -111,12 +138,16 @@ impl Each for Look<'_> {
         self.no_ring(node, around);
         self.faint_text(node, around);
         self.silent(node, around);
+        self.other_name(node);
+        self.waits_for_key(node);
     }
 
     fn usage(&mut self, usage: &CompUse, around: &[Step<'_>]) {
         self.lost_line(usage, around);
         self.component_in_picture(usage, around);
         self.no_ring_of(usage, around);
+        self.other_name_of(usage);
+        self.waits_for_key_of(usage);
     }
 }
 

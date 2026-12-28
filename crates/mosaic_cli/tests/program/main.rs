@@ -1,9 +1,11 @@
 //! Runs the real program on real folders.
 
 mod agents;
+mod audit;
 mod bind;
 mod build;
 mod check;
+mod command_line;
 mod common;
 mod depend;
 mod diff;
