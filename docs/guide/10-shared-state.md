@@ -158,9 +158,7 @@ A function outside of a component says it with `needs`:
 
 ```mosaic
 func greeting() -> string needs { clock } {
-  let now = clock.now()
-  let hour = Time.at(now, clock.utc_offset(now)).hour
-  return match hour {
+  return match clock.time().hour {
     case 5..11 => "Good morning"
     case 12..17 => "Good afternoon"
     case _ => "Good evening"
