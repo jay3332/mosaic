@@ -295,7 +295,7 @@ If the focused item is a `TextInput`, only Up and Down do this, and only if it h
 The last call in a turn wins. If it finds no view, it is as if the turn had no call. Without a call, the first new view with `autofocus` gets the focus that can have it, or has a view in it that can: then the first of these is taken, as with `focus.to`. So `autofocus` works on a use of a component. It counts only when the view is made.
 
 If the view with the focus is removed or can't have it any longer, nothing has the focus after the turn.
-If nothing has the focus, Tab goes on from the place where it was last, or from the view that was pressed last, whichever is later. At first it goes to the first stop.
+From a view that isn't a stop, Tab goes on from its place in the tree. If nothing has the focus, it goes on from the place where it was last, or from the view that was pressed last, whichever is later. At first it goes to the first stop.
 
 *Layers.* When a layer is shown that is modal, or in which something has `autofocus`, it takes the focus: the first view with `autofocus`, or else the first stop, or else the layer itself.
 When any layer goes away, and the focus is in it or nowhere, the focus returns to the view that had it before it went into the layer, if that can still have it.

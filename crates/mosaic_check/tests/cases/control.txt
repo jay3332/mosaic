@@ -977,3 +977,9 @@ test "maps" {
   expect forall v in m { v > 0 }
   expect forall v in m.values { v > 0 }
 }
+>> syntax.expected 3:17 `(k, v)`: `forall` gives each item one name
+>>   note: `forall k in map.keys { map[k] == 0 }` goes through a map, and `forall pair in pairs { pair.1 == 0 }` through a list of pairs
+>> syntax.expected 4:17 `(k, v)`: `exists` gives each item one name
+>>   note: `exists k in map.keys { map[k] == 0 }` goes through a map, and `exists pair in pairs { pair.1 == 0 }` through a list of pairs
+>> type.not_iterable 5:22 `m`: `forall` goes through a list or a set, and this is a `Map<string, int>`
+>>   note: `map.keys` and `map.values` are lists

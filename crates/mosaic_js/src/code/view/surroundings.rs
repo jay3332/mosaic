@@ -373,6 +373,12 @@ impl<'p> Gen<'p> {
     /// `page(title: …)`. A running page has no use for the other facts.
     pub(super) fn declare_title(&mut self, comp: CompId) {
         let page = &self.program.comps[comp].page;
+        if self.options.tells_facts {
+            for (fact, code) in page {
+                self.declare_fact(comp, *fact, code);
+            }
+            return;
+        }
         let Some((_, title)) = page.iter().find(|(fact, _)| *fact == PageFact::Title) else {
             return;
         };
@@ -381,6 +387,26 @@ impl<'p> Gen<'p> {
         let read = self.read_when_known(comp, title, known);
         let args = vec![self.owner(), read];
         let titled = self.call("titled", args, title.expr.span);
+        self.out.push(Stmt::expr(titled));
+    }
+
+    /// A fact in the place of the title, with its name, for [`crate::first::facts`]. Structured data is the text of its JSON.
+    fn declare_fact(&mut self, comp: CompId, fact: PageFact, code: &'p Code) {
+        self.uses(Of::TITLE);
+        let at = code.expr.span;
+        let known = self.waits_for_size(code);
+        let mut read = self.read_when_known(comp, code, known);
+        if fact == PageFact::About {
+            let (mut stmts, json) = self.apart(|g| {
+                let value = js::Expr::call(read, Vec::new(), at);
+                g.encode(value, code.expr.ty, None, None, at)
+            });
+            stmts.push(Stmt::new(Js::Return(Some(json))));
+            read = js::Func::arrow(Vec::new(), stmts).into();
+        }
+        let told = js::Expr::Array(vec![js::Expr::str(fact.name()), read]);
+        let args = vec![self.owner(), told];
+        let titled = self.call("titled", args, at);
         self.out.push(Stmt::expr(titled));
     }
 

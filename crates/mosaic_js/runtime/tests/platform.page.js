@@ -469,9 +469,9 @@ test('pictures from numbers', async () => {
   same([back.localName, back.alt, back.src, back.className, canvas.isConnected], ['img', 'A file', 'data:image/png;base64,iVA=', 'pic', false]), back.remove();
   // In a `draw` it is there at once, and in CSS it has an address.
   const c = document.createElement('canvas').getContext('2d'), box = { $x: 0, $y: 0, $width: 2, $height: 2 };
-  c.canvas.width = c.canvas.height = 2, m.drawImage(c, p, box), same(seen(c.canvas), right);
+  c.canvas.width = c.canvas.height = 2, m.coverWith(c, p, box), same(seen(c.canvas), right);
   c.reset(), m.fillWith(c, { _tag: 5, _0: p }, box), m.boxPath(c, box, 0), m.fillWith(c, { _tag: 5, _0: p }, box), same(seen(c.canvas), right);
-  c.reset(), m.drawImage(c, make(3), box), same(seen(c.canvas), Array(16).fill(0));
+  c.reset(), m.coverWith(c, make(3), box), same(seen(c.canvas), Array(16).fill(0));
   const file = new Image;
   file.src = m.pictureAddress(p), await file.decode(), c.drawImage(file, 0, 0), same([seen(c.canvas), m.pictureAddress('a.png'), m.pictureAddress(make(3))], [right, 'a.png', 'data:,']);
 });

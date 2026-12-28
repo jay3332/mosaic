@@ -94,6 +94,8 @@ pub struct Misfit {
     pub example: Vec<(Term, Number)>,
     /// Whether a condition can make it fit. A constant is what it is.
     pub can_fit: bool,
+    /// It is the constant -0, which `known` has as 0.
+    pub is_minus_zero: bool,
 }
 
 /// Whether `value`, which was just evaluated, fits the refinement type `into`.
@@ -300,8 +302,11 @@ fn explain(
         value: None,
         example: Vec::new(),
         can_fit: false,
+        is_minus_zero: false,
     };
     let asked = question.value.unwrap_or(value);
+    misfit.is_minus_zero =
+        matches!(terms.node(asked), Node::Float(bits) if *bits == (-0.0_f64).to_bits());
     let mut known = Vec::new();
     {
         let kind = terms.kind(asked);

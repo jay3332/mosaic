@@ -349,3 +349,168 @@ fn a_page_says_that_it_has_no_icon() {
     let html = only("component Main { Column { Text(\"a\") } }");
     assert_eq!(tags(&html, "link"), ["link rel=icon href=data:,"], "{html}");
 }
+
+const SITE: &str = "component Home {
+  page(title: \"Rice & more\", description: \"What we cook\", also: [\"/feed.xml\"])
+  Column {
+    Text(\"home\", id: \"start\")
+    Text(\"the menu\", href: \"/menu/crème\")
+    Text(\"another\", href: \"/old#rice\")
+  }
+}
+component Dish {
+  property name: string
+  page(title: name, picture: image.url(\"/rice.png\"), about: .object([\"@type\": .text(\"Recipe\")]))
+  Text(name, id: \"rice\")
+}
+component Draft { page(listed: false); Text(\"not yet\") }
+component Lost { page(title: \"Nothing here\"); Text(\"Look elsewhere\") }
+";
+
+const SITE_APP: &str = "app Restaurant {
+  title = \"Restaurant\"
+  site = \"https://ana.example\"
+  route \"/\" => Home()
+  for name in [\"crème\", \"rice\"] { route \"/menu/$name\" => Dish(name: name) }
+  route \"/draft\" => Draft()
+  route \"/old\" => Redirect(to: \"/menu/rice\")
+  route \"/feed.xml\" => \"<feed/>\"
+";
+
+#[test]
+fn a_page_of_a_site_says_where_it_is() {
+    let output = build(&format!("{SITE}{SITE_APP}}}"));
+    let home = page(&output, "index.html");
+    for part in [
+        "<title>Rice &amp; more</title><meta name=description content=\"What we cook\">",
+        "<link rel=alternate type=application/atom+xml href=/feed.xml>",
+        "<link rel=canonical href=\"https://ana.example/\">",
+        "<meta property=og:title content=\"Rice &amp; more\">",
+        "<meta property=og:description content=\"What we cook\">",
+    ] {
+        assert!(home.contains(part), "no {part}: {home}");
+    }
+    let dish = page(&output, "menu/crème/index.html");
+    for part in [
+        "<title>crème</title>",
+        "<link rel=canonical href=\"https://ana.example/menu/cr%C3%A8me/\">",
+        "<meta property=og:image content=https://ana.example/rice.png>",
+        "\"@type\":\"Recipe\"",
+        "\"name\":\"crème\"",
+        "\"url\":\"https://ana.example/menu/cr%C3%A8me/\"",
+    ] {
+        assert!(dish.contains(part), "no {part}: {dish}");
+    }
+    let draft = page(&output, "draft/index.html");
+    assert!(
+        draft.contains("<meta name=robots content=noindex>"),
+        "{draft}"
+    );
+}
+
+#[test]
+fn a_site_has_a_map_and_a_page_for_other_places() {
+    let output = build(&format!("{SITE}{SITE_APP}}}"));
+    let map = page(&output, "sitemap.xml");
+    let listed: Vec<&str> = (map.split("<loc>").skip(1))
+        .filter_map(|part| Some(part.split_once("</loc>")?.0))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            "https://ana.example/",
+            "https://ana.example/menu/cr%C3%A8me/",
+            "https://ana.example/menu/rice/",
+        ]
+    );
+    let robots = page(&output, "robots.txt");
+    assert!(robots.ends_with("Sitemap: https://ana.example/sitemap.xml\n"));
+    let other = page(&output, "404.html");
+    assert!(
+        other.contains("<h1>404</h1><a href=\"/\">Restaurant</a>"),
+        "{other}"
+    );
+
+    let own = format!(
+        "{SITE}{SITE_APP}  route \"/robots.txt\" => \"own\"\n  route \"/*rest\" => Lost()\n}}"
+    );
+    let output = build(&own);
+    assert_eq!(output.text("robots.txt"), None);
+    let other = page(&output, "404.html");
+    assert!(
+        other.contains("<title>Nothing here</title>") && other.contains("Look elsewhere"),
+        "{other}"
+    );
+    assert!(!other.contains("canonical"), "{other}");
+}
+
+/// Then all other places are in the browser, and a program without a site has no addresses for a map.
+#[test]
+fn a_route_with_a_name_needs_the_script_everywhere() {
+    let output = build(
+        "component Home { Text(\"home\", href: \"/books/1\") }
+component Book { property id: string; Text(id) }
+app Books {
+  route \"/\" => Home()
+  route \"/books/:id\" => Book(id: route.id)
+}",
+    );
+    let other = page(&output, "404.html");
+    assert!(other.contains("src=app.js"), "{other}");
+    assert!(!other.contains(">home<"), "{other}");
+    assert_eq!(output.text("sitemap.xml"), None);
+    assert_eq!(output.text("robots.txt"), None);
+    assert!(output.broken.is_empty(), "{:?}", output.broken);
+}
+
+#[test]
+fn a_redirect_needs_no_script() {
+    let output = build(&format!("{SITE}{SITE_APP}}}"));
+    assert_eq!(output.text("app.js"), None, "{:?}", output.needs);
+    let old = page(&output, "old/index.html");
+    for part in [
+        "<title>rice</title>",
+        "<link rel=canonical href=\"https://ana.example/menu/rice/\">",
+        "<meta http-equiv=refresh content=\"0;url=/menu/rice\">",
+        "<a href=/menu/rice>rice</a>",
+    ] {
+        assert!(old.contains(part), "no {part}: {old}");
+    }
+}
+
+#[test]
+fn links_that_lead_nowhere_are_found() {
+    let output = build(
+        "component Home {
+  Column {
+    for name in [\"rice\", \"soup\"] { Text(name, href: \"/menu/$name\") }
+    Text(\"whole\", href: \"https://ana.example/menus\")
+    Text(\"part\", href: \"/menu#dishs\")
+    Text(\"right\", href: \"/menu#dishes\")
+    Text(\"file\", href: \"/all.txt\")
+    Text(\"other\", href: \"https://ben.example/menus\")
+  }
+}
+component Menu { Text(\"dishes\", id: \"dishes\") }
+app Restaurant {
+  site = \"https://ana.example\"
+  route \"/\" => Home()
+  route \"/menu\" => Menu()
+  route \"/menu/rice\" => Menu()
+  route \"/all.txt\" => \"rice\"
+  route \"/*rest\" => Menu()
+}",
+    );
+    let found: Vec<(&str, bool, Option<&str>)> = (output.broken.iter())
+        .map(|link| (&*link.address, link.is_part, link.near.as_deref()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("/menu#dishs", true, Some("/menu#dishes")),
+            ("/menu/soup", false, None),
+            ("/menus", false, Some("/menu")),
+        ]
+    );
+    assert_eq!(output.broken[0].pages, ["/"]);
+}

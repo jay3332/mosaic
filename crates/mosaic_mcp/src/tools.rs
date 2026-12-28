@@ -6,9 +6,10 @@
 use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
 use mosaic_base::obj;
+use mosaic_tools::audit::{Outcome, audit as look_at};
 use mosaic_tools::docs::Library;
 use mosaic_tools::fix::fix as fix_all;
-use mosaic_tools::{Answer, Failure, Style, View};
+use mosaic_tools::{Answer, Failure, Style, View, Workspace};
 
 use crate::problems;
 use crate::project::Project;
@@ -17,6 +18,9 @@ use crate::skills;
 
 /// How many problems `check` shows, and how many fixes `fix`. Those that come later often go away with the first ones.
 pub const LIMIT: usize = 20;
+
+/// How many places `audit` names for a question.
+const PLACES: usize = 4;
 
 /// The longest answer in bytes, some 10,000 tokens. Clients put longer ones into a file or refuse them.
 pub const ROOM: usize = 32_000;
@@ -222,6 +226,15 @@ pub const TOOLS: &[Tool] = &[
         silent: &[],
         only_reads: true,
         run: seeing::diff,
+    },
+    Tool {
+        name: "audit",
+        about: "Tries the whole program against WCAG: what breaks a criterion, with places, and the questions that only a person can \
+                answer.",
+        parameters: &[PATH.bare()],
+        silent: &[],
+        only_reads: true,
+        run: audit,
     },
     Tool {
         name: "explain",
@@ -465,6 +478,39 @@ fn fix(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> 
         first: asked.file,
     };
     out.push_str(&problems::text(&asked.workspace.report(view)));
+    Ok(text(&out))
+}
+
+fn audit(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> {
+    let asked = project.ask(arguments.text("path"))?;
+    let workspace: &Workspace = asked.workspace;
+    // What people have answered already is left out. Whether the file is ours doesn't matter where nothing is written.
+    let page = mosaic_tools::audit::place(workspace);
+    let page = page.filter(|page| page.symlink_metadata().is_ok_and(|file| file.is_file()));
+    let given = page.and_then(|page| std::fs::read_to_string(page).ok());
+    let known = look_at(workspace, &given.unwrap_or_default(), false);
+    let known = known.map_err(|refusal| seeing::refused(refusal, workspace))?;
+    let mut out = known.overview(Style::default());
+    if known.count(Outcome::Open) > 0 {
+        out.push_str("\nFor a person:");
+    }
+    for row in &known.rows {
+        let Some(asked) = (row.question.as_ref()).filter(|_| row.outcome == Outcome::Open) else {
+            continue;
+        };
+        out.push_str(&format!("\n{} {}", row.criterion.number, asked.ask));
+        let places = asked.places.iter().take(PLACES);
+        let places: Vec<String> = places.map(|at| workspace.sources().locate(*at)).collect();
+        if !places.is_empty() {
+            let more = asked.places.len() - places.len();
+            let more = if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            };
+            out.push_str(&format!(" At {}{more}", places.join(", ")));
+        }
+    }
     Ok(text(&out))
 }
 

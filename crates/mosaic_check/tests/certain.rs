@@ -199,7 +199,10 @@ fn look(name: &str, code: &str, kinds: &mut Vec<String>, wrong: &mut Vec<String>
                     problem(format!("now, {}: {}", error.code, error.message));
                 }
             }
+            // Behind a route in a `for`, a constant has the values of all names, also of those that nothing uses.
+            let keeps_all = diagnostic.code == "name.unused" && code.contains("{ route ");
             if is_right
+                && !keeps_all
                 && diagnostic.code != "language.unused"
                 && !after.diagnostics.iter().any(Diagnostic::is_error)
             {

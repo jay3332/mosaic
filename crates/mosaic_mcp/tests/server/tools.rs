@@ -138,6 +138,20 @@ fn wrong_arguments() {
 }
 
 #[test]
+fn tries_the_program_against_wcag() {
+    let folder = Folder::package();
+    folder.write(
+        "src/main.mos",
+        "component Main { Box(on click => print(\"\")) }\napp A { title = \"A\"; window Main(title: \"A\") { Main() } }\n",
+    );
+    let (failed, text) = ask(&folder, "audit", obj! {});
+    assert!(!failed, "{text}");
+    assert!(text.contains("4.1.2 Name, Role, Value"), "{text}");
+    assert!(text.contains("src/main.mos:1:18"), "{text}");
+    assert!(!folder.path().join("audit.md").exists(), "it only reads");
+}
+
+#[test]
 fn limits() {
     let main = "func f() -> string = 1\n".replace("f()", "f_()");
     let main: String = (0..30)

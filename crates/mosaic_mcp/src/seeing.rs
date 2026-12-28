@@ -321,7 +321,7 @@ fn shown<'a>(
     Ok((workspace, subject))
 }
 
-fn refused(refusal: Refusal, workspace: &Workspace) -> Failure {
+pub fn refused(refusal: Refusal, workspace: &Workspace) -> Failure {
     match refusal {
         Refusal::Failure(failure) => failure,
         Refusal::Errors(view) => {
