@@ -491,6 +491,7 @@ pub(crate) fn needs_helper(kind: NodeKind, state: &State<'_, '_>) -> bool {
 
 /// A length and a percentage together, of which `0` is none. `mirrored` is for one along the lines where a page can run from right to left.
 pub(super) fn distance(length: &str, part: &str, mirrored: bool) -> String {
+    let part = if part == "0%" { "0" } else { part };
     match (length, part) {
         ("0", "0") => "0".into(),
         ("0", one) | (one, "0") if mirrored => format!("calc({one}*var(--dir,1))"),

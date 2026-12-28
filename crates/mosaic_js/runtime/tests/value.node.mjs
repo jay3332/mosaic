@@ -142,7 +142,7 @@ const types = {
 const read = (type, text) => j.decode(text, types[type][0]), song = (title, price, rating) => ({ $title: title, $price: price, $rating: rating });
 test('JSON: both ways', () => {
   for (const [type, value, text] of [
-    ['bool', true, 'true'], ['int', -7, '-7'], ['int64', -I64, '-9223372036854775808'], ['uint64', 2n * I64 - 1n, '18446744073709551615'], ['float', .1, '0.1'], ['float', 2, '2'], ['float', NaN, 'null'],
+    ['bool', true, 'true'], ['int', -7, '-7'], ['int64', -I64, '-9223372036854775808'], ['uint64', 2n * I64 - 1n, '18446744073709551615'], ['float', .1, '0.1'], ['float', 2, '2'],
     ['char', 0xe9, '"é"'], ['string', 'a"b\\c\n\r\t\x01\x08\x1f/\x7fé😀', '"a\\"b\\\\c\\n\\r\\t\\u0001\\u0008\\u001f/\x7fé😀"'], ['string', '\f\\f\\b\u2028', '"\\u000c\\\\f\\\\b\u2028"'], ['Color', 0xff8000ff, '"#ff8000"'], ['Color', 0xff800080, '"#ff800080"'],
     ['int?', undefined, 'null'], ['int?', 3, '3'], ['(int, string)', [1, 'x'], '[1,"x"]'], ['List<int>', [], '[]'], ['List<int>', [1, 2], '[1,2]'], ['Bytes', [0, 255], '[0,255]'], ['Set<int>', new Set([3, 1]), '[3,1]'],
     ['Map<string, int>', new Map, '{}'], ['Map<string, int>', new Map([['2', 1], ['a b', 2], ['1', 3], ['__proto__', 4], ['\b', 5]]), '{"2":1,"a b":2,"1":3,"__proto__":4,"\\u0008":5}'], ['Map<int, string>', new Map([[-5, 'x'], [4, 'y']]), '{"-5":"x","4":"y"}'],
@@ -175,7 +175,7 @@ test('JSON: other ways to write the same', () => {
 });
 test('JSON: errors say where', () => {
   for (const [type, text, path] of [
-    ['int', '', ''], ['int', '5.5', ''], ['int', '5.00000000000000000001', ''], ['int', '2147483648', ''], ['int', '12345678901234567890', ''], ['int', '1e400', ''], ['int', '1e-1', ''], ['int64', '1e99999999999999999999', ''], ['int64', '9223372036854775808', ''], ['int64', '0.05e1', ''], ['int64', '"5"', ''], ['int64', 'null', ''], ['int', 'null', ''],
+    ['int', '', ''], ['int', '5.5', ''], ['int', '5.00000000000000000001', ''], ['int', '2147483648', ''], ['int', '12345678901234567890', ''], ['int', '1e400', ''], ['int', '1e-1', ''], ['int64', '1e99999999999999999999', ''], ['int64', '9223372036854775808', ''], ['int64', '0.05e1', ''], ['int64', '"5"', ''], ['int64', 'null', ''], ['int', 'null', ''], ['float', 'null', ''],
     ['int', '"5"', ''], ['uint8', '-1', ''], ['uint8', '256', ''], ['bool', 'null', ''], ['char', '"ab"', ''], ['char', '""', ''], ['Color', '"red"', ''], ['string', '"\\ud83d"', ''], ['string', '"\\ude00\\ud83d"', ''], ['string', '"\\ud83dA"', ''], ['char', '"\\ud83d"', ''], ['string', '12345678901234567890', ''],
     ['List<int>', '[1,2,"x"]', '2'], ['Bytes', '[1,256]', '1'], ['(int, string)', '[1]', '1'], ['(int, string)', '[1,2]', '1'], ['(int, string)', '{"0":1,"1":"a"}', ''],
     ['Album', '{"name":"","items":[{"title":"","price":1},{"title":"","price":"x"}]}', 'items.1.price'], ['Album', '{"items":[{"title":""}]}', 'items.0.price'], ['Album', '{"items":[]}', 'name'], ['Album', '[]', ''], ['Album', '{"items":12345678901234567890}', 'items'], ['Album', '{"name":"","items":[12345678901234567890]}', 'items.0'],

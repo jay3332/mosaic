@@ -1,10 +1,10 @@
 # 0
 order_of_making_and_removing
 outer: state
-outer: load starts
 a: state
-a: load starts
 b: state
+outer: load starts
+a: load starts
 b: load starts
 outer: mount
 outer: task starts
@@ -50,10 +50,10 @@ make b
 make c
 make d
 --
-remove c
-remove a
 make e
 make f
+remove c
+remove a
 d is at 1
 b is at 2
 remove f
@@ -192,7 +192,9 @@ end
 child_that_tells_its_parent_at_once
 a is ready
 b is ready
+count is 2
 c is ready
+count is 3
 # 23
 event_for_something_that_is_gone
 inner
@@ -208,6 +210,7 @@ try 2 of b
 # 26
 load_that_never_waits
 fetch 1
+ready with 10
 fetch 2
 ready with 20
 # 27

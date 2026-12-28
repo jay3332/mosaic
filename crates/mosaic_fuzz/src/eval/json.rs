@@ -385,7 +385,6 @@ fn from_json(
         };
     let number = || match json {
         Json::Number(text) => text.parse::<f64>().map_err(|_| Unfit),
-        Json::Null => Ok(f64::NAN),
         _ => Err(Unfit),
     };
     Ok(match (ty, json) {

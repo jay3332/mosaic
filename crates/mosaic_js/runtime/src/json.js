@@ -87,9 +87,9 @@ export const kindOf = v => v === null ? 'null'
   : typeof v === 'string' ? 'a text' : 'a ' + typeof v;
 /** `v` when it has the type of `like`. */
 export const expect = (v, path, like) => kindOf(v) === kindOf(like) ? v : bad(path, `expected ${kindOf(like)} but found ${kindOf(v)}`);
-export const readNumber = (v, path) => v === null ? NaN
-  : v[''] ? +v['']                                             //?LONG
-  : expect(v, path, 0);
+export const readNumber = (v, path) =>
+  v?.[''] ? +v[''] :                                           //?LONG
+  expect(v, path, 0);
 /** The whole number that a number of JSON stands for, however it is written. */
 export const wholeOf = v => {
   const [, minus, before, after, power] = /^(-?)(\d+)\.?(\d*)e?\+?(.*)$/i.exec(v[''] || v), digits = (before + after).replace(/0+$/, ''), length = before.length + +power;

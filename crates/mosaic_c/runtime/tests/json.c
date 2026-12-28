@@ -478,7 +478,7 @@ static void fails(const char *type, const char *text, const char *message, const
 static void both_ways(void) {
   static const char *const all[][2] = {
     {"bool", "true"}, {"int", "-7"}, {"int64", "-9223372036854775808"}, {"int64", "9223372036854775807"}, {"uint64", "18446744073709551615"},
-    {"float", "0.1"}, {"float", "2"}, {"float", "null"}, {"char", "\"\xC3\xA9\""}, {"char", "\"\\u0000\""}, {"Percent", "100"},
+    {"float", "0.1"}, {"float", "2"}, {"char", "\"\xC3\xA9\""}, {"char", "\"\\u0000\""}, {"Percent", "100"},
     {"string", "\"a\\\"b\\\\c\\n\\r\\t\\u0001\\u0008\\u000c\\u001f/\x7F\xC3\xA9\xF0\x9F\x98\x80\""}, {"string", "\"a\\u0000b\""},
     {"Color", "\"#ff8000\""}, {"Color", "\"#ff800080\""}, {"(int, string)", "[1,\"x\"]"}, {"List<int>", "[]"}, {"List<int>", "[1,2]"},
     {"List<Color>", "[\"#000000\",\"#ffffff00\"]"}, {"List<char>", "[\"a\",\"\\\"\"]"}, {"Set<int>", "[3,1]"}, {"Map<string, int>", "{}"},
@@ -513,7 +513,7 @@ static void other_ways_to_write_the_same(void) {
     {"int", "2147483647.000", "2147483647"}, {"int", "-21474836480e-1", "-2147483648"}, {"int", "0.0000000000000000000000000000007e31", "7"},
     {"int", "70000000000000000000000000000000000000000e-40", "7"}, {"uint64", "1.8446744073709551615e19", "18446744073709551615"}, {"uint64", "-0", "0"},
     {"int64", "9007199254740993.0", "9007199254740993"}, {"int64", "-9.223372036854775808E+18", "-9223372036854775808"}, {"float", "1E+2", "100"}, {"float", "-0", "0"},
-    {"float", "null", "null"}, {"float", "1e999", "null"}, {"float", "1e-999", "0"}, {"float32", "0.1", "0.10000000149011612"},
+    {"float", "1e-999", "0"}, {"float32", "0.1", "0.10000000149011612"},
     {"string", "\"\\u0041\\/\\b\\f\\ud83d\\ude00\"", "\"A/\\u0008\\u000c\xF0\x9F\x98\x80\""}, {"Color", "\"#F80\"", "\"#ff8800\""},
     {"char", "\"\\uD83D\\uDE00\"", "\"\xF0\x9F\x98\x80\""}, {"List<int>", "[ 1 , 2 ]", "[1,2]"}, {"(int, string)", "[1,\"x\",{},3]", "[1,\"x\"]"},
     {"Track", "{\"x\":[{}],\"price\":\"wrong\",\"title\":\"A\",\"pri\\u0063e\":1,\"rating\":null}", "{\"title\":\"A\",\"price\":1}"},
@@ -532,7 +532,7 @@ static void errors_say_where(void) {
   static const char *const all[][4] = {
     {"int", "", "the text ends too early", ""}, {"int", "5.5", "5.5 isn't a whole number that fits", ""}, {"int", "2147483648", NULL, ""}, {"int", "-2147483649", NULL, ""},
     {"int", "1e10", "1e10 isn't a whole number that fits", ""}, {"int", "1e-1", NULL, ""}, {"int", "1e99999999999999999999", NULL, ""}, {"int", "1e-99999999999999999999", NULL, ""},
-    {"int", "\"5\"", "expected a number but found a text", ""}, {"int", "null", NULL, ""}, {"uint8", "-1", NULL, ""}, {"uint8", "256", NULL, ""},
+    {"int", "\"5\"", "expected a number but found a text", ""}, {"int", "null", NULL, ""}, {"float", "null", "expected a number but found null", ""}, {"float32", "null", NULL, ""}, {"uint8", "-1", NULL, ""}, {"uint8", "256", NULL, ""},
     {"uint64", "18446744073709551616", NULL, ""}, {"uint64", "-1", NULL, ""}, {"int64", "9223372036854775808", NULL, ""}, {"Percent", "101", "the value isn't a `Percent`", ""},
     {"bool", "null", "expected a boolean but found null", ""}, {"char", "\"ab\"", "expected one character", ""}, {"char", "\"\"", NULL, ""}, {"Color", "\"red\"", NULL, ""},
     {"string", "\"\\ud83d\"", "the text has half of a character in it", ""}, {"string", "\"\\ude00\\ud83d\"", NULL, ""}, {"string", "\"\\ud83dA\"", NULL, ""},

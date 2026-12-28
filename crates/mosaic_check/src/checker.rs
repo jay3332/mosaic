@@ -157,6 +157,8 @@ pub(crate) struct Checker<'a> {
     pub takes_views: Map<FuncId, Vec<Takes>>,
     /// The type that is being resolved can be `Component` or `ViewFacts`.
     pub allows_views: bool,
+    /// The type of a property of a component, which alone can be a `TextPart`.
+    pub allows_part: Option<Span>,
     pub aliases: IndexVec<AliasId, AliasDecl<'a>>,
     pub opaque_decls: IndexVec<OpaqueDeclId, OpaqueDecl<'a>>,
     /// The declaration and type arguments of each opaque type.
@@ -247,6 +249,8 @@ pub(crate) struct Checker<'a> {
     pub bodies: u32,
     /// Functions used as values of types that promise to have no effects.
     pub passed: Vec<crate::effects::Passed>,
+    /// The functions among the values that views give to properties.
+    pub asked: Vec<crate::effects::Asked>,
     /// For each quantifier, what its condition and body do.
     pub quantified: Vec<Vec<Effect>>,
     /// For each handler for `drop` with a condition, what that does.
@@ -350,6 +354,7 @@ impl<'a> Checker<'a> {
             kernels: Kernels::default(),
             takes_views: Map::default(),
             allows_views: false,
+            allows_part: None,
             aliases: IndexVec::new(),
             opaque_decls: IndexVec::new(),
             opaques: IndexVec::new(),
@@ -403,6 +408,7 @@ impl<'a> Checker<'a> {
             straight: Vec::new(),
             bodies: 0,
             passed: Vec::new(),
+            asked: Vec::new(),
             quantified: Vec::new(),
             asked: Vec::new(),
             works: Vec::new(),

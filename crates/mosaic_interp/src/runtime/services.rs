@@ -195,6 +195,13 @@ impl Runtime {
         self.call_from_outside(FromOutside::Travelled, 0, &mut []);
     }
 
+    /// Whether anything has asked for the clocks of this place, so that it matters when another day begins.
+    pub fn uses_clocks(&self) -> bool {
+        let found = FromOutside::Travelled.find(&self.program);
+        let (_, defaults) = self.root.defaults();
+        found.is_some_and(|(service, _)| service_in(&defaults.borrow(), service).is_some())
+    }
+
     /// The cell with the value of a context, as an instance sees it.
     pub(super) fn context_for(
         &mut self,
@@ -235,6 +242,23 @@ impl Runtime {
             self.now.has_reader();
         }
         Ok(cell)
+    }
+
+    /// The value of a context wherever nothing provides it, for a component that is shown by itself.
+    pub(crate) fn give_context(&mut self, context: ContextId, value: Value) {
+        let cell = Rc::new(ContextCell {
+            value: value.into(),
+            ..ContextCell::default()
+        });
+        let (_, defaults) = self.root.defaults();
+        defaults.borrow_mut().push(Entry::Context(context, cell));
+    }
+
+    /// Whether something reads the value that a context has where nothing provides it.
+    pub fn is_context_read(&self, context: ContextId) -> bool {
+        let (_, defaults) = self.root.defaults();
+        let cell = context_in(&defaults.borrow(), context);
+        cell.is_some_and(|cell| !cell.users.living().is_empty())
     }
 
     /// Gives a context another value, for everything that reads it.

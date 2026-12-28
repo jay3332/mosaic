@@ -1,0 +1,82 @@
+//! Lambdas that get one tuple and have a parameter for each of its parts.
+
+struct Track {
+  name: string
+  length: int
+}
+
+func longest(tracks: List<Track>) -> List<string> =
+  tracks
+    .enumerated()
+    .filter((_, track) => track.length > 2)
+    .sorted(by: (_, track) => track.length)
+    .map((i, track) => "${i + 1} ${track.name}")
+
+func each<A, B>(pairs: List<(A, B)>, act: ((A, B)) -> void) needs { } {
+  for pair in pairs { act(pair) }
+}
+
+func ends(pairs: List<(int, string)>) -> string {
+  let (count, last) = pairs.fold((0, ""), (sum, pair) => (sum.0 + pair.0, pair.1))
+  return "$count $last"
+}
+
+test "each part has a name" {
+  let tracks = [Track("a", 3), Track("b", 1), Track("c", 9), Track("d", 5)]
+  expect longest(tracks) == ["1 a", "4 d", "3 c"]
+  expect ["x", "y"].enumerated().map((i, x) => "$i$x") == ["0x", "1y"]
+  expect ends([(1, "a"), (2, "b")]) == "3 b"
+}
+
+test "with what is around it" {
+  let start = 10
+  let names = ["x", "y"]
+  let found = names.enumerated().map((i, name) => {
+    let at = start + i
+    return "$at $name ${names.count}"
+  })
+  expect found == ["10 x 2", "11 y 2"]
+}
+
+test "a lambda in a lambda" {
+  let rows = [(1, [("a", 2)]), (3, [("b", 4), ("c", 5)])]
+  let all = rows.map((n, parts) => parts.map((name, m) => "$name${n * m}"))
+  expect all == [["a2"], ["b12", "c15"]]
+}
+
+test "parts of parts, and written types" {
+  let pairs = [((1, 2), "a"), ((3, 4), "b")]
+  expect pairs.map((both, name) => "$name${both.0 + both.1}") == ["a3", "b7"]
+  let add: ((int, int)) -> int = (a: int, b: int) => a + b
+  expect add((2, 3)) == 5
+}
+
+component Rows {
+  property row: ((int, string)) -> View
+  property rows: List<string>
+  Column { for pair in rows.enumerated() key pair.0 { row(pair) } }
+}
+
+component Page {
+  state sum = 0
+  state rows = ["a", "b"]
+  Column {
+    "sum $sum"
+    Rows(rows: rows, row: (i, name) => { Text("$i is $name, sum $sum") })
+    Button(
+      "Add",
+      on click {
+        each([(1, 2), (3, 4)], (a, b) => sum += a * b)
+        rows.push("c")
+      },
+    )
+  }
+}
+
+test "in views and for what is done" {
+  let view = render Page()
+  expect view.text.contains("1 is b, sum 0")
+  view.find(.button, "Add").click()
+  expect view.text.contains("sum 14")
+  expect view.text.contains("2 is c, sum 14")
+}

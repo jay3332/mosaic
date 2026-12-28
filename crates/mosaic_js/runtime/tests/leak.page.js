@@ -66,7 +66,7 @@ test('left behind: layers that are shown on hovering', async () => {
 });
 test('left behind: transitions, moves, shared views', async () => {
   await cycles(b => { const el = b._n = div('<i data-leave>a</i>'); el._enter = el._exit = el.firstChild._exit = fade }, { times: 600, frame: 20 });
-  await cycles(b => { const el = b._n = div(); el._motion = soon, m.gone(b, m.shareView(el, 'photo', soon)) }, { times: 600, frame: 20 });
+  await cycles(b => { const el = b._n = div(); el._motion = soon, m.undo(b, m.shareView(el, 'photo', soon)) }, { times: 600, frame: 20 });
   same([m.shared._live.size, m.shared._was, m.shared._gone.size, [...m.stages.values()].filter(x => x).length, m.seen.size, m.entering.size, m.leaving.length], [0, undefined, 0, 0, 0, 0, 0]);
 });
 test('left behind: canvases and pictures', async () => {

@@ -115,7 +115,6 @@ impl Runtime {
                     && ran.seen.get() != 0
                     && self.any_since(&block, &reaction.deps, ran.seen.get())
                 {
-                    // Now, because a handler of `disappear` on the way may change it, and that is for the next round.
                     if self.has_changed(&block, &reaction.deps, ran.seen.get())? {
                         ran.due.set(Due::Yes);
                         due = true;
@@ -197,7 +196,7 @@ impl Runtime {
         if let Item::Waiting | Item::StandIn(_) = item {
             if due && scope.inst().is_sized.get() {
                 self.work()?;
-                self.remove_items(&[std::mem::take(item)], place.window)?;
+                self.remove_items(&[std::mem::take(item)], place.window);
                 place.moved.set(true);
                 *item = self.make(view, scope, place)?;
             }

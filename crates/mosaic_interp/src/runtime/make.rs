@@ -73,9 +73,9 @@ impl Runtime {
                 scope.cells[last as usize].value.replace(Value::None);
             }
         }
-        // 3. First values, 4. What loads
+        // 3. First values
         self.begin_cells(scope)?;
-        // 5. Views
+        // 4. Views
         if plan
             .blocks
             .get(BlockId(0))
@@ -89,7 +89,7 @@ impl Runtime {
             };
             self.fill(scope, &place)?;
         }
-        // 6. Watches
+        // 5. Watches
         for watch in &plan.watches {
             let mut known = Watch::default();
             if !watch.value.waits || inst.is_sized.get() {
@@ -110,7 +110,7 @@ impl Runtime {
         Ok(())
     }
 
-    /// Gives states their first values and starts what loads. This is on its own because what is around it is on the stack once for each
+    /// Gives states their first values and notes what has to load. This is on its own because what is around it is on the stack once for each
     /// component around a component.
     #[inline(never)]
     fn begin_cells(&mut self, scope: &Rc<Scope>) -> Result<(), Trap> {
@@ -139,7 +139,8 @@ impl Runtime {
                 None => false,
             };
             if !load.waits && !is_done {
-                self.start_load(scope, at)?;
+                // It starts in the next step of the turn, when all views are made.
+                scope.flag(Flags::LOADS);
             }
         }
         Ok(())

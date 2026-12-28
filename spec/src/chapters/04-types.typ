@@ -819,7 +819,7 @@ A type of which a value would take more than 2147483647 bytes doesn't have it. N
 #table(
   columns: (auto, 1fr),
   table.header[Type][JSON],
-  [`bool`, integers, floats], [`true` or `false`; the number as in an interpolation. `encode` writes NaN and infinities as `null`; `decode` reads `null` as NaN],
+  [`bool`, integers, floats], [`true` or `false`; the number as in an interpolation. `encode` writes NaN and infinities as `null`, which `decode` doesn't take for a number],
   [`Duration`, `px`, `fr`, `deg`, `Ratio`, `ByteSize`], [the number that is stored: milliseconds, and `0.5` for `50%`],
   [`char`, `string`, `Color`], [a string; for a color the one that `hex()` gives],
   [`T?`], [`null`, or the value. A present `none` in a `T??` is `null` as well, so it is read as `none`],

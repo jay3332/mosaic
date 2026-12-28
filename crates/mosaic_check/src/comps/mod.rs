@@ -227,6 +227,10 @@ pub(crate) struct CompInfo<'a> {
     pub made_for: Option<FuncId>,
     /// For what was made for a function: whether it has one root view, if somebody has asked.
     pub has_root: Option<bool>,
+    /// Whether its outermost view is a `Span`, so that it is a part of a `Text`, if somebody has asked.
+    pub in_text: Option<bool>,
+    /// Its properties of the type `TextPart`.
+    pub parts: Vec<CellId>,
     /// Problems were reported that make rules about the whole component pointless.
     pub is_broken: bool,
 }
@@ -357,6 +361,8 @@ impl<'a> Checker<'a> {
             copy_of: None,
             made_for: None,
             has_root: None,
+            in_text: None,
+            parts: Vec::new(),
             is_broken: false,
         });
         debug_assert_eq!(id, same);

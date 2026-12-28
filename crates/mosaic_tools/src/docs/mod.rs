@@ -95,6 +95,35 @@ impl<'a> Library<'a> {
         })
     }
 
+    /// The contexts and services that something around a component has to provide. Nothing for the library, which has a value for everything, and
+    /// while there are mistakes in what the component uses.
+    fn needs(&self, page: &Page, declaration: &Declaration) -> Vec<String> {
+        let could_need = |page: &Page| {
+            let mut declarations = page.declarations.iter();
+            page.package.is_some()
+                && declarations.any(|d| matches!(d.kind, Kind::Context | Kind::Service))
+        };
+        // Most packages have none of their own, and then there is nothing to check.
+        if declaration.kind != Kind::Component
+            || page.package.is_none()
+            || !self.pages.iter().any(could_need)
+        {
+            return Vec::new();
+        }
+        let checked = mosaic_check::check_shown(self.project, &[], declaration.file);
+        if checked.diagnostics.iter().any(|d| d.is_error()) {
+            return Vec::new();
+        }
+        let mut comps = checked.program.comps.iter_enumerated();
+        let comp = comps.find(|(_, comp)| {
+            let (whole, span) = (declaration.whole, comp.span);
+            span.file == whole.file && whole.start <= span.start && span.end <= whole.end
+        });
+        let needs = comp.map(|(id, _)| mosaic_check::needed_around(&checked.program, id));
+        let needs = needs.unwrap_or_default();
+        needs.iter().map(|name| name.to_string()).collect()
+    }
+
     /// `package_of` tells for files that aren't in the standard library whether they are in the package that is open, and the
     /// name of their package.
     fn collect(

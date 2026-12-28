@@ -359,7 +359,6 @@ impl Reader<'_, '_, '_, '_> {
     fn float(&mut self, data: &Data<'_>, subject: Subject<'_>) -> Read<f64> {
         match &data.kind {
             Kind::Number(number) => Ok(number.parse().unwrap_or(f64::NAN)),
-            Kind::Null if self.format != Format::Head => Ok(f64::NAN),
             Kind::Plain(number) => match parse_float(number) {
                 Some(number) => Ok(number),
                 None => self.expected("a number", data, subject),

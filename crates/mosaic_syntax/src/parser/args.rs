@@ -111,6 +111,7 @@ impl Parser<'_> {
                     let value = self.missing_expr();
                     return Some(self.finish_arg(start, None, mode, value));
                 }
+                self.may_be_views = mode == ArgMode::Plain && self.at(T::LBrace);
                 let value = self.expr();
                 return Some(self.finish_arg(start, None, mode, value));
             }
@@ -157,6 +158,7 @@ impl Parser<'_> {
         self.bump();
         let mode = self.arg_mode();
         let value = if self.starts_operand() {
+            self.may_be_views = mode == ArgMode::Plain && self.at(T::LBrace);
             self.expr()
         } else {
             self.expected("a value");

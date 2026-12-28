@@ -288,6 +288,7 @@ static void new_owner(uint32_t i) {
 }
 static void remove_owner(uint32_t i) {
   mos_frame_remove(&owners[i]->inst.frame, false);
+  mos_end_removed();
   for (int resting = 0; resting < 2; resting++)
     for (;;) {
       int newest = -1;
@@ -434,6 +435,7 @@ static void map_program(void) {
   double until = below(4) ? 200 : below(30);
   fake_wait(until);
   mos_frame_remove(&owners[0]->inst.frame, false);
+  mos_end_removed();
 
   // Each of the tasks takes the next item when it is done with one.
   int count = call_count, next = 0, busy[20], most = model_handles[0][1] < 1 ? 1 : model_handles[0][1];
@@ -565,6 +567,7 @@ static void first_program(void) {
   double until = below(4) ? 200 : below(20);
   fake_wait(until);
   mos_frame_remove(&owners[0]->inst.frame, false);
+  mos_end_removed();
 
   fake_time = 0;
   int won = start_works();
@@ -698,6 +701,7 @@ static void until_program(void) {
   fake_wait(last);
   fake_time = last;
   mos_frame_remove(&owners[0]->inst.frame, false);
+  mos_end_removed();
 
   fake_time = 0;
   for (uint32_t i = 0; i < count; i++) model_run(i);

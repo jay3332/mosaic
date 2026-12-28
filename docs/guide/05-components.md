@@ -154,7 +154,9 @@ export component App {
 
 ![A frame with the title "On my table", a button on the right, and two lines of text](panel.png)
 
-`children` is the name that braces fill. Any other property of the kind `View`, like `actions`, is given as an argument. If nobody gives one, nothing is there.
+`children` is the name that braces fill. Any other property of the kind `View`, like `actions`, is given as an argument. Several views stand in braces there, too: `actions: { EditButton() DeleteButton() }`. If nobody gives one, nothing is there.
+
+A component of one's own can also be a part of a text. Its view is a `Span` then, `component Term { property word: string; Span(word, underline: true) }`, and it stands among the strings: `Text { "Read the "; Term("terms") }`. A frame around such words has a property `children: TextPart` and shows it in a `Text`.
 
 The button is written in `App`, so its handler changes the state of `App`, although `Panel` decides where the button stands.
 

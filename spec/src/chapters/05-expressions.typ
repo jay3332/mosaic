@@ -555,6 +555,7 @@ A lambda is a function without a name. Its value is a function value.
 In words: a lambda fits a function type if its body gives the result type when the parameters have the types of the function type.
 
 - It has exactly as many parameters as the type. `_` stands for one that isn't used.
+- If the type has one parameter, which is a tuple, the lambda can have one parameter for each part of it instead: `xs.enumerated().map((i, x) => "$i: $x")` means `xs.enumerated().map(pair => { let (i, x) = pair; return "$i: $x" })`.
 - A type that is written at a parameter must be the same as the one that is expected.
 - If no function type is expected, every parameter needs a written type, and the result type is found from the body.
 - After `=>`, an expression is the result. A block gives its result with `return`, like the body of a function. If the result type is `View`, a block is a view block (#sec("views-blocks")).
@@ -562,7 +563,7 @@ In words: a lambda fits a function type if its body gives the result type when t
 - If no result type is known, it is that of the expression after `=>`, or the join of the types after `return` in the block, or `void` if it has none. If the body has a postfix `?` on an optional, outside of inner lambdas, and this type isn't an optional, it becomes one. It also does if the result type is an optional of something that isn't known, so `x => x` fits a `(int) -> K?` with `K` = `int`. For `void`, this `?` is the error `try.type`.
 - `async` in front makes an `async` function value. A lambda fits an `async` type only with it, and other types only without. There is one short form: where an `async` type is expected, a lambda without `async` whose body is a call of an async function, as in `i => load(i)`, means `async i => await load(i)`.
 
-#error-rule("type.parameters")[A lambda has another number of parameters than the function type that is expected.]
+#error-rule("type.parameters")[A lambda has another number of parameters than the function type that is expected, and than the parts of the one tuple that this function gets.]
 
 *What a lambda captures.* When a lambda is evaluated, it keeps the value that each `let`, `var`, parameter and `self` of a value type has at this moment, if its body mentions the name. Later assignments to the variable don't change that copy, and the body can't assign to it. A `let` among views isn't kept: it is a cell like a computed value (#sec("execution-cells")), and the body reads what it is when it runs.
 Members of the component or service around it aren't captured. The body reads and writes them as they are when it runs.

@@ -356,6 +356,7 @@ class Machine:
     def __init__(self, defaults=None):
         self.time, self.numbers = 0.0, 0
         self.ready, self.timers, self.operations = [], [], []
+        self.ending = []  # what is removed and waits for its end, with the nodes in it that listen to it
         self.input = []
         self.trace, self.frames, self.stopped = [], [], None
         self.tracking, self.running = [], []
@@ -624,13 +625,11 @@ class Machine:
             i.cells[name], i.cells[name + ".value"] = Cell(name, "loading"), Cell(name + ".value")
         for name, code in c.state.items():  # 3
             i.cells[name] = Cell(name, code(x) if callable(code) else code)
-        for name, load in c.loads.items():  # 4
-            if self.must_wait(i, load.call, *(c.computed.get(cell) for cell in load.inputs)):
-                i.late.add(name)
-            else:
-                self.start_load(i, name)
-        i.contents = self.make_all(c.view, i, i.scope)  # 5
-        for value, body in c.watches:  # 6
+        for name, load in c.loads.items():
+            waits = self.must_wait(i, load.call, *(c.computed.get(cell) for cell in load.inputs))
+            (i.late if waits else i.asked).add(name)
+        i.contents = self.make_all(c.view, i, i.scope)  # 4
+        for value, body in c.watches:  # 5
             w = Reaction(value, x)
             w.body, w.run, w.known = body, None, None
             if self.must_wait(i, value):
@@ -785,20 +784,27 @@ class Machine:
         """Removing an instance or a block instance."""
         assert not self.ready, "something is removed while a task is ready"
         x.gone = True
-        for inner in reversed(list(self.frames_in(x))):  # 1
+        for inner in reversed(list(self.frames_in(x))):
             self.remove(inner)
-        is_instance = isinstance(x, Instance)
-        while is_instance and x.tasks:  # 2
-            self.cancel(x.tasks[-1])
-        for n in reversed(list(self.nodes_in(x))):  # 3
+        nodes = list(reversed(list(self.nodes_in(x))))
+        for n in nodes:
             n.gone = True
-            if "disappear" in n.decl.on and n not in self.fresh:
-                self.call(X(self, n.frame), n.decl.on["disappear"])
-        for t in reversed(x.finished_mounts if is_instance else []):  # 4
-            self.run_kept(t)
-        if not is_instance:
+        self.ending.append((x, [n for n in nodes if "disappear" in n.decl.on and n not in self.fresh]))
+        if not isinstance(x, Instance):
             x.inst.blocks.remove(x)
         self.fresh = [f for f in self.fresh if not f.gone]
+
+    def end_removed(self):
+        """Ends everything that is removed, in this order. No other code of the program runs because of that."""
+        while self.ending:
+            x, hearing = self.ending.pop(0)
+            is_instance = isinstance(x, Instance)
+            while is_instance and x.tasks:  # 1
+                self.cancel(x.tasks[-1])
+            for n in hearing:  # 2
+                self.call(X(self, n.frame), n.decl.on["disappear"])
+            for t in reversed(x.finished_mounts if is_instance else []):  # 3
+                self.run_kept(t)
 
     # Turns ----------------------------------------------------------------------------------------------------------
 
@@ -830,6 +836,7 @@ class Machine:
     def settle(self):
         """Finishing a turn."""
         for _ in range(ROUNDS):
+            self.end_removed()
             while self.ready:
                 self.resume(self.ready.pop(0))
             started = False
@@ -851,7 +858,7 @@ class Machine:
         raise Stop("turn.endless")
 
     def unfinished(self):
-        return bool(self.ready) or any(
+        return bool(self.ending or self.ready) or any(
             any(map(self.watch_is_due, i.watches))
             or any(self.load_is_due(i, name) for name in i.comp.loads)
             or any(map(self.stale, self.view_code(i)))
@@ -1099,6 +1106,7 @@ class Machine:
     def close(self, i):
         def leave():
             self.remove(i)
+            self.end_removed()
             self.windows.remove(i)
 
         self.turn(leave)
@@ -1111,6 +1119,7 @@ class Machine:
         def leave():
             while self.services:
                 self.remove(self.services[-1])
+                self.end_removed()
                 self.services.pop()
 
         self.turn(leave)

@@ -60,8 +60,8 @@ impl Turns<'_> {
         due
     }
 
-    /// The first turn of a component whose cells have their first values: its loads start, one after the other. Then watches remember what
-    /// they see.
+    /// The first turn of a component whose cells have their first values: watches remember what they see, and when the views are made, its
+    /// loads start, one after the other.
     pub fn first(&mut self) {
         let scope = self.case.scope.clone();
         let mut due = self.due();
@@ -74,7 +74,6 @@ impl Turns<'_> {
                 Vec::new(),
             );
         }
-        due.watched = self.due().watched;
         self.settle(&mut due);
     }
 

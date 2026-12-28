@@ -443,6 +443,8 @@ impl Gen {
             ".window",
             ".window_top",
             ".window_end",
+            ".window_top_start",
+            ".window_bottom_start",
             ".window_bottom_end",
         ]);
         let modal = self.chance(40);

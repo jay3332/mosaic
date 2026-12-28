@@ -773,3 +773,29 @@ component Right {
 >> warning clock.old_date 4:15 `Date.at(clock.now(), clock.utc_offset(clock.now()))`: this date is read once, and is wrong after midnight
 >>   note: `clock.today` is the date of now, and what shows it follows
 >>   fix (likely): follow the date: 4:3 `state` -> `computed`, 4:15 `Date.at(clock.now(), clock.utc_offset(clock.now()))` -> `clock.today`
+
+## a property that is asked for an answer
+component Keys {
+  property handle: (string) -> bool
+  property label: (string) -> string = s => s
+  event key(name: string)
+  Box(on click => key(name: "a"), label: label("a")) { if handle("a") { "a" } }
+}
+component Plain {
+  property is_open: (int) -> bool
+  if is_open(1) { "open" }
+}
+component App {
+  state n = 0
+  Column {
+    Keys(handle: k => { n += 1; return k == "a" })
+    Plain(is_open: i => { n = i; return true })
+    Keys(handle: k => k == "b", on key(k) => n += k.count)
+  }
+}
+>> effect.hidden 14:18 `k =>`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: `Keys` asks `handle` whenever it needs the answer, so nobody could tell how often this happens; what is done belongs into its event: `on key`
+>>   note: it changes `n`
+>> effect.hidden 15:20 `i =>`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: `Plain` asks `is_open` whenever it needs the answer, so nobody could tell how often this happens; what is done belongs into an event, and `Plain` has none
+>>   note: it changes `n`

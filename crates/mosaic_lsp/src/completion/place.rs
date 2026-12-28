@@ -806,6 +806,7 @@ fn is_view(path: &[Node]) -> bool {
                 ExprKind::Call(_) => {
                     return matches!(path.get(i + 1), Some(Node::Block(_)));
                 }
+                ExprKind::Views(_) => return true,
                 ExprKind::If(_) | ExprKind::Match(_) | ExprKind::Block(_) => {}
                 _ => return false,
             },

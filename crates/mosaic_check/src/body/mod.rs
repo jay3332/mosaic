@@ -111,7 +111,7 @@ pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::{Default as DefaultValue, is_literal};
 pub(crate) use spec::is_fact;
-pub(crate) use view::{ALL_COLUMNS, AllSized, Found, Handling, Shows, Styling};
+pub(crate) use view::{ALL_COLUMNS, AllSized, Found, Handling, Shows, Styling, TEXT_PART, is_part};
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;
@@ -341,6 +341,10 @@ pub(crate) struct Body<'c, 'a> {
     shown: Vec<view::Shown>,
     /// The views stand in a `Text`, which shows only strings and `Span`s.
     in_text: bool,
+    /// Expressions that stand where a part of a `Text` can.
+    part_places: Vec<Span>,
+    /// The expression that is shown.
+    view_place: Option<Span>,
     /// The code is the condition of a rule.
     in_rule: bool,
     /// The code is in a `forall` or `exists`, which changes none of the variables before this one.
@@ -447,6 +451,8 @@ impl<'c, 'a> Body<'c, 'a> {
             quiet: false,
             shown: Vec::new(),
             in_text: false,
+            part_places: Vec::new(),
+            view_place: None,
             in_rule: false,
             quantified_from: VarId(0),
             written: view::Written::default(),

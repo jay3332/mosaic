@@ -4,7 +4,9 @@ import { dice, same, stops, test } from './check.js';
 import { program as begin } from './page.js';
 import { reserved } from '../names.js';
 
-const { top, turn, mark, child, template, spot, choose, each, eachKeyed, view, viewWith, show, refresh, placeNodes, put, start, watch, load, kill, gone, mount, follow, provide, serve, service, changed, watchSize } = m;
+const { top, turn, mark, child, template, spot, choose, each, eachKeyed, view, viewWith, show, refresh, placeNodes, put, start, watch, load, gone, mount, follow, provide, serve, service, changed, watchSize } = m;
+/** Removes an instance, and what it does last runs at once. Between turns, nobody else sees to that. */
+const kill = o => { m.kill(o), m.endRemoved() };
 let log = [];
 const program = make => begin(up => { log = []; return make(up) });
 const taken = () => { const l = log; log = []; return l };

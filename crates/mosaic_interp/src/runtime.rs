@@ -131,6 +131,8 @@ pub struct Runtime {
     /// Instances that are gone, but that something may still hold on to.
     removed: Vec<Weak<Scope>>,
     removed_before: usize,
+    /// What was removed and whose code still has to run, in this order.
+    ending: VecDeque<remove::Removed>,
     /// Scopes and nodes that are about to go, for each removal that has begun behind those of the one around it.
     going: (Vec<Rc<Scope>>, Vec<Rc<NodeView>>),
     routes: Vec<Option<Rc<routes::Route>>>,
@@ -386,6 +388,7 @@ impl Runtime {
             removed: Vec::new(),
             titled: Vec::new(),
             removed_before: 0,
+            ending: VecDeque::new(),
             going: Default::default(),
             routes: Vec::new(),
             theme_now: InForce::default(),

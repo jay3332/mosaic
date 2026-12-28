@@ -3,7 +3,9 @@ import * as m from 'mosaic';
 import { dice, same, test } from './check.js';
 import { program, realClock, testClock } from './page.js';
 
-const { top, turn, mark, child, start, begin, join, all, call, sleep, wait, watch, load, startLoads, reload, timers, kill } = m;
+const { top, turn, mark, child, start, begin, join, all, call, sleep, wait, watch, load, startLoads, reload, timers } = m;
+/** Removes an instance, and what it does last runs at once. Between turns, nobody else sees to that. */
+const kill = o => { m.kill(o), m.endRemoved() };
 let log = [];
 const taken = () => { const l = log; log = []; return l };
 const root = f => {

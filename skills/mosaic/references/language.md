@@ -73,7 +73,7 @@ func first_even(numbers: List<int>) -> int? {
 - One statement per line, or `;` between them, also in `{ … }` on one line: `when hovered { set opacity = 50%; set radius = 4px }`.
 - Cases, arms, fields and the values of a theme have commas between them on one line, `match n { case 0 => 1, case _ => 2 }`, and nothing on lines of their own.
 - `for (i, x) in xs.enumerated()`, `for (key, value) in map`, `0..<n` without `n` and `1..n` with it.
-- Lambdas: `x => x * 2`, `(a, b) => a + b`, `() => 0`. A pair is one value: `xs.enumerated().map(p => "${p.0}: ${p.1}")`.
+- Lambdas: `x => x * 2`, `(a, b) => a + b`, `() => 0`. One that gets a tuple can name its parts: `xs.enumerated().map((i, x) => "$i: $x")`.
 - `let user = found else { return }` leaves when there is nothing. `if let user = found, user.active { … }`.
 - `text.map(int.parse)` on a `string?` is an `int?`: there is only one "nothing", also when the function gives an optional itself.
 - `xs.find_last(test)`, `Map.from(pairs)`, and `a.union(b)`, `a.intersection(b)`, `a.minus(b)`, `filter`, `map`, `any`, `all` of sets.

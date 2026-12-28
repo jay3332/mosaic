@@ -1481,3 +1481,17 @@ trait B {
   func %(b: Self) -> Self
   func /(b: Self) -> Self
 }
+
+=== braces as arguments
+component A { Column { Panel(actions: {Edit();Delete()}, {"a"})
+  Panel(title: "a long title for this panel", actions: { Button("One long label"); Button("Another long label") }) { "c" } } }
+---
+component A {
+  Column {
+    Panel(actions: { Edit(); Delete() }, { "a" })
+    Panel(
+      title: "a long title for this panel",
+      actions: { Button("One long label"); Button("Another long label") },
+    ) { "c" }
+  }
+}

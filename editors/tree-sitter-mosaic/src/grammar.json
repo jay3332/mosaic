@@ -6471,6 +6471,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "block"
+        },
+        {
+          "type": "SYMBOL",
           "name": "named_argument"
         },
         {
@@ -6533,6 +6537,10 @@
               {
                 "type": "SYMBOL",
                 "name": "expression"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "block"
               },
               {
                 "type": "SYMBOL",

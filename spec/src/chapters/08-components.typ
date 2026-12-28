@@ -55,24 +55,25 @@ component Pair { "one"; "two" }        // error component.root
   + Set the properties to the arguments. A property without one gets its default.
   + Connect every consumed name with its provider (#sec("components-contexts")).
   + Give each `state` its first value, in the order of the declarations.
-  + Start each `async computed`, in the order of the declarations (#sec("async-load")).
   + Show the root block: make its views from first to last. Each view is made completely, with everything inside it, before the next.
   + For each `watch`, remember what its expression is now.
   + After the next layout, run each `mount`, in the order of the declarations (#sec("components-effects")).
 ]
 
+Each `async computed` is `loading` from the first step on. It starts when all views are made and the turn comes to it (#sec("async-load"), #sec("execution-turns")).
 What needs the size of the instance waits until it is known (#sec("execution-size")).
 
-#algorithm("Remove an instance", takes: [an instance])[
-  + Remove the instances in its views, from last to first, in the same way (#sec("execution-life")).
+An instance is removed together with the instances in its views, which go before it, from last to first. Its views are gone at once. What it does last runs when the views are up to date, before anything is painted (#sec("execution-life")):
+
+#algorithm("End an instance", takes: [an instance that is removed])[
   + Cancel its tasks, the newest first (#sec("async-cancellation")).
   + Send `disappear` to the views it owned that listen to it, in reverse tree order.
   + Run the `defer`s of every `mount` that has ended, those of the one that ended last first, and in it the last `defer` first.
 ]
 
-The two never overlap for two instances that are not inside each other: one is finished before the next starts.
+So no code of the program that can write a cell runs while views are made, updated or removed, and one instance is ended before the next.
 
-Code of a removed instance can still run in three cases: the handler of `disappear` and a `defer` during the removal, and a function value that something else has kept, such as the one behind an "Undo" button.
+Code of a removed instance can still run in three cases: the handler of `disappear` and a `defer` at its end, and a function value that something else has kept, such as the one behind an "Undo" button.
 Such code reads the values that the cells had last, and can write them. Nothing shows them any more, no `watch` starts, and an event that it sends has no effect.
 A task that it starts runs until its first wait and is cancelled there.
 
@@ -106,6 +107,7 @@ Implicit conversions apply (#sec("types-conversions")).
 *Children and slots.* A property whose type is `View`, `View?`, or a function that returns `View` is a #term[slot].
 
 - What stands in braces after the call is the argument for the property named `children`, whose type must be `View` or `View?`.
+- Braces can also be the argument for any other property or parameter of the type `View` or `View?`, as in `Panel(actions: { Edit(); Delete() })`. What is in them is shown as in the braces after a call. For another type, this is the error `syntax.block_value`.
 - A slot of type `View` without an argument and without a default is empty: it shows nothing. All other types need a default or an argument, also `View?`.
 - A slot of type `View?` with the default `none` tells whether something was given.
 - A slot is shown by naming it where a view can stand: `children`, or `row(track)` for a function.

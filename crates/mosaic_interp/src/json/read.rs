@@ -196,15 +196,14 @@ impl Reader<'_, '_, '_> {
     }
 
     fn float(&self, part: usize) -> Read<f64> {
-        match self.tape.kind(part) {
-            Kind::Number => Ok(self
-                .tape
-                .number(part)
-                .parse()
-                .expect("JSON has a part of Rust's numbers")),
-            Kind::Null => Ok(f64::NAN),
-            _ => self.expected("a number", part),
+        if self.tape.kind(part) != Kind::Number {
+            return self.expected("a number", part);
         }
+        Ok(self
+            .tape
+            .number(part)
+            .parse()
+            .expect("JSON has a part of Rust's numbers"))
     }
 
     /// The characters of a text.

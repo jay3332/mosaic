@@ -452,7 +452,7 @@ fn has_room(question: &Question, view: &Expr, call: &Call) -> bool {
     above.find(|node| matches!(node, Node::Expr(e) if e.span == view.span));
     let around = above.find_map(|node| match node {
         Node::Expr(e) => match e.kind {
-            ExprKind::Call(_) => Some(true),
+            ExprKind::Call(_) | ExprKind::Views(_) => Some(true),
             ExprKind::If(_) | ExprKind::Match(_) | ExprKind::Block(_) => None,
             _ => Some(false),
         },

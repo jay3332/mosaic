@@ -853,6 +853,10 @@ named_enum! {
         Before = "before",
         /// At the pointer.
         Pointer = "pointer",
+        /// Top start corner of the window.
+        WindowTopStart = "window_top_start",
+        /// Bottom start corner of the window.
+        WindowBottomStart = "window_bottom_start",
     }
 }
 

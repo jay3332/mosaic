@@ -373,6 +373,15 @@ pub struct Context {
 }
 
 impl Context {
+    /// Whether it has no value of its own, so that something has to provide it. A program stops where nothing does.
+    pub fn is_required(&self) -> bool {
+        let mut value = &self.default.expr;
+        while let ExprKind::Convert(_, inner) = &value.kind {
+            value = inner;
+        }
+        matches!(value.kind, ExprKind::Panic(_))
+    }
+
     /// The setting of the window that a test gives with this one, such as `dark`. A context that a program declares can have the same name, and then
     /// it is only that: those for settings stand nowhere in the source.
     pub fn setting(&self) -> Option<&'static str> {

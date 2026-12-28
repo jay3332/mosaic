@@ -283,8 +283,7 @@ extend Untangle: Puzzle {
     } else {
       1.0
     }
-    let dots = points.enumerated().map(p => {
-      let (i, place) = p
+    let dots = points.enumerated().map((i, place) => {
       let goal = if hand.dragged == i { hand.target } else { place }
       let from = scene.before?.points[i] ?? goal
       return Dot(

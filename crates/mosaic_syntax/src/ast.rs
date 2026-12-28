@@ -1271,6 +1271,8 @@ pub enum ExprKind {
     Match(Box<Match>),
     /// `{ … }` where a value is expected, as after `=>` or `defer`.
     Block(Block),
+    /// `{ … }` as an argument: views, for what takes a `View`.
+    Views(Block),
     /// `forall a, b in e where c { e }`
     Quantifier(Box<Quantifier>),
     /// `render C(…) with { … } at (w, h)`

@@ -220,6 +220,7 @@ impl<'a> Body<'_, 'a> {
         self.c.index.types.push((inner.span, TypeTable::VIEW));
         if let ViewTarget::Comp(comp) = sig.target
             && is_plain(&sig, given)
+            && !self.c.has_parts(&sig)
         {
             return self.plain_render(id, comp, given);
         }

@@ -237,8 +237,8 @@ impl<'p> Gen<'p> {
         let (mut stmts, name, bits) = found.parts();
         let share = self.call("shareView", vec![n, name, motion], Span::default());
         if bits == 0 {
-            let gone = self.call("gone", vec![owner.into(), share], Span::default());
-            stmts.push(Stmt::expr(gone));
+            let undo = self.call("undo", vec![owner.into(), share], Span::default());
+            stmts.push(Stmt::expr(undo));
             self.once_owned(stmts);
             return;
         }
@@ -255,8 +255,8 @@ impl<'p> Gen<'p> {
         self.piece(bits, stmts);
         let call = js::Expr::call(end.into(), Vec::new(), Span::default());
         let f = js::Func::arrow(Vec::new(), vec![Stmt::expr(call)]);
-        let gone = self.call("gone", vec![owner.into(), f.into()], Span::default());
-        self.once_owned(vec![Stmt::expr(gone)]);
+        let undo = self.call("undo", vec![owner.into(), f.into()], Span::default());
+        self.once_owned(vec![Stmt::expr(undo)]);
     }
 
     /// The motion of the theme for transitions that don't say their own.

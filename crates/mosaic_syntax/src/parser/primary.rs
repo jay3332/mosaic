@@ -1,6 +1,6 @@
 //! Operands: literals, names, collections, parentheses, `match` and `render`.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 
 use super::Parser;
 use super::expr::starts_operand;
@@ -475,6 +475,7 @@ impl Parser<'_> {
     /// `{ … }` where a value is expected: a map from another language, or a misplaced block.
     #[cold]
     fn block_value(&mut self) -> Expr {
+        let may_be_views = std::mem::take(&mut self.may_be_views);
         if self.prev.kind == T::Spawn {
             return self.spawned_block();
         }
@@ -493,8 +494,15 @@ impl Parser<'_> {
         if self.at_brace_list() {
             return self.brace_list();
         }
-        let message = "a block is not a value here";
-        let diagnostic = Diagnostic::error("syntax.block_value", open, message);
+        if may_be_views {
+            // The checker knows whether views belong there.
+            let block = self.beside(Self::block);
+            return Expr {
+                span: block.span,
+                kind: ExprKind::Views(block),
+            };
+        }
+        let diagnostic = Diagnostic::error("syntax.block_value", open, NO_VALUE);
         self.block_instead(diagnostic, "")
     }
 
@@ -553,76 +561,7 @@ impl Parser<'_> {
     #[cold]
     #[inline(never)]
     fn report_block_instead(&mut self, block: &Block, diagnostic: Diagnostic, before: &str) {
-        let span = block.span;
-        // The last value, and whether it is given by a `return`. Without one, only an `if` alone can stay as it is.
-        let is_alone = block.stmts.len() == 1;
-        let last = block
-            .stmts
-            .last()
-            .filter(|_| self.slice(span).ends_with('}'));
-        let value = last.and_then(|last| match &last.kind {
-            StmtKind::Return(Some(e)) => Some((e, !is_alone)),
-            StmtKind::Expr(e) => match &e.kind {
-                ExprKind::Block(_) | ExprKind::Error => None,
-                ExprKind::If(_) | ExprKind::Match(_) if self.slice(e.span).contains("return") => {
-                    Some((e, true))
-                }
-                ExprKind::If(i) => (is_alone && i.or_else.is_some()).then_some((e, false)),
-                ExprKind::Match(_) => is_alone.then_some((e, false)),
-                _ => Some((e, false)),
-            },
-            _ => None,
-        });
-        let shows = |stmt: &Stmt| match &stmt.kind {
-            StmtKind::Expr(e) => match &e.kind {
-                ExprKind::Call(_) => self.slice(e.span).starts_with(char::is_uppercase),
-                ExprKind::Str(_) => !is_alone,
-                ExprKind::If(_) => self.slice(e.span).contains(char::is_uppercase),
-                _ => false,
-            },
-            _ => false,
-        };
-        let shows_views = before.is_empty()
-            && (!is_alone || value.is_none())
-            && !block.stmts.is_empty()
-            && block.stmts.iter().all(shows);
-        let diagnostic = match value {
-            _ if shows_views => diagnostic
-                .note("One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.")
-                .fix_edits(
-                    FixStatus::Likely,
-                    "show them with a function",
-                    vec![
-                        self.edit(span.start, span.start, "run(() => "),
-                        self.edit(span.end, span.end, ")"),
-                    ],
-                ),
-            Some((e, false)) if is_alone => {
-                let new = format!("{before}{}", self.slice(e.span));
-                diagnostic.fix(
-                    FixStatus::Likely,
-                    "write the value without braces",
-                    span,
-                    new,
-                )
-            }
-            found => {
-                let diagnostic = diagnostic.note("A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.");
-                match found {
-                    Some((e, has_return)) => {
-                        let mut edits =
-                            vec![self.edit(span.start, span.start, format!("{before}run(() => "))];
-                        if !has_return {
-                            edits.push(self.edit(e.span.start, e.span.start, "return "));
-                        }
-                        edits.push(self.edit(span.end, span.end, ")"));
-                        diagnostic.fix_edits(FixStatus::Likely, "put the block into `run`", edits)
-                    }
-                    None => diagnostic,
-                }
-            }
-        };
-        self.report(diagnostic);
+        self.report(without_block(self.text, block, diagnostic, before));
     }
 
     /// At `{`: whether a comma follows the first value in it, on the line of that value.
@@ -1057,4 +996,101 @@ fn unescaped(raw: &str) -> String {
     let mut text = String::with_capacity(raw.len());
     unescape(raw, &mut text);
     text
+}
+
+const NO_VALUE: &str = "a block is not a value here";
+
+/// The message for a block as an argument that isn't a `View`. `text` is that of the file.
+pub fn block_as_argument(text: &str, block: &Block) -> Diagnostic {
+    let span = block.span;
+    let open = Span::new(span.file, span.start, span.start + 1);
+    let diagnostic = Diagnostic::error("syntax.block_value", open, NO_VALUE);
+    if shows_views(text, block) {
+        return diagnostic.note("braces with views are for what takes a `View`");
+    }
+    without_block(text, block, diagnostic, "")
+}
+
+/// Whether each statement of a block is a view.
+fn shows_views(text: &str, block: &Block) -> bool {
+    let has_capital = |span: Span| {
+        let text = &text[span.start as usize..span.end as usize];
+        (
+            text.starts_with(char::is_uppercase),
+            text.contains(char::is_uppercase),
+        )
+    };
+    let shows = |stmt: &Stmt| match &stmt.kind {
+        StmtKind::Expr(e) => match &e.kind {
+            ExprKind::Call(_) => has_capital(e.span).0,
+            ExprKind::Str(_) => block.stmts.len() > 1,
+            ExprKind::If(_) => has_capital(e.span).1,
+            _ => false,
+        },
+        _ => false,
+    };
+    !block.stmts.is_empty() && block.stmts.iter().all(shows)
+}
+
+/// Says what to write in place of a block where a value belongs. `before` is what is missing before the value, such as `= `.
+fn without_block(text: &str, block: &Block, diagnostic: Diagnostic, before: &str) -> Diagnostic {
+    let slice = |span: Span| &text[span.start as usize..span.end as usize];
+    let edit = |start: u32, end: u32, text: String| Edit {
+        span: Span::new(block.span.file, start, end),
+        text,
+    };
+    let span = block.span;
+    // The last value, and whether it is given by a `return`. Without one, only an `if` alone can stay as it is.
+    let is_alone = block.stmts.len() == 1;
+    let last = block.stmts.last().filter(|_| slice(span).ends_with('}'));
+    let value = last.and_then(|last| match &last.kind {
+        StmtKind::Return(Some(e)) => Some((e, !is_alone)),
+        StmtKind::Expr(e) => match &e.kind {
+            ExprKind::Block(_) | ExprKind::Error => None,
+            ExprKind::If(_) | ExprKind::Match(_) if slice(e.span).contains("return") => {
+                Some((e, true))
+            }
+            ExprKind::If(i) => (is_alone && i.or_else.is_some()).then_some((e, false)),
+            ExprKind::Match(_) => is_alone.then_some((e, false)),
+            _ => Some((e, false)),
+        },
+        _ => None,
+    });
+    let is_shown = before.is_empty() && (!is_alone || value.is_none()) && shows_views(text, block);
+    match value {
+        _ if is_shown => diagnostic
+            .note("One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.")
+            .fix_edits(
+                FixStatus::Likely,
+                "show them with a function",
+                vec![
+                    edit(span.start, span.start, "run(() => ".into()),
+                    edit(span.end, span.end, ")".into()),
+                ],
+            ),
+        Some((e, false)) if is_alone => {
+            let new = format!("{before}{}", slice(e.span));
+            diagnostic.fix(
+                FixStatus::Likely,
+                "write the value without braces",
+                span,
+                new,
+            )
+        }
+        found => {
+            let diagnostic = diagnostic.note("A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.");
+            match found {
+                Some((e, has_return)) => {
+                    let mut edits =
+                        vec![edit(span.start, span.start, format!("{before}run(() => "))];
+                    if !has_return {
+                        edits.push(edit(e.span.start, e.span.start, "return ".into()));
+                    }
+                    edits.push(edit(span.end, span.end, ")".into()));
+                    diagnostic.fix_edits(FixStatus::Likely, "put the block into `run`", edits)
+                }
+                None => diagnostic,
+            }
+        }
+    }
 }

@@ -47,7 +47,7 @@ fn functions_of_tests(source: &str) -> String {
         } else if let Some(what) = line.trim_start().strip_prefix("expect ") {
             let mut what = what.to_owned();
             let goes_on = |line: &&str| {
-                ["&&", "||"]
+                ["&&", "||", "== ", "!= "]
                     .iter()
                     .any(|op| line.trim_start().starts_with(op))
             };
@@ -179,9 +179,11 @@ fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>
                 .take(f.params as usize)
                 .map(|l| l.ty)
                 .collect();
-            // Those that aren't pure belong to services, and this one asks what day it is.
+            // Those that aren't pure belong to services, and these ask what time it is, and in which place.
             let is_there = match &f.body {
-                _ if f.name.as_str() == "day_after" => false,
+                _ if f.name.as_str() == "day_after" || f.name.as_str().starts_with("zone_") => {
+                    false
+                }
                 FuncBody::Expr(_) | FuncBody::Kernel(_) => true,
                 // A page finds a file at another address than a program on a device, on purpose.
                 FuncBody::Intrinsic(name) if name.as_str() == "asset_address" => false,
