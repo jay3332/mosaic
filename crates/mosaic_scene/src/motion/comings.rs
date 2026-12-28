@@ -8,9 +8,9 @@ use crate::geometry::{When, reach};
 use crate::node::{Extra, Flags, NIL};
 use crate::{Motions, NodeId, Scene, Transition, Value, edit, input};
 
-/// How a view differs from its normal look: opacity, distance toward the end and down, size, turn, and the part of its
-/// room that it takes up.
-pub(super) type Look = [Number; 6];
+/// How a view differs from its normal look: opacity, distance toward the end and down, size, turn, distance in parts of its
+/// own width and height, and the part of its room that it takes up.
+pub(super) type Look = [Number; 8];
 
 /// A number and how fast it changes, per second.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -20,18 +20,21 @@ pub(super) struct Number {
 }
 
 /// The normal look.
-const HOME: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 1.0];
+const HOME: [f32; 8] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+
+/// Which of them is the room.
+const ROOM: usize = 7;
 
 /// The parts of a view that these numbers belong to.
 const PARTS: [Part; 3] = [Part::Opacity, Part::Place, Part::Size];
 
-/// Which of [`PARTS`] each number belongs to.
-const PART_OF: [usize; 6] = [0, 1, 1, 1, 1, 2];
+/// Which of [`PARTS`] each number belongs to. Those of one part stand together.
+const PART_OF: [usize; 8] = [0, 1, 1, 1, 1, 1, 1, 2];
 
 /// On its way from or to another look.
 #[derive(Debug)]
 pub(super) struct Going {
-    legs: [Leg; 6],
+    legs: [Leg; 8],
     /// One for each of [`PARTS`]. Those with the same motion end together.
     flights: [Flight; 3],
     repeats: Repeat,
@@ -49,8 +52,8 @@ pub(super) struct Exit {
 }
 
 impl Going {
-    fn new(from: Look, to: [f32; 6], motion: (Motions, f32), repeats: Repeat, now: f64) -> Self {
-        let mut legs = [Leg::default(); 6];
+    fn new(from: Look, to: [f32; 8], motion: (Motions, f32), repeats: Repeat, now: f64) -> Self {
+        let mut legs = [Leg::default(); 8];
         for ((leg, from), to) in legs.iter_mut().zip(from).zip(to) {
             *leg = Leg::new(from.at, to, from.speed);
         }
@@ -132,10 +135,13 @@ impl Going {
             }),
             false => self.look(now),
         };
-        let [opacity, x, y, scale, rotate, room] = look.map(|part| part.at);
+        let [opacity, x, y, scale, rotate, x_part, y_part, room] = look.map(|part| part.at);
         extra.opacity *= opacity.clamp(0.0, 1.0);
-        extra.offset.x += if rtl { -x } else { x };
+        let way = if rtl { -1.0 } else { 1.0 };
+        extra.offset.x += x * way;
         extra.offset.y += y;
+        extra.offset_part.x += x_part * way;
+        extra.offset_part.y += y_part;
         extra.scale *= scale;
         extra.rotate += rotate;
         extra.room *= room.max(0.0);
@@ -153,7 +159,7 @@ impl Going {
 
 /// A transition that has something to show.
 struct Way {
-    far: [f32; 6],
+    far: [f32; 8],
     motion: (Motions, f32),
     repeats: Repeat,
     with_parent: bool,
@@ -169,6 +175,8 @@ impl Scene {
             opacity,
             offset_x,
             offset_y,
+            offset_x_part,
+            offset_y_part,
             scale,
             rotate,
             collapse,
@@ -198,6 +206,8 @@ impl Scene {
             offset_y,
             scale,
             rotate,
+            offset_x_part,
+            offset_y_part,
             room,
         ];
         for (n, (far, home)) in far.iter_mut().zip(HOME).enumerate() {
@@ -239,7 +249,8 @@ impl Scene {
             let rect = node.rect();
             let side = rect.width.max(rect.height);
             // Curves and springs may go a little too far. Twice as far is far.
-            by += 2.0 * (far(1).max(far(2)) + side * far(3).max(1.0));
+            let parts = far(5).max(far(6)) + far(3).max(1.0);
+            by += 2.0 * (far(1).max(far(2)) + side * parts);
         }
         let by = (by * self.window.scale).min(1e8) as i32;
         !found.in_window(found.edges.grow(by)).is_empty()
@@ -398,7 +409,8 @@ pub(crate) fn start_exits(scene: &mut Scene) {
             let is_out = match super::moving(scene, ix).and_then(|moving| moving.going.as_ref()) {
                 // The program places these, and doesn't know of it anymore.
                 Some(going) => {
-                    going.legs[5].to == HOME[5] || scene.nodes[parent].kind == NodeKind::Custom
+                    going.legs[ROOM].to == HOME[ROOM]
+                        || scene.nodes[parent].kind == NodeKind::Custom
                 }
                 None => true,
             };

@@ -473,6 +473,7 @@ impl<'a> Checker<'a> {
             }
             self.drop_shapes();
             self.drop_template_shapes();
+            mosaic_ir::offsets::drop_idle(&mut self.program);
             mosaic_ir::effects::compute(&mut self.program);
             self.lent_to_effects();
             if !self.is_for_show() {

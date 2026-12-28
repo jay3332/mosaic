@@ -50,6 +50,8 @@ pub(crate) fn props(name: &str) -> Vec<PropId> {
         "border_bottom" => edges(&[2]),
         "border_start" => edges(&[3]),
         "label" => vec![P::Label, P::Hidden],
+        "offset_x" => vec![P::OffsetX, P::OffsetXPart],
+        "offset_y" => vec![P::OffsetY, P::OffsetYPart],
         _ => PropId::from_name(name).into_iter().collect(),
     }
 }
@@ -67,6 +69,11 @@ pub(super) const VAGUE: &[&str] = NAMES[0];
 
 /// The shortest name for a property together with those that are written with it: `pad` for `pad_top`.
 pub(crate) fn family(prop: PropId) -> &'static str {
+    match prop {
+        PropId::OffsetXPart => return PropId::OffsetX.name(),
+        PropId::OffsetYPart => return PropId::OffsetY.name(),
+        _ => {}
+    }
     let vague = NAMES[0]
         .iter()
         .copied()

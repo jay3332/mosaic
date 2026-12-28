@@ -35,10 +35,10 @@ export intrinsic component View {
   /// `.top_end` is a place in the cell. Unless it is set, the parent's `align` counts.
   property align_self: Align = .start
   /// Moves the view toward the end, or with less than `0px` toward the start. Nothing else moves, and no room is made
-  /// for it.
-  property offset_x: px = 0px
-  /// Moves the view down, or with less than `0px` up. Nothing else moves, and no room is made for it.
-  property offset_y: px = 0px
+  /// for it. `50%` is half of the view's own width, and `Offset(8px, 50%)` is both together.
+  property offset_x: Offset = 0px
+  /// Moves the view down, or with less than `0px` up, as `offset_x` does sideways. `100%` is its own height.
+  property offset_y: Offset = 0px
   /// Higher is in front of its siblings, and among equal ones the last. It isn't compared with views that have
   /// another parent. What belongs in front of everything is a `Layer`.
   property z: int = 0

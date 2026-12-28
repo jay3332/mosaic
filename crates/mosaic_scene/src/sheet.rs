@@ -51,7 +51,8 @@ impl Group {
             }
             P::Align | P::Justify | P::Columns | P::Rows | P::Axis | P::Clip => Self::Layout,
             P::BorderTop | P::BorderEnd | P::BorderBottom | P::BorderStart => Self::Layout,
-            P::OffsetX | P::OffsetY | P::Z | P::Background | P::Scrim | P::Shadow => Self::Look,
+            P::OffsetX | P::OffsetY | P::OffsetXPart | P::OffsetYPart => Self::Look,
+            P::Z | P::Background | P::Scrim | P::Shadow => Self::Look,
             P::BorderTopColor
             | P::BorderEndColor
             | P::BorderBottomColor
