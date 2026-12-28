@@ -78,7 +78,7 @@ test "several type parameters" {
 
 test "in a view and with a wait" {
   let view = render Shows()
-  expect view.text == "3 1 0\nGo\n"
+  expect view.text == "3 1 0\nGo"
   view.find(.button).click()
   expect view.text == "3 1 2\nGo\n7 2 b 2 2"
 }
