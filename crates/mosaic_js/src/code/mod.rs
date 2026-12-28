@@ -247,6 +247,8 @@ struct Body<'p> {
     is_simple: bool,
     /// It runs at any time, and not only while views are made or updated. So what views have computed can be out of date.
     is_later: bool,
+    /// What a call changes whose arguments are being written.
+    meanwhile: Option<uses::Changes>,
     /// Cells that code can see, by their numbers in the component.
     cells: members::Cells,
 }
@@ -294,6 +296,7 @@ impl Body<'_> {
             defers: 0,
             is_simple: false,
             is_later: false,
+            meanwhile: None,
             cells: members::Cells::default(),
         }
     }
