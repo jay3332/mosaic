@@ -21,7 +21,9 @@ impl<'a> Body<'_, 'a> {
         a: &'a ast::Expr,
         b: &'a ast::Expr,
     ) -> Option<(Expr, Expr)> {
-        let (left, right) = match (self.is_flexible(a), self.is_flexible(b)) {
+        let a_flexible = self.is_flexible(a) || self.lacks_type(a, None);
+        let b_flexible = self.is_flexible(b) || self.lacks_type(b, None);
+        let (left, right) = match (a_flexible, b_flexible) {
             (true, false) => {
                 let right = self.value(b, None);
                 let left = self.beside(a, right.ty);

@@ -2,6 +2,8 @@
 
 import std.binary.{BinaryError, Reader, decode, encode, encode_items, size}
 
+type Size = int where self >= 0
+
 struct Matrix {
   at: float[4]
 
@@ -109,4 +111,12 @@ test "the items of any list as bytes" {
   expect bytes == [0, 1, 0, 2, 0, 3]
   var reader = Reader(bytes, order: .big)
   expect reader.items<uint16>(3) == .ok(words)
+}
+
+test "a list filled with fewer than no items" {
+  let count = int.parse("-5") ?? 0
+  let xs = List.filled(count, "a")
+  let size: Size = xs.count
+  expect size == 0
+  expect xs.count == 0 && count != 0
 }

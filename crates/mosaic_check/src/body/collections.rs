@@ -27,8 +27,7 @@ impl<'a> Body<'_, 'a> {
             Some(Ty::Infer(_)) | None => (None, false),
             Some(_) => (None, false),
         };
-        let item = item.filter(|i| !self.c.is_open(*i));
-        if let Some(item) = item {
+        if let Some(item) = item.filter(|i| !self.c.is_open(*i)) {
             let reported = self.c.diagnostics.len();
             let values = items.iter().map(|i| self.check(i, item)).collect();
             self.merge_same(reported, items);
@@ -61,7 +60,7 @@ impl<'a> Body<'_, 'a> {
             return self.error(span);
         }
         let all: Vec<&'a ast::Expr> = items.iter().collect();
-        let (values, item) = self.joined(&all, None);
+        let (values, item) = self.joined_in(&all, item);
         if item == TypeTable::ERROR {
             return self.error(span);
         }
@@ -120,10 +119,11 @@ impl<'a> Body<'_, 'a> {
         });
         self.duplicate_keys(entries);
         self.note_items(entries.iter().map(|(_, value)| value));
-        let known = match expected.map(|w| self.c.kind(w).clone()) {
-            Some(Ty::Map(k, v)) if !self.c.is_open(k) && !self.c.is_open(v) => Some((k, v)),
+        let places = match expected.map(|w| self.c.kind(w).clone()) {
+            Some(Ty::Map(k, v)) => Some((k, v)),
             _ => None,
         };
+        let known = places.filter(|(k, v)| !self.c.is_open(*k) && !self.c.is_open(*v));
         if let Some((k, v)) = known {
             let mut values = Vec::with_capacity(entries.len());
             for (key, value) in entries {
@@ -156,8 +156,8 @@ impl<'a> Body<'_, 'a> {
         // Keys and values each are joined, but evaluated in the order of the entries, which has no influence on types.
         let keys: Vec<&'a ast::Expr> = entries.iter().map(|(k, _)| k).collect();
         let items: Vec<&'a ast::Expr> = entries.iter().map(|(_, v)| v).collect();
-        let (keys, k) = self.joined(&keys, None);
-        let (items, v) = self.joined(&items, None);
+        let (keys, k) = self.joined_in(&keys, places.map(|(k, _)| k));
+        let (items, v) = self.joined_in(&items, places.map(|(_, v)| v));
         if k == TypeTable::ERROR || v == TypeTable::ERROR {
             return self.error(span);
         }

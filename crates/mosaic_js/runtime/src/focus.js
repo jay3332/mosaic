@@ -1,6 +1,6 @@
 // The keyboard: which view has it, and what keys do that no handler used.
 import { now, top, turn } from './tree.js';
-import { chain, nearest, outOf, reached, tell, isHere, isLink, isApple, isDisabled, keyNumber, isMirrored, noteKey } from './event.js';
+import { chain, nearest, outOf, reached, tell, isHere, isLink, isApple, isDisabled, keyData, keyNumber, isMirrored, noteKey } from './event.js';
 import { frontLayer, dismissTop, isBehind, layerOf, placing, tabAround } from './layer.js';
 
 /** `_nodes`: the element that has the focus and those around it. `_asked`: what the program gave the focus to since a pointer went down, or `null` for nothing. */
@@ -8,8 +8,10 @@ export const focusing = { _nodes: [], _asked: undefined };
 /** Sends `blur` to views that the focus has left, then `focus` to those that it has entered, from the inside out. */
 export const setFocused = target => {
   const old = focusing._nodes, nodes = focusing._nodes = chain(target);
+  heldKeys._waits = true;                                                                                             //?RELEASE
   tell(old.filter(n => !nodes.includes(n)), n => n._blur);
   tell(nodes.filter(n => !old.includes(n)), n => n._focus);
+  heldKeys._waits = false, checkKeys();                                                                               //?RELEASE
 };
 /** Tab also goes to links in something that is disabled. */
 export const onFocusIn = e => {
@@ -88,8 +90,52 @@ export const onKeyDown = e => {
     while (at && at.nodeType !== 1) at = at.nextSibling;
   }
   const nodes = reached(at);
-  if (nodes.some(n => n._key && isHere(n) && turn(n._key, e, n) === true) || defaultKey(e)) e.preventDefault();
+  if (nodes.some(n => n._key && isHere(n) && turn(n._key, e, n) === true
+    && holdKey(e, n)                                                                                                  //?RELEASE
+  ) || defaultKey(e)) e.preventDefault();
 };
+
+/** `_all`: the keys that are down and that views with `key_up` have used, `{ _n, _at, _k }`: the view, the place on the keyboard, and the `Key` for the handler. `_waits`: `blur` and `focus` come first. */
+export const heldKeys = { _all: [], _waits: false };
+/** Remembers a key for the view that has used it. One that repeats is there already. */
+export const holdKey = (e, n) => {
+  const at = e.code || e.key;
+  if (n._release && !heldKeys._all.some(h => h._n === n && h._at === at)) heldKeys._all.push({ _n: n, _at: at, _k: { ...keyData(e), $repeated: false } });
+  // The handler may have taken the focus away.
+  checkKeys();
+  return true;
+};
+/** Tells the views of some of these keys that they are let go, except for a view that was removed. */
+export const releaseKeys = isOver => {
+  const over = heldKeys._all.filter(isOver);
+  heldKeys._all = heldKeys._all.filter(h => !over.includes(h));
+  over.forEach(({ _n: n, _k: k }) => turn(() => { if (n.isConnected && !n.closest('[inert]')?._leaves) n._release(k) }));
+};
+/** Where a key goes, as in `onKeyDown`, which does this itself so that it is no larger without `key_up`. */
+export const keyPlace = () => {
+  const el = document.activeElement;
+  if (el && el !== document.body) return el;
+  let at = top._root?._n;
+  at = frontLayer() || at;                                                                                            //?LAYER
+  while (at && at.nodeType !== 1) at = at.nextSibling;
+  return at;
+};
+/** At the end of a turn, and when the focus moves: a view that keys don't get to any longer lets go of those that it has used. */
+export const checkKeys = () => {
+  if (heldKeys._waits || !heldKeys._all.length) return;
+  const nodes = reached(keyPlace());
+  releaseKeys(h => !nodes.includes(h._n) || !isHere(h._n));
+};
+/** `keyup`. While Command is held, Macs don't tell of other keys that go up. */
+export const onKeyUp = e => releaseKeys(h => h._at === (e.code || e.key) || e.key === 'Meta' && isApple());
+/** `focusin` and `focusout`. On the way from one view to another, nothing has the focus for a moment. */
+export const onKeysMoved = e => {
+  if (placing._moves) return;                                                                                         //?LAYER
+  if (e.type === 'focusin' || !e.relatedTarget) checkKeys();
+};
+/** `blur` of the window: another one hears of what happens to the keys now. */
+export const onWindowLeft = () => releaseKeys(() => true);
+
 /** True when the key did something. It is for what has the focus now, which a handler may have moved. */
 export const defaultKey = e => {
   const el = document.activeElement || document.body, key = keyNumber(e.key), plain = !e.ctrlKey && !e.metaKey && !e.altKey;

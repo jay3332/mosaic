@@ -47,6 +47,11 @@ impl<'p> Gen<'p> {
         js::Expr::Undefined
     }
 
+    /// Whether something that is known already stands for an expression, so it doesn't run.
+    pub(in crate::code) fn is_settled(&self, e: &Expr) -> bool {
+        matches!(self.views.ends.get(&address(e)), Some(End::Fixed(_)))
+    }
+
     /// What stands for an expression that ends the one in a slot of a style.
     pub(in crate::code) fn end_of(&mut self, e: &'p Expr) -> Option<js::Expr> {
         let end = self.views.ends.remove(&address(e))?;
@@ -792,6 +797,8 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.by_id" => "findById",
         "testview.has" => "isThere",
         "testview.press" => "pressKey",
+        "testview.hold" => "pressAndHold",
+        "testview.release" => "releaseKey",
         "testview.shortcut" => "pressShortcut",
         "testview.type" => "typeText",
         "testview.resize" => "resizeTo",

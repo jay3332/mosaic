@@ -83,7 +83,7 @@ pub(super) fn read(event: &Json, start: f64) -> Result<Vec<Input>> {
             precise: flag("precise")?,
             modifiers: modifiers()?,
         },
-        "key" => {
+        "key" | "key_up" => {
             let (name, command) = (word("key")?, flag("command")?);
             let known = KEYS.iter().find(|(other, _)| *other == name);
             let named = match known {
@@ -100,9 +100,9 @@ pub(super) fn read(event: &Json, start: f64) -> Result<Vec<Input>> {
                 Some(_) if !text.is_empty() => word("base")?.to_owned(),
                 _ => text.to_lowercase(),
             };
-            let key = Input::Key {
-                time: time()?,
-                key: Key {
+            let (time, key) = (
+                time()?,
+                Key {
                     named,
                     text: Str::new(text),
                     base: Str::new(&base),
@@ -110,7 +110,11 @@ pub(super) fn read(event: &Json, start: f64) -> Result<Vec<Input>> {
                     repeated: flag("repeated")?,
                     command,
                 },
-            };
+            );
+            if what == "key_up" {
+                return Ok(vec![Input::KeyUp { time, key }]);
+            }
+            let key = Input::Key { time, key };
             if text.is_empty() || command || modifiers.alt {
                 return Ok(vec![key]);
             }

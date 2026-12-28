@@ -119,6 +119,24 @@ test "nobody moves the clock" {
   await task
 }
 
+func found(n: int) -> string? = if n > 1 { "item $n" } else { none }
+
+/// This one and the next two fail, and say what is there instead of `none`.
+test "a text is there" { expect found(1) == none && found(2) == none }
+
+test "an entry is there" {
+  let ages: Map<string, List<int>> = ["a": [1, 2], "b": []]
+  expect ages["c"] == none
+  expect none == ages["a"]
+}
+
+test "a value of a variable is there" {
+  var last: (int, string)? = none
+  expect last == none
+  last = (3, "three")
+  expect last == none
+}
+
 /// Its usual files are made by statements, and it is made in the middle of an expression.
 service Shelf for files {
   property texts: Map<string, string> = ["a": "one", "b": "two"]

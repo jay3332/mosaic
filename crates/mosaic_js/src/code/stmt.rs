@@ -404,6 +404,15 @@ impl<'p> Gen<'p> {
                 let stop = self.call("fails", shown.to_vec(), at);
                 self.guard(test, stop, at);
             }
+            // `x == none`
+            ExprKind::Is(value, pattern) if matches!(**pattern, Pattern::None) => {
+                let side = self.value(value, Want::Read);
+                let side = self.stable("side", side);
+                let test = js::Expr::binary(Binary::Eq, side.clone(), js::Expr::Undefined);
+                let shown = self.shown(side, value.ty);
+                let stop = self.call("fails", vec![shown, js::Expr::str("none")], at);
+                self.guard(test, stop, at);
+            }
             _ => {
                 let test = self.value(e, Want::Read);
                 let stop = self.call("fails", Vec::new(), at);

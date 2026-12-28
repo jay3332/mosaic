@@ -240,10 +240,15 @@ impl<'p> Gen<'p> {
                 out.push(Stmt::expr(listen));
             }
         }
-        if found.contains(&Listener::Layers) {
-            let args = vec![js::Expr::str("resize"), self.of_runtime("placeLayers")];
-            let listen = js::Expr::global("addEventListener");
-            out.push(Stmt::expr(js::Expr::call(listen, args, Span::default())));
+        for (listener, event, function) in [
+            (Listener::Layers, "resize", "placeLayers"),
+            (Listener::Release, "blur", "onWindowLeft"),
+        ] {
+            if found.contains(&listener) {
+                let args = vec![js::Expr::str(event), self.of_runtime(function)];
+                let listen = js::Expr::global("addEventListener");
+                out.push(Stmt::expr(js::Expr::call(listen, args, Span::default())));
+            }
         }
         out
     }

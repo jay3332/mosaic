@@ -407,7 +407,7 @@ func more(a: Meters) -> Meters = a + 2                    // error type.operator
   $Gamma tack a code("==") b => code("bool")$,
 )
 
-In words: the two sides must have a common type, and its values must be comparable. The join (#sec("types-join")) lets an `int?` meet an `int`, and a refinement type its base. Also, a `Ratio` may meet a `float`. If one side is a flexible expression, the type of the other is expected for it: `step == .done`, `.done == step`, `n == 3`. The left side is still evaluated first. A list, a map or a tuple that is written out takes on the type of the other side in the same way, if that is a list or a set, a map, or a tuple with as many parts, or an optional one of these. If both sides are written out and not flexible, this is the type of the left one.
+In words: the two sides must have a common type, and its values must be comparable. The join (#sec("types-join")) lets an `int?` meet an `int`, and a refinement type its base. Also, a `Ratio` may meet a `float`. If one side is a flexible expression, the type of the other is expected for it: `step == .done`, `.done == step`, `n == 3`, `input == Input(held: [.left])`. The left side is still evaluated first. A list, a map or a tuple that is written out takes on the type of the other side in the same way, if that is a list or a set, a map, or a tuple with as many parts, or an optional one of these. If both sides are written out and not flexible, this is the type of the left one.
 
 #table(
   columns: (auto, 1fr),
@@ -556,7 +556,7 @@ In words: a lambda fits a function type if its body gives the result type when t
 - If no function type is expected, every parameter needs a written type, and the result type is found from the body.
 - After `=>`, an expression is the result. A block gives its result with `return`, like the body of a function. If the result type is `View`, a block is a view block (#sec("views-blocks")).
 - If the result type is known to be `void`, the body can have any type, and its value is dropped: `() => count += 1` and `() => list.pop()` both fit `() -> void`.
-- If no result type is known, it is that of the expression after `=>`, or the join of the types after `return` in the block, or `void` if it has none. If the body has a postfix `?` on an optional, outside of inner lambdas, and this type isn't an optional, it becomes one. For `void`, this `?` is the error `try.type`.
+- If no result type is known, it is that of the expression after `=>`, or the join of the types after `return` in the block, or `void` if it has none. If the body has a postfix `?` on an optional, outside of inner lambdas, and this type isn't an optional, it becomes one. It also does if the result type is an optional of something that isn't known, so `x => x` fits a `(int) -> K?` with `K` = `int`. For `void`, this `?` is the error `try.type`.
 - `async` in front makes an `async` function value. A lambda fits an `async` type only with it, and other types only without. There is one short form: where an `async` type is expected, a lambda without `async` whose body is a call of an async function, as in `i => load(i)`, means `async i => await load(i)`.
 
 #error-rule("type.parameters")[A lambda has another number of parameters than the function type that is expected.]

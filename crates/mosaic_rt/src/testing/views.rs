@@ -433,6 +433,12 @@ pub(crate) extern "C" fn mos_test_spoken(view: u32, at: At) -> *mut List<TextRef
     give_list(lines.iter().map(|line| give_new(line)))
 }
 
+/// A key with a name, and what it types.
+fn key_of(case: u32) -> (NamedKey, &'static str) {
+    let named = KEYS[case as usize];
+    (named, if named == NamedKey::Space { " " } else { "" })
+}
+
 /// `view.press(…)`
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_test_press(
@@ -444,17 +450,46 @@ pub(crate) extern "C" fn mos_test_press(
     meta: bool,
     at: At,
 ) {
-    let named = KEYS[key as usize];
+    let (named, text) = key_of(key);
     let modifiers = Modifiers {
         shift,
         control,
         alt,
         meta,
     };
-    let text = if named == NamedKey::Space { " " } else { "" };
     Rendered::hands(window_of(view), at, |hands| {
         hands.press(named, text, modifiers)
     });
+}
+
+/// `view.hold(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_hold(
+    view: u32,
+    key: u32,
+    shift: bool,
+    control: bool,
+    alt: bool,
+    meta: bool,
+    at: At,
+) {
+    let (named, text) = key_of(key);
+    let modifiers = Modifiers {
+        shift,
+        control,
+        alt,
+        meta,
+    };
+    Rendered::hands(window_of(view), at, |hands| {
+        hands.hold(named, text, modifiers)
+    });
+}
+
+/// `view.release(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_release(view: u32, key: u32, at: At) {
+    let (named, text) = key_of(key);
+    Rendered::hands(window_of(view), at, |hands| hands.release(named, text));
 }
 
 /// `view.shortcut(…)`

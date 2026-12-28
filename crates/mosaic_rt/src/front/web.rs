@@ -598,6 +598,20 @@ const KEYS: [(&str, NamedKey); 29] = [
     ("Unidentified", NamedKey::Other),
 ];
 
+/// The key that the browser calls so, and what it types with the others that are held and without them.
+fn key_of(name: String, base: String) -> (NamedKey, Str, Str) {
+    let named = KEYS.iter().find(|(other, _)| *other == name);
+    let named = match named {
+        Some((_, key)) => *key,
+        None if name.chars().count() == 1 => NamedKey::Character,
+        None => NamedKey::Other,
+    };
+    match named {
+        NamedKey::Character | NamedKey::Space => (named, Str::new(&name), Str::new(&base)),
+        _ => (named, Str::new(""), Str::new("")),
+    }
+}
+
 /// A key went down. Those that only change others aren't given here.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_key(
@@ -609,28 +623,33 @@ extern "C" fn mos_page_key(
     repeated: bool,
     command: bool,
 ) -> bool {
-    let (name, base) = (taken_text(name, length), taken_text(base, base_length));
-    let named = KEYS.iter().find(|(other, _)| *other == name);
-    let named = match named {
-        Some((_, key)) => *key,
-        None if name.chars().count() == 1 => NamedKey::Character,
-        None => NamedKey::Other,
-    };
-    let (text, base) = match named {
-        NamedKey::Character | NamedKey::Space => (name, base),
-        _ => (String::new(), String::new()),
-    };
+    let (named, text, base) = key_of(taken_text(name, length), taken_text(base, base_length));
     input(Input::Key {
         time: page!(now()),
         key: Key {
             named,
-            text: Str::new(&text),
-            base: Str::new(&base),
+            text,
+            base,
             modifiers: modifiers(held),
             repeated,
             command,
         },
     })
+}
+
+/// A key was let go, with the names that it had when it went down.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_key_up(name: *mut u8, length: usize, base: *mut u8, base_length: usize) {
+    let (named, text, base) = key_of(taken_text(name, length), taken_text(base, base_length));
+    input(Input::KeyUp {
+        time: page!(now()),
+        key: Key {
+            named,
+            text,
+            base,
+            ..Key::default()
+        },
+    });
 }
 
 /// Text that was typed, by a key that nothing used or an input method.

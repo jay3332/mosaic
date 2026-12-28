@@ -533,7 +533,7 @@ A case with a payload is used like a function, one without like a constant: `Ste
 If no case of an enum has a payload, the enum also has `E.cases`, the `List<E>` of its cases in the order of their declarations, and each value has `name`, the name of its case as a `string`.
 Such an enum can't have a case or another member with the name `cases`.
 
-*Numbers.* Cases without a payload can have whole numbers: #box[`enum Message: uint8 { case hello = 1, case bye = 2 }`]. The type behind the name of the enum is that of the numbers, and without it they are of the type `int`. Such an enum has two members more:
+*Numbers.* Cases without a payload can have whole numbers: #box[`enum Message: uint8 { case hello = 1, case bye = 2 }`]. The type behind the name of the enum is that of the numbers, and without it they are of the type `int`. It is an integer type, a name for one, or a refinement type of one, which all numbers must fit. Such an enum has two members more:
 
 - `m.number` is the number of the case.
 - `E.from(n)` takes an `int64`, and gives the case with this number as an `E?`, or `none` if there is none.
@@ -568,6 +568,14 @@ Type arguments that are written are used. Otherwise they are inferred from the c
 
 *Flexible arguments.* These have no type of their own, or take on another easily: integer literals and arithmetic made only of them, also with operators on bits, `none`, `[]`, `[:]`, and implied members such as `.done`. An `if`, a `match`, a tuple and a collection are flexible if all their branches or items are.
 
+*Expressions without a type.* Some expressions have no type by themselves, so something else has to say it. They are flexible, too:
+
+- `none`, `[]`, `[:]`, and implied members;
+- a tuple with such a part, a list or set with only such items, a map with only such keys or only such values, and an `if` or `match` whose branches are all such expressions;
+- the call of a generic function, struct or case by its name, as in `Input(held: [.left])`, if its result has a type parameter that isn't written and that nothing in the call says. An argument says the type parameters in the type of its parameter if it has a type by itself. A lambda says those in its written types, and those of its result once everything that it takes is known. A default says nothing. What follows from a trait counts as said. A case without a payload, as in `Opt.nothing`, is like a call without arguments.
+
+What the type of its place says already doesn't count as missing: `.some(3)` has a type where an `Opt<A>` is expected, also if `A` is still unknown. So whether an expression has a type is known from how it is written, and from the heads of what it calls.
+
 *What follows from a trait.* Let $X$ be a type parameter with the bound $B#code("<")Q_1, …, Q_k#code(">")$, where $X$ is known. If the type of $X$ has the trait $B$ with exactly one list of type arguments $A_1, …, A_k$, then $Q_1 tilde.equiv A_1, …, Q_k tilde.equiv A_k$. What an unknown gets in this way replaces what arguments or $E$ said about it, because no other type has the bound, and the arguments for it are checked against the new type. Only a written type argument stays. This is repeated until nothing changes, at most once for each type parameter.
 
 #algorithm("Infer a call", takes: [a function with the type parameters $X_1 … X_n$, arguments, and perhaps an expected type $E$], gives: [types for $X_1 … X_n$ and the result type])[
@@ -579,7 +587,7 @@ Type arguments that are written are used. Otherwise they are inferred from the c
     + Otherwise find $e => A$. Unify $P$ and $A$. If $P$ is an optional and $A$ isn't, unify what is below the `?` instead. If $A$ is a refinement type and that fails, try its base.
   + For each $X$ with notes, $X$ is the join of the noted types (#sec("types-join")). Find what follows from traits.
   + If $E$ is known and the result type is one of the $X_i$, still unknown, then $X_i$ is what step 2 has left of $E$.
-  + Go through the flexible arguments in the same way as in step 3. An unknown $X$ gets the type that the argument has by itself, if it has one: `int` for a literal. Find what follows from traits.
+  + Go through the flexible arguments in the same way as in step 3, first through those that have a type by themselves. An unknown $X$ gets the type that the argument has by itself: `int` for a literal. Then take, again and again, the first of the others that has a type with what is known by now, and at the end those for which that never happens. Find what follows from traits.
   + Go through the lambdas from first to last. Every type of a parameter must be known by now, or written in the lambda. If the result type in $P$ is known, check the body against it. Otherwise find the type of the body (#sec("expressions-lambdas")) and unify. At the end, find what follows from traits.
   + If an unknown is left, or a check failed, the call is an error. Check the bounds.
   + The result is the result type with everything put in. It is converted to $E$ like any other type.
@@ -595,6 +603,18 @@ const d = [3, 1].fold([0], (sum, x) => sum.concat([x]))
 `a`: 2.5 gives `T` = `float`, and then the literal 1 is a `float`. `b`: the expected type gives `U` = `float`, and the `int` that the lambda returns is converted. `c`: the body of the lambda gives `U` = `int`. `d`: `[0]` is flexible, so `U` is found from it only after the others, `List<int>`.
 ```mosaic-part
 const e = [3, 1].fold([], (sum, x) => sum.concat([x]))       // error type.unknown
+```]
+
+#example[
+```mosaic
+struct Input<A: Equatable> { held: List<A> = [] }
+enum Move { case left, case right }
+func count<A: Equatable>(first: A, inputs: List<Input<A>>) -> int = inputs.count
+const n = count(Move.right, [Input(held: [.left]), Input()])
+```
+Nothing in `Input(held: [.left])` says what its `A` is, and nothing in `Input()`, so the list has no type by itself. It waits until `Move.right` has given `A` = `Move`, and is then checked against `List<Input<Move>>`.
+```mosaic-part
+const input = Input(held: [.left])                           // error type.unknown
 ```]
 
 #example[
@@ -618,7 +638,7 @@ For a function of a value, the type parameters of its type are known from the va
 Where several expressions make one value and no type is expected, their types are _joined_: branches of `if` and `match`, items of a collection, the `return`s of a lambda, and arguments for the same type parameter.
 
 #algorithm("Join", takes: [the types of expressions, from first to last], gives: [one type])[
-  + Leave out `never`, and set flexible expressions aside. If nothing is left, each flexible expression that has a type gives it.
+  + Leave out `never`, and set flexible expressions aside. If nothing is left, the first flexible expression that has a type by itself gives it.
   + If float literals such as `0.5` and `-1.5` are left, and at least one other expression, and all of the others are a `float32` or a `float32?`, set the literals aside as well.
   + If all types are the same, that is the join.
   + If they are the same after replacing refinement types by their bases, that is the join.
@@ -701,8 +721,8 @@ A type with type parameters, such as `Pair<A, B>`, has a trait of the first thre
 - a tuple with at least one part, and a struct with at least one field and none that is `private`: its parts or fields, in the order of the declaration, with nothing between them;
 - `T[n]` with an $n$ above 0, of such a type: its items in order.
 
-No other type has it, also no other refinement type, and no `extend` outside of the standard library can give it to one: that is the error #code-ref("trait.overlap"). `decode<T>(b, order: o)` gives `ok` with the value for which `encode` gives $b$, and an `error` if there is none. The numbers of the bytes of a NaN are the exception: all of them give NaN.
-#error-rule("binary.type")[A type without a fixed size in bytes is used where a type parameter needs `Binary`.]
+A type of which a value would take more than 2147483647 bytes doesn't have it. No other type has it either, also no other refinement type, and no `extend` outside of the standard library can give it to one: that is the error #code-ref("trait.overlap"). `decode<T>(b, order: o)` gives `ok` with the value for which `encode` gives $b$, and an `error` if there is none. The numbers of the bytes of a NaN are the exception: all of them give NaN.
+#error-rule("binary.type")[A type without a fixed size in bytes, or with one above 2147483647, is used where a type parameter needs `Binary`. That a type made from type parameters is too large may be reported where the program is built.]
 
 *JSON.* `json.encode(v)` gives this text, and `json.decode<T>(s)` reads it:
 
@@ -825,7 +845,7 @@ What is true for another reason, for example by a product of two variables or th
 `T[n]` is the refinement type `List<T> where self.count == n`, the same one wherever it is written with the same `T` and `n`. In `T[m][n]`, `m` lists have `n` items each.
 
 - `n` is written as a whole number from 0 to 2147483647. `T` mentions no type parameter.
-- For the question whether a condition follows, `count` of a list literal is the number of its items, `count` of `List.filled(k, x)` is `k`, and `count` of `xs.map(f)`, `xs.reversed()`, `xs.sorted()`, `xs.sorted(by: f)` and `xs.enumerated()` is `xs.count`.
+- For the question whether a condition follows, `count` of a list literal is the number of its items, `count` of `List.filled(k, x)` is `max(k, 0)`, and `count` of `xs.map(f)`, `xs.reversed()`, `xs.sorted()`, `xs.sorted(by: f)` and `xs.enumerated()` is `xs.count`.
 - In a place, `xs[i] = e`, `xs[i] += e` and changes of a part of `xs[i]` are allowed, and so is `xs.swap(i, j)`, although `xs` has a refinement type: they keep the count. This holds for `T[n]` itself, and not for a type that has another condition on top of it.
 
 #error-rule("type.fixed")[The number isn't a whole number in this range, or the type of the items mentions a type parameter.]
