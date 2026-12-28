@@ -397,8 +397,9 @@ component ManyRows {
     if wanted != none { focus.to("stand-in") }
   }
 
-  Box {
-    Column(lazy: true, on resize(size) => height = size.height) {
+  // What is in a row has no say in how wide it is, and no style has to ask for it.
+  Box(width: .fill) {
+    Column(lazy: true, width: .fill, on resize(size) => height = size.height) {
       for i in 0..<count key key(i) {
         OneOfMany(
           id: "line-${key(i)}",
@@ -449,7 +450,7 @@ component OneOfMany {
   watch wanted {
     if wanted { here() }
   }
-  Column { children }
+  Column(width: .fill) { children }
 }
 
 /// Pictures, files and other things side by side, as many in a row as there is room for.
@@ -2592,7 +2593,7 @@ test "where lines end on the left, a row follows a finger to the right" {
 
 component OneMail {
   state is_locked = false
-  Column(width: 400px) {
+  Column(width: 380px) {
     RowGroup {
       SwipeRow(
         "Invoice",
