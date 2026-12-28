@@ -509,6 +509,17 @@ const repository = {
   keywords: {
     patterns: [
       {
+        name: 'meta.annotation.mosaic',
+        begin: re`(@allow)(\()`,
+        beginCaptures: captures('keyword.other.annotation', 'punctuation.section.parens.begin'),
+        end: re`\)`,
+        endCaptures: { 0: { name: 'punctuation.section.parens.end.mosaic' } },
+        patterns: [
+          { include: '#comments' }, { include: '#strings' },
+          { match: re`[a-z_]+(?:\.[a-z_]+)*`, name: 'constant.other.warning.mosaic' },
+        ],
+      },
+      {
         match: re`${START}(on)[ \t]+(${NAME})(?=[ \t]*(?:\(|=>|\{))`,
         captures: captures('keyword.other.on', 'entity.name.function.event'),
       },

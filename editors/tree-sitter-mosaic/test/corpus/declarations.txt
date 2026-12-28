@@ -769,3 +769,44 @@ test """a""" { }
     (multiline_string
       (string_content))
     (block)))
+
+================================================================================
+Annotations
+================================================================================
+
+@allow(name.unused, "soon")
+export const a = 1
+
+component B {
+  @allow(call.unnamed, "clear") @allow(layout.overflow, "off the edge",)
+  Row()
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (annotation
+    (identifier)
+    (warning_name)
+    (string
+      (string_content)))
+  (const_declaration
+    (modifiers)
+    (identifier)
+    (integer))
+  (component_declaration
+    (type_identifier)
+    (component_body
+      (annotation
+        (identifier)
+        (warning_name)
+        (string
+          (string_content)))
+      (annotation
+        (identifier)
+        (warning_name)
+        (string
+          (string_content)))
+      (call_expression
+        (type_identifier)
+        (arguments)))))

@@ -70,6 +70,7 @@ export default function mosaic(hljs) {
     hljs.COMMENT(/\/\//, /$/),
     hljs.COMMENT(/\/\*/, /\*\//, { contains: ['self'] }),
     STRING,
+    { match: [/@allow(?=\()/, /\(\s*/, /[a-z_.]+/], scope: { 1: 'meta', 3: 'symbol' } },
     {
       match: [
         START + anyOf('app component draw enum explore gesture layout platform service struct template theme trait '

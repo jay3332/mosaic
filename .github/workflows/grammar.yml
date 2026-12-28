@@ -5,7 +5,7 @@ name: Grammar
 on:
   push:
     branches: [main, "claude/**", "local/**"]
-    paths: [editors/tree-sitter-mosaic/**, .github/workflows/grammar.yml]
+    paths: [editors/**, .github/workflows/grammar.yml]
   workflow_dispatch:
 
 concurrency:
@@ -35,7 +35,18 @@ jobs:
           name: grammar
           path: editors/tree-sitter-mosaic/src
           retention-days: 3
+      # What the build of the other editors writes too, as a patch.
+      - run: npm ci && npm run build && git add -N . && git diff --binary -- . > "$RUNNER_TEMP/editors.patch"
+        working-directory: editors
+      - uses: actions/upload-artifact@v4
+        with:
+          name: editors
+          path: ${{ runner.temp }}/editors.patch
+          retention-days: 3
       - run: npm test
+      - run: node --test "{textmate,sublime,highlightjs,prism,neovim}/**/*.test.mjs"
+        if: always()
+        working-directory: editors
       - name: The files in the repository are those of the grammar
         if: always()
         run: git diff --stat --exit-code -- src

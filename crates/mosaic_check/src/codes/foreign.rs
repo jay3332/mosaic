@@ -26,7 +26,7 @@ component Bar {
     error(
         "syntax.attribute",
         "There are no attributes",
-        "Words such as `state`, `property` and `consume` say what a member is, so nothing starts with `@` or `#[`.",
+        "Words such as `state`, `property` and `consume` say what a member is, so nothing starts with `#[`, and only `@allow(code, \"why\")` starts with `@`. It allows one warning in one place, and is written without spaces.",
         r#"
 component Counter {
   @State count = 0

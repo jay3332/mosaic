@@ -101,6 +101,16 @@ export default grammar({
     // Declarations and members come first. Statements are allowed too, so that snippets in documentation parse.
     source_file: $ => lines($, choice($.declaration, $.member, $.statement)),
 
+    /** `@allow(layout.overflow, "why")`, in front of what `lines` has. */
+    annotation: $ => seq(
+      '@',
+      field('name', alias(token.immediate('allow'), $.identifier)),
+      token.immediate('('),
+      commaSep(choice($.warning_name, $.string)),
+      ')',
+    ),
+    warning_name: _ => /[a-z_]+(\.[a-z_]+)*/,
+
     // Names
 
     identifier: _ => /[\p{XID_Start}_&&[^\p{Lu}]]\p{XID_Continue}*/,
@@ -923,11 +933,11 @@ export default grammar({
 /**
  * What stands on lines of its own or between `;`, also with `;` in front of it. The scanner's line break has no text, so
  * it can't be repeated.
- * @param {RuleOrLiteral} item
+ * @param {RuleOrLiteral} item What annotations can stand in front of.
  * @param {string[]} between What else can separate two of them.
  */
 function lines($, item, ...between) {
-  return repeat(choice(';', seq(item, optional(choice($._line_break, ...between)))));
+  return repeat(choice(';', seq(repeat($.annotation), item, optional(choice($._line_break, ...between)))));
 }
 
 /** @param {RuleOrLiteral} rule */

@@ -104,6 +104,9 @@
       inside: inString
     },
     char: { pattern: /'(?:\\(?:u\{[0-9a-fA-F]*\}|.)|[^'\\\n]+)'/, greedy: true, alias: 'string' },
+    annotation: { pattern: /@allow(?=\()/, alias: 'keyword' },
+    // The name of a warning, whose words are none of the language.
+    'warning-name': { pattern: /(@allow\(\s*)[a-z_.]+/, lookbehind: true, alias: 'symbol' },
     declaration: pattern(
       '(' + START + anyOf('app component draw enum explore gesture layout platform service struct template theme trait ' +
         'type') + '[ \\t]+)' + UPPER,
