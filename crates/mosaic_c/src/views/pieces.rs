@@ -107,11 +107,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         t
     }
 
-    /// Computes the `let`s of a block.
+    /// Computes the `let`s of a block, except those that are computed when something looks at them.
     pub(super) fn lets(&mut self, t: &mut Text<'v, 'c, 'p>, block: BlockId) {
         for cell in &self.plan.comp.blocks[block].lets {
             let (of, how) = (&self.plan.comp.cells[*cell], &self.plan.cells[*cell].how);
-            let (CellKind::Let(code), How::Let) = (&of.kind, how) else {
+            let (CellKind::Let(code), How::Let | How::Kept) = (&of.kind, how) else {
                 continue;
             };
             let bits = self.bits(&reads::of(self.views.cx.program, self.plan.id, &code.expr));
@@ -584,15 +584,16 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             Provides::Context(context, code) => {
                 t.need(Item::Context(context));
                 let get = self.views.get_context(self.plan, provide.pos);
+                let is_lazy = self.is_instance() && self.plan.gives.contains_key(&provide.pos);
                 let mut body = t.aside(1, |t| {
                     t.line(&format!("{field}.owner = f;"));
-                    if self.is_instance() {
+                    if is_lazy {
                         t.line(&format!("{field}.in = &self->inst;"));
                         t.line(&format!("{field}.get = {get};"));
                     }
                 });
-                if !self.is_instance() {
-                    // The value isn't there before the item is, so it is computed at once.
+                if !is_lazy {
+                    // The value isn't there before the item or the `let` is, so it is computed at once.
                     let site = self.site();
                     let bits =
                         self.bits(&reads::of(self.views.cx.program, self.plan.id, &code.expr));

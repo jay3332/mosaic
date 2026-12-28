@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{Code, CompId, Expr, ExprKind, FuncId, Program, ServiceId, TokenId};
 
-use super::plan::{LayerPiece, On, Piece, Plan, Provides, UsePiece};
+use super::plan::{How, LayerPiece, On, Piece, Plan, Provides, UsePiece};
 use super::reads::{self, Reads};
 use crate::context::Cx;
 use crate::maps::HashSet;
@@ -132,7 +132,7 @@ pub(crate) fn in_frame(
     each_piece(views, &mut |of| look(&of.reads(cx.program, plan.id)));
     for (cell, of) in plan.comp.cells.iter_enumerated() {
         if let mosaic_ir::CellKind::Let(value) = &of.kind
-            && frame > 0
+            && matches!(plan.cells[cell].how, How::Let | How::Kept)
             && plan.cells[cell].frame == frame
         {
             look(&reads::of(cx.program, plan.id, &value.expr));
