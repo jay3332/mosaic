@@ -32,7 +32,7 @@ func twice(vector: Vector) -> Vector = 2 * vector
 struct Money {
   cents: int
 
-  mutating func +(other: Money) -> Money = Money(cents + other.cents)
+  static func +(a: Money, b: Money) -> Money = Money(a.cents + b.cents)
 }
 "#,
         r#"
@@ -73,7 +73,7 @@ struct Money {
   cents: int
 
   func *(count: int) -> Money = Money(cents * count)
-  func *(share: float) -> Money = Money((cents.to_float() * share).round())
+  func *(share: float) -> Money = Money((float(cents) * share).round())
 }
 "#,
         r#"
@@ -81,7 +81,7 @@ struct Money {
   cents: int
 
   func *(count: int) -> Money = Money(cents * count)
-  func share(part: float) -> Money = Money((cents.to_float() * part).round())
+  func share(part: float) -> Money = Money((float(cents) * part).round())
 }
 "#,
     ),

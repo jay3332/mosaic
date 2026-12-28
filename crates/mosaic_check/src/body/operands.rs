@@ -90,7 +90,11 @@ impl<'a> Body<'_, 'a> {
             format!("{name}({inner})")
         };
         let is_text = x == TypeTable::STR || y == TypeTable::STR;
-        if is_text && op == Op::Add && below_x != TypeTable::ERROR {
+        // What a value that has no text can do says more.
+        let has_no_text = [x, y]
+            .into_iter()
+            .any(|ty| !self.c.is_describable(ty, &self.env) && self.has_signs(ty));
+        if is_text && op == Op::Add && below_x != TypeTable::ERROR && !has_no_text {
             let other = if x == TypeTable::STR { b } else { a };
             let value = self.c.text(other.span).to_string();
             diagnostic = diagnostic.note(format!(

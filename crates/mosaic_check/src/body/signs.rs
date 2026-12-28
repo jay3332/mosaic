@@ -213,6 +213,11 @@ impl<'a> Body<'_, 'a> {
 
     // Messages
 
+    /// Whether a type has any function for a sign.
+    pub(super) fn has_signs(&mut self, ty: TyId) -> bool {
+        !self.c.signs_shown(ty, &self.env).is_empty()
+    }
+
     /// Says which signs a type has, if it has any.
     pub(super) fn with_signs_of(&mut self, diagnostic: Diagnostic, ty: TyId) -> Diagnostic {
         let has = self.c.signs_shown(ty, &self.env);

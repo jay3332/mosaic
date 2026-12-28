@@ -11,6 +11,14 @@ pub const CODES: &[(&str, &str)] = &[
         "Types, components, traits, themes and templates are named in UpperCamelCase, everything else in snake_case.",
     ),
     (
+        "operator.shape",
+        "A function with a sign as its name belongs to a type. What stands before the sign is `self`, and what stands behind it is the only parameter: `func +(other: Money) -> Money`.",
+    ),
+    (
+        "operator.sign",
+        "A type can define `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^` and `!`. `+=` follows from `+`, `==` compares the parts, and `<` comes from `Comparable`.",
+    ),
+    (
         "syntax.argument",
         "Arguments and handlers stand between the parentheses of a view, `Row(gap: 8px, on click => f()) { … }`, as `name: value`.",
     ),

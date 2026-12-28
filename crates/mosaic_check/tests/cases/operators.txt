@@ -73,8 +73,7 @@ func h(x: Meters) -> Meters {
 >> type.operator 12:31 `-x`: a `Meters` has no negative, so `-` doesn't work on it
 >>   note: `Meters` has `a + b`, `a * float`, `a / Meters` and `a / Duration`
 >> type.operator 13:31 `x + " m"`: `+` doesn't work between a `Meters` and a `string`
->>   note: other values go into a text with an interpolation: `"…${x}"`
->>   fix (likely): use an interpolation: 13:31 `x + " m"` -> `"${x} m"`
+>>   note: `Meters` has `a + b`, `a * float`, `a / Meters` and `a / Duration`
 >> type.operator 14:32 `x + Meters(1)`: `+` doesn't work between a `Meters?` and a `Meters`
 >>   14:32 `x`: this can be `none`
 >>   note: `??` gives another value in that case, and `if let` tests it
@@ -416,6 +415,8 @@ struct Vector<T> {
 func a(x: Vector<float>) -> Vector<float> = 2 * x * x * 0.5
 func b<T>(x: Vector<T>, y: T) -> Vector<T> = x * y * x
 func c(x: Vector<float>, y: Vector<int>) -> Vector<float> = x * y
+>> type.operator 8:61 `x * y`: `*` doesn't work between a `Vector<float>` and a `Vector<int>`
+>>   note: `Vector<float>` has `a * float` and `a * b`
 
 ## a number with a condition
 type Count = int where self > 0
@@ -423,7 +424,7 @@ struct Money {
   cents: int64
   func *(count: int64) -> Money = Money(cents * count)
 }
-func a(x: Money, n: Count) -> Money = x * n + n * x
+func a(x: Money, n: Count) -> Money = n * x
 func b(x: Money, n: Count) -> Money = n * x * n
 
 ## a trait has code for a sign
@@ -450,6 +451,8 @@ extend Money: Sum {
   func +(other: Money) -> Money = other
   func -(other: Money) -> Money = other
 }
+>> trait.missing_function 5:8 `-`: the trait `Sum` has no function `-`
+>>   note: it has `+`; other members go into an `extend Money` without a trait
 
 ## signs of enums and structs beside each other
 struct Date {
@@ -460,3 +463,5 @@ struct Date {
 struct Days { count: int }
 func a(x: Date, y: Date) -> Date = x + (x - y)
 func b(x: Date, y: Days) -> Date = y + x
+>> type.operator 8:36 `y + x`: `+` doesn't work between a `Days` and a `Date`
+>>   note: `Date` has `a + Days` and `a - Date`
