@@ -102,7 +102,9 @@ func way_of(input: Input<Move>, player: Point) -> Direction? {
   }
 }
 
-extend World: Playable<Move> {
+extend World: Playable {
+  type Action = Move
+
   mutating func step(input: Input<Move>) {
     sliding = max(sliding - 1, 0)
     if input.presses(.back) {

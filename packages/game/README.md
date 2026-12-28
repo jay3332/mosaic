@@ -11,7 +11,9 @@ enum Move { case left, case right, case fire }
 
 struct World { ship: Point = Point(160px, 160px), shots: int = 0 }
 
-extend World: Playable<Move> {
+extend World: Playable {
+  type Action = Move
+
   /// Always the same 1/60 s.
   mutating func step(input: Input<Move>) {
     ship.x += 2px * input.way(.left, .right)
@@ -37,7 +39,7 @@ component Match {
   }
 }
 
-test "a shot counts" { expect play(World(), [Input(pressed: [Move.fire])]).shots == 1 }
+test "a shot counts" { expect play(World(), [Input(pressed: [.fire])]).shots == 1 }
 ```
 
 In `mosaic.toml` it is a folder for now: `game = { path = "…/packages/game" }`.
@@ -54,7 +56,7 @@ In `mosaic.toml` it is a folder for now: `game = { path = "…/packages/game" }`
 | `game.rules` | `breaks` plays by chance until a rule is broken, and shortens the inputs that did it. `shortest` finds the shortest way to an end |
 
 - **Steps.** `Game` makes as many as fit into the time that has passed. After a pause it makes up for five, and the rest of the time is lost.
-- **Actions have names**, those of an enum of the game. `held` and `pressed` are kept apart: a key that is let go before the next step still counts once.
+- **Actions have names**, those of an enum of the game. `held` and `pressed` are kept apart: a key that is let go before the next step still counts once. A key counts until it is let go, or until the game doesn't get keys any more.
 - **The same inputs give the same end**, if chance comes from a `Random` in the world and nothing in it asks for the time.
 - **`before` can have fewer things or others.** So don't take a thing from it by its position. A thing that goes on evenly was at `at - speed * (1.0 - part)`, and needs no `before`.
 - `breaks` doesn't prove anything. `none` means that nothing was found.
@@ -71,8 +73,7 @@ In `mosaic.toml` it is a folder for now: `game = { path = "…/packages/game" }`
 
 ## What is missing
 
-- **Keys that are let go.** Mosaic doesn't tell yet ([additions, 14](../../docs/design/additions.md#14-is-anybody-looking-and-keys-that-are-let-go)). A key counts as held until it hasn't come again for a while: 600 ms after it was pressed, and 150 ms once it repeats. Whoever taps an arrow runs for 600 ms. And only the key that was pressed last repeats, so the others end together with it. With `on key_up`, only the inside of `Game` changes. Fingers on a `TouchButton` don't have this problem.
-- Pictures out of a sheet, sound, gamepads, particles and a camera of their own: later steps of the design.
+- Help with sheets of pictures, sound, gamepads, particles and a camera of its own: later steps of the design. `canvas.sprites` paints parts of a sheet today.
 - What touches what is asked one by one. That is enough for some hundred pairs in a step, and not for 5,000 things that all meet each other.
 
 ## How long a step takes

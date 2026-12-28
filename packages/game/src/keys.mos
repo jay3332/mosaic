@@ -54,15 +54,7 @@ export func rebound<A: Hashable>(
 struct Hold<A> {
   action: A
   by: Holder
-  /// When its key was last heard of.
-  heard: Instant
-  repeats: bool = false
 }
-
-/// Nothing tells when a key is let go. A key that is held is sent again and again, and so it counts as held until nothing has come for a while:
-/// longer before the first repetition, for which systems wait up to half a second and more.
-const first_wait = 600ms
-const next_wait = 150ms
 
 /// What is held at the moment, and what was pressed since the last step.
 export struct Hands<A: Equatable> {
@@ -71,18 +63,11 @@ export struct Hands<A: Equatable> {
   private taps: List<Point> = []
   pointer: Point? = none
 
-  /// A key or a finger goes down, or a key is sent again.
-  mutating func press(action: A, by: Holder, at: Instant, repeated: bool) {
-    if let i = holds.find_index(h => h.by == by) {
-      if repeated {
-        holds[i].heard = at
-        holds[i].repeats = true
-        return
-      }
-      let _ = holds.remove(at: i)
-    }
-    holds.push(Hold(action: action, by: by, heard: at, repeats: repeated))
-    if !repeated { pressed.push(action) }
+  /// A key or a finger goes down.
+  mutating func press(action: A, by: Holder) {
+    let_go(by)
+    holds.push(Hold(action: action, by: by))
+    pressed.push(action)
   }
   mutating func let_go(by: Holder) { holds.remove_where(h => h.by == by) }
   mutating func let_go_all() { self = Hands(pointer: pointer) }
@@ -91,14 +76,8 @@ export struct Hands<A: Equatable> {
     pointer = at
   }
 
-  /// The input for a step at this moment. What was pressed is in one step only.
-  mutating func take(now: Instant) -> Input<A> {
-    // Only the key that was pressed last is sent again. So the others are held for as long as this one is.
-    if let last = holds.find_last(h => h.by is .key) {
-      if now.since(last.heard) > if last.repeats { next_wait } else { first_wait } {
-        holds.remove_where(h => h.by is .key)
-      }
-    }
+  /// The input for the next step. What was pressed is in one step only, also if it was let go already.
+  mutating func take() -> Input<A> {
     let input = Input(held: holds.map(h => h.action), pressed: pressed, taps: taps, pointer: pointer)
     pressed = []
     taps = []

@@ -31,7 +31,9 @@ struct World {
   }
 }
 
-extend World: Playable<Move> {
+extend World: Playable {
+  type Action = Move
+
   mutating func step(input: Input<Move>) {
     for i in things.indices {
       let thing = things[i]

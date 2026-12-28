@@ -177,11 +177,8 @@ test "who falls three times sees how far it went" {
   let clock = TestClock()
   let view = render Start() with { clock }
   view.find(.button, "Level 1").click()
-  for _ in 1..60 {
-    // The arrow is sent once, and counts for 600 ms.
-    view.press(.right)
-    clock.advance(500ms)
-  }
+  view.hold(.right)
+  clock.advance(30s)
   expect view.has(.dialog, "No lives left")
   view.find(.button, "Try again").click()
   expect view.text.contains("3 lives")

@@ -1,0 +1,189 @@
+//! __title__, a game: stars fall, and a basket catches them. The arrow keys move it, and so does a finger or the mouse.
+//!
+//! The world is one value. It goes on in steps of the same length, and is painted after them. So a test can play it without a screen.
+
+app __Name__ {
+  title = "__title__"
+  window Main(width: 480px, height: 680px, min_width: 280px, min_height: 360px) { Start() }
+}
+
+/// The part of the world that can be seen.
+const area = Size(320px, 400px)
+const basket_width = 56px
+/// So many may fall down.
+const lives = 3
+
+struct Star {
+  at: Point
+  /// How far it falls in a step.
+  speed: px
+}
+
+struct World {
+  /// The middle of the basket.
+  basket: px = area.width / 2
+  stars: List<Star> = []
+  caught: int = 0
+  missed: int = 0
+  /// Steps until the next star comes.
+  wait: int = 0
+  /// Where the stars come. The same seed gives the same game.
+  random: Random = Random(seed: 1)
+
+  computed is_over: bool = missed >= lives
+
+  /// Goes on by 1/60 s. `way` is -1 for the left, 1 for the right, and `goal` is where a finger is.
+  mutating func step(way: float, goal: px?) {
+    if is_over { return }
+    let aim = goal ?? basket + 5px * way
+    basket = aim.clamp(basket - 8px, basket + 8px).clamp(basket_width / 2, area.width - basket_width / 2)
+    wait -= 1
+    if wait < 0 {
+      let x = 12px + (area.width - 24px) * random.float()
+      stars.push(Star(at: Point(x, -8px), speed: 1.5px + 0.05px * float(caught)))
+      // They come faster and faster.
+      wait = max(70 - caught, 25)
+    }
+    var left: List<Star> = []
+    for star in stars {
+      let next = Star(at: star.at + Point(0px, star.speed), speed: star.speed)
+      if next.at.y > area.height {
+        missed += 1
+      } else if next.at.y > area.height - 24px && (next.at.x - basket).abs() < basket_width / 2 + 6px {
+        caught += 1
+      } else {
+        left.push(next)
+      }
+    }
+    stars = left
+  }
+}
+
+/// How large the world is painted in a place, so that all of it is seen.
+func scale_in(size: Size) -> float = min(size.width / area.width, size.height / area.height)
+func left_of(size: Size) -> px = (size.width - area.width * scale_in(size)) / 2
+
+draw Sky(world: World) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.translate(Point(left_of(size), 0px))
+    canvas.scale(scale_in(size))
+    canvas.fill_rect(Rect(0px, 0px, area.width, area.height), paint: color.surface_raised, radius: 8px)
+    for star in world.stars {
+      canvas.fill_circle(star.at, radius: 6px, paint: color.warning)
+    }
+    let basket = Rect(world.basket - basket_width / 2, area.height - 20px, basket_width, 12px)
+    canvas.fill_rect(basket, paint: color.accent, radius: 6px)
+  }
+}
+
+/// One game, until too many stars have fallen down.
+component Game {
+  property world: World
+  property paused: bool
+  event change(world: World)
+  consume clock
+  state held: Set<NamedKey> = []
+  state finger: px? = none
+  /// Time that has passed and isn't a whole step yet.
+  state owed: Duration = 0s
+
+  mount {
+    while true { go_on(await clock.frame()) }
+  }
+
+  func go_on(time: Duration) {
+    // After a long pause, the rest of the time is lost.
+    owed = min(owed + time, 100ms)
+    let way = (if held.contains(.right) { 1.0 } else { 0.0 }) - (if held.contains(.left) { 1.0 } else { 0.0 })
+    var next = world
+    while owed >= 1s / 60 {
+      owed -= 1s / 60
+      if !paused { next.step(way, goal: finger) }
+    }
+    change(next)
+  }
+
+  Box(
+    label: "Sky",
+    focusable: true,
+    autofocus: true,
+    fill: true,
+    width: .fill,
+    on key(k) {
+      if k.named != .left && k.named != .right { return false }
+      held.insert(k.named)
+      return true
+    },
+    on key_up(k) => held.remove(k.named),
+    on pointer_move(p) => finger = (p.position.x - left_of(p.view_size)) / scale_in(p.view_size),
+    on pointer_down(p) => finger = (p.position.x - left_of(p.view_size)) / scale_in(p.view_size),
+    on hover(inside) => if !inside { finger = none },
+  ) { Sky(world: world, size: 100%, label: .decorative) }
+}
+
+export component Start {
+  consume random
+  state world = World()
+  state best = 0
+  state paused = false
+  watch world.is_over {
+    if world.is_over { best = max(best, world.caught) }
+  }
+
+  Column(width: .fill, height: .fill, background: color.surface_sunken, pad: space.lg, gap: space.md) {
+    Row(gap: space.lg, width: .fill) {
+      Text("Stars: ${world.caught}", font: font.heading.numeric)
+      Text("Lives: ${max(lives - world.missed, 0)}", color: color.text_muted, fill: true)
+      IconButton(
+        icon: if paused { .play } else { .pause },
+        label: if paused { "Go on" } else { "Pause" },
+        disabled: world.is_over,
+        on click => paused = !paused,
+      )
+    }
+    if world.is_over {
+      EmptyState(title: "You caught ${world.caught}", text: "Your best is $best.") {
+        Button(
+          use Primary,
+          autofocus: true,
+          on click => world = World(random: Random(seed: random.int(1, 1_000_000))),
+        ) { "Play again" }
+      }
+    } else {
+      Game(world: bind world, paused: paused)
+    }
+  }
+}
+
+test "a star over the basket is caught, and others are missed" {
+  var world = World(
+    stars: [Star(at: Point(160px, 300px), speed: 4px), Star(at: Point(20px, 300px), speed: 4px)],
+    wait: 1000,
+  )
+  for _ in 1..60 { world.step(0.0, goal: none) }
+  expect world.caught == 1 && world.missed == 1
+}
+
+test "the arrow keys move the basket until they are let go" {
+  let clock = TestClock()
+  let view = render Game(world: World(wait: 1000), paused: false) with { clock }
+  view.hold(.right)
+  clock.advance(100ms)
+  view.release(.right)
+  let .change(moved) = view.events.last else { panic("the world stood still") }
+  expect moved.basket > area.width / 2
+}
+
+test "it ends, and begins again" {
+  let clock = TestClock()
+  let view = render Start() with { clock }
+  view.find(.button, "Pause").click()
+  clock.advance(30s)
+  expect view.text.contains("Lives: 3")
+  view.find(.button, "Go on").click()
+  view.hold(.left)
+  clock.advance(60s)
+  expect view.text.contains("You caught")
+  view.find(.button, "Play again").click()
+  expect view.text.contains("Stars: 0")
+}

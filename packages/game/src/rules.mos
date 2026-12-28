@@ -12,14 +12,14 @@ import game.{Input, Playable, play}
 ///   expect breaks(World(), actions: Move.cases, holds: world => world.health >= 0) == none
 /// }
 /// ```
-export func breaks<W: Playable<A>, A: Equatable>(
+export func breaks<W: Playable>(
   world: W,
-  actions: List<A>,
+  actions: List<W.Action>,
   holds: (W) -> bool,
   games: int = 20,
   steps: int = 600,
   seed: int = 1,
-) -> List<Input<A>>? {
+) -> List<Input<W.Action>>? {
   var random = Random(seed: seed)
   for _ in 1..games {
     let inputs = by_chance(actions, steps, &random)
@@ -50,11 +50,7 @@ func chosen<A: Equatable>(actions: List<A>, mutating random: Random) -> List<A> 
 }
 
 /// After how many of the inputs the rule is broken for the first time. 0 is the world as it is.
-func broken_after<W: Playable<A>, A: Equatable>(
-  world: W,
-  inputs: List<Input<A>>,
-  holds: (W) -> bool,
-) -> int? {
+func broken_after<W: Playable>(world: W, inputs: List<Input<W.Action>>, holds: (W) -> bool) -> int? {
   var now = world
   if !holds(now) { return 0 }
   for (i, input) in inputs.enumerated() {
@@ -65,11 +61,11 @@ func broken_after<W: Playable<A>, A: Equatable>(
 }
 
 /// Leaves out ever smaller parts, as long as the rest breaks the rule too.
-func shortened<W: Playable<A>, A: Equatable>(
+func shortened<W: Playable>(
   world: W,
-  inputs: List<Input<A>>,
+  inputs: List<Input<W.Action>>,
   holds: (W) -> bool,
-) -> List<Input<A>> {
+) -> List<Input<W.Action>> {
   var best = inputs
   var size = best.count / 2
   while size > 0 {
@@ -97,18 +93,17 @@ func shortened<W: Playable<A>, A: Equatable>(
 /// ```mosaic
 /// test "the first level can be won" {
 ///   let choices = Move.cases.map(m => [Input(pressed: [m])])
-///   let itself: (World) -> World? = world => world
-///   expect shortest(level(1), choices, alike: itself, goal: world => world.is_won) != none
+///   expect shortest(level(1), choices, alike: world => world, goal: world => world.is_won) != none
 /// }
 /// ```
-export func shortest<W: Playable<A>, A: Equatable, K: Hashable>(
+export func shortest<W: Playable, K: Hashable>(
   world: W,
-  choices: List<List<Input<A>>>,
+  choices: List<List<Input<W.Action>>>,
   alike: (W) -> K?,
   goal: (W) -> bool,
   most: int = 200,
   limit: int = 100_000,
-) -> List<Input<A>>? {
+) -> List<Input<W.Action>>? {
   if goal(world) { return [] }
   // Each world that was found, with the place of the one from which it was reached, and by which choice.
   var found = [Found(world: world, from: 0, choice: 0)]

@@ -119,7 +119,9 @@ func move_on(mutating things: List<Thing>) {
   things.remove_where(t => !touches(t.shape, area.inset(-20px)))
 }
 
-extend World: Playable<Move> {
+extend World: Playable {
+  type Action = Move
+
   mutating func step(input: Input<Move>) {
     if is_over { return }
     time += 1

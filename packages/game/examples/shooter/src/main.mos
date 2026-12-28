@@ -160,7 +160,7 @@ component ChooseKeys {
   event close()
   state waits_for: Move? = none
 
-  Dialog(title: "Keys", on close => close()) {
+  Dialog(title: "Keys", on close) {
     Column(
       gap: space.sm,
       on key(k) {

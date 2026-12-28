@@ -18,7 +18,9 @@ struct Line {
   taps: List<Point> = []
 }
 
-extend Line: Playable<Move> {
+extend Line: Playable {
+  type Action = Move
+
   mutating func step(input: Input<Move>) {
     x = max(x + input.way(.left, .right).round(), 0)
     if input.presses(.jump) { jumps += 1 }
@@ -117,15 +119,21 @@ test "nothing goes on while it is paused" {
   expect !view.text.contains(" 0 steps")
 }
 
-test "a key does something, also one that is let go at once" {
+test "a key counts until it is let go, and at least once" {
   let clock = TestClock()
   let view = render Table() with { clock }
   view.press(.space)
   view.press(.right)
   clock.advance(5s)
-  expect view.text.contains("1 jumps")
-  // Nothing says when it is let go, so it counts for 600 ms.
-  expect view.text.contains("x 35")
+  expect view.text.contains("x 1, 1 jumps")
+  view.hold(.right)
+  clock.advance(1s)
+  // Another key changes nothing about the first one.
+  view.press(.space)
+  clock.advance(1s)
+  view.release(.right)
+  clock.advance(1s)
+  expect view.text.contains("x 121, 2 jumps")
 }
 
 test "a letter works as a key" {
@@ -133,7 +141,7 @@ test "a letter works as a key" {
   let view = render Table() with { clock }
   view.type("d")
   clock.advance(5s)
-  expect view.text.contains("x 35")
+  expect view.text.contains("x 1,")
 }
 
 test "keys of the system stay with the system" {
@@ -152,31 +160,29 @@ test "players choose their keys" {
   expect json.decode<Map<Move, List<Trigger>>>(json.encode(keys)) == .ok(keys)
 }
 
-test "a key that is sent again stays held" {
+test "a key is held until it is let go" {
   var hands: Hands<Move> = Hands()
-  let at = Instant(0.0)
-  hands.press(.right, by: .key(.key(.right)), at: at, repeated: false)
-  expect hands.take(at) == Input(held: [Move.right], pressed: [.right])
-  expect hands.take(at.plus(500ms)) == Input(held: [Move.right])
-  hands.press(.right, by: .key(.key(.right)), at: at.plus(500ms), repeated: true)
-  expect hands.take(at.plus(640ms)).held == [.right]
-  // Another key stops the repetition of the first one, which is held as long as the other.
-  hands.press(.jump, by: .key(.key(.space)), at: at.plus(645ms), repeated: false)
-  expect hands.take(at.plus(1200ms)) == Input(held: [Move.right, .jump], pressed: [.jump])
-  expect hands.take(at.plus(1300ms)) == Input<Move>()
+  hands.press(.right, by: .key(.key(.right)))
+  expect hands.take() == Input(held: [.right], pressed: [.right])
+  expect hands.take() == Input(held: [.right])
+  hands.press(.jump, by: .key(.key(.space)))
+  expect hands.take() == Input(held: [.right, .jump], pressed: [.jump])
+  hands.let_go(.key(.key(.right)))
+  expect hands.take() == Input(held: [.jump])
+  hands.let_go_all()
+  expect hands.take() == Input()
 }
 
 test "a finger holds until it is gone" {
   var hands: Hands<Move> = Hands()
-  let at = Instant(0.0)
-  hands.press(.left, by: .finger(1), at: at, repeated: false)
-  hands.press(.jump, by: .finger(2), at: at, repeated: false)
+  hands.press(.left, by: .finger(1))
+  hands.press(.jump, by: .finger(2))
   hands.let_go(.finger(2))
   // It was too short for a step, and counts all the same.
-  expect hands.take(at) == Input(held: [Move.left], pressed: [.left, .jump])
-  expect hands.take(at.plus(10s)) == Input(held: [Move.left])
+  expect hands.take() == Input(held: [.left], pressed: [.left, .jump])
+  expect hands.take() == Input(held: [.left])
   hands.let_go(.finger(1))
-  expect hands.take(at.plus(10s)) == Input<Move>()
+  expect hands.take() == Input()
 }
 
 test "fingers have buttons" {
@@ -201,13 +207,14 @@ test "a tap is where the world is" {
 test "a replay gives the same end" {
   let clock = TestClock()
   let view = render Table() with { clock }
-  view.press(.right)
+  view.hold(.right)
   clock.advance(300ms)
   view.press(.space)
   clock.advance(300ms)
-  view.press(.left)
+  view.release(.right)
+  view.hold(.left)
   clock.advance(150ms)
-  view.press(.right)
+  view.release(.left)
   clock.advance(1750ms)
   view.find(.button, "Stop").click()
   let .over(world, record) = view.events.last else { panic("nothing came") }
@@ -249,12 +256,12 @@ test "a rule that doesn't hold is found, with few inputs" {
 
 test "the shortest way is found" {
   let choices = Move.cases.map(m => [Input(pressed: [m])])
-  let itself: (Line) -> Line? = line => line
-  let way = shortest(Line(x: 2), choices, alike: itself, goal: line => line.x == 0 && line.jumps == 1) ?? []
+  let way =
+    shortest(Line(x: 2), choices, alike: line => line, goal: line => line.x == 0 && line.jumps == 1) ?? []
   expect way.count == 3
   expect play(Line(x: 2), way) == Line(x: 0, jumps: 1)
   // To the left there is nothing new.
-  expect shortest(Line(), choices.take(1), alike: itself, goal: line => line.x > 0) == none
+  expect shortest(Line(), choices.take(1), alike: line => line, goal: line => line.x > 0) == none
   // Not through a place that is ruled out.
   expect shortest(
     Line(),

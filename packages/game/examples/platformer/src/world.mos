@@ -120,7 +120,9 @@ func hero_at_start(map: Tiles) -> Hero {
   return Hero(Rect(start.x + 3px, start.y, 10px, 16px))
 }
 
-extend World: Playable<Move> {
+extend World: Playable {
+  type Action = Move
+
   mutating func step(input: Input<Move>) {
     if stage != .running { return }
     time += 1

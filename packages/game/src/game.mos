@@ -5,20 +5,23 @@ import keys.{Hands, Trigger, pressed_by}
 import replay.{Replay}
 import std.tasks.{until}
 
-/// What a [Game] can show. `A` names what a player can do, mostly an enum: `enum Move { case left, case right, case jump }`.
+/// What a [Game] can show.
 ///
 /// ```mosaic
-/// extend World: Playable<Move> {
+/// extend World: Playable {
+///   type Action = Move
 ///   mutating func step(input: Input<Move>) { ship.x += 2px * input.way(.left, .right) }
 ///   func draw(canvas: Canvas, before: World, part: float) {
 ///     canvas.fill_circle(mixed(before.ship, ship, part), radius: 6px, paint: color.accent)
 ///   }
 /// }
 /// ```
-export trait Playable<A: Equatable> {
+export trait Playable {
+  /// What a player can do, mostly an enum: `enum Move { case left, case right, case jump }`.
+  type Action: Hashable
   /// Moves the world on. A step is always as long as any other: 1/60 s, unless the [Game] says something else. Chance comes from a
   /// [Random] in the world, so that the same inputs always give the same end.
-  mutating func step(input: Input<A>)
+  mutating func step(input: Input<Action>)
   /// Paints the world. `before` is the world one step earlier, and `part` says how far the picture is on the way from there to this one,
   /// from 0 to 1. `before` can have fewer things or others, so don't take a thing from it by its position in a list.
   func draw(canvas: Canvas, before: Self, part: float)
@@ -51,7 +54,7 @@ export struct Input<A: Equatable> {
 /// ```mosaic
 /// test "a shot counts" { expect play(World(), [Input(pressed: [.fire])]).score == 1 }
 /// ```
-export func play<W: Playable<A>, A: Equatable>(world: W, inputs: List<Input<A>>) -> W {
+export func play<W: Playable>(world: W, inputs: List<Input<W.Action>>) -> W {
   var now = world
   for input in inputs { now.step(input) }
   return now
@@ -99,7 +102,7 @@ const most_steps = 5
 ///   }
 /// }
 /// ```
-export component Game<W: Playable<A>, A: Hashable> {
+export component Game<W: Playable> {
   /// The world. It begins as this says, and `bind` keeps what becomes of it. For another game, show another `Game`: with an `if`, or in
   /// `for id in [round] key id { … }`.
   property world: W
@@ -107,21 +110,21 @@ export component Game<W: Playable<A>, A: Hashable> {
   /// it, a `px` of the world is one of the screen.
   property area: Size? = none
   /// Which keys do what. Players can change them, if this is a state.
-  property keys: Map<A, List<Trigger>> = [:]
+  property keys: Map<W.Action, List<Trigger>> = [:]
   /// Buttons for fingers, from start to end. They appear with the first touch, or if nothing can hover.
-  property buttons: List<TouchButton<A>> = []
+  property buttons: List<TouchButton<W.Action>> = []
   /// How many steps there are in a second.
   property steps: int = 60
   /// Stands still, for as long as a menu is open.
   property paused: bool = false
   /// Plays this instead of listening to the player.
-  property replay: Replay<A>? = none
+  property replay: Replay<W.Action>? = none
   /// Its name for screen readers.
   property label: Words = "Game"
   /// The world has changed. This comes at most once for each picture.
   event change(world: W)
   /// The inputs of the steps that were just made, for [Replay.add].
-  event played?(inputs: List<Input<A>>)
+  event played?(inputs: List<Input<W.Action>>)
   /// The `replay` is over.
   event replayed?()
 
@@ -131,7 +134,7 @@ export component Game<W: Playable<A>, A: Hashable> {
   state before: W = world
   /// Time that has passed and isn't a whole step yet.
   state owed: Duration = 0s
-  state hands: Hands<A> = Hands()
+  state hands: Hands<W.Action> = Hands()
   /// How many inputs of the `replay` were used.
   state used: int = 0
   state is_touched: bool = false
@@ -140,7 +143,7 @@ export component Game<W: Playable<A>, A: Hashable> {
   computed length: Duration = 1s / float(max(replay?.steps ?? steps, 1))
   /// Whether somebody plays at the moment.
   computed is_open: bool = !paused && replay == none
-  computed script: List<Input<A>> = if let r = replay { r.inputs() } else { [] }
+  computed script: List<Input<W.Action>> = if let r = replay { r.inputs() } else { [] }
 
   mount {
     while true {
@@ -159,16 +162,11 @@ export component Game<W: Playable<A>, A: Hashable> {
     owed = owed + time - length * float(due)
     if due < 1 { return }
     var now = world
-    var made: List<Input<A>> = []
+    var made: List<Input<W.Action>> = []
     let count = min(due, most_steps)
     for i in 1..count {
-      let input = if replay == none {
-        hands.take(clock.now())
-      } else if used < script.count {
-        script[used]
-      } else {
-        break
-      }
+      let input =
+        if replay == none { hands.take() } else if used < script.count { script[used] } else { break }
       if replay != none { used += 1 }
       made.push(input)
       // Only the last one is ever shown, and each that is kept costs a copy.
@@ -194,12 +192,10 @@ export component Game<W: Playable<A>, A: Hashable> {
     clip: true,
     on key(k) {
       let action = pressed_by(k, keys) else { return false }
-      if is_open {
-        hands.press(action, by: .key(Trigger.of(k)), at: clock.now(), repeated: k.repeated)
-      }
+      if is_open && !k.repeated { hands.press(action, by: .key(Trigger.of(k))) }
       return is_open
     },
-    on blur => hands.let_go_all(),
+    on key_up(k) => hands.let_go(.key(Trigger.of(k))),
   ) {
     Stage(
       paints: canvas => world.draw(canvas, before: before, part: owed / length),
@@ -221,8 +217,7 @@ export component Game<W: Playable<A>, A: Hashable> {
           HoldButton(
             icon: button.icon,
             label: button.label,
-            on hold(finger) =>
-              hands.press(button.action, by: .finger(finger), at: clock.now(), repeated: false),
+            on hold(finger) => hands.press(button.action, by: .finger(finger)),
             on let_go(finger) => hands.let_go(.finger(finger)),
           )
         }
