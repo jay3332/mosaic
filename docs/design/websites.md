@@ -19,7 +19,7 @@ How a program in Mosaic becomes a web site: many pages, each of them a file that
 | [Links](#10-links-are-checked) | A link that leads nowhere is an error of the build |
 | [Markdown](#11-markdown) | `Markdown(post.text)`, with components of one's own in the text |
 
-[Five programs](#five-programs) · [1 Pages](#1-pages) · [2 Files](#2-files-that-a-program-writes) · [3 Contents](#3-contents) · [4 The head](#4-what-a-page-says-about-itself) · [5 Addresses](#5-where-the-site-is) · [6 HTML](#6-what-is-in-the-html) · [7 Scrolling](#7-the-scroll-of-the-page) · [8 Script](#8-what-needs-a-script) · [9 Page to page](#9-from-page-to-page) · [10 Links](#10-links-are-checked) · [11 Markdown](#11-markdown) · [12 Code in colors](#12-code-in-colors) · [13 Languages](#13-languages) · [14 Other targets](#14-other-targets) · [15 Inside](#15-inside) · [16 Proving](#16-proving) · [17 Messages](#17-messages) · [18 Tests](#18-tests) · [19 Today's generator](#19-what-takes-the-place-of-todays-generator) · [20 What waits](#20-what-waits) · [21 Order](#21-in-which-order) · [22 Decisions](#22-decisions-to-look-at)
+[Five programs](#five-programs) · [1 Pages](#1-pages) · [2 Files](#2-files-that-a-program-writes) · [3 Contents](#3-contents) · [4 The head](#4-what-a-page-says-about-itself) · [5 Addresses](#5-where-the-site-is) · [6 HTML](#6-what-is-in-the-html) · [7 Scrolling](#7-the-scroll-of-the-page) · [8 Script](#8-what-needs-a-script) · [9 Page to page](#9-from-page-to-page) · [10 Links](#10-links-are-checked) · [11 Markdown](#11-markdown) · [12 Code in colors](#12-code-in-colors) · [13 Languages](#13-languages) · [14 Other targets](#14-other-targets) · [15 Inside](#15-inside) · [16 Proving](#16-proving) · [17 Messages](#17-messages) · [18 Tests](#18-tests) · [19 Today's generator](#19-what-takes-the-place-of-todays-generator) · [20 What waits](#20-what-waits) · [21 Order](#21-in-which-order) · [22 Decisions](#22-decisions-to-look-at) · [23 What is built](#23-what-is-built-and-what-is-different)
 
 ## Five programs
 
@@ -1413,7 +1413,7 @@ Old addresses like `/guide/state` lead on to `/guide/state/` by themselves on Gi
 
 ## 21 In which order
 
-Each step leaves everything working. Small is under 500 lines with tests, medium up to 1,500, large more. Steps 1 to 4 and 7 are built, and a part of step 8. Where [section 23](#23-what-is-built-and-what-is-different) says something else than the table, it counts.
+Each step leaves everything working. Small is under 500 lines with tests, medium up to 1,500, large more. Steps 1 to 4 and 7 are built, and a part of step 8. Steps 5 and 6 [wait](#steps-5-and-6-wait). Where [section 23](#23-what-is-built-and-what-is-different) says something else than the table, it counts.
 
 | Step | What | Crates and folders | Size | Needs |
 | --- | --- | --- | --- | --- |
@@ -1421,8 +1421,8 @@ Each step leaves everything working. Small is under 500 lines with tests, medium
 | 2 | Built: **Routes**: `for` around them, files, `Redirect`, `site`, places in all targets, `http.get("/…")` | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_abi`, `mosaic_c`, `mosaic_rt`, `mosaic_js`, `mosaic_tools`, `std`, `editors` | medium | 1 |
 | 3 | Built: **`page(…)`**, and `window.set_title` goes | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_js`, `mosaic_c`, six examples | small | |
 | 4 | Built: **Wishes of the router** | `std/core/services.mos`, tests | small | |
-| 5 | **Scroll of the page**: which one it is, the places when going back, the bars that stay | `mosaic_ir` (which one), `mosaic_js` (`css`), `mosaic_interp`, `mosaic_rt`, `docs/design/css-mapping.md`, `tests/css` | medium | |
-| 6 | **The library without `layout`** in `Bar`, `Disclosure` and lists, `pad` below 0 | `mosaic_layout`, `mosaic_js` (`css`), `mosaic_solver`, `std/ui` | small | |
+| 5 | Waits: **Scroll of the page**: which one it is, the places when going back, the bars that stay | `mosaic_ir` (which one), `mosaic_js` (`css`), `mosaic_interp`, `mosaic_rt`, `docs/design/css-mapping.md`, `tests/css` | medium | |
+| 6 | Waits: **The library without `layout`** in `Bar`, `Disclosure` and lists, `pad` below 0 | `mosaic_layout`, `mosaic_js` (`css`), `mosaic_solver`, `std/ui` | small | |
 | 7 | Built: **`markdown`, `code`, `feed`, `facts`, `url`** | `std`, `mosaic_shell` and `mosaic_js` for zones | medium | 1, tables in texts |
 | 8 | Built in part: **Pages**: a run with everything unknown that depends on the window, the HTML of it, head, 404, map, check of links. A page without anything live has no script, and any other has the whole one and starts anew, as today | `mosaic_site` (new), `mosaic_interp` (`Made`, unknown), `mosaic_js` (HTML of a page), `mosaic_cli`, `mosaic_tools` | large | 2, 3, 5 |
 | 9 | **All forms of a page**: lines, borders, putting together, the switch for `dark`, container queries | `mosaic_interp` (`exec.rs`), `mosaic_site`, `mosaic_js` (`css`) | large | 8 |
@@ -1516,3 +1516,27 @@ What waits: links in the Markdown files that routes write, links between places 
 - **`url.join(from, link)`** says where a link on a page leads. What the design called `url.parts` is `Url.parse`.
 
 What waits: the messages `markdown.unknown` and `markdown.html` of [section 17](#17-messages). In the playground no zone is known.
+- **Days and times are known while building**: `Date.iso`, `Date.parse` and the same of `Time` and `Instant`. Without them no feed could be a file.
+
+### Steps 5 and 6 wait
+
+Both are larger than the table says, and each needs a decision first. Nothing of them is built.
+
+**The scroll of the page**, step 5. [Section 7](#7-the-scroll-of-the-page) says that a page is at its old place when somebody goes back, that `SidebarLayout` did this until now, and that `position:` works as with every `Scroll`. But `Scroll` has no `position`: [additions 9](additions.md#9-scrolling-to-a-place) isn't built, and is large by itself. `SidebarLayout` has a plain `Scroll`, which stays where it is when the page changes. So the order is additions 9, then this step.
+
+- A program can already let each page begin at its top: `key router.path { Scroll(fill: true) { Router() } }`.
+- The rules for CSS could come alone, but then going back would be worse than today: the browser scrolls the document to a place in a page that the script hasn't shown yet.
+- The runtime for the web finds what scrolls by the classes `Sy` and `Sx`: for keys, for `on scroll`, `stick_to_end`, lazy columns, and to keep the place while developing. Each of them has to know the document too.
+- A component has one set of classes, wherever it is used. A `SidebarLayout` that is the window in one place and a part of a page in another can't have the scroll of the page.
+
+**`Bar` as a `Flow`**, step 6. It works for buttons, and not for what fills. Tried in a window of 600px, with the title "Tea" and `Spacer(); Text("middle"); Spacer(); Button("Save")` at the end:
+
+| | "middle" begins at | A long title beside two buttons |
+| --- | --- | --- |
+| `Bar` today | 260px | 408px wide, then "…" |
+| `Flow`, the words fill | 382px | 408px wide, then "…" |
+| `Flow`, nothing fills | | the buttons go below |
+
+A `Flow` breaks a line by the natural widths of its children, or by the least width of one that fills. The words of a `Bar` should get less than their natural width before the line breaks, so they have to fill. Then they share the room with the `Spacer`s or the field at the end, half and half. `PageHead` has nothing at its end that fills. The ways out are a `Bar` that never breaks its line, which is a `Row`, or one without a field and without a middle, or a view that fills only up to its natural width, which the language can't say yet.
+
+**`pad` below 0**, step 6. It isn't small, because the sign alone can't decide: a `pad` that is computed and gets below 0 still has to count as 0, on every target. So the checker has to pass on that a `-` was written, for example with a property of its own for each side, and `pad_x: space.sm` in a `when` has to take that back again. This concerns the list of properties, the checker, the layout and its model in the specification, the proofs, the scene, the CSS, and the header for C. In CSS a negative margin on the children isn't enough, because children that fill have `width: 100%`. The view needs a second element, as a `Grid` with limits has one: the inner one holds the children and has the negative margin.
