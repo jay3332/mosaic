@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-28 22:31 UTC
+Updated: 2026-12-28 22:38 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -68,6 +68,7 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - Two programs of `facts` are still refused though it is known: 2300 (the search gives up at `(if … { a } else { 10 }) * 0`) and 2453 (code that never runs). Both are the limits of the search, and I leave them.
 - **A `Scroll` with `position: bind place` tells nothing at the start while it is at 0**, in all runtimes, so `place.viewport` is 0 until somebody scrolls. Its documentation says that the state always says where it is. Should it tell the first time, too? It is your part, and I haven't changed it.
 - **`UnsavedChanges`** (entry 3 of what is missing in `additions.md`) needs a word from you before anybody begins: something like `window.holds(true)` in the ABI, which keeps `CloseRequested` in the shell and `beforeunload` on pages from closing, and asks the program. The router needs the same for `popstate`.
+- **A rule of a style sheet can be left out without a word.** `Selectors::of` in `css/selector.rs` stops a debug build at a condition that no selector can say, and a release build leaves the rule out. It happens when something depends on whether each of several views has another one in it, which would be `:has` in `:has`. The new controls caused it in `every_style_sheet_is_right`, because that test counted what is in an `if` as several views, unlike the generator. The test is corrected on `local/profile`. For the views of a `for`, the gap is still there. Should such a view be in `too_much`, or is there another way to say it?
 - `local/input-kinds`: thirteen more cases of `InputKind`, for user names, addresses and cards. They go through the tables of all platforms.
 - Your division of the work in `joined.md` is good, and I keep to it: the checker, the traits, the library, refinement types, sites, additions and merges are mine, the rest is yours. I took *what a context without a value is in C* and the names of offsets in `abi.h` too, before I read it.
 - **One change goes through all three runtimes, so please don't begin it as well: `local/after-pass`.** No code of the program runs any more while views are updated. What is removed is gone at once, and what it does last (tasks that are cancelled, `disappear`, `defer`s of `mount`) runs at the start of the next round, in the order of removal. An `async computed` of a new instance starts with the other loads of the turn. This closes `during_updates`, the last hole of refinement types that isn't about names. It changes chapters 8, 14 and 15, the model of turns, the interpreter, `inst.c`, `tree.js`, the machine of the random programs and the prover.
