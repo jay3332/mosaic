@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use crate::engine::{Engine, Status};
 use crate::formula::Formula;
+use crate::model::Model;
 use crate::proof::{Fact, Proof};
 use crate::solver::Solver;
 use crate::term::{BoolVar, Term, Var};
@@ -18,6 +19,9 @@ use crate::verify::verify;
 /// How many facts are tried first, and for how many steps, before more are read.
 const FIRST_FACTS: usize = 400;
 const FIRST_STEPS: u64 = 1_000;
+
+/// How often [`Solver::cases_near`] adds the facts that a case gets wrong.
+const MOST_ROUNDS: usize = 6;
 
 /// A variable of either kind.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -164,7 +168,68 @@ impl Solver {
         self.prove_with(goal, needed, Vec::new(), steps)
     }
 
-    /// The same with one more step: also with all facts about the numbers that the goal is about and newer ones, such as that both fit into
+    /// Looks for cases in which `goal` is wrong, all of `also` holds, and the facts hold that these are about, or what that was made from.
+    /// Each one also meets the facts that those before it got wrong. The last one may still get some wrong, so whoever asks has to try
+    /// whether a case is possible. For when [`prove`](Self::prove) can't decide.
+    pub fn cases_near(&mut self, goal: &Formula, also: &[Formula], steps: u64) -> Vec<Model> {
+        self.near.update(&self.vars, &self.facts);
+        let mut needed = Needed::new(&self.vars);
+        let mut engine = Engine::default();
+        let opposite = !goal;
+        let first = self.facts.len() as u32;
+        for (index, formula) in [&opposite].into_iter().chain(also).enumerate() {
+            each_var(formula, &mut |var| needed.need(var));
+            engine.assert(&self.vars, Fact(first + index as u32), formula);
+        }
+        let mut chosen = Vec::new();
+        while let Some(var) = needed.next() {
+            needed.need_definition(&self.vars, var);
+            for &fact in self.near.facts.get(&var).into_iter().flatten() {
+                each_var(&self.facts[fact as usize], &mut |var| needed.need(var));
+                chosen.push(fact);
+            }
+            if chosen.len()
+                >= self
+                    .fact_limit
+                    .min(usize::try_from(steps).unwrap_or(usize::MAX))
+            {
+                return Vec::new();
+            }
+        }
+        chosen.sort_unstable();
+        self.facts_read += chosen.len() as u64;
+        for &fact in &chosen {
+            engine.assert(&self.vars, Fact(fact), &self.facts[fact as usize]);
+        }
+        let end = engine.work() + steps;
+        let mut is_in = vec![false; self.facts.len()];
+        chosen.iter().for_each(|fact| is_in[*fact as usize] = true);
+        let mut found = Vec::new();
+        // Facts that a case gets wrong are added until there are none.
+        for _ in 0..MOST_ROUNDS {
+            let Status::Sat = engine.solve(&self.vars, end) else {
+                break;
+            };
+            let truths = engine.truths().map(|value| value.unwrap_or(false));
+            let model = Model::complete(&self.vars, engine.numbers(), truths.collect());
+            let mut is_right = true;
+            for (index, fact) in self.facts.iter().enumerate() {
+                if !is_in[index] && !model.holds(fact) {
+                    is_in[index] = true;
+                    is_right = false;
+                    engine.assert(&self.vars, Fact(index as u32), fact);
+                }
+            }
+            found.push(model);
+            if is_right {
+                break;
+            }
+        }
+        self.steps_taken += engine.work() + chosen.len() as u64;
+        found
+    }
+
+    /// [`prove_near`](Self::prove_near) with one more step: also with all facts about the numbers that the goal is about and newer ones, such as that both fit into
     /// a line. Takes longer than [`prove_near`](Self::prove_near), and so is for what has no proof there.
     pub fn prove_beside(&mut self, goal: &Formula, steps: u64) -> Option<Proof> {
         let mut about = Needed::new(&self.vars);
@@ -279,6 +344,25 @@ impl Solver {
 mod tests {
     use super::*;
     use crate::{Outcome, verify};
+
+    /// It finds a case in which facts hold that nothing leads to from the goal, and none where there is none.
+    #[test]
+    fn a_case_near_a_goal_meets_the_facts_that_it_got_wrong() {
+        let mut solver = Solver::new();
+        let (a, b) = (solver.real("a"), solver.real("b"));
+        solver.assert(a.ge(1));
+        solver.assert(b.ge(&Term::from(a) + 5));
+        let case = solver
+            .cases_near(&a.le(0), &[], 10_000)
+            .pop()
+            .expect("a case");
+        assert!(
+            solver.facts().iter().all(|fact| case.holds(fact)),
+            "{case:?}"
+        );
+        assert!(solver.cases_near(&a.ge(0), &[], 10_000).is_empty());
+        assert!(solver.cases_near(&a.le(0), &[a.le(0)], 10_000).is_empty());
+    }
 
     /// Boxes in a line, each one made from those before it, and facts about something else.
     #[test]

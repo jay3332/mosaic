@@ -21,7 +21,7 @@ pub(crate) struct Line {
     pub ascent: Term,
 }
 
-impl Geometry {
+impl Geometry<'_> {
     /// Height of the content of a node at its width, before its limits.
     pub(crate) fn content_height(&mut self, id: NodeId) -> Term {
         let wants = self.wants(id);
@@ -118,6 +118,9 @@ impl Geometry {
                     Model::Box => self.most_of(&children, What::HeightInBox),
                     Model::Grid => self.grid_height(id),
                     Model::Free => {
+                        if let Some(height) = self.arranged_height(id) {
+                            return height + style.inset_y();
+                        }
                         let why = self.cx.note("how a `layout` places its children");
                         self.cx.loose_real(why, Range::from(0))
                     }
@@ -263,7 +266,16 @@ impl Geometry {
                     own | part | self.place_y(id).is(|p| *p == Place::Stretch)
                 }
                 Model::Free | Model::Leaf => {
+                    if let Some(spot) = self.spot(id, parent) {
+                        let given = own | spot.gives_height;
+                        self.given.insert(id, given.clone());
+                        return given;
+                    }
                     let why = self.cx.note("how a `layout` places its children");
+                    if self.is_running(parent) {
+                        // While it runs, nobody knows.
+                        return own | self.cx.loose_truth(why);
+                    }
                     own | self.cx.loose_truth(why)
                 }
                 _ => own | self.room_given(Some(parent)),
@@ -330,6 +342,10 @@ impl Geometry {
                 self.height_in_cell(id, &cell.height)
             }
             Model::Free | Model::Leaf => {
+                if let Some(spot) = self.spot(id, parent) {
+                    self.link_heights(id, parent);
+                    return spot.height;
+                }
                 let why = self.cx.note("how a `layout` places its children");
                 let height = self.cx.loose_real(why, Range::from(0));
                 self.limit_height(id, height)

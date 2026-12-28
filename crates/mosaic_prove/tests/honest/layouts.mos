@@ -1,0 +1,227 @@
+// A `layout` of a program runs on sizes that aren't known. What is proved about these also holds in random runs, see `agree.rs`.
+
+/// Words and something at the end, which is measured at the width that it gets.
+layout Ends(gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let (words, end) = (children[0], children[1])
+    let both = words.natural_width + gap + end.natural_width
+    let width = if limits.width == px.unlimited { both } else { limits.width }
+    let room = max(width - gap - end.natural_width, 0px)
+    let high = words.measure(width: room).height
+    let end_high = end.measure().height
+    let height = max(high, end_high)
+    words.place(x: 0px, y: (height - high) / 2, width: room)
+    end.place(x: width - end.natural_width, y: (height - end_high) / 2)
+    return Size(width, height)
+  }
+}
+
+export component Beside {
+  property title: string
+  Ends(gap: 8px, width: .fill) {
+    Text(title)
+    Box(width: 40px, height: 30px)
+  }
+  spec {
+    given self.width in 100px..4000px
+    assert fits(self)  // proved
+    assert self.children[1].width == 40px  // proved
+    assert self.children[1].left == self.width - 40px  // proved
+    assert self.height >= 30px  // proved
+    assert self.height <= 30px  // refuted
+    assert self.texts[0].right + 8px <= self.children[1].left  // proved
+  }
+}
+
+/// It is as wide as it wants to be.
+export component Hugs {
+  property title: string
+  Row {
+    Ends(gap: 8px) {
+      Text(title, overflow: .ellipsis)
+      Box(width: 40px, height: 30px)
+    }
+  }
+  spec {
+    given self.width in 100px..4000px
+    assert self.children[0].width >= 48px  // proved
+    assert self.children[0].width <= 60px  // refuted
+  }
+}
+
+/// One child or the other, and what isn't placed isn't there.
+layout Either(least: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let shown = if children[0].natural_width <= limits.width { children[0] } else { children[1] }
+    shown.place(x: 0px, y: 0px, width: min(shown.natural_width, limits.width))
+    return Size(limits.width, max(shown.height, least))
+  }
+}
+
+export component Picks {
+  Either(least: 10px, width: .fill) {
+    Box(width: 300px, height: 20px)
+    Box(width: 50px, height: 30px)
+  }
+  spec {
+    given self.width in 100px..1000px
+    assert fits(self)  // proved
+    assert self.height >= 20px  // proved
+    assert self.width <= 301px || self.height == 20px  // proved
+    assert self.width >= 299px || self.height == 30px  // proved
+    assert self.height == 20px  // refuted
+  }
+}
+
+/// All in a line, each at most as wide as what is left.
+layout Line(gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var x = 0px
+    var height = 0px
+    for child in children {
+      let width = max(min(child.natural_width, limits.width - x), 0px)
+      child.place(x: min(x, limits.width), y: 0px, width: width)
+      height = max(height, child.height)
+      x += width + gap
+    }
+    return Size(min(max(x - gap, 0px), limits.width), height)
+  }
+}
+
+/// It isn't known which children are there.
+export component Sometimes {
+  property first: bool
+  property second: bool
+  Line(gap: 4px, width: .fill) {
+    if first { Box(width: 30px, height: 10px) }
+    if second { Box(width: 50px, height: 20px) }
+    Box(width: 20px, height: 15px)
+  }
+  spec {
+    given self.width in 200px..1000px
+    assert fits(self)  // proved
+    assert self.height >= 15px  // proved
+    assert !second || self.height == 20px  // proved
+    assert second || self.height == 15px  // proved
+    assert self.height == 15px  // refuted
+  }
+}
+
+/// The height is measured at one width, and the child gets a smaller one.
+layout Forgets() {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let child = children[0]
+    let height = child.measure(width: child.natural_width).height
+    child.place(x: 0px, y: 0px, width: min(child.natural_width, limits.width))
+    return Size(limits.width, height)
+  }
+}
+
+export component Wraps {
+  property title: string
+  Forgets(width: .fill) { Text(title) }
+  spec {
+    given self.width in 100px..1000px
+    assert fits(self)  // unknown
+  }
+}
+
+/// A child is placed outside.
+layout Reaches(by: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[0].place(x: -by, y: 0px, width: limits.width + by * 2)
+    return Size(limits.width, children[0].height)
+  }
+}
+
+export component Outside {
+  property by: px
+  Reaches(by: by, width: .fill) { Box(height: 10px) }
+  spec {
+    given self.width in 100px..1000px
+    given by in 0px..20px
+    assert self.children[0].left == -by  // proved
+    assert fits(self)  // refuted
+  }
+}
+
+/// It looks at the height that it gets.
+layout Fills() {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let height = if limits.height == px.unlimited { 50px } else { limits.height }
+    children[0].place(x: 0px, y: 0px, width: limits.width, height: height)
+    return Size(limits.width, height)
+  }
+}
+
+export component Given {
+  property high: px
+  Column {
+    Fills(width: .fill, height: high) { Box() }
+    Fills(width: .fill) { Box() }
+  }
+  spec {
+    given self.width in 100px..1000px
+    given high in 60px..200px
+    assert fits(self)  // proved
+    assert self.children[1].children[0].height == 50px  // proved
+    assert self.children[0].children[0].height == high  // proved
+    assert self.children[0].children[0].height == 50px  // refuted
+  }
+}
+
+/// A child has limits of its own, whatever a `layout` asks for.
+export component Limited {
+  Fills(width: .fill) { Box(max_width: 80px, max_height: 40px, min_width: 0px) }
+  spec {
+    given self.width in 100px..1000px
+    assert self.children[0].width == 80px  // proved
+    assert self.children[0].height == 40px  // proved
+  }
+}
+
+/// One in the other.
+export component Nested {
+  property title: string
+  Ends(gap: 8px, width: .fill) {
+    Ends(gap: 4px) {
+      Text(title)
+      Box(width: 10px, height: 10px)
+    }
+    Box(width: 40px, height: 30px)
+  }
+  spec {
+    given self.width in 200px..1000px
+    assert fits(self)  // proved
+    assert self.children[1].left == self.width - 40px  // proved
+  }
+}
+
+/// It isn't known how many children there are.
+export component Passed {
+  property children: View
+  Line(gap: 4px, width: .fill) { children }
+  spec {
+    given self.width in 200px..1000px
+    assert fits(self)  // unknown
+  }
+}
+
+/// It stops where there is no second child.
+export component Stops {
+  property on: bool
+  Ends(gap: 8px, width: .fill) {
+    Box(width: 10px, height: 10px)
+    if on { Box(width: 10px, height: 10px) }
+  }
+  spec {
+    given self.width in 200px..1000px
+    assert self.height == 10px  // unknown
+  }
+}
+
+app Demo {
+  id = "demo.mosaic.example"
+  title = "Demo"
+  window Main { Beside(title: "a") }
+}

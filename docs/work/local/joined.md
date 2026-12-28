@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-28 20:37 UTC
+Updated: 2026-12-28 21:40 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -16,12 +16,26 @@ Between 15:20 and 16:10 both of us repaired the same four mistakes: arguments th
 Whoever wants it otherwise writes so in its own report. What one finds in the other's part goes under *For the ninth machine* or its like, and isn't repaired.
 
 ### For the ninth machine
+- `random_programs_have_no_wrong_value` (`mosaic_fuzz`, `facts`) still finds something known that is refused: program 132, `kept2 = whole2` in line 45. It was so on 6074ac0ca, in *Whole* 52388130871, and is the only test there that fails for something in the checker.
+- Five cases in `refine.txt` have no expected messages, or older ones: *what a loop or a `defer` changes*, *calls that only read*, *calls that may change a state*, *the same place read twice*, *an assignment to a state*. In the second, `loops` in line 36 is also refused as `state.in_view`.
+- Round 137 of `nothing_makes_it_fail` failed in *Whole* 52388130871 and doesn't here on a later state: a `size<Pair<Kind, int64>>()` where `Pair<Kind, int64>` doesn't implement `Binary` came through to `mono`.
+- Mistakes in the library that the prover's report `prover-library.md` found: `Bar` with a title of several lines is lower than its title, `Pagination` cuts very large numbers without a sign, `ChartPanel` lets a long value stick out by 30 px, and the marks of a list in Markdown can be wider than their room.
 - The fix for an unknown `nme` beside a state `name` also adds `import std.paths.{name}` (case *events, what can't be bound*).
 - The order of a `watch` on a context. Chapter 14 says that `consume` of a context has what the provider's expression gives now. So with `provide level = n { … }` a `watch level` is due in the first round after `n` has changed. Native programs do that. The interpreter and pages set contexts only when the views are updated, one round later. This is close to `view-names`, so nothing was changed here.
-- In `mosaic_fuzz`, `random_programs_have_no_wrong_value` of `facts` finds no wrong value any more, but program 52 is refused though it is right: `read1()` in line 53, after a function value in the same statement has changed `stock2`.
 
 ### Repaired here since then, so that nobody does it again
 - On pages, what a `provide` in a view gives to a service never followed its changes: `provide shop = Store(size: n * 10)` kept the first size, and `Menu` the first `has_icons`. It was also computed when nobody needed the service. Both are right now, and `provided_service_follows.mos` in the corpus asks for it.
+- In native programs (each with a program in the corpus):
+  - A service computed its values before it told its followers of a change, also those that nobody would ask for. So `if shop.stock > 0 { shop.price_of_each }` stopped the program when the stock was 0. Followers now ask for a value whose computation can stop, and the others are still compared first.
+  - With more than 30 computed values in a service, or more than 30 provided contexts in a component, some showed old values: they share a bit, and the first one took it away from all.
+  - A service that somebody consumes and nobody reads wasn't made, and so its `mount` and `watch` never ran.
+  - The value of a `provide` that nobody reads wasn't evaluated, also if it stops the program.
+  - The arguments of an event that nobody listens to weren't evaluated.
+  - The C didn't compile when an `async computed` had a computed tuple or struct as its input, and with views more than seven levels deep in one component.
+  - The C didn't compile when the value of a property, state, `let` or context always stops the program.
+  - An item with a `provide` without views at its end was put behind everything that follows the list.
+- Hints, scroll bars and long presses in tests: with `render App() with { clock }`, a native program only knew the clock when something in the program had asked for the time, so `clock.advance(2s)` never brought a hint (`time_without_a_clock.mos`). On pages, both waited for real time and not for that of the test, and a press of 600 ms was a click (`long_press.mos`).
+- The test of the corpus only ran C for programs without views. It builds native apps now, too.
 - In native programs, a function in the condition of a view read what the branch had before, and not what the pattern gave (`patterns_and_functions.mos`). A function in a key could make C that doesn't compile (`keys_and_functions.mos`), and the guard of an arm with variables of its own could stop the compiler (`guards_with_variables.mos`). `mosaic_c/src/early.rs` changes these before the views are written.
 - On pages, an `async computed` missed changes of what its text names if the optimizer had found out that nothing needs it, as the value behind `??` (`named_but_not_needed.mos`).
 - On pages, a service was made when somebody used it for the first time, also if its states begin with what another service or a property has. They began with later values then. It is made with who consumes it now (`service_starts_with_its_user.mos`).
@@ -47,6 +61,7 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 Each has a program in `mosaic_fuzz/corpus`.
 
 - **Optimizer:** a loop or an `exists` over a part of a list that surely stops became one over nothing (`invalid IR`). Parts of an `&&` in an `expect` stay as they are written, so failures say the same everywhere.
+- **Optimizer:** a call of an `async computed` whose input surely stops became a block that stops, which no implementation can start (`input_that_always_stops.mos`).
 - **Checker:** a call of a `const func` with a function value from a generic function was made a constant, which has no type parameters.
 - **Pages:** a `tab_index` made a view a stop of Tab that can't have the focus, and `focusable` that changes had no effect beside it. Tab comes back to the item of a focus group that had the focus last, also when a click took it away. A modal layer is a `dialog` only if the program says so. A fixed text can have a U+0000. Keys of a loop that depend on a state, and several timers of one moment.
 - **Native:** from a view with `tab_index: -1`, Tab goes on from its place and not from the first stop. Chapter 13 says so now.

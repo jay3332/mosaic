@@ -10,6 +10,7 @@
 //!
 //! What isn't linear is replaced by a variable that is only known to be in some range, and noted in [`Cx::loose`].
 
+mod custom;
 mod flex;
 mod flow;
 mod grid;
@@ -29,6 +30,7 @@ use std::rc::Rc;
 use mosaic_abi::{NodeKind, Sticky};
 use mosaic_solver::{Formula, Rational, Term};
 
+pub(crate) use custom::{Answer, Answers, Arrange, Arranged, Measured, Spot};
 pub(crate) use layer::gaps_around;
 pub use style::{Cases, Ext, Limit, Sides, Style, Tracks};
 pub use text::{Lines, TextBox};
@@ -155,7 +157,7 @@ pub(crate) enum Metric {
 }
 
 /// A tree of nodes with symbolic styles, and what was found out about it.
-pub struct Geometry {
+pub struct Geometry<'p> {
     /// Decides, and knows ranges.
     pub cx: Cx,
     /// The nodes. Parents come before their children.
@@ -186,6 +188,14 @@ pub struct Geometry {
     flows: HashMap<NodeId, Rc<flow::Lines>>,
     lines: HashMap<NodeId, Rc<heights::Line>>,
     loose: HashMap<RestId, Rc<rest::Loose>>,
+    /// What runs for a node with a `layout`.
+    layouts: HashMap<NodeId, Rc<dyn Arrange<'p> + 'p>>,
+    /// Where it put its children: if its height is up to it, and in the end.
+    arranged: HashMap<(NodeId, bool), Option<Rc<Arranged>>>,
+    /// The nodes whose `arrange` runs now.
+    running: Vec<NodeId>,
+    /// In an example that was laid out: which children of a `layout` it placed.
+    pub(crate) shown_in_run: HashMap<NodeId, bool>,
     /// How far each scroll was moved, for looking at the case where nothing was.
     scrolls: Vec<Term>,
     /// Layers have the limits that a scene gives them: no larger than the window, and parts of what they are attached to.
@@ -195,7 +205,7 @@ pub struct Geometry {
     limited: Vec<NodeId>,
 }
 
-impl Geometry {
+impl<'p> Geometry<'p> {
     /// Without nodes, in a window of any size.
     pub fn new(mut cx: Cx) -> Self {
         let size = |cx: &mut Cx, name: &str| cx.real(name, Range::new(0, WIDEST));
@@ -228,6 +238,10 @@ impl Geometry {
             flows: HashMap::new(),
             lines: HashMap::new(),
             loose: HashMap::new(),
+            layouts: HashMap::new(),
+            arranged: HashMap::new(),
+            running: Vec::new(),
+            shown_in_run: HashMap::new(),
             scrolls: Vec::new(),
             limits_layers: true,
             limited: Vec::new(),

@@ -1,0 +1,25 @@
+// The time that a test lets pass is that of its windows too, also if nothing in the program has asked for it: a layer shows when the pointer has rested.
+
+component App {
+  Column {
+    Box(role: .image, label: "pad", width: 100px, height: 40px) {
+      Layer(anchor: .below, hover_only: true) { Text("a hint") }
+    }
+    "below"
+  }
+}
+
+test "script" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  print("${view.has(.text, "a hint")} ${view.has(.tooltip)} ${view.text}")
+  view.find(.image, "pad").hover()
+  print("${view.has(.text, "a hint")} ${view.has(.tooltip)} ${view.text}")
+  clock.advance(2000ms)
+  print("${view.has(.text, "a hint")} ${view.has(.tooltip)} ${view.text}")
+}
+
+// prints "false false below"
+// prints "false false below"
+// prints "true false a hint below"
+// ends

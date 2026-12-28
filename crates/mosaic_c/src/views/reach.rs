@@ -39,8 +39,8 @@ pub(super) fn reach(cx: &Cx, roots: &Roots) -> HashSet<CompId> {
             .tests
             .as_ref()
             .and_then(|tests| tests.levels.get(&comp));
-        for (_, func) in level.into_iter().flat_map(|level| &level.gives) {
-            find.func_id(func, None);
+        for given in level.into_iter().flat_map(|level| &level.gives) {
+            find.func_id(&given.make, None);
         }
     }
     find.comps
