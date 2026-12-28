@@ -1,7 +1,7 @@
 # Numbers for the cases of an enum, and `std.binary`
 
 Status: working
-Updated: 2026-12-28 10:03 UTC
+Updated: 2026-12-28 11:13 UTC
 Paths: crates/mosaic_syntax (enums), crates/mosaic_check (enums, `binary.rs`), crates/mosaic_ir/src/mono/binary.rs, std/core/binary.mos, spec chapters 3, 4 and 7
 
 By the ninth machine, on top of `local/expect-items`. **Taken from the list:** what [annotations.md 11](../../design/annotations.md#11-order-of-building) says about enums, and `std.binary` of [low-level.md 10](../../design/low-level.md#10-order-of-building), step 13.
@@ -19,7 +19,9 @@ Not done: enums in `extern c` and `mosaic bind` (annotations.md 11, step 4), and
 
 ## How it was tested
 
-Tool 52270616961 compiled everything up to the last corrections. With its command, 4 of the 6 tests in `library/binary.mos` passed in the interpreter; the two others called a function of the library that the checker had left out, which is corrected and not confirmed yet. The 5 tests of `case_numbers.mos` passed. Try 52271698087 is running.
+- With the command of Tool 52280535901, built from `local/lent`, which has this branch in it: the tests of `binary.mos` (6) and `case_numbers.mos` (5) pass in the interpreter.
+- Try 52271698087 failed. Its causes are corrected, except `effects_follow` in `mosaic_js/tests/pixels.rs`, where 17,810 pixels differ. Nobody has looked at that one yet.
+- **Not confirmed yet:** a whole run with the corrections.
 
 ## Questions
 
