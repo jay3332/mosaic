@@ -5,7 +5,9 @@ service audience {
   state log: List<string> = []
   computed is_there = window.visible
   computed is_ready = window.active
-  watch window.visible { log.push(if window.visible { "come" } else { "gone" }) }
+  watch window.visible {
+    log.push(if window.visible { "come" } else { "gone" })
+  }
 }
 
 component Game {
