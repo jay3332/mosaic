@@ -724,7 +724,7 @@ extern c "a.h" {
 
 extern js "b" version "1" {
   type B
-  func hook(keep run: () -> void) -> B
+  func listen(keep run: () -> void) -> B
 }
 
 func own(keep words: string) -> int = words.count
@@ -737,7 +737,7 @@ extern c "a.h" {
   enum Kind = "int" { case one = "ONE" }
 
   func each(visit: (int, string) -> void) -> int
-  func sort(items: List<int32>, compare: (int32, int32) -> int32)
+  func sort(items: List<int>, compare: (int, int) -> int)
   func find(is_right: (char) -> bool) -> int
   func open(a: () -> A?)
   func each_later(tell: (int) -> void)
