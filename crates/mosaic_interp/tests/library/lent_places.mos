@@ -1,0 +1,135 @@
+// Lent places in difficult positions: parts of values, lists in lists, conditions, and assignments that read the same place.
+
+struct Point { x: int; y: int }
+struct Line { from: Point; to: Point; tags: List<string> }
+enum Shape { case dot(Point), case line(from: Point, to: Point), case none_yet }
+
+func bump(mutating n: int, by: int = 1) -> int { let old = n; n += by; return old }
+func swap_them<T>(mutating a: T, mutating b: T) { let c = a; a = b; b = c }
+func grow(mutating xs: List<int>, mutating total: int) { for i in xs.indices { xs[i] += 1; total += xs[i] } }
+func outer(mutating xs: List<int>) -> int { var n = 0; grow(&xs, total: &n); grow(&xs, total: &n); return n }
+func rename(mutating shape: Shape) { shape = match shape { case .dot(p) => .line(from: p, to: p), case _ => .none_yet } }
+func maybe(mutating x: int?) { if let v = x { x = v + 1 } else { x = 0 } }
+func into_map(mutating m: Map<string, List<int>>, key: string) { m[key] = (m[key] ?? []).concat([1]) }
+func early(mutating n: int) -> int? { n += 1; let v = int.parse("x")?; n += 100; return v }
+func late(mutating n: int) { defer n *= 2; n += 1; if n > 3 { return }; n += 10 }
+func fill(mutating xs: List<int>, f: (int) -> int) { for i in xs.indices { xs[i] = f(xs[i]) } }
+func count_down(mutating n: int, mutating steps: int) { if n > 0 { n -= 1; steps += 1; count_down(&n, steps: &steps) } }
+func text_add(mutating s: string, x: string) { s += x }
+
+extend Line {
+  mutating func move_to(mutating other: Point) { swap_them(&from, b: &other); swap_them(&self.from, b: &to) }
+  func read(mutating into: List<string>) { into.append(tags) }
+  static func reset(mutating line: Line) { line = Line(Point(0, 0), to: Point(0, 0), tags: []) }
+}
+
+test "basics" {
+  var n = 1
+  expect bump(&n) == 1
+  expect bump(&n, by: 5) + bump(&n) * 100 == 2 + 700
+  expect n == 8
+  var a = "a"; var b = "b"
+  swap_them(&a, b: &b)
+  expect a + b == "ba"
+  var xs = [1, 2]
+  let copy = xs
+  expect outer(&xs) == 2 + 3 + 3 + 4
+  expect xs == [3, 4] && copy == [1, 2]
+}
+
+test "parts of a value" {
+  var line = Line(Point(1, 2), to: Point(3, 4), tags: ["a"])
+  swap_them(&line.from, b: &line.to)
+  expect line.from == Point(3, 4) && line.to == Point(1, 2)
+  swap_them(&line.from.x, b: &line.from.y)
+  expect line.from == Point(4, 3)
+  var other = Point(9, 9)
+  line.move_to(other: &other)
+  expect other == Point(4, 3) && line.from == Point(1, 2) && line.to == Point(9, 9)
+  var all: List<string> = []
+  line.read(into: &all)
+  line.read(into: &line.tags)
+  expect all == ["a"] && line.tags == ["a", "a"]
+  Line.reset(&line)
+  expect line.tags.is_empty
+}
+
+test "tuples, enums, optionals, maps" {
+  var pair = (1, (2, "x"))
+  expect bump(&pair.1.0) == 2
+  text_add(&pair.1.1, "y")
+  expect pair == (1, (3, "xy"))
+  var s: Shape = .dot(Point(1, 1))
+  rename(&s)
+  expect s == .line(from: Point(1, 1), to: Point(1, 1))
+  var o: int? = none
+  maybe(&o); maybe(&o)
+  expect o == 1
+  var m: Map<string, List<int>> = [:]
+  into_map(&m, "k"); into_map(&m, "k")
+  expect m == ["k": [1, 1]]
+}
+
+test "leaving early" {
+  var n = 1
+  expect early(&n) == none
+  expect n == 2
+  late(&n)
+  expect n == 26
+  late(&n)
+  expect n == 54
+  var steps = 0
+  count_down(&n, steps: &steps)
+  expect (n, steps) == (0, 54)
+}
+
+test "lists of lists" {
+  var grid = [[1, 2, 3], [4, 5, 6]]
+  fill(&grid[1], x => x * grid[0][0] + grid[1][0])
+  expect grid == [[1, 2, 3], [8, 9, 10]]
+  fill(&grid[0][1..2], x => -x)
+  expect grid[0] == [1, -2, -3]
+  swap_them(&grid[0], b: &grid[1])
+  expect grid == [[8, 9, 10], [1, -2, -3]]
+  for i in grid.indices { fill(&grid[i][0..<1], x => i) }
+  expect grid == [[0, 9, 10], [1, -2, -3]]
+  let f = (k: int) => { var y = k; let _ = bump(&y); return y }
+  expect f(3) == 4
+}
+
+test "in conditions and loops" {
+  var n = 0
+  while bump(&n) < 3 { }
+  expect n == 4
+  if bump(&n) == 4 && bump(&n) == 5 { expect n == 6 } else { expect false }
+  let _ = false && bump(&n) == 0
+  expect n == 6
+  let got = match bump(&n) { case 6 => bump(&n), case _ => 0 }
+  expect (got, n) == (7, 8)
+  let list = [bump(&n), bump(&n), n]
+  expect list == [8, 9, 10]
+  let t = "${bump(&n)} ${n}"
+  expect t == "10 11"
+  n += bump(&n)
+  expect n == 22
+}
+
+func take(mutating xs: List<int>) -> int { let first = xs[0]; xs = []; return first }
+
+test "the old value is read first" {
+  var a = 11
+  a += bump(&a)
+  expect a == 22
+  var b = 11
+  b = b + bump(&b)
+  expect b == 22
+  var c = 11
+  c = bump(&c) + c
+  expect c == 23
+  var xs = [1, 2]
+  let seen = (xs, take(&xs), xs)
+  expect seen.0 == [1, 2] && seen.1 == 1 && seen.2.is_empty
+  var ys = [5, 6]
+  ys[0] += bump(&ys[0])
+  expect ys == [10, 6]
+}
