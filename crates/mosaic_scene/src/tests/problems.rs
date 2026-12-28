@@ -302,7 +302,7 @@ fn a_place_to_go_on_from_needs_no_ring() {
         list.role(Role::List)
             .p(PropId::Label, string("Places"))
             .p(PropId::Focusable, Value::Bool(true))
-            .p(PropId::TabIndex, Value::Int(step))
+            .p(PropId::TabIndex, Value::I32(step))
             .p(PropId::FocusRing, Value::Color(0))
     };
     let mut world = shown(&list(-1), 300.0, 200.0, 1.0);
