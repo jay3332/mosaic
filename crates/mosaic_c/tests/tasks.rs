@@ -681,7 +681,49 @@ fn random_tasks() {
 #[test]
 #[cfg(unix)]
 fn works_on_threads() {
-    let program = Rc::new(checked(include_str!("threads.mos")));
+    let mut all = ways(4);
+    if std::env::var_os("MOSAIC_WAYS").is_none() {
+        // Finds what two threads do at once with the same memory.
+        all.push(common::RACES);
+    }
+    works_are_right(checked(include_str!("threads.mos")), &all);
+}
+
+/// The same when several threads do each loop that can be cut. `map` and the like can only be when the optimizer has put them in place.
+#[test]
+#[cfg(unix)]
+fn works_in_pieces() {
+    let program = opt(
+        checked(include_str!("threads.mos")),
+        &OptOptions {
+            keep_unused: true,
+            ..OptOptions::release(Optimize::Speed)
+        },
+    );
+    let (_, output) = common::generate(
+        &program,
+        &SourceMap::default(),
+        &all_cases(&program),
+        &common::PIECES[0],
+    );
+    let text: String = output.files.iter().map(|file| file.text.as_str()).collect();
+    let count = text.matches("mos_may_split(").count();
+    assert!(count >= 14, "only {count} loops are cut");
+    works_are_right(program, &common::PIECES);
+}
+
+#[cfg(unix)]
+fn all_cases(program: &Program) -> Vec<FuncId> {
+    let find = |name: String| {
+        let mut all = program.funcs.iter_enumerated();
+        all.find(|(_, f)| f.name.as_str() == name).map(|(id, _)| id)
+    };
+    (0..).map_while(|i| find(format!("case{i}"))).collect()
+}
+
+#[cfg(unix)]
+fn works_are_right(program: Program, ways: &[common::Way]) {
+    let program = Rc::new(program);
     let find = |name: String| {
         let mut all = program.comps.iter_enumerated();
         all.find(|(_, c)| c.name.as_str() == name).map(|(id, _)| id)
@@ -690,22 +732,10 @@ fn works_on_threads() {
         .map_while(|i| find(format!("Run{i}")))
         .map(|comp| shown(&program, comp).expect("it ends"))
         .collect();
-    let funcs: Vec<FuncId> = (0..right.len())
-        .map(|i| {
-            let mut all = program.funcs.iter_enumerated();
-            let name = format!("case{i}");
-            all.find(|(_, f)| f.name.as_str() == name)
-                .expect("it is there")
-                .0
-        })
-        .collect();
-    let mut all = ways(4);
-    if std::env::var_os("MOSAIC_WAYS").is_none() {
-        // Finds what two threads do at once with the same memory.
-        all.push(common::RACES);
-    }
-    for way in all {
-        let (_, output) = common::generate(&program, &SourceMap::default(), &funcs, &way);
+    let funcs = all_cases(&program);
+    assert_eq!(funcs.len(), right.len());
+    for way in ways {
+        let (_, output) = common::generate(&program, &SourceMap::default(), &funcs, way);
         assert!(output.threads, "nothing runs on a thread");
         let in_place: Vec<&str> = (output.files.iter())
             .flat_map(|file| file.text.lines())
@@ -713,7 +743,7 @@ fn works_on_threads() {
             .collect();
         assert!(in_place.is_empty(), "{in_place:#?}");
         for _ in 0..setting("MOSAIC_ROUNDS", 3) {
-            let ran = common::run(&program, &SourceMap::default(), &funcs, &way)
+            let ran = common::run(&program, &SourceMap::default(), &funcs, way)
                 .unwrap_or_else(|e| panic!("{}: {e}", way.name));
             for (i, (ran, right)) in ran.into_iter().zip(&right).enumerate() {
                 let ran = ran.comparable();
@@ -726,7 +756,7 @@ fn works_on_threads() {
             }
 
             // Cancelled as soon as they wait for the first time: what still runs is thrown away when it arrives.
-            let left = run_until(&program, &SourceMap::default(), &funcs, &way, &[0.0])
+            let left = run_until(&program, &SourceMap::default(), &funcs, way, &[0.0])
                 .unwrap_or_else(|e| panic!("{}: {e}", way.name));
             for (i, (ran, right)) in left.into_iter().flatten().zip(&right).enumerate() {
                 let (last, before) = ran.printed.split_last().expect("it says so");

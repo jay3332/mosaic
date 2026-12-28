@@ -102,7 +102,7 @@ static bool drop_work(const mos_op *op) {
   return found;
 }
 
-// Pieces of works: at most three more threads for each.
+// Pieces of works: at most three more threads for each, and eight for all. Programs of tests have little room for stacks.
 typedef struct fake_help {
   mos_help *help;
   int inside;
@@ -110,11 +110,12 @@ typedef struct fake_help {
 } fake_help;
 #if defined(__unix__) || defined(__APPLE__)
 static fake_help *helps;
+static int helpers;
 static void *run_help(void *of) {
   fake_help *h = of;
   h->help->run(h->help);
   lock_works();
-  h->inside--;
+  h->inside--, helpers--;
   tell_works();
   unlock_works();
   return NULL;
@@ -123,13 +124,20 @@ void mos_help_start(mos_help *help, uint32_t most) {
   fake_help *h = more(NULL, sizeof *h);
   int count = most < 3 ? (int)most : 3;
   lock_works();
+  if (count > 8 - helpers) count = 8 - helpers;
+  helpers += count;
   *h = (fake_help){help, count, helps};
   helps = h;
   unlock_works();
   for (int i = 0; i < count; i++) {
     pthread_t thread;
-    if (pthread_create(&thread, NULL, run_help, h)) wrong("no thread", 0);
-    pthread_detach(thread);
+    if (pthread_create(&thread, NULL, run_help, h) == 0) {
+      pthread_detach(thread);
+      continue;
+    }
+    lock_works(); // then there is less help
+    h->inside--, helpers--;
+    unlock_works();
   }
 }
 void mos_help_end(mos_help *help) {

@@ -288,6 +288,8 @@ mos_list *mos_in_pieces(mos_pieces *p, int64_t first, int64_t last, mos_fn *give
   for (uint32_t n = 0; n < s.count; n++) s.parts[n] = (part){.printed = (mos_strs)&mos_no_items};
   if (s.count > 1) {
     if (p->mark) p->mark(given), mark_rest();
+    // This thread may end soon.
+    if (to_mark) mos_free(to_mark, mark_room * sizeof *to_mark), to_mark = NULL, mark_room = 0;
     mos_help_start(&s.help, s.count - 1);
   }
   do_pieces(&s, false);

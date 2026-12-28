@@ -151,6 +151,24 @@ pub const RACES: Way = Way {
     develop: false,
 };
 
+/// Loops of works are cut wherever they can be, however short they are.
+pub const PIECES: [Way; 2] = [
+    Way {
+        name: "gcc with everything in pieces",
+        command: "gcc -DMOS_CUT_ALL",
+        optimize: Optimize::Balanced,
+        sanitize: false,
+        develop: false,
+    },
+    Way {
+        name: "clang with everything in pieces and threads checked",
+        command: "clang -fsanitize=thread -DCHECKED -DMOS_CUT_ALL",
+        optimize: Optimize::Balanced,
+        sanitize: false,
+        develop: false,
+    },
+];
+
 impl Way {
     fn is_for_arm(&self) -> bool {
         self.command.starts_with("aarch64")
