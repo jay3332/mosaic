@@ -66,7 +66,7 @@ test "it asks, one after the other" with { cli: TestCli(at_terminal: true) } {
 test "the first control has the focus" with { cli: TestCli(at_terminal: true) } {
   let view = render cli.Shown()
   let name = pick(["Ada", "Bob"])
-  view.press(.arrow_down)
+  view.press(.down)
   view.press(.enter)
   expect await name == "Bob"
 }

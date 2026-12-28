@@ -20,8 +20,8 @@ struct Options {
 /// Whether all letters of `wanted` are in the line, in their order.
 func fits(line: string, wanted: string) -> bool {
   var rest = line.lower()
-  for letter in wanted.lower().chars {
-    let at = rest.find("$letter") else { return false }
+  for letter in wanted.lower() {
+    let at = rest.index_of("$letter") else { return false }
     rest = rest.slice(at + 1)
   }
   return true
@@ -35,16 +35,16 @@ component Picker {
   state at = 0
   state picked: string? = none
   computed found = lines.filter(line => fits(line, wanted))
-  computed shown = found.slice((at - options.rows + 1).max(0)).take(options.rows)
+  computed shown = found.slice(max(at - options.rows + 1, 0)).take(options.rows)
 
   if let picked = picked {
-    Text("${options.title}: $picked", color: color.muted)
+    Text("${options.title}: $picked", color: color.text_muted)
   } else {
     Column(on key(k) => {
-      if k.is(.arrow_down) {
-        at = (at + 1).min((found.count - 1).max(0))
-      } else if k.is(.arrow_up) {
-        at = (at - 1).max(0)
+      if k.is(.down) {
+        at = max(min(at + 1, found.count - 1), 0)
+      } else if k.is(.up) {
+        at = max(at - 1, 0)
       } else {
         return false
       }
@@ -64,9 +64,9 @@ component Picker {
         },
       )
       for line in shown {
-        Text(line, font: if line == found.get(at) { font.body.bold } else { font.body }, lines: 1)
+        Text(line, font: if line == found.get(at) { font.body.bold } else { font.body }, max_lines: 1)
       }
-      Text("${found.count} of ${lines.count}", color: color.muted)
+      Text("${found.count} of ${lines.count}", color: color.text_muted)
     }
   }
 }
@@ -80,4 +80,21 @@ async func main(args: List<string>) -> int needs { cli } {
   let line = await cli.show<string>(answer => Picker(options, lines, on pick(line) => answer(line))) else { return 1 }
   cli.print(line)
   return 0
+}
+
+test "finds letters in their order" {
+  expect fits("src/main.mos", "smos")
+  expect !fits("src/main.mos", "msm")
+  expect fits("Read me", "")
+}
+
+test "picks a line" with { cli: TestCli(reads: "apple\nbanana\ncherry\n", at_terminal: true) } {
+  let view = render cli.Shown()
+  let code = main([])
+  view.find(.text_field).type("a")
+  expect view.text.contains("2 of 3")
+  view.press(.down)
+  view.press(.enter)
+  expect await code == 0
+  expect cli.written == "banana\n"
 }
