@@ -666,23 +666,30 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// The least and greatest value of a refinement type, if everything between them is one.
-    pub(super) fn limits(&mut self, id: RefinedId) -> Option<(Option<Const>, Option<Const>)> {
-        let refinement = self.c.refinement(id)?;
+    /// The least and greatest value of a refinement type, if everything between them is one. Otherwise why there are none.
+    pub(super) fn limits(
+        &mut self,
+        id: RefinedId,
+    ) -> Result<(Option<Const>, Option<Const>), &'static str> {
+        const NO_RANGE: &str = "its condition isn't a range";
+        let refinement = self.c.refinement(id).ok_or(NO_RANGE)?;
         let base = self.c.program.refined[id].base;
         let kind = self.c.kind_of(base);
         if !kind.is_number() {
-            return None;
+            return Err(NO_RANGE);
         }
         let terms = &mut self.c.terms;
         let value = terms.fresh(kind, None);
         let Err(misfit) = fits(terms, &Facts::new(), value, refinement) else {
-            return Some((None, None));
+            return Ok((None, None));
         };
-        let range = misfit.allowed?;
+        let range = misfit.allowed.ok_or(NO_RANGE)?;
         if range.above_low && range.low.is_some() || range.below_high && range.high.is_some() {
-            return None;
+            return Err(NO_RANGE);
         }
+        let range = range
+            .with_values(kind)
+            .ok_or("no value fits its condition")?;
         let mut facts = Facts::new();
         for (how, limit) in [(Compare::Ge, range.low), (Compare::Le, range.high)] {
             if let Some(limit) = limit {
@@ -698,7 +705,7 @@ impl<'a> Body<'_, 'a> {
             }
         }
         if fits(terms, &facts, value, refinement).is_err() {
-            return None;
+            return Err(NO_RANGE);
         }
         let constant = |limit: Option<Number>| {
             limit.map(|limit| match limit {
@@ -712,7 +719,7 @@ impl<'a> Body<'_, 'a> {
                 Number::Float(f) => Const::Float(f),
             })
         };
-        Some((constant(range.low), constant(range.high)))
+        Ok((constant(range.low), constant(range.high)))
     }
 }
 

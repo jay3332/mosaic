@@ -382,6 +382,12 @@ impl<'a> Checker<'a> {
         matches!(self.funcs[func].owner, Owner::Extern(_))
     }
 
+    /// Whether a function is written in another language and may give something else each time.
+    pub fn asks_foreign(&self, func: FuncId) -> bool {
+        let ast = self.funcs[func].source.func();
+        self.is_foreign(func) && ast.is_some_and(|ast| !ast.is_pure)
+    }
+
     /// Whether calls of foreign functions are the only effects of a function. Those with `needs` reach something outside of the program.
     fn only_asks_foreign(&self, func: FuncId, does: &[Does]) -> bool {
         let mut seen = vec![func];
