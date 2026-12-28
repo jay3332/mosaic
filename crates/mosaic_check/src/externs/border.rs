@@ -16,6 +16,8 @@ pub(crate) enum At {
     Field,
     /// A property of a platform view.
     Property,
+    /// What C gives to a function of the program.
+    Called,
     /// Inside of something else, such as a list.
     Inside,
 }
@@ -87,7 +89,7 @@ impl Checker<'_> {
                     );
                 }
                 match at {
-                    At::Argument => Ok(()),
+                    At::Argument | At::Called => Ok(()),
                     _ => refused(
                         "C sees a list as an address and a count, so only a parameter can be one"
                             .into(),
@@ -109,7 +111,7 @@ impl Checker<'_> {
                         Ty::Opaque(_) => inside(inner),
                         // A number that no case has.
                         Ty::Enum(id, _) if self.program.enums[*id].foreign.is_some() => match at {
-                            At::Result => inside(inner),
+                            At::Result | At::Called => inside(inner),
                             _ => refused(
                                 "`none` stands for a number that no case has, so only C can give it".into(),
                             ),
@@ -128,6 +130,11 @@ impl Checker<'_> {
                 let id = *id;
                 if lang == Lang::Wasm {
                     return refused("WebAssembly has no structs".into());
+                }
+                if at == At::Called {
+                    return refused(
+                        "C gives such a function numbers, `bool`, `char`, texts, lists of numbers, handles and enums".into(),
+                    );
                 }
                 let is_known = known.is_none_or(|known| known.structs.contains(&id));
                 if !is_known && lang != Lang::Js {
@@ -185,7 +192,23 @@ impl Checker<'_> {
                     )),
                 }
             }
-            Ty::Func { params, ret, .. } => {
+            Ty::Func {
+                is_async,
+                params,
+                ret,
+            } => {
+                // What such a function gives is looked at where it is declared.
+                if lang == Lang::C && known.is_some() {
+                    if at != At::Argument {
+                        return refused("a function can only be given as an argument".into());
+                    }
+                    if *is_async {
+                        return refused("nothing in C waits for an `async` function".into());
+                    }
+                    return params.iter().try_for_each(|param| {
+                        self.crosses_inside(lang, *param, At::Called, known, seen)
+                    });
+                }
                 if !has_more {
                     return refused(format!("{name} can't call functions of a Mosaic program"));
                 }

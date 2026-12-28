@@ -478,6 +478,18 @@ impl<'a> Body<'_, 'a> {
         matches!(self.c.kind(ty), Ty::Refined(id) if self.c.program.refined[*id].count.is_some())
     }
 
+    /// What to do instead of changing a part of a value whose type has a condition.
+    pub(super) fn how_to_change(&self, ty: TyId) -> String {
+        let count = self.c.fixed_count(ty).filter(|_| self.only_counts(ty));
+        let Some(count) = count else {
+            return "give the whole a new value, as in `range = range.with(end: 5)`".to_owned();
+        };
+        let (shown, list) = (self.show(ty), self.show(self.c.underlying(ty)));
+        format!(
+            "the count of a `{shown}` is always {count}: change its items one by one, as in `items[0] = …`, or use a `{list}`"
+        )
+    }
+
     /// Adds the steps of a place from the last to the first, and gives the variable.
     fn steps_to(
         &mut self,
@@ -555,13 +567,14 @@ impl<'a> Body<'_, 'a> {
             }
             ExprKind::Convert(Conversion::Refine, of) => {
                 let shown = self.show(of.ty);
+                let note = self.how_to_change(of.ty);
                 self.report(
                     Diagnostic::error(
                         "assign.refined",
                         whole,
                         format!("a part of a `{shown}` can't change alone, because its condition is about the whole value"),
                     )
-                    .note("give the whole a new value, as in `range = range.with(end: 5)`"),
+                    .note(note),
                 );
                 None
             }

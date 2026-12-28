@@ -8,7 +8,7 @@ use mosaic_bundle::Kind;
 use mosaic_c::driver::{self, Compiler, Link, Links};
 use mosaic_c::target::{Arch, System};
 use mosaic_c::whole::{self, Card, Front, Library, Whole};
-use mosaic_c::{Options as How, Renderer, Target};
+use mosaic_c::{NO_CONTEXT, Options as How, Renderer, Target};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
 use mosaic_ir::mono::{MonoOptions, mono_with};
@@ -505,6 +505,10 @@ pub fn wrong(error: whole::Error) -> Result<Vec<Diagnostic>, Failure> {
         ))),
         whole::Error::Build(driver::Error::Library { span, .. }) => {
             let text = error.to_string();
+            if let Some(message) = without_context(&text) {
+                let found = Diagnostic::error("extern.context", span, message);
+                return Ok(vec![found.note("add it with a function of your own in `sources`")]);
+            }
             let mut lines = text.lines();
             let first = lines.next().unwrap_or_default().trim_end_matches(':');
             let found = Diagnostic::error("extern.library", span, first);
@@ -532,6 +536,25 @@ pub fn wrong(error: whole::Error) -> Result<Vec<Diagnostic>, Failure> {
             Err(lines.fold(failure, Failure::hint))
         }
     }
+}
+
+/// The sentence in the output of a C compiler that a library has no `void *` for a function of the program. Compilers write other things around it.
+fn without_context(text: &str) -> Option<&str> {
+    let at = text.find(NO_CONTEXT)?;
+    let name = text[..at].trim_end().strip_suffix('`')?.rfind('`')?;
+    let end = " is called";
+    let rest = text[at..].find(end)?;
+    Some(&text[name..at + rest + end.len()])
+}
+
+#[test]
+fn the_sentence_of_a_library_without_context() {
+    let said = "foreign_0.c:3:1: error: static assertion failed: \"`atexit` has no `void *` behind the function, so nobody knows whose `run` is called\"\n    3 | `x`";
+    assert_eq!(
+        without_context(said),
+        Some("`atexit` has no `void *` behind the function, so nobody knows whose `run` is called")
+    );
+    assert_eq!(without_context("error: `atexit` isn't there"), None);
 }
 
 fn refused(error: &mosaic_bundle::Error) -> Failure {

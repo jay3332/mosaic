@@ -15,7 +15,7 @@ use crate::style::{Style, table};
 use crate::workspace::one_path;
 
 /// The names of the templates, the usual one first.
-pub const NAMES: &[&str] = &["app", "site", "terminal", "library"];
+pub const NAMES: &[&str] = &["app", "phone", "dashboard", "site", "terminal", "library"];
 
 /// Files that a package starts with. In texts, `__name__` is the name of the package, `__Name__` that of its app, and `__title__`
 /// the one for people.
@@ -37,6 +37,33 @@ fn template(name: &str) -> Option<Template> {
             &[
                 MANIFEST,
                 ("src/main.mos", include_str!("../templates/app.mos")),
+            ],
+        ),
+        "phone" => (
+            "an app for phones",
+            "mosaic run",
+            &[
+                MANIFEST,
+                ("src/main.mos", include_str!("../templates/phone/main.mos")),
+                (
+                    "src/account.mos",
+                    include_str!("../templates/phone/account.mos"),
+                ),
+            ],
+        ),
+        "dashboard" => (
+            "a dashboard",
+            "mosaic run",
+            &[
+                MANIFEST,
+                (
+                    "src/main.mos",
+                    include_str!("../templates/dashboard/main.mos"),
+                ),
+                (
+                    "src/sales.mos",
+                    include_str!("../templates/dashboard/sales.mos"),
+                ),
             ],
         ),
         "site" => (
@@ -264,7 +291,9 @@ fn purpose(path: &str) -> &'static str {
     match path {
         "mosaic.toml" => "name, version and dependencies",
         "src/main.mos" => "the program, start here",
+        "src/account.mos" => "who is signed in, and what asks your server",
         "src/articles.mos" => "what the site tells",
+        "src/sales.mos" => "the numbers that it shows",
         "src/price_tag.mos" => "a component for others, start here",
         "src/money.mos" => "what it calculates with",
         _ => "",

@@ -244,6 +244,8 @@ pub enum FuncBody {
 pub struct Param {
     /// `out x: T`, in extern blocks.
     pub is_out: bool,
+    /// `keep x: T`, in extern blocks: C goes on using it after the call.
+    pub is_kept: bool,
     /// `mutating x: T`: the function changes what its caller has, who writes `&` in front of it.
     pub is_mutating: bool,
     /// Its name.
@@ -745,7 +747,7 @@ pub struct Extern {
 pub enum ExternItem {
     /// `enum E = "foreign type" { case a = "FOREIGN_NAME" }`, with its documentation.
     Enum(Option<String>, Enum),
-    /// `type T = "foreign name" close: f`
+    /// `type T = "foreign name" close: f cancel: g`
     Type {
         /// `///` lines.
         docs: Option<String>,
@@ -755,6 +757,8 @@ pub enum ExternItem {
         foreign: Option<StrLit>,
         /// The function that frees it.
         close: Option<Ident>,
+        /// The function that ends a call with it that nobody waits for any more.
+        cancel: Option<Ident>,
     },
     /// `struct S { … }`, passed by value.
     Struct(Option<String>, Struct),

@@ -119,3 +119,12 @@ enum C {}
 >>   fix (likely): remove it: 1:7 `: Describable` -> ``
 >> enum.number 2:9 `uint8`: `uint8` is the type of the numbers of cases, and `B` has no cases
 >>   note: write a case with a number, like `case first = 0`
+
+## no number is left behind the greatest one
+enum A: uint8 { case a = 255, case b }
+enum B: uint8 { case a = 254, case b }
+>> enum.number 1:36 `b`: `b` has no number, and `a` has one
+>>   note: nothing is counted on, because a new case in the middle would change all numbers behind it
+>> enum.number 2:36 `b`: `b` has no number, and `a` has one
+>>   note: nothing is counted on, because a new case in the middle would change all numbers behind it
+>>   fix (likely): write `b = 255`: 2:37 `` -> ` = 255`

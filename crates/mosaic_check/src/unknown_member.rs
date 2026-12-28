@@ -367,6 +367,15 @@ impl<'a> Checker<'a> {
             ),
         );
         let diagnostic = self.how_to_have(diagnostic, arg, (of, &[]), name.span, env);
+        if name.name == "sum" {
+            return match &self.parts_with(arg, (of, &[]), name.span, env)[..] {
+                [] => diagnostic,
+                [one] => diagnostic.note(format!(
+                    "`map(x => x.{one}).sum()` adds up one part of each"
+                )),
+                _ => diagnostic.note("`map(x => …).sum()` adds up one part of each"),
+            };
+        }
         // `max_by` for `max`.
         let by = Symbol::new(&format!("{}_by", name.name));
         if self.value_members(ty, by, env).is_empty() {

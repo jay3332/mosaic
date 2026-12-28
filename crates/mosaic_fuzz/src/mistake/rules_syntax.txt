@@ -270,7 +270,7 @@ const seventeen = 1
 === syntax.parameter free
 func alpha(‹a: int¦int a›) -> int = a
 === syntax.payload free
-enum Alpha { case a‹(int)¦ = 1› }
+enum Alpha { case a‹(b: int)¦ { b: int }› }
 === syntax.range stmt free
 for alpha in ‹0..<3¦0...3› { print("$alpha") }
 === syntax.range stmt free

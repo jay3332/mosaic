@@ -654,3 +654,16 @@ fn a_thousand_values_that_need_each_other() {
     let roomy = std::thread::Builder::new().stack_size(128 << 20);
     roomy.spawn(look).unwrap().join().unwrap();
 }
+
+/// The optimizer works out what is made of tokens before anybody asks for larger text.
+#[test]
+fn what_is_made_of_sizes_grows_with_the_text() {
+    let source = "component A { Text(\"${control.height} ${control.height + 1px}\") }\n";
+    let small = workspace(&[("main.mos", source)]);
+    let mut large = open_one(&small, "A", &[("text-scale", "2")]);
+    assert!(
+        words(&mut large).contains("72px 73px"),
+        "{}",
+        words(&mut large)
+    );
+}

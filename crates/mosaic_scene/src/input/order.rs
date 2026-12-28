@@ -203,6 +203,13 @@ impl Scene {
             .copied()
     }
 
+    /// Every view that Tab goes to now, in its order. Of a focus group it is one item, because arrow keys go to the others.
+    pub fn tab_stops(&self) -> Vec<NodeId> {
+        let stops = self.stops_in(self.root);
+        let order = self.tab_order(&stops.all, self.focused_ix());
+        order.iter().map(|stop| self.nodes.id(stop.ix)).collect()
+    }
+
     // Moving.
 
     /// Moves the focus to the next or the previous stop. False if there is none.

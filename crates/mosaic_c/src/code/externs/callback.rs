@@ -1,9 +1,11 @@
-//! Function values that go to Rust and JavaScript: they get a `mos_callback`, and what they call it with is packed like results.
+//! Function values that go to libraries: Rust and JavaScript get a `mos_callback`, and what they call it with is packed like results. For C, see
+//! [`super::called`].
 
 use std::fmt::Write;
 
 use mosaic_ir::{ExternId, FuncId, TyId};
 
+use super::c::Wire;
 use crate::code::quoted;
 use crate::context::Cx;
 use crate::file::Pieces;
@@ -83,13 +85,20 @@ impl Cx<'_> {
             let drop = self
                 .drop(&mut needs, ret, "given")
                 .map_or(String::new(), |drop| format!("  {drop};\n"));
-            format!("  {c_type} given = {call}  mos_pack *p = result;\n  if (p) {pack};\n{drop}")
+            // C uses the handle after this, until its call is over.
+            let lend = match self.wire(ret) {
+                Some(Wire::Handle { .. }) => "  mos_callback_lend(callback, given);\n",
+                _ => "",
+            };
+            format!(
+                "  {c_type} given = {call}  mos_pack *p = result;\n  if (p) {pack};\n{lend}{drop}"
+            )
         } else {
             format!("  MOS_UNUSED(result);\n  {call}")
         };
         out.need_all(self, &needs);
         out.push_function(&format!(
-            "static void {name}_called(mos_callback *callback, const uint8_t *args, size_t count, mos_pack *result) {{\n  {name} fn = ({name})callback->fn;\n  mos_at at = callback->at;\n  mos_unpack all = {{args, args + count, NULL}}, *u = &all;\n  MOS_UNUSED(at), MOS_UNUSED(u);\n{takes}{body}{drops}}}\n"
+            "static void {name}_called(mos_callback *callback, const uint8_t *args, size_t count, mos_pack *result) {{\n  {name} fn = ({name})callback->fn;\n  mos_at at = callback->at;\n  mos_unpack all = {{args, args + count, NULL, callback->number != 0}}, *u = &all;\n  MOS_UNUSED(at), MOS_UNUSED(u);\n{takes}{body}{drops}}}\n"
         ));
     }
 }

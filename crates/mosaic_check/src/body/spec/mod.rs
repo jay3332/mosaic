@@ -594,8 +594,18 @@ impl<'a> Body<'_, 'a> {
 
     // Functions about components
 
-    /// Reports a function about components or views that stands outside of a spec.
+    /// Reports a function about components or views that stands outside of a spec, and one that only a cancel calls.
     pub(super) fn is_out_of_place(&mut self, func: FuncId, span: Span) -> bool {
+        if self.c.is_for_cancelling(func) {
+            let name = self.c.program.funcs[func].name;
+            let message =
+                format!("only a cancel calls `{name}`: nothing runs here that it could end");
+            self.report(
+                Diagnostic::error("extern.cancel", span, message)
+                    .note("cancel the task that waits for the call"),
+            );
+            return true;
+        }
         if self.stating.is_some() || !self.c.takes_views.contains_key(&func) {
             return false;
         }

@@ -5,7 +5,9 @@ Extern
 extern c "sqlite3.h" link "sqlite3" {
   type Database close sqlite3_close
   type Handle = "sqlite3_stmt*" close: finalize
+  type Statement = "sqlite3*" close: finalize cancel: interrupt
   func sqlite3_open(path: string, out db: Database) -> int32
+  func load(keep file: Bytes, keep: int32)
   const SQLITE_OK: int32
   struct Row { id: int64 }
   enum Answer = "int" { case ok = "SQLITE_OK", case busy }
@@ -32,6 +34,12 @@ extern rust "crate" version "1.2" default_features false { }
       (string
         (string_content))
       (identifier))
+    (type_declaration
+      (type_identifier)
+      (string
+        (string_content))
+      (identifier)
+      (identifier))
     (function_declaration
       (identifier)
       (parameters
@@ -42,6 +50,15 @@ extern rust "crate" version "1.2" default_features false { }
           (identifier)
           (type_identifier)))
       (type_identifier))
+    (function_declaration
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (type_identifier))
+        (parameter
+          (identifier)
+          (type_identifier))))
     (const_declaration
       (type_identifier)
       (type_identifier))

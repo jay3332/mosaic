@@ -3,7 +3,8 @@
 
 use super::Parser;
 use crate::ast::{
-    Arg, Arm, CasePart, Expr, Ident, ImportName, Param, Pattern, Stmt, StrPart, Type,
+    AnnotationPart, Arg, Arm, CasePart, Expr, Ident, ImportName, Param, Pattern, Stmt, StrPart,
+    Type,
 };
 
 /// Something the tree has lists of.
@@ -29,6 +30,7 @@ macro_rules! pools {
 }
 
 pools! {
+    annotations: AnnotationPart,
     args: Arg,
     arms: Arm,
     exprs: Expr,

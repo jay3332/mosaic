@@ -61,6 +61,11 @@ impl Checker<'_> {
             self.report(report);
             return;
         };
+        let kind = number.map(|number| self.kind(self.underlying(number)));
+        let greatest = match kind {
+            Some(Ty::Int(kind)) => kind.range().1,
+            _ => IntTy::I32.range().1,
+        };
         let mut seen: Map<i128, &ast::Case> = Map::default();
         let mut before = None;
         for case in &of.cases {
@@ -74,6 +79,7 @@ impl Checker<'_> {
                 .note("nothing is counted on, because a new case in the middle would change all numbers behind it");
                 if let Some(next) = before.map(|value: i128| value + 1)
                     && case.payload.is_empty()
+                    && next <= greatest
                     && !of.cases.iter().any(|c| value_of(c) == Some(next))
                 {
                     let end = case.name.span.at_end();

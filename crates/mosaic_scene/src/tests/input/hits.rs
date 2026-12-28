@@ -165,3 +165,21 @@ fn what_is_dragged_stays_under_the_pointer() {
     let Point { x, y } = drag.offset;
     assert!((x - 20.0).abs() < 0.01 && y.abs() < 0.01, "{drag:?}");
 }
+
+#[test]
+fn what_lies_behind_others_is_covered() {
+    let moved = |x: f32| block(20.0, 20.0, RED).f(PropId::OffsetX, x);
+    let mut stage = Stage::new(row().with([
+        block(20.0, 20.0, RED),
+        moved(-20.0),
+        moved(-10.0),
+        moved(5000.0),
+    ]));
+    stage.moved(0.0, 0.0);
+    let covered = |name: &str| stage.scene.is_covered(stage.node(name));
+    // The second lies on the first, the third on half of the second, and the last is outside.
+    assert_eq!(
+        ["b", "c", "d", "e"].map(covered),
+        [true, false, false, true]
+    );
+}
