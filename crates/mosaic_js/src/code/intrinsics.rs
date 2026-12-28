@@ -5,7 +5,7 @@
 use mosaic_base::Span;
 use mosaic_ir::intrinsics::normalized;
 use mosaic_ir::proofs::Range;
-use mosaic_ir::{CellId, Conversion, Expr, ExprKind, IntTy, Ty, TyId};
+use mosaic_ir::{Conversion, Expr, ExprKind, IntTy, Ty, TyId};
 
 use super::expr::Held;
 use super::ops::fround;
@@ -373,7 +373,10 @@ impl<'p> Gen<'p> {
             "testrandom.float" | "testclock.now" | "testclock.sleep" | "testclock.frame"
             | "testclock.pass" | "testclock.leap" => {
                 let of = self.owner();
-                let start = self.cells().read(CellId(0));
+                let cells = self.cells();
+                let comp = cells.comp().map(|id| &self.program.comps[id]);
+                let first = comp.and_then(|comp| comp.props.first());
+                let start = cells.read(first.expect("they have one").cell);
                 if name == "testrandom.float" {
                     return self.call("testFloat", vec![of, start], at);
                 }
