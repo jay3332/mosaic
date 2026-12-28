@@ -731,6 +731,9 @@ impl<'a> Checker<'a> {
     /// Adds names to the `needs` of a function, or `needs { }` if there are none to add.
     pub fn needs_edit(&self, id: FuncId, names: &[Symbol]) -> Option<Edit> {
         let ast = self.funcs[id].source.func()?;
+        if mosaic_syntax::ast::is_sign(ast.name.name.as_str()) {
+            return None;
+        }
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
         let names = names.join(", ");
         if let Some(span) = ast.needs_span {

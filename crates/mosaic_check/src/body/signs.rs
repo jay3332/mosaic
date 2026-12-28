@@ -219,7 +219,11 @@ impl<'a> Body<'_, 'a> {
         if has.is_empty() {
             return diagnostic;
         }
-        diagnostic.note(format!("`{}` has {}", self.show(ty), list_of_names(has.iter())))
+        diagnostic.note(format!(
+            "`{}` has {}",
+            self.show(ty),
+            list_of_names(has.iter())
+        ))
     }
 
     /// Whether an operator on these types is a mistake in the declaration of a sign, which is reported there.

@@ -22,10 +22,14 @@ func changed(start: int) -> List<int> {
   all.push(n)
   return all
 }
-const kept = eq("${changed(5)}", "${[8, 13, 104, 6]}")
+const kept = eq("${changed(5).map(n => "$n").join(" ")}", "8 13 104 6")
 const t6 = eq("${12px * 2 + 1px}", "25px")
 const t7 = eq("${10px / 4px}", "2.5")
 const t8 = eq("${1 < 2 && !(2 < 1) || false}", "true")
+>> type.not_describable 22:20 `changed(5)`: a `List<int>` has no text
+>>   fix (likely): put its items in a row: 22:30 `` -> `.map(item => "$item").join(", ")`
+>> type.not_describable 22:37 `[8, 13, 104, 6]`: a `List<int>` has no text
+>>   fix (likely): put its items in a row: 22:52 `` -> `.map(item => "$item").join(", ")`
 
 ## named arguments and defaults
 func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }

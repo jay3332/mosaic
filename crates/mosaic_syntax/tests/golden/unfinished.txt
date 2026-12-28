@@ -1023,3 +1023,8 @@ struct A {
   func -(
 }
 ---
+(module (struct A (func +) (func -)))
+2:9 error syntax.expected at ``: expected `(` and the parameters, but the line ends
+3:9 error syntax.unclosed at `(`: this `(` is never closed
+    3:10 expected `)` here
+    fix (Likely): add `)`

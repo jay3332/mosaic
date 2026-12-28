@@ -35,7 +35,9 @@ test "money" {
 }
 
 const fee: Money = Money(100) + Money(20) * 2
-test "money in a constant" { expect fee == Money(140) }
+test "money in a constant" {
+  expect fee == Money(140)
+}
 
 /// How a file is opened, with the numbers of `fcntl.h`.
 struct Open {
@@ -132,7 +134,7 @@ extend<T: Sum> Pair<T> {
 }
 
 trait Sum {
-  static func zero() -> Self
+  static func nothing() -> Self
   func +(other: Self) -> Self
 }
 
@@ -142,22 +144,22 @@ trait Scaled {
   func half() -> Self = self * 0.5
 }
 
-extend float: Sum { static func zero() -> float = 0 }
-extend px: Sum { static func zero() -> px = 0px }
-extend Meters: Sum { static func zero() -> Meters = Meters(0) }
-extend<T: Sum> Pair<T>: Sum { static func zero() -> Pair<T> = Pair(T.zero(), T.zero()) }
+extend float: Sum { static func nothing() -> float = 0 }
+extend px: Sum { static func nothing() -> px = 0px }
+extend Meters: Sum { static func nothing() -> Meters = Meters(0) }
+extend<T: Sum> Pair<T>: Sum { static func nothing() -> Pair<T> = Pair(T.nothing(), T.nothing()) }
 extend float: Scaled { }
 extend px: Scaled { }
 extend Meters: Scaled { }
 
 func average<T: Sum + Scaled>(items: List<T>) -> T {
-  var sum = T.zero()
+  var sum = T.nothing()
   for x in items { sum += x }
   return sum * (1.0 / float(max(items.count, 1)))
 }
 
 func sum_of<T: Sum>(items: List<T>) -> T {
-  var sum = T.zero()
+  var sum = T.nothing()
   for x in items { sum += x }
   return sum
 }

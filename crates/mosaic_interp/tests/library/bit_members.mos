@@ -89,4 +89,6 @@ test "numbers at the ends" {
 }
 
 const ones_in_ten: int = 10.count_ones()
-test "in a constant" { expect ones_in_ten == 2 }
+test "in a constant" {
+  expect ones_in_ten == 2
+}
