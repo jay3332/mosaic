@@ -781,6 +781,7 @@ impl<'a> Body<'_, 'a> {
         }
         let effects = self.frame().effects.len();
         let begin = self.begins();
+        let around = std::mem::replace(&mut self.quantified_from, self.vars.next_id());
         let whole = self.scoped(|b| {
             let names = q
                 .names
@@ -808,6 +809,7 @@ impl<'a> Body<'_, 'a> {
                 span,
             )
         });
+        self.quantified_from = around;
         if self.flow.is_on()
             && let ExprKind::Quantifier(q) = &whole.kind
         {
