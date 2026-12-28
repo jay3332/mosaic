@@ -13,7 +13,8 @@ use mosaic_ir::{GenericParam, Origin, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, ItemKind, TraitMember, TypeKind, TypeMember};
 
 use crate::checker::Checker;
-use crate::decl::{Def, ModuleId, TypeParams};
+use crate::decl::{Def, ExtendId, ModuleId, TypeParams};
+use crate::hash::Set;
 use crate::index::{DefinitionId, DefinitionKind};
 use crate::members::Env;
 use crate::text::list_of_names;
@@ -1171,15 +1172,21 @@ impl<'a> Checker<'a> {
 
     // Whether everything is there
 
-    /// Checks what an `extend` gives for the types of its trait. `args` are all type arguments of the trait.
-    pub fn given_types_fit(
-        &mut self,
-        ast: &'a ast::Extend,
-        of: TraitId,
-        args: &[TyId],
-        this: TyId,
-        env: &Env,
-    ) {
+    /// Checks what an `extend` gives for the types of its trait, and whether the type has the traits above.
+    pub fn given_types_fit(&mut self, block: ExtendId, wrong: &Set<ExtendId>) {
+        let extend = &self.extends[block];
+        let (Some((of, args)), Some(ast)) = (extend.implements.clone(), extend.ast) else {
+            return;
+        };
+        let (this, args) = (extend.ty, &args[..]);
+        let env = &Env {
+            module: extend.module,
+            generics: extend.generics.clone().into(),
+            this_trait: None,
+        };
+        if wrong.contains(&block) {
+            return;
+        }
         let types = self.types_of_trait(of);
         let written = self.written_params(of);
         let trait_name = self.program.traits[of].name;

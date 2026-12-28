@@ -24,7 +24,7 @@ trait Listed: Ranked {
 }
 extend Track: Listed { type Group = bool; func group() -> bool = place > 1 }
 
-func groups<T: Listed>(of: List<T>) -> Set<T.Group> = Set(of.map(x => x.group()))
+func groups<T: Listed>(of: List<T>) -> Set<T.Group> = Set.from(of.map(x => x.group()))
 func three<T: Listed>(of: T) -> string = "${of.name()} ${of.rank()} ${of.line()}"
 
 trait Holder { type Held; func held() -> Held }
