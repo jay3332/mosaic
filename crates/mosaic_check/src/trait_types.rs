@@ -864,7 +864,8 @@ impl<'a> Checker<'a> {
             of: Some(of),
         };
         let text = self.text(default.span);
-        let is_later = |name: &Symbol| name.as_str().trim_start_matches("Self.") == text;
+        let is_later =
+            |(name, _): &(Symbol, DefinitionId)| name.as_str().trim_start_matches("Self.") == text;
         if names.iter().skip(known).any(is_later) {
             let message = format!("`{text}` stands behind this, so nothing is known about it here");
             self.report(
