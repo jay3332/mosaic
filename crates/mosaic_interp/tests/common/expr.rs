@@ -434,6 +434,11 @@ impl Lower {
             }
             ast::ExprKind::Implied(name) => {
                 let ty = want.unwrap_or_else(|| panic!("a type for .{}", name.name));
+                if let Ty::Struct(id, _) = self.kind(ty) {
+                    let of = self.b.program.structs[id].name;
+                    let value = self.consts[&(of, name.name)].clone();
+                    return self.expr(&mut Env::new(None, T::VOID), &value, Some(ty));
+                }
                 make(
                     ExprKind::Variant(self.case_number(ty, name.name), Vec::new()),
                     ty,
