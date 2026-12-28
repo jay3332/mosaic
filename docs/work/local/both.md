@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-28 23:03 UTC
+Updated: 2026-12-28 23:05 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -30,7 +30,7 @@ Found and corrected while joining:
 - `Plain` is only in programs that use it.
 - Generic structs with an enum or a struct as an argument counted as types with a fixed size in bytes: `size<Two<Kind, string>>()` was accepted, and stopped the compiler later (*Whole* 52388130871, `nothing_makes_it_fail`).
 - What is known about a state ends only at calls that can change it. It lasts through an assignment to another state, also for `computed` values that aren't made of it. Entries of maps, states of services and `forall`s count as the same value when they are read again. The first version of this had a hole, which random programs found the same day.
-- **Five more holes in what the checker knows about values**, found by somebody who read it with fresh eyes. They are in `joined` too, and repaired on `local/profile`, not yet tested on GitHub: (1) a function value that reads a state, handed to a function or in a struct, gave "the same value" after the state had changed; (2) a component's function that calls one with `needs` under another name (`let act = zap; act()`) counted as one that only reads; (3) a parameter of a function that gives a `View` counted as never changing, also after an `await`; (4) a foreign function that is given an existing function didn't end what is known about states; (5) a component's function that asks a foreign one counted as the same value each time. The first three gave a wrong value in a running program.
+- **Five more holes in what the checker knows about values**, found by somebody who read it with fresh eyes. They are in `joined` too, and repaired on `local/profile`, not yet tested on GitHub: (1) a function value that reads a state, handed to a function or in a struct, gave "the same value" after the state had changed; (2) a component's function that calls one with `needs` under another name (`let act = zap; act()`) counted as one that only reads; (3) a parameter of a function that gives a `View` counted as never changing, also after an `await`; (4) a foreign function that is given an existing function didn't end what is known about states; (5) a component's function that asks a foreign one counted as the same value each time. The first three gave a wrong value in a running program. A second reader went through the solver and the rest: 20,817 accepted random functions with arithmetic gave no wrong value against a model in Python, and nothing was found there.
 - A message says that a loop can change something, so that what was known before it holds only in its first round. Before, it said so only for changes that the text of the loop doesn't show.
 
 ## How it was tested
@@ -52,6 +52,7 @@ Those of the branches are in their reports.
 | `local/carry` | Views that are carried from one place to another | the input of the scene, pages, C |
 | `local/view-names` | A `let` of a view keeps the value that was shown | all three runtimes |
 | `local/large-tables`, `local/controls` | Written, and on `local/profile` for its tests | only `std` and its lists |
+| `local/more-facts` | Random programs for what those holes needed: function values, functions that give views, handlers that wait | only `mosaic_fuzz`, kind `facts` |
 | `local/input-kinds` | Thirteen more kinds of input | one table for each platform |
 | `local/profile` | All of these that are ready, before they come into `both-next` | merges |
 
