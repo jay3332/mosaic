@@ -36,8 +36,8 @@ use std::cell::Cell;
 use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
 
 use crate::{
-    Code, CompId, Component, Const, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId,
-    Optimize, Program, Stmt, StmtKind, TypeTable, View, effects, mono, text,
+    CellKind, Code, CompId, Component, Const, Expr, ExprKind, Func, FuncBody, FuncId, Local,
+    LocalId, Optimize, Program, Stmt, StmtKind, TypeTable, View, effects, mono, text,
     visit::{VisitorMut, write},
 };
 use constants::Constants;
@@ -433,6 +433,19 @@ impl VisitorMut for Codes<'_> {
             && iter.expr.ty == TypeTable::NEVER
         {
             *iter = old;
+        }
+    }
+    fn cell_decl(&mut self, cell: &mut crate::Cell) {
+        let old = match &cell.kind {
+            CellKind::Async { call, .. } => Some(call.clone()),
+            _ => None,
+        };
+        write::walk_cell(self, cell);
+        // In the same way, a call whose input surely stops stays a call.
+        if let (CellKind::Async { call, .. }, Some(old)) = (&mut cell.kind, old)
+            && call.expr.ty == TypeTable::NEVER
+        {
+            *call = old;
         }
     }
     fn spec(&mut self, _: &mut crate::Spec) {}

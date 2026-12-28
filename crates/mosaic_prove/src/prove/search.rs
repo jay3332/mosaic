@@ -3,13 +3,17 @@
 //! The solver knows cases in which it doesn't. Some of them are only possible because the model says less than the program does. So the search
 //! asks for simple ones, in a state in which the component starts, turns them into examples, and runs these. Only a run counts.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use mosaic_abi::Interaction;
 use mosaic_ir::{CellKind, Code, CompId, ExprKind};
 use mosaic_solver::{Formula, Minimum, Model, Outcome, Rational, Term};
 
 use super::example::Round;
 use super::{
-    Asked, Assumed, Case, MOST_REASONS, Prover, slack_of_givens, slack_to_prove, slack_to_refute,
+    Asked, Assumed, Case, MOST_REASONS, Prover, parts_of, slack_of_givens, slack_to_prove,
+    slack_to_refute,
 };
 use crate::answer::{Reason, Refutation, Verdict, Why};
 use crate::boxes::{Content, Lines, NodeId};
@@ -17,6 +21,7 @@ use crate::exec::{IssueKind, Limits};
 use crate::math::{is_false, is_true};
 use crate::replay::{Example, Replay};
 use crate::text::Kind;
+use crate::value::{Later, Value};
 
 /// The most views of which it matters that only one can be pointed at.
 const MOST_POINTED_AT: usize = 48;
@@ -35,6 +40,18 @@ const STEPS_TO_SIMPLIFY: u64 = 300_000;
 
 /// How many cases of the solver are tried for one statement.
 const MOST_CASES: usize = 24;
+
+/// How many items a list has at most in such a case.
+const MOST_ITEMS_NEAR: i64 = 3;
+
+/// How many parts of a statement that is too hard are looked at for an example.
+const MOST_NEAR: usize = 4;
+
+/// How many steps the solver may take for the cases of one part.
+const STEPS_NEAR: u64 = 100_000;
+
+/// With more facts than this, no such case is looked for. Reading them all for each case would take longer than the steps.
+const MOST_FACTS_NEAR: usize = 4_000;
 
 /// How many examples that can't be run are enough to give up.
 const MOST_NOT_RUN: usize = 6;
@@ -141,7 +158,7 @@ impl<'p> Prover<'p> {
     ) -> Option<Verdict> {
         case.look_at_items();
         let start = case.start();
-        let person = case.one_person();
+        let person = case.one_person() & case.same_answers();
         let has_states = !case.machine.changing.is_empty();
         for from_start in [true, false] {
             if !from_start && !has_states {
@@ -176,6 +193,59 @@ impl<'p> Prover<'p> {
         None
     }
 
+    /// Finds an example for a statement that is too hard to decide. The solver can't say then whether all facts can hold while a part of the
+    /// statement doesn't. So it looks for a case that meets those near the part and as many others as it gets to, and that is run. It is an
+    /// example only if the statement is wrong in the run.
+    pub(super) fn refute_near(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        case: &mut Case<'p>,
+    ) -> Option<Verdict> {
+        if case.machine.g.cx.solver.facts().len() > MOST_FACTS_NEAR {
+            return None;
+        }
+        case.look_at_items();
+        let mut known = vec![case.start(), case.one_person(), case.same_answers()];
+        let g = &case.machine.g;
+        known.extend(g.scroll_offsets().iter().map(|s| s.eq(0)));
+        // Nothing asks for the simplest case here, and each item is laid out.
+        let lists = case.machine.lists.iter();
+        known.extend(lists.map(|list| list.count.le(MOST_ITEMS_NEAR)));
+        if self.assumed.usual_window {
+            let window = [&g.window.0, &g.window.1];
+            let given = [&g.given_width, &g.given_height];
+            known.push(Assumed::window_is_usual(window, given));
+        }
+        let strict = case.ask(statement, &Rational::ONE);
+        let issues = strict.outside.iter().chain(&case.machine.scene.outside);
+        known.push(!Formula::or(issues.map(|issue| issue.when.clone())));
+        let cx = &case.machine.g.cx;
+        let parts = parts_of(cx, &strict.holds);
+        let mut tried = 0;
+        for part in parts {
+            if tried == MOST_NEAR {
+                break;
+            }
+            let cx = &mut case.machine.g.cx;
+            if cx.prove_near(&part).is_some() {
+                continue;
+            }
+            tried += 1;
+            let models = cx.solver.cases_near(&part, &known, STEPS_NEAR);
+            // The last one is most like a run, and the first one is the simplest.
+            for model in models.iter().rev() {
+                let mut ignored = Tried::default();
+                if let Some(replay) = self.run(comp, givens, statement, case, model, &mut ignored) {
+                    let refutation = self.refutation(comp, givens, statement, replay, None);
+                    return Some(Verdict::Refuted(Box::new(refutation)));
+                }
+            }
+        }
+        None
+    }
+
     /// Finds an example in which a statement doesn't hold in a state that a run got to. `state` has its values, and `known` says the same to
     /// the solver. If there is none, the error can say why.
     pub(crate) fn refute_in_state(
@@ -195,7 +265,7 @@ impl<'p> Prover<'p> {
             let issues = strict.outside.iter().chain(&case.machine.scene.outside);
             let outside = Formula::or(issues.map(|issue| issue.when.clone()));
             let mut known = known.to_vec();
-            known.extend([case.one_person(), !outside]);
+            known.extend([case.one_person(), case.same_answers(), !outside]);
             known.extend(case.machine.g.scroll_offsets().iter().map(|s| s.eq(0)));
             let mut run = |case: &Case<'p>, model: &Model, tried: &mut Tried| {
                 let mut example = case.example(model, Round::Not);
@@ -384,6 +454,40 @@ impl<'p> Case<'p> {
         Formula::and(all)
     }
 
+    /// In an example, a function from outside always gives the same answer. The model has another one for each call.
+    fn same_answers(&mut self) -> Formula {
+        let m = &mut self.machine;
+        let mut first: HashMap<Rc<str>, Rc<Later>> = HashMap::new();
+        let mut all = Vec::new();
+        for later in m.seen.clone() {
+            if later.loose.is_some() || !later.path.contains("()") {
+                continue;
+            }
+            let Some(before) = first.get(&later.path) else {
+                first.insert(later.path.clone(), later);
+                continue;
+            };
+            let (Some(a), Some(b)) = (before.value.get(), later.value.get()) else {
+                continue;
+            };
+            let same = match (a, b) {
+                (Value::Bool(a), Value::Bool(b)) => {
+                    a.clone().implies(b.clone()) & b.clone().implies(a.clone())
+                }
+                (Value::Num(a), Value::Num(b)) => a.eq(b),
+                (Value::Str(a), Value::Str(b)) => m.texts.look_alike(&mut m.g.cx, a, b),
+                (Value::Cases(a), Value::Cases(b)) => Formula::and(a.iter().map(|case| {
+                    let other = b.iter().find(|other| other.tag == case.tag);
+                    let other = other.map_or(Formula::FALSE, |other| other.when.clone());
+                    case.when.clone().implies(other)
+                })),
+                _ => continue,
+            };
+            all.push((before.exists.clone() & &later.exists).implies(same));
+        }
+        Formula::and(all)
+    }
+
     fn goals(&mut self) -> Goals {
         let m = &mut self.machine;
         let mut items = Term::zero();
@@ -396,7 +500,6 @@ impl<'p> Case<'p> {
         }
         let mut sizes = Vec::new();
         for later in m.seen.clone() {
-            use crate::value::Value;
             match later.value.get() {
                 Some(Value::Bool(holds)) => special.push(holds.clone()),
                 Some(Value::Cases(cases)) => special.extend(

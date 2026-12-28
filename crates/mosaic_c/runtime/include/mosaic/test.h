@@ -25,6 +25,7 @@ typedef struct mos_test_given {
   uint32_t service;
   // Makes the service when it is first needed, or gives the one that is there already. `in` has the values.
   mos_inst *(*make)(mos_inst *in);
+  bool is_there; // `make` gives one that the test has made
 } mos_test_given;
 typedef struct mos_test_level {
   const mos_test_given *given;

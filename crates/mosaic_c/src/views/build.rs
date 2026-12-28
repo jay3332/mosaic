@@ -455,6 +455,12 @@ impl<'p> Builder<'_, '_, 'p> {
         }
         let uses = super::codes::uses_of(self.cx, self.id);
         found.extend(uses.services.into_iter().map(LinkTo::Service));
+        // Others are made with it too if somebody can notice that.
+        found.extend(
+            (self.comp.consumes.iter())
+                .filter(|service| super::codes::is_noticed(self.cx, **service, &mut Vec::new()))
+                .map(|service| LinkTo::Service(*service)),
+        );
         if uses.theme {
             found.insert(LinkTo::Around);
         }

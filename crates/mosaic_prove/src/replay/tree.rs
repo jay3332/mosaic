@@ -1,5 +1,7 @@
 //! A tree for `mosaic_layout` whose texts have the widths that an example says.
 
+use std::cell::OnceCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use mosaic_abi::{Anchor, Extent, NodeKind};
@@ -9,7 +11,9 @@ use mosaic_layout::{
 };
 use mosaic_solver::{Formula, Rational, Term};
 
-use crate::boxes::{self, Cases, Child, Content, Ext, Limit, NodeId, TextBox, gaps_around};
+use crate::boxes::{
+    self, Answer, Answers, Arrange, Cases, Child, Content, Ext, Limit, NodeId, TextBox, gaps_around,
+};
 use crate::exec::Machine;
 use crate::math::{is_false, is_true};
 
@@ -76,8 +80,7 @@ impl Paragraph {
 }
 
 /// A node.
-#[derive(Debug)]
-struct Item {
+struct Item<'p> {
     /// The node of the view that it stands for.
     id: NodeId,
     kind: NodeKind,
@@ -101,12 +104,15 @@ struct Item {
     uses_width: bool,
     /// The same for its height.
     uses_height: bool,
+    /// The code that places its children.
+    layout: Option<Rc<dyn Arrange<'p> + 'p>>,
 }
 
 /// A view in an example, with everything that layout needs.
-#[derive(Debug)]
-pub(super) struct Arena {
-    items: Vec<Item>,
+pub(super) struct Arena<'p> {
+    items: Vec<Item<'p>>,
+    /// Why the code of a `layout` couldn't run.
+    problem: OnceCell<String>,
 }
 
 /// The box of a node, in px from the top left corner of the component.
@@ -115,6 +121,8 @@ pub(super) struct Placed {
     pub rect: Rect,
     pub natural_width: f32,
     pub natural_height: f32,
+    /// A `layout` didn't place it.
+    pub is_hidden: bool,
 }
 
 fn number(term: &Term, what: &str) -> Result<f32> {
@@ -229,10 +237,13 @@ fn paragraph(text: &TextBox) -> Result<Paragraph> {
     })
 }
 
-impl Arena {
+impl<'p> Arena<'p> {
     /// The view of a machine that runs an example.
-    pub fn new(m: &Machine<'_>) -> Result<Self> {
-        let mut arena = Self { items: Vec::new() };
+    pub fn new(m: &Machine<'p>) -> Result<Self> {
+        let mut arena = Self {
+            items: Vec::new(),
+            problem: OnceCell::new(),
+        };
         for index in 0..m.g.nodes.len() as u32 {
             let node = m.g.node(NodeId(index));
             if node.parent.is_none() {
@@ -245,7 +256,7 @@ impl Arena {
         Ok(arena)
     }
 
-    fn add(&mut self, m: &Machine<'_>, id: NodeId, parent: Option<u32>) -> Result<()> {
+    fn add(&mut self, m: &Machine<'p>, id: NodeId, parent: Option<u32>) -> Result<()> {
         let node = m.g.node(id);
         if is_false(&node.when) {
             return Ok(());
@@ -278,7 +289,8 @@ impl Arena {
                 return Err("there is a view of which only the box is modelled".into());
             }
         };
-        if node.kind == NodeKind::Custom {
+        let layout = (node.kind == NodeKind::Custom).then(|| m.g.layout(id));
+        if let Some(None) = layout {
             return Err("there is a `layout`".into());
         }
         let one_line = match &node.content {
@@ -309,6 +321,7 @@ impl Arena {
             one_line,
             uses_width: node.uses_width,
             uses_height: node.uses_height,
+            layout: layout.flatten(),
         });
         if let Some(parent) = parent {
             self.items[parent as usize].children.push(at);
@@ -338,6 +351,9 @@ impl Arena {
             if !layers.is_empty() {
                 Layout::new().update(self, &layers, window, false);
             }
+            if let Some(problem) = self.problem.get() {
+                return Err(problem.clone());
+            }
             places = self.positions(window);
             if !self.limit_layers(&places, window) {
                 return Ok(self.placed(&places));
@@ -354,6 +370,7 @@ impl Arena {
                 rect: *rect,
                 natural_width: item.cache.natural_width(),
                 natural_height: item.cache.natural_height(),
+                is_hidden: item.cache.is_hidden(),
             };
             (item.id, placed)
         })
@@ -442,7 +459,50 @@ impl Arena {
     }
 }
 
-impl Tree for Arena {
+impl Arena<'_> {
+    /// Runs the code of a `layout`. It stops where it needs a size that isn't known yet, and begins again with that.
+    fn follow(
+        &self,
+        layout: &dyn Arrange<'_>,
+        children: &mut Children<'_, Self>,
+        limits: Size,
+    ) -> Result<Size> {
+        let naturals = (0..children.len()).map(|at| rational(children.natural_width(at)));
+        let naturals: Vec<_> = naturals.collect();
+        let limits = [rational(limits.width), rational(limits.height)];
+        let mut answers = Answers::new();
+        for _ in 0..MOST_SIZES {
+            match layout.answer(&naturals, &limits, &answers)? {
+                Answer::Asks(at, width) => {
+                    let asked = width.as_ref().map(|width| width.to_f64() as f32);
+                    let size = children.measure(at, asked);
+                    let size = [rational(size.width), rational(size.height)];
+                    answers.insert((at, width), size);
+                }
+                Answer::Done(placed, size) => {
+                    for (at, [x, y], [width, height]) in placed {
+                        let [x, y] = [x, y].map(|side| side.to_f64() as f32);
+                        let [width, height] =
+                            [width, height].map(|side| side.map(|side| side.to_f64() as f32));
+                        children.place(at, x, y, width, height);
+                    }
+                    let [width, height] = size.map(|side| side.to_f64() as f32);
+                    return Ok(Size { width, height });
+                }
+            }
+        }
+        Err("a `layout` asks for too many sizes".into())
+    }
+}
+
+/// How many sizes of its children a `layout` may ask for in an example.
+const MOST_SIZES: usize = 256;
+
+fn rational(value: f32) -> Rational {
+    Rational::from_f64(f64::from(value)).unwrap_or_default()
+}
+
+impl Tree for Arena<'_> {
     type Id = u32;
     fn kind(&self, id: u32) -> NodeKind {
         self.items[id as usize].kind
@@ -498,9 +558,15 @@ impl Tree for Arena {
     fn uses_height(&self, id: u32) -> bool {
         self.items[id as usize].uses_height
     }
-    fn arrange(&self, _: u32, _: &mut Children<'_, Self>, limits: Size) -> Size {
-        // Not reached: a view with a `layout` isn't laid out here.
-        limits
+    fn arrange(&self, id: u32, children: &mut Children<'_, Self>, limits: Size) -> Size {
+        let Some(layout) = &self.items[id as usize].layout else {
+            return limits;
+        };
+        self.follow(&**layout, children, limits)
+            .unwrap_or_else(|problem| {
+                self.problem.set(problem).ok();
+                Size::default()
+            })
     }
 }
 

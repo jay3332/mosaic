@@ -1135,3 +1135,52 @@ component App {
   mount { let _ = other() + same() + by_function() + by_value() }
   Text("$page")
 }
+
+## a loop that changes what was known in front of it, by itself or through a call
+type Small = int where self < 10
+service store { func run(act: () -> void) { act() } }
+func need(it: Small) -> int = it
+component App {
+  consume store
+  state left = 5
+  func by_itself() -> int {
+    if left >= 10 { return 1 }
+    for _ in 0..1 {
+      let _ = need(left)
+      left = 100
+    }
+    return 1
+  }
+  func through_a_call() -> int {
+    if left >= 10 { return 1 }
+    while left > 3 {
+      let _ = need(left)
+      store.run(() => { left -= 1 })
+    }
+    return 1
+  }
+  func of_a_variable() -> int {
+    var low = left
+    if low >= 10 { return 1 }
+    for _ in 0..1 {
+      for _ in 0..1 { let _ = need(low) }
+      low = 100
+    }
+    return 1
+  }
+  func after_a_value() -> int {
+    if left >= 10 { return 1 }
+    for i in 0..1 {
+      left = i * 100
+      let _ = need(left)
+    }
+    return 1
+  }
+  func behind() -> int {
+    if left >= 10 { return 1 }
+    for i in 0..1 { left = i }
+    return need(left)
+  }
+  mount { let _ = by_itself() + through_a_call() + of_a_variable() + after_a_value() + behind() }
+  Text("$left")
+}

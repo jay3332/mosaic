@@ -464,6 +464,9 @@ impl Site<'_, '_, '_> {
                 let held = fun.lent(held, arg.ty);
                 all.push(fun.passed(&held, arg.ty));
                 continue;
+            } else if val.fx.acts || val.fx.changes || val.fx.stops != Stops::No {
+                // It is evaluated also if nobody listens.
+                &fun.settled(val.clone(), arg.ty)
             } else {
                 val
             };

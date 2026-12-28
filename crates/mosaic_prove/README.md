@@ -73,7 +73,7 @@ first:   30 > 30                  they can't. Proved, and the proof is checked
 second:  max(0, W - 42) < n       they can, for example with W = 100 and n = 1000
 ```
 
-A page has thousands of facts, and a question needs few of them. So the solver first only gets those from which the sizes in the question were made (`Solver::prove_near`), then also those that compare these sizes with others (`Solver::prove_beside`), and all of them if that isn't enough.
+A page has thousands of facts, and a question needs few of them. So the solver first only gets those from which the sizes in the question were made (`Solver::prove_near`), then also those that compare these sizes with others (`Solver::prove_beside`), and all of them if that isn't enough. If it takes too long with all of them, `Solver::cases_near` looks for cases that are wrong and meet the facts near the question. They may break others, so only a run says whether one is an example (`refute_near` in `prove::search`).
 
 ### 5. An example that a person understands (`prove::search`, `replay`)
 
@@ -211,6 +211,7 @@ Time on one core with optimizations, measured on a machine that was busy with ot
 | `answer` | `Verdict` and everything in it, as data with `to_json` |
 | `exec` | `Machine`: runs code. `Effects`: what code does besides computing |
 | `scene`, `boxes` | The view as a tree, and layout as constraints |
+| `exec::arrange`, `boxes::custom` | A `layout`: its `arrange` runs on the sizes of the model, where it is known which children there can be |
 | `spec` | Quantifiers, facts about views, `MoreFacts` for what only the state graph knows |
 | `states` | What a component can do over time: turns, classes, certain steps, and runs that get to a state. `Graph` is the picture for tools |
 | `math` | The solver with ranges, products and a record of what isn't exact |

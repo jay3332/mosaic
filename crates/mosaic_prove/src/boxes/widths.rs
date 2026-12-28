@@ -13,7 +13,7 @@ use crate::math::Range;
 /// Natural width of a field for text.
 const FIELD_WIDTH: i64 = 160;
 
-impl Geometry {
+impl Geometry<'_> {
     /// Least width of a node whatever is inside: its border and padding, except that the padding of a scroll scrolls.
     pub(crate) fn frame_x(&self, id: NodeId) -> Term {
         let node = self.node(id);
@@ -152,12 +152,15 @@ impl Geometry {
         self.cx.mul(&between, gap)
     }
 
-    /// What a program's own layout says about its width, of which only limits are known.
+    /// What a program's own layout says about its width. Only limits are known if it isn't followed.
     fn free_content_width(&mut self, id: NodeId, natural: bool) -> Term {
         let children = self.inside(id);
         let least = self.most_of(&children, What::Least);
         if !natural {
             return least;
+        }
+        if let Some(width) = self.arranged_width(id) {
+            return self.cx.max([width, least]);
         }
         let why = self.cx.note("how a `layout` places its children");
         let width = self.cx.loose_real(why, Range::from(0));
@@ -368,7 +371,10 @@ impl Geometry {
             Model::Row | Model::ScrollX => self.share(id, true),
             Model::Flow => self.flow_width(id),
             Model::Grid => self.grid_width(id),
-            Model::Free | Model::Leaf => self.any_width(id),
+            Model::Free | Model::Leaf => match self.spot(id, parent) {
+                Some(spot) => spot.width,
+                None => self.any_width(id),
+            },
             Model::Column | Model::Box | Model::ScrollY | Model::ScrollBoth | Model::Layer => {
                 let space = self.room_x(parent);
                 let width = self.cross_width(id, &space);

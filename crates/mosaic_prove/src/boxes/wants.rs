@@ -156,7 +156,7 @@ pub(crate) fn has_share(list: &[Cases<Ext>]) -> bool {
     list.iter().any(|cases| cases.iter().any(is_share))
 }
 
-impl Geometry {
+impl Geometry<'_> {
     pub(crate) fn model(&self, id: NodeId) -> Model {
         let node = self.node(id);
         match node.kind {

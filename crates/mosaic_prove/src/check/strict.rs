@@ -5,7 +5,7 @@ use mosaic_base::{IndexVec, Span, Symbol};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     BinaryOp, Code, CompId, Component, Const, Dim, Expr, ExprKind, Local, LocalId, Program,
-    Quantifier, Ty, TyId, TypeTable, UnaryOp,
+    Quantifier, Ty, TyId, TypeTable, UnaryOp, View,
 };
 
 use crate::spec::{IN_LINE, IS_AT};
@@ -73,7 +73,15 @@ impl Asked {
     /// `None` if the component says itself for which widths it is made, or has no views.
     pub(super) fn of(program: &Program, comp: CompId) -> Option<Self> {
         let this = &program.comps[comp];
-        if this.blocks.is_empty() || says_width(this) {
+        // Conditions and loops around nothing show nothing.
+        let is_shown = |view: &View| {
+            !matches!(
+                view,
+                View::If { .. } | View::Match { .. } | View::For { .. }
+            )
+        };
+        let has_views = (this.blocks.iter()).any(|block| block.views.iter().any(is_shown));
+        if !has_views || says_width(this) {
             return None;
         }
         let find = |is: &dyn Fn(&Ty) -> bool| program.types.iter().find(|(_, ty)| is(ty));

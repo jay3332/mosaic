@@ -149,10 +149,11 @@ impl<'p> Turns<'p> {
             let mut due = self.due();
             // They were evaluated before, and the program didn't stop.
             let issues = std::mem::take(&mut self.m().issues);
-            let stops = issues
-                .iter()
-                .filter(|i| matches!(i.kind, IssueKind::Stop(_)));
-            self.given = !Formula::or(stops.map(|issue| issue.when.clone()));
+            let (stops, outside): (Vec<_>, Vec<_>) = issues
+                .into_iter()
+                .partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
+            let stops = Formula::or(stops.into_iter().map(|issue| issue.when));
+            self.given = self.m().doesnt_stop(&stops, &outside);
             f(self);
             self.settle(&mut due);
         }
