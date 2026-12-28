@@ -21,6 +21,12 @@ pub struct Closure {
     pub scope: Option<Rc<Scope>>,
 }
 
+impl std::fmt::Debug for Closure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a function")
+    }
+}
+
 /// What a [`Closure`] runs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Callee {

@@ -178,7 +178,7 @@ impl Runtime {
                 self.rounds_left -= 1;
             }
             // What a `watch` has changed last may be what somebody waits for, though nothing shows it.
-            if !self.is_unsettled() && !self.let_go()? {
+            if !self.is_unsettled() && !self.let_one_go()? {
                 // What is made outside of a turn may take any number of steps.
                 self.rounds_left = ROUNDS;
                 return self.say_titles();
@@ -197,7 +197,7 @@ impl Runtime {
                 self.work()?;
                 self.resume(&task, None)?;
             }
-            if !self.let_go()? {
+            if !self.let_one_go()? {
                 break;
             }
         }

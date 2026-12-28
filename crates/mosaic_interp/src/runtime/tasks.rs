@@ -188,7 +188,7 @@ impl Runtime {
     }
 
     /// Lets the task go on that has waited longest of those whose `until` holds. False if there is none.
-    pub(super) fn let_go(&mut self) -> Result<bool, Trap> {
+    pub(super) fn let_one_go(&mut self) -> Result<bool, Trap> {
         for at in 0..self.held.len() {
             let holds = match &*self.held[at].pending.borrow() {
                 Some(Pending::Until(holds)) => holds.clone(),
