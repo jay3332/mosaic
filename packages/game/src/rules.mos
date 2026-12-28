@@ -1,0 +1,137 @@
+//! Tries whether a rule of a game holds, and finds ways to an end. For tests: `mosaic prove` can't follow a whole game.
+
+import game.{Input, Playable}
+
+/// Plays with `actions` by chance, and gives inputs that lead to a world where `holds` is false. `none` means that nothing was found in these
+/// games, and not that there is nothing.
+///
+/// Parts that aren't needed to break the rule are taken out again, so the inputs are short, but not always the shortest.
+///
+/// ```mosaic
+/// test "health is never below zero" {
+///   expect breaks(World(), actions: Move.cases, holds: world => world.health >= 0) == none
+/// }
+/// ```
+export func breaks<W: Playable<A>, A: Equatable>(
+  world: W,
+  actions: List<A>,
+  holds: (W) -> bool,
+  games: int = 20,
+  steps: int = 600,
+  seed: int = 1,
+) -> List<Input<A>>? {
+  var random = Random(seed: seed)
+  for _ in 1..games {
+    let inputs = by_chance(actions, steps, &random)
+    if let count = broken_after(world, inputs, holds) { return shortened(world, inputs.take(count), holds) }
+  }
+  return none
+}
+
+/// Inputs as somebody makes them who presses anything: up to two actions at once, for up to half a second.
+export func by_chance<A: Equatable>(actions: List<A>, steps: int, mutating random: Random) -> List<Input<A>> {
+  var inputs: List<Input<A>> = []
+  var last: List<A> = []
+  while inputs.count < steps {
+    let next = chosen(actions, &random)
+    for i in 1..random.int(1, 30) {
+      inputs.push(Input(held: next, pressed: if i == 1 { next.filter(a => !last.contains(a)) } else { [] }))
+    }
+    last = next
+  }
+  return inputs.take(steps)
+}
+
+func chosen<A: Equatable>(actions: List<A>, mutating random: Random) -> List<A> {
+  var all: List<A> = []
+  if actions.is_empty { return all }
+  for _ in 1..random.int(0, 2) { all.push(actions[random.int(0, actions.count - 1)]) }
+  return all.unique()
+}
+
+/// After how many of the inputs the rule is broken for the first time. 0 is the world as it is.
+func broken_after<W: Playable<A>, A: Equatable>(
+  world: W,
+  inputs: List<Input<A>>,
+  holds: (W) -> bool,
+) -> int? {
+  var now = world
+  if !holds(now) { return 0 }
+  for (i, input) in inputs.enumerated() {
+    now.step(input)
+    if !holds(now) { return i + 1 }
+  }
+  return none
+}
+
+/// Leaves out ever smaller parts, as long as the rest breaks the rule too.
+func shortened<W: Playable<A>, A: Equatable>(
+  world: W,
+  inputs: List<Input<A>>,
+  holds: (W) -> bool,
+) -> List<Input<A>> {
+  var best = inputs
+  var size = best.count / 2
+  while size > 0 {
+    var at = 0
+    while at < best.count {
+      let rest = best.take(at).concat(best.drop(at + size))
+      if let count = broken_after(world, rest, holds) {
+        best = rest.take(count)
+      } else {
+        at += size
+      }
+    }
+    size /= 2
+  }
+  return best
+}
+
+/// The shortest way from a world to one that is a `goal`, where each step has one of these inputs. `none` if there is none within `most` steps, or
+/// if it would take more than `limit` worlds to find out. For puzzles, where a world has few places to go to: it remembers every one that it has
+/// seen. Something that counts steps or time makes each of them new, so ask for `W` without it.
+///
+/// ```mosaic
+/// test "the first level can be won" {
+///   let moves = [.left, .right, .up, .down].map(m => Input(pressed: [m]))
+///   expect shortest(level(1), inputs: moves, goal: world => world.is_won) != none
+/// }
+/// ```
+export func shortest<W: Playable<A> + Hashable, A: Equatable>(
+  world: W,
+  inputs: List<Input<A>>,
+  goal: (W) -> bool,
+  most: int = 200,
+  limit: int = 100_000,
+) -> List<Input<A>>? {
+  if goal(world) { return [] }
+  // Each world that was found, with the one from which it was reached and by which input.
+  var found = [(world, 0, 0)]
+  var seen: Set<W> = [world]
+  var begin = 0
+  for _ in 1..most {
+    let end = found.count
+    if begin == end { return none }
+    for from in begin..<end {
+      for (i, input) in inputs.enumerated() {
+        var next = found[from].0
+        next.step(input)
+        if seen.contains(next) { continue }
+        seen.insert(next)
+        found.push((next, from, i))
+        if goal(next) {
+          var way: List<Input<A>> = []
+          var at = found.count - 1
+          while at > 0 {
+            way.push(inputs[found[at].2])
+            at = found[at].1
+          }
+          return way.reversed()
+        }
+        if found.count > limit { return none }
+      }
+    }
+    begin = end
+  }
+  return none
+}

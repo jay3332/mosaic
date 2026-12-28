@@ -1,0 +1,89 @@
+//! From keys and fingers to actions.
+
+import game.{Input}
+
+/// A key that can do something in a game. It can be saved, so a player can choose others.
+export enum Trigger {
+  /// A key with a name, such as `.key(.left)` or `.key(.space)`.
+  case key(NamedKey)
+  /// The key that types this without any other, such as `.letter("a")`.
+  case letter(string)
+
+  /// The one that was just pressed, for a screen on which players choose their keys.
+  static func of(k: Key) -> Trigger = if k.named == .character {
+    .letter(if k.base == "" { k.text.lower() } else { k.base })
+  } else {
+    .key(k.named)
+  }
+}
+
+/// What this key does, or `none`. Keys that belong to the system or the program around the game, such as Ctrl+R, do nothing.
+export func pressed_by<A: Hashable>(k: Key, keys: Map<A, List<Trigger>>) -> A? {
+  if k.command || k.modifiers.control || k.modifiers.alt || k.modifiers.meta { return none }
+  let trigger = Trigger.of(k)
+  for (action, triggers) in keys {
+    if triggers.contains(trigger) { return action }
+  }
+  return none
+}
+
+/// What holds an action.
+export enum Holder {
+  case key(Trigger)
+  case finger(int)
+}
+
+struct Hold<A> {
+  action: A
+  by: Holder
+  /// When its key was last heard of.
+  heard: Instant
+  repeats: bool = false
+}
+
+/// Nothing tells when a key is let go. A key that is held is sent again and again, and so it counts as held until nothing has come for a while:
+/// longer before the first repetition, for which systems wait up to half a second and more.
+const first_wait = 600ms
+const next_wait = 150ms
+
+/// What is held at the moment, and what was pressed since the last step.
+export struct Hands<A: Equatable> {
+  private holds: List<Hold<A>> = []
+  private pressed: List<A> = []
+  private taps: List<Point> = []
+  pointer: Point? = none
+
+  /// A key or a finger goes down, or a key is sent again.
+  mutating func press(action: A, by: Holder, at: Instant, repeated: bool) {
+    if let i = holds.find_index(h => h.by == by) {
+      if repeated {
+        holds[i].heard = at
+        holds[i].repeats = true
+        return
+      }
+      let _ = holds.remove(at: i)
+    }
+    holds.push(Hold(action: action, by: by, heard: at, repeats: repeated))
+    if !repeated { pressed.push(action) }
+  }
+  mutating func let_go(by: Holder) { holds.remove_where(h => h.by == by) }
+  mutating func let_go_all() { self = Hands(pointer: pointer) }
+  mutating func tap(at: Point) {
+    taps.push(at)
+    pointer = at
+  }
+
+  /// The input for a step at this moment. What was pressed is in one step only.
+  mutating func take(now: Instant) -> Input<A> {
+    // Only the key that was pressed last is sent again. So the others are held for as long as this one is.
+    if let last = holds.find_last(h => h.by is .key) {
+      if now.since(last.heard) > if last.repeats { next_wait } else { first_wait } {
+        holds.remove_where(h => h.by is .key)
+      }
+    }
+    let input = Input(held: holds.map(h => h.action), pressed: pressed, taps: taps, pointer: pointer)
+    pressed = []
+    taps = []
+    return input
+  }
+}
