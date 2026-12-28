@@ -1,7 +1,7 @@
 //! What the platform does: the clock, files, the clipboard, … A service that no component of the program replaces is a few functions of the
 //! runtime library. Others belong to the [`crate::host::Host`].
 
-use mosaic_ir::{Expr, ServiceId, Ty, TyId, intrinsics};
+use mosaic_ir::{Expr, ExprKind, ServiceId, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
