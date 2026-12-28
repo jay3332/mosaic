@@ -300,7 +300,8 @@ impl<'a> Checker<'a> {
             ))
         } else {
             let file = item.span.file;
-            let text = &self.project.sources.file(file).text[..item.span.end as usize - 1];
+            let end = self.before_close(item.span) as usize;
+            let text = &self.project.sources.file(file).text[..end];
             // On one line, a `;` separates it from other functions.
             let before = text.trim_end_matches(' ');
             let (at, new) = if text.ends_with('\n') {

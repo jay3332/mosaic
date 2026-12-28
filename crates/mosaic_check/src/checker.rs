@@ -507,6 +507,11 @@ impl<'a> Checker<'a> {
             .unwrap_or("")
     }
 
+    /// The place in front of the `}` of a block, or its end if the file ends without one.
+    pub fn before_close(&self, block: Span) -> u32 {
+        block.end - u32::from(self.text(block).ends_with('}'))
+    }
+
     /// A type as it is written.
     pub fn show(&self, ty: TyId) -> String {
         print::ty(&self.program, ty)
