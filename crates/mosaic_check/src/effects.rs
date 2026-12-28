@@ -4,6 +4,8 @@
 //! there, the calls are followed, and what [`Checker::effects`] finds is held against what the program promises. The rules
 //! are in *Purity and needs* in chapter 6 of the specification.
 
+use std::borrow::Cow;
+
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{FuncBody, FuncId, TokenId, TypeTable};
@@ -465,7 +467,7 @@ impl<'a> Checker<'a> {
                     at = next;
                 }
                 other => {
-                    out.push_str(does_what(other));
+                    out.push_str(&does_what(other));
                     return Some(out);
                 }
             }
@@ -807,10 +809,10 @@ impl<'a> Checker<'a> {
 }
 
 /// What a certain effect does, after `this` or a name.
-pub(crate) fn does_what(kind: EffectKind) -> &'static str {
-    match kind {
-        EffectKind::Write(_) => "changes a state",
-        EffectKind::Emit(_) => "sends an event",
+pub(crate) fn does_what(kind: EffectKind) -> Cow<'static, str> {
+    let words = match kind {
+        EffectKind::Write(name) => return format!("changes `{name}`").into(),
+        EffectKind::Emit(name) => return format!("sends the event `{name}`").into(),
         EffectKind::Claim => "claims a press",
         EffectKind::Action => "calls a function value that can have effects",
         EffectKind::Wait => "waits",
@@ -821,5 +823,6 @@ pub(crate) fn does_what(kind: EffectKind) -> &'static str {
         EffectKind::Call(_) | EffectKind::Closure(_) => "calls a function",
         EffectKind::Local => "changes a variable",
         EffectKind::Refused => "waits where nothing can wait",
-    }
+    };
+    words.into()
 }

@@ -118,15 +118,15 @@ component App {
 }
 func given(xs: List<int>, act: (int) -> void) -> bool = forall x in xs { if x > 0 { act(x); true } else { true } }
 >> effect.not_pure 6:38 `up`: `up` has effects, so it can't be called in pure code
->>   note: `up` changes a state
+>>   note: `up` changes `n`
 >>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 >> effect.not_pure 7:34 `await`: this waits, which pure code can't do
 >>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 >> effect.not_pure 8:52 `up`: `up` has effects, so it can't be called in pure code
->>   note: `up` changes a state
+>>   note: `up` changes `n`
 >>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 >> effect.not_pure 11:58 `up`: `up` has effects, so it can't be called in pure code
->>   note: `up` changes a state
+>>   note: `up` changes `n`
 >>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 >> effect.not_pure 14:40 `sum`: this changes `sum`, which pure code can't do
 >>   13:9 `sum`: the variable is outside of the `forall` or `exists`
@@ -744,10 +744,10 @@ component Page {
 }
 >> effect.hidden 19:33 `() => next()`: this lambda has effects, and the type that is expected here is for functions without
 >>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
->>   note: it calls `next`, which changes a state
+>>   note: it calls `next`, which changes `n`
 >> effect.hidden 20:35 `() => next()`: this lambda has effects, and the type that is expected here is for functions without
 >>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
->>   note: it calls `next`, which changes a state
+>>   note: it calls `next`, which changes `n`
 
 ## the date of today
 component Old {

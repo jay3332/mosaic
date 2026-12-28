@@ -35,7 +35,40 @@ func table(mutating f: Table, by: int) -> int {
   return all
 }
 func texts(t: Texts, i: int) -> string = t.all[i]
+func in_some_rounds(mutating f: Table, by: int) -> int {
+  var all = 0
+  for i in 0..<by {
+    f.at[i] += 1
+    if i % 2 == 0 { all += f.at[i + 1] }
+  }
+  return all
+}
+func until_it_goes_on(mutating f: Table, by: int) -> int {
+  var all = 0
+  for i in 0..<by {
+    f.at[i] += 1
+    if i > 2 { continue }
+    all += f.at[i + 1]
+  }
+  return all
+}
+func from_anywhere(mutating f: Table, from: int, by: int) -> int {
+  var all = 0
+  for i in from..<by {
+    f.at[i] += 1
+    all += f.at[i + 1]
+  }
+  return all
+}
 "#;
+
+/// The body of a function in C, whatever number is behind its name.
+fn body<'a>(text: &'a str, name: &str) -> &'a str {
+    let (_, body) = text
+        .rsplit_once(&format!("f_{name}"))
+        .unwrap_or_else(|| panic!("no `{name}` in {text}"));
+    body.split("\n}\n").next().expect("its end")
+}
 
 /// The C of every function of a file.
 fn made(source: &str) -> String {
@@ -78,15 +111,23 @@ fn numbers_lie_in_the_struct() {
 #[test]
 fn a_loop_checks_its_indexes_once() {
     let text = made(SOURCE);
-    let (_, table) = text
-        .rsplit_once("_table(")
-        .unwrap_or_else(|| panic!("no function in {text}"));
-    let table = table.split("\n}\n").next().expect("its end");
-    // Once in front of the loop for both, and in the loop that runs if they don't fit.
+    let table = body(&text, "table");
+    // Once in front of the loop for both, and in the loop that runs if they don't fit. There, each round has checked the index of the next one.
     assert!(table.contains("if (mos_span_within("), "{table}");
     let (fast, slow) = table.split_once("else").expect("two loops");
-    assert_eq!(fast.matches("mos_sure_index(").count(), 2, "{table}");
+    assert_eq!(fast.matches("mos_sure_index(").count(), 1, "{table}");
     assert!(!slow.contains("mos_sure_"), "{table}");
+    assert!(slow.contains("mos_index(i + 1, 64"), "{table}");
+}
+
+#[test]
+fn a_round_that_checks_nothing_proves_nothing() {
+    let text = made(SOURCE);
+    for name in ["in_some_rounds", "until_it_goes_on", "from_anywhere"] {
+        let body = body(&text, name);
+        let slow = body.split_once("else {").map_or(body, |(_, slow)| slow);
+        assert!(slow.contains("mos_index(i, 64"), "{name}: {body}");
+    }
 }
 
 #[test]

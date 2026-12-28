@@ -134,8 +134,8 @@ func b() { }
               (string
                 (string_content))
               (event_handler
-                event: (identifier)
-                body: (MISSING identifier))))
+                event: (identifier))
+              (ERROR)))
           (call_expression
             function: (type_identifier)
             arguments: (arguments

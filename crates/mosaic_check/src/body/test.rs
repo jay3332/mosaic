@@ -600,6 +600,16 @@ impl<'a> Body<'_, 'a> {
                     better,
                 );
             }
+            let service = self.c.program.comps[comp].implements.as_ref();
+            if let Some(service) = service.map(|of| of.service)
+                && self.c.beside_service(service, name.name).is_some()
+            {
+                let of = self.c.program.services[service].name;
+                diagnostic = diagnostic.note(format!(
+                    "`{of}.{}` belongs to the service and not to what implements it: components that get this one from a `with` can call it",
+                    name.name
+                ));
+            }
             self.report(diagnostic);
             return Target::Error;
         };
