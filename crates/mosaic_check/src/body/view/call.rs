@@ -26,6 +26,7 @@ use super::template::{has_use, place_of};
 use crate::checker::Checker;
 use crate::comps::{EventSig, ViewSig, ViewTarget};
 use crate::decl::{Def, OtherId};
+use crate::effects::Asked;
 use crate::templates::Used;
 
 /// Whether `Router()` is written in these views, and not in another `Scroll` or a layer among them.
@@ -451,6 +452,18 @@ impl<'a> Body<'_, 'a> {
         own: &[Own],
         slot: Option<(usize, Expr)>,
     ) -> Vec<(CellId, Code)> {
+        for given in &call.own {
+            let ty = call.types[given.prop];
+            if matches!(self.c.kind(ty), Ty::Func { .. }) && !self.c.is_action(ty) {
+                let events = call.sig.events.iter().map(|event| event.sig.name);
+                self.c.asked.push(Asked {
+                    span: given.value.span,
+                    name: given.name,
+                    of: call.sig.sig.name,
+                    events: events.collect(),
+                });
+            }
+        }
         let mut values = vec![None; call.sig.cells.len()];
         if let Some((at, value)) = slot {
             values[at] = Some(Code::constant(value));

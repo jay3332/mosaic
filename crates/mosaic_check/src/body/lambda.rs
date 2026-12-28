@@ -120,6 +120,7 @@ impl<'a> Body<'_, 'a> {
             self.c.passed.push(Passed {
                 func: *func,
                 span: at,
+                whole: span,
                 directly_to: None,
             });
         }

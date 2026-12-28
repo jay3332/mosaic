@@ -247,6 +247,8 @@ pub(crate) struct Checker<'a> {
     pub bodies: u32,
     /// Functions used as values of types that promise to have no effects.
     pub passed: Vec<crate::effects::Passed>,
+    /// The functions among the values that views give to properties.
+    pub asked: Vec<crate::effects::Asked>,
     /// For each quantifier, what its condition and body do.
     pub quantified: Vec<Vec<Effect>>,
     /// Calls of `in_background`.
@@ -401,6 +403,7 @@ impl<'a> Checker<'a> {
             straight: Vec::new(),
             bodies: 0,
             passed: Vec::new(),
+            asked: Vec::new(),
             quantified: Vec::new(),
             works: Vec::new(),
             waited_in_works: Vec::new(),
