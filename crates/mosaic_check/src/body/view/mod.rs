@@ -39,7 +39,7 @@ use mosaic_ir::{
     Block, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Expr, ExprKind, Prop,
     Ty, TyId, TypeTable, View,
 };
-use mosaic_syntax::ast::Ident;
+use mosaic_syntax::ast::{self, Ident};
 
 pub(super) use app::InRoute;
 pub(super) use dead::Written;
@@ -50,7 +50,7 @@ pub(super) use sheet::moved;
 pub(crate) use sized::AllSized;
 pub(crate) use style::ALL_COLUMNS;
 
-use super::{Body, Ret, VarId};
+use super::{Body, Ret, VarId, Want};
 use crate::checker::Checker;
 use crate::comps::{CellInfo, CodeRole, Consumed, Sort};
 
