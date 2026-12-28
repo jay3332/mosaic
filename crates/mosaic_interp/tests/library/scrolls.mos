@@ -1,6 +1,7 @@
 //! Where a scroll is after something else has changed, and the views that stick in it.
 
 import std.drawing.{Children, Limits, Point, Size}
+import std.input.{ScrollPosition}
 
 component Log {
   state lines = 5

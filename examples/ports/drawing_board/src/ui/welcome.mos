@@ -3,7 +3,7 @@
 import editor.camera.{Camera}
 import elements.element.{Element, Look}
 import elements.marks.{marks_of}
-import std.style.{TextAlign}
+import std.style.{Offset, TextAlign}
 import ui.desk.{desk}
 import ui.picture.{Strokes}
 import vec.{Bounds, Vec}

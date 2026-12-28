@@ -1071,6 +1071,7 @@ component Page {
     Box(on key(k) => k.is(.up), on key(k) => k.is(.down)) { "" }
   }
 }
+import std.ui.{Button}
 >> event.duplicate 5:36 `key`: this never runs, because the handler before it takes every key
 >>   5:12 `key`: this one has no condition
 >>   note: the one without a condition comes last
@@ -1097,5 +1098,7 @@ component Page {
     Button(on click => place = .end) { if place.at_end { "a" } else { "b" } }
   }
 }
+import std.input.{ScrollPosition}
+import std.ui.{Button}
 >> event.unknown 7:15 `scroll`: neither `Scroll` nor views in general have an event `scroll`
 >>   fix (certain): use `change`: 7:15 `scroll` -> `change`

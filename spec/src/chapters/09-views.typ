@@ -372,6 +372,7 @@ component Tasks {
 
 #example[What is archived leaves to the right by the whole width of its row, and what is deleted to the left. `goes` is set in the same handler that removes the item.
 ```mosaic
+import std.style.{Offset}
 import std.ui.{Button}
 
 component Inbox {

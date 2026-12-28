@@ -204,6 +204,8 @@ Other events have no conditions, because nobody else would get them if one were 
 
 #example[
 ```mosaic
+import std.input.{Key}
+
 component Game {
   state at = 0
   state open = true

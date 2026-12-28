@@ -6,7 +6,7 @@ import monitor.{Monitor}
 import monitoring.{monitoring}
 import std.drawing.{Canvas, Path, Point, Rect, Size, Stroke}
 import std.input.{Key}
-import std.style.{gradient}
+import std.style.{Offset, gradient}
 import std.time.{Instant}
 import std.ui.{Segments, Select}
 import texts
