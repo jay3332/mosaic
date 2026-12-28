@@ -56,12 +56,12 @@ Three rules follow from the marks.
 ```grammar
 End         = ";" | <line-end> | &"}"
             | <after-closing> &(hard-keyword | upper-name | string | string-start
-                | Provide | Expect | Go)
+                | Provide | KeyView | Expect | Go)
 ```
 
 #nt("End") is what must follow a statement: `;`, a line break, or the end of the block.
 A statement that ends with `)`, `}` or a string may also be followed by another one on the same line, if that begins with a keyword, an upper-case name or a string.
-The keyword can be a hard one, or the word that starts a `provide`, `expect` or `go` statement.
+The keyword can be a hard one, or the word that starts a `provide`, `key`, `expect` or `go` statement.
 
 #example[Two statements, three views, and one statement.
 ```mosaic
@@ -371,7 +371,7 @@ Window      = "window" <same-line> name (<same-line> Args)? Block
 
 ```grammar
 Block       = "{" (";" | Stmt End)* "}"
-Stmt        = Annotation* (If | Match | Provide | SimpleStmt)
+Stmt        = Annotation* (If | Match | Provide | KeyView | SimpleStmt)
 SimpleStmt  = Let | Return | "break" | "continue" | While | For | Defer | Expect
             | Go | Raw | Assignment | Expr
 Arrow       = "=>" (Block | SimpleStmt)
@@ -381,6 +381,7 @@ Return      = "return" (<same-line> Expr)?
 While       = "while" <head> Conditions Block
 For         = "for" Pattern "in" <head> Expr ("key" Expr)? Block
 Provide     = "provide" <same-line> Path "=" <head> Expr Block
+KeyView     = "key" <value-follows> <head> Expr Block
 Defer       = "defer" (Block | SimpleStmt)
 Expect      = "expect" <same-line> (&"(" | <value-follows>) Expr
 Go          = "go" <same-line> name
@@ -561,7 +562,7 @@ A #nt("Guard") isn't a lambda. This decides `case n if done => "a"`: the guard i
 
 === Words that need a value after them <grammar-prefix>
 
-`raw`, `bind`, `expect`, `watch` and `when` are names wherever no value follows them.
+`raw`, `bind`, `expect`, `watch`, `when`, and `key` at the start of a statement are names wherever no value follows them.
 The mark `<value-follows>` holds when the next token is on the same line and is one of these:
 
 - a word that isn't a hard keyword, or one of `true` `false` `none` `if` `match` `async` `await` `spawn`;

@@ -1101,6 +1101,16 @@ app Blog {
       (route (str "/" (. post name)) (call Post (() (: post post))))
       (for (tuple a b) (. post pairs) (route (str a) b)))))
 
+=== views with a key
+component A { key a.b { "x" } B() key (c) { "y" } }
+---
+(module
+  (component
+    A
+    (view (key (. a b) (block "x")))
+    (view (call B ()))
+    (view (key (paren c) (block "y")))))
+
 === provide
 component A {
   provide locale = "fr" { provide clock = c { "x" } }

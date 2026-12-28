@@ -1496,6 +1496,11 @@ fn presses_that_end_early() {
 }
 
 #[test]
+fn views_with_a_key() {
+    check("keyed.mos", include_str!("library/keyed.mos"), "");
+}
+
+#[test]
 fn events_that_are_passed_on() {
     check("passed_on.mos", include_str!("library/passed_on.mos"), "");
 }

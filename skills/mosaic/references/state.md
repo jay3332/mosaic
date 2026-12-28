@@ -31,7 +31,7 @@ component Order {
 - Change lists and structs in place: `items.push(x)`, `items[i].done = true`, with `for (i, item) in items.enumerated() key item.id`. An `item` from `for` or `find` is a copy.
 - The `key` of a `for` stays the same while the item changes: an `id`, not a position.
 - State is lost when its component goes away. To keep it, own it further out or in a service.
-- A component keeps its state when it gets another item. To begin anew, give it a key: `for one in [shown] key one.id { Details(monitor: one) }`.
+- A component keeps its state when it gets another item. To begin anew, give it a key: `key shown.id { Details(monitor: shown) }`, not as the root view.
 - `bind` doesn't go into a part of a property. A form owns its draft: `state draft = given`, `value: bind draft.title`, and `event save(draft: Person)` at the end.
 
 ## Shared state: services
@@ -236,7 +236,7 @@ The list is a constant, or comes from `asset.value` or `markdown.files`. `if` ca
 
 `Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once. All three come true when the handler has ended, so `router.path` is still the old place in the next line.
 
-A `Scroll` around the `Router` stays where it is when the page changes. With `for path in [router.path] key path { Scroll(fill: true) { Router() } }` each page begins at its top.
+A `Scroll` around the `Router` stays where it is when the page changes. With `key router.path { Scroll(fill: true) { Router() } }` each page begins at its top.
 
 ## What stays after closing
 

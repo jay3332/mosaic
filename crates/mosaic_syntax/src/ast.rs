@@ -985,6 +985,11 @@ pub struct Stmt {
     pub kind: StmtKind,
 }
 
+/// Whether a loop with these items and this key is written as `key e { … }`: then both are the same place in the program.
+pub fn is_key_view(items: &Expr, key: &Expr) -> bool {
+    matches!(&items.kind, ExprKind::List(all) if matches!(&all[..], [only] if only.span == key.span))
+}
+
 /// The kinds of [`Stmt`].
 #[derive(Clone, Debug)]
 pub enum StmtKind {
@@ -1020,7 +1025,7 @@ pub enum StmtKind {
     Continue,
     /// `while e { … }`
     While(Condition, Block),
-    /// `for p in e key k { … }`
+    /// `for p in e key k { … }`. `key k { … }` alone is read as `for _ in [k] key k { … }`, see [`is_key_view`].
     For {
         /// What each item is bound to.
         pattern: Pattern,

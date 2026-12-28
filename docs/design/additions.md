@@ -13,7 +13,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [4](#4-offsets-in-parts-of-the-parent) | `offset_x: 50%` | not built | 1 | small |
 | [5](#5-the-date-of-today) | `clock.today` | not built | 1 | small |
 | [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | partly: `mosaic fmt` doesn't shorten the long form | 1 | small |
-| [7](#7-a-key-for-one-view) | `key room.id { … }` | not built | 1 | small |
+| [7](#7-a-key-for-one-view) | `key room.id { … }` | built | 1 | small |
 | [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | partly: kept lambdas are missing, and one proposal for `key` | 1 | small |
 | [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | not built | 2 | large |
 | [10](#10-storage-keeps-values) | `storage` keeps values, not only text | not built | 2 | small |
@@ -206,6 +206,8 @@ CardButton(on click => open(), on key(k) if let to = way(k) => shift(to)) { task
 **Rejected.** Results for events, for the reasons above. A handler `on *` that passes on everything: nobody would see what a component tells.
 
 ## 7 A key for one view
+
+Built. Only the proposal of this form for a `for` over a list with one item is left out.
 
 **What for.** A view that shows another thing keeps its state: the draft for one room stands in the next one. Today the way out is a loop with one item, `for id in [chosen] key id { … }`.
 

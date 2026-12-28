@@ -390,3 +390,5 @@ struct A { x: int } @allow(name.unused, "b") struct B { x: int }
 app A { for x in xs { route "/$x" => B(x); for (a, b) in x.c { route "/${a}/:id" => D(id: route.id) } }; for x in y {} }
 ---
 component A { B(on click); C(a: 1, on click, on change,); D(on click => b(), on c) }
+---
+component A { key a.b { B() } key (a, b) { B() } B() key 1 { } key .c { } if key { "x" }; key.d(); key(1); key = 2 }

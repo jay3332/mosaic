@@ -593,7 +593,9 @@ func f() {
 }
 test "words" { expect a==b
   expect (a||b) && c }
-component C { provide theme.color = red { Text("a") } }
+component C { provide theme.color = red { Text("a") } key   a.b{Text("a")}
+ key (a,b) {
+ }}
 gesture G { when idle { on pointer_up { let _ = f(); go tracking } } }
 ---
 func f() {
@@ -612,6 +614,8 @@ test "words" {
 }
 component C {
   provide theme.color = red { Text("a") }
+  key a.b { Text("a") }
+  key (a, b) {}
 }
 gesture G {
   when idle {

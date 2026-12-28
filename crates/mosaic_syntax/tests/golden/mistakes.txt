@@ -359,6 +359,14 @@ func f() { while (a) { g() } }
 ---
 func f() { while a { g() } }
 
+=== a key behind a view
+component A { RoomView(room: room) key room.id }
+---
+1:36 error syntax.same_line at `key`: expected an operator or a new line, but found `key`
+    fix (Likely): put the view into the braces of a `key`
+---
+component A { key room.id { RoomView(room: room) } }
+
 === for of
 func f() { for (const x of xs) { g(x) } }
 ---

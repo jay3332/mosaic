@@ -7,7 +7,7 @@ use mosaic_syntax::ast::{
     Gesture, Handler, Ident, If, Import, Item, ItemKind, Kernel, Lambda, Match, Member, MemberKind,
     Module, Param, Path, Pattern, PatternKind, Platform, Primitive, Service, Spec, SpecClauseKind,
     Stmt, StmtKind, StrPart, Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait,
-    Type, TypeKind, TypeMember, Use,
+    Type, TypeKind, TypeMember, Use, is_key_view,
 };
 
 /// A part of a syntax tree.
@@ -681,8 +681,10 @@ fn stmt<'a>(stmt: &'a Stmt, v: Visitor<'_, 'a>) {
             key,
             body,
         } => {
-            v(Node::Pattern(pattern));
-            v(Node::Expr(iter));
+            if !key.as_ref().is_some_and(|key| is_key_view(iter, key)) {
+                v(Node::Pattern(pattern));
+                v(Node::Expr(iter));
+            }
             key.iter().for_each(|e| v(Node::Expr(e)));
             v(Node::Block(body));
         }

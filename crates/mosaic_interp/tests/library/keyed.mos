@@ -1,0 +1,77 @@
+//! `key e { … }`: views that are made anew when a value changes.
+
+struct Room {
+  id: int
+  name: string
+}
+
+component Draft {
+  property to: string
+  state text = ""
+  event sent(text: string)
+  Column {
+    Text("$to: $text")
+    Button(on click => text += "x") { "Write" }
+    Button(on click => sent(text)) { "Send" }
+  }
+}
+
+component Chat {
+  state room = Room(id: 1, name: "One")
+  state log = ""
+  Column {
+    key room.id {
+      Draft(to: room.name, on sent(text) => log += "${room.id}$text ")
+      if room.id > 1 { Text("not the first") }
+    }
+    Button(on click => room.name = "Other") { "Rename" }
+    Button(on click => room = Room(id: room.id + 1, name: "Two")) { "Go on" }
+    Text(log, id: "log")
+  }
+}
+
+test "a changed key gives new views with a new state" {
+  let view = render Chat()
+  view.find(.button, "Write").click()
+  expect view.text.contains("One: x")
+  view.find(.button, "Rename").click()
+  expect view.text.contains("Other: x")
+  view.find(.button, "Go on").click()
+  expect !view.text.contains("x")
+  expect view.text.contains("Two:")
+  expect view.text.contains("not the first")
+  view.find(.button, "Write").click()
+  view.find(.button, "Write").click()
+  view.find(.button, "Send").click()
+  expect view.by_id("log").text == "2xx "
+}
+
+component Told {
+  property name: string
+  event told(text: string)
+  mount {
+    told("+$name ")
+    defer print("-$name")
+  }
+  Text(name)
+}
+
+component Two {
+  state one = "a"
+  state other = 1
+  state log = ""
+  Column {
+    key (one, other) { Told(name: one, on told(text) => log += text) }
+    Button(on click => one = "b") { "One" }
+    Button(on click => other = 2) { "Other" }
+    Text(log, id: "log")
+  }
+}
+
+test "a tuple is a key of several values" {
+  let view = render Two()
+  view.find(.button, "One").click()
+  view.find(.button, "Other").click()
+  view.find(.button, "Other").click()
+  expect view.by_id("log").text == "+a +b +b "
+}

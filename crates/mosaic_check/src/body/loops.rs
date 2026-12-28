@@ -97,20 +97,29 @@ impl<'a> Body<'_, 'a> {
             b.must_always_match(pattern, &lowered, item, false);
             b.name_item(pattern, iter_ast);
             if let Some(key) = key {
-                b.report(
-                    Diagnostic::error(
-                        "statement.key",
-                        key.span,
-                        "`key` tells the views of a loop apart, and this loop makes none",
-                    )
-                    .fix(
+                let is_alone = ast::is_key_view(iter_ast, key);
+                let diagnostic = Diagnostic::error(
+                    "statement.key",
+                    key.span,
+                    if is_alone {
+                        "`key` makes views anew when its value changes, and there are none here"
+                    } else {
+                        "`key` tells the views of a loop apart, and this loop makes none"
+                    },
+                );
+                b.report(if is_alone {
+                    diagnostic
+                } else {
+                    diagnostic.fix(
                         FixStatus::Certain,
                         "remove it",
                         b.with_word_before(key.span, "key"),
                         "",
-                    ),
-                );
-                b.run(key);
+                    )
+                });
+                if !is_alone {
+                    b.run(key);
+                }
             }
             if let Some(iter) = &iter {
                 b.going_through(iter, &lowered.ir);

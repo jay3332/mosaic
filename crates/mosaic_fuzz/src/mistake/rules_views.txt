@@ -126,6 +126,8 @@ Column { ‹"${[1].count}"¦[1].count› }
 === view.key
 component Alpha { state n = 0; Button("$n", on click => { n += 1 }) }
 component Bravo { Column { «for a in [1, 2]‹ key a¦› { Alpha(label: "$a") }» } }
+=== component.root
+component Alpha { property a: int; ‹Column { key a { "alpha" } }¦«key a { "alpha" }»› }
 === token.unknown view
 Row(gap: space.‹md¦huge›) { "alpha" }
 === token.no_theme

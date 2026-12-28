@@ -16,7 +16,7 @@ use crate::ast::{
     Lambda, Match, Member, MemberKind, Module, Number, NumberValue, Param, Path, Pattern,
     PatternKind, Platform, Primitive, Quantifier, Render, Service, Spec, SpecClauseKind, Stmt,
     StmtKind, StrLit, StrPart, Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait,
-    Type, TypeKind, TypeMember, UnaryOp, Use,
+    Type, TypeKind, TypeMember, UnaryOp, Use, is_key_view,
 };
 
 /// A node: a label, where it is, and what is in it.
@@ -779,6 +779,12 @@ impl From<&Stmt> for Tree {
             StmtKind::Break => Tree::new("break"),
             StmtKind::Continue => Tree::new("continue"),
             StmtKind::While(cond, body) => Tree::new("while").with(cond).with(body),
+            StmtKind::For {
+                iter,
+                key: Some(key),
+                body,
+                ..
+            } if is_key_view(iter, key) => Tree::new("key").with(key).with(body),
             StmtKind::For {
                 pattern,
                 iter,

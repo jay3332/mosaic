@@ -628,7 +628,15 @@ impl<'a> Body<'_, 'a> {
             let value = b.end_code(value);
             let (comp, outer) = b.here();
             b.inside = Some((comp, body));
+            let is_alone = key.is_some_and(|key| ast::is_key_view(iter, key));
+            let reported = b.c.diagnostics.len();
             let key = key.map(|key| b.loop_key(key));
+            if is_alone {
+                // In `key e { … }`, what is wrong with `e` was said when it was the only item.
+                let new = b.c.diagnostics.split_off(reported);
+                let own = new.into_iter().filter(|d| d.code == "view.key");
+                b.c.diagnostics.extend(own);
+            }
             b.inside = Some((comp, outer));
             b.fill(body, |b, out| b.views(block, out));
             if !is_right {
