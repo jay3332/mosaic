@@ -337,7 +337,7 @@ impl<'p> Gen<'p> {
         prop: PropId,
         value: &js::Expr,
         is_bool: bool,
-        element: &Element,
+        element: &element::Element,
     ) -> Option<String> {
         use PropId as P;
         let tag = element.tag;
