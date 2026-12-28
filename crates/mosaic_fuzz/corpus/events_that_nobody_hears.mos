@@ -1,0 +1,61 @@
+// What an event gives is computed also if nobody listens.
+service counter {
+  state n = 0
+  func next(by: int) -> int {
+    n += by
+    print("next $n")
+    return n
+  }
+}
+
+component Sender {
+  event sent?(n: int, word: string)
+  event list?(of: List<string>)
+  consume counter
+  state words = ["a"]
+  func send() {
+    sent(counter.next(1), "word ${counter.next(1)}")
+    list([words[0], "n${counter.next(1)}"])
+    sent(words.count, words[0] + "!")
+    words = ["b"]
+    list(words)
+  }
+  Button("send", on click => send())
+}
+
+component App {
+  Column {
+    Sender()
+    Sender(on sent(n, word) => print("sent $n $word"), on list(of) => print("list ${of.join(" ")}"))
+  }
+}
+
+test "script" {
+  let view = render App()
+  for button in view.find_all(.button) {
+    button.click()
+    button.click()
+  }
+}
+
+// prints "next 1"
+// prints "next 2"
+// prints "next 3"
+// prints "next 4"
+// prints "next 5"
+// prints "next 6"
+// prints "next 7"
+// prints "next 8"
+// prints "sent 7 word 8"
+// prints "next 9"
+// prints "list a n9"
+// prints "sent 1 a!"
+// prints "list b"
+// prints "next 10"
+// prints "next 11"
+// prints "sent 10 word 11"
+// prints "next 12"
+// prints "list b n12"
+// prints "sent 1 b!"
+// prints "list b"
+// ends
