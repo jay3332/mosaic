@@ -1,0 +1,72 @@
+//! Packing and unpacking: `std.compression`.
+
+import std.compression.{PackFormat, pack, unpack}
+
+func made(random: Random, kind: int) -> Bytes {
+  var random = random
+  var out: Bytes = []
+  let count = random.int(0, if kind == 3 { 60000 } else { 3000 })
+  while out.count < count {
+    if kind == 0 {
+      out.push(uint8.clamped(random.int(0, 255)))
+    } else if out.count > 5 && random.int(0, 3) == 0 {
+      let from = random.int(0, out.count - 1)
+      for i in from..<min(out.count, from + random.int(1, 400)) { out.push(out[i]) }
+    } else {
+      out.push(uint8.clamped(97 + random.int(0, 5) * random.int(0, 5)))
+    }
+  }
+  return out
+}
+test "packed and unpacked" {
+  var random = Random(seed: 5)
+  for i in 0..<60 {
+    let data = made(random, i % 4)
+    random.int(0, 9)
+    for format in [PackFormat.gzip, .zlib, .deflate] {
+      expect unpack(pack(data, format), format) == .ok(data)
+    }
+  }
+}
+
+test "from another program" {
+  let packed = "eNoryVdISlXIL1LIyy9RKAFxdBRKMhJLFDKLgXSqQmFpanFJZn6eHkRyWKkEAKQWVmU="
+  expect unpack(Bytes.from_base64(packed) ?? [], .zlib)
+    == .ok(List.filled(6, "to be or not to be, that is the question. ").join("").to_bytes())
+}
+
+test "damaged data is an error and stops nothing" {
+  var random = Random(seed: 9)
+  let data = made(random, 1)
+  for format in [PackFormat.gzip, .zlib, .deflate] {
+    let packed = pack(data, format)
+    for _ in 0..<150 {
+      var bad = packed
+      let at = random.int(0, bad.count - 1)
+      bad[at] = bad[at] ^ uint8.clamped(1 << random.int(0, 7))
+      let read = unpack(bad, format, at_most: 100000)
+      // Not every bit means something, but a wrong result is never right.
+      expect format == .deflate || read is .error || read == .ok(data)
+      expect unpack(packed.slice(0, at), format) is .error
+    }
+  }
+  for _ in 0..<600 {
+    var bad: Bytes = []
+    for _ in 0..<random.int(0, 60) { bad.push(uint8.clamped(random.int(0, 255))) }
+    expect unpack(bad) is .error
+    let _ = unpack(bad, .deflate, at_most: 100000)
+  }
+}
+
+test "a few bytes for very many" {
+  let packed = pack(List.filled(200000, 0))
+  expect packed.count < 300 && unpack(packed, at_most: 200000) is .ok
+  expect unpack(packed, at_most: 199999) is .error
+}
+
+test "several parts in one" {
+  let two = pack("one ".to_bytes()).concat(pack("two".to_bytes()))
+  expect unpack(two) == .ok("one two".to_bytes())
+    && unpack(two.concat([0, 0, 0])) == .ok("one two".to_bytes())
+  expect unpack(two.concat([1])) is .error && unpack([]) is .error
+}

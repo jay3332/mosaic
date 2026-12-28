@@ -1,0 +1,633 @@
+//! Data in fewer bytes, and back: gzip, zlib and deflate, as RFC 1950 to 1952 describe them.
+//!
+//! Text gets to about a third or a quarter. Pictures, sound and films are packed already, and don't get smaller.
+
+import core.hash.{crc32}
+
+/// What stands around packed data. The packed part is the same in all three.
+export enum PackFormat {
+  /// Files with `.gz`, and answers of servers. A sum at the end finds damage.
+  case gzip
+  /// Inside of PNG, PDF and Git. A shorter sum at the end finds damage.
+  case zlib
+  /// Nothing around it, as inside of ZIP.
+  case deflate
+}
+
+/// Why data couldn't be unpacked, and at which byte that was seen.
+export struct PackError {
+  /// `the data ends too early`
+  message: string
+  /// From 0.
+  at: int
+}
+extend PackError: Describable {
+  func describe() -> string = "byte $at: $message"
+}
+
+/// Packs data: `pack(text.to_bytes())` is what a file with `.gz` holds. `unpack` gives it back.
+///
+/// For more than a megabyte, let it run in the background: `await in_background(() => pack(data))`.
+export func pack(data: Bytes, format: PackFormat = .gzip) -> Bytes {
+  var writer = BitWriter()
+  match format {
+    // The kind, no name, no time, no system.
+    case gzip => writer.out = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255]
+    case zlib => writer.out = [0x78, 0x9c]
+    case deflate {}
+  }
+  writer.deflate(data)
+  var out = writer.out
+  match format {
+    case gzip {
+      let sum = crc32(data)
+      for i in 0..<4 { out.push(byte_of(sum, i)) }
+      for i in 0..<4 { out.push(uint8.clamped((data.count >> (i * 8)) & 255)) }
+    }
+    case zlib {
+      let (high, low) = adler32(data)
+      for part in [high, low] {
+        out.push(uint8.clamped(part >> 8))
+        out.push(uint8.clamped(part & 255))
+      }
+    }
+    case deflate {}
+  }
+  return out
+}
+
+/// Unpacks what `pack` or another program has packed. Damaged data is an `.error`, and never a wrong result, except for `.deflate`, which has no sum.
+///
+/// A few bytes can stand for very many, and somebody may send them on purpose. So more than `at_most` bytes are an `.error` too.
+export func unpack(
+  data: Bytes,
+  format: PackFormat = .gzip,
+  at_most: int = 256000000,
+) -> Result<Bytes, PackError> {
+  if format == .deflate {
+    let read = inflate(data, 0, at_most)
+    return if let message = read.error {
+      .error(PackError(message, min(read.at, data.count)))
+    } else {
+      .ok(read.out)
+    }
+  }
+  if format == .zlib {
+    let head = (byte_at(data, 0) << 8) + byte_at(data, 1)
+    if (head >> 8) & 15 != 8 || head % 31 != 0 { return .error(PackError("this is no zlib data", 0)) }
+    if (head >> 5) & 1 == 1 {
+      return .error(PackError("it needs a dictionary that isn't in the data", 1))
+    }
+    let read = inflate(data, 2, at_most)
+    if let message = read.error { return .error(PackError(message, min(read.at, data.count))) }
+    if read.at + 4 > data.count { return .error(PackError(too_early, data.count)) }
+    let (high, low) = adler32(read.out)
+    let is_whole =
+      high == (byte_at(data, read.at) << 8) + byte_at(data, read.at + 1)
+      && low == (byte_at(data, read.at + 2) << 8) + byte_at(data, read.at + 3)
+    return if is_whole { .ok(read.out) } else { .error(PackError(damaged, read.at)) }
+  }
+  // A file can hold several parts, one behind the other.
+  var out: Bytes = []
+  var at = 0
+  while at == 0 || at < data.count {
+    let start = gzip_start(data, at) else {
+      // Some programs fill up the end with zeros.
+      if at > 0 && data.slice(at).all(byte => byte == 0) { break }
+      return .error(PackError("this is no gzip data", at))
+    }
+    let read = inflate(data, start, at_most - out.count)
+    if let message = read.error { return .error(PackError(message, min(read.at, data.count))) }
+    if read.at + 8 > data.count { return .error(PackError(too_early, data.count)) }
+    let sum = crc32(read.out)
+    for i in 0..<4 {
+      if data.get(read.at + i) != byte_of(sum, i)
+          || byte_at(data, read.at + 4 + i) != (read.out.count >> (i * 8)) & 255 {
+        return .error(PackError(damaged, read.at))
+      }
+    }
+    out = if out.is_empty { read.out } else { out.concat(read.out) }
+    at = read.at + 8
+  }
+  return .ok(out)
+}
+
+const damaged: string = "the data is damaged: its sum is another one"
+const too_early: string = "the data ends too early"
+
+func byte_at(data: Bytes, i: int) -> int = int(data.get(i) ?? 0)
+func byte_of(number: uint32, i: int) -> uint8 = uint8.wrapping(int64(number >> (i * 8)))
+
+/// Where the packed data of a part begins that begins at `at`.
+func gzip_start(data: Bytes, at: int) -> int? {
+  if byte_at(data, at) != 0x1f || byte_at(data, at + 1) != 0x8b || byte_at(data, at + 2) != 8 { return none }
+  let has = byte_at(data, at + 3)
+  var i = at + 10
+  if has & 4 != 0 { i += 2 + byte_at(data, i) + (byte_at(data, i + 1) << 8) }
+  // The name of the file, and a comment.
+  for bit in [8, 16] {
+    if has & bit == 0 { continue }
+    while i < data.count && data[i] != 0 { i += 1 }
+    i += 1
+  }
+  if has & 2 != 0 { i += 2 }
+  return if i <= data.count { i } else { none }
+}
+
+func adler32(data: Bytes) -> (int, int) {
+  var low = 1
+  var high = 0
+  for byte in data {
+    low += int(byte)
+    if low >= 65521 { low -= 65521 }
+    high += low
+    if high >= 65521 { high -= 65521 }
+  }
+  return (high, low)
+}
+
+// Unpacking
+
+/// The length that the signs from 257 stand for, and how many more bits say it exactly.
+const length_starts: List<int> = [
+  3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195,
+  227, 258,
+]
+const length_bits: List<int> =
+  [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+/// The same for how far back something is.
+const back_starts: List<int> = [
+  1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097,
+  6145, 8193, 12289, 16385, 24577,
+]
+const back_bits: List<int> =
+  [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
+/// In which order the lengths of the codes for lengths stand.
+const order_of_lengths: List<int> = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+
+struct BitReader {
+  data: Bytes
+  /// The next byte. Behind the end come zeros, which `is_over` finds when they are used.
+  at: int
+  bits: int = 0
+  count: int = 0
+
+  /// The next bits without taking them, at most 16.
+  mutating func look(n: int) -> int {
+    while count < n {
+      bits |= byte_at(data, at) << count
+      count += 8
+      at += 1
+    }
+    return bits & ((1 << n) - 1)
+  }
+  mutating func skip(n: int) {
+    bits >>= n
+    count -= n
+  }
+  mutating func take(n: int) -> int {
+    let value = look(n)
+    skip(n)
+    return value
+  }
+  /// The next sign of a code, or `none` for bits that no sign has.
+  mutating func sign(code: Code) -> int? {
+    let entry = code.entries[look(code.longest)]
+    if entry == 0 { return none }
+    skip(entry & 15)
+    return entry >> 4
+  }
+  /// Goes to the start of the next byte.
+  mutating func to_byte() {
+    at -= count / 8
+    bits = 0
+    count = 0
+  }
+  func is_over() -> bool = at - count / 8 > data.count
+
+  /// The two codes at the start of a block that has its own.
+  mutating func read_codes() -> (Code, Code)? {
+    let signs = take(5) + 257
+    let backs = take(5) + 1
+    let shorts = take(4) + 4
+    var short = List.filled(19, 0)
+    for i in 0..<shorts { short[order_of_lengths[i]] = take(3) }
+    let code = code_of(short) else { return none }
+    var lengths: List<int> = []
+    while lengths.count < signs + backs {
+      let sign = sign(code) else { return none }
+      if sign < 16 {
+        lengths.push(sign)
+        continue
+      }
+      let again = if sign == 16 { 3 + take(2) } else if sign == 17 { 3 + take(3) } else { 11 + take(7) }
+      if sign == 16 && lengths.is_empty { return none }
+      let value = if sign == 16 { lengths.last ?? 0 } else { 0 }
+      for _ in 0..<again { lengths.push(value) }
+    }
+    if lengths.count > signs + backs || lengths[256] == 0 || is_over() { return none }
+    let first = code_of(lengths.slice(0, signs)) else { return none }
+    let second = code_of(lengths.slice(signs)) else { return none }
+    return (first, second)
+  }
+}
+
+/// For all bits that can come next, the sign that they begin with and its length: `sign * 16 + length`.
+struct Code { entries: List<int>, longest: int }
+
+/// The code in which the signs have these lengths. 0 is for a sign that doesn't occur. `none` when there can't be such a code.
+func code_of(lengths: List<int>) -> Code? {
+  let codes = codes_of(lengths) else { return none }
+  let longest = max(lengths.max(), 1)
+  var entries = List.filled(1 << longest, 0)
+  for (sign, length) in lengths.enumerated() {
+    if length == 0 { continue }
+    var at = codes[sign]
+    while at < entries.count {
+      entries[at] = (sign << 4) + length
+      at += 1 << length
+    }
+  }
+  return Code(entries, longest)
+}
+
+/// The bits of each sign, the first in the lowest, or `none` when there are too many short ones.
+func codes_of(lengths: List<int>) -> List<int>? {
+  var counts = List.filled(16, 0)
+  for length in lengths { counts[length] += 1 }
+  var next = List.filled(16, 0)
+  var code = 0
+  counts[0] = 0
+  for length in 1..15 {
+    code = (code + counts[length - 1]) << 1
+    next[length] = code
+    if code + counts[length] > 1 << length { return none }
+  }
+  var out: List<int> = []
+  for length in lengths {
+    var turned = 0
+    var rest = next[length]
+    for _ in 0..<length {
+      turned = (turned << 1) | (rest & 1)
+      rest >>= 1
+    }
+    if length > 0 { next[length] += 1 }
+    out.push(turned)
+  }
+  return out
+}
+
+struct Inflated { out: Bytes, at: int, error: string? = none }
+
+func inflate(data: Bytes, start: int, at_most: int) -> Inflated {
+  var reader = BitReader(data, start)
+  var out: Bytes = []
+  while true {
+    let is_last = reader.take(1) == 1
+    let kind = reader.take(2)
+    if kind == 3 {
+      return Inflated(out, reader.at, "a block has a kind that doesn't exist")
+    }
+    if kind == 0 {
+      reader.to_byte()
+      let count = reader.take(16)
+      if count + reader.take(16) != 65535 {
+        return Inflated(out, reader.at, "the length of a block is damaged")
+      }
+      reader.to_byte()
+      if reader.at + count > data.count { return Inflated(out, reader.at, too_early) }
+      if out.count + count > at_most {
+        return Inflated(out, reader.at, "there are more than $at_most bytes in it")
+      }
+      for i in reader.at..<reader.at + count { out.push(data[i]) }
+      reader.at += count
+    } else {
+      let (signs, backs) = (if kind == 1 { fixed_codes() } else { reader.read_codes() }) else {
+        return Inflated(
+          out,
+          reader.at,
+          if reader.is_over() { too_early } else { "the codes of a block are damaged" },
+        )
+      }
+      while true {
+        let sign = reader.sign(signs) else {
+          return Inflated(out, reader.at, "there are bits that mean nothing")
+        }
+        if sign < 256 {
+          if out.count >= at_most {
+            return Inflated(out, reader.at, "there are more than $at_most bytes in it")
+          }
+          out.push(uint8.clamped(sign))
+          // Zeros behind the end can go on for ever.
+          if out.count & 4095 == 0 && reader.is_over() { return Inflated(out, reader.at, too_early) }
+          continue
+        }
+        if sign == 256 { break }
+        let place = sign - 257
+        if place >= length_starts.count {
+          return Inflated(out, reader.at, "there is a length that doesn't exist")
+        }
+        let length = length_starts[place] + reader.take(length_bits[place])
+        let far = reader.sign(backs) ?? 30
+        if far >= back_starts.count {
+          return Inflated(out, reader.at, "there is a distance that doesn't exist")
+        }
+        let back = back_starts[far] + reader.take(back_bits[far])
+        if back > out.count {
+          return Inflated(out, reader.at, "something is taken from before the start")
+        }
+        if reader.is_over() { return Inflated(out, reader.at, too_early) }
+        if out.count + length > at_most {
+          return Inflated(out, reader.at, "there are more than $at_most bytes in it")
+        }
+        let from = out.count - back
+        for i in from..<from + length { out.push(out[i]) }
+      }
+    }
+    if reader.is_over() { return Inflated(out, reader.at, too_early) }
+    if is_last { break }
+  }
+  reader.to_byte()
+  return Inflated(out, reader.at)
+}
+
+func fixed_lengths() -> List<int> =
+  List.filled(144, 8).concat(List.filled(112, 9)).concat(List.filled(24, 7)).concat(List.filled(8, 8))
+
+func fixed_codes() -> (Code, Code)? {
+  let signs = code_of(fixed_lengths()) else { return none }
+  let backs = code_of(List.filled(30, 5)) else { return none }
+  return (signs, backs)
+}
+
+// Packing
+
+/// How far back `deflate` can point, and a mask for places in a round list of that size.
+const window: int = 32768
+/// How many earlier places with the same three bytes are tried.
+const most_tries: int = 48
+
+struct BitWriter {
+  out: Bytes = []
+  bits: int = 0
+  count: int = 0
+
+  /// At most 16 bits.
+  mutating func put(value: int, n: int) {
+    bits |= value << count
+    count += n
+    while count >= 8 {
+      out.push(uint8.clamped(bits & 255))
+      bits >>= 8
+      count -= 8
+    }
+  }
+  mutating func to_byte() {
+    if count > 0 { put(0, 8 - count) }
+  }
+
+  mutating func deflate(data: Bytes) {
+    // The last place with each three bytes, and for each place the one before it.
+    var last = List.filled(window, -1)
+    var before = List.filled(window, -1)
+    // A byte, or `back << 10 | 256 + length`.
+    var tokens: List<int> = []
+    var start = 0
+    var i = 0
+    while i < data.count {
+      let (length, back) = longest_match(data, i, last, before)
+      if i + 2 < data.count {
+        let key = key_at(data, i)
+        before[i % window] = last[key]
+        last[key] = i
+      }
+      // The next place may have a longer one.
+      let is_worth = length >= 3 && (length >= 32 || longest_match(data, i + 1, last, before).0 <= length)
+      if is_worth {
+        tokens.push((back << 10) + 256 + length)
+        for k in i + 1..<min(i + length, data.count - 2) {
+          let key = key_at(data, k)
+          before[k % window] = last[key]
+          last[key] = k
+        }
+        i += length
+      } else {
+        tokens.push(int(data[i]))
+        i += 1
+      }
+      if tokens.count >= 16384 && i < data.count {
+        block(tokens, data, start, i, is_last: false)
+        tokens = []
+        start = i
+      }
+    }
+    block(tokens, data, start, i, is_last: true)
+    to_byte()
+  }
+
+  /// Writes a block in the shortest of the three ways.
+  mutating func block(tokens: List<int>, data: Bytes, from: int, to: int, is_last: bool) {
+    var signs = List.filled(286, 0)
+    var backs = List.filled(30, 0)
+    signs[256] = 1
+    var more = 0
+    for token in tokens {
+      if token < 256 {
+        signs[token] += 1
+        continue
+      }
+      let length = place_in(length_starts, (token & 1023) - 256)
+      let back = place_in(back_starts, token >> 10)
+      signs[257 + length] += 1
+      backs[back] += 1
+      more += length_bits[length] + back_bits[back]
+    }
+    var sign_lengths = lengths_for(signs, 15)
+    var back_lengths = lengths_for(backs, 15)
+    // Some programs want one, even if nobody uses it.
+    if back_lengths.all(length => length == 0) { back_lengths[0] = 1 }
+    while sign_lengths.count > 257 && sign_lengths.last == 0 { sign_lengths.pop() }
+    while back_lengths.count > 1 && back_lengths.last == 0 { back_lengths.pop() }
+    let head = in_short(sign_lengths.concat(back_lengths))
+    let used = head.map(part => part & 31)
+    let short_lengths =
+      lengths_for(List.filled(19, 0).enumerated().map(pair => used.count_where(sign => sign == pair.0)), 7)
+    var shorts = 19
+    while shorts > 4 && short_lengths[order_of_lengths[shorts - 1]] == 0 { shorts -= 1 }
+
+    let fixed_signs = fixed_lengths()
+    let fixed_backs = List.filled(30, 5)
+    let own_size =
+      14
+      + shorts * 3
+      + head.map(part => short_lengths[part & 31] + more_bits(part & 31)).sum()
+      + size_of(signs, sign_lengths)
+      + size_of(backs, back_lengths)
+      + more
+    let fixed_size = size_of(signs, fixed_signs) + size_of(backs, fixed_backs) + more
+    let plain_size = (to - from) * 8 + ((to - from) / 65535 + 1) * 42
+    if plain_size < min(own_size, fixed_size) { return plain(data, from, to, is_last) }
+
+    put(if is_last { 1 } else { 0 }, 1)
+    if fixed_size <= own_size {
+      put(1, 2)
+      return write(tokens, fixed_signs, fixed_backs)
+    }
+    put(2, 2)
+    put(sign_lengths.count - 257, 5)
+    put(back_lengths.count - 1, 5)
+    put(shorts - 4, 4)
+    for i in 0..<shorts { put(short_lengths[order_of_lengths[i]], 3) }
+    let codes = codes_of(short_lengths) ?? []
+    for part in head {
+      let sign = part & 31
+      put(codes[sign], short_lengths[sign])
+      put(part >> 5, more_bits(sign))
+    }
+    write(tokens, sign_lengths, back_lengths)
+  }
+
+  mutating func write(tokens: List<int>, sign_lengths: List<int>, back_lengths: List<int>) {
+    let signs = codes_of(sign_lengths) ?? []
+    let backs = codes_of(back_lengths) ?? []
+    for token in tokens {
+      if token < 256 {
+        put(signs[token], sign_lengths[token])
+        continue
+      }
+      let length = (token & 1023) - 256
+      let place = place_in(length_starts, length)
+      put(signs[257 + place], sign_lengths[257 + place])
+      put(length - length_starts[place], length_bits[place])
+      let back = token >> 10
+      let far = place_in(back_starts, back)
+      put(backs[far], back_lengths[far])
+      put(back - back_starts[far], back_bits[far])
+    }
+    put(signs[256], sign_lengths[256])
+  }
+
+  /// The bytes as they are, in parts of at most 65535.
+  mutating func plain(data: Bytes, from: int, to: int, is_last: bool) {
+    var at = from
+    while true {
+      let count = min(to - at, 65535)
+      put(if is_last && at + count == to { 1 } else { 0 }, 3)
+      to_byte()
+      put(count, 16)
+      put(65535 - count, 16)
+      for i in at..<at + count { out.push(data[i]) }
+      at += count
+      if at == to { break }
+    }
+  }
+}
+
+func key_at(data: Bytes, i: int) -> int =
+  ((int(data[i]) << 10) ^ (int(data[i + 1]) << 5) ^ int(data[i + 2])) & (window - 1)
+
+/// The longest piece before `i` that is the same as what begins there, and how far back it is.
+func longest_match(data: Bytes, i: int, last: List<int>, before: List<int>) -> (int, int) {
+  if i + 2 >= data.count { return (0, 0) }
+  let most = min(data.count - i, 258)
+  var best = 0
+  var best_back = 0
+  var at = last[key_at(data, i)]
+  for _ in 0..<most_tries {
+    if at < 0 || i - at > window - 1 { break }
+    if data[at + best] == data[i + best] {
+      var length = 0
+      while length < most && data[at + length] == data[i + length] { length += 1 }
+      if length > best {
+        best = length
+        best_back = i - at
+        if best == most { break }
+      }
+    }
+    let next = before[at % window]
+    // An older place has been written over.
+    if next >= at { break }
+    at = next
+  }
+  return if best >= 3 { (best, best_back) } else { (0, 0) }
+}
+
+/// The place of the last start that isn't larger.
+func place_in(starts: List<int>, value: int) -> int = starts.partition_point(start => start <= value) - 1
+
+func size_of(counts: List<int>, lengths: List<int>) -> int =
+  counts.zip(lengths).map(pair => pair.0 * pair.1).sum()
+
+/// How long the code of each sign gets when it occurs so often, so that all together get as short as they can: Huffman's way.
+func lengths_for(counts: List<int>, most: int) -> List<int> {
+  var lengths = List.filled(counts.count, 0)
+  let used = counts.indices.filter(i => counts[i] > 0).sorted(by: i => counts[i])
+  if used.count < 2 {
+    for i in used { lengths[i] = 1 }
+    return lengths
+  }
+  var weights = used.map(i => counts[i])
+  while true {
+    // The two lightest go together, until one is left. New ones get heavier, so both rows stay in order.
+    var sums: List<int> = []
+    var above = List.filled(used.count * 2 - 1, 0)
+    var leaf = 0
+    var node = 0
+    for made in 0..<used.count - 1 {
+      var sum = 0
+      for _ in 0..<2 {
+        if leaf < used.count && (node >= sums.count || weights[leaf] <= sums[node]) {
+          sum += weights[leaf]
+          above[leaf] = used.count + made
+          leaf += 1
+        } else {
+          sum += sums[node]
+          above[used.count + node] = used.count + made
+          node += 1
+        }
+      }
+      sums.push(sum)
+    }
+    var depths = List.filled(above.count, 0)
+    for i in (0..<above.count - 1).reversed() { depths[i] = depths[above[i]] + 1 }
+    if depths.max() <= most {
+      for (at, i) in used.enumerated() { lengths[i] = depths[at] }
+      return lengths
+    }
+    // Rare signs count more, which makes the longest codes shorter.
+    weights = weights.map(weight => (weight + 1) / 2)
+  }
+}
+
+/// How many bits say how often a length comes again.
+func more_bits(sign: int) -> int =
+  if sign == 16 { 2 } else if sign == 17 { 3 } else if sign == 18 { 7 } else { 0 }
+
+/// The lengths of a code with a sign for each row of the same: `more << 5 | sign`.
+func in_short(lengths: List<int>) -> List<int> {
+  var out: List<int> = []
+  var i = 0
+  while i < lengths.count {
+    let length = lengths[i]
+    var same = 1
+    while i + same < lengths.count && lengths[i + same] == length { same += 1 }
+    i += same
+    if length > 0 {
+      out.push(length)
+      same -= 1
+    }
+    while same >= 3 {
+      let part = min(same, if length > 0 { 6 } else { 138 })
+      out.push(if length > 0 {
+        ((part - 3) << 5) + 16
+      } else if part < 11 {
+        ((part - 3) << 5) + 17
+      } else {
+        ((part - 11) << 5) + 18
+      })
+      same -= part
+    }
+    for _ in 0..<same { out.push(length) }
+  }
+  return out
+}

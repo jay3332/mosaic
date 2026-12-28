@@ -1280,6 +1280,7 @@ fn members_for_bits() {
 #[test]
 fn modules_of_the_library() {
     for (name, source) in [
+        ("compression.mos", include_str!("library/compression.mos")),
         ("csv.mos", include_str!("library/csv.mos")),
         ("hash.mos", include_str!("library/hash.mos")),
         ("paths.mos", include_str!("library/paths.mos")),
