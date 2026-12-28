@@ -1388,7 +1388,9 @@ For people who write sites, contents are constants, so an ordinary test sees all
 So 627 of the 648 pages can come out of the program. The other 21 need formulas. Until then, what makes them today goes on making them, frame and all, and one line copies them into the site. A file `/spec/types/index.html` answers for the address `/spec/types` too, so links to it are checked:
 
 ```mosaic
-for name in asset.names("chapters") { route "/spec/$name" => asset.bytes("chapters/$name") }
+app Website {
+  for name in asset.names("chapters") { route "/spec/$name" => asset.bytes("chapters/$name") }
+}
 ```
 
 Old addresses like `/guide/state` lead on to `/guide/state/` by themselves on GitHub Pages.
