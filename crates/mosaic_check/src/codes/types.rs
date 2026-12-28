@@ -133,9 +133,9 @@ extend Place: Describable {
 "#,
     ),
     error(
-        "trait.missing_function",
-        "The functions don't match the trait",
-        "An `extend` with a trait has every function of the trait, with the same parameters and result, and no others. Functions that don't belong to the trait go into an `extend` without one.",
+        "trait.missing_member",
+        "The members don't match the trait",
+        "An `extend` with a trait has every type, constant and function of the trait, with the same parameters and result, and no others. What has a default there can be left out. Members that don't belong to the trait go into an `extend` without one.",
         r#"
 struct Track { title: string }
 

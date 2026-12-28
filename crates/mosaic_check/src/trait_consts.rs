@@ -120,7 +120,7 @@ impl<'a> Checker<'a> {
         let name = self.func_name(wanted);
         self.report(
             Diagnostic::error(
-                "trait.missing_function",
+                "trait.missing_member",
                 written,
                 format!("the type of `{}` must be `{shown}`", want.name),
             )

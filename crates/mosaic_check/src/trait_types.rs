@@ -1371,7 +1371,7 @@ impl<'a> Checker<'a> {
         let shown = self.show(this);
         let trait_name = self.program.traits[of].name;
         let mut diagnostic = Diagnostic::error(
-            "trait.missing_function",
+            "trait.missing_member",
             ast.ty.span,
             format!("`{shown}` doesn't say what `{}` is", ty.path),
         )

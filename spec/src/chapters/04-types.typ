@@ -682,7 +682,7 @@ extend Square: Shape {
 
 *Who may.* An `extend T: A` must be in the package that declares `A` or the package that declares `T`. So no two packages can disagree.
 
-#error-rule("trait.missing_function")[An `extend` with a trait lacks a type, a constant or a function of the trait, or has one with another type or signature, or one that the trait doesn't have.]
+#error-rule("trait.missing_member")[An `extend` with a trait lacks a type, a constant or a function of the trait, or has one with another type or signature, or one that the trait doesn't have.]
 #error-rule("trait.foreign")[A package gives a type a trait, and neither is its own.]
 #error-rule("trait.overlap")[Two `extend`s give the same trait, with the same type arguments of its own, to the same type, or could for some type arguments. No type is a part of itself, so `extend<A> P<A, A>: T` and `extend<A> P<A, List<A>>: T` never do.]
 #error-rule("generic.missing")[A type is used where a trait is needed that it doesn't have.]

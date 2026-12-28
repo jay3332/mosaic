@@ -186,7 +186,7 @@ impl<'a> Checker<'a> {
                 let first = self.program.funcs[asked].span;
                 self.report(
                     Diagnostic::error(
-                        "trait.missing_function",
+                        "trait.missing_member",
                         name.span,
                         format!(
                             "the trait `{trait_name}` asks for `{}` as {what}",
@@ -206,7 +206,7 @@ impl<'a> Checker<'a> {
                 };
                 self.report(
                     Diagnostic::error(
-                        "trait.missing_function",
+                        "trait.missing_member",
                         name.span,
                         format!("the trait `{trait_name}` has no {what} `{}`", name.name),
                     )
@@ -249,7 +249,7 @@ impl<'a> Checker<'a> {
         let shown = self.show(ty);
         let names = list_of_names(missing.iter().map(|m| self.sig(*m).name));
         let mut diagnostic = Diagnostic::error(
-            "trait.missing_function",
+            "trait.missing_member",
             span,
             format!("`{shown}` lacks {names} for the trait `{trait_name}`"),
         )
@@ -521,7 +521,7 @@ impl<'a> Checker<'a> {
         let Some((span, message)) = problem else {
             return true;
         };
-        let mut diagnostic = Diagnostic::error("trait.missing_function", span, message)
+        let mut diagnostic = Diagnostic::error("trait.missing_member", span, message)
             .label(first, format!("`{trait_name}` is declared here"));
         if let Some(because) = because {
             diagnostic = diagnostic.note(because);
