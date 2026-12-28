@@ -5,11 +5,12 @@
     python3 tools/imports.py --last-line PATH …   puts the imports on the last lines, so that no other line moves
     python3 tools/imports.py --mosaic PATH …      with this command, instead of the one of `cargo build`
     python3 tools/imports.py --list PATH …        only says which programs still have mistakes in names and themes
+    python3 tools/imports.py --comments PATH …    changes the examples in the comments of files in Mosaic, and nothing else in them
 
 It asks `mosaic check` with MOSAIC_PRELUDE=small, and makes only those changes that are certain and about the library: an import that begins with
 `std`, `: Base` behind the name of a theme, and names that have moved. It asks again until there is none left. Mistakes on purpose stay.
 
-It reads files that end with `.mos`, blocks of `mosaic` in Markdown, programs in strings of Rust, and the cases of tests in `.txt`, which begin with
+It reads files that end with `.mos`, blocks of `mosaic` in Markdown and Typst, programs in strings of Rust, and the cases of tests in `.txt`, which begin with
 `## name`. A program in a string that is only a part of one is left alone, and so is one with `{{`, which `format!` still changes.
 """
 
@@ -36,6 +37,7 @@ ITEM = re.compile(
 RUST_STRING = re.compile(r"""b?r(\#*)"(.*?)"\1|'(?:\\.|[^\\'])'|//[^\n]*|"((?:\\.|[^"\\])*)\"""", re.S)
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\", '"': '"', "'": "'"}
 FENCE = re.compile(r"^( *)```mosaic *(\S*)\n(.*?)^ *```", re.S | re.M)
+COMMENT_FENCE = re.compile(r"^( *//[/!]) ```mosaic\n((?:\1(?: [^\n]*)?\n)+?)\1 ```$", re.M)
 SKIPPED = {"target", "node_modules", "build", ".git"}
 
 
@@ -71,18 +73,27 @@ def escaped(char):
 class Text:
     """A file of a program, or a part of another file that has one: its characters, and how each is written there."""
 
-    def __init__(self, chars, is_escaped=False):
-        self.chars, self.is_escaped = list(chars), is_escaped
+    def __init__(self, chars, is_escaped=False, sign=None):
+        # `sign` is what the lines of a comment begin with.
+        self.chars, self.is_escaped, self.sign = list(chars), is_escaped, sign
 
     @staticmethod
     def plain(text):
         return Text((char, char) for char in text)
 
+    @staticmethod
+    def comment(text, sign):
+        lines = (line.removeprefix(sign).removeprefix(" ") for line in text.splitlines(keepends=True))
+        return Text(((char, char) for char in "".join(lines)), sign=sign)
+
     def read(self):
         return "".join(char for char, _ in self.chars)
 
     def written(self):
-        return "".join(raw for _, raw in self.chars)
+        text = "".join(raw for _, raw in self.chars)
+        if self.sign is None:
+            return text
+        return "".join(f"{self.sign} {line}".rstrip() + "\n" for line in text.splitlines())
 
     def change(self, edits):
         """Makes changes, each with its first and last byte and the new text."""
@@ -266,7 +277,12 @@ def embedded(path, options):
             if ITEM.search(part.read()):
                 add(*found.span(group), part)
                 programs.append(Program(f"{path}:{line(found.start())}", {"main.mos": part}))
-    elif path.suffix == ".md":
+    elif path.suffix == ".mos":
+        for found in COMMENT_FENCE.finditer(text):
+            part = Text.comment(found[2], found[1])
+            add(*found.span(2), part)
+            programs.append(Program(f"{path}:{line(found.start())}", {"main.mos": part}, is_shown=True))
+    elif path.suffix in (".md", ".typ"):
         package = None
         for found in FENCE.finditer(text):
             name, part = found[2], Text.plain(found[3])
@@ -301,7 +317,7 @@ def found_in(path):
             continue
         if inner.is_dir():
             yield from found_in(inner)
-        elif inner.suffix in (".mos", ".md", ".rs") or inner.suffix == ".txt" and "## " in inner.read_text(encoding="utf-8")[:2000]:
+        elif inner.suffix in (".mos", ".md", ".typ", ".rs") or inner.suffix == ".txt" and "## " in inner.read_text(encoding="utf-8")[:2000]:
             yield inner
 
 
@@ -311,12 +327,13 @@ def main():
     parser.add_argument("--mosaic", type=lambda path: str(Path(path).resolve()), default=str(ROOT / "target/debug/mosaic"))
     parser.add_argument("--last-line", action="store_true")
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--comments", action="store_true")
     parser.add_argument("--jobs", type=int, default=os.cpu_count(), help="how many programs are checked at the same time")
     options = parser.parse_args()
     changed, left = 0, 0
     with ThreadPoolExecutor(options.jobs) as pool:
         for path in (inner for path in options.paths for inner in found_in(path.resolve())):
-            if path.is_dir() or path.suffix == ".mos":
+            if path.is_dir() or path.suffix == ".mos" and not options.comments:
                 count, open_ = in_place(path, options)
                 places = [(path, open_)]
             else:
