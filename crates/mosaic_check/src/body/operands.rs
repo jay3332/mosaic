@@ -114,6 +114,10 @@ impl<'a> Body<'_, 'a> {
             diagnostic.fixes.push(fix);
         } else if let Some(id) = self.vector(x).or_else(|| self.vector(y)) {
             diagnostic = self.about_vectors(diagnostic, op, id, [(x, a), (y, b)]);
+        } else if let Some(own) =
+            self.about_own_signs(diagnostic.clone(), op, [(x, a), (y, b)], span)
+        {
+            diagnostic = own;
         } else if let Some(side) = self.value_beside([(x, a.span, y), (y, b.span, x)]) {
             let new = format!("{}.value", self.as_object(side));
             // `count = count + 1` has the same mistake on its left side.
@@ -254,6 +258,11 @@ impl<'a> Body<'_, 'a> {
         }
         if let Some(id) = self.vector(x).or_else(|| self.vector(y)) {
             return self.about_vectors(diagnostic, op, id, [(x, a), (y, b)]);
+        }
+        if x != TypeTable::STR
+            && let Some(own) = self.about_own_signs(diagnostic.clone(), op, [(x, a), (y, b)], span)
+        {
+            return own;
         }
         let place = self.c.text(a.span);
         let value = self.c.text(b.span);

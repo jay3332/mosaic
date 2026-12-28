@@ -338,7 +338,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Where a modifier of a function stands.
-    fn modifier_span(&self, ast: &ast::Func, word: &str) -> Span {
+    pub fn modifier_span(&self, ast: &ast::Func, word: &str) -> Span {
         let head = Span::new(ast.span.file, ast.span.start, ast.name.span.start);
         let text = self.text(head);
         let mut from = 0;

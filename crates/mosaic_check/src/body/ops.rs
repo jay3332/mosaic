@@ -8,6 +8,7 @@ use super::call::after;
 use super::expr::dimension;
 use super::flexible::{has_bits, is_float_literal, is_int_arithmetic};
 use super::infer::is_inert;
+use super::signs::is_implied;
 use super::{Body, VarKind, Want};
 
 /// Whether an operator compares its sides, or looks for one in the other.
@@ -96,30 +97,33 @@ impl<'a> Body<'_, 'a> {
                 let value = self.value(operand, want);
                 let value = self.without_refinement(value);
                 let ty = value.ty;
-                match self.c.kind(ty) {
-                    Ty::Error | Ty::Never => return value,
-                    Ty::Int(int) if int.signed() => {}
-                    Ty::Float | Ty::Float32 | Ty::Dim(_) => {}
-                    _ if let Some(id) = self.vector(ty) => {
-                        return self.negative_vector(id, value, span);
-                    }
-                    _ => {
-                        if let Some(lanes) = self.lanes_without_sign(ty, operand.span, span) {
-                            return lanes;
-                        }
-                        let shown = self.show(ty);
-                        self.report(Diagnostic::error(
-                            "type.operator",
-                            span,
-                            format!("a `{shown}` has no negative, so `-` doesn't work on it"),
-                        ));
-                        return self.error(span);
-                    }
+                if matches!(self.c.kind(ty), Ty::Error | Ty::Never) {
+                    return value;
                 }
-                Expr::new(ExprKind::Unary(UnaryOp::Neg, Box::new(value)), ty, span)
+                let sign = Symbol::new("-");
+                if let Ok(value) = self.first_sign(sign, value, span, true) {
+                    return value;
+                }
+                if self.c.has_wrong_sign(ty, sign, &self.env) {
+                    return self.error(span);
+                }
+                if let Some(lanes) = self.lanes_without_sign(ty, operand.span, span) {
+                    return lanes;
+                }
+                let shown = self.show(ty);
+                let mut diagnostic = Diagnostic::error(
+                    "type.operator",
+                    span,
+                    format!("a `{shown}` has no negative, so `-` doesn't work on it"),
+                );
+                diagnostic = self.with_signs_of(diagnostic, ty);
+                self.report(diagnostic);
+                self.error(span)
             }
             ast::UnaryOp::Not => {
-                let want = want.filter(|w| self.is_integer(*w) && is_int_arithmetic(operand));
+                let want = want.filter(|w| {
+                    self.is_integer(*w) && is_int_arithmetic(operand) || is_implied(operand)
+                });
                 let value = self.value(operand, want);
                 let value = self.without_refinement(value);
                 let ty = value.ty;
@@ -130,6 +134,15 @@ impl<'a> Body<'_, 'a> {
                         Expr::new(ExprKind::Unary(UnaryOp::Not, Box::new(value)), ty, span)
                     }
                     _ => {
+                        let sign = Symbol::new("!");
+                        if self.c.has_wrong_sign(ty, sign, &self.env) {
+                            return self.error(span);
+                        }
+                        let value = match self.first_sign(sign, value, span, true) {
+                            Ok(value) => return value,
+                            Err(value) => *value,
+                        };
+                        let ty = value.ty;
                         if let Some(lanes) = self.lanes_negated(ty, operand.span, span) {
                             return lanes;
                         }
@@ -144,6 +157,30 @@ impl<'a> Body<'_, 'a> {
                 }
             }
         }
+    }
+
+    /// `-a` and `!a`, as the language has them or as a function of the type. Gives the value back if there is neither.
+    pub(super) fn first_sign(
+        &mut self,
+        sign: Symbol,
+        value: Expr,
+        span: Span,
+        with_traits: bool,
+    ) -> Result<Expr, Box<Expr>> {
+        let ty = value.ty;
+        let is_minus = sign.as_str() == "-";
+        let op = match self.c.kind(ty) {
+            Ty::Int(int) if is_minus && int.signed() => UnaryOp::Neg,
+            Ty::Float | Ty::Float32 | Ty::Dim(_) if is_minus => UnaryOp::Neg,
+            Ty::Bool | Ty::Int(_) if !is_minus => UnaryOp::Not,
+            _ => {
+                return match self.vector(ty) {
+                    Some(id) if is_minus => Ok(self.negative_vector(id, value, span)),
+                    _ => self.own_first_sign(sign, value, span, with_traits),
+                };
+            }
+        };
+        Ok(Expr::new(ExprKind::Unary(op, Box::new(value)), ty, span))
     }
 
     /// Remembers that a test starts with `!`.
@@ -409,9 +446,9 @@ impl<'a> Body<'_, 'a> {
     // Arithmetic
 
     /// Finds both sides of an operator between numbers.
-    fn numbers(&mut self, a: Side<'a>, b: &'a ast::Expr, want: Want) -> (Expr, Expr) {
-        let a_flexible = a.found.is_none() && self.is_flexible(a.ast);
-        let b_flexible = self.is_flexible(b);
+    fn numbers(&mut self, op: Op, a: Side<'a>, b: &'a ast::Expr, want: Want) -> (Expr, Expr) {
+        let a_flexible = a.found.is_none() && (self.is_flexible(a.ast) || is_implied(a.ast));
+        let b_flexible = self.is_flexible(b) || is_implied(b);
         let left = |s: &mut Self, want: Want| match a.found.clone() {
             Some(found) => found,
             None => s.value(a.ast, want),
@@ -433,12 +470,12 @@ impl<'a> Body<'_, 'a> {
             }
             (true, false) => {
                 let right = self.value(b, None);
-                let ty = self.type_beside(right.ty);
+                let ty = self.type_beside(op, right.ty, a.ast, true);
                 (left(self, ty), right)
             }
             (false, true) => {
                 let left = left(self, None);
-                let ty = self.type_beside(left.ty);
+                let ty = self.type_beside(op, left.ty, b, false);
                 let right = self.value(b, ty);
                 (left, right)
             }
@@ -446,14 +483,13 @@ impl<'a> Body<'_, 'a> {
                 // A `float` literal beside a `float32` is one too.
                 if is_float_literal(b) {
                     let left = left(self, None);
-                    let ty = self.c.underlying(left.ty);
-                    let right = self.value(b, Some(ty).filter(|t| *t == TypeTable::FLOAT32));
+                    let ty = self.fraction_beside(op, left.ty, false);
+                    let right = self.value(b, ty);
                     return (left, right);
                 }
                 if a.found.is_none() && is_float_literal(a.ast) {
                     let right = self.value(b, None);
-                    let ty = self.c.underlying(right.ty);
-                    let ty = Some(ty).filter(|t| *t == TypeTable::FLOAT32);
+                    let ty = self.fraction_beside(op, right.ty, true);
                     return (left(self, ty), right);
                 }
                 let left = left(self, None);
@@ -462,19 +498,36 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// What integer literals become beside a value of a type.
-    fn type_beside(&mut self, ty: TyId) -> Want {
+    /// What `1.5` becomes beside a value of a type, if that isn't a `float`.
+    fn fraction_beside(&mut self, op: Op, ty: TyId, is_before: bool) -> Want {
+        let ty = self.c.underlying(ty);
+        let ty = match self.is_number(ty) {
+            true => Some(ty),
+            false => self.number_beside(op, ty, is_before),
+        };
+        ty.filter(|ty| *ty == TypeTable::FLOAT32)
+    }
+
+    /// What integer literals, and members without their type, become beside a value of a type.
+    fn type_beside(&mut self, op: Op, ty: TyId, e: &ast::Expr, is_before: bool) -> Want {
+        use ast::ExprKind as K;
         let base = self.c.underlying(ty);
+        if is_implied(e)
+            && let Some(ty) = self.implied_beside(op, base)
+        {
+            return Some(ty);
+        }
         match self.c.kind(base) {
             Ty::Dim(_) => Some(TypeTable::FLOAT),
             Ty::Error => Some(TypeTable::ERROR),
             _ if self.is_number(base) => Some(base),
             _ if self.vector(base).is_some() => Some(TypeTable::FLOAT),
-            _ => None,
+            _ if matches!(e.kind, K::None | K::List(_) | K::Tuple(_) | K::Map(_)) => None,
+            _ => self.number_beside(op, base, is_before),
         }
     }
 
-    fn is_number(&self, ty: TyId) -> bool {
+    pub(super) fn is_number(&self, ty: TyId) -> bool {
         matches!(self.c.kind(ty), Ty::Int(_) | Ty::Float | Ty::Float32)
     }
 
@@ -497,7 +550,7 @@ impl<'a> Body<'_, 'a> {
             return self.shift(op, a, b, span, want);
         }
         let reported = self.c.diagnostics.len();
-        let (left, right) = self.numbers(a, b, want);
+        let (left, right) = self.numbers(op, a, b, want);
         let (left, right) = (
             self.without_refinement(left),
             self.without_refinement(right),
@@ -512,6 +565,32 @@ impl<'a> Body<'_, 'a> {
         if left.ty == TypeTable::NEVER || right.ty == TypeTable::NEVER {
             return self.never_both(left, right, span);
         }
+        if op == Op::Mul && !(left.ty == right.ty && self.is_number(left.ty)) {
+            self.check_share(&left, b);
+            self.check_share(&right, a_ast);
+        }
+        match self.operate(op, left, right, span, true) {
+            Ok(value) => value,
+            Err(operands) => {
+                let (left, right) = *operands;
+                if !self.is_sign_reported(op, [left.ty, right.ty]) {
+                    self.wrong_operands(op, &left, &right, a_ast, b, span);
+                }
+                self.error(span)
+            }
+        }
+    }
+
+    /// `a ∘ b` for types that are known: what the language has, and then the functions of the types. Gives the operands back if
+    /// there is neither.
+    pub(super) fn operate(
+        &mut self,
+        op: Op,
+        left: Expr,
+        right: Expr,
+        span: Span,
+        with_traits: bool,
+    ) -> Result<Expr, Box<(Expr, Expr)>> {
         let ir = match op {
             Op::Add => BinaryOp::Add,
             Op::Sub => BinaryOp::Sub,
@@ -528,13 +607,12 @@ impl<'a> Body<'_, 'a> {
         };
         if matches!(op, Op::BitAnd | Op::BitOr | Op::BitXor) {
             if x == y && matches!(self.c.kind(x), Ty::Int(_)) {
-                return make(left, right, x);
+                return Ok(make(left, right, x));
             }
-            self.wrong_operands(op, &left, &right, a_ast, b, span);
-            return self.error(span);
+            return self.own_sign(op, left, right, span, with_traits);
         }
         if x == y && self.is_number(x) {
-            return make(left, right, x);
+            return Ok(make(left, right, x));
         }
         if x == TypeTable::STR && y == TypeTable::STR && op == Op::Add {
             let mut parts = match left.kind {
@@ -542,28 +620,21 @@ impl<'a> Body<'_, 'a> {
                 _ => vec![left],
             };
             parts.push(right);
-            return Expr::new(ExprKind::Concat(parts), TypeTable::STR, span);
-        }
-        if op == Op::Mul {
-            self.check_share(&left, b);
-            self.check_share(&right, a_ast);
+            return Ok(Expr::new(ExprKind::Concat(parts), TypeTable::STR, span));
         }
         let (left, right) = match self.moments(op, left, right, span) {
-            Ok(value) => return value,
+            Ok(value) => return Ok(value),
             Err(operands) => *operands,
         };
         let (left, right) = match self.vectors(op, left, right, span) {
-            Ok(value) => return value,
+            Ok(value) => return Ok(value),
             Err(operands) => *operands,
         };
-        match self.dimensions(op, left, right, span) {
-            Ok(value) => value,
-            Err(operands) => {
-                let (left, right) = *operands;
-                self.wrong_operands(op, &left, &right, a_ast, b, span);
-                self.error(span)
-            }
-        }
+        let (left, right) = match self.dimensions(op, left, right, span) {
+            Ok(value) => return Ok(value),
+            Err(operands) => *operands,
+        };
+        self.own_sign(op, left, right, span, with_traits)
     }
 
     /// Arithmetic with dimensions, in the order of the table of chapter 4. Gives the operands back if there is none.

@@ -249,12 +249,23 @@ impl<'a> Checker<'a> {
             let func = self.new_func(name, ast.name.span, info);
             self.index.definitions[def].meaning = Meaning::Func(func);
             self.function(func, &scope, &generics, has_self(ast).then_some(this));
-            let same = methods
-                .iter()
-                .find(|m| self.sig(**m).name == ast.name.name)
-                .copied();
+            let is_sign = ast::is_sign(ast.name.name.as_str());
+            let sig = self.sig(func);
+            let same = methods.iter().copied().find(|m| {
+                let other = self.sig(*m);
+                let on = (this, generics.len());
+                other.name == ast.name.name
+                    && (!is_sign || self.signs_overlap((&other, on.0, on.1), (&sig, on.0, on.1)))
+            });
             if let Some(same) = same {
                 let first = self.program.funcs[same].span;
+                if is_sign {
+                    let there = self.sig(same);
+                    let twice =
+                        self.twice(place.ast.name.name.as_str(), &there, ast.name.span, first);
+                    self.report(twice);
+                    continue;
+                }
                 self.duplicate_member(ast.name, first);
                 continue;
             }

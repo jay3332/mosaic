@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{FuncId, Impl, TraitId, Ty, TyId, TypeTable};
-use mosaic_syntax::ast::{self, TypeMember};
+use mosaic_syntax::ast::{self, TypeMember, is_sign};
 
 use crate::checker::{Checker, each_part};
 use crate::decl::{
@@ -16,6 +16,7 @@ use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
 use crate::members::Env;
 use crate::project::STD_PACKAGE;
+use crate::signs::Left;
 use crate::syms::sym;
 use crate::text::list_of_names;
 use crate::types::{Duty, Obligation};
@@ -23,11 +24,16 @@ use crate::types::{Duty, Obligation};
 impl<'a> Checker<'a> {
     pub fn declarations(&mut self) {
         self.codable_structs();
+        self.signs();
         let mut wrong: Set<ExtendId> = Set::default();
+        let mut left: Vec<Left> = Vec::new();
         for id in (0..self.extends.len()).map(|i| ExtendId(i as u32)) {
-            if self.extends[id].implements.is_some() && !self.implementation(id) {
+            if self.extends[id].implements.is_some() && !self.implementation(id, &mut left) {
                 wrong.insert(id);
             }
+        }
+        for left in left {
+            self.left_out(left);
         }
         self.overlaps(&mut wrong);
         for duty in std::mem::take(&mut self.obligations) {
@@ -35,6 +41,7 @@ impl<'a> Checker<'a> {
         }
         self.infinite_types();
         self.member_names_differ(&wrong);
+        self.signs_differ(&wrong);
         self.private_types();
     }
 
@@ -49,7 +56,8 @@ impl<'a> Checker<'a> {
     // Implementations
 
     /// Whether the type may have the trait. If not, its other mistakes only follow from that.
-    fn implementation(&mut self, block: ExtendId) -> bool {
+    /// Puts the functions that it doesn't have into `left`.
+    fn implementation(&mut self, block: ExtendId, left: &mut Vec<Left>) -> bool {
         let extend = &self.extends[block];
         let (of, args) = extend.implements.clone().expect("only called for these");
         let ast = extend.ast.expect("written");
@@ -98,13 +106,21 @@ impl<'a> Checker<'a> {
         }
         let methods = self.program.traits[of].methods.clone();
         let mut chosen: Vec<FuncId> = Vec::with_capacity(methods.len());
-        let mut missing: Vec<FuncId> = Vec::new();
-        for method in &methods {
+        let mut missing: Vec<usize> = Vec::new();
+        for (i, method) in methods.iter().enumerate() {
             let name = self.sig(*method).name;
-            let own = self.member_of_block(block, ty, name);
-            match own.and_then(|m| self.members[m].kind.func().map(|f| (m, f))) {
-                Some((_, func)) => {
-                    if self.same_signature(block, &args, *method, func) {
+            let own = match is_sign(name.as_str()) {
+                true => self.sign_of_block(block, &args, *method),
+                false => {
+                    let own = self.member_of_block(block, ty, name);
+                    own.and_then(|m| self.members[m].kind.func())
+                }
+            };
+            match own {
+                Some(func) => {
+                    // What is wrong with a sign itself is reported.
+                    let is_wrong = [*method, func].iter().any(|f| self.wrong_signs.contains(f));
+                    if !is_wrong && self.same_signature(block, &args, *method, func) {
                         chosen.push(func);
                     } else {
                         // Reported. The trait's own function keeps the rest consistent.
@@ -112,10 +128,7 @@ impl<'a> Checker<'a> {
                     }
                 }
                 None => {
-                    let has_default = self.funcs[*method].source.func();
-                    if has_default.is_none_or(|f| f.body.is_none()) {
-                        missing.push(*method);
-                    }
+                    missing.push(i);
                     chosen.push(*method);
                 }
             }
@@ -144,24 +157,6 @@ impl<'a> Checker<'a> {
                 );
             }
         }
-        if !missing.is_empty() {
-            let names = list_of_names(missing.iter().map(|m| self.sig(*m).name));
-            let mut diagnostic = Diagnostic::error(
-                "trait.missing_function",
-                span,
-                format!("`{shown}` lacks {names} for the trait `{trait_name}`"),
-            )
-            .label(self.program.funcs[missing[0]].span, "asked for here");
-            if let Some((at, text)) = self.stubs(ast, &missing, &args, ty) {
-                diagnostic = diagnostic.fix(
-                    FixStatus::Likely,
-                    "add what is missing, to be written",
-                    at,
-                    text,
-                );
-            }
-            self.report(diagnostic);
-        }
         let index = self.program.impls.len() as u32;
         self.program.impls.push(Impl {
             of,
@@ -172,7 +167,71 @@ impl<'a> Checker<'a> {
         });
         self.impl_blocks.push(block);
         self.impls.entry(of).or_default().push(index);
+        left.push(Left {
+            block,
+            index: index as usize,
+            methods: missing,
+        });
         allowed
+    }
+
+    /// Reports functions of a trait that a type doesn't have.
+    pub fn missing_functions(
+        &mut self,
+        block: ExtendId,
+        of: TraitId,
+        args: &[TyId],
+        missing: &[FuncId],
+    ) {
+        let extend = &self.extends[block];
+        let (ty, span) = (extend.ty, extend.span);
+        let ast = extend.ast.expect("written");
+        let trait_name = self.program.traits[of].name;
+        let shown = self.show(ty);
+        let names = list_of_names(missing.iter().map(|m| self.sig(*m).name));
+        let mut diagnostic = Diagnostic::error(
+            "trait.missing_function",
+            span,
+            format!("`{shown}` lacks {names} for the trait `{trait_name}`"),
+        )
+        .label(self.program.funcs[missing[0]].span, "asked for here");
+        let env = Env {
+            module: self.extends[block].module,
+            generics: self.extends[block].generics.clone().into(),
+            this_trait: None,
+        };
+        // A sign that can't be written here, because it has another result or stands in another package.
+        let is_home = self.package_of(ty) == Some(self.modules[env.module].package);
+        let mut can_be_written = true;
+        for method in missing {
+            let want = self.sig(*method);
+            if !is_sign(want.name.as_str()) {
+                continue;
+            }
+            let operand = want.params.first().map(|p| p.ty);
+            let operand = operand.map(|o| self.subst(o, args, Some(ty)));
+            let has = self.sign_funcs(ty, want.name, want.params.len(), false, &env);
+            let other = has.iter().find(|f| f.operand == operand).map(|f| f.ret);
+            if let Some(ret) = other {
+                let wanted = self.subst(want.ret, args, Some(ty));
+                diagnostic = diagnostic.note(format!(
+                    "its `{}` gives a `{}`, and the trait asks for a `{}`",
+                    want.name,
+                    self.show(ret),
+                    self.show(wanted)
+                ));
+            }
+            can_be_written &= is_home && other.is_none();
+        }
+        if can_be_written && let Some((at, text)) = self.stubs(ast, missing, args, ty) {
+            diagnostic = diagnostic.fix(
+                FixStatus::Likely,
+                "add what is missing, to be written",
+                at,
+                text,
+            );
+        }
+        self.report(diagnostic);
     }
 
     fn member_of_block(&self, block: ExtendId, ty: TyId, name: Symbol) -> Option<MemberId> {
@@ -335,7 +394,9 @@ impl<'a> Checker<'a> {
         if problem.is_none() {
             for (a, b) in want.params.iter().zip(&have.params) {
                 let ty = self.subst(a.ty, &to, Some(this));
-                if a.name != b.name && a.name != Symbol::EMPTY {
+                // Nobody writes the name of what stands behind a sign.
+                let is_called = a.name != Symbol::EMPTY && !is_sign(want.name.as_str());
+                if a.name != b.name && is_called {
                     problem = Some((
                         b.span,
                         format!("this parameter must be called `{}`", a.name),
@@ -510,7 +571,12 @@ impl<'a> Checker<'a> {
 
     /// Whether the two types of each pair can stand for the same type, all at once. The first ones have type parameters of
     /// their own, and so have the second ones.
-    fn can_be_same(&mut self, pairs: &[(TyId, TyId)], a_params: usize, b_params: usize) -> bool {
+    pub fn can_be_same(
+        &mut self,
+        pairs: &[(TyId, TyId)],
+        a_params: usize,
+        b_params: usize,
+    ) -> bool {
         let shifted: Vec<TyId> = (0..b_params)
             .map(|i| self.ty(Ty::Param((a_params + i) as u32, Symbol::EMPTY)))
             .collect();
@@ -670,8 +736,9 @@ impl<'a> Checker<'a> {
     fn member_names_differ(&mut self, wrong: &Set<ExtendId>) {
         self.built_in_names();
         let mut clashes: Vec<(MemberId, MemberId)> = Vec::new();
-        for ids in self.by_name.values() {
-            if ids.len() < 2 {
+        for ((_, name), ids) in &self.by_name {
+            // A type can have several functions for a sign.
+            if ids.len() < 2 || is_sign(name.as_str()) {
                 continue;
             }
             for (n, second) in ids.iter().enumerate() {
