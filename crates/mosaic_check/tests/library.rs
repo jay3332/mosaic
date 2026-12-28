@@ -106,6 +106,10 @@ fn choices(program: &mut Program, param: &GenericParam) -> Vec<TyId> {
     if bounds.iter().any(|b| b == "Summable") {
         return vec![TypeTable::INT, TypeTable::PX, TypeTable::FLOAT];
     }
+    if bounds.iter().any(|b| b == "Binary") {
+        let pair = Ty::Tuple(vec![TypeTable::BOOL, TypeTable::FLOAT]);
+        return vec![TypeTable::INT, program.types.intern(pair)];
+    }
     if bounds.iter().any(|b| b == "ClipShape") {
         let shapes = ["Rect", "Path"].map(|name| {
             let mut structs = program.structs.iter_enumerated();

@@ -73,7 +73,8 @@ impl<'p> Compiler<'p> {
     pub(super) fn asks(&mut self, f: V, value: Register, ty: TyId) -> N {
         let window = (self.top.numbers, self.top.values);
         let d = self.fresh(self.repr(ty));
-        self.shift(d, value);
+        // It is shown if the answer is no.
+        self.copy(d, value);
         self.emit_call(Op::CallValue {
             f,
             n: window.0,

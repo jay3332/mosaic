@@ -734,7 +734,24 @@ impl<'a> Checker<'a> {
             if !reported.insert(second.def) {
                 continue;
             }
-            if a.of == b.of {
+            // `number` and `from` of an enum with numbers are written nowhere.
+            let is_made = |member: &Member| member.span.start == member.span.end;
+            if a.of == b.of && is_made(&first) != is_made(&second) {
+                let written = if is_made(&first) { second } else { first };
+                let name = written.name;
+                self.report(
+                    Diagnostic::error(
+                        "type.duplicate_member",
+                        written.span,
+                        format!("the name `{name}` is taken here"),
+                    )
+                    .note(if name == sym().from {
+                        "an enum whose cases have numbers has `from`, which finds the case of a number"
+                    } else {
+                        "an enum whose cases have numbers has `number`, which is the one of a case"
+                    }),
+                );
+            } else if a.of == b.of {
                 self.report(
                     Diagnostic::error(
                         "type.duplicate_member",
