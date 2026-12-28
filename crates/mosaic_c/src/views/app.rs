@@ -460,29 +460,47 @@ impl<'c, 'p> Views<'c, 'p> {
         let mut t = Text::new(self);
         let routes = self.roots.app(program).map_or(&[][..], |app| &app.routes);
         let mut most = 0;
-        for (pattern, comp) in routes {
-            let Some(plan) = self.plan_of(*comp) else {
+        for route in routes {
+            let Some(plan) = self.plan_of(route.comp) else {
                 continue;
             };
-            let parts = pattern.split('/').filter(|part| !part.is_empty());
-            let names: Vec<&str> = parts.filter_map(|p| p.strip_prefix([':', '*'])).collect();
+            let names: Vec<&str> = route.names().collect();
             most = most.max(names.len());
-            let text = mosaic_base::Symbol::from(pattern.as_str());
-            t.need(Item::Text(text));
-            t.need(Item::Made(*comp));
+            let number = plan.comp.props.first().filter(|_| route.is_many);
+            let number = number.map(|prop| prop.cell);
+            t.need(Item::Made(route.comp));
+            let mut texts = Vec::with_capacity(route.places.len());
+            for place in &route.places {
+                let text = mosaic_base::Symbol::from(place.as_str());
+                t.need(Item::Text(text));
+                texts.push(Cx::text_name(text));
+            }
             let args = plan.arguments(self, &mut t, |cell| {
+                if number == Some(cell) {
+                    return Some("item".into());
+                }
                 let name = plan.comp.cells[cell].name;
                 Some(match names.iter().position(|n| *n == name.as_str()) {
                     Some(at) => format!("found[{at}]"),
                     None => "MOS_EMPTY".into(),
                 })
             });
-            t.line(&format!(
-                "if (mos_route_fits(MOS_STR({}), path, found)) return {}_as_view({});",
-                Cx::text_name(text),
-                plan.name,
-                args.join(", ")
-            ));
+            let shown = format!("return {}_as_view({});", plan.name, args.join(", "));
+            if route.is_many {
+                // One test for each item, which gives its number.
+                for (item, text) in texts.iter().enumerate() {
+                    t.line(&format!(
+                        "if (item < 0 && mos_route_fits(MOS_STR({text}), path, found)) item = {item};"
+                    ));
+                }
+                t.line(&format!("if (item >= 0) {shown}"));
+            } else {
+                for text in texts {
+                    t.line(&format!(
+                        "if (mos_route_fits(MOS_STR({text}), path, found)) {shown}"
+                    ));
+                }
+            }
         }
         t.line("return mos_route_none(path);");
         out.problems.append(&mut t.problems);
@@ -490,7 +508,11 @@ impl<'c, 'p> Views<'c, 'p> {
         let found = if routes.is_empty() {
             String::new()
         } else {
-            format!("  mos_str found[{}];\n", most.max(1))
+            let item = match routes.iter().any(|route| route.is_many) {
+                true => "  int64_t item = -1;\n",
+                false => "",
+            };
+            format!("  mos_str found[{}];\n{item}", most.max(1))
         };
         out.push_function(&format!(
             "static mos_view {}(mos_str path) {{\n{found}{}}}\n",

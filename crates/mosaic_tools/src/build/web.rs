@@ -6,9 +6,10 @@ use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, Symbol};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
-use mosaic_ir::Fidelity;
 use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::evaluate::Evaluator;
 use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_ir::{Code, Const, Expr, ExprKind, Fidelity, Program};
 use mosaic_js::Entry;
 
 use super::folder::Folder;
@@ -173,6 +174,10 @@ pub fn page(
         parts = parts::with_scripts(parts, &shipped.files);
     }
     files.extend(shipped.files.iter().cloned());
+    let own = match own_files(&program) {
+        Ok(own) => own,
+        Err(found) => return Ok(Err(vec![*found].into())),
+    };
     let fonts = if options.develop {
         fonts::as_they_are(workspace)?
     } else {
@@ -186,6 +191,7 @@ pub fn page(
         }
     }
     files.extend(fonts.files);
+    files.extend(own);
     for asset in checked.assets.iter().filter(|asset| !asset.is_font()) {
         let Some(from) = workspace.project().place_of_asset(asset) else {
             continue;
@@ -203,6 +209,58 @@ pub fn page(
         parts,
         script: about,
     }))
+}
+
+/// How much work what is in one route of files can be: far more than a constant in the script, because nobody waits for it but the build.
+const MOST_WORK_IN_FILES: u64 = 2_000_000_000;
+
+/// What the routes that are files have in them, with their paths.
+fn own_files(program: &Program) -> Result<Vec<(String, Vec<u8>)>, Box<Diagnostic>> {
+    let mut found = Vec::new();
+    let Some(app) = &program.app else {
+        return Ok(found);
+    };
+    let mut evaluator = Evaluator::new(program, MOST_WORK_IN_FILES);
+    for file in &app.files {
+        let content = Expr::new(
+            ExprKind::Global(file.content),
+            program.globals[file.content].ty,
+            file.span,
+        );
+        let (_, value) = evaluator.code(&Code::constant(content));
+        let contents = match value {
+            Some(value) if !file.is_list => vec![bytes_in(&value)],
+            Some(Expr {
+                kind: ExprKind::List(items),
+                ..
+            }) => items.iter().map(bytes_in).collect(),
+            _ => vec![None; file.places.len()],
+        };
+        for (place, content) in file.places.iter().zip(contents) {
+            let Some(content) = content else {
+                let message =
+                    format!("what is in the file `{place}` can't be worked out while building");
+                let wrong = Diagnostic::error("route.constant", file.span, message);
+                return Err(Box::new(wrong));
+            };
+            found.push((place.trim_start_matches('/').to_owned(), content));
+        }
+    }
+    Ok(found)
+}
+
+/// The bytes of a text or a list of bytes that is written out.
+fn bytes_in(value: &Expr) -> Option<Vec<u8>> {
+    let byte = |e: &Expr| match e.kind {
+        ExprKind::Const(Const::Int(byte)) => u8::try_from(byte).ok(),
+        _ => None,
+    };
+    match &value.kind {
+        ExprKind::Const(Const::Str(text)) => Some(text.as_str().as_bytes().to_vec()),
+        ExprKind::Const(Const::Bytes(bytes)) => Some(bytes.to_vec()),
+        ExprKind::List(items) => items.iter().map(byte).collect(),
+        _ => None,
+    }
 }
 
 /// A map with the paths of files as they are in the package. Where that is on somebody's computer is nobody's business.

@@ -221,18 +221,24 @@ impl Lower {
             provides.push((self.services[&name.parts[0].name], Provided { comp, props }));
         }
         let mut routes = Vec::new();
-        for (pattern, value) in &app.routes {
+        for route in app.all_routes() {
+            let pattern = route.address().expect("an address without values");
             let params: Vec<&str> = pattern
-                .value
                 .split('/')
                 .filter_map(|part| part.strip_prefix([':', '*']))
                 .collect();
             let comp = self.wrapper(
-                &format!("route {}", pattern.value),
+                &format!("route {pattern}"),
                 &params,
-                std::slice::from_ref(value),
+                std::slice::from_ref(&route.shows),
             );
-            routes.push((pattern.value.clone(), comp));
+            routes.push(mosaic_ir::Route {
+                pattern: pattern.to_owned(),
+                places: vec![pattern.to_owned()],
+                comp,
+                is_many: false,
+                items: None,
+            });
         }
         let mut windows = Vec::new();
         for window in &app.windows {
@@ -301,6 +307,9 @@ impl Lower {
             optimize: Default::default(),
             windows,
             routes,
+            files: Vec::new(),
+            own_answer: None,
+            site: None,
             on_stop: None,
             is_command: false,
             provides,

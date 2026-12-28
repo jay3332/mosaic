@@ -95,8 +95,14 @@ impl<'m, 'a> Rewrite<'m, 'a> {
                 self.expr(e);
             }
         }
-        for (_, comp) in &mut app.routes {
-            self.comp_id(comp, None);
+        for route in &mut app.routes {
+            // Only the search for paths needs what the route goes through, and it is over.
+            route.items = None;
+            self.comp_id(&mut route.comp, None);
+        }
+        app.own_answer = None;
+        for file in &mut app.files {
+            self.global_id(&mut file.content);
         }
         for (service, provided) in &mut app.provides {
             self.service_id(service);

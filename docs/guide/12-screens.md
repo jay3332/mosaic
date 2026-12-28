@@ -103,6 +103,49 @@ component PlacePage {
 
 For a program with several places, `SidebarLayout` has a column with `NavItem`s, which becomes a menu on a narrow screen. `Tabs` changes between parts of one page, `Breadcrumbs` shows the way back.
 
+## A page for each item
+
+When you write the program, you may already know what there is: the dishes of a restaurant, the articles of a blog. Then a `for` makes a route for each of them:
+
+```mosaic
+struct Dish {
+  name: string
+  text: string
+}
+
+const dishes = [
+  Dish("Rice with beans", "From the pot."),
+  Dish("Lemon cake", "With a thick crust."),
+]
+
+app Restaurant {
+  site = "https://ana.example"
+  route "/" => MenuPage()
+  for dish in dishes { route "/${url.slug(dish.name)}" => DishPage(dish: dish) }
+  route "/cake" => Redirect(to: "/lemon-cake")
+  route "/dishes.txt" => dishes.map(dish => url.full("/${url.slug(dish.name)}")).join("\n")
+}
+
+component MenuPage {
+  Page(title: "Menu") {
+    for dish in dishes { Link(dish.name, href: "/${url.slug(dish.name)}") }
+  }
+}
+
+component DishPage {
+  property dish: Dish
+  Page(title: dish.name) { Text(dish.text) }
+}
+```
+
+- The page gets the whole dish, and nobody has to look for it or to say what happens if there is none.
+- `url.slug` makes a part of an address out of any text: `/lemon-cake`. If two dishes get the same address, Mosaic says so when the program is built.
+- `Redirect` leads from an old address to the new one, so that links from elsewhere still work.
+- A route with a text or `Bytes` is a **file**. In a browser it stands at its address, for other programs to read. In the program itself, `http.get("/dishes.txt")` gives it on every target, also without a network.
+- `site` says where the program is on the web, and `url.full("/lemon-cake")` is the whole address of a page, for whatever leaves the program.
+
+The list has to be known when the program is built: a constant, or something in a file of the package. For what comes later, such as what somebody types, take `:id`.
+
 ## Ask first
 
 A `Dialog` stands in front of everything until it is answered. Show it with `if`:

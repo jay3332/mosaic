@@ -59,6 +59,7 @@ mod operands;
 mod ops;
 mod optional;
 mod options;
+mod order;
 mod other_words;
 mod own_size;
 mod parts;
@@ -106,7 +107,7 @@ pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::{Default as DefaultValue, is_literal};
 pub(crate) use spec::is_fact;
-pub(crate) use view::{ALL_COLUMNS, AllSized, Styling};
+pub(crate) use view::{ALL_COLUMNS, AllSized, Found, Shows, Styling};
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;

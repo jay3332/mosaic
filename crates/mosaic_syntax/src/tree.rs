@@ -10,7 +10,7 @@ use std::fmt;
 use mosaic_base::Span;
 
 use crate::ast::{
-    Annotation, AnnotationPart, App, Arg, ArgKind, ArgMode, Block, Call, Case, Component,
+    Annotation, AnnotationPart, App, AppRoute, Arg, ArgKind, ArgMode, Block, Call, Case, Component,
     Condition, ConditionPart, Const, Enum, Explore, Expr, ExprKind, Extend, Extern, ExternItem,
     Field, Func, FuncBody, Generic, Gesture, Given, Handler, Ident, Import, Item, ItemKind, Kernel,
     Lambda, Match, Member, MemberKind, Module, Number, NumberValue, Param, Path, Pattern,
@@ -689,11 +689,7 @@ impl From<&App> for Tree {
                     .map(|(name, value)| Tree::new("set").with(name).with(value)),
             )
             .group("targets", &item.targets)
-            .all(
-                item.routes
-                    .iter()
-                    .map(|(path, view)| Tree::new("route").with(path).with(view)),
-            )
+            .all(&item.routes)
             .all(
                 item.provides
                     .iter()
@@ -706,6 +702,19 @@ impl From<&App> for Tree {
                     .with(&w.body)
             }))
             .all(&item.handlers)
+    }
+}
+
+impl From<&AppRoute> for Tree {
+    fn from(route: &AppRoute) -> Self {
+        match route {
+            AppRoute::One(route) => Tree::new("route").with(&route.pattern).with(&route.shows),
+            AppRoute::Each(each) => Tree::new("for")
+                .with(&each.pattern)
+                .with(&each.list)
+                .all(&each.routes)
+                .at(each.span),
+        }
     }
 }
 

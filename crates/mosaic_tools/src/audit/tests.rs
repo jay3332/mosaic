@@ -1,8 +1,8 @@
 use super::*;
 
 const APP: &str = "\
-export app Shop {
-  title: \"Shop\"
+app Shop {
+  title = \"Shop\"
   window Main { Shelf() }
 }
 component Shelf {
@@ -10,14 +10,14 @@ component Shelf {
   Column(gap: 8px, pad: 16px) {
     Heading(\"Pears\")
     Image(asset(\"pear.png\"), label: \"A pear\", size: 40px)
-    Button(\"Add\") { on click => count += 1 }
-    Text(count.text())
+    Button(\"Add\", on click => count += 1)
+    Text(\"$count\", id: \"count\")
   }
 }
 test \"one more\" {
-  let shop = mount Shelf()
-  shop.button(\"Add\").click()
-  expect shop.text(\"1\").exists
+  let shop = render Shelf()
+  shop.find(.button, \"Add\").click()
+  expect shop.by_id(\"count\").text == \"1\"
 }
 ";
 
@@ -83,7 +83,7 @@ fn answers_count_until_something_changes() {
     assert!(again.contains("Answer: I think so\n"));
     assert_eq!(audit(&workspace, &again, false).unwrap().page(), again);
     // White space means nothing, and other code does.
-    let spaced = open(&main.replace("Text(count.text())", "Text( count.text() )"));
+    let spaced = open(&main.replace("Heading(\"Pears\")", "Heading( \"Pears\" )"));
     assert_eq!(
         outcome(&audit(&spaced, &again, false).unwrap(), "1.1.1"),
         Outcome::Held

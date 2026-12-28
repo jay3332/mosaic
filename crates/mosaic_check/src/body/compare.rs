@@ -23,16 +23,17 @@ impl<'a> Body<'_, 'a> {
     ) -> Option<(Expr, Expr)> {
         let a_flexible = self.is_flexible(a) || self.lacks_type(a, None);
         let b_flexible = self.is_flexible(b) || self.lacks_type(b, None);
+        let mut parts = self.parts_begin();
         let (left, right) = match (a_flexible, b_flexible) {
             (true, false) => {
-                let right = self.value(b, None);
-                let left = self.beside(a, right.ty);
+                let right = self.ordered(&mut parts, b.span, |s| s.value(b, None));
+                let left = self.ordered(&mut parts, a.span, |s| s.beside(a, right.ty));
                 (left, right)
             }
             (false, true) => {
-                let left = self.value(a, None);
+                let left = self.ordered(&mut parts, a.span, |s| s.value(a, None));
                 let reported = self.c.diagnostics.len();
-                let right = self.beside(b, left.ty);
+                let right = self.ordered(&mut parts, b.span, |s| s.beside(b, left.ty));
                 self.is_named_key(op, (left.ty, a), b, reported);
                 (left, right)
             }
@@ -46,24 +47,27 @@ impl<'a> Body<'_, 'a> {
             }
             // `(x, y) == point` and `["a"] == names`
             (false, false) if is_written(a) && !is_written(b) => {
-                let right = self.value(b, None);
+                let right = self.ordered(&mut parts, b.span, |s| s.value(b, None));
                 let want = self.c.shape_of(a, right.ty).then_some(right.ty);
-                (self.value(a, want), right)
+                let left = self.ordered(&mut parts, a.span, |s| s.value(a, want));
+                (left, right)
             }
             (false, false) if is_written(b) => {
-                let left = self.value(a, None);
+                let left = self.ordered(&mut parts, a.span, |s| s.value(a, None));
                 let want = self.c.shape_of(b, left.ty).then_some(left.ty);
-                let right = self.value(b, want);
+                let right = self.ordered(&mut parts, b.span, |s| s.value(b, want));
                 (left, right)
             }
             (false, false) => {
-                let left = self.value(a, None);
+                let left = self.ordered(&mut parts, a.span, |s| s.value(a, None));
                 let is_narrow =
                     is_float_literal(b) && self.c.underlying(left.ty) == TypeTable::FLOAT32;
-                let right = self.value(b, is_narrow.then_some(TypeTable::FLOAT32));
+                let want = is_narrow.then_some(TypeTable::FLOAT32);
+                let right = self.ordered(&mut parts, b.span, |s| s.value(b, want));
                 (left, right)
             }
         };
+        self.parts_end(&parts);
         if self.c.has_error(left.ty) || self.c.has_error(right.ty) {
             return None;
         }
@@ -83,10 +87,16 @@ impl<'a> Body<'_, 'a> {
             self.not_alike(op, &left, &right, a, b);
             return None;
         };
-        let left = self.below_optional(left, ty);
-        let left = self.convert(left, ty, a.span);
-        let right = self.below_optional(right, ty);
-        Some((left, self.convert(right, ty, b.span)))
+        let left = self.part_again(&mut parts, a.span, |s| {
+            let left = s.below_optional(left, ty);
+            s.convert(left, ty, a.span)
+        });
+        let right = self.part_again(&mut parts, b.span, |s| {
+            let right = s.below_optional(right, ty);
+            s.convert(right, ty, b.span)
+        });
+        self.parts_end(&parts);
+        Some((left, right))
     }
 
     /// A flexible side of a comparison, beside a value of a type.

@@ -70,8 +70,8 @@ impl Visitor for Reach<'_, '_> {
             && name.as_str() == "router.view"
         {
             let routes = self.roots.app(self.cx.program).map(|app| &app.routes);
-            for (_, comp) in routes.into_iter().flatten() {
-                self.comp(*comp);
+            for route in routes.into_iter().flatten() {
+                self.comp(route.comp);
             }
         }
     }

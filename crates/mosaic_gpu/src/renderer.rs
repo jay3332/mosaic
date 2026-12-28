@@ -12,7 +12,7 @@ use crate::device::{
     Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw, Filter, Format, Info, Layout, Load,
     Mix, Pass, Pipeline, PipelineInfo, Primitive, Shader, Spirv, Target, Texture, TextureInfo,
 };
-use crate::record::{Combine, Extra, Layer, Plain, Quad, Recorder, Uses, bytes};
+use crate::record::{Combine, Extra, HARD, Layer, Plain, Quad, Recorder, Uses, bytes};
 use crate::sheet::Sheet;
 
 /// Texels per row of the texture with numbers for shaders.
@@ -429,6 +429,7 @@ impl Renderer {
         let device = &mut *self.device;
         self.r.masks.next(device);
         self.r.colors.next(device);
+        self.r.hard.next(device);
         self.r.pictures.next(device);
         if let Some(programs) = &mut self.r.programs {
             programs.next(device);
@@ -457,6 +458,7 @@ impl Renderer {
         }
         self.r.masks.clear(device);
         self.r.colors.clear(device);
+        self.r.hard.clear(device);
         self.r.pictures.clear(device);
         let [a, b] = &mut self.layers;
         let [c, d] = &mut self.blurs;
@@ -668,6 +670,7 @@ impl Renderer {
         let sent = &mut self.stats.bytes;
         *sent += self.r.masks.send(device);
         *sent += self.r.colors.send(device);
+        *sent += self.r.hard.send(device);
         *sent += self.r.pictures.sent;
         let quads = &mut self.quads;
         quads.now.clear();
@@ -992,6 +995,9 @@ impl Renderer {
             Extra::Behind(i, c) => result(self.r.layers[i as usize].captures[c as usize].blur),
         };
         let second = match combine {
+            Combine::Fixed(_) if uses.color & HARD != 0 => {
+                page(uses.color & !HARD).and_then(|p| self.r.hard.texture(p))
+            }
             Combine::Fixed(_) => page(uses.color).and_then(|p| self.r.colors.texture(p)),
             Combine::Behind(c) => {
                 let capture = &self.r.layers[layer].captures[c as usize];

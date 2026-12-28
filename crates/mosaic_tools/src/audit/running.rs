@@ -166,7 +166,8 @@ fn look(
 ) {
     let mut found: Vec<(&'static str, String, Option<NodeId>)> = Vec::new();
     let window = stage.session().scene().root();
-    for problem in stage.session().problems(false) {
+    // An exception is about one of them, and not about all that are like it.
+    for problem in stage.session().each_problem() {
         // A component alone in a window has no room for a ring, and gets it where it is used.
         let is_alone = !matches!(subject, Subject::App(_));
         if is_alone && problem.kind == ProblemKind::FocusRing && problem.other == Some(window) {

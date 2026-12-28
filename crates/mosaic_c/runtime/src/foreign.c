@@ -59,6 +59,34 @@ static void drop_kept(mos_kept **all) {
     mos_free(one, sizeof *one);
   }
 }
+// What handles kept that a work has closed. It belongs to the thread of the program, which counts it without a lock.
+#if defined(MOS_THREADS)
+static mos_kept *mos_left_behind; // with the lock
+void mos_foreign_drop_left(void) {
+  lock_list();
+  mos_kept *all = mos_left_behind;
+  mos_left_behind = NULL;
+  leave_list();
+  drop_kept(&all);
+}
+#else
+void mos_foreign_drop_left(void) {}
+#endif
+void mos_foreign_closed(mos_foreign f) {
+#if defined(MOS_THREADS)
+  if (!mos_is_main && f->kept) {
+    mos_kept *last = f->kept;
+    while (last->next) last = last->next;
+    lock_list();
+    last->next = mos_left_behind;
+    mos_left_behind = f->kept;
+    leave_list();
+    f->kept = NULL;
+    return;
+  }
+#endif
+  drop_kept(&f->kept);
+}
 static void hold_until_closed(mos_foreign f, const void *value, void (*drop)(void *value)) {
   if (f && f->handle && value) hold(&f->kept, value, drop);
 }
@@ -75,7 +103,6 @@ void mos_foreign_hold_str(mos_foreign f, mos_str s) { hold_until_closed(f, s, dr
 void mos_foreign_hold_list(mos_foreign f, const void *list, uint32_t item_size) {
   hold_until_closed(f, list, item_size == 1 ? drop_list1 : item_size == 2 ? drop_list2 : item_size == 4 ? drop_list4 : drop_list8);
 }
-void mos_foreign_closed(mos_foreign f) { drop_kept(&f->kept); }
 
 // Those at the top, which is the handle itself if there is nothing above it.
 static uint32_t mos_foreign_tops(mos_foreign *f, mos_foreign **tops) {
@@ -119,9 +146,9 @@ static void *mos_foreign_unlink(mos_foreign f) {
 static void mos_foreign_close(mos_foreign f) {
   mos_foreign_alone(f);
   void *handle = mos_foreign_unlink(f);
-  if (!handle) return;
+  if (!handle) return; // somebody else has closed it
   if (f->close) f->close(handle);
-  drop_kept(&f->kept);
+  mos_foreign_closed(f);
 }
 
 mos_foreign mos_foreign_from(void *handle, void (*close)(void *handle), const mos_foreign *given, uint32_t count) {
@@ -214,6 +241,7 @@ static mos_foreign mos_foreign_lent(void *handle, void (*close)(void *handle)) {
 void mos_foreign_end(void) {
   if (mos_foreign_wait) mos_foreign_wait(0); // from now on there is only this thread
   while (mos_newest) mos_foreign_close(mos_newest);
+  mos_foreign_drop_left();
 }
 
 const char *mos_foreign_text(mos_str s, mos_at at) {

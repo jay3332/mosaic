@@ -90,6 +90,16 @@ impl<'p> Gen<'p> {
             let path = self.of_runtime("site").member("_path");
             start.push(Stmt::expr(js::Expr::assign(path, js::Expr::str(&home))));
         }
+        if self.runtime.parts.has(Of::ROUTER) {
+            let files = self.program.app.iter().flat_map(|app| &app.files);
+            let files = files.flat_map(|file| &file.places);
+            let files: Vec<_> = files.map(|place| js::Expr::str(place)).collect();
+            if !files.is_empty() {
+                self.uses(Of::FILES);
+                let own = self.of_runtime("site").member("_files");
+                start.push(Stmt::expr(js::Expr::assign(own, js::Expr::Array(files))));
+            }
+        }
         if self.runtime.parts.has(Of::TITLE) {
             let own = self.of_runtime("titles").member("_own");
             let title = js::Expr::str(&self.own_title());

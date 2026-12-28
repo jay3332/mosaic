@@ -622,6 +622,16 @@ void mos_text_measure(mos_str text, const mos_font *font, mos_opt_f64 width, int
 }
 double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font) { return MOS_UNUSED(c), text->chars * font->size / 2; }
 void mos_canvas_image(mos_canvas *c, mos_image image, const mos_rect *r) { MOS_UNUSED(image), draws(c, "image", &r->x, 4), printf("\n"); }
+void mos_canvas_sprites(mos_canvas *c, mos_image sheet, mos_sprites list, bool smooth) {
+  MOS_UNUSED(sheet), draws(c, smooth ? "sprites\n" : "sprites hard\n", NULL, 0);
+  const mos_list *head = (const mos_list *)list;
+  const mos_sprite *s = (const mos_sprite *)(head + 1);
+  for (uint32_t i = 0; i < head->count; i++, s++) {
+    draws(c, "  at", &s->rect.x, 4);
+    if (s->part.has) draws(c, " part", &s->part.value.x, 4);
+    printf(s->mirrored ? " mirrored turned " : " turned "), out_number(s->rotate), printf(" opacity "), out_number(s->opacity), printf(" "), out_color(s->tint), printf("\n");
+  }
+}
 // Behind an effect, everything is as red as it is far to the right, and as green as it is far down. Pictures are there with the first pixel of
 // those that are made of numbers.
 struct mos_sight { const mos_image *pictures; };

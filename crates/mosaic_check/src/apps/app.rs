@@ -12,11 +12,12 @@ use crate::members::Env;
 use crate::types::Wanted;
 
 /// The settings of an app.
-const SETTINGS: [&str; 11] = [
+const SETTINGS: [&str; 12] = [
     "id",
     "title",
     "version",
     "icon",
+    "site",
     "theme",
     "dark_theme",
     "terminal_theme",
@@ -27,13 +28,16 @@ const SETTINGS: [&str; 11] = [
 ];
 
 /// Names that are given to settings elsewhere.
-const OTHER_SETTINGS: [(&str, &str); 8] = [
+const OTHER_SETTINGS: [(&str, &str); 11] = [
     ("name", "title"),
     ("identifier", "id"),
     ("bundle_id", "id"),
     ("package", "id"),
     ("logo", "icon"),
     ("dark", "dark_theme"),
+    ("url", "site"),
+    ("homepage", "site"),
+    ("base_url", "site"),
     ("light_theme", "theme"),
     ("main", "run"),
 ];
@@ -101,6 +105,9 @@ impl<'a> Checker<'a> {
             optimize: Optimize::default(),
             windows: Vec::new(),
             routes: Vec::new(),
+            files: Vec::new(),
+            own_answer: None,
+            site: None,
             provides: Vec::new(),
             on_stop: None,
             is_command: false,
@@ -176,7 +183,10 @@ impl<'a> Checker<'a> {
     /// Reports what a program for the command line, which has nothing on the screen, can't have.
     fn is_alone(&mut self, ast: &ast::App, run: Span) {
         let window = ast.windows.first().map(|w| ("a window", w.name.span));
-        let route = ast.routes.first().map(|r| ("a route", r.0.span));
+        let route = ast.routes.first().map(|route| match route {
+            ast::AppRoute::One(route) => ("a route", route.pattern.span),
+            ast::AppRoute::Each(routes) => ("routes", routes.span),
+        });
         if let Some((what, span)) = window.or(route) {
             self.report(
                 Diagnostic::error(
@@ -249,7 +259,7 @@ impl<'a> Checker<'a> {
     /// The type of a setting.
     fn setting_type(&mut self, name: &str) -> Option<TyId> {
         match name {
-            "id" | "title" | "version" | "icon" => Some(TypeTable::STR),
+            "id" | "title" | "version" | "icon" | "site" => Some(TypeTable::STR),
             "theme" | "dark_theme" | "terminal_theme" | "terminal_dark_theme" => self.theme_ty(),
             "fidelity" => self.enum_called("Fidelity"),
             "optimize" => self.enum_called("Optimize"),

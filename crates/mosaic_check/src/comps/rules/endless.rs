@@ -307,7 +307,7 @@ impl Checker<'_> {
         }
         if let (Some(router), Some(app)) = (router, &program.app) {
             let router = always.of(Of::Comp(router));
-            let pages = app.routes.iter().map(|(_, page)| Of::Comp(*page));
+            let pages = app.routes.iter().map(|route| Of::Comp(route.comp));
             let pages = pages.map(|page| always.of(page)).collect();
             for way in always.ways(pages, router, false) {
                 let way = way.iter().map(|step| (always.all[step.to].0, step.span));

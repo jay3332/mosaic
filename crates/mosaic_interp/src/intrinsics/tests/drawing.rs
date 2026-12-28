@@ -406,7 +406,7 @@ fn every_step_of_a_canvas() {
         .flatten()
         .filter_map(|(name, _)| name.strip_prefix("canvas."));
     let missing: Vec<_> = drawing
-        .filter(|name| !covered.contains(name) && !["image", "measure"].contains(name))
+        .filter(|name| !covered.contains(name) && !["image", "measure", "sprites"].contains(name))
         .collect();
     assert!(missing.is_empty(), "never called: {missing:?}");
 

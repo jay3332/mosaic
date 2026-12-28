@@ -71,6 +71,36 @@ export component App {
 
 For numbers over time you need none of this: there are `Chart`, `Sparkline` and `Donut`.
 
+## Many small pictures
+
+A map, a game or a cloud of sparks is made of hundreds of small pictures. They are parts of one large picture, a sheet, and one call paints them all:
+
+```mosaic
+draw Floor(tiles: List<int>) {
+  func paint(canvas: Canvas, size: Size) {
+    // Two tiles side by side, a dark and a light one, each with 2 × 2 pixels.
+    let row: Bytes = [40, 60, 90, 255, 50, 70, 100, 255, 150, 180, 120, 255, 160, 190, 130, 255]
+    let sheet = image.pixels(row.concat(row), width: 4)
+    var floor: List<Sprite> = []
+    for (i, tile) in tiles.enumerated() {
+      let place = Rect(24px * (i % 4), 24px * (i / 4), 24px, 24px)
+      floor.push(Sprite(place, part: Rect(2px * tile, 0px, 2px, 2px)))
+    }
+    canvas.sprites(sheet, floor, smooth: false)
+  }
+}
+
+export component App {
+  Box(pad: space.xl) { Floor(tiles: [0, 1, 1, 0, 1, 0, 0, 1], width: 96px, height: 48px) }
+}
+```
+
+- A `Sprite` says where it goes, and which `part` of the sheet it is, in pixels of the sheet. It can also be `mirrored`, and have a `rotate`, an `opacity` and a `tint`, which colors a white picture.
+- No line shows between tiles that lie side by side, however large they are on the screen.
+- `smooth: false` keeps the pixels of a small picture sharp when it is enlarged. Leave it out for photos.
+
+In a real program the sheet is a file: `asset("tiles.png")`.
+
 ## Follow a finger
 
 Together with `drag`, a drawing becomes something to draw on:

@@ -167,11 +167,7 @@ pub fn draw(p: &mut dyn Painter, seed: u64, wild: bool, backdrop: bool, things: 
             _ => Gradient::linear(r.rect(wild), r.number(wild) * 5.0, vec![]).shape,
         };
         let gradient = Gradient { shape, stops };
-        let image = ImagePaint {
-            image: &things.image,
-            rect: r.rect(wild),
-            opacity: r.range(-0.5, 1.5),
-        };
+        let image = ImagePaint::new(&things.image, r.rect(wild), r.range(-0.5, 1.5));
         let paint: Paint = match r.below(6) {
             0 | 1 => (&gradient).into(),
             2 => image.into(),

@@ -1,22 +1,7 @@
 Programs that are right by the specification, and that the checker refuses all the same. Behind the number of the finding in
 docs/work/findings, if there is one, stands what the checker doesn't see. The random programs of src/facts don't count on it
-(`Writer::may_refuse`, `Writer::may_refuse_in_loop`, `Ask::is_early`). Whoever corrects one, or changes the specification so that it is
-right to refuse it, takes it out here.
-
-=== 4.8 a value that is known where it stands, though a later argument changes it
-type Small = int where self < 10
-enum Way { case small(Small), case other }
-struct Stock {
-  left: int
-  mutating func refill() -> int { left = 100; return 1 }
-}
-func go(way: Way, count: int) -> int = count
-func f(s: Stock) -> int {
-  var t = s
-  if t.left >= 10 { return 1 }
-  return go(.small(t.left), count: t.refill())
-}
-test "0" { let _ = f(Stock(5)) }
+(`Writer::may_refuse`, `Writer::may_refuse_in_loop`, and what `Writer::add_focus` says of function values). Whoever corrects one, or
+changes the specification so that it is right to refuse it, takes it out here.
 
 === 4.40 an entry of a map is the same value twice
 type Small = int where self < 10
@@ -115,6 +100,21 @@ component App {
   }
   mount { let _ = work(i => i == 2) }
   Text("")
+}
+test "0" { let _ = render App() }
+
+=== - a function value that reads no state gives the same after an assignment to one
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func work(n: int) -> Small {
+    let get = () => n
+    if get() >= 10 { return 1 }
+    left = 100
+    return get()
+  }
+  mount { let _ = work(5) }
+  Text("$left")
 }
 test "0" { let _ = render App() }
 

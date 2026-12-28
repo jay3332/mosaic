@@ -303,6 +303,9 @@ typedef struct mos_paths_data *mos_path_commands; // MOS_LIST(…, mos_path_comm
 typedef struct mos_path_command { uint8_t tag; mos_point points[3]; } mos_path_command; // move, line, quad, cubic, close
 typedef struct mos_doubles_data *mos_doubles; // List<px>
 typedef struct mos_stroke { double width; mos_color color; uint8_t cap, join; mos_doubles dash; double dash_offset; } mos_stroke;
+MOS_OPTIONAL(mos_opt_rect, mos_rect);
+typedef struct mos_sprites_data *mos_sprites; // MOS_LIST(…, mos_sprite, …)
+typedef struct mos_sprite { mos_rect rect; mos_opt_rect part; bool mirrored; double rotate, opacity; mos_color tint; } mos_sprite;
 void mos_canvas_fill_rect(mos_canvas *c, const mos_rect *rect, const mos_paint *paint, double radius);
 void mos_canvas_stroke_rect(mos_canvas *c, const mos_rect *rect, const mos_stroke *stroke, double radius);
 void mos_canvas_fill_circle(mos_canvas *c, mos_point center, double radius, const mos_paint *paint);
@@ -314,6 +317,7 @@ void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_str
 void mos_canvas_text(mos_canvas *c, mos_str text, mos_point at, const mos_font *font, mos_color color, uint32_t align);
 double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font);
 void mos_canvas_image(mos_canvas *c, mos_image image, const mos_rect *rect);
+void mos_canvas_sprites(mos_canvas *c, mos_image sheet, mos_sprites list, bool smooth); // the list is only lent
 // `pixel`: all of a drawing, or of an effect, is what a function says. A graphics card runs the shader, and otherwise the library calls `color`,
 // also after `paint` and on several threads at once.
 typedef struct mos_sight mos_sight; // what is behind the drawing, and the pictures that it reads

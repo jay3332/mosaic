@@ -306,6 +306,23 @@ pub(crate) unsafe fn stroke(s: &abi::Stroke) -> scene::Stroke {
     }
 }
 
+/// The items of a `List<Sprite>`
+///
+/// # Safety
+/// See [`font`].
+pub(crate) unsafe fn sprites(list: *const List<abi::Sprite>) -> Vec<scene::Sprite> {
+    let sprite = |s: &abi::Sprite| scene::Sprite {
+        rect: rect(&s.rect),
+        part: s.part.get().map(rect),
+        mirrored: s.mirrored,
+        rotate: s.rotate as f32,
+        opacity: s.opacity as f32,
+        tint: s.tint,
+    };
+    // SAFETY: the caller promises it.
+    unsafe { List::items(list) }.iter().map(sprite).collect()
+}
+
 /// The commands of a `Path`
 ///
 /// # Safety

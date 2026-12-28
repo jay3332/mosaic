@@ -64,6 +64,7 @@ MOS_INLINE mos_foreign mos_foreign_with(mos_foreign f, void (*cancel)(void *hand
 void mos_foreign_hold_str(mos_foreign f, mos_str s);
 void mos_foreign_hold_list(mos_foreign f, const void *list, uint32_t item_size); // of numbers
 void mos_foreign_closed(mos_foreign f); // the function has run that closes it, which had it from `mos_foreign_take`
+void mos_foreign_drop_left(void); // lets go what handles kept that a work has closed, on the thread of the program
 
 const char *mos_foreign_text(mos_str s, mos_at at); // for C, with a zero at its end: stops when there is one in it
 bool mos_foreign_char(uint32_t c); // whether it is a character

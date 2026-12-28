@@ -62,13 +62,13 @@ app Small {
   window Main { Home() }
 }
 >> app.setting 3:3 `name`: an app has no setting `name`
->>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
 >>   fix (likely): use `title`: 3:3 `name` -> `title`
 >> app.setting 4:3 `verison`: an app has no setting `verison`
->>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
 >>   fix (likely): use `version`: 4:3 `verison` -> `version`
 >> app.setting 5:3 `colour`: an app has no setting `colour`
->>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
 
 ## the same setting twice
 component Home { "Home" }
@@ -235,14 +235,14 @@ component Note { property id: string; "$id" }
 func name() -> string { print("n"); return "" }
 app Small {
   route "/a" => Note
-  route "/b" => "Hello"
+  route "/b" => 3
   route "/c" => Note()
   route "/d" => Note(id: name())
   route "/e" => Unknown()
 }
 >> name.not_a_value 4:17 `Note`: `Note` is a component, not a value
 >>   note: `Note(…)` makes one
->> view.type 5:17 `"Hello"`: a route shows a component, as in `route "/" => Home()`
+>> route.kind 5:17 `3`: a route shows a view, or is a file with a text or `Bytes`, and this is of the type `int`
 >> component.missing_property 6:17 `Note`: `Note` also needs `id: string`
 >>   1:27 `id`: declared here
 >> const.not_pure 7:26 `name`: `name` prints, so a route can't use it
@@ -263,6 +263,96 @@ app Small {
 >> warning route.unreachable 6:9 `"/home/:other"`: no place gets to "/home/:other"
 >>   5:9 `"/home/:id"`: this route fits every place that it would fit
 >>   note: the first route that fits is shown, so put special ones above general ones
+
+## routes for each item of a list
+struct Post { name: string, text: string, tags: List<string> = [] }
+const posts = [Post("rice", "Rice", ["dinner"]), Post("Crème brûlée", "Cream")]
+const moved = [("/old", "/rice"), ("/older", "/rice")]
+component Page { property post: Post; Text(post.text) }
+component Tagged { property post: Post; property tag: string; property tab: string; "${post.name} $tag $tab" }
+app Blog {
+  site = "https://ana.example/"
+  route "/" => Page(post: posts[0])
+  for post in posts {
+    route "/${post.name}" => Page(post: post)
+    route "/${url.slug(post.name)}.txt" => post.text
+    for tag in post.tags { route "/${post.name}/$tag/:tab" => Tagged(post: post, tag: tag, tab: route.tab) }
+  }
+  for (old, now) in moved { route "$old" => Redirect(to: now) }
+  for _ in posts.filter(post => post.text == "") { route "/none" => "" }
+  route "/all.json" => json.encode(posts.map(post => post.name))
+  route "/sign" => "ab".to_bytes()
+  route "/full.txt" => url.full("/rice")
+  route "/*rest" => Page(post: posts[0])
+}
+
+## routes that depend on the running program
+component Page { property name: string; Text(name) }
+func now() -> string { print("n"); return "a" }
+app Blog {
+  for name in [now()] { route "/$name" => Page(name: name) }
+}
+
+## routes with the same address
+component Page { property name: string; Text(name) }
+app Blog {
+  for name in ["a", "b", "a"] { route "/$name" => Page(name: name) }
+  for name in ["c", "C"] { route "/x/$name" => Page(name: name) }
+  route "/d" => "a file"
+  route "/d/e" => Page(name: "e")
+}
+
+## addresses that can't be one
+component Page { property name: string; Text(name) }
+app Blog {
+  for name in ["what?"] { route "/$name" => Page(name: name) }
+  for name in [""] { route "/$name" => Page(name: name) }
+  for name in ["a"] { route "$name" => Page(name: name) }
+  for name in ["a"] { route "/$name/" => Page(name: name) }
+}
+
+## files with a name in the address
+app Blog {
+  route "/:id" => "text"
+  route "/numbers" => [1, 2]
+}
+
+## redirects in a circle
+app Blog {
+  route "/a" => Redirect(to: "/b")
+  route "/b" => Redirect(to: "/a")
+  route "/c" => Redirect(to: "/a")
+}
+
+## a file that can't be computed
+const none: List<string> = []
+app Blog {
+  route "/a.txt" => none[0]
+}
+
+## names of a for that nothing uses
+component Page { "page" }
+app Blog {
+  for (a, b) in [("a", "b")] { route "/$a" => Page() }
+}
+
+## a site that is no address
+component Home { "Home" }
+app Blog {
+  site = "ana.example"
+  route "/" => Home()
+}
+
+## a site with a query
+component Home { "Home" }
+app Blog {
+  site = "https://ana.example/?a=b"
+  route "/" => Home()
+}
+
+## a whole address without a site
+component Home { Text(url.full("/a")) }
+app Blog { route "/" => Home() }
 
 ## a router without routes
 component Home { "Home" }

@@ -29,6 +29,7 @@ Settings have the form `name = e`, with a constant expression:
   [`title`], [`string`], [the name of the `app`], [Its name for people],
   [`version`], [`string`], [that of the package], [Its version for people],
   [`icon`], [`string`], [a plain icon], [A PNG or SVG file, relative to the package],
+  [`site`], [`string`], [none], [Where the app is on the web, such as `https://ana.example` or `https://example.com/notes`. See `url.full` in #sec("apps-files")],
   [`theme`], [`Theme`], [`Base`], [See #sec("style-themes")],
   [`dark_theme`], [`Theme`], [made from `theme`], [See #sec("style-themes")],
   [`terminal_theme`], [`Theme`], [`TerminalTheme`], [The theme for the target `terminal`],
@@ -54,7 +55,7 @@ Settings have the form `name = e`, with a constant expression:
 
 == Routes <apps-routes>
 
-A #term[route] is a pattern for places in the app, and the view that is shown there.
+A #term[route] is a pattern for places in the app, and the view that is shown there. A route can also be a file (#sec("apps-files")).
 
 The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`, `replace` and `back` change it.
 A text for them that doesn't begin with `/` is relative to the current place, as the address of a link is on a page of a browser (RFC 3986). At this place, `?sort=name` means `/notes/17?sort=name`, `#top` means `/notes/17?sort=date#top`, `18` means `/notes/18`, and `../` means `/`. So the current place always begins with `/`.
@@ -66,7 +67,7 @@ A pattern starts with `/`. Between its `/`s, each part is either a fixed text or
 #algorithm("Match a route", takes: [a pattern and a place], gives: [the values of the names, or no match])[
   + Cut off the place at the first `?` or `#`. If more than `/` is left and it ends with `/`, cut that off too.
   + Split both at each `/`. The numbers of parts must be equal. If the pattern ends with a `*` part, the parts before this one are matched with as many parts of the place, which can't have fewer.
-  + Decode the `%` sequences in each part of the place. If one isn't valid UTF-8 afterwards, there is no match.
+  + Decode the `%` sequences in each part of the place, and in the fixed parts of a pattern with values (see below). If one isn't valid UTF-8 afterwards, there is no match.
   + A fixed part must be equal to the part of the place, also in upper and lower case. A name after `:` takes the part, which can't be empty. A name after `*` takes all parts that are left, joined by `/`, or `""` if there are none.
 ]
 
@@ -83,6 +84,20 @@ The built-in component `Router` shows the view of the current route. It has no r
 #error-rule("route.unreachable", severity: "warning")[An earlier pattern matches every place that this one matches.]
 #error-rule("route.none")[`Router` is used, and the app has no route.]
 
+*Routes for each item of a list* stand in a `for`, which can stand in another one: `for p in e { route … }`. The list and the values in the patterns, such as `route "/${post.name}" => …`, are constant expressions. They can use the names of the loops around them, and so can the expression after `=>`.
+
+- The route stands for one pattern for each item, in the order of the items, at the place where it is written. A value is put into its pattern as it is: a `/` in it begins another part, and any other sign means itself, also `:`, `*` and `%`. So a pattern can begin with a value that begins with `/`.
+- The view of each item is a page of its own. When the place changes from one item to another, the old view is removed and a new one is made.
+- `if` and `match` can't stand around routes. `for post in posts.filter(p => !p.draft)` leaves some out.
+
+#error-rule("route.constant")[The list of a `for` around routes, or a value in a pattern, isn't a constant expression or can't be computed by the compiler. This is also the error for what is in a file.]
+#error-rule("route.address")[With its values, a pattern isn't an address: it doesn't begin with `/`, has nothing between two `/` or behind the last one, has a part `.` or `..`, or has a `?`, a `#`, a `\` or a control character.]
+#error-rule("route.duplicate")[A route in a `for` gives an address that it or another route has given, or one that differs from such an address only in upper and lower case. Or a route has an address inside of that of a file, as `/a/b` is inside of `/a`.]
+
+*`Redirect(to: p)`* of the library is a view that calls `router.replace(p)` when it is made and shows nothing. `for (old, now) in moved { route "$old" => Redirect(to: now) }` keeps old addresses alive.
+
+#error-rule("route.circle")[Routes that show only a `Redirect`, with addresses that are written out, lead to each other in a circle.]
+
 *On the web* the place is the part of the address after the host. The program starts at the place that was opened. Each entry of `router.history` is one in the history of the browser. If the user goes back or forward there, this is a cause that sets `router.history`.
 *Elsewhere* the program starts at `/`, or at the place that a link to the app gives it.
 
@@ -92,6 +107,35 @@ route "/" => Home()
 route "/files/*path" => Folder(path: route.path)
 route "/*rest" => NotFound()
 ```]
+
+=== Routes that are files <apps-files>
+
+If the expression after `=>` is no call of a component, the route is a #term[file] of the program: a constant expression with a `string` or `Bytes`. In a `for` there is one for each item.
+
+```mosaic
+struct Post { name: string, title: string, text: string }
+const posts = [Post("rice", "Rice", "Wash it first.")]
+component PostPage { property post: Post; Text(post.text) }
+app Blog {
+  site = "https://ana.example"
+  for post in posts {
+    route "/${post.name}" => PostPage(post: post)
+    route "/${post.name}.txt" => post.text
+  }
+  route "/all.json" => json.encode(posts.map(post => url.full("/${post.name}")))
+}
+```
+
+- `http.get(a)` with an address $a$ of a file gives a `Response` with the status 200 and what is in the file, on every target and in tests, without a network. A query and a fragment of $a$ don't count. Bytes that aren't UTF-8 give an empty `body`.
+- On the web each file is also written beside the pages, at its address, and the browser opens a link to it. The type that a server gives it follows from the end of its name.
+- A file is no place in the app: `Router` never shows one.
+
+`url.full(p)` is the setting `site` without a `/` at its end, followed by $p$, if $p$ begins with a single `/`, and otherwise $p$. For an address that begins with `/` and is that of no file, `http.get` and `http.post` ask the server that the page came from on the web, and elsewhere `url.full` of the address. Without `site`, the answer elsewhere is the error `status` with 404.
+
+#error-rule("route.kind")[The expression of a route is neither a view nor a `string` or `Bytes`.]
+#error-rule("route.file_name")[The pattern of a file has a part with `:` or `*`.]
+#error-rule("site.address")[`site` doesn't begin with `https://` or `http://` and the name of a host, or has a `?`, a `#` or white space.]
+#error-rule("site.missing")[The package uses `url.full`, and its `app` has no `site`.]
 
 == Windows <apps-windows>
 
@@ -257,7 +301,7 @@ A page contains the first screen as HTML, so that it can be seen before the scri
   + Write the rest as HTML, with the styles that it needs.
 ]
 
-There is one page for each route without names, at its pattern, and one for all other places, for which `router.path` is unknown.
+There is one page for each pattern of a route without names, also for each item of a `for`, and one for all other places, for which `router.path` is unknown.
 
 #choice[An implementation may write a block that depends on the size of the window or on `dark` in several forms, of which the styles show the right one. It may leave out more than it must, up to an empty page. It must not write anything that is only true for some visitors.]
 

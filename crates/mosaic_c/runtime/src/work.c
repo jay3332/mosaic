@@ -113,6 +113,7 @@ static void run_apart(mos_work *work) {
 
 static void apart_done(mos_work *work, mos_op *op) {
   mos_apart *a = (mos_apart *)(void *)work;
+  if (a->work.line_count) mos_foreign_drop_left();
   if (op) MOS_EACH(mos_str, line, a->printed) mos_print(*line);
   mos_strs_drop(a->printed);
   mos_pack_end(&a->lines);

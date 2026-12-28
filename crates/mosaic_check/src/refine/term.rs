@@ -1,5 +1,6 @@
 //! Expressions as the question sees them.
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use mosaic_base::Symbol;
@@ -10,6 +11,9 @@ use crate::hash::Map;
 
 /// The operation of `[a, b]`, a list with these items.
 pub(crate) const ITEMS: &str = "[,]";
+
+/// What stands behind it in the name of an operation isn't written in messages.
+pub(crate) const HIDDEN: char = '\0';
 
 /// Functions of the library that give a list with as many items as the one they get.
 pub(crate) const KEEP_COUNT: [&str; 6] = [
@@ -185,7 +189,7 @@ impl Compare {
     }
 
     /// Whether `order` of the left side to the right one makes it true. `None` if a side is NaN.
-    pub(super) fn holds(self, order: Option<std::cmp::Ordering>) -> bool {
+    pub(super) fn holds(self, order: Option<Ordering>) -> bool {
         match (self, order) {
             (Self::Ne, None) => true,
             (_, None) => false,
@@ -270,7 +274,7 @@ pub struct Terms {
     pub(super) masks: Vec<u64>,
     pub(super) names: Vec<NameInfo>,
     pub(super) refinements: Vec<RefinementInfo>,
-    states: Option<Term>,
+    pub(super) states: Option<Term>,
     results: HashSet<Term>,
     facts: u32,
 }
@@ -303,14 +307,8 @@ impl Terms {
     }
 
     pub(super) fn real(&mut self, value: f64, kind: Kind) -> Term {
-        // All NaN are one value, and nothing in a question tells the zeros apart.
-        let value = if value.is_nan() {
-            f64::NAN
-        } else if value == 0.0 {
-            0.0
-        } else {
-            value
-        };
+        // All NaN are one value. The zeros are equal, but `1.0 / x` tells them apart.
+        let value = if value.is_nan() { f64::NAN } else { value };
         self.add(Node::Float(value.to_bits()), kind, None)
     }
 
@@ -333,7 +331,7 @@ impl Terms {
     /// with the same operands is the same value.
     ///
     /// `operation` is also how the value is written in messages: `.volume` after its operand, `[]` for an index, and
-    /// otherwise the name of a function. An expression that reads states without naming them, such as a call of a
+    /// otherwise the name of a function. What tells two apart that are written the same stands behind [`HIDDEN`]. An expression that reads states without naming them, such as a call of a
     /// function of a component, has [`Terms::states`] as one more operand.
     pub fn unknown(
         &mut self,
@@ -616,7 +614,10 @@ impl Terms {
         if a == b {
             return a;
         }
-        if let (Some(x), Some(y)) = (self.number(a), self.number(b)) {
+        // Which of two zeros it is isn't said here.
+        if let (Some(x), Some(y)) = (self.number(a), self.number(b))
+            && x.compare(&y) != Some(Ordering::Equal)
+        {
             return if x.is_above(&y) == largest { a } else { b };
         }
         let node = if largest { Node::Max } else { Node::Min };

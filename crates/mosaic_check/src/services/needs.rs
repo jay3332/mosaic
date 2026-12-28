@@ -477,8 +477,8 @@ impl<'p> Needs<'p> {
             }),
             FuncBody::Intrinsic(name) if *name == "router.view" => {
                 let mut held = Held::default();
-                for (_, page) in program.app.iter().flat_map(|app| &app.routes) {
-                    held.and(self.instance(*page, &[], &mut |_, _| None));
+                for route in program.app.iter().flat_map(|app| &app.routes) {
+                    held.and(self.instance(route.comp, &[], &mut |_, _| None));
                 }
                 held
             }

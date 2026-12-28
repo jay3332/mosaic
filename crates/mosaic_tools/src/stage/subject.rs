@@ -3,10 +3,10 @@
 use std::fmt;
 use std::path::Path;
 
-use mosaic_base::FileId;
 use mosaic_base::diagnostic::closest;
 use mosaic_base::source::is_code;
-use mosaic_syntax::ast::{Item, ItemKind};
+use mosaic_base::{FileId, Span};
+use mosaic_syntax::ast::{Item, ItemKind, Route};
 
 use crate::answer::{Failure, there_are};
 use crate::workspace::Workspace;
@@ -169,13 +169,19 @@ impl Subject {
         };
         let items = &workspace.project().parsed(file).module.items;
         let routes = items.iter().filter_map(|item| match &item.kind {
-            ItemKind::App(app) => Some(&app.routes),
+            ItemKind::App(app) => Some(app.all_routes()),
             _ => None,
         });
-        let patterns: Vec<&str> = routes
-            .flatten()
-            .map(|(pattern, _)| pattern.value.as_str())
-            .collect();
+        let sources = workspace.project().sources();
+        let written = |route: &Route| match route.address() {
+            Some(address) => address.to_owned(),
+            None => {
+                let Span { file, start, end } = route.pattern.span;
+                let text = &sources.file(file).text[start as usize..end as usize];
+                text.trim_matches('"').to_owned()
+            }
+        };
+        let patterns: Vec<String> = routes.flatten().map(written).collect();
         if patterns.iter().any(|pattern| fits(pattern, address)) {
             return Ok(Self::App(Some(address.to_owned())));
         }
@@ -420,7 +426,8 @@ fn fits(pattern: &str, address: &str) -> bool {
     let path = address.split(['?', '#']).next().unwrap_or_default();
     let mut parts = path.split('/').filter(|part| !part.is_empty());
     for wanted in pattern.split('/').filter(|part| !part.is_empty()) {
-        if wanted.starts_with('*') {
+        // What a value in the pattern is, only the program knows.
+        if wanted.starts_with('*') || wanted.contains('$') {
             return true;
         }
         match parts.next() {
