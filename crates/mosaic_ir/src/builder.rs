@@ -124,6 +124,7 @@ impl Builder {
                 })
                 .collect(),
             numbers: None,
+            foreign: None,
             span: Span::default(),
         })
     }

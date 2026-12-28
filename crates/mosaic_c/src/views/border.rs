@@ -407,7 +407,9 @@ extern \"C\" {{
                 )
             }
             // A count beside a list is only for results of foreign functions.
-            Wire::Plain(_) | Wire::Handle { .. } | Wire::Copied { .. } => value.to_owned(),
+            Wire::Plain(_) | Wire::Handle { .. } | Wire::Copied { .. } | Wire::Case { .. } => {
+                value.to_owned()
+            }
         }
     }
 
@@ -497,7 +499,8 @@ extern \"C\" {{
                     out.refined.push((Some(count), format!("!{test}")));
                 }
             }
-            Wire::Handle { .. } | Wire::Copied { .. } => {}
+            // An enum of a header is only for its own block.
+            Wire::Handle { .. } | Wire::Copied { .. } | Wire::Case { .. } => {}
         }
         if let Ty::Refined(id) = *cx.program.types.get(ty) {
             let test = cx.accepts(needs, id, to);

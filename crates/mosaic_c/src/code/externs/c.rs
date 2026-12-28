@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use mosaic_ir::{
-    BinaryOp, Count, ExternId, FuncBody, FuncId, LocalId, Memory, OpaqueId, StructId, Ty, TyId,
+    BinaryOp, Count, EnumId, ExternId, FuncBody, FuncId, LocalId, Memory, OpaqueId, StructId, Ty,
+    TyId,
 };
 
 use super::Library;
@@ -31,6 +32,8 @@ pub(crate) enum Wire {
     Handle { of: OpaqueId, optional: bool },
     /// A struct with the same fields.
     Struct(StructId),
+    /// `int32_t`: the position of the case, or -1 for a number that no case has, which is `none` for an optional.
+    Case { of: EnumId, optional: bool },
 }
 
 /// The types in the header that an `out` parameter can have, when the function in it gives the type of what it points to.
@@ -163,6 +166,18 @@ impl<'p> Cx<'p> {
                 Wire::Plain(ty) => Wire::Items(ty),
                 _ => return None,
             },
+            Repr::Case { .. } | Repr::OptCase { .. } => {
+                let (of, optional) = match self.program.types.get(base) {
+                    Ty::Optional(of) => (self.layouts.base(*of), true),
+                    _ => (base, false),
+                };
+                match self.program.types.get(of) {
+                    Ty::Enum(of, _) if self.program.enums[*of].foreign.is_some() => {
+                        Wire::Case { of: *of, optional }
+                    }
+                    _ => return None,
+                }
+            }
             Repr::Struct(id) => {
                 for field in &self.program.structs[*id].fields {
                     self.wire(field.ty)
@@ -270,7 +285,66 @@ impl<'p> Cx<'p> {
             Wire::Items(ty) | Wire::Copied { item: ty, .. } => format!("const {ty} *"),
             Wire::Handle { .. } => "void *".into(),
             Wire::Struct(id) => format!("{} ", self.wire_name(*id)),
+            Wire::Case { .. } => "int32_t ".into(),
         }
+    }
+
+    /// The type of an enum in C.
+    fn case_ty(&self, of: EnumId) -> &str {
+        let foreign = self.program.enums[of].foreign.as_ref();
+        foreign.map_or("int", |foreign| &foreign.ty)
+    }
+
+    /// The enums that cross, also in structs.
+    fn enums_of(&self, wire: &Wire, found: &mut BTreeSet<EnumId>) {
+        match wire {
+            Wire::Case { of, .. } => _ = found.insert(*of),
+            Wire::Struct(id) => {
+                for field in &self.program.structs[*id].fields {
+                    if let Some(wire) = self.wire(field.ty) {
+                        self.enums_of(&wire, found);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Two functions that turn the position of a case into its number and back. Only the header knows the numbers. Two names can have the same
+    /// one: then the first case has it.
+    fn case_text(&self, id: ExternId, of: EnumId) -> String {
+        let declared = &self.program.enums[of];
+        let Some(foreign) = &declared.foreign else {
+            return String::new();
+        };
+        let (ty, at) = (&foreign.ty, of.0);
+        let mut text = String::new();
+        if let Some((_, line)) = self.line(declared.span)
+            && let Some(path) = self.extern_file(id)
+        {
+            _ = writeln!(text, "#line {line} {}", quoted(&path));
+        }
+        _ = write!(
+            text,
+            "__attribute__((unused)) static {ty} mos_case{at}_to(int32_t which) {{ switch (which) {{"
+        );
+        let last = foreign.names.len().saturating_sub(1);
+        for (i, name) in foreign.names.iter().enumerate() {
+            let label = match i == last {
+                true => "default:".to_owned(),
+                false => format!("case {i}:"),
+            };
+            _ = write!(text, " {label} return ({ty}){name};");
+        }
+        _ = write!(
+            text,
+            " }} }}\n__attribute__((unused)) static int32_t mos_case{at}_from({ty} value) {{"
+        );
+        for (i, name) in foreign.names.iter().enumerate() {
+            _ = write!(text, " if (value == ({ty}){name}) return {i};");
+        }
+        text.push_str(" return -1; }\n");
+        text
     }
 
     /// Declares the structs that a function needs, each once.
@@ -365,7 +439,7 @@ impl<'p> Cx<'p> {
             )
         };
         match wire {
-            Wire::Plain(_) => value.to_owned(),
+            Wire::Plain(_) | Wire::Case { .. } => value.to_owned(),
             Wire::Text { optional: false } => format!("mos_foreign_text({value}, at)"),
             Wire::Text { optional: true } => {
                 format!("{value} ? mos_foreign_text({value}, at) : NULL")
@@ -487,6 +561,16 @@ impl<'p> Cx<'p> {
                     }
                 }
             }
+            Wire::Case { optional, .. } => {
+                let name = self.layouts.name(ty);
+                if *optional {
+                    let none = self.none(ty);
+                    _ = writeln!(out, "  {to} = {value} < 0 ? {none} : ({name}){value};");
+                } else {
+                    let stop = stop("a number that no case has");
+                    _ = writeln!(out, "  if ({value} < 0) {stop}\n  {to} = ({name}){value};");
+                }
+            }
             Wire::Items(_) | Wire::Copied { .. } => {}
         }
         if let Ty::Refined(id) = *self.program.types.get(ty) {
@@ -551,7 +635,7 @@ impl<'p> Cx<'p> {
                 continue;
             }
             match wire {
-                Wire::Plain(_) => args.push(value),
+                Wire::Plain(_) | Wire::Case { .. } => args.push(value),
                 Wire::Items(_) => {
                     args.extend([format!("{value}->at"), format!("{value}->head.count")])
                 }
@@ -721,7 +805,7 @@ impl<'p> Cx<'p> {
             Wire::Text { .. } | Wire::Copied { .. } | Wire::Handle { .. } => {
                 found.push((wire.clone(), place.to_owned()));
             }
-            Wire::Plain(_) | Wire::Items(_) => {}
+            Wire::Plain(_) | Wire::Items(_) | Wire::Case { .. } => {}
         }
     }
 
@@ -744,6 +828,13 @@ impl<'p> Cx<'p> {
         let mut done = Vec::new();
         for foreign in &all {
             self.wire_structs(&foreign.wires().collect::<Vec<_>>(), &mut done, &mut text);
+        }
+        let mut enums = BTreeSet::new();
+        for wire in all.iter().flat_map(Foreign::wires) {
+            self.enums_of(wire, &mut enums);
+        }
+        for of in enums {
+            text.push_str(&self.case_text(id, of));
         }
         if all.iter().any(|foreign| foreign.names_64_bits()) {
             _ = writeln!(text, "{OTHER_64_BITS}");
@@ -837,6 +928,7 @@ impl<'p> Cx<'p> {
             }
             Wire::Handle { of, .. } => self.foreign_ty(*of),
             Wire::Struct(id) => self.program.structs[*id].name.as_str().to_owned(),
+            Wire::Case { of, .. } => self.case_ty(*of).to_owned(),
         };
         let mut fits: Vec<String> = Vec::new();
         for count in &COUNTS[..if has_count { COUNTS.len() } else { 1 }] {
@@ -1008,6 +1100,13 @@ impl<'p> Cx<'p> {
                         args.push(format!("{name}_c"));
                     }
                 }
+                Wire::Case { of, .. } if *is_out => {
+                    let ty = self.case_ty(*of);
+                    _ = writeln!(text, "  {ty} {name}_c = ({ty})0;");
+                    args.push(format!("&{name}_c"));
+                    _ = writeln!(after, "  *{name} = mos_case{}_from({name}_c);", of.0);
+                }
+                Wire::Case { of, .. } => args.push(format!("mos_case{}_to({name})", of.0)),
                 Wire::Plain(ty) if *is_out && other_64_bits(ty).is_some() => {
                     let ty = own_64_bits(ty).unwrap_or_default();
                     _ = writeln!(text, "  {ty} {name}_c = 0;");
@@ -1085,6 +1184,7 @@ impl<'p> Cx<'p> {
                             "_Generic(({call}), {other} *: (const void *)({call}), const {other} *: (const void *)({call}), default: ({call}))"
                         )
                     }
+                    Wire::Case { of, .. } => format!("mos_case{}_from({call})", of.0),
                     _ => call,
                 };
                 _ = writeln!(
@@ -1120,6 +1220,14 @@ impl<'p> Cx<'p> {
                         "void *".into()
                     };
                     _ = writeln!(out, "  {to}{to_name} = ({ty}){from}{from_name};");
+                }
+                Some(Wire::Case { of, .. }) => {
+                    let way = if is_given { "to" } else { "from" };
+                    _ = writeln!(
+                        out,
+                        "  {to}{to_name} = mos_case{}_{way}({from}{from_name});",
+                        of.0
+                    );
                 }
                 _ => _ = writeln!(out, "  {to}{to_name} = {from}{from_name};"),
             }

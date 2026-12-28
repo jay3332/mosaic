@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Extern, ExternFunc, ExternId, FuncBody, FuncId, Local, OpaqueId, Struct, StructId, Ty, TyId,
-    TypeTable,
+    Enum, EnumId, Extern, ExternFunc, ExternId, ForeignEnum, FuncBody, FuncId, Local, OpaqueId,
+    Struct, StructId, Ty, TyId, TypeTable,
 };
-use mosaic_syntax::ast::{self, ExternItem, Ident, Item};
+use mosaic_syntax::ast::{self, ExternItem, Ident, Item, StrLit};
 
 use super::border::{At, Refused};
 use super::{Declared, ExternInfo, Head, Lang, word_at};
@@ -34,6 +34,7 @@ impl<'a> Checker<'a> {
             lang,
             types: Vec::new(),
             structs: Vec::new(),
+            enums: Vec::new(),
             funcs: Vec::new(),
             heads: Vec::new(),
         };
@@ -79,6 +80,33 @@ impl<'a> Checker<'a> {
                     info.structs.push(of);
                     (ast.name, Def::Type(TypeDef::Struct(of)))
                 }
+                ExternItem::Enum(docs, ast) => {
+                    let def = define(ast.name, DefinitionKind::Enum, docs);
+                    let of = self.enums.push(Place {
+                        ast: Some(ast),
+                        module,
+                        exported: item.exported,
+                        def,
+                    });
+                    let foreign = |given: &Option<StrLit>, name: Ident| match given {
+                        Some(text) => text.value.clone(),
+                        None => name.name.to_string(),
+                    };
+                    let names = ast.cases.iter();
+                    self.program.enums.push(Enum {
+                        name: ast.name.name,
+                        generics: Vec::new(),
+                        cases: Vec::new(),
+                        numbers: None,
+                        foreign: Some(ForeignEnum {
+                            ty: foreign(&ast.foreign, ast.name),
+                            names: names.map(|c| foreign(&c.foreign, c.name)).collect(),
+                        }),
+                        span: ast.name.span,
+                    });
+                    info.enums.push(of);
+                    (ast.name, Def::Type(TypeDef::Enum(of)))
+                }
                 ExternItem::Const(docs, name, ty) => {
                     let def = define(*name, DefinitionKind::Const, docs);
                     let of = FuncInfo {
@@ -122,6 +150,9 @@ impl<'a> Checker<'a> {
             self.foreign_memory(id);
             for of in self.externs[id].structs.clone() {
                 self.foreign_struct(id, of);
+            }
+            for of in self.externs[id].enums.clone() {
+                self.foreign_enum(id, of);
             }
             for (decl, close) in self.externs[id].types.clone() {
                 let ty = self.opaque(decl, Vec::new());
@@ -310,13 +341,65 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The cases of an enum of C are names of the header, and nothing else is in it.
+    fn foreign_enum(&mut self, library: ExternId, id: EnumId) {
+        let Some(ast) = self.enums[id].ast else {
+            return;
+        };
+        let lang = self.externs[library].lang;
+        if let Some(lang) = lang.filter(|lang| *lang != Lang::C) {
+            let message = format!(
+                "only a block of C can have an enum, and this one is for {}",
+                lang.name()
+            );
+            self.report(
+                Diagnostic::error("extern.type", ast.name.span, message)
+                    .note("declare the enum outside of the block"),
+            );
+            return;
+        }
+        if let (Some(first), Some(last)) = (ast.generics.first(), ast.generics.last()) {
+            let span = first.name.span.to(last.name.span);
+            let message = "an enum of a library has no type parameters";
+            self.report(Diagnostic::error("extern.type", span, message));
+        }
+        if ast.cases.is_empty() {
+            let message = format!("`{}` has no cases", ast.name.name);
+            self.report(Diagnostic::error("extern.type", ast.name.span, message));
+        }
+        for case in &ast.cases {
+            if let (Some(first), Some(last)) = (case.payload.first(), case.payload.last()) {
+                let span = first.ty.span.to(last.ty.span);
+                let message = "a case of C is a number, so it holds nothing";
+                self.report(Diagnostic::error("extern.type", span, message));
+            }
+        }
+        let number = ast.cases.iter().find_map(|case| case.number.as_ref());
+        let written = ast.number_type.as_ref().map(|ty| ty.span);
+        if let Some(span) = written.or(number.map(|number| number.span)) {
+            let message = "the numbers of this enum come from the header";
+            self.report(Diagnostic::error("extern.type", span, message).note(
+                "a case has the name that it has there, or that name in quotes: `case ok = \"SQLITE_OK\"`",
+            ));
+        }
+        if let Some(member) = ast.members.first() {
+            let span = member.name().span;
+            let message = "an enum of a library only has cases";
+            let note = format!(
+                "add it outside of the block, with `extend {} {{ … }}`",
+                ast.name.name
+            );
+            self.report(Diagnostic::error("extern.type", span, message).note(note));
+        }
+    }
+
     /// Reports a type that can't cross the border to the language of a library.
     fn border(&mut self, library: ExternId, ty: TyId, at: At, span: Span) {
         let info = &self.externs[library];
         let Some(lang) = info.lang else {
             return;
         };
-        if let Err(refused) = self.crosses(lang, ty, at, Some(&info.structs)) {
+        if let Err(refused) = self.crosses(lang, ty, at, Some(info.known())) {
             self.refuse(lang, ty, at, span, refused);
         }
     }
@@ -363,7 +446,7 @@ impl<'a> Checker<'a> {
         span: Span,
     ) {
         let lang = Lang::Js;
-        let structs = Some(&self.externs[library].structs[..]);
+        let structs = Some(self.externs[library].known());
         // What it gets and gives crosses as it does for a function that is an argument.
         if let Err(refused) = self.crosses(lang, given, At::Argument, structs) {
             return self.refuse(lang, ret, At::Result, span, refused);
@@ -426,13 +509,17 @@ impl<'a> Checker<'a> {
         let is_handle = |ty: TyId| {
             matches!(self.kind(ty), Ty::Opaque(_))
                 && self
-                    .crosses(lang, ty, At::Result, Some(&info.structs))
+                    .crosses(lang, ty, At::Result, Some(info.known()))
                     .is_ok()
         };
         let fits = match self.kind(base) {
             Ty::Error | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float | Ty::Float32 => true,
             Ty::Dim(_) | Ty::Color => true,
-            Ty::Optional(inner) => is_handle(self.underlying(*inner)),
+            Ty::Enum(id, _) => info.enums.contains(id),
+            Ty::Optional(inner) => match self.kind(self.underlying(*inner)) {
+                Ty::Enum(id, _) => info.enums.contains(id),
+                _ => is_handle(self.underlying(*inner)),
+            },
             Ty::Opaque(_) => is_handle(base),
             Ty::Struct(id, _) => info.structs.contains(id),
             _ => false,
@@ -447,7 +534,7 @@ impl<'a> Checker<'a> {
                     format!("a function of C can't write a `{shown}` to a place that it is given"),
                 )
                 .note(
-                    "`out` is for a number, a `bool`, a `char`, a `string`, a list of numbers, a handle or a struct of this block",
+                    "`out` is for a number, a `bool`, a `char`, a `string`, a list of numbers, a handle, or a struct or an enum of this block",
                 ),
             );
         }

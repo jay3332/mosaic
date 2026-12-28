@@ -249,6 +249,8 @@ impl Parser<'_> {
         let name = self.type_name("`enum`", "enum");
         let generics = self.generics();
         let number_type = self.number_type();
+        let foreign = (self.is_foreign && self.eat(T::Eq))
+            .then(|| self.str_lit("the foreign type in quotes"));
         if number_type.is_none() {
             self.conformance(name);
         }
@@ -292,6 +294,7 @@ impl Parser<'_> {
             name,
             generics,
             number_type,
+            foreign,
             cases,
             members,
             made,
@@ -330,16 +333,21 @@ impl Parser<'_> {
         } else if self.at(T::LBrace) && self.same_line() {
             payload = self.braces_payload();
         }
-        let number = if self.at(T::Eq) && self.same_line() {
-            self.case_number()
-        } else {
-            None
-        };
+        let (mut number, mut foreign) = (None, None);
+        if self.at(T::Eq) && self.same_line() {
+            if self.is_foreign && matches!(self.nth(1), T::Str | T::StrStart) {
+                self.bump();
+                foreign = Some(self.str_lit("the foreign name in quotes"));
+            } else {
+                number = self.case_number();
+            }
+        }
         EnumCase {
             docs,
             name,
             payload,
             number,
+            foreign,
         }
     }
 

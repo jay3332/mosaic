@@ -34,6 +34,7 @@ impl Checker<'_> {
             generics: generics.clone(),
             cases: Vec::new(),
             numbers: None,
+            foreign: None,
             span: ast.name.span,
         });
         self.enums.push(Place {

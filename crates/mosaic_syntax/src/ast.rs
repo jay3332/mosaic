@@ -347,6 +347,8 @@ pub struct Enum {
     pub generics: Vec<Generic>,
     /// `: uint8`, the type of the numbers of its cases.
     pub number_type: Option<Type>,
+    /// `= "int"`, its type in C, for one in an `extern` block.
+    pub foreign: Option<StrLit>,
     /// Cases in order.
     pub cases: Vec<Case>,
     /// Constants and functions in the braces.
@@ -366,6 +368,8 @@ pub struct Case {
     pub payload: Vec<CasePart>,
     /// `= 1`: a whole number, or what didn't parse.
     pub number: Option<Expr>,
+    /// `= "SQLITE_OK"`, its name in C, for one in an `extern` block.
+    pub foreign: Option<StrLit>,
 }
 
 /// A part of the payload of a case.
@@ -732,6 +736,8 @@ pub struct Extern {
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum ExternItem {
+    /// `enum E = "foreign type" { case a = "FOREIGN_NAME" }`, with its documentation.
+    Enum(Option<String>, Enum),
     /// `type T = "foreign name" close: f`
     Type {
         /// `///` lines.

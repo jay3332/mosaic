@@ -478,6 +478,7 @@ impl<'a> Mono<'a> {
             generics: Vec::new(),
             cases: Vec::new(),
             numbers: old.numbers.clone(),
+            foreign: old.foreign.clone(),
             span,
         });
         let extent = self.extent_of_all(&params);

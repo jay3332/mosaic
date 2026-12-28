@@ -367,6 +367,7 @@ impl From<&Case> for Tree {
                     .group("=", &part.default)
             }))
             .group("=", &case.number)
+            .group("=", &case.foreign)
     }
 }
 
@@ -376,6 +377,7 @@ impl From<&Enum> for Tree {
             .with(&item.name)
             .group("generics", &item.generics)
             .group(":", &item.number_type)
+            .group("=", &item.foreign)
             .all(&item.cases)
             .all(&item.members)
     }
@@ -620,6 +622,7 @@ impl From<&ExternItem> for Tree {
                 .group("=", foreign)
                 .group("close", close),
             ExternItem::Struct(docs, s) => Tree::from(s).docs(docs.as_ref()),
+            ExternItem::Enum(docs, e) => Tree::from(e).docs(docs.as_ref()),
             ExternItem::Const(docs, name, ty) => {
                 Tree::new("const").with(name).docs(docs.as_ref()).with(ty)
             }

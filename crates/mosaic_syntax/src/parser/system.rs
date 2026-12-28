@@ -53,9 +53,12 @@ impl Parser<'_> {
         let mut items = Vec::new();
         self.naming.off = true;
         self.is_foreign = true;
-        self.members("`type`, `struct`, `const`, `func` or `}`", |p, _| {
-            items.extend(p.extern_item());
-        });
+        self.members(
+            "`type`, `struct`, `enum`, `const`, `func` or `}`",
+            |p, _| {
+                items.extend(p.extern_item());
+            },
+        );
         self.naming.off = false;
         self.is_foreign = false;
         Extern {
@@ -93,6 +96,7 @@ impl Parser<'_> {
         }
         match self.tok.kind {
             T::Struct => Some(ExternItem::Struct(docs, self.structure())),
+            T::Enum => Some(ExternItem::Enum(docs, self.enumeration())),
             T::Const => {
                 self.bump();
                 let name = self.name("`const`", Case::Snake, "constant");

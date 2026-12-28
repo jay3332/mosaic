@@ -227,6 +227,9 @@ impl<'a> Walker<'a> {
             self.space();
             self.ty(ty);
         }
+        if item.foreign.is_some() {
+            self.foreign_name();
+        }
         self.space();
         let (mut cases, mut members) = (item.cases.iter(), item.members.iter());
         let group = self.open();
@@ -274,6 +277,9 @@ impl<'a> Walker<'a> {
         }
         if let Some(number) = &case.number {
             self.equals(number);
+        }
+        if case.foreign.is_some() {
+            self.foreign_name();
         }
     }
 
@@ -426,6 +432,7 @@ impl<'a> Walker<'a> {
                 }
             }
             ExternItem::Struct(_, inner) => self.struct_item(inner),
+            ExternItem::Enum(_, inner) => self.enum_item(inner),
             ExternItem::Const(_, _, ty) => {
                 self.tok(T::Const);
                 self.space();

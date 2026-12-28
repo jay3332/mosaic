@@ -294,28 +294,7 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
         ItemKind::Const(decl) => v(Node::Const(decl)),
         ItemKind::Func(func) => v(Node::Func(func)),
         ItemKind::Struct(decl) => structure(decl, v),
-        ItemKind::Enum(Enum {
-            name,
-            generics: of,
-            number_type,
-            cases,
-            members,
-            made: _,
-        }) => {
-            v(Node::Ident(name));
-            generics(of, v);
-            number_type.iter().for_each(|ty| v(Node::Type(ty)));
-            for case in cases {
-                v(Node::Ident(&case.name));
-                for part in &case.payload {
-                    part.name.iter().for_each(|name| v(Node::Ident(name)));
-                    v(Node::Type(&part.ty));
-                    part.default.iter().for_each(|e| v(Node::Expr(e)));
-                }
-                case.number.iter().for_each(|e| v(Node::Expr(e)));
-            }
-            members.iter().for_each(|m| v(Node::TypeMember(m)));
-        }
+        ItemKind::Enum(decl) => enumeration(decl, v),
         ItemKind::Alias(Alias {
             name,
             generics: of,
@@ -512,6 +491,22 @@ fn structure<'a>(it: &'a Struct, v: Visitor<'_, 'a>) {
     it.members.iter().for_each(|m| v(Node::TypeMember(m)));
 }
 
+fn enumeration<'a>(it: &'a Enum, v: Visitor<'_, 'a>) {
+    v(Node::Ident(&it.name));
+    generics(&it.generics, v);
+    it.number_type.iter().for_each(|ty| v(Node::Type(ty)));
+    for case in &it.cases {
+        v(Node::Ident(&case.name));
+        for part in &case.payload {
+            part.name.iter().for_each(|name| v(Node::Ident(name)));
+            v(Node::Type(&part.ty));
+            part.default.iter().for_each(|e| v(Node::Expr(e)));
+        }
+        case.number.iter().for_each(|e| v(Node::Expr(e)));
+    }
+    it.members.iter().for_each(|m| v(Node::TypeMember(m)));
+}
+
 fn external<'a>(it: &'a Extern, v: Visitor<'_, 'a>) {
     v(Node::Ident(&it.lang));
     for (name, value) in &it.options {
@@ -524,6 +519,7 @@ fn external<'a>(it: &'a Extern, v: Visitor<'_, 'a>) {
                 close.iter().for_each(|name| v(Node::Ident(name)));
             }
             ExternItem::Struct(_, it) => structure(it, v),
+            ExternItem::Enum(_, it) => enumeration(it, v),
             ExternItem::Const(_, name, ty) => {
                 v(Node::Ident(name));
                 v(Node::Type(ty));

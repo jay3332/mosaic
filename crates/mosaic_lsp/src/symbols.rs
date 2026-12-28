@@ -178,6 +178,10 @@ fn symbols_of(item: &Item) -> Vec<Symbol> {
                     parts: fields(&it.fields),
                     ..Symbol::new(&it.name, kind::STRUCT, it.name.span)
                 },
+                ExternItem::Enum(_, it) => Symbol {
+                    parts: cases(&it.cases),
+                    ..Symbol::new(&it.name, kind::ENUM, it.name.span)
+                },
                 ExternItem::Const(_, name, ty) => Symbol::new(name, kind::CONSTANT, ty.span),
                 ExternItem::Func(func, _) => Symbol::new(&func.name, kind::FUNCTION, func.span),
             })

@@ -9,8 +9,8 @@ use mosaic_base::{SourceMap, Span};
 use mosaic_c::File;
 use mosaic_ir::builder::*;
 use mosaic_ir::{
-    BinaryOp, Count, Expr, ExprKind, Extern, ExternFunc, ExternId, FuncBody, FuncId, IntTy, Memory,
-    Opaque, Refined, Ty, TyId, TypeTable as T,
+    BinaryOp, Count, Expr, ExprKind, Extern, ExternFunc, ExternId, ForeignEnum, FuncBody, FuncId,
+    IntTy, Memory, Opaque, Refined, Ty, TyId, TypeTable as T,
 };
 
 const HEADER: &str = r#"
@@ -72,6 +72,17 @@ Pair prepare_pair(Pair from);
 int step(Query *query);
 void close_query(Query *query);
 const char *closings(void);
+/* Numbers with names: an enum, and macros. */
+typedef enum { MODE_READ = 1, MODE_WRITE = 40, MODE_BOTH = MODE_WRITE + 1 } mode;
+#define ANSWER_OK 0
+#define ANSWER_BUSY (-5)
+#define ANSWER_AGAIN 0
+#define ANSWER_LARGE 0x7fffffff
+typedef struct Opened { mode how; int32_t n; } Opened;
+int mode_number(mode it);
+int try_it(int32_t n);
+mode next_mode(mode it, int *answer);
+Opened opened(Opened from);
 "#;
 
 const LIBRARY: &str = r#"
@@ -186,6 +197,13 @@ const char *closings(void) {
   memset(closing, 0, sizeof closing);
   return told;
 }
+int mode_number(mode it) { return (int)it; }
+int try_it(int32_t n) { return n == 1 ? ANSWER_BUSY : n == 2 ? ANSWER_LARGE : n; }
+mode next_mode(mode it, int *answer) {
+  *answer = it == MODE_READ ? ANSWER_BUSY : 3;
+  return it == MODE_READ ? MODE_WRITE : MODE_BOTH;
+}
+Opened opened(Opened from) { return (Opened){next_mode(from.how, &from.n), from.n}; }
 "#;
 
 /// Name, name in the library, parameters, result, and which parameters are results.
@@ -613,6 +631,89 @@ fn handles_keep_others_open() {
     });
 
     run_cases(b, &cases, "bases", 4);
+}
+
+/// The numbers of cases are those of the header.
+#[test]
+fn the_header_numbers_the_cases() {
+    let mut b = Builder::new();
+    let mut foreign = |b: &mut Builder, name: &str, ty: &str, names: &[(&str, &str)]| {
+        let cases: Vec<(&str, &[TyId])> = names.iter().map(|(name, _)| (*name, &[][..])).collect();
+        let id = b.enumeration(name, &[], &cases);
+        b.program.enums[id].foreign = Some(ForeignEnum {
+            ty: ty.into(),
+            names: names.iter().map(|(_, name)| (*name).into()).collect(),
+        });
+        b.ty(Ty::Enum(id, Vec::new()))
+    };
+    let modes = [
+        ("write", "MODE_WRITE"),
+        ("read", "MODE_READ"),
+        ("both", "MODE_BOTH"),
+    ];
+    let mode = foreign(&mut b, "Mode", "mode", &modes);
+    let answers = [
+        ("ok", "ANSWER_OK"),
+        ("busy", "ANSWER_BUSY"),
+        // The first case has a number that two of them have.
+        ("again", "ANSWER_AGAIN"),
+        ("large", "ANSWER_LARGE"),
+    ];
+    let answer = foreign(&mut b, "Answer", "int", &answers);
+    let maybe = b.optional(answer);
+    let next = b.tuple(&[mode, maybe]);
+    let opened = b.strukt("Opened", &[], &[("how", mode), ("n", T::INT)]);
+    let opened_ty = b.struct_ty(opened);
+    let funcs = library(
+        &mut b,
+        &[
+            ("mode_number", "mode_number", &[mode], T::INT, &[]),
+            ("try_it", "try_it", &[T::INT], answer, &[]),
+            ("try_some", "try_it", &[T::INT], maybe, &[]),
+            ("next_mode", "next_mode", &[mode], next, &[false, true]),
+            ("opened", "opened", &[opened_ty], opened_ty, &[]),
+        ],
+    );
+    let [mode_number, try_it, try_some, next_mode, open] = funcs[..] else {
+        unreachable!()
+    };
+    let case = |i, ty| make(ExprKind::Variant(i, Vec::new()), ty);
+    let mut cases: Vec<(FuncId, End)> = Vec::new();
+    let mut add = |b: &mut Builder, ty: TyId, end: End, body: &dyn Fn(&mut Body<'_>) -> Expr| {
+        let name = format!("case{}", cases.len());
+        cases.push((b.func(&name, &[], ty, |f| body(f)), end));
+    };
+    for (i, number) in [40, 1, 41].into_iter().enumerate() {
+        add(&mut b, T::INT, value(&number.to_string()), &|f| {
+            f.call(mode_number, vec![case(i as u32, mode)])
+        });
+    }
+    // The value of a case is its position.
+    for (n, case) in [(0, 0), (1, 1), (2, 3)] {
+        add(&mut b, answer, value(&format!("{case}")), &|f| {
+            f.call(try_it, vec![int(n)])
+        });
+        add(&mut b, maybe, value(&format!("!{case}")), &|f| {
+            f.call(try_some, vec![int(n)])
+        });
+    }
+    add(&mut b, answer, stop("extern.result", "*"), &|f| {
+        f.call(try_it, vec![int(7)])
+    });
+    add(&mut b, maybe, value("~"), &|f| {
+        f.call(try_some, vec![int(7)])
+    });
+    add(&mut b, next, value("(0,!1,)"), &|f| {
+        f.call(next_mode, vec![case(1, mode)])
+    });
+    add(&mut b, next, value("(2,~,)"), &|f| {
+        f.call(next_mode, vec![case(0, mode)])
+    });
+    add(&mut b, opened_ty, value("(0,-5,)"), &|f| {
+        let from = make(ExprKind::Struct(vec![case(1, mode), int(9)]), opened_ty);
+        f.call(open, vec![from])
+    });
+    run_cases(b, &cases, "numbers", 4);
 }
 
 /// Runs functions in as many ways, each in the order in which they are here, and compares how they end.

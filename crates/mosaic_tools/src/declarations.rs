@@ -484,6 +484,11 @@ impl Source<'_> {
                     found.parts = s.fields.iter().map(|field| self.field(field)).collect();
                     docs = d;
                 }
+                ExternItem::Enum(d, e) => {
+                    found = Declaration::new(Kind::Enum, e.name);
+                    found.parts = e.cases.iter().map(|case| self.case(case)).collect();
+                    docs = d;
+                }
                 ExternItem::Const(d, name, ty) => {
                     found = Declaration::new(Kind::Const, *name);
                     found.head.push_str(&format!(": {}", self.text(ty.span)));

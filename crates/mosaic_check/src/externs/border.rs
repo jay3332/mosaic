@@ -1,6 +1,6 @@
 //! Which types can cross the border to which language.
 
-use mosaic_ir::{IntTy, StructId, Ty, TyId, TypeTable};
+use mosaic_ir::{EnumId, IntTy, StructId, Ty, TyId, TypeTable};
 
 use super::Lang;
 use crate::checker::Checker;
@@ -20,8 +20,15 @@ pub(crate) enum At {
     Inside,
 }
 
-/// The structs that a language knows: those of a block, or `None` for all.
-type Known<'k> = Option<&'k [StructId]>;
+/// The structs and enums of a block.
+#[derive(Clone, Copy)]
+pub(crate) struct Own<'k> {
+    pub structs: &'k [StructId],
+    pub enums: &'k [EnumId],
+}
+
+/// What a language knows: the types of a block, or `None` for all.
+type Known<'k> = Option<Own<'k>>;
 
 /// Why a type can't cross the border.
 pub(crate) struct Refused {
@@ -100,6 +107,13 @@ impl Checker<'_> {
                     Lang::C => match self.kind(self.underlying(inner)) {
                         Ty::Str | Ty::Error => Ok(()),
                         Ty::Opaque(_) => inside(inner),
+                        // A number that no case has.
+                        Ty::Enum(id, _) if self.program.enums[*id].foreign.is_some() => match at {
+                            At::Result => inside(inner),
+                            _ => refused(
+                                "`none` stands for a number that no case has, so only C can give it".into(),
+                            ),
+                        },
                         _ => refused("in C, only a handle and a `string` can be missing".into()),
                     },
                     Lang::Wasm => refused("WebAssembly has no value for `none`".into()),
@@ -115,7 +129,7 @@ impl Checker<'_> {
                 if lang == Lang::Wasm {
                     return refused("WebAssembly has no structs".into());
                 }
-                let is_known = known.is_none_or(|known| known.contains(&id));
+                let is_known = known.is_none_or(|known| known.structs.contains(&id));
                 if !is_known && lang != Lang::Js {
                     return refused(format!(
                         "{name} only knows the structs that are declared in this `extern` block"
@@ -125,7 +139,7 @@ impl Checker<'_> {
                     return Ok(());
                 }
                 // Those of a block are looked at where they are declared.
-                if known.is_some_and(|known| known.contains(&id)) {
+                if known.is_some_and(|known| known.structs.contains(&id)) {
                     return Ok(());
                 }
                 if !args.is_empty() {
@@ -162,6 +176,10 @@ impl Checker<'_> {
                     Lang::Js => {
                         refused("JavaScript gets the names of cases, but not what they hold".into())
                     }
+                    Lang::C if known.is_some_and(|known| known.enums.contains(id)) => Ok(()),
+                    Lang::C if known.is_some() => refused(
+                        "C only knows the enums that are declared in this `extern` block: `enum answer = \"int\" { case ok = \"SQLITE_OK\" }`".into(),
+                    ),
                     _ => refused(format!(
                         "{name} has nothing that corresponds to an enum of Mosaic"
                     )),

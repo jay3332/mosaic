@@ -10,7 +10,7 @@ mod memory;
 mod options;
 
 use mosaic_base::{Span, Symbol};
-use mosaic_ir::{FuncId, StructId, TyId};
+use mosaic_ir::{EnumId, FuncId, StructId, TyId};
 use mosaic_syntax::ast::{self, Ident};
 
 use crate::decl::{ModuleId, OpaqueDeclId};
@@ -24,10 +24,21 @@ pub(crate) struct ExternInfo<'a> {
     /// Handles, with the function after `close:`.
     pub types: Vec<(OpaqueDeclId, Option<Ident>)>,
     pub structs: Vec<StructId>,
+    pub enums: Vec<EnumId>,
     /// Its functions, and those that read its constants.
     pub funcs: Vec<(FuncId, Declared<'a>)>,
     /// What stands in the signatures of its functions, without those with type parameters.
     pub heads: Vec<Head<'a>>,
+}
+
+impl ExternInfo<'_> {
+    /// The types that the library knows.
+    pub fn known(&self) -> border::Own<'_> {
+        border::Own {
+            structs: &self.structs,
+            enums: &self.enums,
+        }
+    }
 }
 
 /// What a foreign function takes and gives.

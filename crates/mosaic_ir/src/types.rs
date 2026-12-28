@@ -304,8 +304,19 @@ pub struct Enum {
     pub cases: Vec<Case>,
     /// The number of each case and their type, if they have some: `enum Kind: uint8 { case hello = 1 }`.
     pub numbers: Option<(IntTy, Vec<i128>)>,
+    /// What it is in C, if it is declared in an `extern` block.
+    pub foreign: Option<ForeignEnum>,
     /// Where it is declared.
     pub span: Span,
+}
+
+/// An enum of a header.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForeignEnum {
+    /// Its type in C.
+    pub ty: String,
+    /// The names of the cases there, which can be macros.
+    pub names: Vec<String>,
 }
 
 /// An enum case.

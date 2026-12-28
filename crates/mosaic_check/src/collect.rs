@@ -262,6 +262,7 @@ impl<'a> Checker<'a> {
                     generics: Vec::new(),
                     cases: Vec::new(),
                     numbers: None,
+                    foreign: None,
                     span: ast.name.span,
                 });
                 (ast.name, Def::Type(TypeDef::Enum(id)))
