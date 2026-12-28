@@ -356,7 +356,7 @@ fn key_in(items: &[Item], block: &Rc<Scope>) -> Option<Option<Value>> {
     items.iter().find_map(|item| match item {
         Item::For(items) => {
             let at = (items.blocks.iter()).position(|made| Rc::ptr_eq(made, block))?;
-            Some(items.keys.get(at).cloned())
+            Some(items.key_of(at).cloned())
         }
         Item::Node(node) => key_in(&node.children.borrow(), block),
         _ => None,
@@ -455,7 +455,7 @@ impl Search<'_> {
                 [item] => places.items.push(Place {
                     item,
                     view,
-                    key: items.keys.get(at).cloned(),
+                    key: items.key_of(at).cloned(),
                 }),
                 _ => {
                     places.problem = Some(

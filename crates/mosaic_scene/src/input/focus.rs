@@ -214,8 +214,18 @@ impl Scene {
             || part.link
             || self.is_text_input(ix)
             || self.nodes[ix].listens(EventId::Click)
-            || part.grip && self.picked_by(ix, true).is_some()
+            || self.moves_by_keys(ix, part.grip)
+    }
+
+    fn moves_by_keys(&self, ix: u32, is_grip: bool) -> bool {
+        is_grip && self.picked_by(ix, true).is_some()
             || self.nodes[ix].carried() != 0 && !self.has_grip(ix)
+    }
+
+    /// Whether a view can have the focus because keys pick up something there: it is carried, or is the grip for that.
+    pub fn is_moved_by_keys(&self, id: NodeId) -> bool {
+        let found = self.nodes.find(id);
+        found.is_some_and(|ix| self.moves_by_keys(ix, self.is_grip(ix)))
     }
 
     /// Whether keys can get to a view, by where it is.

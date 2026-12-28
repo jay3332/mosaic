@@ -351,11 +351,24 @@ fn lazy(count: u32) -> Lazy {
         let name = name_of(carried.from).expect("it is one of them");
         let before = carried.before.and_then(name_of);
         let mut items = items.borrow_mut();
-        items.retain(|&other| other != name);
+        let from = items.iter().position(|&other| other == name);
+        let from = from.expect("it is one of them");
+        items.remove(from);
         let at = items.iter().position(|&other| Some(other) == before);
         let at = at.unwrap_or(items.len());
         items.insert(at, name);
-        scene.set_items(list, items.len() as u32);
+        // Those in between have other numbers now.
+        let changed = from.abs_diff(at) as u32 + 1;
+        scene.splice_items(list, from.min(at) as u32, changed, changed);
+        let place = |name: u32| items.iter().position(|&other| other == name);
+        let mut there: Vec<(u32, NodeId)> = (known.iter())
+            .filter_map(|&(name, node)| Some((place(name)? as u32, node)))
+            .collect();
+        there.sort_by_key(|(at, _)| *at);
+        for (_, node) in &there {
+            scene.insert(list, *node, None);
+        }
+        scene.name_items(list, there.iter().map(|(at, _)| *at));
     });
     stage.scene.set_items(list, count);
     stage.check();
@@ -411,7 +424,8 @@ fn keys_go_through_lazy_columns() {
     lazy.key(NamedKey::Enter);
     let order = lazy.order.borrow().clone();
     assert_eq!(order[996..], [997, 998, 1, 999]);
-    assert_eq!(lazy.top(999) - lazy.top(1), 20.0);
+    // Nothing jumps, although all numbers in between have changed.
+    assert_eq!([999, 1].map(|name| lazy.top(name)), [80.0, 60.0]);
     let scene = &lazy.stage.scene;
     assert_eq!(
         scene.held(lazy.list).last().map(|range| range.end),

@@ -269,6 +269,8 @@ test "in a long list" {
   view.press(.enter)
   expect view.by_id("last").text == "997 998 999 5 1000"
   expect view.by_id("row 5").focused
+  // What could be seen stays where it was.
+  expect view.by_id("row 5").bounds.y == 60px
 }
 
 test "it scrolls at the edge" {

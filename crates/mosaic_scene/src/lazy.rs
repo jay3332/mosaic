@@ -45,6 +45,11 @@ pub(crate) struct LazyNode {
     stale: bool,
     /// What was at the top of the visible part before items came or went.
     anchor: Option<Anchor>,
+    /// What could be seen when the program put others in the place of the anchor: how far each was from the start of the
+    /// first item, and how high it is. If most of them went the same way, the anchor is one of them.
+    seen: Vec<(NodeId, f32, f32)>,
+    /// `away` has to be found out again, because items have other numbers.
+    is_renumbered: bool,
     /// Space between items.
     gap: f32,
     /// Items that are leaving and still take up room, how much of it, and whether they are above what is visible.
@@ -257,6 +262,10 @@ impl LazyNode {
         let before = start(self);
         self.away = away;
         let after = start(self);
+        if self.is_renumbered {
+            // That was in other places, so nothing can be compared.
+            return;
+        }
         if let (Some(anchor), Some((before, after))) = (&mut self.anchor, before.zip(after)) {
             anchor.start += after - before;
         }
@@ -276,7 +285,8 @@ impl LazyNode {
         if item + 1 < count && start_of(item + 1) - self.gap <= top {
             item += 1;
         }
-        let is_known = |item: &usize| !self.heights.each[*item].is_nan();
+        let is_away = |item: usize| self.away.item == Some(item as u32);
+        let is_known = |item: &usize| !self.heights.each[*item].is_nan() && !is_away(*item);
         let seen = (item..count).take_while(|&other| other == item || start_of(other) < bottom);
         let mut known = seen.filter(is_known);
         let first = known.clone().next();
@@ -361,10 +371,13 @@ impl Scene {
         self.make_lazy(ix);
         self.drop_items(ix, at..at.saturating_add(removed));
         let (_, visible, _) = self.lazy_view(ix);
+        let seen = self.seen_in(ix, visible);
         let Some(lazy) = self.nodes[ix].lazy_mut() else {
             return;
         };
         let anchor = lazy.anchor.or_else(|| lazy.at_top(visible));
+        lazy.away = Away::default();
+        lazy.is_renumbered = true;
         let count = lazy.heights.each.len();
         let from = (at as usize).min(count);
         let to = from.saturating_add(removed as usize).min(count);
@@ -380,6 +393,10 @@ impl Scene {
                 _ => *number,
             };
         }
+        let is_lost = anchor.is_some_and(|anchor| (from..to).contains(&(anchor.item as usize)));
+        if is_lost && lazy.seen.is_empty() {
+            lazy.seen = seen;
+        }
         // `learn_heights` moves the scroll as far as the item moved.
         lazy.anchor = anchor.map(|anchor| {
             let item = match anchor.item as usize {
@@ -392,6 +409,73 @@ impl Scene {
         // Until the program was asked, some that should be there are missing.
         lazy.range = lazy.range.start..lazy.range.start;
         self.items_changed(ix);
+    }
+
+    /// The items that exist and can be seen, except for one that is carried: see [`LazyNode::seen`].
+    fn seen_in(&self, ix: u32, (top, bottom): (f32, f32)) -> Vec<(NodeId, f32, f32)> {
+        let Some(lazy) = self.nodes[ix].lazy() else {
+            return Vec::new();
+        };
+        let Some(anchor) = lazy.anchor.or_else(|| lazy.at_top((top, bottom))) else {
+            return Vec::new();
+        };
+        let children: Vec<u32> = self.item_nodes(ix).collect();
+        if children.len() != lazy.numbers.len() {
+            return Vec::new();
+        }
+        let by = lazy.moved(anchor);
+        let items = lazy.numbers.iter().zip(children);
+        let items = items.filter(|(item, _)| **item != GONE && lazy.away.item != Some(**item));
+        let places = items.map(|(&item, child)| {
+            let start = lazy.start_of(item as usize) - by;
+            (self.nodes.id(child), start, lazy.height_of(item))
+        });
+        places
+            .filter(|(_, start, height)| *start < bottom && start + height > top)
+            .collect()
+    }
+
+    /// Finds the items that could be seen, once it is known which the children are now.
+    fn find_seen(&mut self, ix: u32) {
+        let Some(lazy) = self.nodes[ix].lazy().filter(|lazy| !lazy.seen.is_empty()) else {
+            return;
+        };
+        let children: Vec<u32> = self.item_nodes(ix).collect();
+        if children.len() != lazy.numbers.len() {
+            return;
+        }
+        let number = |id: NodeId| {
+            let child = self.nodes.find(id)?;
+            lazy.number(children.iter().position(|&other| other == child)?)
+        };
+        let least = lazy.seen.len() / 2 + 1;
+        let found = lazy.seen.iter();
+        let found: Vec<(u32, f32, f32)> = found
+            .filter_map(|&(id, start, height)| Some((number(id)?, start, height)))
+            .collect();
+        let Some(lazy) = self.nodes[ix].lazy_mut() else {
+            return;
+        };
+        lazy.seen.clear();
+        for &(item, _, height) in &found {
+            lazy.heights.set(item as usize, height);
+        }
+        let ways = found.iter();
+        let ways: Vec<f32> = ways
+            .map(|&(item, start, _)| lazy.start_of(item as usize) - start)
+            .collect();
+        let same = |way: f32| {
+            ways.iter()
+                .filter(|other| (**other - way).abs() < 0.5)
+                .count()
+        };
+        if let Some(at) = ways.iter().position(|&way| same(way) >= least) {
+            lazy.anchor = Some(Anchor {
+                item: found[at].0,
+                start: found[at].1,
+                guessed: None,
+            });
+        }
     }
 
     /// Says which items the children of a container with `lazy` are, in order. A program calls it if that isn't what
@@ -590,6 +674,7 @@ impl Scene {
 
     fn learn_heights_of(&mut self, ix: u32) {
         self.note_away(ix);
+        self.find_seen(ix);
         let away = input::out_of_layout(self);
         let gap = self.nodes[ix].base_layout().gap;
         let gap = if gap > 0.0 { gap } else { 0.0 };
@@ -601,6 +686,8 @@ impl Scene {
             let above: f32 = above.map(|(_, height, _)| height).sum();
             let visible = (top - above, bottom - above);
             let anchor = lazy.anchor.take().or_else(|| lazy.at_top(visible));
+            lazy.seen.clear();
+            lazy.is_renumbered = false;
             lazy.gap = gap;
             let mut sum = (0.0, 0u32);
             for (&item, child) in lazy.numbers.iter().zip(self.item_nodes(ix)) {
@@ -759,6 +846,7 @@ impl Scene {
 
     fn ask_for_items_of(&mut self, ix: u32, host: &mut dyn Host) {
         self.note_away(ix);
+        self.find_seen(ix);
         let (_, (from, to), _) = self.lazy_view(ix);
         let node = self.nodes.id(ix);
         let exists = self.item_nodes(ix).count() as u32;

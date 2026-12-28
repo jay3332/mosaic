@@ -47,6 +47,17 @@ pub(crate) struct Items {
     pub lazy: Option<Lazy>,
 }
 
+impl Items {
+    /// The key of the item that a block shows, if there are keys.
+    pub fn key_of(&self, block: usize) -> Option<&Value> {
+        let at = match &self.lazy {
+            Some(lazy) => *lazy.places.get(block)?,
+            None => block,
+        };
+        self.keys.get(at)
+    }
+}
+
 /// The items of a lazy column.
 pub(crate) struct Lazy {
     /// All of them.
