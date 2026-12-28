@@ -8,8 +8,8 @@ use mosaic_base::{BitSet, Idx};
 use mosaic_ir::style::Constant;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Const, Expr, ExprKind,
-    Func, FuncBody, FuncId, HandlerEvent, Pattern, PatternVar, Program, ThemeId, Ty, View,
+    BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind, Func,
+    FuncBody, FuncId, HandlerEvent, Pattern, PatternVar, Program, ThemeId, Ty, View,
 };
 
 use super::super::calls::{Calls, cells_of, cells_of_expr, does_something};
