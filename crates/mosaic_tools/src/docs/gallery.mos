@@ -272,6 +272,9 @@ component Gallery {
       )
     }
 
+    // Redirect
+    if name == "start" { Redirect(to: "/") }
+
     // Span
     Text {
       "Leaves at "

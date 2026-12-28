@@ -345,7 +345,9 @@ fn with_screens(
     }
     let stills = screens.iter().flatten().flat_map(|screen| &screen.still);
     let mut lost: Vec<&String> = stills.flat_map(|still| &still.leads_to).collect();
-    lost.retain(|address| !has_page(address, home, &places) && !has_page(address, home, &own_files));
+    lost.retain(|address| {
+        !has_page(address, home, &places) && !has_page(address, home, &own_files)
+    });
     lost.sort_unstable();
     lost.dedup();
     let reasons = |is_site: bool| {

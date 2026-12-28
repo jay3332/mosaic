@@ -176,7 +176,7 @@ extern c "alpha.h" { type Alpha = "alpha*" cancel: ‹alpha¦bravo›; func alph
 extern c "alpha.h" { type Alpha = "alpha*" cancel: ‹alpha¦charlie›; func alpha(a: Alpha) }
 === extern.cancel
 extern c "alpha.h" { type Alpha = "alpha*"‹¦ cancel: alpha›; func alpha(a: Alpha) }
-func bravo(a: Alpha) { «alpha»(a) }
+func bravo(a: Alpha) needs { } { «alpha»(a) }
 === extern.close
 extern c "alpha.h" { type Alpha = "alpha*" close: ‹alpha¦bravo›; func alpha(a: Alpha); func bravo(a: Alpha, b: int) }
 === extern.close
