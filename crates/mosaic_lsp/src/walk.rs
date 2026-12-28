@@ -2,12 +2,12 @@
 
 use mosaic_base::{Span, Symbol};
 use mosaic_syntax::ast::{
-    Alias, App, Arg, ArgKind, Arm, Block, Call, Component, Condition, ConditionPart, Const, Enum,
-    Explore, Expr, ExprKind, Extend, Extern, ExternItem, Func, FuncBody, Generic, Gesture, Handler,
-    Ident, If, Import, Item, ItemKind, Kernel, Lambda, Match, Member, MemberKind, Module, Param,
-    Path, Pattern, PatternKind, Platform, Primitive, Service, Spec, SpecClauseKind, Stmt, StmtKind,
-    StrPart, Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait, Type, TypeKind,
-    TypeMember, Use,
+    Alias, App, AppRoute, Arg, ArgKind, Arm, Block, Call, Component, Condition, ConditionPart,
+    Const, Enum, Explore, Expr, ExprKind, Extend, Extern, ExternItem, Func, FuncBody, Generic,
+    Gesture, Handler, Ident, If, Import, Item, ItemKind, Kernel, Lambda, Match, Member, MemberKind,
+    Module, Param, Path, Pattern, PatternKind, Platform, Primitive, Service, Spec, SpecClauseKind,
+    Stmt, StmtKind, StrPart, Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait,
+    Type, TypeKind, TypeMember, Use,
 };
 
 /// A part of a syntax tree.
@@ -464,7 +464,7 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
             let settings = settings.iter();
             settings.for_each(|(name, value)| v(Node::Setting(name, value)));
             idents(targets, v);
-            routes.iter().for_each(|(_, view)| v(Node::Expr(view)));
+            app_routes(routes, v);
             for (path, value) in provides {
                 v(Node::Path(path));
                 v(Node::Expr(value));
@@ -476,6 +476,22 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
             }
             let handlers = handlers.iter();
             handlers.for_each(|handler| v(Node::Handler(handler)));
+        }
+    }
+}
+
+fn app_routes<'a>(routes: &'a [AppRoute], v: Visitor<'_, 'a>) {
+    for route in routes {
+        match route {
+            AppRoute::One(route) => {
+                v(Node::Expr(&route.pattern));
+                v(Node::Expr(&route.shows));
+            }
+            AppRoute::Each(each) => {
+                v(Node::Pattern(&each.pattern));
+                v(Node::Expr(&each.list));
+                app_routes(&each.routes, v);
+            }
         }
     }
 }

@@ -825,14 +825,76 @@ pub struct App {
     pub settings: Vec<(Ident, Expr)>,
     /// `targets { web, linux }`
     pub targets: Vec<Ident>,
-    /// `route "/x/:id" => View(id: route.id)`
-    pub routes: Vec<(StrLit, Expr)>,
+    /// `route "/x/:id" => View(id: route.id)`, also inside of a `for`.
+    pub routes: Vec<AppRoute>,
     /// `provide payments = StripePayments()`
     pub provides: Vec<(Path, Expr)>,
     /// `window Main(…) { … }`
     pub windows: Vec<Window>,
     /// `on stop(problem) { … }`
     pub handlers: Vec<Handler>,
+}
+
+impl App {
+    /// All routes in the order in which they are written, also those inside of a `for`.
+    pub fn all_routes(&self) -> Vec<&Route> {
+        fn add<'a>(routes: &'a [AppRoute], all: &mut Vec<&'a Route>) {
+            for route in routes {
+                match route {
+                    AppRoute::One(route) => all.push(route),
+                    AppRoute::Each(each) => add(&each.routes, all),
+                }
+            }
+        }
+        let mut all = Vec::new();
+        add(&self.routes, &mut all);
+        all
+    }
+}
+
+/// A route of an [`App`], or a `for` with routes in it.
+#[derive(Clone, Debug)]
+pub enum AppRoute {
+    /// `route "/" => Home()`
+    One(Route),
+    /// `for post in posts { route "/${post.name}" => … }`
+    Each(Routes),
+}
+
+/// `route "/x/:id" => View(id: route.id)`
+#[derive(Clone, Debug)]
+pub struct Route {
+    /// Its address, a text that can have values in it. [`ExprKind::Error`] if there is none.
+    pub pattern: Expr,
+    /// What is there: a view, a text or bytes.
+    pub shows: Expr,
+}
+
+impl Route {
+    /// Its address, if no value of the program is in it.
+    pub fn address(&self) -> Option<&str> {
+        let ExprKind::Str(parts) = &self.pattern.kind else {
+            return None;
+        };
+        match &parts[..] {
+            [] => Some(""),
+            [StrPart::Text(text)] => Some(text),
+            _ => None,
+        }
+    }
+}
+
+/// `for post in posts { route "/${post.name}" => … }`
+#[derive(Clone, Debug)]
+pub struct Routes {
+    /// The names for each item.
+    pub pattern: Pattern,
+    /// What is gone through.
+    pub list: Expr,
+    /// The routes in it.
+    pub routes: Vec<AppRoute>,
+    /// Where all of it is.
+    pub span: Span,
 }
 
 /// `window Main(title: …) { … }`

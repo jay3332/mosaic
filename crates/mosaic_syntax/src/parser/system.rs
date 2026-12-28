@@ -9,8 +9,8 @@ use super::expr::RANGE;
 use super::func::{Hiding, Modifiers};
 use super::naming::Case;
 use crate::ast::{
-    App, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Kernel, StrLit, StrPart,
-    Window,
+    App, AppRoute, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Kernel, Route,
+    Routes, StrLit, StrPart, Window,
 };
 use crate::token::TokenKind as T;
 
@@ -412,17 +412,12 @@ impl Parser<'_> {
                 }
             }
             T::Route => {
-                self.bump();
-                let path = self.str_lit("a path in quotes");
-                if (self.at(T::Arrow) || self.at(T::Colon) || self.at(T::Eq)) && self.same_line() {
-                    self.read_as_arrow();
-                }
-                let view = if self.expect(T::FatArrow) {
-                    self.expr_after("`=>`")
-                } else {
-                    self.missing_expr()
-                };
-                app.routes.push((path, view));
+                let route = self.route();
+                app.routes.push(AppRoute::One(route));
+            }
+            T::For => {
+                let routes = self.routes();
+                app.routes.push(AppRoute::Each(routes));
             }
             T::Provide => {
                 self.bump();
@@ -461,6 +456,104 @@ impl Parser<'_> {
                 app.settings.push((name, binding.value));
             }
             _ => {}
+        }
+    }
+
+    /// `route "/" => Home()`
+    fn route(&mut self) -> Route {
+        self.bump();
+        let pattern = match self.tok.kind {
+            T::Str | T::StrStart => self.beside(Self::string),
+            _ => self.address_without_quotes(),
+        };
+        if (self.at(T::Arrow) || self.at(T::Colon) || self.at(T::Eq)) && self.same_line() {
+            self.read_as_arrow();
+        }
+        let shows = if self.expect(T::FatArrow) {
+            self.expr_after("`=>`")
+        } else {
+            self.missing_expr()
+        };
+        Route { pattern, shows }
+    }
+
+    /// `for post in posts { route "/${post.name}" => … }`
+    fn routes(&mut self) -> Routes {
+        let start = self.tok.span.start;
+        self.bump();
+        let pattern = self.for_names();
+        let list = self.beside(|p| p.head(|p| p.expr_after("`in`")));
+        let list = self.foreign_range(list);
+        let mut routes = Vec::new();
+        self.members("`route`, `for` or `}`", |p, _| match p.tok.kind {
+            T::Route => {
+                let route = p.route();
+                routes.push(AppRoute::One(route));
+            }
+            T::For => {
+                let inner = p.routes();
+                routes.push(AppRoute::Each(inner));
+            }
+            T::If => p.no_if_between_routes(),
+            _ => {}
+        });
+        Routes {
+            pattern,
+            list,
+            routes,
+            span: self.span_from(start),
+        }
+    }
+
+    /// `route post.address => …`
+    #[cold]
+    fn address_without_quotes(&mut self) -> Expr {
+        if !self.same_line() || !self.starts_operand() || self.at(T::LBrace) {
+            self.expected("a path in quotes");
+            return self.missing_expr();
+        }
+        let start = self.tok.span.start;
+        while !matches!(self.tok.kind, T::FatArrow | T::LBrace | T::RBrace | T::Eof)
+            && (self.same_line() || self.tok.span.start == start)
+        {
+            self.skip_one();
+        }
+        let span = self.span_from(start);
+        let text = self.slice(span);
+        self.report(
+            Diagnostic::error(
+                "syntax.expected",
+                span,
+                "the address of a route is a text in quotes: `route \"/${…}\" => …`",
+            )
+            .fix(
+                FixStatus::Likely,
+                "put it in quotes",
+                span,
+                format!("\"${{{text}}}\""),
+            ),
+        );
+        self.missing_expr()
+    }
+
+    /// `if post.is_ready { route … }`
+    #[cold]
+    fn no_if_between_routes(&mut self) {
+        let span = self.tok.span;
+        self.report(
+            Diagnostic::error(
+                "syntax.expected",
+                span,
+                "there is no `if` between routes: the list says which pages there are",
+            )
+            .note("leave items out of it: `for post in posts.filter(post => !post.draft) { … }`"),
+        );
+        self.bump();
+        while !matches!(self.tok.kind, T::LBrace | T::RBrace | T::Eof) {
+            self.skip_one();
+        }
+        if self.at(T::LBrace) {
+            self.skip_one();
         }
     }
 

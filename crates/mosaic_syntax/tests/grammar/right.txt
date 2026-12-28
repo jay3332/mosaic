@@ -381,3 +381,5 @@ struct A { func +(b: A) -> A = b func -() -> A = self; func *(b: A) -> A = b
   func |(b: A) -> A = b func ^(b: A) -> A = b func !() -> A = self }
 ---
 trait A { static const func +(b: Self) -> Self func - () -> Self }
+---
+app A { for x in xs { route "/$x" => B(x); for (a, b) in x.c { route "/${a}/:id" => D(id: route.id) } }; for x in y {} }

@@ -526,7 +526,7 @@ export default grammar({
       'app',
       field('name', $.type_identifier),
       '{',
-      lines($, choice($.app_setting, $.app_targets, $.app_route, $.app_provide, $.app_window, $.event_handler)),
+      lines($, choice($.app_setting, $.app_targets, $.app_route, $.app_routes, $.app_provide, $.app_window, $.event_handler)),
       '}',
     ),
     app_setting: $ => seq(
@@ -535,6 +535,15 @@ export default grammar({
     ),
     app_targets: $ => seq('targets', '{', commaSep($._lower_name), '}'),
     app_route: $ => seq('route', field('path', $.string), '=>', field('view', $.expression)),
+    app_routes: $ => seq(
+      'for',
+      field('pattern', $.pattern),
+      'in',
+      field('items', $.expression),
+      '{',
+      lines($, choice($.app_route, $.app_routes)),
+      '}',
+    ),
     app_provide: $ => seq('provide', field('name', $._path), $._initializer),
     app_window: $ => seq(
       'window',

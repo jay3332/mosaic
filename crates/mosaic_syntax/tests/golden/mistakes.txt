@@ -1807,6 +1807,22 @@ app A { route "/" -> Home()  title: "x" }
 ---
 app A { route "/" => Home()  title = "x" }
 
+=== route without quotes
+app A { route post.address => Home() }
+---
+1:15 error syntax.expected at `post.address`: the address of a route is a text in quotes: `route "/${…}" => …`
+    fix (Likely): put it in quotes
+
+=== if between routes
+app A {
+  for post in posts {
+    if post.is_ready { route "/a" => Home() }
+    route "/b" => Home()
+  }
+}
+---
+3:5 error syntax.expected at `if`: there is no `if` between routes: the list says which pages there are
+
 === extern with colons
 extern c "a.h" link: "a" { func f() { } }
 ---
