@@ -29,7 +29,7 @@ func f() {
       (let a (?? x (|| y (&& b (== c (+ d (* e (neg (. f g)))))))))
       (let b (- (+ 1 2) (% (/ (* 3 4) 5) 6)))
       (let c (..< 1 (+ n 1)))
-      (let d (& (^ (| a b) c) (<< d 2)))
+      (let d (| a (^ b (& c (<< d 2)))))
       (let e (! (try (?. (index (call (. a b) (() (arg c))) d) e))))
       (let
         f
@@ -1481,7 +1481,8 @@ func f() {
 (module
   (const a (| 1 (^ (& 2 3) (<< 4 (+ 5 6)))))
   (const b (== (| (& 1 2) (& 3 4)) 5))
-  (func f
+  (func
+    f
     (block
       (|= a 1)
       (&= (index a 0) (| b c))

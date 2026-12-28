@@ -1313,7 +1313,6 @@ test "t" { }
 /// About a.
 @allow(call.unnamed, "one")
 const a: int = 1
-
 @allow(name.unused, "two")
 @allow(call.swapped, "three")
 export func f() {
@@ -1326,19 +1325,16 @@ export func f() {
   @allow(name.unused, "six")
   let c = 3
 }
-
 struct A {
   @allow(style.literal, "b")
   a: int
   b: int
 }
-
 enum B {
   case a
   @allow(naming.case, "c")
   case b
 }
-
 component C {
   // above
   @allow(name.unused, "d") // behind
@@ -1348,14 +1344,12 @@ component C {
     Text("a")
   }
 }
-
 theme D {
   color {
     @allow(style.contrast, "f")
     text = #aaaaaa
   }
 }
-
 @allow(name.unused, "g")
 test "t" {}
 

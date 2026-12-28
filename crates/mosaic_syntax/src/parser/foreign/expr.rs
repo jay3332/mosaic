@@ -6,8 +6,8 @@ use super::super::expr::starts_operand;
 use super::super::recover::{indentation, is_closer};
 use super::super::{Ctx, Parser};
 use crate::ast::{
-    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Ident, Lambda, Param, Pattern, PatternKind,
-    Stmt, StmtKind,
+    Arg, ArgKind, ArgMode, BinaryOp, Block, Call, Expr, ExprKind, Ident, Lambda, Param, Pattern,
+    PatternKind, Stmt, StmtKind,
 };
 use crate::token::TokenKind as T;
 
@@ -546,7 +546,7 @@ impl Parser<'_> {
         let word = self.tok.span;
         self.bump();
         let from = self.tok.span.start;
-        let value = match self.deeper(|p| p.binary(9)) {
+        let value = match self.deeper(|p| p.binary(BinaryOp::Mul.precedence())) {
             Some(expr) => expr,
             None => self.missing_expr(),
         };

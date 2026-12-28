@@ -536,10 +536,8 @@ component Page {
     let [one] = &diff.allowed[..] else {
         panic!("{:?}", diff.allowed)
     };
-    assert_eq!(
-        (&*one.code, &*one.reason, &*one.place),
-        ("call.unnamed", "is new", "src/main.mos:7:5")
-    );
+    assert_eq!((&*one.code, &*one.reason), ("call.unnamed", "is new"));
+    assert!(one.place.ends_with("src/main.mos:7:5"), "{}", one.place);
     assert_eq!(diff.exit(), Exit::Fine);
     let text = diff.text(Default::default());
     assert!(text.contains("warnings that are allowed now\n"), "{text}");

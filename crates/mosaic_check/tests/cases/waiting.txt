@@ -16,6 +16,15 @@ async func d() -> string? needs { clock } {
   let task = spawn load(1)
   return await within(5s, async () => await task)
 }
+>> async.task_value 6:62 `load(1)`: a function is expected that starts the work, and this has started already
+>>   fix (certain): write the call as a function: 6:62 `` -> `() => `
+>> async.task_value 7:56 `load(1)`: a function is expected that starts the work, and this has started already
+>>   fix (certain): write the call as a function: 7:56 `` -> `() => `
+>> async.task_value 7:65 `load(2)`: a function is expected that starts the work, and this has started already
+>>   fix (certain): write the call as a function: 7:65 `` -> `() => `
+>> async.task_value 10:27 `task`: a function is expected that starts the work, and this has started already
+>>   note: this task goes on, whatever happens to the one that waits for it
+>>   fix (likely): wait for it in a function: 10:27 `` -> `async () => await `
 
 ## without the import
 async func load(id: int) -> string needs { clock } {
@@ -24,6 +33,12 @@ async func load(id: int) -> string needs { clock } {
 }
 async func a() -> string? needs { clock } = await within(5s, () => load(1))
 async func b() -> string needs { clock } = await first(() => load(1), () => load(2))
+>> name.unknown 5:51 `within`: there is no name `within` here
+>>   note: the module `std.tasks` of the library exports it
+>>   fix (likely): import it from `std.tasks`: 1:1 `` -> `import std.tasks.{within}\n\n`
+>> name.unknown 6:50 `first`: there is no name `first` here
+>>   note: the module `std.tasks` of the library exports it
+>>   fix (likely): import it from `std.tasks`: 1:1 `` -> `import std.tasks.{first}\n\n`
 
 ## names from other languages
 async func load(id: int) -> string needs { clock } {
@@ -44,6 +59,22 @@ component Search {
     debounce(() => load(1), 300)
   })
 }
+>> name.unknown 5:46 `Promise`: there is no name `Promise` here
+>>   note: `await (a(), b())` waits for several at once, and `await items.map_async(load)` does something for each part of a list. `first` from `std.tasks` waits for the first of several.
+>> name.unknown 6:46 `withTimeout`: there is no name `withTimeout` here
+>>   note: `import std.tasks.{within}` has it: `await within(5s, () => load())` gives `none` when it takes longer, and ends the work.
+>> name.unknown 7:46 `asyncio`: there is no name `asyncio` here
+>>   note: `await (a(), b())` waits for several at once, and `await items.map_async(load)` does something for each part of a list. `first` from `std.tasks` waits for the first of several.
+>> name.unknown 8:46 `race`: there is no name `race` here
+>>   note: `import std.tasks.{first}` has it: `await first(() => a(), () => b())` gives the result of the first one that ends, also an error, and ends the others.
+>> name.unknown 12:14 `Task`: there is no type `Task` here
+>>   note: An `async func` declares the type that it gives in the end: `async func load() -> Track`. A task can have a name, as in `let track = spawn load()`, but it can't be kept in a state: keep what should run.
+>> name.unknown 13:19 `AbortController`: there is no name `AbortController` here
+>>   note: Work ends with the component that started it, and with the `watch` that did when it starts again. So a state says what should run, and a `watch` of that state does it.
+>> name.unknown 15:5 `clearTimeout`: there is no name `clearTimeout` here
+>>   note: Work ends with the component that started it, and with the `watch` that did when it starts again. So a state says what should run, and a `watch` of that state does it.
+>> name.unknown 16:5 `debounce`: there is no name `debounce` here
+>>   note: A `watch` does something a while after the last change, because it starts again with each one: `watch text { await clock.sleep(300ms); search(text) }`.
 
 ## nothing cancels a task
 async func load(id: int) -> string needs { clock } {
@@ -55,6 +86,10 @@ async func a() needs { clock } {
   task.cancel()
   task.abort()
 }
+>> async.task_value 7:3 `task`: a task can only be named, awaited or left alone, not used as a value
+>>   note: nothing cancels a task from outside: it ends with the instance that it belongs to, or with the `watch` that started it. So change the state that such a `watch` follows
+>> async.task_value 8:3 `task`: a task can only be named, awaited or left alone, not used as a value
+>>   note: nothing cancels a task from outside: it ends with the instance that it belongs to, or with the `watch` that started it. So change the state that such a `watch` follows
 
 ## until something holds
 import std.tasks.{until}
@@ -86,6 +121,18 @@ component Waits {
 }
 async func a() { await waitUntil(() => true) }
 async func b() { await waitFor(() => true) }
+>> effect.hidden 15:17 `() => clock.now().since(clock.now()) > 1s && count == 1`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: `until` has effects itself, so nobody could tell when those of the lambda happen
+>>   note: it calls `clock.now`
+>> effect.hidden 23:17 `() => clock.now() >= end`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: `until` has effects itself, so nobody could tell when those of the lambda happen
+>>   note: it calls `clock.now`
+>> type.not_comparable 23:23 `clock.now() >= end`: values of type `Instant` have no order, because it isn't `Comparable`
+>>   fix (likely): write `clock.now().since(end) >= 0s`: 23:23 `clock.now() >= end` -> `clock.now().since(end) >= 0s`
+>> name.unknown 28:24 `waitUntil`: there is no name `waitUntil` here
+>>   note: `import std.tasks.{until}` has it: `await until(() => !is_saving)` goes on as soon as the condition holds.
+>> name.unknown 29:24 `waitFor`: there is no name `waitFor` here
+>>   note: `import std.tasks.{until}` has it: `await until(() => !is_saving)` goes on as soon as the condition holds.
 
 ## until without the import
 component Waits {
@@ -95,3 +142,6 @@ component Waits {
     is_busy = true
   })
 }
+>> name.unknown 4:11 `until`: there is no name `until` here
+>>   note: the module `std.tasks` of the library exports it
+>>   fix (likely): import it from `std.tasks`: 1:1 `` -> `import std.tasks.{until}\n\n`
