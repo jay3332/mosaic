@@ -155,6 +155,8 @@ component BottomItem {
     height: control.bar,
     justify: .center,
     align: .center,
+    // Long names of two places don't touch.
+    pad_x: space.xxs,
     gap: space.xxs,
     radius: radius.md,
     focus_ring: color.focus_edge,
@@ -195,12 +197,17 @@ layout AtCorner {
   func arrange(children: Children, limits: Limits) -> Size {
     let icon = children[0].measure()
     let wide = if children.count > 1 { children[1].natural_width } else { 0px }
-    let beside = max(wide - icon.width * 0.4, 0px)
+    // Where that is too wide, the number covers more of the icon.
+    let beside = max(min(wide - icon.width * 0.4, (limits.width - icon.width) / 2.0), 0px)
     // Icons without a number stand as high as those with one.
     let above = icon.height * 0.3
     children[0].place(x: beside, y: above)
     if children.count > 1 {
-      children[1].place(x: beside + icon.width * 0.6, y: 0px, width: wide)
+      children[1].place(
+        x: min(beside + icon.width * 0.6, max(icon.width + 2 * beside - wide, 0px)),
+        y: 0px,
+        width: wide,
+      )
     }
     return Size(icon.width + 2 * beside, icon.height + above)
   }
@@ -978,6 +985,31 @@ test "the main places are in a bar at the bottom of a narrow window" {
   expect view.has(.link, "Inbox 99+")
   view.find(.button, "Menu").click()
   expect view.has(.link, "Settings")
+}
+
+component ManyPlaces {
+  SidebarLayout(
+    "App",
+    navigation: NavItem("Benachrichtigungen", href: "/"),
+    main_places: Row {
+      NavItem("Benachrichtigungen", href: "/", icon: .inbox, count: 120)
+      NavItem("Einstellungen", href: "/b", icon: .settings)
+      NavItem("Veranstaltungen", href: "/c", icon: .calendar)
+      NavItem("Zusammenfassung", href: "/d", icon: .book_open)
+      NavItem("Mehr", href: "/e", icon: .menu)
+    },
+  ) { Page(title: "Page") {} }
+}
+
+test "five long names have room between them in the bar at the bottom" {
+  let view = render ManyPlaces()
+  view.resize(width: 320px, height: 600px)
+  let first = view.find(.link, "Benachrichtigungen 99+")
+  let (name, next) =
+    (first.find(.text, "Benachrichtigungen").bounds, view.find(.text, "Einstellungen").bounds)
+  expect name.x + name.width + 4px <= next.x
+  let number = first.find(.text, "99+").bounds
+  expect number.x + number.width <= first.bounds.x + first.bounds.width
 }
 
 component LowBar {

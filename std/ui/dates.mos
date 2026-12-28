@@ -631,7 +631,7 @@ export component DateRangeField {
   property earliest: Date? = none
   /// The last day that can be chosen.
   property latest: Date? = none
-  /// Ranges with a button of their own, and what stands on it.
+  /// Ranges with a button of their own, and what stands on it. One that begins before `earliest` or ends after `latest` can't be pressed.
   property presets: List<(Words, DateRange)> = []
   /// The day in the first column. Without it, the one that weeks begin with in the `locale` around the calendar.
   property week_starts: Weekday? = none
@@ -655,6 +655,8 @@ export component DateRangeField {
   state pointed: Date? = none
   computed shown: DateRange? = begun.map(day => DateRange.between(day, pointed ?? day)) ?? value
 
+  func is_free(days: DateRange) -> bool =
+    days.first >= (earliest ?? days.first) && days.last <= (latest ?? days.last)
   func close() {
     open = false
     begun = none
@@ -701,9 +703,11 @@ export component DateRangeField {
         Popover(on close => close()) {
           if !presets.is_empty {
             Flow(gap: space.xs, max_width: (max(control.height, least_day) + space.xs) * 7) {
-              for (name, days) in presets key days {
+              // Two of them can be the same days, such as this month and the last 30 days.
+              for (i, (name, days)) in presets.enumerated() key i {
                 Button(
                   use Small,
+                  disabled: !is_free(days),
                   on click {
                     change(days)
                     close()
@@ -1242,6 +1246,30 @@ test "a preset is one press" {
   view.find(.button, "Period").click()
   view.find(.button, "Last 7 days").click()
   expect view.has(.text, "7") && !view.has(.dialog)
+}
+
+component Booking {
+  state days: DateRange? = none
+  DateRangeField(
+    "Days",
+    value: bind days,
+    earliest: Date(2026, 5, 10),
+    latest: Date(2026, 5, 31),
+    presets: [
+      ("May", DateRange.month(of: Date(2026, 5, 1))),
+      ("Last days of May", DateRange(Date(2026, 5, 25), Date(2026, 5, 31))),
+    ],
+  )
+}
+
+test "a preset with days that can't be chosen does nothing" {
+  let view = render Booking()
+  view.find(.button, "Days").click()
+  expect view.find(.button, "May").disabled
+  view.find(.button, "May").click()
+  expect view.find(.button, "Days").value == "No dates"
+  view.find(.button, "Last days of May").click()
+  expect view.find(.button, "Days").value != "No dates"
 }
 
 test "the keyboard chooses both days" {
