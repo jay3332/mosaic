@@ -286,7 +286,7 @@ impl Scene {
         false
     }
 
-    fn is_grip(&self, ix: u32) -> bool {
+    pub(super) fn is_grip(&self, ix: u32) -> bool {
         crate::look::yes(&self.value(ix, mosaic_abi::PropId::Grip))
     }
 
