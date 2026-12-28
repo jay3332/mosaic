@@ -243,7 +243,7 @@ impl Audit<'_> {
                 let _ = write!(out, "\n> Before the last change: {text}\n\n{ANSWER}\n");
             }
             Reply::Unclear(why) => {
-                let _ = write!(out, "{ANSWER} {}\n", asked.written);
+                let _ = writeln!(out, "{ANSWER} {}", asked.written);
                 let _ = write!(out, "\n<!-- {why} -->\n");
             }
             Reply::Yes { .. } | Reply::No { .. } => {

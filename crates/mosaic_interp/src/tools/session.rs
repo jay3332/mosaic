@@ -684,7 +684,19 @@ impl Session {
 
     /// What people will have trouble with once nothing moves anymore. With `touch`, controls have to be large enough for fingers.
     pub fn problems(&mut self, touch: bool) -> Vec<Problem> {
-        let look = |scene: &mut Scene| scene.problems(Checks { touch });
+        self.checked(Checks { touch, each: false })
+    }
+
+    /// The same, where each view with a problem comes by itself.
+    pub fn each_problem(&mut self) -> Vec<Problem> {
+        self.checked(Checks {
+            touch: false,
+            each: true,
+        })
+    }
+
+    fn checked(&mut self, checks: Checks) -> Vec<Problem> {
+        let look = |scene: &mut Scene| scene.problems(checks);
         self.runtime.at_rest(self.window, look)
     }
 

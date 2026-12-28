@@ -409,7 +409,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     (":hover", &["when", "View.hover"]),
     ("linear-gradient", &["gradient"]),
     ("aspect-ratio", &["View.aspect"]),
-    ("visibility", &["if"]),
+    ("visibility", &["if", "window"]),
     ("outline", &["Tree", "View.focus_ring"]),
     ("rem", &["px"]),
 ];
