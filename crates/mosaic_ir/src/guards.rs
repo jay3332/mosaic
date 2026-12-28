@@ -174,7 +174,7 @@ fn known(cond: &StyleCond, holds: bool) -> Option<Code> {
 
 fn every(parts: &[StyleCond], holds: bool) -> Option<Code> {
     let known = parts.iter().map(|part| known(part, holds));
-    known.fold(None, |so_far, part| both(so_far, part))
+    known.fold(None, both)
 }
 
 fn both(a: Option<Code>, b: Option<Code>) -> Option<Code> {

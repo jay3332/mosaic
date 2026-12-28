@@ -129,7 +129,6 @@ impl<'p> Gen<'p> {
             let owner = Some(self.owner());
             return self.function(id, &slots, owner).into();
         }
-        let outlives = self.body.uses.as_ref().is_none_or(|uses| uses.outlives(e));
         if captures.is_empty() {
             if !needs_owner && matches!(func.body, FuncBody::Expr(_)) {
                 return match outlives && self.reads_changing(id) {
