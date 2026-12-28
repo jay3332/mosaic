@@ -27,7 +27,7 @@ pub(super) use kept::Step;
 
 #[derive(Default)]
 pub(super) struct Carrying {
-    /// The views for which [`Scene::set_drops`] was called.
+    /// The views that take something, by what [`Scene::set_drops`] was told last.
     takers: Vec<NodeId>,
     /// What is picked up as soon as the tree is up to date.
     wanted: Option<Wanted>,
@@ -198,8 +198,12 @@ impl Scene {
         let Some(ix) = self.nodes.find(node) else {
             return;
         };
-        if self.nodes[ix].takes().is_empty() {
-            self.input.carrying.takers.push(node);
+        // Each view that takes something is there once.
+        let takers = &mut self.input.carrying.takers;
+        match (self.nodes[ix].takes().is_empty(), drops.is_empty()) {
+            (true, false) => takers.push(node),
+            (false, true) => takers.retain(|&other| other != node),
+            _ => {}
         }
         self.nodes[ix].own().carry.get_or_insert_default().drops = drops.into();
         places_moved(self);

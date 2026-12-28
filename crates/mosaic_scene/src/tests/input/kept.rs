@@ -10,7 +10,8 @@ use mosaic_abi::{EventId, Interaction, NodeKind, PropId};
 use super::super::{Spec, block, column, row, view};
 use super::{Stage, yes};
 use crate::{
-    AssistAction, EventData, Input, Key, Modifiers, NamedKey, NodeId, PointerAction, Scene, Value,
+    AssistAction, EventData, Input, Key, Modifiers, NamedKey, NodeId, PointerAction, Scene, Takes,
+    Value,
 };
 
 const RED: u32 = 0xff00_00ff;
@@ -142,6 +143,33 @@ fn tab_goes_to_other_targets() {
     stage.key(NamedKey::Space);
     assert_eq!(stage.log(), ["f drop d before h"]);
     rest(&mut stage);
+}
+
+#[test]
+fn a_view_that_takes_something_again_is_one_target() {
+    let mut stage = board();
+    let list = stage.node("b");
+    let takes = Takes {
+        what: TASK,
+        before: TASK,
+        is_asked: true,
+    };
+    for drops in [vec![], vec![], vec![takes], vec![], vec![takes]] {
+        stage.scene.set_drops(list, drops);
+    }
+    stage.check();
+    assist(&mut stage, "c", AssistAction::Move);
+    stage.key(NamedKey::Tab);
+    assert_eq!(state(&stage).1, "f");
+    stage.key(NamedKey::Tab);
+    assert_eq!(state(&stage).1, "b");
+    // One that takes nothing any more is none.
+    stage.scene.set_drops(list, Vec::new());
+    stage.check();
+    stage.key(NamedKey::Tab);
+    assert_eq!(state(&stage).1, "f");
+    stage.key(NamedKey::Tab);
+    assert_eq!(state(&stage).1, "f");
 }
 
 /// `a` has `b` with the grip `c`, and `d`.
