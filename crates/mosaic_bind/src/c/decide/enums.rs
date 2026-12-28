@@ -182,7 +182,7 @@ fn case_names(names: &[&str]) -> Vec<String> {
     let ends = first.char_indices().filter(|(_, c)| *c == '_');
     let start = (ends.map(|(i, _)| i + 1))
         .filter(|end| same(end) && names.iter().all(|name| name.len() > *end))
-        .last()
+        .next_back()
         .unwrap_or(0);
     let word = first[..start].trim_end_matches('_');
     let word = word.rsplit('_').next().unwrap_or_default();
