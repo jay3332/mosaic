@@ -1274,3 +1274,30 @@ component Page {
 >> type.mismatch 8:37 `"$count"`: this is a `string`, and a `Corners` is expected
 >>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
 >> type.mismatch 8:54 `"wide"`: this is a `string`, and an `Extent` is expected
+
+## how far a view is moved
+component A {
+  state near = false
+  property by: Offset = -50%
+  Column {
+    Box(size: 10px, offset_x: 50%, offset_y: -8px)
+    Box(size: 10px, offset_x: Offset(-8px, 100%), offset_y: Offset(part: -100%), on click => near = !near)
+    Box(size: 10px, offset_x: if near { 0px } else { 100% }, offset_y: 2 * 4px + space.sm)
+    Box(size: 10px, offset_x: by, offset_y: by.length, when near { set offset_x = 4px })
+    Box(size: 10px, enter: Transition(offset_y: 100%), exit: Transition(offset_x: Offset(8px, 50%)))
+  }
+}
+
+## what isn't a distance
+component A {
+  Column {
+    Box(size: 10px, offset_x: "-50%", offset_y: "calc(100% - 8px)")
+    Box(size: 10px, offset_x: 8)
+  }
+}
+>> type.mismatch 3:31 `"-50%"`: this is a `string`, and an `Offset` is expected
+>>   fix (likely): write `-50%`: 3:31 `"-50%"` -> `-50%`
+>> type.mismatch 3:49 `"calc(100% - 8px)"`: this is a `string`, and an `Offset` is expected
+>>   note: `Offset(-8px, 100%)` adds a length and a part of the view's own size
+>> type.mismatch 4:31 `8`: this is an `int`, and an `Offset` is expected
+>>   fix (likely): give it the unit `px`: 4:32 `` -> `px`

@@ -18,8 +18,10 @@ pub enum Format {
     SignedPx,
     /// A length that is unset if it isn't a number.
     Limit,
-    /// A part as a percentage.
+    /// A part as a percentage that isn't negative.
     Percent,
+    /// A percentage that can be.
+    SignedPercent,
     /// A number that isn't negative.
     Number,
     /// A number that can be.
@@ -69,6 +71,7 @@ impl Format {
     pub(crate) fn unset(&self) -> &'static str {
         match self {
             Self::Px | Self::SignedPx => "0px",
+            Self::SignedPercent => "0%",
             // `fit` and the styles of borders begin with the first word, and in browsers with another one.
             Self::Word([first @ ("cover" | "solid"), ..]) => first,
             _ => "initial",
@@ -161,6 +164,7 @@ impl Reading {
                 px(positive(float(e)))
             }
             Format::Percent => percent(positive(float(e))),
+            Format::SignedPercent => percent(float(e)),
             Format::Number => number(positive(float(e))),
             Format::SignedNumber => number(float(e)),
             Format::Count => int(e).clamp(1, 1000).to_string(),
@@ -209,6 +213,7 @@ impl Reading {
             Format::Limit => call("limitText", ""),
             Format::SignedPx => format!("{v}+'px'"),
             Format::Percent => call("partText", ""),
+            Format::SignedPercent => format!("{v}*100+'%'"),
             Format::Number => format!("{v}>0?{v}:0"),
             Format::SignedNumber | Format::Whole => v,
             Format::Count => format!("Math.min(Math.max({v},1),1e3)"),

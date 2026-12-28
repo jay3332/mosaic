@@ -138,6 +138,7 @@ fn structs_are_the_same_in_c() {
         opacity
     );
     same!(out, abi::Opt<abi::Motions>, "mos_opt_motions", value, has);
+    same!(out, abi::Offset, "mos_offset", length, part);
     same!(
         out,
         abi::Transition,

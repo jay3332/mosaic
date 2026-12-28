@@ -155,13 +155,11 @@ impl<'a> Geometry<'a> {
         let node = &self.nodes[ix];
         let old = self.old(ix, when);
         let look = self.look(ix, when);
+        let extra = node.own.as_ref().and_then(|_| self.extra(ix, when));
+        let way = if node.is_rtl() { -1.0 } else { 1.0 };
         let mut pose = Pose {
             offset: Point {
-                x: if node.is_rtl() {
-                    -look.offset.x
-                } else {
-                    look.offset.x
-                },
+                x: look.offset.x * way,
                 y: look.offset.y,
             },
             scale: look.scale,
@@ -173,9 +171,22 @@ impl<'a> Geometry<'a> {
             pose.offset.x += by.x;
             pose.offset.y += by.y;
         };
+        let by = extra.map_or(Point::default(), |extra| extra.offset_part);
+        let part = Point {
+            x: look.offset_part.x * way + by.x,
+            y: look.offset_part.y + by.y,
+        };
+        if part != Point::default() {
+            let rect = self.rect(ix, when);
+            let of = |part: f32, size: f32| (part * size).clamp(-1e30, 1e30);
+            shift(Point {
+                x: of(part.x, rect.width),
+                y: of(part.y, rect.height),
+            });
+        }
         if let Some(own) = &node.own {
             shift(old.map_or(own.stuck, |old| old.stuck));
-            if let Some(extra) = self.extra(ix, when) {
+            if let Some(extra) = extra {
                 shift(extra.offset);
                 pose.scale *= extra.scale;
                 pose.rotate += extra.rotate;

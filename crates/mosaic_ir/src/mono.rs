@@ -19,6 +19,7 @@
 
 mod binary;
 mod hash;
+mod plain;
 mod rewrite;
 mod target;
 mod traits;
@@ -108,6 +109,7 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
         target::settle(&mut program, target, options.tests);
     }
     contexts_of_app(&mut program);
+    plain::leave_out(&mut program);
     let mut m = Mono::new(program, options);
     m.roots();
     m.work();

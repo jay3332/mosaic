@@ -90,7 +90,7 @@ What is in one place on a phone and in another on a desktop is decided once, in 
 
 ## On top of things
 
-- A badge on a picture: `Box { Image(…); Badge("New", align_self: .top_end, offset_x: -8px, offset_y: 8px) }`.
+- A badge on a picture: `Box { Image(…); Badge("New", align_self: .top_end, offset_x: -8px, offset_y: 8px) }`. `%` in an offset is of the view's own size (`width: 50%` is of the parent): `offset_x: -50%` centers it on a point, `Offset(-8px, 100%)` is both together.
 - Menus, tooltips, popovers: **inside** the view they belong to, behind an `if`: `Button(on click => open = true) { "More"; if open { Menu(on close => open = false) { … } } }`.
 - Dialogs and sheets: anywhere, behind an `if`. Never build one from `Box` and `z`.
 - `sticky: .top` keeps a heading visible inside its `Scroll`. It needs a `background` and `z: 1`, or what goes by shows. In a `Row(align: .start)`, a column that stays beside a long one needs `height: .hug`.

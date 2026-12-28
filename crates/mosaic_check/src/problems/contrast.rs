@@ -19,12 +19,14 @@ const SIZE: usize = 1;
 const WEIGHT: usize = 3;
 
 /// What changes how a view looks, or where it is.
-const CHANGES: [PropId; 9] = [
+const CHANGES: [PropId; 11] = [
     PropId::Opacity,
     PropId::Blend,
     PropId::Blur,
     PropId::OffsetX,
     PropId::OffsetY,
+    PropId::OffsetXPart,
+    PropId::OffsetYPart,
     PropId::Scale,
     PropId::Rotate,
     PropId::Theme,

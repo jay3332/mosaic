@@ -94,10 +94,7 @@ impl<'p> Fun<'_, 'p> {
             PlaceRoot::Cell(_) => self.root(place.root).1,
         };
         for step in &place.path {
-            ty = match step {
-                PlaceStep::Field(field) => self.field_ty(ty, *field),
-                PlaceStep::Index(_) | PlaceStep::Key(_) => self.item_ty(ty),
-            };
+            ty = self.ty_behind(ty, step);
         }
         if self.cx.layouts.is_held(ty) {
             ty
@@ -172,6 +169,14 @@ impl<'p> Fun<'_, 'p> {
         }
     }
 
+    /// The type of what a step leads to.
+    pub(super) fn ty_behind(&self, ty: TyId, step: &PlaceStep) -> TyId {
+        match step {
+            PlaceStep::Field(field) => self.field_ty(ty, *field),
+            PlaceStep::Index(_) | PlaceStep::Key(_) => self.item_ty(ty),
+        }
+    }
+
     /// The type of a part.
     pub(crate) fn part_ty(&self, ty: TyId, step: &Step) -> TyId {
         match step {
@@ -212,7 +217,7 @@ impl<'p> Fun<'_, 'p> {
                 Step::Field(i) => place = member(&place, &self.member_name(ty, *i)),
                 Step::Index(index, e) if self.cx.layouts.is_held(ty) => {
                     let at = (!self.cx.proofs.is_index_safe(e)).then(|| self.cx.at(e.span));
-                    let (item, item_fx) = self.held_item(ty, &place, &index.text, at);
+                    let (item, item_fx) = self.held_item(ty, &place, &index.text, at, e);
                     place = item;
                     fx = fx.and(item_fx);
                 }

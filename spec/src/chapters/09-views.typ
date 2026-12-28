@@ -267,6 +267,7 @@ The value shown at progress $p$ between $a$ and $b$ is:
   [numbers, lengths, angles], [$a + (b - a) p$, then limited to what the property allows, such as 0 to 1 for `opacity`],
   [colors], [each of red, green and blue, as stored in the color and multiplied by the opacity, and the opacity, like numbers],
   [`Insets`, `Corners`, `Border`], [part by part: lengths and colors as above, and the style of a line at once],
+  [`Offset`], [the length and the part each like a number, so from `8px` to `100%` nothing jumps],
   [`Paint`], [part by part, if both have the same case and the same number of stops or layers; otherwise $b$ at once],
   [`Shadow`], [layer by layer. A missing layer counts as one with only zeros and a transparent color. If `inset` differs, $b$ at once],
   [`Extent`], [of the same case, like numbers. Otherwise from the size that the view had to the size it gets, in `px`],
@@ -323,7 +324,7 @@ component Knob {
 
 === Views that come and go <views-motion-enter>
 
-A `Transition` describes a look: `opacity` and `scale` are multiplied with the view's own, `offset_x`, `offset_y` and `rotate` are added.
+A `Transition` describes a look: `opacity` and `scale` are multiplied with the view's own, `offset_x`, `offset_y` and `rotate` are added. A part in `offset_x` or `offset_y` is one of the size that the view has at the moment (#sec("layout-extents")): `offset_y: 100%` is just below its place, however high it is.
 
 *`enter`* goes from the look of the transition to the view's normal look, when the view is made. It runs only if one of these holds:
 
@@ -359,12 +360,12 @@ component Tasks {
 }
 ```]
 
-#example[What is archived goes to the right, and what is deleted to the left. `goes` is set in the same handler that removes the item.
+#example[What is archived leaves to the right by the whole width of its row, and what is deleted to the left. `goes` is set in the same handler that removes the item.
 ```mosaic
 component Inbox {
   state mails = ["one", "two"]
-  state goes = 0px
-  func remove(mail: string, to: px) {
+  state goes: Offset = 0px
+  func remove(mail: string, to: Offset) {
     goes = to
     mails = mails.filter(m => m != mail)
   }
@@ -372,8 +373,8 @@ component Inbox {
     for mail in mails key mail {
       Row(exit: Transition(offset_x: goes)) {
         mail
-        Button(on click => remove(mail, 300px)) { "Archive" }
-        Button(on click => remove(mail, -300px)) { "Delete" }
+        Button(on click => remove(mail, 100%)) { "Archive" }
+        Button(on click => remove(mail, -100%)) { "Delete" }
       }
     }
   }

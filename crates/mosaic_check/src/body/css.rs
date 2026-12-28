@@ -11,6 +11,8 @@ const GRADIENT: &str =
 const PICTURE: &str = "a picture is a view of its own, and the first view in a `Box` is behind the others: `Box { Image(…); Text(…) }`";
 const HSL: &str = "`oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue";
 const CALC: &str = "lengths are calculated like numbers, as in `self.width - 10px`, and `.fill` takes the space that is left";
+/// An offset is the one length where both are added.
+const SUM: &str = "`Offset(-8px, 100%)` adds a length and a part of the view's own size";
 const VARIABLES: &str =
     "the variables of a page are the tokens of a theme here, such as `color.accent` and `space.md`";
 const REM: &str = "lengths are in `px`, and `1rem` of a web page is `16px`; text sizes come from the tokens in `font`";
@@ -170,6 +172,18 @@ fn read(text: &str, target: &str) -> Option<Css> {
             ([a, b, c, d], "Corners") => Css::write(Likely, format!("Corners({a}, {b}, {c}, {d})")),
             _ => None,
         },
+        "Offset" if text.starts_with("calc(") => Css::note(SUM),
+        "Offset" => {
+            let (sign, size) = match text.strip_prefix('-') {
+                Some(size) => ("-", size),
+                None => ("", text),
+            };
+            let new = match size.strip_suffix('%') {
+                Some(part) => number(part).map(|_| size.to_owned()),
+                None => length(size).map(|(_, new)| new),
+            };
+            Css::write(Likely, format!("{sign}{}", new?))
+        }
         "Extent" | "px" => {
             if text.starts_with("calc(") {
                 return Css::note(CALC);
@@ -314,6 +328,7 @@ mod tests {
             ("Corners", "0", "0px"),
             ("Corners", "1px 2px 0 4px", "Corners(1px, 2px, 0px, 4px)"),
             ("Extent", "1.5rem", "24px"),
+            ("Offset", "-50%", "-50%"),
             ("px", "12", "12px"),
             ("Ratio", "0.07", "7%"),
             (
@@ -337,6 +352,7 @@ mod tests {
             assert_eq!(read(text, target), None, "{text}");
         }
         assert_eq!(read("calc(100% - 1px)", "Extent"), Css::note(CALC));
+        assert_eq!(read("calc(100% - 1px)", "Offset"), Css::note(SUM));
         assert_eq!(read("100vh", "Extent"), Css::note(WINDOW));
         assert_eq!(read("url(a.png)", "Paint"), Css::note(PICTURE));
     }

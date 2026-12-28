@@ -40,7 +40,8 @@ function compare({ less, isMirrored }) {
   all.forEach(el => getComputedStyle(el).animationName);
   all.forEach(el => { el.style.animation = ''; });
   all.forEach((el, i) => {
-    const [own, far, [kind, numbers], delay, repeats, isEnter, script] = views[i];
+    const [own, plain, [kind, numbers], delay, repeats, isEnter, share, script] = views[i];
+    const far = [plain[0], plain[1] + share[0] * 20, plain[2] + share[1] * 40, plain[3], plain[4]];
     const wait = numbers.at(-1) + delay;
     let length = lengthOf(kind, numbers), [animation] = el.getAnimations();
     if (script) {

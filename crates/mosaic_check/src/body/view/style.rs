@@ -165,6 +165,15 @@ impl<'a> Body<'_, 'a> {
                     out.0[0].push(Attr { prop, value });
                 }
             }
+            "offset_x" | "offset_y" => {
+                let (length, share) = match name.as_str() {
+                    "offset_x" => (P::OffsetX, P::OffsetXPart),
+                    _ => (P::OffsetY, P::OffsetYPart),
+                };
+                set(1, length, px(0));
+                // Also if it is 0, so that a rule with a length alone ends the part that was there before.
+                set(1, share, part(whole, 1, TypeTable::RATIO));
+            }
             "column_span" => {
                 let value = self.column_span(value);
                 out.0[1].push(Attr {

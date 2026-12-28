@@ -127,6 +127,8 @@ static const struct {
     {"loop", KIND_LOOP},
     {"stagger", KIND_F32},
     {"shared_at", KIND_I32},
+    {"offset_x_part", KIND_F32},
+    {"offset_y_part", KIND_F32},
     {"scroll_goal", KIND_ENUM},
     {"scroll_x", KIND_F32},
     {"scroll_y", KIND_F32},

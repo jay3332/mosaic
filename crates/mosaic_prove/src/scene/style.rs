@@ -383,6 +383,8 @@ impl Machine<'_> {
             offset_x: self.number_of(s, P::OffsetX, Term::zero()),
             clip: self.flag(s, P::Clip),
             offset_y: self.number_of(s, P::OffsetY, Term::zero()),
+            offset_x_part: self.number_of(s, P::OffsetXPart, Term::zero()),
+            offset_y_part: self.number_of(s, P::OffsetYPart, Term::zero()),
             rtl: self.direction_of(s),
             ..Style::default()
         };

@@ -83,6 +83,8 @@ Row {
 Where a view is, beside others or in a cell, goes by the direction of its parent. By its own go its padding, its border, its corners, its `offset_x` and what is in it. Texts, pictures, the angles of gradients and what a `draw` paints aren't mirrored. An `Icon` is if its data says `mirrored: true`, as those of `.arrow_forward`, `.send` and `.undo` do, and its `mirror` isn't `false`: then it is painted the other way round in its place, together with its `rotate`: turned first, and mirrored then, so that a `.chevron_forward` with `rotate: 90deg` points down in both directions. An icon of the standard library whose name has `left` or `right` in it shows that side everywhere. Those for the way along a line are `arrow_back`, `arrow_forward`, `chevron_back` and `chevron_forward`.
 `offset_x`, `offset_y`, `scale` and `rotate` change where a view and its contents are painted and hit, and no box.
 
+*Offsets.* `offset_x` and `offset_y` take an `Offset(`$l, p$`)`: a length $l$ and a part $p$ of the view's *own* box, with its padding and border and before `scale` and `rotate`. A box with the width $w$ and the height $h$ is moved by $l_x + p_x w$ toward its end and by $l_y + p_y h$ down. So `offset_x: -50%` puts the middle of a view where its start would be, however wide it is, while `width: 50%` is a part of the parent. When the box changes its size, the view moves with it. A rule that sets `offset_x: 4px` replaces both, the length and the part.
+
 *Percentages.* A width in `%` counts as the content's while the parent that hugs finds its own size, and is then a part of the result. For heights, #sec("layout-row-heights") says when a percentage is used.
 
 == Intrinsic sizes <layout-intrinsic>

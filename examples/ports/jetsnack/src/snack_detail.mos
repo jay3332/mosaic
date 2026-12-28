@@ -166,8 +166,8 @@ component CartBottomBar {
     align_self: .bottom,
     width: .fill,
     background: color.surface,
-    enter: Transition(opacity: 0%, offset_y: 57px, motion: ease_out(300ms), delay: 300ms, with_parent: true),
-    exit: Transition(opacity: 0%, offset_y: 57px, motion: ease_out(50ms), with_parent: true),
+    enter: Transition(opacity: 0%, offset_y: 100%, motion: ease_out(300ms), delay: 300ms, with_parent: true),
+    exit: Transition(opacity: 0%, offset_y: 100%, motion: ease_out(50ms), with_parent: true),
   ) {
     Divider()
     Row(min_height: 56px, pad_x: space.xl, gap: space.lg) {

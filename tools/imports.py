@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SMALL = {**os.environ, "MOSAIC_PRELUDE": "small"}
 # What the titles of the fixes begin with that are about the library.
-WANTED = re.compile(r"import .*`std\.|import it from `std\.|import `Document`|use `Document`|write `theme \w+: Base`|write `(?!self\.)\w+\.\w+`")
+WANTED = re.compile(r"import .*`std\.|import it from `std\.|import `Document`|use `Document`|write `theme \w+: Base`|write `\w+\.\w+`")
 IMPORT = re.compile(r"(\s*)import (std\.\w+)(?:\.\{(.*)\})?(\s*)", re.S)
 ITEM = re.compile(
     r"^\s*(export )?(app|component|const|context|draw|enum|explore|extend|func|gesture|import|kernel|layout|service|struct|template|test|theme"
@@ -176,6 +176,9 @@ def wanted(diagnostics, options):
     for diagnostic in diagnostics:
         for fix in diagnostic.get("fixes", []):
             if not fix["certain"] or not WANTED.match(fix["title"]):
+                continue
+            # `json.` in front of a name, and nothing like `self.` or `T.Item`.
+            if re.match(r"write `\w+\.", fix["title"]) and not all(re.fullmatch(r"(?!self\b)[a-z]\w*\.", edit["text"]) for edit in fix["edits"]):
                 continue
             for edit in fix["edits"]:
                 path = Path(edit["file"]).resolve()

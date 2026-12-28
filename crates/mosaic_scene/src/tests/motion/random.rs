@@ -9,13 +9,15 @@ use crate::test_util::Random;
 use crate::{Motion, NodeId, Point, Scene, Shown, System, Transition, Value};
 
 /// Properties that change, with the number of their slot.
-const SLOTS: [PropId; 14] = [
+const SLOTS: [PropId; 16] = [
     PropId::Width,
     PropId::Height,
     PropId::Background,
     PropId::Opacity,
     PropId::OffsetX,
     PropId::OffsetY,
+    PropId::OffsetXPart,
+    PropId::OffsetYPart,
     PropId::Scale,
     PropId::PadTop,
     PropId::PadStart,
@@ -106,6 +108,7 @@ fn some_value(r: &mut Random, prop: PropId) -> Value {
         PropId::Opacity => Value::F32(pick(r, &[0.0, 0.25, 0.5, 1.0])),
         PropId::Scale => Value::F32(pick(r, &[1.0, 1.0, 1.5])),
         PropId::OffsetX | PropId::OffsetY => Value::F32(r.below(40) as f32 - 20.0),
+        PropId::OffsetXPart | PropId::OffsetYPart => Value::F32(pick(r, &[0.0, 0.0, 0.5, -1.0])),
         PropId::Animate => Value::Motions(some_motions(r, some_motion).into()),
         PropId::Text => super::super::string(pick(r, &["Some words", "x", "Other and more words"])),
         _ => Value::F32(r.below(12) as f32),

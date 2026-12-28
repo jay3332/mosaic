@@ -10,7 +10,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | partly: guards and `k.types`; the order is missing | 1 | medium |
 | [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | built | 1 | small |
 | [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | built | 1 | small |
-| [4](#4-offsets-in-parts-of-the-parent) | `offset_x: 50%` | not built, and larger than it looks | 1 | medium |
+| [4](#4-offsets-in-parts-of-the-view) | `offset_x: 50%` | written, not compiled yet | 1 | medium |
 | [5](#5-the-date-of-today) | `clock.today` | built | 1 | small |
 | [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | built, but for one message | 1 | small |
 | [7](#7-a-key-for-one-view) | `key room.id { … }` | built | 1 | small |
@@ -139,34 +139,39 @@ Progress(label: "Steps done", value: .of(task.finished, task.steps.count))
 
 **Rejected.** `int / int` gives a `float`: then every index needs a conversion. A warning: there is no program in which the silent conversion is meant.
 
-## 4 Offsets in parts of the parent
+## 4 Offsets in parts of the view
 
-*Not built.* The type and its conversions are small, but the part is of a length that only the layout knows, so all that reads an offset today without asking the layout has to learn it: painting, hit testing, `Found.bounds`, `animate` and `enter` in the scene, the boxes of the prover, and the styles in JavaScript, where `sticky`, the children of a `layout` and views with a gradient that covers use `position` themselves. Each of these can only be tried in a browser and with pictures. Until then `offset_x: self.width * Ratio.of(1, 3)` in the parent does it, after the first layout.
-
-**What for.** Events side by side in a calendar, pins on a picture, a playhead. Today they read `self.width`, are made after the first layout, and code runs whenever the window changes.
+`50%` is a part of the view's *own* size here, and not of its parent, as an earlier version of this section had it. That is what a sheet that comes in from an edge, a drawer and a label over a point need, above all in `enter` and `exit`, and the reason why `offset_y: 420px` stands in programs today. For events side by side in a calendar, which wanted parts of the parent, `width` in `fr` or `%` within a `Row` does it, or `self.width * Ratio.of(1, 3)`.
 
 ```mosaic
-for placed in arranged(events) key placed.event.id {
-  EventBox(
-    event: placed.event,
-    offset_x: Ratio.of(placed.lane, placed.lanes),
-    width: Ratio.of(1, placed.lanes),
-    offset_y: height_of(placed.event.start),
-    height: height_of(placed.event.length),
-  )
-}
+Column(enter: Transition(offset_y: 100%), exit: Transition(offset_y: 100%)) { … }
+Text("Vienna", offset_x: -50%, offset_y: Offset(-8px, -100%))
 ```
 
-- `offset_x` and `offset_y` have the type `Distance`, `enum Distance { case length(px), case part(Ratio) }`, with the conversions `px | Ratio → Distance`.
-- `offset_x: p` moves by the length that `width: p` would give without limits, and `offset_y: p` by that of `height: p`. Where `height: p` counts as `.auto`, because the height of the parent follows from its content, it moves by 0px.
-- It moves as `px` do: no box of another view changes, and `+` is toward the end, so it is mirrored from right to left. With `animate`, a change between `px` and `%` moves gradually.
-- `Transition` keeps `px`. In a terminal the edge is rounded when painted.
-- **Targets.** Two properties are appended, `offset_x_part` and `offset_y_part`; the scene adds both. So nothing that exists changes its form, and a change from one to the other needs no conversion. CSS: `px` stay `translate`, a part is `position: relative; inset-inline-start: 33%` and `top` (tried in Chromium and WebKitGTK). In a parent whose height follows from its content, WebKit gives 0 and Chromium a part: there the compiler leaves `top` out.
-- **For specs.** Chapter 11 says that no box changes, and the prover adds the offset. New in chapter 16: "`left`, `right`, `top` and `bottom` contain `offset_x` and `offset_y` of the view and of everything around it, but not scale, rotation and motion."
-- **Messages.** `layout.offset_sticky` (error): `%` together with `sticky`. "Put the view into a `Box` that sticks." `layout.measured` (warning): `self.width * a / b` in `offset_x` or `width` of a child of the root view; the fix is `Ratio.of(a, b)`.
-- **Tests.** `Found.bounds` has the offset in it.
+**Decisions**
 
-**Rejected.** `x:` and `y:` for children of a `Box`, or a new container: two ways to do what an offset does. Parts of the view itself, as `translate` in CSS: everywhere else in Mosaic `%` is of the parent.
+- *The type.* `struct Offset { length: px = 0px, part: Ratio = 0% }`, with the conversions `px → Offset` and `Ratio → Offset`. `width: 50%` has an enum, because a size is one or the other. An offset is a sum: a layout works with one kind of size after the other, but everything that moves a view is added up already (its own offset, `enter`, `sticky`, a movement to another place). So the sum isn't an addition for the sake of `Offset(-8px, -100%)`. It is what stands between `12px` and `100%`, and an enum would have no value for that.
+- *Its own size* is that of its box after layout, with padding and border, without `scale` and `rotate`: what `self.width` and `self.height` are for a component. So `100%` is exactly out of the place where it was, whatever is in the view. It is taken anew in each frame: when the view grows, it stays 100% away.
+- *From px to %.* `length` and `part` move each by itself, with the same motion. A spring keeps the speed of both when it turns back, since a sum of two springs with the same weight is one. Nothing has to be measured for it, as it has to for `width`.
+- *From right to left* both parts of `offset_x` are mirrored.
+- *`Transition`* takes the same type in `offset_x` and `offset_y`.
+- *No `+` for `px` and `%`.* `100% - 8px` would need a type for each sum of units. `Offset(-8px, 100%)` says it.
+- *Layout* doesn't change. No box moves, and an offset still makes no room.
+
+**Places**
+
+| Where | What |
+|---|---|
+| `std/core/style.mos`, `std/ui/views.mos` | `Offset`, `Transition`, the two properties of `View` |
+| `mosaic_abi` | `offset_x_part`, `offset_y_part` at the end of the properties: numbers that are painted and move with `place` |
+| Checker | the two conversions; `offset_x` stands for two properties, as `pad` does for four. A program without any part has none of the new ones afterwards, so its code stays as it is |
+| Scene | `Look` has both; `Geometry::pose` adds them up. Painting, hits, places for assistive technology, damage and `Found` all ask there. `enter` and `exit` have two numbers more on their way, and a view that moves forever reaches further |
+| Interpreter, `mosaic_rt`, C | only `Transition` has another form: `mos_offset` in place of a `double` |
+| JavaScript | `translate: 50%`, or `calc(8px + 50%)`, in styles, key frames and `transitionOf`. `%` of `translate` is of the box of the element, which is the same |
+| Prover | the size of the node times the part is added to its place, in the window and for layers |
+| Terminal | nothing: the scene rounds the sum |
+
+**Rejected.** Parts of the parent (see above). `x:` and `y:` for children of a `Box`, or a new container: two ways to do what an offset does. An enum like that of `width`: there is nothing between two of its cases.
 
 ## 5 The date of today
 

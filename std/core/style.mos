@@ -32,6 +32,14 @@ export struct Insets {
   static func xy(x: px, y: px) -> Insets = Insets(top: y, end: x, bottom: y, start: x)
 }
 
+/// How far a view is moved: a length, a part of its own size, or both together. Where one is expected, `8px` and
+/// `-50%` are enough.
+export struct Offset {
+  length: px = 0px
+  /// A part of the view's own width in `offset_x`, and of its height in `offset_y`. `100%` is just beside where it was.
+  part: Ratio = 0%
+}
+
 /// Corner radii. The start is on the left where one writes from left to right, and the end opposite.
 export struct Corners {
   top_start: px = 0px
@@ -375,10 +383,10 @@ export enum Repeat {
 export struct Transition {
   /// How visible it is, as a part of the view's own `opacity`.
   opacity: Ratio = 100%
-  /// How far toward the end it is moved, or toward the start with less than `0px`.
-  offset_x: px = 0px
-  /// How far down it is moved, or up with less than `0px`.
-  offset_y: px = 0px
+  /// How far toward the end it is moved, or toward the start with less than `0px`. `100%` is its own width.
+  offset_x: Offset = 0px
+  /// How far down it is moved, or up with less than `0px`. `100%` is its own height.
+  offset_y: Offset = 0px
   /// How large it is painted, `1.0` being its normal size.
   scale: float = 1.0
   /// How far it is turned, clockwise.

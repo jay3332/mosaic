@@ -439,6 +439,10 @@ props! {
     Stagger = "stagger": F32, Meaning;
     /// The place in the program of a `shared` name with nothing worked out in it, 0 for any other. Compilers set it.
     SharedAt = "shared_at": I32, Meaning;
+    /// A part of the view's own width that is added to `OffsetX`: 1 moves it by all of it.
+    OffsetXPart = "offset_x_part": F32, Paint, animatable;
+    /// A part of the view's own height that is added to `OffsetY`.
+    OffsetYPart = "offset_y_part": F32, Paint, animatable;
     /// What the `position` of a scroll is about: a [`ScrollGoal`]. Unset, the program leaves the place to others.
     ScrollGoal = "scroll_goal": Enum, Meaning;
     /// How far that is from the start side.
@@ -455,7 +459,12 @@ impl PropId {
     /// The part of a view that it belongs to, if [`PropId::animatable`].
     pub const fn part(self) -> Option<Part> {
         Some(match self {
-            Self::OffsetX | Self::OffsetY | Self::Scale | Self::Rotate => Part::Place,
+            Self::OffsetX
+            | Self::OffsetY
+            | Self::OffsetXPart
+            | Self::OffsetYPart
+            | Self::Scale
+            | Self::Rotate => Part::Place,
             Self::Width
             | Self::Height
             | Self::MinWidth
@@ -1123,10 +1132,18 @@ mod tests {
     /// They are in programs that are built already.
     #[test]
     fn numbers_stay() {
-        let new = [PropId::Loop, PropId::Stagger, PropId::SharedAt];
-        assert_eq!(new.map(|prop| prop as u8 - PropId::Mirror as u8), [7, 8, 9]);
+        let new = [
+            PropId::Loop,
+            PropId::Stagger,
+            PropId::SharedAt,
+            PropId::OffsetXPart,
+            PropId::OffsetYPart,
+        ];
+        let after = new.map(|prop| prop as u8 - PropId::Mirror as u8);
+        assert_eq!(after, [7, 8, 9, 10, 11]);
         let scroll = [PropId::ScrollGoal, PropId::ScrollAlign];
-        assert_eq!(scroll.map(|p| p as u8 - PropId::SharedAt as u8), [1, 5]);
+        let after = scroll.map(|prop| prop as u8 - PropId::OffsetYPart as u8);
+        assert_eq!(after, [1, 5]);
         let cues = [Cue::Alone, Cue::WithParent, Cue::InSight, Cue::ByScroll];
         assert_eq!(cues.map(|cue| cue as u8), [0, 1, 2, 3]);
     }

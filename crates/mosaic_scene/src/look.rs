@@ -61,6 +61,8 @@ pub(crate) struct Look {
     pub rotate: f32,
     /// Toward the end, and down.
     pub offset: Point,
+    /// The same as parts of its own width and height, which are added.
+    pub offset_part: Point,
     pub z: i32,
     pub border_styles: [LineStyle; 4],
     pub origin: Align,
@@ -81,6 +83,7 @@ impl Default for Look {
             scale: 1.0,
             rotate: 0.0,
             offset: Point::default(),
+            offset_part: Point::default(),
             z: 0,
             border_styles: [LineStyle::Solid; 4],
             origin: Align::Center,
@@ -98,6 +101,7 @@ impl Look {
             || self.scale != new.scale
             || self.rotate != new.rotate
             || self.offset != new.offset
+            || self.offset_part != new.offset_part
             || self.z != new.z
             || self.origin != new.origin
             || self.blend != new.blend
@@ -145,6 +149,8 @@ impl Look {
             P::Rotate => self.rotate = number(),
             P::OffsetX => self.offset.x = number(),
             P::OffsetY => self.offset.y = number(),
+            P::OffsetXPart => self.offset_part.x = number(),
+            P::OffsetYPart => self.offset_part.y = number(),
             P::Z => self.z = whole(value),
             P::TransformOrigin => self.origin = case(Align::from_u8, Align::Center),
             P::Blend => self.blend = self::case(value, Blend::from_u8, Blend::Normal),

@@ -273,6 +273,7 @@ impl Types {
             }
             P::BorderTop | P::BorderEnd | P::BorderBottom | P::BorderStart => length(rng, 0, 4),
             P::OffsetX | P::OffsetY => length(rng, -6, 6),
+            P::OffsetXPart | P::OffsetYPart => float(rng.pick(&[0.0, 0.5, -1.0])),
             P::Opacity => float(rng.pick(&[0.0, 0.25, 0.5, 1.0])),
             P::Blur | P::BackdropBlur => px(rng.pick(&[0.0, 0.0, 2.0])),
             P::Scale => float(rng.pick(&[1.0, 0.9, 1.1])),
@@ -617,6 +618,8 @@ impl Maker<'_> {
             P::TransformOrigin,
             P::OffsetX,
             P::OffsetY,
+            P::OffsetXPart,
+            P::OffsetYPart,
             P::Z,
             P::Color,
             P::Color,

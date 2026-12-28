@@ -667,8 +667,8 @@ export component Sheet {
   computed at: Anchor = edge ?? if window.width < 600px { .window_bottom } else { .window_end }
   computed from_bottom = at is .window_bottom
   computed hidden_at = Transition(
-    offset_x: match at { case window_end => 420px, case window_start => -420px, case _ => 0px },
-    offset_y: if from_bottom { 420px } else { 0px },
+    offset_x: match at { case window_end => 100%, case window_start => -100%, case _ => 0px },
+    offset_y: if from_bottom { 100% } else { 0px },
   )
   Layer(
     role: .dialog,

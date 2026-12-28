@@ -87,6 +87,7 @@ const LIBRARY: &[&str] = &[
     "NamedKey",
     "Names",
     "NumberBase",
+    "Offset",
     "Optimize",
     "Order",
     "Overflow",
