@@ -223,7 +223,6 @@ impl Reader<'_, '_> {
             (Ty::Bool, Json::Bool(value)) => Ok(Value::Bool(*value)),
             (Ty::Int(ty), Json::Number(written)) => whole(*ty, written),
             (Ty::Dim(Dim::Bytes), Json::Number(written)) => whole(IntTy::I64, written),
-            (Ty::Float | Ty::Float32 | Ty::Dim(_), Json::Null) => Ok(Value::Float(f64::NAN)),
             (Ty::Float | Ty::Dim(_), Json::Number(written)) => Ok(Value::Float(float(written)?)),
             (Ty::Float32, Json::Number(written)) => {
                 Ok(Value::Float(f64::from(float(written)? as f32)))
