@@ -38,6 +38,8 @@ pub(crate) struct Tokens<'a> {
     pub through_import: Set<ModuleId>,
     /// The first place in each file with a token that needs `Base`, which the file doesn't import.
     pub without_base: Vec<(ModuleId, Span)>,
+    /// Themes of which it was said already that they have to extend `Base`.
+    not_of_base: Set<ThemeId>,
     pub infos: IndexVec<TokenId, TokenInfo<'a>>,
     /// The one whose value is being checked. It can't be made from itself, so nothing suggests it there.
     pub made: Option<TokenId>,
@@ -207,7 +209,8 @@ impl<'a> Checker<'a> {
         }
         self.modules[module].is_std
             || self.library_theme(PLAIN) == Some(theme)
-            || self.tokens.extended.contains(&(package, theme))
+            // Without the small prelude, themes extend `Base` without saying so. An import of it isn't in vain then.
+            || self.is_strict() && self.tokens.extended.contains(&(package, theme))
             || with_import && self.imports_ui(module)
     }
 
@@ -526,21 +529,22 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Reports that a theme has to extend `Base`. That cures its whole package, which knows all tokens from then on.
+    /// Reports once that a theme has to extend `Base`. That cures its whole package, which knows all tokens from then on.
     pub fn needs_base(&mut self, theme: ThemeId, mut diagnostic: Diagnostic) {
         let own = self.modules[self.themes.infos[theme].module].package;
         let Some(base) = self.base_theme() else {
             return self.report(diagnostic);
         };
-        if !self.tokens.extended.insert((own, base)) {
-            return;
-        }
+        self.tokens.extended.insert((own, base));
         // The one that this one goes back to, which extends nothing by itself.
         let is_own = |id: &ThemeId| {
             let info = &self.themes.infos[*id];
             info.item.is_some() && self.modules[info.module].package == own
         };
         let root = self.theme_chain(theme).take_while(is_own).last();
+        if !self.tokens.not_of_base.insert(root.unwrap_or(theme)) {
+            return;
+        }
         let root = root.and_then(|id| Some((self.themes.infos[id].item?, id)));
         if let Some((item, id)) = root
             && let ItemKind::Theme(ast) = &self.others[item].item.kind
