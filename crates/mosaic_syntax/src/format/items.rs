@@ -222,6 +222,11 @@ impl<'a> Walker<'a> {
         self.space();
         self.any();
         self.generics(&item.generics);
+        if let Some(ty) = &item.number_type {
+            self.tok(T::Colon);
+            self.space();
+            self.ty(ty);
+        }
         self.space();
         let (mut cases, mut members) = (item.cases.iter(), item.members.iter());
         let group = self.open();
@@ -266,6 +271,9 @@ impl<'a> Walker<'a> {
                     w.equals(default);
                 }
             });
+        }
+        if let Some(number) = &case.number {
+            self.equals(number);
         }
     }
 

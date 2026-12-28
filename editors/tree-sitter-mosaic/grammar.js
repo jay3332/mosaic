@@ -229,6 +229,7 @@ export default grammar({
       'enum',
       field('name', $._new_type),
       optional(field('type_parameters', $.type_parameters)),
+      optional(seq(':', field('number_type', $.type))),
       field('body', $.enum_body),
     ),
     enum_body: $ => seq(
@@ -236,7 +237,12 @@ export default grammar({
       lines($, choice($.enum_case, $._type_member), ','),
       '}',
     ),
-    enum_case: $ => seq('case', field('name', $._any_name), optional(field('payload', $.payload))),
+    enum_case: $ => seq(
+      'case',
+      field('name', $._any_name),
+      optional(field('payload', $.payload)),
+      optional($._initializer),
+    ),
     payload: $ => seq('(', commaSep($.payload_part), ')'),
     payload_part: $ => seq(
       optional(seq(field('name', $._lower_name), ':')),

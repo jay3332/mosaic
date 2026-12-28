@@ -81,6 +81,7 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+            self.block_members(block, &ast.made, Some(place.def), place.exported);
             self.block_members(block, &ast.members, Some(place.def), place.exported);
         }
         for module in ids!(self.modules, ModuleId) {

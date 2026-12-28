@@ -123,25 +123,6 @@ impl Parser<'_> {
         payload
     }
 
-    /// `case a = 1`, at `=`.
-    #[cold]
-    pub(in super::super) fn raw_value(&mut self) {
-        let from = self.prev.span.end;
-        let span = self.tok.span;
-        self.bump();
-        self.beside(|p| p.expr_after("`=`"));
-        let edit = self.edit(from, self.prev.span.end, "");
-        self.report(
-            Diagnostic::error(
-                "syntax.case",
-                span,
-                "a case stands for itself and has no other value",
-            )
-            .note("Add a `computed` that matches on `self` to give each case a number or text.")
-            .fix_edits(FixStatus::Likely, "remove the value", vec![edit]),
-        );
-    }
-
     /// A member of a trait that is not a function: `area(): float` or `name: string`, from TypeScript.
     #[cold]
     pub(in super::super) fn trait_member(&mut self, funcs: &mut Vec<Func>, docs: Option<String>) {

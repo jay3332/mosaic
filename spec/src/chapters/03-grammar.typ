@@ -195,10 +195,11 @@ Modifiers may have any order. `const` is one only if `func` and a name follow, w
 Struct      = "struct" <same-line> name Generics? "{"
                 (";" | Annotation* (Field ","? | TypeMember))* "}"
 Field       = Private? name TypeNote Default?
-Enum        = "enum" <same-line> name Generics? "{"
+Enum        = "enum" <same-line> name Generics? TypeNote? "{"
                 (";" | Annotation* (Case ","? | TypeMember))* "}"
 Case        = "case" <same-line> name
                 (<same-line> "(" (Payload ("," Payload)* ","?)? ")")?
+                (<same-line> "=" "-"? number)?
 Payload     = (name ":")? Type Default?
 TypeMember  = Private? (Const | TypeComputed | Func)
 TypeComputed = "intrinsic" <same-line> "computed" <same-line> name TypeNote

@@ -1,8 +1,23 @@
-//! `module`, `import`, `export`, `extend`, `name` and `naming`.
+//! `enum`, `module`, `import`, `export`, `extend`, `name` and `naming`.
 
 use super::{Entry, error, warning};
 
 pub const ENTRIES: &[Entry] = &[
+    error(
+        "enum.number",
+        "A case lacks its number, or can't have the one it has",
+        "Every case of an enum has a number, or none has. Nothing is counted on, because a new case in the middle would change all numbers behind it, and with them what files and other programs mean. No number stands twice, and a case that holds something has none.",
+        r#"
+enum Message: uint8 { case hello = 1, case bye, case data = 5 }
+
+func read(byte: uint8) -> Message? = Message.from(byte)
+"#,
+        r#"
+enum Message: uint8 { case hello = 1, case bye = 2, case data = 5 }
+
+func read(byte: uint8) -> Message? = Message.from(byte)
+"#,
+    ),
     error(
         "export.private_member",
         "Only the module of this member knows it",

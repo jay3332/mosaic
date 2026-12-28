@@ -293,11 +293,14 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
         ItemKind::Enum(Enum {
             name,
             generics: of,
+            number_type,
             cases,
             members,
+            made: _,
         }) => {
             v(Node::Ident(name));
             generics(of, v);
+            number_type.iter().for_each(|ty| v(Node::Type(ty)));
             for case in cases {
                 v(Node::Ident(&case.name));
                 for part in &case.payload {
@@ -305,6 +308,7 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
                     v(Node::Type(&part.ty));
                     part.default.iter().for_each(|e| v(Node::Expr(e)));
                 }
+                case.number.iter().for_each(|e| v(Node::Expr(e)));
             }
             members.iter().for_each(|m| v(Node::TypeMember(m)));
         }

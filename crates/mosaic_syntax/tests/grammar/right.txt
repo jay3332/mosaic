@@ -370,3 +370,4 @@ theme A {
 theme A { b { c = () => let d = 1, e = 2 } }
 ---
 func f() { match a { case b => let c = 1, case d => return, case e => return f, } }
+enum Kind: uint8 { case hello = 1, case bye = -2 } enum Way { case back = -1 case on = 0x1 }

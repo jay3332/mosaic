@@ -356,6 +356,7 @@ impl From<&Case> for Tree {
                     .with(&part.ty)
                     .group("=", &part.default)
             }))
+            .group("=", &case.number)
     }
 }
 
@@ -364,6 +365,7 @@ impl From<&Enum> for Tree {
         Tree::new("enum")
             .with(&item.name)
             .group("generics", &item.generics)
+            .group(":", &item.number_type)
             .all(&item.cases)
             .all(&item.members)
     }

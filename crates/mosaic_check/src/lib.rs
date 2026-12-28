@@ -9,6 +9,7 @@ mod assets;
 mod background;
 mod body;
 mod bounds;
+mod case_numbers;
 mod checker;
 mod circles;
 pub mod codes;

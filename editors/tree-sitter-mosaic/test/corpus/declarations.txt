@@ -305,6 +305,27 @@ enum Block { case heading(words: string, number: string = "", int = 2) }
             (integer)))))))
 
 ================================================================================
+Numbers of cases
+================================================================================
+
+enum Kind: uint8 { case hello = 1, case bye = -2 }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (enum_declaration
+    (type_identifier)
+    (type_identifier)
+    (enum_body
+      (enum_case
+        (identifier)
+        (integer))
+      (enum_case
+        (identifier)
+        (unary_expression
+          (integer))))))
+
+================================================================================
 Enums
 ================================================================================
 

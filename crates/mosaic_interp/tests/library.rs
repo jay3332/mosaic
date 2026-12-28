@@ -1290,6 +1290,12 @@ fn modules_of_the_library() {
 }
 
 #[test]
+fn numbers_of_cases() {
+    let source = include_str!("library/case_numbers.mos");
+    check_functions("case_numbers.mos", source, "");
+}
+
+#[test]
 fn bits_of_literals() {
     check_functions("bits.mos", include_str!("library/bits.mos"), "");
 }

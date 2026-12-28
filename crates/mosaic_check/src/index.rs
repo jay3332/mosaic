@@ -216,6 +216,9 @@ impl SemanticIndex {
     /// Brings everything into order.
     pub(crate) fn finish(&mut self) {
         self.arguments();
+        // What the parser wrote for an enum with numbers has no letters that somebody could point at.
+        self.references.retain(|(span, _)| !span.is_empty());
+        self.types.retain(|(span, _)| !span.is_empty());
         sort_by_place(&mut self.references);
         // Only names that mean several things are still out of order.
         self.references.sort_by_key(|(s, id)| (order(*s), *id));

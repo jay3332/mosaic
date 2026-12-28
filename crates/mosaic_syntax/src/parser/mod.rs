@@ -16,6 +16,7 @@ mod jsx;
 mod lambda;
 mod letters;
 mod naming;
+mod numbered;
 mod pattern;
 mod pools;
 mod postfix;

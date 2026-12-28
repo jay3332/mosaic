@@ -302,6 +302,9 @@ impl Source<'_> {
             ItemKind::Enum(e) => {
                 found = Declaration::new(Kind::Enum, e.name);
                 found.head.push_str(&self.generics(&e.generics));
+                if let Some(ty) = &e.number_type {
+                    found.head.push_str(&format!(": {}", self.text(ty.span)));
+                }
                 found.parts = e.cases.iter().map(|case| self.case(case)).collect();
                 found.parts.extend(self.members(&e.members));
             }
@@ -522,6 +525,9 @@ impl Source<'_> {
                 text
             });
             text.push_str(&format!("({})", payload.collect::<Vec<_>>().join(", ")));
+        }
+        if let Some(number) = &case.number {
+            text.push_str(&format!(" = {}", self.text(number.span)));
         }
         part(PartKind::Case, case.name, text, &case.docs)
     }

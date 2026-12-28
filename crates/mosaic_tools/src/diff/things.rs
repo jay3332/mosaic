@@ -188,9 +188,12 @@ impl Thing {
             match find(&after, part) {
                 None => add(Some(part.kind), &part.name, Some(&part.text), None, true),
                 Some(new) if new.text != part.text => {
-                    // Another default is no reason to change a call.
+                    // Another default is no reason to change a call. Another number of a case means something else in
+                    // what was saved with the old one.
+                    let is_numbered = part.kind == PartKind::Case && !part.text.contains('(');
                     let breaks = without_value(&new.text) != without_value(&part.text)
-                        || needs(&new) && !needs(part);
+                        || needs(&new) && !needs(part)
+                        || is_numbered && part.text.contains(" = ");
                     add(
                         Some(part.kind),
                         &part.name,

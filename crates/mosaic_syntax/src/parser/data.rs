@@ -248,7 +248,10 @@ impl Parser<'_> {
         self.enum_class();
         let name = self.type_name("`enum`", "enum");
         let generics = self.generics();
-        self.conformance(name);
+        let number_type = self.number_type();
+        if number_type.is_none() {
+            self.conformance(name);
+        }
         let mut cases = Vec::new();
         let mut members = Vec::new();
         self.members("`case`, a function or `}`", |p, open| {
@@ -284,11 +287,14 @@ impl Parser<'_> {
                 p.eat(T::Comma);
             }
         });
+        let made = self.numbered(name, number_type.as_ref(), &cases);
         Enum {
             name,
             generics,
+            number_type,
             cases,
             members,
+            made,
         }
     }
 
@@ -324,13 +330,16 @@ impl Parser<'_> {
         } else if self.at(T::LBrace) && self.same_line() {
             payload = self.braces_payload();
         }
-        if self.at(T::Eq) && self.same_line() {
-            self.raw_value();
-        }
+        let number = if self.at(T::Eq) && self.same_line() {
+            self.case_number()
+        } else {
+            None
+        };
         EnumCase {
             docs,
             name,
             payload,
+            number,
         }
     }
 

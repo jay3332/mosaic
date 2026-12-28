@@ -1,0 +1,65 @@
+//! Enums whose cases have numbers.
+
+enum Message: uint8 { case hello = 1, case bye = 2, case data = 0x51 }
+enum Way { case back = -1, case stay = 0, case on = 1 }
+enum Far: int64 { case low = -9007199254740993, case high = 9007199254740993 }
+enum Turn<T> { case left = 3, case right = 4 }
+
+const first: Message? = Message.from(1)
+
+func said(byte: uint8) -> string = match Message.from(byte) {
+  case hello => "hello"
+  case bye => "bye"
+  case data => "data"
+  case none => "nobody knows $byte"
+}
+
+struct Head { kind: Message, count: int }
+
+func read(bytes: List<uint8>) -> Head? {
+  let code = bytes.first else { return none }
+  let kind = Message.from(code) else { return none }
+  return Head(kind, count: bytes.count - 1)
+}
+
+test "every case goes to its number and back" {
+  for m in Message.cases { expect Message.from(m.number) == m }
+  for w in Way.cases { expect Way.from(w.number) == w }
+  for f in Far.cases { expect Far.from(f.number) == f }
+  for d in Weekday.cases { expect Weekday.from(d.number) == d }
+  for s in DateStyle.cases { expect DateStyle.from(s.number) == s }
+  for t in TextLength.cases { expect TextLength.from(t.number) == t }
+}
+
+test "numbers without a case" {
+  expect (0..255).filter(n => Message.from(n) != none) == [1, 2, 81]
+  expect (-5..5).filter(n => Way.from(n) != none) == [-1, 0, 1]
+  expect Weekday.from(7) == none
+  expect Weekday.from(-1) == none
+  expect Message.from(257) == none
+  expect Far.from(9007199254740992) == none
+}
+
+test "the numbers themselves" {
+  expect Message.cases.map(m => int(m.number)) == [1, 2, 81]
+  expect Way.cases.map(w => w.number).sum() == 0
+  expect Weekday.sunday.number == 6
+  let left: Turn<int> = .left
+  let right: Turn<string>? = Turn.from(4)
+  expect left.number == 3
+  expect right == .right
+  expect first == .hello
+}
+
+test "a case from a byte" {
+  let bytes: List<uint8> = [1, 2, 81, 7]
+  expect bytes.map(b => said(b)) == ["hello", "bye", "data", "nobody knows 7"]
+  expect read([81, 5, 6]) == Head(.data, count: 2)
+  expect read([3]) == none
+  expect read([]) == none
+}
+
+test "nothing else changes" {
+  expect json.encode(Message.bye) == "\"bye\""
+  expect Message.bye.name == "bye"
+}

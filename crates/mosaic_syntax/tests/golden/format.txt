@@ -232,6 +232,17 @@ struct Wide {
 }
 struct Pair<A, B: Equatable> { a: A, b: B }
 
+=== numbers of cases
+enum Kind:uint8{case hello=1,case bye = - 2 , case data=0x51}
+enum Load<T> : int { case idle=0; const last: int = 1 }
+---
+enum Kind: uint8 { case hello = 1, case bye = -2, case data = 0x51 }
+enum Load<T>: int {
+  case idle = 0
+
+  const last: int = 1
+}
+
 === enums
 enum Mode { case light  case dark }
 enum Mode2 { case light; case dark }

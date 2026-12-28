@@ -298,6 +298,12 @@ const repository = {
         end: re`(?<=\})|${TOP}`,
         patterns: [
           ...include('#type-parameters'),
+          {
+            begin: re`:`,
+            beginCaptures: { 0: { name: 'punctuation.separator.type.mosaic' } },
+            end: re`(?=\{)|${TOP}`,
+            patterns: include('#types'),
+          },
           region(re`\{`, re`\}`, 'section.block', [
             ...include('#comments'),
             {

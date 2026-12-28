@@ -1,0 +1,58 @@
+Numbers for the cases of an enum.
+
+## the two members that such an enum gets
+enum Message: uint8 { case hello = 1, case bye = 2, case data = 0x51 }
+enum Way { case back = -1, case stay = 0, case on = 1 }
+func a(m: Message) -> uint8 = m.number
+func b(byte: uint8) -> Message? = Message.from(byte)
+func c(way: Way) -> int = way.number + 1
+func d(steps: int) -> Way = Way.from(steps) ?? .stay
+const first: Message? = Message.from(1)
+const last: uint8 = Message.data.number
+
+## the number has the type of the enum
+enum Message: uint16 { case hello = 1 }
+func a(m: Message) -> uint8 = m.number
+func b(m: Message) -> int = m.number
+
+## not all cases have one
+enum A { case a = 1, case b, case c = 5, case d }
+enum B { case a, case b = 1 }
+enum C { case a = 1, case b, case c = 2 }
+
+## a type and no numbers
+enum A: uint8 { case a, case b }
+
+## a type that isn't one of whole numbers
+enum A: string { case a, case b }
+enum B: float { case a = 1 }
+enum C: u8 { case a = 1 }
+
+## a number that doesn't fit
+enum A: uint8 { case a = 1, case b = 256, case c = -1 }
+
+## a number twice
+enum A { case a = 1, case b = 2, case c = 1 }
+func f(n: int) -> A? = A.from(n)
+
+## a case that holds something
+enum A { case a = 1, case b(x: int) = 2 }
+
+## the names of the members are taken
+enum A { case a = 1; computed number: int = 2 }
+enum B { case a = 1; static func from(name: string) -> B? = none }
+enum C { case number = 1, case from = 2 }
+
+## without numbers these names are free
+enum A { case a; computed number: int = 2; static func from(name: string) -> A? = none }
+enum B { case a }
+func f(b: B) -> int = b.number
+func g(n: int) -> B? = B.from(n)
+
+## a pattern names the case
+enum A { case a = 1, case b = 2 }
+func f(x: A) -> int = match x { case 1 => 1, case _ => 2 }
+
+## with type parameters and members of its own
+enum Kind<T> { case a = 1, case b = 2; computed twice: int = number * 2 }
+func f(k: Kind<int>) -> int = k.twice

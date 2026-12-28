@@ -1,25 +1,15 @@
 //! Calendar dates and times of day, in the Gregorian calendar.
 
-/// A day of the week.
+/// A day of the week. Its `number` is 0 for Monday to 6 for Sunday.
 export enum Weekday {
-  case monday
-  case tuesday
-  case wednesday
-  case thursday
-  case friday
-  case saturday
-  case sunday
+  case monday = 0
+  case tuesday = 1
+  case wednesday = 2
+  case thursday = 3
+  case friday = 4
+  case saturday = 5
+  case sunday = 6
 
-  /// 0 for Monday to 6 for Sunday.
-  computed number: int = match self {
-    case monday => 0
-    case tuesday => 1
-    case wednesday => 2
-    case thursday => 3
-    case friday => 4
-    case saturday => 5
-    case sunday => 6
-  }
   /// Saturday or Sunday. Where people have other days off, `locale.is_weekend` knows them.
   computed is_weekend: bool = self is .saturday | .sunday
 
@@ -30,42 +20,27 @@ export enum Weekday {
 /// Which parts of a date are written, and how. Each language has its own order and signs for them.
 export enum DateStyle {
   /// `12/24/26`
-  case short
+  case short = 0
   /// `Dec 24, 2026`
-  case medium
+  case medium = 1
   /// `December 24, 2026`
-  case long
+  case long = 2
   /// `Thursday, December 24, 2026`
-  case full
+  case full = 3
   /// `December 24`
-  case day
+  case day = 4
   /// `Dec 24`
-  case day_short
+  case day_short = 5
   /// `Thursday, December 24`
-  case weekday_and_day
+  case weekday_and_day = 6
   /// `Thu, Dec 24`
-  case weekday_and_day_short
+  case weekday_and_day_short = 7
   /// `December 2026`
-  case month
+  case month = 8
   /// `Dec 2026`
-  case month_short
+  case month_short = 9
   /// `2026`
-  case year
-
-  /// Its place among the cases, from 0 on.
-  computed number: int = match self {
-    case short => 0
-    case medium => 1
-    case long => 2
-    case full => 3
-    case day => 4
-    case day_short => 5
-    case weekday_and_day => 6
-    case weekday_and_day_short => 7
-    case month => 8
-    case month_short => 9
-    case year => 10
-  }
+  case year = 10
 }
 
 /// A day, without a time or a time zone.

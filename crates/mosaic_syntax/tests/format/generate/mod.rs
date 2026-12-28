@@ -550,12 +550,17 @@ impl Generator<'_> {
             4 => {
                 self.put("enum E");
                 self.generics();
+                if self.one_in(4) {
+                    self.put(": uint8");
+                }
                 self.put(" ");
                 self.braces(5, PARTS, |g| {
                     g.pick(&[
                         "case a",
                         "case long_name(int, name: string?)",
                         "case c(x: T)",
+                        "case d = 1",
+                        "case e = -0x51",
                     ]);
                 });
             }

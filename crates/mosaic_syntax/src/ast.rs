@@ -328,10 +328,14 @@ pub struct Enum {
     pub name: Ident,
     /// Type parameters.
     pub generics: Vec<Generic>,
+    /// `: uint8`, the type of the numbers of its cases.
+    pub number_type: Option<Type>,
     /// Cases in order.
     pub cases: Vec<Case>,
     /// Constants and functions in the braces.
     pub members: Vec<TypeMember>,
+    /// `number` and `from`, which nobody wrote, if all cases have a number. Their places have no letters.
+    pub made: Vec<TypeMember>,
 }
 
 /// An enum case.
@@ -343,6 +347,8 @@ pub struct Case {
     pub name: Ident,
     /// Payload parts.
     pub payload: Vec<CasePart>,
+    /// `= 1`: a whole number, or what didn't parse.
+    pub number: Option<Expr>,
 }
 
 /// A part of the payload of a case.
@@ -954,6 +960,23 @@ pub struct Expr {
     pub span: Span,
     /// What it is.
     pub kind: ExprKind,
+}
+
+impl Expr {
+    /// The value of a whole number without a unit, also with `-` in front.
+    pub fn whole_number(&self) -> Option<i128> {
+        match &self.kind {
+            ExprKind::Number(Number {
+                value: NumberValue::Int(value),
+                unit: None,
+            }) => Some(i128::from(*value)),
+            ExprKind::Unary(UnaryOp::Neg, of) => match of.kind {
+                ExprKind::Number(_) => of.whole_number().map(|value| -value),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
 }
 
 /// The kinds of [`Expr`].

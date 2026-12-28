@@ -219,6 +219,7 @@ impl<'a> Checker<'a> {
         self.settle(from, &mut generics);
         self.program.enums[id].cases = cases;
         self.program.enums[id].generics = generics;
+        self.case_numbers(ast);
     }
 
     // Traits

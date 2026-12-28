@@ -41,18 +41,11 @@ export context locale: Locale = Locale.current()
 /// How much room a word takes.
 export enum TextLength {
   /// `Monday`, `3 kilometers`, `2 hours`
-  case long
+  case long = 0
   /// `Mon`, `3 km`, `2 hr`
-  case short
+  case short = 1
   /// `M`, `3km`, `2h`, where nothing else fits.
-  case narrow
-
-  /// Its place among the cases, from 0 on.
-  computed number: int = match self {
-    case long => 0
-    case short => 1
-    case narrow => 2
-  }
+  case narrow = 2
 }
 
 /// How a list in a sentence is joined.

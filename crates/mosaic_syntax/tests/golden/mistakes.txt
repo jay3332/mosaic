@@ -1528,13 +1528,12 @@ enum E { case a, b, c }
 enum E { case a, case b, case c }
 
 === raw values
-enum E { case a = 1  case b = 2 }
+enum E { case a = "a"  case b = 1.5 }
 ---
-1:17 error syntax.case at `=`: a case stands for itself and has no other value
-    note: Add a `computed` that matches on `self` to give each case a number or text.
+1:17 error syntax.case at `=`: a case has no text of its own
+    note: Its name is `.name`. A text for people comes from a `computed` that matches on `self`.
     fix (Likely): remove the value
-1:29 error syntax.case at `=`: a case stands for itself and has no other value
-    note: Add a `computed` that matches on `self` to give each case a number or text.
+1:31 error syntax.case at `=`: the number of a case is written as a whole number, like `1`, `0x51` or `-1`
     fix (Likely): remove the value
 ---
 enum E { case a  case b }
@@ -4201,11 +4200,8 @@ enum A { a(x: int, y: int), b, c = 1, }
 ---
 1:10 error syntax.case at `a`: each case of an enum starts with `case`
     fix (Certain): add `case`
-1:34 error syntax.case at `=`: a case stands for itself and has no other value
-    note: Add a `computed` that matches on `self` to give each case a number or text.
-    fix (Likely): remove the value
 ---
-enum A { case a(x: int, y: int), case b, case c, }
+enum A { case a(x: int, y: int), case b, case c = 1, }
 
 === a comma after a function of an enum
 enum A { case a, func b() -> int = 1, case c }
