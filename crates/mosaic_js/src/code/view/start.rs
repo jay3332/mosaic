@@ -105,7 +105,7 @@ impl<'p> Gen<'p> {
         let mut makes = Vec::new();
         for (id, value) in provides {
             let outer = self.body.owner.replace(top.clone());
-            let (stmts, make) = self.apart(|g| g.provided_service(value));
+            let (stmts, make) = self.apart(|g| g.provided_service(value, None));
             self.body.owner = outer;
             start.extend(stmts);
             makes.push(Prop::Named(self.service_name(*id), make));
