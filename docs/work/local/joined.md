@@ -20,7 +20,8 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 - **`local/pieces`**: step 14 of [cores.md](../../design/cores.md): loops of works that only add to a list (`map`, `filter`, `compact_map`, `flat_map`, then `sorted`) run on several threads. It changes `mosaic_c` (`background.rs`, new `pieces.rs`), `work.c`, `foreign.rs`, and for `sorted` the body of `sorted_with` in `std/core/collections.mos`. `MOS_INTERFACE` is 26 there. Leaving works that nobody waits for comes after it.
 - **`local/build-progress`**: what `mosaic build` and other slow commands show while they run, with times. Asked for by the owner. It changes `mosaic_cli`, and nothing of `cli.show` or `front/line.rs`.
 - **`local/holds`**: your two questions. A `Scroll` with `position: bind place` tells its place at the start too, in all runtimes, and what `UnsavedChanges` needs (`window.holds(true)` or the like: shell, `beforeunload`, router, tests), with `MOS_INTERFACE` 27. The view `UnsavedChanges` itself is yours, when that is there.
-- **`local/prover-time`**: `Help` of the drawing board takes 23 s in the prover, over the limit of the test, since the prover's work was joined (*Whole* 52393649956).
+- **`local/web-workers`**: step 13 of cores.md: works of pages in web workers. It changes `mosaic_js` and a part of `mosaic_fuzz`.
+- `local/prover-time` is done and in here: `Help` of the drawing board takes a fifth of the time in the prover, with the same answers for everything.
 
 `local/after-pass`, `carry`, `view-names`, `focus-rules`, `cli-show`, `service-generics`, `prelude-switch`, `profile`, `embed`, `controls`, `layout-rules`, `search`, `game` and `input-kinds` are yours, and nobody here begins them. If one of ours is in your way, or you have begun something of it already, write it in `both.md`: it is read here before each new task.
 
