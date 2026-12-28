@@ -225,7 +225,7 @@ A mouse moves a kept view too, and a press puts it down, or cancels where no tar
 
 *The focus.* A view with `carry` can have the focus. If something in it has `grip` and doesn't stand in a layer, that has the focus instead, unless the view is a control.
 
-At most one view in a window is carried. While it is, it is `carried` (#sec("style-conditions")).
+At most one view in a window is carried. Until it is put down, other fingers and buttons neither pick anything up nor move the focus. While it is, it is `carried` (#sec("style-conditions")).
 
 If the view stands in an item of a list whose target takes it (see below), the whole item is on its way: all that the block of the `for` makes for it.
 

@@ -11,7 +11,8 @@ use mosaic_layout::Rect;
 use mosaic_paint::{IRect, Point as PxPoint, Rect as PxRect};
 
 use crate::geometry::{Geometry, Located, Pose, When, blur_reach, grown, reach};
-use crate::node::{Content, Flags, NIL, Node, Order};
+use crate::look::Look;
+use crate::node::{Content, Flags, NIL, Order};
 use crate::place::union;
 use crate::{Move, Scene};
 
@@ -150,14 +151,20 @@ impl Scene {
         self.damage.add(area);
     }
 
-    fn area_of_picture(&self, window: IRect) -> IRect {
-        let Some(ix) = crate::input::pictured(self) else {
-            return IRect::EMPTY;
-        };
-        let geometry = Geometry {
-            still: ix,
+    /// Answers questions about what is painted in the tree, in which a picture stands for what is carried.
+    fn in_tree(&self) -> Geometry<'_> {
+        Geometry {
+            still: crate::input::pictured(self).unwrap_or(NIL),
             ..self.geometry()
-        };
+        }
+    }
+
+    fn area_of_picture(&self, window: IRect) -> IRect {
+        let geometry = self.in_tree();
+        let ix = geometry.still;
+        if ix == NIL {
+            return IRect::EMPTY;
+        }
         let found = geometry.locate(ix, When::Now, window);
         found.map_or(IRect::EMPTY, |found| {
             let area = grown(found.edges, self.nodes[ix].over, self.window.scale);
@@ -254,11 +261,12 @@ impl Scene {
     /// Finds out again how far nodes paint beyond their boxes.
     fn update_extents(&mut self, list: &[u32]) {
         let mut parents = std::mem::take(&mut self.work);
+        let pictured = self.in_tree().still;
         for &ix in list {
             let node = &self.nodes[ix];
             let parent = node.parent;
             let moved = node.has(Flags::FRESH) || node.shown != node.rect();
-            if moved && parent != NIL && !node.is_apart() {
+            if moved && parent != NIL && (!node.is_apart() || ix == pictured) {
                 let around = &mut self.nodes[parent];
                 // Those in the list are counted anyway.
                 if !around.any(Flags::RECOUNT.and(Flags::PAINT_QUEUED)) {
@@ -282,30 +290,31 @@ impl Scene {
     }
 
     fn count_extent(&mut self, ix: u32) {
-        let geometry = self.geometry();
         let node = &self.nodes[ix];
         let rect = node.rect();
-        let pose = geometry.pose(ix, When::Now);
-        let shadows = node.look.shadow.iter().flat_map(|layers| layers.iter());
-        // A little more than what is counted for each.
-        let blur = shadows.fold(node.look.blur * 2.0, |most, s| most.max(s.blur)) * 2.0;
+        let before = node.lift().map_or(0.0, |lift| widest_blur(&lift.look));
+        let blur = widest_blur(&node.look).max(before);
         self.widest_blur = self.widest_blur.max(blur);
-        let geometry = self.geometry();
+        let tree = self.in_tree();
         let node = &self.nodes[ix];
-        let mut all = self.own_extent(ix, &rect);
+        let mut all = self.own_extent(ix, &node.look, &rect);
+        if tree.still == ix {
+            let picture = self.own_extent(ix, tree.look(ix, When::Now), &rect);
+            all = union(&all, &picture);
+        }
         let children = node.children.as_slice();
         let mut order = Sorting::default();
         let many = children.len() > MANY;
         if !matches!(node.kind, NodeKind::Text) && (many || !node.clips()) {
             for &child in children {
-                if self.nodes[child].is_apart() {
-                    if self.nodes[child].is_lifted() {
-                        // Its box is the one that it had.
-                        order.unknown();
-                    }
+                if self.nodes[child].is_lifted() {
+                    // Its box is the one that it had.
+                    order.unknown();
+                }
+                if tree.is_apart(child) {
                     continue;
                 }
-                if !geometry.is_shown(child, When::Now) {
+                if !tree.is_shown(child, When::Now) {
                     order.unknown();
                     continue;
                 }
@@ -318,15 +327,32 @@ impl Scene {
                 }
             }
         }
-        let all = self.after_effects(node, &pose, &rect, all);
+        let over = self.reaches(ix, &rect, all);
         let order = if many && !node.has(Flags::HAS_Z) {
             order.done()
         } else {
             (Order::Unknown, 0.0)
         };
         let node = &mut self.nodes[ix];
-        node.over = beyond(&rect, &all);
+        node.over = over;
         node.children.set_order(order.0, order.1);
+    }
+
+    /// How far a node paints beyond its box if it and what is in it cover this. A picture of it counts as much as itself.
+    fn reaches(&self, ix: u32, rect: &Rect, all: PxRect) -> [u16; 4] {
+        let rtl = self.nodes[ix].is_rtl();
+        let of = |geometry: Geometry<'_>| {
+            let look = geometry.look(ix, When::Now);
+            let pose = geometry.pose(ix, When::Now);
+            beyond(rect, &self.after_effects(look, rtl, &pose, rect, all))
+        };
+        let over = of(self.geometry());
+        let tree = self.in_tree();
+        if tree.still != ix {
+            return over;
+        }
+        let picture = of(tree);
+        [0, 1, 2, 3].map(|side| over[side].max(picture[side]))
     }
 
     /// How far smooth edges reach beyond shapes, in px: a pixel, which can be larger than a px.
@@ -335,12 +361,12 @@ impl Scene {
     }
 
     /// What a node paints itself, relative to its own corner, in px.
-    fn own_extent(&self, ix: u32, rect: &Rect) -> PxRect {
+    fn own_extent(&self, ix: u32, look: &Look, rect: &Rect) -> PxRect {
         let node = &self.nodes[ix];
         let own = PxRect::new(0.0, 0.0, rect.width, rect.height);
         let edge = self.edge();
         let mut all = own;
-        if let Some(layers) = &node.look.shadow {
+        if let Some(layers) = &look.shadow {
             for s in layers.iter().filter(|s| !s.inset && s.color & 0xff != 0) {
                 let by = s.spread + s.blur.max(0.0) * 1.5 + 3.0 * edge;
                 let area = own
@@ -396,8 +422,14 @@ impl Scene {
     }
 
     /// What a node and everything in it paint after its blur, turn and size, relative to its own corner.
-    fn after_effects(&self, node: &Node, pose: &Pose, rect: &Rect, all: PxRect) -> PxRect {
-        let look = &node.look;
+    fn after_effects(
+        &self,
+        look: &Look,
+        rtl: bool,
+        pose: &Pose,
+        rect: &Rect,
+        all: PxRect,
+    ) -> PxRect {
         let mut all = all;
         if look.blur > 0.0 {
             // Some of it is the same in pixels whatever the scale is.
@@ -406,7 +438,7 @@ impl Scene {
         }
         if pose.transforms() {
             let size = (rect.width, rect.height);
-            let turn = pose.turn(look, node.is_rtl(), PxPoint::default(), size);
+            let turn = pose.turn(look, rtl, PxPoint::default(), size);
             let edge = self.edge();
             // Boxes are a little larger or somewhere else on whole pixels, which gets larger too.
             let by = edge * 1.05;
@@ -427,7 +459,7 @@ impl Scene {
     fn extent_in_parent(&self, ix: u32) -> PxRect {
         let node = &self.nodes[ix];
         let rect = node.rect();
-        let offset = self.geometry().pose(ix, When::Now).offset;
+        let offset = self.in_tree().pose(ix, When::Now).offset;
         let [top, right, bottom, left] = node.over.map(reach);
         // However thin it is, it covers a whole pixel or cell.
         let covers = |v: f32, least: u8| match v > 0.0 {
@@ -448,7 +480,8 @@ impl Scene {
         loop {
             let node = &self.nodes[at];
             let parent = node.parent;
-            if parent == NIL || node.is_apart() || !self.geometry().is_shown(at, When::Now) {
+            let tree = self.in_tree();
+            if parent == NIL || tree.is_apart(at) || !tree.is_shown(at, When::Now) {
                 return;
             }
             let area = self.extent_in_parent(at);
@@ -465,9 +498,7 @@ impl Scene {
             if around.clips() {
                 return;
             }
-            let pose = self.geometry().pose(parent, When::Now);
-            let area = self.after_effects(around, &pose, &rect, area);
-            let needs = beyond(&rect, &area);
+            let needs = self.reaches(parent, &rect, area);
             let mut over = around.over;
             for (has, needs) in over.iter_mut().zip(needs) {
                 *has = needs.max(*has);
@@ -804,6 +835,12 @@ impl Scene {
 /// The part of a rectangle that a move takes along, where it goes.
 fn shift_within(r: &IRect, m: &Move) -> IRect {
     crate::place::shifted(&r.intersect(&m.area), m.x, m.y).intersect(&m.area)
+}
+
+/// The widest blur that a look has, and a little more.
+fn widest_blur(look: &Look) -> f32 {
+    let shadows = look.shadow.iter().flat_map(|layers| layers.iter());
+    shadows.fold(look.blur * 2.0, |most, s| most.max(s.blur)) * 2.0
 }
 
 /// How far an area relative to a box's corner goes beyond the box, in whole px.

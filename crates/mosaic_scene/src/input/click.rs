@@ -166,6 +166,10 @@ impl Scene {
     }
 
     fn focus_innermost(&mut self, path: &super::hit::Path) {
+        if self.is_carrying() {
+            // Another focus would end that.
+            return;
+        }
         let views = path.chain().iter();
         let found = views
             .filter_map(|&id| self.there(id))

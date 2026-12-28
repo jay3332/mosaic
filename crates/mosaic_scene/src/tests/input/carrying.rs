@@ -202,6 +202,24 @@ fn only_what_takes_it() {
 }
 
 #[test]
+fn a_picture_beside_its_container() {
+    let song = block(50.0, 20.0, RED).carry(SONG);
+    let from = column()
+        .size(50.0, 50.0)
+        .with([song.f(PropId::OffsetX, 100.0)]);
+    let mut stage = Stage::new(row().with([from]));
+    stage.on_event(|_, _, _, _| {});
+    stage.down(110.0, 10.0);
+    stage.moved(110.0, 100.0);
+    assert_eq!(carried(&stage), "c");
+    stage.check();
+    stage.moved(110.0, 25.0);
+    stage.check();
+    stage.up(110.0, 25.0);
+    rest(&mut stage);
+}
+
+#[test]
 fn one_thing_at_a_time() {
     let mut stage = board();
     stage.down(10.0, 10.0);
