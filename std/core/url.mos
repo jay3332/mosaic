@@ -128,17 +128,19 @@ export func join(from: string, link: string) -> string {
   let mark = before.index_of("?") ?? before.count
   let path = before.slice(0, mark)
   let folder = base.path.split("/")
-  let found = base.with(
-    path: if path == "" {
-      base.path
-    } else if path.starts_with("/") {
-      path
-    } else {
-      "${folder.take(folder.count - 1).join("/")}/$path"
-    },
-    query: if before == "" { base.query } else { UrlQuery(before.slice(mark + 1)) },
-    fragment: link.slice(hash + 1),
-  ).text()
+  let found = base
+    .with(
+      path: if path == "" {
+        base.path
+      } else if path.starts_with("/") {
+        path
+      } else {
+        "${folder.take(folder.count - 1).join("/")}/$path"
+      },
+      query: if before == "" { base.query } else { UrlQuery(before.slice(mark + 1)) },
+      fragment: link.slice(hash + 1),
+    )
+    .text()
   return if is_place { found.trim_prefix("http://a") } else { found }
 }
 

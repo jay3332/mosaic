@@ -47,9 +47,7 @@ test "one form for equal addresses" {
     ("https://ada.dev/a//b/", "https://ada.dev/a//b/"),
     ("https://ada.dev./", "https://ada.dev./"),
   ]
-  for (from, to) in pairs {
-    expect clean(from) == to
-  }
+  for (from, to) in pairs { expect clean(from) == to }
 }
 
 test "dots in paths" {
@@ -64,13 +62,12 @@ test "dots in paths" {
     ("/a/...", "/a/..."),
     ("/a/..b", "/a/..b"),
   ]
-  for (from, to) in pairs {
-    expect Url.parse("https://ada.dev$from")?.path == to
-  }
+  for (from, to) in pairs { expect Url.parse("https://ada.dev$from")?.path == to }
 }
 
 test "signs and letters from everywhere" {
-  expect clean("https://ada.dev/ä ß/日?ö=\"<>'#ü `") == "https://ada.dev/%C3%A4%20%C3%9F/%E6%97%A5?%C3%B6=%22%3C%3E%27#%C3%BC%20%60"
+  expect clean("https://ada.dev/ä ß/日?ö=\"<>'#ü `")
+    == "https://ada.dev/%C3%A4%20%C3%9F/%E6%97%A5?%C3%B6=%22%3C%3E%27#%C3%BC%20%60"
   expect clean("https://ada.dev/🌱") == "https://ada.dev/%F0%9F%8C%B1"
   expect clean("https://ada.dev/100%/%zz/%4") == "https://ada.dev/100%/%zz/%4"
   expect clean("https://ada.dev/!$&'()*+,;=:@-._~|[]") == "https://ada.dev/!$&'()*+,;=:@-._~|[]"
@@ -95,9 +92,7 @@ test "hosts" {
     ("a_b.dev", "a_b.dev"),
     ("a-.dev", "a-.dev"),
   ]
-  for (from, to) in pairs {
-    expect Url.parse("http://$from:81/a")?.host == to
-  }
+  for (from, to) in pairs { expect Url.parse("http://$from:81/a")?.host == to }
   expect clean("http://[::1]:80/") == "http://[::1]/"
 }
 
@@ -151,7 +146,8 @@ test "what is no address" {
 
 test "addresses of other kinds" {
   let mail = Url.parse("MAILTO:Ada@Ada.dev?subject=Hi there")
-  expect mail == Url("mailto", host: "", path: "Ada@Ada.dev", query: UrlQuery("subject=Hi%20there"), slashes: false)
+  expect mail
+    == Url("mailto", host: "", path: "Ada@Ada.dev", query: UrlQuery("subject=Hi%20there"), slashes: false)
   expect mail?.text() == "mailto:Ada@Ada.dev?subject=Hi%20there"
   let pairs = [
     ("tel:+49 30", "tel:+49 30"),
@@ -168,9 +164,7 @@ test "addresses of other kinds" {
     ("file://localhost/home", "file:///home"),
     ("file://server/home", "file://server/home"),
   ]
-  for (from, to) in pairs {
-    expect clean(from) == to
-  }
+  for (from, to) in pairs { expect clean(from) == to }
 }
 
 test "an address with other parts" {
@@ -220,9 +214,7 @@ test "pieces of an address" {
   expect url.decode("a+b") == "a+b"
   expect url.decode("%c3%9F") == "ß"
   expect url.decode("") == ""
-  for wrong in ["%", "a%2", "%zz", "%C3", "%FF", "%+1", "% 1"] {
-    expect url.decode(wrong) == none
-  }
+  for wrong in ["%", "a%2", "%zz", "%C3", "%FF", "%+1", "% 1"] { expect url.decode(wrong) == none }
   for text in ["", "a b", "100%", "ä/ö?ü#", "\0\n\u{7f}", "日本 🌱"] {
     expect url.decode(url.encode(text)) == text
   }
