@@ -113,7 +113,14 @@ fn built_in(question: &Question, analysis: &Analysis, name: Span) -> Option<Stri
     let is_explored = matches!(path.as_slice(), [Node::Item(item), ..]
         if matches!(item.kind, ItemKind::Explore(_)));
     let is_fact = is_member || is_explored || ty.is_some();
-    let docs = facts::docs(text).filter(|_| is_fact);
+    let is_of_window = matches!(path.as_slice(), [.., Node::Expr(e), Node::Ident(_)]
+        if matches!(&e.kind, ExprKind::Member { object, .. }
+            if matches!(&object.kind, ExprKind::Name(name) if *name == "window")));
+    let docs = if is_of_window {
+        facts::docs_of_window(text)
+    } else {
+        facts::docs(text).filter(|_| is_fact)
+    };
     let head = match (facts::call(text).filter(|_| is_member), ty) {
         (Some(call), _) => call.to_owned(),
         (None, Some(ty)) => format!("{text}: {}", analysis.show(ty)),

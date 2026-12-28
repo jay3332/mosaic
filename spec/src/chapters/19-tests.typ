@@ -46,7 +46,7 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test. `choose` gives an empty list and `save_as` gives `false`],
   [`notifications`, `share`], [nothing happens. The functions of `notifications` give `false`, and `share.send` gives `.cancelled`],
   [`http`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
-  [`window`], [nothing happens],
+  [`window`], [nothing happens. A window is visible and active until the test hides it, and others that are rendered don't change that],
   [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
   [`router`, `focus`, `log`], [as in a program. The router starts at `"/"`. Lines of `log` and `print` are shown if the test fails],
 )
@@ -172,6 +172,7 @@ The value `v` that `render` gives has these members:
   [`v.shortcut(s)`], [The same for the key that types `s`, with the shortcut key],
   [`v.type(s)`], [Each grapheme cluster of `s` is typed, one after the other, as with a keyboard. `"\n"` is Enter],
   [`v.resize(w, h)`], [The window gets this size],
+  [`v.hide()`, `v.show()`], [`window.visible` and `window.active` become `false`, or `true` again, in one turn (#sec("apps-windows")). Then `hide` lets go of the keys that are held. If it is so already, nothing happens. A hidden window can still be used and looked at],
   [`v.restart()`], [Closes the program and opens it again, as below],
   [`v.settle()`], [Time passes until nothing moves, as in #sec("tests-moments")],
   [`v.spoken`], [What a screen reader says, as below],

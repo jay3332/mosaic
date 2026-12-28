@@ -41,6 +41,15 @@ fn fact(name: &str) -> Option<(i64, &'static str)> {
     })
 }
 
+/// What is known about whether somebody looks at the window: the name of its value in `sight`, with its bit.
+fn seen(name: &str) -> Option<(i64, &'static str)> {
+    Some(match name {
+        "window.visible" => (1, "_visible"),
+        "window.active" => (2, "_active"),
+        _ => return None,
+    })
+}
+
 impl<'p> Gen<'p> {
     /// Declares the cells that come from outside: facts, the size of the instance and the theme.
     pub(super) fn declare_surroundings(&mut self, comp: CompId, next_bit: &mut u32) {
@@ -94,6 +103,7 @@ impl<'p> Gen<'p> {
                 self.out.push(Stmt::expr(follow));
             }
         }
+        self.declare_sight(comp);
         self.declare_theme(comp, has_parts, next_bit);
         self.declare_states(comp, next_bit);
         let plan = self.plan();
@@ -130,6 +140,49 @@ impl<'p> Gen<'p> {
             told: self.var("told"),
             is_shared: false,
         });
+    }
+
+    /// `window.visible` and `window.active`: of the window that a component is in, and for a service of any window.
+    fn declare_sight(&mut self, comp: CompId) {
+        let of = &self.program.comps[comp];
+        let (mut mask, mut bit) = (0, 0);
+        let mut found = Vec::new();
+        for (id, cell) in of.cells.iter_enumerated() {
+            if let CellKind::Environment(name) = &cell.kind
+                && let Some((flag, member)) = seen(name.as_str())
+            {
+                let bits = self.cells().bits(id).map_or(0, |(_, bits)| bits);
+                mask |= flag;
+                if bit == 0 {
+                    bit = bits;
+                }
+                found.push((id, member, bits));
+            }
+        }
+        if found.is_empty() {
+            return;
+        }
+        let o = self.owner();
+        let mut from = if of.implements.is_some() {
+            self.call("lookOut", Vec::new(), Span::default())
+        } else {
+            self.call("sightOf", vec![o.clone()], Span::default())
+        };
+        if bit != 0 {
+            self.uses(Of::SCOPE);
+            let args = vec![o, from, js::Expr::int(mask), js::Expr::int(bit.into())];
+            from = self.call("follow", args, Span::default());
+        }
+        let sight = self.var("sight");
+        self.out.push(Stmt::constant(sight, from));
+        let cells = self.cells();
+        for (id, member, bits) in found {
+            cells.bind(id, js::Expr::from(sight).member(member));
+            if bits != 0 {
+                // One bit for both of them, since they often change together.
+                cells.set_bits(id, bit);
+            }
+        }
     }
 
     /// `self.hovered` and its like, which share a bit because they change together.

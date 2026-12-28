@@ -73,6 +73,7 @@ export component BookList {
 | `NavigationStack`, `NavigationLink` | `route` in the `app`, and `Link` | [12](12-screens.md) |
 | `.sheet`, `.alert`, `.popover` | `if … { Sheet(…) }`, `Dialog`, `Popover` | [12](12-screens.md) |
 | `.task { … }` | `mount { … }`, or `async computed` | [11](11-async.md) |
+| `scenePhase` | `window.active`, `window.visible` | [9](09-input.md) |
 | `.onChange(of: x)` | `watch x { … }` | [11](11-async.md) |
 | `withAnimation`, `.animation` | `animate`, and `enter` and `exit` for what comes and goes | [13](13-motion.md) |
 | `matchedGeometryEffect` | `shared` | [13](13-motion.md) |

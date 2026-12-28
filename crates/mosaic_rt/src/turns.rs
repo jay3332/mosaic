@@ -133,6 +133,8 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
             can_hover: appearance.can_hover,
             fonts: 0,
             storage_problem: rt.storage_problem as u8,
+            visible: true,
+            active: true,
         }
     });
     make_window(scene, size, around, |root, around| {
@@ -285,6 +287,38 @@ pub(crate) fn storage_problem() {
     }
 }
 
+/// Changes whether a window can be seen or has the keyboard, and tells the program, which is a turn. Nothing has the keyboard that can't be seen.
+fn sight(window: usize, change: impl FnOnce(&mut Window)) {
+    let changed = with(|rt| {
+        let this = &mut rt.windows[window];
+        let before = this.around;
+        change(this);
+        this.around.active = this.around.visible && this.has_keyboard;
+        (this.is_open() && this.around != before).then_some((this.frame, this.around))
+    });
+    if let Some((frame, around)) = changed {
+        tell_around(frame, &around);
+    }
+}
+
+/// A window has got the keyboard, so no other one has it: those that opened behind it never hear that they have lost it.
+#[cfg(feature = "desktop")]
+pub(crate) fn others_lose_keyboard(window: usize) {
+    for other in 0..with(|rt| rt.windows.len()) {
+        if other != window {
+            sight(other, |this| this.has_keyboard = false);
+        }
+    }
+}
+
+/// The program goes to the background with all of its windows, or comes back.
+#[cfg(feature = "desktop")]
+pub(crate) fn all_shown(on: bool) {
+    for window in 0..with(|rt| rt.windows.len()) {
+        input(window, Input::WindowShown(on));
+    }
+}
+
 /// Something happened to a window. False if nothing in it had a use for it.
 pub(crate) fn input(window: usize, input: Input) -> bool {
     if !is_open(window) {
@@ -302,6 +336,11 @@ pub(crate) fn input(window: usize, input: Input) -> bool {
         if let Some((frame, around)) = changed {
             tell_around(frame, &around);
         }
+    }
+    match input {
+        Input::WindowFocus(on) => sight(window, |this| this.has_keyboard = on),
+        Input::WindowShown(on) => sight(window, |this| this.around.visible = on),
+        _ => {}
     }
     act(window, |scene, program| scene.input(input, program))
 }

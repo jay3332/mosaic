@@ -619,6 +619,24 @@ component A {
   }
 }
 
+## whether somebody looks at the window
+component A {
+  state is_paused = false
+  computed runs = window.active && !is_paused
+  watch window.visible { if !window.visible { is_paused = true } }
+  if window.visible { Text("${runs}") }
+}
+service player {
+  state plays = true
+  computed is_heard = plays && window.visible
+  watch window.active { plays = window.active }
+}
+component B {
+  consume player
+  Text("${player.is_heard}", opacity: if window.active { 100% } else { 50% }, on click => { window.active = false })
+}
+>> assign.target 14:93 `window.active`: this is a fact, which the program can't change, so nothing can be assigned to it
+
 ## facts outside of components
 func wide() -> bool = window.width > 3px
 const is_dark = dark
@@ -626,6 +644,8 @@ service s { computed w = window.width; func d() -> bool = dark }
 component A { Text("${window.depth} ${window}") }
 component B { consume window; Text("${window.width > 3px}", on click => window.open_url("https://a.example")) }
 component C { func wide() -> bool = window.width > 3px && !dark; Text("${wide()}") }
+func seen() -> bool = window.visible
+const has_keyboard = window.active
 >> name.unknown 1:23 `window.width`: `window.width` is only known in components
 >>   note: a function gets it as an argument, from the component that calls it
 >> name.unknown 2:17 `dark`: `dark` is only known in components
@@ -634,8 +654,12 @@ component C { func wide() -> bool = window.width > 3px && !dark; Text("${wide()}
 >>   note: a function gets it as an argument, from the component that calls it
 >> name.unknown 3:59 `dark`: `dark` is only known in components
 >>   note: a function gets it as an argument, from the component that calls it
->> type.unknown_member 4:30 `depth`: `window` has `width` and `height`, and no `depth`
->> name.not_a_value 4:39 `window`: `window` isn't a value; it has the parts `window.width` and `window.height`
+>> type.unknown_member 4:30 `depth`: `window` has `width`, `height`, `visible` and `active`, and no `depth`
+>> name.not_a_value 4:39 `window`: `window` isn't a value; it has the parts `window.width`, `window.height`, `window.visible` and `window.active`
+>> name.unknown 7:23 `window.visible`: `window.visible` is only known in components and services
+>>   note: a function gets it as an argument, from the component that calls it
+>> name.unknown 8:22 `window.active`: `window.active` is only known in components and services
+>>   note: constants are evaluated while compiling
 
 ## the title of a window isn't set
 component A {

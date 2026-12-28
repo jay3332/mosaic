@@ -17,6 +17,19 @@ themes 1 and -1
 themes 0 and -1
   2: light, 400 wide
   3: light, 400 wide
+  1: light, 800 wide, new
+  2: dark, 800 wide, new
+  3: dark, 800 wide, new
+  1: light, 800 wide, new
+  2: dark, 800 wide, new
+  3: dark, 800 wide, new
+the second is in front: visible, active
+the second is minimized: visible, not active
+the first has the keyboard: visible, active
+the second is behind it: visible, active
+the first is minimized: visible, not active
+both are: hidden, not active
+the next program: visible
 heard by gesture second handler outer
   / is /
    is /

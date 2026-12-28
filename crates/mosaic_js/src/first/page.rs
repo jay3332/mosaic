@@ -678,6 +678,7 @@ impl<'a> Browser<'a> {
                 Ok(found)
             }
             "lookAround" => self.look_around(),
+            "lookOut" => self.look_out(),
             "clearTimeout" | "clearInterval" | "cancelAnimationFrame" => Ok(V::Undefined),
             name @ ("decodeURIComponent" | "encodeURIComponent") => {
                 let text = self.text(args.first().unwrap_or(&V::Undefined))?;

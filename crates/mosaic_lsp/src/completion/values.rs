@@ -82,7 +82,13 @@ impl List<'_> {
                 entry.kind = Kind::Color;
             }
             if choice.kind == ChoiceKind::Fact {
-                entry.docs = facts::docs(choice.name.as_str()).map(str::to_owned);
+                let name = choice.name.as_str();
+                let docs = if before.is_some_and(|of| of == "window") {
+                    facts::docs_of_window(name)
+                } else {
+                    facts::docs(name)
+                };
+                entry.docs = docs.map(str::to_owned);
             }
             entry.insert = self.call_of(&analysis, choice);
             self.entries.push(entry);

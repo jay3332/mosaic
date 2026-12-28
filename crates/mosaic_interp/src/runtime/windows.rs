@@ -56,12 +56,37 @@ pub(super) struct Around {
     pub reduced_motion: bool,
     pub can_hover: bool,
     pub rtl: bool,
+    pub sight: Sight,
     /// How often the fonts have changed.
     pub fonts: i64,
     /// In place of the themes of the app.
     pub theme: Option<Theme>,
     /// When any of this changed last.
     pub changed: u64,
+}
+
+/// Whether somebody can see a window, and whether it has the keyboard, as far as the platform tells. A new one comes to the front.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Sight {
+    is_shown: bool,
+    has_keyboard: bool,
+}
+
+impl Sight {
+    pub const FRONT: Self = Self {
+        is_shown: true,
+        has_keyboard: true,
+    };
+
+    /// `window.visible`
+    pub fn is_visible(self) -> bool {
+        self.is_shown
+    }
+
+    /// `window.active`, which nothing is that can't be seen.
+    pub fn is_active(self) -> bool {
+        self.is_shown && self.has_keyboard
+    }
 }
 
 /// What is around a program when it starts, and what the person prefers.
@@ -96,6 +121,7 @@ pub(crate) struct Seat {
     is_closed: bool,
     /// A component gives it its title.
     is_titled: bool,
+    sight: Sight,
     /// The view that has the focus in this window.
     pub focus: Option<String>,
 }
@@ -158,10 +184,12 @@ impl Runtime {
             let size = seat.map_or(self.usual.size, |seat| seat.size);
             let is_closed = seat.is_some_and(|seat| seat.is_closed);
             let was_titled = seat.is_some_and(|seat| seat.is_titled);
+            let sight = seat.map_or(Sight::FRONT, |seat| seat.sight);
             // Also when the program has stopped: each window has its number then.
             let number = self.new_window(size, self.look, None);
             let state = &mut self.windows[number as usize];
             (state.of_app, state.is_closed) = (Some(at), is_closed);
+            state.around.sight = sight;
             if !is_closed {
                 self.show_in(number, window.comp, &[]);
                 if was_titled {
@@ -206,6 +234,7 @@ impl Runtime {
                 size: window.size(),
                 is_closed: window.is_closed,
                 is_titled: window.title.is_some(),
+                sight: window.around.sight,
                 focus: self.focus_in(window),
             })
         };
@@ -247,6 +276,7 @@ impl Runtime {
             reduced_motion: look.reduced_motion,
             can_hover: look.can_hover,
             rtl,
+            sight: Sight::FRONT,
             fonts: 0,
             theme: theme.or(self.usual.theme),
             changed: self.now.now(),
@@ -282,6 +312,7 @@ impl Runtime {
         level: Rc<Level>,
         is_heard: bool,
     ) -> Result<(), Trap> {
+        self.look_everywhere();
         self.show_theme(window)?;
         let outermost = self.outermost.style();
         let scene = self.scene_of(window);
@@ -389,6 +420,76 @@ impl Runtime {
         });
     }
 
+    /// A window has got or lost the keyboard. Only one can have it.
+    pub(super) fn window_focused(&mut self, window: u32, has_keyboard: bool) {
+        // Each view of a test is alone on its screen.
+        let takes_it = has_keyboard && !self.is_test;
+        self.change_sight("a window that gets or loses the keyboard", |at, sight| {
+            if at == window {
+                sight.has_keyboard = has_keyboard;
+            } else if takes_it {
+                sight.has_keyboard = false;
+            }
+        });
+    }
+
+    /// A window can be seen now, or it can't any more.
+    pub(super) fn window_shown(&mut self, window: u32, is_shown: bool) {
+        self.change_sight("a window that is shown or hidden", |at, sight| {
+            if at == window {
+                sight.is_shown = is_shown;
+            }
+        });
+    }
+
+    fn change_sight(&mut self, cause: &str, change: impl Fn(u32, &mut Sight)) {
+        let known = |sight: Sight| (sight.is_visible(), sight.is_active());
+        let mut changed = Vec::new();
+        for (at, window) in (0..).zip(&mut self.windows) {
+            let before = window.around.sight;
+            change(at, &mut window.around.sight);
+            if known(before) != known(window.around.sight) && !window.is_closed {
+                changed.push(at);
+            }
+        }
+        if changed.is_empty() {
+            return;
+        }
+        self.turn(cause, |rt| {
+            for window in changed {
+                rt.environment_is_new(window);
+            }
+            rt.look_everywhere();
+            Ok(())
+        });
+    }
+
+    /// Lets the services follow whether any window can be seen, and whether any has the keyboard. In a turn, after something about a window has
+    /// changed. While no window is open, it stays as it was.
+    fn look_everywhere(&mut self) {
+        let mut open = self.windows.iter().filter(|window| !window.is_closed);
+        let Some(first) = open.next() else {
+            return;
+        };
+        let either = |a: Sight, b: &Window| Sight {
+            is_shown: a.is_visible() || b.around.sight.is_visible(),
+            has_keyboard: a.is_active() || b.around.sight.is_active(),
+        };
+        let nothing = Sight {
+            is_shown: false,
+            has_keyboard: false,
+        };
+        let anywhere = open.fold(either(nothing, first), either);
+        if std::mem::replace(&mut self.nowhere.sight, anywhere) != anywhere {
+            self.environments_are_new();
+        }
+    }
+
+    /// Whether any window can be seen, and whether any has the keyboard, for services.
+    pub(super) fn sight_anywhere(&self) -> Sight {
+        self.nowhere.sight
+    }
+
     /// The person prefers something else now, for all windows.
     pub fn set_look(&mut self, look: Look) {
         let rtl = self.is_right_to_left(look);
@@ -457,20 +558,23 @@ impl Runtime {
         }
         self.storage.known = self.storage.now;
         self.turn("a problem with storage", |rt| {
-            let stamp = rt.now.next();
-            rt.nowhere.changed = stamp;
-            for window in &mut rt.windows {
-                window.around.changed = stamp;
-            }
-            // Services belong to every window, and are there without any.
-            for window in 0..rt.windows.len().max(1) as u32 {
-                rt.tops()
-                    .iter()
-                    .for_each(|top| mark_environment(top, window));
-            }
+            rt.environments_are_new();
             Ok(())
         });
         true
+    }
+
+    /// Notes everything that depends on facts about any window.
+    fn environments_are_new(&mut self) {
+        let stamp = self.now.next();
+        self.nowhere.changed = stamp;
+        for window in &mut self.windows {
+            window.around.changed = stamp;
+        }
+        // Services belong to every window, and are there without any.
+        for window in 0..self.windows.len().max(1) as u32 {
+            (self.tops().iter()).for_each(|top| mark_environment(top, window));
+        }
     }
 
     /// How large a text is in the window of an instance, or in the first one for code outside of any.
@@ -518,6 +622,7 @@ impl Runtime {
     pub(super) fn close_window(&mut self, window: u32) {
         self.turn("the end of a window", |rt| {
             rt.windows[window as usize].is_closed = true;
+            rt.look_everywhere();
             let Some(top) = rt.windows[window as usize].top.clone() else {
                 return Ok(());
             };
@@ -659,6 +764,13 @@ impl Runtime {
                 insets: [0.0; 4],
             },
         );
+        self.run_until_idle()
+    }
+
+    /// Has the window of a test hidden, as if it were in the background, or shown again with the keyboard.
+    pub(crate) fn show_test(&mut self, window: u32, is_shown: bool) -> Result<(), Trap> {
+        self.leave_test()?;
+        self.input_now(window, Input::WindowShown(is_shown));
         self.run_until_idle()
     }
 

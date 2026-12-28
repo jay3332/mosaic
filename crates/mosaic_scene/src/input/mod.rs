@@ -199,6 +199,12 @@ impl Scene {
                 None => return false,
             },
             Input::WindowFocus(on) => self.window_focus(on),
+            Input::WindowShown(on) => {
+                if !on {
+                    // Nobody presses them for what can't be seen.
+                    self.let_go_all();
+                }
+            }
             Input::DragOver(position) => self.drag_over(position.map(finite)),
             Input::Drop { position, items } => {
                 return self.drop_at(finite(position), items, host);

@@ -330,6 +330,12 @@ impl<'a> Body<'_, 'a> {
             .is_some_and(|c| !matches!(self.c.comps[c].sort, Sort::Service(_) | Sort::Made))
     }
 
+    /// Whether the code belongs to a service, which knows the facts that there are of all windows together.
+    pub(super) fn is_in_service(&self) -> bool {
+        self.comp()
+            .is_some_and(|c| matches!(self.c.comps[c].sort, Sort::Service(_)))
+    }
+
     /// What a name stands for that is called. `int(2.5)` stays a conversion after `let int = 1`, which is wrong by itself.
     /// A call of a service makes one, so it doesn't need a `consume`.
     pub(super) fn named_in_call(&mut self, name: Ident) -> Target<'a> {
@@ -426,7 +432,7 @@ impl<'a> Body<'_, 'a> {
                 self.report(Diagnostic::error(
                     "name.not_a_value",
                     name.span,
-                    "`window` isn't a value; it has the parts `window.width` and `window.height`",
+                    "`window` isn't a value; it has the parts `window.width`, `window.height`, `window.visible` and `window.active`",
                 ));
                 Target::Error
             }
