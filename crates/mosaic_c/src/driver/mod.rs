@@ -16,6 +16,8 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use mosaic_base::progress::{self, Step, What};
+
 pub use compiler::{Compiler, Kind};
 pub use error::Error;
 pub use links::{Link, Links};
@@ -191,11 +193,16 @@ impl Build<'_> {
             .and(compiler.identity().as_bytes())
             .and(core.as_os_str().as_encoded_bytes());
         let compiled = AtomicUsize::new(0);
+        let step = progress::begin(What::Compiling);
+        step.expect(units.len());
         let objects = in_parallel(&units, |unit| {
-            self.compile(compiler, &cache, base, unit, &compiled)
+            self.compile(compiler, &cache, base, unit, &compiled, &step)
         })?;
+        drop(step);
         let rust = rust::build(self, &cache)?;
+        let step = progress::begin(What::Linking);
         let linked = self.link(compiler, &cache, &core, &objects, &rust)?;
+        drop(step);
         cache.clean();
         Ok(Built {
             compiled: compiled.into_inner(),
@@ -213,6 +220,7 @@ impl Build<'_> {
         base: Hash,
         unit: &Unit,
         compiled: &AtomicUsize,
+        step: &Step,
     ) -> Result<Object, Error> {
         let text = match &unit.text {
             Text::Made(text) => text.as_bytes(),
@@ -226,6 +234,7 @@ impl Build<'_> {
         let needed = cache.path(key, "d");
         if object.exists() && (!unit.includes || cache::is_current(&object, &needed, unit.name)) {
             cache::touch(&object);
+            step.kept();
             return Object::of(object, unit);
         }
         compiled.fetch_add(1, Ordering::Relaxed);
@@ -281,6 +290,7 @@ impl Build<'_> {
             cache::take(&made_needed, &needed)?;
         }
         cache::take(&made, &object)?;
+        step.done();
         Object::of(object, unit)
     }
 

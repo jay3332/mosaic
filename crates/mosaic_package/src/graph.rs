@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::{env, fs, io};
 
+use mosaic_base::progress::{self, What};
 use mosaic_base::{Diagnostic, FileId, FixStatus, Severity, Span};
 
 use super::Problem;
@@ -527,6 +528,7 @@ impl Finding<'_> {
             }
         }
         let (store, room) = (self.store, &self.room);
+        let _step = (!missing.is_empty()).then(|| progress::begin(What::Fetching));
         for some in missing.chunks(MOST_AT_ONCE) {
             if self.failed.get() >= MOST_FAILED {
                 for (group, known) in some {

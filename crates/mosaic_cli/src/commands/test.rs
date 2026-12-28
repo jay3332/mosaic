@@ -12,6 +12,7 @@ use crate::output::Output;
 
 pub fn test(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     let (place, filter) = meant(&call.names())?;
+    output.show_progress();
     let mut workspace = Workspace::open(place.as_deref().unwrap_or(".".as_ref()))?;
     again(call, output, &mut workspace, |workspace, output| {
         let tested = tests::run(workspace, place.as_deref(), filter.as_deref());

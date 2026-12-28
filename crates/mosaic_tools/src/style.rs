@@ -259,6 +259,44 @@ pub fn width(text: &str) -> usize {
     width
 }
 
+/// The beginning of a text without codes for colors that fits in so many columns, with `…` where something is missing.
+pub fn cut(text: &str, room: usize) -> Cow<'_, str> {
+    if width(text) <= room {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::new();
+    let mut left = room.saturating_sub(1);
+    for c in text.chars() {
+        let width = char_width(c);
+        if width > left {
+            break;
+        }
+        left -= width;
+        out.push(c);
+    }
+    if room > 0 {
+        out.push('…');
+    }
+    Cow::Owned(out)
+}
+
+/// Columns and lines of the terminal behind standard error, if lines can be written there again. The logs of machines that build keep
+/// everything that was ever written, so it isn't for them.
+pub fn room() -> Option<(usize, usize)> {
+    let output = std::io::stderr();
+    let variable = |name: &str| env::var(name).ok();
+    if !output.is_terminal() || !can_go_back(&variable) {
+        return None;
+    }
+    let (columns, lines) = terminal_size_of(output)?;
+    Some((columns.0.into(), lines.0.into())).filter(|(columns, lines)| *columns > 0 && *lines > 0)
+}
+
+fn can_go_back(variable: &dyn Fn(&str) -> Option<String>) -> bool {
+    let is_machine = variable("CI").is_some_and(|value| !value.is_empty() && value != "false");
+    !is_machine && understands_colors(variable)
+}
+
 /// How many columns a character takes.
 pub(crate) fn char_width(c: char) -> usize {
     c.width().unwrap_or(0)
@@ -307,6 +345,28 @@ mod tests {
         assert!(!color(Color::Auto, false, &[("FORCE_COLOR", "0")]));
         assert!(!color(Color::Never, true, &[term, ("FORCE_COLOR", "1")]));
         assert!(color(Color::Always, false, &[("NO_COLOR", "1")]));
+    }
+
+    #[test]
+    fn lines_are_written_again_only_where_somebody_looks() {
+        let can = |variables: &[(&str, &str)]| {
+            can_go_back(&|name| {
+                let found = variables.iter().find(|(key, _)| *key == name);
+                found.map(|(_, value)| (*value).to_owned())
+            })
+        };
+        let term = ("TERM", "xterm-256color");
+        assert!(can(&[term]) && can(&[term, ("NO_COLOR", "1")]));
+        assert!(!can(&[("TERM", "dumb")]) && !can(&[term, ("CI", "true")]));
+    }
+
+    #[test]
+    fn texts_are_cut() {
+        assert_eq!(cut("abcdef", 6), "abcdef");
+        assert_eq!(cut("abcdef", 5), "abcd…");
+        assert_eq!(cut("abcdef", 0), "");
+        // Half of a wide letter can't be shown.
+        assert_eq!(cut("大大大", 4), "大…");
     }
 
     #[test]
