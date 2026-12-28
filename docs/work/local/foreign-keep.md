@@ -40,5 +40,5 @@ None.
 - A cancel in the short moment before the function in C begins can come too early for a library that forgets it, as `sqlite3_interrupt` does. Then the call runs to its end, and its result is dropped.
 - A missing `void *` is recognised by the types that the header most likely has. In a header that differs in something else too, it is `extern.library`.
 - On Windows, pointers to `long` aren't matched. Such headers give `extern.library`.
-- The grammars of other editors (tree-sitter, TextMate, Prism, highlight.js) don't know `keep` and `cancel:` yet, as with `count:` and `free:`.
+
 - Ending C in the middle with `longjmp` belongs to step 11.
