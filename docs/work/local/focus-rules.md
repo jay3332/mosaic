@@ -17,6 +17,7 @@ Paths: crates/mosaic_scene/src/input, crates/mosaic_rt/src/{runtime.rs,services}
 - After `focus.to`, native programs and the interpreter showed the ring also when a pointer was used last. Now it is as the specification says.
 
 - Arrow keys in a grid (L 32): in a `focus_group: .both`, each arrow goes where it points, by the boxes of the items. Right at the end of a line goes on in the order, and Down after the last line begins again in the first one.
+- Who has the last word (L 54): `focus.to` in the handler that closes a layer counts, before or after the change, with and without a motion. It was so already, and has tests now.
 
 Still to do: `blur` of a field that is removed with the focus while the component with the handler stays (169).
 

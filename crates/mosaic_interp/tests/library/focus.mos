@@ -182,3 +182,81 @@ test "back to where the focus was" {
   expect !view.has(.text_field, "Find")
   expect view.find(.button, "First").focused
 }
+
+component Asks {
+  consume focus
+  property motion: bool = false
+  state open = false
+  Column {
+    Button(id: "a", on click => open = true) { "Open" }
+    Button(id: "b", on click {}) { "Other" }
+    if open {
+      Layer(
+        modal: true,
+        role: .dialog,
+        label: "Ask",
+        exit: if motion { .fade } else { Transition() },
+        on dismiss => open = false,
+      ) {
+        Button(
+          on click {
+            open = false
+            focus.to("b")
+          },
+        ) { "To other" }
+        Button(
+          on click {
+            focus.to("b")
+            open = false
+          },
+        ) { "To other first" }
+        Button(on click => open = false) { "Close" }
+      }
+    }
+  }
+}
+
+/// A layer that closes gives the focus back, but what the program says counts.
+test "the program has the last word" {
+  for motion in [false, true] {
+    for button in ["To other", "To other first"] {
+      let clock = TestClock()
+      let view = render Asks(motion: motion) with { clock }
+      view.find(.button, "Open").focus()
+      view.press(.enter)
+      expect view.has(.dialog, "Ask")
+      view.find(.button, button).focus()
+      view.press(.enter)
+      expect view.find(.button, "Other").focused
+      clock.advance(1s)
+      expect view.find(.button, "Other").focused
+    }
+  }
+}
+
+test "otherwise it goes back" {
+  for motion in [false, true] {
+    let clock = TestClock()
+    let view = render Asks(motion: motion) with { clock }
+    view.find(.button, "Open").focus()
+    view.press(.enter)
+    view.find(.button, "Close").focus()
+    view.press(.enter)
+    clock.advance(1s)
+    expect view.find(.button, "Open").focused
+  }
+}
+
+test "what the program does while a layer goes counts too" {
+  let clock = TestClock()
+  let view = render Asks(motion: true) with { clock }
+  view.find(.button, "Open").focus()
+  view.press(.enter)
+  view.find(.button, "Close").focus()
+  view.press(.enter)
+  expect view.find(.button, "Open").focused
+  clock.advance(20ms)
+  view.find(.button, "Other").focus()
+  clock.advance(1s)
+  expect view.find(.button, "Other").focused
+}
