@@ -185,6 +185,26 @@ test "texts of parts" {
   print("${string.from_bytes(bytes.slice(0, 5)) ?? "none"} ${string.from_bytes(bytes.slice(3, 5)) ?? "none"} ${string.from_bytes(bytes.slice(50)) ?? "none"}.")
 }
 
+func marks(text: string) -> string {
+  var out = ""
+  for i in 0..text.count {
+    if text.slice(i, i + 1) == "," { out += "," }
+    if "ä" == text.slice(i, i + 1) { out += "a" }
+    if text.slice(i, i + 2) != text.slice(i + 1, i + 3) { out += "." }
+    if text.slice(i, i + 3) == "" { out += "e" }
+    if text.has("b,", at: i) { out += "b" }
+  }
+  return "$out ${text.starts_with("a,")} ${text.starts_with("ä")} ${text.ends_with("ä")} ${text.ends_with("xä")} ${text.starts_with("")} ${text.ends_with("")}"
+}
+
+test "parts of texts that are only compared" {
+  for text in ["a,b,c", "äb,,ä", "", "ä", "a,", "zzzz"] { print(marks(text)) }
+  var text = "one"
+  let is_same = text.slice(0, 2) == ["o", "n"].join("")
+  text = "two"
+  print("$is_same ${text.slice(-5, 1) == "t"} ${text.slice(2, 1) == ""} ${text.slice(1) == "wo"} ${text.slice(0) == text}")
+}
+
 func largest_rows(cells: List<int>, width: int) -> List<int> {
   var out: List<int> = []
   for y in 0..<cells.count / width {

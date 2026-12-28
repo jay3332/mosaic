@@ -85,6 +85,7 @@ bool mos_str_same(mos_str a, mos_str b);    // the slow half of mos_str_eq
 MOS_INLINE bool mos_str_eq(mos_str a, mos_str b) {
   return a == b || (a->bytes == b->bytes && mos_str_same(a, b));
 }
+bool mos_str_part_is(mos_str s, int32_t start, int32_t end, mos_str other); // `s.slice(start, end) == other`, without making the part
 MOS_INLINE bool mos_str_eq_some(mos_str a, mos_str b) { return a == b || (a && b && mos_str_eq(a, b)); }
 MOS_INLINE bool mos_str_is_empty(mos_str s) { return s->bytes == 0; }
 int mos_str_compare(mos_str a, mos_str b); // below, at or above 0; by Unicode numbers

@@ -301,6 +301,14 @@ mos_str mos_str_slice(mos_str s, int32_t start, int32_t end) {
   return copy_of(a, (uint32_t)(b - a), to - from);
 }
 
+bool mos_str_part_is(mos_str s, int32_t start, int32_t end, mos_str other) {
+  mos_cut part = mos_cut_of(s->chars, start, end);
+  if (part.count != other->chars) return false;
+  // With as many characters, it can only be the same text if it begins with all bytes of the other.
+  const char *a = at_position(s, part.from);
+  return (size_t)(s->text + s->bytes - a) >= other->bytes && memcmp(a, other->text, other->bytes) == 0;
+}
+
 static const char *find(const char *p, const char *end, mos_str part) {
   uint32_t n = part->bytes;
   if (n <= 1) return n ? memchr(p, part->text[0], (size_t)(end - p)) : p;

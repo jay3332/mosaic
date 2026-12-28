@@ -57,6 +57,17 @@ static void positions(void) {
     int32_t start = (int32_t)below(m.count + 8) - 4, end = (int32_t)below(m.count + 8) - 4;
     model r = part_of(&m, start, end);
     is(mos_str_slice(s, start, end), &r, "slice");
+    mos_str cut = make(&r);
+    CHECK(mos_str_part_is(s, start, end, cut), "part_is");
+    CHECK(mos_str_part_is(s, start, end, p) == mos_str_eq(cut, p), "part_is of another text");
+    // One that is as long, but differs somewhere.
+    if (r.count) {
+      r.at[(uint32_t)round % r.count] ^= 1;
+      mos_str near = make(&r);
+      CHECK(mos_str_part_is(s, start, end, near) == mos_str_eq(cut, near), "part_is of a similar text");
+      mos_str_drop(near);
+    }
+    mos_str_drop(cut);
     is(mos_str_slice(s, INT32_MIN, INT32_MAX), &m, "slice of everything");
 
     int32_t from = (int32_t)below(m.count + 4) - 2, want = -1;

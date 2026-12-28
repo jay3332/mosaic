@@ -1,6 +1,6 @@
 # Native code: smaller structs, and parts that are lent
 Status: working
-Updated: 2026-12-28 08:54 UTC
+Updated: 2026-12-28 09:00 UTC
 Paths: crates/mosaic_c/src/types, crates/mosaic_c/src/code/{constant,parts,opened,looping}.rs, crates/mosaic_c/runtime
 
 By the eighth machine, on top of `local/repairs`. **Taken from the list:** steps 4 and 5 of [low-level.md 10](../../design/low-level.md#10-order-of-building).
@@ -13,6 +13,7 @@ By the eighth machine, on top of `local/repairs`. **Taken from the list:** steps
   - `for x in xs.drop(1)`, also with `take`, `slice` and parts of parts.
   - `string.from_chars(chars.slice(a, b))` and `string.from_bytes(…)`, as every parser writes it.
   - `let row = cells.slice(a, b)`, if the function only asks for its items, its count, a loop or a text of it, and the list doesn't change and isn't given away.
+  - `text.slice(a, b) == other` and `!=`, so also `starts_with`, `ends_with` and `has`: `mos_str_part_is` compares without making a text.
 
 | | copied | lent |
 | --- | --- | --- |
