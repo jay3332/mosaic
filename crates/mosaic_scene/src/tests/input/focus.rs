@@ -524,3 +524,13 @@ fn tab_goes_on_from_what_was_pressed() {
     stage.click(60.0, 60.0);
     assert_eq!(tabs(&mut stage, 1, true), "c");
 }
+
+#[test]
+fn the_stops_are_where_tab_goes() {
+    let mut stage = Stage::new(column().with([stop(), group(0).with([stop(), stop()]), index(2)]));
+    stage.key(NamedKey::Tab);
+    let stops = stage.scene.tab_stops();
+    let names: String = stops.iter().map(|node| stage.name(*node)).collect();
+    assert_eq!(names, "fbd");
+    assert_eq!(tabs(&mut stage, 3, false), "bdf");
+}

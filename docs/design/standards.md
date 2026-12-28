@@ -1,6 +1,6 @@
 # Standards that can be asked for: WCAG 2.2 AA, search and answer engines, Lighthouse
 
-**A direction of December 2026.** Steps 1 and 2 of [section 6](#6-steps) are built, and what works today is in section 1. The command `mosaic audit` isn't there yet, so nothing measures `lighthouse`. Jay asked that a program can meet these standards fully if somebody wants it to.
+**A direction of December 2026.** Steps 1 and 2 of [section 6](#6-steps) are built, and what works today is in section 1. Of step 4, [`mosaic audit`](tools.md#standards-audit) goes through all criteria of WCAG and asks a person for the rest, but not yet through a page with axe or Lighthouse, so nothing measures `lighthouse`. Jay asked that a program can meet these standards fully if somebody wants it to.
 
 - [In short](#in-short)
 - [1 Where Mosaic stands](#1-where-mosaic-stands)
