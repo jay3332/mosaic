@@ -13,6 +13,7 @@ Written, not compiled yet:
 - `T[4]` in the parser, the formatter, the editors' grammar and the specification. It is a refinement type of its own for each item type and count.
 - `xs[i] = …`, `xs[i].part = …` and `xs.swap(i, j)` keep the type. Literals, `List.filled`, `map`, `reversed`, `sorted` and `enumerated` prove the count.
 - `list.outside` for an index written as a number that isn't in the list, and `type.fixed`.
+- **Found on the way:** `Self.size()` in a trait or an `extend` was an error, though the message said that `Self` is known there. It is the type now, also in `Self(1, 2)`.
 - `std.binary` reads and writes `uint8[4]`, and `encode_items` the items of any list.
 
 Not done: a constant as the count, items of a type parameter, and native code that puts the items into the struct (step 14).

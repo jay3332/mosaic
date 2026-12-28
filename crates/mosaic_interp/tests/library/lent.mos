@@ -31,7 +31,7 @@ func first_two<T>(mutating a: List<T>, mutating b: List<T>) -> (T?, T?) {
 
 func checked(mutating n: int, limit: int) -> Result<int, string> {
   n += 1
-  if n > limit { return .err("more than $limit") }
+  if n > limit { return .error("more than $limit") }
   n += 10
   return .ok(n)
 }
@@ -57,8 +57,8 @@ extend Track {
 
 /// Lends on what was lent.
 func add_twice(xs: List<int>, mutating into: List<int>) {
-  _ = add_all(xs, into: &into)
-  _ = add_all(xs, into: &into)
+  let _ = add_all(xs, into: &into)
+  let _ = add_all(xs, into: &into)
 }
 
 func count_down(mutating n: int, mutating steps: List<int>) {
@@ -151,7 +151,7 @@ test "a function that ends early has changed something too" {
   var b = 0
   expect both(&a, &b, limit: 5) == .ok(112)
   expect (a, b) == (101, 11)
-  expect both(&a, &b, limit: 5) == .err("more than 5")
+  expect both(&a, &b, limit: 5) == .error("more than 5")
   expect (a, b) == (102, 12)
 }
 

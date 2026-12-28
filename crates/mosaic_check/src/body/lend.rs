@@ -110,7 +110,10 @@ impl<'a> Body<'_, 'a> {
         name: Symbol,
         before: &mut Vec<Stmt>,
     ) -> Option<Lent> {
-        if self.c.has_error(read.ty) {
+        // `signs` has said it when even the `&` was missing.
+        let mut known = self.c.diagnostics.iter();
+        let is_reported = known.any(|d| d.code == "lend.place" && d.span == at);
+        if is_reported || self.c.has_error(read.ty) {
             return None;
         }
         let how = Use::Lend(name);
@@ -180,6 +183,8 @@ impl<'a> Body<'_, 'a> {
             others.push(self.name_value(value, &mut before));
         }
         self.add_contexts(func, &mut others, span);
+        // They were read in the order of the call.
+        called.lent.sort_by_key(|(param, _)| *param);
         for (_, lent) in called.lent {
             let Some(lent) = lent else {
                 return Expr::new(ExprKind::Error, ret, span);

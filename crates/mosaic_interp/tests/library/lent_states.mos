@@ -11,14 +11,14 @@ component Lists {
   Column {
     Button("more", on click { add_all([3], into: &xs); twice(&n) })
     Button("part", on click { fill(&xs[0..<2], with: 7); move_one(from: &xs[2], by: 1, to: &n) })
-    Text("$xs $n")
+    Text("${xs.map(x => "$x").join(" ")} $n")
   }
 }
 
 test "states change" {
   let view = render Lists()
   view.find(.button, "more").click()
-  expect view.text.contains("[1, 2, 3] 2")
+  expect view.text.contains("1 2 3 2")
   view.find(.button, "part").click()
-  expect view.text.contains("[7, 8, 2] 3")
+  expect view.text.contains("7 8 2 3")
 }
