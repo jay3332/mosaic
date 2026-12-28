@@ -409,6 +409,7 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   table.header[Written][Value],
   [`xs.count`], [the number of items, or of entries],
   [`xs[i]`], [for a list, the item at position $i$, counted from 0],
+  [`xs[a..<b]`], [the items from $a$ up to but not including $b$, and with `..` also the one at $b$. Unlike `slice`, it stops with `panic` unless $0 <= a <= b <= "count"$ holds for $a$ and the end that isn't included],
   [`m[k]`], [for a map, the value for the key $k$ as a `V?`: `none` if there is none],
   [`xs.get(i)`], [the item at $i$ as a `T?`, `none` outside of $0 <= i < "count"$],
   [`xs.slice(a, b)`], [the items from $a$ up to but not including $b$, after both are moved into 0 to the count, as for texts],
@@ -429,7 +430,7 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   [`Map.from(ps)`], [the map made by adding the pairs of a list from first to last],
 )
 
-*Positions.* `i`, `a` and `b` in `xs[i]`, `get`, `slice`, `insert(…, at: i)` and `remove(at: i)`, also in `s.slice(a, b)` for a text, can have any type of whole numbers (#sec("types-numbers")), without a conversion. A literal there is an `int`.
+*Positions.* `i`, `a` and `b` in `xs[i]`, `xs[a..<b]`, `get`, `slice`, `insert(…, at: i)` and `remove(at: i)`, also in `s.slice(a, b)` for a text, can have any type of whole numbers (#sec("types-numbers")), without a conversion. A literal there is an `int`.
 A number that no `int` holds is outside of every list, like any other that is too large or negative. A message about it may name the nearest `int`. All other counts and positions of the library are `int`s.
 
 #stop-rule("list.index")[`xs[i]`, `insert` or `remove` is used with a position that the list doesn't have. For `insert` the count is allowed too.]

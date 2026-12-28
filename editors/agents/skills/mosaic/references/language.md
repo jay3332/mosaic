@@ -118,6 +118,7 @@ func describe(step: Step, track: Track) -> string = match step {
 - `match` on an optional enum has the plain cases and `case none => …`.
 - Prefer one enum over several flags: a `Step` can't be "loading" and "failed" at once.
 - An enum without values in its cases has a list of them, `Weekday.cases`, and `day.name`.
+- A part of a list is `xs[a..<b]`, which stops outside of the list, or `xs.slice(a, b)`, which takes what is there. `xs[a..<b] = ys` changes as many items as `ys` has, and `xs[a..<b].swap(0, 1)` works too. A text only has `slice`.
 - `extend Track { func shout() -> string = title.upper() }` adds to any type. `extend Track: Comparable { func compare(other: Track) -> Order = id.compare(other.id) }` implements a trait.
 - `private` keeps a field or function to its file. A struct with a private field that has no default needs a `static func new(…)`.
 - `const func` asks for calls with constant arguments to be computed while the program is checked, so that a mistake such as `Regex.of("a(b")` is found there and the work is done once.
