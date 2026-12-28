@@ -721,7 +721,7 @@ component A {
 >>   note: it takes `min: px`, `most: int`
 >> type.mismatch 2:29 `3`: this is an `int`, and a `List<Extent>` is expected
 >> type.unknown_implied 3:29 `every`: `ColumnSpan` has nothing named `.every`
->>   note: it has `.all` and `.count`
+>>   fix (certain): use `.all`: 3:29 `every` -> `all`
 >> type.mismatch 4:28 `"all"`: this is a `string`, and a `ColumnSpan` is expected
 >>   fix (certain): use `.all`: 4:28 `"all"` -> `.all`
 >> type.unknown_implied 5:26 `all`: `int` has nothing named `.all`

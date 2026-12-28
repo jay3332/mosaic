@@ -312,6 +312,10 @@ impl Terms {
                     list(out, arguments);
                     out.push(')');
                 }
+                // The value of an optional that has one: what is compared is written without it.
+                (".some", [of]) => self.write(out, *of, strength, depth),
+                // A text that is written there.
+                (text, []) if text.starts_with('"') => out.push_str(text),
                 (member, [of, arguments @ ..])
                     if member.starts_with('.')
                         || member.starts_with("List.") && member != "List.filled" =>
