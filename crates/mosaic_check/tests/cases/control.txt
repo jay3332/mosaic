@@ -970,7 +970,8 @@ func main() {
 >>   note: `x in a..b` tests whether a value is between two others
 
 ## a map behind forall
-func f(m: Map<string, int>) {
+test "maps" {
+  let m: Map<string, int> = ["a": 1]
   expect forall (k, v) in m { v > 0 }
   expect exists (k, v) in m where k != "" { v > 0 }
   expect forall v in m { v > 0 }
