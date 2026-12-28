@@ -421,8 +421,8 @@ mod tests {
         let without: Vec<Part> = (Part::ALL.iter().copied())
             .filter(|part| belongings.of(part.name()).is_none())
             .collect();
-        // Others ask for them, and components for `ORDER`.
-        assert_eq!(without, [SETTLE, LOOP, ORDER, AFTER, STAGE, SHOW]);
+        // Others ask for them, components for `ORDER`, and an `async computed` for `LATE`.
+        assert_eq!(without, [SETTLE, LOOP, ORDER, AFTER, STAGE, SHOW, LATE]);
         for (module, _) in MODULES {
             let uses = USES.iter().filter(|of| of.modules.contains(module)).count();
             assert_eq!(uses, usize::from(!OF_ALL.contains(module)), "{module}");
