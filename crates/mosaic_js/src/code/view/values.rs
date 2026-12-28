@@ -789,7 +789,7 @@ fn on_canvas(name: &str) -> Option<&'static str> {
         "canvas.stroke_path" => "strokePath",
         "canvas.text" => "drawText",
         "canvas.measure" => "measureText",
-        "canvas.image" => "drawImage",
+        "canvas.image" => "coverWith",
         "canvas.sprites" => "drawSprites",
         "canvas.translate" => "moveBy",
         "canvas.rotate" => "turnBy",

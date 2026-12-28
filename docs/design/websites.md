@@ -2,7 +2,7 @@
 
 How a program in Mosaic becomes a web site: many pages, each of them a file that can be read without a script. This is number 11 of the list in [additions 19](additions.md#19-what-the-web-site-and-a-second-look-at-the-library-asked-for).
 
-**Where it stands.** Everything here is designed, and nothing is built. The programs below went through today's `mosaic check`, after a small script had put stand-ins in the place of what doesn't exist yet. So the other views, services and functions are right today, and what is new was never run. The CSS that needs a careful browser was tried as small pages in Chromium 159: the switch for light and dark, the bars that stay, a part that asks for its own width, views that wait for the script, and the list of visited pages. Firefox and Safari are still to be tried. Nothing was measured. Numbers with "today" are those of the site that a program in JavaScript makes now (`site/build.mjs`).
+**Where it stands.** Contents, routes, `page(…)`, and the files of step 8 are built, and [section 23](#23-what-is-built-and-what-is-different) says how they differ. The rest is designed only. This is how it was when it was designed: The programs below went through today's `mosaic check`, after a small script had put stand-ins in the place of what doesn't exist yet. So the other views, services and functions are right today, and what is new was never run. The CSS that needs a careful browser was tried as small pages in Chromium 159: the switch for light and dark, the bars that stay, a part that asks for its own width, views that wait for the script, and the list of visited pages. Firefox and Safari are still to be tried. Nothing was measured. Numbers with "today" are those of the site that a program in JavaScript makes now (`site/build.mjs`).
 
 **What it is, in ten lines**
 
@@ -1479,7 +1479,7 @@ Measured like the table in [section 3](#3-contents), for checker and optimizer t
 
 The links take about 3 million of the 10 million steps. A folder with four times as many of them is computed when the program needs it for the first time. Without the parts, both took more than 9 seconds, and the work was thrown away: 10 million steps weren't enough.
 
-Of the [five programs](#five-programs) at the top, the lists of files work as they are written there. `for` around `route` and `site` came after them, see below. What waits: `page(…)`, `feed`, `facts` and `url`.
+Of the [five programs](#five-programs) at the top, the lists of files work as they are written there. `for` around `route` and `site` came after them, see below. What waits: `feed` and `facts`.
 
 **Routes**, step 2. The names stand in [chapter 20 of the specification](../../spec/src/chapters/20-apps.typ). Decided on the way:
 
@@ -1489,4 +1489,19 @@ Of the [five programs](#five-programs) at the top, the lists of files work as th
 - **`http.get` looks for files of the program first**, also in tests. Only a build for the web leaves them out of the script, because the server has them.
 - **`route.constant`, `route.duplicate`, `route.address`, `route.kind`, `route.file_name`, `route.circle`, `site.address` and `site.missing`** are the messages. A circle is only found between routes that are written out, and not in a `for`.
 
-What waits for step 8 is whatever needs the HTML of a page: the map of the site, `robots.txt`, a page for 404, the check of links, and `Redirect` without a script. `route.language` waits for step 12. `router.push("/feed.xml")` shows what `Router` has for this place, and doesn't open the file: only a link in a browser does.
+`route.language` waits for step 12. `router.push("/feed.xml")` shows what `Router` has for this place, and doesn't open the file: only a link in a browser does.
+
+**Pages**, step 3 and a part of step 8. Decided on the way:
+
+- **No crate `mosaic_site` and no run in the interpreter.** The pages come from the finished script, as the first screen did before ([web.md](web.md#the-first-screen)). `mosaic_js/src/site` writes what is around them. All forms of a page for all windows (step 9) would still need what sections 6 and 15 describe.
+- **A fact that depends on the visitor isn't in the file.** So is one that needs the time. `description` and `listed` have a second chance: if they are written out in the component of the route, they count without running anything.
+- **Structured data** gets `@context`, the title, the description, the picture and the address where the program doesn't say them itself. A list of several things stays as it is.
+- **Open Graph** needs `site`, because its addresses are whole. Without it a page has its title, description, `listed`, `also` and `about`.
+- **`404.html` with the view of `/*rest`** only if that shows the same at two places that nobody has, and if no route has a name. A server gives this file for `/books/17` too, so with `/books/:id` it is the program without a first screen. An app without `/*rest` has a page with "404" and its title as a link to `/`.
+- **`/*rest` needs no script** any longer. Before, a site with a page for lost visitors had one on all pages.
+- **The path in `site` is where the pages are**, unless `--base` says something else.
+- **One code for links**, `link.broken`. `link.part` would say the same with another word. `mosaic check` warns about addresses that are written out, so that a program runs while some of its pages aren't there yet. The build looks at the pages, and there it is an error.
+- **A program whose only route is `/*rest`** decides itself what is at each place, so its links aren't looked at.
+- **`Redirect` is a page without a script** only if the route shows nothing else. A component that does something and then calls `router.replace` keeps the script. Its page says `noindex`, and has the address and the title of where it leads.
+
+What waits: links in the Markdown files that routes write, links between places without the `/` at the end that their files have, sizes of pictures for Open Graph, the two messages about titles and descriptions, `--site`, a map and `404.html` in `mosaic run`, and the module `facts`.

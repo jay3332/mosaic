@@ -98,6 +98,12 @@ The built-in component `Router` shows the view of the current route. It has no r
 
 #error-rule("route.circle")[Routes that show only a `Redirect`, with addresses that are written out, lead to each other in a circle.]
 
+*Links.* An address that begins with `/`, up to the first `?` or `#`, is _there_ if it is that of a file (see below), or if a route matches it whose pattern isn't only `*` and a name. So `/*rest` shows something for places that aren't there.
+
+#error-rule("link.broken", severity: "warning")[The app has a route whose pattern is more than `*` and a name, and an `href` with a written-out address that begins with `/` isn't there.]
+
+A build for release on the web looks at every address on the pages that it writes, and at those that a `Redirect` leads to, also if the program puts them together or writes them with the `site` in front. One that isn't there is an error of the build, with the same code. So is an address with a `#` and a name behind it if no view on that page has this `id`, as long as the page needs no script.
+
 *On the web* the place is the part of the address after the host. The program starts at the place that was opened. Each entry of `router.history` is one in the history of the browser. If the user goes back or forward there, this is a cause that sets `router.history`.
 *Elsewhere* the program starts at `/`, or at the place that a link to the app gives it.
 
@@ -301,7 +307,13 @@ A page contains the first screen as HTML, so that it can be seen before the scri
   + Write the rest as HTML, with the styles that it needs.
 ]
 
-There is one page for each pattern of a route without names, also for each item of a `for`, and one for all other places, for which `router.path` is unknown.
+There is one page for each pattern of a route without names, also for each item of a `for`, and one for all other places, for which `router.path` is unknown. Its name is `404.html`, because servers give a file of this name for addresses that they don't know.
+
+*What stands in the head* of a page are the facts of #sec("components-page"): the title, the description, `listed: false` for search engines, `about` as `application/ld+json`, and a link for each address of `also`. With the setting `site`, there are also the address of the page as the only one that counts (`<link rel=canonical>`), and what is shown where people link to it, with whole addresses. A fact that needs an unknown value isn't in the page.
+
+*With `site`* the build also writes `sitemap.xml`, with the addresses of all pages but those with `listed: false`, and `robots.txt`, which says where that is, if the site has no folder in its address. A route that is a file with one of these three names takes the place of what the build would write.
+
+The page of a route that shows only a `Redirect` sends browsers to the other address by itself, without a script, and is in no `sitemap.xml`.
 
 #choice[An implementation may write a block that depends on the size of the window or on `dark` in several forms, of which the styles show the right one. It may leave out more than it must, up to an empty page. It must not write anything that is only true for some visitors.]
 

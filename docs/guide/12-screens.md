@@ -144,6 +144,27 @@ component DishPage {
 - A route with a text or `Bytes` is a **file**. In a browser it stands at its address, for other programs to read. In the program itself, `http.get("/dishes.txt")` gives it on every target, also without a network.
 - `site` says where the program is on the web, and `url.full("/lemon-cake")` is the whole address of a page, for whatever leaves the program.
 
+`page` can say more than the title, for search engines and for wherever people link to the page:
+
+```mosaic
+component CakePage {
+  page(
+    title: "Lemon cake",
+    description: "A cake that stays fresh for a week.",
+    picture: image.url("/lemon-cake.jpg"),
+  )
+  Text("Take three lemons.")
+}
+```
+
+`listed: false` keeps a page out of search engines, `also: ["/feed.xml"]` names other forms of it, and `about` takes structured data as `Json`.
+
+`mosaic build` makes a file for each place that it knows, and more around them:
+
+- `404.html` is what servers show for all other addresses. It has the view of `route "/*rest"`, if there is one.
+- With `site`, each page has its own whole address in it, and there are a `sitemap.xml` and a `robots.txt`. A route for a file with one of these names takes its place.
+- A link to a place that isn't there is a warning in `mosaic check` and an error of a build for the web: `/lemon-cakes`, or `/lemon-cake#oven` if no view on that page has `id: "oven"`.
+
 The list has to be known when the program is built: a constant, or something in a file of the package. For what comes later, such as what somebody types, take `:id`.
 
 ## Ask first

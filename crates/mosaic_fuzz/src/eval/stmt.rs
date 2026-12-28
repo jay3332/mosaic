@@ -182,22 +182,15 @@ impl Eval<'_> {
             }
             Stmt::Assign(place, op, value) => {
                 let steps = self.steps(f, place)?;
-                // The copy of a part is taken after the new value.
-                let is_late = place.path.iter().any(
-                    |step| matches!(step, Step::Index(e) if matches!(e.kind, Kind::Range(..))),
-                );
-                let mut before = match op {
-                    Some(_) if !is_late => {
+                // `t += e` is `t = t + e`, so what `t` was is read first.
+                let before = match op {
+                    Some(_) => {
                         let whole = self.root(f, place.root)?;
                         Some(read(&whole, &steps)?)
                     }
-                    _ => None,
+                    None => None,
                 };
                 let mut value = self.eval(f, value)?;
-                if op.is_some() && is_late {
-                    let whole = self.root(f, place.root)?;
-                    before = Some(read(&whole, &steps)?);
-                }
                 if let (Some(op), Some(before)) = (op, before) {
                     let result = self.operator(*op, &before, &value);
                     let result = self.paid(result)?;

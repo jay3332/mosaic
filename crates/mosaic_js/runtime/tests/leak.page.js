@@ -73,7 +73,7 @@ test('left behind: canvases and pictures', async () => {
   const image = m.imageFrom([...new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>')]);
   await cycles(b => {
     const el = b._n = document.createElement('canvas');
-    el.style.cssText = 'width:20px;height:20px;display:block', m.drawing(el, c => m.drawImage(c, image, { $x: 0, $y: 0, $width: 8, $height: 8 }));
+    el.style.cssText = 'width:20px;height:20px;display:block', m.drawing(el, c => m.coverWith(c, image, { $x: 0, $y: 0, $width: 8, $height: 8 }));
   }, { times: 300, frame: 20 });
 });
 test('left behind: `layout`, lazy lists', async () => {

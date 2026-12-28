@@ -127,10 +127,16 @@ test('draw: text, and pictures that load later', async () => {
   picture.width = picture.height = 4, picture.getContext('2d').fillStyle = '#ff00ff', picture.getContext('2d').fillRect(0, 0, 4, 4);
   const address = picture.toDataURL(), font = { $family: 'system', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: true };
   let width, times = 0;
-  const { at, again, c } = await drawn(c => { times++, width = m.measureText(c, 'mm', font), m.drawText(c, 'mm', p(0, 20), font, color('#000000'), 0), m.drawImage(c, address, box(50, 50, 40, 40)) });
+  const { at, again, c } = await drawn(c => { times++, width = m.measureText(c, 'mm', font), m.drawText(c, 'mm', p(0, 20), font, color('#000000'), 0), m.coverWith(c, address, box(50, 50, 40, 40)) });
   await until(() => at(70, 70) === '#ff00ffff'), same(width > 20 && width < 50, true);
   const n = times;
   again(), again(), await frames(3), same(times, n + 1), c.style.width = '50px', await frames(3), same([times, c.width], [n + 2, 50 * devicePixelRatio]);
+});
+test('draw: a picture covers its rectangle, and what sticks out is cut', async () => {
+  const wide = document.createElement('canvas'), c = Object.assign(wide, { width: 12, height: 4 }).getContext('2d');
+  ['#ff0000', '#00ff00', '#0000ff'].forEach((color, i) => { c.fillStyle = color, c.fillRect(i * 4, 0, 4, 4) });
+  const { at } = await drawn(c => m.coverWith(c, wide.toDataURL(), box(20, 20, 40, 40)));
+  await until(() => at(40, 40) !== '#00000000'), same([at(24, 40), at(56, 40), at(15, 40), at(65, 40)], ['#00ff00ff', '#00ff00ff', '#00000000', '#00000000']);
 });
 test('draw: many parts of one picture', async () => {
   // Red and blue, and below them green and white.
@@ -463,9 +469,9 @@ test('pictures from numbers', async () => {
   same([back.localName, back.alt, back.src, back.className, canvas.isConnected], ['img', 'A file', 'data:image/png;base64,iVA=', 'pic', false]), back.remove();
   // In a `draw` it is there at once, and in CSS it has an address.
   const c = document.createElement('canvas').getContext('2d'), box = { $x: 0, $y: 0, $width: 2, $height: 2 };
-  c.canvas.width = c.canvas.height = 2, m.drawImage(c, p, box), same(seen(c.canvas), right);
+  c.canvas.width = c.canvas.height = 2, m.coverWith(c, p, box), same(seen(c.canvas), right);
   c.reset(), m.fillWith(c, { _tag: 5, _0: p }, box), m.boxPath(c, box, 0), m.fillWith(c, { _tag: 5, _0: p }, box), same(seen(c.canvas), right);
-  c.reset(), m.drawImage(c, make(3), box), same(seen(c.canvas), Array(16).fill(0));
+  c.reset(), m.coverWith(c, make(3), box), same(seen(c.canvas), Array(16).fill(0));
   const file = new Image;
   file.src = m.pictureAddress(p), await file.decode(), c.drawImage(file, 0, 0), same([seen(c.canvas), m.pictureAddress('a.png'), m.pictureAddress(make(3))], [right, 'a.png', 'data:,']);
 });

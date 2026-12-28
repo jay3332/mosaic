@@ -125,6 +125,8 @@ pub(super) struct Browser<'a> {
     pub waits: RefCell<Vec<Wait>>,
     /// The router wants to hear of other places.
     pub moves: Cell<bool>,
+    /// The address that the script has given to the page last.
+    pub went: RefCell<Option<String>>,
     /// Where the program has the calls that are running, the innermost last.
     at: RefCell<Vec<Span>>,
     /// What the script has set as the title of the page.
@@ -186,6 +188,7 @@ impl<'a> Browser<'a> {
             made: RefCell::default(),
             waits: RefCell::default(),
             moves: Cell::new(false),
+            went: RefCell::default(),
             at: RefCell::default(),
             title: RefCell::default(),
             assumed: RefCell::default(),

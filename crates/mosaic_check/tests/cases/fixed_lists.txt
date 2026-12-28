@@ -46,7 +46,7 @@ func c() {
 }
 >> warning statement.lost_change 6:3 `xs = [4, 5, 6]`: nothing reads `xs` after this, so the change is lost
 >> assign.refined 10:3 `xs`: a part of an `int[3]` can't change alone, because its condition is about the whole value
->>   note: give the whole a new value, as in `range = range.with(end: 5)`
+>>   note: the count of an `int[3]` is always 3: change its items one by one, as in `items[0] = …`, or use a `List<int>`
 >> warning statement.lost_change 14:3 `xs = [1, 2]`: nothing reads `xs` after this, so the change is lost
 >> refine.unproved 14:8 `[1, 2]`: `[1, 2]` isn't an `int[3]`, which is only for `self.count == 3`
 
@@ -182,11 +182,11 @@ func f() -> int {
   some += [2]
   return ys[0] + some.count
 }
->> type.operator 5:3 `ys += [3]`: `+` doesn't work on a `List<int>`
+>> type.operator 4:3 `ys += [3]`: `+` doesn't work on a `List<int>`
 >>   note: the count of an `int[3]` is always 3: change its items one by one, as in `items[0] = …`, or use a `List<int>`
->> type.operator 6:3 `ys += 4`: `+` doesn't work between a `List<int>` and a number
+>> type.operator 5:3 `ys += 4`: `+` doesn't work between a `List<int>` and a number
 >>   note: the count of an `int[3]` is always 3: change its items one by one, as in `items[0] = …`, or use a `List<int>`
->> type.operator 8:3 `some += [2]`: `+` doesn't work on a `List<int>`
+>> type.operator 7:3 `some += [2]`: `+` doesn't work on a `List<int>`
 >>   note: give the whole a new value, as in `range = range.with(end: 5)`
 
 ## counts as in other languages
@@ -195,3 +195,13 @@ func b(xs: int[2, 3]) -> int = 1
 func c(xs: [int; 3]) -> int = xs[0]
 func d(xs: [[float32; 4]; 3]) -> float32 = xs[0][0]
 func e(xs: int[1.5]) -> int = 1
+>> type.fixed 1:15 `[-1]`: the number of items is a whole number from 0 to 2147483647
+>>   note: `float32[16]` is a list of 16 numbers, and `List<float32>` one of any length
+>> type.fixed 2:15 `[2, 3]`: the number of items is a whole number from 0 to 2147483647
+>>   fix (likely): write `[2][3]`, a list of lists: 2:15 `[2, 3]` -> `[2][3]`
+>> syntax.type 3:12 `[int; 3]`: this type is written `int[3]`
+>>   fix (certain): write `int[3]`: 3:12 `[` -> ``, 3:16 `; ` -> `[`
+>> syntax.type 4:12 `[[float32; 4]; 3]`: this type is written `float32[4][3]`
+>>   fix (certain): write `float32[4][3]`: 4:12 `[` -> ``, 4:13 `[` -> ``, 4:21 `; ` -> `[`, 4:25 `; ` -> `[`
+>> type.fixed 5:16 `1.5`: the number of items is a whole number from 0 to 2147483647
+>>   note: `float32[16]` is a list of 16 numbers, and `List<float32>` one of any length

@@ -1,7 +1,7 @@
 # Mistakes in what is new since Christmas
 
 Status: working
-Updated: 2026-12-28 13:12 UTC
+Updated: 2026-12-28 13:48 UTC
 Paths: crates/mosaic_syntax/src/parser, crates/mosaic_check/src (body, refine/look, case_numbers, types), crates/mosaic_fuzz/tests/facts/open.txt, crates/mosaic_fuzz/src/mistake, spec chapter 4
 
 On top of `local/both` (afc97644d). Found with programs that were checked, run and corrected by the command of nearly the same state, and with about 1000 changed copies of them. No crash, and no text that `fmt` changes when run twice.
@@ -26,17 +26,11 @@ Written, not compiled yet, except for `mosaic_syntax`:
 
 - `ys[0..<2] = [1, 2]` for an `int[3]` keeps the count and is refused. Is that meant?
 - Warnings whose code is also that of an error, such as `naming.case`, can't be allowed with `@allow`. Is that meant?
-- `forall x in xs { bump(&n) > 0 }` changes a local of the code around it and is accepted. Should it be?
 
 ## For others
 
-Found and not corrected:
+Found and not corrected: `held...=count` needs two rounds of `mosaic fix`.
 
-- 4.3, 4.4, 4.5, 4.8, 4.9, 4.10 and 4.11 of chapter 4 stay in `open.txt`: wrong programs still pass.
-- `forall (k, v) in m { v > 0 }`: the message says that only names in UpperCamelCase take children, and the likely fix writes `M`.
-- `held...=count` needs two rounds of `mosaic fix`.
-- `int[-1]`, `int[2, 3]`, `[int; 3]` and `Array<int, 3>` have only general messages of the syntax, and `enum Level = uint8 {` says only that `{` is expected.
-- `hash.sha256("abc")` doesn't mention `.to_bytes()`, and `hash.md5(b)` has no hint.
-- `expect exists x in xs where x > 1 { x > 9 }` counts the items that `where` leaves out: "none of the 3 items fits".
+Corrected later, on `local/both-next`: 4.3 to 4.11 of chapter 4 (`refined-loops`), the messages for `forall (k, v) in m`, `int[-1]`, `int[2, 3]`, `[int; 3]`, `enum Level = uint8 {`, `hash.sha256("abc")` and `hash.md5(b)`, and what `expect exists … where` counts. `forall x in xs { bump(&n) > 0 }` is refused, because chapter 5 says that both parts are pure.
 
-With 1, the random programs of `facts` also use the ways `same_expression`, `conditions`, `ends_of_loops` and `own_index`. If one of them still finds a wrong value, its program belongs back into `open.txt`.
+The random programs of `facts` also use the ways `same_expression`, `conditions`, `ends_of_loops` and `own_index`. If one of them still finds a wrong value, its program belongs back into `open.txt`.

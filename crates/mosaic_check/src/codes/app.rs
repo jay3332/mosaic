@@ -320,6 +320,29 @@ explore Hello {
 "#,
     ),
     warning(
+        "link.broken",
+        "No page has this address",
+        "The link leads to a place in the program that no route has. That `/*rest` fits isn't enough, because it is for places that aren't there. While you write, this is a warning, so the program runs before all of its pages are there. A build for the web is finished only without broken links: it also looks at those whose addresses are put together, and at the name behind a `#`, which has to be the `id` of a view on that page.",
+        r##"
+component Home { Link("Menu", href: "/menus") }
+component Menu { Text("Rice") }
+
+app Restaurant {
+  route "/" => Home()
+  route "/menu" => Menu()
+}
+"##,
+        r##"
+component Home { Link("Menu", href: "/menu") }
+component Menu { Text("Rice") }
+
+app Restaurant {
+  route "/" => Home()
+  route "/menu" => Menu()
+}
+"##,
+    ),
+    warning(
         "link.nowhere",
         "The link leads nowhere",
         "A place in the program begins with `/`, as in `/about`. An address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. No target follows anything else: not `example.org` without its `https://`, not `about` without its `/`, and not `#`. What does something without leading anywhere is a `Button` with `on click`.",
