@@ -1,0 +1,17 @@
+// A trait says what a type of the trait above it is, and `Urn<G>` is written out.
+
+trait Base { type Kiln; func f() -> int }
+trait Upper: Base<Kiln = char> { }
+extend string: Base { type Kiln = char; func f() -> int = 1 }
+extend string: Upper { }
+struct Urn<A: Base> { a: A }
+extend<A: Base> Urn<A>: Base { type Kiln = List<A.Kiln>; func f() -> int = 3 + a.f() }
+func inner<G: Upper>(g: Urn<G>) -> int = g.f()
+func outer<G: Upper>(g: G) -> int = Urn<Urn<G>>(Urn(g)).f() + inner<G>(Urn(g))
+
+func main() {
+  print("${outer("a")}")
+}
+
+// prints "11"
+// ends

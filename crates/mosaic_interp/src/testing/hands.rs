@@ -372,7 +372,7 @@ impl<'w> Hands<'w> {
     /// Replaces what is in a text field.
     pub fn fill(&mut self, field: NodeId, text: &str) -> Result<(), Trap> {
         self.focus(field)?;
-        self.shortcut("a")?;
+        self.shortcut("a", false)?;
         if text.is_empty() {
             return self.press(NamedKey::Backspace, "", Modifiers::default());
         }

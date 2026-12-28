@@ -809,6 +809,10 @@ impl Gen {
             // Whatever is in a row can be reached, however long it is.
             args.push((Some("axis"), NodeArg::Raw(".both".into())));
         }
+        let handlers = match is_app && self.has.keys {
+            true => self.key_handlers(),
+            false => Vec::new(),
+        };
         let is_plain = !is_app && self.chance(15);
         self.p.parts[part].root = if is_plain {
             let mut root = self.scoped(|g| vec![g.branches(1)]);
@@ -818,7 +822,7 @@ impl Gen {
             vec![View::Node(Node {
                 name,
                 args,
-                handlers: Vec::new(),
+                handlers,
                 children: Some(views),
             })]
         };

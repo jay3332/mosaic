@@ -196,7 +196,21 @@ impl Eval<'_> {
                 self.idle()
             }
             Action::Advance(time) => self.advance(*time),
-            Action::Resize(..) | Action::Press(_) => Ok(()),
+            Action::Resize(..) => Ok(()),
+            Action::Press(key) => {
+                // Only the outermost view has handlers for keys, and no control uses one of these.
+                let mut nodes = self.screen.nodes.iter().filter(|n| !n.is_gone);
+                let found = nodes.find_map(|n| match n.decl {
+                    Shown::Node(decl) if decl.handlers.iter().any(|h| h.key.is_some()) => {
+                        Some((&decl.handlers[..], n.at))
+                    }
+                    _ => None,
+                });
+                if let Some((handlers, at)) = found {
+                    self.turn(|this| this.offer_key(handlers, at, key))?;
+                }
+                self.idle()
+            }
             Action::Raw(_) => Err(Exit::Fuel),
             Action::Text => {
                 let mut texts = Vec::new();

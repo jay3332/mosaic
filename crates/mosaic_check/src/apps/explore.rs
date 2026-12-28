@@ -296,6 +296,7 @@ impl<'a> Checker<'a> {
             self.report(or_similar(diagnostic, name, names));
             return None;
         };
+        self.uses_token(module, token);
         let ty = self.token_type(token);
         self.index.refer(name.span, self.tokens.infos[token].def);
         Some((DimensionKind::Token(self.program.tokens[token].name), ty))

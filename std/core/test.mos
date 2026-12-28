@@ -143,7 +143,7 @@ export service TestClock for clock {
     // Without an end there are no days to count.
     while left / 1ms < float.infinity {
       let tomorrow = today.plus_days(1)
-      let night = Instant(float(tomorrow.day_number) * 86400000.0).since(now())
+      let night = Instant(float(tomorrow.day_number) * 86400000.0) - now()
       if !(night <= left) { break }
       pass(night - 1ms)
       today = tomorrow
@@ -155,7 +155,7 @@ export service TestClock for clock {
   /// Lets time pass in one step, as when a computer has slept: whatever was waiting for a moment on the way goes on after it, and finds that
   /// much more time has passed. A loop that sleeps for a minute each time goes on once in `skip(1h)`, and sixty times in `advance(1h)`.
   func skip(time: Duration) {
-    today = Date.at(now().plus(max(time, 0ms)))
+    today = Date.at(now() + max(time, 0ms))
     leap(time)
   }
   /// Lets time pass within a day.

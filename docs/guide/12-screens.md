@@ -177,7 +177,7 @@ app Kitchen {
 }
 ```
 
-For a place with opening hours, `facts.is_open(hours, zone: "Europe/Vienna", at: clock.now())` knows whether it is open now, wherever the person is.
+For a place with opening hours, `facts.is_open(hours, zone: "Europe/Vienna", at: now)` knows whether it is open, wherever the person is. The time comes from `mount { now = clock.now() }`, with `state now: Instant? = none`, because a view can't ask the clock itself.
 
 `mosaic build` makes a file for each place that it knows, and more around them:
 

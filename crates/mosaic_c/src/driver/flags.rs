@@ -90,6 +90,10 @@ impl Compiler {
                     "-fno-sanitize-recover=all",
                     "-fno-omit-frame-pointer",
                 ]));
+                if self.kind != Kind::Gcc {
+                    // A library calls functions that say `const char *` for its `const unsigned char *`, and `long` for its `long long`.
+                    flags.push("-fno-sanitize=function".into());
+                }
             } else if self.kind == Kind::Zig {
                 // It turns some of them on by itself.
                 flags.push("-fno-sanitize=all".into());

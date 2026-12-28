@@ -173,8 +173,19 @@ pub struct Handler {
     pub event: EventName,
     /// Names for what it brings.
     pub params: Vec<Option<Id>>,
+    /// Which key it is for, in a handler for `key`.
+    pub key: Option<OfKey>,
     /// What it does.
     pub body: Block,
+}
+
+/// `if k.is(.f2), count > 3`, the condition of a handler for `key`. Without the key, it takes all that are left.
+#[derive(Clone, Debug)]
+pub struct OfKey {
+    /// The key.
+    pub named: Option<&'static str>,
+    /// What has to hold besides.
+    pub conds: Vec<Cond>,
 }
 
 /// The name of an event.
