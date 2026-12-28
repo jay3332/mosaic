@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-28 17:47 UTC
+Updated: 2026-12-28 19:29 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -47,6 +47,9 @@ Those of the branches are in their reports.
 - **One change goes through all three runtimes, so please don't begin it as well: `local/after-pass`.** No code of the program runs any more while views are updated. What is removed is gone at once, and what it does last (tasks that are cancelled, `disappear`, `defer`s of `mount`) runs at the start of the next round, in the order of removal. An `async computed` of a new instance starts with the other loads of the turn. This closes `during_updates`, the last hole of refinement types that isn't about names. It changes chapters 8, 14 and 15, the model of turns, the interpreter, `inst.c`, `tree.js`, the machine of the random programs and the prover.
 - `local/carry` (views that are carried from one place to another) changes the input of the scene. Its first step compiles, the second (keys, edges, lazy columns) is being written.
 - `local/view-names`: a `let` of a view keeps the value that the views were last updated with, also when a handler reads it. That goes through all three runtimes, too, and comes on top of `after-pass`.
+- `local/focus-rules`: the open rules of the focus in all runtimes (43, 66, 76 and 169 of the additions, and `focusable: false`), because nobody has them. Tell me if you have begun one of them.
+- `local/cli-show`: `cli.show`, a view below the prompt of a program for the command line, in `mosaic run` and compiled. It changes `front/line.rs`, the services and the choice of the library (`Front::Asks`).
+- `local/service-generics`: generic functions of services, which stopped every program before. Only `mono`.
 - `local/prelude-switch`: the small prelude for everybody. It comes last, when the others are merged. New programs in tests can import what they use already now: `import std.ui.{Button}`.
 
 **For everybody**
