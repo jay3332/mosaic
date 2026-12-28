@@ -81,6 +81,7 @@ app Notes {
 component Page {
   Box(pad: 24px, radius: 6px, background: #ffffff) { Text("Hi", color: #1c1a14) }
 }
+>> warning name.unused 1:21 `wide`: nothing in this program uses the token `space.wide`
 >> warning style.literal 9:12 `24px`: this distance is written out, so no theme can change it
 >>   note: the nearest token is `space.wide`, which is `24px`
 >>   fix (likely): use `space.wide`: 9:12 `24px` -> `space.wide`

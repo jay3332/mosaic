@@ -120,7 +120,10 @@ impl<'a> Checker<'a> {
                 continue;
             };
             let mut low = self.low_shades(shade, &shade.behind, surface, all);
-            low.retain(|low| !known.contains(&(all[low.of].theme, shade.front)));
+            low.retain(|low| {
+                let theme = all[low.of].theme;
+                !known.contains(&(theme, shade.front)) && self.answers_for(theme, shade.front, from)
+            });
             if !low.is_empty() {
                 reports.push(self.report_shade(shade, from, surface, &low, all));
             }
@@ -134,6 +137,12 @@ impl<'a> Checker<'a> {
                 self.diagnostics.push(report);
             }
         }
+    }
+
+    /// Whether a theme gives both colors. With the small prelude, components of the library take from `Base` what it doesn't give.
+    pub(super) fn answers_for(&self, theme: ThemeId, front: TokenId, behind: TokenId) -> bool {
+        let is_given = |token| self.giver(theme, token).is_some();
+        !self.is_strict() || is_given(front) && is_given(behind)
     }
 
     /// The color that the text is meant for, if the background is made from that.

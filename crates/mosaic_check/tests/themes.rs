@@ -150,9 +150,11 @@ fn a_list_of_all_tokens() {
 /// Whoever imports a design keeps the ground, the text and the ring that a bare program has.
 #[test]
 fn base_begins_with_the_values_of_plain() {
-    let project = project(
-        "component Page { property all: List<Theme> = [Plain, Plain.dark, Base, Base.dark]  Text(\"a\") }",
+    let mut project = project(
+        "import std.style.{Plain, Theme}\nimport std.ui.{Base}\n\n\
+        component Page { property all: List<Theme> = [Plain, Plain.dark, Base, Base.dark]; Text(\"a\") }",
     );
+    project.use_small_prelude();
     let program = check_all(&project).program;
     let theme = |name: &str| {
         let mut all = program.themes.iter_enumerated();
