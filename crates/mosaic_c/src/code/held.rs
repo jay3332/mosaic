@@ -83,23 +83,29 @@ impl<'p> Fun<'_, 'p> {
             return Val::constant("0", Own::Plain);
         };
         let at = (!self.cx.proofs.is_safe(e)).then(|| self.cx.at(e.span));
-        let (item, fx) = self.held_item(ty, &vals[0].text, &vals[1].text, at);
+        let (item, fx) = self.held_item(ty, &vals[0].text, &vals[1].text, at, e);
         Val::place(item, Own::Plain, vals[0].fx.and(vals[1].fx).and(fx))
     }
 
-    /// An item of such a list, and what asking for it does. `at` says where, when the index can be wrong.
+    /// An item of such a list, and what asking for it does. `at` says where, when the index can be wrong, and `access` is what a loop may have
+    /// checked before.
     pub(super) fn held_item(
         &self,
         ty: TyId,
         list: &str,
         index: &str,
         at: Option<String>,
+        access: &Expr,
     ) -> (String, Fx) {
         let count = self.held_items(ty).map_or(0, |(_, count)| count);
+        let sure = if self.is_sure(access) { "sure_" } else { "" };
         match at {
             None => (member(list, &format!("at[{index}]")), Fx::RELIES),
             Some(at) => (
-                member(list, &format!("at[mos_index({index}, {count}, {at})]")),
+                member(
+                    list,
+                    &format!("at[mos_{sure}index({index}, {count}, {at})]"),
+                ),
                 Fx {
                     stops: Stops::Any,
                     ..Fx::NONE

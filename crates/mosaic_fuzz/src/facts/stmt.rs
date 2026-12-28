@@ -34,10 +34,9 @@ impl Writer {
         }
         self.indent -= 1;
         let deferred = std::mem::replace(&mut self.deferred, around);
-        // The checker of today takes a field that a `defer` assigns for all of them, and a call in it for one that changes all states.
+        // The checker takes a call in a `defer` for one that changes all states.
         if self.written_since(start).contains("defer {") {
             self.may_refuse(Home::State);
-            self.may_refuse(Home::Field);
         }
         for (var, ways) in deferred {
             self.apart(|w| w.effect(var, ways));

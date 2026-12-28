@@ -8,12 +8,15 @@ use crate::{
 };
 
 /// Takes [`Program::plain_theme`] out of the themes if neither the app nor any code names it, and gives those behind it their new numbers. A
-/// program without an app is shown in it.
+/// program without an app is shown in it, and so are the views of tests.
 pub(super) fn leave_out(program: &mut Program) {
     let Some(plain) = program.plain_theme.take() else {
         return;
     };
     let Some(app) = &program.app else { return };
+    if !program.tests.is_empty() {
+        return;
+    }
     let of_app = [
         app.theme,
         app.dark_theme,
@@ -23,6 +26,22 @@ pub(super) fn leave_out(program: &mut Program) {
     let mut named = stacks::named(program).into_iter();
     if of_app.contains(&plain) || named.any(|(theme, _)| theme == plain) {
         return;
+    }
+    // What asks for the usual themes in spite of an app gets those of the app.
+    let usual = &mut program.usual;
+    let all = [
+        &mut usual.light,
+        &mut usual.dark,
+        &mut usual.terminal,
+        &mut usual.terminal_dark,
+    ];
+    for (id, of_app) in all.into_iter().zip(of_app) {
+        if *id == plain {
+            *id = of_app;
+        }
+        if id.0 > plain.0 {
+            id.0 -= 1;
+        }
     }
     let mut opaques = program.opaques.iter_enumerated();
     let theme = opaques.find(|(_, ty)| ty.name == "Theme").map(|(id, _)| id);
