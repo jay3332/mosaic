@@ -370,7 +370,7 @@ export enum Cue {
 }
 ```
 
-1. **Parts in `%` are of the view itself**: `offset_y: 100%` is once its own height, whatever that is. So a sheet needs no `420px`, and a row leaves by `-100%`. Everything in a transition says how the view differs from itself. (`offset_x: 50%` as an argument of a view stays a part of the parent, [additions.md](additions.md) 4.) The size is that of the moment, so it is right after a change of the window too.
+1. **Parts in `%` are of the view itself**: `offset_y: 100%` is once its own height, whatever that is. So a sheet needs no `420px`, and a row leaves by `-100%`. Everything in a transition says how the view differs from itself. `offset_x: 50%` as an argument of a view means the same ([additions.md](additions.md) 4). The size is that of the moment, so it is right after a change of the window too.
 2. `.alone` and `.with_parent` are what `with_parent: false` and `true` were. `.in_sight` and `.by_scroll` are in [8](#8-scrolling-as-the-clock).
 3. **What leaves goes on.** An `exit` starts at the look of the moment and, if it is a spring, at the speed of the moment: that of `animate`, of an `enter` that wasn't over, or of a finger ([6](#6-the-speed-of-a-finger)). The `offset_x` of the view and that of the `exit` are one movement for this.
 4. **What turns around doesn't wait.** If a view leaves while its `enter` still runs, or comes back while its `exit` does, `delay`, `after` and `stagger` don't count.
@@ -836,7 +836,7 @@ Each is decided as written above. These change what people feel, or are hard to 
 
 1. **`loop` with lists, and `repeats` goes away** ([2](#2-loops)). *Recommended* now: five places use it, and the checker rewrites them.
 2. **Four parts and no names of properties** ([1](#1-a-motion-for-each-part)). *Recommended.* The one place where somebody may want more is `scale` apart from `offset`. A fifth part could be added later without breaking anything.
-3. **`%` in a transition is of the view itself**, although `offset_x: 50%` of a view is of its parent ([3](#3-coming-and-going)). It changes a sentence of [additions.md](additions.md) 4. *Recommended*: "out by its own height" is what everybody wants there, and a leaving view has no parent to ask.
+3. **`%` in a transition is of the view itself** ([3](#3-coming-and-going)). Built, and `offset_x: 50%` of a view means the same ([additions.md](additions.md) 4).
 4. **`stagger` also plays when its container comes** ([4](#4-one-after-another)), against the rule that a new screen doesn't move, **and nobody waits longer than 1s**. *Recommended*: without the first, everybody would search for the reason why nothing happens; without the second, a long page is empty for seconds.
 5. **The older of two views with one `shared` name isn't painted and can't be used while the newer is there**, except for constant names of one place in the program ([7](#7-shared-views-on-their-way)). *Recommended.* A computed name that is used twice by mistake hides a view; `motion.shared_twice` catches the usual case, a list.
 6. **What leaves a scroll passes over bars** at the edge of the window, as on phones ([7](#7-shared-views-on-their-way)). *Recommended.* Compose has a function to lift a bar above it; here a bar that must stay in front is a `Layer`.

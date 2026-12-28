@@ -5,6 +5,7 @@ mod common;
 use common::{check_all, project};
 use mosaic_check::{Project, check, token_values};
 use mosaic_ir::const_intrinsics::{contrast, covered};
+use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::{Const, ExprKind, ThemeId, print};
 
 /// A program that uses a theme for each combination, light and dark.
@@ -181,6 +182,47 @@ fn base_begins_with_the_values_of_plain() {
         assert_eq!(shown[0], shown[1], "{name}");
         assert_eq!(shown[2], shown[3], "{name} in the dark");
     }
+}
+
+/// The themes of a finished program, and the one that its app has, by their names.
+fn themes_of(source: &str, is_small: bool) -> (Vec<String>, String) {
+    let mut project = project(source);
+    if is_small {
+        project.use_small_prelude();
+    }
+    let program = mono_with(check_all(&project).program, &MonoOptions::app()).expect("a program");
+    let names: Vec<String> = program.themes.iter().map(|t| t.name.to_string()).collect();
+    let app = program.app.expect("an app");
+    let of_app = names[app.theme.0 as usize].clone();
+    (names, of_app)
+}
+
+#[test]
+fn plain_is_only_in_programs_that_use_it() {
+    let app =
+        |theme: &str| format!("app Small {{ theme = {theme}; window Main() {{ Text(\"a\") }} }}\n");
+    let base = ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"];
+
+    let (themes, of_app) = themes_of(&app("Base"), false);
+    assert_eq!(themes, base);
+    assert_eq!(of_app, "Base");
+
+    let source = format!("import std.ui.{{Base}}\n\n{}", app("Base"));
+    let (themes, of_app) = themes_of(&source, true);
+    assert!(!themes.iter().any(|t| t == "Plain"), "{themes:?}");
+    assert_eq!(of_app, "Base");
+
+    let source = format!("import std.style.{{Plain}}\n\n{}", app("Plain"));
+    let (themes, of_app) = themes_of(&source, true);
+    assert!(themes.iter().any(|t| t == "Plain"), "{themes:?}");
+    assert_eq!(of_app, "Plain");
+
+    // What the code names keeps its theme when the numbers move.
+    let source = "import std.ui.{Base}\n\ntheme Sea: Base { look { hue = 200.0 } }\n\
+        app Small { theme = Base; window Main() { Column(theme: Sea) { Text(\"a\") } } }\n";
+    let (themes, of_app) = themes_of(source, true);
+    assert!(themes.iter().any(|t| t == "Sea") && !themes.iter().any(|t| t == "Plain"));
+    assert_eq!(of_app, "Base");
 }
 
 /// A group belongs to the package of its theme: those that depend on it know it, and it means nothing in those that it depends on.

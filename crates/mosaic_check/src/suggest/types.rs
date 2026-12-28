@@ -264,7 +264,6 @@ pub(super) const TYPES: &[Foreign] = &[
     like("Vector3", "float3"),
     like("Vector4", "float4"),
     same("CGPoint", "Point"),
-    like("Offset", "Point"),
     like("Vector2", "Point"),
     like("Vec2", "Point"),
     same("CGSize", "Size"),

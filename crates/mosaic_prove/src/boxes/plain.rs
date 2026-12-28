@@ -18,7 +18,8 @@ impl Geometry {
             for limit in [&style.max_width, &style.max_height] {
                 all.push(!&limit.set);
             }
-            for offset in [&style.offset_x, &style.offset_y] {
+            let parts = [&style.offset_x_part, &style.offset_y_part];
+            for offset in [&style.offset_x, &style.offset_y].into_iter().chain(parts) {
                 all.push(offset.eq(0));
             }
             all.push(style.align_self.is(|align| align.is_none()));

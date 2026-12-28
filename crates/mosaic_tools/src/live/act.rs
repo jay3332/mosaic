@@ -51,8 +51,9 @@ pub fn act_of(action: &Action, view: Option<u64>) -> Option<Act> {
             text: text.clone(),
         },
         Action::Press(keys) => Act::Press(sent(keys)),
-        Action::Shortcut(key) => Act::Press(mosaic_live::Keys {
+        Action::Shortcut(key, shift) => Act::Press(mosaic_live::Keys {
             key: key.clone(),
+            shift: *shift,
             command: true,
             ..mosaic_live::Keys::default()
         }),
@@ -117,7 +118,7 @@ fn action_of(act: &Act) -> Result<Action, String> {
         Act::Hover(view) => Action::Hover(on(view)?),
         Act::Focus(view) => Action::Focus(on(view)?),
         Act::Type { view, text } => Action::Type(view.as_ref().map(on).transpose()?, text.clone()),
-        Act::Press(keys) if keys.command => Action::Shortcut(keys.key.clone()),
+        Act::Press(keys) if keys.command => Action::Shortcut(keys.key.clone(), keys.shift),
         Act::Press(keys) => {
             let plain = Keys::parse(&keys.key).map_err(|wrong| wrong.0)?;
             Action::Press(Keys {

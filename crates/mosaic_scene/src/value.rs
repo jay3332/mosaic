@@ -251,6 +251,10 @@ pub struct Transition {
     pub offset_x: f32,
     /// Moved down.
     pub offset_y: f32,
+    /// Moved toward the end by a part of its own width as well: 1 is all of it.
+    pub offset_x_part: f32,
+    /// Moved down by a part of its own height as well.
+    pub offset_y_part: f32,
     /// Times its size.
     pub scale: f32,
     /// Turned, in degrees.
@@ -421,6 +425,8 @@ impl Default for Transition {
             opacity: 1.0,
             offset_x: 0.0,
             offset_y: 0.0,
+            offset_x_part: 0.0,
+            offset_y_part: 0.0,
             scale: 1.0,
             rotate: 0.0,
             collapse: false,

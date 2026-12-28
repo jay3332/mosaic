@@ -196,8 +196,10 @@ pub(crate) fn wants_motion(t: &abi::Transition) -> bool {
 pub(crate) unsafe fn transition(t: &abi::Transition, usual: scene::Motion) -> scene::Transition {
     scene::Transition {
         opacity: t.opacity as f32,
-        offset_x: t.offset_x as f32,
-        offset_y: t.offset_y as f32,
+        offset_x: t.offset_x.length as f32,
+        offset_y: t.offset_y.length as f32,
+        offset_x_part: t.offset_x.part as f32,
+        offset_y_part: t.offset_y.part as f32,
         scale: t.scale as f32,
         rotate: t.rotate as f32,
         collapse: t.collapse,

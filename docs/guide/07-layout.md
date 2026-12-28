@@ -259,7 +259,7 @@ export component App {
 
 ![A blue square with a green label "New" in its upper right corner](mark.png)
 
-`offset_x` and `offset_y` move a view without moving anything else. Menus and dialogs don't need this: they come to the front by themselves, as [chapter 12](12-screens.md) shows.
+`offset_x` and `offset_y` move a view without moving anything else. In `%` they are parts of the view's *own* size, and not of what it is in: with `offset_y: -50%` the label above would sit half on the edge of the picture, however large its text is. `Offset(-8px, 50%)` adds a length to a part. Menus and dialogs don't need this: they come to the front by themselves, as [chapter 12](12-screens.md) shows.
 
 ## Why is it like that?
 

@@ -22,6 +22,8 @@ const SLOTS: &[PropId] = &[
     PropId::AlignSelf,
     PropId::OffsetX,
     PropId::OffsetY,
+    PropId::OffsetXPart,
+    PropId::OffsetYPart,
     PropId::Z,
     PropId::PadTop,
     PropId::PadEnd,
@@ -170,6 +172,7 @@ fn value(random: &mut Random, prop: PropId, kind: NodeKind) -> Value {
         PropId::Fill => f(r.below(3) as f32),
         PropId::AlignSelf | PropId::Align => Value::Enum(r.below(Align::ALL.len() as u32) as u8),
         PropId::OffsetX | PropId::OffsetY => f(r.below(80) as f32 / 3.0 - 13.0),
+        PropId::OffsetXPart | PropId::OffsetYPart => f(r.below(5) as f32 / 4.0 - 0.5),
         PropId::Z => Value::I32(r.below(4) as i32 - 1),
         PropId::PadTop | PropId::PadEnd | PropId::PadStart | PropId::Gap => {
             f(r.below(40) as f32 / 3.0)
@@ -755,6 +758,10 @@ fn run(seed: u64, edits: usize, gentle: bool) {
                     let extra = (r.below(3) != 0).then(|| Extra {
                         opacity: r.below(5) as f32 / 4.0,
                         offset: Point::new(r.below(30) as f32 - 15.0, 0.0),
+                        offset_part: match r.below(4) {
+                            0 => Point::new(0.5, -1.0),
+                            _ => Point::default(),
+                        },
                         scale: 0.75 + r.below(3) as f32 / 4.0,
                         rotate: 0.0,
                         room: pick(r, &[1.0, 1.0, 0.5, 0.0, 1.25]),

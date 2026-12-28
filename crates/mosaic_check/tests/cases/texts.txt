@@ -260,6 +260,55 @@ Text
 >> asset.content some.md:1:1 `---`: there is no `day` and `author` here, which a `Post` needs
 >>   3:24 `files<Post>("posts")`: read as a `Post` here
 
+## tags that nothing shows, and HTML
+// file: main.mos
+import markdown.{Block, Markdown}
+import markdown
+struct Post { order: int = 0 }
+const posts = markdown.files<Post>("posts")
+const boxes = ["video"]
+func shown(block: Block, usual: View) -> View = match block {
+  case tag("forecast", values, _) => Text(values["city"] ?? "")
+  case tag(name, _, _) if boxes.contains(name) => Box(border: color.line) { usual }
+  case _ => markdown.notes(block, usual)
+}
+component Page { Column { for post in posts key post.name { Markdown(post.text, show: shown) } } }
+// file: posts/a.md
+---
+order: 1
+---
+::forecast{city="Oslo"}
+::forcast{city="Rome"}
+
+:::map
+:::
+
+:::note{title="Salt"}
+::video
+:::
+// file: posts/b.md
+Wash <b>it</b><br>
+`<b>` and List<T> and <https://example.com>
+
+    <b>
+
+<!-- later -->
+// file: posts/c.md
+```
+<b>
+::forcast
+```
+>> warning markdown.unknown a.md:5:3 `forcast`: nothing shows the tag `forcast`
+>>   4:24 `files<Post>("posts")`: this text is read here
+>>   fix (likely): write `forecast`: a.md:5:3 `forcast` -> `forecast`
+>> warning markdown.unknown a.md:7:4 `map`: nothing shows the tag `map`
+>>   4:24 `files<Post>("posts")`: this text is read here
+>>   note: `show` of `Markdown` says what a tag is: `case tag("map", values, _) => …`
+>> warning markdown.html b.md:1:6 `<b>`: HTML in Markdown is shown as text
+>>   4:24 `files<Post>("posts")`: this text is read here
+>>   note: a tag, `::name{…}`, can be any component: `show` of `Markdown` says which
+>>   note: there are 3 more in this text
+
 ## types that a head can't have
 // file: main.mos
 import std.markdown.{Document as File}

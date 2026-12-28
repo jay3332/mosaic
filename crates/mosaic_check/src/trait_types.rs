@@ -467,9 +467,7 @@ impl<'a> Checker<'a> {
         let types = self.types_of_trait(id);
         let said = said(bound);
         self.are_types_of(id, &said, &types);
-        if types.is_empty() {
-            return Some((id, args));
-        }
+        // Also one without open types can say what a type of the traits above is.
         self.bounds_of_trait(id);
         let written = args.len();
         // The path behind the name of the written one: `Item` of `S.Item`.

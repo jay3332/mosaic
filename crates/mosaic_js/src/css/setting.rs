@@ -178,7 +178,7 @@ fn asks_opacity(css: &Css<'_>, group: &[ViewId], own: Opacity) -> bool {
 /// Views in a `Box` that come after one which CSS paints late: an element with a position, an opacity or a transform is in front of all others
 /// without one, also of those after it. With a position of their own, they are painted in order again.
 fn covering(css: &Css<'_>, web: &Web<'_, '_>) -> HashSet<ViewId> {
-    const LATE: [PropId; 14] = [
+    const LATE: [PropId; 16] = [
         PropId::Z,
         PropId::Opacity,
         PropId::Blend,
@@ -188,6 +188,8 @@ fn covering(css: &Css<'_>, web: &Web<'_, '_>) -> HashSet<ViewId> {
         PropId::Rotate,
         PropId::OffsetX,
         PropId::OffsetY,
+        PropId::OffsetXPart,
+        PropId::OffsetYPart,
         PropId::Sticky,
         PropId::Shared,
         PropId::Animate,

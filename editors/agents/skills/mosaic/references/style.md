@@ -96,6 +96,7 @@ component Notice {
 ```
 
 - `animate:` moves changes of this view's own size, place and look, `enter:` and `exit:` views that come and go: `.fade .slide_up .slide_down .grow .expand`.
+- A way of your own: `enter: Transition(opacity: 0%, offset_y: 100%)`, where `100%` is the height of the view itself, so never a number like `420px`.
 - `motion.quick` for answers to the pointer, `motion.settle` for things that move. Lists: `enter: .slide_up.after(30ms * index)` for the first few items only.
 - `Transition(…, repeats: .forever)` runs without any code. People who prefer less motion automatically get none.
 - What follows the pointer has `animate: if dragging { .instant } else { motion.settle }`, and glides when the finger lets go.

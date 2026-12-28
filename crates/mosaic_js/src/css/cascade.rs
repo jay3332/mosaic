@@ -844,7 +844,7 @@ fn joint_props(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<Vec<PropId>>
         vec![P::Gap, P::LineGap],
         lines,
         vec![P::Underline, P::Strikethrough],
-        vec![P::OffsetX, P::OffsetY],
+        vec![P::OffsetX, P::OffsetY, P::OffsetXPart, P::OffsetYPart],
         vec![P::Data, P::StrokeWidth, P::Mirror],
         if has(P::Background) {
             paint

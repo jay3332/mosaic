@@ -491,6 +491,7 @@ impl<'a> Checker<'a> {
                 .filter(|(_, e)| e.exported && e.import.is_none())
                 .map(|(name, e)| (*name, *e))
                 .collect();
+            names.retain(|(_, entry)| !matches!(entry.def, Def::Other(id) if self.is_left_out(id)));
             names.sort_by_key(|(_, entry)| entry.span);
             let path = module.path.clone();
             for public in self.publics.iter_mut() {
@@ -516,10 +517,6 @@ impl<'a> Checker<'a> {
                 names.retain(|(_, entry)| !matches!(entry.def, Def::Func(_)));
             }
             for (name, entry) in names {
-                // Only themes of files with the small prelude extend it.
-                if name == "Plain" && !self.is_strict() {
-                    continue;
-                }
                 let old = self.library.insert(name, entry);
                 if let Some(old) = old
                     && name != sym().image

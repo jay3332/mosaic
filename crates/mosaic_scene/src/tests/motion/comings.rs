@@ -2,7 +2,7 @@
 
 use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Repeat};
 
-use super::super::{Spec, World, block, column, row, text, view};
+use super::super::{Spec, World, block, column, px, row, text, view};
 use super::{BLUE, GREEN, RED, boxes, fade, linear, near, spring, way};
 use crate::{NodeId, Transition};
 
@@ -99,6 +99,55 @@ fn leaving() {
     assert_eq!(world.scene.node_count(), count - 1);
     assert!(world.scene.nodes.find_any(second).is_none());
     assert_eq!(world.at(third), [0.0, 40.0, 50.0, 20.0]);
+}
+
+/// Out by its own width, which is the one of the moment.
+#[test]
+fn leaving_by_its_own_size() {
+    let mut world = World::new(200.0, 100.0);
+    let goes = block(50.0, 20.0, BLUE)
+        .slot(PropId::Width, 0)
+        .exit(Transition {
+            offset_x: 10.0,
+            offset_x_part: 1.0,
+            offset_y_part: -1.0,
+            ..way(linear(160.0))
+        });
+    let node = world.add(column().with([goes]));
+    let goes = world.child(node, 0);
+    world.set(goes, 0, px(80.0));
+    world.check();
+    world.scene.remove(goes);
+    for step in 0..10 {
+        world.check();
+        let part = step as f32 / 10.0;
+        boxes(
+            world.seen(goes),
+            [part * 90.0, part * -20.0, 80.0, 20.0],
+            1e-3,
+        );
+    }
+    world.rest();
+    assert_eq!(world.scene.node_count(), 2);
+}
+
+/// What is in it moves with it when it grows, although neither has a place that changed.
+#[test]
+fn growing_while_moved_by_a_part() {
+    let mut world = World::new(200.0, 100.0);
+    let moved = column()
+        .slot(PropId::Width, 0)
+        .f(PropId::OffsetXPart, 0.5)
+        .with([block(10.0, 10.0, RED)]);
+    let node = world.add(column().with([moved]));
+    let moved = world.child(node, 0);
+    let inner = world.child(moved, 0);
+    world.set(moved, 0, px(40.0));
+    world.check();
+    assert_eq!(world.at(inner), [20.0, 0.0, 10.0, 10.0]);
+    world.set(moved, 0, px(100.0));
+    world.check();
+    assert_eq!(world.at(inner), [50.0, 0.0, 10.0, 10.0]);
 }
 
 #[test]

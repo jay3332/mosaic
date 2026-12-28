@@ -356,13 +356,22 @@ pub struct Motions {
     pub opacity: Opt<Motion>,
 }
 
+/// `mos_offset`
+#[repr(C)]
+#[derive(Clone, Copy)]
+#[allow(missing_docs)] // As in `std/core/style.mos`.
+pub struct Offset {
+    pub length: f64,
+    pub part: f64,
+}
+
 /// `mos_transition`
 #[repr(C)]
 #[allow(missing_docs)] // As in `std/core/style.mos`.
 pub struct Transition {
     pub opacity: f64,
-    pub offset_x: f64,
-    pub offset_y: f64,
+    pub offset_x: Offset,
+    pub offset_y: Offset,
     pub scale: f64,
     pub rotate: f64,
     pub collapse: bool,

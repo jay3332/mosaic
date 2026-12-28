@@ -213,7 +213,7 @@ Each is written down with examples and reasons, and the compiler doesn't do it t
 | --- | --- |
 | `on key(k) if k.types("n") => …`, and keys go to the focused field first | [additions 1](../design/additions.md#1-keys) |
 | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | [additions 3](../design/additions.md#3-the-share-of-two-numbers) |
-| `offset_x: 50%`, `clock.today`, `on open` that passes an event on, `key x { … }` for one view | [additions 4 to 7](../design/additions.md#4-offsets-in-parts-of-the-parent) |
+| `offset_x: 50%`, `clock.today`, `on open` that passes an event on, `key x { … }` for one view | [additions 4 to 7](../design/additions.md#4-offsets-in-parts-of-the-view) |
 | `Scroll(position: …)`, and `on change` in place of `on scroll` | [additions 9](../design/additions.md#9-scrolling-to-a-place) |
 | `storage` with values, contexts without a default | [additions 10 and 11](../design/additions.md#10-storage-keeps-values) |
 | `carry`, `carried`, `targeted`, `grip` | [additions 12](../design/additions.md#12-carrying-views) |

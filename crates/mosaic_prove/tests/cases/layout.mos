@@ -276,3 +276,20 @@ component Badge {
     assert self.children[0].left == 33px  // proved
   }
 }
+
+/// Moved by parts of its own size, whatever that is.
+component Halves {
+  property high: px
+  Box(width: 100px, height: 100px) {
+    Box(width: 40px, height: high, align_self: .top_start, offset_x: -50%, offset_y: 100%)
+    Box(width: 40px, height: 10px, align_self: .top_start, offset_x: Offset(4px, 100%))
+  }
+  spec {
+    given high >= 10px && high <= 50px && direction is .left_to_right
+    assert self.children[0].left == self.left - 20px  // proved
+    assert self.children[0].top == self.top + high  // proved
+    assert self.children[0].inside(self)  // refuted
+    assert self.children[1].left == self.left + 44px  // proved
+    assert self.children[1].inside(self)  // proved
+  }
+}
