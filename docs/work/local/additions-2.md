@@ -17,7 +17,7 @@ Paths: `docs/design/additions.md`, `crates/mosaic_syntax`, `crates/mosaic_check`
 **Left out**
 
 - 1, the order of keys: it changes what existing pages do with Space and the arrows, and one property for the edge between a control and what is around it isn't enough. Section 1 of the design has the reasons.
-- 4, `offset_x: 50%`: only the layout knows the length, so painting, hit testing, motion, the prover and the styles of JavaScript all have to learn it. Section 4 of the design has the list.
+- 4, `offset_x: 50%`: done later, see [offset-percent.md](offset-percent.md).
 
 ## How it was tested
 
