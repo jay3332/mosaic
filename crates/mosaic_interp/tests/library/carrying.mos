@@ -66,7 +66,7 @@ service board {
 component Card {
   property task: Task
   Row(height: 20px, gap: 4px, id: "card ${task.id}") {
-    Box(size: 10px, grip: true)
+    Grip(label: "Move ${task.title}")
     task.title
   }
 }
@@ -82,6 +82,8 @@ component Lane {
     width: 100px,
     height: 200px,
     id: if stage == .todo { "todo" } else { "done" },
+    role: .group,
+    label: if stage == .todo { "To do" } else { "Done" },
     when targeted { set opacity = 50% },
     on drop(task: Task, before: Task?) if tasks.count < most => board.place(task, stage, before),
   ) {
@@ -208,6 +210,73 @@ component Inbox {
 func name_of(item: DropItem) -> string = match item {
   case text(t) => t
   case file(name, data) => "$name ${data.count}"
+}
+
+test "keys and grips move cards" {
+  let view = render Board()
+  view.find(.button, "Move a").focus()
+  view.press(.enter)
+  expect view.announced == ["a, To do, 1/2"]
+  view.press(.down)
+  view.press(.right)
+  expect view.by_id("all").text == "[a b c] []"
+  view.press(.enter)
+  expect view.by_id("all").text == "[b c] [a]"
+  expect view.announced.last == "a, Done, 1/1"
+  // The focus is still on it, in its new place.
+  expect view.find(.button, "Move a").focused
+  view.press(.up, modifiers: Modifiers(alt: true))
+  view.press(.left)
+  view.press(.end)
+  view.press(.enter)
+  expect view.by_id("all").text == "[b c a] []"
+  view.find(.button, "Move b").click()
+  view.press(.escape)
+  expect view.by_id("all").text == "[b c a] []"
+}
+
+/// Only those that can be seen exist.
+component Long {
+  state tasks: List<Task> = (1..1000).map(i => Task(i, "$i"))
+  Column {
+    Scroll(width: 120px, height: 100px) {
+      Column(
+        lazy: true,
+        on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id),
+      ) {
+        for task in tasks key task.id {
+          Row(carry: task, height: 20px, id: "row ${task.id}") { task.title }
+        }
+      }
+    }
+    Text(names(tasks.take(5)), id: "first")
+    Text(names(tasks.drop(995)), id: "last")
+  }
+}
+
+test "in a long list" {
+  let view = render Long()
+  view.by_id("row 1").drag(to: view.by_id("row 3"))
+  expect view.by_id("first").text == "2 3 1 4 5"
+  view.by_id("row 4").focus()
+  view.press(.down, modifiers: Modifiers(alt: true))
+  view.press(.enter)
+  expect view.by_id("first").text == "2 3 1 5 4"
+  view.by_id("row 5").focus()
+  view.press(.down, modifiers: Modifiers(alt: true))
+  view.press(.end)
+  view.press(.up)
+  view.press(.enter)
+  expect view.by_id("last").text == "997 998 999 5 1000"
+  expect view.by_id("row 5").focused
+}
+
+test "it scrolls at the edge" {
+  let clock = TestClock()
+  let view = render Long() with { clock }
+  view.by_id("row 1").drag(by: Point(0px, 85px), over: 1s)
+  // In less time it would be the fifth.
+  expect view.by_id("first").text == "2 3 4 5 6"
 }
 
 test "files and text from other programs" {

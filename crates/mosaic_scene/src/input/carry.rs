@@ -309,7 +309,9 @@ impl Scene {
             self.show_place(over);
             self.reveal_place();
         }
-        if let Some(drops) = ends(self) {
+        // What is dropped waits until the frame that was made for it is over.
+        let ended = ends(self).filter(|drops| !drops || !self.in_frame);
+        if let Some(drops) = ended {
             self.end_carry(drops, host);
         }
     }

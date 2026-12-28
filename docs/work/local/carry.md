@@ -1,19 +1,25 @@
 # Carrying views
 
 Status: working
-Updated: 2026-12-28 21:30 UTC
+Updated: 2026-12-28 17:50 UTC
 Paths: `docs/design/additions.md` (section 12), `std/core/{views,collections,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_abi`, `crates/mosaic_syntax`, `crates/mosaic_check`, `crates/mosaic_ir/src/carry.rs`, `crates/mosaic_scene/src/input/carry.rs`, `crates/mosaic_interp/src/runtime/carry.rs`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_js`, `crates/mosaic_fuzz`, and the specification
 
-The work has four steps. This is the first.
+The work has four steps. The first is built, compiled and tried with library programs. The second is written.
 
 ## Done
 
 - **Language and checker.** `carry: value`, `grip: true`, `on drop(task: Task)`, `on drop(task: Task, before: Task?)`, `on drop(items: List<DropItem>)`, each with a condition if it needs one, `when carried`, `when targeted`. All messages of the design, each with a code, a rule in the specification, a case and a mistake.
 - **`List.place`** in place of `List.move`.
-- **The scene**, with mouse, pen and finger: rules 1 to 16 without the keys of rule 3 and the scrolling at edges of rule 12.
+- **The scene**, with mouse, pen and finger: rules 1 to 16.
 - **The interpreter**: values, items, keys, conditions, and the view that takes over.
 - **Tests of programs**: `found.drag(to: other)` and `found.drop(items)`. JavaScript has `to`, and not `drop` yet.
 - Files over a view make it `targeted`, no longer `hovered`.
+- **Without a button** (step 2): Alt with an arrow, Enter, Space or a click on a grip, and `AssistAction::Move`. Keys go through the places and targets, a mouse moves it too, a press or a tap puts it down. `carry/kept.rs`
+- **The focus** of a view with `carry`, or of its grip.
+- **Scrolling at edges**, also for files. `carry/edges.rs`
+- **Lazy columns** as targets and as the place where something comes from.
+- **What is said** on the way: `Scene::announced`, `AccessUpdate::said`, a live element for AccessKit, and `view.announced` in tests.
+- **`Grip`** in `std/ui/buttons.mos`.
 
 **Where the design doesn't fit what is built, and what was decided**
 
@@ -26,19 +32,24 @@ The work has four steps. This is the first.
 - *A target that takes the value as a whole and holds the view already* counts as its old place, and nothing runs there.
 - *A `for` that isn't shown*, because an empty list shows something else, has one place at the end. An item whose `carry` is `none` has no place in front of it. Both are in the specification now.
 - *`drop.copies`* only warns if there can be several of the component. *`grip.alone`* for exported components is asked where they are used.
+- *Alt with an arrow* picks up and goes one place on at once. The design only says that it picks up, but then Up and Down would do the same.
+- *Tab* goes from the last target to the first.
+- *Up and Down* go by lines, and a line ends where the next corner isn't further along. So items of different heights on one line of a `Flow` are one line.
+- *Edges in tests.* A window without motion scrolls at edges too, when `clock.advance` lets time pass.
 - *Lists are never carried*, until several things can be.
 - While something is carried, scrolls are painted anew and don't move their pixels.
 
 ## Missing
 
-- Step 2: keys and assistive technology, clicks on a grip, `Grip`, lazy columns, scrolling at edges. A lazy column as a target says for now that it can't.
+- `AssistAction::Move` isn't offered to the assistive technology of the systems: its name there would need a word in the language of the program. Pressing a grip does the same everywhere. A view with `carry` that has neither a role nor a label isn't an item for assistive technology.
 - Step 3: JavaScript, C, terminal. Until then, their programs compile, and nothing is picked up.
 - Step 4: `move` of `Table` and `Tree`, the board, guide and skill. The skill still shows `on drop(items)` without a type.
 - `editors/tree-sitter-mosaic/grammar.js` has the typed parameters. Its `parser.c` has to be generated.
 
 ## How it was tested
 
-- **None of the Rust of the checker, the scene and the interpreter was compiled**, and none of the new tests has run. Compiled here: `mosaic_abi` and `mosaic_syntax` with their tests.
+- Step 1 compiles (Tool 52348333168). With its command, all programs in `mosaic_interp/tests/library` pass that need no other module, `carrying.mos` with 8 tests among them. The Rust tests of the scene and the cases of the checker haven't run.
+- **Nothing of step 2 was compiled**, and its tests haven't run. `Grip` was tried as a component of a program, with the command of step 1.
 - `spec/check_grammar.py` accepts all 654 files and found no problems.
 - `List.place` passed a test as a function of a program, with a finished command.
 - The new library test `carrying.mos` can't be read by a finished command. A copy without the new words was checked, and only complained about what was taken out of it.

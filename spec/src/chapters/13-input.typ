@@ -204,6 +204,27 @@ A call can have any number of these handlers. The first one that takes the type 
 
 *Picking up.* A press on a view with `carry` picks it up and claims the press (#sec("input-claims")) once the pointer is more than 3px away from the start, or 10px for a pen. A finger picks it up when it has rested for 500ms. If the finger is then let go within 10px of the start, nothing has moved, and the innermost view with a handler for `long_press` gets that, or else the one for `context_menu`; on a view with `carry`, both always wait for the end of the press.
 `grip: true` on a view is a handle: there, a finger picks up after 10px. It picks up the innermost view around it that has a `carry`, also out of a layer. A `disabled` view isn't picked up.
+
+*Without a button.* A click on a view with `grip`, Enter or Space on it, and the action "move" of assistive technology pick up as well, and so does Alt with Up or Down for the innermost view with a `carry` around the focus (#sec("input-key-defaults")). The view is then _kept_. What a grip picks up is decided when it is pressed. It is picked up at the end of the turn, when layers have closed and the focus has gone back, so a menu can have an item with `grip: true`.
+A kept view is at its old place at first. All keys go to it, before every handler:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Key][Does],
+  [Up, Down], [go to the nearest place on the line before or after. At the edge of the target, they go to the nearest place of the nearest target in that direction],
+  [Left, Right], [go to the place beside this one on its line, and at the edge to another target in the same way],
+  [Tab, Shift Tab], [go to the next or the previous target, and from the last to the first],
+  [Home, End], [go to the first or the last place of the target],
+  [Enter, Space], [put it down. They do nothing if they repeat],
+  [Escape], [cancels],
+  [others], [do nothing],
+)
+
+A line is what stands side by side in a `Row`, `Flow` or `Grid`. In a `Column` each place has its own. Alt with an arrow that picks up a view goes on by one place at once, and Alt can still be held for the next arrows. The view is shown at its place, and each key scrolls that into sight. Assistive technology says which view it is, the target and the place: "Offline maps, In progress, 3/5".
+A mouse moves a kept view too, and a press puts it down, or cancels where no target is. A finger scrolls, and a tap puts it down.
+
+*The focus.* A view with `carry` can have the focus. If something in it has `grip` and doesn't stand in a layer, that has the focus instead, unless the view is a control.
+
 At most one view in a window is carried. While it is, it is `carried` (#sec("style-conditions")).
 
 If the view stands in an item of a list whose target takes it (see below), the whole item is on its way: all that the block of the `for` makes for it.
@@ -217,6 +238,9 @@ The _place_ is found so: leave out the carried item. The corner of a place is th
 
 Both are looked for in the _resting layout_: the one with the carried view in its old place, no room for it anywhere, no view `targeted`, and without motion. So what is shown on the way never changes where the view would go.
 At the place, the list has room as large as the carried view, and its other items move there with their `animate`, or else with `motion.settle`.
+
+*Scrolling.* While something is carried by a pointer, or dragged from another program, and the pointer is less than 48px away from an edge of the visible part of a `Scroll`, or less than a fifth of that part if this is smaller, the `Scroll` moves in this direction by `1.2 * (d - x) / d` px per millisecond, where $d$ is that distance and $x$ the one from the pointer to the edge. It is the innermost one under the pointer that can move this way.
+In a lazy column, places between items that don't exist are found where these would be.
 
 *Letting go.* When the press ends, the target and the place are found once more. The handler runs, as one turn, with the value that `carry` has now. Without a target, and at the place where the view comes from, nothing runs. Then the view moves from where it is to its box. If the program shows another view for it, that is the item of the target with the same `key`, which takes over. If there is none, it fades out.
 Nothing runs either when it is cancelled: by Escape, by the system that takes the pointer away, or because the view was removed, was disabled or has no `carry` any more.
@@ -317,6 +341,8 @@ If no handler has used the key, the first line of this table that fits applies. 
   table.header[Key][Does],
   [plain Up, Down in a `TextInput` with one line], [move the focus inside the group, if the field is in a focus group with these arrows and Shift isn't held (#sec("input-focus"))],
   [any, in a `TextInput`], [what #sec("text-editing") says, if it says something],
+  [Alt with Up or Down], [picks up the innermost view with a `carry` around the focus (#sec("input-carry"))],
+  [plain Enter, Space on a view with `grip`], [clicks it if it has a handler, and picks up what it is a grip for],
   [plain Enter], [clicks the focused control. If the key repeats, nothing happens],
   [plain Space], [the same, if the control has a handler for `click` and no `href` that is followed (#sec("input-controls"))],
   [plain Escape], [takes the layer in front that is modal or has a handler for `dismiss`, and runs that handler. A modal layer without one stays, and those behind it too],
@@ -381,7 +407,7 @@ The controls of `std/ui` are ordinary components. With the rules above and their
 
 At most one view of an app has the _keyboard focus_. When the window loses the keyboard, the view keeps it.
 
-A view can have the focus if it is a control or has `focusable: true`, and
+A view can have the focus if it is a control, has `focusable: true` or is what keys pick up to carry something (#sec("input-carry")), and
 
 - neither it nor a view around it is `disabled` or `inert`,
 - it isn't on its way out and not hidden by a `layout`,

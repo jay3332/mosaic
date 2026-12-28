@@ -177,6 +177,7 @@ The value `v` that `render` gives has these members:
   [`v.restart()`], [Closes the program and opens it again, as below],
   [`v.settle()`], [Time passes until nothing moves, as in #sec("tests-moments")],
   [`v.spoken`], [What a screen reader says, as below],
+  [`v.announced`], [A list of what a screen reader was told while something was carried without a button (#sec("input-carry")), the last at the end. It has at most the last hundred],
   [`v.title`], [What components say with `page(title: …)`, by the rule in #sec("components-page"), or `""` if none says a title],
   [`v.matches_picture(s)`], [Compares pixels, as in #sec("tests-expect")],
 )
