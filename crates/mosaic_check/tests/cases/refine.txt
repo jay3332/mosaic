@@ -810,3 +810,64 @@ func d(c: char) -> High = High.clamp(c)
 >>   note: `Large.from(…)` gives a `Large?`, which is `none` for other values
 >> type.unknown_member 16:33 `clamp`: `Never` has no `clamp`, because no value fits its condition
 >>   note: `Never.from(…)` gives a `Never?`, which is `none` for other values
+
+## a field that gets a value keeps what is known about others
+type Pos = int where self >= 1
+struct Size { width: int, height: int }
+struct Stock {
+  left: int
+  sold: int
+  names: List<string>
+  size: Size
+  mutating func sell() {
+    if left > 0 {
+      sold += 1
+      names.add("sold")
+      self.size.width = 3
+      let _: Pos = left
+      left -= 1
+      let _: Pos = left
+    }
+  }
+  mutating func all() {
+    for i in 0..<left {
+      let _: Pos = left - i
+      sold = i
+    }
+    while left > 0 {
+      let _: Pos = left
+      left -= 1
+    }
+  }
+  mutating func none_left() { left = 0; sold = 0 }
+  mutating func parts() {
+    if size.width > 0 && size.height > 0 {
+      size.width = 0
+      let _: Pos = size.height
+      let _: Pos = size.width
+      size = Size(0, 0)
+      let _: Pos = size.height
+    }
+  }
+  mutating func calls() {
+    if left > 0 {
+      none_left()
+      let _: Pos = left
+    }
+  }
+  func total() -> int = left + sold
+}
+func outside(given: Stock) {
+  var stock = given
+  if stock.left > 0 && stock.total() > 0 {
+    stock.sold = 0
+    let _: Pos = stock.left
+    let _: Pos = stock.total()
+  }
+  for _ in 0..3 {
+    if stock.left > 0 {
+      stock.none_left()
+      let _: Pos = stock.left
+    }
+  }
+}
