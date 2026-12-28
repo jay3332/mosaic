@@ -217,7 +217,7 @@ impl<'p> Fun<'_, 'p> {
     /// `(Point){.x = 1, .y = 2}`
     fn structure(&mut self, parts: &'p [Expr], ty: TyId) -> Val {
         let want = |i: usize| match self.cx.layouts.get(ty).repr {
-            Repr::Struct(id) => self.into_place(self.cx.layouts.field_ty(id, i as u32)),
+            Repr::Struct(id) => self.place_want(self.cx.layouts.field_ty(id, i as u32)),
             _ => Want::Own,
         };
         let wants: Vec<_> = parts

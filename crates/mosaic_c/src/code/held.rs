@@ -163,7 +163,7 @@ impl<'p> Fun<'_, 'p> {
     }
 
     /// How to ask for a value that goes into a field, or into an item of a list that lies in a struct.
-    pub(super) fn into_place(&self, ty: TyId) -> Want {
+    pub(super) fn place_want(&self, ty: TyId) -> Want {
         if self.cx.layouts.is_held(ty) {
             Want::Held(ty)
         } else {
@@ -200,7 +200,7 @@ impl<'p> Fun<'_, 'p> {
         };
         match &e.kind {
             ExprKind::List(items) if items.len() == count as usize => {
-                let want = self.into_place(item);
+                let want = self.place_want(item);
                 let wants: Vec<_> = items.iter().map(|item| (item, want)).collect();
                 let vals = self.operands(&wants);
                 let fx = vals.iter().fold(Fx::NONE, |fx, val| fx.and(val.fx));
@@ -215,7 +215,7 @@ impl<'p> Fun<'_, 'p> {
                 if self.cx.is_intrinsic(*func, "list.filled")
                     && matches!(&plain(&args[0]).kind, ExprKind::Const(Const::Int(n)) if *n == i128::from(count)) =>
             {
-                let val = self.wanted(&args[1], self.into_place(item));
+                let val = self.wanted(&args[1], self.place_want(item));
                 if ["0", "0u", "0.0", "0.0f", "false"].contains(&&*val.text) {
                     return of_items(&["0".to_owned()], Fx::NONE);
                 }

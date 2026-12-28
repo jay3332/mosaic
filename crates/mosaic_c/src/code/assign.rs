@@ -70,7 +70,7 @@ impl<'p> Fun<'_, 'p> {
         }
         self.enter();
         let end = self.end_ty(place);
-        let (target, vals) = self.target(place, &[(e, self.into_place(end))]);
+        let (target, vals) = self.target(place, &[(e, self.place_want(end))]);
         if !self.is_dead {
             self.write(
                 &target,
