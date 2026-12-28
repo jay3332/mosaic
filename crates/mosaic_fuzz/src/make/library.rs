@@ -338,12 +338,22 @@ impl Gen {
             return Some(if self.chance(30) {
                 Expr::new(Kind::Not(boxed(a)), ty)
             } else if self.chance(50) {
-                let by = if self.chance(90) {
-                    self.rng.range(0, i64::from(kind.bits()) - 1)
+                let op = *self.rng.pick(&[Op::Shl, Op::Shr]);
+                let by = Expr::int(self.rng.range(0, i64::from(kind.bits()) - 1));
+                // A literal that is too large is an error, so only what is computed can be.
+                let computed = if self.chance(10) {
+                    let by = self.fixed_of(&INT, d);
+                    let some = Expr::int(*self.rng.pick(&[7, 15, 31, 63]));
+                    Some(Expr::binary(Op::And, by, some))
                 } else {
-                    self.rng.range(-1, 70)
+                    None
                 };
-                Expr::binary(*self.rng.pick(&[Op::Shl, Op::Shr]), a, Expr::int(by))
+                match computed {
+                    Some(computed) if !crate::walk::is_alone(&computed) => {
+                        Expr::binary(op, a, computed)
+                    }
+                    _ => Expr::binary(op, a, by),
+                }
             } else {
                 let b = self.fixed_of(&ty, d);
                 Expr::binary(*self.rng.pick(&[Op::And, Op::Or, Op::Xor]), a, b)
