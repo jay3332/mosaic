@@ -751,6 +751,24 @@ The library itself writes some of the rows above as `extend`s, for example `exte
 For the types in the table, `compare` agrees with `<` of #sec("expressions-operators"). For `float`, `float32` and dimensions it also orders NaN: it is equal to itself and greater than everything else. `false` is less than `true`.
 A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A map whose keys have the type of a type parameter isn't `Codable`, whatever bounds the parameter has, because it can stand for a type that isn't among the keys above. A refinement type has every trait of its base, and may have its own `Describable`.
 
+*Signs.* The module `std.num` has a trait for each of four signs, for generic code that asks for them. A type of a program has them by itself as soon as it has the sign (#sec("declarations-signs")), and may also give them with an `extend` that has the function. For the types of the library, the traits say what #sec("expressions-operators") says about two values of this type, about a dimension or a vector and a `float`, and about a dimension and a `Ratio`.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Trait][A type $T$ has it if],
+  [`Add`], [$T + T$ is a $T$],
+  [`Subtract`], [$T - T$ is a $T$],
+  [`Multiply<By>`], [$T *$ `By` exists for a function of $T$; `Output` is the type of the product],
+  [`Divide<By>`], [$T \/$ `By` exists for a function of $T$; `Output` is the type of the quotient],
+)
+
+```mosaic
+import std.num.{Add, Multiply, Subtract}
+
+/// `by` is the part of the way from `a` to `b`.
+func mixed<T: Add + Subtract + Multiply<float, Output = T>>(a: T, b: T, by: float) -> T = a + (b - a) * by
+```
+
 `extend T: Comparable` should describe a total order that agrees with `==`. Nothing checks this. `sorted_with` and the others give the result that their source defines, whatever `compare` does.
 
 *Numbers for keys.* `x.hash()` gives an `int` for a value of every type that is `Hashable`. Values that are the same key have the same number. All implementations give the same one. In what follows, numbers are taken modulo $2^32$ and the result as an `int` with these bits, `^` is the exclusive or of the bits, $m(x)$ is the last step of MurmurHash3 with 32 bits, and $j(a, b)$ is $a$ with its bits rotated left by 5, `^` $b$, times 2654435761:

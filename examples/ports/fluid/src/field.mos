@@ -1,5 +1,7 @@
 //! Numbers on a grid: what the original keeps in textures and frame buffers.
 
+import std.num.{Add, Multiply, Subtract}
+
 /// How many cells there are, side by side and on top of each other.
 export struct Raster {
   width: int
@@ -31,15 +33,12 @@ export struct Raster {
 export func middles(count: int) -> List<float> = (0..<count).map(i => (float(i) + 0.5) / float(count))
 
 /// What there can be more or less of, in a cell or somewhere between cells.
-export trait Amount {
-  func *(factor: float) -> Self
+export trait Amount: Add + Subtract + Multiply<float, Output = Self> {
   /// `by` is the part of the way from this one to `with`.
-  func mixed(with: Self, by: float) -> Self
+  func mixed(with: Self, by: float) -> Self = self + (with - self) * by
 }
 
-export extend float: Amount {
-  func mixed(with: float, by: float) -> float = self + (with - self) * by
-}
+export extend float: Amount { }
 
 /// A value for each cell of a grid. The first row is at the bottom, as in the original.
 export struct Field<T> {
@@ -68,7 +67,7 @@ export struct Field<T> {
   }
 }
 
-export extend<T: Summable> Field<T> {
+export extend<T: Add> Field<T> {
   func +(other: Field<T>) -> Field<T> =
     Field(grid, cells: cells.enumerated().map(it => it.1 + other.cells[it.0]))
 }

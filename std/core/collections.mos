@@ -1,5 +1,7 @@
 //! Lists, maps and sets. All are values: changing one never affects a copy.
 
+import core.num.{Add}
+
 export extend<T> List<T> {
   /// Number of items.
   intrinsic computed count: int
@@ -300,60 +302,26 @@ export extend<T: Comparable> List<T> {
 }
 
 /// Values that can be added up.
-export trait Summable {
+export trait Summable: Add {
   /// Adding this one changes nothing. It is the sum of an empty list.
   const zero: Self
-  /// Both together.
-  func +(other: Self) -> Self
 }
-extend int: Summable {
-  const zero: int = 0
-}
-extend int8: Summable {
-  const zero: int8 = 0
-}
-extend int16: Summable {
-  const zero: int16 = 0
-}
-extend int64: Summable {
-  const zero: int64 = 0
-}
-extend uint8: Summable {
-  const zero: uint8 = 0
-}
-extend uint16: Summable {
-  const zero: uint16 = 0
-}
-extend uint32: Summable {
-  const zero: uint32 = 0
-}
-extend uint64: Summable {
-  const zero: uint64 = 0
-}
-extend float: Summable {
-  const zero: float = 0.0
-}
-extend float32: Summable {
-  const zero: float32 = 0.0
-}
-extend px: Summable {
-  const zero: px = 0px
-}
-extend fr: Summable {
-  const zero: fr = 0fr
-}
-extend deg: Summable {
-  const zero: deg = 0deg
-}
-extend Duration: Summable {
-  const zero: Duration = 0s
-}
-extend Ratio: Summable {
-  const zero: Ratio = 0%
-}
-extend ByteSize: Summable {
-  const zero: ByteSize = 0b
-}
+extend int: Summable { const zero = 0 }
+extend int8: Summable { const zero = 0 }
+extend int16: Summable { const zero = 0 }
+extend int64: Summable { const zero = 0 }
+extend uint8: Summable { const zero = 0 }
+extend uint16: Summable { const zero = 0 }
+extend uint32: Summable { const zero = 0 }
+extend uint64: Summable { const zero = 0 }
+extend float: Summable { const zero = 0.0 }
+extend float32: Summable { const zero = 0.0 }
+extend px: Summable { const zero = 0px }
+extend fr: Summable { const zero = 0fr }
+extend deg: Summable { const zero = 0deg }
+extend Duration: Summable { const zero = 0s }
+extend Ratio: Summable { const zero = 0% }
+extend ByteSize: Summable { const zero = 0b }
 
 export extend<T: Summable> List<T> {
   /// All items added up.

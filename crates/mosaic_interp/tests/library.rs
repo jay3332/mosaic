@@ -1386,6 +1386,12 @@ fn traits_above_traits() {
 }
 
 #[test]
+fn traits_of_signs() {
+    let source = include_str!("library/sign_traits.mos");
+    check_functions("sign_traits.mos", source, "");
+}
+
+#[test]
 fn numbers_of_cases() {
     let source = include_str!("library/case_numbers.mos");
     check_functions("case_numbers.mos", source, "");

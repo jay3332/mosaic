@@ -1,0 +1,73 @@
+//! `std.num`: generic code that asks for signs, and types that have them by themselves.
+
+import std.num.{Add, Divide, Multiply, Subtract}
+
+func mixed<T: Add + Subtract + Multiply<float, Output = T>>(a: T, b: T, by: float) -> T = a + (b - a) * by
+func scaled<By, T: Multiply<By>>(items: List<T>, by: By) -> List<T.Output> = items.map(x => x * by)
+func shares<T: Add + Divide<T, Output = float>>(items: List<T>, all: T) -> List<float> = items.map(x => x / all)
+func twice<T: Add>(x: T) -> T = x + x
+
+struct Velocity {
+  x: float
+  y: float
+
+  func +(other: Velocity) -> Velocity = Velocity(x + other.x, y + other.y)
+  func -(other: Velocity) -> Velocity = Velocity(x - other.x, y - other.y)
+  func *(by: float) -> Velocity = Velocity(x * by, y * by)
+  /// How much both go in the same direction.
+  func *(by: Velocity) -> float = x * by.x + y * by.y
+}
+
+struct Money { cents: int64 }
+extend Money: Add { func +(other: Money) -> Money = Money(cents + other.cents) }
+extend Money: Multiply<int64> {
+  type Output = Money
+  func *(by: int64) -> Money = Money(cents * by)
+}
+extend Money: Summable { const zero = Money(0) }
+
+struct Pair<A, B> { a: A; b: B }
+extend<A: Add, B: Add> Pair<A, B> {
+  func +(other: Pair<A, B>) -> Pair<A, B> = Pair(a + other.a, b + other.b)
+}
+
+/// All that `mixed` needs, under one name.
+trait Amount: Add + Subtract + Multiply<float, Output = Self> {
+  func halfway(to: Self) -> Self = self + (to - self) * 0.5
+}
+extend float: Amount { }
+extend Velocity: Amount { }
+func middle<T: Amount>(a: T, b: T) -> T = mixed(a.halfway(b), b: a + (b - a) * 0.5, by: 0.25)
+
+test "types of the library" {
+  expect mixed(1.0, 3.0, by: 0.5) == 2.0
+  expect mixed(10px, 20px, by: 0.25) == 12.5px
+  expect mixed(float2(0.0, 2.0), float2(1.0, 4.0), by: 0.5) == float2(0.5, 3.0)
+  expect shares([1s, 3s], all: 4s) == [0.25, 0.75]
+  expect twice(4) == 8
+  expect scaled([1, 2], by: 3) == [3, 6]
+}
+
+test "a type with the signs" {
+  let (a, b) = (Velocity(1.0, 2.0), Velocity(3.0, 6.0))
+  expect mixed(a, b, by: 0.5) == Velocity(2.0, 4.0)
+  expect scaled([a, b], by: 2.0) == [Velocity(2.0, 4.0), Velocity(6.0, 12.0)]
+  expect scaled([a, b], by: a) == [5.0, 15.0]
+  expect twice(a) == Velocity(2.0, 4.0)
+}
+
+test "a type that says it" {
+  expect twice(Money(4)) == Money(8)
+  expect scaled([Money(1), Money(2)], by: int64(3)) == [Money(3), Money(6)]
+  expect [Money(1), Money(2)].sum() == Money(3)
+}
+
+test "a type with type parameters" {
+  expect twice(Pair(1, b: 2px)) == Pair(2, b: 4px)
+  expect twice(Pair(Pair(1, b: 2), b: 0.5)) == Pair(Pair(2, b: 4), b: 1.0)
+}
+
+test "a trait above others" {
+  expect 1.0.halfway(to: 2.0) == 1.5
+  expect middle(Velocity(0.0, 0.0), Velocity(2.0, 4.0)) == Velocity(1.0, 2.0)
+}

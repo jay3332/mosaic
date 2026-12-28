@@ -48,7 +48,7 @@ export struct Fluid {
     dye = splatted(dye, splat, size, splat.color)
   }
 
-  func splatted<T: Summable + Amount>(field: Field<T>, splat: Splat, size: float, amount: T) -> Field<T> {
+  func splatted<T: Amount>(field: Field<T>, splat: Splat, size: float, amount: T) -> Field<T> {
     // The formula is a product of a part for each direction, which are the same for a whole column or row.
     let across = middles(field.grid.width).map(x => shaders.splat((x - splat.x) * aspect, 0.0, size))
     var cells: List<T> = []

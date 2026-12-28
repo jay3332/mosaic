@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{FuncId, Local, TraitId, Ty, TyId, TypeTable};
+use mosaic_ir::{FuncId, Impl, Local, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, is_sign};
 
 use crate::checker::Checker;
@@ -465,6 +465,68 @@ impl<'a> Checker<'a> {
         if !missing.is_empty() {
             self.missing_functions(block, of, &args, &missing);
         }
+    }
+
+    /// Gives types the traits of `std.num` for their signs: a `Money` with `func +(other: Money) -> Money` has `Add`.
+    pub fn traits_by_signs(&mut self) {
+        for id in (0..self.members.len()).map(|i| MemberId(i as u32)) {
+            let member = self.members[id];
+            let MemberKind::Func(func) = member.kind else {
+                continue;
+            };
+            let found = self.lang.of_signs.iter().find(|(_, s)| *s == member.name);
+            let Some((of, _)) = found.copied() else {
+                continue;
+            };
+            let (sig, extend) = (self.sig(func), &self.extends[member.of]);
+            let (this, generics) = (extend.ty, extend.generics.clone());
+            // Those of the library say it themselves, because most signs there are a part of the language.
+            let [operand] = &sig.params[..] else {
+                continue;
+            };
+            if self.modules[extend.module].is_std
+                || self.wrong_signs.contains(&func)
+                || sig.generics.len() != generics.len()
+                || self.has_error(this)
+            {
+                continue;
+            }
+            let (operand, ret) = (operand.ty, sig.ret);
+            let args = match self.written_params(of) {
+                0 if operand == this && ret == this => Vec::new(),
+                0 => continue,
+                _ => vec![operand, ret],
+            };
+            if self.says_it_itself(of, this, args.first().copied()) {
+                continue;
+            }
+            let index = self.program.impls.len() as u32;
+            self.program.impls.push(Impl {
+                of,
+                args,
+                generics,
+                ty: this,
+                methods: vec![func],
+            });
+            self.impl_blocks.push(member.of);
+            self.impls.entry(of).or_default().push(index);
+        }
+    }
+
+    /// Whether an `extend` gives a type a trait with this operand, as in `extend Money: Add { func +(other: Money) -> Money = … }`.
+    fn says_it_itself(&self, of: TraitId, ty: TyId, operand: Option<TyId>) -> bool {
+        self.extends.iter().any(|extend| {
+            let Some((id, args)) = &extend.implements else {
+                return false;
+            };
+            let mut found = vec![None; extend.generics.len()];
+            *id == of
+                && self.unify(extend.ty, ty, &mut found)
+                && operand.is_none_or(|own| {
+                    args.first()
+                        .is_some_and(|theirs| self.unify(*theirs, own, &mut found))
+                })
+        })
     }
 
     // Uses

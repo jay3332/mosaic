@@ -8,17 +8,14 @@ import light.{Light}
 export struct Velocity {
   x: float
   y: float
-}
 
-extend Velocity: Summable {
-  const zero: Velocity = Velocity(0.0, 0.0)
   func +(other: Velocity) -> Velocity = Velocity(x + other.x, y + other.y)
+  func -(other: Velocity) -> Velocity = Velocity(x - other.x, y - other.y)
+  func *(factor: float) -> Velocity = Velocity(x * factor, y * factor)
 }
 
-export extend Velocity: Amount {
-  func *(factor: float) -> Velocity = Velocity(x * factor, y * factor)
-  func mixed(with: Velocity, by: float) -> Velocity = Velocity(x + (with.x - x) * by, y + (with.y - y) * by)
-}
+extend Velocity: Summable { const zero = Velocity(0.0, 0.0) }
+export extend Velocity: Amount { }
 
 /// How much of a splat arrives this far from its middle.
 export func splat(x: float, y: float, radius: float) -> float = (-(x * x + y * y) / radius).exp()
