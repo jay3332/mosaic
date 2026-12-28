@@ -1,0 +1,66 @@
+//! Components that are parts of a text, and properties that hold such parts.
+
+component Term {
+  property word: string
+  state is_open = false
+  Span(if is_open { "[$word]" } else { word }, underline: true, on click { is_open = !is_open })
+}
+
+component Count {
+  property n: int
+  if n == 0 { Term("nothing") } else { let word = if n == 1 { "thing" } else { "things" }; Span("$n $word") }
+}
+
+component Paragraph {
+  property children: TextPart
+  property end: TextPart
+  Text(font: font.small) { "> "; children; end }
+}
+
+component Note {
+  property children: TextPart
+  Paragraph(end: { "!" }) { "Note: "; children }
+}
+
+component Page {
+  state n = 0
+  state names = ["a", "b"]
+  Column {
+    Text { "There is "; Count(n); " here." }
+    Term("alone")
+    Paragraph(end: { "." }) { "Read the "; Term("terms"); for name in names key name { " $name" } }
+    Note { "n is $n" }
+    Button("More", on click { n += 1; names.push("c$n") })
+  }
+}
+
+test "a component is a part of the text around it" {
+  let view = render Page()
+  expect view.text.contains("There is nothing here.")
+  expect view.text.contains("> Read the terms a b.")
+  expect view.text.contains("> Note: n is 0!")
+}
+
+test "it changes with what it shows" {
+  let view = render Page()
+  view.find(.button, "More").click()
+  expect view.text.contains("There is 1 thing here.")
+  expect view.text.contains("> Read the terms a b c1.")
+  view.find(.button, "More").click()
+  expect view.text.contains("There is 2 things here.")
+  expect view.text.contains("> Note: n is 2!")
+}
+
+test "it has a memory of its own" {
+  let view = render Page()
+  view.find(.button, "alone").click()
+  expect view.text.contains("[alone]")
+  expect view.text.contains("There is nothing here.")
+}
+
+test "alone it is a text" {
+  let view = render Term("x")
+  expect view.text == "x"
+  view.find(.button, "x").click()
+  expect view.text == "[x]"
+}

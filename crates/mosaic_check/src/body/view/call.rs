@@ -87,6 +87,7 @@ impl<'a> Body<'_, 'a> {
                 self.node_values(&mut call, &mut ranked, &mut children, &mut bounds);
             }
             ViewTarget::Comp(_) | ViewTarget::Canvas(..) | ViewTarget::Gesture(_) => {
+                self.parts_given(&call);
                 arguments.own = self.own_values(&mut call, &mut bounds);
             }
         }
@@ -143,7 +144,7 @@ impl<'a> Body<'_, 'a> {
         let module = self.env.module;
         self.c
             .note_shades(&styling.sheet.attrs, &styling.sheet.rules, module);
-        let in_text = call.sig.target == ViewTarget::Node(NodeKind::Text);
+        let in_text = self.takes_parts(&call.sig);
         let outer = std::mem::replace(&mut self.in_text, in_text);
         let slot = self.children(&mut call, &mut children);
         self.in_text = outer;
@@ -207,10 +208,15 @@ impl<'a> Body<'_, 'a> {
         if has_templates {
             self.sized(&mut usage);
         }
-        out.push(View::Comp(Box::new(usage)));
+        let view = View::Comp(Box::new(usage));
+        let is_alone = !self.in_text && self.c.is_in_text(comp);
+        out.push(match is_alone {
+            true => self.text_of_its_own(view, given.span),
+            false => view,
+        });
     }
 
-    fn node(
+    pub(super) fn node(
         &mut self,
         kind: NodeKind,
         styling: Styling,

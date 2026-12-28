@@ -188,6 +188,10 @@ impl<'a> Body<'_, 'a> {
                 self.shown_value(value, e, out);
             }
             _ => {
+                if self.in_text {
+                    self.part_can_stand(e);
+                }
+                self.view_place = Some(e.span);
                 self.enter(Ret::Nothing, false);
                 let value = self.apart(|b| {
                     b.task_ok = true;
@@ -220,7 +224,7 @@ impl<'a> Body<'_, 'a> {
 
     /// Shows a value of the type `View`. A function that only makes a component is replaced by it.
     fn slot(&mut self, value: Code, span: Span) -> View {
-        if self.in_text {
+        if self.in_text && !self.is_part_value(&value.expr) {
             self.not_in_text(span, "a value of the type `View`");
         }
         if let Some(usage) = self.c.made_by(&value) {
@@ -727,7 +731,7 @@ fn without_parens(e: &ast::Expr) -> &ast::Expr {
 }
 
 /// Whether an expression looks like a view or a text, and not like a condition.
-fn is_shown(e: &ast::Expr) -> bool {
+pub(super) fn is_shown(e: &ast::Expr) -> bool {
     match &without_parens(e).kind {
         ast::ExprKind::Str(_) | ast::ExprKind::Raw(_) => true,
         ast::ExprKind::Call(call) => match &call.callee.kind {

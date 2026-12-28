@@ -387,6 +387,55 @@ context size: int = 1
 >>   13:34 `"a"`: the text is here
 >>   note: put the string into the braces, before the others
 
+## components that are parts of a text
+component Term {
+  property word: string
+  state is_open = false
+  Span(word, underline: is_open, on click { is_open = !is_open })
+}
+component Either {
+  property n: int
+  if n > 1 { Term("many") } else { let one = "one"; one }
+}
+component Paragraph {
+  property children: TextPart
+  property more: TextPart
+  Text(color: color.text_muted) { children; " "; more; Term("end") }
+}
+component Around {
+  property children: TextPart
+  Paragraph(more: children) { "before "; children; if 1 < 2 { Span("x") } }
+}
+component Page {
+  Column {
+    Text { "a "; Term("b", color: color.danger); Either(2) }
+    Term("alone")
+    Around { "a "; Term("b") }
+    Paragraph(more: { "c" }) { "d" }
+  }
+}
+app Main { window Main(title: "Parts") { Page() } }
+
+## what is no part of a text
+component Term { property word: string; Span(word) }
+component Boxed { property word: string; Row { word } }
+component Wide {
+  semantics(label: "wide")
+  Span("${self.width}")
+}
+component Paragraph { property children: TextPart; property view: View; Text { children; view } }
+component Lost { property children: TextPart; property end: TextPart = "."; Column { children } }
+component Page {
+  property parts: List<TextPart> = []
+  state part = { "a" }
+  Column {
+    Text { "a "; Boxed("b"); Term("c", pad: 4px) }
+    Paragraph(children: "text", view: "x")
+    Paragraph(view: "x") { Row { "x" } }
+  }
+}
+func count(part: TextPart) -> int = 0
+
 ## provide
 context size: int = 1
 context label: string? = none

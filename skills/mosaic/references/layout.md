@@ -35,6 +35,7 @@ component Header {
 ```
 
 - A property `children: View` gets what stands in braces after the call. Any other of the type `View` takes one view or braces: `Panel(actions: { Edit() Delete() }) { … }`.
+- A `Text { … }` holds strings, `Span`s, and components whose outermost view is a `Span`: `component Term { property word: string; Span(word, underline: true) }`, then `Text { "Read the "; Term("terms") }`. A paragraph of one's own takes them as `property children: TextPart` and shows them as `Text(color: color.text_muted) { children }`.
 - Push things to the ends with `Spacer()` between them, or `justify: .between`.
 - Rows shrink text, never fixed sizes. Give a `Text`, `Heading` or `Link` in a tight row `overflow: .ellipsis`, and `max_lines: 2` if it may have two.
 - A `Column(fill: true)` in a `Row` is at least as wide as its longest word. With texts from people, add `min_width: 0px`.
