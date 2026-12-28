@@ -25,7 +25,9 @@ impl Gen {
     }
 
     pub(crate) fn field(&mut self, ty: Type) -> Field {
+        lent: false,
         Field {
+            lent: false,
             name: Some(self.name()),
             ty,
             default: None,
@@ -272,11 +274,13 @@ impl Gen {
         let func = funcs[self.rng.below(funcs.len())];
         let wanted = self.p.funcs[func].clone();
         let mut params = vec![Field {
+            lent: false,
             name: Some(value),
             ty: open.clone(),
             default: None,
         }];
         params.extend(wanted.params.iter().map(|p| Field {
+            lent: false,
             name: Some(self.name()),
             ..p.clone()
         }));

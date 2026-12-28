@@ -200,6 +200,14 @@ fn constant(case: &Case, rng: &mut Rng) -> Option<Mistake> {
 struct Writes(BTreeMap<Id, (bool, u32)>);
 
 impl Visit for Writes {
+    fn expr(&mut self, e: &Expr) {
+        if let Kind::Lend(place) = &e.kind
+            && let Root::Local(id) = place.root
+        {
+            self.0.entry(id).or_default().1 += 2;
+        }
+    }
+
     fn stmt(&mut self, stmt: &Stmt) {
         match stmt {
             Stmt::Let {
@@ -430,6 +438,9 @@ impl Change for Breaker<'_> {
                 let def = &old.funcs[*func];
                 if def.generics.is_empty() {
                     for arg in args {
+                        if matches!(arg.value.kind, Kind::Lend(_)) {
+                            continue;
+                        }
                         self.mismatch(&def.params[arg.param].ty, &mut arg.value);
                     }
                 }

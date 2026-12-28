@@ -1,9 +1,24 @@
 //! Collections and places: reading and writing the value at the end of a path.
 
+use std::ops::Range;
 use std::rc::Rc;
 
 use super::{Exit, Outcome, stop};
 use crate::value::Value;
+
+/// Which items of a list a step from a range takes: `(from, end)` without the item at `end`. Stops if the list doesn't have them.
+fn part(count: usize, ends: &[Value]) -> Result<Range<usize>, Exit> {
+    let [from, end] = ends else {
+        panic!("a step with {} numbers", ends.len())
+    };
+    match (
+        usize::try_from(from.as_int()),
+        usize::try_from(end.as_int()),
+    ) {
+        (Ok(from), Ok(end)) if from <= end && end <= count => Ok(from..end),
+        _ => stop("program.panic"),
+    }
+}
 
 /// The position of a key.
 pub fn find_key(entries: &[(Value, Value)], key: &Value) -> Option<usize> {
@@ -35,6 +50,10 @@ pub fn read(value: &Value, steps: &[Value]) -> Outcome {
         return Ok(value.clone());
     };
     match value {
+        Value::List(items) if let Value::Tuple(ends) = step => {
+            let items = items[part(items.len(), ends)?].to_vec();
+            read(&Value::list(items), rest)
+        }
         Value::Struct(_, parts) | Value::Tuple(parts) => read(&parts[step.as_int() as usize], rest),
         Value::List(items) => match usize::try_from(step.as_int())
             .ok()
@@ -58,6 +77,18 @@ pub fn write(value: &Value, steps: &[Value], new: Value) -> Outcome {
         Ok(Rc::new(parts))
     };
     Ok(match value {
+        Value::List(items) if let Value::Tuple(ends) = step => {
+            let place = part(items.len(), ends)?;
+            let old = Value::list(items[place.clone()].to_vec());
+            let new = write(&old, rest, new)?;
+            // An item more or less would move those behind it.
+            if new.items().len() != place.len() {
+                return stop("program.panic");
+            }
+            let mut items = (**items).clone();
+            items.splice(place, new.items().iter().cloned());
+            Value::list(items)
+        }
         Value::Struct(def, parts) => Value::Struct(*def, changed(parts, step.as_int() as usize)?),
         Value::Tuple(parts) => Value::Tuple(changed(parts, step.as_int() as usize)?),
         Value::List(items) => match usize::try_from(step.as_int()) {

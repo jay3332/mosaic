@@ -652,6 +652,7 @@ impl Gen {
             None => {
                 let (name, param, value) = (self.name(), self.upper_name(), self.name());
                 let field = Field {
+                    lent: false,
                     name: Some(value),
                     ty: Type::Param(param),
                     default: None,

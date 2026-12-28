@@ -47,6 +47,7 @@ impl Program {
             });
         };
         let part = |ty| Field {
+            lent: false,
             name: None,
             ty,
             default: None,
@@ -72,6 +73,7 @@ impl Program {
             ])
         });
         let field = |p: &mut Self, name: &str, ty| Field {
+            lent: false,
             name: Some(p.add_name(name)),
             ty,
             default: None,

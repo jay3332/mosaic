@@ -71,6 +71,7 @@ impl Gen {
         for i in 0..count.max(params.len()) {
             let parts = match params.get(i) {
                 Some(id) => vec![Field {
+                    lent: false,
                     name: None,
                     ty: Type::Param(*id),
                     default: None,
@@ -223,6 +224,7 @@ impl Gen {
     fn add_compare(&mut self, def: usize, ty: Type) {
         let other = self.p.add_name("other");
         let param = Field {
+            lent: false,
             name: Some(other),
             ty: ty.clone(),
             default: None,

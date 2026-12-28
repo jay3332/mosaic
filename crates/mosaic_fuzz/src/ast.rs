@@ -360,8 +360,10 @@ pub enum Kind {
     Computed(Box<Expr>, usize),
     /// A part of a tuple.
     Part(Box<Expr>, usize),
-    /// An item of a list, or an entry of a map.
+    /// An item of a list, or an entry of a map. With a range, whose type is [`Type::Void`] there, a part of a list.
     Index(Box<Expr>, Box<Expr>),
+    /// `&a.b`: the argument for a parameter that is lent.
+    Lend(Box<Place>),
     /// `a?.b.c`: the value, a name for what is in it, and what follows, which starts with this
     /// name.
     Chain(Box<Expr>, Id, Box<Expr>),
@@ -571,7 +573,7 @@ pub enum Step {
     Field(usize, usize),
     /// A part of a tuple.
     Part(usize),
-    /// An item of a list, or an entry of a map.
+    /// An item of a list, or an entry of a map. With a range, whose type is [`Type::Void`] there, a part of a list.
     Index(Expr),
 }
 
@@ -644,6 +646,8 @@ pub struct Field {
     pub ty: Type,
     /// Its default.
     pub default: Option<Expr>,
+    /// Whether it is a parameter with `mutating`.
+    pub lent: bool,
 }
 
 /// What a declared type is.

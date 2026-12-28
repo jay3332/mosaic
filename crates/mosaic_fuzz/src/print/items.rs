@@ -71,6 +71,9 @@ impl<'p> Printer<'p> {
     fn fields(&mut self, fields: &'p [Field]) {
         self.put("(");
         self.list(fields, |p, field| {
+            if field.lent {
+                p.put("mutating ");
+            }
             if let Some(name) = field.name {
                 p.name(name);
                 p.put(": ");

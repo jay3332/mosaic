@@ -455,6 +455,7 @@ fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
         let name = new_name(program, "given");
         new_ids.insert((*id, *is_member), name);
         props.push(Field {
+            lent: false,
             name: Some(name),
             ty: ty.clone(),
             default: None,
