@@ -143,7 +143,7 @@ export service TestClock for clock {
     // Without an end there are no days to count.
     while left / 1ms < float.infinity {
       let tomorrow = today.plus_days(1)
-      let night = Instant(float(tomorrow.day_number) * 86400000.0).since(now())
+      let night = Instant(float(tomorrow.day_number) * 86400000.0) - now()
       if !(night <= left) { break }
       pass(night - 1ms)
       today = tomorrow
