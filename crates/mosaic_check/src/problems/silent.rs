@@ -11,7 +11,7 @@ use super::{Look, has_any};
 /// What decides how a view is called.
 const NAMES: [PropId; 2] = [PropId::Role, PropId::Label];
 
-fn given(attrs: &[Attr], prop: PropId) -> Option<&Attr> {
+pub(super) fn given(attrs: &[Attr], prop: PropId) -> Option<&Attr> {
     let is_empty = |attr: &Attr| match &attr.value.expr.kind {
         ExprKind::Const(Const::Str(text)) => text.as_str().is_empty(),
         _ => false,
@@ -89,6 +89,13 @@ impl Look<'_> {
 
 /// Whether a view is called by the texts in it, and nothing gives it another name.
 fn named_by_texts(node: &Node) -> bool {
+    given(&node.attrs, PropId::Label).is_none()
+        && !has_any(&[], &node.rules, &NAMES)
+        && takes_texts(node)
+}
+
+/// Whether a view is called by the texts in it if it has no label.
+pub(super) fn takes_texts(node: &Node) -> bool {
     /// Those of the roles that a control can have.
     const BY_TEXTS: [Role; 9] = [
         Role::Button,
@@ -101,9 +108,6 @@ fn named_by_texts(node: &Node) -> bool {
         Role::MenuItem,
         Role::TreeItem,
     ];
-    if given(&node.attrs, PropId::Label).is_some() || has_any(&[], &node.rules, &NAMES) {
-        return false;
-    }
     match node.attrs.iter().find(|attr| attr.prop == PropId::Role) {
         Some(role) => every_case(&role.value.expr, &mut |role| {
             Role::from_u8(role).is_some_and(|role| BY_TEXTS.contains(&role))

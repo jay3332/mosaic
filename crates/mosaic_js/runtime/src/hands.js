@@ -29,7 +29,7 @@ export const ROLES = [
 /** Those that ARIA has another word for, and elements that have a role by themselves. */
 export const WORDS = {
   __proto__: null, img: 'image', textbox: 'text_field', searchbox: 'search_field', radiogroup: 'radio_group', spinbutton: 'stepper', progressbar: 'progress',
-  combobox: 'combo_box', listbox: 'list_box', listitem: 'list_item', treeitem: 'tree_item', row: 'table_row', columnheader: 'column_header', tablist: 'tab_list',
+  combobox: 'combo_box', listbox: 'list_box', listitem: 'list_item', treeitem: 'tree_item', grid: 'table', row: 'table_row', columnheader: 'column_header', tablist: 'tab_list',
   tabpanel: 'tab_panel', menubar: 'menu_bar', menuitem: 'menu_item', menuitemcheckbox: 'menu_item', alertdialog: 'alert_dialog', contentinfo: 'footer',
   complementary: 'aside',
 };
@@ -271,7 +271,7 @@ export const behind = () => {
 };
 export const isShown = el => el.getAttribute('aria-hidden') !== 'true' && !el.inert && (el.checkVisibility?.({ visibilityProperty: true }) ?? true);
 export const isField = el => /^(input|textarea)$/.test(el.localName);
-export const isControl = el => isField(el) || !!el._click || isLink(el) && el.hasAttribute('href');
+export const isControl = el => isField(el) || !!el._click || isLink(el);
 /** The generator marks the elements of `Text`, for tests only. */
 export const isText = el => el.hasAttribute('data-text');
 export const typed = el => el.type === 'password' ? '•'.repeat(count(el.value)) : el.value;
@@ -307,7 +307,8 @@ export const describe = el => {
   return {
     _el: el,
     _role: role,
-    _label: ownLabel(el) || (NAMED.includes(role) ? textsInside(el) : ''),
+    // A row that can be pressed gets the focus, and then it is read as a whole. What is in it stays there, too.
+    _label: ownLabel(el) || (NAMED.includes(role) || role === 'table_row' && isControl(el) ? textsInside(el) : ''),
     _value: isField(el) ? typed(el) : told || (told === '' ? more : shown === null ? '' : float32Text(+shown)),
     // Of what isn't a control, the value is the description.
     _hint: told === '' ? '' : more,

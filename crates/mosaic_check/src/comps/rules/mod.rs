@@ -6,6 +6,7 @@ mod hugs;
 mod keys;
 mod labels;
 mod lazy;
+mod lists;
 mod missing;
 mod order;
 mod paths;

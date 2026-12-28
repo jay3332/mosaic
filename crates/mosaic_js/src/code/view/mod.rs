@@ -7,7 +7,7 @@
 mod attached;
 mod attrs;
 mod component;
-mod element;
+pub(super) mod element;
 mod events;
 pub(super) mod facts;
 pub(crate) mod html;

@@ -15,6 +15,8 @@ pub(crate) mod externs;
 pub(crate) mod given;
 mod intrinsics;
 mod json;
+pub(crate) mod landmark;
+pub(crate) mod levels;
 mod locale;
 mod make;
 mod members;

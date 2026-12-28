@@ -5,7 +5,9 @@
 //! change it, or what another component does with the views that it is given.
 
 mod around;
+mod called;
 mod contrast;
+mod dragging;
 mod lines;
 mod overflow;
 mod pictures;
@@ -91,6 +93,7 @@ impl Checker<'_> {
                     found: Vec::new(),
                 };
                 look.small_controls();
+                look.only_dragged();
                 each_view(&self.program, comp, &mut look);
                 found.append(&mut look.found);
             }
@@ -111,12 +114,14 @@ impl Each for Look<'_> {
         self.no_ring(node, around);
         self.faint_text(node, around);
         self.silent(node, around);
+        self.other_name(node);
     }
 
     fn usage(&mut self, usage: &CompUse, around: &[Step<'_>]) {
         self.lost_line(usage, around);
         self.component_in_picture(usage, around);
         self.no_ring_of(usage, around);
+        self.other_name_of(usage);
     }
 }
 

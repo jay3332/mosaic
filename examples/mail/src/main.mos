@@ -22,6 +22,7 @@ app Mail {
 component Shell {
   consume mail
   state writing = false
+  page(description: "A small mail program: letters in folders, and a place to write one.")
 
   SidebarLayout(
     title: "Postcard",

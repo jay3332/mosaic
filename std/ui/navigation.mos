@@ -89,10 +89,12 @@ export component NavItem {
   property count: int = 0
   consume router
   computed here = router.path == href || (href != "/" && router.path.starts_with("$href/"))
+  computed number = if count > 99 { "99+" } else { "$count" }
 
   Row(
     role: .link,
-    label: text,
+    // What is written on it, without the name of a picture: who speaks to the computer says what they read.
+    label: if count > 0 { "$text $number" } else { text },
     href: href,
     selected: here,
     height: control.height,
@@ -117,13 +119,7 @@ export component NavItem {
     }
     Text(text, overflow: .ellipsis)
     if count > 0 {
-      Text(
-        if count > 99 { "99+" } else { "$count" },
-        fill: true,
-        text_align: .end,
-        font: font.caption.medium.numeric,
-        color: color.text_muted,
-      )
+      Text(number, fill: true, text_align: .end, font: font.caption.medium.numeric, color: color.text_muted)
     }
   }
 }

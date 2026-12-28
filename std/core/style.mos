@@ -705,11 +705,12 @@ export enum Role {
   case progress
   /// Shows what was chosen, and opens a `.list_box` to choose something else. `Select` has it.
   case combo_box
-  /// A list to choose from, around `.option`s, as a `ListBox` or a `RowList` that is `selectable`. To read, it is a `.list`.
+  /// A list to choose from, around `.option`s, as in a `Select`. Nothing in an option can be used by itself: rows with buttons in them make a
+  /// `.table`, as in a `RowList` whose rows can be pressed. To read, it is a `.list`.
   case list_box
   /// Something to choose in a `.list_box`: say with `selected` whether it is chosen.
   case option
-  /// Things of one kind, around `.list_item`s. `RowList` has it. One in which something is chosen is a `.list_box`.
+  /// Things of one kind, around `.list_item`s. `RowList` has it, unless its rows can be pressed: then it is a `.table`.
   case list
   /// One thing of a `.list`. Screen readers say which of how many it is.
   case list_item
@@ -717,9 +718,10 @@ export enum Role {
   case tree
   /// A row of a `.tree`: `level` says how deep it is, and `expanded` whether it is open.
   case tree_item
-  /// Values in rows and columns, around `.table_row`s. `Table` has it. A `Grid` that is only a layout needs no role.
+  /// Values in rows and columns, around `.table_row`s, or rows to press with a `focus_group`, which have a single `.cell` or a few. `Table` has it, and
+  /// so have `RowList` and `TileList` where something can be pressed or chosen. A `Grid` that is only a layout needs no role.
   case table
-  /// A row of a `.table`, around `.cell`s or `.column_header`s.
+  /// A row of a `.table`, around `.cell`s or `.column_header`s. One that can be pressed is called by the texts in it if it has no `label`.
   case table_row
   /// One value in a `.table_row`.
   case cell

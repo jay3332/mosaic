@@ -367,7 +367,7 @@ fn links() {
         let output = build(&source);
         let script = output.text("app.js").expect("a script");
         let found = (
-            script.contains("a,[role=link][href]"),
+            script.contains("closest?.('a[href],[role=link][href]')"),
             has(&output, "followLink"),
         );
         if found != (*hears, *opens) {

@@ -6,7 +6,7 @@ pub const ENTRIES: &[Entry] = &[
     error(
         "access.no_label",
         "The control has no name",
-        "People who can't see the screen hear what a control is called. A text inside is enough. For a control with only a picture, say it with `label:`.",
+        "People who can't see the screen hear what a control is called. A text inside is enough. For a control with only a picture, say it with `label:`. A list whose rows can be pressed or chosen always needs a `label`, because the texts in it are those of its rows.",
         r#"
 component Close {
   event close()
@@ -130,7 +130,7 @@ component Tile {
     warning(
         "access.contrast",
         "The text can't be read well",
-        "A text needs a contrast of 4.5 to what is behind it, and one that is large at least 3. The colors of a theme are looked at in the theme, so they are the easier way.",
+        "A text needs a contrast of 4.5 to what is behind it. For a large one 3 is enough: from 24px, or from 18.66px if it is bold. The colors of a theme are looked at in the theme, so they are the easier way.",
         r#"
 component Note {
   Box(background: raw #ffffff) { Text("Closed on Monday", color: raw #dddddd) }
@@ -139,6 +139,47 @@ component Note {
         r#"
 component Note {
   Box(background: color.surface) { Text("Closed on Monday", color: color.text_muted) }
+}
+"#,
+    ),
+    warning(
+        "access.other_name",
+        "The control has another name than the one on it",
+        "Some people speak to the computer and say what they read: “click Mail it”. If the `label` of a button has none of the words on it, nothing happens. Without a `label`, a control is called by the texts in it, which is mostly right. A `label` that says more begins with the same words.",
+        r#"
+component Letter {
+  event send()
+  Button(label: "Send", on click => send()) { "Mail it" }
+}
+"#,
+        r#"
+component Letter {
+  event send()
+  Button(label: "Mail it to Ada", on click => send()) { "Mail it" }
+}
+"#,
+    ),
+    warning(
+        "access.only_drag",
+        "Nobody can do this without dragging",
+        "Holding a button and moving at the same time is hard with a trembling hand, and impossible with a switch or by voice. So whatever dragging does needs another way: a press on the place where something goes, a button, or a key.",
+        r#"
+component Marker {
+  state x = 0px
+  Box(width: 300px, height: 48px) {
+    Box(size: 48px, offset_x: x, background: color.accent, on drag(d) => x += d.delta.x)
+  }
+}
+"#,
+        r#"
+component Marker {
+  state x = 0px
+  Column(gap: space.sm) {
+    Box(width: 300px, height: 48px) {
+      Box(size: 48px, offset_x: x, background: color.accent, on drag(d) => x += d.delta.x)
+    }
+    Button(on click => x += 24px) { "To the right" }
+  }
 }
 "#,
     ),

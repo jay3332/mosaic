@@ -109,7 +109,8 @@ component ChoiceRow {
   property opens: bool
   /// Some rows are chosen, so Escape has something to do.
   property some: bool
-  property in_table: bool = false
+  /// What is in it is one cell. Otherwise it has cells itself.
+  property is_cell: bool = false
   property children: View
   event open()
   event turn(shift: bool)
@@ -152,8 +153,8 @@ component ChoiceRow {
     // Above, below and before the box counts as the box.
     on click(p) => if opens && p.position.x > room + space.sm { open() } else { turn(p.modifiers.shift) },
   ) {
-    // An option that a press chooses says itself whether it is chosen. In a table, only a box can.
-    Box(role: if in_table { .cell } else { .generic }, hidden: !opens && !in_table) {
+    // The box says whether the row is chosen, also where a press on the row chooses it: a row can't be on or off.
+    Box(role: .cell) {
       Checkbox(
         label: "Choose $name",
         hide_label: true,
@@ -166,7 +167,9 @@ component ChoiceRow {
         },
       )
     }
-    Box(on focus => within = true, on blur => within = false) { children }
+    Box(role: if is_cell { .cell } else { .generic }, on focus => within = true, on blur => within = false) {
+      children
+    }
     // What is chosen has the ground, and what is open the line, so that a row can be both. In a terminal the focus is a line in this color.
     if is_open {
       Box(width: 3px, background: if look.ruled { color.accent } else { color.text })
@@ -198,6 +201,9 @@ layout ChoiceParts(room: px) {
 /// again gradually. For rows that are written one by one, use a `RowGroup`.
 ///
 /// It doesn't scroll by itself, and makes all rows at once. For more than a thousand, show pages with `Pagination`.
+///
+/// If its rows can be pressed or chosen, say with `label` what is in it: `RowList(label: "Invoices", …)`. People who only hear the program get to the
+/// list with Tab then, and hear that first.
 export component RowList<T> {
   /// One row for each.
   property items: List<T>
@@ -247,10 +253,10 @@ export component RowList<T> {
   func choice(i: int, item: T, chosen: Set<string>) -> View =
     ChoiceRow(
       id: "row-${key(item)}",
-      role: .option,
+      role: .table_row,
+      is_cell: true,
       name: if let words = name { words(item) } else { "row ${i + 1}" },
       chosen: chosen.contains(key(item)),
-      checked: chosen.contains(key(item)),
       is_open: opens && key(item) == selected,
       selected: opens && key(item) == selected,
       opens: opens,
@@ -262,8 +268,9 @@ export component RowList<T> {
       on clear => chosen_change([]),
     ) { row(item) }
 
+  // A row can have buttons in it, and an option of a list box can't: nobody would hear of them.
   ListSurface(
-    role: if pressable { .list_box } else { .list },
+    role: if pressable { .table } else { .list },
     focus_group: if pressable { .vertical } else { none },
   ) {
     Column {
@@ -286,12 +293,14 @@ export component RowList<T> {
                   pressable: true,
                   ground: if key(item) == selected { color.accent_soft } else { .clear },
                 ),
-                role: .option,
+                role: .table_row,
                 selected: key(item) == selected,
                 // The arrow keys go from row to row, and Tab to the buttons in one.
                 focus_group: .horizontal,
                 on click => select(item),
-              ) { row(item) }
+              ) {
+                Box(role: .cell) { row(item) }
+              }
             } else {
               row(item)
             }
@@ -312,6 +321,7 @@ export component RowList<T> {
 ///   tile: p => Image(p.source, aspect: 1.0, fit: .cover),
 ///   chosen: bind picked,
 ///   on select(p) => open(p),
+///   label: "Photos",
 /// )
 /// ```
 export component TileList<T> {
@@ -381,15 +391,10 @@ export component TileList<T> {
     }
   }
 
-  Column {
+  // A tile can have buttons in it, and an option of a list box can't.
+  Column(role: if pressable { .table } else { .list }, focus_group: if pressable { .both } else { none }) {
     if items.is_empty { Nothing(shown: empty) }
-    Grid(
-      role: if pressable { .list_box } else { .list },
-      focus_group: if pressable { .both } else { none },
-      columns: .fit(min: narrowest),
-      gap: gap,
-      on resize(size) => width = size.width,
-    ) {
+    Grid(columns: .fit(min: narrowest), gap: gap, on resize(size) => width = size.width) {
       for (i, item) in items.enumerated() key key(item) {
         if pressable {
           Tile(
@@ -500,8 +505,7 @@ component Tile {
   }
 
   Box(
-    role: .option,
-    checked: if let on = chosen { on } else { .unset },
+    role: .table_row,
     min_height: control.target,
     focus_group: .horizontal,
     align: .stretch,
@@ -525,7 +529,9 @@ component Tile {
       at_box = false
     },
   ) {
-    Box(radius: radius.lg, clip: true, on focus => within = true, on blur => within = false) { children }
+    Box(role: .cell, radius: radius.lg, clip: true, on focus => within = true, on blur => within = false) {
+      children
+    }
     // Over the picture, so that it is seen on any.
     if chosen == true {
       Box(radius: radius.lg, border: Border(color.accent, 3px), enter: .fade, exit: .fade) {
@@ -538,10 +544,10 @@ component Tile {
     }
     if let on = chosen {
       Box(
+        role: .cell,
         align_self: .top_start,
         align: .center,
         pad: space.sm,
-        hidden: !opens,
         opacity: if seen { 100% } else { 0% },
         animate: motion.quick,
       ) {
@@ -584,7 +590,7 @@ component Tile {
 ///     Button(icon: .archive, on click => archive(some)) { "Archive" }
 ///   }
 /// }
-/// RowList(items: letters, key: l => l.id, chosen: bind picked, …)
+/// RowList(label: "Letters", items: letters, key: l => l.id, chosen: bind picked, …)
 /// ```
 ///
 /// In place of a `Bar`: `SelectionBar(…, min_height: control.bar, pad_end: space.lg, border_bottom: color.line)`.
@@ -1233,7 +1239,6 @@ export component Table<T> {
                 selected: opens && key(item) == selected,
                 opens: opens,
                 some: choice != .off,
-                in_table: true,
                 border_top: line_above(i),
                 on open => select(item),
                 on turn(shift) => chosen_change(choosing.turn(i, shift: shift, chosen: before, keys: keys())),
@@ -1775,6 +1780,7 @@ component Bills {
     Text("chosen: ${bills.filter(b => picked.contains(b.id)).map(b => b.client).join(" ")}")
     if narrow {
       RowList(
+        label: "Bills",
         items: bills,
         key: b => b.id,
         name: b => b.client,
@@ -1804,34 +1810,39 @@ test "a box chooses a row, and a press beside it opens the row" {
   view.find(.checkbox, "Choose Ben").click()
   expect view.text.contains("chosen: Ben")
   expect view.events.is_empty
-  view.find(.option, "Cleo Edit Cleo").click()
+  view.find(.table_row, "Cleo Edit Cleo").click()
   expect view.events == [.open("c")]
   expect view.find(.checkbox, "Choose Ben").checked && !view.find(.checkbox, "Choose Cleo").checked
 }
 
+test "a row in which something can be pressed is no option, which can't have controls in it" {
+  let view = render Bills(narrow: true, on open(_) {}) at (400px, 600px)
+  expect view.has(.table) && !view.has(.list_box) && !view.has(.option)
+  expect view.find_all(.table_row).count == 4 && view.has(.cell, "Ana Edit Ana")
+}
+
 test "where nothing opens, a press on a row chooses it" {
   let view = render Bills(narrow: true) at (400px, 600px)
-  view.find(.option, "Cleo Edit Cleo").click()
-  view.find(.option, "Ana Edit Ana").click()
+  view.find(.table_row, "Cleo Edit Cleo").click()
+  view.find(.table_row, "Ana Edit Ana").click()
   expect view.text.contains("chosen: Ana Cleo")
-  expect view.find(.option, "Ana Edit Ana").checked
-  expect !view.has(.checkbox, "Choose Ana")
+  expect view.find(.checkbox, "Choose Ana").checked && !view.find(.checkbox, "Choose Ben").checked
 }
 
 test "somebody listens, and still no row can be pressed" {
   let view = render Bills(narrow: true, selectable: false, on open(_) {}) at (400px, 600px)
-  view.find(.option, "Cleo Edit Cleo").click()
+  view.find(.table_row, "Cleo Edit Cleo").click()
   expect view.events.is_empty && view.text.contains("chosen: Cleo")
 }
 
 test "the keys of a list in which several can be chosen" {
   let view = render Bills(narrow: true, on open(_) {}) at (400px, 600px)
-  view.find(.option, "Ana Edit Ana").focus()
+  view.find(.table_row, "Ana Edit Ana").focus()
   view.press(.space)
   view.press(.down, Modifiers(shift: true))
   view.press(.down, Modifiers(shift: true))
   expect view.text.contains("chosen: Ana Ben Cleo")
-  expect view.find(.option, "Cleo Edit Cleo").focused
+  expect view.find(.table_row, "Cleo Edit Cleo").focused
   // Back again, and the last one isn't chosen any more.
   view.press(.up, Modifiers(shift: true))
   expect view.text.contains("chosen: Ana Ben\n")
@@ -1942,6 +1953,7 @@ component Album {
   Column {
     Text("chosen: ${names.filter(n => picked.contains(n)).join(" ")}")
     TileList(
+      label: "Letters",
       items: names,
       key: n => n,
       name: n => n,
@@ -1954,48 +1966,53 @@ component Album {
   }
 }
 
+test "the label of a list of tiles is that of the rows" {
+  let view = render Album(on open(_) {}) at (340px, 600px)
+  expect view.has(.table, "Letters") && view.find_all(.table_row).count == 8
+}
+
 test "a press opens a tile, and one on its box chooses it" {
   let view = render Album(on open(_) {}) at (340px, 600px)
-  view.find(.option, "b").click()
+  view.find(.table_row, "b").click()
   expect view.events == [.open("b")]
   view.find(.checkbox, "Choose c").click()
-  view.find(.option, "a").click()
+  view.find(.table_row, "a").click()
   expect view.text.contains("chosen: c\n")
   expect view.events == [.open("b"), .open("a")]
-  expect view.find(.option, "c").checked
+  expect view.find(.checkbox, "Choose c").checked && !view.find(.checkbox, "Choose a").checked
 }
 
 test "where nothing opens, a press on a tile chooses it" {
   let view = render Album() at (340px, 600px)
-  view.find(.option, "b").click()
-  view.find(.option, "d").click()
+  view.find(.table_row, "b").click()
+  view.find(.table_row, "d").click()
   expect view.text.contains("chosen: b d")
 }
 
 test "the arrow keys go to the tile that is there on the screen" {
   // Three in a row: a b c, d e f, g h.
   let view = render Album(on open(_) {}) at (340px, 600px)
-  view.find(.option, "b").focus()
+  view.find(.table_row, "b").focus()
   view.press(.down)
-  expect view.find(.option, "e").focused
+  expect view.find(.table_row, "e").focused
   view.press(.right)
   view.press(.down)
-  expect view.find(.option, "h").focused
+  expect view.find(.table_row, "h").focused
   view.press(.down)
-  expect view.find(.option, "h").focused
+  expect view.find(.table_row, "h").focused
   view.press(.up)
   view.press(.up)
   view.press(.up)
-  expect view.find(.option, "b").focused
+  expect view.find(.table_row, "b").focused
   // Four in a row.
   view.resize(width: 430px, height: 600px)
   view.press(.down)
-  expect view.find(.option, "f").focused
+  expect view.find(.table_row, "f").focused
 }
 
 test "Shift and the arrow keys choose tiles" {
   let view = render Album(on open(_) {}) at (340px, 600px)
-  view.find(.option, "b").focus()
+  view.find(.table_row, "b").focus()
   view.press(.space)
   view.press(.down, Modifiers(shift: true))
   expect view.text.contains("chosen: b c d e\n")
@@ -2008,7 +2025,7 @@ test "Shift and the arrow keys choose tiles" {
   // Not around to the last one.
   view.press(.left, Modifiers(shift: true))
   expect view.text.contains("chosen: a b\n")
-  expect view.find(.option, "a").focused
+  expect view.find(.table_row, "a").focused
   view.shortcut("a")
   expect view.text.contains("chosen: a b c d e f g h\n")
   view.press(.escape)
@@ -2019,11 +2036,11 @@ test "Shift and the arrow keys choose tiles" {
 
 test "Shift and Home at the first tile don't count for what comes next" {
   let view = render Album(on open(_) {}) at (340px, 600px)
-  view.find(.option, "a").focus()
+  view.find(.table_row, "a").focus()
   view.press(.home, Modifiers(shift: true))
   view.press(.right)
   view.press(.down)
-  expect view.find(.option, "e").focused
+  expect view.find(.table_row, "e").focused
   expect view.text.contains("chosen: \n")
   view.press(.end, Modifiers(shift: true))
   view.press(.end, Modifiers(shift: true))
@@ -2035,8 +2052,8 @@ test "the arrow keys lead from a box that was pressed back to the tiles" {
   let view = render Album(on open(_) {}) at (340px, 600px)
   view.find(.checkbox, "Choose b").click()
   view.press(.right, Modifiers(shift: true))
-  expect view.find(.option, "b").focused
+  expect view.find(.table_row, "b").focused
   view.press(.right, Modifiers(shift: true))
-  expect view.find(.option, "c").focused
+  expect view.find(.table_row, "c").focused
   expect view.text.contains("chosen: b c\n")
 }

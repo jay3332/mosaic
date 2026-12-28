@@ -411,7 +411,7 @@ const STORIES: &[Story] = &[
             ],
             &[
                 "went to /",
-                "link \"Inbox\", now selected",
+                "link \"Inbox 2\", now selected",
                 "Text \"Mina Okafor\"",
             ],
             &[

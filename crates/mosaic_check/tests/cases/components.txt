@@ -1429,6 +1429,102 @@ component Page {
 >>   fix (likely): use `font.title`: 14:66 `Font(size: 32px)` -> `font.title`
 >>   fix (likely): say that it is meant to be the same in every theme: 14:66 `` -> `raw `
 
+## how much contrast a text needs, depending on its font
+component Large { property children: View; Column(font: font.display) { children } }
+component Plain { property children: View; Column(gap: space.sm) { children } }
+component Quiet { Text("a", color: raw #8a8a8a, background: raw #ffffff) }
+component Loud { Text("b", color: raw #8a8a8a, background: raw #ffffff) }
+component Page {
+  state big = false
+  Column {
+    Quiet()
+    Large { Loud(); Text("c", color: raw #8a8a8a, background: raw #ffffff) }
+    Plain { Text("d", color: raw #8a8a8a, background: raw #ffffff) }
+    Text("e", color: raw #8a8a8a, background: raw #ffffff, font: if big { font.display } else { font.body })
+    Text("f", color: raw #8a8a8a, background: raw #ffffff, font: font.caption)
+    Column(font: font.display) { Text("g", color: raw #8a8a8a, background: raw #ffffff) }
+  }
+}
+app Shown { window Main { Page() } }
+>> warning access.contrast 3:40 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
+>>   3:65 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 3:40 `#8a8a8a` -> `#767676`
+>> warning access.contrast 10:34 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
+>>   10:59 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 10:34 `#8a8a8a` -> `#767676`
+>> warning access.contrast 12:26 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
+>>   12:51 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 12:26 `#8a8a8a` -> `#767676`
+
+## controls that are called something else than what is written on them
+component Pill { property text: string; event click(); Box(role: .button, on click => click()) { text } }
+component Counted { property name: string; property count: int; event click(); Row(on click => click()) { name; Text("$count") } }
+component Page {
+  property name: string = "a name"
+  state on = false
+  Column {
+    Button(label: "Send", on click => on = true) { "Mail it" }
+    Button(label: "Mail it to Ada", on click => on = true) { "Mail it" }
+    Button(label: "Send", icon: .send, on click => on = true) { Icon(.x) }
+    Button(label: "Bold", on click => on = !on) { "B" }
+    Button(label: if on { "Pause" } else { "Play" }, on click => on = !on) { "Song" }
+    Button(label: if on { "Pause" } else { "Play" }, on click => on = !on) { if on { "Pause" } else { "Play" } }
+    Button(label: "Send", on click => on = true) { name }
+    Button(label: name, on click => on = true) { "Mail it" }
+    Row(label: "Open", on click => on = true) { Icon(.x); Text("Letter") }
+    Row(label: "Open", on click => on = true) { Text("Letter"); Button(on click => on = false) { "Open" } }
+    Row(label: "Open", href: "/") { Text("A letter that Ada has written about the birds in her garden, and how they sing") }
+    Row(label: "Letters") { Text("Ana"); Text("Ben") }
+    Pill("Close", label: "Leave", on click => on = false)
+    Counted("Letters", count: 3, label: "Mail", on click => on = false)
+    TextInput(value: "Mail it", label: "Text", on change => {})
+  }
+}
+>> warning access.other_name 7:19 `"Send"`: this is called “Send”, and “Mail it” is written on it: who says what they read to the computer can't use it
+>>   7:52 `"Mail it"`: this is what people read
+>>   note: leave out `label`, or begin it with the words that can be read
+>> warning access.other_name 11:19 `if on { "Pause" } else { "Play" }`: this is called “Pause”, and “Song” is written on it: who says what they read to the computer can't use it
+>>   11:78 `"Song"`: this is what people read
+>>   note: leave out `label`, or begin it with the words that can be read
+>> warning access.other_name 15:16 `"Open"`: this is called “Open”, and “Letter” is written on it: who says what they read to the computer can't use it
+>>   15:64 `"Letter"`: this is what people read
+>>   note: leave out `label`, or begin it with the words that can be read
+>> warning access.other_name 16:16 `"Open"`: this is called “Open”, and “Letter” is written on it: who says what they read to the computer can't use it
+>>   16:54 `"Letter"`: this is what people read
+>>   note: leave out `label`, or begin it with the words that can be read
+>> warning access.other_name 19:26 `"Leave"`: this is called “Leave”, and “Close” is written on it: who says what they read to the computer can't use it
+>>   19:10 `"Close"`: this is what people read
+>>   note: leave out `label`, or begin it with the words that can be read
+
+## what can only be dragged
+component Places {
+  event move(to: px)
+  state a = 0px
+  state b = 0px
+  state c = 0px
+  state d = 0px
+  state e = 0px
+  state f = 0px
+  state held = false
+  Column {
+    Box(size: 40px, offset_x: a, on drag(at) => a += at.delta.x)
+    Box(size: 40px, offset_x: b, on drag(at) { held = at.phase is .moved; b += at.delta.x })
+    Button(on click => b += 8px) { "On" }
+    Box(size: 40px, offset_x: c, focusable: true, on drag(at) => c += at.delta.x, on key(k) { if k.is(.right) { c += 8px }; return true })
+    Box(size: 40px, on drag(at) => d = at.position.x) { "$d" }
+    Box(size: 40px, on drag(at) => e = go(at)) { "$e" }
+    Box(size: 40px, on drag(at) => move(at.offset.x), on hover(inside) => held = inside)
+    Box(size: 40px, offset_x: f, on drag(at) => push(at), on hover(_) => f = 0px)
+    Text("$held")
+  }
+  func go(at: Drag) -> px = 100px * at.x_ratio
+  func push(at: Drag) { f += at.delta.x }
+}
+>> warning access.only_drag 11:34 `on drag(at) => a += at.delta.x`: this can only be done by dragging, and not everybody can do that
+>>   note: let a press, a button or a key do the same
+>> warning access.only_drag 18:34 `on drag(at) => push(at)`: this can only be done by dragging, and not everybody can do that
+>>   note: let a press, a button or a key do the same
+
 ## words that nobody hears
 component Name { property name: string; Row(label: name) { "a" } }
 component Page {

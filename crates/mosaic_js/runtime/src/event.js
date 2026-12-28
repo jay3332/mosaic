@@ -39,8 +39,8 @@ export const press = { _over: false, _of: new Map, _last: undefined, _key: undef
 /** These two click what has the focus, and that is how `onClick` knows them from assistive technology. */
 export const noteKey = e => { press._key = e.key === 'Enter' || e.key === ' ' ? e.target : undefined };
 
-/** Whether an element is a link. One with controls in it can't be an `<a>`. */
-export const isLink = el => el.localName === 'a' || el.role === 'link' && el.hasAttribute('href');
+/** Whether an element is a link. One with controls in it can't be an `<a>`, and an `<a>` without an address is none. */
+export const isLink = el => (el.localName === 'a' || el.role === 'link') && el.hasAttribute('href');
 /** Does for a link that isn't an `<a>` what the browser does for one. */
 export const followLink = (link, isElsewhere) => {
   const href = link.getAttribute('href');
@@ -55,7 +55,7 @@ export const onClick = e => {
   // A click by a key or by assistive technology has no `detail`. Here is what `pointer` says of it.
   if (!e.detail) e._kind = press._key === e.target ? 3 : 4, press._key = undefined;   //?KIND
   if (press._over && e.detail) return e.preventDefault();       //?PRESS
-  const link = e.target.closest?.('a,[role=link][href]');       //?LINK
+  const link = e.target.closest?.('a[href],[role=link][href]');       //?LINK
   // With a modifier the browser opens a link in another tab or window.
   if (n && link === n && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {   //?LINK
     followLink(link, true);                                     //?OPENS

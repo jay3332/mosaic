@@ -161,7 +161,7 @@ impl<'p> Gen<'p> {
                 };
                 match prop {
                     P::Role => {
-                        let names = super::element::aria_words();
+                        let names = element.role_words();
                         js::Expr::binary(Binary::Else, words(&names).index(value), js::Expr::Null)
                     }
                     P::Label => g.label(value, ty, host.kind == NodeKind::Image),
@@ -191,8 +191,7 @@ impl<'p> Gen<'p> {
             self.views.has_inert |= prop == P::Inert && !is_never;
             match found {
                 Found::Constant(value) => {
-                    let Some(text) = self.constant_attribute(prop, &value, is_bool, element.tag)
-                    else {
+                    let Some(text) = self.constant_attribute(prop, &value, is_bool, element) else {
                         continue;
                     };
                     if is_entry && let Some(html) = &mut html {
@@ -339,9 +338,10 @@ impl<'p> Gen<'p> {
         prop: PropId,
         value: &js::Expr,
         is_bool: bool,
-        tag: &str,
+        element: &element::Element,
     ) -> Option<String> {
         use PropId as P;
+        let tag = element.tag;
         let number = |value: &js::Expr| match value {
             js::Expr::Num(x) => Some(*x as usize),
             js::Expr::Bool(x) => Some(usize::from(*x)),
@@ -350,7 +350,7 @@ impl<'p> Gen<'p> {
         let yes = matches!(value, js::Expr::Bool(true));
         match prop {
             P::Role => {
-                let words = super::element::aria_words();
+                let words = element.role_words();
                 let word = words.get(number(value)?)?;
                 (!word.is_empty()).then(|| (*word).to_owned())
             }

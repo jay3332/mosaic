@@ -4,7 +4,7 @@
 use mosaic_base::Span;
 use mosaic_ir::locale::Directions;
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, Program, TyId};
+use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, PageFact, Program, TyId, View};
 use mosaic_locale::Locale;
 
 use super::events::Listener;
@@ -23,6 +23,8 @@ pub struct Page {
     pub start: String,
     /// The title without what components say.
     pub title: String,
+    /// What the page is about, as far as the program says it before it runs.
+    pub description: Option<String>,
     /// The HTML between the title and the script.
     pub head: String,
     /// The start of the body, behind the script.
@@ -32,10 +34,16 @@ pub struct Page {
 }
 
 impl Page {
-    /// The HTML before the script. A place can have a title of its own.
-    pub fn before_script(&self, title: Option<&str>) -> String {
+    /// The HTML before the script. A place can have a title and a description of its own.
+    pub fn before_script(&self, title: Option<&str>, description: Option<&str>) -> String {
         let title = super::html::escaped(title.unwrap_or(&self.title), false);
-        format!("{}<title>{title}</title>{}", self.start, self.head)
+        let mut html = format!("{}<title>{title}</title>", self.start);
+        if let Some(text) = description.or(self.description.as_deref()) {
+            html.push_str("<meta name=description");
+            super::html::attribute(&mut html, "content", text);
+            html.push('>');
+        }
+        html + &self.head
     }
 }
 
@@ -276,19 +284,57 @@ impl<'p> Gen<'p> {
             start.push('>');
         }
         let mut html = String::new();
-        if let Some(icon) = app.and_then(|app| app.icon.as_ref()) {
-            html.push_str("<link rel=icon");
-            super::html::attribute(&mut html, "href", &crate::output::asset_address(icon));
-            html.push('>');
-        }
+        // Without a word about it, browsers ask for `/favicon.ico`, which isn't there.
+        let icon = app.and_then(|app| app.icon.as_ref());
+        let icon = icon.map_or_else(
+            || "data:,".to_owned(),
+            |icon| crate::output::asset_address(icon),
+        );
+        html.push_str("<link rel=icon");
+        super::html::attribute(&mut html, "href", &icon);
+        html.push('>');
         Page {
             start,
             title,
+            description: app
+                .and_then(|app| app.windows.first())
+                .and_then(|window| written_description(self.program, window.comp)),
             head: html,
             body: format!("\n<body class={}>", crate::css::WINDOW_CLASS),
             css: plan.sheet.clone(),
         }
     }
+}
+
+/// What a component says that its page is about, or what it always shows does, if that never changes. The last one in the order of the tree counts.
+pub(crate) fn written_description(program: &Program, comp: CompId) -> Option<String> {
+    let mut seen = Vec::new();
+    said_in(program, comp, &mut seen).filter(|said| !said.is_empty())
+}
+
+fn said_in(program: &Program, comp: CompId, seen: &mut Vec<CompId>) -> Option<String> {
+    if seen.contains(&comp) {
+        return None;
+    }
+    seen.push(comp);
+    let of = &program.comps[comp];
+    let inside = of.blocks.iter().next();
+    inside
+        .and_then(|block| said_by(program, &block.views, seen))
+        .or_else(|| {
+            let mut page = of.page.iter();
+            let (_, said) = page.find(|(fact, _)| *fact == PageFact::Description)?;
+            super::element::text(&said.expr).map(str::to_owned)
+        })
+}
+
+fn said_by(program: &Program, views: &[View], seen: &mut Vec<CompId>) -> Option<String> {
+    views.iter().rev().find_map(|view| match view {
+        View::Node(node) => said_by(program, &node.children, seen),
+        View::Comp(usage) => said_in(program, usage.comp, seen),
+        // It isn't known yet which of the others are shown.
+        _ => None,
+    })
 }
 
 /// Looks for what changes the style sheet of the whole program.

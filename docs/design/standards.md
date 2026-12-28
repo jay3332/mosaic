@@ -1,6 +1,6 @@
 # Standards that can be asked for: WCAG 2.2 AA, search and answer engines, Lighthouse
 
-**A direction of December 2026. Nothing is built** of the command and the setting below; what works today is measured in section 1. Jay asked that a program can meet these standards fully if somebody wants it to.
+**A direction of December 2026. Nothing is built** of the command and the setting below; what works today is in section 1. Jay asked that a program can meet these standards fully if somebody wants it to.
 
 - [In short](#in-short)
 - [1 Where Mosaic stands](#1-where-mosaic-stands)
@@ -33,7 +33,7 @@ Three examples, built for the web and measured once each on 27 December 2026, on
 
 axe-core 4.14, with all its rules for A and AA, finds nothing wrong in the first two, light and dark, at 1280 and 320 px. It couldn't judge the contrast of 3 texts in `todo` and 4 in `mail`. Nothing sticks out at 320 px in any of them.
 
-**What is wrong**, by what it costs people:
+**What was wrong**, by what it costs people. All ten are corrected since 28 December 2026, and the numbers above are from before that. What each correction leaves open is [in the report](../work/local/standards-findings.md).
 
 | | Where | Standard |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ axe-core 4.14, with all its rules for A and AA, finds nothing wrong in the first
 | No description of the page: `page(…)` isn't built | All | SEO |
 | A page without an icon makes the browser ask for `/favicon.ico`, which isn't there | All | Best practices |
 
-**What `mosaic check` finds today:** controls and pictures without a name, targets below 24 px, controls inside of pictures, a focus that nobody sees, text without contrast, and children that stick out between 320 and 7680 px. `mosaic tree` says the rest of what it knows about what is on the screen, also with text at 200%, less motion, or for fingers.
+**What `mosaic check` finds today:** controls, pictures and lists to choose from without a name, controls that are called something else than what is written on them, what can only be dragged, targets below 24 px, controls inside of pictures, a focus that nobody sees, text without contrast, and children that stick out between 320 and 7680 px. `mosaic tree` says the rest of what it knows about what is on the screen, also with text at 200%, less motion, or for fingers.
 
 ## 2 Asking for it
 

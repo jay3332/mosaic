@@ -2,11 +2,13 @@
 
 use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, Span, Symbol};
-use mosaic_ir::{FuncId, Optimize, Program};
+use mosaic_ir::{FuncId, Optimize, PageFact, Program};
 
 use crate::code::given::follow_defaults;
+use crate::code::landmark::with_main;
+use crate::code::levels::one_for_each_level;
 use crate::code::needs::{self, Need, Needs};
-use crate::code::view::start::Page;
+use crate::code::view::start::{Page, written_description};
 use crate::code::{Facts, Gen, Missing};
 use crate::first;
 use crate::js::Script;
@@ -191,7 +193,10 @@ pub fn generate(
             _ => START,
         };
         output.add_styles(&mut page, options);
-        output.add("index.html", page.before_script(None) + start + &page.body);
+        output.add(
+            "index.html",
+            page.before_script(None, None) + start + &page.body,
+        );
     }
     Ok(output)
 }
@@ -220,7 +225,10 @@ pub(crate) fn generated<T>(
     options: &Options,
     then: impl FnOnce(Gen<'_>) -> T,
 ) -> T {
-    let program = follow_defaults(program);
+    let mut program = one_for_each_level(follow_defaults(program));
+    if options.entry == Entry::App {
+        program = with_main(program);
+    }
     let facts = Facts::of(&program, options);
     let mut g = Gen::new(&facts, options);
     g.sources = sources;
@@ -268,6 +276,37 @@ pub(crate) fn make_small(script: &mut Script, options: &Options) {
     }
 }
 
+/// What the program says that each of some places is about. A running page has no use for it, so it isn't in the script: this makes another one, in which the
+/// descriptions stand where the titles were, and looks at what its first screens say.
+fn descriptions(program: &Program, options: &Options, places: &[String]) -> Vec<Option<String>> {
+    let says = |fact: &PageFact| *fact == PageFact::Description;
+    let mut said = vec![None; places.len()];
+    let mut all = program.comps.iter().flat_map(|comp| &comp.page);
+    if !all.any(|(fact, _)| says(fact)) {
+        return said;
+    }
+    let mut asked = program.clone();
+    for comp in asked.comps.iter_mut() {
+        comp.page.retain(|(fact, _)| says(fact));
+        for (fact, _) in &mut comp.page {
+            *fact = PageFact::Title;
+        }
+    }
+    if let Some(app) = &mut asked.app {
+        (app.name, app.title) = (Symbol::new(""), String::new());
+        for window in &mut app.windows {
+            window.args.retain(|(name, _)| name.as_str() != "title");
+        }
+    }
+    if let Ok(made) = script(&asked, None, options) {
+        for (said, place) in said.iter_mut().zip(places) {
+            let screen = first::show(&made.script, place).ok();
+            *said = screen.and_then(|screen| screen.title);
+        }
+    }
+    said
+}
+
 /// Generates an app with what it shows at first in its pages.
 fn with_screens(
     program: &Program,
@@ -288,9 +327,13 @@ fn with_screens(
     let mut places = vec!["/"];
     places.extend(fixed.into_iter().filter(|route| *route != "/"));
     let home = options.base_path.trim_end_matches('/');
-    let screens: Vec<_> = (places.iter())
-        .map(|place| first::show(&script, &format!("{home}{place}")))
+    let addresses: Vec<String> = (places.iter())
+        .map(|place| format!("{home}{place}"))
         .collect();
+    let screens: Vec<_> = (addresses.iter())
+        .map(|address| first::show(&script, address))
+        .collect();
+    let descriptions = descriptions(program, options, &addresses);
     let mut empty = Vec::new();
     for (place, screen) in places.iter().zip(&screens) {
         if let Err(wait) = screen {
@@ -347,14 +390,20 @@ fn with_screens(
     };
     output.add_styles(&mut page, options);
     let mut has_script = false;
-    for (place, screen) in places.iter().zip(&screens) {
+    for ((place, screen), description) in places.iter().zip(&screens).zip(&descriptions) {
         // A server without a file for a place gives the first page.
         let is_shared = *place == "/" && !open.is_empty();
         let screen = screen.as_ref().ok();
         let still = screen.and_then(|screen| screen.still.as_ref());
         let still = still.filter(|still| !is_shared && (is_site || !still.moves));
         let title = screen.and_then(|screen| screen.title.as_deref());
-        let mut html = page.before_script(title);
+        let description = description.clone().filter(|text| !text.is_empty());
+        let description = description.or_else(|| {
+            let mut routes = program.app.iter().flat_map(|app| &app.routes);
+            let (_, comp) = routes.find(|(route, _)| route == place)?;
+            written_description(program, *comp)
+        });
+        let mut html = page.before_script(title, description.as_deref());
         if still.is_none() {
             has_script = true;
             html.push_str(START);
