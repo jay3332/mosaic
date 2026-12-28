@@ -161,6 +161,9 @@ pub(crate) fn open_unseen() {
             can_hover: false,
             fonts: 0,
             storage_problem: rt.storage_problem as u8,
+            // As in the interpreter, where a program without a window doesn't wait for somebody to look.
+            visible: true,
+            active: true,
         }
     });
     // SAFETY: the program has this window, and nothing of it runs.
