@@ -428,6 +428,13 @@ impl Blocks<'_, '_> {
                 let hovered = When::fact(Fact::State(Interaction::Hovered));
                 When::fact(Fact::CanHover).and(&hovered)
             }
+            // The runtime sets these, on the element that has the class.
+            Cond::Interaction(Interaction::Carried) => {
+                When::fact(Fact::Attribute("[data-carried]"))
+            }
+            Cond::Interaction(Interaction::Targeted) => {
+                When::fact(Fact::Attribute("[data-targeted]"))
+            }
             Cond::Interaction(what) => When::fact(Fact::State(*what)),
             Cond::Dark => self.read.themes.dark(),
             Cond::ReducedMotion => When::fact(Fact::ReducedMotion),
