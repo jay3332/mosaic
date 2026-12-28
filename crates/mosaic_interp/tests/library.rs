@@ -1306,6 +1306,12 @@ fn lists_of_a_fixed_length() {
 }
 
 #[test]
+fn own_type_in_expressions() {
+    let source = include_str!("library/selfs.mos");
+    check_functions("selfs.mos", source, "");
+}
+
+#[test]
 fn numbers_of_cases() {
     let source = include_str!("library/case_numbers.mos");
     check_functions("case_numbers.mos", source, "");

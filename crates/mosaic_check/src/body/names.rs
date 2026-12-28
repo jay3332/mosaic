@@ -199,6 +199,9 @@ impl<'a> Body<'_, 'a> {
                 LocalName::Need(i) => Named::Need(*i),
             });
         }
+        if name == crate::syms::sym().self_type {
+            return self.scope.this.map(Named::Param);
+        }
         if crate::collect::is_reserved(name) {
             return self.c.lookup(module, name).map(Named::Entry);
         }
