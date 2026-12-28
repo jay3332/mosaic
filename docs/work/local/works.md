@@ -1,6 +1,6 @@
 # Works in the background on real threads
-Status: working
-Updated: 2026-12-28 11:59 UTC
+Status: ready
+Updated: 2026-12-28 12:18 UTC
 Paths: crates/mosaic_c, crates/mosaic_rt/src/{foreign,stop}.rs, crates/mosaic_fuzz/src/{print/case,compare/native}.rs, crates/mosaic_js/src/explain.rs
 
 By the eighth machine, on top of `local/threads`. It contains `local/background-3`, which was finished and never joined (`in_background` in web and native programs, in place). **Taken from the list:** step 9 of [low-level.md 10](../../design/low-level.md#10-order-of-building), for native programs.
@@ -35,6 +35,7 @@ The way in for 1.2 million rows (3.6 million blocks) takes 29 ms of the window's
 - Random programs, each as a whole in a work: the new part `c-apart` of `mosaic-fuzz`. 1,165 of them ran that way, and 1,984 others as they are with GCC. (Three quarters of the programs that it makes use services with state, which this part leaves out: its last lines say how many really ran.) They found the next one.
 - **A block that was freed twice**, in optimized programs since long before this branch: the last use of a list in a guard or a condition behind another test, as in `case "a" | _ if all.fold(…) => …`. When that test failed, what came next freed the list again. `tests/std.rs`, `values_that_a_later_test_uses_up`, fails without the repair.
 - `runtime/tests/threads.c` under the sanitizer for races finds none in the core (GitHub, run 52266000902). One program there only needed an option, because it asks for more memory than there is on purpose.
+- On GitHub: *Whole* (run 52283727638), in which only the two tests fail that fail without this branch, too, and the native tests on x86-64 and on ARM with all sanitizers (runs 52290230481 and 52290234155).
 
 ## To do
 
@@ -43,3 +44,5 @@ The way in for 1.2 million rows (3.6 million blocks) takes 29 ms of the window's
 - The window gives a very large value back in one go, not in pieces.
 - When the program ends, it doesn't wait for works that run.
 - A mistake of the generator of random programs: `yarrow<int?>(-28).map(…)` gives a type that doesn't fit its value (seed 910112 of `pure`, size 25).
+
+`local/joined` has this branch joined with the ninth machine's `local/both`, where `foreign.c` was in conflict. Whoever joins should take that.
