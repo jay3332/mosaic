@@ -321,6 +321,10 @@ impl Outline<'_> {
             self.last = None;
             return;
         };
+        // A text with this level is no heading.
+        if level == 0 {
+            return;
+        }
         let call = self.call.filter(|_| scope.call.is_some());
         let at = call.unwrap_or(node);
         let last = self.last.replace(vec![Heading { level, at }]);

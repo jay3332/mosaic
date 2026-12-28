@@ -32,6 +32,8 @@ pub(in crate::code) enum Listener {
     Scrolls,
     /// Keys that are let go, and a focus that has left the view that has used one. It hears of the focus after [`Self::Focus`].
     Release,
+    /// Which item of a focus group had the focus last.
+    Groups,
 }
 
 impl Listener {
@@ -70,6 +72,7 @@ impl Listener {
                 ("focusin", "onKeysMoved"),
                 ("focusout", "onKeysMoved"),
             ],
+            Self::Groups => &[("focusin", "onGroupFocus")],
             // These don't go through `on`.
             Self::Outside | Self::Layers => &[],
         }

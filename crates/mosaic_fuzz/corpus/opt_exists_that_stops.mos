@@ -1,0 +1,15 @@
+// The optimizer made `exists` go through nothing when its list surely stops.
+
+func same<A>(x: A) -> A = x
+component App {
+  state on_ = false
+  state elm = same([[24, 6], [6, -1]]).take(-1)
+  "${on_ && (exists x in elm[0..1] { x.count == 3 })}"
+}
+test "script" {
+  let v = render App()
+  print("${v.text.count}")
+}
+
+// prints "5"
+// ends

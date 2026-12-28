@@ -579,6 +579,7 @@ impl<'a> Checker<'a> {
             if sig.this.is_none()
                 || sig.params.len() != operands
                 || self.wrong_signs.contains(&func)
+                || self.is_sign_of_language(ty, of)
                 || !self.is_trait_known(ty, of, Written::Dotted, env)
             {
                 continue;
@@ -605,6 +606,20 @@ impl<'a> Checker<'a> {
             }
         }
         found
+    }
+
+    /// Whether `std.num` says that a type has a trait for a sign. This only writes down for generic code what the language does with the
+    /// type, and the operators of `Body` know that better: `n * x` isn't there for an `int` and a `float`.
+    fn is_sign_of_language(&self, ty: TyId, of: TraitId) -> bool {
+        let Some(module) = self.traits[of].map(|place| place.module) else {
+            return false;
+        };
+        self.modules[module].is_std
+            && self.extends.iter().any(|extend| {
+                extend.module == module
+                    && extend.ty == ty
+                    && extend.implements.as_ref().is_some_and(|(id, _)| *id == of)
+            })
     }
 
     /// Whether a type has a function for a sign that is reported, so that nothing has to be said where it is used.
