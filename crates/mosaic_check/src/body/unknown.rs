@@ -1,7 +1,7 @@
 //! Names that nothing has, or that stand for something that isn't a value.
 
 use mosaic_abi::Interaction;
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Fix, FixStatus, Span, Symbol};
 use mosaic_ir::{ServiceId, TypeTable};
 use mosaic_syntax::ast::{self, Ident};
 
@@ -369,9 +369,13 @@ impl<'a> Body<'_, 'a> {
         };
         let about_it = |d: &&mut Diagnostic| d.code == "name.unknown" && d.span == name.span;
         if let Some(diagnostic) = self.c.diagnostics.last_mut().filter(about_it) {
-            // A similar name isn't meant.
+            // Neither a similar name is meant nor one of another module.
+            let imports = |fix: &Fix| fix.edits.iter().any(|edit| edit.text.contains("import "));
+            if diagnostic.fixes.iter().any(imports) {
+                diagnostic.notes.clear();
+            }
             let fixes = &mut diagnostic.fixes;
-            fixes.retain(|fix| fix.status == FixStatus::Certain);
+            fixes.retain(|fix| fix.status == FixStatus::Certain && !imports(fix));
             let message = format!("this `{}` is only known in its block", name.name);
             *diagnostic = diagnostic.clone().label(place, message);
         }

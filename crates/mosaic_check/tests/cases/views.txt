@@ -685,6 +685,7 @@ component A {
   }
 }
 component Card { "card" }
+import std.ui.{Dialog, Sheet}
 >> component.unknown_argument 5:24 `open`: `Dialog` has no property `open`
 >>   note: show a view only sometimes with `if`: `if is_open { Dialog(…, on close => is_open = false) }`
 >> component.unknown_argument 6:24 `isOpen`: `Dialog` has no property `isOpen`

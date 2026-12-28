@@ -330,11 +330,12 @@ import std.ui.{Base}
 >>   fix (likely): use `#707070`: 2:20 `#c0c0c0` -> `#707070`
 
 ## contrast because of the surface
-theme Pale {
+theme Pale: Base {
   color {
     surface = #707070
   }
 }
+import std.ui.{Base}
 >> theme.contrast 3:15 `#707070`: `color.text_muted` can't be read well on `color.surface`: the contrast is 1.29, and it needs 4.5
 >>   note: the same goes for `color.text` on `color.surface`, `color.text_accent` on `color.surface`, `color.line_strong` on `color.surface`, `color.text_danger` on `color.surface` and 10 more
 >>   note: the nearest color for `color.surface` with the same hue and enough contrast is `#ededed`
