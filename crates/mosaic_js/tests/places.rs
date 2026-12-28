@@ -47,6 +47,40 @@ app Routes {
 }
 "#;
 
+/// A page that asks before it is left, until its button is pressed.
+const ASKS: &str = r#"
+component Home { Column { Text("home"); Text("write", role: .link, href: "/write") } }
+component Write {
+  consume router
+  state changed = false
+  state way: Leaving? = none
+  Column {
+    Text("writing ${router.history.count} to ${way?.path ?? "nowhere"}")
+    Button("change", on click => changed = !changed)
+    Button("sort", on click => router.push("?by=name"))
+    Button("other", on click => router.push("/other"))
+    Button("save", on click { router.push("/other"); changed = false })
+    Button("discard", on click { if let to = way { router.leave(to) } })
+    if changed { Hold(on asked(to) => way = to) }
+  }
+}
+component Hold {
+  event asked(to: Leaving)
+  consume router, window
+  mount { while true { asked(await router.leaving()) } }
+  mount { while true { await window.closing(); print("never") } }
+  Text("unsaved")
+}
+component Other { Text("other") }
+
+app Asks {
+  title = "Asks"
+  route "/" => Home()
+  route "/write" => Write()
+  route "/other" => Other()
+}
+"#;
+
 /// Only its links do something, so browsers can do all of it by themselves.
 const STILL: &str = r#"
 component Around {
@@ -140,6 +174,17 @@ fn links_find_a_router_that_nothing_else_uses() {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/routes.js");
     for is_dev in [true, false] {
         common::node(&page(ROUTES, "routes", "/", is_dev), script, &[]);
+    }
+}
+
+#[test]
+fn a_page_can_ask_before_it_is_left() {
+    if !common::has_browser() {
+        return;
+    }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/asks.js");
+    for is_dev in [true, false] {
+        common::node(&page(ASKS, "asks", "/", is_dev), script, &[]);
     }
 }
 

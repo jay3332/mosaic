@@ -1,0 +1,49 @@
+// Chapter 20, "Windows": what waits with `window.closing()` keeps the window open and hears of it, until the view that waits is gone. Each `render`
+// has a window of its own.
+
+component App {
+  consume window
+  state changed = false
+  state asks = 0
+  Column {
+    Button(on click => changed = !changed) { "change" }
+    if changed { Hold(on asked => asks += 1) }
+    Text("asked $asks", id: "said")
+    if asks > 1 { Button(on click => window.close()) { "close" } }
+  }
+}
+
+component Hold {
+  event asked()
+  consume window
+  mount {
+    defer { print("let go") }
+    while true {
+      await window.closing()
+      print("wants to close")
+      asked()
+    }
+  }
+  Text("unsaved")
+}
+
+test "script" {
+  let one = render App()
+  let two = render App()
+  print("${one.close()} ${two.close()}")
+  one.find(.button, "change").click()
+  print("${one.close()} ${two.close()} ${one.by_id("said").text}")
+  print("${one.close()} ${one.by_id("said").text}")
+  one.find(.button, "close").click()
+  one.find(.button, "change").click()
+  print("${one.close()} ${one.by_id("said").text}")
+}
+
+// prints "true true"
+// prints "wants to close"
+// prints "false true asked 1"
+// prints "wants to close"
+// prints "false asked 2"
+// prints "let go"
+// prints "true asked 2"
+// ends

@@ -320,6 +320,64 @@ component Part {
     assert_eq!(common::memory(&mut shown.rt).closed, [1, 0]);
 }
 
+/// What waits with `window.closing()` keeps its own window open, and any window with which the program ends.
+#[test]
+fn a_window_asks_before_it_closes() {
+    let source = r#"
+app Two {
+  window First() { Part(name: "first") }
+  window Second() { Part(name: "second") }
+}
+component Part {
+  property name: string
+  state holds = false
+  Column(gap: 0px) {
+    Box(width: 100px, height: 100px, on click => holds = !holds)
+    if holds { Hold(name: name) }
+  }
+}
+component Hold {
+  property name: string
+  consume window
+  mount { while true { await window.closing(); print("$name is asked") } }
+  Box(width: 100px, height: 100px, on click => window.close())
+}
+"#;
+    let mut shown = Shown::new(source);
+    let may = |shown: &mut Shown, window, by_program| {
+        let may = shown.rt.may_close(window, by_program);
+        (may, shown.printed())
+    };
+    let free = (true, String::new());
+    assert_eq!(may(&mut shown, 0, false), free);
+    shown.click(1, 50.0, 50.0);
+    // The first window ends the program, and with it the second one. It is asked each time.
+    for window in [1, 0, 0] {
+        assert_eq!(
+            may(&mut shown, window, false),
+            (false, "second is asked".into())
+        );
+    }
+    // The second one answers for itself, and nobody else.
+    assert_eq!(may(&mut shown, 1, true), free);
+    assert_eq!(may(&mut shown, 0, true).0, false);
+    shown.printed();
+    shown.click(0, 50.0, 50.0);
+    assert_eq!(
+        may(&mut shown, 1, false),
+        (false, "second is asked".into())
+    );
+    assert_eq!(
+        may(&mut shown, 0, false),
+        (false, "second is asked; first is asked".into())
+    );
+    // What is gone holds nothing.
+    shown.click(1, 50.0, 50.0);
+    assert_eq!(may(&mut shown, 1, false), free);
+    shown.click(0, 50.0, 50.0);
+    assert_eq!(may(&mut shown, 0, false), free);
+}
+
 #[test]
 fn the_look_can_change() {
     let source = r#"
