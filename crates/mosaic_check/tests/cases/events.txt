@@ -1013,3 +1013,44 @@ component Page {
 >>   note: call it with all that it needs: `on leave => leave(…)`
 >> event.forward 13:26 `click`: `Page` has no event `click` to pass this on to
 >>   note: say what happens: `on click => …`
+
+## handlers for keys with a condition
+component Page {
+  state at = 0
+  state open = true
+  func way(k: Key) -> int? = if k.is(.right) { 1 } else if k.is(.left) { -1 } else { none }
+  async func save() { }
+  Column {
+    Box(on key(k) if let step = way(k), step > 0 => at += step, on key(e) if e.is(.escape) { open = false }) { "$at" }
+    Box(on key(k) if k.is(.enter) { await save(); at = 0 }, on key(k) => k.is(.space)) { "$open" }
+    Box(on key(k) if k.is(.enter) { if open { return }; at = 1 }) { "" }
+  }
+}
+
+## mistakes with conditions of handlers
+component Page {
+  state at = 0
+  state open = true
+  Column {
+    Box(on key(k) => k.is(.up), on key(k) if k.is(.down) => at = 1) { "$at" }
+    Box(on key(k) if k.is(.up) { at = 1; return true }) { "$open" }
+    Box(on key(k) if k.is(.up) { at = 1; return open }) { "" }
+    Button(on click if open => at = 2) { "a" }
+    Button(on click if open, at > 1 { at = 2 }) { "b" }
+    Box(on key(k) => k.is(.up), on key(k) => k.is(.down)) { "" }
+  }
+}
+>> event.duplicate 5:36 `key`: this never runs, because the handler before it takes every key
+>>   5:12 `key`: this one has no condition
+>>   note: the one without a condition comes last
+>> statement.return 6:49 `true`: this handler gives no value: its condition has said that it uses the key
+>>   fix (certain): remove the value: 6:48 ` true` -> ``
+>> statement.return 7:49 `open`: this handler gives no value: its condition has said that it uses the key
+>>   note: what decides whether the key is used belongs into the condition
+>> event.guard 8:21 `if open`: `click` can't have a condition: only a `key` is offered to others when it is false
+>>   fix (certain): ask in the handler: 8:21 `if open => at = 2` -> `=> if open { at = 2 }`
+>> event.guard 9:21 `if open, at > 1`: `click` can't have a condition: only a `key` is offered to others when it is false
+>>   fix (certain): ask in the handler: 9:21 `if open, at > 1 { at = 2 }` -> `{ if open, at > 1 { at = 2 } }`
+>> event.duplicate 10:36 `key`: `key` has a handler already
+>>   10:12 `key`: the first one is here
+>>   note: one handler can do both, one after the other

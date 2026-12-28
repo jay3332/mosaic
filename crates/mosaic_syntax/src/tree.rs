@@ -612,6 +612,7 @@ impl From<&Handler> for Tree {
             .at(handler.span)
             .with(&handler.event)
             .group("params", &handler.params)
+            .group("if", handler.guard.iter().map(|guard| &guard.cond))
             .with(&handler.body)
     }
 }

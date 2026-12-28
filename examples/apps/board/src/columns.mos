@@ -113,13 +113,7 @@ export component Columns {
   Column(
     width: .fill,
     height: .fill,
-    on key(k) {
-      if k.shortcut("z") {
-        board.undo()
-        return true
-      }
-      return false
-    },
+    on key(k) if k.shortcut("z") => board.undo(),
   ) {
     Column(role: .banner, pad_x: space.xl, border_bottom: color.line) {
       Row(height: control.bar, gap: space.lg) {

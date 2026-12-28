@@ -403,6 +403,7 @@ component A {
     1, a: 2, .c, d: .e,
     on click => f(), on change(v, w) { g(v) },
     on x => y = 1, on z,
+    on key(k) if ready => f(), on key(k) if let p = q(k), p > 1 { g(p) },
     use T, use T(1, a: 2), use a.T,
     when hovered { set background = a; use B; when c { set d = e } },
     animate: raw spring(1), bind_x: bind y.z,
@@ -424,6 +425,12 @@ component A {
           (on=> click (block (call f ())))
           (on change (params v w) (block (call g (() (arg v)))))
           (on=> x (block (= y 1)))
+          (on=> key (params k) (if ready) (block (call f ())))
+          (on
+            key
+            (params k)
+            (if (, (let p (call q (() (arg k)))) (> p 1)))
+            (block (call g (() (arg p)))))
           (on z)
           (use T)
           (use T (args (arg 1) (: a 2)))

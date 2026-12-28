@@ -609,7 +609,7 @@ component Note {
     error(
         "event.duplicate",
         "The event has two handlers",
-        "Put both into one handler: `on click { save(); close() }`.",
+        "Put both into one handler: `on click { save(); close() }`. Only `key` can have several, each with a condition, and at most one without comes last: `on key(k) if k.is(.escape) => close()`.",
         r#"
 component Save {
   event save()
@@ -638,6 +638,25 @@ component Editor {
 component Editor {
   event click()
   Button(on click) { "Save" }
+}
+"#,
+    ),
+    error(
+        "event.guard",
+        "Only a handler for `key` has a condition",
+        "A key goes on to the next handler if the condition is false. Every other event arrives in any case, so ask in the handler: `on click { if ready { … } }`.",
+        r#"
+component Save {
+  event save()
+  state ready = false
+  Button(on click if ready => save()) { "Save" }
+}
+"#,
+        r#"
+component Save {
+  event save()
+  state ready = false
+  Button(on click => if ready { save() }) { "Save" }
 }
 "#,
     ),

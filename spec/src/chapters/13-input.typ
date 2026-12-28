@@ -192,6 +192,27 @@ The handler of a `key` is the only one that can give a value, of the type `bool`
 - In a block, `return e` gives `e`. If there is such a `return`, or a `go` (#sec("input-gestures")), the end of the block and a `return` without a value give `false`. A block without one is an error, and so is one that ends with a value of the type `bool`, which would be lost (#code-ref("function.missing_return")).
 - A handler that contains `await` can't give a value, so it doesn't use the key (#code-ref("async.no_wait")). One that has to wait for something calls an async function without `await`, which starts a task, and gives `true`.
 
+A handler for `key` can have a condition: `on key(k) if k.is(.escape) => close()`. It is written as after `if`, so it can also give names, as in `on key(k) if let to = way(k), to != at => go(to)`.
+
+- The condition is evaluated for each key that is offered to the handler. If it holds, the key is used, and then the body runs. If not, the next handler is asked.
+- The body gives no value. `return` leaves it, and `return e` is an error (#code-ref("statement.return")). If it contains `await` or `spawn`, all of it is a task that starts with the key. In a phase of a gesture nothing can wait, there as elsewhere (#code-ref("gesture.handler")).
+- A call of a view, or a phase of a gesture, can have any number of these handlers, and after them one without a condition, which gives a value as above. They are asked in the order in which they are written.
+
+Other events have no conditions, because nobody else would get them if one were false (#code-ref("event.guard")).
+
+#example[
+```mosaic
+component Game {
+  state at = 0
+  state open = true
+  func way(k: Key) -> int? = if k.is(.right) { 1 } else if k.is(.left) { -1 } else { none }
+  Box(
+    on key(k) if let step = way(k) => at += step,
+    on key(k) if k.is(.escape), open => open = false,
+  ) { "$at" }
+}
+```]
+
 === Keys that nobody uses <input-key-defaults>
 
 If no handler has used the key, the first line of this table that fits applies. "Plain" is without Control, Alt and Meta.
@@ -220,7 +241,7 @@ A key can so do one thing only. Left and Right are those of the keyboard, and Ri
 `Key.base` is the character that the key stands for in shortcuts: what it types without modifiers. If that is no character of ASCII and the key is one that types a Latin letter or a digit on other keyboards, it is that letter or digit, so that `"c"` is the same key on a Greek keyboard. It is `""` if `text` is. Space has `named == .space` and the text `" "` in both.
 `command` is whether Command is held on Apple systems, and Control elsewhere.
 
-`k.shortcut(s)` is `true` if `command` holds, and $s$ is `base` while Alt isn't held, or $s$ is `text` and that is another character than `base`. So `"s"` is the same key with and without Shift, and `">"` is found on every keyboard, whatever has to be held to type it.
+`k.shortcut(s, shift)` is `true` if `command` holds, and $s$ is `base` while Alt isn't held and Shift is held as `shift` says, or $s$ is `text` and that is another character than `base`. `shift` is `false` by default. So `k.shortcut("z")` and `k.shortcut("z", shift: true)` are two shortcuts, and `">"` is found on every keyboard, whatever has to be held to type it.
 `k.types(s)` is `true` if $s$ is `text`, and neither `command` holds nor Control or Meta is held.
 
 #note[Handlers come before typing. A handler around a text field that uses the letter "s" keeps it from being typed. `k.shortcut("s")` doesn't have this problem.]

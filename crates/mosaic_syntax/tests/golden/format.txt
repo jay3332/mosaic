@@ -384,6 +384,7 @@ component C {
   A(on click => open = !open)
   A(on   click,on change , day:day)
   A(on click => if open { close() })
+  A(on key(k)if   k.is(.up)=>go(-1) , on key(k) if let to=way(k),to>0=>{ shift(to) })
   A(on click => match a { case b => c  case d => e })
   A(on pointer_move(p) => { a(); b() })
   A(on pointer_move(p) => marked = index_at(1x * (p.position.x / max(p.view_size.width, 1px)).clamp(0.0, 1.0), other))
@@ -394,6 +395,7 @@ component C {
   A(on click => open = !open)
   A(on click, on change, day: day)
   A(on click => if open { close() })
+  A(on key(k) if k.is(.up) => go(-1), on key(k) if let to = way(k), to > 0 { shift(to) })
   A(on click => match a { case b => c, case d => e })
   A(on pointer_move(p) {
     a()

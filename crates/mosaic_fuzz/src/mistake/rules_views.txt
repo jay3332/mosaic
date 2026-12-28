@@ -59,6 +59,10 @@ component Bravo { Alpha(on pick => {}‹¦, on nothing => {}›) }
 Button("alpha", on ‹click¦clicks› => {})
 === event.duplicate view
 Button("alpha", on click => {}‹¦, on click => {}›)
+=== event.duplicate view
+Box("alpha", on key(k) => k.is(.up)‹¦, on key(k) if k.is(.down) => {}›)
+=== event.guard view
+Button("alpha", on click ‹¦if 1 < 2 ›=> {})
 === event.parameters
 component Alpha { event pick(n: int); Button("alpha", on click => pick(1)) }
 component Bravo { Alpha(on pick‹(n)¦(n, m)› => {}) }

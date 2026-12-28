@@ -773,6 +773,15 @@ pub struct Phase {
     pub handlers: Vec<Handler>,
 }
 
+/// `if g` behind the parameters of a handler.
+#[derive(Clone, Debug)]
+pub struct Guard {
+    /// From `if` to the end of the condition.
+    pub span: Span,
+    /// When the handler runs.
+    pub cond: Condition,
+}
+
 /// `on e(p) => s`, `on e(p) { … }`, or `on e` alone
 #[derive(Clone, Debug)]
 pub struct Handler {
@@ -782,6 +791,8 @@ pub struct Handler {
     pub event: Ident,
     /// Parameter names; fewer than the event has is fine.
     pub params: Vec<Ident>,
+    /// `if g`, for a handler that only runs then.
+    pub guard: Option<Guard>,
     /// The body; `=> s` is a block holding one statement.
     pub body: Block,
     /// Written with `=>`.

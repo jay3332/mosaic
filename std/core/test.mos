@@ -35,8 +35,8 @@ export extend<E> TestView<E> {
   intrinsic func hold(key: NamedKey, modifiers: Modifiers = Modifiers())
   /// Lets go of a key that `hold` has pressed.
   intrinsic func release(key: NamedKey)
-  /// Presses the shortcut key with this character.
-  intrinsic func shortcut(text: string)
+  /// Presses the shortcut key with this character, and with Shift if that is wanted: `view.shortcut("z", shift: true)`.
+  intrinsic func shortcut(text: string, shift: bool = false)
   /// Types text into whatever has the focus.
   intrinsic func type(text: string)
   /// Lets time pass until nothing moves but what repeats forever. For `motion: true`.

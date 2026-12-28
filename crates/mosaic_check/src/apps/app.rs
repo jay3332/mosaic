@@ -251,6 +251,7 @@ impl<'a> Checker<'a> {
                     .label(first.event.span, "the first one is here"),
                 );
             } else {
+                self.guard_of_other(handler);
                 found = Some(handler);
             }
         }

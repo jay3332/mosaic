@@ -19,6 +19,7 @@ use super::args::{EventOf, Use};
 use super::bind::Bound;
 use super::dead::nones;
 use super::fit::Fitter;
+use super::handler::Handling;
 use super::sheet::{Own, Styling, alone, moved};
 use super::style::Ranked;
 use super::template::{has_use, place_of};
@@ -698,7 +699,11 @@ impl<'a> Body<'_, 'a> {
             types
         };
         let is_key = matches!(event, EventOf::Every(_)) && of.sig.name == "key";
-        let func = self.handler(&of, &types, is_key, bound, ast);
+        let handling = Handling {
+            guarded: if is_key { &call.guarded[..] } else { &[] },
+            last: ast.filter(|h| !is_key || h.guard.is_none()),
+        };
+        let func = self.handler(&of, &types, is_key, bound, handling);
         let span = ast.map_or_else(|| bound.map_or(call.given.name, |b| b.span), |h| h.span);
         Some(Handler {
             event: to?,

@@ -1545,6 +1545,11 @@ fn keys_that_are_let_go() {
 }
 
 #[test]
+fn keys_with_conditions() {
+    check("guards.mos", include_str!("library/guards.mos"), "");
+}
+
+#[test]
 fn whether_somebody_looks_at_the_window() {
     check("looking.mos", include_str!("library/looking.mos"), "");
 }

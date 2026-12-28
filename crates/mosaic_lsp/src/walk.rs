@@ -246,6 +246,9 @@ pub fn parts<'a>(node: Node<'a>, v: Visitor<'_, 'a>) {
         Node::Handler(handler) => {
             v(Node::Ident(&handler.event));
             idents(&handler.params, v);
+            if let Some(guard) = &handler.guard {
+                condition(&guard.cond, v);
+            }
             v(Node::Block(&handler.body));
         }
         Node::Style(style) => match &style.kind {

@@ -595,12 +595,15 @@ Raw         = "raw" <value-follows> !(string | string-start) Expr
 Lent        = "&" &word Expr
 Handler     = "on" <same-line> name
                 (&("," | ")") | (<same-line> "(" (HandlerParam ("," HandlerParam)* ","?)? ")")?
-                (Arrow | Block))
+                HandlerIf? (Arrow | Block))
+HandlerIf   = <same-line> "if" <head> HandlerCond ("," HandlerCond)*
+HandlerCond = "let" Pattern "=" Guard | Guard
 HandlerParam = name | "_"
 ArgWhen     = "when" <value-follows> <head> Expr StyleBlock
 ```
 
 A name before `:` is always the label of an argument, also `on`, `use` and `when`.
+The condition after a handler's `if` is written as after any `if` (#sec("input-keys")). As in the guard of an arm, `=>` never makes a lambda of what is before it.
 A #nt("Handler") that is only a name, as in `DayCell(day: day, on open)`, passes the event on (#sec("components-events")).
 `raw` directly before a string is a #nt("RawText"), also in an argument: in `title: raw "Mosaic " + version` it belongs to the string alone. Before anything else, it belongs to the whole argument.
 

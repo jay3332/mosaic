@@ -7,7 +7,8 @@ use super::expr::starts_operand;
 use super::naming::to_snake;
 use super::recover::is_closer;
 use crate::ast::{
-    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Handler, Ident, Lambda, Stmt, StmtKind, Use,
+    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Guard, Handler, Ident, Lambda, Stmt,
+    StmtKind, Use,
 };
 use crate::token::TokenKind as T;
 
@@ -338,8 +339,11 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
-        let passed_on =
-            !has_params && !event.name.is_empty() && matches!(self.tok.kind, T::Comma | T::RParen);
+        let guard = (self.at(T::If) && self.same_line()).then(|| self.handler_guard());
+        let passed_on = !has_params
+            && guard.is_none()
+            && !event.name.is_empty()
+            && matches!(self.tok.kind, T::Comma | T::RParen);
         let (body, arrow) = match self.tok.kind {
             _ if passed_on => (self.missing_block(), false),
             T::FatArrow => {
@@ -362,9 +366,21 @@ impl Parser<'_> {
             span: self.span_from(start),
             event,
             params,
+            guard,
             body,
             arrow,
             passed_on,
+        }
+    }
+
+    /// `if k.is(.enter)`, at `if`.
+    fn handler_guard(&mut self) -> Guard {
+        let start = self.tok.span.start;
+        self.bump();
+        let cond = self.guard_condition("`if`");
+        Guard {
+            span: self.span_from(start),
+            cond,
         }
     }
 
@@ -547,6 +563,7 @@ impl Parser<'_> {
             span,
             event,
             params,
+            guard: None,
             body,
             arrow,
             passed_on: false,

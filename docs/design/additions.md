@@ -7,7 +7,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 
 | | Addition | State | Order | Size |
 | --- | --- | --- | --- | --- |
-| [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | not built, but for `k.types` | 1 | medium |
+| [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | partly: guards and `k.types`; the order is missing | 1 | medium |
 | [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | built, but for a word when a computed `id` finds nothing | 1 | small |
 | [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | built | 1 | small |
 | [4](#4-offsets-in-parts-of-the-parent) | `offset_x: 50%` | not built | 1 | small |
@@ -33,7 +33,12 @@ Then follow [what is appended to the ABI](#what-is-appended-to-the-abi), [decisi
 
 ## 1 Keys
 
-Of this, only `k.types("n")` is built.
+Built: the guards of `on key`, `k.types("n")`, and `shift: true` for `k.shortcut` and `view.shortcut`.
+
+*Missing:* the order of keys below, and with it `key.typed`. Two things in it don't fit yet:
+
+- *One property isn't enough.* `key_edge` on the root view of each component that writes a `TextInput` finds the wrong one where a component both writes a field of its own and shows children: for a `TextInput` that a page puts into it, its root comes before that of the page, which has written the field. The scene has to know which component has written what.
+- *It changes what programs do.* A page that uses Space or an arrow for itself, also while one of its buttons, sliders or tabs has the focus, loses it to them. The examples with games and editors have to be looked at one by one, with the runtimes at hand.
 
 **What for.** Handlers of all views come before what the focused control does. So `on key` with the letter "n" around a page takes the "n" out of every field in it: typing "new one" gives "ewoe", and Space doesn't press the focused button when the page uses it (tried). And `return true` with `return false` around it is the largest block of noise: 37 lines in the eight programs.
 
@@ -64,18 +69,18 @@ Column(
 
 **Guards.**
 
-- `on key(k) if g => …` or `{ … }`. `g` is a pure `bool`, or `let p = e`, joined with commas, as after `if`. It may read state, and is evaluated for each key.
+- `on key(k) if g => …` or `{ … }`. `g` is a `bool`, or `let p = e`, joined with commas, as after `if`. It may read state, and is evaluated for each key.
 - If the guard holds, the handler runs and the key is used. The body gives no value, so it may `await`. If not, the next handler is asked.
 - A call can have any number of them, and after them at most one `on key` without a guard, which gives a `bool` as today. They are tried in order. The root view's own ones all come before those of the call.
-- Guards are for `key` and `drop` ([12](#12-carrying-views)) only, in views and in phases of gestures. These are the two events that somebody else can take instead.
-- `k.types("n")`: this character is typed, without the shortcut key, Control and Meta. Alt is fine, because some keyboards need it for "@". `k.shortcut("z")` isn't true for Shift any more: that is `k.shortcut("z", shift: true)`. Today Redo undoes in `board`.
+- Guards are for `key`, and later for `drop` ([12](#12-carrying-views)), in views and in phases of gestures. These are the two events that somebody else can take instead.
+- `k.types("n")`: this character is typed, without the shortcut key, Control and Meta. Alt is fine, because some keyboards need it for "@". `k.shortcut("z")` isn't true with Shift: that is `k.shortcut("z", shift: true)`.
 
 **Targets.** `Handler` in the grammar gets `("if" <head> Condition)?` after its parameters. All `key` handlers of a call become one function that gives a `bool`; a body with `await` starts a task and gives `true`. The compiler sets the new property `key_edge` on the root view of each component that writes a `TextInput`. Scene: `offer_key` in `input/keys.rs` stops at the edge. DOM: `onKeyDown` in `focus.js` does too, and then leaves the key to the browser. The terminal has the scene.
 
 **Messages.**
 
-- `event.guard`: a guard on another event. "Only `key` and `drop` have a condition, because others are asked when it is false. Write `on click { if ready { … } }`."
-- `event.duplicate`: a `key` handler after one without a guard. "This never runs, because the one above takes every key."
+- `event.guard`: a guard on another event. "`click` can't have a condition: only a `key` is offered to others when it is false." The fix asks in the handler.
+- `event.duplicate`: a `key` handler after one without a guard. "This never runs, because the handler before it takes every key." In a phase it is `gesture.handler`, as for any second handler there.
 - `key.typed` (warning): `k.types(…)`, or plain Space, on a view between a `TextInput` and its edge. "This takes the letter from the `TextInput` in `Main`. Use a `TextField`, or put the field into a component of its own."
 
 **Tests.** `view.type("new one")` sends each character as a key, so a shortcut that eats letters is found. `view.press(.space)` and `view.shortcut("z")` as today, and new `view.shortcut("z", shift: true)`.

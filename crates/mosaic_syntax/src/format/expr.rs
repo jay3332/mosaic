@@ -476,6 +476,12 @@ impl<'a> Walker<'a> {
         if handler.passed_on {
             return None;
         }
+        if let Some(guard) = &handler.guard {
+            self.space();
+            self.tok(T::If);
+            self.space();
+            self.condition(&guard.cond);
+        }
         self.arrow_or_block(&handler.body, handler.arrow)
     }
 

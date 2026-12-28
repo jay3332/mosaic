@@ -8,6 +8,7 @@ use mosaic_syntax::ast::{self, ArgKind, Ident};
 use super::super::Body;
 use super::super::infer::Given;
 use super::args::{Use, is_given};
+use super::handler::Handling;
 use crate::checker::Checker;
 use crate::comps::{EventSig, ViewSig, ViewTarget};
 use crate::decl::{Def, OtherId};
@@ -20,13 +21,13 @@ impl<'a> Checker<'a> {
         &mut self,
         comp: CompId,
         event: &EventSig,
-        ast: &'a ast::Handler,
+        handling: Handling<'_, 'a>,
     ) -> FuncId {
         let types: Vec<TyId> = event.sig.params.iter().map(|p| p.ty).collect();
         let is_key = event.sig.name == "key";
         let module = self.comps[comp].module;
         let mut body = self.comp_body(comp, module);
-        body.handler(event, &types, is_key, None, Some(ast))
+        body.handler(event, &types, is_key, None, handling)
     }
 }
 
