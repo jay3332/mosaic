@@ -828,7 +828,7 @@ impl Runtime {
     #[cold]
     #[inline(never)]
     fn tick(&mut self, chunk: &Chunk, pc: usize, calls: Option<FuncId>) -> Result<bool, Trap> {
-        self.ticks = self.round();
+        self.ticks = self.stride();
         self.steps = self.steps.saturating_add(u64::from(self.ticks));
         if self.counter.is_some() {
             self.count_step(chunk.spans[pc - 1], calls);

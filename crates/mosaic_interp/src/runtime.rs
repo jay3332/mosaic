@@ -502,11 +502,11 @@ impl Runtime {
 
     /// About how many steps the code of the program took so far.
     pub fn steps(&self) -> u64 {
-        self.steps + u64::from(self.round() - self.ticks)
+        self.steps + u64::from(self.stride() - self.ticks)
     }
 
     /// How many steps there are from one tick to the next.
-    pub(crate) fn round(&self) -> u32 {
+    pub(crate) fn stride(&self) -> u32 {
         if self.counter.is_some() { 1 } else { TICKS }
     }
 
