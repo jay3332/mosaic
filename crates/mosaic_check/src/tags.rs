@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{Const, Expr, ExprKind, Pattern};
+use mosaic_ir::{Component, Const, Expr, ExprKind, Pattern};
 
 use crate::Project;
 use crate::checker::Checker;
@@ -32,6 +32,12 @@ struct Names<'a> {
 }
 
 impl Visitor for Names<'_> {
+    // The patterns of a `match` between views stand in no expression.
+    fn component(&mut self, comp: &Component) {
+        self.is_own = !self.project.is_std(comp.span.file);
+        read::walk_component(self, comp);
+        self.is_own = false;
+    }
     fn expr(&mut self, e: &Expr) {
         let before = self.is_own;
         self.is_own = !self.project.is_std(e.span.file);

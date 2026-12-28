@@ -1260,11 +1260,10 @@ component Page {
   Column {
     provide store = Fixed() {
       Text(store.name)
-      @allow(provide.outer, "the outer one is asked for")
       "${store.name}"
     }
   }
 }
->> warning provide.outer 7:12 `store.name`: `store` here isn't the one that this block provides
+>> warning provide.outer 7:18 `name`: `store` here isn't the one that this block provides
 >>   note: a component doesn't see what it provides itself, only the components inside do
 >>   note: put what is inside into a component of its own, which consumes it
